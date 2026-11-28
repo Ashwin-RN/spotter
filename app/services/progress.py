@@ -2,7 +2,8 @@
 
 get_progress(user_id, exercise=None)
     With an exercise: its estimated max per session, the best set, every new best with its date,
-    the trend over the last 6 weeks, and its open goals with the pace each needs against the pace so far.
+    the trend over the last 6 weeks, and its open goals with the pace each needs against the pace so far; how it has
+    moved (moved) and the same 12 weeks' body weight and calories (same_weeks).
     Without: one line per lift the person has logged, and every open goal of every kind.
     A plain word that is not a name, such as squat (contract exercise-list.md R19), never asks: with one of its
     candidates logged, that lift in full; with two or more, the every-lift form with only those lifts and their
@@ -22,6 +23,13 @@ get_progress(user_id, exercise=None)
     standard (lifts.best_kind: help, band, hold, carry) says its record (lifts.records): "Plank: longest hold 90 s,
     3 sessions.", and in the one-lift view its best set and day. A cardio activity: its sessions, then its latest
     as cardio.summary words it. With nothing logged, the note.
+    moved's words (contract plateau-read.md): the one lift, after the sentences above, per moved entry "Best
+    estimated max 116.7 kg on Wed 16 Sep, 11 sessions since. Over 12 weeks: +2.5 kg (+2%).", then " Over a year: ..."
+    when that end exists ("Most reps with no added weight: 6", "Longest hold with no added weight: 90 s" for the
+    others, SUMMARY_BEST_WORDS), then " In the same 12 weeks: body weight -1.1 kg, 1,680 kcal a day on 70 days
+    logged." when same_weeks has a figure. same_weeks is null, and so has no sentence, unless a moved entry has a
+    change over 12 weeks. Every lift: a line that gives an estimated max or most reps gains ", best on {day}" from
+    that measure's moved entry; a record line and a line with no figure gain nothing. No word judges the figures.
 
 lift_chart(lift_history, goal_numbers, lift=None) and bodyweight_chart(weigh_ins, goals, today, since=None)
     The data app.charts draws, from the same numbers. Each body weight point carries its smoothed
@@ -38,11 +46,17 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app import db, formatting, links, metrics, rules, users
-from app.models import Exercise, Goal, User
+from app.models import Exercise, FoodEntry, Goal, User
 from app.services import body, cardio, lifts, trends
 from app.services.common import exercises, no_account
 from app.services.goals import goal_numbers, load_numbers, rounded_numbers
 
+# HOW's sentences on moved and same_weeks (contract plateau-read.md), held apart so a test reads them alone.
+MOVED_HOW = ("moved gives one entry for each measure a lift has: the estimated max, the most reps at 0 kg on a "
+             "bodyweight lift, and the longest hold at 0 kg. Its best is the session that first reached the highest, "
+             "with the sessions and days since. now, twelve_weeks_ago and a_year_ago are each the best of the "
+             f"{metrics.RECENT_BEST_DAYS} days ending then. same_weeks is body weight and calories over the same 12 "
+             "weeks. Spotter gives these as facts, not a verdict: say what they mean. ")
 HOW = ("estimated max = Epley, from sets of 1 to 10 reps; one point per session (the session's best). "
        f"The current estimated max is the best session in the last {metrics.RECENT_BEST_DAYS} days, or the latest "
        "session's when none is that recent; best_estimated_max_kg is the best ever. A new best "
@@ -51,7 +65,7 @@ HOW = ("estimated max = Epley, from sets of 1 to 10 reps; one point per session 
        "heavier load at its distance. Trend and goal projection = a "
        f"straight line through the last {metrics.PROJECTION_DAYS // 7} weeks, needing "
        f"{metrics.PROJECTION_MIN_POINTS} points. needed_per_week is the steady change that reaches the target by "
-       "its date; actual_per_week is the trend so far. Quote these numbers; do not work out your own.")
+       "its date; actual_per_week is the trend so far. " + MOVED_HOW + "Quote these numbers; do not work out your own.")
 
 
 CARDIO_HOW = ("Calorie estimates are MET x 3.5 x body weight in kg / 200 x minutes, with MET values from the "
@@ -90,7 +104,113 @@ def _one(name: str, history: dict, numbers: list[dict], today: date, exact: bool
                   "points_used": trend["points_used"]} if trend else None,
         "goal": goals[0] if goals else None,
         "goals": goals,
+        "moved": _moved(name, history, today, exact),
     }
+
+
+# The measures of moved (contract plateau-read.md, decisions 3 and 5), in their order: (measure, history's series,
+# the quantity it is rounded and shown at, its name in words).
+MEASURES = (("estimated_max_kg", "points", "estimated_max", "Best estimated max"),
+            ("reps", "rep_points", "reps", "Most reps"),
+            ("time_s", "time_points", "seconds", "Longest hold"))
+_MOVED_FIGURES = ("now", "twelve_weeks_ago", "change_12_weeks", "a_year_ago", "change_1_year")
+# The one-lift summary's words before each measure's best. The reps and the hold name their basis: the summary's
+# record sentence beside them can be a weighted set's ("Plank: longest hold 120 s. Best set 120 s at 10 kg ..."). A
+# lift's page keeps MEASURES' words (web.MOVED_BEST_WORDS): its heading already says "with no added weight".
+SUMMARY_BEST_WORDS = {"estimated_max_kg": "Best estimated max", "reps": "Most reps with no added weight:",
+                      "time_s": "Longest hold with no added weight:"}
+
+
+def _moved(name: str, history: dict, today: date, exact: bool = False) -> list[dict]:
+    """One entry per measure the lift has a point of (metrics.how_moved), in MEASURES' order. Rounded once here: an
+    estimated max and its change at 1 dp, reps and seconds whole, a percent whole. exact: unrounded."""
+    out = []
+    for measure, series, quantity, _ in MEASURES:
+        pts = history.get(series, {}).get(name)
+        if not pts:
+            continue
+        m = metrics.how_moved(pts, today)
+        if not exact:
+            figure = (lambda v: formatting.rounded(v, quantity)) if quantity == "estimated_max" else (  # noqa: E731
+                lambda v: int(formatting.rounded(v, quantity)))
+            m = {**m, "best": {**m["best"], "value": figure(m["best"]["value"])},
+                 **{k: None if m[k] is None else figure(m[k]) for k in _MOVED_FIGURES},
+                 **{k: None if m[k] is None else int(formatting.rounded(m[k], "percent"))
+                    for k in ("change_12_weeks_pct", "change_1_year_pct")}}
+        out.append({"measure": measure, **m})
+    return out
+
+
+def _same_weeks(s, user_id: int, today: date) -> dict:
+    """The same 12 weeks as moved's change (contract plateau-read.md): {days, bodyweight_change_kg, kcal_average,
+    kcal_days_logged}. bodyweight_change_kg: the 7-day average body weight ending today less the one ending 84 days
+    before (metrics.bodyweight_average, effective dates), None when either window has no weigh-in; at 2 dp here, as
+    metrics._weight_change's is, so an exact half stays a half (+0.05 kg reads +0.1 kg), and get_progress rounds it to
+    1 dp, as log_bodyweight's change is (the summary and exact read the 2 dp figure). kcal_average: the
+    mean kcal of each day with food in the 84 days ending today, whole, None with none; days summed by effective
+    date, as get_trends' calories are. Two reads: the weigh-ins and the food entries from 83 days before today."""
+    days = metrics.TWELVE_WEEKS_DAYS
+    weighed = [(metrics.on_or_before(b.date, today), b.kg) for b in body.weigh_ins(s, user_id, today)]
+    now = metrics.bodyweight_average(weighed, today)
+    then = metrics.bodyweight_average(weighed, today - timedelta(days=days))
+    change = None if now is None or then is None else round(now - then, 2) + 0.0
+    eaten = s.scalars(select(FoodEntry).where(FoodEntry.user_id == user_id, FoodEntry.deleted_at.is_(None),
+                                              FoodEntry.date >= today - timedelta(days=days - 1)))
+    totals: dict = {}
+    for f in eaten:
+        d = metrics.on_or_before(f.date, today)
+        totals[d] = totals.get(d, 0) + int(f.kcal)
+    return {"days": days, "bodyweight_change_kg": change,
+            "kcal_average": int(round(sum(totals.values()) / len(totals))) if totals else None,
+            "kcal_days_logged": len(totals)}
+
+
+def _signed(value: float, quantity: str, units=None) -> str:
+    """A change in words with its sign: '+2.5 kg', '-1.1 kg', '0 kg' when it shows as 0."""
+    text = formatting.show(value, quantity, units=units)
+    return text if value < 0 or formatting.is_zero(value, quantity, units=units) else "+" + text
+
+
+def _change_words(change: float, pct: float | None, quantity: str, units=None) -> str:
+    """'+2.5 kg (+2%)', '+2 reps (+40%)', '-30 s'."""
+    text = _signed(change, quantity, units)
+    if quantity == "reps":
+        text += " rep" if formatting.show(abs(change), "reps") == "1" else " reps"
+    return text + (f" ({_signed(pct, 'percent')})" if pct is not None else "")
+
+
+def _moved_words(name: str, history: dict, today: date, units, same_weeks: dict | None) -> str:
+    """The one-lift summary's sentences on moved, from the unrounded figures: per entry, its measure's best with its
+    day and the sessions since, then the change over 12 weeks and over a year where each has both ends; then
+    same_weeks in one sentence when it has a figure."""
+    named = {m: q for m, _, q, _ in MEASURES}
+    text = ""
+    for entry in _moved(name, history, today, exact=True):
+        quantity, words = named[entry["measure"]], SUMMARY_BEST_WORDS[entry["measure"]]
+        best = entry["best"]
+        text += (f" {words} {formatting.show(best['value'], quantity, units=units)} on "
+                 f"{formatting.day(best['date'], today)}, {_sessions(best['sessions_since'])} since.")
+        for span, key in (("12 weeks", "change_12_weeks"), ("a year", "change_1_year")):
+            if entry[key] is not None:
+                text += f" Over {span}: {_change_words(entry[key], entry[key + '_pct'], quantity, units)}."
+    if same_weeks is not None:
+        parts = []
+        if same_weeks["bodyweight_change_kg"] is not None:
+            parts.append(f"body weight {_signed(same_weeks['bodyweight_change_kg'], 'bodyweight_derived', units)}")
+        if same_weeks["kcal_average"] is not None:
+            logged = same_weeks["kcal_days_logged"]
+            parts.append(f"{formatting.show(same_weeks['kcal_average'], 'kcal')} a day on "
+                         f"{formatting.show(logged, 'count')} day{'' if logged == 1 else 's'} logged")
+        if parts:
+            text += f" In the same 12 weeks: {', '.join(parts)}."
+    return text
+
+
+def _best_on(name: str, history: dict, today: date, measure: str | None) -> str:
+    """', best on Wed 16 Sep' for the every-lift line, from the moved entry of the measure the line gives (its
+    estimated max or its most reps); '' with no such measure or entry."""
+    entry = next((m for m in _moved(name, history, today, exact=True) if m["measure"] == measure), None)
+    return f", best on {formatting.day(entry['best']['date'], today)}" if entry else ""
 
 
 def _sessions(n: int) -> str:
@@ -102,11 +222,24 @@ def _sessions(n: int) -> str:
 _slope_per_week = metrics.slope_per_week
 
 
-def _lift_words(name: str, history: dict, today: date, units, whole: bool, records: dict | None = None) -> str:
-    """One lift's sentences for the summary. whole: the one-lift view, with the best set and the trend; else its
-    first sentence and its sessions, on one line. records: lifts.records. A lift of another kind than standard says
-    its record: "Plank: longest hold 90 s. Best set 90 s at 10 kg on Sun 15 Nov. 3 sessions.", or on one line
-    "Plank: longest hold 90 s, 3 sessions."."""
+def _lift_words(name: str, history: dict, today: date, units, whole: bool, records: dict | None = None,
+                same_weeks: dict | None = None) -> str:
+    """One lift's sentences for the summary. whole: the one-lift view, with the best set and the trend, then how it
+    has moved and the same 12 weeks (_moved_words; same_weeks unrounded); else its first sentence, its sessions and,
+    when that sentence gives an estimated max or most reps, the day of that measure's best, on one line: "Back Squat:
+    estimated max now 101.2 kg, 30 sessions, best on Mon 7 Sep.". records: lifts.records. A lift of another kind than
+    standard says its record: "Plank: longest hold 90 s. Best set 90 s at 10 kg on Sun 15 Nov. 3 sessions.", or on
+    one line "Plank: longest hold 90 s, 3 sessions.", with no day of a best: its record can be a weighted set's."""
+    text, measure = _today_words(name, history, today, units, whole, records)
+    if whole:
+        return text + _moved_words(name, history, today, units, same_weeks)
+    return text[:-1] + _best_on(name, history, today, measure) + "."
+
+
+def _today_words(name: str, history: dict, today: date, units, whole: bool,
+                 records: dict | None) -> tuple[str, str | None]:
+    """_lift_words' sentences before moved's, each ending with a full stop, and the moved measure of the figure the
+    first gives: estimated_max_kg, reps, or None for a record or no figure."""
     pts = history["points"].get(name, [])
     sessions = _sessions(history["logged"].get(name, 0))
     rec = (records or {}).get(name)
@@ -114,18 +247,18 @@ def _lift_words(name: str, history: dict, today: date, units, whole: bool, recor
         figure = lifts.record_figure(rec["kind"], (rec["weight_kg"], rec["reps"], rec["time_s"], rec["distance_m"]),
                                      units)
         if not whole:
-            return f"{name}: {figure}, {sessions}."
+            return f"{name}: {figure}, {sessions}.", None
         return (f"{name}: {figure}. Best set {lifts.record_words(name, rec, units)} on "
-                f"{formatting.day(rec['date'], today)}. {sessions}.")
+                f"{formatting.day(rec['date'], today)}. {sessions}."), None
     now = metrics.recent_best(pts, today)
     if now is None:
         most = history["reps_only"].get(name)
         if most is not None:
-            return f"{name}: most reps {formatting.show(most['reps'], 'reps')}, {sessions}."
-        return f"{name}: {sessions}."
+            return f"{name}: most reps {formatting.show(most['reps'], 'reps')}, {sessions}.", "reps"
+        return f"{name}: {sessions}.", None
     first = f"{name}: estimated max now {formatting.show(now, 'estimated_max', units=units)}"
     if not whole:
-        return f"{first}, {sessions}."
+        return f"{first}, {sessions}.", "estimated_max_kg"
     text = first + "."
     best = history["best_set"].get(name)
     if best is not None:
@@ -139,7 +272,7 @@ def _lift_words(name: str, history: dict, today: date, units, whole: bool, recor
             per_week = _slope_per_week(pts, today)
         text += (f" Trend {formatting.show(per_week, 'weight_rate', units=units)} "
                  f"{formatting.unit_word('weight', units)} a week over {metrics.PROJECTION_DAYS // 7} weeks.")
-    return text
+    return text, "estimated_max_kg"
 
 
 def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = False, for_page: bool = False) -> dict:
@@ -157,9 +290,14 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
 
     With exercise: {today, lift {exercise, sessions, last_trained, estimated_max_over_time [{date,
     estimated_max_kg}], current_estimated_max_kg, best_set, bests [{date, kind, value, previous, text}], trend
-    {slope_per_week, points_used} | None, goal, goals}, how, links[, note]}.
+    {slope_per_week, points_used} | None, goal, goals, moved, same_weeks}, how, links[, note]}.
     Without: {today, lifts [{exercise, sessions, last_trained, current_estimated_max_kg,
-    best_estimated_max_kg, slope_per_week, goal_status}], goals, how, links[, note]}.
+    best_estimated_max_kg, slope_per_week, goal_status, moved}], goals, how, links[, note]}.
+    moved (contract plateau-read.md): [{measure, best {date, value, sessions_since, days_since}, now,
+    twelve_weeks_ago, change_12_weeks, change_12_weeks_pct, a_year_ago, change_1_year, change_1_year_pct,
+    sessions_last_12_weeks, sessions_12_weeks_before}], one entry per measure with a point (_moved). same_weeks, the
+    one lift only: {days, bodyweight_change_kg, kcal_average, kcal_days_logged} (_same_weeks), null unless a moved
+    entry has a change_12_weeks.
     A cardio activity: {today, cardio {exercise, sessions [{id, date, minutes, distance_km, pace, estimate,
     machine_kcal}] (newest first, in the one order), week {minutes, target_minutes}}, how, links[, note]}.
     week counts all cardio in the 7 days ending today, as the weekly cardio target does.
@@ -198,8 +336,16 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
         if only is not None:
             one = _one(only, history, numbers, today, exact, units)
             note = None if one["sessions"] else f"No sets of {only} logged yet."
+            # same_weeks only beside a 12-week change, the window it shares: with no moved entry, or none with a
+            # change_12_weeks (a carry, a lift first logged under 12 weeks ago), it is null and has no sentence.
+            changed = any(m["change_12_weeks"] is not None for m in one["moved"])
+            raw = _same_weeks(s, user.id, today) if changed else None  # the summary's figures
+            one["same_weeks"] = None if raw is None else raw if exact else {
+                **raw, "bodyweight_change_kg": None if raw["bodyweight_change_kg"] is None
+                else formatting.rounded(raw["bodyweight_change_kg"], "bodyweight_derived")}
             out = {"today": today.isoformat(), "lift": one, "how": HOW,
-                   "summary": note or _lift_words(only, history, today, units, whole=True, records=records),
+                   "summary": note or _lift_words(only, history, today, units, whole=True, records=records,
+                                                  same_weeks=raw),
                    "links": {"progress_lift": links.page("progress_lift", lift=only)}}
             return _with_note(_for_page(out, history, records, units) if for_page else out, note)
 
@@ -212,7 +358,7 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
                          "current_estimated_max_kg": one["current_estimated_max_kg"],
                          "best_estimated_max_kg": (one["best_set"] or {}).get("estimated_max_kg"),
                          "slope_per_week": one["trend"]["slope_per_week"] if one["trend"] else None,
-                         "goal_status": one["goal"]["status"] if one["goal"] else None})
+                         "goal_status": one["goal"]["status"] if one["goal"] else None, "moved": one["moved"]})
         note = None if rows else "No lift sessions logged yet."
         out = {"today": today.isoformat(), "lifts": rows, "goals": numbers, "how": HOW,
                "summary": note or "\n".join(_lift_words(r["exercise"], history, today, units, whole=False,

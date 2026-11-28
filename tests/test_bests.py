@@ -332,11 +332,14 @@ def test_get_progress_says_each_record_in_its_summary_and_the_page_read_carries_
     every = services.get_progress(uid)
     assert every["summary"].splitlines() == [
         "Assisted Pull-Up: least help 20 kg, 4 sessions.", "Band Pull-Apart: most reps 20, 3 sessions.",
-        "Farmer's Carry: heaviest load 40 kg over 20 m, 4 sessions.", "Plank: longest hold 90 s, 4 sessions."]
+        "Farmer's Carry: heaviest load 40 kg over 20 m, 4 sessions.",
+        "Plank: longest hold 90 s, 4 sessions."]  # plateau-read.md: a record line names no day of moved's best
     assert "records" not in every and "records" not in services.get_progress(uid, "Plank")  # no MCP result changes
     plank = services.get_progress(uid, "Plank")
+    # plateau-read.md: then moved's sentence; its hold at 0 kg, so the two at 10 kg are not sessions since.
     assert plank["summary"] == f"Plank: longest hold 90 s. Best set 90 s on {formatting.day(day(2), TODAY)}. " \
-                               "4 sessions."
+                               "4 sessions. Longest hold with no added weight: 90 s on " \
+                               f"{formatting.day(day(2), TODAY)}, 0 sessions since."
     carry = services.get_progress(uid, "Farmer's Carry")["summary"]
     assert carry == f"Farmer's Carry: heaviest load 40 kg over 20 m. Best set 20 m at 40 kg each in 20 s on " \
                     f"{formatting.day(day(4), TODAY)}. 4 sessions."

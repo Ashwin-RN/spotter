@@ -2927,7 +2927,57 @@ async def progress_lift_page(request: Request) -> Response:
                 record=record, record_tile=record_tile(lift["exercise"], record, units) if record else None,
                 best_words=(result.get("best_words") or {}).get(lift["exercise"]),
                 record_words=record_words, best_widened=lambda best: best_widened(best, units),
-                best_labels=lifts.BEST_LABELS, best_quantities=lifts.BEST_QUANTITIES)
+                best_labels=lifts.BEST_LABELS, best_quantities=lifts.BEST_QUANTITIES, moved_blocks=MOVED_BLOCKS,
+                moved_best_words=MOVED_BEST_WORDS,
+                moved_value=lambda value, measure, word=True: moved_value(value, measure, units, word=word),
+                moved_change=lambda change, pct, measure: moved_change(change, pct, measure, units),
+                signed_change=lambda value, quantity: signed_change(value, quantity, units))
+
+
+# The How it has moved card on a lift's page (contract plateau-read.md, P2), by moved's measure: its heading and the
+# line under it. Each heading names its measure apart from the record tile beside it: the reps and the hold count
+# only sets with no added weight, while a tile's record can be a weighted set. Words only: every figure is
+# get_progress' own, through moved_value and moved_change.
+MOVED_BLOCKS = {
+    "estimated_max_kg": ("Estimated max", "From sets of 1 to 10 reps with added weight. Now, 12 weeks ago and a "
+                                          "year ago are each the best of 28 days."),
+    "reps": ("Most reps with no added weight", "From sets with no added weight. Now, 12 weeks ago and a year ago "
+                                               "are each the most of 28 days."),
+    "time_s": ("Longest hold with no added weight", "From holds with no added weight. Now, 12 weeks ago and a year "
+                                                    "ago are each the longest of 28 days."),
+}
+# moved's measure -> the quantity its figures are shown at, and the words before its best, progress.MEASURES' own:
+# "Best estimated max", "Most reps", "Longest hold".
+MOVED_QUANTITIES = {measure: quantity for measure, _, quantity, _ in progress_data.MEASURES}
+MOVED_BEST_WORDS = {measure: words for measure, _, _, words in progress_data.MEASURES}
+
+
+def moved_value(value, measure: str, units=None, *, word: bool = True) -> str:
+    """One of moved's figures for a lift's page, in the person's units, a no-break space before its unit: '116.7 kg',
+    '6 reps', '90 s'. reps take their word, as the summary's do, except after "Most reps" (word=False): "Most reps
+    6"."""
+    quantity = MOVED_QUANTITIES[measure]
+    text = formatting.show(value, quantity, page=True, units=units)
+    if quantity == "reps" and word:
+        text += NBSP + ("rep" if text == "1" else "reps")
+    return text
+
+
+def signed_change(value, quantity: str, units=None) -> str:
+    """A change for a page with its sign, as the summary says it: '+2.5 kg', '-1.1 kg', '+2%', and '0 kg' with no
+    sign when it shows as 0 (formatting.is_zero, in the shown unit)."""
+    text = formatting.show(value, quantity, page=True, units=units)
+    return text if value < 0 or formatting.is_zero(value, quantity, units=units) else "+" + text
+
+
+def moved_change(change, pct, measure: str, units=None) -> str:
+    """A moved change and its percent for a lift's page: '+2.5 kg (+2%)', '+2 reps (+40%)', '-30 s'. The percent
+    is shown whole; with none, the change alone."""
+    quantity = MOVED_QUANTITIES[measure]
+    text = signed_change(change, quantity, units)
+    if quantity == "reps":
+        text += NBSP + ("rep" if formatting.show(abs(change), "reps") == "1" else "reps")
+    return text + (f" ({signed_change(pct, 'percent')})" if pct is not None else "")
 
 
 def record_words(lift: str, record: dict, units=None) -> str:

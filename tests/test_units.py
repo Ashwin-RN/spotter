@@ -201,7 +201,8 @@ def test_225_lb_is_kept_as_102_06_kg_and_reads_225_lb_in_the_summary_the_add_the
     progress = services.get_progress(lb.id, "Bench Press")
     assert progress["summary"].startswith(f"Bench Press: estimated max now 262.5 lb. Best set 225 lb {TIMES} 5 on "
                                           f"{said_day(lb)}. 2 sessions.")
-    assert services.get_progress(lb.id)["summary"] == "Bench Press: estimated max now 262.5 lb, 2 sessions."
+    assert services.get_progress(lb.id)["summary"] == (f"Bench Press: estimated max now 262.5 lb, 2 sessions, best on "
+                                                       f"{said_day(lb)}.")  # plateau-read.md: best on
 
 
 def test_46_25_and_47_5_read_as_said_and_a_kg_said_20_kg_reads_44_1_lb(lb):
@@ -607,7 +608,7 @@ def test_a_lift_s_lb_trend_is_converted_from_the_unrounded_slope_and_the_kg_tren
 def test_a_lift_never_done_above_0_reads_its_most_reps_and_nothing_logged_reads_the_note(lb):
     assert services.get_progress(lb.id)["summary"] == "No lift sessions logged yet."
     services.log_lifts(lb.id, {"sets": [{"exercise": "Pull-up", "weight_kg": 0, "reps": 12}]}, "claude")
-    assert services.get_progress(lb.id)["summary"] == "Pull-Up: most reps 12, 1 session."
+    assert services.get_progress(lb.id)["summary"] == f"Pull-Up: most reps 12, 1 session, best on {said_day(lb)}."
 
 
 # ---------------------------------------------------------------- routines (R10)

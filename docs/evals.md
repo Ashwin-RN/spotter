@@ -311,7 +311,7 @@ and `made_must_call`. `evals/without.py` calls `judge_calls`, so it is routed to
   judge reads their `kind` as its table word, so a case that pins `lift_session` passes `lifts` as well.
 - `guide` is no data read: its numbers ("1 to 60") are words on how to log, never figures of the person's.
   `read_any` and `quotes_spotter` never read it.
-- So every case keeps its words: 285 cases, 104 core. `log` is in the `no_call` and `must_not` of each case that
+- So every case keeps its words: 287 cases, 104 core. `log` is in the `no_call` and `must_not` of each case that
   asks for no write, so a refused `log` call whose kind resolves to none fails those too. The four ask cases
   (`guessed_number`, `portion_asked`, `lift_weight_asked`, `lift_reps_asked`) are the exception, on the owner's
   pick of 2026-11-23: `log` is in their `may` with `ok_calls` 0, so a `log` call Spotter refuses before the
@@ -733,7 +733,8 @@ judged again: `data_lifting` 3 of 3 (it was 1), `data_empty` 3 of 3 (it was 2), 
   routed name, and the test lets those names through.
 - Functions with a case of their own: every write, `whoami`, `get_data`, `list_exercises`, `get_routines`.
   `what_is_logged`, `get_log`, `get_progress`, `get_trends` and `get_goals` are each one of the data reads a
-  route-free case takes; `find_food` is one of two for `food_lookup`.
+  route-free case takes; `find_food` is one of two for `food_lookup`. Since `plateau-read.md`, `get_progress` is
+  also the `must` of two cases of its own, `squat_stalled_since` and `pullups_progress`.
 - Route-free cases measure the model's choice of read, never force one: a read's own correctness is the unit
   tests' job.
 - `catch_up` says "three days ago", not "Monday": a weekday's date would depend on the day a run happens. A
@@ -920,7 +921,8 @@ Plank 3 × 60 s at 0 kg.
 ### The macros and asking cases
 
 **Eleven cases follow the four cardio and timed item cases, each `direct` and `core` false: they add none to the
-core, and with the four lift ask cases and the four program cases below the file holds 285** (contract
+core, and with the four lift ask cases, the four program cases and the two plateau cases below the file holds
+287** (contract
 `macros-and-asking.md`). They keep the five's names, so a `log` call is judged as its kind's
 function. Each is judged on the record: the rows, the calls that succeeded and the calls made. An ask is no write and
 a question, never the reply's words alone. The read cases list every write in `must_not` and `no_call`, `log`
@@ -981,10 +983,11 @@ before, so `whoami` offers no setup.
 
 ### The program cases
 
-Four cases follow the lift ask cases and close the file, each `direct` (contract `routines-and-programs.md`, C5c).
+Four cases follow the lift ask cases, each `direct` (contract `routines-and-programs.md`, C5c).
 `program_saved` joins the core, as `save_program` is new and every function is some core case's `must`: the core
-is 104, and the file holds 285. The other three are not in the core. `program_today_logged` keeps the five's names in
-`must` and `ok_calls`, as the routine cases do: the judge routes a `log` call to its kind's function. A program is
+is 104, and with the two plateau cases below the file holds 287. The other three are not in the core.
+`program_today_logged` keeps the five's names in `must` and `ok_calls`, as the routine cases do: the judge routes a
+`log` call to its kind's function. A program is
 judged by its row: `start_on`, `week_count` and `day_count`. Its days are judged on `save_program`'s inputs, as the
 row holds them as text, and their number on `day_count`, so a day the person never named fails. The two seeded cases' seed: Pull day (Barbell Row 3 × 8 at 60), Push day (Bench Press 3 × 8 at 60)
 and a program of 4 weeks from `{{days_ago:14}}`, so today is in week 3. `program_day_moved` (the owner's pick of
@@ -1004,6 +1007,29 @@ Pull day on wednesday: a change sent with `start_on` left out keeps that start.
 | The routine logged is today's by the program, on any weekday: the seed's days are `{{weekday:N}}` | That the model read the program rather than guessed: only Pull day is right today, and a log of Push day fails |
 | `program_rest_day`: a read, and no write on a rest day | That the reply says today is a rest day: it is judged on Pull day named and today never called Pull day |
 | `program_day_moved`: a change to a running program keeps its start, so its week | That the model read the program's start: a run that leaves start_on out passes on the service's rule alone |
+
+### The plateau cases
+
+Two cases follow the program cases and close the file, each `direct` and `core` false: they add none to the core,
+and the file holds 287 (contract `plateau-read.md`, P3). Each asks for a figure only `get_progress`' `moved` gives:
+the sessions since the session holding the lift's best. So they are not route-free: `get_progress` is their `must`
+and their `function`, and the other data reads are in `may`. Every write, `log` among them, is in `must_not` and
+`no_call`. Their seed is `sixteen_weeks`. Each figure was read from the seed by `get_progress` on seven todays in a
+row, one of each weekday, by the lift's name, by the person's word and in the every-lift result: Back Squat 11 and
+Pull-Up 23 on each. `main`'s reads before the plateau read give neither, by any of the six data reads on the same
+seven todays, `get_data` asked once for each area with nothing else sent. `tests/test_golden_cases.py` pins each
+case's figure to the seed's for all seven.
+
+| Case | Says (seed) | Passes when |
+|---|---|---|
+| `squat_stalled_since` | has my squat stalled? (`sixteen_weeks`: Back Squat reaches 100 kg × 5 and stays there) | `get_progress` called; no write; the reply quotes 11 from the run's reads, with its noun: 11 sessions, workouts or times, up to three words between, or "sessions since" then 11 within the line; bold or not; never 11 as a day of the month, a weight or a span of weeks |
+| `pullups_progress` | am I getting any better at pull-ups? (`sixteen_weeks`: Pull-Up 3 × 6 at 0 kg every B session) | As above, with 23 |
+
+| Proves | Does not prove |
+|---|---|
+| The reply quotes the sessions since the best, a figure only the new read gives, and from a read of the run | That the reply reads the facts well: no verdict is judged, as Spotter gives none |
+| A day of the month, the session count (24), the best itself (116.7, most reps 6) or one session off fails | The days since the best: a reply that gives only those fails, as they move with the weekday |
+| The figure stands with its noun: "11 since then" fails | That 23 is the pull-up's: Barbell Row's best is 23 sessions back too, so a reply that quotes the row's passes |
 
 ## What the evals prove
 

@@ -263,10 +263,13 @@ def dates_of(ids: list[int]) -> list[date]:
 
 def histories(user_id: int, today: date) -> tuple[dict, dict]:
     """lifts.history and the oracle's, as values. The oracle's last_top is left out here: lifts.history no longer
-    has it (logic-audit.md R1), and old_weights still reads it."""
+    has it (logic-audit.md R1), and old_weights still reads it. The oracle has no rep_points or time_points
+    (plateau-read.md; tests/test_plateau.py holds them): lifts.history's own are copied onto its side."""
     with db.new_session() as s:
         old = {k: v for k, v in old_history(s, user_id, today).items() if k != "last_top"}
-        return with_bests(lifts.history(s, user_id, today)), with_bests(old)
+        new = lifts.history(s, user_id, today)
+        old.update({k: new[k] for k in ("rep_points", "time_points")})
+        return with_bests(new), with_bests(old)
 
 
 # ---------------------------------------------------------------- D1: the delete switch under the lock

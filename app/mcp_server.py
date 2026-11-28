@@ -1088,7 +1088,9 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         title="Get progress",
         description=(
             "With an exercise: that lift over time, with its estimated max per session, best set, new bests, "
-            "trend and open goals. Without: one line per lift logged, and every open goal. Quote these numbers."
+            "trend and open goals. Without: one line per lift logged, and every open goal. Each lift also says how "
+            "it has moved since the session that first reached its best, and over 12 weeks and a year. Quote these "
+            "numbers."
         ),
         annotations=READ_ONLY,
     )

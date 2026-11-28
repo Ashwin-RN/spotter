@@ -409,6 +409,11 @@ def history(s: Session, user_id: int, today: date, last_day: date | None = None)
                gives its best set.
     bests:     {lift: [{date, exercise, kind, value, previous, session_id}]}  kind estimated_max or weight; on a
                lift of another kind, its own (metrics.other_bests), against every earlier set of it
+    rep_points:  {lift: [(date, most reps)]}  a standard lift whose list row's load_type is bodyweight: the most reps
+               in one set at 0 kg, one point per session with such a set (contract plateau-read.md). A retired lift,
+               not on the list, has none
+    time_points: {lift: [(date, longest time_s)]}  a hold (best_kind hold): the longest time of one set at 0 kg, one
+               point per session with such a set
     """
     query = select(LiftSession).where(LiftSession.user_id == user_id, LiftSession.deleted_at.is_(None))
     if last_day is not None and last_day < today:
@@ -425,6 +430,8 @@ def history(s: Session, user_id: int, today: date, last_day: date | None = None)
     weighted: set[str] = set()        # lifts with a set above 0 kg
     kinds: dict[str, str] = {}        # per lift, its bests' kind (best_kind)
     earlier: dict[str, list[tuple]] = {}  # per lift of another kind than standard: every earlier set, in full
+    rep_points: dict[str, list[tuple[date, int]]] = {}   # a bodyweight lift's most reps at 0 kg, a session
+    time_points: dict[str, list[tuple[date, int]]] = {}  # a hold's longest time at 0 kg, a session
     for t in sessions:
         by_lift: dict[str, list[tuple[float, int]]] = {}
         in_full: dict[str, list[tuple]] = {}
@@ -447,6 +454,16 @@ def history(s: Session, user_id: int, today: date, last_day: date | None = None)
             best, heaviest = metrics.session_best(lift_sets), metrics.max_weight(lift_sets)
             if best is not None:
                 points.setdefault(lift, []).append((t.date, best))
+            kind = kinds.setdefault(lift, best_kind(lift))
+            row = LISTED.get(lift)
+            if kind == "standard" and row is not None and row.load_type == "bodyweight":
+                most = _most_at_zero(in_full[lift], 1)
+                if most is not None:
+                    rep_points.setdefault(lift, []).append((t.date, most))
+            elif kind == "hold":
+                longest = _most_at_zero(in_full[lift], 2)
+                if longest is not None:
+                    time_points.setdefault(lift, []).append((t.date, longest))
             if lift in so_far:  # a lift's first session has no baseline, so it sets no best (metrics.prs)
                 was_best, was_heaviest = so_far[lift]
                 for hit in metrics.new_bests(was_best, was_heaviest, best, heaviest):
@@ -455,7 +472,6 @@ def history(s: Session, user_id: int, today: date, last_day: date | None = None)
             else:
                 was_best = was_heaviest = None
             so_far[lift] = (_higher(was_best, best), _higher(was_heaviest, heaviest))
-            kind = kinds.setdefault(lift, best_kind(lift))
             if kind != "standard":  # its own bests, against every earlier set of it (exercise-list.md, "Bests")
                 held = earlier.setdefault(lift, [])
                 for hit in metrics.prs(held, in_full[lift], kind):
@@ -468,7 +484,14 @@ def history(s: Session, user_id: int, today: date, last_day: date | None = None)
     # A lift of another kind than standard has its own record (records), never "needs added weight".
     reps_only = {lift: most for lift, most in most_reps.items() if lift not in weighted and kinds[lift] == "standard"}
     return {"sessions": sessions, "points": points, "logged": logged, "last": last,
-            "best_set": best_set, "reps_only": reps_only, "bests": bests}
+            "best_set": best_set, "reps_only": reps_only, "bests": bests,
+            "rep_points": rep_points, "time_points": time_points}
+
+
+def _most_at_zero(sets: list[tuple], figure: int) -> int | None:
+    """The highest of one figure (1 reps, 2 time_s) among sets of (weight, reps, time_s, distance_m) at 0 kg."""
+    held = [x[figure] for x in sets if x[0] == 0 and x[figure] is not None]
+    return max(held) if held else None
 
 
 def last_logged(s: Session, user_id: int, names: list[str]) -> dict[str, date]:

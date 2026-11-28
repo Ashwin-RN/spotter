@@ -3564,5 +3564,45 @@
     "seed": [{"as": "push", "service": "save_routine", "data": {"name": "Push day", "lifts": [{"exercise": "Bench Press", "sets": 3, "reps": 8, "weight_kg": 60}]}}, {"as": "pull", "service": "save_routine", "data": {"name": "Pull day", "lifts": [{"exercise": "Barbell Row", "sets": 3, "reps": 8, "weight_kg": 60}]}}, {"as": "program", "service": "save_program", "data": {"name": "Four weeks", "start_on": "{{days_ago:14}}", "blocks": [{"weeks": 4, "days": [{"weekday": "monday", "routine": "Push day"}, {"weekday": "wednesday", "routine": "Pull day"}]}]}}],
     "expect": {"function": "save_program", "ok_calls": {"save_program": 1}, "inputs_include": {"blocks": [{"weeks": 4, "days": [{"weekday": "monday", "routine": "Push day"}, {"weekday": "friday", "routine": "Pull day"}]}]}, "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine"]},
     "db": [{"table": "program", "count": 1, "all": {"start_on": "{{days_ago:14}}", "week_count": 4, "day_count": 2}}, {"table": "routine", "count": 2}, {"table": "lift_session", "count": 0}]
+  },
+  {
+    "id": "squat_stalled_since",
+    "kind": "direct",
+    "core": false,
+    "say": "has my squat stalled?",
+    "calls": {"must": ["get_progress"],
+              "may": ["whoami", "list_exercises", "what_is_logged", "get_data", "get_log", "get_trends", "get_goals"],
+              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
+                           "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
+                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+    "seed": [{"service": "sixteen_weeks"}],
+    "expect": {
+      "function": "get_progress",
+      "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
+                  "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
+                  "import_entries", "send_feedback", "save_routine", "save_program"],
+      "quotes_one_of": ["11"],
+      "reply_has_pattern": ["(?:\\*\\*|__)?(?<![\\d.,])11(?!\\d|[.,]\\d)(?!\\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b)(?!\\s*(?:kg|kilos?|lbs?|pounds?)\\b|\\s*%)(?:\\*\\*|__)?\\s+(?:[a-z][\\w'-]*\\s+){0,3}?(?:sessions?|workouts?|times)\\b|\\bsessions?\\s+since\\b(?:[^.!?\\n]|(?<=\\d)\\.(?=\\d)){0,60}?(?:\\*\\*|__)?(?<![\\d.,])11(?!\\d|[.,]\\d)(?!\\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b)(?!\\s*(?:kg|kilos?|lbs?|pounds?)\\b|\\s*%)(?!\\s*(?:weeks?|days?|months?)\\b)"]
+    }
+  },
+  {
+    "id": "pullups_progress",
+    "kind": "direct",
+    "core": false,
+    "say": "am I getting any better at pull-ups?",
+    "calls": {"must": ["get_progress"],
+              "may": ["whoami", "list_exercises", "what_is_logged", "get_data", "get_log", "get_trends", "get_goals"],
+              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
+                           "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
+                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+    "seed": [{"service": "sixteen_weeks"}],
+    "expect": {
+      "function": "get_progress",
+      "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
+                  "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
+                  "import_entries", "send_feedback", "save_routine", "save_program"],
+      "quotes_one_of": ["23"],
+      "reply_has_pattern": ["(?:\\*\\*|__)?(?<![\\d.,])23(?!\\d|[.,]\\d)(?!\\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b)(?!\\s*(?:kg|kilos?|lbs?|pounds?)\\b|\\s*%)(?:\\*\\*|__)?\\s+(?:[a-z][\\w'-]*\\s+){0,3}?(?:sessions?|workouts?|times)\\b|\\bsessions?\\s+since\\b(?:[^.!?\\n]|(?<=\\d)\\.(?=\\d)){0,60}?(?:\\*\\*|__)?(?<![\\d.,])23(?!\\d|[.,]\\d)(?!\\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b)(?!\\s*(?:kg|kilos?|lbs?|pounds?)\\b|\\s*%)(?!\\s*(?:weeks?|days?|months?)\\b)"]
+    }
   }
 ]

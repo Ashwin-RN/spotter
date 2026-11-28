@@ -7069,9 +7069,12 @@ def lift_lines(page: str, title: str) -> list[tuple[str, list[str]]]:
     return [(li.text(), [a.attrs["href"] for a in li.find_all("a")]) for li in lift_card(page, title).find_all("li")]
 
 
-# A lift's page in main, top to bottom (contract lines 1559 to 1568).
-LIFT_PAGE = [("div", "page-head"), ("div", "tiles"), ("section", "card", "chart-card"),
+# A lift's page in main, top to bottom (contract lines 1559 to 1568), with How it has moved after the tiles
+# (plateau-read.md, P2). A lift with no moved entry draws no such card (LIFT_PAGE_UNMOVED).
+MOVED_CARD = ("section", "card", "moved-card")
+LIFT_PAGE = [("div", "page-head"), ("div", "tiles"), MOVED_CARD, ("section", "card", "chart-card"),
              ("section", "card", "bests-card"), ("section", "card")]
+LIFT_PAGE_UNMOVED = [c for c in LIFT_PAGE if c != MOVED_CARD]
 LIFT_EMPTY = "No sets of Back Squat logged yet. Tell your assistant what you lifted and it shows here."
 NO_BESTS = "No new bests beyond the first session yet."
 NO_SESSIONS = "No session has an estimated max yet."
@@ -7094,15 +7097,15 @@ def test_the_lift_page_on_the_fixed_day(client, progress_fixed):
         ("div", ["tile", "tile-best"], "Best set:", "92.5", "kg × 5, best set", "Fri 6 Nov"),
         ("div", ["tile", "tile-sessions"], "Sessions:", "6", "sessions", "last trained Fri 6 Nov")]
     assert not main.elements()[1].find_all("a") and not main.elements()[1].find_all("button")
-    chart = main.elements()[2]
+    chart = main.elements()[3]
     assert chart.attrs == {"class": "card chart-card", "aria-labelledby": "max-title"}
     assert [shape(e) for e in chart.elements()] == [("h2", "card-label", "tile-max"), ("p", "card-sub"),
                                                     ("p", "figure"), ("svg", "chart")]
     assert chart.elements()[0].attrs["id"] == "max-title" and chart.elements()[0].text() == "Estimated max"
     assert chart.elements()[1].text() == "Worked out from your sets, not a tested max"  # the sub, as ruled
     assert chart.elements()[2].text() == f"107.9{NB}kg" and chart.elements()[3].attrs["id"] == "progress-chart"
-    assert main.elements()[3].attrs == {"class": "card bests-card", "aria-labelledby": "bests-title"}
-    assert main.elements()[4].attrs == {"class": "card", "aria-labelledby": "sessions-title"}
+    assert main.elements()[4].attrs == {"class": "card bests-card", "aria-labelledby": "bests-title"}
+    assert main.elements()[5].attrs == {"class": "card", "aria-labelledby": "sessions-title"}
     bests, sessions = lift_lines(page, "Bests"), lift_lines(page, "Sessions")
     # The Bests list is ul.bests, each line one span holding its words and link (a flex row keeps them as one);
     # the Sessions list is ul.entries of li.entry-line.
@@ -7217,7 +7220,8 @@ def test_the_lift_page_in_each_state(client, pinned, state, slug, tiles, chart, 
     lift_page_state(state)
     page = client.get(f"/progress/{slug}").text
     main = lift_main(page)
-    assert [card_shape(c) for c in main.elements()] == LIFT_PAGE
+    assert [card_shape(c) for c in main.elements()] == (LIFT_PAGE_UNMOVED if state == "no set of 1 to 10 reps"
+                                                        else LIFT_PAGE)  # 15 reps of a bench: no measure to move
     assert [t[1] for t in lift_tiles(page)] == [t[0] for t in tiles] and all(t[0] == "div" for t in lift_tiles(page))
     assert [t[3:] for t in lift_tiles(page)] == [t[1:] for t in tiles]
     card = lift_card(page, "Estimated max")

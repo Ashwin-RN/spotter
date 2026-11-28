@@ -1641,9 +1641,12 @@ def test_progress_in_the_states_the_sweeps_never_reach_keeps_every_rule_it_holds
 # ---------------------------------------------------------------- a lift's page (pass B10)
 
 # The cards in a lift page's main, in markup order: (classes less is-empty, the id its aria-labelledby names, its
-# h2's words). With nothing logged, one card with no title.
-LIFT_CARDS = [(["card", "chart-card"], "max-title", "Estimated max"), (["card", "bests-card"], "bests-title", "Bests"),
+# h2's words). How it has moved first (plateau-read.md, P2), but on a lift with no moved entry (LIFT_CARDS_UNMOVED).
+# With nothing logged, one card with no title.
+LIFT_CARDS = [(["card", "moved-card"], "moved-title", "How it has moved"),
+              (["card", "chart-card"], "max-title", "Estimated max"), (["card", "bests-card"], "bests-title", "Bests"),
               (["card"], "sessions-title", "Sessions")]
+LIFT_CARDS_UNMOVED = LIFT_CARDS[1:]
 LIFT_NOTHING = [(["card"], None, None)]
 
 
@@ -1670,8 +1673,8 @@ def test_each_lift_page_keeps_the_card_rule_and_every_built_rule(client, account
         s = Seen(address, r.text, True, today=today)
         findings += [f"{address}: {f}" for f in titled_card_findings(s)] + built_findings(s, uid)
         cards = lift_cards(s)
-        assert cards in (LIFT_CARDS, LIFT_NOTHING), (address, cards)
-        kinds.add(cards == LIFT_CARDS)
+        assert cards in (LIFT_CARDS, LIFT_CARDS_UNMOVED, LIFT_NOTHING), (address, cards)
+        kinds.add(cards != LIFT_NOTHING)
     assert kinds == ({False} if account in ("empty", "macros") else {True})  # neither logs a lift
     assert not findings, "\n".join(findings)
 
@@ -1697,7 +1700,8 @@ def test_the_lift_page_in_the_states_the_sweeps_never_reach_keeps_every_rule(cli
     findings += page_findings(address, r.text, entered_text(user.id), user.id)
     findings += step_4_findings(address, r.text, names_of(user.id), entered_notes(user.id))
     assert not findings, "\n".join(findings)
-    assert lift_cards(s) == (LIFT_NOTHING if state == "nothing logged" else LIFT_CARDS)
+    assert lift_cards(s) == (LIFT_NOTHING if state == "nothing logged" else LIFT_CARDS_UNMOVED
+                             if state == "no set of 1 to 10 reps" else LIFT_CARDS)
 
 
 # ---------------------------------------------------------------- Goals (passes B12, B13 and B14)

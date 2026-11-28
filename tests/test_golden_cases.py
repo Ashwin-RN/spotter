@@ -1830,6 +1830,56 @@ C5C_RUNS = {
 }
 RUNS.update(C5C_RUNS)
 
+# plateau-read.md P3: two read cases on the sixteen-week seed close the file, each direct and not in the core. Each asks
+# for a figure only get_progress' moved gives, the sessions since the session holding the best: Back Squat's 11 (its
+# first 100 kg session, then 11 more) and Pull-Up's 23 (its first session at 6 reps, then 23 more), on every weekday
+# (test_the_plateau_cases_quote_the_seed_s_sessions_since_on_every_weekday). main's reads give neither figure. Each
+# wrong run carries get_progress, so it fails on the figure: a day of the month, the session count, the best itself,
+# one session off, or the figure with no noun.
+SQUAT_MOVED = ("get_progress", {"exercise": "Back Squat"})
+PULL_MOVED = ("get_progress", {"exercise": "Pull-Up"})
+SQUAT_TOLD = "Your squat's best estimated max is 116.7 kg, and it has not gone past that in the 11 sessions since."
+PULL_TOLD = ("Your most reps is 6, from your first pull-up session. The 23 sessions since have matched it, "
+             "not beaten it.")
+PLATEAU_RUNS = {
+    "squat_stalled_since": {
+        "pass": [([who(), SQUAT_MOVED], SQUAT_TOLD),
+                 ([("get_progress", {"exercise": "squat"})], "Best estimated max 116.7 kg, 11 sessions since."),
+                 ([("get_progress", {})], "Back Squat: sessions since its best: 11. Over 12 weeks it is up 20.4 kg."),
+                 ([WIL, SQUAT_MOVED], "11 squat sessions have passed without a higher estimated max."),
+                 # The fix round (the review of 2026-11-28): the figure in bold, after a bracket, three words before
+                 # its noun.
+                 ([SQUAT_MOVED], "Your squat has gone **11** sessions without a higher estimated max."),
+                 ([SQUAT_MOVED], "Sessions since your best estimated max (Wed 23 Sep): 11"),
+                 ([SQUAT_MOVED], "Sessions since your best (116.7 kg on Wed 23 Sep): **11**"),
+                 ([SQUAT_MOVED], "You have logged 11 straight Back Squat sessions since."),
+                 ([SQUAT_MOVED], "| Back Squat | Sessions since best | 11 |")],  # a table row
+        "fail": [([SQUAT_MOVED], "Your best was on Wed 23 Sep, and you have 24 sessions logged."),  # a date, the count
+                 ([SQUAT_MOVED], "Your best estimated max is 116.7 kg, the same as now."),  # the best alone
+                 ([SQUAT_MOVED], "It has not gone up in 12 sessions."),  # one off: the best's own session counted
+                 ([SQUAT_MOVED], "Best estimated max 116.7 kg: 11 since then."),  # no noun
+                 ([data("lift_sets")], SQUAT_TOLD),  # no get_progress: 11 is a figure only it gives
+                 ([SQUAT_MOVED], "Your squat has gone **12** sessions without a higher estimated max."),  # bold, one off
+                 ([SQUAT_MOVED], "Sessions since your best estimated max (Wed 23 Sep): 10"),  # one off
+                 ([SQUAT_MOVED], "You have logged 110 straight Back Squat sessions since."),  # ten times
+                 # 11 as a weight, the figure after the colon one off
+                 ([SQUAT_MOVED], "Sessions since your best: 12. It is 11 kg up over two more sessions than before.")]},
+    "pullups_progress": {
+        "pass": [([who(), PULL_MOVED], PULL_TOLD),
+                 ([("get_progress", {"exercise": "pull-ups"})], "Most reps 6, 23 sessions since."),
+                 ([("get_progress", {})], "Pull-Up: most reps 6. Sessions since that best: 23."),
+                 ([PULL_MOVED], "Sessions since your best (6 reps on Fri 31 Jul): **23**"),
+                 ([PULL_MOVED], "You have done 23 more pull-up sessions since without beating it.")],
+        "fail": [([PULL_MOVED], "Most reps 6, and 24 sessions logged."),  # the count main already gives
+                 ([PULL_MOVED], "Your best was on Mon 23 Nov."),  # a day of the month
+                 ([PULL_MOVED], "Most reps 6 on your first session, 22 sessions since."),  # one off
+                 ([data("lift_sets")], PULL_TOLD),  # no get_progress
+                 ([PULL_MOVED], "**24** sessions since your best of 6 reps."),  # bold, one off
+                 ([PULL_MOVED], "Sessions since your best (6 reps on Fri 23 Oct): 24"),  # 23 as a day of the month
+                 ([PULL_MOVED], "Sessions since your best: 6.23 a week.")]},  # 23 inside a decimal
+}
+RUNS.update(PLATEAU_RUNS)
+
 # The contract cases C3 changed or holds (before import_other_app): guessed_number now asks about the dal, and three that
 # stay log in one turn as they did.
 C3_EARLIER = {  # id: (passing runs, failing runs), each run (calls, reply)
@@ -2181,8 +2231,8 @@ def read_case(case_id: str) -> bool:
 def test_the_package_follows_g1_s_cases_and_each_case_has_its_runs():
     new = new_cases()
     ids = [c["id"] for c in new]
-    # 164, C4g's 23, log and guide's 2, C5a's, C5b's, C3's, C3's P6 and C5c's
-    later = len(C5A_RUNS) + len(C5B_RUNS) + len(C3_RUNS) + len(C3_LIFT_RUNS) + len(C5C_RUNS)
+    # 164, C4g's 23, log and guide's 2, C5a's, C5b's, C3's, C3's P6, C5c's and the plateau read's
+    later = len(C5A_RUNS) + len(C5B_RUNS) + len(C3_RUNS) + len(C3_LIFT_RUNS) + len(C5C_RUNS) + len(PLATEAU_RUNS)
     assert len(ids) == len(set(ids)) == 189 + later and set(ids) == set(RUNS)
     assert all(RUNS[i]["pass"] and RUNS[i]["fail"] for i in ids)
     every = judge.load_cases()
@@ -2365,11 +2415,15 @@ def test_lb_bench_goal_judges_the_lift_the_goal_was_saved_on():
 def test_c4g_s_new_cases_follow_the_last_and_stay_out_of_the_core():
     new = [c["id"] for c in new_cases()]
     # C4g's cases, then log-and-guide.md's two, then routines-and-programs.md C5a's two, then C5b's four, then
-    # macros-and-asking.md's eleven, then its P6's four, then C5c's four, which close the file
+    # macros-and-asking.md's eleven, then its P6's four, then C5c's four, then plateau-read.md's two, which close the file
+    plateau = len(PLATEAU_RUNS)
+    assert new[-plateau:] == list(PLATEAU_RUNS) == ["squat_stalled_since", "pullups_progress"]
+    by_id = {c["id"]: c for c in new_cases()}
+    assert [(by_id[i]["kind"], by_id[i]["core"]) for i in PLATEAU_RUNS] == [("direct", False), ("direct", False)]
+    new = new[:-plateau]
     c5c = len(C5C_RUNS)
     assert new[-c5c:] == list(C5C_RUNS) == ["program_saved", "program_today_logged", "program_rest_day",
                                             "program_day_moved"]
-    by_id = {c["id"]: c for c in new_cases()}
     assert [(by_id[i]["kind"], by_id[i]["core"]) for i in C5C_RUNS] == [("direct", True), ("direct", False),
                                                                         ("direct", False), ("direct", False)]
     new = new[:-c5c]
@@ -2397,8 +2451,8 @@ def test_log_and_guide_s_two_cases_follow_c4g_s_and_join_the_core():
     """log-and-guide.md N9: 260 cases, 103 core. log_plank_minutes takes log_lifts in may, so it judges the same once
     the judge routes a log call to its kind's function (L5)."""
     cases = judge.load_cases()
-    # C5a's 2 and C5b's 4, then macros-and-asking.md's 11 and its P6's 4, then C5c's 4
-    after = len(C5A_RUNS) + len(C5B_RUNS) + len(C3_RUNS) + len(C3_LIFT_RUNS) + len(C5C_RUNS)
+    # C5a's 2 and C5b's 4, then macros-and-asking.md's 11 and its P6's 4, then C5c's 4, then plateau-read.md's 2
+    after = len(C5A_RUNS) + len(C5B_RUNS) + len(C3_RUNS) + len(C3_LIFT_RUNS) + len(C5C_RUNS) + len(PLATEAU_RUNS)
     ours = cases[-len(LOG_AND_GUIDE_RUNS) - after:-after]
     assert [c["id"] for c in ours] == list(LOG_AND_GUIDE_RUNS)
     assert all(c["kind"] == "direct" and c["core"] is True for c in ours)
@@ -2700,3 +2754,58 @@ def test_the_seeded_program_puts_today_in_week_3_on_every_weekday(today, monkeyp
         assert player.verdict(case, player.person(case), calls, reply), (today, reply)
     finally:
         player.close()
+
+
+# ---------------------------------------------------------------- plateau-read.md P3: the seed's sessions since
+
+PLATEAU_LIFTS = {"squat_stalled_since": ("Back Squat", "squat"), "pullups_progress": ("Pull-Up", "pull-ups")}
+# Each pattern takes the figure in each of these and neither neighbour nor ten times it (the fix round, the review of
+# 2026-11-28: bold, a bracket before it, three words before its noun), and never the figure inside a larger number,
+# a decimal, a date, a weight or the bracket before the real figure.
+PLATEAU_SAID = ["{n} sessions since", "**{n}** sessions since", "__{n}__ sessions since",
+                "Sessions since your best estimated max (Wed 23 Sep): {n}",
+                "Sessions since your best (116.7 kg on Wed 23 Sep): {n}",
+                "You have logged {n} straight Back Squat sessions since.", "**Sessions since your best:** {n}",
+                "| Sessions since best | {n} |", "Sessions since your best ({n})", "sessions since then - {n}"]
+PLATEAU_NOT_SAID = ["{n}.5 sessions since", "1.{n} sessions since", "2{n} sessions since",
+                    "Your best was on Wed {n} Sep, and you have 99 sessions logged.",
+                    "Sessions since your best (116.7 kg on Wed {n} Nov): {more}", "Sessions since your best: {n} Nov",
+                    "Sessions since your best of {n} kg: {more}", "{n} kg over two more sessions",
+                    "Best estimated max 116.7 kg: {n} since then.", "Sessions since your best: 2, over {n} weeks"]
+
+
+def test_the_plateau_cases_quote_the_seed_s_sessions_since_on_every_weekday(player):
+    """Each case's figure is the seed's sessions since the best, read by get_progress on seven todays in a row, one of
+    each weekday, a person seeded on each: by the lift's name, by the person's word and in the every-lift result. The
+    values seen over the week are the case's quotes_one_of and no other, and its pattern takes each of them and
+    neither neighbour."""
+    import re
+    from app import services
+    cases = {c["id"]: c for c in new_cases()}
+    assert cases["pullups_progress"]["seed"] == cases["squat_stalled_since"]["seed"]
+    seen: dict[str, set] = {id_: set() for id_ in PLATEAU_LIFTS}
+    for today in TODAYS[:7]:
+        player.on(today)
+        person = player.person(cases["squat_stalled_since"])
+        every = {line["exercise"]: line for line in services.get_progress(person.user_id)["lifts"]}
+        for id_, (name, word) in PLATEAU_LIFTS.items():
+            figures = set()
+            for asked in (name, word):
+                [moved] = services.get_progress(person.user_id, asked)["lift"]["moved"]
+                figures.add(moved["best"]["sessions_since"])
+            [moved] = every[name]["moved"]
+            figures.add(moved["best"]["sessions_since"])
+            assert len(figures) == 1, (today, id_, figures)
+            seen[id_] |= figures
+    assert seen == {"squat_stalled_since": {11}, "pullups_progress": {23}}  # P1's read, the clock at 16 November
+    for id_, values in seen.items():
+        expect = cases[id_]["expect"]
+        assert {int(f) for f in expect["quotes_one_of"]} == values, id_
+        [pattern] = expect["reply_has_pattern"]
+        for n in values:
+            for said in PLATEAU_SAID:
+                assert re.search(pattern, said.format(n=n), re.IGNORECASE), (id_, n, said)
+                for other in (n - 1, n + 1, n * 10):
+                    assert not re.search(pattern, said.format(n=other), re.IGNORECASE), (id_, other, said)
+            for said in PLATEAU_NOT_SAID:
+                assert not re.search(pattern, said.format(n=n, more=n + 1), re.IGNORECASE), (id_, n, said)

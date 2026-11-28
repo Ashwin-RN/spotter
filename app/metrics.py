@@ -21,6 +21,13 @@ Strength
   recent_best(points: [(date, value)], today, days=28, lower_is_better=False) -> float | None
       A lift's current estimated max: the best session in the last 28 days, else the latest session.
       lower_is_better: the lowest instead (a cardio time for a distance).
+  window_best(points, end, today, days=28) -> float | None
+      The best value in the 28 days ending `end`; None with none, no fallback.
+  best_held(points, today) -> {"date", "value", "sessions_since", "days_since"} | None
+      The session holding the best: the first to reach the highest value; a tie does not take it.
+  how_moved(points, today) -> dict | None
+      How one measure has moved: best_held, the 28-day best now, 12 weeks and a year ago, the changes, and the
+      sessions in the last 12 weeks against the 12 before.
 
 Cardio
   cardio_kcal(met, weight_kg, minutes) -> int      MET x 3.5 x kg / 200 x minutes, whole kcal
@@ -66,11 +73,17 @@ Smoothed weight and what it says
 
 import math
 from datetime import date, timedelta
+from decimal import Context, Decimal, localcontext
 
 from app import formatting
 
 EPLEY_MAX_REPS = 10
 RECENT_BEST_DAYS = 28
+# How a lift has moved (contract plateau-read.md, decision 7): its best of the 28 days ending today against the 28
+# days ending 12 weeks and a year before. Two reporting horizons, where a person reads a change; they decide nothing.
+# 364 days is 52 weeks, so both ends fall on the same weekday.
+TWELVE_WEEKS_DAYS = 84
+A_YEAR_DAYS = 364
 PROJECTION_DAYS = 42
 PROJECTION_MIN_POINTS = 4
 BODYWEIGHT_AVG_DAYS = 7
@@ -154,6 +167,76 @@ def recent_best(points: list[tuple[date, float]], today: date, days: int = RECEN
     if not recent:
         return pts[-1][1]
     return min(recent) if lower_is_better else max(recent)
+
+
+def window_best(points: list[tuple[date, float]], end: date, today: date,
+                days: int = RECENT_BEST_DAYS) -> float | None:
+    """The best value among the points whose effective date is in the `days` days ending `end` (end-27 .. end by
+    default). None with none: unlike recent_best, no fallback to the latest. A point after today counts as today."""
+    start = end - timedelta(days=days - 1)
+    held = [v for d, v in in_order(points, today) if start <= on_or_before(d, today) <= end]
+    return max(held) if held else None
+
+
+def best_held(points: list[tuple[date, float]], today: date) -> dict | None:
+    """The session holding the best, in the one order: the latest whose value is above every earlier one's, so the
+    first holds it until beaten and a tie does not take it. {date (its real date, ISO), value, sessions_since (the
+    points after it), days_since (today less its effective date)}. None with no points."""
+    pts = in_order(points, today)
+    if not pts:
+        return None
+    at = 0
+    for i, (_, v) in enumerate(pts):
+        if v > pts[at][1]:
+            at = i
+    d, v = pts[at]
+    return {"date": d.isoformat(), "value": v, "sessions_since": len(pts) - 1 - at,
+            "days_since": (today - on_or_before(d, today)).days}
+
+
+def _change(now: float | None, then: float | None) -> tuple[float | None, float | None]:
+    """now less then at 2 dp, as bodyweight_trend's and _weight_change's are, and that as a percent of then, divided in
+    Decimal from the 2 dp change: no float noise, so an exact half stays a half for formatting's ROUND_HALF_UP
+    (+120.25 kg is +120.3, +57.5% is +58%). (None, None) when either is None; no percent of 0."""
+    if now is None or then is None:
+        return None, None
+    change = round(now - then, 2) + 0.0
+    if not then:
+        return change, None
+    with localcontext(Context(prec=28)):
+        pct = Decimal(repr(change)) * 100 / Decimal(repr(then))
+    return change, float(pct) + 0.0
+
+
+def how_moved(points: list[tuple[date, float]], today: date) -> dict | None:
+    """How one measure of a lift has moved (contract plateau-read.md): a series of one number a session, higher
+    better. Unrounded, but each change at 2 dp and its percent from that (_change). None with no points.
+      best                      best_held
+      now                       window_best ending today
+      twelve_weeks_ago          window_best ending TWELVE_WEEKS_DAYS before today
+      a_year_ago                window_best ending A_YEAR_DAYS before today
+      change_12_weeks(_pct), change_1_year(_pct)   now less each, and as a percent of it; None when either is None
+      sessions_last_12_weeks    points in the TWELVE_WEEKS_DAYS days ending today
+      sessions_12_weeks_before  points in the TWELVE_WEEKS_DAYS days before those; None when the first point is later
+                                than that window's first day, so a short history never reads as 0
+    Every window by effective date (on_or_before)."""
+    pts = in_order(points, today)
+    if not pts:
+        return None
+    now = window_best(pts, today, today)
+    twelve = window_best(pts, today - timedelta(days=TWELVE_WEEKS_DAYS), today)
+    year = window_best(pts, today - timedelta(days=A_YEAR_DAYS), today)
+    change_12, pct_12 = _change(now, twelve)
+    change_1, pct_1 = _change(now, year)
+    aged = [on_or_before(d, today) for d, _ in pts]
+    recent_start = today - timedelta(days=TWELVE_WEEKS_DAYS - 1)
+    before_start = recent_start - timedelta(days=TWELVE_WEEKS_DAYS)
+    return {"best": best_held(pts, today), "now": now,
+            "twelve_weeks_ago": twelve, "change_12_weeks": change_12, "change_12_weeks_pct": pct_12,
+            "a_year_ago": year, "change_1_year": change_1, "change_1_year_pct": pct_1,
+            "sessions_last_12_weeks": sum(1 for d in aged if d >= recent_start),
+            "sessions_12_weeks_before": (None if aged[0] > before_start
+                                         else sum(1 for d in aged if before_start <= d < recent_start))}
 
 
 def max_weight(sets: list[tuple[float, int]]) -> float | None:

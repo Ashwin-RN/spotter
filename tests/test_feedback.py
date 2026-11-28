@@ -75,7 +75,7 @@ PUBLISHED = {
     "log": "da37eea52fb1bf2ea0cb48cd49d26fb986b22e3bf6b1b852bac29b0b0c9e8b98",  # log and guide: new
     "guide": "6cd1e0ccb93506850e8e80b09fc5b9d863c49ab0cc4818c4bfa066e10544709f",  # log and guide: new
     "set_goal": "4884389da3489b31587b727cd0f9a6bb3df852de4e5e4f594dfb0e6798260f3b",  # units; inputs
-    "get_progress": "ce39ac5048c32dd5a92b65f7fd319642aeec9b44524c3805fc39e9b1f0f82a00",  # units; inputs; exercise list C4e: Best's kinds; 2026-11-20: Best.text
+    "get_progress": "85d4d8eb5e44dc5af3ea0a5eb58b86188c684d8c6cfa18d44a3b2f438d9e53e3",  # units; inputs; exercise list C4e: Best's kinds; 2026-11-20: Best.text; plateau read: moved, same_weeks, the description; its fix round: same_weeks' null
     "update_settings": "467871ccb5681a52aa8a62d575fc30f633be70c7bba1f6429ca1e926215130ca",  # units; inputs; C3: the daily goals
     "get_log": "c9cb9ae3ada02a65d5b612272cd127d71ef0b010c4d667760edb606c6ea476a3",  # units; inputs; exercise list: SetOut; C4e: NewBest's kinds; C3: a food entry's macros and portion, the day's macros, its goals
     "edit_entry": "2570fdcf021e7d14a0d1419ff89e1979b66f94c804e88b3544d35710032bdc71",  # units; inputs; exercise list: SetIn; C4f: a side; 2026-11-20: a pair's weight; log and guide: kind words, id words; C3: macros and portion; C3 fix: the mark when every macro held is sent

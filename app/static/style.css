@@ -633,6 +633,8 @@ svg.chart.small .goal { stroke-width: 3; stroke-dasharray: 3 8; }
 }
 .meal.empty h3 { color: var(--text-2); font-weight: 500; }
 .meal.empty p { color: var(--text-3); font-size: 13px; }
+/* A lift page's How it has moved card: one block per measure, its heading a step under the card's own. */
+.moved h3 { font-size: 15px; font-weight: 600; line-height: 1.3; }
 
 ul.entries { display: block; }
 

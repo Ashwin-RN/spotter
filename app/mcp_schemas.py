@@ -1249,6 +1249,52 @@ class LiftTrend(BaseModel):
     points_used: int = Field(description="How many sessions the trend used.")
 
 
+MOVED_VALUE = "In the measure's unit: kg for estimated_max_kg, reps for reps, seconds for time_s."
+
+
+class MovedBest(BaseModel):
+    date: str = Field(description="The date of the session that first reached this measure's highest "
+                                  "value, YYYY-MM-DD. A later session that only ties it does not take it.")
+    value: float = Field(description=f"That session's value. {MOVED_VALUE}")
+    sessions_since: int = Field(description="Sessions with this measure after it.")
+    days_since: int = Field(description="Days from that session to today.")
+
+
+class LiftMoved(BaseModel):
+    measure: str = Field(description="estimated_max_kg: from sets of 1 to 10 reps above 0 kg. reps: the most reps "
+                                     "in one set at 0 kg on a bodyweight lift. time_s: the longest hold of one set at "
+                                     "0 kg.")
+    best: MovedBest = Field(description="The session that first reached this measure's best, and the sessions and days "
+                                     "since.")
+    now: float | None = Field(description=f"The best in the 28 days ending today, or null with none. {MOVED_VALUE}")
+    twelve_weeks_ago: float | None = Field(
+        description="The best in the 28 days ending 84 days before today, or null with none.")
+    change_12_weeks: float | None = Field(
+        description="now less twelve_weeks_ago, in the measure's unit, or null when either is null.")
+    change_12_weeks_pct: int | None = Field(description="That change as a whole percent of twelve_weeks_ago, or null.")
+    a_year_ago: float | None = Field(
+        description="The best in the 28 days ending 364 days before today, or null with none.")
+    change_1_year: float | None = Field(
+        description="now less a_year_ago, in the measure's unit, or null when either is null.")
+    change_1_year_pct: int | None = Field(description="That change as a whole percent of a_year_ago, or null.")
+    sessions_last_12_weeks: int = Field(description="Sessions with this measure in the 84 days ending today.")
+    sessions_12_weeks_before: int | None = Field(
+        description="Sessions with this measure in the 84 days before those, or null when the history starts later.")
+
+
+MOVED = ("How the lift has moved, one entry per measure it has, in the order estimated_max_kg, reps, time_s. Facts, "
+         "not a verdict. Empty with none.")
+
+
+class SameWeeks(BaseModel):
+    days: int = Field(description="The window: the 84 days ending today.")
+    bodyweight_change_kg: float | None = Field(
+        description="The 7-day average body weight ending today less the one ending 84 days before, in kg, or null "
+                    "when either has no weigh-in.")
+    kcal_average: int | None = Field(description="The mean kcal of each day with food in the window, or null.")
+    kcal_days_logged: int = Field(description="Days with food in the window.")
+
+
 class LiftDetail(BaseModel):
     exercise: str = Field(description="The lift.")
     sessions: int = Field(description="Sessions that include this lift, at any reps.")
@@ -1263,6 +1309,10 @@ class LiftDetail(BaseModel):
     trend: LiftTrend | None = Field(description="The trend over the last 6 weeks, or null with under 4 points.")
     goal: GoalNumbers | None = Field(description="The first open goal for this lift, or null.")
     goals: list[GoalNumbers] = Field(description="Every open goal for this lift.")
+    moved: list[LiftMoved] = Field(default=[], description=MOVED)
+    same_weeks: SameWeeks | None = Field(
+        default=None, description="Body weight and calories over the same 12 weeks as change_12_weeks, or null when "
+                                  "no moved entry has a change_12_weeks.")
 
 
 class LiftLine(BaseModel):
@@ -1277,6 +1327,7 @@ class LiftLine(BaseModel):
     goal_status: str | None = Field(
         description="Its first open goal's status (reached, on track, behind or not enough data), or null with no "
                     "open goal.")
+    moved: list[LiftMoved] = Field(default=[], description=MOVED)
 
 
 class ProgressLinks(BaseModel):

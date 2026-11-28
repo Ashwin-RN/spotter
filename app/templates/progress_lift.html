@@ -3,12 +3,14 @@
 {% block main %}
 {% import "_parts.html" as parts %}
 {# A lift's page: the head with its link back to Progress, then three tiles that are not
-   controls, the Estimated max chart card beside the Bests card, and the Sessions card across. Every figure is
+   controls, How it has moved across when get_progress gives the lift a moved entry, the Estimated max chart card
+   beside the Bests card, and the Sessions card across. Every figure is
    get_progress' own, or lifts.history's reps_only for a lift never done above 0 kg, through the filters. Every
    day is worded against get_progress' today. A lift with no estimated max says why, in the Lifts card's words:
-   reps_only holding the lift means it needs added weight, else a weighted set of 1 to 10 reps. No figure reads
-   0 kg. A lift of a hold, a carry, a band or help (record, lifts.records) has no estimated max: its tiles say its
-   record and that set, and it has no chart and no Sessions card, which read the estimated max. #}
+   reps_only holding the lift means it needs added weight, else a weighted set of 1 to 10 reps. No set's weight
+   reads 0 kg; a change that shows as 0 does, as the summary says it. A lift of a hold, a carry, a band or help
+   (record, lifts.records) has no estimated max: its tiles say its record and that set, and it has no chart and no
+   Sessions card, which read the estimated max; How it has moved still draws when the lift has a moved entry. #}
 <div class="page-head">
   <h1>{{ lift.exercise }}</h1>
   <nav class="day-nav" aria-label="Back">
@@ -40,6 +42,51 @@
   {% endif %}
   {{ parts.tile("sessions", "Sessions: ", lift.sessions|show("count"), "session" if lift.sessions == 1 else "sessions", "last trained " ~ lift.last_trained|day(today)) }}
 </div>
+
+{% endif %}
+{% if lift.sessions and lift.moved %}
+{# The How it has moved card (contract plateau-read.md, P2): one block per moved entry, in get_progress' order, each
+   named by its measure (moved_blocks): the session holding the best with the sessions since, now, 12 weeks ago and
+   a year ago each with the change to now, and the sessions of the last 12 weeks against the 12 before. Then the
+   same 12 weeks' body weight and calories. A null figure draws no line. Every figure is get_progress' own, through
+   moved_value, moved_change and signed_change; no word judges them. #}
+<section class="card moved-card" aria-labelledby="moved-title">
+  <h2 id="moved-title">How it has moved</h2>
+  {% for m in lift.moved %}
+  {% set heading, basis = moved_blocks[m.measure] %}
+  <div class="moved">
+    <h3>{{ heading }}</h3>
+    <p class="small">{{ basis }}</p>
+    <ul class="entries">
+      <li class="entry-line"><span>{{ moved_best_words[m.measure] }} {{ moved_value(m.best.value, m.measure, false) }} on <a href="/day/{{ m.best.date }}">{{ m.best.date|day(today) }}</a>, {{ m.best.sessions_since|show("count") }} {{ "session" if m.best.sessions_since == 1 else "sessions" }} since</span></li>
+      {% if m.now is not none %}
+      <li class="entry-line"><span>Now: {{ moved_value(m.now, m.measure) }}</span></li>
+      {% endif %}
+      {% for label, then, change, pct in (("12 weeks ago", m.twelve_weeks_ago, m.change_12_weeks, m.change_12_weeks_pct),
+                                          ("A year ago", m.a_year_ago, m.change_1_year, m.change_1_year_pct)) %}
+      {% if then is not none %}
+      <li class="entry-line"><span>{{ label }}: {{ moved_value(then, m.measure) }}{% if change is not none %}, {{ moved_change(change, pct, m.measure) }} since{% endif %}</span></li>
+      {% endif %}
+      {% endfor %}
+      <li class="entry-line"><span>Sessions: {{ m.sessions_last_12_weeks|show("count") }} in the last 12 weeks{% if m.sessions_12_weeks_before is not none %}, {{ m.sessions_12_weeks_before|show("count") }} in the 12 before{% endif %}</span></li>
+    </ul>
+  </div>
+  {% endfor %}
+  {% set same = lift.same_weeks %}
+  {% if same and (same.bodyweight_change_kg is not none or same.kcal_average is not none) %}
+  <div class="moved">
+    <h3>The same 12 weeks</h3>
+    <ul class="entries">
+      {% if same.bodyweight_change_kg is not none %}
+      <li class="entry-line"><span>Body weight: {{ signed_change(same.bodyweight_change_kg, "bodyweight_derived") }}, the 7-day average now against 12 weeks ago</span></li>
+      {% endif %}
+      {% if same.kcal_average is not none %}
+      <li class="entry-line"><span>Eaten: {{ same.kcal_average|show("kcal") }} a day on {{ same.kcal_days_logged|show("count") }} {{ "day" if same.kcal_days_logged == 1 else "days" }} logged</span></li>
+      {% endif %}
+    </ul>
+  </div>
+  {% endif %}
+</section>
 
 {% endif %}
 {% if lift.sessions and not record %}

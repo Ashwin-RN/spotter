@@ -49,7 +49,7 @@ BEFORE_INPUTS = {
     "whoami": "b38038e10238cf4ced8d65aebd4ebbfbd35ccabb604c254f75c00595ff94426a",  # C3: the daily goals in targets
     "list_exercises": "5c4dace8b6b714d2523bc3e7a5f6ebb34b65753d7d4da2abb11f5c2bf12bbfa3",  # exercise list C4d: search; C4f: a side; log and guide: log takes the person's words
     "set_goal": "001cc988cf2a05368940fca6fc6a440cd0988ba2e50ecb9441336ebef98abec2",
-    "get_progress": "81b1ca6ab08ee7a300aa32893713e73457fc836f649b845bb4260dfdfb17edd5",  # exercise list C4e: Best; 2026-11-20: Best.text
+    "get_progress": "a22f4129ceb89db044f72d02d037cc91d80979847fabe041318e3fe914e45753",  # exercise list C4e: Best; 2026-11-20: Best.text; plateau read: moved, same_weeks, the description; its fix round: same_weeks' null
     "update_settings": "b0de26c1baebb38324461efd63dcd1d4de7bad9771f4bbbfc1b2f82852de97ea",  # C3: the daily goals
     "get_log": "0a7487c06e022de4836e876a3fd7b8c534d4c838345e9c5beb88b3936a0c9ba7",  # exercise list: SetOut; C4e: NewBest; C3: a food entry's macros and portion, the day's macros, its goals
     "edit_entry": "90bc76937f94a754a74d9c1da43e06811b3c373aaaf3035d752b84b693e3138c",  # exercise list: SetIn; C4f: a side; 2026-11-20: a pair's weight; log and guide: kind words, id words; C3: macros and portion; C3 fix: the mark when every macro held is sent

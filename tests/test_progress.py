@@ -73,9 +73,11 @@ def test_a_summary_of_every_lift_logged(user):
     assert squat["sessions"] == 5 and squat["best_estimated_max_kg"] == 81.7   # epley(70, 5), 81.67, at 1 dp
     assert squat["slope_per_week"] > 0 and squat["goal_status"] is None
     assert bench["sessions"] == 1 and bench["slope_per_week"] is None
+    moved = pull.pop("moved")  # plateau-read.md: its most reps at 0 kg
     assert pull == {"exercise": "Pull-Up", "sessions": 1, "last_trained": day(user, -3),
                     "current_estimated_max_kg": None, "best_estimated_max_kg": None, "slope_per_week": None,
                     "goal_status": None}
+    assert [(m["measure"], m["best"]["value"]) for m in moved] == [("reps", 8)]
     assert [g["kind"] for g in r["goals"]] == ["bodyweight"] and r["goals"][0]["direction"] == "down"
     assert r["links"] == {"progress": f"{SITE}/progress"}
 
