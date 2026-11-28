@@ -38,6 +38,9 @@ log_lifts(user_id, data, by)
     one in the one order (see metrics.on_or_before). For a new session dated today that is every
     session, a later-dated one included; for a back-dated one, the ones on or before its date. An add
     reports the bests of the whole session that it did not hold before the add.
+    A new session that is the current Monday-to-Sunday week's first workout ends its summary with the weeks in a
+    row with a workout (contract workout-streak.md; trends.week_had_workout, then trends.first_workout_line). An add
+    never does: its session already counted in its week. A session dated in an earlier week reads neither.
 
 history(s, user_id, today)
     Every live session, whatever its date, worked through in the one order (effective date, then
@@ -67,6 +70,7 @@ from sqlalchemy.orm import Session, selectinload
 from app import calllog, db, formatting, links, metrics, rules, users
 from app.exercises import BY_NAME as LISTED, FAMILIES
 from app.models import IMPORTED, Exercise, LiftSession, LiftSet
+from app.services import trends
 from app.services.common import (
     check_by, check_data, check_write_limit, dedupe_key, exercises, keep_version, lock_user, no_account, row_dict,
     sent, truthy, with_units_note,
@@ -797,6 +801,10 @@ def log_lifts(user_id: int, data: dict | None, by: str) -> dict:
         new_bests = [_best(lift, hit, units) for lift, lift_sets in grouped.items()
                      for hit in metrics.prs(prior.get(lift, []), lift_sets, best_kind(lift))]
 
+        # Before the write (workout-streak.md), and only for a session in the current week: one dated in an earlier
+        # week reads neither the check nor the dates.
+        this_week = metrics.week_start(metrics.on_or_before(on, today)) == metrics.week_start(today)
+        first_of_week = this_week and not trends.week_had_workout(s, user.id, today)
         session = LiftSession(user_id=user.id, date=on, notes=notes, logged_by=by, dedupe_key=key)
         session.sets = [new_set(k) for k in keyed]
         s.add(session)
@@ -805,6 +813,8 @@ def log_lifts(user_id: int, data: dict | None, by: str) -> dict:
         summary = (f"{sets_text(text_rows(sets), units)} on "
                    f"{formatting.day(on, today)}.")
         firsts = [first_text(lift, lift_sets, units) for lift, lift_sets in grouped.items() if not prior.get(lift)]
+        week = trends.first_workout_line(s, user.id, on, today) if first_of_week else ""
         out = {"kind": KIND, "id": session.id, "duplicate": False, "session": session_dict(session),
-               "new_bests": new_bests, "summary": summary + _tail(new_bests, firsts), "links": _links(on, lifts)}
+               "new_bests": new_bests, "summary": summary + _tail(new_bests, firsts) + week,
+               "links": _links(on, lifts)}
         return with_units_note(_with_hand_check(out, check), user, _sent_lb(data.get("sets")), False)

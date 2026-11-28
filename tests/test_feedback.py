@@ -83,7 +83,7 @@ PUBLISHED = {
     "delete_entry": "f8c168792149e65a45797ff53e8cd71e0cb4a2048422daf1bf6b338830f21817",  # routines: kind routine; units; inputs; log and guide: kind words, id words; C5c: kind program, the program's id, the first sentence
     "find_food": "04fec870a886016e15d4081f06587b2e940217de7072c49ed653a7b4b92bda25",  # inputs; log and guide: ids log takes; C3: macros a serving, a meal's items, USDA's a 100 g
     "save_food": "5abd9db8b0490a5f8473b090efcacf20c3dcc1ec3f4dd7484bc26ece3ad95229",  # inputs; log and guide: ids log takes; C3: macros a serving, items; C3 fix: a macro left out is kept
-    "get_trends": "76a12552c23e443d455dd77b910788c66030f05c3f4ea5b3df0d46d69845b30f",  # inputs
+    "get_trends": "2a38e97f676c18ce1d66d3ab9228a6d940a70d96ffbf30eed6f91faf221fdce8",  # inputs; workout streak: the description
     "get_goals": "6d71cb0446594ce9d51a5eaa6719394018946cfa273a49d49a4bf559cc13a391",  # units; inputs
     "import_entries": "1d890d48348660778e2105210bd298c8b5613f69c0981af43f9703b990960cec",  # inputs; exercise list: names, reps
     "save_routine": "2e8a53847d39cf06243d016e94c7753f3b367a361505ce4f07cd58f83d30ff80",  # routines: new; units; inputs; exercise list: reps, help; C4c: help, band; C5a: sets and reps optional; C5b: holds, carries and cardio

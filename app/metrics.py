@@ -51,6 +51,12 @@ Trends
       The 7-day average ending today, else the latest weigh-in.
   bodyweight_trend(weigh_ins: [(date, kg)], today) -> dict | None
 
+Workouts a week
+  week_start(d) -> date                           the Monday of d's Monday-to-Sunday week
+  workout_weeks(dates: [date], today) -> {"run", "since", "trained", "of"}
+      The weeks in a row with a workout, a single empty week forgiven, the open empty current week skipped, the
+      Monday of the run's oldest trained week, and the weeks with a workout of the last 12.
+
 Goals and the plan line
   goal_now(kind, points, today) -> float | None
       Where the person is now on a goal of this kind: the one measure a goal starts from, its latest,
@@ -95,6 +101,11 @@ MAINTENANCE_DAYS = 21
 MAINTENANCE_MIN_LOGGED = 14
 KCAL_PER_KG = 7700
 PROJECTED_MAX_DAYS = 2 * 365    # a projected date further out than this is not information
+# The workout streak (contract workout-streak.md, S4): a single empty Monday-to-Sunday week inside a run neither counts
+# nor ends it, two in a row end it. A cap, set before any real logs from a trial on made-up years (once-a-week people
+# reset 8 times a year with no grace, 2 with this one), to be revisited from real logs.
+STREAK_GRACE_WEEKS = 1
+STREAK_SHARE_WEEKS = 12         # the share beside the run: the weeks with a workout of the last 12 (S5)
 
 
 def on_or_before(d: date, today: date) -> date:
@@ -237,6 +248,47 @@ def how_moved(points: list[tuple[date, float]], today: date) -> dict | None:
             "sessions_last_12_weeks": sum(1 for d in aged if d >= recent_start),
             "sessions_12_weeks_before": (None if aged[0] > before_start
                                          else sum(1 for d in aged if before_start <= d < recent_start))}
+
+
+# ---------------------------------------------------------------- workouts a week
+
+def week_start(d: date) -> date:
+    """The Monday of d's Monday-to-Sunday week."""
+    return d - timedelta(days=d.weekday())
+
+
+def workout_weeks(dates: list[date], today: date) -> dict:
+    """The workout streak (contract workout-streak.md, S2 to S5, decision 9), from the dates of the person's workouts.
+
+    Each date counts at its effective date (on_or_before) and a Monday-to-Sunday week is trained when it holds one.
+      run      Walking back from the current week: the current week while it holds no workout is skipped, so an open
+               week never ends a run and never uses the grace. A trained week adds 1. An empty week is forgiven while
+               it is one of at most STREAK_GRACE_WEEKS empty weeks in a row since the last trained one: it neither
+               counts nor ends the run. One more empty week in a row ends it, and so does the first workout's week.
+      since    The Monday of the run's oldest trained week. None when run is 0.
+      trained  The trained weeks of the window: the STREAK_SHARE_WEEKS weeks ending with the current week once it
+               holds a workout, else the STREAK_SHARE_WEEKS closed weeks before it, starting no earlier than the
+               first workout's week.
+      of       The weeks in that window: STREAK_SHARE_WEEKS, or fewer with less history. 0 with no workouts.
+    Dates as datetime.date; None is left out."""
+    weeks = {week_start(on_or_before(d, today)) for d in dates if d is not None}
+    if not weeks:
+        return {"run": 0, "since": None, "trained": 0, "of": 0}
+    week = timedelta(days=7)
+    first, current = min(weeks), week_start(today)
+    end = current if current in weeks else current - week
+    run, since, empty, at = 0, None, 0, end
+    while at >= first:
+        if at in weeks:
+            run, since, empty = run + 1, at, 0
+        else:
+            empty += 1
+            if empty > STREAK_GRACE_WEEKS:
+                break
+        at -= week
+    start = max(first, end - week * (STREAK_SHARE_WEEKS - 1))
+    return {"run": run, "since": since, "trained": sum(1 for w in weeks if start <= w <= end),
+            "of": (end - start).days // 7 + 1}
 
 
 def max_weight(sets: list[tuple[float, int]]) -> float | None:

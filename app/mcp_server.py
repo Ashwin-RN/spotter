@@ -1362,7 +1362,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         description=(
             "How the person is doing, from their own logs: the smoothed body weight trend and its rate per week, "
             "calories a day over the last 7 and 28 days, lift sessions and cardio minutes this week against their "
-            "targets, and an estimate of their maintenance calories once enough food and weigh-ins are logged, "
+            "targets, the Monday-to-Sunday weeks in a row with a workout and how many of the last 12 had one, "
+            "and an estimate of their maintenance calories once enough food and weigh-ins are logged, "
             "else what it still needs. " + TRENDS_RULE + " Quote these numbers."
         ),
         annotations=READ_ONLY,

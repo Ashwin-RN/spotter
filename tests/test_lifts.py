@@ -58,7 +58,8 @@ def log(user, *rows, by="claude", **data):
 
 def test_the_summary_tells_a_first_session_from_no_new_best(user):
     first = log(user, ("Back Squat", 60, 5))
-    assert first["new_bests"] == [] and first["summary"].endswith("First Back Squat session: estimated max 70 kg is the mark to beat.")
+    # The account's first workout: the week's first too, a run of 1 (workout-streak.md).
+    assert first["new_bests"] == [] and first["summary"].endswith("First Back Squat session: estimated max 70 kg is the mark to beat. First workout since Monday.")
     same = log(user, ("Back Squat", 60, 5), allow_repeat=True)
     assert same["new_bests"] == [] and same["summary"].endswith(" No new bests.") and "First" not in same["summary"]
     mixed = log(user, ("Back Squat", 70, 5), ("Deadlift", 80, 12))

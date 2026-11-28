@@ -17,6 +17,9 @@ get_trends(user_id)
                    last 28 days / 4, 1 dp.
       maintenance  metrics.maintenance over the 21 days ending today, or null with maintenance_note
                    saying what it still needs. It never sets the calorie target.
+    The summary also says the Monday-to-Sunday weeks with a workout (contract workout-streak.md): the run
+    and the share of metrics.workout_weeks over the dates of every live lift session and cardio entry, of any
+    age (workout_dates). No result field carries them (decision 10). Nothing is said with no workout at all.
     An entry dated after today counts as today's (metrics.on_or_before). When there is no weekly rate,
     the note says why.
     bodyweight.now, smoothed and each series point's smoothed come back at 1 dp (formatting.rounded),
@@ -31,11 +34,17 @@ get_days(user_id)
     days (a tie for high or low goes to the latest in the one order); and the 28 days' counts. Live rows
     only. An entry dated after today counts as today's. cardio_minutes come back at 1 dp, as get_trends
     rounds its own.
+
+workout_dates(s, user_id), week_had_workout(s, user_id, today), first_workout_line(s, user_id, on, today)
+    The one home of the streak's reads (contract workout-streak.md), for get_trends and for the lift and cardio
+    logs. A workout is a live lift session or a live cardio entry: food, weigh-ins and measurements never count.
+    A log whose row is dated in the current week checks week_had_workout before it writes, and only when the week
+    held none does first_workout_line read every date for the run. A log dated in an earlier week reads neither.
 """
 
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import exists, or_, select, union_all
 
 from app import db, formatting, links, metrics, users
 from app.models import CardioEntry, FoodEntry, LiftSession, User
@@ -58,7 +67,55 @@ TRENDS_HOW = (
     f"average weight over those {metrics.MAINTENANCE_DAYS} days x {formatting.show(metrics.KCAL_PER_KG, 'kcal')} per "
     "kg / "
     f"{metrics.MAINTENANCE_DAYS}; it is an estimate for the person to weigh up and never changes their calorie "
-    "target. Quote these numbers; do not work out your own.")
+    "target. A workout is a lift session or a cardio entry, never food, a weigh-in or a measurement, and weeks "
+    "run Monday to Sunday: the run counts the weeks in a row with a workout, where a single empty week neither counts nor ends "
+    f"it, {metrics.STREAK_GRACE_WEEKS + 1} empty weeks in a row end it, and the current week is left out while it has "
+    "none. Beside it, the "
+    f"weeks with a workout of the last {metrics.STREAK_SHARE_WEEKS}. Quote these numbers; do not work out your own.")
+
+
+def workout_dates(s, user_id: int) -> list:
+    """The date of every live lift session and live cardio entry of the person, of any age: the date columns
+    alone, in one statement."""
+    return list(s.execute(union_all(*(select(model.date).where(model.user_id == user_id, model.deleted_at.is_(None))
+                                      for model in (LiftSession, CardioEntry)))).scalars())
+
+
+def week_had_workout(s, user_id: int, today) -> bool:
+    """Whether the current Monday-to-Sunday week holds a live lift session or cardio entry. No upper bound: a row
+    dated after today counts as today's (metrics.on_or_before). One statement."""
+    monday = metrics.week_start(today)
+    return bool(s.scalar(select(or_(*(exists().where(model.user_id == user_id, model.deleted_at.is_(None),
+                                                     model.date >= monday)
+                                      for model in (LiftSession, CardioEntry))))))
+
+
+def first_workout_line(s, user_id: int, on, today) -> str:
+    """For a log whose week held no workout before it (week_had_workout, read before the write): the sentence a
+    log's summary ends with when its row, dated on, is the current week's first workout, with a space before it.
+    "" when on is in an earlier week."""
+    if metrics.week_start(metrics.on_or_before(on, today)) != metrics.week_start(today):
+        return ""
+    run = metrics.workout_weeks(workout_dates(s, user_id), today)["run"]
+    if run >= 2:
+        return f" First workout since Monday: {formatting.show(run, 'count')} weeks in a row with a workout."
+    return " First workout since Monday."
+
+
+def _weeks_text(weeks: dict, today) -> str | None:
+    """The summary's sentence on the Monday-to-Sunday weeks with a workout, or None with no workout at all. A run
+    of 0 or 1 says the share alone (S8)."""
+    if not weeks["of"]:
+        return None
+    count = lambda n: formatting.show(n, "count")  # noqa: E731
+    run = (f"{count(weeks['run'])} in a row since {formatting.day(weeks['since'], today)}, "
+           if weeks["run"] >= 2 else "")
+    if weeks["of"] == metrics.STREAK_SHARE_WEEKS:
+        share = f"{count(weeks['trained'])} of the last {count(weeks['of'])}"
+    else:
+        share = (f"{count(weeks['trained'])} of {count(weeks['of'])} week{'' if weeks['of'] == 1 else 's'} "
+                 "since the first workout")
+    return f"Weeks with a workout, Monday to Sunday: {run}{share}."
 
 
 def _plural(n, word: str) -> str:
@@ -126,9 +183,10 @@ def _calories(user, eaten: list, today) -> tuple[dict | None, list]:
             "target_kcal": user.calorie_target_kcal}, sorted(totals.items())
 
 
-def _summary(weight, calories, sessions, moved, maintenance, maintenance_note, raw=None, units=None) -> str:
+def _summary(weight, calories, sessions, moved, maintenance, maintenance_note, raw=None, units=None,
+             weeks_text=None) -> str:
     """raw: the unrounded now, smoothed and rate, so a lb figure is converted once from them; units: the person's.
-    A kg rate is the result's own 2 dp figure."""
+    A kg rate is the result's own 2 dp figure. weeks_text: _weeks_text's sentence, after the cardio one."""
     parts = []
     if weight is None:
         parts.append("No weigh-ins yet.")
@@ -160,6 +218,8 @@ def _summary(weight, calories, sessions, moved, maintenance, maintenance_note, r
     minutes = lambda n: formatting.show(n, "week_minutes", unit=False)  # noqa: E731
     parts.append(f"{minutes(moved['minutes_this_week'])} cardio minutes in the last 7 days"
                  + (f", target {minutes(target)}" if target is not None else "") + ".")
+    if weeks_text:
+        parts.append(weeks_text)
     if maintenance is not None:
         parts.append(f"Maintenance about {formatting.show(maintenance['kcal'], 'maintenance')} a day, from "
                      f"{formatting.show(maintenance['days_logged'], 'count')} logged days of the last "
@@ -213,7 +273,8 @@ def get_trends(user_id: int, *, exact: bool = False) -> dict:
                "calories": calories, "sessions": sessions,
                "cardio": cardio, "maintenance": maintenance, "maintenance_note": maintenance_note, "how": TRENDS_HOW,
                "summary": _summary(weight, calories, sessions, cardio, maintenance, maintenance_note, raw,
-                                   users.units_for(user)),
+                                   users.units_for(user),
+                                   _weeks_text(metrics.workout_weeks(workout_dates(s, user.id), today), today)),
                "links": {"progress": links.page("progress"), "goals": links.page("goals"),
                          "settings": links.page("settings")}}
         if rate_note:

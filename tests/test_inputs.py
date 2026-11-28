@@ -57,7 +57,7 @@ BEFORE_INPUTS = {
     "delete_entry": "79bfe1e0dd84bb4c67eebefb7a60e716f0b7997bb4ff6c2e0be9e3255ee06ef4",  # log and guide: kind words, id words; C5c: kind program, the program's id, the first sentence
     "find_food": "604b2d990283e23b972257805fd8f662f738d6bb7d30e823a0ca8b77b67da6d8",  # log and guide: ids log takes; C3: macros a serving, a meal's items, USDA's a 100 g
     "save_food": "bdebb114e62368d0f68373ecb2de872df8de6e6e2c79a0e45e1d48c25802da54",  # log and guide: ids log takes; C3: macros a serving, items; C3 fix: a macro left out is kept
-    "get_trends": "ffb7403c8b2029888d1c57e431059922e77c4884e21934b0632d0e68c063aa3e",
+    "get_trends": "031bf414d4d577c618cc47f8252e8b59e573ea3c7284091f0568d42ba09072af",  # workout streak: the description
     "get_goals": "deea8694d330fa819c06766d8d24217c74a69c41314448f93946f97803995c94",
     "import_entries": "5bfa3ce4279e3aca8619fdcc0dbc987081ca9b27f79fa9a74dd836377bc865c5",  # exercise list
     "send_feedback": "63bf4722f94c7863dcafce688f8864224c46cbf30868d971e5347475a0686184",

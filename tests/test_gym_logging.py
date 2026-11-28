@@ -145,7 +145,8 @@ def test_three_equal_sets_in_three_calls_are_one_session_of_three_sets_numbered_
     assert [r["duplicate"] for r in (first, second, third)] == [False] * 3
     assert numbers(third) == [("Bench Press", n, 80, 5) for n in (1, 2, 3)]
     mark = "First Bench Press session: estimated max 93.3 kg is the mark to beat."  # epley(80, 5), 93.33
-    assert first["summary"] == f"Bench Press 1 × 5 at 80 kg on {shown(user)}. {mark}"
+    # The account's first workout is the week's first too (workout-streak.md); an add never says it.
+    assert first["summary"] == f"Bench Press 1 × 5 at 80 kg on {shown(user)}. {mark} First workout since Monday."
     assert second["summary"] == (f"Added Bench Press 1 × 5 at 80 kg to the session on {shown(user)}. It now has 2 "
                                  f"sets. {mark}")
     assert third["summary"] == (f"Added Bench Press 1 × 5 at 80 kg to the session on {shown(user)}. It now has 3 "
@@ -420,7 +421,9 @@ def test_an_add_s_words_keep_the_text_rules():
 def test_an_add_that_raises_the_session_s_estimated_max_reports_it_as_get_log_does_and_again_reports_nothing(user):
     log(user, ("Back Squat", 100, 5), date=day(user, -7))           # 116.67
     today = log(user, ("Back Squat", 100, 5))                        # the same: no best
-    assert today["new_bests"] == [] and today["summary"].endswith(" No new bests.")
+    # 7 days back is always last week: today's session is the week's first (workout-streak.md).
+    assert today["new_bests"] == [] and today["summary"].endswith(
+        " No new bests. First workout since Monday: 2 weeks in a row with a workout.")
     added = log(user, ("Back Squat", 100, 8))                        # 126.67, at the same weight
     best = [("estimated_max", 126.7, 116.7, "Back Squat estimated max 126.7 kg, up from 116.7 kg")]
     assert reported(added) == best == logged_bests(user, today["id"], day(user))
@@ -623,8 +626,10 @@ def test_an_add_locks_first_and_once_and_runs_as_many_statements_on_a_session_of
     assert counts[3, 1] == counts[30, 1] == ADD_STATEMENTS
     inserts = 29 if db.get_engine().dialect.name == "sqlite" else 1  # the 29 new sets' inserts
     assert counts[3, 29] == counts[30, 29] == ADD_STATEMENTS - 1 + inserts
-    result, statements = count_queries(lambda: log(make_user(), BENCH, BENCH))  # a new session: the bound of 12
-    assert result["summary"].startswith("Bench Press 2 × 5") and len(statements) <= 12, statements
+    # A new session: the bound of 12, 13 since workout-streak.md: the week's check, and for the week's first workout,
+    # as this fresh account's is, the dates read (one statement each). Counted with the person's own insert.
+    result, statements = count_queries(lambda: log(make_user(), BENCH, BENCH))
+    assert result["summary"].startswith("Bench Press 2 × 5") and len(statements) <= 13, statements
 
 
 # ---------------------------------------------------------------- the reads (decision 11)

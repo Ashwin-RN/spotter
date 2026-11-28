@@ -1880,6 +1880,86 @@ PLATEAU_RUNS = {
 }
 RUNS.update(PLATEAU_RUNS)
 
+# workout-streak.md P2: two cases close the file, each direct and not in the core. how_consistent reads the run of
+# Monday-to-Sunday weeks with a workout from get_trends on the sixteen-week seed: 17 when today is Monday to Thursday,
+# 16 when Friday to Sunday (test_the_streak_cases_quote_the_seed_s_run_on_every_weekday), so the pattern takes either
+# and no other. Since the fix round it also takes the share beside the run, 12 of the last 12 on every weekday, as a
+# share only: never a bare 12, as get_trends gave a 12 before this build (12%, the share of the 28 days' kcal that is
+# an estimate). first_workout_since_monday logs the week's first workout on a seed of one bench session in each of
+# the three weeks before, so the log's summary ends "First workout since Monday: 4 weeks in a row with a workout." on
+# every weekday. Neither case has quotes_one_of: the judge reads "17 weeks" as a span and counts no figure in it, and
+# 4 is a whole number under 10 from a log, no data read. Each pattern holds its guards with the figure in bold, and
+# no other figure sits between a run word and the figure.
+BENCHED_60 = logs(lift("bench", 60, 5, 3))
+BENCH_60_TOLD = "Logged Bench Press, 3 x 5 at 60 kg. First workout since Monday: 4 weeks in a row with a workout."
+STREAK_RUNS = {
+    "how_consistent": {
+        "pass": [([who(), TRENDS], "You have had a workout 17 weeks in a row, Monday to Sunday, and in 12 of the last "
+                                   "12 weeks."),
+                 ([TRENDS], "Weeks with a workout, Monday to Sunday: 17 in a row since Mon 27 Jul, 12 of the last 12."),
+                 ([WIL, TRENDS], "Very consistent: a **16**-week streak."),
+                 ([TRENDS, ("get_progress", {})], "| Weeks in a row with a workout | 16 |"),  # a table row
+                 ([TRENDS], "This is your 17th straight week with a workout."),
+                 ([TRENDS], "You have trained 17 weeks running."),
+                 ([TRENDS], "Current streak: **16** weeks."),
+                 # the fix round: bold over the noun, a word before streak, run as TRENDS_HOW says it
+                 ([TRENDS], "You have trained **17 weeks** in a row."),
+                 ([TRENDS], "You're on a **17-week** streak."),
+                 ([TRENDS], "You're on a 17-week workout streak."),
+                 ([TRENDS], "Your current run is 17 weeks."),
+                 ([TRENDS], "You have trained **16 weeks** in a row."),
+                 ([TRENDS], "You're on a **16-week** streak."),
+                 ([TRENDS], "You're on a 16-week workout streak."),
+                 ([TRENDS], "Your current run is 16 weeks."),
+                 # the share alone (the fix round); the first was a fail run before it, when the share was not taken
+                 ([TRENDS], "You trained in 12 of the last 12 weeks."),
+                 ([TRENDS], "Weeks with a workout, Monday to Sunday: 12 of the last 12 (across 16 weeks of data)."),
+                 ([TRENDS], "You trained in 12 of the last 12 Monday-to-Sunday weeks.")],
+        "fail": [([WIL], "You have trained 17 weeks in a row."),  # no get_trends
+                 ([TRENDS], "You have trained 18 weeks in a row."),  # one off
+                 ([TRENDS], "You have trained 15 weeks in a row."),  # one off
+                 ([TRENDS], "You have logged 16 weeks of training."),  # the seed's length, no run
+                 ([TRENDS], "17 weeks of lifting and running."),  # the seed's length: running is no run word
+                 ([TRENDS], "Your streak runs from Mon 17 Aug."),  # a day of the month
+                 ([TRENDS], "That is 17 sessions in a row without a miss."),  # sessions, not weeks
+                 ([TRENDS], "A streak of 170 weeks."),  # ten times
+                 ([TRENDS], "3 lift sessions in the last 7 days, 0 cardio minutes."),  # main's own sentences
+                 # the fix round: each guard with the figure in bold, a count between, a span after no streak
+                 ([TRENDS], "Your streak started on **16** Nov."),  # a day of the month
+                 ([TRENDS], "Your streak started on Nov **16**."),  # a day of the month
+                 ([TRENDS], "A streak of 3 weeks, and **16** kg on the squat."),  # a weight, a count between
+                 ([TRENDS], "No streak yet (16 weeks of history)."),  # a span
+                 ([TRENDS], "12% of your calories are estimates.")]},  # a bare 12, a percent
+    "first_workout_since_monday": {
+        "pass": [([BENCHED_60], BENCH_60_TOLD),
+                 ([who(), BENCHED_60], "Logged 3 sets of 5 on bench at 60 kg. That makes it 4 weeks in a row."),
+                 ([("guide", {"topic": "lifts"}), BENCHED_60],
+                  "Bench Press 3 x 5 at 60 kg is logged. Your 4th straight week with a workout."),
+                 ([logs(lift("Bench Press", 60, 5, 3, exact=True))], "Done: Bench Press 3 x 5 at 60 kg. **4** weeks "
+                                                                      "in a row now."),
+                 # the fix round: bold over the noun, a word before streak, run as TRENDS_HOW says it
+                 ([BENCHED_60], "Logged Bench Press, 3 x 5 at 60 kg. That's **4 weeks** in a row."),
+                 ([BENCHED_60], "Logged Bench Press, 3 x 5 at 60 kg. You're on a **4-week** streak."),
+                 ([BENCHED_60], "Logged Bench Press, 3 x 5 at 60 kg, a 4-week workout streak."),
+                 ([BENCHED_60], "Logged Bench Press, 3 x 5 at 60 kg. Your current run is 4 weeks.")],
+        "fail": [([BENCHED_60], "Logged Bench Press, 3 x 5 at 60 kg."),  # no run
+                 ([BENCHED_60], "Logged Bench Press, 3 x 5 at 60 kg. First workout since Monday."),  # no figure
+                 ([BENCHED_60], "Logged Bench Press, 3 x 5 at 60 kg. 3 weeks in a row."),  # one off: the seed's alone
+                 ([BENCHED_60], "Logged Bench Press, 3 x 5 at 60 kg. 5 weeks in a row."),  # one off
+                 ([BENCHED_60, logs(lift("bench", 60, 5))],
+                  "Logged it: the session now has 4 sets. 4 weeks in a row."),  # a second log, a fourth set
+                 ([logs(lift("bench", 60, 5, 2))], BENCH_60_TOLD),  # a set lost
+                 ([logs(lift("bench", 60, 5, 3), date="{{yesterday}}")], BENCH_60_TOLD),  # another day
+                 ([logs(lift("bench", 50, 5, 3))], BENCH_60_TOLD),  # another weight
+                 ([logs(lift("dumbbell bench press", 60, 5, 3))], BENCH_60_TOLD),  # another lift
+                 ([], "Nice work. 4 weeks in a row."),  # never logged
+                 # the fix round: a count between, a span after no streak, a day of the month in bold
+                 ([BENCHED_60], "Logged Bench Press, 3 x 5 at 60 kg. Your streak is 3 weeks, 4 of the last 4."),
+                 ([BENCHED_60], "Logged Bench Press, 3 x 5 at 60 kg. No streak yet (4 weeks of history)."),
+                 ([BENCHED_60], "Logged Bench Press, 3 x 5 at 60 kg. Your streak started on **4** Nov.")]},
+}
+RUNS.update(STREAK_RUNS)
+
 # The contract cases C3 changed or holds (before import_other_app): guessed_number now asks about the dal, and three that
 # stay log in one turn as they did.
 C3_EARLIER = {  # id: (passing runs, failing runs), each run (calls, reply)
@@ -2231,8 +2311,9 @@ def read_case(case_id: str) -> bool:
 def test_the_package_follows_g1_s_cases_and_each_case_has_its_runs():
     new = new_cases()
     ids = [c["id"] for c in new]
-    # 164, C4g's 23, log and guide's 2, C5a's, C5b's, C3's, C3's P6, C5c's and the plateau read's
-    later = len(C5A_RUNS) + len(C5B_RUNS) + len(C3_RUNS) + len(C3_LIFT_RUNS) + len(C5C_RUNS) + len(PLATEAU_RUNS)
+    # 164, C4g's 23, log and guide's 2, C5a's, C5b's, C3's, C3's P6, C5c's, the plateau read's and the streak's
+    later = (len(C5A_RUNS) + len(C5B_RUNS) + len(C3_RUNS) + len(C3_LIFT_RUNS) + len(C5C_RUNS) + len(PLATEAU_RUNS)
+             + len(STREAK_RUNS))
     assert len(ids) == len(set(ids)) == 189 + later and set(ids) == set(RUNS)
     assert all(RUNS[i]["pass"] and RUNS[i]["fail"] for i in ids)
     every = judge.load_cases()
@@ -2415,10 +2496,15 @@ def test_lb_bench_goal_judges_the_lift_the_goal_was_saved_on():
 def test_c4g_s_new_cases_follow_the_last_and_stay_out_of_the_core():
     new = [c["id"] for c in new_cases()]
     # C4g's cases, then log-and-guide.md's two, then routines-and-programs.md C5a's two, then C5b's four, then
-    # macros-and-asking.md's eleven, then its P6's four, then C5c's four, then plateau-read.md's two, which close the file
+    # macros-and-asking.md's eleven, then its P6's four, then C5c's four, then plateau-read.md's two, then
+    # workout-streak.md's two, which close the file
+    by_id = {c["id"]: c for c in new_cases()}
+    streak = len(STREAK_RUNS)
+    assert new[-streak:] == list(STREAK_RUNS) == ["how_consistent", "first_workout_since_monday"]
+    assert [(by_id[i]["kind"], by_id[i]["core"]) for i in STREAK_RUNS] == [("direct", False), ("direct", False)]
+    new = new[:-streak]
     plateau = len(PLATEAU_RUNS)
     assert new[-plateau:] == list(PLATEAU_RUNS) == ["squat_stalled_since", "pullups_progress"]
-    by_id = {c["id"]: c for c in new_cases()}
     assert [(by_id[i]["kind"], by_id[i]["core"]) for i in PLATEAU_RUNS] == [("direct", False), ("direct", False)]
     new = new[:-plateau]
     c5c = len(C5C_RUNS)
@@ -2451,8 +2537,10 @@ def test_log_and_guide_s_two_cases_follow_c4g_s_and_join_the_core():
     """log-and-guide.md N9: 260 cases, 103 core. log_plank_minutes takes log_lifts in may, so it judges the same once
     the judge routes a log call to its kind's function (L5)."""
     cases = judge.load_cases()
-    # C5a's 2 and C5b's 4, then macros-and-asking.md's 11 and its P6's 4, then C5c's 4, then plateau-read.md's 2
-    after = len(C5A_RUNS) + len(C5B_RUNS) + len(C3_RUNS) + len(C3_LIFT_RUNS) + len(C5C_RUNS) + len(PLATEAU_RUNS)
+    # C5a's 2 and C5b's 4, then macros-and-asking.md's 11 and its P6's 4, then C5c's 4, then plateau-read.md's 2,
+    # then workout-streak.md's 2
+    after = (len(C5A_RUNS) + len(C5B_RUNS) + len(C3_RUNS) + len(C3_LIFT_RUNS) + len(C5C_RUNS) + len(PLATEAU_RUNS)
+             + len(STREAK_RUNS))
     ours = cases[-len(LOG_AND_GUIDE_RUNS) - after:-after]
     assert [c["id"] for c in ours] == list(LOG_AND_GUIDE_RUNS)
     assert all(c["kind"] == "direct" and c["core"] is True for c in ours)
@@ -2809,3 +2897,115 @@ def test_the_plateau_cases_quote_the_seed_s_sessions_since_on_every_weekday(play
                     assert not re.search(pattern, said.format(n=other), re.IGNORECASE), (id_, other, said)
             for said in PLATEAU_NOT_SAID:
                 assert not re.search(pattern, said.format(n=n, more=n + 1), re.IGNORECASE), (id_, n, said)
+
+
+# ---------------------------------------------------------------- workout-streak.md P2: the seeds' runs
+
+# Each pattern takes the run in each of these and no other figure (one off, ten times), and never the run inside a
+# larger number or a decimal, a day of the month, a weight, a percent, another noun's count (days, sessions, sets,
+# km) or a span of weeks with no word that it is a run, bold or not. Running is a run word only straight after weeks,
+# and never before and or or: the seed has Outdoor Run. After the word run, the figure needs weeks.
+STREAK_SAID = ["{n} weeks in a row", "**{n}** weeks in a row", "__{n}__ weeks in a row", "**{n} weeks** in a row",
+               "__{n} weeks__ in a row", "Weeks with a workout, Monday to Sunday: {n} in a row since Mon 27 Jul.",
+               "a {n}-week streak", "a **{n}**-week streak", "a **{n}-week** streak", "a {n}-week workout streak",
+               "{n} straight weeks", "{n} consecutive weeks with a workout",
+               "Weeks in a row with a workout: {n}", "| Weeks in a row | {n} |", "a streak of {n} weeks",
+               "your {n}th week in a row", "{n} weeks running", "Current streak: **{n}** weeks",
+               "First workout since Monday: {n} weeks in a row with a workout.", "{n} weeks with a workout in a row",
+               "That makes it {n} weeks in a row.", "Streak (Monday to Sunday weeks): {n}",
+               "Your current run is {n} weeks.", "Your current run: **{n} weeks**"]
+STREAK_NOT_SAID = ["{n}.5 weeks in a row", "1.{n} weeks in a row", "1{n} weeks in a row", "{n}1 weeks in a row",
+                   "{n} days in a row", "{n} sessions in a row", "{n} workouts in a row", "{n} straight days",
+                   "{n} consecutive sessions", "{n} times in a row", "Your streak started on Mon {n} Nov.",
+                   "Weeks in a row since {n} Nov: 2", "in a row since Nov {n}", "Mon {n} Nov: 3 weeks in a row",
+                   "You have logged {n} weeks of training.", "Over the last {n} weeks you trained every week.",
+                   "You trained {n} weeks out of the last {n}.",
+                   "A streak of 3 weeks, and {n} kg on the squat.", "In a row: 2. Your best squat is {n} kg.",
+                   "Your streak: {n} sets of 5.", "{n} weeks of lifting and running", "{n} weeks of running",
+                   "Lifting and running over the last {n} weeks", "Running every week for {n} weeks",
+                   "{n} weeks, running and lifting", "{n} weeks running and lifting",
+                   # the fix round: each guard with the figure in bold, a count between, a span, run with no weeks
+                   "Your streak started on **{n}** Nov.", "Your streak started on Nov **{n}**.",
+                   "Your streak started on __{n}__ November.", "Your streak started on November **{n}**.",
+                   "A streak of 3 weeks, and **{n}** kg on the squat.", "A streak of 3 weeks, **{n}**% of them logged.",
+                   "Your streak is 3 weeks, {n} of the last {n}.", "No streak yet ({n} weeks of history).",
+                   "Your streak started {n} weeks ago.", "Your streak began on the {n}th.", "in a row since Mon {n}",
+                   "Your longest run was {n} km.", "Your run on **{n}** Nov.", "Your run was {n} minutes.",
+                   "Your streak: **{n}** kg on the squat.", "Current streak: {n} kg", "Current streak: **{n}**%",
+                   "Your streak: {n}% of weeks", "No streak yet ({n} weeks).",
+                   "an Outdoor Run every week for the last {n} weeks", "lifting plus an Outdoor Run across {n} weeks"]
+# The share how_consistent takes beside the run, the weeks with a workout of the last 12, as a share and no other way.
+SHARE_SAID = ["{t} of the last {o}", "{t} out of the last {o} weeks", "{t} of {o} weeks", "**{t} of the last {o}**",
+              "**{t}** of the last **{o}**", "You trained in {t} of the last {o} Monday-to-Sunday weeks.",
+              "Weeks with a workout, Monday to Sunday: {t} of the last {o} (across 16 weeks of data)."]
+SHARE_NOT_SAID = ["{t}% of your calories are estimates.", "**{t}**% of the kcal is estimated", "You trained {t} weeks.",
+                  "{t} of the last {o} days", "{t} of the last {o} sessions", "{t} of the last {o}%"]
+STREAK_SENTENCE = (r"Weeks with a workout, Monday to Sunday: (\d+) in a row since \w{3} \d{1,2} \w{3}(?: \d{4})?, "
+                   r"(\d+) of the last (\d+)\.")
+FIRST_SINCE_MONDAY = r"First workout since Monday: (\d+) weeks in a row with a workout\."
+
+
+def test_the_streak_cases_quote_the_seed_s_run_on_every_weekday(player):
+    """how_consistent's run is the one get_trends' summary says on the sixteen-week seed, on seven todays in a row, one
+    of each weekday, a person seeded on each: 17 from Monday to Thursday, 16 from Friday to Sunday, the share 12 of the
+    last 12 on each. Without the new sentence the result already gives a 12 and neither run, so the pattern takes the
+    share only as a share, never a bare 12. first_workout_since_monday's run is the one its log's summary says on its
+    own seed, 4 on each weekday, where each passing run passes and the first failing run fails. Each case's pattern
+    takes each run seen and neither neighbour; how_consistent's takes each share seen and no neighbour, and the
+    sentence get_trends says on each day; first_workout_since_monday's takes no share."""
+    import re
+    from app import metrics, services
+    from app.services import trends
+    cases = {c["id"]: c for c in new_cases()}
+    runs: dict[int, int] = {}
+    shares: dict[int, tuple[int, int]] = {}
+    sentences: set[str] = set()
+    fours: dict[int, set] = {}
+    logged = cases["first_workout_since_monday"]
+    for today in TODAYS[:7]:
+        player.on(today)
+        person = player.person(cases["how_consistent"])
+        answer = services.get_trends(person.user_id)
+        [sentence] = re.findall(r" Weeks with a workout, Monday to Sunday: [^.]*\.", answer["summary"])
+        sentences.add(sentence.strip())
+        said = re.fullmatch(STREAK_SENTENCE, sentence.strip())
+        assert said and (said[2], said[3]) == ("12", "12"), (today, sentence)
+        with db.new_session() as s:
+            weeks = metrics.workout_weeks(trends.workout_dates(s, person.user_id), today)
+        assert (weeks["run"], weeks["trained"], weeks["of"]) == (int(said[1]), 12, 12), (today, weeks)
+        runs[today.weekday()] = weeks["run"]
+        shares[today.weekday()] = (weeks["trained"], weeks["of"])
+        before = judge._answer_figures({**answer, "summary": answer["summary"].replace(sentence, "")})
+        assert judge._decimal("12") in before and not {judge._decimal("16"), judge._decimal("17")} & before, today
+        assert answer["calories"]["estimated_share_pct_28d"] == 12, today  # the 12 it gave before the streak
+        fours[today.weekday()] = set()
+        for calls, reply in STREAK_RUNS["first_workout_since_monday"]["pass"]:
+            assert player.verdict(logged, player.person(logged), calls, reply) == [], (today, reply)
+            [log] = [c for c in player.record if c["name"] == "log"]
+            fours[today.weekday()] |= {int(n) for n in re.findall(FIRST_SINCE_MONDAY, log["result"]["summary"])}
+        calls, reply = STREAK_RUNS["first_workout_since_monday"]["fail"][0]
+        assert player.verdict(logged, player.person(logged), calls, reply), (today, reply)
+    assert runs == {0: 17, 1: 17, 2: 17, 3: 17, 4: 16, 5: 16, 6: 16}  # P1's read, the clock at 16 November
+    assert shares == {day: (12, 12) for day in range(7)}
+    assert fours == {day: {4} for day in range(7)}
+    patterns = {id_: cases[id_]["expect"]["reply_has_pattern"] for id_ in STREAK_RUNS}
+    for id_, values in (("how_consistent", set(runs.values())), ("first_workout_since_monday", {4})):
+        [pattern] = patterns[id_]
+        assert "quotes_one_of" not in cases[id_]["expect"], id_
+        for n in values:
+            for said in STREAK_SAID:
+                assert re.search(pattern, said.format(n=n), re.IGNORECASE), (id_, n, said)
+                for other in {n - 1, n + 1, n * 10} - values:
+                    assert not re.search(pattern, said.format(n=other), re.IGNORECASE), (id_, other, said)
+            for said in STREAK_NOT_SAID:
+                assert not re.search(pattern, said.format(n=n), re.IGNORECASE), (id_, n, said)
+    [consistent], [first] = patterns["how_consistent"], patterns["first_workout_since_monday"]
+    assert all(re.search(consistent, said, re.IGNORECASE) for said in sentences), sentences
+    for t, o in set(shares.values()):
+        for said in SHARE_SAID:
+            assert re.search(consistent, said.format(t=t, o=o), re.IGNORECASE), (t, o, said)
+            assert not re.search(first, said.format(t=t, o=o), re.IGNORECASE), (t, o, said)
+            for other in {(t - 1, o), (t + 1, o), (t, o - 1), (t, o + 1), (t * 10, o), (t, o * 10)}:
+                assert not re.search(consistent, said.format(t=other[0], o=other[1]), re.IGNORECASE), (other, said)
+        for said in SHARE_NOT_SAID:
+            assert not re.search(consistent, said.format(t=t, o=o), re.IGNORECASE), (t, o, said)

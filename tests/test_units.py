@@ -257,7 +257,8 @@ def test_a_kg_person_s_lift_texts_are_today_s_but_the_pair_s_names(make_user):
     logged = services.log_lifts(kg.id, {"sets": [bench(100)]}, "claude")
     assert logged["summary"] == (f"Bench Press 1 {TIMES} 5 at 100 kg on {said_day(kg)}. New best: Bench Press "
                                  "estimated max 116.7 kg, up from 113.8 kg. New best: Bench Press heaviest weight "
-                                 "100 kg, up from 97.5 kg.")
+                                 "100 kg, up from 97.5 kg. First workout since Monday: 2 weeks in a row with a "
+                                 "workout.")  # 7 days back is always last week (workout-streak.md)
     assert "units_note" not in logged
 
 
@@ -308,7 +309,8 @@ def test_3_miles_is_kept_as_4_83_km_and_reads_3_mi_at_9_00_per_mi(lb):
     assert back["summary"].endswith(" estimated from body weight now, 185 lb.")
     km = services.log_cardio(lb.id, {"exercise": "Outdoor Run", "distance_km": 4.83, "minutes": 27,
                                      "allow_repeat": True}, "claude")
-    assert km["summary"] == logged["summary"]  # the setting, not the field sent, decides the words
+    # the setting, not the field sent, decides the words; the account's first workout was the week's first too
+    assert km["summary"] + " First workout since Monday." == logged["summary"]
 
 
 def test_a_speed_in_mph_is_kept_in_kmh_and_a_speed_refusal_on_a_miles_call_says_mph(lb):
@@ -711,9 +713,10 @@ def test_of_the_published_list_exactly_the_thirteen_differ_and_the_instructions_
     # exercise-list.md's deploy 2 moved import_entries' names part and list_exercises (R8) too.
     # log-and-guide.md L2: restore_entry's kind and id words, and find_food's and save_food's ids (rows 3, 7, 8, 52).
     # log-and-guide.md L4: owner_calls' function, caller and all_accounts, and a call's account_id.
+    # workout-streak.md: get_trends' description.
     five = set(log_shape.LOG_FUNCTIONS)
     assert {name for name, sha in BEFORE_UNITS.items() if name not in five and held[name] != sha} == THIRTEEN - five | {
-        "import_entries", "list_exercises", "restore_entry", "find_food", "save_food", "owner_calls"}
+        "import_entries", "list_exercises", "restore_entry", "find_food", "save_food", "owner_calls", "get_trends"}
     assert {name: hashes[name] for name in PUBLISHED} == PUBLISHED
     # data-on-request.md: DATA_RULE; exercise-list.md C4c
     # 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence

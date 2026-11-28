@@ -18,6 +18,9 @@ log_cardio(user_id, data, by)
       note says which was logged and what the others' estimates would be (or, with no weigh-in, their
       METs), so the person can correct it with edit_entry. A duplicate's note, and the no-weigh-in note, come first.
     - The duplicate guard: the same date, activity and numbers within 10 minutes is a duplicate.
+    - An entry that is the current Monday-to-Sunday week's first workout ends its summary with the weeks in a row
+      with a workout (contract workout-streak.md; trends.week_had_workout, then trends.first_workout_line). A
+      duplicate wrote nothing, so it never does, and an entry dated in an earlier week reads neither.
     - Miles (contract units.md): distance_mi beside distance_km and speed_mph beside speed_kmh, one of each
       pair (check_pairs), kept in km at 2 dp. A refusal of a number sent in miles is said in miles, the range
       moved inward; with_speed's and speed_disagrees' refusals on a call that sent miles are worded in miles
@@ -328,10 +331,14 @@ def log_cardio(user_id: int, data: dict | None, by: str) -> dict:
         given = {f: data.get(f) for f in NUMBER_FIELDS}
         key = cardio_key(on, exercise.id, {f: values[f] if given[f] not in (None, "") else None for f in NUMBER_FIELDS})
         first = None if truthy(data.get("allow_repeat")) else find_duplicate(s, CardioEntry, user.id, on, key)
-        note = None
+        note, week = None, ""
         if first is not None:
             row, note = first, duplicate_note("cardio session")
         else:
+            # Before the write (workout-streak.md), and only for an entry in the current week: one dated in an
+            # earlier week reads neither the check nor the dates.
+            this_week = metrics.week_start(metrics.on_or_before(on, today)) == metrics.week_start(today)
+            first_of_week = this_week and not trends.week_had_workout(s, user.id, today)
             est = estimate(s, user, exercise, values["minutes"], today)
             row = CardioEntry(user_id=user.id, date=on, exercise_id=exercise.id, notes=notes or "", logged_by=by,
                               dedupe_key=key, estimated_kcal=est["kcal"] if est else None,
@@ -340,6 +347,7 @@ def log_cardio(user_id: int, data: dict | None, by: str) -> dict:
             row.exercise = exercise
             s.add(row)
             s.flush()
+            week = trends.first_workout_line(s, user.id, on, today) if first_of_week else ""
             if est is None:
                 note = NO_WEIGH_IN
             sibling = sibling_note(s, exercise, est, values["minutes"])
@@ -351,7 +359,7 @@ def log_cardio(user_id: int, data: dict | None, by: str) -> dict:
                "pace": shown["pace"], "estimate": shown["estimate"], "machine_kcal": row.machine_kcal,
                "week": week_minutes(s, user, today),
                "summary": ("Already logged: " if first is not None else "") + summary(row, today,
-                                                                                    users.units_for(user)),
+                                                                                    users.units_for(user)) + week,
                "links": {"day": links.page("day", date=row.date), "progress": links.page("progress")}}
         if note:
             out["note"] = note

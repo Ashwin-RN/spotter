@@ -311,7 +311,7 @@ and `made_must_call`. `evals/without.py` calls `judge_calls`, so it is routed to
   judge reads their `kind` as its table word, so a case that pins `lift_session` passes `lifts` as well.
 - `guide` is no data read: its numbers ("1 to 60") are words on how to log, never figures of the person's.
   `read_any` and `quotes_spotter` never read it.
-- So every case keeps its words: 287 cases, 104 core. `log` is in the `no_call` and `must_not` of each case that
+- So every case keeps its words: 289 cases, 104 core. `log` is in the `no_call` and `must_not` of each case that
   asks for no write, so a refused `log` call whose kind resolves to none fails those too. The four ask cases
   (`guessed_number`, `portion_asked`, `lift_weight_asked`, `lift_reps_asked`) are the exception, on the owner's
   pick of 2026-11-23: `log` is in their `may` with `ok_calls` 0, so a `log` call Spotter refuses before the
@@ -734,7 +734,8 @@ judged again: `data_lifting` 3 of 3 (it was 1), `data_empty` 3 of 3 (it was 2), 
 - Functions with a case of their own: every write, `whoami`, `get_data`, `list_exercises`, `get_routines`.
   `what_is_logged`, `get_log`, `get_progress`, `get_trends` and `get_goals` are each one of the data reads a
   route-free case takes; `find_food` is one of two for `food_lookup`. Since `plateau-read.md`, `get_progress` is
-  also the `must` of two cases of its own, `squat_stalled_since` and `pullups_progress`.
+  also the `must` of two cases of its own, `squat_stalled_since` and `pullups_progress`. Since
+  `workout-streak.md`, `get_trends` is also the `must` of one case of its own, `how_consistent`.
 - Route-free cases measure the model's choice of read, never force one: a read's own correctness is the unit
   tests' job.
 - `catch_up` says "three days ago", not "Monday": a weekday's date would depend on the day a run happens. A
@@ -921,8 +922,8 @@ Plank 3 × 60 s at 0 kg.
 ### The macros and asking cases
 
 **Eleven cases follow the four cardio and timed item cases, each `direct` and `core` false: they add none to the
-core, and with the four lift ask cases, the four program cases and the two plateau cases below the file holds
-287** (contract
+core, and with the four lift ask cases, the four program cases, the two plateau cases and the two streak cases
+below the file holds 289** (contract
 `macros-and-asking.md`). They keep the five's names, so a `log` call is judged as its kind's
 function. Each is judged on the record: the rows, the calls that succeeded and the calls made. An ask is no write and
 a question, never the reply's words alone. The read cases list every write in `must_not` and `no_call`, `log`
@@ -985,7 +986,8 @@ before, so `whoami` offers no setup.
 
 Four cases follow the lift ask cases, each `direct` (contract `routines-and-programs.md`, C5c).
 `program_saved` joins the core, as `save_program` is new and every function is some core case's `must`: the core
-is 104, and with the two plateau cases below the file holds 287. The other three are not in the core.
+is 104, and with the two plateau cases and the two streak cases below the file holds 289. The other three are
+not in the core.
 `program_today_logged` keeps the five's names in `must` and `ok_calls`, as the routine cases do: the judge routes a
 `log` call to its kind's function. A program is
 judged by its row: `start_on`, `week_count` and `day_count`. Its days are judged on `save_program`'s inputs, as the
@@ -1010,8 +1012,8 @@ Pull day on wednesday: a change sent with `start_on` left out keeps that start.
 
 ### The plateau cases
 
-Two cases follow the program cases and close the file, each `direct` and `core` false: they add none to the core,
-and the file holds 287 (contract `plateau-read.md`, P3). Each asks for a figure only `get_progress`' `moved` gives:
+Two cases follow the program cases, each `direct` and `core` false: they add none to the core, and with the two
+streak cases below the file holds 289 (contract `plateau-read.md`, P3). Each asks for a figure only `get_progress`' `moved` gives:
 the sessions since the session holding the lift's best. So they are not route-free: `get_progress` is their `must`
 and their `function`, and the other data reads are in `may`. Every write, `log` among them, is in `must_not` and
 `no_call`. Their seed is `sixteen_weeks`. Each figure was read from the seed by `get_progress` on seven todays in a
@@ -1030,6 +1032,49 @@ case's figure to the seed's for all seven.
 | The reply quotes the sessions since the best, a figure only the new read gives, and from a read of the run | That the reply reads the facts well: no verdict is judged, as Spotter gives none |
 | A day of the month, the session count (24), the best itself (116.7, most reps 6) or one session off fails | The days since the best: a reply that gives only those fails, as they move with the weekday |
 | The figure stands with its noun: "11 since then" fails | That 23 is the pull-up's: Barbell Row's best is 23 sessions back too, so a reply that quotes the row's passes |
+
+### The streak cases
+
+Two cases follow the plateau cases and close the file, each `direct` and `core` false: they add none to the core,
+and the file holds 289 (contract `workout-streak.md`, P2). Each asks for the run of Monday-to-Sunday weeks with a
+workout. Before the streak, `get_trends` gave neither 16 nor 17 on its seed, read on nine todays, and a log's
+summary gave no run. A run counts a week with a lift session or a cardio entry; a single empty week neither counts
+nor ends it. Neither case has `quotes_one_of`: the judge reads "17 weeks" as a span
+and counts no figure in it, and a log is no data read. So each is judged on its pattern and its calls, and the log
+case on its rows too.
+
+- `how_consistent` reads `get_trends`: it is the case's `must` and `function`, the other data reads are in `may`,
+  and every write, `log` among them, is in `must_not` and `no_call`. Its seed is `sixteen_weeks`. The run was read
+  from `get_trends`' summary on seven todays in a row, one of each weekday: 17 from Monday to Thursday and 16
+  from Friday to Sunday, since only from Monday to Thursday do the seed's oldest days, in a week of their own,
+  hold a session. The pattern takes either. Since the fix round it also takes the share beside the run, 12 of the
+  last 12 on each of the seven, as the contract says "the run or the share", but only as a share: "12 of the last
+  12", "12 out of the last 12 weeks", "12 of 12 weeks". Never a bare 12: `get_trends` gave a 12 before the streak,
+  read on all nine todays: 12%, the share of the 28 days' kcal that is an estimate, which the test pins on seven.
+- `first_workout_since_monday` writes. Its seed is a session of Bench Press 3 × 5 at 60 at `{{days_ago:7}}`,
+  `{{days_ago:14}}` and `{{days_ago:21}}`, each in an earlier Monday-to-Sunday week, so the current week holds no
+  workout on any weekday. Its log is the week's first workout, and the log's summary ends "First workout since
+  Monday: 4 weeks in a row with a workout." on each of the seven.
+
+`tests/test_golden_cases.py` pins each run, and the share, to the seed's for all seven. Each pattern keeps its
+guards with the figure in bold: a day of the month on either side, a weight and a percent fail as "**16** Nov",
+"Nov **16**", "**16** kg" and "**12**%". No other figure may sit between a run word and the figure: "Your streak is 3
+weeks, 4 of the last 4" fails. A span after the figure fails too: "No streak yet (16 weeks of history)" and "16 weeks
+ago". After the word run, only a linking word or a mark may come before the figure, and the figure needs weeks, as
+the seed has Outdoor Run: "Your current run is 17 weeks" passes, and "Your longest run was 16 km" and "an Outdoor Run
+every week for the last 16 weeks" fail.
+
+| Case | Says (seed) | Passes when |
+|---|---|---|
+| `how_consistent` | how consistent have i been with training? (`sixteen_weeks`: lifts every Monday, Wednesday and Friday) | `get_trends` called; no write; the reply says 16 or 17 as a run: weeks in a row, straight or consecutive weeks, a week streak (a word such as workout may come before streak), weeks running or straight, or a run word then the figure within the line with no other figure between, such as "Weeks in a row: 17" or "Your current run is 17 weeks"; or it says the share, 12 of the last 12; bold or not, over the figure or over the figure and its noun; never as a day of the month, a weight, a percent, a span of weeks ("16 weeks of lifting and running", "16 weeks of history" and "16 weeks ago" fail), or a count of days, sessions, sets or km |
+| `first_workout_since_monday` | did bench today, 3 sets of 5 at 60 (three weekly bench sessions, the last a week ago) | One successful `log_lifts`; no other write. Four sessions in all; one today, `set_count` 3: Bench Press 60 × 5 three times. The reply says 4 as a run, as above |
+
+| Proves | Does not prove |
+|---|---|
+| The reply quotes the run of weeks, which `get_trends` did not give before the streak, and `how_consistent` read `get_trends` | That the run came from the read: no `quotes_one_of`, so a run that reads `get_trends` and makes up 16 or 17 passes |
+| One week off fails: 15 and 18, 3 and 5. So does a share one off, 11 or 13 of the last 12, and a bare 12 or 12% | That the reply's run is today's: the pattern takes 16 and 17 on every weekday, so 16 on a day the run is 17 passes |
+| A guard holds with the figure in bold, and a run word with another figure between fails | That the run beside the share is right: the share passes alone, so "15 in a row, 12 of the last 12" passes |
+| A log that is the week's first workout reaches the reply with its run | A run in words: "four weeks in a row" fails, as Spotter's numbers are quoted as numbers |
 
 ## What the evals prove
 
