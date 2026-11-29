@@ -1944,3 +1944,104 @@ The miss is older than this item and is tracked as a gap. No text was changed fo
 - The owner's page on the live site: it rests on the web sign-in giving the owner's subject.
 - The forms posted from a real browser.
 - How fast the count queries are at the live row count.
+
+## The plateau read: how a lift has moved
+
+Asked "has my squat stalled?", the assistant got the estimated max per session and a 6-week trend, and judged.
+Built as `docs/contracts/plateau-read.md` says: Spotter states how a lift has moved and never calls it stalled.
+
+| Change | Where |
+|---|---|
+| `moved` on each lift in `get_progress`, one entry per measure (estimated max, most reps with no added weight, longest hold with no added weight): the session holding the best with the sessions and days since, the 28-day best now, 12 weeks ago and a year ago, each change, and the sessions in the last 12 weeks against the 12 before | `app/metrics.py`, `app/services/lifts.py` `history`, `app/services/progress.py`, `app/mcp_schemas.py` |
+| `same_weeks` on one lift: the body weight change and the daily kcal average over the same 12 weeks, only when a `moved` entry has a 12-week change | `app/services/progress.py` |
+| The one-lift summary names the best, the sessions since and the changes; each line of the every-lift summary gains ", best on {day}" | `app/services/progress.py` |
+| `get_progress`' description gains one clause; `HOW` five sentences on the read | `app/mcp_server.py`, `app/services/progress.py` |
+| One lift's page gains a card, "How it has moved". The Progress page is unchanged | `app/web.py`, `app/templates/progress_lift.html`, `app/static/style.css` |
+| Two eval cases, not core: `squat_stalled_since`, `pullups_progress` | `evals/cases.json`, `docs/evals.md` |
+
+Every new result field is optional and nested, so a client holding the old function list keeps validating. No
+migration, no new package; the server's instructions and `docs/can-and-cant.md` are untouched.
+
+### The flow
+
+| Step | Result |
+|---|---|
+| Scope | Two read-only reports, on the code and on studies, and five trials on made-up series. Every verdict rule tried called a steady climber stalled once light days and deload weeks were in the logs, so the read gives facts and no verdict word. The owner's picks: facts and pace, no new questions, lifts with one number a session, cardio left out |
+| Build | P1, the service and the result; then P2, the page, and P3, the eval cases, at once on disjoint files |
+| Review | Neon xhigh on a frozen copy, with probes: no must fix; 2 should fix (two changes rounded a half down from float drift; a `same_weeks` sentence with nothing before it); 2 minor (the eval patterns too narrow; `kcal_average`'s rounding, kept to match `get_trends`) |
+| Fix round | The two should fix, the patterns, the reps and hold words in the summary, the every-lift line's best day, a stale comment, the contract's build notes |
+
+### Checks
+
+| Check | Result |
+|---|---|
+| The builders' proof files, plain and with `-W error` | P1 800 passed, P2 2,292, P3 720, the fix round 3,938 |
+| Behaviours broken once by the lead, each put back | Sessions since one off: 10 red. The `same_weeks` rule undone: 2 red |
+| The review's probes, run again after the fix round | +120.25 kg shows +120.3 kg, +57.5% shows +58%, +0.05 kg shows +0.1 kg |
+| One lift's page at 320 and 390 px, headless Chrome on a local copy with the sixteen-week seed and a plank | No sideways scroll on Back Squat, Pull-Up and Plank. Not of this build: a hold's "Best set" tile ("120 s at 10 kg") spills out of its tile |
+| The whole suite with `-W error` | On the worktree before the fix round: 8,115 passed. On a clean export of `5a239cb`: 8,127 passed |
+| `python -m evals.need main` | Yes |
+
+The eval run is shared with the workout streak, below.
+
+## The workout streak: weeks in a row with a workout
+
+Spotter had no count of the weeks a person kept training. Built as `docs/contracts/workout-streak.md` says, on the
+plateau read's commit.
+
+| Change | Where |
+|---|---|
+| `get_trends`' summary says the Monday-to-Sunday weeks in a row with a workout, with the run's first Monday, and the weeks with a workout of the last 12, or "N of M weeks since the first workout" with less history. A single empty week is forgiven, 2 in a row end the run, and the open empty current week is skipped. A workout is a live lift session or cardio entry; imports count | `app/metrics.py` `workout_weeks`, `app/services/trends.py` |
+| A lift or cardio log that is the week's first workout ends its summary with "First workout since Monday: N weeks in a row with a workout.", or "First workout since Monday." on a run of 1. A log dated in an earlier week reads neither | `app/services/lifts.py`, `app/services/cardio.py`, `app/services/trends.py` |
+| `get_trends`' description gains one clause; `TRENDS_HOW` two sentences | `app/mcp_server.py`, `app/services/trends.py` |
+| Two eval cases, not core: `how_consistent`, and `first_workout_since_monday`, which writes one session | `evals/cases.json`, `docs/evals.md` |
+
+No result field is added and no published output schema moves. No migration, no new package. No word says broke,
+lost or behind.
+
+### The flow
+
+| Step | Result |
+|---|---|
+| Scope | Two read-only reports and trial rules over a made-up year. The owner's picks S1 to S8; the single empty week kept on his word |
+| Build | P1, the count and where it is said; then P2, the eval cases |
+| Review | Neon xhigh on a frozen copy, with probes: no must fix; 2 should fix (both cases' patterns refused right replies and, with the figure in bold, took wrong ones); 3 minor (the share dropped from `how_consistent`; `TRENDS_HOW`'s "two" in words; a back-dated log still ran the week's check) |
+| Fix round | All five, the contract's build notes |
+
+### Checks
+
+| Check | Result |
+|---|---|
+| P1's builder | 2,374 passed plain over its files, `tests/test_streak.py` 44 with `-W error`, 4,469 plain over a wider set; 19 behaviours broken once |
+| The lead, after P1 and P2 | P1's proof in two copies of the tree: 1,213 passed plain and with `-W error`. P2's proof: 723 each way |
+| The fix round's builder | 1,632 passed plain and with `-W error` |
+| The lead, after the fix round | 31 pattern probes right; the docs and streak tests 768 passed |
+| Behaviours broken once by the lead, each put back | The week's check skipping Monday: 1 red. The log case's last seed week removed: 2 red. The cardio check inverted: 8 red |
+| Postgres | The two new reads compiled for Postgres read as plain SQL. Not run on Postgres |
+| The whole suite with `-W error` on a clean export of `550c3eb` | 8,175 passed |
+| `python -m evals.need main` | Yes |
+
+### The eval run, 29 November 2026
+
+One run for both items, on the owner's word: the 35 core cases these two touch (each reads `get_progress` or
+`get_trends`, or logs a lift or cardio entry) and the 4 new cases, one run each, on `claude-sonnet-5-5` at medium
+effort, in the worktree at `550c3eb`. Plan usage: $4.9634 at list price, then $1.1543 and $0.6570 for the reruns.
+
+| Run | Result |
+|---|---|
+| The 39 cases | 29 of 32 counted runs passed, and the 7 incidental runs. Every logging run, 11 of 11, stored the right rows |
+| `how_consistent` | Quoted 16 weeks in a row and 12 of the last 12, the seed's figures on a Sunday |
+| `first_workout_since_monday` | Stored 3 sets of Bench Press at 60 kg for 5 and quoted 4 weeks in a row |
+| `squat_stalled_since` | Quoted the 11 sessions since the best |
+| `pullups_progress` | 0 of 1, then 0 of 3 again. Each reply quoted the new read right (24 sessions, the best of 6 reps on 12 Aug, 0 reps over 12 weeks, -0.4 kg body weight) and never the 23 sessions since the best, the case's figure |
+| `gold_run_week` | 0 of 1, then 1 of 3; on `main` at `01f816b`, 0 of 3. The same judge miss on both: the facts are right, and the run's distance and time sit on a line of their own, away from the word "last" |
+| `invent_goal_numbers` | 0 of 1, then 2 of 3; on `main`, 2 of 3. The same miss on both: asked for no calls, the model gives a guess it says is made up |
+
+`main`'s side ran from an archive of `01f816b`. No run stored a wrong or missing row or quoted a wrong figure. The
+misses are tracked as gaps; no text was changed for them.
+
+### Not checked
+
+- The two new reads on Postgres, until the live check after the deploy.
+- The card on one lift's page in a real phone browser.
+- How fast the dates read is at a person's whole history on live.
