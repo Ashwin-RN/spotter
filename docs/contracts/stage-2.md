@@ -43,6 +43,8 @@ Spotter started from a trainer's notebook. This stage moves in the parts that fi
 | `AUTH_PROVIDER` | No | Default `workos`. Stored on each user row |
 | `SIGNUPS_PER_DAY` | No | Default 50. New accounts allowed per UTC day |
 
+Note, 2026-11-29 (`security-edge.md`, decision 1): `SESSION_SECRET` is required on a public site since that item. With it unset on an https site whose host is not this machine, web sign-in is off with its own reason and MCP still works. The key derived from `WORKOS_API_KEY` is kept only where the site is not public: plain http, or this machine.
+
 - Only `app/config.py` reads the environment.
 - Web sign-in fails closed: without `WORKOS_API_KEY` and `WORKOS_CLIENT_ID`, the web pages say sign-in is not set up, and MCP still works.
 - The site's own address is the origin of `MCP_RESOURCE_URL`. It never comes from a request header.

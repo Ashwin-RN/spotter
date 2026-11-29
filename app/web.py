@@ -129,7 +129,7 @@ from sqlalchemy import func, select
 
 from app import calllog, charts, csrf, db, exercises as exercise_list, formatting, links, mcp_server, rules, services
 from app import metrics, users, web_auth
-from app.config import ROOT, Settings, get_settings
+from app.config import LOCAL_HOSTS, ROOT, Settings, get_settings
 from app.models import (
     CLAUDE_CAN, MEASUREMENT_KINDS, Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, Measurement, Program,
     Routine, SavedFood, User,
@@ -562,6 +562,9 @@ PAGE_HEADERS = {
     "Cache-Control": "no-store",
 }
 HSTS = {"Strict-Transport-Security": "max-age=31536000"}  # https sites only
+# What every answer of the MCP app gains, each only when it set none of its own (security-edge.md, decision 5): the
+# metadata keeps the library's cache line. No page policy or frame header there: those are a page's.
+MCP_HEADERS = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}
 # /static only: an hour in the browser's cache, so the page cross-fade finds the stylesheet there. The
 # stylesheet's address carries its version, so a deploy is never hidden behind a cached copy.
 STATIC_CACHE = "public, max-age=3600"
@@ -577,9 +580,21 @@ def problem(settings: Settings) -> str | None:
         return "WORKOS_CLIENT_ID and WORKOS_API_KEY are not both set."
     if settings.session_secret is not None and len(settings.session_secret) < MIN_SESSION_SECRET:
         return f"SESSION_SECRET is too short: use at least {MIN_SESSION_SECRET} random characters."
+    if not settings.session_secret and public_site(settings):
+        # Else the cookie key would be derived from WORKOS_API_KEY, and whoever holds that key could sign a
+        # session for any account (security-edge.md, decision 1).
+        return (f"SESSION_SECRET is not set. A public site signs its session cookie with its own secret: set it to at "
+                f"least {MIN_SESSION_SECRET} random characters.")
     if settings.site_origin is None or settings.session_key is None:
         return "There is no key to sign the session cookie with."
     return None
+
+
+def public_site(settings: Settings) -> bool:
+    """True when the site is served over https from a host that is not this machine, read as
+    Settings.database_problem reads it."""
+    parsed = urlsplit(settings.site_origin or "")
+    return parsed.scheme == "https" and (parsed.hostname or "") not in LOCAL_HOSTS
 
 
 def headers_for(settings: Settings, static: bool = False) -> dict[str, str]:
@@ -676,7 +691,8 @@ async def _db(function, *args):
     try:
         return await run_in_threadpool(function, *args)
     except DATABASE_DOWN as exc:
-        log.warning("Web page could not use the database: %s", type(exc).__name__, exc_info=True)
+        # Its type and frames, never its message: a statement's error can carry stored values (security-edge.md, 2).
+        log.warning("Web page could not use the database: %s", calllog.crash_text(exc))
         raise DatabaseUnavailable from exc
 
 
@@ -873,10 +889,20 @@ def route_path(scope: Scope) -> str:
     return path[len(root):] if path[len(root)] == "/" else path
 
 
+def mcp_headers_for(settings: Settings) -> dict[str, str]:
+    """The headers every MCP answer gains: MCP_HEADERS, and HSTS when the site is served over https."""
+    values = dict(MCP_HEADERS)
+    if (settings.site_origin or "").startswith("https://"):
+        values.update(HSTS)
+    return values
+
+
 def fallback(settings: Settings, mcp_app: ASGIApp) -> ASGIApp:
-    """Mounted at "/", last: /mcp, /.well-known and anything under them go to mcp_app untouched. Every other
-    path no route answered, by any method, gets the designed 404 with the page header."""
+    """Mounted at "/", last: /mcp, /.well-known and anything under them go to mcp_app, whose answers gain
+    mcp_headers_for's headers where they set none of their own and are otherwise untouched. Every other path no
+    route answered, by any method, gets the designed 404 with the page header."""
     page_app = SecurityHeaders(PageErrors(request_response(unrouted)), headers_for(settings))
+    mcp_app = SecurityHeaders(mcp_app, mcp_headers_for(settings))
 
     async def app(scope: Scope, receive: Receive, send: Send) -> None:
         # The path as the router reads it, without any root_path prefix the app is served under.

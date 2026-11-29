@@ -770,6 +770,19 @@ def _head_read_fresh(monkeypatch):
     monkeypatch.setattr(main, "_head", [])
 
 
+@pytest.fixture
+def ready_clock(monkeypatch) -> list[float]:
+    """The clock of the /ready hold (security-edge.md, decision 3): an app holds its answer until it is moved
+    past READY_HOLD_SECONDS."""
+    now = [0.0]
+    monkeypatch.setattr(main, "ready_clock", lambda: now[0])
+    return now
+
+
+def _past_the_hold(clock: list[float]) -> None:
+    clock[0] += main.READY_HOLD_SECONDS
+
+
 def _set_version(value: str) -> None:
     with db.get_engine().begin() as c:
         c.execute(text("UPDATE alembic_version SET version_num = :v"), {"v": value})
@@ -785,7 +798,7 @@ def test_ready_is_ok_at_the_head_and_health_is_as_before(make_client, db_session
     assert db_session.scalars(select(CallLog)).all() == []  # no call-log row
 
 
-def test_ready_says_migration_when_the_database_is_at_another_revision(make_client):
+def test_ready_says_migration_when_the_database_is_at_another_revision(make_client, ready_clock):
     http = make_client()
     _set_version("0011")
     try:
@@ -793,6 +806,8 @@ def test_ready_says_migration_when_the_database_is_at_another_revision(make_clie
         assert (r.status_code, r.text) == (503, "Not ready: migration")
     finally:
         _set_version(HEAD)
+    assert http.get("/ready").status_code == 503  # held
+    _past_the_hold(ready_clock)
     assert http.get("/ready").status_code == 200
 
 
@@ -815,12 +830,13 @@ def test_ready_says_database_with_no_database_and_never_an_error_s_text(make_cli
     assert (r.status_code, r.text) == (503, "Not ready: database")
 
 
-def test_ready_answers_on_the_app_with_no_sign_in_set_up(make_client):
+def test_ready_answers_on_the_app_with_no_sign_in_set_up(make_client, ready_clock):
     http = make_client(authkit_domain=None)
     assert http.post("/mcp").status_code == 503
     assert (http.get("/ready").status_code, http.get("/ready").text) == (200, "OK")
     _set_version("0011")
     try:
+        _past_the_hold(ready_clock)
         assert (http.get("/ready").status_code, http.get("/ready").text) == (503, "Not ready: migration")
     finally:
         _set_version(HEAD)
@@ -859,12 +875,13 @@ def _probe_through(http, monkeypatch):
     return probe
 
 
-def test_the_probe_checks_ready(make_client, monkeypatch, capsys):
+def test_the_probe_checks_ready(make_client, monkeypatch, capsys, ready_clock):
     probe = _probe_through(make_client(), monkeypatch)
     assert probe.main("https://spotter.example.app") == 0
     out = capsys.readouterr().out
     assert "PASS  GET /ready is 200 OK" in out and "FAIL" not in out
     _set_version("0011")
+    _past_the_hold(ready_clock)
     try:
         assert probe.main("https://spotter.example.app") == 1
     finally:

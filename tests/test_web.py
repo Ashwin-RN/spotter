@@ -36,7 +36,8 @@ SITE = "https://spotter.example.app"
 API_KEY = "sk_test_web_only_value_7f3a9c"
 CLIENT = "client_web_test_01"
 SESSION_SECRET = "session-secret-for-tests-only-4b1d-9e7c-long"
-WEB = {"workos_client_id": CLIENT, "workos_api_key": API_KEY}
+# With the secret: a public site refuses the key derived from the API key (security-edge.md, decisions 1 and 6).
+WEB = {"workos_client_id": CLIENT, "workos_api_key": API_KEY, "session_secret": SESSION_SECRET}
 PROVIDER = "https://provider.example/authorize"
 CODE = "code-one-time-5e2c"
 METADATA_PATH = "/.well-known/oauth-protected-resource/mcp"
@@ -973,7 +974,7 @@ def test_a_short_session_secret_keeps_web_sign_in_off(web_client, logs):
     assert r.status_code == 503 and "SESSION_SECRET is too short" in r.text
     assert "SESSION_SECRET is too short" in logs.text
     assert weak not in r.text and weak not in logs.text
-    assert web.problem(settings(**WEB, session_secret="s" * 32)) is None
+    assert web.problem(settings(**{**WEB, "session_secret": "s" * 32})) is None
 
 
 def test_no_session_key_keeps_web_sign_in_off(monkeypatch):
@@ -1018,7 +1019,10 @@ def test_a_missing_database_shows_the_not_set_up_page(client, monkeypatch, logs,
     r = sign_in(client)
     assert r.status_code == 503 and "cannot reach its database" in r.text
     assert "unable to open" not in r.text and "connection closed" not in r.text
-    assert type(error).__name__ in logs.text and "Traceback" in logs.text  # logged with its traceback
+    # Logged with its type and frames, never its message (security-edge.md, decision 2).
+    assert type(error).__name__ in logs.text and re.search(r"^  .+:\d+ in \w+$", logs.text, re.M)
+    assert "unable to open" not in logs.text and "connection closed" not in logs.text
+    assert "DATABASE_URL is not set" not in logs.text and "Traceback" not in logs.text
 
 
 def test_any_other_error_is_a_500_not_the_database_page(web_client, monkeypatch):
@@ -1046,7 +1050,8 @@ def test_a_failing_statement_never_shows_its_bound_values():
 
 def test_no_page_renders_a_secret(web_client, seam):
     client = web_client(session_secret=SESSION_SECRET)
-    keys = (API_KEY, SESSION_SECRET, settings(**WEB).session_key)
+    derived = dataclasses.replace(settings(**WEB), session_secret=None).session_key  # the key a site without one has
+    keys = (API_KEY, SESSION_SECRET, settings(**WEB).session_key, derived)
     texts = [client.get("/").text, client.get("/sign-in").headers["location"]]
     sign_in(client)
     texts += [client.get("/").text, client.get("/settings").text,
@@ -3122,6 +3127,17 @@ def answer_before(mcp: bool, method: str, path: str) -> tuple:
     return PLAIN_404
 
 
+def gained_since(mcp: bool, path: str) -> dict:
+    """What an answer of the MCP app gained since the parent tree (security-edge.md, decision 5): nosniff and
+    no-store, and HSTS on the https site, each only where the answer set none. /static is no MCP answer. With no MCP
+    settings there is no MCP app: /mcp is a route of the server's own, and the stand-in router's 404 is raised to
+    the server's own error layer, so only its redirect from /mcp/ passes through the fallback."""
+    if path.startswith("/static/") or (not mcp and path != "/mcp/"):
+        return {}
+    gained = {"x-content-type-options": "nosniff", "cache-control": "no-store"}
+    return {**gained, "strict-transport-security": web.HSTS["Strict-Transport-Security"]} if mcp else gained
+
+
 def headers_of(r) -> dict:
     out = {k: v for k, v in r.headers.items() if k not in ("content-length", "x-request-id")}  # trace.md 1
     if "allow" in out:
@@ -3135,6 +3151,7 @@ def test_mcp_well_known_and_static_answer_as_before_in_both_branches(provider, s
         for path in MCP_PATHS_ASKED:
             for method in SIX_METHODS:
                 status, headers, body = answer_before(mcp, method, path)
+                headers = {**gained_since(mcp, path), **headers}  # the answer's own header stays (the metadata's cache)
                 r = client.request(method, path)
                 assert (r.status_code, headers_of(r)) == (status, headers), (method, path)
                 assert r.text.startswith("" if method == "HEAD" else body), (method, path, r.text[:80])

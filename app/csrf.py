@@ -39,11 +39,16 @@ def same(sent: object, expected: object) -> bool:
 
 
 async def valid(request: Request) -> bool:
-    """True when the posted form's token matches this session's."""
+    """True when the posted form's token matches this session's. A session that holds no token (a signed-out
+    visitor's: pages make one only for a signed-in person and at the sign-in callback) is refused before the body
+    is read, so a stranger's POST is never parsed (security-edge.md, decision 4)."""
     if "session" not in request.scope:
         return False
+    expected = request.session.get(SESSION_KEY)
+    if not isinstance(expected, str) or not expected:
+        return False
     form = await request.form()  # Starlette keeps the parsed form on the request for the endpoint
-    return same(form.get(FIELD), request.session.get(SESSION_KEY))
+    return same(form.get(FIELD), expected)
 
 
 def protect(endpoint: Endpoint, refuse: Callable[[Request], Response | Awaitable[Response]]) -> Endpoint:

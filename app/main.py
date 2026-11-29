@@ -10,7 +10,8 @@ database, the user lookup and the link helper all read them). The two halves fai
 revision, with alembic's own migration context in a worker thread: 200 OK when it is the code's head revision, else
 503 and one of two words, database or migration, never an error's text. The head is read from migrations/ on the
 first /ready and then kept, so a missing folder answers 503 and never stops the app at start. Neither is behind the
-page limit, and neither writes a call-log row.
+page limit, and neither writes a call-log row. Each app holds its /ready answer for READY_HOLD_SECONDS, and only one
+check runs at a time (security-edge.md, decision 3), so a flood of /ready costs one database check a hold.
 
 The session cookie is attached only to the web routes, so /mcp and /.well-known/ never read or set it.
 Last of all, web.fallback at "/": /mcp, /.well-known and anything under them go to the MCP app as before,
@@ -24,9 +25,11 @@ Spotter's own making, held in calllog.REQUEST_ID while it runs, written on its c
 and sent back as X-Request-Id on every response, a 413 and an unhandled 500 too.
 """
 
+import asyncio
 import contextlib
 import logging
 import secrets
+import time
 
 import anyio.to_thread
 from alembic.migration import MigrationContext
@@ -179,21 +182,66 @@ class _RequestIds(logging.Filter):
         return True
 
 
+class _NoErrorText(logging.Filter):
+    """On the server's error logger: a line about an exception that left the app keeps its own words and gains the
+    exception's type and frames (calllog.crash_text), never the exception's message, which can carry stored values
+    (security-edge.md, decision 2). A line with no exception is untouched."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        exc = record.exc_info[1] if isinstance(record.exc_info, tuple) else None
+        if isinstance(exc, BaseException):
+            record.msg = record.getMessage().rstrip("\n") + "\n" + calllog.crash_text(exc)
+            record.args = None
+            record.exc_info = None
+            record.exc_text = None
+        return True
+
+
+LIBRARY_HANDLER = "spotter"  # the name of the handler Spotter gives the library's logger, so it is added once
+
+
+def _own_handler() -> logging.StreamHandler:
+    """Spotter's own sink: stderr, one line format, each line with its request's id."""
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(levelname)s %(name)s [%(request_id)s]: %(message)s"))
+    handler.addFilter(_RequestIds())
+    return handler
+
+
+def library_handler() -> logging.Handler | None:
+    """The handler Spotter gave the MCP library's logger, or None before the first app. Known by its name, so a
+    reload of this module or a test's own handler on the same logger does not add a second. Tests point its
+    stream."""
+    return next((h for h in logging.getLogger("mcp").handlers if h.get_name() == LIBRARY_HANDLER), None)
+
+
 def _set_up_logging() -> None:
     """Spotter's own log lines go to stderr through their own handler, added once, each with its request's id.
     INFO lines are only ever written when AUTH_DEBUG is on; warnings always are. The access log never shows a
-    query string."""
+    query string, and the server's error log never an exception's message.
+
+    The MCP library's lines (logger mcp and below) go only through a handler of Spotter's own, with the same
+    format and _NoErrorText as a handler filter, and never on to the root logger: the library's server runs
+    logging.basicConfig on root when it is built, and a line there would keep an exception's message
+    (security-edge.md, fix round). Its level stays as build_server sets it."""
     access = logging.getLogger("uvicorn.access")
     if not any(isinstance(f, _NoQueryStrings) for f in access.filters):
         access.addFilter(_NoQueryStrings())
+    errors = logging.getLogger("uvicorn.error")
+    if not any(isinstance(f, _NoErrorText) for f in errors.filters):
+        errors.addFilter(_NoErrorText())
     logger = logging.getLogger("spotter")
     if not logger.handlers:
-        handler = logging.StreamHandler()
-        handler.setFormatter(logging.Formatter("%(levelname)s %(name)s [%(request_id)s]: %(message)s"))
-        handler.addFilter(_RequestIds())
-        logger.addHandler(handler)
+        logger.addHandler(_own_handler())
         logger.setLevel(logging.INFO)
         logger.propagate = False  # not printed twice when the root logger also has a handler
+    library = logging.getLogger("mcp")
+    if library_handler() is None:
+        handler = _own_handler()
+        handler.set_name(LIBRARY_HANDLER)
+        handler.addFilter(_NoErrorText())
+        library.addHandler(handler)
+    library.propagate = False
 
 
 async def health(request: Request) -> PlainTextResponse:
@@ -234,11 +282,57 @@ def _readiness() -> str | None:
     return None if head is not None and found == (head,) else "migration"
 
 
-async def ready(request: Request) -> PlainTextResponse:
-    missing = await anyio.to_thread.run_sync(_readiness)
-    if missing is None:
-        return PlainTextResponse("OK")
-    return PlainTextResponse(NOT_READY + missing, status_code=503)
+# How long one /ready answer is held, a cap named before any data (security-edge.md, decision 3): the platform calls
+# /ready only during a deploy, so a deploy waits at most this much more. Revisited from the logs.
+READY_HOLD_SECONDS = 5
+
+
+def ready_clock() -> float:
+    """The clock of the /ready hold, in seconds. Tests replace it."""
+    return time.monotonic()
+
+
+class ReadyCheck:
+    """One app's /ready answer: held for READY_HOLD_SECONDS from when its check ended, a 503 as much as a 200. One
+    check runs at a time; a call that comes while it runs waits for it and takes its answer. The check is a task of
+    its own, owned by no request: a call whose request is cancelled stops waiting, and the check still ends and holds
+    its answer for the others (security-edge.md, fix round). It is started inside a request, so nothing is bound to
+    an event loop when the app is built."""
+
+    def __init__(self) -> None:
+        self.missing: str | None = None
+        self.at: float | None = None  # when the held answer was read; None: none yet
+        self.running: asyncio.Task | None = None
+
+    def held(self) -> bool:
+        return self.at is not None and ready_clock() - self.at < READY_HOLD_SECONDS
+
+    async def _check(self) -> None:
+        """The one check: reads the database in a worker thread and holds the answer. _readiness never raises."""
+        try:
+            missing = await anyio.to_thread.run_sync(_readiness)
+            self.missing, self.at = missing, ready_clock()
+        finally:
+            self.running = None
+
+    async def answer(self) -> str | None:
+        while not self.held():
+            if self.running is None or self.running.done():  # a check that ended without its finally starts afresh
+                self.running = asyncio.ensure_future(self._check())
+            await asyncio.shield(self.running)  # a cancel here stops this call's wait, never the check
+        return self.missing
+
+
+def ready_route(check: ReadyCheck):
+    """The /ready endpoint of one app, answering from its own ReadyCheck."""
+
+    async def ready(request: Request) -> PlainTextResponse:
+        missing = await check.answer()
+        if missing is None:
+            return PlainTextResponse("OK")
+        return PlainTextResponse(NOT_READY + missing, status_code=503)
+
+    return ready
 
 
 def _not_configured(problem: str):
@@ -260,6 +354,7 @@ def create_app(settings: Settings, fetch: FetchJson = fetch_json) -> Starlette:
     """Build the app. `fetch` is how the server reaches the provider; tests pass their own."""
     config.use_settings(settings)
     _set_up_logging()
+    ready = ready_route(ReadyCheck())  # this app's own held answer
     web_problem = web.problem(settings)
     if web_problem is not None:
         logging.getLogger("spotter").warning("Web sign-in disabled: %s", web_problem)
