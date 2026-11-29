@@ -2045,3 +2045,53 @@ misses are tracked as gaps; no text was changed for them.
 - The two new reads on Postgres, until the live check after the deploy.
 - The card on one lift's page in a real phone browser.
 - How fast the dates read is at a person's whole history on live.
+
+## Security part 1: the edge and the logs
+
+A security scope of the whole product, run before anyone outside is shown it, found no way for one account to reach
+another's data. It found faults at the edge and in the logs that an outsider can reach with no account, or that make
+a leak worse. Built as `docs/contracts/security-edge.md` says, the first of three security items: this one, then the
+consent and policy item, then security part 2.
+
+| Change | Where |
+|---|---|
+| A public https site refuses a session key derived from `WORKOS_API_KEY`: web sign-in stays off until `SESSION_SECRET` is set. A local http site keeps the derived key. MCP is untouched | `app/web.py` `problem`, `public_site` |
+| No log line carries an exception's message: a lost database on a page is logged by type and frames; a filter on the server's error logger does the same for an exception that leaves the app; the MCP library's own lines go through a handler of Spotter's own with the same filter and no longer reach the root logger | `app/web.py` `_db`, `app/main.py` `_NoErrorText`, `_set_up_logging` |
+| `/ready` holds its answer for 5 seconds (a cap named before any data: the platform calls it during a deploy only), with one check at a time; the check is owned by no request, so a cancelled caller does not throw it away | `app/main.py` `ReadyCheck` |
+| A signed-out POST is refused before its body is read | `app/csrf.py` `valid` |
+| MCP responses gain `nosniff`, `no-store` and, on https, HSTS where they set none; the metadata keeps the library's own cache line | `app/web.py` `fallback`, `mcp_headers_for` |
+| Attack tests | `tests/test_edge.py` |
+
+Left out, with the reasons in the contract: a Host allowlist (the platform's edge routes by host name) and
+`form-action` in the page policy (it would block sign-out's redirect to the provider). No model-read text, no
+migration, no new package, no eval run.
+
+### The flow
+
+| Step | Result |
+|---|---|
+| Scope | Three read-only reports (identity, data boundaries, outside the code), each probe rerun by the lead (13 and 36); an earlier scope checked against the code; a second model's check of the merged list; the owner's order and picks |
+| Build | One package |
+| Review | Neon xhigh on a frozen copy, with probes: no must fix; 2 should fix (the MCP library's own exception lines kept their message; a cancelled `/ready` caller threw a finished check away); 1 minor left (a failing app start is logged as plain text). A second, security-only review of the same change: no finding |
+| Fix round | Both should fix; then a one-line guard by the lead (a check task that never ran is replaced), with its test |
+
+### Checks
+
+| Check | Result |
+|---|---|
+| The builder | 4,204 passed plain and with `-W error` over 40 files; every new test red on the old code or with its behaviour undone in a copy |
+| The lead, after the build | 1,033 passed plain and with `-W error` over 7 files; two behaviours undone in a copy: 4 and 2 red |
+| The fix round's builder | 1,271 passed plain and with `-W error` over 7 files |
+| The lead, after the fix round | The review's log probe rerun: type and frames on Spotter's handler, no message, nothing on root. 105 passed plain and with `-W error` on the edge, `/ready` and docs tests. The guard undone in a copy: its test red |
+| The whole suite on a clean export of `f65da25` | 8,203 passed |
+| `python -m evals.need main` | No |
+
+### Release
+
+The owner sets `SESSION_SECRET` on the platform and deploys the current code first, so the cookie key changes once
+and web sign-in keeps working; then this item merges.
+
+### Not checked
+
+- Web sign-in on the live site with the new secret, until the release.
+- The server's error log line on the live site: the filter is proven on a real handler in the tests, not on live.
