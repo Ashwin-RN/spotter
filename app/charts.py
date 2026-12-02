@@ -48,10 +48,11 @@ SVG_NS = "http://www.w3.org/2000/svg"
 # largest any chart text is drawn at. tests/test_css.py holds the stylesheet to these.
 AXIS = 15
 SMALL_AXIS = 30
-# A character's width in ems, by kind, on the wide side of the system fonts (Segoe UI, Roboto, SF):
-# figures are tabular. M, W, m and w are wider than other letters (Segoe UI's W is 0.934 em), so they
-# take their own width. Text set at 600 and up is a little wider.
-EMS = {"digit": 0.58, "narrow": 0.3, "upper": 0.68, "lower": 0.54, "wide": 0.94}
+# A character's width in ems, by kind, at least IBM Plex Sans 400's widest of each kind as measured
+# 2026-12-02 (digits 0.6, narrow 0.4, capitals 0.71, lower case 0.58): figures are tabular. M, W, m and w
+# are wider than other letters (Plex's W is 0.9 em), so they take their own width. Text set at 600 and up
+# is a little wider.
+EMS = {"digit": 0.6, "narrow": 0.4, "upper": 0.71, "lower": 0.58, "wide": 0.94}
 WIDE = frozenset("MWmw")
 BOLDER = 1.06
 ROOM = 4  # headroom beyond a label's estimated width

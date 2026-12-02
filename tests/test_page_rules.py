@@ -154,8 +154,9 @@ def script_findings(s: Seen) -> list[str]:
 HEAD = sorted([("meta", (("charset", "utf-8"),)),
                ("meta", (("content", "width=device-width, initial-scale=1, viewport-fit=cover"), ("name", "viewport"))),
                ("meta", (("content", "no-referrer"), ("name", "referrer"))),
-               ("meta", (("content", "dark"), ("name", "color-scheme"))),
-               ("meta", (("content", "#000000"), ("name", "theme-color"))),
+               ("meta", (("content", "light dark"), ("name", "color-scheme"))),
+               ("meta", (("content", "#fff3dc"), ("media", "(prefers-color-scheme: light)"), ("name", "theme-color"))),
+               ("meta", (("content", "#101010"), ("media", "(prefers-color-scheme: dark)"), ("name", "theme-color"))),
                ("title", ()),
                ("link", (("href", "STYLESHEET"), ("rel", "stylesheet"))),
                *(("link", tuple(sorted(link.items()))) for link in FAVICON_LINKS)])
@@ -720,8 +721,10 @@ def test_a_dirty_svg_is_caught():
 # ---------------------------------------------------------------- the rules themselves, on snippets
 
 HEAD_HTML = ('<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, '
-             'viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="dark">'
-             '<meta name="theme-color" content="#000000"><title>Goals · Spotter</title>'
+             'viewport-fit=cover"><meta name="referrer" content="no-referrer">'
+             '<meta name="color-scheme" content="light dark">'
+             '<meta name="theme-color" content="#fff3dc" media="(prefers-color-scheme: light)">'
+             '<meta name="theme-color" content="#101010" media="(prefers-color-scheme: dark)"><title>Goals · Spotter</title>'
              '<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">'
              '<link rel="icon" href="/static/favicon.ico" sizes="32x32">'
              '<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">'
@@ -789,7 +792,9 @@ def test_the_nav_rules_find_a_wrong_tab_bar():
     ('</nav>', '</nav><a class="plain-link" href="/sign-in">Sign in</a>'),
     ('<button class="link">Sign out</button>', '<button class="link">Sign out</button><input name="x">'),
     ('<meta charset="utf-8">', ''), ('<meta name="referrer" content="no-referrer">', ''),
-    (', viewport-fit=cover', ''), ('<meta name="theme-color" content="#000000">', ''),
+    (', viewport-fit=cover', ''),
+    ('<meta name="theme-color" content="#fff3dc" media="(prefers-color-scheme: light)">', ''),
+    ('<meta name="theme-color" content="#101010" media="(prefers-color-scheme: dark)">', ''),
     ('<link rel="icon" href="/static/favicon.ico" sizes="32x32">',
      '<link rel="icon" href="/static/favicon.ico" sizes="32x32">' * 2),
     ('</head>', '<link rel="manifest" href="/static/x.webmanifest"></head>'),
@@ -2321,7 +2326,8 @@ def test_the_landing_picture_is_the_body_weight_goals_card_on_the_fixed_day(clie
 # Contract macros-and-asking.md, P4's exit check, with no browser: the worst-case sample (test_pages_text's macros
 # account) rendered, and the stylesheet read as tests/test_css.py reads it. A word too long for the narrowest card
 # must sit in an element a rule lets break (overflow-wrap: anywhere); a figure a rule keeps on one line must fit.
-# CHAR_EM is an assumed upper bound on the system font's digit and letter width, in em: not measured in a browser.
+# CHAR_EM bounds a digit's and a lower case letter's width, in em. Plex Sans as measured 2026-12-02: digits 0.6, lower
+# case at most 0.58, capitals up to 0.71.
 PHONE_WIDTHS = (320, 375)
 CHAR_EM = 0.62
 

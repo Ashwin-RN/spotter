@@ -121,7 +121,7 @@ class Sheet:
                 self.blocks += 1
                 prelude = " ".join("".join(buf).split())
                 buf = []
-                if prelude.startswith("@") and not prelude.startswith("@view-transition"):
+                if prelude.startswith("@") and not prelude.startswith(("@view-transition", "@font-face")):
                     n = self._block(n + 1, context + (prelude,), None)
                 else:
                     inner = Rule(prelude, context)
@@ -181,14 +181,25 @@ def test_the_parser_refuses_what_it_cannot_read(bad):
 
 # ---------------------------------------------------------------- tokens and colours
 
-# Section L's colour tokens, in full.
+# The new look's colour tokens (new-look-slice-1.md, section 4), in full: the day column in :root, the night
+# column in the one prefers-color-scheme: dark :root.
 TOKENS = {
-    "--bg": "#000000", "--surface": "#161616", "--surface-hover": "#1b1b1b", "--raised": "#232323",
-    "--raised-2": "#2c2c2c", "--sheet": "#1c1c1c", "--bar": "#1a1a1a", "--line": "#343434",
-    "--line-strong": "#707070", "--text": "#f2f2f2", "--text-bright": "#ffffff", "--text-2": "#a6a6a6",
-    "--text-3": "#8c8c8c", "--on-primary": "#000000", "--up": "#4ade80", "--today": "#5aa9ff",
-    "--warn": "#f5b841", "--err": "#ff7a7a",
+    "--bg": "#fff3dc", "--surface": "#fffaf0", "--surface-hover": "#f8eedb", "--raised": "#ffffff",
+    "--raised-2": "#f3e8d2", "--sheet": "#fffaf0", "--bar": "#fffaf0", "--line": "#ddd0b8",
+    "--line-strong": "#14120f", "--text": "#14120f", "--text-2": "#4a463f", "--text-3": "#5c574e",
+    "--on-primary": "#14120f", "--up": "#1f3fa8", "--today": "#315de2", "--warn": "#b4201c", "--err": "#b4201c",
+    "--primary": "#ffc400", "--primary-hover": "#ffd23f", "--tab-on": "#ffc400", "--on-err": "#ffffff",
+    "--link": "#1f3fa8", "--fill": "#315de2", "--dot": "#e8dbc1", "--shadow": "#14120f",
 }
+NIGHT_TOKENS = {
+    "--bg": "#101010", "--surface": "#1b1a19", "--surface-hover": "#222120", "--raised": "#292726",
+    "--raised-2": "#33312f", "--sheet": "#292726", "--bar": "#1b1a19", "--line": "#3a3836",
+    "--line-strong": "#777470", "--text": "#ddd8d2", "--text-2": "#a9a39d", "--text-3": "#9d9791",
+    "--on-primary": "#000000", "--up": "#91b3ff", "--today": "#91b3ff", "--warn": "#ff8d83", "--err": "#ff8d83",
+    "--primary": "#c4c2bf", "--primary-hover": "#d4d2cf", "--tab-on": "#a7a5a2", "--on-err": "#000000",
+    "--link": "#91b3ff", "--fill": "#4169e1", "--dot": "#252322", "--shadow": "#101010",
+}
+DARK = "@media (prefers-color-scheme: dark)"
 HEX = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 COLOUR_FUNCTION = re.compile(r"\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(", re.I)
 NAMED = re.compile(r"\b(black|white|red|green|blue|yellow|orange|purple|gr[ae]y|silver|maroon|navy|teal|olive|"
@@ -207,27 +218,45 @@ def tokens(css) -> dict[str, str]:
     return {p: v.lower() for p, v, _ in root(css).decls if p.startswith("--") and HEX.fullmatch(v)}
 
 
+def night_root(css) -> Rule:
+    [rule] = css.find(":root", (DARK,))
+    return rule
+
+
+def night_tokens(css) -> dict[str, str]:
+    return {p: v.lower() for p, v, _ in night_root(css).decls if p.startswith("--") and HEX.fullmatch(v)}
+
+
+def _a_token_block(rule: Rule) -> bool:
+    return rule.selector == ":root" and rule.context in ((), (DARK,))
+
+
 def test_the_colour_tokens_are_section_ls_table(css):
     assert tokens(css) == TOKENS
-    assert root(css).get("color-scheme") == "dark"
-    elsewhere = [(r.selector, p) for r in css.rules if r.selector != ":root" or r.context
+    assert night_tokens(css) == NIGHT_TOKENS
+    assert root(css).get("color-scheme") == "light dark"
+    elsewhere = [(r.selector, p) for r in css.rules if not _a_token_block(r)
                  for p, v, _ in r.decls if p.startswith("--") and (HEX.search(v) or COLOUR_FUNCTION.search(v))]
     assert not elsewhere
 
 
-def test_dark_only(css):
-    assert "prefers-color-scheme" not in css.text and "light" not in root(css).get("color-scheme")
+def test_day_and_night(css):
+    assert css.text.count("prefers-color-scheme") == css.text.count(DARK) == 1
+    night = [r for r in css.rules if any("prefers-color-scheme" in c for c in r.context)]
+    assert [(r.selector, r.context) for r in night] == [(":root", (DARK,))]
+    assert night[0].decls and all(p.startswith("--") and HEX.fullmatch(v) and not important
+                                  for p, v, important in night[0].decls)
 
 
-# The literal colours section L allows: black with an alpha, only in a shadow, the sheet's backdrop
-# (62%) and the laptop top bar (82%). transparent and currentColor are words, not colours.
+# The literal colours allowed: black with an alpha, only in a shadow and the sheet's backdrop (62%).
+# transparent and currentColor are words, not colours.
 BLACK_ALPHA = re.compile(r"rgb\(0 0 0 / (\.\d+)\)")
 
 
 def test_colours_only_through_tokens(css):
     seen = set()
     for rule in css.rules:
-        if rule.selector == ":root" and not rule.context:
+        if _a_token_block(rule):
             continue
         for prop, value, _ in rule.decls:
             if prop.startswith("--") and "url(" in value:
@@ -238,8 +267,6 @@ def test_colours_only_through_tokens(css):
                     seen.add("shadow")
                 elif prop == "background" and rule.selector.endswith("::backdrop") and alpha == ".62":
                     seen.add("backdrop")
-                elif prop == "background" and rule.selector == ".top" and rule.context == (LAPTOP,) and alpha == ".82":
-                    seen.add("top bar")
                 else:
                     pytest.fail(f"black at {alpha} in {rule.selector} {prop}")
             assert not HEX.search(bare), (rule.selector, prop, value)
@@ -247,7 +274,9 @@ def test_colours_only_through_tokens(css):
             if COLOUR_PROPS.match(prop):
                 words = NAMED.findall(re.sub(r"url\([^)]*\)", "", bare))
                 assert not words, (rule.selector, prop, value)
-    assert seen == {"shadow", "backdrop", "top bar"}
+    assert seen == {"shadow", "backdrop"}
+    # The laptop top bar is the bar colour at 82%, through its token.
+    assert css.value(".top", "background", (LAPTOP,)) == "color-mix(in srgb, var(--bar) 82%, transparent)"
 
 
 def test_every_var_names_a_token_that_exists(css):
@@ -278,49 +307,88 @@ def over(top: str, alpha: float, under: str) -> str:
 
 TEXT, BORDER = 4.5, 3.0
 BACKGROUNDS = ("--bg", "--surface", "--raised", "--sheet", "--raised-2")
-# Section L's contrast table: foreground -> its ratio on each background, in BACKGROUNDS order. None is
-# a banned pair. "--line" is decorative: a divider, never the only mark of anything.
-L_TABLE = {
-    "--text": ((18.76, 16.16, 14.04, 15.22, 12.47), TEXT),
-    "--text-2": ((8.63, 7.43, 6.46, 7.00, 5.74), TEXT),
-    "--text-3": ((6.25, 5.38, 4.67, 5.07, None), TEXT),
-    "--up": ((12.05, 10.38, 9.02, 9.78, 8.01), TEXT),
-    "--today": ((8.55, 7.37, 6.40, 6.94, 5.69), TEXT),
-    "--warn": ((11.82, 10.18, 8.84, 9.59, 7.86), TEXT),
-    "--err": ((8.32, 7.17, 6.22, 6.75, 5.53), TEXT),
-    "--line-strong": ((4.24, 3.65, 3.17, 3.44, None), BORDER),
+# The contract's contrast tables (new-look-slice-1.md, section 4), one a scheme: foreground -> its ratio on each
+# background, in BACKGROUNDS order. None is a banned pair. "--line" is decorative: a divider, never the only mark of
+# anything.
+DAY_TABLE = {
+    "--text": ((17.01, 17.97, 18.70, 17.97, 15.39), TEXT),
+    "--text-2": ((8.53, 9.01, 9.38, 9.01, 7.72), TEXT),
+    "--text-3": ((6.52, 6.89, 7.17, 6.89, None), TEXT),
+    "--up": ((8.18, 8.65, 8.99, 8.65, 7.40), TEXT),
+    "--today": ((5.04, 5.32, 5.53, 5.32, 4.56), TEXT),
+    "--warn": ((6.04, 6.38, 6.64, 6.38, 5.46), TEXT),
+    "--err": ((6.04, 6.38, 6.64, 6.38, 5.46), TEXT),
+    "--link": ((8.18, 8.65, 8.99, 8.65, 7.40), TEXT),
+    "--line-strong": ((17.01, 17.97, 18.70, 17.97, None), BORDER),
 }
-BANNED = {("--text-3", "--raised-2"): 4.15, ("--line-strong", "--raised-2"): 2.82}
-OTHER_PAIRS = {("--on-primary", "--text"): (18.76, TEXT), ("--on-primary", "--text-bright"): (21.00, TEXT),
-               ("--on-primary", "--err"): (8.32, TEXT), ("--text-2", "--surface-hover"): (7.08, TEXT),
-               ("--text-3", "--surface-hover"): (5.12, TEXT)}
+DAY_BANNED = {("--text-3", "--raised-2"): 5.90, ("--line-strong", "--raised-2"): 15.39}
+DAY_OTHER_PAIRS = {("--on-primary", "--primary"): (11.71, TEXT), ("--on-primary", "--primary-hover"): (12.95, TEXT),
+                   ("--on-primary", "--tab-on"): (11.71, TEXT), ("--on-err", "--err"): (6.64, TEXT),
+                   ("--text-2", "--surface-hover"): (8.15, TEXT), ("--text-3", "--surface-hover"): (6.23, TEXT)}
+DAY_TAB_BAR = 7.34  # --text-2 under --bar at 90% over --text
+
+NIGHT_TABLE = {
+    "--text": ((13.44, 12.27, 10.50, 10.50, 9.15), TEXT),
+    "--text-2": ((7.62, 6.96, 5.96, 5.96, 5.19), TEXT),
+    "--text-3": ((6.59, 6.02, 5.15, 5.15, None), TEXT),
+    "--up": ((9.15, 8.35, 7.15, 7.15, 6.23), TEXT),
+    "--today": ((9.15, 8.35, 7.15, 7.15, 6.23), TEXT),
+    "--warn": ((8.51, 7.77, 6.65, 6.65, 5.79), TEXT),
+    "--err": ((8.51, 7.77, 6.65, 6.65, 5.79), TEXT),
+    "--link": ((9.15, 8.35, 7.15, 7.15, 6.23), TEXT),
+    "--line-strong": ((4.09, 3.74, 3.20, 3.20, None), BORDER),
+}
+NIGHT_BANNED = {("--text-3", "--raised-2"): 4.48, ("--line-strong", "--raised-2"): 2.79}
+NIGHT_OTHER_PAIRS = {("--on-primary", "--primary"): (11.82, TEXT), ("--on-primary", "--primary-hover"): (13.92, TEXT),
+                     ("--on-primary", "--tab-on"): (8.55, TEXT), ("--on-err", "--err"): (9.39, TEXT),
+                     ("--text-2", "--surface-hover"): (6.44, TEXT), ("--text-3", "--surface-hover"): (5.56, TEXT)}
+NIGHT_TAB_BAR = 5.51  # --text-2 under --bar at 90% over --text
+
+# Each scheme: how its tokens are read, its table, its banned pairs, its other pairs and its tab bar figure.
+SCHEMES = {"day": (tokens, DAY_TABLE, DAY_BANNED, DAY_OTHER_PAIRS, DAY_TAB_BAR),
+           "night": (night_tokens, NIGHT_TABLE, NIGHT_BANNED, NIGHT_OTHER_PAIRS, NIGHT_TAB_BAR)}
 
 
-def allowed_pairs() -> dict[tuple[str, str], float]:
-    """(foreground, background) -> the ratio it needs."""
+def _scheme_pairs(table, other) -> dict[tuple[str, str], float]:
     out = {}
-    for fg, (ratios, need) in L_TABLE.items():
+    for fg, (ratios, need) in table.items():
         for bg, figure in zip(BACKGROUNDS, ratios):
             if figure is not None:
                 out[(fg, bg)] = need
-    for pair, (_, need) in OTHER_PAIRS.items():
+    for pair, (_, need) in other.items():
         out[pair] = need
     return out
 
 
+def allowed_pairs() -> dict[tuple[str, str], float]:
+    """(foreground, background) -> the ratio it needs: a pair is allowed only where both schemes allow it, at
+    the same need."""
+    day, night = (_scheme_pairs(table, other) for _, table, _, other, _ in SCHEMES.values())
+    return {pair: need for pair, need in day.items() if night.get(pair) == need}
+
+
 def test_contrast_from_the_token_values_matches_section_ls_table(css):
-    t = tokens(css)
-    for fg, (ratios, need) in L_TABLE.items():
-        for bg, figure in zip(BACKGROUNDS, ratios):
-            worked = ratio(t[fg], t[bg])
-            if figure is None:
-                assert round(worked, 2) == BANNED[(fg, bg)] and worked < need, (fg, bg, worked)
-            else:
-                assert round(worked, 2) == figure and worked >= need, (fg, bg, worked)
-    for (fg, bg), (figure, need) in OTHER_PAIRS.items():
-        assert round(ratio(t[fg], t[bg]), 2) == figure >= need
-    # The lightest thing that can pass under the phone tab bar: --text, under --bar at 90%.
-    assert round(ratio(t["--text-2"], over(t["--bar"], 0.9, t["--text"])), 2) == 5.42
+    for read, table, banned, other, tab_bar in SCHEMES.values():
+        t = read(css)
+        for fg, (ratios, need) in table.items():
+            for bg, figure in zip(BACKGROUNDS, ratios):
+                worked = ratio(t[fg], t[bg])
+                if figure is None:
+                    assert round(worked, 2) == banned[(fg, bg)], (fg, bg, worked)
+                else:
+                    assert round(worked, 2) == figure and worked >= need, (fg, bg, worked)
+        for (fg, bg), (figure, need) in other.items():
+            assert round(ratio(t[fg], t[bg]), 2) == figure >= need
+        # The lightest thing that can pass under the phone tab bar: --text, under --bar at 90%.
+        assert round(ratio(t["--text-2"], over(t["--bar"], 0.9, t["--text"])), 2) == tab_bar
+    # The two banned pairs: under the need at night, and banned by role in both schemes.
+    night = night_tokens(css)
+    assert set(DAY_BANNED) == set(NIGHT_BANNED)
+    for fg, bg in NIGHT_BANNED:
+        assert ratio(night[fg], night[bg]) < NIGHT_TABLE[fg][1], (fg, bg)
+        assert (fg, bg) not in allowed_pairs()
+        assert DAY_TABLE[fg][0][BACKGROUNDS.index(bg)] is None and NIGHT_TABLE[fg][0][BACKGROUNDS.index(bg)] is None
+    assert set(_scheme_pairs(DAY_TABLE, DAY_OTHER_PAIRS)) == set(allowed_pairs())
     assert "color-mix(in srgb, var(--bar) 90%, transparent)" in css.value("nav.tabs", "background")
 
 
@@ -399,12 +467,33 @@ def test_value_cells_never_break_and_line_up(css):
     assert css.value("table.rows td.num", "white-space", (STACKED,)) == "nowrap"
 
 
-def test_the_system_font_and_no_font_file(css):
-    assert root(css).get("--font") == 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif'
-    assert root(css).get("--mono") == 'ui-monospace, "SF Mono", Menlo, Consolas, monospace'
+# The four font files under /static/fonts/, by name: (the family, the weights its @font-face declares). Each ships
+# unmodified with its family's OFL file.
+FONTS_DIR = STATIC / "fonts"
+FONTS = {"ibm-plex-sans-latin": ("IBM Plex Sans", "400 700"), "ibm-plex-mono-500-latin": ("IBM Plex Mono", "500"),
+         "ibm-plex-mono-600-latin": ("IBM Plex Mono", "600"), "caveat-latin": ("Caveat", "600")}
+OFL_FILES = ("OFL-ibmplexsans.txt", "OFL-ibmplexmono.txt", "OFL-caveat.txt")
+SYSTEM_SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif'
+SYSTEM_MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace'
+
+
+def test_the_plex_fonts_from_static_with_the_system_fonts_behind(css):
+    assert root(css).get("--font") == f'"IBM Plex Sans", {SYSTEM_SANS}'
+    assert root(css).get("--mono") == f'"IBM Plex Mono", {SYSTEM_MONO}'
     assert css.value("body", "font") == "400 16px/1.5 var(--font)"
     assert css.value("code", "font-family") == "var(--mono)"
-    assert "@font-face" not in css.text and not re.search(r"\.(woff2?|ttf|otf)\b", css.text)
+    faces = [r for r in css.rules if r.selector == "@font-face"]
+    assert len(faces) == css.text.count("@font-face") == 4 and all(r.context == () for r in faces)
+    declared = {}
+    for face in faces:
+        src = re.fullmatch(r'url\(/static/fonts/([a-z0-9-]+)\.woff2\) format\("woff2"\)', face.get("src") or "")
+        assert src, face.get("src")
+        assert face.get("font-display") == "swap" and face.get("font-style") == "normal", src.group(1)
+        declared[src.group(1)] = (face.get("font-family").strip('"'), face.get("font-weight"))
+    assert declared == FONTS
+    assert sorted(p.name for p in FONTS_DIR.iterdir()) == sorted([f"{n}.woff2" for n in FONTS] + list(OFL_FILES))
+    assert all((FONTS_DIR / name).is_file() for name in OFL_FILES)
+    assert not re.search(r"\.(woff|ttf|otf)\b", css.text)
 
 
 def test_text_sizes_in_px_and_inputs_at_16(css):
@@ -474,10 +563,17 @@ ICON_NAMES = {"today", "progress", "goals", "settings", "weight", "food", "train
 def test_every_icon_url_names_a_file_that_exists(css):
     urls = re.findall(r"url\(\s*['\"]?([^'\")]*)['\"]?\s*\)", css.text)
     assert len(urls) == css.text.count("url(") and urls
+    icons, fonts = [], []
     for url in urls:
-        assert re.fullmatch(r"/static/icons/[a-z-]+\.svg", url), url
+        if url.startswith("/static/fonts/"):
+            assert re.fullmatch(r"/static/fonts/[a-z0-9-]+\.woff2", url), url
+            fonts.append(url)
+        else:
+            assert re.fullmatch(r"/static/icons/[a-z-]+\.svg", url), url
+            icons.append(url)
         assert (STATIC / url.removeprefix("/static/")).is_file(), url
-    assert {Path(u).stem for u in urls} == ICON_NAMES
+    assert {Path(u).stem for u in icons} == ICON_NAMES
+    assert sorted(Path(u).stem for u in fonts) == sorted(FONTS)
     assert not re.search(r"data:|https?:", re.sub(r"\"[^\"]*\"", "", css.text))
 
 
@@ -984,7 +1080,7 @@ def test_the_set_a_goal_forms_parts_each_have_their_rule(css):
     part the form draws is already styled, so pass B14 adds no rule."""
     assert css.value(".segments", "display") == "flex"
     assert css.value(".segments a", "min-height") == "44px"
-    assert css.value('.segments a[aria-current="true"]', "background") == "var(--text)"
+    assert css.value('.segments a[aria-current="true"]', "background") == "var(--tab-on)"
     assert css.value('.segments a[aria-current="true"]', "color") == "var(--on-primary)"
     assert css.value("form.goal-form", "display") == css.value(".field", "display") == "grid"
     assert css.value("p.hint", "color") == css.value(".small", "color") == "var(--text-3)"
@@ -1062,7 +1158,7 @@ def test_the_landings_parts_each_have_their_rule(css):
     assert css.value(".landing-hero .second", "color") == "var(--text-2)"
     assert css.value(".landing-hero .cta", "display") == "flex" and css.value(".landing-hero .cta", "flex-wrap") == "wrap"
     assert css.value(".plain-link", "min-height") == "44px"
-    assert css.value(".primary", "background") == "var(--text)" and css.value(".primary", "color") == "var(--on-primary)"
+    assert css.value(".primary", "background") == "var(--primary)" and css.value(".primary", "color") == "var(--on-primary)"
     assert css.value(".showcase img", "width") == "100%" and css.value(".showcase img", "height") == "auto"
     assert css.value(".exchange", "display") == "flex" and css.value(".exchange", "flex-direction") == "column"
     assert css.value(".said.you", "align-self") == "flex-end" and css.value(".said.you", "background") == "var(--raised-2)"
@@ -1083,3 +1179,324 @@ def test_the_landings_parts_each_have_their_rule(css):
     assert css.value("ul.say", "display") == "grid" and css.value("ul.say .does", "display") == "block"
     assert css.value(".list-label", "color") == "var(--text-3)" and css.value("dl.facts-list", "display") == "grid"
     assert css.value(".site-foot", "display") == "flex" and css.value(".site-foot .by", "flex-basis") == "100%"
+
+
+# ---------------------------------------------------------------- the new look (new-look-slice-1.md)
+
+def test_the_night_block_holds_every_colour_token_at_its_value(css):
+    """Section 7: the night :root holds every colour token the day one does, each at its night value, and comes
+    after the day :root, so the night values win when the phone is set to dark."""
+    assert set(NIGHT_TOKENS) == set(TOKENS)
+    assert night_tokens(css) == NIGHT_TOKENS
+    assert len(night_root(css).decls) == len(NIGHT_TOKENS)
+    assert css.rules.index(root(css)) < css.rules.index(night_root(css))
+
+
+# Each edge drawn as an inset ring, so no box changes size: selector -> (the ring's token, the background the same
+# rule sets). Each pair is one the tables allow in both schemes. The dashed edges draw none.
+RINGS = {
+    ".card": ("--line-strong", "--surface"),
+    ".tile": ("--line-strong", "--surface"),
+    "button.tile:hover": ("--text-2", "--surface-hover"),
+    ".card button.tile:not(.is-empty):hover": ("--text-2", "--raised-2"),
+    ".chip": ("--line-strong", "--raised"),
+    ".secondary": ("--line-strong", "--raised"),
+    '.secondary:not(:disabled, [aria-disabled="true"]):hover': ("--text-2", "--raised-2"),
+    ".primary": ("--on-primary", "--primary"),
+    '.tab[aria-current="page"]': ("--on-primary", "--tab-on"),
+}
+RING = re.compile(r"inset 0 0 0 1\.5px var\((--[a-z0-9-]+)\)")
+NO_RING = (".card.is-empty", ".tile.is-empty", ".chip.is-missing", "button:disabled")
+
+
+def test_each_edge_is_an_inset_ring_on_an_allowed_pair(css):
+    allowed = allowed_pairs()
+    for selector, (ring, bg) in RINGS.items():
+        shadow = css.value(selector, "box-shadow")
+        found = RING.match(shadow)
+        assert found and found.group(1) == ring, (selector, shadow)
+        assert css.value(selector, "background") == f"var({bg})", selector
+        assert (ring, bg) in allowed, (selector, ring, bg)
+    # A tile on a card keeps the tile's ring, on the raised colour.
+    assert css.value(".card .tile:not(.is-empty)", "background") == "var(--raised)"
+    assert ("--line-strong", "--raised") in allowed
+    for selector in NO_RING:
+        assert css.value(selector, "box-shadow") == "none", selector
+    # No border on a ringed thing: the boxes the chart text test models keep their size.
+    bordered = [r.selector for r in css.rules if set(r.selectors) & set(RINGS) and r.get("border") not in (None, "0")]
+    assert not bordered
+
+
+def test_the_card_is_a_sticker_with_a_rough_cut(css):
+    assert css.value(".card", "box-shadow") == "inset 0 0 0 1.5px var(--line-strong), 3px 3px 0 var(--shadow)"
+    assert css.value("li.goal", "box-shadow") == css.value(".card", "box-shadow")
+    assert css.value(".card", "border-radius") == "var(--r-card)"
+    assert root(css).get("--r-card") == "7px 13px 9px 12px / 12px 8px 13px 7px"
+    assert not any(p == "clip-path" for r in css.rules if ".card" in r.selectors for p, _, _ in r.decls)
+    # Only a card carries the offset shadow: it sits on the page, where at night --shadow is the page colour.
+    shadowed = [r.selectors for r in css.rules if any("var(--shadow)" in v for _, v, _ in r.decls)]
+    assert shadowed == [[".card", "li.goal"]]
+    assert NIGHT_TOKENS["--shadow"] == NIGHT_TOKENS["--bg"]
+
+
+def test_the_paper_is_a_dot_grid_drawn_by_a_gradient(css):
+    assert css.value("body", "background") == "var(--bg)"
+    assert css.value("body", "background-image") == "radial-gradient(var(--dot) 1px, transparent 1.4px)"
+    assert css.value("body", "background-size") == "18px 18px"
+
+
+def test_the_lit_tab_carries_a_tick_drawn_in_css(css):
+    """No character and no picture: two borders of a small box, turned, out of the flow so the tab keeps its size."""
+    tick = '.tab[aria-current="page"]::after'
+    assert css.value(tick, "content") == '""'
+    assert css.value(tick, "position") == "absolute" and css.value(".tab", "position") == "relative"
+    assert css.value(tick, "border") == "solid var(--on-primary)"
+    assert css.value(tick, "border-width") == "0 2px 2px 0"
+    assert css.value(tick, "rotate") == "45deg"
+    assert css.value(tick, "top", (LAPTOP,)) == "6px" and css.value(tick, "right", (LAPTOP,)) == "11px"
+    assert not any("url(" in v for r in css.rules if tick in r.selectors for _, v, _ in r.decls)
+
+
+# Section 4, Rules that change colour role: selector -> (property, value).
+ROLES = {
+    '.tab[aria-current="page"]': ("background", "var(--tab-on)"),
+    '.segments a[aria-current="true"]': ("background", "var(--tab-on)"),
+    ".primary": ("background", "var(--primary)"),
+    '.primary:not(:disabled, [aria-disabled="true"]):hover': ("background", "var(--primary-hover)"),
+    "button.danger": ("color", "var(--on-err)"),
+    "svg.chart .bar": ("fill", "var(--fill)"),
+    "a.pill.is-lift::before": ("background", "var(--fill)"),
+    ".key.is-lift": ("background", "var(--fill)"),
+    "a.aside": ("color", "var(--link)"),
+    ".plain-link": ("color", "var(--link)"),
+    "div.ok.undo button.link": ("color", "var(--link)"),
+}
+
+
+@pytest.mark.parametrize("selector", sorted(ROLES))
+def test_each_rule_that_changes_colour_role(css, selector):
+    prop, value = ROLES[selector]
+    assert css.value(selector, prop) == value
+
+
+# ---------------------------------------------------------------- every edge on the fill under it
+
+EDGE_KIND = {"border": re.compile(r"^border(-(top|right|bottom|left))?(-color)?$"),
+             "outline": re.compile(r"^outline(-color)?$")}
+FILL_PROPS = ("background", "background-color")
+TOKEN = re.compile(r"var\((--[a-z0-9-]+)\)")
+_STATE = re.compile(r":(?:not|has)\((?:[^()]|\([^()]*\))*\)|:(?:hover|focus-visible|active)\b")
+_PSEUDO = re.compile(r"::(before|after)$")
+SURFACES = ("--bg", "--surface", "--raised", "--sheet")
+
+
+def _key(selector: str) -> tuple[str, str, str]:
+    """(the selector with its states and pseudo-element taken off, its last compound so, the pseudo-element or "")."""
+    parts = [p.strip() for p in _split_top(selector, " ") if p.strip() and p.strip() != ">"]
+    pseudo = _PSEUDO.search(parts[-1])
+    plain = [_STATE.sub("", _PSEUDO.sub("", p)) for p in parts]
+    return " ".join(plain), plain[-1], pseudo.group(1) if pseudo else ""
+
+
+def _same_element(a: str, b: str) -> bool:
+    """One selector names the same element as the other, or the same one in a narrower place: .back and .card .back."""
+    return a == b or a.endswith(" " + b) or b.endswith(" " + a)
+
+
+def _layers(value: str) -> list[tuple[bool, str]]:
+    """A box-shadow's layers that name a token: (is it a ring, the token). A ring has no offset and no blur."""
+    out = []
+    for layer in _split_top(value, ","):
+        found = TOKEN.findall(layer)
+        if not found:
+            continue
+        lengths = re.sub(r"var\([^)]*\)", "", layer).replace("inset", "").split()
+        out.append((len(lengths) == 4 and lengths[:3] == ["0", "0", "0"], found[-1]))
+    return out
+
+
+def edges_of(rule: Rule) -> dict[str, set[str]]:
+    """Every edge colour the rule sets, by kind: border, outline and ring (a box-shadow with no offset or blur). A
+    kind set with no token (border: 0) is there with no colour."""
+    out: dict[str, set[str]] = {}
+    for prop, value, _ in rule.decls:
+        for kind, pattern in EDGE_KIND.items():
+            if pattern.match(prop):
+                out.setdefault(kind, set()).update(TOKEN.findall(value))
+        if prop == "box-shadow":
+            out.setdefault("ring", set()).update(t for ring, t in _layers(value) if ring)
+    return out
+
+
+def fill_of(rule: Rule) -> str | None:
+    """The rule's own fill token, "none" for a transparent one, or None when it sets no fill."""
+    values = [v for p, v, _ in rule.decls if p in FILL_PROPS]
+    if not values:
+        return None
+    found = TOKEN.findall(values[-1])
+    return found[-1] if found else "none"
+
+
+def edge_pairs(css: Sheet) -> list[tuple[str, str, str, str]]:
+    """Every (edge, fill) pair the sheet can paint: (the rule's selector, the edge's kind, the edge, the fill).
+
+    An edge and the fill under it are often set by different rules for one element: a rule's own declaration
+    wins, and each kind it does not set comes from the rules naming the same element (the same last compound,
+    states taken off, in the same place or a narrower one). An edge with no fill anywhere for its element, or on
+    a transparent one, is checked on each of the four ordinary surfaces: what holds the element is not modelled."""
+    entries = []
+    for rule in css.rules:
+        if not (rule.context and rule.context[-1].startswith("@keyframes")):
+            entries += [(rule, _key(selector)) for selector in rule.selectors]
+    pairs = []
+    for rule, (where, element, pseudo) in entries:
+        own_fill, own_edges = fill_of(rule), edges_of(rule)
+        if own_fill is None and not own_edges:
+            continue
+        same = [r for r, (w, e, p) in entries
+                if r is not rule and e == element and p == pseudo and _same_element(w, where)]
+        if own_fill not in (None, "none"):
+            edges = {kind: set(tokens) for kind, tokens in own_edges.items()}
+            for other in same:
+                for kind, tokens in edges_of(other).items():
+                    if kind not in own_edges:
+                        edges.setdefault(kind, set()).update(tokens)
+            fills = {own_fill}
+        else:
+            edges = own_edges
+            if own_fill == "none":
+                fills = set(SURFACES)
+            else:
+                fills = {fill_of(r) for r in same if not set(edges_of(r)) & set(own_edges)} - {None, "none"}
+                if not fills and pseudo:
+                    held = [r for r, (w, e, p) in entries if e == element and not p and _same_element(w, where)]
+                    fills = {fill_of(r) for r in held} - {None, "none"}
+                fills = fills or set(SURFACES)
+        pairs += [(rule.selector, kind, edge, fill) for kind, tokens in edges.items() for edge in tokens
+                  for fill in fills]
+    return pairs
+
+
+def wrong_edges(css: Sheet) -> list[tuple[str, str, str, str]]:
+    """The pairs that are neither allowed in both schemes, nor the fill's own edge, nor --line as a divider."""
+    allowed = allowed_pairs()
+    return sorted({p for p in edge_pairs(css) if not (p[2] == p[3] or p[2] == "--line" or (p[2], p[3]) in allowed)})
+
+
+def test_every_edge_sits_on_its_fill_as_an_allowed_pair(css):
+    """Every border, outline and box-shadow ring on every rule, on the fill under it, in both schemes."""
+    assert wrong_edges(css) == []
+    pairs = edge_pairs(css)
+    assert {kind for _, kind, _, _ in pairs} == {"border", "outline", "ring"}
+    assert len(pairs) >= 150 and len([p for p in pairs if p[1] == "ring"]) >= 12
+
+
+def test_a_shadow_that_is_not_a_ring_is_only_the_cards(css):
+    offsets = [(r.selector, t) for r in css.rules for p, v, _ in r.decls if p == "box-shadow"
+               for ring, t in _layers(v) if not ring]
+    assert offsets == [(".card, li.goal", "--shadow")]
+
+
+EDGE_PROBES = {
+    "a border in the danger button's own rule": (
+        "button.danger, .button.danger { background: var(--err); color: var(--on-err); }",
+        "button.danger, .button.danger { background: var(--err); color: var(--on-err); "
+        "border: 1px solid var(--line-strong); }"),
+    "a border colour in a fill-less danger rule": (
+        "button.danger, .button.danger {", "button.danger:active { border-color: var(--text-2); }\n"
+                                           "button.danger, .button.danger {"),
+    "a ring in the card back link's own rule": (
+        ".card .back { background: var(--raised); }",
+        ".card .back { background: var(--raised); box-shadow: inset 0 0 0 1.5px var(--primary); }"),
+    "a ring on the back link, under the card's fill": (
+        ".back:hover { color: var(--text); }",
+        ".back:hover { color: var(--text); }\n.card .back:hover { box-shadow: inset 0 0 0 2px var(--primary); }"),
+    "a side's colour on the back link": (
+        ".back:hover { color: var(--text); }", ".back:hover { color: var(--text); border-left-color: var(--fill); }"),
+}
+
+
+@pytest.mark.parametrize("probe", sorted(EDGE_PROBES))
+def test_the_edge_rule_finds_a_wrong_edge_wherever_it_is_set(probe):
+    old, new = EDGE_PROBES[probe]
+    text = CSS_PATH.read_text(encoding="utf-8")
+    assert text.count(old) == 1, probe
+    assert wrong_edges(Sheet(text.replace(old, new))), probe
+
+
+# ---------------------------------------------------------------- the fix round's other parts
+
+def test_a_chosen_choice_card_shows_by_day(css):
+    """By day the chosen card's outline (--text) is the same ink as the others' (--line-strong), and a :has() rule
+    may only change cosmetic properties: the chosen card takes the --raised-2 fill as well."""
+    chosen = "fieldset.choices label.choice:has(input:checked)"
+    assert css.value(chosen, "background") == "var(--raised-2)" and css.value(chosen, "border-color") == "var(--text)"
+    assert TOKENS["--text"] == TOKENS["--line-strong"]  # why the outline alone does not show it by day
+    assert round(ratio(TOKENS["--raised-2"], TOKENS["--surface"]), 2) == 1.17
+    assert round(ratio(NIGHT_TOKENS["--raised-2"], NIGHT_TOKENS["--surface"]), 2) == 1.34
+    allowed = allowed_pairs()
+    assert {("--text", "--raised-2"), ("--text-2", "--raised-2")} <= set(allowed)
+    assert css.value("fieldset.choices label.choice", "color") == "var(--text-2)"
+
+
+def _specificity_of(selector: str) -> tuple[int, int, int]:
+    """(ids, classes, attributes and pseudo-classes, types) for a selector with no :not() or :is()."""
+    plain = re.sub(r"::[\w-]+", "", selector)
+    ids = len(re.findall(r"#[\w-]+", plain))
+    classes = len(re.findall(r"\.[\w-]+", plain)) + len(re.findall(r"\[[^\]]*\]", plain))
+    classes += len(re.findall(r"(?<!:):[\w-]+", plain))
+    types = len(re.findall(r"(?:^|[\s>+~])([a-z][\w-]*)", plain))
+    return ids, classes, types
+
+
+# The lit tab and the current segment: (its rule, the element's own selector).
+LIT = {'.tab[aria-current="page"]': ".tab", '.segments a[aria-current="true"]': ".segments a"}
+
+
+@pytest.mark.parametrize("lit", sorted(LIT))
+def test_a_lit_tab_or_segment_keeps_its_colours_under_the_pointer(css, lit):
+    """The lit rule ties a hover, press or focus rule of the same element on specificity, so it must come later:
+    at night a hover's --text on the grey --tab-on would be 1.73."""
+    assert _specificity_of('.tab[aria-current="page"]') == _specificity_of(".tab:hover") == (0, 2, 0)
+    assert _specificity_of(".segments a:hover") == (0, 2, 1)
+    [rule] = css.find(lit)
+    painted = {p for p, _, _ in rule.decls}
+    rivals = [r for r in css.rules if r.context in ((), (LAPTOP,))
+              for state in (":hover", ":active", ":focus-visible") if LIT[lit] + state in r.selectors
+              and {p for p, _, _ in r.decls} & painted]
+    assert rivals
+    for rival in rivals:
+        assert ((_specificity_of(LIT[lit] + ":hover"), css.rules.index(rival))
+                < (_specificity_of(lit), css.rules.index(rule))), rival.selector
+    night = night_tokens(css)
+    assert _token(rule.get("color")) == "--on-primary" and _token(rule.get("background")) == "--tab-on"
+    assert ratio(night["--on-primary"], night["--tab-on"]) >= TEXT
+    assert round(ratio(night["--text"], night["--tab-on"]), 2) == 1.73
+
+
+def test_only_the_page_paints_the_paper_colour_so_the_dots_show(css):
+    painters = [r.selector for r in css.rules
+                if any(p in FILL_PROPS and "var(--bg)" in v for p, v, _ in r.decls)]
+    assert painters == ["html", "body"]
+    for footer in (".attribution", ".site-foot"):
+        assert not [p for r in css.find(footer) for p, _, _ in r.decls if p.startswith("background")], footer
+
+
+def test_every_weight_is_one_plex_sans_draws(css):
+    """Plex Sans is declared for 400 to 700: a weight above it would be faked or clamped."""
+    weights = [(r.selector, v) for r in css.rules if r.selector != "@font-face"
+               for p, v, _ in r.decls if p == "font-weight"]
+    weights += [(r.selector, v.split()[0]) for r in css.rules for p, v, _ in r.decls
+                if p == "font" and v.split()[0].isdigit()]
+    assert len(weights) > 50
+    assert not [(s, v) for s, v in weights if not 400 <= int(v) <= 700]
+    assert dict(FONTS.values())["IBM Plex Sans"] == "400 700"
+
+
+def test_the_back_link_has_the_secondary_buttons_edge(css):
+    """Previous day and the other back links: on the cream page the --surface fill alone shows almost no edge."""
+    ring = "inset 0 0 0 1.5px var(--line-strong)"
+    assert css.value(".back", "box-shadow") == css.value(".secondary", "box-shadow") == ring
+    assert css.value(".back", "background") == "var(--surface)" and css.value(".card .back", "background") == \
+        "var(--raised)"
+    assert {("--line-strong", "--surface"), ("--line-strong", "--raised")} <= set(allowed_pairs())

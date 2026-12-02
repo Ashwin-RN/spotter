@@ -1,5 +1,8 @@
-/* Spotter's one stylesheet. Dark only, the system font, every colour a token from :root.
-   No imports, no fonts, no outside address: every url() names an icon under /static/icons/.
+/* Spotter's one stylesheet. Day and night by the phone's setting: the day tokens in :root, the night ones in
+   the one prefers-color-scheme: dark block, every colour a token. The fonts are IBM Plex Sans and IBM Plex Mono,
+   served from /static/fonts/ beside their OFL files, with the system fonts behind them; Caveat is declared for
+   later and no element uses it yet. No imports, no outside address: every url() names an icon under
+   /static/icons/ or a font under /static/fonts/.
    One breakpoint at 960 px: a phone below, a laptop at and above. Row tables stack below 720 px.
    No reordering: the order on screen is the order in the markup, at both widths.
    Motion: the sheet slide, press feedback, charts drawing once on load, the page cross-fade. On-load
@@ -7,28 +10,36 @@
    Contrast is worked out from the token values and held by tests/test_css.py. */
 
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
 
-  --bg: #000000;
-  --surface: #161616;
-  --surface-hover: #1b1b1b;
-  --raised: #232323;
-  --raised-2: #2c2c2c;
-  --sheet: #1c1c1c;
-  --bar: #1a1a1a;
-  --line: #343434;
-  --line-strong: #707070;
-  --text: #f2f2f2;
-  --text-bright: #ffffff;
-  --text-2: #a6a6a6;
-  --text-3: #8c8c8c;
-  --on-primary: #000000;
-  --up: #4ade80;
-  --today: #5aa9ff;
-  --warn: #f5b841;
-  --err: #ff7a7a;
+  --bg: #fff3dc;
+  --surface: #fffaf0;
+  --surface-hover: #f8eedb;
+  --raised: #ffffff;
+  --raised-2: #f3e8d2;
+  --sheet: #fffaf0;
+  --bar: #fffaf0;
+  --line: #ddd0b8;
+  --line-strong: #14120f;
+  --text: #14120f;
+  --text-2: #4a463f;
+  --text-3: #5c574e;
+  --on-primary: #14120f;
+  --up: #1f3fa8;
+  --today: #315de2;
+  --warn: #b4201c;
+  --err: #b4201c;
+  --primary: #ffc400;
+  --primary-hover: #ffd23f;
+  --tab-on: #ffc400;
+  --on-err: #ffffff;
+  --link: #1f3fa8;
+  --fill: #315de2;
+  --dot: #e8dbc1;
+  --shadow: #14120f;
 
-  --r-card: 24px;
+  /* A card's rough cut: uneven corners, as the drawings cut their stickers. */
+  --r-card: 7px 13px 9px 12px / 12px 8px 13px 7px;
   --r-tile: 20px;
   --r-sheet: 28px;
   --r-box: 16px;
@@ -41,9 +52,72 @@
   --content: 1120px;
   --tabbar-room: calc(104px + env(safe-area-inset-bottom, 0px));
 
-  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --ease-out: cubic-bezier(.22, .8, .24, 1);
+}
+
+/* Night, when the phone is set to dark: the same colour tokens, nothing else. --shadow is the page colour here,
+   so a card's offset shadow does not show at night. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101010;
+    --surface: #1b1a19;
+    --surface-hover: #222120;
+    --raised: #292726;
+    --raised-2: #33312f;
+    --sheet: #292726;
+    --bar: #1b1a19;
+    --line: #3a3836;
+    --line-strong: #777470;
+    --text: #ddd8d2;
+    --text-2: #a9a39d;
+    --text-3: #9d9791;
+    --on-primary: #000000;
+    --up: #91b3ff;
+    --today: #91b3ff;
+    --warn: #ff8d83;
+    --err: #ff8d83;
+    --primary: #c4c2bf;
+    --primary-hover: #d4d2cf;
+    --tab-on: #a7a5a2;
+    --on-err: #000000;
+    --link: #91b3ff;
+    --fill: #4169e1;
+    --dot: #252322;
+    --shadow: #101010;
+  }
+}
+
+/* The fonts, Latin only as served: a letter of another script falls back to the system font. Plex Sans is
+   one variable file for 400 to 700. */
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url(/static/fonts/ibm-plex-sans-latin.woff2) format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(/static/fonts/ibm-plex-mono-500-latin.woff2) format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(/static/fonts/ibm-plex-mono-600-latin.woff2) format("woff2");
+}
+@font-face {
+  font-family: "Caveat";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(/static/fonts/caveat-latin.woff2) format("woff2");
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -54,6 +128,9 @@ body {
   margin: 0;
   min-height: 100vh;
   background: var(--bg);
+  /* The paper: a faint dot every 18 px, drawn by a gradient, no file. */
+  background-image: radial-gradient(var(--dot) 1px, transparent 1.4px);
+  background-size: 18px 18px;
   color: var(--text);
   font: 400 16px/1.5 var(--font);
   font-variant-numeric: tabular-nums;
@@ -67,7 +144,7 @@ img, svg { display: block; max-width: 100%; }
 button, input, select, textarea { font: inherit; color: inherit; }
 strong { font-weight: 600; }
 
-/* Focus: one ring everywhere. An input draws it at 0 and turns its border white. */
+/* Focus: one ring everywhere. An input draws it at 0 and turns its border the text colour. */
 :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 
 .sr {
@@ -119,6 +196,7 @@ nav.tabs {
   line-height: 1.1;
   letter-spacing: .01em;
   text-decoration: none;
+  position: relative;
   transition: scale .08s;
 }
 .tab::before {
@@ -130,7 +208,20 @@ nav.tabs {
   mask: var(--icon) center / contain no-repeat;
 }
 .tab:hover { color: var(--text); }
-.tab[aria-current="page"] { background: var(--text); color: var(--on-primary); }
+.tab[aria-current="page"] { background: var(--tab-on); color: var(--on-primary); box-shadow: inset 0 0 0 1.5px var(--on-primary); }
+/* The lit tab's tick: two borders of a small box, turned. It sits in the tab's top right corner, out of the
+   flow, so the tab keeps its size. */
+.tab[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  width: 5px;
+  height: 9px;
+  border: solid var(--on-primary);
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
+}
 .tab:active { scale: .96; }
 
 .tab-today { --icon: url(/static/icons/today.svg); }
@@ -211,6 +302,7 @@ nav.tabs {
   margin-left: -4px;
   border-radius: var(--r-pill);
   background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
   color: var(--text-2);
   font-size: 14px;
   font-weight: 600;
@@ -226,11 +318,14 @@ nav.tabs {
 .notice-page > * { max-width: 480px; }
 .privacy-page > * { max-width: 720px; }
 
-/* ---------------------------------------------------------------- cards */
+/* ---------------------------------------------------------------- cards
+   A sticker: the thin outline drawn as an inset ring, so the card's box and its charts keep their size, and a
+   hard offset shadow (by day only: at night --shadow is the page colour). */
 
 .card, li.goal {
   background: var(--surface);
   border-radius: var(--r-card);
+  box-shadow: inset 0 0 0 1.5px var(--line-strong), 3px 3px 0 var(--shadow);
   padding: var(--pad);
   min-width: 0;
 }
@@ -258,6 +353,7 @@ a.aside {
   min-height: 44px;
   margin: -12px -8px -12px 0;
   padding: 0 8px;
+  color: var(--link);
   font-weight: 600;
   text-decoration: none;
 }
@@ -267,6 +363,7 @@ a.aside:hover { color: var(--text); }
 .card.is-empty {
   background: transparent;
   border: 1.5px dashed var(--line-strong);
+  box-shadow: none;
 }
 
 .muted { color: var(--text-2); font-size: 15px; }
@@ -309,6 +406,7 @@ p.empty-line { color: var(--text-2); font-size: 15px; }
   padding: 5px 13px;
   border-radius: var(--r-pill);
   background: var(--raised);
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
   color: var(--text);
   font-size: 14px;
   font-weight: 500;
@@ -319,6 +417,7 @@ p.empty-line { color: var(--text-2); font-size: 15px; }
 .chip.is-missing {
   background: transparent;
   border: 1.5px dashed var(--line-strong);
+  box-shadow: none;
   color: var(--text-2);
 }
 .chip::before {
@@ -358,11 +457,13 @@ p.empty-line { color: var(--text-2); font-size: 15px; }
 }
 .button:active, button.primary:active, button.secondary:active, button.danger:active { scale: .98; }
 
-.primary { background: var(--text); color: var(--on-primary); }
-.primary:not(:disabled, [aria-disabled="true"]):hover { background: var(--text-bright); }
-.secondary { background: var(--raised); color: var(--text); }
-.secondary:not(:disabled, [aria-disabled="true"]):hover { background: var(--raised-2); }
-button.danger, .button.danger { background: var(--err); color: var(--on-primary); }
+/* Each button's edge is an inset ring, so its box keeps its size. The yellow main button always carries its
+   ring: by day it is 1.54 against the card. On --raised-2 and --surface-hover the ring turns --text-2. */
+.primary { background: var(--primary); color: var(--on-primary); box-shadow: inset 0 0 0 1.5px var(--on-primary); }
+.primary:not(:disabled, [aria-disabled="true"]):hover { background: var(--primary-hover); }
+.secondary { background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+.secondary:not(:disabled, [aria-disabled="true"]):hover { background: var(--raised-2); box-shadow: inset 0 0 0 1.5px var(--text-2); }
+button.danger, .button.danger { background: var(--err); color: var(--on-err); }
 .wide { width: 100%; }
 
 button.link, a.action {
@@ -388,6 +489,7 @@ button:disabled, .button[aria-disabled="true"] {
   background: var(--raised);
   color: var(--text-3);
   border: 1.5px dashed var(--line-strong);
+  box-shadow: none;
 }
 
 .row-actions { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 -10px; }
@@ -414,6 +516,7 @@ button:disabled, .button[aria-disabled="true"] {
   border: 0;
   border-radius: var(--r-tile);
   background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
   color: var(--text);
   text-align: center;
   text-decoration: none;
@@ -421,7 +524,7 @@ button:disabled, .button[aria-disabled="true"] {
   transition: scale .08s var(--ease-out);
 }
 div.tile { cursor: default; }
-button.tile:hover, a.tile-link:hover { background: var(--surface-hover); }
+button.tile:hover, a.tile-link:hover { background: var(--surface-hover); box-shadow: inset 0 0 0 1.5px var(--text-2); }
 button.tile:active, a.tile-link:active { scale: .97; }
 .tile::before {
   content: "";
@@ -453,14 +556,15 @@ button.tile:active, a.tile-link:active { scale: .97; }
 .tile.is-empty {
   background: transparent;
   border: 1.5px dashed var(--line-strong);
+  box-shadow: none;
   cursor: default;
 }
 .tile.is-empty .tile-value { color: var(--text-2); font-size: 15px; line-height: 1.3; font-weight: 600; letter-spacing: 0; white-space: normal; }
 
 /* A tile inside a card sits on the raised colour, so it does not vanish into the card. Hovered, it
-   turns --raised-2, where --text-3 is too faint: its note and icon go to --text-2. */
+   turns --raised-2, where --text-3 and --line-strong are too faint: its note, icon and ring go to --text-2. */
 .card .tile:not(.is-empty) { background: var(--raised); }
-.card button.tile:not(.is-empty):hover, .card a.tile-link:not(.is-empty):hover { background: var(--raised-2); }
+.card button.tile:not(.is-empty):hover, .card a.tile-link:not(.is-empty):hover { background: var(--raised-2); box-shadow: inset 0 0 0 1.5px var(--text-2); }
 .card button.tile:not(.is-empty):hover .tile-note, .card a.tile-link:not(.is-empty):hover .tile-note { color: var(--text-2); }
 .card button.tile:not(.is-empty):hover::before, .card a.tile-link:not(.is-empty):hover::before { background: var(--text-2); }
 
@@ -504,7 +608,7 @@ a.pill::before {
   transition: scale .08s;
 }
 a.pill:active::before { scale: .92; }
-a.pill.is-lift::before { background: var(--text); }
+a.pill.is-lift::before { background: var(--fill); }
 a.pill.is-cardio::before { border: 2.5px solid var(--text); }
 a.pill.is-none::before {
   left: 32%;
@@ -542,7 +646,7 @@ ul.legend li, p.legend > span { display: inline-flex; align-items: center; gap: 
   height: 14px;
   border-radius: var(--r-pill);
 }
-.key.is-lift { background: var(--text); }
+.key.is-lift { background: var(--fill); }
 .key.is-cardio { border: 2px solid var(--text); }
 .key.is-none::before {
   content: "";
@@ -611,7 +715,7 @@ svg.chart .projection { fill: none; stroke: var(--text-2); stroke-width: 2; stro
 svg.chart .today-line { stroke: var(--today); stroke-width: 1.5; }
 svg.chart .today-label { fill: var(--today); font-weight: 600; }
 svg.chart .target-tick { stroke: var(--text); stroke-width: 2.5; stroke-linecap: round; }
-svg.chart .bar { fill: var(--text-2); }
+svg.chart .bar { fill: var(--fill); }
 svg.chart .bar.is-today { fill: var(--text); }
 /* A compact chart in a chart card: thicker lines, larger axis text, in its own units. */
 svg.chart.small .axis { font-size: 30px; font-weight: 600; }
@@ -743,7 +847,7 @@ p.ok::before, div.ok::before {
   background: var(--up);
 }
 div.ok.undo form { margin-left: auto; }
-div.ok.undo button.link { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+div.ok.undo button.link { color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
 
 .error { color: var(--err); font-size: 14px; line-height: 1.4; }
 p.error { margin-top: 6px; }
@@ -823,7 +927,7 @@ input::placeholder, textarea::placeholder { color: var(--text-3); }
 .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-top: 2px; }
 
 /* A checkbox or radio row, at least 44 px. In fieldset.choices each is a card: the label in bold, its
-   line under it, a white outline on the chosen one. */
+   line under it, a text-colour outline on the chosen one. */
 label.choice {
   display: flex;
   align-items: flex-start;
@@ -843,7 +947,8 @@ fieldset.choices label.choice {
   color: var(--text-2);
 }
 fieldset.choices label.choice strong, fieldset.choices label.choice b { color: var(--text); }
-fieldset.choices label.choice:has(input:checked) { border-color: var(--text); }
+/* The chosen card: by day its outline is the same ink as the others', so it also takes the raised-2 fill. */
+fieldset.choices label.choice:has(input:checked) { border-color: var(--text); background: var(--raised-2); }
 
 .segments { display: flex; flex-wrap: wrap; gap: 8px; }
 .segments a {
@@ -860,7 +965,7 @@ fieldset.choices label.choice:has(input:checked) { border-color: var(--text); }
   text-decoration: none;
 }
 .segments a:hover { color: var(--text); }
-.segments a[aria-current="true"] { border-color: var(--text); background: var(--text); color: var(--on-primary); }
+.segments a[aria-current="true"] { border-color: var(--on-primary); background: var(--tab-on); color: var(--on-primary); }
 
 /* ---------------------------------------------------------------- tables */
 
@@ -1051,7 +1156,6 @@ dl.callouts > div.is-key { border: 1.5px solid var(--text); background: transpar
   max-width: calc(var(--content) + 2 * var(--gutter));
   margin: 0 auto;
   padding: 4px calc(var(--gutter) + 4px) var(--tabbar-room);
-  background: var(--bg);
   color: var(--text-3);
   font-size: 13px;
   line-height: 1.45;
@@ -1075,11 +1179,11 @@ dl.callouts > div.is-key { border: 1.5px solid var(--text); background: transpar
 /* ---------------------------------------------------------------- the landing page */
 
 .landing-hero { padding: 28px 4px 8px; }
-.landing-hero h1 { font-size: 44px; line-height: 1; font-weight: 800; letter-spacing: -.045em; }
+.landing-hero h1 { font-size: 44px; line-height: 1; font-weight: 700; letter-spacing: -.045em; }
 .landing-hero .one-line { max-width: 18em; margin-top: 14px; font-size: 24px; line-height: 1.25; font-weight: 600; letter-spacing: -.02em; }
 .landing-hero .second { max-width: 32em; margin-top: 12px; color: var(--text-2); font-size: 16px; }
 .landing-hero .cta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-top: 22px; }
-.plain-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--text); font-size: 15px; font-weight: 600; text-underline-offset: 4px; }
+.plain-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--link); font-size: 15px; font-weight: 600; text-underline-offset: 4px; }
 
 .showcase { display: grid; gap: 10px; }
 .showcase img { width: 100%; max-width: 340px; height: auto; border-radius: var(--r-box); }
@@ -1167,7 +1271,8 @@ dl.facts-list dd { padding-left: 16px; color: var(--text-2); }
     gap: 24px;
     padding: 10px max(var(--gutter), calc((100% - var(--content)) / 2));
     border-bottom: 1px solid var(--line);
-    background: rgb(0 0 0 / .82);
+    background: var(--bar);
+    background: color-mix(in srgb, var(--bar) 82%, transparent);
     -webkit-backdrop-filter: blur(16px);
     backdrop-filter: blur(16px);
     view-transition-name: tabs;
@@ -1187,6 +1292,7 @@ dl.facts-list dd { padding-left: 16px; color: var(--text-2); }
   }
   .tab { flex-direction: row; gap: 8px; min-width: 44px; min-height: 44px; padding: 0 16px; font-size: 14px; }
   .tab::before { width: 18px; height: 18px; }
+  .tab[aria-current="page"]::after { top: 6px; right: 11px; }
 
   .page {
     display: grid;

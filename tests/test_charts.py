@@ -253,12 +253,13 @@ _CSS = Sheet(CSS_PATH.read_text(encoding="utf-8"))
 AXIS_UNITS = float(_CSS.value("svg.chart .axis", "font-size").removesuffix("px"))
 SMALL_UNITS = float(_CSS.value("svg.chart.small .axis", "font-size").removesuffix("px"))
 LABEL_UNITS = float(_CSS.value("svg.chart .goal-label", "font-size").removesuffix("px"))
-# A character's width in ems, by kind: near Segoe UI's own advance widths (digits 0.55).
-EMS = {"digit": 0.55, "narrow": 0.27, "upper": 0.64, "lower": 0.5}
-# M, W, m and w are far wider than the rest: at least Segoe UI's own advance widths (segoeui.ttf,
-# 0.898, 0.934, 0.861 and 0.723 em), so a label holding them is caught if it leaves the canvas.
-WIDE_EMS = {"M": 0.9, "W": 0.94, "m": 0.87, "w": 0.73}
-BOLDER = 1.04
+# A character's width in ems, by kind: IBM Plex Sans 400 as measured 2026-12-02, the widest of each kind.
+EMS = {"digit": 0.6, "narrow": 0.4, "upper": 0.71, "lower": 0.58}
+# M, W, m and w are far wider than the rest: Plex Sans 400's own widths as measured 2026-12-02, so a label
+# holding them is caught if it leaves the canvas.
+WIDE_EMS = {"M": 0.82, "W": 0.9, "m": 0.88, "w": 0.77}
+# Plex 700 over 400 as measured: lower case 1.05, capitals 1.02, digits 1.0.
+BOLDER = 1.05
 
 
 def em(ch: str) -> float:

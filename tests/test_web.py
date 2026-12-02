@@ -1301,7 +1301,7 @@ def test_the_placeholder_list_names_only_pages_links_knows(client):
 
 AUTO_FORM = 'id="auto-time-zone"'
 SCRIPT_TAG = '<script src="/static/time-zone.js"></script>'
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
        "base-uri 'none'; frame-ancestors 'none'")
 
 
