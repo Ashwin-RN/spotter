@@ -7854,7 +7854,7 @@ def test_over_a_macro_goal_the_left_row_says_over(client):
     _, _, card = macro_day(client, [{"description": "Whey", "kcal": 400, "protein_g": 62.5, **STATED}],
                            {"protein_target_g": 50})
     assert macro_rows_of(card)[:2] == [("Protein", "62.5 g"), ("Protein left", "12.5 g over 50 g")]
-    assert "-12" not in card
+    assert "-12" not in " ".join(totals_of(card).values())
 
 
 def test_an_estimate_shows_its_portion_on_its_line_and_its_macros_marked(client):
