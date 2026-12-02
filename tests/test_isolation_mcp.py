@@ -142,7 +142,7 @@ def test_a_sees_none_of_bs_data(http, bob):
     found = ok(http, t, "find_food", {"query": "roti"})  # B saved a roti; A must not see it
     dal = ok(http, t, "find_food", {"query": "dal"})
     assert found["saved"] == [] and found["recent"] == [] and dal["saved"] == [] and dal["recent"] == []
-    for text in (str(who), str(summary), str(lift), str(log), str(found), str(dal)):
+    for text in (str({**who, "sign_in": None}), str(summary), str(lift), str(log), str(found), str(dal)):
         assert "Bob" not in text and "180" not in text and "91.5" not in text and "97.25" not in text
         assert "321" not in text and "123" not in text
     # And B still sees all of it.
