@@ -2541,7 +2541,7 @@ async def foods_page(request: Request) -> Response:
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in") + (POST_LANDS if request.method == "POST" else ""))
-    if request.method == "GET":
+    if request.method != "POST":  # HEAD too: only a POST writes
         return await foods_view(request, user)
     form = await request.form()
     live = await live_foods(user)
@@ -3298,7 +3298,7 @@ async def goals_page(request: Request) -> Response:
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in") + (GOAL_POST_LANDS if request.method == "POST" else ""))
-    if request.method == "GET":
+    if request.method != "POST":  # HEAD too: only a POST writes
         return await goals_view(request, user, kind=goal_kind(request.query_params.get("kind")))
     form = await posted_form(request)  # the Notes' line breaks as LF
     result = await write(user, "set_goal", services.set_goal, user.id, goal_from_form(form), "web")
@@ -3384,7 +3384,7 @@ async def delete_account_page(request: Request) -> Response:
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
-    if request.method == "GET":
+    if request.method != "POST":  # HEAD too: only a POST deletes
         return page(request, "delete_account.html", counts=await _db(_delete_counts, user.id),
                     settings_href=page_path("settings"))
     try:
