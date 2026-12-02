@@ -2095,3 +2095,36 @@ and web sign-in keeps working; then this item merges.
 
 - Web sign-in on the live site with the new secret, until the release.
 - The server's error log line on the live site: the filter is proven on a real handler in the tests, not on live.
+
+## HEAD writes nothing
+
+Found 2026-12-02 in a page round: Starlette answers HEAD on every route that takes GET, the CSRF check passes HEAD
+as a read, and three pages ran their write for any method but GET. A signed-in HEAD to `/settings/delete` deleted
+the sign-in and every row and answered 200, proved on a clean export of `15176b5`; a HEAD with a valid form to
+`/foods` or `/goals` saved it (303). Built as `docs/contracts/head-writes.md` says.
+
+| Change | Where |
+|---|---|
+| Delete my account, Foods and Goals answer a HEAD as their GET; only a POST writes | `app/web.py` `foods_page`, `goals_page`, `delete_account_page` |
+| A HEAD to each writes nothing, with no form and with a valid one; the same forms do save when posted; a walk over the built app's routes checks every route that takes GET and POST | `tests/test_head_writes.py` |
+| The isolation check leaves whoami's sign-in block out of its search for the other person's numbers: the token's expiry comes from the clock and held 180 on one run | `tests/test_isolation_mcp.py`, on the owner's yes to that edit |
+
+No model-read text, no migration, no new package, no eval run.
+
+### The flow
+
+| Step | Result |
+|---|---|
+| Build | One package. Each new test red on the old code, and each of the three handlers undone in turn makes the walk red |
+| Review | The main chat read the diff (three lines) and the new file; a small change, no reviewer agent |
+
+### Checks
+
+| Check | Result |
+|---|---|
+| The builder | 2,357 passed plain and with `-W error` over 16 files |
+| The whole suite on a clean export of `d24327d` | 8,209 passed, 1 failed: `test_a_sees_none_of_bs_data` found "180" in the token's expiry, 1796218071; that file passed on a rerun |
+| The edited test | 33 passed plain and with `-W error` |
+| The whole suite on a clean export of `c2ea631` | 8,210 passed |
+| `python -m evals.need main` | No |
+| Live | `c2ea631` deployed; `/health` 200, `/mcp` 401, `/` 200, `/ready` 200. No HEAD sent to the live site |

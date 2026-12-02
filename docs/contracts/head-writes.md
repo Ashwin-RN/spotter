@@ -61,3 +61,9 @@ file. No existing test changes.
 
 The new tests green; the files above green plain and with `-W error`; the whole suite once on a clean export of the
 commit before the push.
+
+## Build note, 2026-12-02
+
+Built as above in `d24327d`. Before the fix a HEAD with a valid form to `/foods` or `/goals` saved it (303),
+so the Foods and Goals rows of "For the owner" were true, not only by reading. The whole suite then failed once on a
+clock-dependent check in `tests/test_isolation_mcp.py`, fixed in `c2ea631` on the owner's yes. Live from `c2ea631`.
