@@ -2128,3 +2128,40 @@ No model-read text, no migration, no new package, no eval run.
 | The whole suite on a clean export of `c2ea631` | 8,210 passed |
 | `python -m evals.need main` | No |
 | Live | `c2ea631` deployed; `/health` 200, `/mcp` 401, `/` 200, `/ready` 200. No HEAD sent to the live site |
+
+## New look, slice 1: the reskin
+
+The pages in the new look, with no markup, word, form or route changed: day and night follow the phone's own
+setting. By day cream paper with a dot grid, cards with an ink edge and a hard offset shadow, yellow for the main
+button and the lit tab. At night charcoal and grey, with black text on the grey button, tab and chips only; no
+yellow. Built as `docs/contracts/new-look-slice-1.md` says.
+
+| Change | Where |
+|---|---|
+| The day and night tokens, the reskin of every rule, the dot grid, the tab tick | `app/static/style.css` |
+| IBM Plex Sans, IBM Plex Mono 500 and 600, and Caveat, served from the site with their OFL files | `app/static/fonts/` |
+| Two theme colours, one per scheme | `app/templates/base.html` |
+| `font-src 'self'` in the CSP | `app/web.py` |
+| The chart width table at Plex's widths | `app/charts.py` `EMS` |
+| The contract's 15 test edits | `tests/test_css.py`, `tests/test_page_rules.py`, `tests/test_web.py`, `tests/test_charts.py` |
+| New tests: both schemes' contrast, every edge on its fill, the lit tab under the pointer, the fonts and their files | `tests/test_new_look.py`, `tests/test_css.py` |
+
+No model-read text, no migration, no new package, no eval run.
+
+### The flow
+
+| Step | Result |
+|---|---|
+| Build | One package. The test-edit list measured on a throwaway export before the build: with the contract's rows, the files it names pass |
+| Review | A reviewer agent on a frozen copy of tree `d952c28`: no must fix, 2 should fix, 7 notes; 16 planted breaks, 13 caught |
+| Fix round | One: an edge on "Previous day", a chosen choice card shows by day, the dots behind the footer, the home heading at 700, a test of every edge on its fill, a test that the lit tab keeps its colours under the pointer |
+
+### Checks
+
+| Check | Result |
+|---|---|
+| The builder, after the fix round | 1,371 passed plain and with `-W error` over 7 files |
+| The whole suite on a clean export of `55dc942` | 8,266 passed |
+| `python -m evals.need main` | No |
+| A local look at every page, phone 390 and laptop 1280, day and night | The fonts apply on every page, no page scrolls sideways |
+| Live | `55dc942` deployed; `/health` 200, `/mcp` 401, `/` 200, `/ready` 200, `font-src 'self'` in the CSP. The font files are sent as `application/octet-stream` with `nosniff`; headless Chrome on the live home page applied Plex Sans and Plex Mono, day and night, with no console error |
