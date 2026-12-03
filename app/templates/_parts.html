@@ -184,16 +184,27 @@
   {% endcall %}
 {%- endmacro %}
 
+{# A chart's time frame control (contract time-frames.md): the pill links Goals' kinds use, one a frame in order,
+   the current one aria-current. frames: web.frame_links' {label, href, current}. No script: each is a link. #}
+{% macro frame_links(frames) %}<nav class="segments" aria-label="Time frame">
+    {% for f in frames %}<a href="{{ f.href }}"{% if f.current %} aria-current="true"{% endif %}>{{ f.label }}</a>
+    {% endfor %}
+  </nav>{% endmacro %}
+
 {# A chart card: a section named by its label, which carries the variant class for its icon, then the sub line.
    With a chart: the figure, its unit after a no-break space, then the chart. Without one: is-empty, and the
-   empty words in the figure's and the chart's place. id is the label's id. #}
-{% macro chart_card(variant, id, title, sub, chart=none, figure=none, unit=none, empty=none) %}<section class="card chart-card{% if not chart %} is-empty{% endif %}" aria-labelledby="{{ id }}">
+   empty words in the figure's and the chart's place. id is the label's id. frames (a lift's page): {links, empty}
+   from web, the time frame control drawn last; with a frame that holds no session (empty), the card is not empty:
+   the figure stays and empty's words stand in the chart's place. #}
+{% macro chart_card(variant, id, title, sub, chart=none, figure=none, unit=none, empty=none, frames=none) %}<section class="card chart-card{% if not chart and not (frames and frames.empty) %} is-empty{% endif %}" aria-labelledby="{{ id }}">
   <h2 class="card-label tile-{{ variant }}" id="{{ id }}">{{ title }}</h2>
   <p class="card-sub">{{ sub }}</p>
   {% if chart %}<p class="figure"><span class="tile-value">{{ figure }}{% if unit %}&nbsp;<span class="unit">{{ unit }}</span>{% endif %}</span></p>
   {{ chart }}
+  {% elif frames and frames.empty %}{% if figure %}<p class="figure"><span class="tile-value">{{ figure }}{% if unit %}&nbsp;<span class="unit">{{ unit }}</span>{% endif %}</span></p>
+  {% endif %}<p class="empty-line">{{ frames.empty }}</p>
   {% else %}<p class="empty-line">{{ empty }}</p>
-  {% endif %}</section>{% endmacro %}
+  {% endif %}{% if frames %}{{ frame_links(frames.links) }}{% endif %}</section>{% endmacro %}
 
 {# A lift session's sets in a table, in its scrolling wrap: Exercise, Set, Weight (kg), Reps, Time (s), Distance (m),
    the weight in units (kg or lb); time and distance are seconds and metres on every account. The unit sits in the

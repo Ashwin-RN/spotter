@@ -21,8 +21,10 @@ and Settings.
     /entries/{kind}/{id}/restore   POST: undo a delete, back to the day; with undo_edit, undo the last edit,
                                    back to the day with "{Kind} edit undone."
     /progress                      one line per lift, the Trends card (get_trends), and the body weight
-                                   chart with its smoothed line
-    /progress/{lift}               one lift: its chart, bests and sessions
+                                   chart with its smoothed line; ?weight=1w, 1m, 3m, 1y or all picks the
+                                   chart's time frame (1m when missing or unknown)
+    /progress/{lift}               one lift: its chart, bests and sessions; ?range=1w, 1m, 3m, 1y or all picks
+                                   the chart's time frame (all when missing or unknown)
     /goals                         each open goal as its own card with its path chart (goal_charts), the
                                    closed ones (goal_charts too: one read, hardening D6);
                                    Hit, Drop and Reopen POST to /goals/{goal_id}/status; one form for a new
@@ -2852,6 +2854,37 @@ def _trend(user_id: int, today: date | None = None) -> dict:
     return progress_data.bodyweight_view(user_id, today)
 
 
+# The time frames a chart takes (contract time-frames.md), in their order: the key the address names, the label on
+# its link, its days ending on the page's today, today included (None: every entry), and the words an empty frame is
+# named by (All has none: with the control drawn it is never empty). Body weight opens on 1M, the 28 days its chart
+# drew before frames; a lift's chart on All, every session. A default frame's link is the bare address. (FRAMES,
+# above, is the page frame's own table.)
+TIME_FRAMES = tuple({"key": key, "label": label, "days": days, "words": words} for key, label, days, words in (
+    ("1w", "1W", 7, f"the last {formatting.show(7, 'count')} days"),
+    ("1m", "1M", 28, f"the last {formatting.show(28, 'count')} days"),
+    ("3m", "3M", 91, f"the last {formatting.show(13, 'count')} weeks"),
+    ("1y", "1Y", 365, "the last year"),
+    ("all", "All", None, None)))
+WEIGHT_FRAME, LIFT_FRAME = "1m", "all"
+
+
+def chart_frame(value: object, default: str) -> dict:
+    """The time frame an address names, by its key. A value the page does not know (missing, empty, upper case, any
+    other word) is the default, as goal_kind does for Goals; the value itself is never written into the page.
+    Starlette's query_params gives the last of a parameter sent twice."""
+    by_key = {f["key"]: f for f in TIME_FRAMES}
+    return by_key[value] if isinstance(value, str) and value in by_key else by_key[default]
+
+
+def frame_links(path: str, name: str, fragment: str, span: dict, default: str) -> list[dict]:
+    """The time frame control's links, in TIME_FRAMES' order: {label, href, current}. Each address is the page's
+    path with its frame named (the default's bare) and the card's fragment, so the card is back in view. span: the
+    frame drawn."""
+    return [{"label": f["label"], "current": f["key"] == span["key"],
+             "href": path + ("" if f["key"] == default else f"?{name}={f['key']}") + f"#{fragment}"}
+            for f in TIME_FRAMES]
+
+
 def _lift_points(lift: dict) -> dict:
     """get_progress's lift as the history shape lift_chart reads: {points: {lift: [(date, value)]}}."""
     return {"points": {lift["exercise"]: [(date.fromisoformat(p["date"]), p["estimated_max_kg"])
@@ -2876,7 +2909,15 @@ async def progress_page(request: Request) -> Response:
     # once more, as glance_of does, and if it still names another day the card is not drawn for that one render.
     glance = await glance_of(user.id, units)
     today = date.fromisoformat(glance["trends"]["today"] if glance else result["today"])
-    trend = await _db(_trend, user.id, today)
+    # The Body weight card's time frame (contract time-frames.md). The default, 1M, reads _trend as before and the
+    # card words itself by get_trends' 28-day count; any other frame reads progress.bodyweight_frame, whose count and
+    # High, Latest and Low the card then says (framed). The control is drawn only with a weigh-in (the card's bw).
+    span = chart_frame(request.query_params.get("weight"), WEIGHT_FRAME)
+    if span["key"] == WEIGHT_FRAME:
+        trend, framed = await _db(_trend, user.id, today), None
+    else:
+        framed = await _db(progress_data.bodyweight_frame, user.id, today, span["days"])
+        trend = framed
     trends = glance["trends"] if glance else await _db(exact_read(services.get_trends, units), user.id)
     cardio = await _db(services.get_cardio, user.id)
     if not failed(cardio) and cardio["today"] != today.isoformat():
@@ -2887,6 +2928,8 @@ async def progress_page(request: Request) -> Response:
                 record_words=record_words, no_estimate=lifts.NO_ESTIMATE,
                 glance=glance, bodyweight=trend["bodyweight"],
                 chart=charts.bodyweight_svg(trend["bodyweight"], today=today, units=units), slug=links.slug,
+                time_frame=span, framed=framed,
+                weight_frames=frame_links("/progress", "weight", "body-weight", span, WEIGHT_FRAME),
                 today=today, trends=None if failed(trends) else trends, activities=activities,
                 fastest=fastest_in_miles(activities, units),
                 weight_now_label=weight_now_label, rate_note=rate_note)
@@ -2947,8 +2990,20 @@ async def progress_lift_page(request: Request) -> Response:
     today = date.fromisoformat(result["today"])
     bare = (result.get("reps_only") or {}).get(lift["exercise"])
     record = (result.get("records") or {}).get(lift["exercise"])
-    chart = progress_data.lift_chart(_lift_points(lift), lift["goals"], lift["exercise"])
+    # The chart's time frame (contract time-frames.md): All, the default, is every session, as before; another frame
+    # draws the sessions of its days from the one history read. The control is drawn when the lift has a chart point
+    # at any time; a frame with none says so in the chart's place.
+    span = chart_frame(request.query_params.get("range"), LIFT_FRAME)
+    if span["key"] == LIFT_FRAME:
+        chart = progress_data.lift_chart(_lift_points(lift), lift["goals"], lift["exercise"])
+    else:
+        chart = progress_data.lift_chart(_lift_points(lift), lift["goals"], lift["exercise"],
+                                         since=today - timedelta(days=span["days"] - 1), today=today)
+    chart_frames = {"links": frame_links(f"/progress/{links.slug(name)}", "range", "max-title", span, LIFT_FRAME),
+                    "empty": None if chart or span["words"] is None else f"No sessions in {span['words']}."} \
+        if lift["estimated_max_over_time"] else None
     return page(request, "progress_lift.html", lift=lift, chart=charts.chart_svg(chart, today=today, units=units),
+                chart_frames=chart_frames,
                 today=today, bare=bare, sessions=list(reversed(lift["estimated_max_over_time"])),
                 record=record, record_tile=record_tile(lift["exercise"], record, units) if record else None,
                 best_words=(result.get("best_words") or {}).get(lift["exercise"]),

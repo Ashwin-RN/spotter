@@ -30,22 +30,26 @@
   {% endif %}
 </div>
 
-{# The Body weight card: the chart over the last 28 days, then four callouts, High, Latest, Trend and Low. High,
-   Latest and Low are get_days' weigh-ins of the 28 days, each as entered, with its date. Trend is get_trends'
-   smoothed weight, the boxed one. The chart is drawn when there is one to draw. With none, one line says why,
-   by get_trends' count of the 28 days' weigh-ins: one, or none. Any other count draws nothing in its place. No
-   weigh-in at all: the card is empty. #}
-{% set w = grid.weight %}{% set weight = unit_word("weight", units) %}
+{# The Body weight card: the chart over its time frame (contract time-frames.md), then four callouts, High, Latest,
+   Trend and Low. On the default frame, 1M (framed is none), the chart is the last 28 days, High, Latest and Low are
+   get_days' weigh-ins of the 28 days, each as entered, with its date, and with no chart one line says why, by
+   get_trends' count of the 28 days' weigh-ins: one, or none. On any other frame the chart, the count and High,
+   Latest and Low are progress.bodyweight_frame's, worded by the frame's words. Trend is get_trends' smoothed weight
+   on every frame, the boxed one. Any other count draws nothing in the chart's place. The frame control stands in
+   the head with a weigh-in at all; no weigh-in at all: the card is empty, with the head as before. #}
+{% set w = grid.weight if framed is none else framed.weight %}{% set weight = unit_word("weight", units) %}
 <section class="card bw-card{% if not bw %} is-empty{% endif %}" id="body-weight" aria-labelledby="body-weight-title">
   <div class="card-head">
     <h2 id="body-weight-title">Body weight</h2>
-    <span class="aside">4 weeks</span>
+    {% if bw %}{{ parts.frame_links(weight_frames) }}{% else %}<span class="aside">4 weeks</span>{% endif %}
   </div>
   {% if bw %}
   <div class="bw-wrap">
     {% if chart %}{{ chart }}
-    {% elif bw.weigh_ins_28d == 1 %}<p class="empty-line">One weigh-in in the last 28 days. The chart starts from the second one.</p>
-    {% elif bw.weigh_ins_28d == 0 %}<p class="empty-line">No weigh-ins in the last 28 days.</p>
+    {% elif framed is none and bw.weigh_ins_28d == 1 %}<p class="empty-line">One weigh-in in the last 28 days. The chart starts from the second one.</p>
+    {% elif framed is none and bw.weigh_ins_28d == 0 %}<p class="empty-line">No weigh-ins in the last 28 days.</p>
+    {% elif framed is not none and framed.weigh_ins == 1 %}<p class="empty-line">One weigh-in{% if time_frame.words %} in {{ time_frame.words }}{% endif %}. The chart starts from the second one.</p>
+    {% elif framed is not none and framed.weigh_ins == 0 %}<p class="empty-line">{% if time_frame.words %}No weigh-ins in {{ time_frame.words }}.{% else %}No weigh-ins yet.{% endif %}</p>
     {% endif %}
     <dl class="callouts">
       {% if w %}

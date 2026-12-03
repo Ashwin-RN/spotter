@@ -6386,7 +6386,14 @@ def test_the_body_weight_card_on_the_fixed_day(progress_fixed):
                                                    ("p", "small")]
     head = card.elements()[0].elements()
     assert [(shape(h), h.attrs.get("id"), h.text()) for h in head] == [
-        (("h2",), "body-weight-title", "Body weight"), (("span", "aside"), None, "4 weeks")]
+        (("h2",), "body-weight-title", "Body weight"), (("nav", "segments"), None, "1W 1M 3M 1Y All")]
+    assert head[1].attrs == {"class": "segments", "aria-label": "Time frame"}
+    assert [(a.tag, a.attrs, a.text()) for a in head[1].elements()] == [
+        ("a", {"href": "/progress?weight=1w#body-weight"}, "1W"),
+        ("a", {"href": "/progress#body-weight", "aria-current": "true"}, "1M"),
+        ("a", {"href": "/progress?weight=3m#body-weight"}, "3M"),
+        ("a", {"href": "/progress?weight=1y#body-weight"}, "1Y"),
+        ("a", {"href": "/progress?weight=all#body-weight"}, "All")]
     wrap = card.elements()[1].elements()
     assert [(e.tag, e.attrs.get("id")) for e in wrap] == [("svg", "bodyweight-chart"), ("dl", None)]
     assert callouts_of(body_weight_card(progress_fixed)) == [
@@ -7117,7 +7124,7 @@ def test_the_lift_page_on_the_fixed_day(client, progress_fixed):
     chart = main.elements()[3]
     assert chart.attrs == {"class": "card chart-card", "aria-labelledby": "max-title"}
     assert [shape(e) for e in chart.elements()] == [("h2", "card-label", "tile-max"), ("p", "card-sub"),
-                                                    ("p", "figure"), ("svg", "chart")]
+                                                    ("p", "figure"), ("svg", "chart"), ("nav", "segments")]
     assert chart.elements()[0].attrs["id"] == "max-title" and chart.elements()[0].text() == "Estimated max"
     assert chart.elements()[1].text() == "Worked out from your sets, not a tested max"  # the sub, as ruled
     assert chart.elements()[2].text() == f"107.9{NB}kg" and chart.elements()[3].attrs["id"] == "progress-chart"

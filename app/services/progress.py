@@ -31,13 +31,21 @@ get_progress(user_id, exercise=None)
     change over 12 weeks. Every lift: a line that gives an estimated max or most reps gains ", best on {day}" from
     that measure's moved entry; a record line and a line with no figure gain nothing. No word judges the figures.
 
-lift_chart(lift_history, goal_numbers, lift=None) and bodyweight_chart(weigh_ins, goals, today, since=None)
+lift_chart(lift_history, goal_numbers, lift=None, *, since=None, today=None) and bodyweight_chart(weigh_ins, goals,
+today, since=None)
     The data app.charts draws, from the same numbers. Each body weight point carries its smoothed
     value (metrics.ewma over every weigh-in), the line the chart draws, at 1 dp. since: draw only the
-    weigh-ins from that date on; the smoothed line is unchanged.
+    weigh-ins, or the sessions, from that date on, by effective date; the smoothed line is unchanged.
+    lift_chart's since and today are keyword-only and go together (since without today is a ValueError);
+    a projection to a goal date further from today than the frame is long is left out.
 bodyweight_view(user_id, today=None)
     Progress' body weight chart: the weigh-ins and the open goals by id read here, the last
     trends.WINDOW_DAYS days drawn by bodyweight_chart. The web asks this and reads nothing itself.
+bodyweight_frame(user_id, today=None, days=None)
+    The same card over one time frame (contract time-frames.md): its chart, the count of weigh-ins in the
+    frame, and their high, latest and low by trends' one rule (each weigh-in as entered, in kg). days None is
+    every weigh-in. For a person who keeps weights in lb the chart's smoothed values are exact (metrics.ewma's,
+    not rounded to 1 dp), as bodyweight_view gives them. Web only.
 """
 
 from datetime import date, timedelta
@@ -411,11 +419,20 @@ def _cardio(s, user, activity, today, units=None) -> dict:
 
 # ---------------------------------------------------------------- chart data
 
-def lift_chart(lift_history: dict, numbers: list[dict], lift: str | None = None) -> dict | None:
+def lift_chart(lift_history: dict, numbers: list[dict], lift: str | None = None, *, since: date | None = None,
+               today: date | None = None) -> dict | None:
     """Data for chart_svg: estimated max over time for one lift, its goal and projection. None with no points.
 
     lift: shown if it has points; else the first goal lift with points; else the lift with the most points.
+    since and today (a time frame, contract time-frames.md): only the sessions whose effective date
+    (metrics.on_or_before against today) is on or after since are drawn, bodyweight_chart's rule, and None with
+    none of them. The frame then runs from since to today, both included: a projection to a goal date further
+    from today than that is left out (projected None), so the frame's sessions keep the chart's width. The goal
+    line stays. Without since, every session, as before. since and today are keyword-only and go together: since
+    without today raises ValueError.
     """
+    if since is not None and today is None:
+        raise ValueError("since needs today")
     points = lift_history["points"]
     if not points:
         return None
@@ -425,13 +442,21 @@ def lift_chart(lift_history: dict, numbers: list[dict], lift: str | None = None)
         lift = next((name for name in goal_lifts if name in points), choices[0])
     goal = next((g for g in numbers if g.get("exercise") == lift), None)
     pts = points[lift]
+    if since is not None:
+        pts = [(d, v) for d, v in pts if metrics.on_or_before(d, today) >= since]
+        if not pts:
+            return None
+    projected = goal["projection"]["projected"] if goal is not None and goal["projection"] else None
+    if since is not None and goal is not None and goal["target_date"] is not None \
+            and (date.fromisoformat(str(goal["target_date"])[:10]) - today).days > (today - since).days + 1:
+        projected = None
     return {
         "lift": lift,
         "points": [{"date": d.isoformat(), "value": v} for d, v in pts],
         "latest": {"date": pts[-1][0].isoformat(), "value": pts[-1][1]},
         "goal": None if goal is None else {
             "target_kg": goal["target_value"], "target_date": goal["target_date"], "status": goal["status"],
-            "projected": goal["projection"]["projected"] if goal["projection"] else None},
+            "projected": projected},
     }
 
 
@@ -478,9 +503,38 @@ def bodyweight_view(user_id: int, today: date | None = None) -> dict:
         if user is None:
             return {"bodyweight": None}
         today = today or users.today_for(user)
-        exact = users.units_for(user).weight == "lb"
-        weighed = body.weigh_ins(s, user.id, today)
-        goals = list(s.scalars(select(Goal).where(Goal.user_id == user.id, Goal.status == "open")
-                               .order_by(Goal.id)))
+        weighed, goals, exact = _weighed(s, user, today)
         since = today - timedelta(days=trends.WINDOW_DAYS - 1)
         return {"bodyweight": bodyweight_chart(weighed, goals, today, since, exact)}
+
+
+def _weighed(s, user: User, today: date) -> tuple[list, list[Goal], bool]:
+    """What Progress' body weight card draws from, read one way for every frame: the person's weigh-ins in the one
+    order (body.weigh_ins), their open goals by id, and whether the chart keeps its figures exact (weights in lb)."""
+    exact = users.units_for(user).weight == "lb"
+    weighed = body.weigh_ins(s, user.id, today)
+    goals = list(s.scalars(select(Goal).where(Goal.user_id == user.id, Goal.status == "open").order_by(Goal.id)))
+    return weighed, goals, exact
+
+
+def bodyweight_frame(user_id: int, today: date | None = None, days: int | None = None) -> dict:
+    """Progress' body weight card over one time frame (contract time-frames.md): {bodyweight: bodyweight_chart or
+    None, weigh_ins: how many weigh-ins the frame holds, weight: trends._weight's {latest, high, low} of them, or
+    None with none}. The frame is the days ending on today, today included, by effective date
+    (metrics.on_or_before), so a weigh-in dated after today counts as today's; days None is every weigh-in. The
+    chart is bodyweight_chart's with the frame's first day as since, so its smoothed line is worked out over every
+    weigh-in on every frame, and for trends.WINDOW_DAYS days it is bodyweight_view's. The page works out no
+    figure: the card's words key on weigh_ins, and its High, Latest and Low are weight's.
+
+    today: the date the page's other reads name; without it, the person's own date. No account: the chart and
+    weight None, weigh_ins 0. A read: no lock, no write limit."""
+    with db.new_session() as s:
+        user = s.get(User, user_id)
+        if user is None:
+            return {"bodyweight": None, "weigh_ins": 0, "weight": None}
+        today = today or users.today_for(user)
+        weighed, goals, exact = _weighed(s, user, today)
+        since = None if days is None else today - timedelta(days=days - 1)
+        framed = [b for b in weighed if since is None or metrics.on_or_before(b.date, today) >= since]
+        return {"bodyweight": bodyweight_chart(weighed, goals, today, since, exact), "weigh_ins": len(framed),
+                "weight": trends._weight(framed)}

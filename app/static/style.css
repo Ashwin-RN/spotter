@@ -347,6 +347,11 @@ nav.tabs {
   gap: 12px;
 }
 .card-head aside, .aside { color: var(--text-2); font-size: 14px; }
+/* Body weight's head holds its time frame links (time-frames.md): on a phone they wrap under the title. */
+.bw-card .card-head { flex-wrap: wrap; }
+/* The two time frame controls (Body weight, a lift's chart): five 44 px links fit one row at 320 px. Goals' stay. */
+.bw-card .segments, .chart-card .segments { gap: 4px; }
+.bw-card .segments a, .chart-card .segments a { justify-content: center; padding: 0 8px; }
 a.aside {
   display: inline-flex;
   align-items: center;
