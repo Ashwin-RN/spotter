@@ -123,7 +123,7 @@ def test_the_body_weight_card_and_chart_hold_the_same_figures(client, account):
     page = client.get("/progress").text
     card = body_weight_card(page)
     latest = trends["bodyweight"]["series"][-1]
-    callout = text_of(re.search(r"<div><dt>Latest</dt><dd>(.*?)</dd></div>", card, re.S).group(1))
+    callout = text_of(re.search(r'<p class="figure">(.*?)</p>', card, re.S).group(1))  # the big figure
     figure(callout, latest["kg"], "weigh_in")  # a weigh-in, as entered: the Trends row is the derived figure
     assert holds(callout, day(latest["date"], trends["today"]))
     trend = text_of(re.search(r'<div class="is-key"><dt>Trend</dt><dd>(.*?)</dd></div>', card, re.S).group(1))

@@ -30,20 +30,23 @@
   {% endif %}
 </div>
 
-{# The Body weight card: the chart over its time frame (contract time-frames.md), then four callouts, High, Latest,
-   Trend and Low. On the default frame, 1M (framed is none), the chart is the last 28 days, High, Latest and Low are
-   get_days' weigh-ins of the 28 days, each as entered, with its date, and with no chart one line says why, by
-   get_trends' count of the 28 days' weigh-ins: one, or none. On any other frame the chart, the count and High,
-   Latest and Low are progress.bodyweight_frame's, worded by the frame's words. Trend is get_trends' smoothed weight
-   on every frame, the boxed one. Any other count draws nothing in the chart's place. The frame control stands in
-   the head with a weigh-in at all; no weigh-in at all: the card is empty, with the head as before. #}
+{# The Body weight card (contracts time-frames.md and drawn-chart-card.md): the latest weigh-in big with its date,
+   the time frame control, the chart over its frame, then three figures, High, Low and Trend. On the default frame,
+   1M (framed is none), the chart is the last 28 days, the latest weigh-in, High and Low are get_days' weigh-ins of
+   the 28 days, each as entered, with its date, and with no chart one line says why, by get_trends' count of the 28
+   days' weigh-ins: one, or none. On any other frame the chart, the count, the latest weigh-in, High and Low are
+   progress.bodyweight_frame's, worded by the frame's words. Trend is get_trends' smoothed weight on every frame.
+   Any other count draws nothing in the chart's place. The frame control stands under the big figure with a weigh-in
+   at all; no weigh-in at all: the card is empty, with the head as before. #}
 {% set w = grid.weight if framed is none else framed.weight %}{% set weight = unit_word("weight", units) %}
 <section class="card bw-card{% if not bw %} is-empty{% endif %}" id="body-weight" aria-labelledby="body-weight-title">
   <div class="card-head">
     <h2 id="body-weight-title">Body weight</h2>
-    {% if bw %}{{ parts.frame_links(weight_frames) }}{% else %}<span class="aside">4 weeks</span>{% endif %}
+    {% if not bw %}<span class="aside">4 weeks</span>{% endif %}
   </div>
   {% if bw %}
+  {% if w %}<p class="figure"><span class="tile-value">{{ w.latest.kg|show("weigh_in", unit=False) }}&nbsp;<span class="unit">{{ weight }}</span></span> <span class="when">{{ w.latest.date|day(today) }}</span></p>
+  {% endif %}{{ parts.frame_links(weight_frames) }}
   <div class="bw-wrap">
     {% if chart %}{{ chart }}
     {% elif framed is none and bw.weigh_ins_28d == 1 %}<p class="empty-line">One weigh-in in the last 28 days. The chart starts from the second one.</p>
@@ -54,12 +57,9 @@
     <dl class="callouts">
       {% if w %}
       <div><dt>High</dt><dd>{{ w.high.kg|show("weigh_in", unit=False) }}&nbsp;<span class="unit">{{ weight }}</span> <span class="when">{{ w.high.date|day(today) }}</span></dd></div>
-      <div><dt>Latest</dt><dd>{{ w.latest.kg|show("weigh_in", unit=False) }}&nbsp;<span class="unit">{{ weight }}</span> <span class="when">{{ w.latest.date|day(today) }}</span></dd></div>
-      {% endif %}
-      <div class="is-key"><dt>Trend</dt><dd>{{ bw.smoothed|show("bodyweight_derived", unit=False) }}&nbsp;<span class="unit">{{ weight }}</span> <span class="when">Smoothed</span></dd></div>
-      {% if w %}
       <div><dt>Low</dt><dd>{{ w.low.kg|show("weigh_in", unit=False) }}&nbsp;<span class="unit">{{ weight }}</span> <span class="when">{{ w.low.date|day(today) }}</span></dd></div>
       {% endif %}
+      <div class="is-key"><dt>Trend</dt><dd>{{ bw.smoothed|show("bodyweight_derived", unit=False) }}&nbsp;<span class="unit">{{ weight }}</span> <span class="when">Smoothed</span></dd></div>
     </dl>
   </div>
   {% if chart %}

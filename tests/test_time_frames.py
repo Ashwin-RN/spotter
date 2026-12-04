@@ -24,8 +24,8 @@ from .test_head_writes import every_row
 from .test_pages_text import entered_notes, entered_text, names_of, page_findings, step_4_findings
 from .test_units_pages import KG_OR_KM, set_units, svg_text, visible
 from .test_web import (  # noqa: F401 - fixtures
-    FIXED_NOW, NB, body_weight_card, bw_node, callouts_of, client, glued, lift_main, only_user, pinned, seam, shape,
-    sign_in, today_of, web_client,
+    FIXED_NOW, NB, body_weight_card, bw_node, callouts_of, client, figure_of, glued, lift_main, only_user, pinned,
+    seam, shape, sign_in, today_of, web_client,
 )
 
 TODAY = date(2026, 11, 10)  # FIXED_NOW's day, the person's own on the default zone
@@ -153,8 +153,9 @@ def test_the_opening_progress_page_draws_the_chart_it_drew_before(client, edges,
     assert root.find(f"{SVG}desc").text == ("4 weigh-ins from Wed 14 Oct to Tue 10 Nov. Latest 80 kg on Tue 10 Nov. "
                                             "The line is the smoothed trend, now 80.6 kg.")
     assert callouts_of(body_weight_card(page)) == [
-        ([], "High", f"80.3{NB}kg", "Wed 14 Oct"), ([], "Latest", f"80{NB}kg", "Tue 10 Nov"),
-        (["is-key"], "Trend", f"80.6{NB}kg", "Smoothed"), ([], "Low", f"80{NB}kg", "Tue 10 Nov")]
+        ([], "High", f"80.3{NB}kg", "Wed 14 Oct"), ([], "Low", f"80{NB}kg", "Tue 10 Nov"),
+        (["is-key"], "Trend", f"80.6{NB}kg", "Smoothed")]
+    assert figure_of(body_weight_card(page)) == (f"80{NB}kg", "Tue 10 Nov")
     card = bw_node(page)
     assert nav_links(card) == weight_links("1m")
     seen["trend"].clear()
@@ -234,18 +235,19 @@ def test_the_new_reads_chart_for_28_days_is_bodyweight_views(edges):
 
 @pytest.mark.parametrize("key", ["1w", "3m", "1y", "all"])
 def test_high_latest_and_low_follow_the_frame(client, edges, key):
-    """High, Latest and Low are the new read's for the frame, each as entered with its date; Trend stays get_trends'
-    smoothed weight. The count is the frame's."""
+    """High, Low and the big figure (the latest) are the new read's for the frame, each as entered with its date;
+    Trend stays get_trends' smoothed weight. The count is the frame's."""
     framed = progress_data.bodyweight_frame(edges, TODAY, DAYS[key])
     assert framed["weigh_ins"] == sum(1 for n in EDGES if in_frame(n, key))
     w = framed["weight"]
     box = lambda label, p: ([], label, formatting.show(p["kg"], "weigh_in", page=True),  # noqa: E731
                             formatting.day(p["date"], TODAY))
     smoothed = services.get_trends(edges)["bodyweight"]["smoothed"]
-    assert callouts_of(body_weight_card(client.get(f"/progress?weight={key}").text)) == [
-        box("High", w["high"]), box("Latest", w["latest"]),
-        (["is-key"], "Trend", formatting.show(smoothed, "bodyweight_derived", page=True), "Smoothed"),
-        box("Low", w["low"])]
+    card = body_weight_card(client.get(f"/progress?weight={key}").text)
+    assert callouts_of(card) == [
+        box("High", w["high"]), box("Low", w["low"]),
+        (["is-key"], "Trend", formatting.show(smoothed, "bodyweight_derived", page=True), "Smoothed")]
+    assert figure_of(card) == box("Latest", w["latest"])[2:]
     inside = [80 + i / 10 for i, n in enumerate(EDGES) if in_frame(n, key)]
     assert (w["high"]["kg"], w["low"]["kg"], w["latest"]["kg"]) == (max(inside), min(inside), 80.0)
 
@@ -290,7 +292,8 @@ def test_an_empty_frame_with_older_weigh_ins_says_so_and_keeps_the_control(clien
         page = client.get("/progress" if key == "1m" else f"/progress?weight={key}").text
         card = bw_node(page)
         assert nav_links(card) == weight_links(key)
-        wrap = card.elements()[1]
+        assert [shape(e)[:2] for e in card.elements()] == [("div", "card-head"), ("nav", "segments"), ("div", "bw-wrap")]
+        [wrap] = card.find_all("div", "bw-wrap")
         assert [shape(e)[:2] for e in wrap.elements()] == [("p", "empty-line"), ("dl", "callouts")]
         assert wrap.elements()[0].text() == f"No weigh-ins in {WORDS[key]}."
         assert callouts_of(body_weight_card(page)) == [
@@ -304,7 +307,8 @@ def test_one_weigh_in_in_the_frame_says_the_chart_starts_from_the_second(client,
     weigh(person, 40, 81)
     weigh(person, 3, 80.2)
     card = bw_node(client.get("/progress?weight=1w").text)
-    assert card.elements()[1].elements()[0].text() == \
+    assert [shape(e)[:2] for e in card.elements()] == [("div", "card-head"), ("p", "figure"), ("nav", "segments"), ("div", "bw-wrap")]
+    assert card.find_all("div", "bw-wrap")[0].elements()[0].text() == \
         "One weigh-in in the last 7 days. The chart starts from the second one."
     assert nav_links(card) == weight_links("1w")
     assert len(dots(client.get("/progress?weight=3m").text, "bodyweight-chart")) == 2
@@ -313,7 +317,8 @@ def test_one_weigh_in_in_the_frame_says_the_chart_starts_from_the_second(client,
 def test_all_with_one_weigh_in_names_no_frame(client, person):
     weigh(person, 40, 81)
     card = bw_node(client.get("/progress?weight=all").text)
-    assert card.elements()[1].elements()[0].text() == "One weigh-in. The chart starts from the second one."
+    assert [shape(e)[:2] for e in card.elements()] == [("div", "card-head"), ("p", "figure"), ("nav", "segments"), ("div", "bw-wrap")]
+    assert card.find_all("div", "bw-wrap")[0].elements()[0].text() == "One weigh-in. The chart starts from the second one."
 
 
 def test_all_with_every_weigh_in_gone_before_its_read_says_none_yet(client, person, monkeypatch):
@@ -330,7 +335,8 @@ def test_all_with_every_weigh_in_gone_before_its_read_says_none_yet(client, pers
     monkeypatch.setattr(web.progress_data, "bodyweight_frame", gone)
     page = client.get("/progress?weight=all").text
     card = bw_node(page)
-    wrap = card.elements()[1]
+    assert [shape(e)[:2] for e in card.elements()] == [("div", "card-head"), ("nav", "segments"), ("div", "bw-wrap")]
+    [wrap] = card.find_all("div", "bw-wrap")
     assert [shape(e)[:2] for e in wrap.elements()] == [("p", "empty-line"), ("dl", "callouts")]
     assert wrap.elements()[0].text() == "No weigh-ins yet."
     assert nav_links(card) == weight_links("all")
@@ -374,7 +380,8 @@ def test_a_weigh_in_dated_after_today_counts_as_todays_in_every_frame(client, pe
         card = body_weight_card(client.get(f"/progress?weight={key}").text)
         assert f"One weigh-in in {WORDS[key]}." in card
         assert [c[1:] for c in callouts_of(card) if c[1] != "Trend"] == [
-            ("High", f"70{NB}kg", "Wed 11 Nov"), ("Latest", f"70{NB}kg", "Wed 11 Nov"), ("Low", f"70{NB}kg", "Wed 11 Nov")]
+            ("High", f"70{NB}kg", "Wed 11 Nov"), ("Low", f"70{NB}kg", "Wed 11 Nov")]
+        assert figure_of(card) == (f"70{NB}kg", "Wed 11 Nov")
     for key in ("3m", "1y", "all"):
         page = client.get(f"/progress?weight={key}").text
         assert dots(page, "bodyweight-chart") == ["Thu 1 Oct: 72 kg", "Wed 11 Nov: 70 kg"]
@@ -412,7 +419,7 @@ def test_each_lift_frame_draws_the_sessions_of_its_days(client, edges, key):
     page = client.get("/progress/back-squat" if key == "all" else f"/progress/back-squat?range={key}").text
     card = chart_card(page)
     assert nav_links(card) == lift_links("back-squat", key)
-    assert [shape(e) for e in card.elements()][-2:] == [("svg", "chart"), ("nav", "segments")]
+    assert [shape(e) for e in card.elements()][-3:] == [("p", "figure"), ("nav", "segments"), ("svg", "chart")]
     lift = services.get_progress(edges, "Back Squat", for_page=True)["lift"]
     by_date = {p["date"]: p["estimated_max_kg"] for p in lift["estimated_max_over_time"]}
     assert dots(page, "progress-chart") == [
@@ -430,8 +437,8 @@ def test_a_lift_frame_with_no_session_says_so_and_keeps_the_figure_and_the_contr
     card = chart_card(page)
     assert card.classes == ["card", "chart-card"]  # not an empty card: the lift has a chart, this frame none
     assert [shape(e) for e in card.elements()] == [("h2", "card-label", "tile-max"), ("p", "card-sub"),
-                                                   ("p", "figure"), ("p", "empty-line"), ("nav", "segments")]
-    assert card.elements()[3].text() == "No sessions in the last 28 days."
+                                                   ("p", "figure"), ("nav", "segments"), ("p", "empty-line")]
+    assert card.elements()[4].text() == "No sessions in the last 28 days."
     assert card.elements()[2].text() == chart_card(client.get("/progress/back-squat").text).elements()[2].text()
     assert nav_links(card) == lift_links("back-squat", "1m")
     assert svg_of(page, "progress-chart") is None and glued(card) == []
@@ -595,7 +602,10 @@ def test_the_body_weight_cards_head_wraps_so_five_links_fit_a_phone():
 def test_the_two_frame_controls_fit_one_row_at_320_px_and_goals_keep_theirs():
     """At 320 px a card holds 248 px. Measured on the build before this rule, the links with 16 px side padding
     were 56, 54, 54, 51 and 52 px wide (their words and border 24, 22, 22, 19 and 20), with an 8 px gap: 299 px, so
-    All wrapped. With 8 px padding each link is held at its 44 px minimum, and a 4 px gap: 236 px, one row."""
+    All wrapped. With 8 px padding each link is held at its 44 px minimum, and a 4 px gap: 236 px, one row.
+    The drawn chip (drawn-chart-card.md): its 1.5 px border is 1 px wider than those links' 1 px, and the picked one
+    carries a 9 px tick and a 4 px gap. With any one picked the row is at most 246 px at 320 px, one row; from a
+    370 px screen (298 px in the card) the drawing's 14 px padding and 8 px gap, at most 297 px."""
     css = Sheet(CSS_PATH.read_text(encoding="utf-8"))
     for card in (".bw-card", ".chart-card"):
         assert css.value(f"{card} .segments", "gap") == "4px"
@@ -605,6 +615,19 @@ def test_the_two_frame_controls_fit_one_row_at_320_px_and_goals_keep_theirs():
     assert css.value(".segments a", "min-width") == css.value(".segments a", "min-height") == "44px"
     widths = [max(44, words + 2 * 8) for words in (24, 22, 22, 19, 20)]
     assert widths == [44] * 5 and sum(widths) + 4 * 4 <= 320 - 72
+    tick = '.bw-card .segments a[aria-current="true"]::before'
+    assert (css.value(tick, "width"), css.value(".bw-card .segments a", "gap")) == ("9px", "4px")
+    assert css.value(".bw-card .segments a", "border") == "1.5px solid var(--line-strong)"
+    wide = ("@media (min-width: 370px)",)
+    for card in (".bw-card", ".chart-card"):
+        assert css.value(f"{card} .segments", "gap", wide) == "8px"
+        assert css.value(f"{card} .segments a", "padding", wide) == "0 14px"
+    drawn = [words + 1 for words in (24, 22, 22, 19, 20)]
+    for picked in range(5):
+        tight = [max(44, w + 2 * 8 + (9 + 4 if i == picked else 0)) for i, w in enumerate(drawn)]
+        assert sum(tight) + 4 * 4 <= 320 - 72
+        roomy = [max(44, w + 2 * 14 + (9 + 4 if i == picked else 0)) for i, w in enumerate(drawn)]
+        assert sum(roomy) + 4 * 8 <= 370 - 72
 
 
 def test_frame_words_come_through_formatting():

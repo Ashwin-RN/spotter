@@ -1705,8 +1705,8 @@ def test_progress_shows_each_lift_and_the_body_weight_trend(client, stocked):
     current = services.get_progress(only_user().id)["lifts"][0]["current_estimated_max_kg"]
     assert formatting.show(current, "estimated_max", page=True) in row and "65\u00a0kg × 5" in row
     assert f'<a href="/day/{stocked["today"].isoformat()}">' in row
-    latest = ([], "Latest", "78.4\u00a0kg", formatting.day(stocked["today"], stocked["today"]))
-    assert latest in callouts_of(body_weight_card(page))
+    latest = ("78.4\u00a0kg", formatting.day(stocked["today"], stocked["today"]))
+    assert figure_of(body_weight_card(page)) == latest
     assert '<svg class="chart" id="bodyweight-chart"' in page and "<title" in page
 
 
@@ -1752,10 +1752,32 @@ def callouts_of(card: str) -> list[tuple]:
     return out
 
 
+def figure_of(card: str) -> tuple | None:
+    """The card's big figure, the latest weigh-in: (its figure, the date beside it), or None with no figure."""
+    from .test_pages_text import parse  # noqa: PLC0415 - test_pages_text imports this file
+
+    found = parse(card).find_all("p", "figure")
+    if not found:
+        return None
+    [p] = found
+    when = slot(p, "when")
+    return (p.text()[:-len(when)].strip() if when else p.text()), when
+
+
+def expected_figure(user_id: int) -> tuple | None:
+    """The big figure from the read: get_days' latest weigh-in of the 28 days, as entered, with its date. None with
+    no weigh-in in the 28 days."""
+    grid = services.get_days(user_id)
+    weight, today = grid["weight"], grid["today"]
+    if weight is None:
+        return None
+    return formatting.show(weight["latest"]["kg"], "weigh_in", page=True), formatting.day(weight["latest"]["date"], today)
+
+
 def expected_callouts(user_id: int) -> list[tuple]:
-    """Section L's four callouts, from the reads: High, Latest and Low from get_days' weight, each as entered
-    with its date, and Trend, the boxed one, get_trends' smoothed weight. With no weigh-in in the 28 days,
-    Trend alone."""
+    """The three figures under the chart (drawn-chart-card.md), from the reads: High and Low from get_days' weight,
+    each as entered with its date, then Trend, get_trends' smoothed weight. With no weigh-in in the 28 days, Trend
+    alone. The latest weigh-in is the big figure (expected_figure)."""
     trends, grid = services.get_trends(user_id), services.get_days(user_id)
     weight, today = grid["weight"], grid["today"]
     trend = (["is-key"], "Trend", formatting.show(trends["bodyweight"]["smoothed"], "bodyweight_derived", page=True),
@@ -1764,7 +1786,7 @@ def expected_callouts(user_id: int) -> list[tuple]:
         return [trend]
     box = lambda label, point: ([], label, formatting.show(point["kg"], "weigh_in", page=True),  # noqa: E731
                                 formatting.day(point["date"], today))
-    return [box("High", weight["high"]), box("Latest", weight["latest"]), trend, box("Low", weight["low"])]
+    return [box("High", weight["high"]), box("Low", weight["low"]), trend]
 
 
 def test_body_weight_with_every_weigh_in_older_than_28_days_says_so(client):
@@ -1786,13 +1808,14 @@ def test_body_weight_with_one_weigh_in_in_the_28_days_waits_for_the_second(clien
     card = weigh_card(client, *weigh_ins)
     assert "<p class=\"empty-line\">One weigh-in in the last 28 days. The chart starts from the second one.</p>" in card
     assert "No weigh-ins in the last 28 days." not in card and 'id="bodyweight-chart"' not in card
-    # The callouts all show: the one weigh-in is High, Latest and Low.
+    # The figures all show: the one weigh-in is the big figure, High and Low.
     shown = callouts_of(card)
     assert shown == expected_callouts(only_user().id)
-    assert [c[1] for c in shown] == ["High", "Latest", "Trend", "Low"]
+    assert [c[1] for c in shown] == ["High", "Low", "Trend"]
     one = (f"{weigh_ins[-1][1]}\u00a0kg", formatting.day(today_of(only_user()) - timedelta(days=weigh_ins[-1][0]),
                                                          today_of(only_user())))
-    assert [c[2:] for c in shown if c[1] != "Trend"] == [one] * 3
+    assert [c[2:] for c in shown if c[1] != "Trend"] == [one] * 2
+    assert figure_of(card) == expected_figure(only_user().id) == one
     assert "7-day average" not in card and "Latest weigh-in" not in card and "Dots are weigh-ins" not in card
 
 
@@ -6377,36 +6400,37 @@ def bw_node(page: str):
 
 
 def test_the_body_weight_card_on_the_fixed_day(progress_fixed):
-    """Section L, the Body weight card: a section named by its own h2, the head "Body weight" and "4 weeks", the
-    chart over 28 days beside four callouts in .bw-wrap (High, Latest, Trend boxed, Low), the legend with the open
-    goal's target, then the small line in its new words."""
+    """Section L, the Body weight card, as drawn (drawn-chart-card.md): a section named by its own h2 in its head,
+    the latest weigh-in big with its date, the time frame control, the chart over 28 days with three figures under it
+    in .bw-wrap (High, Low, Trend), the legend with the open goal's target, then the small line in its new words."""
     card = bw_node(progress_fixed)
     assert card.attrs == {"class": "card bw-card", "id": "body-weight", "aria-labelledby": "body-weight-title"}
-    assert [shape(k) for k in card.elements()] == [("div", "card-head"), ("div", "bw-wrap"), ("ul", "legend"),
-                                                   ("p", "small")]
+    assert [shape(k) for k in card.elements()] == [("div", "card-head"), ("p", "figure"), ("nav", "segments"),
+                                                   ("div", "bw-wrap"), ("ul", "legend"), ("p", "small")]
     head = card.elements()[0].elements()
-    assert [(shape(h), h.attrs.get("id"), h.text()) for h in head] == [
-        (("h2",), "body-weight-title", "Body weight"), (("nav", "segments"), None, "1W 1M 3M 1Y All")]
-    assert head[1].attrs == {"class": "segments", "aria-label": "Time frame"}
-    assert [(a.tag, a.attrs, a.text()) for a in head[1].elements()] == [
+    assert [(shape(h), h.attrs.get("id"), h.text()) for h in head] == [(("h2",), "body-weight-title", "Body weight")]
+    assert figure_of(body_weight_card(progress_fixed)) == ("78.6 kg", "Tue 10 Nov") == expected_figure(only_user().id)
+    nav = card.elements()[2]
+    assert (nav.attrs, nav.text()) == ({"class": "segments", "aria-label": "Time frame"}, "1W 1M 3M 1Y All")
+    assert [(a.tag, a.attrs, a.text()) for a in nav.elements()] == [
         ("a", {"href": "/progress?weight=1w#body-weight"}, "1W"),
         ("a", {"href": "/progress#body-weight", "aria-current": "true"}, "1M"),
         ("a", {"href": "/progress?weight=3m#body-weight"}, "3M"),
         ("a", {"href": "/progress?weight=1y#body-weight"}, "1Y"),
         ("a", {"href": "/progress?weight=all#body-weight"}, "All")]
-    wrap = card.elements()[1].elements()
+    wrap = card.elements()[3].elements()
     assert [(e.tag, e.attrs.get("id")) for e in wrap] == [("svg", "bodyweight-chart"), ("dl", None)]
     assert callouts_of(body_weight_card(progress_fixed)) == [
-        ([], "High", "80.1 kg", "Fri 16 Oct"), ([], "Latest", "78.6 kg", "Tue 10 Nov"),
-        (["is-key"], "Trend", "79.2 kg", "Smoothed"), ([], "Low", "78.6 kg", "Tue 10 Nov")]
+        ([], "High", "80.1 kg", "Fri 16 Oct"), ([], "Low", "78.6 kg", "Tue 10 Nov"),
+        (["is-key"], "Trend", "79.2 kg", "Smoothed")]
     assert callouts_of(body_weight_card(progress_fixed)) == expected_callouts(only_user().id)
-    legend = card.elements()[2]
+    legend = card.elements()[4]
     assert legend.attrs == {"class": "legend", "aria-label": "Key"}
     assert [([k.classes for k in li.elements()], [k.attrs.get("aria-hidden") for k in li.elements()], li.text())
             for li in legend.elements()] == [
         ([["key", "dot-key"]], ["true"], "Weigh-in"), ([["key", "line"]], ["true"], "Smoothed trend"),
         ([["key", "line", "goal"]], ["true"], "Goal 77 kg")]
-    assert card.elements()[3].text() == \
+    assert card.elements()[5].text() == \
         "Dots are weigh-ins. The line is the smoothed trend, which evens out day-to-day swings."
     assert "steadies" not in progress_fixed and "7-day average:" not in progress_fixed
     assert glued(card) == []  # a figure never touches the words under it
@@ -6434,20 +6458,21 @@ def bw_state(state: str) -> None:
 @pytest.mark.parametrize("state, wrap, calls, tail", [
     ("no weigh-ins", None, [], [("p", "empty-line")]),
     ("none in 28 days", [("p", "empty-line"), ("dl", "callouts")],
-     [(["is-key"], "Trend", "80 kg", "Smoothed")], [("div", "bw-wrap")]),
+     [(["is-key"], "Trend", "80 kg", "Smoothed")], [("nav", "segments"), ("div", "bw-wrap")]),
     ("one in 28 days", [("p", "empty-line"), ("dl", "callouts")],
-     [([], "High", "80.2 kg", "Sat 7 Nov"), ([], "Latest", "80.2 kg", "Sat 7 Nov"),
-      (["is-key"], "Trend", "80.9 kg", "Smoothed"), ([], "Low", "80.2 kg", "Sat 7 Nov")],
-     [("div", "bw-wrap")]),
+     [([], "High", "80.2 kg", "Sat 7 Nov"), ([], "Low", "80.2 kg", "Sat 7 Nov"),
+      (["is-key"], "Trend", "80.9 kg", "Smoothed")],
+     [("p", "figure"), ("nav", "segments"), ("div", "bw-wrap")]),
     ("two in 28 days", [("svg", "chart"), ("dl", "callouts")],
-     [([], "High", "80.6 kg", "Sat 7 Nov"), ([], "Latest", "80.2 kg", "Tue 10 Nov"),
-      (["is-key"], "Trend", "80.9 kg", "Smoothed"), ([], "Low", "80.2 kg", "Tue 10 Nov")],
-     [("div", "bw-wrap"), ("ul", "legend"), ("p", "small")]),
+     [([], "High", "80.6 kg", "Sat 7 Nov"), ([], "Low", "80.2 kg", "Tue 10 Nov"),
+      (["is-key"], "Trend", "80.9 kg", "Smoothed")],
+     [("p", "figure"), ("nav", "segments"), ("div", "bw-wrap"), ("ul", "legend"), ("p", "small")]),
 ])
 def test_the_body_weight_card_in_each_state(client, pinned, state, wrap, calls, tail):
-    """No weigh-in: the card is empty and points to Today. None in the 28 days: their words in the chart's place
-    and the Trend callout alone. One: the four callouts, and the ruled words in the chart's place. Two or more:
-    the chart, the legend and the small line. No Goal key without an open body weight goal."""
+    """No weigh-in: the card is empty and points to Today. None in the 28 days: their words in the chart's place,
+    no big figure, and the Trend figure alone. One: the big figure, the three figures, and the ruled words in the
+    chart's place. Two or more: the chart, the legend and the small line. No Goal key without an open body weight
+    goal."""
     sign_in(client)
     bw_state(state)
     page = client.get("/progress").text
@@ -6460,8 +6485,10 @@ def test_the_body_weight_card_in_each_state(client, pinned, state, wrap, calls, 
         assert card.elements()[1].text() == words[state]
         assert [(a.attrs, a.text()) for a in card.find_all("a")] == [({"href": "/today"}, "Today")]
     else:
-        bw_wrap = card.elements()[1]
+        [bw_wrap] = card.find_all("div", "bw-wrap")
         assert [shape(e)[:2] for e in bw_wrap.elements()] == wrap
+        assert figure_of(body_weight_card(page)) == expected_figure(only_user().id)
+        assert (figure_of(body_weight_card(page)) is None) == (state == "none in 28 days")
         if state in words:
             assert bw_wrap.elements()[0].text() == words[state]
     assert callouts_of(body_weight_card(page)) == calls
@@ -6513,7 +6540,7 @@ def test_an_open_body_weight_goal_puts_its_target_in_the_legend(client, pinned):
 def test_a_weigh_in_dated_after_today_is_the_cards_one_weigh_in_under_its_own_date(client, pinned):
     """Carried from an earlier review. Logged today in Pacific/Kiritimati (UTC+14), then the zone moves to
     Pacific/Pago_Pago (UTC-11), and one more 40 days back. The later weigh-in counts as today's: it is the one
-    weigh-in of the 28 days, so High, Latest and Low show it, under its own date, a day after today."""
+    weigh-in of the 28 days, so the big figure, High and Low show it, under its own date, a day after today."""
     sign_in(client)
     uid = only_user().id
     services.update_settings(uid, {"time_zone": "Pacific/Kiritimati"}, "web")
@@ -6526,8 +6553,9 @@ def test_a_weigh_in_dated_after_today_is_the_cards_one_weigh_in_under_its_own_da
     card = body_weight_card(r.text)
     assert "One weigh-in in the last 28 days. The chart starts from the second one." in card
     assert callouts_of(card) == expected_callouts(uid) == [
-        ([], "High", "70 kg", "Wed 11 Nov"), ([], "Latest", "70 kg", "Wed 11 Nov"),
-        (["is-key"], "Trend", "71.8 kg", "Smoothed"), ([], "Low", "70 kg", "Wed 11 Nov")]
+        ([], "High", "70 kg", "Wed 11 Nov"), ([], "Low", "70 kg", "Wed 11 Nov"),
+        (["is-key"], "Trend", "71.8 kg", "Smoothed")]
+    assert figure_of(card) == expected_figure(uid) == ("70 kg", "Wed 11 Nov")
     assert 'id="bodyweight-chart"' not in card
 
 
@@ -6545,8 +6573,9 @@ def test_the_card_reads_the_persons_own_date_not_the_utc_date(client, monkeypatc
     page = client.get("/progress").text
     card = body_weight_card(page)
     assert callouts_of(card) == expected_callouts(uid) == [
-        ([], "High", "81 kg", "Sun 8 Nov"), ([], "Latest", "80 kg", "Wed 11 Nov"),
-        (["is-key"], "Trend", "80.9 kg", "Smoothed"), ([], "Low", "80 kg", "Wed 11 Nov")]
+        ([], "High", "81 kg", "Sun 8 Nov"), ([], "Low", "80 kg", "Wed 11 Nov"),
+        (["is-key"], "Trend", "80.9 kg", "Smoothed")]
+    assert figure_of(card) == expected_figure(uid) == ("80 kg", "Wed 11 Nov")
     desc = re.search(r'<desc id="bodyweight-chart-desc">(.*?)</desc>', card, re.S).group(1)
     assert desc.startswith("2 weigh-ins from Sun 8 Nov to Wed 11 Nov.")
     assert tiles_of(page)[0]["value"] == "80.9"
@@ -7055,7 +7084,8 @@ def test_with_weigh_ins_in_the_28_days_and_no_chart_nothing_stands_in_the_charts
     monkeypatch.setattr(web.charts, "bodyweight_svg", lambda *a, **k: None)
     card = bw_node(client.get("/progress").text)
     assert services.get_trends(only_user().id)["bodyweight"]["weigh_ins_28d"] == 2
-    assert [shape(e)[:2] for e in card.elements()[1].elements()] == [("dl", "callouts")]
+    assert [shape(e)[:2] for e in card.elements()] == [("div", "card-head"), ("p", "figure"), ("nav", "segments"), ("div", "bw-wrap")]
+    assert [shape(e)[:2] for e in card.find_all("div", "bw-wrap")[0].elements()] == [("dl", "callouts")]
     assert "No weigh-ins" not in card.text() and "One weigh-in" not in card.text()
 
 
@@ -7124,10 +7154,10 @@ def test_the_lift_page_on_the_fixed_day(client, progress_fixed):
     chart = main.elements()[3]
     assert chart.attrs == {"class": "card chart-card", "aria-labelledby": "max-title"}
     assert [shape(e) for e in chart.elements()] == [("h2", "card-label", "tile-max"), ("p", "card-sub"),
-                                                    ("p", "figure"), ("svg", "chart"), ("nav", "segments")]
+                                                    ("p", "figure"), ("nav", "segments"), ("svg", "chart")]
     assert chart.elements()[0].attrs["id"] == "max-title" and chart.elements()[0].text() == "Estimated max"
     assert chart.elements()[1].text() == "Worked out from your sets, not a tested max"  # the sub, as ruled
-    assert chart.elements()[2].text() == f"107.9{NB}kg" and chart.elements()[3].attrs["id"] == "progress-chart"
+    assert chart.elements()[2].text() == f"107.9{NB}kg" and chart.elements()[4].attrs["id"] == "progress-chart"
     assert main.elements()[4].attrs == {"class": "card bests-card", "aria-labelledby": "bests-title"}
     assert main.elements()[5].attrs == {"class": "card", "aria-labelledby": "sessions-title"}
     bests, sessions = lift_lines(page, "Bests"), lift_lines(page, "Sessions")
@@ -7595,8 +7625,8 @@ def test_a_last_day_in_the_year_before_carries_its_year(client, monkeypatch):
 
 
 def test_high_latest_and_low_each_show_their_own_weigh_in(client, pinned):
-    """rev_b8 finding 2: weigh-ins of 81, 79 and 80 kg at 5, 3 and 0 days back, so High, Latest and Low are three
-    weigh-ins. Each callout shows its own, with its date."""
+    """rev_b8 finding 2: weigh-ins of 81, 79 and 80 kg at 5, 3 and 0 days back, so High, the latest (the big figure)
+    and Low are three weigh-ins. Each shows its own, with its date."""
     sign_in(client)
     uid, today = only_user().id, date(2026, 11, 10)
     for n, kg in ((5, "81"), (3, "79"), (0, "80")):
@@ -7604,8 +7634,9 @@ def test_high_latest_and_low_each_show_their_own_weigh_in(client, pinned):
                                                       "claude")
     card = body_weight_card(client.get("/progress").text)
     assert callouts_of(card) == expected_callouts(uid) == [
-        ([], "High", f"81{NB}kg", "Thu 5 Nov"), ([], "Latest", f"80{NB}kg", "Tue 10 Nov"),
-        (["is-key"], "Trend", f"80.7{NB}kg", "Smoothed"), ([], "Low", f"79{NB}kg", "Sat 7 Nov")]
+        ([], "High", f"81{NB}kg", "Thu 5 Nov"), ([], "Low", f"79{NB}kg", "Sat 7 Nov"),
+        (["is-key"], "Trend", f"80.7{NB}kg", "Smoothed")]
+    assert figure_of(card) == expected_figure(uid) == (f"80{NB}kg", "Tue 10 Nov")
 
 
 def test_the_maintenance_sheet_counts_its_logged_days_not_its_window(client, pinned):

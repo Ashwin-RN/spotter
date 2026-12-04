@@ -194,17 +194,21 @@
 {# A chart card: a section named by its label, which carries the variant class for its icon, then the sub line.
    With a chart: the figure, its unit after a no-break space, then the chart. Without one: is-empty, and the
    empty words in the figure's and the chart's place. id is the label's id. frames (a lift's page): {links, empty}
-   from web, the time frame control drawn last; with a frame that holds no session (empty), the card is not empty:
-   the figure stays and empty's words stand in the chart's place. #}
+   from web, the time frame control drawn between the figure and the chart (drawn-chart-card.md); with a frame that
+   holds no session (empty), the card is not empty: the figure and the control stay and empty's words stand in the
+   chart's place. #}
 {% macro chart_card(variant, id, title, sub, chart=none, figure=none, unit=none, empty=none, frames=none) %}<section class="card chart-card{% if not chart and not (frames and frames.empty) %} is-empty{% endif %}" aria-labelledby="{{ id }}">
   <h2 class="card-label tile-{{ variant }}" id="{{ id }}">{{ title }}</h2>
   <p class="card-sub">{{ sub }}</p>
-  {% if chart %}<p class="figure"><span class="tile-value">{{ figure }}{% if unit %}&nbsp;<span class="unit">{{ unit }}</span>{% endif %}</span></p>
+  {% if chart %}<p class="figure"><span class="tile-value">{{ figure }}{% if unit %}&nbsp;<span class="unit">{{ unit }}</span>{% endif %}</span></p>{% if frames %}
+  {{ frame_links(frames.links) }}{% endif %}
   {{ chart }}
   {% elif frames and frames.empty %}{% if figure %}<p class="figure"><span class="tile-value">{{ figure }}{% if unit %}&nbsp;<span class="unit">{{ unit }}</span>{% endif %}</span></p>
-  {% endif %}<p class="empty-line">{{ frames.empty }}</p>
+  {% endif %}{{ frame_links(frames.links) }}
+  <p class="empty-line">{{ frames.empty }}</p>
   {% else %}<p class="empty-line">{{ empty }}</p>
-  {% endif %}{% if frames %}{{ frame_links(frames.links) }}{% endif %}</section>{% endmacro %}
+  {% if frames %}{{ frame_links(frames.links) }}{% endif %}
+  {% endif %}</section>{% endmacro %}
 
 {# A lift session's sets in a table, in its scrolling wrap: Exercise, Set, Weight (kg), Reps, Time (s), Distance (m),
    the weight in units (kg or lb); time and distance are seconds and metres on every account. The unit sits in the

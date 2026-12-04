@@ -39,6 +39,13 @@ decided on 2026-11-16. The rest are the lead's picks, put to him the same day.
 | 11 | **A lift's projection is not drawn on a frame shorter than the days from today to the goal's date.** The goal line stays on every frame. On All it is drawn as today | On 1W an 8-week projection squeezes the week's sessions into the chart's left edge |
 | 12 | **The opening page draws exactly what it draws today**, apart from the control: the same reads, called the same way, the same words | It is what keeps the test edits at two |
 
+> **Note, 2026-12-04.** Decision 6's look and place for the control are replaced by `drawn-chart-card.md`. The
+> control keeps its markup, `nav.segments` with plain links and `aria-current="true"` on the frame drawn, and takes
+> the drawn sticker chip. On both cards it now stands between the big figure and the chart. That contract's test
+> edits replace the two of this one where they touch the same lines. "The page with no frame picked is today's page,
+> unchanged" (the opening line) no longer holds for the look: both opening cards are redrawn by that
+> contract. The reads and the numbers behind them are unchanged.
+
 ## What exists
 
 | Where | What |

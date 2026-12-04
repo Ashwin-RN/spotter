@@ -10,6 +10,10 @@ asked of the service that sets it (goals.goal_quantity).
   goal_svg(goal, today)               Goals: the plan line, the actual line, the projection, today
   pace_svg(sessions, activity, today) an activity's page: a dot per session with its pace
 
+The two framed charts (chart_svg, bodyweight_svg) also draw graph paper under the plot and the slider at rest
+(contract drawn-chart-card.md): a thin line at the latest point and its read-out above the plot, the goal's
+words ending short of that line.
+
 Units (contract units.md R17). Each chart of a weight, a distance or a pace takes units, the person's (None is kg
 and km), and is drawn in the shown unit: every point, the goal line and the projection are placed by
 formatting.convert, the tick lists are the same (KG_STEPS serves lb), and every label is in that unit. A tick is
@@ -225,6 +229,85 @@ def _points(pairs) -> str:
     return " ".join(f"{_c(x)},{_c(y)}" for x, y in pairs)
 
 
+def _box_of(text: str, x: float, y: float, anchor: str = "start", bold: bool = True) -> tuple:
+    """A label's box (left, right, top, bottom) at AXIS size, as it is written: its left edge, or its right with
+    anchor "end"."""
+    w = text_width(text, AXIS, bold)
+    left = x - w if anchor == "end" else x
+    return left, left + w, y - 0.75 * AXIS, y + 0.25 * AXIS
+
+
+def _apart(a: tuple, b: tuple) -> bool:
+    return a[1] <= b[0] or b[1] <= a[0] or a[3] <= b[2] or b[3] <= a[2]
+
+
+PAPER_MAX = 40  # a paper square is at most this tall, in chart units
+
+
+def _paper(out: list[str], ticks: list, y, left: float, right: float) -> None:
+    """Graph paper under the plot, drawn by the chart so it lines up: a row line on every key and evenly between
+    keys, columns of the nearest width that fills the plot exactly, so no square is cut at an edge."""
+    top, bottom = y(ticks[-1]), y(ticks[0])
+    gap = (bottom - top) / (len(ticks) - 1)
+    pitch = gap
+    while pitch > PAPER_MAX:  # the gap between keys, halved until a square fits
+        pitch /= 2
+    rows = round((bottom - top) / pitch)
+    cols = max(1, round((right - left) / pitch))
+    step = (right - left) / cols
+    d = [f"M{_c(left)} {_c(top + i * pitch)}H{_c(right)}" for i in range(rows + 1)]
+    d += [f"M{_c(left + j * step)} {_c(top)}V{_c(bottom)}" for j in range(cols + 1)]
+    out.append(f'<path class="paper" d="{"".join(d)}" />')
+
+
+READOUT_GAP = 8  # the goal's words end this far short of the slider's line
+
+
+def _readout(text: str, at_x: float, left: float, width: float, baseline: float) -> tuple:
+    """The slider's read-out at rest: its words centred over the latest point's x where they fit, held between the
+    plot's left edge (so it never meets the tick labels) and 8 units inside the canvas' right edge. Its box."""
+    w = text_width(text, AXIS, bold=True)
+    x0 = min(max(at_x - w / 2, left), width - 2 * ROOM - w)  # clear of the edge, halo included
+    return _box_of(text, x0, baseline)
+
+
+def _rest(out: list[str], text: str, at_x: float, box: tuple, bottom: float) -> None:
+    """The slider at rest: the read-out's words, and a thin line from under them down to the lowest key."""
+    out.append(f'<line class="scrub" x1="{_c(at_x)}" x2="{_c(at_x)}" y1="{_c(box[3] + 2)}" y2="{_c(bottom)}" />')
+    # Anchored where the words were held, so smaller text on a laptop stays by the line: centred on it, or with
+    # the box's edge that the clamp set.
+    mid = (box[0] + box[1]) / 2
+    if abs(mid - at_x) < 0.01:
+        cls, x = "readout mid", at_x
+    elif mid < at_x:
+        cls, x = "readout end", box[1]
+    else:
+        cls, x = "readout", box[0]
+    out.append(f'<text class="{cls}" x="{_c(x)}" y="{_c(box[3] - 0.25 * AXIS)}">{escape(text)}</text>')
+
+
+def _goal_words(out: list[str], words: str, y_line: float, above: float, at_x: float, left: float, right: float,
+                readout: tuple) -> None:
+    """The goal line's words, ending READOUT_GAP short of the slider's line at the latest point. Where they would
+    pass the plot's left edge, they start READOUT_GAP past the line instead, or, with no room there either, end at
+    the plot's right edge. Above the goal line, or under it where they would meet the read-out (a goal on the top
+    key)."""
+    w = text_width(words, AXIS, bold=True)
+    if at_x - READOUT_GAP - w >= left:
+        x, anchor = at_x - READOUT_GAP, "end"
+    elif at_x + READOUT_GAP + w <= right:
+        x, anchor = at_x + READOUT_GAP, "start"
+    else:
+        x, anchor = right, "end"
+    y = y_line - above
+    halo = 0.15 * AXIS  # the read-out's paper edge reaches this far past its words
+    held = (readout[0] - halo, readout[1] + halo, readout[2] - halo, readout[3] + halo)
+    if not _apart(_box_of(words, x, y, anchor), held):
+        y = y_line + 0.75 * AXIS + above
+    cls = "goal-label end" if anchor == "end" else "goal-label"
+    out.append(f'<text class="{cls}" x="{_c(x)}" y="{_c(y)}">{escape(words)}</text>')
+
+
 def _goal_weight(value, units=None) -> str:
     """A goal's target weight, as entered, in the person's unit: "100 kg", "220.45 lb"."""
     return f"{formatting.show(value, 'weight_target', units=units)} {formatting.unit_word('weight', units)}"
@@ -233,7 +316,7 @@ def _goal_weight(value, units=None) -> str:
 # ---------------------------------------------------------------- a lift: estimated max over time
 
 LIFT_W, LIFT_H = 360, 200
-LIFT_TOP, LIFT_BOTTOM = 24, 166
+LIFT_TOP, LIFT_BOTTOM = 30, 166
 
 
 def chart_svg(chart: dict | None, element_id: str = "progress-chart", today: date | None = None,
@@ -290,13 +373,19 @@ def chart_svg(chart: dict | None, element_id: str = "progress-chart", today: dat
                  f"{goal['status']}")
         desc += f", projected {formatting.show(goal['projected'], 'estimated_max', units=units)}." if drawn else "."
     out = _svg_open(element_id, f"Estimated max over time: {chart['lift']}", desc, LIFT_W, LIFT_H)
+    _paper(out, ticks, y, left, right)
     _grid(out, ticks, labels, y, left, right)
     axis_x = _dates(first, last, left, right)
     _end_dates(out, (first, axis_x(first)), (last, axis_x(last)), LIFT_H - 8, LIFT_W, today)
+    # The slider at rest at the latest session, wherever it stands: with a dated goal the plot runs on past it.
+    at_x = x(pts[-1][0])
+    said = (f"{formatting.show(pts[-1][3], 'estimated_max', units=units)}, "
+            f"{formatting.day(pts[-1][2], today)}")
+    readout = _readout(said, at_x, left, LIFT_W, LIFT_TOP - 8)
     if target is not None:
         out.append(f'<line class="goal" x1="{_c(left)}" x2="{_c(right)}" y1="{_c(y(target))}" y2="{_c(y(target))}" />')
-        out.append(f'<text class="goal-label end" x="{_c(right)}" y="{_c(y(target) - 6)}">'
-                   f'Goal {_goal_weight(stored_target, units)}</text>')
+        _goal_words(out, f"Goal {_goal_weight(stored_target, units)}", y(target), 6, at_x, left, right, readout)
+    _rest(out, said, at_x, readout, y(ticks[0]))
     if drawn:
         out.append(f'<line class="projection" x1="{_c(x(pts[-1][0]))}" y1="{_c(y(pts[-1][1]))}" '
                    f'x2="{_c(x(goal_date))}" y2="{_c(y(projected))}" stroke-dasharray="1 6" />')
@@ -313,12 +402,12 @@ def chart_svg(chart: dict | None, element_id: str = "progress-chart", today: dat
 # ---------------------------------------------------------------- Progress: body weight
 
 BW_W, BW_H = 360, 214
-BW_TOP, BW_BOTTOM = 26, 172
+BW_TOP, BW_BOTTOM = 30, 172
 
 
 def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", today: date | None = None,
                    units=None) -> Markup:
-    """A hollow dot per weigh-in, the smoothed trend as a line, labelled grid lines in whole kg (or whole lb),
+    """A red dot per weigh-in, the latest larger, the smoothed trend as a line, labelled grid lines in whole kg (or whole lb),
     the first and last date, and a horizontal goal line at the target. Progress' Body weight card.
 
     chart: progress.bodyweight_chart: {points [{date, kg, smoothed}], latest {date, kg}, goal {target_kg,
@@ -358,15 +447,20 @@ def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", tod
         desc += f" Goal {_goal_weight(stored_target, units)}" + (
             f" by {formatting.day(goal['target_date'], today)}." if goal.get("target_date") else ".")
     out = _svg_open(element_id, "Body weight over time", desc, BW_W, BW_H)
+    _paper(out, ticks, y, left, right)
     _grid(out, ticks, labels, y, left, right)
     axis_x = _dates(first, last, left, right)
     _end_dates(out, (first, axis_x(first)), (last, axis_x(last)), BW_H - 8, BW_W, today)
+    at_x = x(pts[-1][0])
+    said = f"{formatting.show(pts[-1][3], 'weigh_in', units=units)}, {formatting.day(pts[-1][2], today)}"
+    readout = _readout(said, at_x, left, BW_W, BW_TOP - 8)
     if target is not None:
         out.append(f'<line class="goal" x1="{_c(left)}" x2="{_c(right)}" y1="{_c(y(target))}" y2="{_c(y(target))}" />')
-        out.append(f'<text class="goal-label end" x="{_c(right)}" y="{_c(y(target) - 7)}">'
-                   f'Goal {_goal_weight(stored_target, units)}</text>')
-    for d, v, real, stored in pts:
-        out.append(f'<circle class="dot weigh-in" cx="{_c(x(d))}" cy="{_c(y(v))}" r="3"><title>'
+        _goal_words(out, f"Goal {_goal_weight(stored_target, units)}", y(target), 7, at_x, left, right, readout)
+    _rest(out, said, at_x, readout, y(ticks[0]))
+    for i, (d, v, real, stored) in enumerate(pts):
+        kind, r = ("dot weigh-in is-latest", 4) if i == len(pts) - 1 else ("dot weigh-in", 3)
+        out.append(f'<circle class="{kind}" cx="{_c(x(d))}" cy="{_c(y(v))}" r="{r}"><title>'
                    f'{formatting.day(real, today)}: {formatting.show(stored, "weigh_in", units=units)}'
                    '</title></circle>')
     if len(smooth) > 1:

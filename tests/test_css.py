@@ -190,6 +190,7 @@ TOKENS = {
     "--on-primary": "#14120f", "--up": "#1f3fa8", "--today": "#315de2", "--warn": "#b4201c", "--err": "#b4201c",
     "--primary": "#ffc400", "--primary-hover": "#ffd23f", "--tab-on": "#ffc400", "--on-err": "#ffffff",
     "--link": "#1f3fa8", "--fill": "#315de2", "--dot": "#e8dbc1", "--shadow": "#14120f",
+    "--point": "#d92b26", "--paper": "#c5d3e6", "--chip-shadow": "#14120f",
 }
 NIGHT_TOKENS = {
     "--bg": "#101010", "--surface": "#1b1a19", "--surface-hover": "#222120", "--raised": "#292726",
@@ -198,6 +199,7 @@ NIGHT_TOKENS = {
     "--on-primary": "#000000", "--up": "#91b3ff", "--today": "#91b3ff", "--warn": "#ff8d83", "--err": "#ff8d83",
     "--primary": "#c4c2bf", "--primary-hover": "#d4d2cf", "--tab-on": "#a7a5a2", "--on-err": "#000000",
     "--link": "#91b3ff", "--fill": "#4169e1", "--dot": "#252322", "--shadow": "#101010",
+    "--point": "#ff8d83", "--paper": "#77747038", "--chip-shadow": "#00000000",
 }
 DARK = "@media (prefers-color-scheme: dark)"
 HEX = re.compile(r"#[0-9a-fA-F]{3,8}\b")
@@ -607,7 +609,7 @@ def test_each_icon_answers_from_static(client, name):
 
 def test_one_breakpoint_at_960_and_tables_stack_below_720(css):
     widths = set(re.findall(r"@media[^{]*?\((?:min|max)-width:[^)]*\)", css.text))
-    assert widths == {"@media (min-width: 960px)", "@media (max-width: 719.98px)"}
+    assert widths == {"@media (min-width: 960px)", "@media (max-width: 719.98px)", "@media (min-width: 370px)"}
 
 
 def test_row_tables_stack_below_720(css):
@@ -792,8 +794,8 @@ class Layout:
         self.card_pad = self._var(css.value(".chart-card", "padding"))
         self.pair_gap = self._var(css.value(".pair", "gap"))
         self.pair_gap_l = self._var(css.value(".pair", "gap"), laptop=True)
-        self.callouts = _px(css.value(".bw-wrap", "grid-template-columns", (LAPTOP,)).split()[-1])
-        self.bw_gap = _px(css.value(".bw-wrap", "gap"))
+        # The figures sit under the body weight chart at every width (drawn-chart-card.md): no column beside it.
+        assert not [r for r in css.find(".bw-wrap", (LAPTOP,)) if r.get("grid-template-columns")]
         self.goal_pad = _px(css.value("li.goal", "padding", (LAPTOP,)))
         self.goal_col_gap = _px(css.value("li.goal", "column-gap", (LAPTOP,)))
         frs = [float(f) for f in re.findall(r"([\d.]+)fr", css.value("li.goal", "grid-template-columns", (LAPTOP,)))]
@@ -839,7 +841,7 @@ class Layout:
                 return (v - 2 * self.gutter - self.pair_gap) / 2 - 2 * self.card_pad
             return v - 2 * self.gutter - 2 * self.pad
         if chart == "body weight":
-            return self.span(self.spans[".progress .bw-card"], v) - 2 * self.pad - self.callouts - self.bw_gap
+            return self.span(self.spans[".progress .bw-card"], v) - 2 * self.pad
         if chart == "lift":
             return self.span(self.spans[".lift-page .chart-card"], v) - 2 * self.card_pad
         if chart == "goal":
@@ -898,7 +900,7 @@ def test_chart_text_shows_at_11_to_14_px_at_every_width(css, chart):
 
 PHONE_CAPS = {"svg": "100%", "svg.chart": "336px", "svg.chart.small": "149px"}  # with the reset img, svg
 # The six named contexts: each sets its own cap from 960 px up (the sheet's is none: 560 px at most).
-NAMED_CAPS = {"#bodyweight-chart": "386px", "#progress-chart": "690px", "li.goal svg.chart": "373px",
+NAMED_CAPS = {"#bodyweight-chart": "600px", "#progress-chart": "690px", "li.goal svg.chart": "373px",
               "#chart-pace": "403px", ".glance svg.chart.small": "261px", ".sheet svg.chart": "none"}
 
 
@@ -1004,7 +1006,7 @@ PLACED = {
     "a goal chart": ([_el("li", "goal"), _el("svg", "chart")], ("336px", "373px")),
     "the body weight chart": ([_el("main", "page", "progress"), _el("section", "card", "bw-card", id_="body-weight"),
                                _el("div", "bw-wrap"), _el("svg", "chart", id_="bodyweight-chart")],
-                              ("336px", "386px")),
+                              ("336px", "600px")),
     "a Progress sheet's chart": ([_el("main", "page", "progress"), _el("div", "glance"), _el("div", "sheet"),
                                   _el("div", "panel"), _el("svg", "chart")], ("336px", "none")),
     "the lift chart": ([_el("div", "chart-card"), _el("svg", "chart", id_="progress-chart")], ("336px", "690px")),
@@ -1394,7 +1396,8 @@ def test_every_edge_sits_on_its_fill_as_an_allowed_pair(css):
 def test_a_shadow_that_is_not_a_ring_is_only_the_cards(css):
     offsets = [(r.selector, t) for r in css.rules for p, v, _ in r.decls if p == "box-shadow"
                for ring, t in _layers(v) if not ring]
-    assert offsets == [(".card, li.goal", "--shadow")]
+    assert offsets == [(".card, li.goal", "--shadow"), ('.bw-card .segments a[aria-current="true"], '
+                                                        '.chart-card .segments a[aria-current="true"]', "--chip-shadow")]
 
 
 EDGE_PROBES = {

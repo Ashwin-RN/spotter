@@ -268,7 +268,7 @@ def em(ch: str) -> float:
     kind = ("digit" if ch.isdigit() else "narrow" if ch in " ,.:;'-" else
             "upper" if ch.isupper() else "lower")
     return EMS[kind]
-BOLD = {"value", "goal-label", "today-label", "is-today"}
+BOLD = {"value", "goal-label", "today-label", "is-today", "readout"}
 
 
 def test_the_width_estimate_is_on_the_wide_side_for_m_and_w():

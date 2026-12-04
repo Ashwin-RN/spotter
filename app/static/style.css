@@ -37,6 +37,9 @@
   --fill: #315de2;
   --dot: #e8dbc1;
   --shadow: #14120f;
+  --point: #d92b26;
+  --paper: #c5d3e6;
+  --chip-shadow: #14120f;
 
   /* A card's rough cut: uneven corners, as the drawings cut their stickers. */
   --r-card: 7px 13px 9px 12px / 12px 8px 13px 7px;
@@ -86,6 +89,9 @@
     --fill: #4169e1;
     --dot: #252322;
     --shadow: #101010;
+    --point: #ff8d83;
+    --paper: #77747038;
+    --chip-shadow: #00000000;
   }
 }
 
@@ -347,11 +353,42 @@ nav.tabs {
   gap: 12px;
 }
 .card-head aside, .aside { color: var(--text-2); font-size: 14px; }
-/* Body weight's head holds its time frame links (time-frames.md): on a phone they wrap under the title. */
+/* Body weight's head may wrap. It holds the title alone now, or the title and "4 weeks" with no weigh-in
+   (drawn-chart-card.md): the time frame links stand under the big figure. */
 .bw-card .card-head { flex-wrap: wrap; }
-/* The two time frame controls (Body weight, a lift's chart): five 44 px links fit one row at 320 px. Goals' stay. */
+/* The two time frame controls (Body weight, a lift's chart) as the drawn sticker chip (drawn-chart-card.md): a 1.5 px
+   outline with uneven corners; the picked one filled, with a tick drawn by two borders and a hard shadow in
+   --chip-shadow, which is clear at night, so the chip has no shadow on the night card. Five fit one row at 320 px
+   with 8 px padding and a 4 px gap. From a 370 px screen, where a card holds 298 px, the drawing's 14 px and 8 px:
+   the widest row, 1W picked, is 297 px. Goals' links stay the plain pill. */
 .bw-card .segments, .chart-card .segments { gap: 4px; }
-.bw-card .segments a, .chart-card .segments a { justify-content: center; padding: 0 8px; }
+.bw-card .segments a, .chart-card .segments a {
+  justify-content: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 6px 10px 7px 9px;
+  background: var(--surface);
+  color: var(--text);
+}
+.bw-card .segments a[aria-current="true"], .chart-card .segments a[aria-current="true"] {
+  background: var(--tab-on);
+  color: var(--on-primary);
+  box-shadow: 2px 2px 0 var(--chip-shadow);
+}
+.bw-card .segments a[aria-current="true"]::before, .chart-card .segments a[aria-current="true"]::before {
+  content: "";
+  width: 9px;
+  height: 5px;
+  margin-top: -3px;
+  border-left: 2px solid;
+  border-bottom: 2px solid;
+  transform: rotate(-45deg);
+}
+@media (min-width: 370px) {
+  .bw-card .segments, .chart-card .segments { gap: 8px; }
+  .bw-card .segments a, .chart-card .segments a { padding: 0 14px; }
+}
 a.aside {
   display: inline-flex;
   align-items: center;
@@ -643,6 +680,10 @@ ul.legend, p.legend {
   font-size: 13px;
 }
 ul.legend li, p.legend > span { display: inline-flex; align-items: center; gap: 8px; }
+/* Body weight's keys in its chart's colours (drawn-chart-card.md); Goals' keys stay. */
+.bw-card .key.dot-key { border: 0; background: var(--point); }
+.bw-card .key.line { height: 3px; border-top: 0; background: var(--fill); }
+.bw-card .key.line.goal { border-top: 0; background: repeating-linear-gradient(90deg, var(--fill) 0 6px, transparent 6px 11px); }
 .key {
   position: relative;
   display: inline-block;
@@ -686,6 +727,7 @@ ul.legend li, p.legend > span { display: inline-flex; align-items: center; gap: 
 }
 .chart-card .card-sub { margin-top: 1px; color: var(--text-3); font-size: 12px; }
 .chart-card .figure { margin-top: 10px; }
+.chart-card .segments { margin: 12px 0 14px; }
 .chart-card .tile-value { font-size: 24px; }
 .chart-card svg.chart { margin-top: auto; padding-top: 10px; }
 .chart-card .empty-line { margin-top: 10px; font-size: 14px; }
@@ -727,6 +769,25 @@ svg.chart.small .axis { font-size: 30px; font-weight: 600; }
 svg.chart.small .series { stroke-width: 5; }
 svg.chart.small .dot.end-dot { stroke-width: 5; }
 svg.chart.small .goal { stroke-width: 3; stroke-dasharray: 3 8; }
+/* The slider at rest, which app/charts.py draws on the two framed charts only: a thin dashed line at the latest
+   point, and its read-out above the plot, ink words with a halo in the card's colour, at the axis size. */
+svg.chart .scrub { stroke: var(--text-3); stroke-width: 1; stroke-dasharray: 2 3; }
+svg.chart .readout { fill: var(--text); stroke: var(--surface); stroke-width: .3em; paint-order: stroke; font-size: 15px; font-weight: 600; }
+/* The drawn chart card (drawn-chart-card.md), Progress' body weight chart and a lift's chart only. The graph paper
+   is one path app/charts.py draws under the plot, lined up with the keys: stroked in --paper at 1 px on screen at
+   any size, no fill. The chart has no outline and no background of its own, and sits at its card's left edge.
+   Pencil keys with the lowest in ink, the blue line, red points with the latest ringed in the card's colour (the
+   chart draws it larger), the dashed blue goal with its words in --today. Today's charts, the sheets and Goals keep
+   the shared rules above. */
+#bodyweight-chart, #progress-chart { margin-left: 0; }
+#bodyweight-chart .paper, #progress-chart .paper { fill: none; stroke: var(--paper); stroke-width: 1; vector-effect: non-scaling-stroke; }
+#bodyweight-chart .grid, #progress-chart .grid { stroke: var(--text-3); stroke-opacity: .28; }
+#bodyweight-chart line.grid:first-of-type, #progress-chart line.grid:first-of-type { stroke: var(--text); stroke-opacity: 1; stroke-width: 1.2; }
+#bodyweight-chart .series, #progress-chart .series { stroke: var(--fill); }
+#bodyweight-chart .dot, #progress-chart .dot { fill: var(--point); stroke: none; }
+#bodyweight-chart .dot.is-latest, #progress-chart .dot.is-latest { fill: var(--point); stroke: var(--surface); stroke-width: 1.5; }
+#bodyweight-chart .goal, #progress-chart .goal { stroke: var(--fill); stroke-width: 1.5; stroke-dasharray: 6 5; stroke-linecap: butt; }
+#bodyweight-chart .goal-label, #progress-chart .goal-label { fill: var(--today); }
 
 /* ---------------------------------------------------------------- entries */
 
@@ -1062,13 +1123,18 @@ p.goal-ask { color: var(--text-2); font-size: 15px; }
 /* ---------------------------------------------------------------- progress */
 
 .bw-wrap { display: grid; gap: 14px; }
-dl.callouts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-dl.callouts > div { padding: 10px 12px; border-radius: var(--r-box); background: var(--raised); }
+/* The big figure (drawn-chart-card.md): on Body weight the latest weigh-in at 44 px with its date small beside it,
+   on a lift's card the estimated max at 52 px, both Plex Mono with the unit in Plex Sans after a narrowed space.
+   Under the body weight chart, High, Low and Trend as three plain figures in a row at every width, no boxes. */
+.bw-card .figure .tile-value, .lift-page .chart-card .tile-value { font-family: var(--mono); font-size: 44px; font-weight: 600; letter-spacing: 0; word-spacing: -.42em; }
+.bw-card .figure .tile-value .unit, .lift-page .chart-card .tile-value .unit { font-family: var(--font); font-size: 15px; word-spacing: 0; }
+.lift-page .chart-card .tile-value { font-size: 52px; }
+.bw-card .figure .when { color: var(--text-3); font-size: 13px; font-weight: 500; }
+dl.callouts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 dl.callouts dt { color: var(--text-3); font-size: 12px; font-weight: 600; }
-dl.callouts dd { margin-top: 2px; font-size: 20px; font-weight: 700; line-height: 1.2; letter-spacing: -.02em; white-space: nowrap; }
-dl.callouts dd .unit { font-size: 13px; }
-dl.callouts .when { display: block; margin-top: 2px; color: var(--text-3); font-size: 12px; font-weight: 500; letter-spacing: 0; }
-dl.callouts > div.is-key { border: 1.5px solid var(--text); background: transparent; }
+dl.callouts dd { margin-top: 2px; font-family: var(--mono); font-size: 16px; font-weight: 600; line-height: 1.2; word-spacing: -.42em; white-space: nowrap; }
+dl.callouts dd .unit { font-family: var(--font); font-size: 13px; word-spacing: 0; }
+dl.callouts .when { display: block; margin-top: 2px; font-family: var(--font); word-spacing: 0; color: var(--text-3); font-size: 12px; font-weight: 500; letter-spacing: 0; }
 
 /* ---------------------------------------------------------------- the sheet
    A popover. Phone: it rises from the bottom, top corners rounded, a grab handle. Laptop: centred,
@@ -1331,10 +1397,11 @@ dl.facts-list dd { padding-left: 16px; color: var(--text-2); }
      cap. A chart outside the named contexts keeps the phone cap, the base rule's. */
   .sheet svg.chart { max-width: none; }
   .sheet svg.chart .axis, .sheet svg.chart .goal-label { font-size: 10px; }
-  #bodyweight-chart { max-width: 386px; }
-  #bodyweight-chart .axis, #bodyweight-chart .goal-label { font-size: 13px; }
+  #bodyweight-chart { max-width: 600px; }
+  #bodyweight-chart .axis, #bodyweight-chart .goal-label, #bodyweight-chart .readout { font-size: 8.4px; }
+  #bodyweight-chart .series { stroke-width: 1.8; }
   #progress-chart { max-width: 690px; }
-  #progress-chart .axis, #progress-chart .goal-label { font-size: 7.25px; }
+  #progress-chart .axis, #progress-chart .goal-label, #progress-chart .readout { font-size: 7.25px; }
   #progress-chart .series { stroke-width: 1.5; }
   li.goal svg.chart { max-width: 373px; }
   li.goal svg.chart .axis, li.goal svg.chart .goal-label { font-size: 13.4px; }
@@ -1351,8 +1418,6 @@ dl.facts-list dd { padding-left: 16px; color: var(--text-2); }
   .progress .trends { grid-column: 8 / -1; grid-row: span 2; }
   .progress .cardio-card { grid-column: 1 / span 7; }
   .progress .lifts-card { grid-column: 1 / -1; }
-  .bw-wrap { grid-template-columns: minmax(0, 1fr) 150px; align-items: start; }
-  dl.callouts { grid-template-columns: 1fr; }
 
   /* A lift's page: tiles across; the chart in 8 columns beside Bests in 4; Sessions across. */
   .lift-page .chart-card { grid-column: 1 / span 8; }
