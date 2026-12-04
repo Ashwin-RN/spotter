@@ -2165,3 +2165,45 @@ No model-read text, no migration, no new package, no eval run.
 | `python -m evals.need main` | No |
 | A local look at every page, phone 390 and laptop 1280, day and night | The fonts apply on every page, no page scrolls sideways |
 | Live | `55dc942` deployed; `/health` 200, `/mcp` 401, `/` 200, `/ready` 200, `font-src 'self'` in the CSP. The font files are sent as `application/octet-stream` with `nosniff`; headless Chrome on the live home page applied Plex Sans and Plex Mono, day and night, with no console error |
+
+## Time frames and the drawn chart card
+
+Two items, merged together. The body weight chart on Progress and a lift's chart take a time frame, 1W, 1M, 3M,
+1Y or All, by a plain link: built as `docs/contracts/time-frames.md` says. Then both cards take the drawn look:
+built as `docs/contracts/drawn-chart-card.md` says. The first item was held unmerged because its control was
+drawn as round pills, which the owner turned down; the second item redraws it.
+
+| Change | Where |
+|---|---|
+| A frame read from the address, the weigh-ins and sessions inside it, High, Latest and Low by frame | `app/web.py`, `app/services/progress.py` (`58fd978`) |
+| Graph paper as one path under the plot, the slider at rest (a line and a read-out at the latest point), the latest weigh-in a larger dot, the goal's words short of the line | `app/charts.py` |
+| Body weight: the latest weigh-in big, the control, the chart, then High, Low and Trend as plain figures. A lift: the control between the figure and the chart | `app/templates/progress.html`, `app/templates/_parts.html` |
+| The sticker chip, tighter below 370 px so five fit one row at 320 px; three colour tokens, `--point`, `--paper`, `--chip-shadow`; a blue line, red points, a dashed blue goal on the two framed charts only | `app/static/style.css` |
+| The test edits of each contract | `tests/test_web.py`, `tests/test_css.py`, `tests/test_time_frames.py`, `tests/test_consistency.py`, `tests/test_charts.py` |
+| New tests | `tests/test_time_frames.py`, `tests/test_drawn_chart.py` (45 cases), `tests/test_drawn_card.py` (33 cases) |
+
+No model-read text, no migration, no new package, no script, no eval run.
+
+### The flow
+
+| Step | Result |
+|---|---|
+| Time frames | Built, reviewed on a frozen copy, one fix round, committed as `58fd978`; the whole suite on its clean export: 8,325 passed |
+| The drawn card's design | A mock, the owner's picks, then a rough cut on a throwaway export to measure the test edits and show the look before the build; the graph paper redrawn once on his read |
+| Build | Two packages, the chart then the card. The rendered look equals the rough cut the owner saw: 82 of 84 shots byte for byte, 2 the same to the eye |
+| Review | A reviewer agent on a frozen copy: no must fix, 1 should fix, 6 notes; 1,396 charts drawn with no fault; every other chart byte for byte as before; 19 of 20 planted breaks caught |
+| Fix round | One: two blank lines on Today, the goal's words kept clear of the read-out's edge, a docstring, the contract's gap over a lift's chart stated as built |
+
+### Checks
+
+| Check | Result |
+|---|---|
+| The builders | Package A: 264 passed plain and with `-W error` over 4 files. Package B: 2,074 passed plain and with `-W error` over 11 files |
+| After the fix round | 1,357 passed over 9 files; 977 passed with `-W error` over 7 files |
+| The whole suite on a clean export of `e66f326` | 8,403 passed |
+| `python -m evals.need main` | No |
+| A local look at both cards at 320, 360, 390, 430, 768 and 1280 px, day and night | Five chips on one row at every width, also at 366 to 375 px; no page scrolls sideways |
+| Live | `e66f326` deployed; `/health` 200, `/mcp` 401, `/` 200, `/ready` 200; the live stylesheet carries the new tokens. The two cards were not opened signed in on live |
+
+Left as notes: the picked chip's outline is the colour of its words; `.bw-card .card-head { flex-wrap: wrap }`
+does nothing now and a test pins it; on a laptop a lift's card can open a gap above its chart.
