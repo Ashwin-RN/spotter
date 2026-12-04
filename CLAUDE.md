@@ -64,9 +64,9 @@ holding the old function list breaks otherwise.
 
 ## Tests before a push
 
-There is no commit hook for now. Before a push, the test files of the files touched run plain and with
+There is no commit hook. Before a push, the test files of the files touched run plain and with
 `-W error`, then the whole suite once on a clean export of the exact commit (`git archive` of it). A red
-run is never pushed. The hook is rebuilt once the code is stable.
+run is never pushed.
 
 ## Text rules
 
