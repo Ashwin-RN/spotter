@@ -2020,11 +2020,13 @@ def after_choices(user: User, given: dict) -> str:
 
 async def consent_page(request: Request) -> Response:
     """GET: the three boxes, for a new person the callback held (unticked) or a signed-in account (a given box ticked,
-    with its date); anyone else goes to sign in. A HEAD writes nothing. POST: box 1 is required, given now or before
-    (400 with D35's words). For a new person: the cap again, then the account and the yeses in one transaction, then
-    the held identity dropped and the session filled, with Max-Age when Keep me signed in rode along (decision 26). For
-    an account: the boxes ticked now are given; nothing is taken back here. Then Today when logging is on, else
-    Settings. No form key: a new person has no account to key on yet, and a yes sent twice writes once."""
+    with its date); anyone else goes to sign in. A HEAD writes nothing. POST: policy_gated refuses with 503 while any
+    policy setting is missing (settings.policy_problem), before loading the account or touching the session. Otherwise
+    box 1 is required, given now or before (400 with D35's words). For a new person: the cap again, then the account
+    and the yeses in one transaction, then the held identity dropped and the session filled, with Max-Age when Keep me
+    signed in rode along (decision 26). For an account: the boxes ticked now are given; nothing is taken back here.
+    Then Today when logging is on, else Settings. No form key: a new person has no account to key on yet, and a yes
+    sent twice writes once."""
     user = await current_user(request)
     held = held_identity(request) if user is None else None
     if user is None and held is None:
@@ -4217,6 +4219,18 @@ def consent_gated(endpoint, terms_only: bool = False):
     return run
 
 
+def policy_gated(endpoint):
+    """Refuses a POST while any policy setting is missing (settings.policy_problem), before loading the account,
+    touching the session or running the endpoint."""
+    async def run(request: Request) -> Response:
+        if request.method == "POST" and (reason := get_settings().policy_problem) is not None:
+            return not_set_up(request, reason)
+        return await endpoint(request)
+
+    run.__name__ = endpoint.__name__
+    return run
+
+
 def gated(endpoint):
     """A row of PAGES behind the mark, then the status gate unless it is one of OPEN_WHEN_SUSPENDED, then the person's
     choices."""
@@ -4243,8 +4257,9 @@ def routes(settings: Settings) -> list[BaseRoute]:
                  ("/sign-in", sign_in, ["GET"]),
                  ("/sign-in/go", sign_in_go, ["GET"]),
                  ("/auth/callback", callback, ["GET"]),
-                 # The choices: behind the page limit, the mark and the status, open whatever was chosen.
-                 ("/consent", page_limited(delete_gated(status_gated(consent_page)), loads), ["GET", "POST"]),
+                 # The choices: POST refused while policy settings are missing; behind the page limit, mark and status.
+                 ("/consent", policy_gated(page_limited(delete_gated(status_gated(consent_page)), loads)),
+                  ["GET", "POST"]),
                  ("/sign-out", sign_out, ["POST"])]
         # The signed-in pages, behind the page limit, the mark and the status gate; the export behind the mark and its
         # own gate instead. The owner's page behind the mark too.

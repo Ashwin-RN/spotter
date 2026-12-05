@@ -465,13 +465,14 @@ Two reviews of the built item, read from the code. One fix pass; what it left is
 | An erase that only cleared targets | `account.purge` also returns `cleared`; the page says "Your health log is erased." |
 | Migration `0018` | The two `user` columns are added before the table that keys to `user`; the downgrade is the exact reverse |
 | Data to erase | A form's write key is not counted as health data |
-| Not built | Refusing the `/consent` post while the policy pages answer 503: the test settings carry no operator name, so it needs a change to the shared test settings. Tracked |
+| The choices while the policy pages are not set up | A post to `/consent` answers the not-set-up page, 503, while a policy setting is missing: no yes is recorded, no account made, no session filled. The page itself still opens, so a person with an account keeps Export, Delete and Sign out |
 
 Existing tests:
 
 | Test | The edit |
 |---|---|
 | `tests/test_idempotency.py:1146` | On the owner's yes, 2026-12-05: the template form count 34 becomes 36, the two Sign out forms; the keyed count stays 23 |
+| `tests/test_web.py`, the `sign_in` helper | On the owner's yes, 2026-12-05: where the test settings lack a policy setting, the helper fills the four for its own post to `/consent` and puts the settings back after. No assertion changes |
 | `tests/test_edit_history.py`, `tests/test_feedback.py` | Put back: `"Claude" not in` the privacy page's words, the check the K4 edit had dropped |
 | `tests/test_log_and_guide.py` | Put back in `test_pair_is_one_fixed_word_whatever_kind_and_word_hold`: the `calllog.room` asserts, in a call and outside one |
 

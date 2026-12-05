@@ -14,17 +14,20 @@ from urllib.parse import urlparse
 
 import pytest
 from sqlalchemy import func, select
+from starlette.testclient import TestClient
 
 from app import calllog, db, services, web, web_auth
+from app.main import create_app
 from app.models import Bodyweight, CallLog, ConsentEvent, FoodEntry, SavedFood, User, WriteKey
 from app.services import account as account_checks, common, consent, owner as owner_service
 
 from . import text_rules as tr
-from .conftest import claims, sign
+from .conftest import claims, settings, sign
 from .test_mcp import failed, ok
+from .test_policy_pages import FILLED
 from .test_web import (  # noqa: F401 - fixtures
     CODE, PROVIDER, SITE, WEB, FakeSeam, client, only_user, plant_session, post, seam, session_of, set_cookie, sign_in,
-    start, today_of, user_count, web_client,
+    start, today_of, user_count,
 )
 
 SUBJECT = "user_01WEB"  # FakeSeam's identity
@@ -38,6 +41,24 @@ def _daily_group_swept(monkeypatch):
     """No finished call in a test finishes a marked account unless the test says so (as tests/test_account_delete.py)."""
     monkeypatch.setattr(calllog, "_swept", db.utcnow())
     monkeypatch.setattr(calllog, "_retry", None)
+
+
+@pytest.fixture
+def web_client(provider, seam):
+    """The choices tests post /consent directly, so the four policy settings are filled unless overridden."""
+    opened: list[TestClient] = []
+
+    def make(base_url: str = SITE, raise_server_exceptions: bool = True, **overrides) -> TestClient:
+        built = TestClient(create_app(settings(**{**WEB, **FILLED, **overrides}), fetch=provider.fetch),
+                           base_url=base_url, follow_redirects=False,
+                           raise_server_exceptions=raise_server_exceptions)
+        built.__enter__()
+        opened.append(built)
+        return built
+
+    yield make
+    for built in opened:
+        built.__exit__(None, None, None)
 
 
 def callback(client, keep: bool = False):
@@ -876,3 +897,55 @@ def test_a_form_key_alone_is_not_health_data(client, make_user):
     r = post(client, "/settings/stop-health")
     assert r.headers["location"] == SITE + "/settings?saved=unchanged#choices"
     assert count(WriteKey) == 1 and count(CallLog) == 0  # nothing ran: no erase, no call-log row
+
+
+# ---------------------------------------------------------------- policy settings missing (503 on POST /consent)
+
+@pytest.mark.parametrize("missing", sorted(FILLED))
+def test_post_consent_is_503_for_a_new_person_while_a_policy_setting_is_missing(web_client, missing):
+    client = web_client(**{missing: None})
+    assert callback(client).headers["location"] == SITE + "/consent"
+    assert client.get("/consent").status_code == 200
+    r = send_boxes(client, ALL)
+    assert r.status_code == 503 and "Not set up yet" in r.text and settings().policy_problem in r.text
+    assert "set-cookie" not in r.headers
+    assert user_count() == 0 and count(ConsentEvent) == 0
+    assert web.USER not in session_of(client) and set(session_of(client)) == HELD_KEYS
+    assert client.get("/settings").headers["location"] == SITE + "/sign-in"
+
+
+@pytest.mark.parametrize("missing", sorted(FILLED))
+def test_post_consent_is_503_for_an_account_while_a_policy_setting_is_missing(web_client, make_user, missing):
+    client = web_client(**{missing: None})
+    user = make_user(subject=SUBJECT, agreed=False)
+    assert callback(client).headers["location"] == SITE + "/consent"
+    page = client.get("/consent")
+    assert page.status_code == 200 and 'action="/settings/export"' in page.text and DELETE_LINK in page.text
+    r = send_boxes(client, ALL)
+    assert r.status_code == 503 and "Not set up yet" in r.text and settings().policy_problem in r.text
+    assert "set-cookie" not in r.headers
+    assert count(ConsentEvent) == 0 and given(user.id) == {box: None for box in ALL}
+    after = client.get("/consent")
+    assert after.status_code == 200 and 'action="/settings/export"' in after.text and DELETE_LINK in after.text
+    assert sign_out_forms(after.text) == [session_of(client)["csrf"]]
+    out = client.post("/sign-out", data={"csrf_token": session_of(client)["csrf"]})
+    assert out.status_code == 303 and out.headers["location"].startswith("https://provider.example/logout")
+    assert session_of(client) == {} and only_user().signed_out_at is not None
+
+
+def test_post_consent_503_does_not_clear_a_stale_session(web_client):
+    client = web_client(operator_name=None)
+    plant_session(client, {web.USER: 999_999, web.SIGNED_IN_AT: int(time.time()), "csrf": "t"})
+    r = client.post("/consent", data={"csrf_token": "t", "terms": "yes"})
+    assert r.status_code == 503 and "set-cookie" not in r.headers
+    assert session_of(client)[web.USER] == 999_999
+
+
+def test_post_consent_works_once_all_four_policy_settings_are_set(web_client):
+    client = web_client(**FILLED)
+    assert callback(client).headers["location"] == SITE + "/consent"
+    r = send_boxes(client, ALL)
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/today"
+    user = only_user()
+    assert count(ConsentEvent) == 3 and all(at is not None for at in given(user.id).values())
+    assert session_of(client)[web.USER] == user.id

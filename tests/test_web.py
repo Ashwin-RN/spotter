@@ -158,6 +158,17 @@ def sign_in(client: TestClient, code: str = CODE, agree: bool = True, keep: bool
     kept = re.search(r'<input type="hidden" name="keep" value="([^"]*)">', boxes.text)
     if kept:
         data["keep"] = kept.group(1)
+    before = config.get_settings()
+    if before.policy_problem is not None:
+        config.use_settings(dataclasses.replace(
+            before, operator_name=before.operator_name or "Asha Example",
+            operator_city=before.operator_city or "Testpur",
+            operator_state=before.operator_state or "Teststate",
+            contact_email=before.contact_email or CONTACT))
+        try:
+            return client.post("/consent", data=data)
+        finally:
+            config.use_settings(before)
     return client.post("/consent", data=data)
 
 
