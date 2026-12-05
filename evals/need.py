@@ -8,9 +8,9 @@ and each resource as resources/list gives it, with its text.
 Each tree's surface is read in a subprocess with that tree's own code: BASE is exported with
 `git archive` into a temporary folder; the working tree is read where it is. Each subprocess builds the
 app in-process the way tests/conftest.py does: a throwaway SQLite file made by the migrations, the
-exercise list synced, a fake sign-in provider and tokens signed for it, an in-process test client. No
-port is opened and spotter.db is never used. tools/list is read and hashed the way tests/test_feedback.py
-and tests/test_switch.py do it: OWNER_USER_ID set, the owner's token and another person's token, each
+exercise list synced, the two accounts it reads inserted (add_people), a fake sign-in provider and tokens
+signed for it, an in-process test client. No port is opened and spotter.db is never used. tools/list is read
+and hashed the way tests/test_feedback.py and tests/test_switch.py do it: OWNER_USER_ID set, the owner's token and another person's token, each
 tool as compact JSON.
 
 The first line printed is `evals needed: yes` or `evals needed: no`; each line after it names one thing
@@ -115,6 +115,34 @@ def answer(result: dict) -> dict:
     return steady({"structured": result.get("structuredContent"), "isError": result.get("isError", False),
                    "text": [c.get("text") for c in result.get("content", []) if c.get("type") == "text"]})
 
+def add_people(settings, db) -> None:
+    """The two accounts the dump reads, OWNER and OTHER, inserted before the first call (contract
+    consent-and-policy.md, K8). Run in the subprocess, with the tree's own app: `settings` and `db` are its.
+
+    The same code runs on both trees: BASE, whose first call made the account, and the working tree, where a first
+    call is refused until the person has made their choices. So each row sets only columns both trees have: the
+    provider from the settings, the subject and the three times. Email and name stay empty, so the fake userinfo
+    fills them on both, as it filled the account a first call made. Then, where the tree has the consent service,
+    the three yeses go in through it; where it has none (a tree from before the choices), none do."""
+    from app.models import User
+
+    now = db.utcnow()
+    with db.session_scope() as session:
+        rows = [User(provider=settings.auth_provider, subject=subject, created_at=now, updated_at=now,
+                     last_seen_at=now) for subject in (OWNER, OTHER)]
+        session.add_all(rows)
+        session.flush()
+        ids = [row.id for row in rows]
+    try:
+        from app.services import consent
+    except ImportError:  # a tree from before the choices: its first call needs no yes
+        return
+    for user_id in ids:
+        agreed = consent.agree(user_id, consent.BOXES)
+        if "error" in agreed:
+            raise RuntimeError(f"the choices failed: {agreed['error']}")
+
+
 def dump(tree: Path, out: Path) -> None:
     """Write the surface of the code in `tree` to `out` as JSON. Run in a fresh interpreter."""
     sys.path.insert(0, str(tree))
@@ -183,6 +211,7 @@ def dump(tree: Path, out: Path) -> None:
         command.upgrade(alembic, "head")
         with db.session_scope() as session:
             exercises.sync(session)
+        add_people(settings, db)
         with TestClient(create_app(settings, fetch=fetch)) as client:
             init = rpc(client, "initialize", OTHER, {"protocolVersion": "2025-06-18", "capabilities": {},
                                                      "clientInfo": {"name": "need", "version": "0"}})
@@ -193,7 +222,8 @@ def dump(tree: Path, out: Path) -> None:
             for entry in rpc(client, "resources/list", OTHER)["resources"]:
                 contents = rpc(client, "resources/read", OTHER, {"uri": entry["uri"]})["contents"]
                 surface["resources"][entry["uri"]] = {"entry": entry, "contents": contents}
-            # (a): a fresh account, so setup and both notes show, and the owner. Nothing is logged first.
+            # (a): a fresh account, so setup and both notes show, and the owner. Nothing is logged first. Both
+            # accounts were made by add_people.
             call = {"name": "whoami", "arguments": {}}
             surface["results"] = {"whoami": answer(rpc(client, "tools/call", OTHER, call))}
             surface["owner_results"] = {"whoami": answer(rpc(client, "tools/call", OWNER, call))}

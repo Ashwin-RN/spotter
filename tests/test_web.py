@@ -138,17 +138,28 @@ def raw_session(client: TestClient) -> str:
     return base64.b64decode(data).decode() if data else ""
 
 
-def start(client: TestClient) -> str:
-    r = client.get("/sign-in")
+def start(client: TestClient, keep: bool = False) -> str:
+    page = client.get("/sign-in")
+    assert page.status_code == 200 and "set-cookie" not in page.headers
+    r = client.get("/sign-in/go", params={"keep": "on"} if keep else None)
     assert r.status_code == 303
     location = r.headers["location"]
     assert location.startswith(PROVIDER)
     return parse_qs(urlparse(location).query)["state"][0]
 
 
-def sign_in(client: TestClient, code: str = CODE):
-    state = start(client)
-    return client.get("/auth/callback", params={"code": code, "state": state})
+def sign_in(client: TestClient, code: str = CODE, agree: bool = True, keep: bool = False):
+    state = start(client, keep)
+    r = client.get("/auth/callback", params={"code": code, "state": state})
+    if not agree or r.status_code != 303 or urlparse(r.headers["location"]).path != "/consent":
+        return r
+    boxes = client.get(r.headers["location"])
+    data = {"csrf_token": re.search(r'name="csrf_token" value="([^"]+)"', boxes.text).group(1),
+            "terms": "yes", "health": "yes", "assistant": "yes"}
+    kept = re.search(r'<input type="hidden" name="keep" value="([^"]*)">', boxes.text)
+    if kept:
+        data["keep"] = kept.group(1)
+    return client.post("/consent", data=data)
 
 
 def csrf_of(client: TestClient) -> str:
@@ -191,7 +202,7 @@ COMMAND = f'<code class="link-box" id="claude-code-command">claude mcp add --tra
 def test_home_walks_a_newcomer_through_three_steps_that_name_no_assistant(client):
     page = client.get("/").text
     assert home_steps(page) == [
-        "Sign in. Your first sign-in creates your account. Sign in",
+        "Sign in. Your account is made when you first sign in here and agree to the Terms. Sign in",
         f"Add Spotter to your assistant. Add Spotter to your assistant as a remote MCP server. Some call it a custom "
         f"connector. Its address: {RESOURCE} There is no key to paste: your assistant opens the sign-in page. Sign in "
         "with the same account you use here.",
@@ -240,6 +251,7 @@ LANDING_WORDS = (
     "A fitness log you keep by talking to your assistant.",
     "Tell your assistant what you lifted, ate or weighed. Spotter stores it and works out your bests, trends and goal "
     "pace in code, and your assistant quotes those numbers.",
+    "{privacy_line}",
     "{button}",
     "Source code on GitHub",
     "What it looks like",
@@ -282,8 +294,12 @@ LANDING_WORDS = (
     "{functions} functions your assistant can call, over MCP.",
     "{cases} eval cases. Each checks the calls the server received, not what the assistant says it did.",
     "Read the README",
-    "Source code", "Contact", "Spotter is an open project, run by one person.",
+    "Source code", "Privacy", "Consumer health data privacy policy", "Nevada health data", "Terms", "Contact",
+    "Spotter is an open project, run by one person.",
 )
+# Appendix D's homepage line, above Sign in to start: signed out only, where that button shows.
+PRIVACY_LINE = ("Spotter uses your Google name, email and sign-in id to make and protect your account. It shows them to "
+                "you and to the assistant you connect. Privacy policy.")
 YOUR_PAGES = ("Your pages", "Today", "Everything you logged, by day.", "Progress",
               "Your bests, the weight trend, and how you are doing against your targets.", "Goals",
               "Each goal with the pace it needs and the pace so far.", "Foods", "Your saved foods.", "Routines",
@@ -299,8 +315,9 @@ LANDING_SECTIONS = ['<div class="landing-hero">', '<section class="card showcase
 # The white button by state (section L, Landing page): its words and address, or the line in its place.
 BUTTONS = {"signed out": ("Sign in to start", "/sign-in"), "signed in": ("Open Today", "/today"),
            "no web sign-in": ("Sign-in on the web is not set up on this server yet.", None)}
-STEP_1 = {"signed out": "Your first sign-in creates your account. Sign in", "signed in": "You are signed in.",
-          "no web sign-in": "Your first sign-in creates your account."}
+STEP_1 = {"signed out": "Your account is made when you first sign in here and agree to the Terms. Sign in",
+          "signed in": "You are signed in.",
+          "no web sign-in": "Your account is made when you first sign in here and agree to the Terms."}
 NO_WEB = {"workos_client_id": None, "workos_api_key": None}
 
 
@@ -331,6 +348,7 @@ def test_the_landing_in_its_order_and_words(web_client, state):
     assert showcase.index('<div class="exchange">') < showcase.index("<img") < showcase.index('<p class="caption">')
     cases = len(json.loads(CASES.read_text(encoding="utf-8")))
     want = " ".join(LANDING_WORDS).format(
+        privacy_line=PRIVACY_LINE if state == "signed out" else "",
         button=BUTTONS[state][0], answer=" ".join(line for lines in web.exchange_answer() for line in lines),
         step_1=STEP_1[state], your_pages=" ".join(YOUR_PAGES) if signed_in else "",
         functions=OFFERED, cases=cases)
@@ -383,10 +401,15 @@ def test_every_repository_link_is_built_from_the_one_constant(web_client, contac
 def test_the_footer_contact_is_the_set_address_or_else_the_issues_page(web_client, contact):
     client = web_client(contact_email=contact)
     want = f"mailto:{contact}" if contact else links.REPOSITORY + "/issues"
-    for path in ("/", "/hi"):
-        foot = re.search(r'<footer class="site-foot">(.*?)</footer>', client.get(path).text, re.S).group(1)
+    pages = [client.get("/").text, client.get("/hi").text]
+    sign_in(client)
+    pages.append(client.get("/settings").text)  # a signed-in page
+    for page in pages:
+        foot = re.search(r'<footer class="site-foot">(.*?)</footer>', page, re.S).group(1)
         assert re.findall(r'<a href="([^"]*)">([^<]*)</a>', foot) == [
-            (links.REPOSITORY, "Source code"), (want, "Contact")], path
+            (links.REPOSITORY, "Source code"), ("/privacy", "Privacy"),
+            ("/health-data", "Consumer health data privacy policy"), ("/privacy#nevada", "Nevada health data"),
+            ("/terms", "Terms"), (want, "Contact")]
 
 
 # An address's shape: a name before an at sign, a dot in the name after it. It finds none in config.py's own pattern
@@ -405,18 +428,33 @@ def test_no_app_file_types_an_address():
     assert not ADDRESS_SHAPE.search(config._EMAIL.pattern)
 
 
-@pytest.mark.parametrize("contact, repository, words", [
-    (CONTACT, links.REPOSITORY, f"Contact Questions about your data go to {CONTACT}. "
-                                "Problems with the app can also go on the project's issues page."),
-    (None, links.REPOSITORY, "Contact Questions and problems go on the project's issues page. Open the issues page"),
-    (None, None, "Contact Questions and problems go on the issues page of Spotter's project on GitHub."),
-])
-def test_the_privacy_contact_card_gives_the_address_when_set(contact, repository, words):
-    source = (web.HERE / "templates" / "privacy.html").read_text(encoding="utf-8")
-    card = re.search(r'<section class="card" aria-labelledby="privacy-contact">.*?</section>', source, re.S).group(0)
-    drawn = web.templates.env.from_string(card).render(contact_email=contact, repository=repository)
-    assert plain_words(drawn) == words
-    assert (f'href="mailto:{contact}"' in drawn) == bool(contact)
+# Appendix A of the contract: the /privacy text, word for word. The live address it gives is drawn from CONTACT_EMAIL.
+CONTRACT = config.ROOT / "docs" / "contracts" / "consent-and-policy.md"
+LIVE_ADDRESS = re.compile(r"\badmin@\S+?\.com\b")
+
+
+def privacy_lines_with_the_address() -> list[str]:
+    """Each line of appendix A that gives the address, as plain words: no list mark, no bold mark."""
+    text = CONTRACT.read_text(encoding="utf-8")
+    appendix = text[text.index("## Appendix A."):text.index("## Appendix B.")]
+    return [re.sub(r"^- ", "", line).replace("**", "") for line in appendix.splitlines() if LIVE_ADDRESS.search(line)]
+
+
+@pytest.mark.parametrize("contact", [CONTACT, None])
+def test_the_privacy_page_gives_the_contact_address_from_its_setting(web_client, contact):
+    filled = {"operator_name": "Test Person", "operator_city": "Testcity", "operator_state": "Teststate"}
+    r = web_client(contact_email=contact, **filled).get("/privacy")
+    if contact is None:
+        assert r.status_code == 503 and "CONTACT_EMAIL" in r.text and CONTACT not in r.text
+        return
+    assert r.status_code == 200
+    words = plain_words(r.text[r.text.index("<main"):r.text.index("</main>")])
+    lines = privacy_lines_with_the_address()
+    assert len(lines) == 11
+    for line in lines:
+        assert LIVE_ADDRESS.sub(contact, line) in words, line
+    mailtos = re.findall(r'<a class="plain-link" href="mailto:([^"]*)">([^<]*)</a>', r.text)
+    assert len(mailtos) == len(lines) and set(mailtos) == {(contact, contact)}
 
 
 CLOSED_LINE = "Spotter is not taking new accounts right now."
@@ -563,14 +601,28 @@ def test_without_the_site_address_the_landing_leaves_og_url_out(provider, seam):
 
 
 @pytest.mark.parametrize("state", sorted(BUTTONS))
-def test_the_landing_says_claude_only_in_its_list_of_assistants_and_no_whoami_or_privacy(web_client, state):
+def test_the_landing_says_claude_only_in_its_list_of_assistants_no_whoami_and_privacy_only_in_its_footer_and_line(
+        web_client, state):
     page = landing_in(web_client, state)
     [listed] = re.findall(r'<ul class="assistants">.*?</ul>', page, re.S)
     rest = page.replace(listed, "")
     for words in (plain_words(rest[rest.index("<main"):]), *re.findall(r'\balt="([^"]*)"', rest), *head_tags(page)):
         assert not re.search(r"\bclaude\b", html.unescape(words), re.I), words
     assert re.search(r"\bClaude\b", listed)
-    assert "whoami" not in page.casefold() and "privacy" not in page.casefold()
+    # consent-and-policy.md, K4: "privacy" is said in the footer's links, and in the one privacy line signed out with
+    # web sign-in on, and nowhere else on the page.
+    [foot] = re.findall(r'<footer class="site-foot">.*?</footer>', page, re.S)
+    assert [(h, w) for h, w in re.findall(r'<a href="([^"]*)">([^<]*)</a>', foot) if "privacy" in (h + w).casefold()] \
+        == [("/privacy", "Privacy"), ("/health-data", "Consumer health data privacy policy"),
+            ("/privacy#nevada", "Nevada health data")]
+    assert "privacy" not in re.sub(r'<a href="[^"]*">[^<]*</a>', "", foot).casefold()
+    lines = [p for p in re.findall(r'<p class="small">.*?</p>', page, re.S) if "privacy" in p.casefold()]
+    assert [plain_words(p) for p in lines] == ([PRIVACY_LINE] if state == "signed out" else [])
+    assert all('<a class="plain-link" href="/privacy">Privacy policy</a>' in p for p in lines)
+    outside = page.replace(foot, "")
+    for line in lines:
+        outside = outside.replace(line, "")
+    assert "whoami" not in page.casefold() and "privacy" not in outside.casefold()
 
 
 def test_the_list_of_assistants_is_the_readmes_table_and_sits_after_the_steps(client):
@@ -705,7 +757,8 @@ def test_a_session_naming_a_deleted_user_is_cleared(client):
 SESSION_KEYS = {web.USER, "csrf", web.PROVIDER_SESSION, web.SIGNED_IN_AT}
 
 
-def test_sign_in_starts_a_fresh_session(client):
+def test_sign_in_starts_a_fresh_session(client, make_user):
+    make_user(subject="user_01WEB")
     plant_session(client, {web.STATE: "earlier-state", web.USER: 999, "csrf": "stale-token", "other": "left over"})
     r = client.get("/auth/callback", params={"code": CODE, "state": "earlier-state"})
     assert r.status_code == 303
@@ -748,8 +801,8 @@ def test_a_session_without_a_usable_sign_in_time_is_signed_out(client, make_user
     assert r.status_code == 303 and session_of(client) == {}
 
 
-def test_the_cookie_lifetime_is_14_days(client):
-    header = set_cookie(sign_in(client))
+def test_a_kept_sign_in_lasts_14_days(client):
+    header = set_cookie(sign_in(client, keep=True))
     assert f"max-age={14 * DAY};" in header
 
 
@@ -861,7 +914,8 @@ def test_every_non_get_web_route_checks_the_token(client):
         "/goals", "/goals/{goal_id}/status", "/settings/export",
         "/settings/delete", "/routines/{routine_id}/delete", "/routines/{routine_id}/restore",  # routines.md R15
         "/routines/program/{program_id}/delete", "/routines/program/{program_id}/restore",  # C5c, decision 19
-        "/owner/accounts/status"}  # owner-accounts.md, decision 2
+        "/owner/accounts/status",  # owner-accounts.md, decision 2
+        "/consent", "/settings/stop-assistant", "/settings/stop-health"}  # consent-and-policy.md
     filled = {"{date}": "2026-11-09", "{kind}": "bodyweight", "{entry_id}": "1", "{food_id}": "1", "{goal_id}": "1",
               "{routine_id}": "1", "{program_id}": "1"}
     for route in posting:
@@ -1000,7 +1054,7 @@ def test_health_and_signed_out_pages_never_touch_the_database(provider, seam):
             assert client.get("/health").text == "OK"
             assert client.get("/").status_code == 200
             assert client.get("/settings").status_code == 303
-            assert client.get("/sign-in").status_code == 303
+            assert client.get("/sign-in").status_code == 200
     finally:
         db.dispose()
     assert not missing.parent.exists()
@@ -1015,7 +1069,7 @@ def test_a_missing_database_shows_the_not_set_up_page(client, monkeypatch, logs,
     def down(*args, **kwargs):
         raise error
 
-    monkeypatch.setattr(users, "user_for_identity", down)
+    monkeypatch.setattr(users, "find_user", down)
     r = sign_in(client)
     assert r.status_code == 503 and "cannot reach its database" in r.text
     assert "unable to open" not in r.text and "connection closed" not in r.text
@@ -1052,7 +1106,7 @@ def test_no_page_renders_a_secret(web_client, seam):
     client = web_client(session_secret=SESSION_SECRET)
     derived = dataclasses.replace(settings(**WEB), session_secret=None).session_key  # the key a site without one has
     keys = (API_KEY, SESSION_SECRET, settings(**WEB).session_key, derived)
-    texts = [client.get("/").text, client.get("/sign-in").headers["location"]]
+    texts = [client.get("/").text, client.get("/sign-in/go").headers["location"]]
     sign_in(client)
     texts += [client.get("/").text, client.get("/settings").text,
               client.post("/settings", data={"time_zone": "Nowhere", "csrf_token": csrf_of(client)}).text,
@@ -1260,16 +1314,16 @@ def addresses() -> dict[str, str]:
     return {name: urlparse(links.page(name, **SAMPLE_PARAMS.get(name, {}))).path for name in links.NAMES}
 
 
-def test_every_link_spotter_hands_out_has_a_page(client):
+def test_every_link_spotter_hands_out_has_a_page(web_client):
+    from .test_policy_pages import FILLED
+    client = web_client(**FILLED)
     paths = addresses()
     assert set(paths) == set(links.NAMES)
     for name, path in paths.items():  # signed out
         r = client.get(path)
-        if name == "sign_in":
-            assert r.status_code == 303 and r.headers["location"].startswith(PROVIDER), name
-        elif name in ("home", "hi_there"):
+        if name in ("home", "hi_there", "sign_in", "privacy", "health_data", "terms"):
             assert r.status_code == 200, name
-        else:
+        else:  # consent too: with no one held and no one signed in, it signs in first
             assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in", name
     sign_in(client)
     for name, path in paths.items():  # signed in
@@ -2421,7 +2475,7 @@ def test_a_day_with_no_food_or_cardio(client):
     activities = re.search(r'<select id="cardio-exercise" name="exercise" required>(.*?)</select>', page, re.S).group(1)
     names = [e["name"] for e in services.all_exercises("cardio")["exercises"]]
     assert re.findall(r'<option value="([^"]+)">', activities) == names and len(names) >= 15
-    assert ATTRIBUTION not in page and "<footer" not in page
+    assert ATTRIBUTION not in page and '<footer class="attribution"' not in page
 
 
 def test_the_day_shows_food_by_meal_with_each_tag_and_the_numbers(client, fed):
@@ -4606,7 +4660,7 @@ def test_measurement_labels_are_gone_and_no_template_holds_a_kinds_word(client):
     # Jinja's parser. privacy.html is exempt by name: it lists the kinds in a sentence of prose about what is
     # stored ("Waist, hips, chest, ..."), which names the data and labels no figure.
     for name, src in sources.items():
-        if name in ("web.py", "privacy.html"):
+        if name in ("web.py", "privacy.html", "health_data.html"):
             continue
         for piece in tr.template_text(src):
             for word in rules.KIND_WORDS.values():
@@ -4957,14 +5011,15 @@ def test_a_cardio_entry_with_no_estimate_shows_no_estimate_line_and_no_footer(cl
     run = services.log_cardio(only_user().id, {"exercise": "Outdoor Walk", "minutes": 40}, "claude")
     assert run["estimate"] is None
     page = edit_of(client, "cardio_entry", run["id"])
-    assert "Calorie estimate now" not in page and ATTRIBUTION not in page and "<footer" not in page
+    assert "Calorie estimate now" not in page and ATTRIBUTION not in page and '<footer class="attribution"' not in page
     assert edit_card(page).elements()[-1].tag == "form"
     # The figures the entry lacks draw no value at all.
     assert {f["name"]: f["value"] for f in controls_of(page)} == {
         "exercise": "Outdoor Walk", "minutes": "40", "distance_km": None, "incline_pct": None, "speed_kmh": None,
         "avg_hr": None, "machine_kcal": None, "notes": "", "date": today_of(only_user()).isoformat()}
     refused = post(client, f"/entries/cardio_entry/{run['id']}/edit", exercise="Outdoor Walk", minutes="0")
-    assert refused.status_code == 400 and "Calorie estimate now" not in refused.text and "<footer" not in refused.text
+    assert refused.status_code == 400 and "Calorie estimate now" not in refused.text and \
+        '<footer class="attribution"' not in refused.text
 
 
 def sets_card_of(page: str):

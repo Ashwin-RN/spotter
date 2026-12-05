@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Stop keeping my health data · Spotter{% endblock %}
+{% block main %}
+{# Stop keeping my health data (contract consent-and-policy.md, appendix D and the route table): the export first, as
+   on Settings (unkeyed: it writes nothing), then the erase. Only the erase's POST takes the yes back and erases the
+   health log (account.purge); its key goes with the person's keys. #}
+<div class="page-head">
+  <h1>Stop keeping my health data</h1>
+</div>
+<div class="card">
+  <p>Download your data first: Export my data.</p>
+  <form method="post" action="/settings/export">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="secondary">Export my data</button>
+  </form>
+  <p>Then erase your health log? This cannot be undone. It erases every entry, goal, target, saved food and routine,
+    your program, your edit history and your feedback. Logging stops, on these pages and through your assistant, until
+    you agree again. Your sign-in, time zone, units and the record of your choices stay.</p>
+  <form method="post" action="/settings/stop-health">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-actions">
+      <button class="danger">Erase my health log</button>
+      <a class="action" href="{{ settings_href }}">Keep my health data</a>
+    </div>
+    <input type="hidden" name="key" value="{{ form_key() }}">
+  </form>
+</div>
+{% endblock %}

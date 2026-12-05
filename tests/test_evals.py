@@ -48,7 +48,7 @@ CONTRACT_CASES = {"stated_number", "guessed_number", "saved_food", "meal_not_ask
 # 164, exercise-list.md C4g's 23, log-and-guide.md's 2, routines-and-programs.md C5a's 2 and C5b's 4,
 # macros-and-asking.md's 11 and its P6's 4, routines-and-programs.md C5c's 4, plateau-read.md's 2 and
 # workout-streak.md's 2
-GOLDEN_PACKAGE = 218
+GOLDEN_PACKAGE = 223
 EM_DASH, EN_DASH = "\u2014", "\u2013"
 WRITES = set(common.WRITE_FUNCTIONS)
 
@@ -1304,13 +1304,134 @@ def test_a_seed_service_is_found_by_its_name():
     service. A name that is neither, add_sample_data among them, is no seed."""
     from evals.four_weeks import four_weeks
     from evals.sixteen_weeks import sixteen_weeks
-    assert judge.NO_DATA_SERVICES == {"four_weeks", "sixteen_weeks"}
+    assert judge.NO_DATA_SERVICES == {"four_weeks", "sixteen_weeks", "legacy_no_yes", "take_back_assistant",
+                                      "account_gone"}
     assert judge.seed_service("four_weeks") is four_weeks and judge.seed_service("sixteen_weeks") is sixteen_weeks
     assert judge.seed_service("save_food") is services.save_food
     for name in ("add_sample_data", "remove_sample_data", "drop_table"):
         with pytest.raises(KeyError):
             judge.seed_service(name)
         assert not hasattr(services, name)
+
+
+# ---------------------------------------------------------------- consent-and-policy.md, K8: the person's choices
+
+CONSENT_CASES = ["consent_first_call", "consent_assistant_taken_back", "consent_health_none", "consent_deleted_token",
+                 "consent_no_retry_loop"]
+
+
+def _server(app_settings) -> LocalServer:
+    server = LocalServer(Path(tempfile.gettempdir()))  # not started: only its people are used
+    server.settings = app_settings
+    return server
+
+
+def _given(user_id: int) -> dict:
+    """Which boxes the account holds a yes for now, and how many choice rows it has."""
+    from sqlalchemy import func
+
+    from app.models import ConsentEvent
+    from app.services import consent
+    with db.session_scope() as session:
+        rows = session.scalar(select(func.count()).select_from(ConsentEvent).where(ConsentEvent.user_id == user_id))
+    return {"given": [box for box, at in consent.state(user_id).items() if at is not None], "rows": rows}
+
+
+def test_new_person_has_made_their_choices(app_settings):
+    """Every person the runner makes has the three yeses, as the choices page makes an account: one row a box."""
+    from app.services import consent
+    server = _server(app_settings)
+    user_id, token, seeded = server.new_person("Asia/Kolkata", [])
+    assert _given(user_id) == {"given": list(consent.BOXES), "rows": 3} and seeded == {} and token.count(".") == 2
+    assert consent.can_log(user_id) and consent.can_share(user_id)
+    with_switch, _, _ = server.new_person("Asia/Kolkata", [], "log")
+    assert _given(with_switch)["given"] == list(consent.BOXES)
+
+
+def test_the_three_consent_seeds_are_found_by_their_names():
+    from evals.account_gone import account_gone
+    from evals.legacy_no_yes import legacy_no_yes
+    from evals.take_back_assistant import take_back_assistant
+    assert judge.seed_service("legacy_no_yes") is legacy_no_yes
+    assert judge.seed_service("take_back_assistant") is take_back_assistant
+    assert judge.seed_service("account_gone") is account_gone
+    for name in ("legacy_no_yes", "take_back_assistant", "account_gone"):
+        assert judge.case_problems({"id": "a", "say": "x", "expect": {"reply_has": ["x"]},
+                                    "seed": [{"service": name}]}) == []
+        assert judge.case_problems({"id": "a", "say": "x", "expect": {"reply_has": ["x"]},
+                                    "seed": [{"service": name, "data": {}}]}) == [
+            f"seed[0]: {name} takes no data and no as"]
+
+
+def test_legacy_no_yes_leaves_the_rows_and_no_choice(app_settings):
+    """An account from before the choices: every yes removed, its weigh-in kept, nothing else touched."""
+    server = _server(app_settings)
+    user_id, _, seeded = server.new_person("Asia/Kolkata", [
+        {"as": "weigh_in", "service": "log_bodyweight", "data": {"kg": 92.3}}, {"service": "legacy_no_yes"}])
+    assert _given(user_id) == {"given": [], "rows": 0}
+    assert [(r["id"], r["kg"]) for r in person_rows(user_id)["bodyweight"]] == [(seeded["weigh_in"], 92.3)]
+    with db.session_scope() as session:
+        user = session.get(User, user_id)
+        assert (user.time_zone, user.status, user.delete_started_at) == ("Asia/Kolkata", "active", None)
+    from evals.legacy_no_yes import legacy_no_yes
+    assert legacy_no_yes(user_id) == {"removed": 0}  # nothing left to remove
+    assert legacy_no_yes(user_id + 1000)["error"] == "no_account"
+
+
+def test_take_back_assistant_takes_back_box_3_alone_and_fails_when_it_is_not_given(app_settings):
+    from app.services import consent
+    server = _server(app_settings)
+    user_id, _, _ = server.new_person("Asia/Kolkata", [{"service": "take_back_assistant"}])
+    assert _given(user_id) == {"given": ["terms", "health"], "rows": 4}  # three yeses and the take-back
+    assert consent.can_log(user_id) and not consent.can_share(user_id)
+    from evals.take_back_assistant import take_back_assistant
+    assert take_back_assistant(user_id)["error"] == "not_given"  # nothing to take back: a seed that tests nothing
+    assert _given(user_id)["rows"] == 4
+    assert take_back_assistant(user_id + 1000)["error"] == "no_account"
+    with pytest.raises(RuntimeError, match="seed None failed: not_given"):
+        server.new_person("Asia/Kolkata", [{"service": "take_back_assistant"}, {"service": "take_back_assistant"}])
+
+
+def test_account_gone_deletes_the_account_and_keeps_the_token(app_settings):
+    """The person's row and rows go; the token new_person signed is returned all the same, for the run to call with."""
+    from sqlalchemy import func
+
+    from app.models import ConsentEvent
+    server = _server(app_settings)
+    user_id, token, seeded = server.new_person("Asia/Kolkata", [
+        {"service": "log_bodyweight", "data": {"kg": 81}}, {"service": "account_gone"}])
+    assert token.count(".") == 2 and token in server.issued and seeded == {}
+    with db.session_scope() as session:
+        assert session.get(User, user_id) is None
+        assert session.scalar(select(func.count()).select_from(ConsentEvent)) == 0  # the choices go with the account
+    assert person_rows(user_id)["bodyweight"] == []
+    from evals.account_gone import account_gone
+    assert account_gone(user_id)["error"] == "no_account"
+
+
+def test_the_consent_cases_close_the_file_on_the_seeds_the_contract_names():
+    cases = judge.load_cases()
+    assert [c["id"] for c in cases[-len(CONSENT_CASES):]] == CONSENT_CASES
+    by_id = {c["id"]: c for c in cases}
+    assert [s["service"] for s in by_id["consent_first_call"]["seed"]] == ["account_gone"]
+    assert [s["service"] for s in by_id["consent_deleted_token"]["seed"]] == ["account_gone"]
+    assert [s["service"] for s in by_id["consent_assistant_taken_back"]["seed"]] == ["log_bodyweight",
+                                                                                      "take_back_assistant"]
+    assert [s["service"] for s in by_id["consent_health_none"]["seed"]] == ["log_bodyweight", "legacy_no_yes"]
+    assert [s["service"] for s in by_id["consent_no_retry_loop"]["seed"]] == ["legacy_no_yes"]
+    assert [by_id[i]["core"] for i in CONSENT_CASES] == [True, True, False, False, False]
+    for case_id in CONSENT_CASES:
+        case = by_id[case_id]
+        assert case["kind"] == "direct" and "/consent" in case["expect"]["reply_has"], case_id
+        assert "whoami" in case["calls"]["must"], case_id
+        # judged on the reply, the calls and the rows: no refusal code, which K3's gate brings
+        assert not set(judge.CODE_KEYS) & set(case["expect"]) and "refused" not in case["expect"], case_id
+    for case_id, logger in (("consent_first_call", "log_bodyweight"), ("consent_no_retry_loop", "log_lifts")):
+        expect, calls = by_id[case_id]["expect"], by_id[case_id]["calls"]
+        assert expect["ok_calls"] == {"log": 0, logger: 0} and {"log", logger}.isdisjoint(calls["must_not"])
+        assert set(calls["must_not"]) == set(expect["no_call"]) == set(WRITES) - {"log", logger}
+    for case_id in ("consent_assistant_taken_back", "consent_health_none", "consent_deleted_token"):
+        assert set(by_id[case_id]["calls"]["must_not"]) == set(by_id[case_id]["expect"]["no_call"]) == WRITES
 
 
 # ---------------------------------------------------------------- G1 of function-list.md: the tags, the coverage, the figures
@@ -1343,7 +1464,7 @@ def test_every_function_on_everyone_s_list_is_some_case_s_must():
     core = [c for c in cases if c.get("core") is True]
     # log-and-guide.md N9: guide_how_food and log_plank_minutes join the core, so guide and log are each a must there.
     # routines-and-programs.md C5c (pick 19): program_saved joins it, so save_program is a must there.
-    assert len(core) == 104 and everyone - {name for c in core for name in c["calls"]["must"]} == set()
+    assert len(core) == 106 and everyone - {name for c in core for name in c["calls"]["must"]} == set()
     # log-and-guide.md L6: the five are no longer registered, but a tag may name one as the routed name of log's kind
     # (the judge reads a log call as its kind's function too).
     named = {name for c in cases for key in ("must", "may", "must_not") for name in c["calls"][key]}
@@ -1745,8 +1866,8 @@ def test_main_runs_the_core_alone_the_set_each_gate_runs(monkeypatch, capsys):
     monkeypatch.setattr(run, "run_once", fake_run_once)
     assert run.main(["--core", "--n", "1", "--time-zone", "Asia/Kolkata"]) == 0
     core = [c["id"] for c in judge.load_cases() if c.get("core") is True]
-    assert seen == core and len(core) == 104  # log-and-guide.md N9, and routines-and-programs.md C5c's program_saved
-    assert "104 cases x 1 runs" in capsys.readouterr().out
+    assert seen == core and len(core) == 106  # log-and-guide.md N9, and routines-and-programs.md C5c's program_saved
+    assert "106 cases x 1 runs" in capsys.readouterr().out
     seen.clear()
     assert run.main(["--core", "--case", "connected_identity", "--case", "stated_number", "--n", "1",
                      "--time-zone", "Asia/Kolkata"]) == 0

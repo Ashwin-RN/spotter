@@ -105,6 +105,12 @@ seed, rows created for the person before the run, through Spotter's own services
   {"service": "sixteen_weeks"}      the same kind: a year of weigh-ins, sixteen weeks of lifts, food, cardio
                                     and a waist, two goals (evals/sixteen_weeks.py, contract
                                     data-on-request.md). No "as" either.
+  {"service": "legacy_no_yes"}, {"service": "take_back_assistant"}, {"service": "account_gone"}
+                                    the person's choices (contract consent-and-policy.md, K8), the same kind:
+                                    no data, no "as". Every person is made with the three yeses. legacy_no_yes
+                                    removes them, as for an account from before the choices; take_back_assistant
+                                    takes back box 3, sending to the assistant; account_gone deletes the
+                                    account, the token kept. Each in evals/<its name>.py.
   {"service": "edit_entry", "data": {"kind": "bodyweight", "entry_id": "{{seed.<as>}}", "changes": {...}}}
                                     an edit of a row seeded before it, so the person has an edit to undo.
                                     Its data is kind, entry_id and changes, all three.
@@ -183,7 +189,8 @@ SWITCHES = ("log", "log_delete")
 SEED_SERVICES = {"save_food", "log_bodyweight", "log_measurement", "log_lifts", "log_cardio", "set_goal",
                  "import_entries", "edit_entry", "save_routine", "update_settings", "log_food", "save_program"}
 EDIT_SEED_KEYS = {"kind", "entry_id", "changes"}  # an edit_entry seed's data: see seed_service
-NO_DATA_SERVICES = {"four_weeks", "sixteen_weeks"}  # called as seed_service(name)(user_id): see seed_service
+# called as seed_service(name)(user_id): see seed_service. The last three: consent-and-policy.md, K8.
+NO_DATA_SERVICES = {"four_weeks", "sixteen_weeks", "legacy_no_yes", "take_back_assistant", "account_gone"}
 DB_TABLES = {"food_entry", "saved_food", "bodyweight", "measurement", "cardio_entry", "lift_session", "lift_set",
              "goal", "feedback", "routine", "program"}
 _PLACEHOLDER = re.compile(r"^\{\{\s*([a-z_]+(?:\.[A-Za-z0-9_]+|:[0-9]+)?)\s*\}\}$")
@@ -448,10 +455,10 @@ def resolve(value: Any, variables: dict[str, Any]) -> Any:
 
 def seed_service(name: str):
     """The function a seed's service names. A name in NO_DATA_SERVICES is the function of that name in the evals
-    module of that name (evals/four_weeks.py's four_weeks, evals/sixteen_weeks.py's sixteen_weeks), called as
-    service(user_id); every other is Spotter's own service, called as service(user_id, data, "web"), but
-    edit_entry, which is called as service(user_id, kind, entry_id, changes, "web") from its data
-    (EDIT_SEED_KEYS). Imported only when asked for, so the rest of this module still opens no database."""
+    module of that name (evals/four_weeks.py's four_weeks, evals/sixteen_weeks.py's sixteen_weeks, and the
+    three of consent-and-policy.md, K8), called as service(user_id); every other is Spotter's own service, called
+    as service(user_id, data, "web"), but edit_entry, which is called as service(user_id, kind, entry_id, changes,
+    "web") from its data (EDIT_SEED_KEYS). Imported only when asked for, so the rest of this module still opens no database."""
     if name in NO_DATA_SERVICES:
         import importlib
         return getattr(importlib.import_module(f"evals.{name}"), name)

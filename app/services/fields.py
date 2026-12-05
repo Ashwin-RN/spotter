@@ -898,5 +898,6 @@ OTHER_TABLES: dict[str, str] = {
     "entry_version": "Internal: an entry as it stood before an edit.",
     "feedback": "Internal: the notes people send Spotter's maker.",
     "owner_action": "Internal: the owner's record of each suspend and lift.",  # owner-accounts.md decision 19
+    "consent_event": "Internal: the person's choices, each yes and take-back.",  # consent-and-policy.md, 0018
     "usda_search": "Internal: the USDA lookup's cache.",
 }

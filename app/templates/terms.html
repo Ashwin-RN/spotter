@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Terms · Spotter{% endblock %}
+{% block main %}
+{# The terms (contract consent-and-policy.md, appendix C), word for word. Who runs Spotter and the city come from the
+   OPERATOR_* settings, the address from CONTACT_EMAIL, the date from consent.POLICY_DATE; the view answers 503 before
+   drawing it while a fill-in is missing. #}
+<div class="page-head">
+  <h1>Terms</h1>
+  <p class="lede">Last updated <time datetime="{{ policy_iso }}">{{ policy_day }}</time>.</p>
+</div>
+
+<section class="card" aria-labelledby="terms-what">
+  <h2 id="terms-what">What Spotter is</h2>
+  <p>Spotter is a personal fitness record, run by {{ operator.name }}, one person in India. It is free.</p>
+  <p>These terms are the agreement between you and that person for using Spotter at spottermcp.com.</p>
+  <p>An account is made only when you sign in on Spotter's own web page and agree to these terms there.</p>
+</section>
+
+<section class="card" aria-labelledby="terms-who">
+  <h2 id="terms-who">Who may use it</h2>
+  <p>You must be 18 or over.</p>
+  <p>Use your own account and log only your own data.</p>
+  <p>Keep your sign-in safe.</p>
+</section>
+
+<section class="card" aria-labelledby="terms-medical">
+  <h2 id="terms-medical">Not medical advice</h2>
+  <p>Spotter is for personal fitness tracking. It does not diagnose, treat or watch for emergencies.</p>
+  <p>Nothing it shows is medical advice. Ask a doctor about anything medical.</p>
+  <p>Numbers marked as estimates are estimates. Check a number before you rely on it.</p>
+  <p>Exercise can injure you. Choose what is right for you: that choice is yours, and so is its risk.</p>
+</section>
+
+<section class="card" aria-labelledby="terms-data">
+  <h2 id="terms-data">Your data</h2>
+  <p>Your entries stay yours. You let Spotter use them to give you the features you choose, as the <a class="plain-link" href="/privacy">Privacy policy</a> says.</p>
+  <p>Download them or delete them at any time, on Settings.</p>
+</section>
+
+<section class="card" aria-labelledby="terms-assistant">
+  <h2 id="terms-assistant">Your AI assistant</h2>
+  <p>You connect an assistant by your own choice. It is a separate service, under your terms with its maker.</p>
+  <p>An assistant can get things wrong: a number, an entry, a suggestion. Check what it logs and what it tells you before you rely on it.</p>
+  <p>Spotter answers for its own handling of your data, not for what an assistant says or does.</p>
+</section>
+
+<section class="card" aria-labelledby="terms-fair">
+  <h2 id="terms-fair">Fair use</h2>
+  <p>Do not try to reach anyone else's account or data, get round a limit, overload Spotter, or use it to break a law.</p>
+</section>
+
+<section class="card" aria-labelledby="terms-promises">
+  <h2 id="terms-promises">No promises</h2>
+  <p>Spotter is free and provided as it is. It may be wrong, slow or offline, and it may lose data: export what you want to keep.</p>
+  <p>As far as the law allows, the person who runs Spotter is not liable for loss that comes from using it, or from not being able to.</p>
+  <p>Nothing here limits liability for fraud, for deliberate wrongdoing, for death or injury caused by carelessness, or for anything else the law does not let a person exclude.</p>
+  <p>The rights your own country's law gives you as a consumer stay yours.</p>
+</section>
+
+<section class="card" aria-labelledby="terms-ending">
+  <h2 id="terms-ending">Suspending and ending</h2>
+  <p>You can stop at any time by deleting your account.</p>
+  <p>The person who runs Spotter may suspend an account for serious or repeated misuse, to deal with a security risk, or where the law requires it. A suspended account can still download its data, delete itself and sign out. Where it can, Spotter tells you why by email.</p>
+  <p>Spotter may close an account for the same reasons. Where it can, it gives you time to download your data first.</p>
+  <p>Spotter may shut down. Where it can, you are told by email first, with time to download your data.</p>
+</section>
+
+<section class="card" aria-labelledby="terms-changes">
+  <h2 id="terms-changes">Changes</h2>
+  <p>You are told by a notice on the site, and by email where practical, before these terms change in a way that matters. Where a change needs your yes, you are asked first. If you do not agree, you can download your data and delete your account.</p>
+</section>
+
+<section class="card" aria-labelledby="terms-law">
+  <h2 id="terms-law">Law</h2>
+  <p>Indian law governs these terms. Disputes go to the courts of {{ operator.city }}, India.</p>
+  <p>If the law where you live gives you rights or a court that cannot be taken away by agreement, you keep them.</p>
+</section>
+
+<section class="card" aria-labelledby="terms-rest">
+  <h2 id="terms-rest">The rest</h2>
+  <p>If a court cannot enforce one part of these terms, the rest still applies.</p>
+  <p>If Spotter lets something pass once, it can still act on it later.</p>
+  <p>If Spotter moves to a company run by the same person, these terms move with it. You are told first, with time to download your data and delete your account.</p>
+  <p>Notices about your account, these terms and your data come on the site, or by email to your account's address. You agree to get them that way.</p>
+  <p>Spotter is not in breach for a delay caused by something outside its control.</p>
+  <p>Spotter's own source code is published under the MIT licence. That licence covers copies of the code. The exercise energy values and the fonts keep their own licences, named in the NOTICE file and beside the fonts. These terms cover the service at spottermcp.com.</p>
+</section>
+
+<section class="card" aria-labelledby="terms-contact">
+  <h2 id="terms-contact">Contact</h2>
+  <p><a class="plain-link" href="mailto:{{ contact }}">{{ contact }}</a></p>
+</section>
+{% endblock %}

@@ -159,6 +159,51 @@ def test_whoami_is_read_for_a_fresh_account_and_the_owner_and_steady(read):
     assert account.TIME_ZONE_NOTE in work["results"]["whoami"]["text"][0]
 
 
+def _people() -> dict:
+    """Every user row, by subject: (provider, email, name, time zone, the boxes given)."""
+    from sqlalchemy import select
+
+    from app import db
+    from app.models import User
+    from app.services import consent
+    with db.session_scope() as session:
+        rows = [(u.id, u.subject, u.provider, u.email, u.name, u.time_zone) for u in session.scalars(select(User))]
+    return {subject: (provider, email, name, zone, [box for box, at in consent.state(user_id).items() if at])
+            for user_id, subject, provider, email, name, zone in rows}
+
+
+def test_the_dump_s_two_accounts_are_put_in_agreed_before_any_call(app_settings):
+    """consent-and-policy.md, K8: the dump puts in OWNER and OTHER itself, with the three yeses, so a first call is
+    answered on a tree with the choices. Only columns both trees have, email and name left to the fake userinfo."""
+    from app import db
+    from app.services import consent
+    need.add_people(app_settings, db)
+    agreed = (app_settings.auth_provider, None, None, None, list(consent.BOXES))
+    assert _people() == {need.OWNER: agreed, need.OTHER: agreed}
+
+
+def test_on_a_tree_with_no_consent_service_the_dump_s_accounts_get_no_yes(app_settings, monkeypatch):
+    """BASE from before the choices has no app/services/consent.py: the same insert, and no yes, with no other branch."""
+    import app.services
+    from app import db
+    with monkeypatch.context() as patched:
+        patched.delattr(app.services, "consent")
+        patched.setitem(sys.modules, "app.services.consent", None)  # the import fails, as on such a tree
+        with pytest.raises(ImportError):
+            from app.services import consent  # noqa: F401
+        need.add_people(app_settings, db)
+    plain = (app_settings.auth_provider, None, None, None, [])
+    assert _people() == {need.OWNER: plain, need.OTHER: plain}
+
+
+def test_the_working_tree_s_dump_answers_whoami_for_both_accounts_with_no_refusal(read):
+    """The surface read above went through add_people: both whoami answers are the accounts', not an error."""
+    work, _, base, _ = read
+    for surface in (work, base):
+        for key in ("results", "owner_results"):
+            assert surface[key]["whoami"]["isError"] is False and "error" not in surface[key]["whoami"]["structured"]
+
+
 def test_a_changed_time_zone_note_is_yes(read, changed_note):
     assert changed_note["results"]["whoami"]["structured"]["time_zone_note"].startswith(NEW_NOTE)
     lines = need.differences(read[0], changed_note)

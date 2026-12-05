@@ -1,9 +1,15 @@
 """Who a signed-in person is, and what day it is for them.
 
-Both sign-in paths end here: a verified MCP token and the web sign-in callback each call
-user_for_identity(), which finds or creates the one user row for that person. A user is keyed on
-(provider, subject). The provider comes from the settings, never from a token, so a different
-issuer can never split one person into two accounts.
+Both sign-in paths end here. A user is keyed on (provider, subject). The provider comes from the settings, never
+from a token, so a different issuer can never split one person into two accounts.
+
+Since consent-and-policy.md an account is made only on Spotter's own page, with the person's yes, so finding and
+making are apart (K2):
+    find_user(subject)                       the row, or None. No insert, no refresh: a read
+    refresh_user(user, email, name, issuer)  what changed, and last_seen_at, as user_for_identity refreshes a row
+    signups_closed()                         the cap's refusal for a new account today, or None
+    create_user(subject, email, name, issuer, s)  the cap, then the insert; with s, in the caller's transaction
+user_for_identity() still finds or creates in one step (decision 30): it stays, unchanged, until a later tidy.
 
 "Today" for a person is the date in their own time zone. Until they set one, it is UTC.
 
@@ -118,6 +124,106 @@ def user_for_identity(subject: str | None, email: str | None, name: str | None,
                 raise
             _refresh(session, user, email, name, issuer)
             return user
+
+
+# ---------------------------------------------------------------- find and create apart (consent-and-policy.md, K2)
+
+def _subject(subject: object) -> str | dict:
+    """The subject as stored, or the no_subject error: the same checks as user_for_identity's."""
+    if not isinstance(subject, str) or not subject.strip():
+        return error("no_subject", "The sign-in did not say who this is.",
+                     "Sign in again. If it keeps happening, the sign-in provider is not sending a user id.")
+    subject = subject.strip()
+    if len(subject) > SUBJECT_MAX:
+        return error("no_subject", f"The sign-in's user id is longer than {SUBJECT_MAX} characters.",
+                     "Sign in again. If it keeps happening, the sign-in provider is sending an id Spotter "
+                     "cannot store.")
+    return subject
+
+
+def find_user(subject: str | None) -> User | None:
+    """The user row of this subject under the running provider, or None: none made yet, or a subject no row can
+    have (missing, blank or too long). Inserts nothing and refreshes nothing."""
+    subject = _subject(subject)
+    if isinstance(subject, dict):
+        return None
+    with db.new_session() as session:
+        return _find(session, get_settings().auth_provider, subject)
+
+
+def refresh_user(user: User, email: str | None, name: str | None, issuer: str | None = None) -> User:
+    """The row with what changed written (a missing value never erases one) and last_seen_at touched at most once a
+    minute, as user_for_identity refreshes a row it finds. The row as it is now; the given row when it is gone."""
+    email, name = _clean(email, EMAIL_MAX, cut=True), _clean(name, NAME_MAX, cut=True)
+    issuer = _clean(issuer, ISSUER_MAX, cut=False)
+    with db.new_session() as session:
+        found = session.get(User, user.id)
+        if found is None:
+            return user
+        _refresh(session, found, email, name, issuer)
+        return found
+
+
+def signups_closed(session: Session | None = None) -> dict | None:
+    """The refusal of a new account today when SIGNUPS_PER_DAY is set and today's accounts reach it, else None. With
+    no cap set, nothing is counted. A soft limit, as user_for_identity's."""
+    cap = get_settings().signups_per_day
+    if cap is None:
+        return None
+    if session is None:
+        with db.new_session() as own:
+            return signups_closed(own)
+    if _signups_today(session, db.utcnow()) >= cap:
+        return error("signups_closed", "Spotter is not taking new accounts for the rest of today.",
+                     "Try again after midnight UTC.")
+    return None
+
+
+def create_user(subject: str | None, email: str | None, name: str | None, issuer: str | None = None,
+                s: Session | None = None) -> User | dict:
+    """The new user row for this subject, or {error, message, fix}: no_subject, or signups_closed (the cap first).
+    A row the subject already has is returned as it is, so a form sent twice makes one account.
+
+    With s, the insert runs in the caller's transaction and is flushed, not committed, so the caller's yeses go in
+    with it (K4); a row another request inserts at the same moment then raises IntegrityError to the caller, whose
+    whole transaction rolls back. Without s, it commits on its own, and a row that won such a race is returned."""
+    subject = _subject(subject)
+    if isinstance(subject, dict):
+        return subject
+    email, name = _clean(email, EMAIL_MAX, cut=True), _clean(name, NAME_MAX, cut=True)
+    issuer = _clean(issuer, ISSUER_MAX, cut=False)
+    provider = get_settings().auth_provider
+    if s is not None:
+        return _create(s, provider, subject, email, name, issuer)
+    with db.new_session() as session:
+        try:
+            made = _create(session, provider, subject, email, name, issuer)
+            if not isinstance(made, dict):
+                session.commit()
+            return made
+        except IntegrityError:
+            session.rollback()  # another first sign-in for the same person won the race: its row
+            user = _find(session, provider, subject)
+            if user is None:
+                raise
+            return user
+
+
+def _create(session: Session, provider: str, subject: str, email: str | None, name: str | None,
+            issuer: str | None) -> User | dict:
+    """The row found, the cap's refusal, or a new row added and flushed in this session."""
+    user = _find(session, provider, subject)
+    if user is not None:
+        return user
+    refused = signups_closed(session)
+    if refused is not None:
+        return refused
+    now = db.utcnow()
+    user = User(provider=provider, subject=subject, email=email, name=name, issuer=issuer,
+                created_at=now, updated_at=now, last_seen_at=now)
+    session.add(user)
+    session.flush()
+    return user
 
 
 # ---------------------------------------------------------------- time zones and "today"

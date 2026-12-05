@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Consumer health data privacy policy · Spotter{% endblock %}
+{% block main %}
+{# The consumer health data privacy policy (contract consent-and-policy.md, appendix B), word for word. The address
+   comes from CONTACT_EMAIL; the view answers 503 before drawing it while a fill-in is missing. #}
+{% macro mail() %}<a class="plain-link" href="mailto:{{ contact }}">{{ contact }}</a>{% endmacro %}
+<div class="page-head">
+  <h1>Consumer health data privacy policy</h1>
+</div>
+
+<section class="card" aria-labelledby="health-collects">
+  <h2 id="health-collects">The health data Spotter collects, and why</h2>
+  <p>Body weight. Body measurements: waist, hips, chest, arm and thigh. Steps, sleep and water. Resting heart rate, and heart rate in cardio. Food with its kcal, protein, carbs and fat. Lifts and cardio. Goals, targets, routines and a program for any of these. Health details you put in notes and feedback.</p>
+  <p>The results Spotter works out from them: trends, bests, estimated maxes, goal pace, cardio calories, meal totals, how each lift has moved and your weeks in a row with a workout.</p>
+  <p>Spotter collects and uses them to keep your log, to show it back to you and to the AI assistant you connect, to work out those results, to stop an entry being saved twice, and to find and fix faults.</p>
+</section>
+
+<section class="card" aria-labelledby="health-from">
+  <h2 id="health-from">Where it comes from</h2>
+  <p>You: what you type on a page and what you tell your assistant to log.</p>
+  <p>Your assistant: what it sends for you, an import from another app or your phone included.</p>
+  <p>Spotter: the results it works out. USDA FoodData Central: the kcal, protein, carbs and fat of a food you look up.</p>
+</section>
+
+<section class="card" aria-labelledby="health-shares">
+  <h2 id="health-shares">The health data Spotter shares</h2>
+  <p>When you have agreed to it, the AI assistant you connect receives the entries, totals, goals, settings and results it asks for.</p>
+</section>
+
+<section class="card" aria-labelledby="health-with">
+  <h2 id="health-with">Who Spotter shares it with</h2>
+  <p>The maker of the AI assistant you connect, such as Anthropic, OpenAI or Google.</p>
+  <p>Railway stores it for Spotter, as its hosting provider.</p>
+  <p>There are no affiliates.</p>
+</section>
+
+<section class="card" aria-labelledby="health-rights">
+  <h2 id="health-rights">How to use your rights</h2>
+  <p>You may ask whether Spotter collects, shares or sells your health data, get a copy, get the list of who received it, take back your consent, and have your data deleted.</p>
+  <p>On Settings: Export my data and Delete my account. Also on Settings: Stop sending to my assistant, and Stop keeping my health data.</p>
+  <p>By email: {{ mail() }}. Spotter acts on a request within 30 days.</p>
+  <p>If a request is refused, reply with the word "appeal". It is looked at afresh and you get the reasons in writing within 45 days. If the appeal is refused, you may complain to the Washington State Attorney General at atg.wa.gov.</p>
+</section>
+{% endblock %}

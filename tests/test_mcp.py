@@ -843,11 +843,17 @@ def test_the_lookup_memo_is_bounded():
 
 # ---------------------------------------------------------------- identity and database errors
 
-def test_signups_closed_is_the_calls_error(make_client):
-    client = make_client(signups_per_day=0)
-    error = failed(client, sign(), "whoami")
-    assert error["error"] == "signups_closed" and error["fix"]
-    assert failed(client, sign(), "log", {"kind": "lifts", "parts": squat_parts(100)})["error"] == "signups_closed"
+def test_a_new_subject_is_refused_whatever_the_cap(make_client):
+    with db.session_scope() as s:
+        assert s.scalar(select(func.count()).select_from(User)) == 0  # it starts with no user row
+    for cap in (0, None):  # the cap at 0, and unset
+        client = make_client(signups_per_day=cap)
+        error = failed(client, sign(seed=False), "whoami")
+        assert error["error"] == "consent_required" and error["fix"]
+        assert failed(client, sign(seed=False), "log",
+                      {"kind": "lifts", "parts": squat_parts(100)})["error"] == "consent_required"
+        with db.session_scope() as s:
+            assert s.scalar(select(func.count()).select_from(User)) == 0  # no row made
 
 
 def test_a_database_that_cannot_be_reached_is_database_unavailable(make_client, logs):
@@ -2443,7 +2449,7 @@ def test_can_and_cant_states_the_goal_kinds_the_trends_and_the_settings_clicks()
                   "it never sets the calorie target", "The projected date",
                   "more than 2 years from today",
                   "the person's own clicks on Settings", "No function does either", "Claude never offers to do them",
-                  "stays valid until it expires, an hour at most", "recreates an empty account",
+                  "finds no account", "no account is made from it",
                   "`too_many_reads`", "`get_trends`", "`get_goals`"):
         assert words in text, words
     lines = CAN_AND_CANT.read_text(encoding="utf-8").splitlines()

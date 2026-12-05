@@ -9,7 +9,13 @@ Scopes: the metadata advertises SCOPES, and a client asks the provider for what 
 (the library's challenges carry no `scope=` of their own). The server requires only REQUIRED_SCOPES.
 
 One wrapper runs every function (Wrapper.call below). In order: it notes the start time, reads the
-verified token, finds or creates the person's account (users.user_for_identity), asks the provider's
+verified token, and finds the person's account without making one (the gate: users.find_user). An account is made
+only on Spotter's own page, with the person's yes (contract consent-and-policy.md, K3). No account, an account whose
+delete has started, or an account without all three yeses at the current version (consent.can_share) is refused
+with consent_required and the link to the choices page, before anything else: no refresh, no userinfo, no
+last_seen_at, and at most one bare call-log row a minute per subject (calllog.refused_row, decision 19). A suspended
+account passes the gate and meets ACCOUNT_SUSPENDED below, as before. Then it refreshes the row from the token
+(users.refresh_user), asks the provider's
 userinfo for a missing email or name (at most once per LOOKUP_EVERY seconds per person), starts the
 call's call-log row (calllog.start), refuses a suspended account (ACCOUNT_SUSPENDED, every function and whoami too:
 contract owner-accounts.md, decisions 13 and 14), checks the person's permission switch against NEEDS, checks the
@@ -43,8 +49,8 @@ validates, SpotterServer.call_tool checks the keys sent against the function's p
 the arguments with the function's own argument model. Any unknown key or schema failure is Spotter's own refusal,
 {error, message, fix} (schema_refusal: missing_field for a missing argument, invalid_field for every other, every
 problem at once through rules.combine), run through Wrapper.call as a work that returns it, so it meets the same
-order as every call (the account, the row, the switch, the owner check, the read limit, the key's shape) and writes
-one call-log row. An unknown function name is the library's own answer, with no row. Number and Whole (mcp_schemas)
+order as every call (the gate, the account, the row, the switch, the owner check, the read limit, the key's shape) and
+writes one call-log row: a refused subject's misfit call gets consent_required, not the schema's words. An unknown function name is the library's own answer, with no row. Number and Whole (mcp_schemas)
 refuse a bool and text outside rules.NUMBER_TEXT on every number and id argument; true and false arguments are
 StrictBool.
 
@@ -110,7 +116,7 @@ from app.mcp_schemas import (
     WhatIsLoggedResult, Whole, WhoamiResult, whole_in,
 )
 from app.models import CLAUDE_CAN, STATUSES, User
-from app.services import common, feedback, food, routines
+from app.services import common, consent, feedback, food, routines
 from app.services.common import check_reads
 from app.services.owner import HOURS, LIMIT
 
@@ -325,6 +331,7 @@ LIBRARY_LOG_LEVEL = "WARNING"
 
 LOOKUP_EVERY = 600.0  # seconds: userinfo is asked about one person at most this often
 LOOKUP_MEMO_SIZE = 1024  # people remembered; the oldest is forgotten first
+REFUSED_ROW_EVERY = 60.0  # seconds: a refused subject's calls write at most one row this often (decision 19)
 
 
 def clock() -> float:
@@ -678,28 +685,59 @@ class SpotterServer(MCPServer):
             _SENT.reset(held)
 
 
+def consent_required() -> dict:
+    """The answer to a call from a person with no account, an account being deleted, or an account without all three
+    yeses at the current version (consent-and-policy.md, decision 10): the link to the choices page."""
+    return _error("consent_required", "Spotter needs the person's choices first.",
+                  "Before Spotter can be used here, the person signs in and makes their choices on this page: "
+                  f"{links.page('consent')}. Give them the link.")
+
+
+def gate(subject: str | None) -> User | None:
+    """The caller's user row when the call may go on, else None (consent-and-policy.md, K3). Finds, never makes and
+    never refreshes. No row, or a delete started: None. Suspended: the row, so the call meets the suspended answer as
+    before, with its row. Not all three boxes given at the current version: None. Runs in a worker thread."""
+    user = users.find_user(subject)
+    if user is None or user.delete_started_at is not None:
+        return None
+    if user.status == SUSPENDED or consent.can_share(user):
+        return user
+    return None
+
+
 class Wrapper:
     """Runs one function call from start to call-log row. See the module notes for the order."""
 
     def __init__(self, userinfo: UserinfoClient) -> None:
         self.userinfo = userinfo
         self.memo = LookupMemo()
+        # A refused subject's row: at most one a minute each (consent-and-policy.md, decision 19). One per built app.
+        self.refused = LookupMemo(every=REFUSED_ROW_EVERY)
 
-    async def _account(self, token: AccessToken | None) -> User | dict:
-        """The caller's user row, or the error dict from the lookup. Asks userinfo for what is missing."""
-        subject = token.subject if token is not None else None
+    async def _account(self, token: AccessToken | None, user: User) -> User:
+        """The caller's row, refreshed from the token (what changed, and last_seen_at), and asked of userinfo for a
+        missing email or name. Only for a row the gate let through."""
         claims = (token.claims if token is not None else None) or {}
         issuer = _claim(claims, "iss")
         user = await anyio.to_thread.run_sync(
-            users.user_for_identity, subject, _claim(claims, "email"), _claim(claims, "name"), issuer)
-        if isinstance(user, dict) or token is None:
+            users.refresh_user, user, _claim(claims, "email"), _claim(claims, "name"), issuer)
+        if token is None:
             return user
         if (user.email is None or user.name is None) and self.memo.should_ask(user.subject):
             email, name = await self.userinfo.lookup(token.token, user.subject)
             if email is not None or name is not None:
-                found = await anyio.to_thread.run_sync(users.user_for_identity, subject, email, name, issuer)
-                user = found if not isinstance(found, dict) else user
+                user = await anyio.to_thread.run_sync(users.refresh_user, user, email, name, issuer)
         return user
+
+    async def _refuse(self, function: str, started_at, subject: str | None) -> CallToolResult:
+        """The consent_required answer, and the call's one bare row (calllog.refused_row) when this subject has none
+        in the last minute. Nothing else is read or written: no refresh, no userinfo, no last_seen_at."""
+        result = consent_required()
+        if self.refused.should_ask(subject or ""):
+            await anyio.to_thread.run_sync(calllog.refused_row, function, started_at, result["error"])
+        text, _ = _json_text(result)
+        return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=result,
+                              is_error=True)
 
     async def call(self, function: str, model: type[BaseModel], work: Callable[[int], dict],
                    add: Callable[[dict, AccessToken], dict] | None = None) -> CallToolResult:
@@ -710,38 +748,44 @@ class Wrapper:
         claim = kept = None  # a keyed write's claim, and the first answer's text when this call is a repeat
         started = reply = False
         sent = _SENT.get() or {}
-        tried = calllog.tried(function, sent)
+        tried = None  # built once the gate lets the call through: a refused call's row holds none (decision 19)
         notes = calllog.new_notes()  # in the context before the worker thread starts: its notes reach the row
         try:
             token = get_access_token()
-            user = await self._account(token)
-            account_id = None if isinstance(user, dict) else user.id
+            subject = token.subject if token is not None else None
+            # The gate (consent-and-policy.md, K3): before anything else is read, refreshed or written for the call.
+            found = await anyio.to_thread.run_sync(gate, subject)
+            if found is None:
+                return await self._refuse(function, started_at, subject)
+            user = await self._account(token, found)
+            account_id = user.id
+            tried = calllog.tried(function, sent)
             # The row exists before the service runs, so the write limit counts this call from its start.
             row_id = await _start_row(function, started_at, account_id, tried)
             started = True
-            if isinstance(user, dict):
-                result = user
-            else:
-                # A suspended account first, then the switch: before the service, so nothing is written.
-                refused = {**ACCOUNT_SUSPENDED} if user.status == SUSPENDED else not_allowed(function, user.claude_can)
-                if refused is None and function in OWNER_FUNCTIONS and not is_owner(token):
-                    refused = {**OWNER_ONLY}
-                if refused is None and function in READ_FUNCTIONS:  # the read limit, before the read's work
-                    refused = await anyio.to_thread.run_sync(check_reads, account_id, READ_FUNCTIONS)
-                key = sent.get("key") if function in common.WRITE_FUNCTIONS else None
-                if refused is None and key is not None:  # a write's own key: its shape, before anything looks it up
-                    if common.is_key(key):
-                        claim = common.new_claim(function, key, common.fingerprint(function, sent))
-                    else:
-                        refused = common.invalid_key()
-                if claim is None:
-                    result = refused or await anyio.to_thread.run_sync(work, account_id)
+            # A suspended account first, then the switch: before the service, so nothing is written. Suspended as the
+            # gate found it, too: the gate let it through for this answer only, without its yeses, so a suspension
+            # lifted during the refresh never lets the work run.
+            suspended = found.status == SUSPENDED or user.status == SUSPENDED
+            refused = {**ACCOUNT_SUSPENDED} if suspended else not_allowed(function, user.claude_can)
+            if refused is None and function in OWNER_FUNCTIONS and not is_owner(token):
+                refused = {**OWNER_ONLY}
+            if refused is None and function in READ_FUNCTIONS:  # the read limit, before the read's work
+                refused = await anyio.to_thread.run_sync(check_reads, account_id, READ_FUNCTIONS)
+            key = sent.get("key") if function in common.WRITE_FUNCTIONS else None
+            if refused is None and key is not None:  # a write's own key: its shape, before anything looks it up
+                if common.is_key(key):
+                    claim = common.new_claim(function, key, common.fingerprint(function, sent))
                 else:
-                    result, kept = await anyio.to_thread.run_sync(common.keyed, account_id, claim,
-                                                                  functools.partial(work, account_id))
-                    result = json.loads(kept) if kept is not None else result
-                if add is not None and "error" not in result:
-                    result = add(result, token)
+                    refused = common.invalid_key()
+            if claim is None:
+                result = refused or await anyio.to_thread.run_sync(work, account_id)
+            else:
+                result, kept = await anyio.to_thread.run_sync(common.keyed, account_id, claim,
+                                                              functools.partial(work, account_id))
+                result = json.loads(kept) if kept is not None else result
+            if add is not None and "error" not in result:
+                result = add(result, token)
             done, reply = result, True
             is_error = "error" in result
             if kept is not None:  # the same key and the same call again: the first answer, word for word
@@ -1276,7 +1320,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             "Deletes one of the person's entries, saved foods, routines or their program, in two calls. With no "
             "confirm, nothing is deleted: the answer is a preview, with dry_run true, the entry as it stands and a "
             "confirm code. Send the same kind and id with that confirm to delete. A confirm that does not match the entry as it stands deletes "
-            "nothing and returns the preview again. Nothing is erased: restore_entry brings a deleted entry back. "
+            "nothing and returns the preview again. restore_entry brings a deleted entry back. "
             + DELETE_RULE + " Allowed only when the person lets Claude delete; otherwise the answer is not_allowed."
         ),
         annotations=DELETE,

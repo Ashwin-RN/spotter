@@ -60,7 +60,7 @@ DESCRIPTION = (
     "Deletes one of the person's entries, saved foods, routines or their program, in two calls. With no confirm, "
     "nothing is deleted: the answer is a preview, with dry_run true, the entry as it stands and a confirm code. Send the same kind and id with that "
     "confirm to delete. A confirm that does not match the entry as it stands deletes nothing and returns the preview "
-    "again. Nothing is erased: restore_entry brings a deleted entry back. " + RULE + " Allowed only when the person "
+    "again. restore_entry brings a deleted entry back. " + RULE + " Allowed only when the person "
     "lets Claude delete; otherwise the answer is not_allowed.")
 CONFIRM_WORDS = ("The confirm code from this entry's preview. Leave it out on the first call. Send it only after the "
                  "person has seen the entry and said yes.")
@@ -521,7 +521,7 @@ def test_0009_turns_every_account_to_log_delete_moves_no_updated_at_and_comes_do
     finally:
         engine.dispose()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_revision("0009").down_revision == "0008" and script.get_current_head() == "0017"  # account status
+    assert script.get_revision("0009").down_revision == "0008" and script.get_current_head() == "0018"  # consent and policy
 
 
 def test_0009_s_statement_is_built_so_postgres_gets_user_quoted(monkeypatch):
@@ -569,7 +569,7 @@ def test_the_rule_is_in_the_instructions_and_the_description_and_the_published_w
     words = {name: spec["description"] for name, spec in out["properties"].items()}
     assert words == {
         "kind": "The entry's kind.", "id": "The entry's id. restore_entry takes it, with the same kind.",
-        "deleted": "True: the entry is deleted. False: a preview, and nothing was deleted. Nothing is ever erased.",
+        "deleted": "True: the entry is deleted. False: a preview, and nothing was deleted. A deleted entry is hidden.",
         "dry_run": "True: a preview, and nothing was deleted. False: the entry was deleted.",
         "entry": "The entry as it stands, with the fields of its kind.",
         "confirm": "On a preview: the code to send back as confirm, with the same kind and id, once the person has "

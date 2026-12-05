@@ -287,7 +287,9 @@ def test_a_write_that_landed_and_failed_in_its_reply_reads_written(http, monkeyp
 
 def test_each_step(make_client, monkeypatch, usda_reply):
     closed = make_client(signups_per_day=0)
-    tools_call(closed, sign_for("user_closed"), "whoami")
+    with db.session_scope() as s:
+        assert s.scalar(select(User).where(User.subject == "user_closed")) is None  # it starts with no row
+    tools_call(closed, sign(claims(sub="user_closed"), seed=False), "whoami")
     http = make_client(usda_api_key=KEY)
     token = sign()
     tools_call(http, token, "whoami")
@@ -306,7 +308,7 @@ def test_each_step(make_client, monkeypatch, usda_reply):
     monkeypatch.setattr(services, "get_trends", crash)
     tools_call(http, token, "get_trends")
     assert [(r.error_code, r.step) for r in rows()] == [
-        ("signups_closed", "account"), (None, None), ("not_allowed", "permission"), ("invalid_date", "check"),
+        ("consent_required", "account"), (None, None), ("not_allowed", "permission"), ("invalid_date", "check"),
         ("usda_unavailable", "lookup"), ("too_many_writes", "limit"), ("database_unavailable", "database"),
         ("internal_error", "crash")]
     assert all(r.frame is None for r in rows()[:-2]) and all(r.frame for r in rows()[-2:])
@@ -590,7 +592,9 @@ def test_the_owner_s_own_running_call_is_in_neither_the_failed_list_nor_the_fail
 def test_calls_with_no_account_have_their_own_line_and_their_own_list(make_client, make_user):
     client = make_client(owner_user_id=OWNER, signups_per_day=1)
     me = make_user(subject=OWNER, email="owner@example.com", name="Owner")  # the day's one new account is taken
-    refused, _ = tools_call(client, sign_for("user_01NEW"), "whoami")  # signups_closed: a row with no account
+    with db.session_scope() as s:
+        assert s.scalar(select(User).where(User.subject == "user_01NEW")) is None  # it starts with no row
+    refused, _ = tools_call(client, sign(claims(sub="user_01NEW"), seed=False), "whoami")  # consent_required: a row with no account
     with db.session_scope() as s:  # a deleted account's call, and one outside the window
         s.execute(insert(CallLog).values(function="log_food", started_at=db.utcnow() - timedelta(hours=1), ms=1,
                                          ok=True, result_bytes=1))
@@ -603,7 +607,7 @@ def test_calls_with_no_account_have_their_own_line_and_their_own_list(make_clien
     assert nobody[0]["last_call"].endswith("Z") and {line["account_id"] for line in lines} == {me.id, None}
     out = tools_call(client, owner, "owner_calls", {"no_account": True, "account_id": me.id})[1]["structuredContent"]
     assert out["accounts"] is None and [(c["function"], c["error"], c["request_id"]) for c in out["calls"]] == [
-        ("whoami", "signups_closed", refused.headers["x-request-id"]), ("log_food", None, None)]  # newest first
+        ("whoami", "consent_required", None), ("log_food", None, None)]  # newest first
     assert len(tools_call(client, owner, "owner_calls", {"no_account": True, "hours": 48})[1]
                ["structuredContent"]["calls"]) == 3
     assert last().tried == "hours no_account"

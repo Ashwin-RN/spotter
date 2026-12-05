@@ -61,6 +61,7 @@ FRAME = {
     "/routines": ("settings", {"foods-page"}),  # contract routines.md, R15: the frame class of Foods
     "/settings": ("settings", {"settings-page"}),
     "/settings/delete": ("settings", {"notice-page"}),
+    "/settings/stop-health": ("settings", {"notice-page"}),  # consent-and-policy.md, K4: as Delete my account
 }
 MESSAGE = (None, {"notice-page"})  # 404, 500 and every message page
 # The calm page: the address marks of a page after a write.
@@ -601,7 +602,7 @@ def test_calm_appears_exactly_when_the_page_is_marked(client):
 
 def test_a_failed_sign_in_is_not_calm(client, seam):
     seam.fail = True
-    r = client.get("/sign-in")
+    r = client.get("/sign-in/go")
     state = parse_qs(urlsplit(r.headers["location"]).query)["state"][0]
     failed = client.get("/auth/callback", params={"code": "x", "state": state})
     assert failed.status_code == 400 and "calm" not in next(iter(parse(failed.text).find_all("body"))).classes
@@ -2079,7 +2080,9 @@ SETTINGS_STATES = {"no zone, nothing logged": ACCOUNTS["empty"], "four weeks": A
                    "edge": ACCOUNTS["edge"]}
 SETTINGS_CARD_SHAPES = [("section", ["card"], card_id, f"{name}-title") for card_id, name in
                         [("account", "account"), ("zone", "zone"), ("units", "units"),  # units.md R16: the new card
-                         ("targets", "targets"), ("assistant", "assistant"), (None, "data"), (None, "more")]]
+                         ("targets", "targets"), ("assistant", "assistant"),
+                         ("choices", "choices"),  # consent-and-policy.md, K4: Your choices
+                         (None, "data"), (None, "more")]]
 
 
 def settings_card_shapes(s: Seen) -> list[tuple]:

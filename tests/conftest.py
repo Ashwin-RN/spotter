@@ -23,12 +23,14 @@ from alembic import command
 from alembic.config import Config
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from sqlalchemy import select
 from starlette.testclient import TestClient
 
 from app import calllog, config, db, exercises
 from app.config import ROOT, Settings
 from app.main import create_app
 from app.models import Base, User
+from app.services import consent
 from app.services.common import lock_statement
 
 DOMAIN = "example.authkit.app"
@@ -66,8 +68,53 @@ def claims(**overrides: Any) -> dict[str, Any]:
     return {k: v for k, v in base.items() if v is not None}
 
 
-def sign(payload: dict[str, Any] | None = None, key: Key = SIGNING_KEY, kid: str | None = None) -> str:
-    return jwt.encode(payload or claims(), key.private_pem, algorithm="RS256", headers={"kid": kid or key.kid})
+def sign(payload: dict[str, Any] | None = None, key: Key = SIGNING_KEY, kid: str | None = None, *,
+         seed: bool = True) -> str:
+    """A token for payload, signed with key. With seed (consent-and-policy.md, seam edit 1), the person it names has
+    an agreed account before the token is used: see _seed. seed=False signs only."""
+    payload = payload or claims()
+    token = jwt.encode(payload, key.private_pem, algorithm="RS256", headers={"kid": kid or key.kid})
+    if seed:
+        _seed(payload.get("sub"))
+    return token
+
+
+# Set by the session fixture _database once the migrations have built the test database, and cleared at its end.
+_database_up = False
+
+
+def _seed(sub: Any) -> None:
+    """The subject's user row, made with the three yeses through the consent service when it has none (decision 33):
+    only for a non-empty string subject, while the running settings' database is the test database and _database has
+    migrated it. Otherwise nothing, so a token signed at import time seeds nothing and no database file is made. A row
+    already there is left exactly as it is, yeses or none. No error is swallowed: a fault here fails the test."""
+    if not (_database_up and isinstance(sub, str) and sub.strip()):
+        return
+    running = config.get_settings()
+    if running.database_url != TEST_DATABASE_URL:
+        return
+    if _find(running.auth_provider, sub.strip()) is None:
+        _agree(_insert({"provider": running.auth_provider, "subject": sub.strip()}))
+
+
+def _find(provider: str, subject: str) -> User | None:
+    with db.session_scope() as session:
+        return session.scalar(select(User).where(User.provider == provider, User.subject == subject))
+
+
+def _insert(values: dict[str, Any]) -> User:
+    """A user row, inserted as make_user always has: the three times now, and the values given."""
+    now = db.utcnow()
+    with db.session_scope() as session:
+        user = User(**{"created_at": now, "updated_at": now, "last_seen_at": now, **values})
+        session.add(user)
+    return user
+
+
+def _agree(user: User) -> None:
+    """The three yeses, through the real consent service."""
+    done = consent.agree(user.id, consent.BOXES)
+    assert "error" not in done and done["changed"] == list(consent.BOXES), done
 
 
 class FakeProvider:
@@ -125,9 +172,12 @@ def alembic_config(database_url: str) -> Config:
 @pytest.fixture(scope="session", autouse=True)
 def _database():
     """Build the test database once, by migration."""
+    global _database_up
     config.use_settings(settings())
     command.upgrade(alembic_config(TEST_DATABASE_URL), "head")
+    _database_up = True
     yield
+    _database_up = False
     db.dispose()  # Windows keeps the file locked while a connection is open
     config.use_settings(None)
     shutil.rmtree(TEST_DIR, ignore_errors=True)
@@ -176,18 +226,22 @@ _subjects = itertools.count(1)
 
 @pytest.fixture
 def make_user():
-    """make_user(subject=..., **fields) inserts a user row and returns it. The subject defaults to a
-    fresh one; the provider comes from the running settings."""
+    """make_user(subject=..., agreed=True, **fields) returns the subject's user row if it has one, else inserts one
+    and returns it. The subject defaults to a fresh one, with no lookup; the provider comes from the running settings.
+    With agreed (consent-and-policy.md, seam edit 2), a row it inserts gets the three yeses through the consent
+    service; agreed=False leaves it with none, for a refusal or a legacy account."""
 
-    def make(subject: str | None = None, **fields: Any) -> User:
-        now = db.utcnow()
+    def make(subject: str | None = None, *, agreed: bool = True, **fields: Any) -> User:
         values = {"provider": config.get_settings().auth_provider,
-                  "subject": subject or f"user_{next(_subjects):04d}",
-                  "created_at": now, "updated_at": now, "last_seen_at": now}
+                  "subject": subject or f"user_{next(_subjects):04d}"}
         values.update(fields)
-        with db.session_scope() as session:
-            user = User(**values)
-            session.add(user)
+        if subject:
+            found = _find(values["provider"], values["subject"])
+            if found is not None:
+                return found
+        user = _insert(values)
+        if agreed:
+            _agree(user)
         return user
 
     return make

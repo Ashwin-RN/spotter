@@ -8,9 +8,17 @@ and Settings.
                                    and does not do, and what stays the person's own. The same words for
                                    everyone, signed in or out, with no page limit (contracts hi-there.md
                                    and first-day.md)
-    /sign-in                       sends the person to the provider (signed in: on to /today)
-    /auth/callback                 checks `state`, finishes the sign-in, finds or creates the user, on to /today
-    /sign-out                      POST: ends the session
+    /privacy, /health-data, /terms the three policy pages, word for word, for everyone, with no page limit; 503
+                                   until OPERATOR_NAME, OPERATOR_CITY, OPERATOR_STATE and CONTACT_EMAIL are set
+                                   (contract consent-and-policy.md)
+    /sign-in                       the page: the Keep me signed in box and the button (signed in: on to /today)
+    /sign-in/go                    the button, a GET: sets the state, the keep tick riding in it, then the provider
+    /auth/callback                 checks `state`, finishes the sign-in, finds the user (refreshed, signed in, on to
+                                   /today, or /consent while boxes 1 and 2 are not both given); a user marked for
+                                   delete is finished first; a new person is held in the session, on to /consent
+    /consent                       the three boxes (GET, POST): box 1 makes a held new person's account with the
+                                   yeses in one transaction; an account gives the boxes it ticks
+    /sign-out                      POST: ends the pages on every device (user.signed_out_at), then this session
     /today                         on to /day/<today in the person's zone>
     /day/{date}                    one day: sessions with sets and bests, the weigh-in, measurements;
                                    prev and next; a weigh-in form and a measurement form (POST to
@@ -38,12 +46,17 @@ and Settings.
                                    and /restore. The program's card above them, this week's days from
                                    get_routines' program; its delete and Undo POST to
                                    /routines/program/{id}/delete and /restore
-    /settings                      seven cards: the account, the time zone (POST), the units (POST, with its card
+    /settings                      eight cards: the account, the time zone (POST), the units (POST, with its card
                                    field), the targets (POST to /settings/targets), the switch for what Claude may
-                                   do (POST to /settings/claude-can), the person's data (export, delete), and
-                                   More (Saved foods, Saved routines, and Sign out for a phone). Each post lands on
-                                   its own card, and a GET of /settings/targets or /settings/claude-can goes to that card
+                                   do (POST to /settings/claude-can), the person's choices, the person's data (export,
+                                   delete), and More (Saved foods, Saved routines, and Sign out for a phone). Each post
+                                   lands on its own card, and a GET of /settings/targets or /settings/claude-can goes to
+                                   that card. With the Terms given and not the health data, only the choices, the data
+                                   and Sign out
     /settings/export               POST: a zip of CSVs, one per table the person owns, behind its gate (ExportGate)
+    /settings/stop-assistant       POST: takes back sending to the assistant (box 3)
+    /settings/stop-health          GET: the export offer and the erase; POST: takes back box 2 and erases the health
+                                   log, the account kept
     /settings/delete               GET: what goes; POST: the sign-in at the provider, then every row here,
                                    then the session, then a plain "deleted" page
     PLACEHOLDERS                   every other page links.py names, until its real page is built
@@ -57,15 +70,22 @@ placeholder answers it with the one suspended page (403), whose handler is never
 and Delete my account (/settings/delete): the page carries both, and Sign out. /, /hi, sign-in and sign-out are never
 gated. The status is read from the row current_user loads on every request, so a suspension holds at once.
 
-Every page but /, /hi and /sign-in needs sign-in. Every web write calls the service Claude's function calls,
+The person's choices (consent-and-policy.md) are read with the row on every request too, and gate every row of PAGES
+after the mark and the status (consent_gated): with no box 1, only /consent, export, delete and sign out open; with
+box 1 and not box 2, Settings by GET (restricted), export, delete and the two take-backs; boxes 1 and 2 open every
+page. The owner's pages need box 1. Logging off, the time zone form is not drawn.
+
+Every page but /, /hi, the three policy pages, /sign-in and /consent needs sign-in. Every web write calls the service Claude's function calls,
 then writes a call-log row under the same function name (rule 9 of stage 3), so the write limit counts
 web and Claude together. The services' error texts are written for Claude; the pages say what went
 wrong in their own words.
 
 The session is Spotter's own signed cookie. After sign-in it holds exactly the user id, the CSRF token,
-the provider's session id (for signing out there too) and the sign-in time. No provider token ever
-goes into it. A session older than SESSION_DAYS from its sign-in is signed out, however recently the
-cookie was renewed. Every non-GET route checks the CSRF token first.
+the provider's session id (for signing out there too) and the sign-in time. Between the callback and box 1 a new
+person's subject, email and name wait in it instead (HELD). No provider token ever goes into it. A session older
+than SESSION_DAYS from its sign-in is signed out, however recently the cookie was renewed, and so is one made before
+the person's last sign-out. The cookie carries Max-Age only when Keep me signed in was ticked (SessionCookie);
+otherwise it ends with the browser. Every non-GET route checks the CSRF token first.
 
 A path no route answers gets the designed 404 page (fallback, mounted last by main.create_app), and a crash
 in a page route the designed 500 page (PageErrors), both with the page header. Every web write's redirect
@@ -114,9 +134,10 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote as url_quote, urlencode, urlsplit, urlunsplit
 
 from jinja2 import Environment, FileSystemLoader, pass_context
-from sqlalchemy.exc import InterfaceError, InternalError, OperationalError
+from sqlalchemy.exc import IntegrityError, InterfaceError, InternalError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.middleware.sessions import SessionMiddleware
@@ -134,9 +155,9 @@ from app import metrics, users, web_auth
 from app.config import LOCAL_HOSTS, ROOT, Settings, get_settings
 from app.models import (
     CLAUDE_CAN, MEASUREMENT_KINDS, Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, Measurement, Program,
-    Routine, SavedFood, User,
+    Routine, SavedFood, User, WriteKey,
 )
-from app.services import account as account_checks, body, common, lifts, measurements, progress as progress_data
+from app.services import account as account_checks, body, common, consent, lifts, measurements, progress as progress_data
 from app.services import goals as goal_rules, owner as owner_service, programs, trends as trend_rules
 from app.services.routines import page_read as routine_page_read
 
@@ -249,6 +270,13 @@ USER = "user_id"
 PROVIDER_SESSION = "provider_session"
 SIGNED_IN_AT = "signed_in_at"  # seconds since 1970, set once at sign-in
 STATE = "sign_in_state"
+# The keep tick rides in the provider's state as this ending (contract consent-and-policy.md, decision 4): the state
+# itself is the one thing sent there and back, so the tick needs no key of its own in the cookie.
+KEEP_MARK = ".keep"
+# A new person's identity, held in the signed session between the callback and box 1 (decision 2): no user row
+# before box 1. With them PROVIDER_SESSION, SIGNED_IN_AT (when the callback held them) and the form token.
+NEW_SUBJECT, NEW_EMAIL, NEW_NAME = "new_subject", "new_email", "new_name"
+HELD = (NEW_SUBJECT, NEW_EMAIL, NEW_NAME)
 
 # Pages links.py names that are not built yet: name -> route path. Each answers, behind sign-in, with a
 # short "not built yet" page, so no link Spotter hands out is a dead end. Delete an entry when its
@@ -358,8 +386,8 @@ CLAUDE_CAN_LINES = {
     "log_delete": "Your assistant can log and import entries, edit and restore them, save foods, routines and "
                   "programs, and set goals. It can change your time zone, units and targets, and delete entries, "
                   "saved foods, routines and programs. "
-                  "Before a delete it is shown the entry and told to ask you. Nothing is erased: a deleted one can be "
-                  "restored.",
+                  "Before a delete it is shown the entry and told to ask you. A deleted entry is hidden, so Undo "
+                  "brings it back.",
     "log": "Everything above except deleting. A second weigh-in or measurement on a day still replaces the first, "
            "which is kept.",
 }
@@ -370,11 +398,21 @@ CLAUDE_CAN_LABELS = {"log_delete": "Read, log and delete", "log": "Read and log"
 # (base.html's #auto-time-zone) is not one of them: it posts to /settings too, with `next` only when its page was
 # drawn without an error, so the Time zone card's form carries a field of its own (ZONE_CARD_FIELD, its value the
 # card's id) and only a post that carries it lands on the card. (the mark's kind, its card's id)
-SETTINGS_CARDS = {"time_zone": "zone", "targets": "targets", "claude_can": "assistant", "units": "units"}
+SETTINGS_CARDS = {"time_zone": "zone", "targets": "targets", "claude_can": "assistant", "units": "units",
+                  # Your choices (consent-and-policy.md, K4): the choices page and both take-backs land on it.
+                  "choices": "choices", "stop_assistant": "choices", "stop_health": "choices"}
 ZONE_CARD_FIELD = "card"
 # Each card's saved line, by the mark's kind: one at most on a page, in its own card.
 SETTINGS_SAVED = {"time_zone": "Time zone saved.", "targets": "Targets saved.",
-                  "claude_can": "Your assistant's access saved.", "units": "Units saved."}
+                  "claude_can": "Your assistant's access saved.", "units": "Units saved.",
+                  "stop_assistant": "Sending to your assistant stopped. It can no longer read or log for you.",
+                  "stop_health": "Your health log is erased."}
+# Settings restricted (box 1, not box 2): the choices card says so once (appendix D, changed 2026-12-05).
+LOGGING_OFF = "Logging is off until you agree to keeping your health data."
+# Stop keeping my health data when its erase failed after the take-back: the choices card says so (K4).
+NOT_ERASED = "Your health log was not erased. Press Stop keeping my health data again."
+# The Your choices card: each box by its label, in consent.BOXES' order (consent-and-policy.md, K4 Settings).
+CHOICE_LABELS = {"terms": "Terms", "health": "Your health data", "assistant": "Sending to your assistant"}
 # The Units card (contract units.md R16): its two choices, each (the setting, its label, [(value, words)]), the values
 # update_settings' own. It posts to /settings with ZONE_CARD_FIELD set to its card's id, so the one Settings route
 # that stores a zone stores the units too (units_post).
@@ -712,10 +750,28 @@ def _fresh(signed_in_at: object) -> bool:
     return -60 <= age < SESSION_SECONDS
 
 
+def signed_out_since(user: User, signed_in_at: object) -> bool:
+    """True when the person signed out (on any device) at or after this session's sign-in time (decision: Sign-out
+    ends the pages on every device). The sign-in time is whole seconds, so a session made in the same second as a
+    sign-out counts as made before it: it is refused, failing closed."""
+    out = user.signed_out_at
+    return out is not None and isinstance(signed_in_at, int) and signed_in_at <= out.timestamp()
+
+
+def sign_in_time(user: User | None) -> int:
+    """The sign-in time a new session stores: now in whole seconds, and always after the person's last sign-out, so a
+    sign-in in the same second as a sign-out is not refused by it (signed_out_since). At most a second ahead of the
+    clock, inside _fresh's minute of grace."""
+    now = int(time.time())
+    out = user.signed_out_at if user is not None else None
+    return now if out is None else max(now, math.floor(out.timestamp()) + 1)
+
+
 async def current_user(request: Request) -> User | None:
     """The signed-in person, looked up once per request. A session that is too old, has no usable
-    sign-in time, or names a user that no longer exists is cleared. Without web sign-in there is no
-    session and nobody is signed in."""
+    sign-in time, names a user that no longer exists, or was made before the person last signed out is cleared.
+    Without web sign-in there is no session and nobody is signed in. The person's choices are read with the row
+    (request.state.choices), so every page and every gate knows them."""
     if "session" not in request.scope:
         return None
     if hasattr(request.state, "user"):
@@ -725,10 +781,56 @@ async def current_user(request: Request) -> User | None:
     if (isinstance(user_id, int) and not isinstance(user_id, bool)
             and _fresh(request.session.get(SIGNED_IN_AT))):
         user = await _db(_load_user, user_id)
+        if user is not None and signed_out_since(user, request.session.get(SIGNED_IN_AT)):
+            user = None
     if user is None and user_id is not None:
         request.session.clear()
+    request.state.choices = await _db(consent.state, user.id) if user is not None else None
     request.state.user = user
     return user
+
+
+def choices_of(request: Request) -> dict:
+    """The signed-in person's choices as current_user read them: {box: when given, or None}. Nothing given when no
+    one is signed in."""
+    return getattr(request.state, "choices", None) or {box: None for box in consent.BOXES}
+
+
+def logging_on(request: Request) -> bool:
+    """Boxes 1 and 2 given: Spotter may keep this person's health data (consent.can_log, on the request's read)."""
+    given = choices_of(request)
+    return given["terms"] is not None and given["health"] is not None
+
+
+class SessionCookie(SessionMiddleware):
+    """Starlette's session, with Max-Age sent only for a kept sign-in (contract consent-and-policy.md, decision 4).
+    Otherwise the cookie is a browser-session cookie: it ends when the browser closes. The signature's own 14 days and
+    _fresh still bound both. A view that stamps a kept sign-in calls keep_signed_in; it does so once, at the callback
+    for an account or at the box 1 post for a new person. No other request writes the cookie, so nothing rewrites
+    its lifetime."""
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await super().__call__(scope, receive, send)
+            return
+        prefix = f"{self.session_cookie}=".encode("latin-1")
+        max_age = f"Max-Age={self.max_age}; ".encode("latin-1")
+
+        async def stamped(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                kept = getattr(scope.get("session"), "keep", False)
+                message["headers"] = [
+                    (name, value.replace(max_age, b"", 1)
+                     if name.lower() == b"set-cookie" and value.startswith(prefix) and not kept else value)
+                    for name, value in message.get("headers", [])]
+            await send(message)
+
+        await super().__call__(scope, receive, stamped)
+
+
+def keep_signed_in(request: Request) -> None:
+    """This response's session cookie carries Max-Age: the person ticked Keep me signed in."""
+    request.session.keep = True
 
 
 # The page frame (section L, Navigation and Hooks). The four tabs, in order: (tab, path, label).
@@ -751,6 +853,14 @@ FRAMES = {
     "delete_account.html": (None, "notice-page", "settings"),
     "message.html": (None, "notice-page", None),
     "suspended.html": (None, "notice-page", None),
+    # consent-and-policy.md, K4: the three policy pages one column wide, as hi.html; the sign-in and choices forms;
+    # the erase under Settings.
+    "privacy.html": (None, "privacy-page", None),
+    "health_data.html": (None, "privacy-page", None),
+    "terms.html": (None, "privacy-page", None),
+    "sign_in.html": (None, "notice-page", None),
+    "consent.html": (None, "form-page", None),
+    "stop_health.html": (None, "notice-page", "settings"),
 }
 # The address marks of a page after a write (section L, The calm page): any of these, whatever its value,
 # makes the page calm, and so does a form sent back with its error.
@@ -794,7 +904,10 @@ def page(request: Request, name: str, status_code: int = 200, **context) -> Resp
         # Signed in with no zone yet: the page carries the hidden form and the script that saves the
         # browser's own zone, once. Never for a suspended account: Settings, where it posts, is closed to it
         # (owner-accounts.md decision 15), and the form would take the person off an open page such as Delete.
-        "time_zone_missing": user is not None and not user.time_zone and user.status != owner_service.SUSPENDED,
+        # Nor for an account marked for delete: every page refuses it (consent-and-policy.md, decision 18).
+        # And off while logging is off (consent-and-policy.md, the route table): Settings refuses the post then.
+        "time_zone_missing": (user is not None and not user.time_zone and user.status != owner_service.SUSPENDED
+                              and user.delete_started_at is None and logging_on(request)),
         # Where the automatic zone save brings the person back to. Never set on an error page, so a
         # 404 never repeats the address it was given.
         "next_path": request.url.path if status_code < 400 else None,
@@ -804,17 +917,20 @@ def page(request: Request, name: str, status_code: int = 200, **context) -> Resp
         "today": users.today_for(user) if user is not None and "today" not in context else None,
         # The person's units (contract units.md R15): every figure the show filter writes, and every unit word.
         "units": users.units_for(user) if user is not None else formatting.KG_KM,
+        # The site footer, on every page (consent-and-policy.md, K4 Footer).
+        "site_foot": site_foot(),
         **context,
     }
     return templates.TemplateResponse(request, name, values, status_code=status_code)
 
 
 def message(request: Request, title: str, text: str, fix: str | None = None, status_code: int = 200,
-            home_only: bool = False) -> Response:
+            home_only: bool = False, sign_out: bool = False) -> Response:
     """Every message the web sends, in one template: the title, the message, the fix, and the links (Today
-    signed in; Home, and Sign in when web sign-in is set up, signed out; Home alone with home_only)."""
+    signed in; Home, and Sign in when web sign-in is set up, signed out; Home alone with home_only). sign_out: the
+    card's own Sign out form too, drawn only to a person signed in."""
     return page(request, "message.html", status_code=status_code, title=title, message=text, fix=fix,
-                home_only=home_only)
+                home_only=home_only, sign_out=sign_out)
 
 
 def redirect(address: str) -> Response:
@@ -1135,6 +1251,12 @@ def kept_text(result: dict) -> str | None:
         return None
 
 
+# The web writes whose claimed key is freed when the write fails part way: stop_health claims its key with the take-back,
+# which commits, then erases in a transaction of its own. A failed erase is not done, so the same form sent again runs
+# it again (both steps write nothing twice). Other writes are left as they were.
+FREED_ON_FAULT = ("stop_health",)
+
+
 def logged_write(user_id: int, function: str, write, *args):
     """Run a service write with its call-log row under `function`, the name MCP uses for the same write, and
     its trace (app/calllog.py). The row is stored (in progress) before the service runs, so the write limit
@@ -1170,6 +1292,8 @@ def logged_write(user_id: int, function: str, write, *args):
         frame = calllog.frame_of(exc)
         if isinstance(exc, Exception) and not isinstance(exc, DATABASE_DOWN):  # type and frames, never the message
             log.error("Web %s crashed: %s", function, calllog.crash_text(exc))
+        if claim is not None and claim["row"] is not None and function in FREED_ON_FAULT:
+            common.settle(user_id, claim, {"error": code}, None)  # an error result frees the key: the row is deleted
         raise
     finally:
         ms = int((time.monotonic() - start) * 1000)
@@ -1343,11 +1467,21 @@ YOUR_DATA = (("You decide what your assistant may do.",
              ("Delete your account.", "On Settings. It removes every entry and your sign-in, and it cannot be undone."))
 
 
-def site_foot() -> dict[str, str]:
-    """The site footer's links: the source, and Contact, the address from CONTACT_EMAIL or else the issues page."""
+# The homepage's line above Sign in to start (consent-and-policy.md, appendix D): (words, address or None), the last
+# two words a link to /privacy. Drawn only where that button is.
+PRIVACY_LINE = (("Spotter uses your Google name, email and sign-in id to make and protect your account. It shows them "
+                 "to you and to the assistant you connect. ", None), ("Privacy policy", "/privacy"), (".", None))
+
+
+def site_foot() -> dict[str, list[tuple[str, str]]]:
+    """The site footer's links, in order (consent-and-policy.md, K4 Footer): the source, the three policy pages and
+    the Nevada section of /privacy, and Contact, the address from CONTACT_EMAIL or else the issues page. Each
+    (address, words)."""
     address = get_settings().contact_email
-    return {"source": links.REPOSITORY,
-            "contact": f"mailto:{address}" if address else links.REPOSITORY + "/issues"}
+    return {"links": [(links.REPOSITORY, "Source code"), ("/privacy", "Privacy"),
+                      ("/health-data", "Consumer health data privacy policy"), ("/privacy#nevada", "Nevada health data"),
+                      ("/terms", "Terms"),
+                      (f"mailto:{address}" if address else links.REPOSITORY + "/issues", "Contact")]}
 
 
 def exchange_answer(exchange: dict = LANDING_EXCHANGE) -> list[list[str]]:
@@ -1397,7 +1531,7 @@ async def home(request: Request) -> Response:
                 answer=exchange_answer(), picture=LANDING_PICTURE, signups_per_day=settings.signups_per_day,
                 function_count=FUNCTION_COUNT, eval_cases=EVAL_CASES, assistants=ASSISTANTS,
                 assistant_notes=ASSISTANT_NOTES, your_data=your_data(), say_first=SAY_FIRST, say_everyday=SAY_EVERYDAY,
-                site_foot=site_foot())
+                privacy_line=PRIVACY_LINE)
 
 
 def in_words(items) -> str:
@@ -1449,7 +1583,7 @@ SAY_GROUPS = (
     ("Fix or undo", (("That was 85 kg, not 80.", "The entry is changed where it stands."),
                      ("Undo that change.", "The entry's last change is put back, once."),
                      ("Delete yesterday's lunch.", "Your assistant shows you the entry and asks first."),
-                     ("Bring back the lunch I deleted.", "Nothing is erased, so it comes back."))),
+                     ("Bring back the lunch I deleted.", "A deleted entry is hidden, so Undo brings it back."))),
     ("Goals", (("I want to bench 100 kg by the end of June.", "A lift goal is an estimated one-rep max."),
                ("I hit my squat goal.", "The goal is closed as reached."))),
     ("Tell the maker", (("Send feedback: the weight chart confuses me.", "It reaches the person who runs Spotter."),)),
@@ -1481,13 +1615,23 @@ async def hi_there(request: Request) -> Response:
                 say_groups=[(label, rows) for label, rows in SAY_GROUPS
                             if label not in SAY_GROUP_NEEDS or SAY_GROUP_NEEDS[label] in mcp_server.NEEDS],
                 works=HI_WORKS, keeps=HI_KEEPS, routines="routine" in steps, your_data=your_data(),
-                readme_table=README_TABLE, site_foot=site_foot())
+                readme_table=README_TABLE)
 
 
 async def sign_in(request: Request) -> Response:
+    """The sign-in page (decision 3): the unticked Keep me signed in box and the button, a GET form to /sign-in/go.
+    It sets no cookie. Signed in: on to Today."""
     if await current_user(request) is not None:
         return redirect(links.page("today"))
-    state = secrets.token_urlsafe(32)
+    return page(request, "sign_in.html", keep_words=KEEP_WORDS, privacy_line=PRIVACY_LINE)
+
+
+async def sign_in_go(request: Request) -> Response:
+    """The sign-in button (decision 28): the state, with the keep tick riding in it (decision 4), then the provider.
+    Signed in: on to Today."""
+    if await current_user(request) is not None:
+        return redirect(links.page("today"))
+    state = secrets.token_urlsafe(32) + (KEEP_MARK if request.query_params.get("keep") == "on" else "")
     request.session[STATE] = state
     try:
         address = web_auth.sign_in_url(state)
@@ -1507,23 +1651,65 @@ async def callback(request: Request) -> Response:
         identity = await web_auth.exchange(code)
     except Exception:  # web_auth has logged the reason by type
         return sign_in_failed(request)
+    keep = expected.endswith(KEEP_MARK)
+    subject = identity.subject
+    if not isinstance(subject, str) or not subject.strip() or len(subject.strip()) > users.SUBJECT_MAX:
+        return sign_in_failed(request)  # no row can have it: nothing is held or made
 
-    user = await _db(users.user_for_identity, identity.subject, identity.email, identity.name)
-    if isinstance(user, dict):
-        if user.get("error") == "signups_closed":
-            return message(request, "No new accounts today", user["message"], user["fix"], status_code=403)
-        return message(request, "Sign-in failed", user["message"], user["fix"], status_code=400)
+    user = await _db(users.find_user, subject)
+    if user is not None and user.delete_started_at is not None:
+        # A delete that stopped part way: finish it now (decision 18), never sign in to it.
+        done = await _db(account_checks.finish_deletes, user.id)
+        request.session.clear()
+        if user.id in done["finished"]:
+            return message(request, "Your account is deleted",
+                           "Everything you logged here is deleted, and so is your sign-in.",
+                           "Signing in again starts a new, empty account.")
+        return not_finished_page(request, 403)
+    if user is not None:
+        user = await _db(users.refresh_user, user, identity.email, identity.name)
+        fill_session(request, user, identity.session_id)  # a fresh session: nothing carried over from before
+        if keep:
+            keep_signed_in(request)  # decision 4: stamped here for an account, once
+        given = await _db(consent.state, user.id)
+        if user.status != owner_service.SUSPENDED and (given["terms"] is None or given["health"] is None):
+            return redirect(links.page("consent"))  # the boxes first (decision 7)
+        return redirect(links.page("today"))  # decision 1: a person starts on Today, not Settings
 
-    request.session.clear()  # a fresh session after sign-in: nothing carried over from before
-    request.session[USER] = user.id
+    closed = await _db(users.signups_closed)  # decision 21: the cap, before anything is held
+    if closed is not None:
+        return message(request, "No new accounts today", closed["message"], closed["fix"], status_code=403)
+    # Decision 2: no row yet. The identity waits in the signed session until box 1, in a cookie that ends with the
+    # browser; decision 26: the keep tick goes on to the choices page, which stamps it at box 1.
+    request.session.clear()
+    request.session[NEW_SUBJECT] = subject
+    if isinstance(identity.email, str) and identity.email:
+        request.session[NEW_EMAIL] = identity.email
+    if isinstance(identity.name, str) and identity.name:
+        request.session[NEW_NAME] = identity.name
     if identity.session_id:
         request.session[PROVIDER_SESSION] = identity.session_id
     request.session[SIGNED_IN_AT] = int(time.time())
     csrf.token(request)
-    return redirect(links.page("today"))  # decision 1: a person starts on Today, not Settings
+    address = links.page("consent")
+    return redirect(f"{address}?keep=1" if keep else address)
+
+
+def mark_signed_out(user_id: int) -> None:
+    """The sign-out time on the person's row, under its lock: every session made before it is refused
+    (current_user)."""
+    with db.session_scope() as s:
+        user = common.lock_user(s, user_id)
+        if user is not None:
+            user.signed_out_at = db.utcnow()
 
 
 async def sign_out(request: Request) -> Response:
+    """Ends the pages on every device (consent-and-policy.md, K4 Sign-out): the time on the row first, then this
+    browser's session, then the provider's sign-out. The assistant is untouched."""
+    user = await current_user(request)
+    if user is not None:
+        await _db(mark_signed_out, user.id)
     provider_session = request.session.get(PROVIDER_SESSION)
     request.session.clear()
     if isinstance(provider_session, str) and provider_session:
@@ -1620,12 +1806,17 @@ def target_errors(result: dict, sent: dict) -> tuple[dict[str, str], list[str]]:
 async def settings_view(request: Request, user: User, zone_error: str | None = None, switch_error: str | None = None,
                         targets_refused: dict | None = None, targets_loose: list | None = None,
                         typed: dict | None = None, add_back: bool | None = None, units_error: str | None = None,
-                        status_code: int = 200) -> Response:
-    """Settings' seven cards. A form sent back with its refusal keeps what was typed (the targets and the add-back box)
+                        choices_error: str | None = None, status_code: int = 200) -> Response:
+    """Settings' eight cards. A form sent back with its refusal keeps what was typed (the targets and the add-back box)
     and shows no saved line. Each target's value is the stored one through formatting.field. The Units card shows
-    the units in use, kg and km while none is chosen (users.units_for)."""
+    the units in use, kg and km while none is chosen (users.units_for). The Your choices card: each box with the date
+    of its yes, the erase offered while anything it erases is there, and a failed erase's line. With the Terms given and not the health data, restricted: only Your choices, Your data and More's Sign
+    out (consent-and-policy.md, decision 6)."""
     groups, selected = zone_choices(user.time_zone)
-    refused = bool(zone_error or switch_error or targets_refused or targets_loose or units_error)
+    given = choices_of(request)
+    refused = bool(zone_error or switch_error or targets_refused or targets_loose or units_error or choices_error)
+    # The erase is offered while box 2 is given, and after it while anything it erases is still there.
+    health_held = given["health"] is not None or await _db(holds_health_data, user.id)
     in_use = users.units_for(user)
     saved = request.query_params.get("saved")
     saved_card = SETTINGS_CARDS[saved] if saved in SETTINGS_SAVED and not refused else None
@@ -1643,7 +1834,11 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                 choices=[(value, CLAUDE_CAN_LABELS[value], CLAUDE_CAN_LINES[value]) for value in CLAUDE_CAN],
                 unit_choices=UNIT_CHOICES, units_error=units_error,
                 unit_values={"weight_unit": in_use.weight, "distance_unit": in_use.distance},
-                foods_href=page_path("foods"), routines_href=page_path("routines"))
+                foods_href=page_path("foods"), routines_href=page_path("routines"),
+                consent_rows=[(box, CHOICE_LABELS[box], given[box]) for box in consent.BOXES],
+                restricted=not logging_on(request), consent_href=page_path("consent"),
+                stop_health_href="/settings/stop-health", health_held=health_held, choices_error=choices_error,
+                logging_off=LOGGING_OFF)
 
 
 async def claude_can_page(request: Request) -> Response:
@@ -1661,6 +1856,252 @@ async def claude_can_page(request: Request) -> Response:
     # The switch already at that setting: changed is False, marked as no change.
     mark = UNCHANGED if result.get("changed") is False else ("saved", "claude_can")
     return redirect(settings_landing("claude_can", mark))
+
+
+# ---------------------------------------------------------------- the policy pages, sign-in and the choices
+
+# Each retention number the policy pages give, read from the constant the code keeps it by (consent-and-policy.md,
+# K4 Policy pages). The templates type none of them.
+POLICY_NUMBERS = {"call_log_days": calllog.CALL_LOG_DAYS, "versions_kept": common.VERSIONS_KEPT,
+                  "version_days": calllog.VERSION_DAYS, "key_hours": calllog.KEY_HOURS,
+                  "feedback_days": calllog.FEEDBACK_DAYS, "session_days": SESSION_DAYS}
+
+
+def policy_view(name: str):
+    """One of the three policy pages (appendices A to C), word for word, for everyone, signed in or out, with no page
+    limit. Who runs Spotter from OPERATOR_NAME, OPERATOR_CITY and OPERATOR_STATE, the address from CONTACT_EMAIL, the
+    date from consent.POLICY_DATE in the pages' long date form. Until all four settings are set, the not-set-up page,
+    503 (decisions 20 and 34). A visitor with no session reads no database."""
+    async def view(request: Request) -> Response:
+        await current_user(request)
+        settings = get_settings()
+        if settings.policy_problem is not None:
+            return not_set_up(request, settings.policy_problem)
+        day = consent.POLICY_DATE
+        return page(request, name, operator={"name": settings.operator_name, "city": settings.operator_city,
+                                             "state": settings.operator_state},
+                    contact=settings.contact_email, policy_iso=day.isoformat(),
+                    policy_day=f"{formatting.day(day, day)} {day.year}", numbers=POLICY_NUMBERS)
+
+    view.__name__ = name.partition(".")[0] + "_page"
+    return view
+
+
+privacy_page, health_data_page, terms_page = (policy_view(name) for name in
+                                               ("privacy.html", "health_data.html", "terms.html"))
+
+# The choices page's three boxes (consent-and-policy.md, appendix D), in consent.BOXES' order. line: the box's words,
+# (words, address or None); under: the line drawn under it; link: (address, words) drawn last.
+CONSENT_BOXES = (
+    {"name": "terms", "line": (("I am 18 or over and I agree to the ", None), ("Terms", "/terms"), (".", None)),
+     "under": None, "link": None},
+    {"name": "health",
+     "line": (("I agree that Spotter keeps and uses the health data I log for these purposes. It keeps my fitness log, "
+               "shows it to me, works out my progress, stops double entries and fixes faults.", None),),
+     "under": "This covers weight, measurements, steps, sleep, water, heart rate, food, lifts, cardio, goals, targets, "
+              "routines and a program. It also covers the results Spotter works out from them, and health details in "
+              "my notes, imports and feedback. Spotter's hosting provider stores it for Spotter. I can take this back "
+              "on Settings, which erases my log.",
+     "link": ("/health-data", "Consumer health data privacy policy")},
+    {"name": "assistant",
+     "line": (("I agree that Spotter sends my entries, totals, goals, settings and the results it works out to the AI "
+               "assistant I connect, when it asks. I agree to this so the assistant can log, change and hide entries "
+               "for me and answer me.", None),),
+     "under": "When it asks who I am, it also gets my name, my email and my account's ids. Its maker handles what it "
+              "receives under my own terms and settings with it. Some makers use chats to improve their AI unless I "
+              "turn that off in their settings. I can take this back on Settings. The pages still show my log.",
+     "link": ("/health-data", "Consumer health data privacy policy")},
+)
+# D35: sent without box 1 (400); changed 2026-12-05.
+CONSENT_REFUSED = "Spotter needs the first box ticked for any account. Tick it to go on."
+# Above the boxes, always; under them, when a box is drawn already given (appendix D, changed 2026-12-05). Settings
+# has no take-back for box 1: the line under names the two it has.
+CONSENT_ABOVE = ("Only the first box is needed for an account. Without the second, logging is off. "
+                 "The third works only with the second.")
+CONSENT_KEPT = "A box you already agreed to stays agreed here. Settings takes back the second and third."
+KEEP_WORDS = f"Keep me signed in on this device for {SESSION_DAYS} days."  # appendix D, the sign-in box
+
+
+def held_identity(request: Request) -> tuple[str, str | None, str | None] | None:
+    """The new person's identity the callback held (decision 2): (subject, email, name), or None."""
+    subject = request.session.get(NEW_SUBJECT)
+    if not isinstance(subject, str) or not subject or not _fresh(request.session.get(SIGNED_IN_AT)):
+        return None
+    email, name = request.session.get(NEW_EMAIL), request.session.get(NEW_NAME)
+    return subject, email if isinstance(email, str) else None, name if isinstance(name, str) else None
+
+
+def fill_session(request: Request, user: User, provider_session: object) -> None:
+    """A fresh session for this account: exactly the user id, the provider's session id, the sign-in time and the
+    form token. Nothing carried over from before."""
+    request.session.clear()
+    request.session[USER] = user.id
+    if isinstance(provider_session, str) and provider_session:
+        request.session[PROVIDER_SESSION] = provider_session
+    request.session[SIGNED_IN_AT] = sign_in_time(user)
+    csrf.token(request)
+
+
+def consent_view(request: Request, ticked: set[str], given: dict, keep: bool, refused: str | None = None,
+                 status_code: int = 200) -> Response:
+    """The three boxes: each ticked when given or sent ticked, with the date of a yes given. To a person who already
+    has an account, under the form, Settings' Export my data form and Delete my account link: the Terms say one who
+    does not agree can download their data and delete their account (both open with no box given)."""
+    user = getattr(request.state, "user", None)
+    boxes = [{**box, "ticked": box["name"] in ticked or given.get(box["name"]) is not None,
+              "given": given.get(box["name"])} for box in CONSENT_BOXES]
+    return page(request, "consent.html", status_code=status_code, boxes=boxes, keep=keep, refused=refused,
+                zone=user.time_zone if user is not None else None, csrf_token=csrf.token(request),
+                has_account=user is not None, above=CONSENT_ABOVE,
+                kept=CONSENT_KEPT if any(box["given"] is not None for box in boxes) else None)
+
+
+# make_account's answer when the held sign-in may not reach the account its subject now has: the caller clears the
+# session and sends the person to sign in again.
+SIGN_IN_AGAIN = {"error": "sign_in_again"}
+
+
+def held_too_late(user: User, held_at: object) -> bool:
+    """True when a held sign-in may not reach this account: it is marked for delete, suspended, or was signed out (on
+    any device) at or after the time the sign-in was held. A row made just now passes."""
+    return (user.delete_started_at is not None or user.status == owner_service.SUSPENDED
+            or signed_out_since(user, held_at))
+
+
+def make_account(subject: str, email: str | None, name: str | None, boxes: list[str],
+                 held_at: object = None) -> User | dict:
+    """Box 1's post for a new person, in the worker thread: the cap again (decision 21), then the account and its
+    yeses in one transaction. Another request that made the same account a moment earlier wins: its row gets these
+    yeses. held_at: the held sign-in's time. An account the subject already has that is marked for delete, suspended,
+    or signed out since then gets no yes: SIGN_IN_AGAIN. The new row, or {error, message, fix}."""
+    try:
+        with db.session_scope() as s:
+            made = users.create_user(subject, email, name, s=s)
+            if isinstance(made, dict):
+                return made
+            if held_too_late(made, held_at):
+                return SIGN_IN_AGAIN  # nothing was written: the row was found, not made
+            result = consent.agree(made.id, boxes, s=s)
+            if failed(result):
+                raise RuntimeError(result.get("error"))  # rolls the account back with its yeses
+            return made
+    except IntegrityError:
+        found = users.find_user(subject)
+        if found is None:
+            raise
+        if held_too_late(found, held_at):
+            return SIGN_IN_AGAIN
+        result = consent.agree(found.id, boxes)
+        return found if not failed(result) else result
+
+
+def after_choices(user: User, given: dict) -> str:
+    """Where a person goes once their choices are saved: Today when logging is on, else Settings' choices card."""
+    if given["terms"] is not None and given["health"] is not None:
+        return links.page("today")
+    return settings_landing("choices", UNCHANGED)
+
+
+async def consent_page(request: Request) -> Response:
+    """GET: the three boxes, for a new person the callback held (unticked) or a signed-in account (a given box ticked,
+    with its date); anyone else goes to sign in. A HEAD writes nothing. POST: box 1 is required, given now or before
+    (400 with D35's words). For a new person: the cap again, then the account and the yeses in one transaction, then
+    the held identity dropped and the session filled, with Max-Age when Keep me signed in rode along (decision 26). For
+    an account: the boxes ticked now are given; nothing is taken back here. Then Today when logging is on, else
+    Settings. No form key: a new person has no account to key on yet, and a yes sent twice writes once."""
+    user = await current_user(request)
+    held = held_identity(request) if user is None else None
+    if user is None and held is None:
+        return redirect(links.page("sign_in"))
+    given = choices_of(request) if user is not None else {box: None for box in consent.BOXES}
+    keep = held is not None and request.query_params.get("keep") == "1"
+    if request.method != "POST":
+        return consent_view(request, set(), given, keep)
+    form = await request.form()
+    ticked = [box for box in consent.BOXES if form.get(box) == "yes"]
+    keep = held is not None and form.get("keep") == "1"
+    if "terms" not in ticked and given["terms"] is None:
+        return consent_view(request, set(ticked), given, keep, refused=CONSENT_REFUSED, status_code=400)
+    if held is not None:
+        subject, email, name = held
+        made = await _db(make_account, subject, email, name, ticked, request.session.get(SIGNED_IN_AT))
+        if isinstance(made, dict):
+            request.session.clear()  # the held identity goes either way
+            if made is SIGN_IN_AGAIN:
+                return redirect(links.page("sign_in"))
+            if made.get("error") == "signups_closed":
+                return message(request, "No new accounts today", made["message"], made["fix"], status_code=403)
+            return sign_in_failed(request)
+        fill_session(request, made, request.session.get(PROVIDER_SESSION))
+        if keep:
+            keep_signed_in(request)
+        return redirect(after_choices(made, await _db(consent.state, made.id)))
+    result = await _db(consent.agree, user.id, ticked)
+    if failed(result):
+        return redirect(links.page("sign_in"))  # the row went between the read and the write
+    return redirect(after_choices(user, await _db(consent.state, user.id)))
+
+
+def stop_health(user_id: int) -> dict:
+    """Stop keeping my health data, in the worker thread: box 2 taken back first, which turns logging off, then the
+    health log erased (account.purge), the account and its settings kept. Two transactions: the take-back is first so
+    that a fault between them leaves logging off. {purged, rows, cleared, changed} or {error, message, fix}."""
+    taken = consent.take_back(user_id, "health")
+    if failed(taken):
+        return taken
+    result = account_checks.purge(user_id)
+    return result if failed(result) else {**result, "changed": taken["changed"]}
+
+
+def holds_health_data(user_id: int) -> bool:
+    """True when health data purge erases is there: an entry of any kind, a version, a note, or a target. A form's
+    write key is no health data: a person holding only keys is told nothing is there."""
+    with db.new_session() as s:
+        if any(s.scalar(select(model.id).where(model.user_id == user_id).limit(1)) is not None
+               for model in (*account_checks.OWNED, *account_checks.ERASED) if model is not WriteKey):
+            return True
+        user = s.get(User, user_id)
+        return user is not None and any(getattr(user, field) is not None for field in account_checks.TARGETS)
+
+
+async def stop_assistant_page(request: Request) -> Response:
+    """POST from Settings: takes back box 3, sending to the assistant. It reads the choices first: with nothing to
+    take back it writes nothing and lands on Settings marked unchanged. Keyed, as every Settings card's form."""
+    user = await current_user(request)
+    if user is None:
+        return redirect(links.page("sign_in"))
+    if choices_of(request)["assistant"] is None:
+        return redirect(settings_landing("stop_assistant", UNCHANGED))
+    result = await write(user, "stop_assistant", consent.take_back, user.id, "assistant")
+    if failed(result):
+        return redirect(links.page("sign_in"))  # the row went between the read and the write
+    mark = UNCHANGED if not result.get("changed") else ("saved", "stop_assistant")
+    return redirect(settings_landing("stop_assistant", mark))
+
+
+async def stop_health_page(request: Request) -> Response:
+    """GET: the export offer and the erase form. POST (only a POST erases; HEAD is a GET): box 2 taken back and the
+    health log erased (stop_health). It reads first: with box 2 not given and nothing to erase, it writes nothing and
+    lands on Settings marked unchanged. Its key goes with the person's keys, as Delete my account's does."""
+    user = await current_user(request)
+    if user is None:
+        return redirect(links.page("sign_in"))
+    if request.method != "POST":
+        return page(request, "stop_health.html", settings_href=page_path("settings"))
+    if choices_of(request)["health"] is None and not await _db(holds_health_data, user.id):
+        return redirect(settings_landing("stop_health", UNCHANGED))
+    try:
+        result = await write(user, "stop_health", stop_health, user.id)
+    except (AlreadyDone, DatabaseUnavailable, *DATABASE_DOWN):
+        raise  # the already-done page, and the not-set-up page: Settings cannot draw without the database
+    except Exception:  # noqa: BLE001 - logged_write logged it and ended its call-log row; the person is told
+        # The take-back may have gone through while the erase did not: Settings as it is now, the line in its card.
+        request.state.choices = await _db(consent.state, user.id)
+        return await settings_view(request, user, choices_error=NOT_ERASED, status_code=500)
+    if failed(result):
+        return redirect(links.page("sign_in"))  # the row went between the read and the write
+    erased = result.get("changed") or any(result.get("rows", {}).values()) or result.get("cleared")
+    return redirect(settings_landing("stop_health", ("saved", "stop_health") if erased else UNCHANGED))
 
 
 # ---------------------------------------------------------------- Today and a day
@@ -3432,30 +3873,47 @@ def _delete_counts(user_id: int) -> list[tuple[str, int]]:
                 for model, label in DELETE_COUNTS]
 
 
+# Delete my account when a fault stops it, and every page of an account marked for delete (consent-and-policy.md,
+# appendix D): the fixed words.
+NOT_FINISHED_TITLE = "Not finished"
+NOT_FINISHED_YET = ("Not finished yet. Your account is closed to every use now, and Spotter finishes deleting it at its "
+                    "next try.")
+
+
+def not_finished_page(request: Request, status_code: int) -> Response:
+    """The fixed words of a delete that has not finished. The one link is Home: every signed-in page refuses the
+    account until the delete finishes. To a person still signed in, Sign out in the card (sign-out is behind no
+    gate)."""
+    return message(request, NOT_FINISHED_TITLE, NOT_FINISHED_YET, status_code=status_code, home_only=True,
+                   sign_out=True)
+
+
 async def delete_account_page(request: Request) -> Response:
-    """GET: what goes. POST (decision 11): the sign-in at the provider first, then every row here through
-    delete_account, then the session. A provider failure deletes nothing; a failure here leaves the
-    sign-in gone and the account still working, and a retry finishes it."""
+    """GET: what goes. POST (consent-and-policy.md, decision 18): the mark first (delete_started_at, committed), so
+    the account is refused everywhere from then on; then the sign-in at the provider; then every row here through
+    delete_account, in one transaction; then the session. A fault after the mark leaves it set and answers the fixed
+    words: the delete is finished at the next start, the daily clean-up or the person's next sign-in
+    (account.finish_deletes). A marked account never reaches this page: delete_gated answers first."""
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
     if request.method != "POST":  # HEAD too: only a POST deletes
         return page(request, "delete_account.html", counts=await _db(_delete_counts, user.id),
                     settings_href=page_path("settings"))
-    try:
-        await web_auth.delete_identity(user.subject)
-    except Exception:  # web_auth has logged the reason by type
-        return message(request, "Not deleted", "Spotter could not delete your sign-in, so nothing was deleted.",
-                       "Try again in a few minutes.", status_code=502)
-    try:
-        result = await write(user, "delete_account", services.delete_account, user.id)
-    except Exception as exc:  # the database or a bug: the sign-in is gone, the rows are not
-        log.warning("Web delete_account failed after the sign-in was deleted: %s", type(exc).__name__)
-        result = None
+    with account_checks.deleting(user.id):  # no retry runs this delete under the page's own steps
+        if failed(await _db(account_checks.mark_delete, user.id)):  # the row went between the read and the mark
+            return redirect(links.page("sign_in"))
+        try:
+            await web_auth.delete_identity(user.subject)
+        except Exception:  # web_auth has logged the reason by type
+            return not_finished_page(request, 502)
+        try:
+            result = await write(user, "delete_account", services.delete_account, user.id)
+        except Exception as exc:  # the database or a bug: the sign-in is gone, the rows are not
+            log.warning("Web delete_account failed after the sign-in was deleted: %s", type(exc).__name__)
+            result = None
     if result is None or failed(result):
-        return message(request, "Not finished", "Your sign-in is deleted, but your data here is not deleted yet.",
-                       "Try again now from Settings: you are still signed in here, and the delete finishes where it "
-                       "stopped. Do not sign out until this finishes.", status_code=500)
+        return not_finished_page(request, 500)
     request.session.clear()  # as sign-out does; there is no provider sign-out: the provider user is gone
     request.state.user = None
     return message(request, "Your account is deleted", "Everything you logged here is deleted, and so is your sign-in.",
@@ -3612,6 +4070,8 @@ PAGES = [
     ("/goals", goals_page, ["GET", "POST"]),
     ("/goals/{goal_id}/status", goal_status_page, ["POST"]),
     ("/settings/export", export_page, ["POST"]),
+    ("/settings/stop-assistant", stop_assistant_page, ["POST"]),  # consent-and-policy.md, the route table
+    ("/settings/stop-health", stop_health_page, ["GET", "POST"]),
     ("/settings/delete", delete_account_page, ["GET", "POST"]),
 ]
 
@@ -3625,38 +4085,95 @@ OWNER_PAGES = [
 OPEN_WHEN_SUSPENDED = (export_page, delete_account_page)
 
 
+def delete_gated(endpoint):
+    """The endpoint behind the mark (consent-and-policy.md, decision 18): a signed-in person whose row is marked for
+    delete gets the fixed words, 403, and the endpoint never runs, export and delete included. Before every other
+    gate. Anyone else goes straight through."""
+    async def run(request: Request) -> Response:
+        user = await current_user(request)
+        if user is not None and user.delete_started_at is not None:
+            return not_finished_page(request, 403)
+        return await endpoint(request)
+
+    run.__name__ = endpoint.__name__
+    return run
+
+
+# The person's choices (consent-and-policy.md, the route table's gates). With no box 1 at the current version, only
+# these rows of PAGES open (and /consent and sign out, outside PAGES); every other row sends to /consent.
+OPEN_WITHOUT_TERMS = (export_page, delete_account_page)
+# With box 1 and no box 2: Settings restricted (its GET only), export, delete and both take-backs.
+OPEN_WITHOUT_HEALTH = (settings_page, export_page, delete_account_page, stop_assistant_page, stop_health_page)
+
+
+def consent_gated(endpoint, terms_only: bool = False):
+    """The endpoint behind the person's choices, read on every request (current_user): no box 1, the rows of
+    OPEN_WITHOUT_TERMS only; box 1 and no box 2, the rows of OPEN_WITHOUT_HEALTH only, Settings by GET; every other
+    row goes to /consent with a 303. terms_only (the owner's pages): box 1 is enough. Anyone signed out goes straight
+    through, to the endpoint's own sign-in redirect."""
+    async def run(request: Request) -> Response:
+        user = await current_user(request)
+        if user is not None:
+            given = choices_of(request)
+            if given["terms"] is None:
+                if endpoint not in OPEN_WITHOUT_TERMS:
+                    return redirect(links.page("consent"))
+            elif given["health"] is None and not terms_only:
+                if endpoint not in OPEN_WITHOUT_HEALTH or (endpoint is settings_page
+                                                           and request.method not in csrf.SAFE_METHODS):
+                    return redirect(links.page("consent"))
+        return await endpoint(request)
+
+    run.__name__ = endpoint.__name__
+    return run
+
+
 def gated(endpoint):
-    """A row of PAGES behind the status gate, unless it is one of OPEN_WHEN_SUSPENDED."""
-    return endpoint if endpoint in OPEN_WHEN_SUSPENDED else status_gated(endpoint)
+    """A row of PAGES behind the mark, then the status gate unless it is one of OPEN_WHEN_SUSPENDED, then the person's
+    choices."""
+    chosen = consent_gated(endpoint)
+    return delete_gated(chosen if endpoint in OPEN_WHEN_SUSPENDED else status_gated(chosen))
 
 
 def routes(settings: Settings) -> list[BaseRoute]:
     """The web routes. Each carries its own middleware, so /mcp and /.well-known never see the cookie."""
     reason = problem(settings)
     stack = [Middleware(SecurityHeaders, headers=headers_for(settings)), Middleware(PageErrors)]
+    # The three policy pages, straight after /hi, in both arms, never behind the page limit (the route table).
+    policies = [("/privacy", privacy_page, ["GET"]), ("/health-data", health_data_page, ["GET"]),
+                ("/terms", terms_page, ["GET"])]
     if reason is None:
-        stack.append(Middleware(SessionMiddleware, secret_key=settings.session_key,
+        stack.append(Middleware(SessionCookie, secret_key=settings.session_key,
                                 session_cookie=SESSION_COOKIE, max_age=SESSION_SECONDS,
                                 same_site="lax", https_only=settings.site_origin.startswith("https://")))
         loads = PageLoads()  # this app's page-load count: one app a process, so one count
         exports = ExportGate()  # and its export count, the same way
         table = [("/", home, ["GET"]),
                  ("/hi", hi_there, ["GET"]),
+                 *policies,
                  ("/sign-in", sign_in, ["GET"]),
+                 ("/sign-in/go", sign_in_go, ["GET"]),
                  ("/auth/callback", callback, ["GET"]),
+                 # The choices: behind the page limit, the mark and the status, open whatever was chosen.
+                 ("/consent", page_limited(delete_gated(status_gated(consent_page)), loads), ["GET", "POST"]),
                  ("/sign-out", sign_out, ["POST"])]
-        # The signed-in pages, behind the page limit and the status gate; the export behind its own gate instead.
-        table += [(path, page_limited(export_gated(endpoint, exports) if endpoint is export_page else gated(endpoint),
-                                      loads), methods) for path, endpoint, methods in PAGES]
-        table += [(path, page_limited(endpoint, loads), methods) for path, endpoint, methods in OWNER_PAGES]
+        # The signed-in pages, behind the page limit, the mark and the status gate; the export behind the mark and its
+        # own gate instead. The owner's page behind the mark too.
+        table += [(path, page_limited(delete_gated(export_gated(endpoint, exports)) if endpoint is export_page
+                                      else gated(endpoint), loads), methods) for path, endpoint, methods in PAGES]
+        table += [(path, page_limited(delete_gated(consent_gated(endpoint, terms_only=True)), loads), methods)
+                  for path, endpoint, methods in OWNER_PAGES]
         table += [(path, to_card(kind), ["GET"]) for path, kind in CARD_ADDRESSES]
         table += [(path, page_limited(status_gated(placeholder), loads), ["GET"]) for path in PLACEHOLDERS.values()]
     else:
         off = _off(reason)
         table = [("/", home, ["GET"]),
                  ("/hi", hi_there, ["GET"]),
+                 *policies,
                  ("/sign-in", off, ["GET"]),
+                 ("/sign-in/go", off, ["GET"]),
                  ("/auth/callback", off, ["GET"]),
+                 ("/consent", off, ["GET", "POST"]),
                  ("/sign-out", off, ["POST"])]
         table += [(path, off, methods) for path, _, methods in PAGES]
         table += [(path, off, methods) for path, _, methods in OWNER_PAGES]

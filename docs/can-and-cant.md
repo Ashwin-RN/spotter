@@ -220,7 +220,7 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   entry again. A saved food that `save_food` changed is undone the same way, with kind
   `saved_food`. An undo that would move a weigh-in or a measurement onto a day that has another
   one is refused, as an edit is: nothing is replaced.
-- **Deletes.** Nothing is ever erased. A delete takes two calls. `delete_entry` with no `confirm`
+- **Deletes.** A delete hides the entry. A delete takes two calls. `delete_entry` with no `confirm`
   deletes nothing: it answers with `dry_run` true, the entry as it stands and a `confirm` code.
   Claude shows the person the entry and asks, and sends the same kind and id with that `confirm`
   only when they say yes. A `confirm` that does not match the entry as it stands deletes nothing and
@@ -436,10 +436,10 @@ Each answer holds with the same time zone set at both runs. The last row is the 
 - Exporting the data (a zip of CSV files) and deleting the account are the person's own clicks on
   Settings. No function does either. Claude never offers to do them, and says they are on Settings.
 - Deleting the account removes the sign-in and every row of the person's. It cannot be undone. The
-  call log keeps its counts, with no person on them.
-- A sign-in already given to Claude stays valid until it expires, an hour at most. A call in that
-  hour recreates an empty account for the deleted sign-in. It holds nothing, and no later sign-in
-  reaches it.
+  call log keeps its rows, with no person on them.
+- An old sign-in then finds no account, and no account is made from it.
+- An account is made only on Spotter's own page, with the person's yes. Until then, and after the person
+  stops sending to the assistant, every call answers with a link: give it to the person.
 
 ## What "today" means
 

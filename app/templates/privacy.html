@@ -1,125 +1,269 @@
 {% extends "base.html" %}
 {% block title %}Privacy · Spotter{% endblock %}
 {% block main %}
+{# The privacy page (contract consent-and-policy.md, appendix A), word for word. The fill-ins come from the view:
+   who runs Spotter from the OPERATOR_* settings, the address from CONTACT_EMAIL, the date from consent.POLICY_DATE,
+   and each retention number from the constant the code keeps it by (web.POLICY_NUMBERS). The view answers 503 before
+   drawing it while a fill-in is missing. #}
+{% macro mail() %}<a class="plain-link" href="mailto:{{ contact }}">{{ contact }}</a>{% endmacro %}
 <div class="page-head">
   <h1>Privacy</h1>
-  <p class="lede">What Spotter stores, where it is kept, who can see it, and how to export or delete it.</p>
+  <p class="lede">Last updated <time datetime="{{ policy_iso }}">{{ policy_day }}</time>.</p>
 </div>
 
 <section class="card" aria-labelledby="privacy-short">
   <h2 id="privacy-short">In short</h2>
-  <p>Spotter stores what you log so it can show it back to you and to your assistant.</p>
-  <p>It shows no ads and runs no analytics.</p>
-  <p>You can export everything you logged and delete your account, both on Settings.</p>
-  <p class="muted">This is one person's project. This page is not checked by a lawyer.</p>
+  <ul class="plain-list">
+    <li>Spotter keeps the fitness log you make. It shows it to you and to the AI assistant you connect.</li>
+    <li>Most of that log is health data. Spotter asks for your yes before it keeps any.</li>
+    <li>You can take that yes back on Settings at any time.</li>
+    <li>No ads. No analytics. Nothing is sold. Spotter trains no AI model on your data. Your assistant's maker handles what it receives under your settings with it.</li>
+    <li>You can download your log and delete your account, both on Settings.</li>
+  </ul>
 </section>
 
-<section class="card" aria-labelledby="privacy-stores">
-  <h2 id="privacy-stores">What Spotter stores</h2>
+<section class="card" aria-labelledby="privacy-who-runs">
+  <h2 id="privacy-who-runs">Who runs Spotter</h2>
+  <p>{{ operator.name }}, one person in {{ operator.city }}, {{ operator.state }}, India. Spotter is not a company.</p>
+  <p>This person decides how your data is used and answers for it.</p>
+  <p>Questions, requests, complaints and security reports go to {{ mail() }}. Spotter acts on a request within 30 days.</p>
+  <p>The same person is the grievance officer.</p>
+  <p>Spotter has no representative in the EU or the UK.</p>
+</section>
+
+<section class="card" aria-labelledby="privacy-keeps">
+  <h2 id="privacy-keeps">What Spotter keeps</h2>
   <ul class="plain-list">
-    <li><b>Your account.</b> Your name and email, from the sign-in provider, and the id it gives you. When the account was made and when you last used it.</li>
-    <li><b>Your settings.</b> Your time zone, your targets and the switch for what your assistant may do.</li>
-    <li><b>Lifts.</b> Each session with its sets and your notes.</li>
-    <li><b>Weigh-ins.</b> Your weight on each day you log it.</li>
-    <li><b>Measurements.</b> Waist, hips, chest, arm, thigh, steps, sleep, resting heart rate and water.</li>
-    <li><b>Food.</b> Food entries and saved foods.</li>
-    <li><b>Cardio.</b> Time, distance, speed, incline, calories and your notes, with heart rate when you give it.</li>
-    <li><b>Goals.</b> Each goal with its target and its date.</li>
+    <li>Your account. Your name and email if your sign-in gives them, the id your sign-in gives you, the name and web address of the sign-in service, and Spotter's own number for your account. When the account was made, last changed, and last used by a sign-in or your assistant. When you last signed out.</li>
+    <li>Your account's status: active or suspended. If the person who runs Spotter suspends it, their reason in their own words, and the date.</li>
+    <li>Your choices. The boxes you ticked, when, which version of this page you saw, and any yes you took back.</li>
+    <li>Your settings. Your time zone, your units, your daily targets for kcal, protein, carbs and fat, your weekly targets for sessions and cardio minutes, whether exercise calories are added back, and the switch for what your assistant may do.</li>
+    <li>Lifts. Each session with its sets (weight and reps, or a time, or a distance and time) and your notes.</li>
+    <li>Weigh-ins. Your weight on each day you log it.</li>
+    <li>Measurements. Waist, hips, chest, arm, thigh, steps, sleep, resting heart rate and water.</li>
+    <li>Food. What you ate, the meal, the portion in your own words, its kcal, protein, carbs and fat, whether a number is an estimate and where it came from. The foods and meals you save, with their servings.</li>
+    <li>Cardio. The activity, time, distance, speed, incline, calories and your notes, heart rate when you give it, and the body weight its calorie estimate used.</li>
+    <li>Goals. Each goal with its start, its target, its date, its state and your own words for it.</li>
+    <li>Routines and a program. Each workout you save by name, with its lifts, holds, carries and cardio. A program: which routine falls on which weekday, over how many weeks, from which date.</li>
+    <li>Each entry also notes when it was made and changed, whether it came from a page, your assistant or an import, and whether you have hidden it.</li>
+    <li>Spotter also keeps the edit history, the answers kept for a day, the log of calls and the feedback described below.</li>
   </ul>
-  <p class="muted">Each entry also notes when it was made and changed, and whether you or your assistant logged it.</p>
+</section>
+
+<section class="card" aria-labelledby="privacy-from">
+  <h2 id="privacy-from">Where it comes from</h2>
+  <ul class="plain-list">
+    <li>You: what you type on a page, and what you tell your assistant to log.</li>
+    <li>Your assistant: it sends Spotter what you asked it to log. That can include a number it estimated, marked as an estimate, and rows it read out of another app's export or your phone's health data. The export file itself never reaches Spotter. Anything your assistant writes into a request does.</li>
+    <li>Your sign-in: Google gives your name, email and an id, through WorkOS, which runs the sign-in. If your account has no name or email yet, Spotter asks WorkOS for them.</li>
+    <li>Your browser: its time zone, once, if yours is not set.</li>
+    <li>USDA FoodData Central: the kcal, protein, carbs and fat of a food you look up.</li>
+    <li>Worked out by Spotter: trends, bests, estimated maxes, goal pace, cardio calories, meal totals, how each lift has moved, and your weeks in a row with a workout. Most of these are worked out each time they are shown. Some are kept with the entry they belong to, such as a cardio calorie estimate, a goal's start and a food's figures. The answer kept for a day can hold any of them.</li>
+  </ul>
 </section>
 
 <section class="card" aria-labelledby="privacy-health">
-  <h2 id="privacy-health">Some of it is health data</h2>
-  <p>Weight, body measurements, resting heart rate, sleep, heart rate in cardio and food are about your health.</p>
-  <p>Spotter stores them to show them back to you. It works out your weight and calorie trends and your goal pace from them.</p>
+  <h2 id="privacy-health">Most of it is health data</h2>
+  <p>Weight, body measurements, steps, sleep, water, heart rate, food, lifts, cardio, and the goals, targets, routines and notes that go with them are about your health. So are the results Spotter works out from them.</p>
+  <p>Spotter keeps them only because you said yes at sign-up.</p>
+  <p>You can say no and still sign in, download what is there and delete your account. Logging stays off.</p>
+  <p>Spotter has a separate page for this: <a class="plain-link" href="/health-data">Consumer health data privacy policy</a>.</p>
+  <p>If you live in Nevada, the section "If you live in Nevada" at the end of this page is Spotter's consumer health data privacy policy for you.</p>
+</section>
+
+<section class="card" aria-labelledby="privacy-why">
+  <h2 id="privacy-why">Why Spotter uses it, and on what ground</h2>
+  <ul class="plain-list">
+    <li>To keep your log, show it back to you and to your assistant, and work out your trends, bests, goal pace and cardio calories. The ground: your consent.</li>
+    <li>To sign you in and keep your account yours. The ground: providing the service you asked for.</li>
+    <li>To stop the same entry being saved twice and to find and fix faults, where that uses your health data: the answers kept for a day, the kinds of entry in the log of calls, and the feedback you send. The ground: your consent, the same yes as for your log. To hold the service steady under load and keep it safe: the rest of the log of calls. The ground: Spotter's interest in a service that is safe and works.</li>
+    <li>To run the service: the person who runs Spotter sees each account's sign-in details, how many entries, calls and feedback notes it has, and its status, and can suspend an account that breaks the Terms. The ground: the same interest.</li>
+    <li>To meet a legal duty, where one applies.</li>
+  </ul>
+  <p>Spotter works out estimates and trends by machine. It makes no decision by machine alone that has a legal effect on you or one as serious.</p>
+  <p>Your data is never used for advertising, never sold, never given to data brokers and never used to judge credit or lending. Spotter does not collect, use or sell it to train AI models.</p>
+  <p>You do not have to give Spotter any data. Without a sign-in there is no account, and without health data there is no log.</p>
+</section>
+
+<section class="card" aria-labelledby="privacy-google">
+  <h2 id="privacy-google">Signing in with Google</h2>
+  <p>You sign in with Google through WorkOS. Spotter receives your name, your email address and a sign-in id. WorkOS also holds a link to your Google profile picture.</p>
+  <p>Spotter uses them to sign you in, to keep your log under your account, to show you whose account you are in, and to answer you when you write.</p>
+  <p>They go to WorkOS, which runs the sign-in, to Railway, which holds the database, and to your own assistant when it asks whose account it is using. The person who runs Spotter sees them on a page in their own browser. When you write to Spotter, the reply goes to your email address from a Gmail mailbox.</p>
+  <p>They are kept until you delete your account, and deleted then.</p>
+  <p>Spotter uses what Google gives only for features you see and to protect and run your account. It never uses it for advertising, never sells it or gives it to data brokers or information resellers, never uses it to judge credit or lending, and trains no AI model on it.</p>
+</section>
+
+<section class="card" aria-labelledby="privacy-gets">
+  <h2 id="privacy-gets">Who gets your data</h2>
+  <ul class="plain-list">
+    <li>Railway. It runs the server and holds the database, in US West (California, USA). It works for Spotter. Its privacy policy is at railway.com/legal/privacy.</li>
+    <li>WorkOS. It runs your sign-in, in the United States, under its published terms. It holds your name, your email, a link to your profile picture, when you last signed in, and for each sign-in your IP address and your browser's name. Its privacy policy is at workos.com/legal/privacy, and its own helpers are listed at trust.workos.com/subprocessors.</li>
+    <li>The AI assistant you connect. It gets what each function returns: the entries, totals, goals and summaries you ask about, and your settings. When it asks who you are, it also gets your name, your email, Spotter's number for your account and your sign-in id. It gets these only once you have agreed to it at sign-up. Its maker (such as Anthropic, OpenAI or Google) is a separate party. It keeps and uses what it receives under your terms and settings with it, not Spotter's. Spotter has no way to open your conversation, your assistant's memory or your files.</li>
+    <li>USDA FoodData Central. A food lookup sends it the words of the search, or the number of a food. Spotter adds nothing about you. Keep names and personal details out of search words.</li>
+    <li>The person who runs Spotter. They can reach the database to keep it running. On a page in their own browser they see each account's email, name, time zone, the day it joined, when it was last seen, how many entries, calls and feedback notes it has, and its status. They can suspend an account, with a reason. They read the log of calls and the feedback you send on a page in their own browser, not through an AI assistant. Leave out of feedback anything about your health that you would not want read.</li>
+    <li>The law. Spotter hands data over where a law or a court order requires it.</li>
+    <li>Email. Mail you send to {{ mail() }} is forwarded by Cloudflare and kept in a Gmail mailbox, run by Google. Replies come from that mailbox until Spotter's own address can send. Leave out of an email anything about your health that you would not want kept there.</li>
+    <li>No one else. There are no affiliates.</li>
+  </ul>
 </section>
 
 <section class="card" aria-labelledby="privacy-calls">
-  <h2 id="privacy-calls">A log of calls</h2>
-  <p>Spotter keeps a row for each call your assistant makes, and for each change you make on a page.</p>
-  <p>A row holds which function ran, when, how long it took, whether it worked, the size of the answer and whose account it was.</p>
-  <p>When a call fails, the row also holds the kind of error.</p>
-  <p>It never holds what you said and never what came back.</p>
+  <h2 id="privacy-calls">The log of calls</h2>
+  <p>Spotter keeps a row for most calls your assistant makes and most changes you make on a page.</p>
+  <p>A row holds which function ran, when, how long it took, whether it worked and how it ended, the size of the answer, your account number, whether it came from a page or your assistant, the names of the fields sent and how many, the kind of entry or topic as a fixed word (such as food or sleep), and a request number.</p>
+  <p>When a call fails, the row also holds the kind of error and, on some failures, where in Spotter's code it stopped.</p>
+  <p>A row can also record that an automatic check ran, with none of your numbers.</p>
+  <p>New rows hold no figure you logged and no answer Spotter gave.</p>
+  <p>A call refused because there is no account, or no yes, leaves at most one row with no account on it: the function, the time and the refusal.</p>
+  <p>Rows are removed at the first clean-up after they are {{ numbers.call_log_days|show("count") }} days old.</p>
 </section>
 
-<section class="card" aria-labelledby="privacy-twice">
-  <h2 id="privacy-twice">A change sent twice</h2>
-  <p>Spotter keeps its answer to each change for a day, so that a change sent twice is saved once.</p>
-  <p>After a day the answer is not used, and it is deleted at the next clean-up.</p>
-</section>
-
-<section class="card" aria-labelledby="privacy-edits">
-  <h2 id="privacy-edits">What an edit replaces</h2>
-  <p>When an entry or a saved food is edited, Spotter keeps the values it held before, so the edit can be undone.</p>
-  <p>It keeps the newest 10 for each entry, for 90 days.</p>
-  <p>They are in your export, and deleting your account deletes them.</p>
-</section>
-
-<section class="card" aria-labelledby="privacy-feedback">
-  <h2 id="privacy-feedback">Feedback you send</h2>
-  <p>When you ask your assistant to send feedback, Spotter keeps the note. It holds your words, what you were doing, what you expected and what happened, a topic, and when it was sent.</p>
-  <p>The person who runs Spotter reads each note. With it they see which functions your account used around that time, never what was logged.</p>
-  <p>The person who runs Spotter deletes a note once it is dealt with. A note still there after one year is deleted then. Until then it is in your export, and deleting your account deletes it.</p>
-</section>
-
-<section class="card" aria-labelledby="privacy-where">
-  <h2 id="privacy-where">Where it is kept</h2>
-  <p>Spotter runs on Railway, which holds the server and its database.</p>
-  <p>WorkOS runs your sign-in. It holds your sign-in, with your name and email.</p>
-</section>
-
-<section class="card" aria-labelledby="privacy-who">
-  <h2 id="privacy-who">Who can see it</h2>
-  <ul class="plain-list">
-    <li><b>You.</b></li>
-    <li><b>Your assistant, when you connect it.</b> It gets what each function returns. It can read and log. Whether it can delete is your choice on Settings. It can also send feedback when you ask.</li>
-    <li><b>The person who runs Spotter.</b> They can reach the database to keep it running. They read the feedback you send.</li>
-  </ul>
+<section class="card" aria-labelledby="privacy-host">
+  <h2 id="privacy-host">The host's own logs</h2>
+  <p>Railway, which runs Spotter's server, keeps a technical log of each request: an IP address, your browser's name, the address of the page or call, the time and the result. A page address can hold a date, the number of an entry or the name of a lift. Railway keeps these for 7 days.</p>
+  <p>When something fails, Spotter's error log records the kind of fault and where in the code it happened, not the error's text.</p>
+  <p>Spotter's own database holds no IP address and no browser name.</p>
 </section>
 
 <section class="card" aria-labelledby="privacy-food">
   <h2 id="privacy-food">Food lookups</h2>
-  <p>When USDA lookup is switched on, Spotter can look up a food at USDA FoodData Central.</p>
-  <p>Spotter's server sends the words of the search, or the number of a food you chose, with nothing about you.</p>
-  <p>Spotter keeps each search and what it found in a shared store with no account on it. A search it already holds is answered from there.</p>
+  <p>Spotter keeps the words of the food searches it sends to USDA, and what came back, in a shared store with no account on it, so the same search is answered faster next time.</p>
+  <p>The search words are kept with no end date.</p>
 </section>
 
-<section class="card" aria-labelledby="privacy-export">
-  <h2 id="privacy-export">Export</h2>
-  <p>On Settings, Export my data gives you a zip of CSV files.</p>
-  <p>It holds your account details and everything you logged, deleted entries included. The log of calls is not in it, and the answers kept for a day are not in it.</p>
+<section class="card" aria-labelledby="privacy-how-long">
+  <h2 id="privacy-how-long">How long Spotter keeps it</h2>
+  <ul class="plain-list">
+    <li>Your account and everything you log: until you delete it or your account.</li>
+    <li>An entry you delete: hidden, and kept until you delete your account, so that Undo can bring it back. A new weigh-in, or a new measurement of the same kind, on the same day hides the earlier one in the same way.</li>
+    <li>What an edit replaced: the newest {{ numbers.versions_kept|show("count") }} for each entry, each removed at the first clean-up after {{ numbers.version_days|show("count") }} days.</li>
+    <li>Spotter's answer to a change, kept so a change sent twice is saved once: removed at the first clean-up after {{ numbers.key_hours|show("count") }} hours. It can hold what you logged.</li>
+    <li>Feedback you send: until it is dealt with, and at most until the first clean-up after {{ numbers.feedback_days|show("count") }} days.</li>
+    <li>The log of calls: removed at the first clean-up after {{ numbers.call_log_days|show("count") }} days.</li>
+    <li>The record of your choices: as long as your account.</li>
+    <li>Your account's status, and a suspension's reason and date: as long as your account.</li>
+    <li>The record that the person who runs Spotter acted on an account (the account number, the action and the date): kept with no end date. Its reason is cleared when the account is deleted.</li>
+    <li>Food search words: with no end date.</li>
+    <li>The host's logs: 7 days.</li>
+    <li>WorkOS's sign-in records: under WorkOS's own terms.</li>
+    <li>Mail you send to {{ mail() }}: kept in the mailbox until you ask for it to be erased.</li>
+    <li>Backups: Spotter keeps none today.</li>
+  </ul>
+  <p>Clean-up runs only while Spotter is in use. If no one uses Spotter for a while, a row stays past its limit until the next clean-up.</p>
+</section>
+
+<section class="card" aria-labelledby="privacy-choices">
+  <h2 id="privacy-choices">Your choices</h2>
+  <ul class="plain-list">
+    <li>See it. Your entries are on your pages, and your assistant can read them back.</li>
+    <li>Take it. On Settings, Export my data gives you a zip of CSV files: your settings, your email and name, everything you logged, hidden entries included, your edit history and your feedback. Not in the zip: your sign-in id and the sign-in service's name and web address, when your account was last changed and last seen, your account's status and a suspension's reason, the record of any action on your account by the person who runs Spotter, your rows in the log of calls and the answers kept for a day. Nor are the record of your choices and when you last signed out. Write to {{ mail() }} for a copy of any of those still kept.</li>
+    <li>Correct it. Edit an entry on its page or through your assistant. Your name and email follow your Google account. Write to {{ mail() }} for anything you cannot change yourself.</li>
+    <li>Hide an entry. Delete hides it, and Undo can bring it back.</li>
+    <li>Erase it for good. Write to {{ mail() }} to have an entry, a hidden entry or a feedback note erased. It is done within 30 days.</li>
+    <li>Limit your assistant. On Settings you choose whether it may delete.</li>
+    <li>Stop sending to your assistant. On Settings. Your log stays. The pages still show it and still take weigh-ins, measurements, food and cardio. Lifts are logged only through an assistant.</li>
+    <li>Stop keeping your health data. On Settings. You are offered the export, then your health log is erased: your entries, hidden entries included, goals, targets, saved foods, routines, your program, edit history, the answers kept for a day and feedback. Your sign-in and the record of your choices stay, so you can come back. Your rows in the log of calls lose your account number.</li>
+    <li>Limit or object. Write to {{ mail() }} to have a use of your data paused, or to object to a use that rests on Spotter's own interest.</li>
+    <li>Delete your account. Delete my account, on Settings.</li>
+    <li>Appeal. If Spotter refuses a request, reply with the word "appeal". It is looked at afresh and you get the reasons in writing within 45 days. If the appeal is refused, the reply says how to reach the attorney general of your state.</li>
+    <li>Complain. You can write to {{ mail() }}. You can also go straight to the data protection authority where you live or work. In the UK that is the ICO.</li>
+  </ul>
+  <p>To keep your data safe, Spotter answers a request about an account only at that account's own email address.</p>
+  <p>Taking a yes back does not undo what was done before it.</p>
+  <p>Using a choice costs nothing, and Spotter never treats you worse for using one.</p>
 </section>
 
 <section class="card" aria-labelledby="privacy-delete">
-  <h2 id="privacy-delete">Delete</h2>
-  <p>Deleting one entry hides it. It stays stored, and Undo brings it back.</p>
-  <p>Delete my account, on Settings, removes your account, every entry, the answers kept for a day and your sign-in. It cannot be undone.</p>
-  <p>The log of calls keeps its rows, with no account on them.</p>
+  <h2 id="privacy-delete">Deleting your account</h2>
+  <p>Delete my account removes your sign-in, your account, everything you logged, hidden entries included, your saved foods, routines, program, goals, edit history, feedback and the answers kept for a day. The record of your choices goes with it. It cannot be undone.</p>
+  <p>If a fault stops it part way, Spotter finishes it at its next try. Until then your account is refused everywhere.</p>
+  <p>An old assistant sign-in then finds no account, and no new account is made from it.</p>
+  <p>What stays:</p>
+  <ul class="plain-list">
+    <li>Your rows in the log of calls, with no account on them, until the first clean-up after {{ numbers.call_log_days|show("count") }} days. They hold fixed words such as the kind of entry, never a figure you logged.</li>
+    <li>If the person who runs Spotter ever acted on your account: the record of it, with the account number, the action and the date. The reason is cleared.</li>
+    <li>Food search words, which never had an account on them.</li>
+    <li>The host's logs, for 7 days.</li>
+    <li>Mail you sent to {{ mail() }}, until you ask for it to be erased.</li>
+  </ul>
+  <p>Deleting your account removes everything named at the top of this section from Spotter's live systems.</p>
+  <p>What your assistant's maker already holds is theirs: its own settings let you manage or delete it. Spotter cannot reach those copies.</p>
 </section>
 
 <section class="card" aria-labelledby="privacy-cookies">
   <h2 id="privacy-cookies">Cookies</h2>
-  <p>One cookie keeps you signed in, for at most 14 days.</p>
+  <p>One cookie keeps you signed in. It holds Spotter's number for your account, a check for forms, your sign-in session and when you signed in. On your first sign-in, until you finish the choices page or close your browser, it also holds your sign-in id, name and email.</p>
+  <p>It is set when you press Sign in and ends when you close your browser. If you tick "Keep me signed in on this device for {{ numbers.session_days|show("count") }} days", it lasts {{ numbers.session_days|show("count") }} days.</p>
+  <p>Signing out ends your signed-in pages on every device, not only the one you use. It does not stop your assistant. To stop that, use Stop sending to my assistant on Settings, or remove Spotter in the assistant.</p>
   <p>Until your time zone is set, your browser's own time zone is sent once and saved. One flag in your browser, kept until you close the tab, stops that check repeating.</p>
-  <p>Spotter sets nothing else in your browser.</p>
+  <p>Spotter sets nothing else in your browser. The sign-in page belongs to WorkOS and sets its own.</p>
+  <p>There are no advertising or analytics cookies.</p>
 </section>
 
-<section class="card" aria-labelledby="privacy-contact">
-  <h2 id="privacy-contact">Contact</h2>
-  {% if contact_email %}
-  <p>Questions about your data go to <a class="plain-link" href="mailto:{{ contact_email }}">{{ contact_email }}</a>.</p>
-  <p>Problems with the app can also go on {% if repository %}<a class="plain-link" href="{{ repository }}/issues">the project's issues page</a>{% else %}the project's issues page{% endif %}.</p>
-  {% elif repository %}
-  <p>Questions and problems go on the project's issues page.</p>
-  <p><a class="plain-link" href="{{ repository }}/issues">Open the issues page</a></p>
-  {% else %}
-  <p>Questions and problems go on the issues page of Spotter's project on GitHub.</p>
-  {% endif %}
+<section class="card" aria-labelledby="privacy-dnt">
+  <h2 id="privacy-dnt">Do Not Track</h2>
+  <p>Spotter does not track you across other sites, and no one else collects data about you through Spotter's pages. Do Not Track and Global Privacy Control signals change nothing here: there is nothing to turn off.</p>
 </section>
 
-<section class="card" aria-labelledby="privacy-version">
-  <h2 id="privacy-version">This page</h2>
-  <p>This version is dated <time datetime="2026-11-14">Sat 14 Nov 2026</time>.</p>
+<section class="card" aria-labelledby="privacy-where">
+  <h2 id="privacy-where">Where it is kept</h2>
+  <p>Railway keeps the database in US West (California, USA). WorkOS runs sign-in in the United States. The person who runs Spotter works from India. If you connect an assistant, its maker receives data where it operates.</p>
+  <p>If you live elsewhere, your data leaves your country. The United States and India may protect it less than your own country does.</p>
+  <p>India has no adequacy decision from the EU or the UK.</p>
+</section>
+
+<section class="card" aria-labelledby="privacy-safe">
+  <h2 id="privacy-safe">How it is kept safe</h2>
+  <ul class="plain-list">
+    <li>Every page and every call uses HTTPS.</li>
+    <li>The database is encrypted where it is stored.</li>
+    <li>Each account can read only its own entries. Only the tools of the person who runs Spotter, set out above, see across accounts.</li>
+    <li>Only the person who runs Spotter holds the sign-ins to the database and to the accounts that run it, each behind a second sign-in step. Railway's own staff run the machines it sits on.</li>
+    <li>Spotter keeps no backups today. A fault could lose your data: export what you want to keep.</li>
+    <li>No system is perfectly safe, and Spotter does not promise that it is.</li>
+  </ul>
+</section>
+
+<section class="card" aria-labelledby="privacy-wrong">
+  <h2 id="privacy-wrong">If something goes wrong</h2>
+  <p>If your data is exposed to someone who should not have it, and the law requires notice or you are at real risk, Spotter tells you by email, where it holds your email, and by a notice on the site where one is needed. It tells the authorities the law names, within the time the law sets.</p>
+</section>
+
+<section class="card" aria-labelledby="privacy-age">
+  <h2 id="privacy-age">Age</h2>
+  <p>Spotter is for people aged 18 or over. If an account belongs to someone younger, Spotter closes it and deletes its data.</p>
+</section>
+
+<section class="card" aria-labelledby="privacy-medical">
+  <h2 id="privacy-medical">Not medical advice</h2>
+  <p>Spotter is for fitness tracking. Its numbers are not medical advice. The person who runs it is not a health care provider. Spotter is not covered by HIPAA and is not for medical records. Keep medical records out of your log and notes.</p>
+</section>
+
+<section class="card" aria-labelledby="privacy-changes">
+  <h2 id="privacy-changes">Changes</h2>
+  <p>The date at the top changes with every edit.</p>
+  <p>Before a change to what Spotter keeps, why, or who gets it, you are told by a notice on the site, and by email where practical. Where the change needs your yes, you are asked again first, and you can say no.</p>
+  <p>If Spotter moves to a company run by the same person, your data moves with it under this page, and you are told first.</p>
+</section>
+
+<section class="card" aria-labelledby="nevada">
+  <h2 id="nevada">If you live in Nevada</h2>
+  <p>This section is Spotter's consumer health data privacy policy under Nevada law. It is in effect from <time datetime="{{ policy_iso }}">{{ policy_day }}</time>.</p>
+  <p><b>The health data Spotter collects.</b> Body weight. Body measurements: waist, hips, chest, arm and thigh. Steps, sleep and water. Resting heart rate, and heart rate in cardio. Food with its kcal, protein, carbs and fat. Lifts and cardio. Goals, targets, routines and a program for any of these. Health details you put in notes and feedback. The results Spotter works out from them: trends, bests, estimated maxes, goal pace, cardio calories, meal totals, how each lift has moved and your weeks in a row with a workout.</p>
+  <p><b>Why, and how it is used.</b> To keep your log, to show it back to you and to the AI assistant you connect, to work out those results, to stop an entry being saved twice, and to find and fix faults. It is shared with your assistant so that the assistant can log for you and answer you about your own log.</p>
+  <p><b>Where it comes from.</b> You: what you type on a page and what you tell your assistant to log. Your assistant: what it sends for you, an import from another app or your phone included. Spotter: the results it works out. USDA FoodData Central: the kcal, protein, carbs and fat of a food you look up.</p>
+  <p><b>How it is processed.</b> Spotter stores your entries in its database, held by Railway in the United States. Most of the results named above are worked out each time they are shown. Some, such as cardio calories, are kept with the entry. Spotter shows them on your pages. It sends your assistant what the assistant asks for, once you have agreed to that.</p>
+  <p><b>What is shared, and with whom.</b></p>
+  <ul class="plain-list">
+    <li>The entries, totals, goals, settings and results your assistant asks for: to the maker of the AI assistant you connect, such as Anthropic, OpenAI or Google, once you have agreed to it.</li>
+    <li>Railway stores it for Spotter, as its hosting provider.</li>
+    <li>There are no affiliates. Nothing is sold.</li>
+  </ul>
+  <p><b>Others collecting data through Spotter.</b> No third party collects data about what you do over time and across other websites through Spotter. Spotter's pages load nothing from anyone else.</p>
+  <p><b>Your rights, and how to use them.</b> You may ask whether Spotter collects, shares or sells your health data, get the list of who received it, have Spotter stop collecting or sharing it, and have it deleted. On Settings: Stop sending to my assistant, Stop keeping my health data, and Delete my account. By email: {{ mail() }}. Spotter acts on a request within 30 days.</p>
+  <p><b>To review or change your data.</b> See every entry on your pages, and edit an entry on its page or through your assistant. For anything else, write to {{ mail() }}.</p>
+  <p><b>Appeal.</b> If a request is refused, reply with the word "appeal". You get a written answer within 45 days. If the appeal is refused, you may complain to the Nevada Attorney General at ag.nv.gov.</p>
+  <p><b>Changes.</b> Spotter reviews this section whenever what it collects or shares changes. Before a change that matters, you are told by a notice on the site, and by email where practical.</p>
 </section>
 {% endblock %}

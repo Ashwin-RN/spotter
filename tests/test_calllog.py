@@ -13,7 +13,7 @@ from sqlalchemy.exc import OperationalError
 
 from app import calllog, db, log_shape, services
 from app.mcp_schemas import LOG_ARGUMENTS
-from app.models import CallLog
+from app.models import CallLog, User
 
 from .conftest import HEADERS, rpc, sign
 from .test_mcp import CALLABLE, REQUIRED, call, compact, one_user, registered_tools, tool_list
@@ -96,12 +96,15 @@ def test_a_long_error_code_is_cut_to_the_column(http, monkeypatch):
     assert rows()[0].error_code == code[:32]
 
 
-def test_an_identity_error_writes_a_row_with_no_user(make_client):
-    client = make_client(signups_per_day=0)
-    result = call(client, sign(), "whoami")
-    assert result["structuredContent"]["error"] == "signups_closed"
+def test_a_refused_call_writes_one_bare_row_with_no_user(make_client):
+    client = make_client()
+    with db.session_scope() as s:
+        assert s.scalars(select(User)).all() == []  # it starts with no user row
+    result = call(client, sign(seed=False), "whoami")
+    assert result["structuredContent"]["error"] == "consent_required"
     [row] = rows()
-    assert (row.function, row.ok, row.error_code, row.user_id) == ("whoami", False, "signups_closed", None)
+    assert (row.function, row.ok, row.error_code, row.user_id) == ("whoami", False, "consent_required", None)
+    assert (row.tried, row.caller, row.request_id) == (None, None, None)
 
 
 def test_every_function_writes_its_own_row(http):

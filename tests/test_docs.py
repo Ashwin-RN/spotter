@@ -25,7 +25,7 @@ NUMBER = r"(\d[\d,]*|" + "|".join(sorted(WORDS, key=len, reverse=True)) + r")"
 # A page name for each links._PATHS name, where the name alone does not give it.
 PAGE_NAMES = {"today": "Today", "progress": "Progress", "goals": "Goals", "foods": "Foods",
               "settings": "Settings"}
-NOT_PAGES = ("home", "hi_there", "sign_in")  # open pages, like the landing: none is an account's page
+NOT_PAGES = ("home", "hi_there", "sign_in", "consent")  # open pages, like the landing: none is an account's page
 
 
 def number(text: str) -> int:
@@ -137,14 +137,13 @@ def test_top_level_pages_come_from_links():
     assert "Home" not in pages and "Sign in" not in pages and "Day" not in pages
 
 
-def test_privacy_is_required_once_it_is_a_link():
-    """When privacy becomes a links._PATHS name the mapping gives it Privacy, and the page-list test then asks
-    the README for it."""
-    from app import links
-    with_privacy = {**links._PATHS, "privacy": "/privacy"}
-    assert "Privacy" in top_level_pages(with_privacy)
-    assert missing_pages("Today, Progress, Goals, Foods, Routines, Settings", top_level_pages(with_privacy)) == [
-        "Privacy"]  # routines.md: Routines is a links name
+def test_the_policy_pages_are_required_now_they_are_links():
+    """privacy, health_data and terms are links._PATHS names (consent-and-policy.md, K4): the mapping gives them
+    Privacy, Health data and Terms, and the page-list test asks the README for each."""
+    pages = top_level_pages()
+    assert {"Privacy", "Health data", "Terms"} <= set(pages)
+    assert missing_pages("Today, Progress, Goals, Foods, Routines, Settings", pages) == [
+        "Privacy", "Health data", "Terms"]  # routines.md: Routines is a links name
 
 
 def test_an_extra_name_in_the_list_is_not_a_fault():

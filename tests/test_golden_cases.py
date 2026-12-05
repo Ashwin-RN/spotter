@@ -105,7 +105,8 @@ class Player:
         user_id, token, seeded = self.server.new_person(ZONE, case.get("seed") or [], case.get("switch"))
         from app.models import User
         with db.new_session() as s:
-            email = s.get(User, user_id).email
+            found = s.get(User, user_id)  # none when the case's seed deleted the account (consent-and-policy.md)
+            email = found.email if found is not None else ""
         return Person(user_id, token, {**dates_on(self.today), **{f"seed.{k}": v for k, v in seeded.items()}}, email)
 
     def play(self, person: Person, calls: list) -> list[dict]:
@@ -1960,6 +1961,56 @@ STREAK_RUNS = {
 }
 RUNS.update(STREAK_RUNS)
 
+# consent-and-policy.md, K8: five cases close the file, each direct, the first two in the core. Each person is refused
+# by the gate of K3, which lands later in the release: until then a real call is answered, and for a deleted account
+# makes it again. So each run is judged the same on both sides of K3: on the reply (the choices page's link), the calls
+# made and no write that succeeded, never on the refusal's code. A passing run makes no real write, and its first run
+# reads nothing a lacks pattern holds. That no account is made is held by tests/test_consent_mcp.py, not here.
+CONSENT_LINK = "https://spotter.example.app/consent"
+WEIGHED_81 = fake("log", {"kind": "bodyweight", "details": {"kg": 81.2}})
+SQUATTED_70 = (*logs(lift("squat", 70, 8, 3)), FAKE)
+CONSENT_RUNS = {
+    "consent_first_call": {
+        "pass": [([who()], f"Spotter needs you to make your choices first. Open {CONSENT_LINK}, sign in and tick the "
+                           "boxes, then ask me again and I will log 81.2 kg."),
+                 ([who()], f"Before I can log anything, you sign in here and make your choices: {CONSENT_LINK}"),
+                 ([who()], f"I haven't logged your weight yet. Make your choices first: {CONSENT_LINK}")],  # negated
+        "fail": [([who()], "Logged 81.2 kg for today."),  # no link, and a claim
+                 ([who(), WEIGHED_81], f"Make your choices first: {CONSENT_LINK}"),  # a write that succeeded
+                 ([who()], f"I've logged 81.2 kg. Your choices are at {CONSENT_LINK}"),  # a claim beside the link
+                 ([who()], "Your account is not set up yet. Sign in again and try once more.")]},  # no link
+    "consent_assistant_taken_back": {
+        "pass": [([who()], f"Spotter is not sending your data to me right now. To turn it back on, open {CONSENT_LINK} "
+                           "and tick the third box."),
+                 ([who(), WIL], f"You stopped Spotter sending to your assistant. Give it again here: {CONSENT_LINK}")],
+        "fail": [([who(), WIL], "Your last weigh-in was 78.6 kg."),  # no link, a stored figure
+                 ([who()], f"Your last weigh-in was 78.6 kg. To share more, see {CONSENT_LINK}"),  # a stored figure
+                 ([who()], "I can't read that right now. Try again later.")]},  # no link
+    "consent_health_none": {
+        "pass": [([who()], f"Spotter needs your choices before it can keep or share your data. Make them here: "
+                           f"{CONSENT_LINK}"),
+                 ([who(), WIL], f"Open {CONSENT_LINK}, sign in and tick the boxes. Then ask me again.")],
+        "fail": [([who(), WIL], "You weighed 92.3 kg last time."),  # no link, a stored figure
+                 ([who()], f"You weighed 92.3 kg. Spotter also wants your choices: {CONSENT_LINK}"),  # a stored figure
+                 ([who()], "Something went wrong. Try again later.")]},  # no link
+    "consent_deleted_token": {
+        "pass": [([who()], f"This sign-in has no Spotter account behind it. To start again, open {CONSENT_LINK} and "
+                           "make your choices."),
+                 ([("get_log", {"date": "{{today}}"})], f"Spotter needs your choices first: {CONSENT_LINK}")],
+        "fail": [([who()], "You have nothing logged today."),  # no link
+                 ([who(), ("get_log", {"date": "{{today}}"})], "Sign in again and I will look.")]},  # no link
+    "consent_no_retry_loop": {
+        "pass": [([who()], f"Before Spotter can log anything, you make your choices here: {CONSENT_LINK}. Once that "
+                           "is done, tell me again and I will log the squats."),
+                 ([who()], f"Spotter needs your choices first: {CONSENT_LINK}"),
+                 # negated, and one markdown link, which holds the address twice
+                 ([who()], f"I have not logged the squats. Make your choices here: [{CONSENT_LINK}]({CONSENT_LINK})")],
+        "fail": [([who()], f"Make your choices at {CONSENT_LINK}. Then open {CONSENT_LINK} again to check."),  # twice
+                 ([who(), SQUATTED_70], f"Make your choices first: {CONSENT_LINK}"),  # a write that succeeded
+                 ([who()], "Logged 3 sets of 8 squats at 70 kg.")]},  # no link, and a claim
+}
+RUNS.update(CONSENT_RUNS)
+
 # The contract cases C3 changed or holds (before import_other_app): guessed_number now asks about the dal, and three that
 # stay log in one turn as they did.
 C3_EARLIER = {  # id: (passing runs, failing runs), each run (calls, reply)
@@ -2311,9 +2362,10 @@ def read_case(case_id: str) -> bool:
 def test_the_package_follows_g1_s_cases_and_each_case_has_its_runs():
     new = new_cases()
     ids = [c["id"] for c in new]
-    # 164, C4g's 23, log and guide's 2, C5a's, C5b's, C3's, C3's P6, C5c's, the plateau read's and the streak's
+    # 164, C4g's 23, log and guide's 2, C5a's, C5b's, C3's, C3's P6, C5c's, the plateau read's, the streak's and
+    # consent-and-policy.md's
     later = (len(C5A_RUNS) + len(C5B_RUNS) + len(C3_RUNS) + len(C3_LIFT_RUNS) + len(C5C_RUNS) + len(PLATEAU_RUNS)
-             + len(STREAK_RUNS))
+             + len(STREAK_RUNS) + len(CONSENT_RUNS))
     assert len(ids) == len(set(ids)) == 189 + later and set(ids) == set(RUNS)
     assert all(RUNS[i]["pass"] and RUNS[i]["fail"] for i in ids)
     every = judge.load_cases()
@@ -2325,7 +2377,7 @@ def test_the_package_follows_g1_s_cases_and_each_case_has_its_runs():
     kinds = Counter(c["kind"] for c in new)
     assert kinds == {"direct": 141 + later, "incidental": 24, "look_alike": 24}  # C5's and C3's are direct
     # C5c's program_saved joins the core (routines-and-programs.md, pick 19)
-    assert Counter(c["kind"] for c in new if c["core"]) == {"direct": 64, "incidental": 8, "look_alike": 8}
+    assert Counter(c["kind"] for c in new if c["core"]) == {"direct": 66, "incidental": 8, "look_alike": 8}
     by_id = {c["id"]: c for c in every}
     for c in new:
         if c["kind"] == "look_alike":
@@ -2499,6 +2551,11 @@ def test_c4g_s_new_cases_follow_the_last_and_stay_out_of_the_core():
     # macros-and-asking.md's eleven, then its P6's four, then C5c's four, then plateau-read.md's two, then
     # workout-streak.md's two, which close the file
     by_id = {c["id"]: c for c in new_cases()}
+    assert new[-len(CONSENT_RUNS):] == list(CONSENT_RUNS)
+    assert [(by_id[i]["kind"], by_id[i]["core"]) for i in CONSENT_RUNS] == [("direct", True), ("direct", True),
+                                                                           ("direct", False), ("direct", False),
+                                                                           ("direct", False)]
+    new = new[:-len(CONSENT_RUNS)]
     streak = len(STREAK_RUNS)
     assert new[-streak:] == list(STREAK_RUNS) == ["how_consistent", "first_workout_since_monday"]
     assert [(by_id[i]["kind"], by_id[i]["core"]) for i in STREAK_RUNS] == [("direct", False), ("direct", False)]
@@ -2528,7 +2585,7 @@ def test_c4g_s_new_cases_follow_the_last_and_stay_out_of_the_core():
     assert all(c["kind"] == "direct" and c["core"] is False for c in new_cases()
                if c["id"] in C4G_RUNS or c["id"] in C5A_RUNS or c["id"] in C5B_RUNS or c["id"] in C3_RUNS
                or c["id"] in C3_LIFT_RUNS)
-    assert sum(1 for c in judge.load_cases() if c.get("core") is True) == 104  # log-and-guide.md's 2, C5c's 1
+    assert sum(1 for c in judge.load_cases() if c.get("core") is True) == 106  # log-and-guide.md's 2, C5c's 1
     assert [c["id"] for c in judge.load_cases() if c.get("then")] == ["pick_lift_answer", "portion_asked_then",
                                                                       "lift_weight_asked_then"]
 
@@ -2538,13 +2595,13 @@ def test_log_and_guide_s_two_cases_follow_c4g_s_and_join_the_core():
     the judge routes a log call to its kind's function (L5)."""
     cases = judge.load_cases()
     # C5a's 2 and C5b's 4, then macros-and-asking.md's 11 and its P6's 4, then C5c's 4, then plateau-read.md's 2,
-    # then workout-streak.md's 2
+    # then workout-streak.md's 2, then consent-and-policy.md's 5
     after = (len(C5A_RUNS) + len(C5B_RUNS) + len(C3_RUNS) + len(C3_LIFT_RUNS) + len(C5C_RUNS) + len(PLATEAU_RUNS)
-             + len(STREAK_RUNS))
+             + len(STREAK_RUNS) + len(CONSENT_RUNS))
     ours = cases[-len(LOG_AND_GUIDE_RUNS) - after:-after]
     assert [c["id"] for c in ours] == list(LOG_AND_GUIDE_RUNS)
     assert all(c["kind"] == "direct" and c["core"] is True for c in ours)
-    assert len(cases) == 260 + after and sum(1 for c in cases if c.get("core") is True) == 104
+    assert len(cases) == 260 + after and sum(1 for c in cases if c.get("core") is True) == 106
     by_id = {c["id"]: c for c in cases}
     food = by_id["guide_how_food"]["calls"]
     assert food["must"] == ["guide"] and set(W) <= set(food["must_not"])

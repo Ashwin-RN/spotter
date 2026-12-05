@@ -15,6 +15,10 @@ gives. Unset, nobody is the owner.
 
 CONTACT_EMAIL is the address a person can write to, given on the site's footer and the privacy page. Unset or not an
 address, Contact goes to the project's issues page.
+
+OPERATOR_NAME, OPERATOR_CITY and OPERATOR_STATE fill in who runs Spotter on the three policy pages (contract
+consent-and-policy.md, decision 20). Until all three and CONTACT_EMAIL are set, those pages answer 503. None is a
+secret: each shows in a repr.
 """
 
 import os
@@ -71,6 +75,16 @@ class Settings:
     db_max_overflow: int = DEFAULT_DB_MAX_OVERFLOW  # Postgres only
     owner_user_id: str | None = None  # the sign-in id of the one account that may read others' calls; unset: none
     contact_email: str | None = None  # the address the footer's Contact gives; unset: the issues page
+    operator_name: str | None = None  # who runs Spotter, on the policy pages; unset: the pages answer 503
+    operator_city: str | None = None
+    operator_state: str | None = None
+
+    @property
+    def policy_problem(self) -> str | None:
+        """Why the policy pages cannot be drawn, or None when every fill-in they need is set. Names settings only."""
+        if all((self.operator_name, self.operator_city, self.operator_state, self.contact_email)):
+            return None
+        return "OPERATOR_NAME, OPERATOR_CITY, OPERATOR_STATE and CONTACT_EMAIL must be set."
 
     @property
     def site_origin(self) -> str | None:
@@ -217,6 +231,9 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         db_max_overflow=_whole_number(env.get("DB_MAX_OVERFLOW"), DB_MAX_OVERFLOW_RANGE, DEFAULT_DB_MAX_OVERFLOW),
         owner_user_id=_text(env, "OWNER_USER_ID"),
         contact_email=_email(env.get("CONTACT_EMAIL")),
+        operator_name=_text(env, "OPERATOR_NAME"),
+        operator_city=_text(env, "OPERATOR_CITY"),
+        operator_state=_text(env, "OPERATOR_STATE"),
     )
 
 

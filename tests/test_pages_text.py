@@ -538,6 +538,7 @@ def get_paths(user_id: int) -> dict[str, list[str]]:
         "/progress/{lift}": [f"/progress/{web.links.slug(name)}" for name in sorted(lifts)],
         "/goals": ["/goals"] + [f"/goals?kind={kind}" for kind, _ in web.GOAL_KINDS] + goal_marks,
         "/settings/delete": ["/settings/delete"],
+        "/settings/stop-health": ["/settings/stop-health"],  # consent-and-policy.md, K4
     }
 
 
@@ -623,7 +624,8 @@ def page_findings(path: str, markup: str, entered: list[str], user_id: int | Non
 # routes only. A pass adds its own route here when its page lands.
 BUILT: frozenset[str] = frozenset({"/", "/day/{date}", "/entries/{kind}/{entry_id}/edit", "/progress",
                                    "/progress/{lift}", "/goals", "/foods", "/foods/{food_id}/edit", "/settings",
-                                   "/settings/delete", "/hi", "/routines"})
+                                   "/settings/delete", "/hi", "/routines",
+                                   "/settings/stop-health"})  # consent-and-policy.md, K4
 
 ROUTES = ("/", *(path for path, _, methods in web.PAGES if "GET" in methods))
 
@@ -740,7 +742,8 @@ TITLE_SHAPE = re.compile(r"\S(?:.*\S)?" + re.escape(SEPARATOR))
 LANDING = "A fitness log you keep by talking to your assistant"
 # Section L's titles table, for the pages named by a fixed word.
 NAMED = {"/": LANDING, "/progress": "Progress", "/goals": "Goals", "/foods": "Foods", "/settings": "Settings",
-         "/settings/delete": "Delete my account", "/hi": "Hi there", "/routines": "Routines"}
+         "/settings/delete": "Delete my account", "/hi": "Hi there", "/routines": "Routines",
+         "/settings/stop-health": "Stop keeping my health data"}  # consent-and-policy.md, K4
 EDIT_KINDS = {"bodyweight": "weigh-in", "measurement": "measurement", "lift_session": "lift session",
               "food_entry": "food entry", "cardio_entry": "cardio session"}
 

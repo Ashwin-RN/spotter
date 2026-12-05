@@ -1452,7 +1452,7 @@ class DeleteEntryResult(BaseModel):
     kind: str = Field(description="The entry's kind.")
     id: int = Field(description="The entry's id. restore_entry takes it, with the same kind.")
     deleted: bool = Field(
-        description="True: the entry is deleted. False: a preview, and nothing was deleted. Nothing is ever erased.")
+        description="True: the entry is deleted. False: a preview, and nothing was deleted. A deleted entry is hidden.")
     dry_run: bool = Field(description="True: a preview, and nothing was deleted. False: the entry was deleted.")
     entry: dict = Field(description="The entry as it stands, with the fields of its kind.")
     confirm: str | None = Field(

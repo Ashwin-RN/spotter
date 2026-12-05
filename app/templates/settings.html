@@ -2,16 +2,19 @@
 {% block title %}Settings · Spotter{% endblock %}
 {% block main %}
 {% import "_parts.html" as parts %}
-{# Settings (section L): the page head, then seven titled cards in this order, which is the markup
-   order: Your account, Time zone, Units, Targets, What your assistant may do, Your data, More. On a laptop they sit two
-   to a row (.settings-page > .card). Each of the four forms posts to its own card's anchor (web.SETTINGS_CARDS), and its
-   saved line sits in that card alone, one at most on the page. A refusal is said in the page's own words: in the card
-   for the time zone and the switch, under its field for a target, or at the top of the targets form for one tied to
-   none of its fields. What was typed stays. No field is required: the page speaks, not the browser. #}
+{# Settings (section L): the page head, then eight titled cards in this order, which is the markup
+   order: Your account, Time zone, Units, Targets, What your assistant may do, Your choices, Your data, More. On a laptop
+   they sit two to a row (.settings-page > .card). Each of the forms posts to its own card's anchor (web.SETTINGS_CARDS),
+   and its saved line sits in that card alone, one at most on the page. A refusal is said in the page's own words: in the
+   card for the time zone and the switch, under its field for a target, or at the top of the targets form for one tied to
+   none of its fields. What was typed stays. No field is required: the page speaks, not the browser.
+   restricted (contract consent-and-policy.md, decision 6): the Terms given and not the health data, so logging is off.
+   Then only Your choices, Your data and More's Sign out are drawn. #}
 <div class="page-head">
   <h1>Settings</h1>
 </div>
 
+{% if not restricted %}
 {# The user row's own words: name, email, zone, the sign-in provider's id and the account's own. #}
 <section class="card" id="account" aria-labelledby="account-title">
   <h2 id="account-title">Your account</h2>
@@ -131,6 +134,32 @@
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
 </section>
+{% endif %}
+
+{# Your choices (contract consent-and-policy.md, K4): each box by its label, with the date of its yes or "Not given." and
+   a link to give it. Beside the health data's date, the page that stops keeping it; beside the assistant's, the form
+   that stops sending to it. The labels are web.CHOICE_LABELS, each date in the person's own zone. #}
+<section class="card" id="{{ cards.stop_assistant }}" aria-labelledby="choices-title">
+  <h2 id="choices-title">Your choices</h2>
+  {% if restricted %}<p class="muted">{{ logging_off }}</p>{% endif %}
+  {% if saved_card == cards.stop_assistant %}{{ parts.saved_line(saved_words) }}{% endif %}
+  {% if choices_error %}<div class="error"><p class="error" id="choices-error">{{ choices_error }}</p></div>{% endif %}
+  {# One row a box, as Delete my account's counts: the label at the left, the date or "Not given." at the right, and
+     under them the way to give it or take it back. Rows, not a dl: the page's dl holds the account's own facts. #}
+  <ul class="entries">
+    {% for box, label, at in consent_rows %}
+    <li class="entry-line"><span>{{ label }}</span><strong>{% if at %}Agreed on {{ at|day_utc(user.time_zone, today) }}.{% else %}Not given.{% endif %}</strong>
+      {%- if not at %}<span><a class="plain-link" href="{{ consent_href }}">Give it</a></span>{% endif %}
+      {#- The erase while box 2 is given, and after its take-back while anything it erases is still there. #}
+      {%- if box == "health" and health_held %}<span><a class="action" href="{{ stop_health_href }}">Stop keeping my health data</a></span>
+      {%- elif box == "assistant" and at %}<form method="post" action="/settings/stop-assistant#{{ cards.stop_assistant }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="secondary">Stop sending to my assistant</button>
+        <input type="hidden" name="key" value="{{ form_key() }}">
+      </form>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</section>
 
 <section class="card" aria-labelledby="data-title">
   <h2 id="data-title">Your data</h2>
@@ -147,11 +176,14 @@
    only (.card .sign-out) and the top bar's on a laptop only (.top .sign-out). #}
 <section class="card" aria-labelledby="more-title">
   <h2 id="more-title">More</h2>
+  {% if not restricted %}
   <p><a class="action" href="{{ foods_href }}">Saved foods</a></p>
   <p><a class="action" href="{{ routines_href }}">Saved routines</a></p>
+  {% endif %}
   <form class="sign-out" method="post" action="/sign-out">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button class="secondary">Sign out</button>
   </form>
+  <p class="small">Signs you out of these pages on every device. It does not stop your assistant.</p>
 </section>
 {% endblock %}

@@ -1135,8 +1135,8 @@ def test_settings_links_to_the_page_and_says_what_each_setting_lets_the_assistan
             '  <p><a class="action" href="/routines">Saved routines</a></p>') in page
     assert ("Your assistant can log and import entries, edit and restore them, save foods, routines and programs, and "
             "set goals. It can change your time zone, units and targets, and delete entries, saved foods, routines and "
-            "programs. Before a delete it is shown the entry and told to ask you. Nothing is erased: a deleted one can "
-            "be restored.") in page  # units.md R16: units joins what it can change; C5c: programs
+            "programs. Before a delete it is shown the entry and told to ask you. A deleted entry is hidden, so Undo "
+            "brings it back.") in page  # units.md R16: units joins what it can change; C5c: programs
     assert ("Everything above except deleting. A second weigh-in or measurement on a day still replaces the first, "
             "which is kept.") in page
     assert links.page("routines").endswith("/routines") and ("/routines", web.routines_page, ["GET"]) in web.PAGES
@@ -1348,7 +1348,7 @@ def test_0010_builds_the_table_on_sqlite_and_comes_down_leaving_no_other_change(
     finally:
         engine.dispose()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_revision("0010").down_revision == "0009" and script.get_current_head() == "0017"  # account status
+    assert script.get_revision("0010").down_revision == "0009" and script.get_current_head() == "0018"  # consent and policy
 
 
 def test_the_model_is_no_entry_table_and_its_columns_are_in_the_contract_s_order():

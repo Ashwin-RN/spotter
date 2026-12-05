@@ -20,6 +20,9 @@ and every other path no route answered gets the designed 404 page with the page 
 Around the whole app, BodyLimit: a request body over MAX_BODY_BYTES is answered 413 before any route reads
 it. The largest real body, an import_entries call of 200 rows, is far under it.
 
+Both arms share one lifespan (consent-and-policy.md, decision 25): at start it finishes, in a task of its own, every
+account whose delete was marked and stopped, and the app serves at once.
+
 Outside everything, Starlette's own error layer included, RequestId (SpotterApp): every request gets one id of
 Spotter's own making, held in calllog.REQUEST_ID while it runs, written on its call-log rows and its log lines,
 and sent back as X-Request-Id on every response, a 413 and an unhandled 500 too.
@@ -29,7 +32,9 @@ import asyncio
 import contextlib
 import logging
 import secrets
+import threading
 import time
+from pathlib import Path
 
 import anyio.to_thread
 from alembic.migration import MigrationContext
@@ -47,6 +52,7 @@ from app import calllog, config, db, web
 from app.auth import FetchJson, JwksTokenVerifier, UserinfoClient, fetch_json
 from app.config import ROOT, Settings, load_settings
 from app.mcp_server import build_server
+from app.services import account
 
 ALL_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 MAX_BODY_BYTES = 1024 * 1024  # 1 MiB
@@ -350,6 +356,68 @@ def _not_configured(problem: str):
     return handler
 
 
+def _sqlite_file_absent() -> bool:
+    """True when the database is a SQLite file that is not there. Opening it would make it, and a file that is not
+    there holds no marked account. Builds the engine, which connects to nothing; reads the path's stat only."""
+    url = db.get_engine().url
+    if url.get_backend_name() != "sqlite" or not url.database or url.database == ":memory:":
+        return False
+    return not Path(url.database).exists()
+
+
+def _finish_deletes_if_there(stop: threading.Event) -> dict | None:
+    """The start-up retry's thread: account.finish_deletes, unless the database is an absent SQLite file (a start
+    with no database set on a local site): the retry never makes a database."""
+    if _sqlite_file_absent():
+        return None
+    return account.finish_deletes(None, stop)
+
+
+async def finish_deletes_at_start() -> None:
+    """The start-up retry (consent-and-policy.md, decision 25): every account whose delete was marked and stopped,
+    finished in a worker thread (account.finish_deletes runs the provider's delete with asyncio.run, which needs a
+    thread with no loop). Every fault is caught here and logged by its type and frames, never its text: a start
+    with no usable database writes one such line. An absent SQLite file is left absent (_finish_deletes_if_there).
+
+    Cancelled, it tells the thread to stop before its next account and waits for it: the account in hand ends
+    first, so no thread outlives its app and none reaches the provider after it."""
+    stop = threading.Event()
+    running = asyncio.ensure_future(anyio.to_thread.run_sync(_finish_deletes_if_there, stop))
+    try:
+        await asyncio.shield(running)
+    except asyncio.CancelledError:
+        stop.set()
+        with contextlib.suppress(Exception):
+            await running
+        raise
+    except Exception as exc:  # noqa: BLE001 - the retry never stops the app
+        logging.getLogger("spotter").warning("The delete retry at start failed: %s", calllog.crash_text(exc))
+
+
+def lifespan_for(server=None):
+    """The one lifespan of both arms (decision 25). It starts the start-up retry as a task of its own and yields at
+    once, so start and /ready never wait on the provider; with MCP set up, it runs the library's session manager
+    around the yield, as before. The task is held on app.state.delete_retry, and at shutdown it is cancelled and
+    awaited (finish_deletes_at_start: the account in hand ends first)."""
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app):
+        task = asyncio.ensure_future(finish_deletes_at_start())
+        app.state.delete_retry = task
+        try:
+            if server is None:
+                yield
+            else:
+                async with server.session_manager.run():  # without this every MCP call hangs
+                    yield
+        finally:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    return lifespan
+
+
 def create_app(settings: Settings, fetch: FetchJson = fetch_json) -> Starlette:
     """Build the app. `fetch` is how the server reaches the provider; tests pass their own."""
     config.use_settings(settings)
@@ -372,7 +440,7 @@ def create_app(settings: Settings, fetch: FetchJson = fetch_json) -> Starlette:
             *web.routes(settings),
             Route("/mcp", not_configured, methods=ALL_METHODS),
             Mount("/", app=web.fallback(settings, mcp_off)),
-        ], middleware=[Middleware(BodyLimit)])
+        ], middleware=[Middleware(BodyLimit)], lifespan=lifespan_for())
 
     server = build_server(settings, JwksTokenVerifier(settings, fetch), UserinfoClient(settings, fetch))
     mcp_app = server.streamable_http_app(
@@ -382,11 +450,6 @@ def create_app(settings: Settings, fetch: FetchJson = fetch_json) -> Starlette:
         # Off on purpose: with it on, calls through a public address get "421 Invalid Host header".
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
-
-    @contextlib.asynccontextmanager
-    async def lifespan(app):
-        async with server.session_manager.run():  # without this every MCP call hangs
-            yield
 
     return SpotterApp(
         routes=[
@@ -398,7 +461,7 @@ def create_app(settings: Settings, fetch: FetchJson = fetch_json) -> Starlette:
             Mount("/", app=web.fallback(settings, mcp_app)),
         ],
         middleware=[Middleware(BodyLimit)],  # inside RequestId (SpotterApp), before any route reads
-        lifespan=lifespan,
+        lifespan=lifespan_for(server),
     )
 
 

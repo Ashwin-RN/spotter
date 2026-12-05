@@ -41,6 +41,9 @@
       </tbody>
     </table>
   </div>
+  {# A saved meal with a USDA food in it: the line naming its source (consent-and-policy.md, decision 17). #}
+  {% set usda = namespace(shown=false) %}{% for f in foods if is_meal(f) %}{% for item in f["items"] if item.source == "usda" %}{% set usda.shown = true %}{% endfor %}{% endfor %}
+  {% if usda.shown %}<p class="small">Food data: USDA FoodData Central.</p>{% endif %}
 </section>
 {% else %}
 <div class="card saved-foods is-empty">

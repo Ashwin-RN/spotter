@@ -368,9 +368,15 @@ class LocalServer:
     def new_person(self, zone: str, seeds: list[dict], switch: str | None = None) -> tuple[int, str, dict[str, int]]:
         """A fresh person with this time zone, this switch (None: the model's default, log_delete) and these
         rows, whose data may hold date placeholders and the ids of the rows seeded before them. Returns (user
-        id, token, seeded ids)."""
+        id, token, seeded ids).
+
+        The person has made their choices: the three yeses are recorded through the consent service in the
+        insert's own transaction, as the choices page makes an account and its yeses together (contract
+        consent-and-policy.md, K8). A seed of the choices (legacy_no_yes, take_back_assistant, account_gone)
+        changes that afterwards."""
         from app import db, services
         from app.models import User
+        from app.services import consent
 
         subject = f"user_eval_{self._stamp}_{next(self._subjects):04d}"
         now = db.utcnow()
@@ -380,6 +386,9 @@ class LocalServer:
             session.add(user)
             session.flush()
             user_id = user.id
+            agreed = consent.agree(user_id, consent.BOXES, session)
+            if "error" in agreed:
+                raise RuntimeError(f"the choices failed: {agreed['error']}: {agreed.get('message')}")
         if switch is not None:
             done = services.set_claude_can(user_id, switch)  # as the Settings page sets it
             if "error" in done:

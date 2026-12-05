@@ -35,7 +35,7 @@ from .test_web import client, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 NOW = datetime(2026, 11, 10, 8, 30, tzinfo=timezone.utc)
 HARDENING = "0012"  # the revision this file's migration tests run to
-HEAD = "0017"  # the code's head, which /ready reads (owner-accounts.md: 0017, the account status)
+HEAD = "0018"  # the code's head, which /ready reads (consent-and-policy.md: 0018, consent and policy)
 
 # ---------------------------------------------------------------- the rules of D12, as the contract lists them
 
@@ -103,14 +103,16 @@ CHECKS_IN_0015 = {"ck_food_entry_protein_g", "ck_food_entry_carbs_g", "ck_food_e
                   "ck_user_fat_target_g"}
 # Migration 0017 (owner-accounts.md) adds two list rules: user's status and owner_action's action, on a new table.
 CHECKS_IN_0017 = {"ck_user_status", "ck_owner_action_action"}
+# Migration 0018 (consent-and-policy.md) adds two list rules on a new table: consent_event's box and action.
+CHECKS_IN_0018 = {"ck_consent_event_box", "ck_consent_event_action"}
 CHECKS_AT_HEAD = sorted({*CHECKS, "ck_lift_set_time_s", "ck_lift_set_distance_m", "ck_lift_set_measure",
-                         *CHECKS_IN_0015, *CHECKS_IN_0017})
+                         *CHECKS_IN_0015, *CHECKS_IN_0017, *CHECKS_IN_0018})
 
 
 def test_the_lists_are_the_contract_s():
     assert len(NUMBER_RULES) == 24 and len(LIST_RULES) == 12 and len(CHECKS) == 39
     assert sorted({t for t, *_ in NUMBER_RULES} | {t for t, *_ in LIST_RULES}) == sorted(REBUILT)
-    assert len(NUMBER_RULES_AT_HEAD) == 26 and len(CHECKS_AT_HEAD) == 53
+    assert len(NUMBER_RULES_AT_HEAD) == 26 and len(CHECKS_AT_HEAD) == 55
 
 
 def _checks(connection) -> dict[str, set[str]]:
@@ -129,7 +131,7 @@ def test_every_rule_is_in_the_built_database():
         indexes = {t: {i["name"]: i["column_names"] for i in found.get_indexes(t)} for t in SWEEP_INDEXES}
         key_width = {col["name"]: col for col in found.get_columns("saved_food")}["name_key"]["type"].length
     assert sorted(name for names in checks.values() for name in names) == CHECKS_AT_HEAD
-    assert set(checks) == set(REBUILT) | NEW_TABLES_IN_0017  # 0017's table holds a rule
+    assert set(checks) == set(REBUILT) | NEW_TABLES_IN_0017 | NEW_TABLES_IN_0018  # 0017's table holds a rule, 0018's two
     for name in CHECKS_AT_HEAD:
         assert any(name.startswith(f"ck_{t}_") and name in checks[t] for t in checks), name
     assert uniques["lift_set"][UQ_SET_NUMBER] == ["session_id", "exercise_id", "set_number"]
@@ -733,7 +735,8 @@ def test_inside_a_migration_on_sqlite_foreign_keys_are_off_and_the_run_still_com
         assert _version(engine) == HARDENING
         with engine.connect() as c:
             assert set(inspect(c).get_table_names()) == (set(Base.metadata.tables) - NEW_TABLES_IN_0016 - NEW_TABLES_IN_0017
-                                                         | {"alembic_version"})  # at 0012: less 0016's and 0017's
+                                                         - NEW_TABLES_IN_0018
+                                                         | {"alembic_version"})  # at 0012: less 0016's, 0017's, 0018's
             assert c.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1  # a new connection: on again
     finally:
         engine.dispose()
@@ -963,7 +966,7 @@ NEW_COLUMNS_IN_0017 = {("user", "status"), ("user", "status_reason"), ("user", "
 
 def before_0017(diffs: list) -> list:
     """compare_metadata's list at a revision before 0017, less 0017's own entries: its add_table, add_index and
-    add_column lines only."""
+    add_column lines only, and 0018's (before_0018)."""
     def is_0017(d) -> bool:
         if isinstance(d, list):
             return False
@@ -972,4 +975,24 @@ def before_0017(diffs: list) -> list:
         if d[0] == "add_index":
             return d[1].table.name in NEW_TABLES_IN_0017
         return d[0] == "add_column" and (d[2], d[3].name) in NEW_COLUMNS_IN_0017
-    return [d for d in diffs if not is_0017(d)]
+    return [d for d in before_0018(diffs) if not is_0017(d)]
+
+
+# What compare_metadata shows at a revision before 0018 that 0018 adds (consent-and-policy.md): one table with its
+# index, and two columns on user. The rules are not in the models.
+NEW_TABLES_IN_0018 = {"consent_event"}
+NEW_COLUMNS_IN_0018 = {("user", "signed_out_at"), ("user", "delete_started_at")}
+
+
+def before_0018(diffs: list) -> list:
+    """compare_metadata's list at a revision before 0018, less 0018's own entries: its add_table, add_index and
+    add_column lines only."""
+    def is_0018(d) -> bool:
+        if isinstance(d, list):
+            return False
+        if d[0] == "add_table":
+            return d[1].name in NEW_TABLES_IN_0018
+        if d[0] == "add_index":
+            return d[1].table.name in NEW_TABLES_IN_0018
+        return d[0] == "add_column" and (d[2], d[3].name) in NEW_COLUMNS_IN_0018
+    return [d for d in diffs if not is_0018(d)]

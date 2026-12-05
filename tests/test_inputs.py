@@ -54,7 +54,7 @@ BEFORE_INPUTS = {
     "get_log": "0a7487c06e022de4836e876a3fd7b8c534d4c838345e9c5beb88b3936a0c9ba7",  # exercise list: SetOut; C4e: NewBest; C3: a food entry's macros and portion, the day's macros, its goals
     "edit_entry": "90bc76937f94a754a74d9c1da43e06811b3c373aaaf3035d752b84b693e3138c",  # exercise list: SetIn; C4f: a side; 2026-11-20: a pair's weight; log and guide: kind words, id words; C3: macros and portion; C3 fix: the mark when every macro held is sent
     "restore_entry": "2fac8ff6f555fbc14a32ff5a102300a08d0bdf2d44c1415a1a3b7879ac4eb6f6",  # log and guide: kind words, id words; C5c: kind program, the program's id
-    "delete_entry": "79bfe1e0dd84bb4c67eebefb7a60e716f0b7997bb4ff6c2e0be9e3255ee06ef4",  # log and guide: kind words, id words; C5c: kind program, the program's id, the first sentence
+    "delete_entry": "5c5a42c30c3aa44cc2de13450a9bac713cab448aefcea26616b4e5ffdb5d024e",  # log and guide: kind words, id words; C5c: kind program, the program's id, the first sentence; consent and policy: the restore sentence, deleted's words
     "find_food": "604b2d990283e23b972257805fd8f662f738d6bb7d30e823a0ca8b77b67da6d8",  # log and guide: ids log takes; C3: macros a serving, a meal's items, USDA's a 100 g
     "save_food": "bdebb114e62368d0f68373ecb2de872df8de6e6e2c79a0e45e1d48c25802da54",  # log and guide: ids log takes; C3: macros a serving, items; C3 fix: a macro left out is kept
     "get_trends": "031bf414d4d577c618cc47f8252e8b59e573ea3c7284091f0568d42ba09072af",  # workout streak: the description
@@ -580,7 +580,10 @@ FORM_TAKEN = [
      "A checkbox sends its value when ticked and nothing when not: any other value reads as not ticked."),
 ]
 UNPOSTED = {"/sign-out", "/settings/export",  # they write nothing through a service, as test_idempotency names them
-            "/owner/accounts/status"}  # the owner's alone, swept in tests/test_account_status.py (owner-accounts.md)
+            "/owner/accounts/status",  # the owner's alone, swept in tests/test_account_status.py (owner-accounts.md)
+            # consent-and-policy.md: a GET never posted; no signed-in data form to sweep; no data field to vary, and a
+            # posted take-back would change what every later form may do. tests/test_consent_web.py posts them.
+            "/sign-in/go", "/consent", "/settings/stop-assistant", "/settings/stop-health"}
 
 
 def drawn_forms(page: str) -> list[tuple[str, list[dict]]]:

@@ -1962,27 +1962,23 @@ def test_one_row_a_call_named_log_or_guide_its_notes_first_and_no_value_in_any_c
             assert MARKER not in str(getattr(row, column.key)), column.name
 
 
-def test_pair_takes_the_room_log_s_notes_leave_and_word_goes_before_pair_is_cut_below_three_items():
+def test_pair_is_one_fixed_word_whatever_kind_and_word_hold():
     from app import calllog
     from app.services import lifts
-    items = [f"{100 + i}:1.25" for i in range(30)]
     calllog.new_notes()
     calllog.note("kind", "measurement")  # the longest kind
     calllog.note("word", "x" * 30)
     room = calllog.room(lifts.PAIR_NOTE)
     assert room == calllog.NOTES_MAX - len("kind=measurement word=" + "x" * 30) - 1 - len("pair=")
-    word = lifts.pair_note(items)
-    assert len(word) <= room and len(",".join(items[:len(word.split(",")) + 1])) > room
-    assert calllog.noted("word") is not None  # more than 3 items fit: word= stays
-    calllog.new_notes()
-    calllog.note("kind", "lifts")
-    calllog.note("word", "y" * 100)  # leaves room for under 3 items: word= is dropped first
-    long = [f"{1000 + i}:12.25" for i in range(10)]
-    word = lifts.pair_note(long)
-    assert calllog.noted("word") is None and len(word.split(",")) >= 3
-    calllog.note(lifts.PAIR_NOTE, word)
-    noted = " ".join(f"{k}={w}" for k, w in calllog._NOTES.get().items())
-    assert noted.startswith("kind=lifts pair=") and len(noted) <= calllog.NOTES_MAX
+    for kind, word, items in (("measurement", "x" * 30, [f"{100 + i}:1.25" for i in range(30)]),
+                              ("lifts", "y" * 100, [f"{1000 + i}:12.25" for i in range(10)])):
+        calllog.new_notes()
+        calllog.note("kind", kind)
+        calllog.note("word", word)
+        calllog.note(lifts.PAIR_NOTE, lifts.pair_note(items))
+        assert calllog.noted("word") == word  # word= stays
+        noted = " ".join(f"{k}={w}" for k, w in calllog._NOTES.get().items())
+        assert noted == f"kind={kind} word={word} pair=ran" and len(noted) <= calllog.NOTES_MAX
     calllog._NOTES.set(None)
     assert calllog.room("pair") == calllog.NOTES_MAX - len("pair=")  # outside a call: the whole column
 

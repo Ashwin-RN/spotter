@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Your choices · Spotter{% endblock %}
+{% block main %}
+{# The choices page (contract consent-and-policy.md, appendix D): the three boxes, unticked, in one form. A box already
+   given is drawn ticked with its date, and disabled: it is not sent, so a form drawn before a take-back cannot give
+   the yes back (the post counts a box 1 given before). Above the boxes web.CONSENT_ABOVE, always; under them web.CONSENT_KEPT, when a
+   box is drawn given (changed 2026-12-05). Each box's words are web.CONSENT_BOXES, the appendix's own. The view passes the
+   form token itself: a new person has no account yet. keep rides along hidden (decision 26). No form key: there is no
+   account to key on yet. #}
+<div class="page-head">
+  <h1>Your choices</h1>
+</div>
+<div class="card">
+  <form class="stack" method="post" action="/consent">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if keep %}<input type="hidden" name="keep" value="1">{% endif %}
+    {% if refused %}<div class="error"><p class="error" id="consent-error">{{ refused }}</p></div>{% endif %}
+    <p class="small">{{ above }}</p>
+    <fieldset class="choices">
+      <legend class="sr">Your choices</legend>
+      {% for box in boxes %}
+      <label class="choice">
+        <input type="checkbox" name="{{ box.name }}" value="yes"{% if box.ticked %} checked{% endif %}{% if box.given %} disabled{% endif %}{% if refused and box.name == "terms" %} aria-invalid="true" aria-describedby="consent-error"{% endif %}>
+        <span>{% for words, href in box.line %}{% if href %}<a class="plain-link" href="{{ href }}">{{ words }}</a>{% else %}{{ words }}{% endif %}{% endfor %}
+          {%- if box.under %}<br><span class="small">{{ box.under }}</span>{% endif %}
+          {%- if box.link %}<br><a class="plain-link" href="{{ box.link[0] }}">{{ box.link[1] }}</a>{% endif %}
+          {%- if box.given %}<br><span class="small">Agreed on {{ box.given|day_utc(zone, today) }}.</span>{% endif %}</span>
+      </label>
+      {% endfor %}
+    </fieldset>
+    {% if kept %}<p class="small">{{ kept }}</p>{% endif %}
+    <div class="form-actions"><button class="primary">Save my choices</button></div>
+  </form>
+  {# To a person who already has an account: Settings' Export my data and Delete my account, as its Your data card
+     draws them, word for word, then the suspended page's Sign out, for a phone, where the top bar hides its own. A new
+     person has nothing to export or delete yet. #}
+  {% if has_account %}
+  <form method="post" action="/settings/export">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="secondary">Export my data</button>
+  </form>
+  <p class="small">A zip of CSV files: everything you have logged, deleted entries included.</p>
+  <p><a class="action is-danger" href="/settings/delete">Delete my account</a></p>
+  <p class="small">You see what goes before anything is deleted.</p>
+  <form class="sign-out" method="post" action="/sign-out">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="secondary">Sign out</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

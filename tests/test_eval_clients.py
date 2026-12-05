@@ -146,6 +146,32 @@ def test_a_codex_run_puts_the_token_in_its_environment_only_and_is_judged_on_the
     assert outcome["calls"] == []  # the server's record, empty here: never the transcript's own account
 
 
+def test_a_codex_run_s_person_has_made_their_choices_and_a_seed_can_take_one_back(app_settings):
+    """consent-and-policy.md, K8: a client run makes its person through LocalServer.new_person, so the person holds the
+    three yeses; a case's seed of the choices changes that before the run."""
+    from sqlalchemy import select
+
+    from app import db
+    from app.models import User
+    from app.services import consent
+    server = _codex_server(app_settings)
+    for seed, given in (([], list(consent.BOXES)), ([{"service": "take_back_assistant"}], ["terms", "health"]),
+                        ([{"service": "legacy_no_yes"}], [])):
+        case = {"id": "c", "say": "x", "expect": {"reply_has": ["x"]}, "seed": seed}
+        with tempfile.TemporaryDirectory() as folder:
+            codex_client.run_once_codex(server, case, "Asia/Kolkata", "codex.exe", None, None, {}, Path(folder), "c-1",
+                                        False, popen=lambda command, **kw: FakeProcess(CODEX_DATA_LB))
+        with db.session_scope() as session:
+            newest = session.scalars(select(User.id).order_by(User.id.desc())).first()
+        assert [box for box, at in consent.state(newest).items() if at] == given, seed
+    with tempfile.TemporaryDirectory() as folder:  # a deleted account: the run goes ahead with the token it kept
+        outcome = codex_client.run_once_codex(server, {"id": "c", "say": "x", "expect": {"reply_has": ["x"]},
+                                                       "seed": [{"service": "account_gone"}]},
+                                              "Asia/Kolkata", "codex.exe", None, None, {}, Path(folder), "c-1", False,
+                                              popen=lambda command, **kw: FakeProcess(CODEX_DATA_LB))
+    assert outcome["calls"] == [] and "reasons" in outcome
+
+
 def test_a_codex_run_that_is_cut_off_is_stopped_and_fails(app_settings, monkeypatch):
     server = _codex_server(app_settings)
     stopped = []

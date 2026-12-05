@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Sign in · Spotter{% endblock %}
+{% block main %}
+{# Sign in (contract consent-and-policy.md, decisions 3 and 28): one card, the unticked box, the button and the privacy line. A GET form:
+   a signed-out visitor holds no form token, and /sign-in/go only sets the sign-in state and goes on to the provider.
+   Drawing this page sets no cookie. The box's days are web.SESSION_DAYS. #}
+<div class="page-head">
+  <h1>Sign in</h1>
+</div>
+<div class="card">
+  <form class="stack" method="get" action="/sign-in/go">
+    <label class="choice">
+      <input type="checkbox" name="keep" value="on">
+      <span>{{ keep_words }}</span>
+    </label>
+    <div class="form-actions"><button class="primary">Sign in with Google</button></div>
+  </form>
+  {# The homepage's privacy line, web.PRIVACY_LINE, under the button (appendix D, changed 2026-12-05). #}
+  <p class="small">{% for words, href in privacy_line %}{% if href %}<a class="plain-link" href="{{ href }}">{{ words }}</a>{% else %}{{ words }}{% endif %}{% endfor %}</p>
+</div>
+{% endblock %}

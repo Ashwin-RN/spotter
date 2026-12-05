@@ -31,6 +31,7 @@ from app.models import Base, Bodyweight, CallLog, FoodEntry, Goal, LiftSession, 
 from app.services import common, goals, lifts, usda
 
 from . import text_rules as tr
+from .test_web import plain_words
 from .conftest import TEST_DIR, alembic_config, claims, sign
 from .test_calllog import MARKER, rows
 from .test_mcp import (
@@ -1134,18 +1135,21 @@ def test_a_weigh_in_between_the_two_sends_moves_the_start_so_the_second_is_anoth
 TEMPLATES = Path(web.HERE) / "templates"
 FORM = re.compile(r"<form\b[^>]*>.*?</form>", re.S)
 UNKEYED = ('action="/sign-out"', 'action="/settings/export"',  # they write nothing through a service
-           'action="/owner/accounts/status"')  # owner-accounts.md decision 22: no write key
+           'action="/owner/accounts/status"',  # owner-accounts.md decision 22: no write key
+           'action="/sign-in/go"',  # consent-and-policy.md: it writes nothing
+           'action="/consent"')  # and no row to key on yet
 
 
 def test_every_form_that_writes_carries_one_hidden_key_as_its_last_field_and_the_three_others_carry_none():
     forms = [form for path in sorted(TEMPLATES.glob("*.html")) for form in FORM.findall(path.read_text("utf-8"))]
     keyed = [form for form in forms if not any(action in form for action in UNKEYED)]
-    assert (len(forms), len(keyed)) == (28, 21)  # routines.md: a routine's Delete; units.md R16: the Units card; C5c:
+    assert (len(forms), len(keyed)) == (36, 23)  # routines.md: a routine's Delete; units.md R16: the Units card; C5c:
     # the program's Delete; owner-accounts.md: the owner's Suspend and Lift, and the suspended page's Export and Sign out
     field = '<input type="hidden" name="key" value="{{ form_key() }}">'
     for form in forms:
         assert form.count(field) == (form in keyed) and form.count('name="key"') == form.count(field), form[:80]
-        assert form.count('name="csrf_token"') == 1  # the CSRF token stays as it was
+        # The CSRF token stays as it was, but on the sign-in form: a signed-out visitor holds none (D28).
+        assert form.count('name="csrf_token"') == (0 if 'action="/sign-in/go"' in form else 1)
         assert form not in keyed or re.search(re.escape(field) + r"\s*</form>$", form), form[:80]
 
 
@@ -1211,6 +1215,7 @@ FORMS = {
     "the targets": (None, "/settings", "/settings/targets#targets", "", {"calorie_target_kcal": "2200"}, False),
     "what the assistant may do": (None, "/settings", "/settings/claude-can#assistant", "", {"claude_can": "log"},
                                   True),
+    "stop sending to the assistant": (None, "/settings", "/settings/stop-assistant#choices", "", {}, False),
     "a food entry": (None, "/day/{day}", "/day/{day}/food#add-food", "", {"description": "Dal", "kcal": "300"},
                      True),
     "a cardio session": (None, "/day/{day}", "/day/{day}/cardio#add-cardio", "",
@@ -1288,7 +1293,7 @@ def test_the_table_of_forms_covers_every_keyed_form_but_delete_my_account():
     posted = {re.sub(r"\{\w+\}", "{}", action.partition("#")[0]) for _, _, action, _, _, _ in FORMS.values()}
     routes = {re.sub(r"\{\w+\}", "{}", path.replace("/entries/{kind}/", "/entries/bodyweight/"))
               for path, _, methods in web.PAGES if "POST" in methods}
-    assert routes - posted == {"/settings/export", "/settings/delete"}
+    assert routes - posted == {"/settings/export", "/settings/delete", "/settings/stop-health"}
     assert posted - routes == set()
 
 
@@ -1403,12 +1408,12 @@ def test_the_owner_s_function_names_repeat_among_the_outcomes():
         "stopped under it.")
 
 
-def test_the_privacy_page_says_an_answer_is_kept_for_a_day_in_a_card_of_its_own():
-    cards = re.findall(r'<section class="card".*?</section>', (TEMPLATES / "privacy.html").read_text("utf-8"), re.S)
-    [at] = [n for n, card in enumerate(cards) if ">A log of calls</h2>" in card]
-    calls, twice = cards[at], cards[at + 1]  # beside the log of calls, not in it: that card says what it never holds
-    assert ">A change sent twice</h2>" in twice and "24 hours" not in twice
-    for said in ("Spotter keeps its answer to each change for a day, so that a change sent twice is saved once.",
-                 "After a day the answer is not used, and it is deleted at the next clean-up."):
-        assert f"<p>{said}</p>" in twice
-    assert "<p>It never holds what you said and never what came back.</p>" in calls and "a day" not in calls
+def test_the_privacy_page_says_an_answer_is_kept_for_a_day_in_a_card_of_its_own(web_client):
+    from .test_policy_pages import FILLED
+    page = web_client(**FILLED).get("/privacy").text
+    words = plain_words(page[page.index("<main"):page.index("</main>")])
+    assert (f"Spotter's answer to a change, kept so a change sent twice is saved once: removed at the first clean-up "
+            f"after {calllog.KEY_HOURS} hours. It can hold what you logged.") in words
+    [calls] = [c for c in re.findall(r'<section class="card".*?</section>', page, re.S) if ">The log of calls</h2>" in c]
+    assert "New rows hold no figure you logged and no answer Spotter gave." in plain_words(calls)
+    assert "24 hours" not in plain_words(calls)

@@ -11,7 +11,8 @@ macros-and-asking.md) adds protein, carbs and fat in grams to a food entry, a sa
 entry's macros_estimated mark and portion, a saved meal's items, the cache's macros_read mark, and the person's three
 daily amounts in grams. 0016 (contract routines-and-programs.md) adds the person's training program (program), one a
 person. 0017 (contract owner-accounts.md) adds an account's status (user.status, status_reason, status_at) and the
-owner's record of each suspend and lift (owner_action).
+owner's record of each suspend and lift (owner_action). 0018 (contract consent-and-policy.md) adds the record of each
+yes and take-back (consent_event), and the times of the last sign-out and of a delete not yet finished on user.
 
 - Every table has an integer id, except the two shared caches, which are keyed on the provider's own id.
 - Times are timezone-aware UTC (UtcDateTime). Dates are the person's local date.
@@ -19,7 +20,8 @@ owner's record of each suspend and lift (owner_action).
 - Deleting a user deletes everything they own, in the database (ON DELETE CASCADE).
 - Allowed values for the string columns are listed here as tuples, and the services check them. Since 0012 the
   database also checks these closed lists: LOGGED_BY on the five entry tables, CLAUDE_CAN, the two units, GOAL_DIRECTIONS,
-  GOAL_STATUSES, and entry_version's by (CALLERS) and why; since 0017 STATUSES and OWNER_ACTIONS too. A new value in
+  GOAL_STATUSES, and entry_version's by (CALLERS) and why; since 0017 STATUSES and OWNER_ACTIONS too; since 0018
+  CONSENT_BOXES and CONSENT_ACTIONS. A new value in
   one of those needs a one-line migration. The lists meant to grow stay unchecked: goal and measurement kinds, a
   measurement's unit, meals, food sources, feedback topics, an exercise's kind and category.
 - Since 0012 the database also holds a sign rule and a wide ceiling on every number a person's row holds, and three
@@ -51,6 +53,9 @@ CALLERS = ("web", "claude")  # who a write's `by` may name: the import's mark is
 CLAUDE_CAN = ("log_delete", "log")  # the two settings, the default first (contract switch: read only is gone)
 STATUSES = ("active", "suspended")  # an account's status, the default first (owner-accounts.md decision 8)
 OWNER_ACTIONS = ("suspend", "lift")  # what an owner_action row records (decision 19)
+# The three boxes, in order (consent-and-policy.md): the Terms, keeping health data, sending it to the assistant.
+CONSENT_BOXES = ("terms", "health", "assistant")
+CONSENT_ACTIONS = ("yes", "take_back")  # what a consent_event row records
 EXERCISE_KINDS = ("lift", "cardio")
 GOAL_KINDS = ("bodyweight", "lift", "measurement", "cardio_best", "cardio_weekly", "calories", "sessions")
 GOAL_DIRECTIONS = ("up", "down")
@@ -163,6 +168,26 @@ class User(Base):
     status: Mapped[str] = mapped_column(String(16), server_default=text("'active'"))
     status_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
     status_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    # 0018 (consent-and-policy.md). signed_out_at: the last Sign out, which ends the pages on every device; null until
+    # the first. delete_started_at: a delete that began and is not finished yet; null otherwise (decision 8).
+    signed_out_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    delete_started_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+
+
+class ConsentEvent(Base):
+    """One row a box a change (0018, consent-and-policy.md): a yes or a take-back of one of the three boxes, the date
+    of the pages it was given against, and when. No IP address and no browser name. Written only by
+    app/services/consent.py, under the person's lock. Not exported. Goes with the account (ON DELETE CASCADE)."""
+
+    __tablename__ = "consent_event"
+    __table_args__ = (Index("ix_consent_event_user_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = _user_id()
+    box: Mapped[str] = mapped_column(String(16))  # one of CONSENT_BOXES
+    action: Mapped[str] = mapped_column(String(16))  # one of CONSENT_ACTIONS
+    policy_version: Mapped[dt.date] = mapped_column(Date)  # the date the pages showed
+    at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
 
 
 class OwnerAction(Base):

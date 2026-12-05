@@ -22,7 +22,7 @@ from app.db import make_engine
 from app.models import Base, CallLog, OwnerAction, User, user_tables
 from app.services import export, owner
 
-from .conftest import TEST_DIR, alembic_config, lock_sql, settings
+from .conftest import TEST_DIR, alembic_config, claims, lock_sql, settings, sign
 from .test_hardening_schema import _master
 from .test_inputs import bases, form_seeds, seeded, tool_call
 from .test_mcp import registered_tools, set_switch
@@ -244,9 +244,17 @@ def test_the_suspension_answers_before_the_switch(person):
         assert result["structuredContent"] == {"error": "account_suspended", "message": MESSAGE, "fix": FIX}, name
 
 
-def test_a_brand_new_accounts_first_call_passes_the_gate(make_client):
+def test_a_brand_new_subject_is_refused_and_after_its_yes_passes_the_gate(make_client, make_user):
     client = make_client()
-    result = tool_call(client, sign_for("user_01BRANDNEW"), "whoami", {})
+    with db.session_scope() as s:
+        assert s.scalar(select(User).where(User.subject == "user_01BRANDNEW")) is None  # it starts with no row
+    token = sign(claims(sub="user_01BRANDNEW"), seed=False)
+    refused = tool_call(client, token, "whoami", {})
+    assert refused["isError"] is True and refused["structuredContent"]["error"] == "consent_required"
+    with db.session_scope() as s:
+        assert s.scalar(select(User).where(User.subject == "user_01BRANDNEW")) is None  # no row made
+    make_user(subject="user_01BRANDNEW")  # the account and its three yeses, as the choices page makes them
+    result = tool_call(client, token, "whoami", {})
     assert result["isError"] is False and result["structuredContent"]["account_id"] >= 1
     with db.session_scope() as s:
         assert s.scalar(select(User.status).where(User.subject == "user_01BRANDNEW")) == "active"

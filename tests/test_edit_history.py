@@ -1422,7 +1422,7 @@ def test_0007_adds_the_version_table_the_models_match_and_it_comes_down_again():
     finally:
         engine.dispose()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_revision("0007").down_revision == "0006" and script.get_current_head() == "0017"  # account status
+    assert script.get_revision("0007").down_revision == "0006" and script.get_current_head() == "0018"  # consent and policy
 
 
 def test_every_kind_s_table_name_fits_the_version_s_kind_column():
@@ -1453,16 +1453,23 @@ def test_can_and_cant_says_an_edit_is_kept_that_its_undo_is_one_step_and_how_to_
     assert (common.VERSIONS_KEPT, common.VERSION_DAYS) == (10, 90)
 
 
-def test_the_privacy_page_says_what_an_edit_keeps_for_how_long_and_that_it_is_exported_and_deleted():
-    page = (Path(web.HERE) / "templates" / "privacy.html").read_text("utf-8")
-    cards = re.findall(r'<section class="card".*?</section>', page, re.S)
-    [card] = [c for c in cards if ">What an edit replaces</h2>" in c]
-    for said in ("When an entry or a saved food is edited, Spotter keeps the values it held before, so the edit can be "
-                 "undone.", "It keeps the newest 10 for each entry, for 90 days.",
-                 "They are in your export, and deleting your account deletes them."):
-        assert f"<p>{said}</p>" in card and tr.check(said, tr.PAGE) == []
-    assert "Claude" not in card and '<time datetime="2026-11-14">Sat 14 Nov 2026</time>' in page
-    # The Export card says what is not in the export, and that is still so.
-    [exports] = [c for c in cards if ">Export</h2>" in c]
-    assert "The log of calls is not in it, and the answers kept for a day are not in it." in exports
+def test_the_privacy_page_says_what_an_edit_keeps_for_how_long_and_that_it_is_exported_and_deleted(web_client):
+    from app.services import consent
+    from .test_policy_pages import FILLED, drawn_date
+    from .test_web import plain_words
+    page = web_client(**FILLED).get("/privacy").text
+    main = page[page.index("<main"):page.index("</main>")]
+    assert (f"What an edit replaced: the newest {common.VERSIONS_KEPT} for each entry, each removed at the first "
+            f"clean-up after {common.VERSION_DAYS} days.") in plain_words(main)
+    items = [plain_words(item) for item in re.findall(r"<li>(.*?)</li>", main, re.S)]
+    [take] = [item for item in items if item.startswith("Take it.")]
+    exported, _, not_in = take.partition("Not in the zip:")
+    assert "your edit history" in exported  # in the export
+    assert "your rows in the log of calls and the answers kept for a day" in not_in
+    paragraphs = [plain_words(p) for p in re.findall(r"<p>(.*?)</p>", main, re.S)]
+    [removed] = [p for p in paragraphs if p.startswith("Delete my account removes")]
+    assert "edit history" in removed  # deleted with the account
+    assert f'<time datetime="{consent.POLICY_DATE.isoformat()}">{drawn_date()}</time>' in page
+    card = main
+    assert "Claude" not in card
     assert export.ORDER[-2:] == ("entry_versions.csv", "feedback.csv")  # feedback.md decision 11 comes after

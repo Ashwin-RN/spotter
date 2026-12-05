@@ -627,9 +627,12 @@ def test_an_add_locks_first_and_once_and_runs_as_many_statements_on_a_session_of
     inserts = 29 if db.get_engine().dialect.name == "sqlite" else 1  # the 29 new sets' inserts
     assert counts[3, 29] == counts[30, 29] == ADD_STATEMENTS - 1 + inserts
     # A new session: the bound of 12, 13 since workout-streak.md: the week's check, and for the week's first workout,
-    # as this fresh account's is, the dates read (one statement each). Counted with the person's own insert.
-    result, statements = count_queries(lambda: log(make_user(), BENCH, BENCH))
-    assert result["summary"].startswith("Bench Press 2 × 5") and len(statements) <= 13, statements
+    # as this fresh account's is, the dates read (one statement each). Since consent-and-policy.md make_user also
+    # records three yeses, so the person is made before the count, and the bound is 12: the person's own insert is
+    # no longer counted.
+    person = make_user()
+    result, statements = count_queries(lambda: log(person, BENCH, BENCH))
+    assert result["summary"].startswith("Bench Press 2 × 5") and len(statements) <= 12, statements
 
 
 # ---------------------------------------------------------------- the reads (decision 11)

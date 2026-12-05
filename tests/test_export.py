@@ -172,8 +172,9 @@ def test_another_persons_rows_are_out(make_user):
 def test_every_table_the_person_owns_has_a_file():
     from app.services.export import TABLES
     exported = {model.__tablename__ for model, _ in TABLES.values()} | {"lift_set", "entry_version", "feedback"}
-    # The call log holds no content. A write's key is Spotter's own plumbing, kept 24 hours (idempotency.md).
-    owned = set(user_tables()) - {"call_log", "write_key"}
+    # The call log holds no content. A write's key is Spotter's own plumbing, kept 24 hours (idempotency.md). The
+    # record of the person's choices is not in the zip either: the Privacy text says so (consent-and-policy.md).
+    owned = set(user_tables()) - {"call_log", "write_key", "consent_event"}
     assert owned <= exported
     assert "lift_set" in Base.metadata.tables
 

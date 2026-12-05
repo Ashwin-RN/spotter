@@ -665,9 +665,9 @@ def test_atwater_notes_each_entry_with_all_three_macros_and_no_value(http):
         WRAP, {"description": "Tea", "kcal": 40, "protein_g": 1},
         {"description": "Water", "kcal": 0, "protein_g": 0, "carbs_g": 0, "fat_g": 0}]}})
     # 4 x 32 + 4 x 48 + 9 x 18 = 482 over 520: 0.93. Tea lacks two; water has no kcal above 0.
-    assert notes()[-1] == "kind=food word=food atwater=0.93"  # after kind= and word=, from the food service
+    assert notes()[-1] == "kind=food word=food atwater=ran"  # after kind= and word=, from the food service
     ok(http, token, "log", {"kind": "meal", "details": {"entries": [{**WRAP, "kcal": 482}]}})
-    assert notes()[-1] == "kind=food word=meal atwater=1"
+    assert notes()[-1] == "kind=food word=meal atwater=ran"
     ok(http, token, "log", {"kind": "food", "details": {"entries": [{"description": "Tea", "kcal": 40}]}})
     assert notes()[-1] == "kind=food word=food"  # no atwater=
     refused = failed(http, token, "log", {"kind": "food", "details": {"entries": [
@@ -675,20 +675,17 @@ def test_atwater_notes_each_entry_with_all_three_macros_and_no_value(http):
     assert refused["error"] == "missing_field" and notes()[-1] == "kind=food word=food"  # a refused call: no atwater=
 
 
-def test_atwater_is_cut_at_a_whole_item_to_the_room_left(user):
+def test_atwater_is_one_fixed_word_whatever_kind_and_word_hold(user):
+    # Since consent-and-policy.md the note holds no figure of the person's: one fixed word, however many foods.
     entries = [{"description": f"Food {n}", "kcal": 100 + n, "protein_g": 10, "carbs_g": 10, "fat_g": 1}
                for n in range(30)]
     held = calllog.new_notes()
     calllog.note("kind", "food")
     calllog.note("word", "x" * 30)
     services.log_food(user.id, {"entries": entries}, "claude")
-    word = held["atwater"]
-    items = word.split(",")
+    assert held["atwater"] == "ran"
+    assert held["kind"] == "food" and held["word"] == "x" * 30
     assert len(" ".join(f"{k}={v}" for k, v in held.items())) <= calllog.NOTES_MAX
-    assert all(len(item) <= 4 for item in items) and 0 < len(items) < 30
-    every = food.atwater_items([{"source": "you_said", "kcal": e["kcal"], "protein_g": 10, "carbs_g": 10, "fat_g": 1}
-                                for e in entries])
-    assert items == every[:len(items)] and len(",".join(every[:len(items) + 1])) > calllog.room("atwater")
 
 
 def test_the_call_log_knows_every_new_name_and_writes_names_only(user):

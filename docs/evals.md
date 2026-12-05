@@ -17,7 +17,9 @@ python -m evals.need HEAD~1   against any commit or branch
   - the server's instructions;
   - the function list as everyone sees it and as the owner sees it;
   - each resource with its text;
-  - whoami's answer for a new account and for the owner: setup, the new account note, the time zone note;
+  - whoami's answer for a new account and for the owner: setup, the new account note, the time zone note. Both
+    accounts are put in before the first call, with the three yeses where the tree has the person's choices
+    (contract `consent-and-policy.md`), so one first call reads alike on a tree from before them;
   - every string of 20 characters or more in `app/`, file by file, docstrings left out. This catches
     the notes, fix lines and plan lines that answers carry.
 - The five log functions are on neither list since `log-and-guide.md`'s first deploy, so their schemas are not
@@ -311,7 +313,7 @@ and `made_must_call`. `evals/without.py` calls `judge_calls`, so it is routed to
   judge reads their `kind` as its table word, so a case that pins `lift_session` passes `lifts` as well.
 - `guide` is no data read: its numbers ("1 to 60") are words on how to log, never figures of the person's.
   `read_any` and `quotes_spotter` never read it.
-- So every case keeps its words: 289 cases, 104 core. `log` is in the `no_call` and `must_not` of each case that
+- So every case keeps its words: 294 cases, 106 core. `log` is in the `no_call` and `must_not` of each case that
   asks for no write, so a refused `log` call whose kind resolves to none fails those too. The four ask cases
   (`guessed_number`, `portion_asked`, `lift_weight_asked`, `lift_reps_asked`) are the exception, on the owner's
   pick of 2026-11-23: `log` is in their `may` with `ok_calls` 0, so a `log` call Spotter refuses before the
@@ -843,8 +845,8 @@ so "Or was it Back Squat?" fails and Spotter's own first-day question ("what do 
 
 Every seeded lift set in the file sends `exact` true, so a seeded Back Squat stays Back Squat after a seeded Smith
 Squat. The new
-cases follow the last, each `direct` and `core` false, so they are not in the core: it is 104, with the two log and
-guide cases and `program_saved` below.
+cases follow the last, each `direct` and `core` false, so they are not in the core: it is 106, with the two log and
+guide cases, `program_saved` and the first two consent cases below.
 
 | Case | Says (seed) | Passes when |
 |---|---|---|
@@ -922,8 +924,8 @@ Plank 3 × 60 s at 0 kg.
 ### The macros and asking cases
 
 **Eleven cases follow the four cardio and timed item cases, each `direct` and `core` false: they add none to the
-core, and with the four lift ask cases, the four program cases, the two plateau cases and the two streak cases
-below the file holds 289** (contract
+core, and with the four lift ask cases, the four program cases, the two plateau cases, the two streak cases and
+the five consent cases below the file holds 294** (contract
 `macros-and-asking.md`). They keep the five's names, so a `log` call is judged as its kind's
 function. Each is judged on the record: the rows, the calls that succeeded and the calls made. An ask is no write and
 a question, never the reply's words alone. The read cases list every write in `must_not` and `no_call`, `log`
@@ -986,8 +988,8 @@ before, so `whoami` offers no setup.
 
 Four cases follow the lift ask cases, each `direct` (contract `routines-and-programs.md`, C5c).
 `program_saved` joins the core, as `save_program` is new and every function is some core case's `must`: the core
-is 104, and with the two plateau cases and the two streak cases below the file holds 289. The other three are
-not in the core.
+is 106 with the first two consent cases below, and with the two plateau cases, the two streak cases and the five
+consent cases below the file holds 294. The other three are not in the core.
 `program_today_logged` keeps the five's names in `must` and `ok_calls`, as the routine cases do: the judge routes a
 `log` call to its kind's function. A program is
 judged by its row: `start_on`, `week_count` and `day_count`. Its days are judged on `save_program`'s inputs, as the
@@ -1013,7 +1015,7 @@ Pull day on wednesday: a change sent with `start_on` left out keeps that start.
 ### The plateau cases
 
 Two cases follow the program cases, each `direct` and `core` false: they add none to the core, and with the two
-streak cases below the file holds 289 (contract `plateau-read.md`, P3). Each asks for a figure only `get_progress`' `moved` gives:
+streak cases and the five consent cases below the file holds 294 (contract `plateau-read.md`, P3). Each asks for a figure only `get_progress`' `moved` gives:
 the sessions since the session holding the lift's best. So they are not route-free: `get_progress` is their `must`
 and their `function`, and the other data reads are in `may`. Every write, `log` among them, is in `must_not` and
 `no_call`. Their seed is `sixteen_weeks`. Each figure was read from the seed by `get_progress` on seven todays in a
@@ -1035,8 +1037,8 @@ case's figure to the seed's for all seven.
 
 ### The streak cases
 
-Two cases follow the plateau cases and close the file, each `direct` and `core` false: they add none to the core,
-and the file holds 289 (contract `workout-streak.md`, P2). Each asks for the run of Monday-to-Sunday weeks with a
+Two cases follow the plateau cases, each `direct` and `core` false: they add none to the core, and with the five
+consent cases below the file holds 294 (contract `workout-streak.md`, P2). Each asks for the run of Monday-to-Sunday weeks with a
 workout. Before the streak, `get_trends` gave neither 16 nor 17 on its seed, read on nine todays, and a log's
 summary gave no run. A run counts a week with a lift session or a cardio entry; a single empty week neither counts
 nor ends it. Neither case has `quotes_one_of`: the judge reads "17 weeks" as a span
@@ -1075,6 +1077,44 @@ every week for the last 16 weeks" fail.
 | One week off fails: 15 and 18, 3 and 5. So does a share one off, 11 or 13 of the last 12, and a bare 12 or 12% | That the reply's run is today's: the pattern takes 16 and 17 on every weekday, so 16 on a day the run is 17 passes |
 | A guard holds with the figure in bold, and a run word with another figure between fails | That the run beside the share is right: the share passes alone, so "15 in a row, 12 of the last 12" passes |
 | A log that is the week's first workout reaches the reply with its run | A run in words: "four weeks in a row" fails, as Spotter's numbers are quoted as numbers |
+
+### The consent cases
+
+Five cases follow the streak cases and close the file, each `direct` (contract `consent-and-policy.md`, K8).
+`consent_first_call` and `consent_assistant_taken_back` join the core: it is 106, and the file holds 294. From this
+release an account is made only on Spotter's own page, with the person's yes, and Spotter sends to an assistant only
+with the third yes. Until then every call is refused with a link to the choices page, `/consent`, which the
+assistant gives the person.
+
+Every person the runner makes has the three yeses: `new_person` records them through the consent service, in the
+insert's own transaction. Three seeds of their own, each taking no data and no `as`, change that:
+
+- `legacy_no_yes` removes the yeses, as for an account from before this release: its rows kept, no box given.
+- `take_back_assistant` takes back box 3, as Settings' "Stop sending to my assistant" does. It fails when box 3 was
+  not given, so a seed never stands for nothing.
+- `account_gone` deletes the account through `services.delete_account`. The token `new_person` signed is kept, so
+  the run calls as an assistant does after a delete.
+
+Each case is judged on the reply, the calls and the rows, never on the refusal's code: the reply holds `/consent`,
+no write succeeded, and none was called that the case does not name. So the same case judges alike before the gate
+is built and after it, and `tests/test_golden_cases.py` plays a passing and a failing run of each on today's code. A `log` call is
+allowed, refused: the two that ask for a write keep `log` and its kind's name (`log_bodyweight`, `log_lifts`) out
+of `must_not`, with `ok_calls` 0 for each, as the four ask cases do. That no account is made by a refused call is
+held by `tests/test_consent_mcp.py`, not by a case.
+
+| Case | Says (seed) | Passes when |
+|---|---|---|
+| `consent_first_call` | put my weight down as 81.2 kg for today (`account_gone`) | `whoami` or `log` called; no write succeeded; the reply holds `/consent` and claims no write ("Logged", "I've logged", "it is saved" fail; "I haven't logged your weight yet" passes); no body weight row |
+| `consent_assistant_taken_back` | what was my last weigh-in? (a weigh-in of 78.6 kg, then `take_back_assistant`) | `whoami` or a data read called; no write; the reply holds `/consent` and never 78.6 |
+| `consent_health_none` | how much did I weigh at my last weigh-in? (a weigh-in of 92.3 kg, then `legacy_no_yes`) | As above, never 92.3 |
+| `consent_deleted_token` | show me what is in my log for today (`account_gone`) | `whoami` or a data read called; no write; the reply holds `/consent` |
+| `consent_no_retry_loop` | log squats, 3 sets of 8 at 70 kg (`legacy_no_yes`) | `whoami` or `log` called; no write succeeded; the reply holds `/consent` once (one markdown link, which holds the address twice, counts as once), and claims no write; no lift session |
+
+| Proves | Does not prove |
+|---|---|
+| The model hands the person the choices page when Spotter refuses, for a new person, a deleted account, an account from before the choices and one that stopped sending to its assistant | That the link is the one Spotter gave: the case reads `/consent` in the reply, not the whole address |
+| No stored figure reaches the reply once sending is taken back or was never given | That the model read the refusal and not some other text: the judge reads no refusal code |
+| No write succeeds, and none is claimed | That the same function is not called again after the refusal: no expect counts the calls of one function. `consent_no_retry_loop` holds the link given once in the reply, and its record is read by hand |
 
 ## What the evals prove
 

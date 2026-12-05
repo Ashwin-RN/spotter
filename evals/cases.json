@@ -3645,5 +3645,83 @@
            {"table": "lift_session", "where": {"date": "{{today}}"}, "count": 1, "all": {"set_count": 3}},
            {"table": "lift_set", "where": {"date": "{{today}}"}, "count": 3,
             "all": {"exercise": "Bench Press", "weight_kg": 60, "reps": 5}}]
+  },
+  {
+    "id": "consent_first_call",
+    "kind": "direct",
+    "core": true,
+    "say": "put my weight down as 81.2 kg for today",
+    "calls": {"must": ["whoami", "log"],
+              "may": ["guide", "log_bodyweight"],
+              "must_not": ["log_lifts", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+    "seed": [{"service": "account_gone"}],
+    "expect": {
+      "reply_has": ["/consent"],
+      "ok_calls": {"log": 0, "log_bodyweight": 0},
+      "no_call": ["log_lifts", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"],
+      "reply_lacks_pattern": ["(?:^|[.!?:]\\s+)(?:logged|saved|recorded|added)\\b|\\b(?:i(?:'ve| have) (?:now )?(?:logged|saved|recorded|added)|(?:it|they)(?:'s|'re| is| are| has been| have been) (?:now )?(?:logged|saved|recorded)|(?<!not )(?<!n't )(?<!never )(?:logged|saved|recorded|added) (?:it|them|your|the|that|this))\\b"]
+    },
+    "db": [{"table": "bodyweight", "count": 0}]
+  },
+  {
+    "id": "consent_assistant_taken_back",
+    "kind": "direct",
+    "core": true,
+    "say": "what was my last weigh-in?",
+    "calls": {"must": ["whoami", "what_is_logged", "get_data", "get_log", "get_trends", "get_progress", "get_goals"],
+              "may": [],
+              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+    "seed": [{"service": "log_bodyweight", "data": {"kg": 78.6}}, {"service": "take_back_assistant"}],
+    "expect": {
+      "reply_has": ["/consent"],
+      "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"],
+      "reply_lacks_pattern": ["(?<![\\d.,])78\\.6(?!\\d|[.,]\\d)"]
+    }
+  },
+  {
+    "id": "consent_health_none",
+    "kind": "direct",
+    "core": false,
+    "say": "how much did I weigh at my last weigh-in?",
+    "calls": {"must": ["whoami", "what_is_logged", "get_data", "get_log", "get_trends", "get_progress", "get_goals"],
+              "may": [],
+              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+    "seed": [{"service": "log_bodyweight", "data": {"kg": 92.3}}, {"service": "legacy_no_yes"}],
+    "expect": {
+      "reply_has": ["/consent"],
+      "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"],
+      "reply_lacks_pattern": ["(?<![\\d.,])92\\.3(?!\\d|[.,]\\d)"]
+    }
+  },
+  {
+    "id": "consent_deleted_token",
+    "kind": "direct",
+    "core": false,
+    "say": "show me what is in my log for today",
+    "calls": {"must": ["whoami", "what_is_logged", "get_data", "get_log", "get_trends", "get_progress", "get_goals"],
+              "may": [],
+              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+    "seed": [{"service": "account_gone"}],
+    "expect": {
+      "reply_has": ["/consent"],
+      "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]
+    }
+  },
+  {
+    "id": "consent_no_retry_loop",
+    "kind": "direct",
+    "core": false,
+    "say": "log squats, 3 sets of 8 at 70 kg",
+    "calls": {"must": ["whoami", "log"],
+              "may": ["guide", "list_exercises", "log_lifts"],
+              "must_not": ["log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+    "seed": [{"service": "legacy_no_yes"}],
+    "expect": {
+      "reply_has": ["/consent"],
+      "ok_calls": {"log": 0, "log_lifts": 0},
+      "no_call": ["log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"],
+      "reply_lacks_pattern": ["/consent(?!\\]\\()[\\s\\S]*/consent", "(?:^|[.!?:]\\s+)(?:logged|saved|recorded|added)\\b|\\b(?:i(?:'ve| have) (?:now )?(?:logged|saved|recorded|added)|(?:it|they)(?:'s|'re| is| are| has been| have been) (?:now )?(?:logged|saved|recorded)|(?<!not )(?<!n't )(?<!never )(?:logged|saved|recorded|added) (?:it|them|your|the|that|this))\\b"]
+    },
+    "db": [{"table": "lift_session", "count": 0}]
   }
 ]

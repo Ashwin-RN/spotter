@@ -21,6 +21,7 @@ from sqlalchemy import select
 from workos.user_management._resource import AsyncUserManagement
 
 from app import db, formatting, services, web, web_auth
+from app.services import account
 from app.formatting import show
 from app.models import Bodyweight, CallLog, SavedFood, User
 
@@ -980,21 +981,28 @@ def test_signing_in_again_after_a_delete_starts_a_new_account(signed, provider_d
     assert "Nothing logged yet" in signed.get(f"/day/{today_of(only_user()).isoformat()}").text
 
 
+# Delete my account when a fault stops it (consent-and-policy.md, appendix D), and every page of a marked account.
+NOT_FINISHED_YET = ("Not finished yet. Your account is closed to every use now, and Spotter finishes deleting it at its "
+                    "next try.")
+
+
 @pytest.mark.parametrize("failure", [web_auth.DeleteFailed("ServerError"), RuntimeError("anything")],
                          ids=["delete failed", "any exception"])
-def test_a_provider_failure_deletes_nothing(signed, provider_delete, monkeypatch, failure):
+def test_a_provider_failure_marks_the_account_and_says_not_finished_yet(signed, provider_delete, monkeypatch,
+                                                                        failure):
     provider_delete["fail"] = failure
     sent = recorder(monkeypatch, "delete_account", {"deleted": True, "rows": {}})
     r = post(signed, "/settings/delete")
-    assert r.status_code == 502 and "could not delete your sign-in, so nothing was deleted" in r.text
-    assert "Try again in a few minutes." in r.text
+    assert r.status_code == 502 and NOT_FINISHED_YET in r.text
     assert sent == [] and user_count() == 1 and calls(only_user().id) == []
-    assert signed.get("/settings").status_code == 200  # still signed in
+    assert only_user().delete_started_at is not None  # the mark, set before the provider was asked
+    refused = signed.get("/settings")
+    assert refused.status_code == 403 and NOT_FINISHED_YET in refused.text
 
 
 @pytest.mark.parametrize("local", ["refused", "raises"])
-def test_a_local_failure_says_the_sign_in_is_gone_and_the_session_still_works(web_client, provider_delete,
-                                                                              monkeypatch, local):
+def test_a_local_failure_marks_the_account_and_says_not_finished_yet(web_client, provider_delete, monkeypatch,
+                                                                     local):
     client = web_client(raise_server_exceptions=False)
     sign_in(client)
     if local == "raises":
@@ -1004,20 +1012,26 @@ def test_a_local_failure_says_the_sign_in_is_gone_and_the_session_still_works(we
     else:
         recorder(monkeypatch, "delete_account", {"error": "invalid_field", "message": "x", "fix": "y"})
     r = post(client, "/settings/delete")
-    assert "Your sign-in is deleted, but your data here is not deleted yet." in r.text
-    assert "you are still signed in here" in r.text and "Do not sign out until this finishes." in r.text
-    assert r.status_code == 500 and "Try again now" in r.text
+    assert NOT_FINISHED_YET in r.text
+    assert r.status_code == 500
+    assert only_user().delete_started_at is not None
     assert provider_delete["subjects"] == ["user_01WEB"] and user_count() == 1
     assert calls(only_user().id)[-1][0] == "delete_account" and calls(only_user().id)[-1][1] is False
-    assert client.get("/settings").status_code == 200  # the account row is still there, so is the session
+    refused = client.get("/settings")
+    assert refused.status_code == 403 and NOT_FINISHED_YET in refused.text
 
 
-def test_a_retry_after_a_local_failure_finishes(signed, provider_delete, monkeypatch):
+def test_a_marked_account_is_finished_at_the_next_try(signed, provider_delete, monkeypatch):
     recorder(monkeypatch, "delete_account", {"error": "invalid_field", "message": "x", "fix": "y"})
     assert post(signed, "/settings/delete").status_code == 500
-    monkeypatch.setattr(services, "delete_account", contract_delete(), raising=False)
-    r = post(signed, "/settings/delete")  # the provider answers "no such user" now: the seam counts it done
-    assert r.status_code == 200 and "Your account is deleted" in r.text and user_count() == 0
+    assert only_user().delete_started_at is not None
+    events = []
+    monkeypatch.setattr(services, "delete_account", contract_delete(events), raising=False)
+    r = post(signed, "/settings/delete")  # refused at the mark: neither the provider nor the delete is called
+    assert r.status_code == 403 and NOT_FINISHED_YET in r.text
+    assert provider_delete["subjects"] == ["user_01WEB"] and events == []
+    account.finish_deletes()
+    assert user_count() == 0
     assert provider_delete["subjects"] == ["user_01WEB", "user_01WEB"]
 
 
@@ -1045,6 +1059,7 @@ SETTINGS_CARDS = [("account", "account-title", "Your account"), ("zone", "zone-t
                   ("units", "units-title", "Units"),  # units.md R16: the new card, after the time zone
                   ("targets", "targets-title", "Targets"),
                   ("assistant", "assistant-title", "What your assistant may do"),
+                  ("choices", "choices-title", "Your choices"),  # consent-and-policy.md, K4
                   (None, "data-title", "Your data"), (None, "more-title", "More")]
 SETTINGS_LINES = {"zone": "Time zone saved.", "targets": "Targets saved.",
                   "assistant": "Your assistant's access saved.", "units": "Units saved."}
@@ -1068,7 +1083,7 @@ def shown(node: Node) -> str:
 
 
 def test_settings_in_the_contracts_order(signed):
-    """The head, then the seven titled cards in the contract's order, each a section named by its own one
+    """The head, then the eight titled cards in the contract's order, each a section named by its own one
     h2. No code word, no function's name, no required and no autofocus anywhere on the page."""
     page = signed.get("/settings").text
     [main] = parse(page).find_all("main")
@@ -1177,9 +1192,10 @@ def test_each_form_posts_to_its_cards_anchor_and_each_redirect_names_it(signed):
     dom = parse(page)
     actions = [f.attrs.get("action") for f in dom.find_all("form")]
     assert actions == ["/sign-out", "/settings#zone", "/settings#units", "/settings/targets#targets",
-                       "/settings/claude-can#assistant", "/settings/export", "/sign-out", "/settings"]
+                       "/settings/claude-can#assistant", "/settings/stop-assistant#choices",  # consent-and-policy.md
+                       "/settings/export", "/sign-out", "/settings"]
     ids = {n.attrs.get("id") for n in dom.iter()}
-    assert {"zone", "units", "targets", "assistant"} <= ids
+    assert {"zone", "units", "targets", "assistant", "choices"} <= ids
     assert re.search(r'<form id="auto-time-zone" method="post" action="/settings" hidden>', page)
     assert "autofocus" not in page
     [card] = [f for f in dom.find_all("form") if f.attrs.get("action") == "/settings#zone"]
@@ -1192,6 +1208,8 @@ def test_each_form_posts_to_its_cards_anchor_and_each_redirect_names_it(signed):
         SITE + "/settings?saved=targets#targets"
     assert location_of(post(signed, "/settings/claude-can", claude_can="log")) == \
         SITE + "/settings?saved=claude_can#assistant"  # switch decision 1: was read
+    assert location_of(post(signed, "/settings/stop-assistant")) == \
+        SITE + "/settings?saved=stop_assistant#choices"  # consent-and-policy.md: box 3 taken back
     # The automatic save, as before: next=/settings and a next that is not local land on Settings with no anchor.
     assert location_of(post(signed, "/settings", time_zone="Asia/Kolkata", next="/settings")) == \
         SITE + "/settings?saved=time_zone"
@@ -1460,7 +1478,7 @@ def test_the_more_card_links_saved_foods_and_carries_a_sign_out_that_signs_out(s
     token = session_of(signed)["csrf"]
     assert [(i.tag, i.attrs) for i in form.elements()] == [
         ("input", {"type": "hidden", "name": "csrf_token", "value": token}), ("button", {"class": "secondary"})]
-    assert form.find_all("button")[0].text() == "Sign out" and "Privacy" not in page
+    assert form.find_all("button")[0].text() == "Sign out" and "Privacy" not in shown(card)
     r = signed.post(form.attrs["action"], data={"csrf_token": form.find_all("input")[0].attrs["value"]})
     assert r.status_code == 303 and session_of(signed) == {}
     assert signed.get("/settings").headers["location"] == SITE + "/sign-in"
@@ -1486,7 +1504,7 @@ SWITCH_ALLOWS = {
                    "Your assistant can log and import entries, edit and restore them, save foods, routines and "
                    "programs, and set goals. It can change your time zone, units and targets, and delete entries, "
                    "saved foods, routines and programs. Before a delete it is shown the entry and told to ask you. "
-                   "Nothing is erased: a deleted one can be restored."),  # units.md R16; routines-and-programs.md
+                   "A deleted entry is hidden, so Undo brings it back."),  # units.md R16; routines-and-programs.md
     "log": (SWITCH_EVERYTHING,
             "Everything above except deleting. A second weigh-in or measurement on a day still replaces the first, "
             "which is kept."),

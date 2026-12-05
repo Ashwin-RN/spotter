@@ -1,9 +1,9 @@
 """Load test, local only: python tools/load.py [--people 10] [--seconds 30]
 
 Starts Spotter in-process on 127.0.0.1 with the evals' fake sign-in provider (evals/issuer.py), makes
---people throwaway people with signed tokens, and has them all call MCP at once, each in its own thread,
-for --seconds: whoami, log with a food entry (log:food), log with two squat sets (log:lifts), get_log,
-get_trends, get_goals, round and round. Then it prints, for each of those calls and in all: calls, errors by
+--people throwaway people with signed tokens, each with the three yeses an account is made with, and has
+them all call MCP at once, each in its own thread, for --seconds: whoami, log with a food entry (log:food),
+log with two squat sets (log:lifts), get_log, get_trends, get_goals, round and round. Then it prints, for each of those calls and in all: calls, errors by
 code, and the 50th and 95th percentile and the slowest time, in ms, as the caller saw them (the request's
 whole round trip).
 
@@ -215,6 +215,7 @@ def run(people: int, seconds: float, database_url: str) -> str:
     from app.config import Settings
     from app.main import create_app
     from app.models import User
+    from app.services import consent
     from evals.issuer import DOMAIN, RESOURCE, FakeProvider, Key, claims, sign
 
     running = config.get_settings()
@@ -242,6 +243,11 @@ def run(people: int, seconds: float, database_url: str) -> str:
                         name="Load Person", time_zone="UTC", created_at=now, updated_at=now, last_seen_at=now)
             session.add(user)
             session.flush()
+            # The person's three yeses, in the same transaction, as the choices page makes an account: without
+            # them every call is refused (consent-and-policy.md, K8).
+            agreed = consent.agree(user.id, consent.BOXES, session)
+            if "error" in agreed:
+                raise RuntimeError(f"the choices failed: {agreed['error']}")
             user_ids.append(user.id)
             tokens.append(sign(key, claims(subject, email=f"{subject}@example.com", name="Load Person")))
 

@@ -185,6 +185,9 @@
     <dt>Net (food minus cardio)</dt><dd>{{ food.net_kcal|show("net_kcal") }}</dd>
     {% endif %}
   </dl>
+  {# Where a USDA number shows, the line naming its source (consent-and-policy.md, appendix D and decision 17). #}
+  {% set usda = namespace(shown=false) %}{% for entries in food.meals.values() %}{% for f in entries if f.source == "usda" %}{% set usda.shown = true %}{% endfor %}{% endfor %}
+  {% if usda.shown %}<p class="small">Food data: USDA FoodData Central.</p>{% endif %}
   {% else %}
   <p class="empty-line">No food logged on this day. Tell your assistant what you ate, or add it below.</p>
   {% endif %}

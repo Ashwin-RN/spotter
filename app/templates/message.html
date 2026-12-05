@@ -13,5 +13,13 @@
     {% if web_ready and not home_only %}<a class="button secondary" href="/sign-in">Sign in</a>{% endif %}
     {% endif %}
   </div>
+  {# sign_out: the not-finished page of a delete, to a person still signed in (web.not_finished_page): every other
+     page refuses the account, and on a phone the top bar hides its own Sign out. The suspended page's form. #}
+  {% if sign_out and signed_in %}
+  <form class="sign-out" method="post" action="/sign-out">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="secondary">Sign out</button>
+  </form>
+  {% endif %}
 </div>
 {% endblock %}

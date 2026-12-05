@@ -30,6 +30,8 @@ from app.db import make_engine
 from app.log_shape import LOG_FUNCTIONS
 from app.models import FEEDBACK_TOPICS, Base, CallLog, EntryVersion, Feedback, WriteKey
 from app.services import common, feedback
+
+from .test_web import CONTACT as FILLED_CONTACT, seam, web_client  # noqa: F401 - fixtures
 from evals import judge
 from evals.run import TABLES as RUN_TABLES, person_rows
 
@@ -80,7 +82,7 @@ PUBLISHED = {
     "get_log": "c9cb9ae3ada02a65d5b612272cd127d71ef0b010c4d667760edb606c6ea476a3",  # units; inputs; exercise list: SetOut; C4e: NewBest's kinds; C3: a food entry's macros and portion, the day's macros, its goals
     "edit_entry": "2570fdcf021e7d14a0d1419ff89e1979b66f94c804e88b3544d35710032bdc71",  # units; inputs; exercise list: SetIn; C4f: a side; 2026-11-20: a pair's weight; log and guide: kind words, id words; C3: macros and portion; C3 fix: the mark when every macro held is sent
     "restore_entry": "72e22c17db53b4a9f1984905f6226cb0b321670a736d289c99de7113b66c1102",  # routines: kind routine; inputs; log and guide: kind words, id words; C5c: kind program, the program's id
-    "delete_entry": "f8c168792149e65a45797ff53e8cd71e0cb4a2048422daf1bf6b338830f21817",  # routines: kind routine; units; inputs; log and guide: kind words, id words; C5c: kind program, the program's id, the first sentence
+    "delete_entry": "c471e4a06577cbe533d0b4b72b81f9ca46e62fef1e7f0e79df9c9986a7869e4e",  # routines: kind routine; units; inputs; log and guide: kind words, id words; C5c: kind program, the program's id, the first sentence; consent and policy: the restore sentence, deleted's words
     "find_food": "04fec870a886016e15d4081f06587b2e940217de7072c49ed653a7b4b92bda25",  # inputs; log and guide: ids log takes; C3: macros a serving, a meal's items, USDA's a 100 g
     "save_food": "5abd9db8b0490a5f8473b090efcacf20c3dcc1ec3f4dd7484bc26ece3ad95229",  # inputs; log and guide: ids log takes; C3: macros a serving, items; C3 fix: a macro left out is kept
     "get_trends": "2a38e97f676c18ce1d66d3ab9228a6d940a70d96ffbf30eed6f91faf221fdce8",  # inputs; workout streak: the description
@@ -213,7 +215,7 @@ def test_0008_adds_the_feedback_table_the_models_match_and_it_comes_down_again()
     finally:
         engine.dispose()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_revision("0008").down_revision == "0007" and script.get_current_head() == "0017"  # account status
+    assert script.get_revision("0008").down_revision == "0007" and script.get_current_head() == "0018"  # consent and policy
 
 
 def test_the_topics_are_a_tuple_in_the_models_and_no_status_is():
@@ -369,9 +371,9 @@ def test_the_cap_s_number_is_typed_once_in_the_code():
     assert "{feedback.n_notes(feedback.NOTES_PER_DAY)}" in server and not re.search(r"At most \d+ note", server)
 
 
-def test_can_and_cant_and_the_privacy_card_state_no_number_of_notes():
+def test_can_and_cant_and_the_privacy_card_state_no_number_of_notes(web_client):
     section = CAN_AND_CANT.read_text(encoding="utf-8").split("## Feedback", 1)[1].split("\n## ", 1)[0]
-    card = privacy_card()
+    card = privacy_card(web_client)
     for text in (section, card):
         assert not re.search(r"\b(\d+|ten|one|two|five|twenty) notes?\b", text, re.I), text
         assert "most is" not in text and "At most" not in text
@@ -984,29 +986,31 @@ def test_the_export_s_feedback_file_holds_the_notes_in_id_order_guarded_and_noth
 
 # ---------------------------------------------------------------- decisions 12 and 14: what is said
 
-def privacy_card() -> str:
-    page = (Path(web.HERE) / "templates" / "privacy.html").read_text("utf-8")
-    [card] = [c for c in re.findall(r'<section class="card".*?</section>', page, re.S) if ">Feedback you send</h2>" in c]
-    return card
+def privacy_card(web_client, path: str = "/privacy") -> str:
+    """The words of a policy page as drawn (consent-and-policy.md, K4): /privacy by default, or /health-data."""
+    from .test_policy_pages import FILLED
+    from .test_web import plain_words
+    page = web_client(**FILLED).get(path).text
+    return plain_words(page[page.index("<main"):page.index("</main>")])
 
 
-def test_the_privacy_page_says_what_a_note_holds_who_reads_it_and_how_long_it_is_kept():
-    page = (Path(web.HERE) / "templates" / "privacy.html").read_text("utf-8")
-    card = privacy_card()
-    # The first sentence as briefed was 31 words, over the page rule of 25: it is split after "the note".
-    said = ["When you ask your assistant to send feedback, Spotter keeps the note. It holds your words, what you were "
-            "doing, what you expected and what happened, a topic, and when it was sent.",
-            "The person who runs Spotter reads each note. With it they see which functions your account used around "
-            "that time, never what was logged.",
-            "The person who runs Spotter deletes a note once it is dealt with. A note still there after one year is "
-            "deleted then. Until then it is in your export, and deleting your account deletes it."]
-    assert re.findall(r"<p>(.*?)</p>", card) == said and all(tr.check(s, tr.PAGE) == [] for s in said)
-    assert page.index(">What an edit replaces</h2>") < page.index(">Feedback you send</h2>")
-    for line in ("It gets what each function returns. It can read and log. Whether it can delete is your choice on "
-                 "Settings. It can also send feedback when you ask.",  # switch decision 19
-                 "They can reach the database to keep it running. They read the feedback you send."):
-        assert line in page and tr.check(line, tr.PAGE) == []
-    assert "Claude" not in card and '<time datetime="2026-11-14">Sat 14 Nov 2026</time>' in page
+def test_the_privacy_page_says_what_a_note_holds_who_reads_it_and_how_long_it_is_kept(web_client):
+    page = privacy_card(web_client)
+    for said in ("They read the log of calls and the feedback you send on a page in their own browser, not through "
+                 "an AI assistant.",  # who reads
+                 "They can reach the database to keep it running.",
+                 f"Feedback you send: until it is dealt with, and at most until the first clean-up after "
+                 f"{calllog.FEEDBACK_DAYS} days.",
+                 "Write to {contact} to have an entry, a hidden entry or a feedback note erased."):
+        assert said.format(contact=FILLED_CONTACT) in page, said
+    [take] = re.findall(r"Take it\. .*?(?= Correct it\.)", page)
+    assert "your feedback" in take.partition("Not in the zip:")[0]  # in the export
+    [removed] = re.findall(r"Delete my account removes [^.]*\.", page)
+    assert "feedback" in removed  # deleted with the account
+    assert "Health details you put in notes and feedback." in privacy_card(web_client, "/health-data")
+    assert calllog.FEEDBACK_DAYS == 365
+    card = page
+    assert "Claude" not in card
 
 
 def test_can_and_cant_says_what_feedback_is_for_the_offer_and_the_rules():

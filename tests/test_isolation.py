@@ -55,6 +55,8 @@ EXEMPT = {
     "feedback": "A note sent to Spotter's maker (feedback.md): no function takes a note's id but the owner's delete. "
                 "send_feedback reads and writes by the person's id, and tests/test_feedback.py holds that one person "
                 "never reads another's note.",
+    "consent_event": "Written by the consent service, read only by its own account's state, never by an entry's "
+                     "id (consent-and-policy.md).",
 }
 
 # Tables with no user_id of their own, owned through a parent that has one.

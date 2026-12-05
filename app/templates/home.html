@@ -15,6 +15,8 @@
   <h1>Spotter</h1>
   <p class="one-line">{{ landing_lines[0] }}</p>
   <p class="second">{{ landing_lines[1] }}</p>
+  {# The privacy line (consent-and-policy.md, appendix D): only where Sign in to start shows, web.PRIVACY_LINE. #}
+  {% if not signed_in and web_ready %}<p class="small">{% for words, href in privacy_line %}{% if href %}<a class="plain-link" href="{{ href }}">{{ words }}</a>{% else %}{{ words }}{% endif %}{% endfor %}</p>{% endif %}
   <div class="cta">
     {% if signed_in %}
     <a class="button primary" href="/today">Open Today</a>
@@ -64,7 +66,7 @@
       {% if signed_in %}
       <p class="muted">You are signed in.</p>
       {% else %}
-      <p class="muted">Your first sign-in creates your account.</p>
+      <p class="muted">Your account is made when you first sign in here and agree to the Terms.</p>
       {% if web_ready %}<p><a class="plain-link" href="/sign-in">Sign in</a></p>{% endif %}
       {% endif %}
     </li>

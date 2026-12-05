@@ -84,13 +84,15 @@ def test_a_signed_out_post_of_a_mib_is_refused_before_its_form_is_read(client, f
 
 
 def test_a_signed_out_visitor_mid_sign_in_holds_no_token_and_is_refused_unread(client, form_reads):
-    client.get("/sign-in")  # the session now holds the sign-in state, and still no form token
+    client.get("/sign-in/go")  # the session now holds the sign-in state, and still no form token
     r = client.post("/settings", data={"time_zone": "UTC", "csrf_token": "guessed"})
     assert r.status_code == 403 and form_reads == []
 
 
 def test_signed_in_a_wrong_token_is_403_as_before(client, form_reads):
     sign_in(client)
+    assert set(form_reads) == {"/consent"}
+    form_reads.clear()
     r = client.post("/settings", data={"time_zone": "UTC", "csrf_token": "wrong-token"})
     assert r.status_code == 403 and "Form expired" in r.text
     assert form_reads == ["/settings"]  # read and compared, as before
@@ -116,7 +118,7 @@ def test_a_lost_database_on_a_page_logs_its_type_and_never_its_message(client, m
     def down(*args, **kwargs):
         raise OperationalError("SELECT 1", {}, Exception(SENTINEL))
 
-    monkeypatch.setattr(users, "user_for_identity", down)
+    monkeypatch.setattr(users, "find_user", down)
     r = sign_in(client)
     assert r.status_code == 503 and "cannot reach its database" in r.text
     assert_clean(logs, "OperationalError")

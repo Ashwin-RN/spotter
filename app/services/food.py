@@ -24,10 +24,8 @@ log_food(user_id, data, by)
       nothing is written. A blank portion on any other entry is left out.
     - The duplicate guard's entry_tuple is as before: macros and portion are not in it, so the import's keys, built
       from it, still match the rows they wrote.
-    - The call log: a call whose checks pass notes atwater= with each entry that sent kcal above 0 and all three
-      macros: its ratio of 4 x protein + 4 x carbs + 9 x fat to its kcal, at 2 dp, joined by commas and cut at a
-      whole item to the room the notes column has left (calllog.room, after log's kind= and word=). No value, no
-      food. Noted here, so a log call of kind food notes it too.
+    - The call log: a call whose checks pass notes the bare marker atwater=ran when any entry sent kcal above 0 and
+      all three macros. No ratio, no value, no food. Noted here, so a log call of kind food notes it too.
     - A meal slot not given comes from the person's clock (users.now_for): 04:00 to 11:00 breakfast,
       11:00 to 16:00 lunch, 16:00 to 22:00 dinner, 22:00 to 04:00 snack.
     - All or nothing: every entry is checked first, every problem comes back at once.
@@ -418,15 +416,10 @@ def atwater_items(checked: list[dict]) -> list[str]:
 
 
 def note_atwater(items: list[str]) -> None:
-    """atwater= on the call's row, cut at a whole item to the room the notes column has left (calllog.room), as the
-    per-hand check's pair= is. Nothing when no entry has a ratio or none fits."""
-    kept: list[str] = []
-    for item in items:
-        if len(",".join([*kept, item])) > calllog.room(ATWATER):
-            break
-        kept.append(item)
-    if kept:
-        calllog.note(ATWATER, ",".join(kept))
+    """The bare marker atwater=ran on the call's row when any entry has a ratio, as the per-hand check's pair=ran is.
+    No ratio is written (consent-and-policy.md, D22). Nothing when no entry has one."""
+    if items:
+        calllog.note(ATWATER, "ran")
 
 
 def log_food(user_id: int, data: dict | None, by: str) -> dict:

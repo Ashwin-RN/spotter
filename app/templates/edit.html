@@ -15,6 +15,7 @@
 <div class="card">
   {% if kind == "food_entry" %}
   <p class="small">This number is <span class="tag tag-{{ entry.source }}">{{ source_words.get(entry.source, entry.source) }}</span>. If you change the kcal, it becomes a number you said.</p>
+  {% if entry.source == "usda" %}<p class="small">Food data: USDA FoodData Central.</p>{% endif %}
   {% if entry.macros_estimated %}<p class="small">The protein, carbs and fat are an estimate. If you change one, all become numbers you said.</p>{% endif %}
   {% endif %}
   <form class="stack" method="post" action="/entries/{{ kind }}/{{ entry_id }}/edit">

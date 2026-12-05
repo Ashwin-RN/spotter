@@ -60,28 +60,53 @@ all_exercises(kind=None, retired=False)
     the exercises resource and the web's forms. retired=True takes retired rows too, for the pages' lift slugs, so a
     lift that left the list keeps its page.
 
+mark_delete(user_id)
+    The first step of a delete (consent-and-policy.md, decision 18): user.delete_started_at set and committed, under
+    the lock. From then on the account is refused everywhere until the delete finishes. A mark already set stays.
+
 delete_account(user_id)
-    The Settings page's delete, after the web has deleted the sign-in at the provider (decision 11).
-    Local only. The person's call-log rows stay, for the counts, with user_id set to null first; then
-    the user row goes, and the schema's ON DELETE CASCADE takes every row they own with it. Its own
-    call-log row is one of those kept, so calllog.finish still records how it ended.
-    Exempt from the write limit, as set_claude_can is: the web deletes the sign-in at the provider
-    first, so a refusal here would leave the person half gone. The person can always leave.
+    The rows step of a delete, after the sign-in is deleted at the provider (decision 18). Local only. In one
+    transaction: the person's call-log rows stay, for the counts, with user_id set to null first; the reason on any
+    owner_action row about this account is cleared (its account number, action and date stay); then the user row
+    goes, and the schema's ON DELETE CASCADE takes every row they own with it, the record of their choices included.
+    Its own call-log row is one of those kept, so calllog.finish still records how it ended.
+    Exempt from the write limit, as set_claude_can is: the sign-in is already gone at the provider, so a refusal here
+    would leave the person half gone. The person can always leave.
+
+finish_deletes(user_id=None)
+    The retry of every marked account, or of the one given: the provider's delete again (no such user counts as
+    done), then delete_account. Run at app start (main.create_app's lifespan), in the clean-up's daily group
+    (calllog.sweep), at the person's next sign-in and by the close command. Never on an event loop: it calls the one
+    provider seam, web_auth.delete_identity, through asyncio.run, so in a thread where a loop runs it does nothing and
+    leaves the retry to the next try. An account whose delete runs now in this process (deleting(user_id), held by
+    the page from before its mark to its answer) is left to it: when the daily group falls due on that delete's own
+    failed call, the account waits for the next start, daily group or sign-in. A failure is logged by type and frames
+    only, never an error's text, and the mark stays. Returns {finished: [account ids], left: [account ids]}.
+
+purge(user_id)
+    Erases the person's health log and keeps the account (contract consent-and-policy.md): every row of the
+    OWNED tables and of ERASED, the targets cleared, the call-log rows unlinked. The user row, the other settings and
+    the record of the person's choices stay. Exempt from the write limit, as delete_account is.
 
 Every write here locks the user row first (common.lock_user), then checks the write limit
-(common.check_write_limit: 120 writes in 10 minutes), before any other read or work. The two
-exceptions, set_claude_can and delete_account, lock the row and skip the limit.
+(common.check_write_limit: 120 writes in 10 minutes), before any other read or work. The three
+exceptions, set_claude_can, delete_account and purge, lock the row and skip the limit.
 """
 
+import asyncio
+import logging
 import re
+import threading
+from contextlib import contextmanager
+from typing import Iterator
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select, update
 
-from app import db, exercises as exercise_list, formatting, links, rules, users
+from app import calllog, db, exercises as exercise_list, formatting, links, rules, users, web_auth
 from app.models import (
-    CLAUDE_CAN, EXERCISE_KINDS, IMPORTED, Bodyweight, CallLog, CardioEntry, Exercise, FoodEntry, Goal, LiftSession,
-    LiftSet, Measurement, Program, Routine, SavedFood, User, entry_models,
+    CLAUDE_CAN, EXERCISE_KINDS, IMPORTED, Bodyweight, CallLog, CardioEntry, EntryVersion, Exercise, Feedback, FoodEntry,
+    Goal, LiftSession, LiftSet, Measurement, OwnerAction, Program, Routine, SavedFood, User, WriteKey, entry_models,
 )
 from app.rules import error, quote
 from app.services.common import check_by, check_data, check_write_limit, lock_user, no_account, truthy
@@ -357,13 +382,26 @@ def set_claude_can(user_id: int, value) -> dict:
 # ---------------------------------------------------------------- deleting the account
 
 OWNED = (LiftSession, Bodyweight, Measurement, Goal, SavedFood, FoodEntry, CardioEntry, Routine, Program)
+log = logging.getLogger("spotter.account")
+
+
+def mark_delete(user_id: int) -> dict:
+    """The mark: delete_started_at set and committed, under the lock; one already set stays. Returns {marked: true,
+    subject} or {error, message, fix}. Never the write limit, as delete_account (see the module notes)."""
+    with db.session_scope() as s:
+        user = lock_user(s, user_id)
+        if user is None:
+            return no_account()
+        if user.delete_started_at is None:
+            user.delete_started_at = db.utcnow()
+        return {"marked": True, "subject": user.subject}
 
 
 def delete_account(user_id: int) -> dict:
-    """Delete this person's account here and every row they own. The provider's sign-in is the web's
-    to delete, first. Returns {deleted: true, rows: {table: rows deleted}} (user, every owned table, and
-    lift_set through its sessions) or {error, message, fix}. A write: lock_user first; never the write
-    limit (see the module notes)."""
+    """Delete this person's account here and every row they own, and clear the reason on the owner's record of
+    it. The provider's sign-in is deleted first, by the caller. Returns {deleted: true, rows: {table: rows
+    deleted}} (user, every owned table, and lift_set through its sessions) or {error, message, fix}. A write:
+    lock_user first; never the write limit (see the module notes)."""
     with db.session_scope() as s:
         user = lock_user(s, user_id)
         if user is None:
@@ -377,9 +415,120 @@ def delete_account(user_id: int) -> dict:
         # The call log keeps its rows, with no owner: they hold no content, only that calls happened.
         s.execute(update(CallLog).where(CallLog.user_id == user.id).values(user_id=None)
                   .execution_options(synchronize_session=False))
+        # The owner's record keeps the account number, the action and the date; the reason goes (decision 18).
+        s.execute(update(OwnerAction).where(OwnerAction.account_id == user.id).values(reason=None)
+                  .execution_options(synchronize_session=False))
         s.expunge(user)
         s.execute(delete(User).where(User.id == user_id).execution_options(synchronize_session=False))
         return {"deleted": True, "rows": rows}
+
+
+def _loop_running() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
+def finish_one(user_id: int, subject: str) -> dict:
+    """The two steps after the mark, for one account: the provider's delete (no such user counts as done), then
+    delete_account. Returns delete_account's answer, {error: no_account, ...} when the account is already gone, or
+    {error: not_finished, step: provider or rows, ...} when a step failed: the mark stays for the next try. Each
+    failure is logged by type and frames only. In a thread where an event loop runs it does nothing and answers
+    not_finished: asyncio.run cannot run there."""
+    if _loop_running():
+        return {**error("not_finished", "The delete cannot run here.", "Try again later."), "step": "provider"}
+    try:
+        asyncio.run(web_auth.delete_identity(subject))
+    except Exception as exc:  # noqa: BLE001 - the retry never fails its caller; the mark stays
+        log.warning("A marked account's delete stopped at the provider: %s", calllog.crash_text(exc))
+        return {**error("not_finished", "The sign-in was not deleted at the provider.", "Try again later."),
+                "step": "provider"}
+    try:
+        return delete_account(user_id)
+    except Exception as exc:  # noqa: BLE001 - as above
+        log.warning("A marked account's delete stopped at its rows: %s", calllog.crash_text(exc))
+        return {**error("not_finished", "The rows were not deleted.", "Try again later."), "step": "rows"}
+
+
+# The accounts whose delete runs now in this process: the page's own steps, from before the mark to its answer. A
+# retry leaves each to it, so one delete never runs under another.
+_running: set[int] = set()
+_running_lock = threading.Lock()
+
+
+@contextmanager
+def deleting(user_id: int) -> Iterator[None]:
+    """Hold this account as being deleted here for the block: finish_deletes leaves it alone meanwhile. Released
+    however the block ends."""
+    with _running_lock:
+        _running.add(user_id)
+    try:
+        yield
+    finally:
+        with _running_lock:
+            _running.discard(user_id)
+
+
+def finish_deletes(user_id: int | None = None, stop: threading.Event | None = None) -> dict:
+    """Finish every marked account, or only this one. Returns {finished: [ids], left: [ids]}: an account already gone
+    counts as finished; one whose delete runs now in this process (deleting) is left to it. With an event loop
+    running in this thread nothing runs: the account asked for, if any, comes back left. stop, once set, leaves every
+    account not yet begun (the app's shutdown). See the module notes."""
+    if _loop_running() or (stop is not None and stop.is_set()):  # the next try takes it
+        return {"finished": [], "left": [] if user_id is None else [user_id]}
+    query = select(User.id, User.subject).where(User.delete_started_at.is_not(None)).order_by(User.id)
+    if user_id is not None:
+        query = query.where(User.id == user_id)
+    with db.new_session() as s:
+        marked = list(s.execute(query).all())
+    finished, left = [], []
+    for marked_id, subject in marked:
+        with _running_lock:
+            held = marked_id in _running
+        if held or (stop is not None and stop.is_set()):
+            left.append(marked_id)
+            continue
+        result = finish_one(marked_id, subject)
+        (left if result.get("error") == "not_finished" else finished).append(marked_id)
+    return {"finished": finished, "left": left}
+
+
+# What purge erases beside OWNED: an entry's versions, the write keys, the notes sent to Spotter's maker.
+ERASED = (EntryVersion, WriteKey, Feedback)
+# The targets purge clears (decision 13). The other settings stay: units, time zone, the add-back switch.
+TARGETS = ("calorie_target_kcal", *MACRO_TARGETS, "target_sessions_per_week", "target_cardio_minutes_per_week")
+
+
+def purge(user_id: int) -> dict:
+    """Erase this person's health log and keep the account (consent-and-policy.md, K1): shared by "Stop keeping my
+    health data" and the delete. In one transaction under the person's lock: every row of the OWNED tables (lift sets
+    through their sessions), of ERASED, the TARGETS cleared, and the person's call-log rows unlinked, as a delete
+    leaves them. The user row, its other settings and the record of the person's choices (consent_event) stay.
+
+    Returns {purged: true, rows: {table: rows erased}, cleared: [the targets cleared]} or {error, message, fix}. A write: lock_user first; never the
+    write limit, as delete_account. The call's own call-log row is unlinked with the others, so calllog.finish still
+    records how it ended, and its own write key goes with the person's keys."""
+    with db.session_scope() as s:
+        user = lock_user(s, user_id)
+        if user is None:
+            return no_account()
+        rows = {model.__tablename__: s.scalar(select(func.count()).select_from(model).where(model.user_id == user.id))
+                for model in (*OWNED, *ERASED)}
+        rows["lift_set"] = s.scalar(select(func.count()).select_from(LiftSet).join(LiftSession)
+                                    .where(LiftSession.user_id == user.id))
+        # A food entry goes before its saved food; a session's sets go with it (ON DELETE CASCADE).
+        for model in (FoodEntry, *(m for m in OWNED if m is not FoodEntry), *ERASED):
+            s.execute(delete(model).where(model.user_id == user.id).execution_options(synchronize_session=False))
+        s.execute(update(CallLog).where(CallLog.user_id == user.id).values(user_id=None)
+                  .execution_options(synchronize_session=False))
+        cleared = [field for field in TARGETS if getattr(user, field) is not None]
+        for field in cleared:
+            setattr(user, field, None)
+        if cleared:
+            user.updated_at = db.utcnow()
+        return {"purged": True, "rows": rows, "cleared": cleared}
 
 
 # ---------------------------------------------------------------- exercises

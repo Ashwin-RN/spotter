@@ -22,7 +22,11 @@ Retention: a finished call deletes the rows older than CALL_LOG_DAYS, the first 
 starts and then at most once in SWEEP_HOURS (sweep). The same sweep deletes the write keys older than
 KEY_HOURS (contract idempotency.md), at most once in KEY_SWEEP_HOURS, and on the call log's own clock the
 entry versions older than VERSION_DAYS (contract edit-history.md) and the feedback older than FEEDBACK_DAYS
-(contract feedback.md).
+(contract feedback.md). The daily group ends by finishing every account whose delete was marked and stopped
+(consent-and-policy.md, decision 18: account.finish_deletes).
+
+A call refused before it reaches an account (consent-and-policy.md, decision 19) is one row written finished by
+refused_row: the function, the time and the refusal only.
 
 The sweep runs beside the calls (contract hardening.md, D8): finish() writes the row and returns, and when a sweep
 is due and none runs in this process, start_sweep starts one on a thread of its own (tests/conftest.py puts sweep
@@ -111,6 +115,7 @@ KNOWN_NAMES = frozenset({
 # The step a failed call stopped at, by its error code. Any other code a service returns is the check.
 STEPS = {"no_subject": "account", "signups_closed": "account", "no_account": "account",
          "account_suspended": "account",  # owner-accounts.md decision 14
+         "consent_required": "account",  # consent-and-policy.md decision 10
          "not_allowed": "permission",
          "invalid_key": "key", "key_reused": "key", "already_done": "key",
          "too_many_reads": "limit", "too_many_writes": "limit", "too_many_imported": "limit",
@@ -147,6 +152,27 @@ def start(function: str, started_at: datetime, user_id: int | None, caller: str 
     except Exception as exc:  # noqa: BLE001 - a lost row never costs the person their answer
         log.warning("The call log could not be written: %s", type(exc).__name__)
         return None
+
+
+def refused_row(function: str, started_at: datetime, code: str) -> int | None:
+    """Store a refused call's row, finished at once (consent-and-policy.md, decision 19): the function, the time and
+    the refusal (its code, the step it names and the outcome refused) only. No account, no request id, no caller, no
+    tried, no notes, no frame; ms and result_bytes 0. Then a due sweep starts, as after any finished call. Returns its
+    id, or None when the database cannot take it."""
+    code = code[:ERROR_CODE_MAX]
+    try:
+        with db.session_scope() as session:
+            row = CallLog(function=function, started_at=started_at, ms=0, ok=False, error_code=code, result_bytes=0,
+                          user_id=None, request_id=None, caller=None, tried=None, outcome="refused", step=step(code),
+                          frame=None, notes=None)
+            session.add(row)
+            session.flush()
+            row_id = row.id
+    except Exception as exc:  # noqa: BLE001 - a lost row never costs the caller its answer
+        log.warning("The call log could not be written: %s", type(exc).__name__)
+        return None
+    start_sweep()
+    return row_id
 
 
 def finish(row_id: int | None, ms: int, ok: bool, error_code: str | None, result_bytes: int,
@@ -226,6 +252,7 @@ def sweep() -> None:
                 _swept, _retry = now, None
             else:
                 _retry = retry
+        _finish_deletes()
     if keys:
         done = _delete_old("write keys", WriteKey.created_at, now - timedelta(hours=KEY_HOURS))
         with _sweeping:
@@ -233,6 +260,18 @@ def sweep() -> None:
                 _swept_keys, _retry_keys = now, None
             else:
                 _retry_keys = retry
+
+
+def _finish_deletes() -> None:
+    """The daily group's last step (consent-and-policy.md, decision 18): every marked account's delete, tried again.
+    Its outcome does not mark the group: a marked account left now waits for the next start, the next daily group or
+    the person's next sign-in. A failure is logged by type and frames, and swallowed."""
+    from app.services import account  # here: the services import this module
+
+    try:
+        account.finish_deletes()
+    except Exception as exc:  # noqa: BLE001 - the sweep never fails a call
+        log.warning("The marked accounts could not be finished: %s", crash_text(exc))
 
 
 def _delete_old(what: str, column, before: datetime) -> bool:

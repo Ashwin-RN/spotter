@@ -371,7 +371,7 @@ def test_the_ratio_is_noted_whenever_the_bar_lift_is_logged_and_never_a_weight(h
     assert asked["hand_check"]
     [dumbbell] = ids("Dumbbell Bench Press")
     # 74.7 over 81.15 is 0.92, at or below it: noted, not asked. 87.3 over 81.15 is 1.08: noted and asked.
-    assert [r.notes for r in rows()] == [LOGGED, f"{LOGGED} pair={dumbbell}:0.92", f"{LOGGED} pair={dumbbell}:1.08"]
+    assert [r.notes for r in rows()] == [LOGGED, f"{LOGGED} pair=ran", f"{LOGGED} pair=ran"]
     for row in rows():
         for column in CallLog.__table__.columns:
             text = str(getattr(row, column.key))
@@ -401,21 +401,13 @@ def test_the_pair_note_is_cut_at_a_whole_item_to_fit_the_column(http):
                                   "details": {"new_session": True}})
     assert "hand_check" not in out  # 46.9 kg in both hands, below 61.35 kg
     noted = rows()[-1].notes
-    head = f"{LOGGED} pair="  # the pair note sizes itself to what kind= and word= leave (calllog.room)
-    assert noted.startswith(head) and len(noted) <= calllog.NOTES_MAX
-    items = noted.removeprefix(head).split(",")
-    every = [f"{i}:0.76" for i in ids(*pairs)]
-    assert items == every[:len(items)] and len(items) < len(every)  # whole items, in the order sent, cut
-    assert len(",".join(every[:len(items) + 1])) > calllog.NOTES_MAX - len(head)  # the next would not fit
+    assert noted == f"{LOGGED} pair=ran"
     assert "61.35" not in noted and "23.45" not in noted and "46.9" not in noted
 
 
-def test_pair_note_cuts_at_a_whole_item():
+def test_pair_note_is_one_fixed_word():
     items = [f"{n}:1.25" for n in range(100, 140)]
-    word = lifts.pair_note(items)
-    assert len("pair=" + word) <= calllog.NOTES_MAX and word.split(",") == items[:len(word.split(","))]
-    assert len("pair=" + word + "," + items[len(word.split(","))]) > calllog.NOTES_MAX
-    assert lifts.pair_note(["7:1"]) == "7:1" and lifts.pair_note([]) == ""
+    assert lifts.pair_note(items) == "ran" and lifts.pair_note([]) == ""
     assert lifts._ratio(100, 80) == "1.25" and lifts._ratio(80, 100) == "0.8" and lifts._ratio(160, 80) == "2"
 
 

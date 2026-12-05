@@ -131,7 +131,7 @@ SAY_PART = (
     "Fix or undo", f"That was 85{NO_BREAK}kg, not 80.", "The entry is changed where it stands.",
     "Undo that change.", "The entry's last change is put back, once.",
     "Delete yesterday's lunch.", "Your assistant shows you the entry and asks first.",
-    "Bring back the lunch I deleted.", "Nothing is erased, so it comes back.",
+    "Bring back the lunch I deleted.", "A deleted entry is hidden, so Undo brings it back.",
     "Goals", f"I want to bench 100{NO_BREAK}kg by the end of June.", "A lift goal is an estimated one-rep max.",
     "I hit my squat goal.", "The goal is closed as reached.",
     "{feedback}")
@@ -200,7 +200,8 @@ HI_WORDS = ("Hi there", "A fitness log you keep by talking to your assistant.",
             *SAY_PART, *WORKS_PART, *KEEPS_PART, "Your say", *YOUR_DATA_WORDS,
             "More", "Not connected yet? The steps are on the home page.",
             "Each assistant's own steps are in the README's table.", "{state}",
-            "Source code", "Contact", "Spotter is an open project, run by one person.")
+            "Source code", "Privacy", "Consumer health data privacy policy", "Nevada health data", "Terms", "Contact",
+            "Spotter is an open project, run by one person.")
 STATE_WORDS = {"signed out": "Sign in to see what you logged. Sign in", "signed in": "Your pages start at Today. Open Today",
                "no web sign-in": "", "no server address": ""}
 OVERRIDES = {"signed out": {}, "signed in": {}, "no web sign-in": NO_WEB,
@@ -341,13 +342,20 @@ def test_the_page_links_to_no_signed_in_page_signed_out_and_names_nothing_it_mus
     assert '<a href="/">the home page</a>' in main and f'<a href="{web.README_TABLE}">the README\'s table</a>' in main
     assert [h for h in re.findall(r'<a\b[^>]*\bhref="([^"]*)"', card(page, "hi-yours"))] == []  # Your say: no link
     words = plain_words(main)
-    # No assistant named, no function named, no privacy page. Two lines say what the assistant may do: the landing's
-    # switch line in Your say, and the one estimate the assistant may make. Nothing else does.
+    # No assistant named, no function named, no privacy page but the footer's links (consent-and-policy.md, K4). Two
+    # lines say what the assistant may do: the landing's switch line in Your say, and the one estimate the assistant
+    # may make. Nothing else does.
     assert not re.search(r"\bclaude\b", page, re.I) and not [a for a in web.ASSISTANTS if a in words]
     # Whole words, and log and guide are plain words on a page: it says "A fitness log" (log-and-guide.md, N8).
     assert not [n for n in mcp_server.NEEDS
                 if n not in tr.PLAIN_WORDS and re.search(rf"(?<![\w-]){n}(?![\w-])", main)]
-    assert not [h for h in hrefs if "privacy" in h.casefold()] and "privacy" not in words.casefold()
+    [foot] = re.findall(r'<footer class="site-foot">.*?</footer>', page, re.S)
+    assert [(h, w) for h, w in re.findall(r'<a href="([^"]*)">([^<]*)</a>', foot) if "privacy" in (h + w).casefold()] \
+        == [("/privacy", "Privacy"), ("/health-data", "Consumer health data privacy policy"),
+            ("/privacy#nevada", "Nevada health data")]
+    assert "privacy" not in re.sub(r'<a href="[^"]*">[^<]*</a>', "", foot).casefold()
+    assert [h for h in hrefs if "privacy" in h.casefold()] == ["/privacy", "/privacy#nevada"]
+    assert "privacy" not in plain_words(page.replace(foot, "")).casefold() and "privacy" not in words.casefold()
     assert words.count(SWITCH_LINE) == 1 and words.count(ESTIMATE_LINE) == 1
     rest = words.replace(SWITCH_LINE, "").replace(ESTIMATE_LINE, "")
     assert not re.search(r"\b(may|allow|allowed|permission)\b", rest, re.I)
@@ -585,7 +593,7 @@ def test_what_comes_back_in_part_two_holds_to_the_code(http):
     assert "`edit_entry` changes an entry in place and keeps its id" in doc
     assert "It undoes the last edit, once" in doc
     assert "show it to the person and ask, and delete only when they say yes" in mcp_server.DELETE_RULE
-    assert "Nothing is ever erased." in doc and "`restore_entry` undoes a delete." in doc
+    assert "A delete hides the entry." in doc and "`restore_entry` undoes a delete." in doc
     goal = tools["set_goal"]
     assert "lift (an estimated one-rep max to reach)" in goal["description"]
     assert "hit (reached)" in goal["inputSchema"]["properties"]["status"]["description"]
@@ -820,19 +828,33 @@ FAVICON_ROUTE = ("/favicon.ico", "GET HEAD", False)
 # owner-accounts.md decision 4: the owner's page, straight after the Delete my account row, behind the page limit.
 OWNER_ROUTES = [("/owner/accounts", "GET HEAD", True), ("/owner/accounts/status", "POST", True)]
 
+# consent-and-policy.md, the route table after K4: the three policy pages straight after /hi, /sign-in/go straight
+# after /sign-in, /consent straight after /auth/callback, and the two take-backs straight before Delete my account.
+POLICY_ROUTES = [("/privacy", "GET HEAD", False), ("/health-data", "GET HEAD", False), ("/terms", "GET HEAD", False)]
+SIGN_IN_GO_ROUTE = ("/sign-in/go", "GET HEAD", False)
+CONSENT_ROUTE = ("/consent", "GET HEAD POST", True)
+TAKE_BACK_ROUTES = [("/settings/stop-assistant", "POST", True), ("/settings/stop-health", "GET HEAD POST", True)]
+
 
 @pytest.mark.parametrize("state", ["signed out", "no web sign-in", "no server address"])
 def test_the_route_tables_differ_from_before_by_hi_alone(state):
     """R14: the parent's rows plus one, /hi straight after /, GET and HEAD, not behind the page limit. At the join,
     routines' five rows too, after the Foods restore row, and since icon-addresses.md the root favicon row straight
-    before /static, and since owner-accounts.md the owner's rows straight after the Delete my account row, and
-    nothing else."""
+    before /static, and since owner-accounts.md the owner's rows straight after the Delete my account row, and since
+    consent-and-policy.md the policy pages after /hi, /sign-in/go, /consent and the two take-backs where routes() puts
+    them, and nothing else."""
     at = PARENT_ROUTES.index(("/foods/{food_id}/restore", "POST", True)) + 1
     joined = PARENT_ROUTES[:at] + ROUTINES_ROUTES + PARENT_ROUTES[at:-1] + [FAVICON_ROUTE] + PARENT_ROUTES[-1:]
     owner_at = joined.index(("/settings/delete", "GET HEAD POST", True)) + 1
     joined = joined[:owner_at] + OWNER_ROUTES + joined[owner_at:]
+    delete_at = joined.index(("/settings/delete", "GET HEAD POST", True))
+    joined = joined[:delete_at] + TAKE_BACK_ROUTES + joined[delete_at:]
+    go_at = joined.index(("/sign-in", "GET HEAD", False)) + 1
+    joined = joined[:go_at] + [SIGN_IN_GO_ROUTE] + joined[go_at:]
+    consent_at = joined.index(("/auth/callback", "GET HEAD", False)) + 1
+    joined = joined[:consent_at] + [CONSENT_ROUTE] + joined[consent_at:]
     before = joined if state == "signed out" else [(p, m, False) for p, m, _ in joined]
-    assert route_rows(OVERRIDES[state]) == before[:1] + [("/hi", "GET HEAD", False)] + before[1:]
+    assert route_rows(OVERRIDES[state]) == before[:1] + [("/hi", "GET HEAD", False)] + POLICY_ROUTES + before[1:]
 
 
 def test_a_load_of_the_page_writes_nothing(client):

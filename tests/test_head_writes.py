@@ -107,7 +107,7 @@ def test_the_valid_forms_do_save_when_posted(signed):
 
 # The routes known today to take GET and POST: the walk must reach each of them.
 KNOWN = {"/settings", "/foods", "/foods/{food_id}/edit", "/entries/{kind}/{entry_id}/edit", "/goals",
-         "/settings/delete"}
+         "/settings/delete", "/consent", "/settings/stop-health"}  # consent-and-policy.md, K4
 
 
 def test_every_route_that_takes_get_and_post_writes_nothing_on_a_signed_in_head(signed, provider_delete):
