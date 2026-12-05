@@ -63,7 +63,11 @@ and Settings.
     /owner/accounts                every account, with what each has logged, its status, a Suspend or Lift form
                                    (POST to /owner/accounts/status), and the record of the last 20 of those: the
                                    owner's alone, anyone else gets the 404 (contract owner-accounts.md). Not in
-                                   PAGES and named by no link
+                                   PAGES and named by no link but the owner pages' own
+    /owner/calls                   the call log: a line per account, one account's calls, or the calls with no
+                                   account (contract owner-pages.md), the owner's alone as above
+    /owner/feedback                the notes and the calls around each, and a delete for good after a confirm step
+                                   (POST to /owner/feedback/delete), the owner's alone as above
 
 A suspended account (owner-accounts.md, decisions 15 to 17) can still sign in, and every row of PAGES and every
 placeholder answers it with the one suspended page (403), whose handler is never run, but Export (/settings/export)
@@ -128,10 +132,11 @@ import time
 import zipfile
 from collections import deque
 from contextvars import ContextVar
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache, partial
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote as url_quote, urlencode, urlsplit, urlunsplit
+from zoneinfo import ZoneInfo
 
 from jinja2 import Environment, FileSystemLoader, pass_context
 from sqlalchemy.exc import IntegrityError, InterfaceError, InternalError, OperationalError
@@ -158,6 +163,7 @@ from app.models import (
     Routine, SavedFood, User, WriteKey,
 )
 from app.services import account as account_checks, body, common, consent, lifts, measurements, progress as progress_data
+from app.services import feedback as feedback_service
 from app.services import goals as goal_rules, owner as owner_service, programs, trends as trend_rules
 from app.services.routines import page_read as routine_page_read
 
@@ -188,10 +194,20 @@ def field_in_context(context, value, quantity: str, *, units=None) -> str:
     return formatting.field(value, quantity, units=units or context.get("units"))
 
 
+def time_utc(value: str, zone) -> str:
+    """A call log time (UTC, as owner_service.utc writes it) as the hour and minute in the owner's zone, "14:05": the
+    owner's calls tables' clock, beside day_utc's date (owner-pages.md). Unset or not a zone is UTC, as day_utc."""
+    try:
+        place = ZoneInfo(zone) if zone else timezone.utc
+    except (KeyError, ValueError, OSError):
+        place = timezone.utc
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(place).strftime("%H:%M")
+
+
 # The one place numbers and dates reach a template: every figure on a page goes through these filters.
 # field gives a form input's value at the decimals the store keeps, or at the shown step in lb or mi.
 FILTERS = {"show": show_in_context, "day": formatting.day, "day_heading": formatting.day_heading,
-           "days": formatting.days, "day_utc": formatting.day_utc,
+           "days": formatting.days, "day_utc": formatting.day_utc, "time_utc": time_utc,
            "weekday_letter": formatting.weekday_letter, "field": field_in_context}
 
 # The person's units on a form (contract units.md R15, decision 16): a stored field a form shows in lb or mi is
@@ -1517,8 +1533,8 @@ def eval_case_count(path: Path = CASES_FILE) -> int | None:
     return len(cases)
 
 
-# What a new chat lists: every function but OWNER_FUNCTIONS, the owner's alone (log-and-guide.md, N7).
-FUNCTION_COUNT = len(mcp_server.NEEDS) - len(mcp_server.OWNER_FUNCTIONS)
+# What a new chat lists: every function, the same for everyone since the owner's three left MCP (owner-pages.md).
+FUNCTION_COUNT = len(mcp_server.NEEDS)
 EVAL_CASES = eval_case_count()
 
 
@@ -3930,14 +3946,13 @@ async def placeholder(request: Request) -> Response:
 
 # ---------------------------------------------------------------- the owner's accounts (contract owner-accounts.md)
 
-# The page's entry columns: (owner_accounts' field, its heading). The words Delete my account uses for the same rows.
-OWNER_COUNTS = (("lift_sessions", "Lift sessions"), ("bodyweights", "Weigh-ins"), ("measurements", "Measurements"),
-                ("food_entries", "Food entries"), ("cardio_entries", "Cardio sessions"))
+# The links under each owner page's heading (owner-pages.md, the pages' words): (the words, the page).
+OWNER_LINKS = (("Accounts", "/owner/accounts"), ("Calls", "/owner/calls"), ("Feedback", "/owner/feedback"))
 
 
 def owner_signed_in(user: User | None) -> bool:
-    """True when the signed-in row's subject is OWNER_USER_ID (decision 3): mcp_server.is_owner's rule, on the row.
-    Unset, nobody is."""
+    """True when the signed-in row's subject is OWNER_USER_ID (decision 3). Unset, nobody is. Every owner page checks
+    it first (owner-pages.md)."""
     owner = get_settings().owner_user_id
     return bool(owner) and user is not None and user.subject == owner
 
@@ -3966,9 +3981,9 @@ async def owner_accounts_page(request: Request) -> Response:
     if not owner_signed_in(user):
         return not_found_page(request)
     found, mark = await _db(services.owner_accounts), request.query_params.get("saved", "")
-    return page(request, "owner_accounts.html", **found, zone=user.time_zone, count_columns=OWNER_COUNTS,
-                owner_id=user.id, done=OWNER_DONE.get(mark), done_ok=mark in OWNER_DONE_OK,
-                reason_max=owner_service.REASON_MAX, actions=OWNER_ACTION_WORDS)
+    return page(request, "owner_accounts.html", **found, zone=user.time_zone, owner_id=user.id,
+                done=OWNER_DONE.get(mark), done_ok=mark in OWNER_DONE_OK, reason_max=owner_service.REASON_MAX,
+                actions=OWNER_ACTION_WORDS, owner_links=OWNER_LINKS, owner_here=OWNER_LINKS[0][1])
 
 
 # A record row's action, in the page's words.
@@ -3997,6 +4012,75 @@ async def owner_status_page(request: Request) -> Response:
     form = await request.form()
     result = await _db(services.set_account_status, user, {name: form.get(name) for name in OWNER_FORM_FIELDS})
     return redirect(marked(OWNER_PAGES[0][0], "saved", owner_outcome(result)))
+
+
+# ---------------------------------------------------------------- the owner's calls and feedback (owner-pages.md)
+
+# A call's outcome (calllog.outcome), in the calls table's words. None: still running, or the process stopped under it.
+OWNER_OUTCOME_WORDS = {"read": "Read", "written": "Written", "duplicate": "Duplicate", "preview": "Preview",
+                       "repeat": "Repeat", "refused": "Refused", "failed": "Failed", None: "Not finished"}
+# The one line the feedback page shows after a delete: the redirect's mark -> the words.
+FEEDBACK_DONE = {"deleted": "Note deleted.", "gone": "That note was already gone, so nothing changed."}
+
+
+def address_id(request: Request, name: str) -> int | None:
+    """An address value as an id: a whole number common.entry_id takes. Anything else is taken as left out (None)."""
+    value = request.query_params.get(name)
+    return None if value is None else common.entry_id(value)
+
+
+async def owner_calls_page(request: Request) -> Response:
+    """GET: the call log, in the service's default window (owner_service.HOURS). With no address value, one line per
+    account with calls and the line for the calls with no account; ?account=ID, that account's calls; ?no_account=1,
+    the calls with no account, which goes first, as the service orders them. Up to owner_service.LIMIT's highest.
+    Anyone but the owner gets the one 404. It writes nothing: no call-log row."""
+    user = await current_user(request)
+    if not owner_signed_in(user):
+        return not_found_page(request)
+    account_id, no_account = address_id(request, "account"), address_id(request, "no_account") is not None
+    sent = {"limit": owner_service.LIMIT[1]}
+    if no_account:
+        sent["no_account"] = True
+    elif account_id is not None:
+        sent["account_id"] = account_id
+    found = await _db(services.owner_calls, sent)
+    view = "no_account" if no_account else "lines" if account_id is None else "account"
+    return page(request, "owner_calls.html", **found, view=view, account_id=account_id, zone=user.time_zone,
+                outcomes=OWNER_OUTCOME_WORDS, owner_links=OWNER_LINKS, owner_here=OWNER_LINKS[1][1])
+
+
+async def owner_feedback_page(request: Request) -> Response:
+    """GET: the newest notes (feedback_service.LIMIT_SHOWN's highest), or one account's with ?account=ID, each with
+    the calls around it. ?confirm=ID draws that note alone with the confirm step, when it is among them; otherwise the
+    list. Anyone but the owner gets the one 404. It writes nothing."""
+    user = await current_user(request)
+    if not owner_signed_in(user):
+        return not_found_page(request)
+    account_id = address_id(request, "account")
+    sent = {"limit": feedback_service.LIMIT_SHOWN[1]}
+    if account_id is not None:
+        sent["account_id"] = account_id
+    found, mark = await _db(services.owner_feedback, sent), request.query_params.get("saved", "")
+    asked = address_id(request, "confirm")
+    confirm = next((note for note in found["notes"] if note["id"] == asked), None)
+    return page(request, "owner_feedback.html", total=found["total"], notes=found["notes"], confirm=confirm,
+                account_id=account_id, zone=user.time_zone, done=FEEDBACK_DONE.get(mark), outcomes=OWNER_OUTCOME_WORDS,
+                owner_links=OWNER_LINKS, owner_here=OWNER_LINKS[2][1])
+
+
+async def owner_feedback_delete_page(request: Request) -> Response:
+    """POST: the owner's delete of one note for good, from the confirm step. The owner check first: anyone else gets
+    the 404 and nothing is deleted. CSRF-checked as every form is; no key, and no trace (owner-pages.md C4). An id that
+    is no note, or not a whole number, deletes nothing: the page says the note was already gone."""
+    user = await current_user(request)
+    if not owner_signed_in(user):
+        return not_found_page(request)
+    form = await request.form()
+    note_id = common.entry_id(form.get("ids"))
+    deleted = []
+    if note_id is not None:
+        deleted = (await _db(services.owner_delete_feedback, {"ids": [note_id]}))["deleted"]
+    return redirect(marked(OWNER_LINKS[2][1], "saved", "deleted" if deleted else "gone"))
 
 
 # ---------------------------------------------------------------- a suspended account (owner-accounts.md)
@@ -4075,11 +4159,16 @@ PAGES = [
     ("/settings/delete", delete_account_page, ["GET", "POST"]),
 ]
 
-# The owner's page (owner-accounts.md decision 4): not in PAGES, which is every person's page, and named by no link.
-# routes() puts its rows straight after PAGES', behind the page limit, and off when web sign-in is not set up.
+# The owner's pages (owner-accounts.md decision 4, owner-pages.md): not in PAGES, which is every person's page, and
+# named by no link a person or an assistant is sent from: only each other. routes() puts their rows straight after
+# PAGES', behind the page limit and box 1, and off when web sign-in is not set up. Each GET row is GET alone and each
+# POST row POST alone, so a HEAD never reaches a write.
 OWNER_PAGES = [
     ("/owner/accounts", owner_accounts_page, ["GET"]),
     ("/owner/accounts/status", owner_status_page, ["POST"]),
+    ("/owner/calls", owner_calls_page, ["GET"]),
+    ("/owner/feedback", owner_feedback_page, ["GET"]),
+    ("/owner/feedback/delete", owner_feedback_delete_page, ["POST"]),
 ]
 # The two rows of PAGES a suspended person keeps (decision 16): what Settings promises everyone.
 OPEN_WHEN_SUSPENDED = (export_page, delete_account_page)

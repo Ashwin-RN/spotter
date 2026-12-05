@@ -63,9 +63,6 @@ BEFORE_INPUTS = {
     "send_feedback": "63bf4722f94c7863dcafce688f8864224c46cbf30868d971e5347475a0686184",
     "save_routine": "4d81200fa0c288b0ee8a5a1c8bffcb38ec8016359e8ad31043541d5ef7b981a6",  # exercise list; C4c: help, band; C5a: sets and reps optional; C5b: holds, carries and cardio
     "get_routines": "8adf0966e80851c4443f04d075bcbbebd117de809e4fb2be2d17299a47804a52",  # exercise list; C4c: exact true, help; log and guide: sets sent with log; C5a: last, same as last time; C5b: log_with, the kinds' plans, cardio's last, last's numbers as they are; C5c: the program, today's workout
-    "owner_calls": "c9ea367aa190315d016fa4d014e783b8947dc436b81984600bebc785211d1cbb",  # log and guide L4: function, caller, all_accounts, a call's account_id
-    "owner_feedback": "242b0d08f0ca2b4bb696ec818f327ede1d2b2b71b6959dba0e687cc9b628a5f7",
-    "owner_delete_feedback": "e6d44e98f7ac2ce9945b277c0c592c7bde7ba6060b6628990f3a1bc16764909b",
 }
 # Decision 17: the three descriptions, (function, argument) -> (before, now).
 MONTH_END = mcp_server.MONTH_END_RULE
@@ -260,9 +257,6 @@ def bases(user: User, ids: dict) -> dict:
         "what_is_logged": {},  # data-on-request.md: its two, so the sweep's values reach get_data's fields
         "get_data": {"area": "lift_sets", "fields": ["reps"], "filters": {"exercise": "Back Squat"},
                      "from_date": day(10), "to_date": day(1), "order": "-reps", "limit": 5},
-        "owner_calls": {"account_id": user.id, "hours": 24, "failed_only": False, "limit": 50},
-        "owner_feedback": {"email": "owner@example.com", "limit": 10},
-        "owner_delete_feedback": {"ids": [ids["note"]]},
     }
 
 
@@ -548,8 +542,6 @@ def test_the_sweep_through_mcp(owner_person, monkeypatch):
                 elif after != before:
                     findings.append(f"{where}: wrote {after - before} rows")
                 continue
-            if function == "owner_delete_feedback" and path[:1] == ("ids",) and value in out.get("not_found", []):
-                continue
             why = taken_on_purpose(function, field, value)
             if why is None:
                 findings.append(f"{where}: taken ({text[:120]})")
@@ -581,6 +573,7 @@ FORM_TAKEN = [
 ]
 UNPOSTED = {"/sign-out", "/settings/export",  # they write nothing through a service, as test_idempotency names them
             "/owner/accounts/status",  # the owner's alone, swept in tests/test_account_status.py (owner-accounts.md)
+            "/owner/feedback/delete",  # the owner's alone (owner-pages.md): its one field is a note's id
             # consent-and-policy.md: a GET never posted; no signed-in data form to sweep; no data field to vary, and a
             # posted take-back would change what every later form may do. tests/test_consent_web.py posts them.
             "/sign-in/go", "/consent", "/settings/stop-assistant", "/settings/stop-health"}
@@ -1041,25 +1034,20 @@ def test_get_log_refuses_a_date_before_the_oldest_day_the_account_can_hold(perso
     assert tr.check(out["message"], tr.MESSAGE) == [] and tr.check(out["fix"], tr.MESSAGE) == []
 
 
-# Decisions 9 and 10: the owner's ids and text.
+# Decisions 9 and 10: the owner's ids and text. owner-pages.md: the three left MCP, so the services are called as the
+# owner's pages call them; the email filter is gone (C2).
 @pytest.mark.parametrize("function", ["owner_calls", "owner_feedback"])
-def test_the_owner_s_account_id_email_and_request_id_are_checked(person, function):
+def test_the_owner_s_account_id_and_request_id_are_checked(function):
+    service = getattr(services, function)
     for sent in (2 ** 63, 0, 2 ** 31):
-        out = refused(person, function, {"account_id": sent})
+        out = service({"account_id": sent})
         assert (out["error"], out["message"], out["fix"]) == (
             "invalid_field", f"account_id {sent} is not an account id.",
             "Give an account's id as a line gives it: a whole number from 1.")
-    out = refused(person, function, {"email": "a\u0000b@example.com"})
-    assert (out["message"], out["fix"]) == ("email holds a control character.",
-                                            "Remove control characters from email; newlines and tabs are fine.")
-    out = refused(person, function, {"email": "x" * 321})
-    assert (out["message"], out["fix"]) == ("email is 321 characters; the most is 320.",
-                                            "Shorten email to 320 characters or fewer.")
-    assert taken(person, function, {"email": "x" * 320})  # the column's length is taken
     if function == "owner_calls":
-        out = refused(person, function, {"request_id": "r" * 17})
+        out = service({"request_id": "r" * 17})
         assert out["message"] == "request_id is 17 characters; the most is 16."
-        assert refused(person, function, {"request_id": "a\u0000b"})["message"] == "request_id holds a control character."
+        assert service({"request_id": "a\u0000b"})["message"] == "request_id holds a control character."
     assert owner.filters({"account_id": 7}, ("account_id",)) == ({"account_id": 7}, None)
 
 
@@ -1088,11 +1076,6 @@ SCHEMA_ROWS = [
     ("save_routine", {"name": "Push day", "lifts": ["x"]}, "invalid_field", "Lift 1: it must be an object of named fields.",
      "Send each item with its named fields: exercise, sets, reps, weight_kg, weight_lb, time_s, minutes, distance_m, "
      "distance_km, distance_mi, incline_pct, speed_kmh, speed_mph, avg_hr, machine_kcal."),  # C5b: every kind's
-    ("owner_calls", {"hours": 0}, "invalid_field", "hours 0 is outside 1 to 2,160.", "Give hours from 1 to 2,160."),
-    ("owner_delete_feedback", {"ids": []}, "invalid_field", "ids holds 0 items: it takes 1 to 100.",
-     "Send 1 to 100 items in ids."),
-    ("owner_delete_feedback", {"ids": ["abc"]}, "invalid_field", "ids item 1 must be a whole number, not 'abc'.",
-     "Give ids item 1 as a whole number."),
     ("whoami", {"zz": 1}, "invalid_field", "'zz' is not a field of whoami.", "whoami takes no fields: send none."),
 ]
 
@@ -1167,7 +1150,6 @@ def test_a_schema_refusal_writes_one_call_log_row_and_no_other(person):
 def test_a_schema_refusal_meets_the_order_every_call_meets(person, make_client):
     client, token, user = person
     other = sign(claims(sub="user_01OTHER"))
-    assert refused((client, other, None), "owner_calls", {"hours": "x"})["error"] == "not_allowed"  # the owner check
     set_switch(user.id, "log")
     assert refused(person, "delete_entry", {"kind": 5, "entry_id": 1})["error"] == "not_allowed"  # the switch
     set_switch(user.id, "log_delete")
@@ -1335,8 +1317,7 @@ def test_can_and_cant_says_the_input_rules():
 # log-and-guide.md L6: the five's allow_repeat is log's own allow_repeat, one field for every kind, checked by log's
 # own schema before any kind's model; their five rows are its one row. log_lifts' new_session is in details below.
 STRICT = [("log", "allow_repeat"), ("update_settings", "add_back_exercise_kcal"),
-          ("get_goals", "include_closed"), ("restore_entry", "undo_edit"), ("owner_calls", "no_account"),
-          ("owner_calls", "failed_only"), ("owner_calls", "all_accounts")]
+          ("get_goals", "include_closed"), ("restore_entry", "undo_edit")]
 
 
 @pytest.mark.parametrize("function, field", STRICT)

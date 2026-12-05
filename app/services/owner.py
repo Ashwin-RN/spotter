@@ -1,21 +1,19 @@
-"""owner_calls: the owner's read of the call log. mcp_server offers it to the owner alone (OWNER_USER_ID).
+"""owner_calls: the owner's read of the call log, behind his page /owner/calls (contract owner-pages.md). It left
+MCP with owner_feedback and owner_delete_feedback; the page reads its default overview, one account and no_account,
+and the other filters stay as the back end for a later page.
 
 owner_calls(data) -> {hours, accounts, calls}, in this order of precedence:
     request_id               that one request's calls, whatever their age: hours is null
     no_account               the calls in the window that had no account (a refused sign-in, or a deleted
                              account), newest first
-    account_id, or email     that person's calls in the window, newest first. The email is matched exactly,
-                             ignoring case: when it is not one account's, accounts lists every account it
-                             is (none, or several) and calls is null
+    account_id               that person's calls in the window, newest first. No email filter (owner-pages.md C2)
     all_accounts             every call in the window, of every account and of none, newest first: each call
                              carries its account_id, null for a call that had no account (log-and-guide.md L4)
     none of them             one line per account with a call in the window, and one line with no account
                              for the calls that had none, the latest call first
 hours (1 to 2,160, 24 when left out) is the window, limit (1 to 200, 50 when left out) the most lines or calls,
-failed_only keeps the failed calls; in the last mode (none of them) it keeps only the lines with one. With an email
-that is not one account's, every matched account keeps its line, with failed_only too: the mode lists every account
-the email is, and each line's failed_calls says how many of its calls failed. A failed call is not ok and has
-finished: a call still running (calllog.IN_PROGRESS) is not failed. The MCP schema holds the ranges.
+failed_only keeps the failed calls; in the last mode (none of them) it keeps only the lines with one. A failed call
+is not ok and has finished: a call still running (calllog.IN_PROGRESS) is not failed. The caller keeps to the ranges.
 function and caller narrow every mode, the lines' counts too (log-and-guide.md L4): function is a function's name,
 matched exactly, and a name no row holds gives nothing, never a refusal (the web keeps writing four of the five log
 functions' names after they leave the list); caller is web or claude, so a row older than the trace, with no
@@ -23,14 +21,15 @@ caller, is left out by either.
 A call gives its trace: never an argument's value (app/calllog.py). call_row is that one shape of a call, and
 utc its time: owner_feedback's around gives calls the same way (app/services/feedback.py).
 The filters are checked first (filters, contract inputs.md decisions 9 and 10): account_id through
-common.entry_id, email, request_id and function through rules.text with their column's length as the limit, caller
-against models.CALLERS. owner_feedback checks its account_id and email the same way.
+common.entry_id, request_id and function through rules.text with their column's length as the limit, caller
+against models.CALLERS. owner_feedback checks its account_id the same way.
 
 owner_accounts() -> {accounts, total, seen, seen_days, call_days, feedback_days}: the owner's page /owner/accounts
 reads it (contract owner-accounts.md, decisions 1 and 5). One line per account, newest first by created_at: its id,
-email, name, time zone, joined and last_seen, the live rows (deleted_at null, decision 6) of each of the five entry
-kinds (ENTRY_COUNTS), its calls in the last CALL_LOG_DAYS and its feedback in the last FEEDBACK_DAYS (decision 7: how
-long calllog keeps those rows, read from its constants). One GROUP BY user_id query a table. total is every account,
+email, name, time zone, joined and last_seen, entries: the live rows (deleted_at null, decision 6) of the five entry
+kinds (ENTRY_COUNTS) summed into one count, no count by kind (owner-pages.md C7), its calls in the last CALL_LOG_DAYS
+and its feedback in the last FEEDBACK_DAYS (decision 7: how long calllog keeps those rows, read from its
+constants). One GROUP BY user_id query a table. total is every account,
 seen the accounts seen in the last SEEN_DAYS (decision 23). Each line also carries the account's status, status_reason
 and status_at, and record the owner's last RECORD_ROWS actions, newest first (decision 21).
 
@@ -40,6 +39,7 @@ through the web's write(): no call-log row, no write key, no write limit; its on
 (decision 22). The caller has checked that by_user is the owner.
 """
 
+from collections import Counter
 from datetime import timedelta
 
 from sqlalchemy import and_, case, func, null, select
@@ -56,10 +56,12 @@ HOURS = (1, 2160, 24)  # lowest, highest, when left out
 LIMIT = (1, 200, 50)
 # The one test of a failed call: not ok, and not still running.
 FAILED = CallLog.ok.is_(False) & CallLog.error_code.is_distinct_from(calllog.IN_PROGRESS)
-# The longest each text filter can be: its column's own length.
+# The longest each text filter can be: its column's own length. email is no filter since owner-pages.md C2; its length
+# stays here, read by tests/test_inputs.py.
 TEXT_FILTERS = {"email": User.__table__.c.email.type.length, "request_id": CallLog.__table__.c.request_id.type.length,
                 "function": CallLog.__table__.c.function.type.length}
-# owner_accounts' entry counts: (a line's field, the entry model). The five models of models.entry_models().
+# owner_accounts' entry counts: (a kind, the entry model). The five models of models.entry_models(), summed into a
+# line's entries: no kind's own count leaves owner_accounts (owner-pages.md C7).
 ENTRY_COUNTS = (("lift_sessions", LiftSession), ("bodyweights", Bodyweight), ("measurements", Measurement),
                 ("food_entries", FoodEntry), ("cardio_entries", CardioEntry))
 SEEN_DAYS = 7  # "seen in the last 7 days": a pick, a week (decision 23), not a number from data
@@ -70,10 +72,10 @@ SUSPEND, LIFT = OWNER_ACTIONS
 
 
 def filters(data: dict, names: tuple) -> tuple[dict, dict | None]:
-    """The owner's filters among `names` (account_id, email, request_id, function, caller), checked: (data with each
-    kept as checked, every refusal at once or None). account_id passes through common.entry_id, a row id's one check;
-    email, request_id and function through rules.text, in its own words, at most their column's length; caller is
-    one of models.CALLERS, exactly."""
+    """The owner's filters among `names` (account_id, request_id, function, caller), checked: (data with each kept as
+    checked, every refusal at once or None). account_id passes through common.entry_id, a row id's one check;
+    request_id and function through rules.text, in its own words, at most their column's length; caller is one of
+    models.CALLERS, exactly."""
     out, errors = dict(data), []
     if "account_id" in names and data.get("account_id") is not None:
         out["account_id"] = entry_id(data["account_id"])
@@ -81,7 +83,7 @@ def filters(data: dict, names: tuple) -> tuple[dict, dict | None]:
             errors.append(rules.error("invalid_field",
                                       f"account_id {rules.as_sent(data['account_id'])} is not an account id.",
                                       "Give an account's id as a line gives it: a whole number from 1."))
-    for name in ("email", "request_id", "function"):
+    for name in ("request_id", "function"):
         if name in names and data.get(name) is not None:
             out[name], err = rules.text(data[name], name, TEXT_FILTERS[name])
             errors += [err] if err else []
@@ -93,7 +95,7 @@ def filters(data: dict, names: tuple) -> tuple[dict, dict | None]:
 
 
 def owner_calls(data: dict) -> dict:
-    data, err = filters(data, ("account_id", "email", "request_id", "function", "caller"))
+    data, err = filters(data, ("account_id", "request_id", "function", "caller"))
     if err:
         return err
     hours, limit = data.get("hours") or HOURS[2], data.get("limit") or LIMIT[2]
@@ -110,11 +112,6 @@ def owner_calls(data: dict) -> dict:
         if data.get("no_account"):
             return _answer(hours, None, s.scalars(in_window.where(CallLog.user_id.is_(None))))
         account_id = data.get("account_id")
-        if account_id is None and data.get("email"):
-            ids = list(s.scalars(select(User.id).where(func.lower(User.email) == data["email"].lower())))
-            if len(ids) != 1:
-                return _answer(hours, _lines(s, since, failed_only, limit, narrow, ids), None)
-            account_id = ids[0]
         if account_id is None and data.get("all_accounts"):
             return _answer(hours, None, s.scalars(in_window), whose=True)
         if account_id is None:
@@ -128,23 +125,20 @@ def _narrow(data: dict) -> list:
             *([CallLog.caller == data["caller"]] if data.get("caller") is not None else [])]
 
 
-def _lines(s, since, failed_only: bool, limit: int, narrow: list, ids: list[int] | None = None) -> list[dict]:
-    """One line per account with a call in the window, and one for the calls with no account when there are any;
-    with ids, those accounts, calls or none. narrow (function, caller) sits in the join, beside the window, so with
-    ids an account with no such call still has its line, at 0."""
+def _lines(s, since, failed_only: bool, limit: int, narrow: list) -> list[dict]:
+    """One line per account with a call in the window, and one for the calls with no account when there are any.
+    narrow (function, caller) sits in the join, beside the window."""
     failed = func.coalesce(func.sum(case((FAILED, 1), else_=0)), 0)
     last = func.max(CallLog.started_at)
     joined = and_(CallLog.user_id == User.id, CallLog.started_at >= since, *narrow)
     lines = (select(User.id, User.email, User.name, func.count(CallLog.id), failed, last)
-             .join(CallLog, joined, isouter=ids is not None)
+             .join(CallLog, joined)
              .group_by(User.id, User.email, User.name).order_by(last.desc().nulls_last(), User.id).limit(limit))
     nobody = select(null(), null(), null(), func.count(CallLog.id), failed, last).where(
         CallLog.user_id.is_(None), CallLog.started_at >= since, *narrow).having(func.count(CallLog.id) > 0)
-    if ids is not None:
-        lines, nobody = lines.where(User.id.in_(ids)), None
-    elif failed_only:
+    if failed_only:
         lines, nobody = lines.having(failed > 0), nobody.having(failed > 0)
-    found = [*s.execute(lines), *(s.execute(nobody) if nobody is not None else [])]
+    found = [*s.execute(lines), *s.execute(nobody)]
     found.sort(key=lambda line: (line[5] is None, -(line[5].timestamp() if line[5] else 0)))
     return [{"account_id": i, "email": email, "name": name, "calls": n, "failed_calls": bad,
              "last_call": utc(at)} for i, email, name, n, bad, at in found[:limit]]
@@ -174,7 +168,10 @@ def owner_accounts() -> dict:
     feedback_since = now - timedelta(days=calllog.FEEDBACK_DAYS)
     with db.new_session() as s:
         people = list(s.scalars(select(User).order_by(User.created_at.desc(), User.id.desc())))
-        counts = {field: _per_account(s, model.user_id, model.deleted_at.is_(None)) for field, model in ENTRY_COUNTS}
+        entries: Counter = Counter()
+        for _, model in ENTRY_COUNTS:
+            entries.update(_per_account(s, model.user_id, model.deleted_at.is_(None)))
+        counts = {"entries": entries}
         counts["calls"] = _per_account(s, CallLog.user_id, CallLog.started_at >= call_since)
         counts["feedback"] = _per_account(s, Feedback.user_id, Feedback.created_at >= feedback_since)
         record = [{"at": utc(a.created_at), "action": a.action, "account_id": a.account_id,

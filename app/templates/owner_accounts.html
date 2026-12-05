@@ -7,8 +7,9 @@
    720 px and scrolls sideways in its own box on a laptop. The accounts table is table.rows.many-cols: from 720 px its
    short cells keep to one line and the status and form cells (td.wrap-cell) wrap at a set width. Every figure is services.owner_accounts' own field through
    the count filter, an account with nothing logged at 0. The dates are the owner's own (day_utc, in the owner's
-   zone). Entry counts are live rows; the calls and feedback columns name their windows, read from calllog's
-   constants. Each account but the owner's own carries one form: Suspend, with a reason, when active; Lift, with an
+   zone). Entries is one count of live rows, the five kinds together (owner-pages.md C7); the calls and feedback
+   columns name their windows, read from calllog's constants, and each count links to that account's calls or notes
+   on /owner/calls and /owner/feedback. Under the heading, the links to the three owner pages. Each account but the owner's own carries one form: Suspend, with a reason, when active; Lift, with an
    optional reason, when suspended. The forms post to /owner/accounts/status and carry no key: they do not go
    through a service's write (decision 22). The record is the last 20 suspends and lifts. #}
 <div class="page-head">
@@ -16,6 +17,7 @@
   <p class="lede">{{ total|show("count") }} account{{ "" if total == 1 else "s" }}, {{ seen|show("count") }} seen in the last {{ seen_days|show("count") }} days.</p>
   <p class="lede">Entries leave out deleted ones. Calls cover the last {{ call_days|show("count") }} days and feedback the last {{ feedback_days|show("count") }}: Spotter keeps them that long.</p>
 </div>
+<nav class="segments" aria-label="Owner pages">{% for label, href in owner_links %}<a href="{{ href }}"{% if href == owner_here %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</nav>
 
 {% if done and done_ok %}
 {{ parts.saved_line(done) }}
@@ -27,10 +29,10 @@
   <h2 id="accounts-title">Every account</h2>
   <div class="table-wrap">
     <table class="rows many-cols" aria-labelledby="accounts-title">
-      <thead><tr><th scope="col">Account</th><th scope="col">Name</th><th scope="col">Time zone</th><th scope="col">Joined</th><th scope="col">Last seen</th>{% for field, label in count_columns %}<th scope="col" class="num">{{ label }}</th>{% endfor %}<th scope="col" class="num">Calls, {{ call_days|show("count") }} days</th><th scope="col" class="num">Feedback, {{ feedback_days|show("count") }} days</th><th scope="col">Status</th><th scope="col"><span class="sr">Suspend or lift</span></th></tr></thead>
+      <thead><tr><th scope="col">Account</th><th scope="col">Name</th><th scope="col">Time zone</th><th scope="col">Joined</th><th scope="col">Last seen</th><th scope="col" class="num">Entries</th><th scope="col" class="num">Calls, {{ call_days|show("count") }} days</th><th scope="col" class="num">Feedback, {{ feedback_days|show("count") }} days</th><th scope="col">Status</th><th scope="col"><span class="sr">Suspend or lift</span></th></tr></thead>
       <tbody>
         {% for a in accounts %}
-        <tr><td class="lead">{{ a.email or "No email" }} <span class="small">Account {{ a.account_id }}</span></td><td data-label="Name">{{ a.name or "" }}</td><td data-label="Time zone">{{ a.time_zone or "Not set" }}</td><td data-label="Joined">{{ a.joined|day_utc(zone, today) }}</td><td data-label="Last seen">{% if a.last_seen %}{{ a.last_seen|day_utc(zone, today) }}{% endif %}</td>{% for field, label in count_columns %}<td class="num" data-label="{{ label }}">{{ a[field]|show("count") }}</td>{% endfor %}<td class="num" data-label="Calls, {{ call_days|show("count") }} days">{{ a.calls|show("count") }}</td><td class="num" data-label="Feedback, {{ feedback_days|show("count") }} days">{{ a.feedback|show("count") }}</td><td class="wrap-cell" data-label="Status">{% if a.status == "suspended" %}Suspended{% if a.status_at %} since {{ a.status_at|day_utc(zone, today) }}{% endif %}{% if a.status_reason %}<span class="small"> {{ a.status_reason }}</span>{% endif %}{% else %}Active{% endif %}</td><td class="wide-cell wrap-cell">{% if a.account_id != owner_id %}{% if a.status == "suspended" %}<form method="post" action="/owner/accounts/status">
+        <tr><td class="lead">{{ a.email or "No email" }} <span class="small">Account {{ a.account_id }}</span></td><td data-label="Name">{{ a.name or "" }}</td><td data-label="Time zone">{{ a.time_zone or "Not set" }}</td><td data-label="Joined">{{ a.joined|day_utc(zone, today) }}</td><td data-label="Last seen">{% if a.last_seen %}{{ a.last_seen|day_utc(zone, today) }}{% endif %}</td><td class="num" data-label="Entries">{{ a.entries|show("count") }}</td><td class="num" data-label="Calls, {{ call_days|show("count") }} days"><a href="/owner/calls?account={{ a.account_id }}">{{ a.calls|show("count") }}</a></td><td class="num" data-label="Feedback, {{ feedback_days|show("count") }} days"><a href="/owner/feedback?account={{ a.account_id }}">{{ a.feedback|show("count") }}</a></td><td class="wrap-cell" data-label="Status">{% if a.status == "suspended" %}Suspended{% if a.status_at %} since {{ a.status_at|day_utc(zone, today) }}{% endif %}{% if a.status_reason %}<span class="small"> {{ a.status_reason }}</span>{% endif %}{% else %}Active{% endif %}</td><td class="wide-cell wrap-cell">{% if a.account_id != owner_id %}{% if a.status == "suspended" %}<form method="post" action="/owner/accounts/status">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="account_id" value="{{ a.account_id }}">
           <input type="hidden" name="action" value="lift">

@@ -63,7 +63,6 @@ BEFORE_UNITS = {
     "import_entries": "8e1bce9821e8547d62c9768c5b05b9a7c686c7437e2f34e80d8275a4a82d5ffd",
     "save_routine": "d9733bb7c9c1e4438f050b425ba003514ba0b7bc7cc83823660186ac5f6809de",
     "get_routines": "f40c07973f168e4a1f4462109f594893ac56e86aa8c53ebdede94257aad4aa3a",
-    "owner_calls": "79ec889297b107ba7f25781a2ace0a058b712960510d994d36788485da57d787",
 }
 THIRTEEN = {"whoami", "log_lifts", "log_bodyweight", "log_cardio", "edit_entry", "set_goal", "update_settings",
             "get_progress", "get_goals", "get_log", "delete_entry", "save_routine", "get_routines"}
@@ -716,7 +715,7 @@ def test_of_the_published_list_exactly_the_thirteen_differ_and_the_instructions_
     # workout-streak.md: get_trends' description.
     five = set(log_shape.LOG_FUNCTIONS)
     assert {name for name, sha in BEFORE_UNITS.items() if name not in five and held[name] != sha} == THIRTEEN - five | {
-        "import_entries", "list_exercises", "restore_entry", "find_food", "save_food", "owner_calls", "get_trends"}
+        "import_entries", "list_exercises", "restore_entry", "find_food", "save_food", "get_trends"}
     assert {name: hashes[name] for name in PUBLISHED} == PUBLISHED
     # data-on-request.md: DATA_RULE; exercise-list.md C4c
     # 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence

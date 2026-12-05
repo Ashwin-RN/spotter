@@ -18,12 +18,12 @@ One module per area, so each later stage adds its own:
   entries       get_entry, edit_entry, delete_entry, restore_entry
   export        export_data (the Settings page's download)
   imports       import_entries (history from another app, many dated rows a call)
-  owner         owner_calls (the call log, for Spotter's owner alone: it reads every account, so it takes no
-                user_id), owner_accounts (every account and what each has logged) and set_account_status (the
-                owner's suspend and lift): the owner's page alone, no user_id either
-  feedback      send_feedback (a note to Spotter's maker), owner_feedback (the notes, for Spotter's owner alone:
-                no user_id either, and it only reads), owner_delete_feedback (the owner's delete of notes by id,
-                no user_id either)
+  owner         owner_calls (the call log: it reads every account, so it takes no user_id), owner_accounts (every
+                account and what each has logged) and set_account_status (the owner's suspend and lift): the
+                owner's pages alone, no user_id either
+  feedback      send_feedback (a note to Spotter's maker), owner_feedback (the notes: no user_id either, and it only
+                reads), owner_delete_feedback (the owner's delete of notes by id, no user_id either): the last two
+                behind the owner's page /owner/feedback alone (owner-pages.md)
   routines      save_routine, get_routines (a workout saved by name, each lift with the weight to log, and the
                 program when one is saved)
   programs      save_program (the person's training program: a weekday schedule in blocks of weeks, one a person)

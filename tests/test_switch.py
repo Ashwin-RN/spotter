@@ -66,8 +66,6 @@ CONFIRM_WORDS = ("The confirm code from this entry's preview. Leave it out on th
                  "person has seen the entry and said yes.")
 CLAUDE_CAN_WORDS = ("What the person allows Claude to do. log_delete (the default): everything, delete_entry too. log: "
                     "everything except delete_entry. Only the person can change it; Claude cannot.")
-# owner_feedback as published before this work, with the owner's delete split off it (feedback.md).
-OWNER_FEEDBACK_BEFORE = "242b0d08f0ca2b4bb696ec818f327ede1d2b2b71b6959dba0e687cc9b628a5f7"
 
 
 # ---------------------------------------------------------------- helpers
@@ -604,9 +602,6 @@ def test_only_whoami_and_delete_entry_differ_in_the_published_list_and_owner_fee
     tools = {name: hashlib.sha256(compact(t).encode()).hexdigest() for name, t in registered_tools(client).items()}
     moved = {name for name, sha in PUBLISHED.items() if tools[name] != sha}
     assert moved == set()  # PUBLISHED holds the two new hashes: tests/test_feedback.py
-    # inputs.md moved every one, owner_feedback too: with its changes taken out, owner_feedback is as before.
-    [held] = [t for t in tool_list(client, sign_for(OWNER)) if t["name"] == "owner_feedback"]
-    assert hashlib.sha256(compact(without_inputs(held)).encode()).hexdigest() == OWNER_FEEDBACK_BEFORE
 
 
 def test_every_new_text_keeps_the_text_rules():

@@ -183,7 +183,7 @@ def test_a_suspended_account_gets_account_suspended_from_every_function_and_noth
     client, token, user, calls, owner_row = person
     assert suspend(owner_row, user.id)["changed"] is True
     names = list(registered_tools(client))
-    assert set(names) == set(calls) and "whoami" in names and set(mcp_server.OWNER_FUNCTIONS) <= set(names)
+    assert set(names) == set(calls) and "whoami" in names
     before = snapshot()
     for name in names:
         result = tool_call(client, token, name, calls[name])
@@ -225,10 +225,7 @@ def test_lifting_restores_every_call(person):
         result = tool_call(client, token, name, calls[name])
         with db.session_scope() as s:
             s.execute(CallLog.__table__.delete())
-        if name in mcp_server.OWNER_FUNCTIONS:  # not the owner: refused as before, never as suspended
-            assert result["structuredContent"]["error"] == "not_allowed", name
-        else:
-            assert result["isError"] is False, (name, result)
+        assert result["isError"] is False, (name, result)
 
 
 def test_the_suspension_answers_before_the_switch(person):

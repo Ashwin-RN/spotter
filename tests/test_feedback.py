@@ -31,7 +31,7 @@ from app.log_shape import LOG_FUNCTIONS
 from app.models import FEEDBACK_TOPICS, Base, CallLog, EntryVersion, Feedback, WriteKey
 from app.services import common, feedback
 
-from .test_web import CONTACT as FILLED_CONTACT, seam, web_client  # noqa: F401 - fixtures
+from .test_web import CONTACT as FILLED_CONTACT, post, seam, sign_in, web_client  # noqa: F401 - fixtures
 from evals import judge
 from evals.run import TABLES as RUN_TABLES, person_rows
 
@@ -91,7 +91,6 @@ PUBLISHED = {
     "save_routine": "2e8a53847d39cf06243d016e94c7753f3b367a361505ce4f07cd58f83d30ff80",  # routines: new; units; inputs; exercise list: reps, help; C4c: help, band; C5a: sets and reps optional; C5b: holds, carries and cardio
     "save_program": "dbacab901067299e6f69668440e43070e538f2daeaab2417a48b5761ae2c5b8f",  # C5c: new; S1: start_on left out keeps the program's start
     "get_routines": "e325b099df11dd9f9be27af6ada63a8e1e476a621ba2cb9f10ef2d5af3c6129f",  # routines: new, R18's words; units; inputs; exercise list: reps; the matcher: exact true; C4c: help; log and guide: sets sent with log; C5a: last, same as last time, sets and reps optional; C5b: log_with, the kinds' plans, cardio's last, last's numbers as they are; C5c: the program, today's workout
-    "owner_calls": "f0b0b69a5eac257d4d4c83ec83fbee2ec33715c70c7b7b26830bffa02dc2c6a0",  # inputs; log and guide L4: function, caller, all_accounts, a call's account_id
 }
 # switch decision 18; data-on-request.md: DATA_RULE after GOALS_RULE; exercise-list.md C4c: a lift in the person's
 # own words. 2026-11-20: the sleep routing sentence and the shorter Goals sentence; the meal sentence leads with
@@ -157,16 +156,12 @@ def owner_client(make_client):
 
 
 def owner_read(client, **arguments) -> dict:
-    return ok(client, sign_for(OWNER), "owner_feedback", arguments)
+    """owner-pages.md: the service, as the owner's page calls it. client is kept so the callers read as before."""
+    return services.owner_feedback(arguments)
 
 
 def owner_delete(client, ids) -> dict:
-    return ok(client, sign_for(OWNER), "owner_delete_feedback", {"ids": ids})
-
-
-def owner_tool(client, name: str) -> dict:
-    [tool] = [t for t in tool_list(client, sign_for(OWNER)) if t["name"] == name]
-    return tool
+    return services.owner_delete_feedback({"ids": ids})
 
 
 # ---------------------------------------------------------------- decision 1: the table, migration 0008
@@ -508,7 +503,7 @@ def test_a_marker_in_every_text_reaches_no_call_log_column_no_kept_answer_and_no
     [kept] = keys()
     assert all(MARKER not in str(getattr(kept, c.key)) for c in WriteKey.__table__.columns)  # the answer too
     assert MARKER not in logs.text and all(MARKER not in str(r.args) for r in logs.records)
-    assert {"doing", "expected", "happened", "topic", "ids"} <= calllog.KNOWN_NAMES
+    assert {"doing", "expected", "happened", "topic"} <= calllog.KNOWN_NAMES
     assert not {"done", "delete"} & calllog.KNOWN_NAMES  # no function sends a field named delete now
     assert logged[2].tried == "doing expected happened text topic" and calllog.STEPS["too_much_feedback"] == "limit"
 
@@ -522,64 +517,22 @@ def test_too_much_feedback_reads_refused_at_the_limit_step(writer):
 
 # ---------------------------------------------------------------- decisions 8 and 9: the owner's read and delete
 
-def test_only_the_owner_s_list_has_the_owner_s_three_in_order_and_a_non_owner_s_is_the_same_bytes_either_way(
-        make_client):
+def test_the_owner_s_list_is_everyone_s_byte_for_byte(make_client):
+    """owner-pages.md: the owner's three left MCP, so the owner gets the list everyone gets."""
     lists = {}
     for label, overrides, subject in (("owner", {"owner_user_id": OWNER}, OWNER),
                                       ("other", {"owner_user_id": OWNER}, "user_01OTHER"), ("unset", {}, OWNER)):
         r = rpc(make_client(**overrides), "tools/list", token=sign_for(subject))
         lists[label] = (r.content, r.json()["result"]["tools"])
-    assert lists["other"][0] == lists["unset"][0]  # byte for byte
-    owner = lists["owner"][1]
-    assert [t["name"] for t in owner] == [*FUNCTIONS, "owner_calls", "owner_feedback", "owner_delete_feedback"]
-    assert mcp_server.OWNER_FUNCTIONS == ("owner_calls", "owner_feedback", "owner_delete_feedback")
-    assert [t["name"] for t in lists["other"][1]] == FUNCTIONS
-    assert json.loads(lists["other"][0])["result"]["tools"] == owner[:-3]  # the owner's, less the three
+    assert lists["owner"][0] == lists["other"][0] == lists["unset"][0]  # byte for byte
+    assert [t["name"] for t in lists["owner"][1]] == FUNCTIONS
+    assert not hasattr(mcp_server, "OWNER_FUNCTIONS")
     hashes = {name: hashlib.sha256(compact(t).encode()).hexdigest()
               for name, t in registered_tools(make_client(owner_user_id=OWNER)).items()}
     assert {name: hashes[name] for name in PUBLISHED} == PUBLISHED  # nothing that was there changed
     # The five are no longer registered (L6): in no list, and nothing published under their names.
     assert not set(LOG_FUNCTIONS) & set(hashes) and not set(LOG_FUNCTIONS) & set(PUBLISHED)
     assert web.FUNCTION_COUNT == len(FUNCTIONS)
-
-
-def test_owner_feedback_is_published_with_its_words_its_ranges_no_delete_and_the_read_only_annotation(owner_client):
-    tool = owner_tool(owner_client, "owner_feedback")
-    assert (tool["title"], tool["description"]) == ("Owner: feedback", OWNER_DESCRIPTION)
-    assert tool["annotations"] == READ_ONLY == owner_tool(owner_client, "owner_calls")["annotations"]
-    props = tool["inputSchema"]["properties"]
-    assert list(props) == ["account_id", "email", "limit"]  # no delete
-    assert {n: p["description"] for n, p in props.items()} == {
-        "account_id": "Only this account's notes: its id, as a note gives it.",
-        "email": "Only the notes of the accounts with this email, matched exactly, ignoring case. account_id goes "
-                 "before it.",
-        "limit": "The most notes: 1 to 50. Leave out for 10."}
-    limit = props["limit"]["anyOf"][0]
-    assert (limit["minimum"], limit["maximum"]) == (1, 50)
-    assert list(tool["outputSchema"]["properties"]) == ["total", "how", "notes"]
-    assert mcp_server.NEEDS["owner_feedback"] == "read" and "owner_feedback" in mcp_server.READ_FUNCTIONS
-
-
-OWNER_CALLS_NEW = {  # log-and-guide.md L4: owner_calls' three new fields, in the owner's list alone
-    "function": "Only the calls of this function, its name matched exactly, such as log_lifts.",
-    "caller": "claude or web: only that caller's calls. web is the pages' own writes.",
-    "all_accounts": "true lists every call in the window, of every account and of none, newest first, each with its "
-                    "account_id. A person, a request or no_account goes before it."}
-
-
-def test_owner_calls_publishes_its_three_filters_last_and_owner_feedback_s_calls_keep_their_shape(owner_client):
-    tool = owner_tool(owner_client, "owner_calls")
-    props = tool["inputSchema"]["properties"]
-    assert list(props) == ["account_id", "email", "request_id", "no_account", "hours", "failed_only", "limit",
-                           *OWNER_CALLS_NEW]
-    assert {n: props[n]["description"] for n in OWNER_CALLS_NEW} == OWNER_CALLS_NEW
-    assert props["all_accounts"]["type"] == "boolean" and props["all_accounts"]["default"] is False
-    for words in OWNER_CALLS_NEW.values():
-        assert tr.check(words, tr.CLAUDE) == [], words
-    call = tool["outputSchema"]["$defs"]["OwnerAccountCall"]
-    around = owner_tool(owner_client, "owner_feedback")["outputSchema"]["$defs"]["OwnerCall"]
-    assert list(call["properties"]) == [*around["properties"], "account_id"]  # owner_feedback's around is as it was
-    assert call["required"] == around["required"]  # account_id optional: a new result field
 
 
 def test_owner_calls_by_function_by_caller_both_and_across_accounts(make_user):
@@ -615,41 +568,29 @@ def test_owner_calls_by_function_by_caller_both_and_across_accounts(make_user):
         "function must be text, not 5.", "caller 'pages' is not one of web, claude."]
 
 
-def test_owner_delete_feedback_is_published_with_its_words_its_bounds_and_the_delete_annotation(owner_client):
-    tool = owner_tool(owner_client, "owner_delete_feedback")
-    assert (tool["title"], tool["description"]) == ("Owner: delete feedback", DELETE_DESCRIPTION)
-    assert tool["annotations"] == DESTRUCTIVE == owner_tool(owner_client, "delete_entry")["annotations"]
-    schema = tool["inputSchema"]
-    assert (list(schema["properties"]), schema["required"]) == (["ids"], ["ids"])  # no key
-    ids = schema["properties"]["ids"]
-    assert (ids["description"], ids["items"], ids["minItems"], ids["maxItems"]) == (
-        IDS_DESCRIPTION, {"type": "integer"}, 1, feedback.DELETE_MOST)
-    assert list(tool["outputSchema"]["properties"]) == ["deleted", "not_found", "summary"]
-    assert mcp_server.NEEDS["owner_delete_feedback"] == "read"  # the owner's own switch gates it not
-    assert "owner_delete_feedback" in mcp_server.READ_FUNCTIONS
-    assert "owner_delete_feedback" not in common.WRITE_FUNCTIONS
-
-
-@pytest.mark.parametrize("overrides, subject", [({"owner_user_id": OWNER}, "user_01OTHER"), ({}, OWNER)],
-                         ids=["someone else", "unset"])
-def test_anyone_but_the_owner_is_not_allowed_either_function_the_service_never_runs_and_nothing_is_deleted(
-        make_client, make_user, monkeypatch, overrides, subject):
+@pytest.mark.parametrize("overrides", [{"owner_user_id": "user_01OTHER"}, {}], ids=["someone else", "unset"])
+def test_anyone_but_the_owner_gets_the_404_on_the_feedback_pages_the_service_never_runs_and_nothing_is_deleted(
+        web_client, make_user, monkeypatch, overrides):
+    """owner-pages.md B6: the owner's notes are read and deleted on /owner/feedback alone, and the owner check comes
+    first. The web seam signs in its own subject, which the owner's is only where OWNER_USER_ID names it."""
     uid = make_user().id
     [note] = fill(uid, 1)
     monkeypatch.setattr(services, "owner_feedback", lambda *a: pytest.fail("the service ran"))
     monkeypatch.setattr(services, "owner_delete_feedback", lambda *a: pytest.fail("the service ran"))
-    client = make_client(**overrides)
-    for function, arguments in (("owner_feedback", {}), ("owner_delete_feedback", {"ids": [note]})):
-        assert failed(client, sign_for(subject), function, arguments) == OWNER_ONLY
-        assert (rows()[-1].function, rows()[-1].step, rows()[-1].outcome) == (function, "permission", "refused")
+    client = web_client(**overrides)
+    sign_in(client)
+    for r in (client.get("/owner/feedback"), client.get(f"/owner/feedback?confirm={note}"),
+              post(client, "/owner/feedback/delete", ids=str(note))):
+        assert r.status_code == 404 and "Page not found" in r.text
     assert [n.id for n in notes()] == [note]
 
 
-def test_with_no_owner_set_not_even_the_owner_s_subject_sees_or_reaches_the_delete(make_client, make_user):
+def test_with_no_owner_set_not_even_the_owner_s_subject_sees_or_reaches_the_delete(web_client, make_user):
     [note] = fill(make_user().id, 1)
-    client = make_client()  # OWNER_USER_ID unset
-    assert "owner_delete_feedback" not in [t["name"] for t in tool_list(client, sign_for(OWNER))]
-    assert failed(client, sign_for(OWNER), "owner_delete_feedback", {"ids": [note]}) == OWNER_ONLY
+    client = web_client()  # OWNER_USER_ID unset
+    sign_in(client)  # the seam's subject: the owner's in every test that sets OWNER_USER_ID to it
+    assert client.get("/owner/feedback").status_code == 404
+    assert post(client, "/owner/feedback/delete", ids=str(note)).status_code == 404
     assert [n.id for n in notes()] == [note]
 
 
@@ -670,10 +611,6 @@ def test_the_owner_lists_newest_first_by_account_or_email_with_total_and_how(own
     assert (one["topic"], one["text"], one["doing"], one["expected"]) == ("food", "Ben's", "Logging lunch", "")
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", one["created_at"])
     assert [n["id"] for n in owner_read(owner_client, account_id=asha)["notes"]] == [second, first]
-    by_email = owner_read(owner_client, email="ASHA@example.COM")
-    assert [n["id"] for n in by_email["notes"]] == [theirs, second, first] and by_email["total"] == 3
-    assert owner_read(owner_client, account_id=ben, email="asha@example.com")["total"] == 1  # account_id first
-    assert owner_read(owner_client, email="nobody@example.com") == {"total": 0, "how": HOW, "notes": []}
     at(first, db.utcnow() + timedelta(minutes=1))  # by created_at, then id
     assert owner_read(owner_client, account_id=asha)["notes"][0]["id"] == first
 
@@ -686,8 +623,6 @@ def test_the_owner_s_limit_takes_1_to_50_and_lists_10_when_left_out(owner_client
     assert len(owner_read(owner_client, limit=1)["notes"]) == 1
     full = owner_read(owner_client, limit=50)
     assert len(full["notes"]) == 50 and full["total"] == 51
-    for out_of_range in (0, 51):
-        assert call(owner_client, sign_for(OWNER), "owner_feedback", {"limit": out_of_range})["isError"] is True
 
 
 # ---------------------------------------------------------------- R11: the owner deletes, with owner_delete_feedback
@@ -741,8 +676,8 @@ def test_two_deletes_of_one_note_at_once_one_deletes_it_and_the_other_names_it_u
     event.listen(engine, "after_cursor_execute", after)
     answers = []
 
-    def go() -> None:
-        answers.append(call(owner_client, sign_for(OWNER), "owner_delete_feedback", {"ids": [note]}))
+    def go() -> None:  # owner-pages.md: the service, as the owner's page calls it
+        answers.append(services.owner_delete_feedback({"ids": [note]}))
 
     threads = [threading.Thread(target=go) for _ in range(2)]
     try:
@@ -753,69 +688,20 @@ def test_two_deletes_of_one_note_at_once_one_deletes_it_and_the_other_names_it_u
     finally:
         event.remove(engine, "before_cursor_execute", before)
         event.remove(engine, "after_cursor_execute", after)
-    assert len(answers) == 2 and all(a["isError"] is False for a in answers), answers
-    assert sorted((a["structuredContent"] for a in answers), key=lambda a: a["deleted"]) == [
+    assert len(answers) == 2 and all("error" not in a for a in answers), answers
+    assert sorted(answers, key=lambda a: a["deleted"]) == [
         {"deleted": [], "not_found": [note], "summary": "0 notes deleted. 1 id was no note."},
         {"deleted": [note], "not_found": [], "summary": "1 note deleted."}]
-    assert sorted((r.outcome, r.notes) for r in rows() if r.function == "owner_delete_feedback") == [
-        ("read", None), ("written", "feedback=deleted")]
     assert notes() == []
 
 
-def test_the_delete_takes_1_and_100_ids_and_the_schema_refuses_0_and_101(owner_client, make_user, monkeypatch):
+def test_the_delete_takes_1_and_100_ids(owner_client, make_user, monkeypatch):
     room(monkeypatch, 2)
     one, other = fill(make_user().id, 2)
     assert owner_delete(owner_client, [one])["deleted"] == [one]
     hundred = [other, *range(10 ** 6, 10 ** 6 + 99)]
     out = owner_delete(owner_client, hundred)
     assert out["deleted"] == [other] and len(out["not_found"]) == 99 and feedback.DELETE_MOST == 100
-    [left] = fill(make_user().id, 1)
-    before = len(rows())
-    for refused in ([*hundred, left], []):  # 101 and 0
-        answer = call(owner_client, sign_for(OWNER), "owner_delete_feedback", {"ids": refused})
-        assert answer["isError"] is True
-    assert call(owner_client, sign_for(OWNER), "owner_delete_feedback", {})["isError"] is True  # ids is needed
-    # The schema refused: the service never ran. inputs.md D12: each refusal writes its call's row (was: none).
-    assert [n.id for n in notes()] == [left] and len(rows()) == before + 3
-
-
-def test_the_owner_s_own_switch_at_log_does_not_gate_the_delete(owner_client, make_user):
-    [note] = fill(make_user().id, 1)
-    set_switch(ok(owner_client, sign_for(OWNER), "whoami")["account_id"], "log")  # the lowest the database takes
-    assert owner_delete(owner_client, [note])["deleted"] == [note] and notes() == []
-
-
-def test_a_delete_an_old_client_sends_to_owner_feedback_is_refused_and_deletes_nothing(owner_client, make_user):
-    """inputs.md D1: an argument the schema does not name is refused, never dropped (was: dropped, and the read
-    answered). Either way nothing is deleted."""
-    [note] = fill(make_user().id, 1)
-    out = call(owner_client, sign_for(OWNER), "owner_feedback", {"delete": [note]})
-    assert out["isError"] is True
-    assert out["structuredContent"]["message"] == "'delete' is not a field of owner_feedback."
-    assert [n.id for n in notes()] == [note]
-    row = rows()[-1]
-    assert (row.function, row.outcome, row.notes, row.tried) == ("owner_feedback", "refused", None, "other[1]")
-
-
-def test_the_trace_a_delete_that_deleted_reads_written_one_that_deleted_nothing_and_a_read_read_and_no_id_shows(
-        owner_client, make_user):
-    [note] = fill(make_user().id, 1)
-    with db.session_scope() as s:  # an id no other column could hold by chance
-        s.execute(update(Feedback).where(Feedback.id == note).values(id=7_654_321))
-    sent = [7_654_321, 8_765_432]
-    assert owner_delete(owner_client, sent)["deleted"] == [7_654_321]
-    wrote = rows()[-1]
-    assert (wrote.function, wrote.outcome, wrote.notes, wrote.tried, wrote.ok) == (
-        "owner_delete_feedback", "written", "feedback=deleted", "ids[2]", True)
-    assert owner_delete(owner_client, sent)["deleted"] == []
-    nothing = rows()[-1]
-    assert (nothing.outcome, nothing.notes, nothing.tried) == ("read", None, "ids[2]")
-    owner_read(owner_client, limit=5)
-    assert (rows()[-1].function, rows()[-1].outcome, rows()[-1].notes) == ("owner_feedback", "read", None)
-    for row in (wrote, nothing):
-        for column in CallLog.__table__.columns:
-            assert not any(str(i) in str(getattr(row, column.key)) for i in sent), column.name
-    assert "ids" in calllog.KNOWN_NAMES
 
 
 def test_a_deleted_note_is_in_no_list_no_export_and_no_count_of_the_cap(owner_client, make_user):

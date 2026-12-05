@@ -92,8 +92,7 @@ def test_the_dump_is_the_tests_own_tools_list_instructions_and_resources(read, m
     assert [compact(t) for t in work["owner_tools"]] == [compact(t) for t in tool_list(client, sign_for(OWNER))]
     assert [compact(t) for t in work["tools"]] == [compact(t) for t in tool_list(client, sign_for("user_01OTHER"))]
     assert need.compact(work["tools"]) == compact(work["tools"])
-    assert {"owner_calls", "owner_feedback", "owner_delete_feedback"} <= {t["name"] for t in work["owner_tools"]}
-    assert not {"owner_calls", "owner_feedback"} & {t["name"] for t in work["tools"]}
+    assert work["owner_tools"] == work["tools"]
     assert work["instructions"] == mcp_server.INSTRUCTIONS
     assert set(work["resources"]) == {"spotter://can-and-cant", "spotter://exercises"}
     [text] = work["resources"]["spotter://can-and-cant"]["contents"]
@@ -135,8 +134,8 @@ def test_a_new_function_and_a_removed_one_are_yes(read, surface):
 def test_a_new_owner_function_is_named_for_the_owner_alone(read, surface):
     surface["owner_tools"].append({"name": "owner_more", "description": "More.", "inputSchema": {}})
     assert need.differences(read[0], surface) == ["owner tool owner_more: added"]
-    tool(surface, "owner_feedback", owner=True)["description"] = "Changed."
-    assert need.differences(read[0], surface) == ["owner tool owner_feedback: description",
+    tool(surface, "whoami", owner=True)["description"] = "Changed."
+    assert need.differences(read[0], surface) == ["owner tool whoami: description",
                                                   "owner tool owner_more: added"]
 
 

@@ -1132,8 +1132,6 @@ def service_input(name: str, account: int, arguments: dict) -> tuple:
 
 def test_the_argument_table_lists_every_optional_argument(http):
     for tool in registered_tools(http).values():
-        if tool["name"] in mcp_server.OWNER_FUNCTIONS:
-            continue
         schema = tool["inputSchema"]
         optional = set(schema["properties"]) - set(schema.get("required", []))
         # Every write function also takes key (idempotency.md decision 10). It is no service's argument, so it is
@@ -1527,12 +1525,11 @@ def test_every_registered_function_has_a_level_and_every_level_a_function(http):
     # OWNER_FUNCTIONS, the owner's three, are the owner's alone, at read, in no one else's list (trace.md 16,
     # feedback.md 8).
     # The five are no longer registered (log-and-guide.md, L6): in no list and with no level.
-    assert registered == set(mcp_server.NEEDS) - set(mcp_server.OWNER_FUNCTIONS)
-    assert set(registered_tools(http)) - set(mcp_server.OWNER_FUNCTIONS) == set(CONTRACT_NEEDS) == set(CALLABLE)
+    assert registered == set(mcp_server.NEEDS)
+    assert set(registered_tools(http)) == set(CONTRACT_NEEDS) == set(CALLABLE)
     assert registered == set(FUNCTIONS) and not set(LOG_FUNCTIONS) & set(mcp_server.NEEDS)
     assert not hasattr(mcp_server, "RETIRING")
-    assert mcp_server.NEEDS == {**CONTRACT_NEEDS, "owner_calls": "read", "owner_feedback": "read",
-                                "owner_delete_feedback": "read"}
+    assert mcp_server.NEEDS == CONTRACT_NEEDS
 
 
 def test_a_function_without_a_level_stops_the_server_at_start(app_settings, monkeypatch):
@@ -2471,7 +2468,7 @@ def test_can_and_cant_lists_every_function_once_in_order_and_counts_none():
     start = next(i for i, line in enumerate(section) if line.startswith("|"))
     table = list(itertools.takewhile(lambda line: line.startswith("|"), section[start:]))
     rows = [re.match(r"\| `([a-z_]+)` \| ", line).group(1) for line in table[2:]]
-    offered = [name for name in mcp_server.NEEDS if name not in mcp_server.OWNER_FUNCTIONS]
+    offered = list(mcp_server.NEEDS)
     assert rows == FUNCTIONS and set(rows) == set(offered) and len(rows) == len(offered)
     sentence = " ".join(line for line in section[:start] if line.strip())
     assert sentence.endswith("nothing else:"), sentence

@@ -76,3 +76,11 @@ A `log` row notes `kind=` (the resolved kind, or `none`) and `word=` (Spotter's 
 ## Note, 2026-11-25: the logic audit (`docs/contracts/logic-audit.md`)
 
 Decision 16 says `owner_calls` with `email` gives that person's calls. So it does when the email is one account's. When it is none or several (matched ignoring case), `calls` is null and `accounts` has a line for each matched account: none for none. `failed_only` drops none of those lines, and each line's `failed_calls` says how many of its calls failed. The notes of `app/services/owner.py` say so, and `tests/test_trace.py` holds it with two accounts of one email, one with a failed call and one without. The note of 2026-11-22 above says `word=` is Spotter's own open word sent, or `other`; the code also keeps the measure words (`app/log_shape.py`, `KIND_WORDS`), as the logic audit's note on `docs/contracts/log-and-guide.md` says.
+
+## Note, 2026-12-05: the owner pages (`docs/contracts/owner-pages.md`)
+
+`owner_calls` is no longer an MCP function, and `OWNER_FUNCTIONS`, `OWNER_ONLY` and `is_owner` are gone. The service
+stays, as the back end of `/owner/calls`: every account's lines in the last 24 hours, one account's calls, or the
+calls with no account, up to 200. The page uses only those three views; the service keeps its other filters for a
+later page. The email filter is gone (C2). Its inputs' names left `calllog.KNOWN_NAMES`, but `limit`, which other
+functions take. A call of `owner_calls` by name is the library's unknown function, and writes no row.

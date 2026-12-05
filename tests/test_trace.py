@@ -245,7 +245,7 @@ def test_the_known_names_are_every_name_in_the_published_tool_schemas(make_clien
     for schema in [*(tool["inputSchema"] for tool in tools), *five]:
         for obj in [schema, *schema.get("$defs", {}).values()]:
             published |= set(obj.get("properties", {}))
-    assert len(tools) == len(FUNCTIONS) + len(mcp_server.OWNER_FUNCTIONS) and published == calllog.KNOWN_NAMES
+    assert len(tools) == len(FUNCTIONS) and published == calllog.KNOWN_NAMES
     assert not {t["name"] for t in tools} & set(LOG_FUNCTIONS)
 
 
@@ -420,8 +420,6 @@ def test_the_new_usda_texts_keep_the_text_rules():
         message = usda.unavailable(reason)["message"]
         assert tr.check(message, tr.MESSAGE) == [], message
         assert tr.check(message.removesuffix(".") + ": use a saved food or the person's own number.", tr.SUMMARY) == []
-    assert tr.check(mcp_server.OWNER_ONLY["message"], tr.MESSAGE) == []
-    assert tr.check(mcp_server.OWNER_ONLY["fix"], tr.MESSAGE) == []
 
 
 # ---------------------------------------------------------------- decision 14: 90 days
@@ -475,34 +473,30 @@ def test_owner_user_id_is_read_from_the_environment_and_unset_is_nobody():
     assert load_settings({**base, "OWNER_USER_ID": " "}).owner_user_id is None
 
 
-def test_only_the_owner_s_list_has_owner_calls_and_everyone_else_s_is_the_same_list(make_client):
+def test_every_list_is_the_same_list_the_owner_s_too(make_client):
+    """owner-pages.md: owner_calls and the owner's two on notes left MCP, so the owner's list is everyone's."""
     tool_lists = {}
     for label, overrides, subject in (("owner", {"owner_user_id": OWNER}, OWNER),
                                       ("someone else", {"owner_user_id": OWNER}, "user_01OTHER"),
                                       ("unset", {}, OWNER)):
         client = make_client(**overrides)
         tool_lists[label] = rpc(client, "tools/list", token=sign_for(subject)).json()["result"]["tools"]
-    assert [t["name"] for t in tool_lists["owner"]] == [*FUNCTIONS, "owner_calls", "owner_feedback",
-                                                        "owner_delete_feedback"]
-    for label in ("someone else", "unset"):
+    for label in ("owner", "someone else", "unset"):
         assert [t["name"] for t in tool_lists[label]] == FUNCTIONS
-        assert json.dumps(tool_lists[label]) == json.dumps(tool_lists["owner"][:-3])  # byte for byte
+        assert json.dumps(tool_lists[label]) == json.dumps(tool_lists["owner"])  # byte for byte
     assert web.FUNCTION_COUNT == len(FUNCTIONS)
 
 
-@pytest.mark.parametrize("overrides, subject", [({"owner_user_id": OWNER}, "user_01OTHER"), ({}, OWNER)],
-                         ids=["someone else", "unset"])
-def test_anyone_but_the_owner_calling_owner_calls_is_not_allowed(make_client, monkeypatch, overrides, subject):
+@pytest.mark.parametrize("overrides", [{"owner_user_id": "user_01OTHER"}, {}], ids=["someone else", "unset"])
+def test_anyone_but_the_owner_gets_the_404_on_the_calls_page(web_client, monkeypatch, overrides):
+    """owner-pages.md B19: the call log is read on /owner/calls alone, and the owner check comes first. The web seam
+    signs in its own subject, which the owner's is only where OWNER_USER_ID names it."""
     monkeypatch.setattr(services, "owner_calls", crash)  # never reached
-    client = make_client(**overrides)
-    r, result = tools_call(client, sign_for(subject), "owner_calls")
-    assert result["isError"] is True and result["structuredContent"] == {
-        "error": "not_allowed", "message": "This function is for Spotter's owner.", "fix": "Nothing to retry."}
-    assert (last().function, last().step, last().outcome) == ("owner_calls", "permission", "refused")
-    # log-and-guide.md L4: the new filters change nothing for anyone else.
-    wide = tools_call(client, sign_for(subject), "owner_calls",
-                      {"all_accounts": True, "function": "log_lifts", "caller": "claude"})[1]
-    assert wide["structuredContent"] == result["structuredContent"] and last().step == "permission"
+    client = web_client(**overrides)
+    sign_in(client)
+    for path in ("/owner/calls", "/owner/calls?account=1", "/owner/calls?no_account=1"):
+        r = client.get(path)
+        assert r.status_code == 404 and "Page not found" in r.text, path
 
 
 def test_the_owner_reads_lines_a_person_s_calls_and_one_request(make_client, make_user, monkeypatch):
@@ -519,12 +513,11 @@ def test_the_owner_reads_lines_a_person_s_calls_and_one_request(make_client, mak
     with db.session_scope() as s:
         s.execute(insert(CallLog).values(function="whoami", started_at=db.utcnow() - timedelta(hours=30), ms=1, ok=True,
                                          result_bytes=1, user_id=asha.id))
-    owner = sign_for(OWNER)
 
-    def read(**arguments):
-        r, result = tools_call(client, owner, "owner_calls", arguments)
-        assert result["isError"] is False, result
-        return result["structuredContent"]
+    def read(**arguments):  # owner-pages.md: the service, as the owner's page calls it
+        result = services.owner_calls(arguments)
+        assert "error" not in result, result
+        return result
 
     lines = read()
     assert lines["hours"] == 24 and lines["calls"] is None
@@ -532,61 +525,35 @@ def test_the_owner_reads_lines_a_person_s_calls_and_one_request(make_client, mak
     assert (by_id[asha.id]["calls"], by_id[asha.id]["failed_calls"], by_id[asha.id]["email"]) == (2, 1,
                                                                                                 "Asha@Example.com")
     assert ID.fullmatch(first.headers["x-request-id"]) and lines["accounts"][0]["last_call"].endswith("Z")
-    calls = read(email="ASHA@EXAMPLE.COM")["calls"]
+    calls = read(account_id=asha.id)["calls"]  # was by email, which owner-pages.md C2 took away
     assert [(c["function"], c["outcome"], c["step"]) for c in calls] == [("get_trends", "failed", "crash"),
                                                                        ("log", "written", None)]
     assert calls[1]["tried"] == "details{kg} kind" and calls[1]["caller"] == "claude" and set(calls[1]) == {
         "started_at", "caller", "function", "ok", "error", "outcome", "step", "frame", "tried", "notes", "ms",
         "result_bytes", "request_id"}
-    assert read(account_id=asha.id) == read(email="asha@example.com")
     assert len(read(account_id=asha.id, hours=48)["calls"]) == 3  # the call 30 hours back is in a 48-hour window
     assert len(read(account_id=asha.id, limit=1)["calls"]) == 1
     assert [c["function"] for c in read(account_id=asha.id, failed_only=True)["calls"]] == ["get_trends"]
-    twice = read(email="ben@EXAMPLE.com")
-    assert twice["calls"] is None and {a["name"] for a in twice["accounts"]} == {"Ben", "Ben again"}
-    assert read(email="nobody@example.com") == {"hours": 24, "accounts": [], "calls": None}
     one = read(request_id=first.headers["x-request-id"])
     assert [(c["function"], c["request_id"]) for c in one["calls"]] == [("log", first.headers["x-request-id"])]
     assert one["hours"] is None  # no window applies to a request id (fix round, item 5)
-    # Failed: Asha's crash only. The owner's own call, still running while it reads, is not (fix round, item 1).
+    # Failed: Asha's crash only.
     assert all(line["account_id"] is not None for line in read()["accounts"])  # no call without an account here
     assert [line["account_id"] for line in read(failed_only=True)["accounts"]] == [asha.id]
-    for out_of_range in ({"hours": 0}, {"hours": 2161}, {"limit": 0}, {"limit": 201}):
-        assert tools_call(client, owner, "owner_calls", out_of_range)[1]["isError"] is True
-    # inputs.md D12: each refused call writes its row too (was: none, so the last row was the failed_only read).
-    assert [(r.function, r.tried, r.outcome) for r in rows()[-5:]] == [
-        ("owner_calls", "failed_only", "read"), *[("owner_calls", name, "refused") for name in ("hours", "hours",
-                                                                                                  "limit", "limit")]]
-    assert last().caller == "claude"
 
 
-def test_an_email_of_two_accounts_keeps_both_lines_with_failed_only(make_client, make_user, monkeypatch):
-    """logic-audit.md decision 6: the email mode lists every account the email is, failed_only too. Each line's
-    failed_calls says how many failed: here one account's call failed and the other's did not."""
-    client = make_client(owner_user_id=OWNER)
-    make_user(subject=OWNER, email="owner@example.com", name="Owner")
-    cara = make_user(subject="user_01CARA", email="cara@example.com", name="Cara")
-    again = make_user(subject="user_01CARA2", email="CARA@example.com", name="Cara again")
-    monkeypatch.setattr(services, "get_trends", crash)
-    tools_call(client, sign_for("user_01CARA"), "get_trends")
-    tools_call(client, sign_for("user_01CARA2"), "whoami")
-    result = tools_call(client, sign_for(OWNER), "owner_calls", {"email": "Cara@Example.com", "failed_only": True})[1]
-    assert result["isError"] is False, result
-    found = result["structuredContent"]
-    assert found["calls"] is None
-    assert {line["account_id"]: (line["calls"], line["failed_calls"]) for line in found["accounts"]} == {
-        cara.id: (1, 1), again.id: (1, 0)}
-
-
-def test_the_owner_s_own_running_call_is_in_neither_the_failed_list_nor_the_failed_count(make_client, make_user):
-    client = make_client(owner_user_id=OWNER)
+def test_a_running_call_is_in_neither_the_failed_list_nor_the_failed_count(make_user):
+    """owner-pages.md: on the service. A call still running, planted as calllog.start writes it (not ok, in_progress),
+    is not failed."""
     me = make_user(subject=OWNER, email="owner@example.com", name="Owner")
-    owner = sign_for(OWNER)
-    mine = tools_call(client, owner, "owner_calls", {"account_id": me.id, "failed_only": True})[1]
-    assert mine["structuredContent"]["calls"] == []  # its own row was in_progress, not ok, while it read
-    lines = tools_call(client, owner, "owner_calls")[1]["structuredContent"]["accounts"]
-    assert [(line["account_id"], line["calls"], line["failed_calls"]) for line in lines] == [(me.id, 2, 0)]
-    assert tools_call(client, owner, "owner_calls", {"failed_only": True})[1]["structuredContent"]["accounts"] == []
+    with db.session_scope() as s:
+        s.execute(insert(CallLog).values(function="whoami", started_at=db.utcnow(), ms=0, ok=False, result_bytes=0,
+                                         error_code=calllog.IN_PROGRESS, user_id=me.id))
+    mine = services.owner_calls({"account_id": me.id, "failed_only": True})
+    assert mine["calls"] == []  # the row is in_progress, not ok, while it runs
+    lines = services.owner_calls({})["accounts"]
+    assert [(line["account_id"], line["calls"], line["failed_calls"]) for line in lines] == [(me.id, 1, 0)]
+    assert services.owner_calls({"failed_only": True})["accounts"] == []
 
 
 def test_calls_with_no_account_have_their_own_line_and_their_own_list(make_client, make_user):
@@ -600,18 +567,19 @@ def test_calls_with_no_account_have_their_own_line_and_their_own_list(make_clien
                                          ok=True, result_bytes=1))
         s.execute(insert(CallLog).values(function="whoami", started_at=db.utcnow() - timedelta(hours=30), ms=1,
                                          ok=True, result_bytes=1))
-    owner = sign_for(OWNER)
-    lines = tools_call(client, owner, "owner_calls")[1]["structuredContent"]["accounts"]
+    # owner-pages.md: the owner reads them on the service, as his page does; the refused call above stays an MCP call.
+    with db.session_scope() as s:  # one call of the owner's own, which the owner's read through MCP used to write
+        s.execute(insert(CallLog).values(function="whoami", started_at=db.utcnow(), ms=1, ok=True, result_bytes=1,
+                                         user_id=me.id))
+    lines = services.owner_calls({})["accounts"]
     nobody = [line for line in lines if line["account_id"] is None]
     assert [(n["email"], n["name"], n["calls"], n["failed_calls"]) for n in nobody] == [(None, None, 2, 1)]
     assert nobody[0]["last_call"].endswith("Z") and {line["account_id"] for line in lines} == {me.id, None}
-    out = tools_call(client, owner, "owner_calls", {"no_account": True, "account_id": me.id})[1]["structuredContent"]
+    out = services.owner_calls({"no_account": True, "account_id": me.id})
     assert out["accounts"] is None and [(c["function"], c["error"], c["request_id"]) for c in out["calls"]] == [
         ("whoami", "consent_required", None), ("log_food", None, None)]  # newest first
-    assert len(tools_call(client, owner, "owner_calls", {"no_account": True, "hours": 48})[1]
-               ["structuredContent"]["calls"]) == 3
-    assert last().tried == "hours no_account"
-    failed = tools_call(client, owner, "owner_calls", {"failed_only": True})[1]["structuredContent"]["accounts"]
+    assert len(services.owner_calls({"no_account": True, "hours": 48})["calls"]) == 3
+    failed = services.owner_calls({"failed_only": True})["accounts"]
     assert [(line["account_id"], line["failed_calls"]) for line in failed] == [(None, 1)]
 
 
@@ -634,12 +602,11 @@ def test_the_five_s_rows_with_caller_claude_read_across_two_accounts_and_none_of
                                              result_bytes=1, started_at=db.utcnow()))
     assert tools_call(client, sign_for("user_01ASHA"), "log_bodyweight", {"kg": 60})[1]["isError"] is True
     tools_call(client, sign_for("user_01ASHA"), "log", {"kind": "bodyweight", "details": {"kg": 60}})  # log's row
-    owner = sign_for(OWNER)
 
-    def calls(**arguments):
-        r, result = tools_call(client, owner, "owner_calls", {"all_accounts": True, **arguments})
-        assert result["isError"] is False, result
-        return result["structuredContent"]["calls"]
+    def calls(**arguments):  # owner-pages.md: the service, as the owner's page calls it
+        result = services.owner_calls({"all_accounts": True, **arguments})
+        assert "error" not in result, result
+        return result["calls"]
 
     from_claude = [c for name in LOG_FUNCTIONS for c in calls(function=name, caller="claude")]
     assert sorted((c["account_id"], c["function"]) for c in from_claude) == sorted([
@@ -651,7 +618,6 @@ def test_the_five_s_rows_with_caller_claude_read_across_two_accounts_and_none_of
     [through_log] = calls(function="log", caller="claude")  # the call by name wrote no row; log's is log's own
     assert (through_log["account_id"], through_log["notes"]) == (asha.id, "kind=bodyweight word=bodyweight")
     assert len(calls(function="log_bodyweight")) == 3  # both callers, with no caller named
-    assert last().tried == "all_accounts function"
 
 
 def test_owner_calls_function_and_caller_narrow_every_mode_and_all_accounts_says_whose(make_client, make_user):
@@ -671,12 +637,11 @@ def test_owner_calls_function_and_caller_narrow_every_mode_and_all_accounts_says
             s.execute(insert(CallLog).values(function=function, caller=caller, user_id=user_id, ok=ok, ms=1,
                                              result_bytes=1, started_at=now - timedelta(hours=back),
                                              request_id=f"r{back:02d}"))
-    owner = sign_for(OWNER)
 
-    def read(**arguments):
-        r, result = tools_call(client, owner, "owner_calls", arguments)
-        assert result["isError"] is False, result
-        return result["structuredContent"]
+    def read(**arguments):  # owner-pages.md: the service, as the owner's page calls it
+        result = services.owner_calls(arguments)
+        assert "error" not in result, result
+        return result
 
     def seen(out):
         return [(c["function"], c["caller"]) for c in out["calls"]]
@@ -685,7 +650,7 @@ def test_owner_calls_function_and_caller_narrow_every_mode_and_all_accounts_says
     assert seen(read(account_id=asha.id, function="log_lifts")) == [("log_lifts", "claude"), ("log_lifts", "web"),
                                                                      ("log_lifts", None)]
     assert seen(read(account_id=asha.id, caller="web")) == [("log_lifts", "web")]
-    assert seen(read(email="ASHA@example.com", function="log_lifts", caller="claude")) == [("log_lifts", "claude")]
+    assert seen(read(account_id=asha.id, function="log_lifts", caller="claude")) == [("log_lifts", "claude")]
     assert seen(read(account_id=asha.id, function="log_lifts", caller="claude", hours=48)) == [
         ("log_lifts", "claude"), ("log_lifts", "claude")]
     assert seen(read(account_id=asha.id, caller="claude", failed_only=True)) == [("log_food", "claude")]
@@ -706,8 +671,8 @@ def test_owner_calls_function_and_caller_narrow_every_mode_and_all_accounts_says
     assert [(c["account_id"], c["function"]) for c in read(all_accounts=True, caller="claude", function="log_lifts",
                                                            limit=2)["calls"]] == [(asha.id, "log_lifts"),
                                                                                   (ben.id, "log_lifts")]
-    mixed = read(all_accounts=True)["calls"]  # the owner's own reads are in it, under the owner's id
-    assert {c["account_id"] for c in mixed} == {asha.id, ben.id, None, me.id}
+    mixed = read(all_accounts=True)["calls"]  # the owner reads on the service: no read of his own is in it
+    assert {c["account_id"] for c in mixed} == {asha.id, ben.id, None}
     assert [c["started_at"] for c in mixed] == sorted((c["started_at"] for c in mixed), reverse=True)
     # A person, a request or no_account goes before all_accounts, and function and caller narrow those too.
     assert read(all_accounts=True, account_id=ben.id) == read(account_id=ben.id)
@@ -720,10 +685,9 @@ def test_owner_calls_function_and_caller_narrow_every_mode_and_all_accounts_says
     assert read(account_id=asha.id, function="  ") == read(account_id=asha.id)
 
 
-def test_owner_calls_refuses_a_caller_it_does_not_know_and_a_function_name_too_long(make_client, make_user):
-    client = make_client(owner_user_id=OWNER)
+def test_owner_calls_refuses_a_caller_it_does_not_know_and_a_function_name_too_long(make_user):
+    """owner-pages.md: on the service, in owner.filters' words."""
     make_user(subject=OWNER, email="owner@example.com", name="Owner")
-    owner = sign_for(OWNER)
     longest = CallLog.__table__.c.function.type.length
     for sent, message, fix in (
             ({"caller": "Claude"}, "caller 'Claude' is not one of web, claude.",
@@ -732,12 +696,10 @@ def test_owner_calls_refuses_a_caller_it_does_not_know_and_a_function_name_too_l
              "Use one of: web, claude, or leave caller out."),
             ({"function": "x" * (longest + 1)}, f"function is {longest + 1} characters; the most is {longest}.",
              f"Shorten function to {longest} characters or fewer.")):
-        result = tools_call(client, owner, "owner_calls", sent)[1]
-        assert result["isError"] is True and result["structuredContent"]["error"] == "invalid_field", sent
-        assert (result["structuredContent"]["message"], result["structuredContent"]["fix"]) == (message, fix)
-        assert last().outcome == "refused"
-    assert tools_call(client, owner, "owner_calls", {"all_accounts": "yes"})[1]["isError"] is True
-    assert tools_call(client, owner, "owner_calls", {"function": "x" * longest})[1]["isError"] is False
+        result = services.owner_calls(sent)
+        assert result["error"] == "invalid_field", sent
+        assert (result["message"], result["fix"]) == (message, fix)
+    assert "error" not in services.owner_calls({"function": "x" * longest})
 
 
 # ---------------------------------------------------------------- fix round: every crash has its line and its id

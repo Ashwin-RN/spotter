@@ -101,7 +101,7 @@ def test_one_line_per_account_newest_first_with_its_fields(make_user, fixed):
     assert line_of(found, old.id) == {
         "account_id": old.id, "email": "old@example.com", "name": "Old", "time_zone": "UTC",
         "joined": "2026-05-01T12:00:00Z", "last_seen": "2026-06-02T12:00:00Z",
-        "lift_sessions": 0, "bodyweights": 0, "measurements": 0, "food_entries": 0, "cardio_entries": 0,
+        "entries": 0,
         "calls": 0, "feedback": 0, "status": "active", "status_reason": None, "status_at": None}
     assert (found["total"], found["seen"], found["seen_days"]) == (2, 1, 7)  # old was last seen 8 days ago
     assert (found["call_days"], found["feedback_days"]) == (calllog.CALL_LOG_DAYS, calllog.FEEDBACK_DAYS) == (90, 365)
@@ -116,9 +116,8 @@ def test_counts_are_live_rows_only_and_each_account_its_own(make_user, fixed):
         s.execute(update(Bodyweight).where(Bodyweight.id == gone).values(deleted_at=NOW))
     found = services.owner_accounts()
     first, second = line_of(found, one.id), line_of(found, two.id)
-    assert {k: first[k] for k, _ in owner.ENTRY_COUNTS} == {
-        "lift_sessions": 1, "bodyweights": 2, "measurements": 1, "food_entries": 1, "cardio_entries": 1}
-    assert {k: second[k] for k, _ in owner.ENTRY_COUNTS} == dict.fromkeys(dict(owner.ENTRY_COUNTS), 0)
+    assert first["entries"] == 6
+    assert second["entries"] == 0
 
 
 def test_a_call_or_a_note_older_than_its_window_is_not_counted(make_user, fixed):
@@ -136,7 +135,7 @@ def test_a_call_or_a_note_older_than_its_window_is_not_counted(make_user, fixed)
 def test_an_account_with_nothing_logged_is_all_zeros(make_user, fixed):
     uid = make_user().id
     line = line_of(services.owner_accounts(), uid)
-    assert [line[k] for k in (*dict(owner.ENTRY_COUNTS), "calls", "feedback")] == [0] * 7
+    assert [line[k] for k in ("entries", "calls", "feedback")] == [0] * 3
 
 
 # ---------------------------------------------------------------- the page
@@ -156,8 +155,7 @@ def test_the_owner_sees_every_account_with_its_counts_in_their_own_zone(owner_cl
     assert cells(rows[1]) == {
         "Account": f"bea@example.com Account {other.id}", "Name": "Bea", "Time zone": "Not set",
         "Joined": "Tue 2 Jun",  # 20:00 UTC on 1 June is 2 June in Asia/Kolkata, the owner's zone
-        "Last seen": "Wed 10 Jun", "Lift sessions": "1", "Weigh-ins": "1", "Measurements": "1",
-        "Food entries": "1", "Cardio sessions": "1", "Calls, 90 days": "1", "Feedback, 365 days": "1",
+        "Last seen": "Wed 10 Jun", "Entries": "5", "Calls, 90 days": "1", "Feedback, 365 days": "1",
         "Status": "Active"}
     assert cells(rows[0])["Account"] == f"{OWNER_EMAIL} Account {me.id}"
     assert "2 accounts, 2 seen in the last 7 days." in r.text
@@ -202,7 +200,7 @@ def test_with_owner_user_id_unset_nobody_sees_it(web_client, make_user, fixed):
 def test_the_owner_with_nothing_logged_sees_zeros(owner_client):
     [row] = table_rows(owner_client.get("/owner/accounts").text)
     shown = cells(row)
-    assert [shown[label] for _, label in web.OWNER_COUNTS] == ["0"] * 5
+    assert shown["Entries"] == "0"
     assert (shown["Calls, 90 days"], shown["Feedback, 365 days"]) == ("0", "0")
     assert "1 account, 1 seen in the last 7 days." in owner_client.get("/owner/accounts").text
 

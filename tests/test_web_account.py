@@ -1491,8 +1491,6 @@ def test_the_more_card_links_saved_foods_and_carries_a_sign_out_that_signs_out(s
 # reworded line changes its words.
 SWITCH_EVERYTHING = {"whoami", "list_exercises", "get_progress", "get_log", "find_food", "get_trends", "get_goals",
                      "log", "guide",  # log-and-guide.md: log at log, guide a read
-                     "owner_calls", "owner_feedback", "owner_delete_feedback",  # trace.md 16, feedback.md 8:
-                     # the owner's alone, at read
                      "import_entries",  # the five log functions are no longer registered (log-and-guide.md, L6)
                      "edit_entry", "restore_entry", "save_food", "set_goal", "update_settings",
                      "send_feedback",  # feedback.md decision 3

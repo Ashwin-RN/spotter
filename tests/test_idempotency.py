@@ -26,7 +26,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app import calllog, db, log_shape, mcp_server, rules, services, web, web_auth
 from app.db import make_engine
-from app.mcp_schemas import OwnerCall, SetGoalResult
+from app.mcp_schemas import SetGoalResult
 from app.models import Base, Bodyweight, CallLog, FoodEntry, Goal, LiftSession, UsdaFood, User, WriteKey
 from app.services import common, goals, lifts, usda
 
@@ -1137,13 +1137,14 @@ FORM = re.compile(r"<form\b[^>]*>.*?</form>", re.S)
 UNKEYED = ('action="/sign-out"', 'action="/settings/export"',  # they write nothing through a service
            'action="/owner/accounts/status"',  # owner-accounts.md decision 22: no write key
            'action="/sign-in/go"',  # consent-and-policy.md: it writes nothing
-           'action="/consent"')  # and no row to key on yet
+           'action="/consent"',  # and no row to key on yet
+           'action="/owner/feedback/delete"')  # owner-pages.md: no write through a service, no trace (C4)
 
 
 def test_every_form_that_writes_carries_one_hidden_key_as_its_last_field_and_the_three_others_carry_none():
     forms = [form for path in sorted(TEMPLATES.glob("*.html")) for form in FORM.findall(path.read_text("utf-8"))]
     keyed = [form for form in forms if not any(action in form for action in UNKEYED)]
-    assert (len(forms), len(keyed)) == (36, 23)  # routines.md: a routine's Delete; units.md R16: the Units card; C5c:
+    assert (len(forms), len(keyed)) == (37, 23)  # routines.md: a routine's Delete; units.md R16: the Units card; C5c:
     # the program's Delete; owner-accounts.md: the owner's Suspend and Lift, and the suspended page's Export and Sign out
     field = '<input type="hidden" name="key" value="{{ form_key() }}">'
     for form in forms:
@@ -1401,12 +1402,6 @@ def test_a_form_whose_first_result_was_not_kept_says_already_done_on_its_own_pag
 
 
 # ---------------------------------------------------------------- what the owner and the person are told
-
-def test_the_owner_s_function_names_repeat_among_the_outcomes():
-    assert OwnerCall.model_fields["outcome"].description == (
-        "read, written, duplicate, preview, repeat, refused or failed. Null while it runs, or when the process "
-        "stopped under it.")
-
 
 def test_the_privacy_page_says_an_answer_is_kept_for_a_day_in_a_card_of_its_own(web_client):
     from .test_policy_pages import FILLED

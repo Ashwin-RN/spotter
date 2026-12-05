@@ -667,3 +667,9 @@ The eval: `python -m evals.need main` says yes for `spotter://can-and-cant` alon
 
 - A `log` row's `word=` (line 221) keeps Spotter's open words and its measure words (`log_shape.KIND_WORDS`), folded, with `_` between words. Any other word is `other`. The free text sent is still never written.
 - Step 3 of a `log` call (line 191): the wrapper runs no write limit. Each kind's service runs its own, so a `log` call that the routing or the kind's argument model refuses never meets it. The account, the row, the switch and the key still come first. The module notes of `app/mcp_server.py` say so.
+
+## Note, 2026-12-05: the owner pages (`docs/contracts/owner-pages.md`)
+
+The owner's three functions left MCP, so the owner's function list is everyone's, as `tests/test_log_and_guide.py`
+holds. `owner_calls`' `function` and `caller` filters (L4) stay in the service, read by no page yet: `/owner/calls`
+shows the default view, one account's calls and the calls with no account.

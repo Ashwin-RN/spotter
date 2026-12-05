@@ -232,3 +232,13 @@ One builder built P1, then P2 on top. Nothing is committed.
   every table must be read by an area or named in `fields.OTHER_TABLES`. `owner_action` is now named there as
   internal. No builder or reviewer run had that file in its list.
 - **Not seen.** The owner's page on the live site, and the forms posted from a browser.
+
+## Note, 2026-12-05: the owner pages (`docs/contracts/owner-pages.md`)
+
+- The page shows one Entries column: `owner_accounts` sums the five kinds' live rows into one `entries` count, and no
+  kind's own count leaves it (C7). `ENTRY_COUNTS` keeps its pairs inside the query. `OWNER_COUNTS` is gone from
+  `app/web.py`.
+- Each account's calls count links to `/owner/calls?account=ID` and its feedback count to
+  `/owner/feedback?account=ID`. Under the heading, the links to the three owner pages: Accounts, Calls, Feedback.
+- The owner's pages are now three, each in `OWNER_PAGES` and each the owner's alone, with the same 404 for anyone
+  else.

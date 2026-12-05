@@ -109,3 +109,11 @@ Not in this work: a feedback form on a page; a reply to the person; a question t
 ## Note, 2026-11-17: the sweep runs beside the calls
 
 From `docs/contracts/hardening.md` (D8, D11). The notes' retention is unchanged: a note older than 365 days goes, at most once in 24 hours. The sweep no longer runs inside the call that finishes: when one is due, it starts on a thread of its own and deletes in batches of 1,000 rows a statement, each its own transaction, at most 50 a table a run. A table that fails or stops at the cap is tried again 10 minutes on. `feedback.created_at` has an index for it (migration `0012`).
+
+## Note, 2026-12-05: the owner pages (`docs/contracts/owner-pages.md`)
+
+`owner_feedback` and `owner_delete_feedback` are no longer MCP functions. The services stay, as the back end of
+`/owner/feedback`, the owner's page in his own browser: the newest 50 notes or one account's, each with the calls
+around it, and a note deleted for good after a confirm step. The email filter is gone from `owner_feedback` (C2). A
+delete leaves no trace: no call-log row and no note (C4), so `calllog.outcome` no longer has a `feedback=deleted`
+path. The owner's function list is everyone's.

@@ -41,9 +41,8 @@ WEB = {"workos_client_id": CLIENT, "workos_api_key": API_KEY, "session_secret": 
 PROVIDER = "https://provider.example/authorize"
 CODE = "code-one-time-5e2c"
 METADATA_PATH = "/.well-known/oauth-protected-resource/mcp"
-# The functions the landing counts: every one but the owner's three, OWNER_FUNCTIONS (feedback.md decision 13): what a
-# new chat lists (log-and-guide.md, N7).
-OFFERED = len(mcp_server.NEEDS) - len(mcp_server.OWNER_FUNCTIONS)
+# The functions the landing counts: every function, what a new chat lists (log-and-guide.md, N7; owner-pages.md).
+OFFERED = len(mcp_server.NEEDS)
 
 
 class FakeSeam:
@@ -915,6 +914,7 @@ def test_every_non_get_web_route_checks_the_token(client):
         "/settings/delete", "/routines/{routine_id}/delete", "/routines/{routine_id}/restore",  # routines.md R15
         "/routines/program/{program_id}/delete", "/routines/program/{program_id}/restore",  # C5c, decision 19
         "/owner/accounts/status",  # owner-accounts.md, decision 2
+        "/owner/feedback/delete",  # owner-pages.md
         "/consent", "/settings/stop-assistant", "/settings/stop-health"}  # consent-and-policy.md
     filled = {"{date}": "2026-11-09", "{kind}": "bodyweight", "{entry_id}": "1", "{food_id}": "1", "{goal_id}": "1",
               "{routine_id}": "1", "{program_id}": "1"}

@@ -1874,7 +1874,7 @@ def test_the_list_holds_log_and_guide_where_log_lifts_stood_and_none_of_the_five
     everyone = [t["name"] for t in tool_list(client, sign())]
     owner = [t["name"] for t in tool_list(client, sign(claims(sub=OWNER)))]
     assert everyone[:4] == ["whoami", "list_exercises", "log", "guide"] and everyone[4] == "set_goal"
-    assert owner == [*everyone, *mcp_server.OWNER_FUNCTIONS] and not set(FIVE) & set(owner)
+    assert owner == everyone and not set(FIVE) & set(owner)
     # L6: RETIRING went with the five, which are now neither registered nor in NEEDS.
     assert not hasattr(mcp_server, "RETIRING") and FIVE == log_shape.LOG_FUNCTIONS
     assert not set(FIVE) & set(registered_tools(client)) and not set(FIVE) & set(mcp_server.NEEDS)

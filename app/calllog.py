@@ -81,15 +81,17 @@ TABLES = ("lift_session", "bodyweight", "measurement", "food_entry", "cardio_ent
 # written kind=lift_session.
 TABLE_KINDS = frozenset({"edit_entry", "delete_entry", "restore_entry"})
 # Every argument name of the MCP functions, and every field of their input models. tried writes no other name.
+# The owner's three left MCP (owner-pages.md), and their inputs' names with them, but limit, which list_exercises and
+# get_data take too.
 KNOWN_NAMES = frozenset({
-    "account_id", "add_back_exercise_kcal", "allow_repeat", "avg_hr", "calorie_target_kcal", "category", "confirm",
-    "date", "days", "description", "distance_km", "distance_mi", "distance_unit", "doing", "dry_run", "email",
+    "add_back_exercise_kcal", "allow_repeat", "avg_hr", "calorie_target_kcal", "category", "confirm",
+    "date", "days", "description", "distance_km", "distance_mi", "distance_unit", "doing", "dry_run",
     "entries", "entry_id",
-    "exercise", "expected", "failed_only", "goal_id", "grams_per_serving", "happened", "hours", "ids", "include_closed",
+    "exercise", "expected", "goal_id", "grams_per_serving", "happened", "include_closed",
     "incline_pct", "kcal", "kcal_per_serving", "key", "kg", "kind", "lb", "length_unit", "lifts", "limit",
     "machine_kcal",
     "meal",
-    "measurement_kind", "minutes", "name", "new_session", "no_account", "notes", "query", "request_id", "rows",
+    "measurement_kind", "minutes", "name", "new_session", "notes", "query", "rows",
     "search",  # list_exercises' (exercise-list.md R8)
     "serving_label", "sets", "speed_kmh", "speed_mph", "start_value", "status", "target_cardio_minutes_per_week",
     "target_date",
@@ -100,8 +102,6 @@ KNOWN_NAMES = frozenset({
     # log's (contract log-and-guide.md): its parts, a part's movement (LogPartIn below), and its details, whose keys are
     # the kinds' own field names, written in braces as get_data's filters are. guide's topic is send_feedback's.
     "parts", "details", "movement",
-    # owner_calls' filters (log-and-guide.md L4).
-    "function", "caller", "all_accounts",
     # save_food's macros a serving and a meal's items (macros-and-asking.md). A food entry's macros and portion, which
     # edit_entry takes too, are FoodEntryIn's; an item's fields are MealItemIn's, below.
     "protein_g_per_serving", "carbs_g_per_serving", "fat_g_per_serving", "items",
@@ -375,9 +375,7 @@ def tried(function: str, sent) -> str:
 def outcome(result: dict | None, write: bool, repeat: bool = False) -> str:
     """Whether the call did it, from the work's result: None when the work itself crashed or lost the database.
     repeat: a key sent again got its first answer back, and nothing ran. A new goal the guard did not set twice
-    is a duplicate: its result has no duplicate field, so the call's own note says it (goal=duplicate). An
-    owner_delete_feedback that deleted a note wrote, though it sits at read, and its note says so too
-    (feedback=deleted)."""
+    is a duplicate: its result has no duplicate field, so the call's own note says it (goal=duplicate)."""
     if repeat:
         return "repeat"
     if result is None:
@@ -388,7 +386,7 @@ def outcome(result: dict | None, write: bool, repeat: bool = False) -> str:
         return "duplicate"
     if result.get("dry_run") is True:
         return "preview"
-    return "written" if write or noted("feedback") == "deleted" else "read"
+    return "written" if write else "read"
 
 
 def step(error_code: str | None, reply: bool = False) -> str | None:

@@ -1454,10 +1454,10 @@ def test_every_case_carries_the_three_call_tags_and_they_agree_with_its_expect()
 
 
 def test_every_function_on_everyone_s_list_is_some_case_s_must():
-    """The coverage test: no cost, no run. The owner's three are listed for him alone, so they are left out. It holds
-    for the full set and for the core, the cases each gate runs (python -m evals.run --core)."""
+    """The coverage test: no cost, no run. It holds for the full set and for the core, the cases each gate runs
+    (python -m evals.run --core)."""
     from app import log_shape, mcp_server
-    everyone = set(mcp_server.NEEDS) - set(mcp_server.OWNER_FUNCTIONS)
+    everyone = set(mcp_server.NEEDS)
     cases = judge.load_cases()
     musts = {name for c in cases for name in c["calls"]["must"]}
     assert everyone - musts == set()

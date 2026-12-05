@@ -10,8 +10,8 @@ and are never logged. Without USDA_API_KEY the USDA food lookup is off and every
 DB_POOL_SIZE and DB_MAX_OVERFLOW size the Postgres connection pool (app/db.py); unset or out of range, the
 defaults hold.
 
-OWNER_USER_ID names the one account that may read other people's calls (owner_calls): the sign-in id whoami
-gives. Unset, nobody is the owner.
+OWNER_USER_ID names the one account that may read other people's calls and notes, on the owner's pages
+(/owner/accounts, /owner/calls, /owner/feedback): the sign-in id whoami gives. Unset, nobody is the owner.
 
 CONTACT_EMAIL is the address a person can write to, given on the site's footer and the privacy page. Unset or not an
 address, Contact goes to the project's issues page.

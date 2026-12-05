@@ -158,9 +158,6 @@ BEFORE = {
     "get_goals": "ac0e1ea4076d1f304ef604f676d024b743ff07ffdd01615c84a1aa5702a70cbe",
     "import_entries": "8e1bce9821e8547d62c9768c5b05b9a7c686c7437e2f34e80d8275a4a82d5ffd",
     "send_feedback": "63bf4722f94c7863dcafce688f8864224c46cbf30868d971e5347475a0686184",
-    "owner_calls": "79ec889297b107ba7f25781a2ace0a058b712960510d994d36788485da57d787",
-    "owner_feedback": "242b0d08f0ca2b4bb696ec818f327ede1d2b2b71b6959dba0e687cc9b628a5f7",
-    "owner_delete_feedback": "e6d44e98f7ac2ce9945b277c0c592c7bde7ba6060b6628990f3a1bc16764909b",
 }
 
 
@@ -923,10 +920,10 @@ def test_only_the_two_new_ones_delete_entry_and_restore_entry_differ_in_the_publ
     # workout-streak.md moved get_trends' description.
     assert {n for n in kept if hashes[n] != BEFORE[n]} == {"delete_entry", "restore_entry", "whoami",
                                                            "import_entries", "list_exercises", "find_food",
-                                                           "save_food", "owner_calls", "get_trends"} | units
+                                                           "save_food", "get_trends"} | units
     assert hashes["restore_entry"] != BEFORE["restore_entry"] and "restore_entry" not in units
     everyone = [t["name"] for t in tool_list(make_client(), sign())]
-    assert everyone == [n for n in registered if n not in mcp_server.OWNER_FUNCTIONS]
+    assert everyone == list(registered)
     assert len(everyone) == web.FUNCTION_COUNT == 22  # C5c: save_program
 
 

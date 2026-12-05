@@ -729,7 +729,7 @@ judged again: `data_lifting` 3 of 3 (it was 1), `data_empty` 3 of 3 (it was 2), 
 - The measured pick-up rate is a ceiling: Spotter is the only MCP server in each run, so no other tool competes
   for the step.
 - **The coverage test** (`tests/test_evals.py`): every function in `NEEDS` (`app/mcp_server.py`) is in at least one
-  case's `must`. The owner's three are left out. It costs nothing and runs no model. Since the second deploy of
+  case's `must`. It costs nothing and runs no model. Since the second deploy of
   `log-and-guide.md`, the five log functions are not registered and `NEEDS` holds none of them. The cases keep
   their names: the judge reads a `log` call as its kind's function, so a case may name one of the five as a kind's
   routed name, and the test lets those names through.

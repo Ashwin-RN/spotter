@@ -826,7 +826,9 @@ ROUTINES_ROUTES = [("/routines", "GET HEAD", True), ("/routines/{routine_id}/del
 FAVICON_ROUTE = ("/favicon.ico", "GET HEAD", False)
 
 # owner-accounts.md decision 4: the owner's page, straight after the Delete my account row, behind the page limit.
-OWNER_ROUTES = [("/owner/accounts", "GET HEAD", True), ("/owner/accounts/status", "POST", True)]
+OWNER_ROUTES = [("/owner/accounts", "GET HEAD", True), ("/owner/accounts/status", "POST", True),
+                ("/owner/calls", "GET HEAD", True), ("/owner/feedback", "GET HEAD", True),
+                ("/owner/feedback/delete", "POST", True)]
 
 # consent-and-policy.md, the route table after K4: the three policy pages straight after /hi, /sign-in/go straight
 # after /sign-in, /consent straight after /auth/callback, and the two take-backs straight before Delete my account.
