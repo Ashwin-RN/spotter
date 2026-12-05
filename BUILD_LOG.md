@@ -2207,3 +2207,84 @@ No model-read text, no migration, no new package, no script, no eval run.
 
 Left as notes: the picked chip's outline is the colour of its words; `.bw-card .card-head { flex-wrap: wrap }`
 does nothing now and a test pins it; on a laptop a lift's card can open a gap above its chart.
+
+## Consent and policy, and the owner pages
+
+Two items, merged together on 2026-12-05 as four commits. A person agrees on a choices page before an account is
+made, and the three policy pages are served: built as `docs/contracts/consent-and-policy.md` says (`c50893a`, then
+`63ba434` and `deff8e1`). Then the log of calls and the feedback move from the owner's assistant to his own pages:
+built as `docs/contracts/owner-pages.md` says (`d40210f`).
+
+| Change | Where |
+|---|---|
+| Three boxes on a choices page before an account is made: the terms and privacy, keeping health data, sending to the assistant. An assistant's first call makes no account | `app/services/consent.py`, `app/users.py`, `app/web.py`, `app/templates/consent.html`, `app/templates/sign_in.html` |
+| `/privacy`, `/health-data` and `/terms` served from the fixed texts, with the operator's name, city and state and the contact address from settings; the not-set-up page while one is missing; the footer links the three | `app/config.py`, `app/templates/privacy.html`, `health_data.html`, `terms.html`, `_footer.html` |
+| Two take-backs on Settings; the second erases the health log | `app/templates/settings.html`, `stop_health.html`, `app/services/consent.py` |
+| The assistant's calls checked against the boxes; a call with no yes answers with a link to the choices page | `app/mcp_server.py`, `app/mcp_schemas.py`, `app/links.py`, `docs/can-and-cant.md` |
+| Delete marks the account first and is finished at the next start, the daily clean-up or the next sign-in; a suspension's reason is cleared from the owner's action record | `app/services/account.py`, `app/main.py` |
+| Sign out ends the pages on every device | `app/web.py`, `app/models.py` (`user.signed_out_at`) |
+| A close command for the owner, through the full delete path | `app/close_account.py` |
+| New call-log rows carry a bare marker, no figure | `app/services/food.py`, `app/services/lifts.py` |
+| Migration `0018`: the `consent_event` table and two `user` columns | `migrations/versions/0018_consent_and_policy.py` |
+| A post to `/consent` refused with the not-set-up page (503) while a policy setting is missing, so no yes is recorded against pages that are not served | `app/web.py` (`63ba434`) |
+| The policy date, 5 December 2026, the day of the merge (`POLICY_DATE`, `ASK_AGAIN_BEFORE`) | `app/services/consent.py` (`deff8e1`) |
+| Five eval cases, their seeds and the runner's support | `evals/cases.json`, `evals/account_gone.py`, `evals/legacy_no_yes.py`, `evals/take_back_assistant.py`, `evals/run.py`, `evals/judge.py`, `evals/need.py`, `docs/evals.md` |
+| The owner's pages `/owner/calls` and `/owner/feedback`, with Delete for a note; `owner_calls`, `owner_feedback` and `owner_delete_feedback` leave the assistant's function list; the accounts page shows one entry count per account | `app/web.py`, `app/services/owner.py`, `app/services/feedback.py`, `app/mcp_server.py`, `app/templates/owner_calls.html`, `owner_feedback.html`, `owner_accounts.html` (`d40210f`) |
+| The test edits each contract names, the rows added to the consent contract on the owner's yes, and the two below | `tests/` |
+| New tests | `tests/test_consent.py`, `test_consent_mcp.py`, `test_consent_schema.py`, `test_consent_web.py`, `test_policy_pages.py`, `test_account_delete.py`, `test_close_account.py`, `test_note_markers.py`, `test_owner_pages.py` |
+
+Model-read text changed: the consent refusal, the `delete_entry` description and `docs/can-and-cant.md`. The server instructions do not change
+(4,084 of 4,096 characters, as the contract states). One migration, `0018`. No new package.
+
+### The flow
+
+| Step | Result |
+|---|---|
+| Build | Consent: six packages, in the order K1, K5 and K8, K2, K3, K4. The owner pages after it, OP1 and OP2, as the two share files |
+| Review | Codex xhigh and Neon high on a frozen copy of the built consent item, read from the code, not run; no reviewer agent's report. The owner's word: one fix pass; the rest left for security part 2 |
+| Fix pass | One: a held sign-in from before the boxes gives no yes and no session when the account is marked for delete, suspended or signed out since; a box already given is drawn ticked and disabled, so it is not sent again; a suspension lifted during an assistant's call still answers as suspended; Sign out on `/consent` for a person with an account and on the not-finished delete page; a failed erase frees its form key; an erase that only cleared targets says erased; `0018` adds the two `user` columns before the table; a form's write key is not counted as health data; dropped check lines put back in `test_edit_history.py`, `test_feedback.py`, `test_log_and_guide.py` |
+| The 503 refusal | Built in its own worktree. A Codex xhigh review said not fit to join; a second pass moved the refusal in front of the whole route and added a test that a person is not trapped; joined on the owner's word |
+| Owner pages | Built from its contract, with the departures below |
+
+Test edits beyond the two contracts' lists, each on the owner's yes of 2026-12-05:
+
+| Test | Edit |
+|---|---|
+| `tests/test_idempotency.py` | The form count `(34, 23)` to `(36, 23)` for the two new Sign out forms; the owner pages then take it to `(37, 23)` by their contract's row D4 |
+| `tests/test_web.py` | The `sign_in` helper fills the four policy settings around its own post to `/consent` and restores them |
+
+Owner pages, departures from the contract:
+
+- `owner.TEXT_FILTERS` still holds `email` as an unused entry: `tests/test_inputs.py:357` reads it at load, and that
+  line was not a named edit.
+- The entry count per account is summed in Python; no count by kind leaves the function.
+- Page words the contract's table did not give were picked in the build, such as `No account`, `No email`,
+  `Not finished` and the outcome words.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| The fix pass | The touched files plain and with `-W error`: green. The strict runs: 244, 788 (with the form count line), 1,094, 1,278 and 685 passed |
+| The owner pages | 18 runs of its test files, all green |
+| The 503 refusal and the date | 1,484 passed plain and with `-W error` over 13 files |
+| The whole suite on a clean export of `deff8e1` | 8,706 passed in 34 min 25 s, no failure, no warning line |
+| Migration `0018` on a local Postgres 17 | At `0017` with a written user row. Up: the row kept, both new columns null, consent rows written, a bad box refused; `pk_consent_event`, `fk_consent_event_user_id_user`, `ck_consent_event_box`, `ck_consent_event_action` and `ix_consent_event_user_id` in place; `alembic check` clean. Down: the table and both columns gone, the row as it was. Up again: `0018 (head)`, `alembic check` clean. The container and its volume removed after |
+| `python -m evals.need main` | Yes |
+| The eval run, the owner's pick of a small run | The five new cases, 3 runs each, `claude-sonnet-5-5`, effort medium; the two deleted-account cases ran alone first. `consent_first_call` 3/3, `consent_deleted_token` 3/3, `consent_assistant_taken_back` 3/3, `consent_health_none` 3/3, `consent_no_retry_loop` 3/3: 15 of 15, $1.18 (the CLI's list-price figure, plan usage). The full set of 294 cases (106 core) was not run, on the owner's word: a known gap of this release |
+| Live | `deff8e1` pushed and deployed, the new build serving about a minute after the push. `/health` 200, `/mcp` 401 with no token, `/` 200, `/ready` 200; `/privacy`, `/health-data`, `/terms` 200; `/consent` 303 signed out; `/owner/calls` 404 signed out. `/privacy` shows the operator's name, city and state, the contact address and the date `Sat 5 Dec 2026`; the landing page's footer links the three pages. A fresh assistant session listed 22 Spotter functions and none of the owner's three |
+
+### Release
+
+Every account, the owner's included, meets the boxes at its next sign-in. A running assistant chat keeps the
+function list it began with: a fresh chat drops the owner's three functions.
+
+### Not checked
+
+- Any signed-in page on live: the boxes at a sign-in, `/owner/calls`, `/owner/feedback`.
+- The Google scopes the sign-in provider sends.
+- A test mail to the contact address arriving.
+- The provider's answer to a sign-out after its sign-in was deleted.
+
+Left for later: the reviews' other findings, for security part 2, and a few stale test lines, each a test edit for
+the owner's yes.
