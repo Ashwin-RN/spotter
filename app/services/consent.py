@@ -6,8 +6,9 @@ row: the box, the action, the date of the pages it was given against (POLICY_DAT
 a yes for a box already given at the current version writes nothing, and so does a take-back of a box not given.
 
 POLICY_DATE is the date the policy pages show and each yes stores as its version (decisions 5, 27 and 31).
-ASK_AGAIN_BEFORE is the second date: a yes stored against an older version is asked again, as if never given. Today
-both are the same date. A wording fix moves POLICY_DATE only; a change that needs a new yes moves both.
+ASK_AGAIN_BEFORE is the second date: a yes stored against an older version is asked again, as if never given. They
+were the same date at the release; a wording fix has moved the first since. A wording fix moves POLICY_DATE only;
+a change that needs a new yes moves both.
 
 state(user)
     Each box's yes at the current version, or None: for each box the latest row decides, by id. A take-back after a
@@ -37,7 +38,7 @@ from app.models import CONSENT_ACTIONS, CONSENT_BOXES, ConsentEvent, User
 from app.rules import error, quote
 from app.services.common import lock_user, no_account
 
-POLICY_DATE = date(2026, 12, 5)  # the day of the merge (D31)
+POLICY_DATE = date(2026, 12, 6)  # the day of the last wording change; 5 December 2026 was the merge (D31)
 ASK_AGAIN_BEFORE = date(2026, 12, 5)  # a yes stored against a version older than this is asked again (D27)
 BOXES = CONSENT_BOXES  # terms, health, assistant: boxes 1, 2 and 3
 YES, TAKE_BACK = CONSENT_ACTIONS

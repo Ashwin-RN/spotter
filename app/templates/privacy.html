@@ -89,7 +89,7 @@
   <h2 id="privacy-google">Signing in with Google</h2>
   <p>You sign in with Google through WorkOS. Spotter receives your name, your email address and a sign-in id. WorkOS also holds a link to your Google profile picture.</p>
   <p>Spotter uses them to sign you in, to keep your log under your account, to show you whose account you are in, and to answer you when you write.</p>
-  <p>They go to WorkOS, which runs the sign-in, to Railway, which holds the database, and to your own assistant when it asks whose account it is using. The person who runs Spotter sees them on a page in their own browser. When you write to Spotter, the reply goes to your email address from a Gmail mailbox.</p>
+  <p>They go to WorkOS, which runs the sign-in, to Railway, which holds the database, and to your own assistant when it asks whose account it is using. The person who runs Spotter sees them on a page in their own browser. When you write to Spotter, the reply goes to your email address from Spotter's own address.</p>
   <p>They are kept until you delete your account, and deleted then.</p>
   <p>Spotter uses what Google gives only for features you see and to protect and run your account. It never uses it for advertising, never sells it or gives it to data brokers or information resellers, never uses it to judge credit or lending, and trains no AI model on it.</p>
 </section>
@@ -103,7 +103,7 @@
     <li>USDA FoodData Central. A food lookup sends it the words of the search, or the number of a food. Spotter adds nothing about you. Keep names and personal details out of search words.</li>
     <li>The person who runs Spotter. They can reach the database to keep it running. On a page in their own browser they see each account's email, name, time zone, the day it joined, when it was last seen, how many entries, calls and feedback notes it has, and its status. They can suspend an account, with a reason. They read the log of calls and the feedback you send on a page in their own browser, not through an AI assistant. Leave out of feedback anything about your health that you would not want read.</li>
     <li>The law. Spotter hands data over where a law or a court order requires it.</li>
-    <li>Email. Mail you send to {{ mail() }} is forwarded by Cloudflare and kept in a Gmail mailbox, run by Google. Replies come from that mailbox until Spotter's own address can send. Leave out of an email anything about your health that you would not want kept there.</li>
+    <li>Email. Mail you send to {{ mail() }} is kept in Spotter's mailbox at Google Workspace, run by Google. Replies come from that address. Leave out of an email anything about your health that you would not want kept there.</li>
     <li>No one else. There are no affiliates.</li>
   </ul>
 </section>

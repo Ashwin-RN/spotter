@@ -557,6 +557,8 @@ Where a text gives `admin@spottermcp.com`, the page draws `CONTACT_EMAIL`. Links
 
 Changed 2026-12-05: in appendix A, "The log of calls", the sentence on an automatic check says "record that" in place of "note that" (the text rules' filler list). The note sits here, outside the appendix, because the appendix is read line by line as the page.
 
+Changed 2026-12-06: in appendix A, two sentences on email. The address became its own mailbox at Google Workspace that day, and the forwarding through Cloudflare was turned off. "Signing in with Google": the reply comes "from Spotter's own address", was "from a Gmail mailbox". "Who gets your data", Email: mail "is kept in Spotter's mailbox at Google Workspace, run by Google. Replies come from that address.", was "is forwarded by Cloudflare and kept in a Gmail mailbox, run by Google. Replies come from that mailbox until Spotter's own address can send." A wording fix: the policy date moves to 6 December 2026 and no one is asked to agree again.
+
 ## Appendix A. /privacy
 
 ### Privacy
@@ -640,7 +642,7 @@ You sign in with Google through WorkOS. Spotter receives your name, your email a
 
 Spotter uses them to sign you in, to keep your log under your account, to show you whose account you are in, and to answer you when you write.
 
-They go to WorkOS, which runs the sign-in, to Railway, which holds the database, and to your own assistant when it asks whose account it is using. The person who runs Spotter sees them on a page in their own browser. When you write to Spotter, the reply goes to your email address from a Gmail mailbox.
+They go to WorkOS, which runs the sign-in, to Railway, which holds the database, and to your own assistant when it asks whose account it is using. The person who runs Spotter sees them on a page in their own browser. When you write to Spotter, the reply goes to your email address from Spotter's own address.
 
 They are kept until you delete your account, and deleted then.
 
@@ -654,7 +656,7 @@ Spotter uses what Google gives only for features you see and to protect and run 
 - USDA FoodData Central. A food lookup sends it the words of the search, or the number of a food. Spotter adds nothing about you. Keep names and personal details out of search words.
 - The person who runs Spotter. They can reach the database to keep it running. On a page in their own browser they see each account's email, name, time zone, the day it joined, when it was last seen, how many entries, calls and feedback notes it has, and its status. They can suspend an account, with a reason. They read the log of calls and the feedback you send on a page in their own browser, not through an AI assistant. Leave out of feedback anything about your health that you would not want read.
 - The law. Spotter hands data over where a law or a court order requires it.
-- Email. Mail you send to admin@spottermcp.com is forwarded by Cloudflare and kept in a Gmail mailbox, run by Google. Replies come from that mailbox until Spotter's own address can send. Leave out of an email anything about your health that you would not want kept there.
+- Email. Mail you send to admin@spottermcp.com is kept in Spotter's mailbox at Google Workspace, run by Google. Replies come from that address. Leave out of an email anything about your health that you would not want kept there.
 - No one else. There are no affiliates.
 
 #### The log of calls
