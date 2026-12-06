@@ -2288,3 +2288,33 @@ function list it began with: a fresh chat drops the owner's three functions.
 
 Left for later: the reviews' other findings, for security part 2, and a few stale test lines, each a test edit for
 the owner's yes.
+
+## Privacy: the contact address is its own mailbox
+
+2026-12-06. One commit, `4cbb843`, three files: `app/templates/privacy.html`, `app/services/consent.py` and the
+contract `docs/contracts/consent-and-policy.md` (appendix A and a dated note).
+
+The contact address became its own mailbox at Google Workspace that day, and the forwarding through Cloudflare was
+turned off. Two sentences on `/privacy` said otherwise and were changed:
+
+| Where | Now |
+|---|---|
+| "Signing in with Google" | When you write to Spotter, the reply goes to your email address from Spotter's own address |
+| "Who gets your data", Email | Mail to the contact address is kept in Spotter's mailbox at Google Workspace, run by Google. Replies come from that address |
+
+A wording fix: `POLICY_DATE` moves to 6 December 2026, `ASK_AGAIN_BEFORE` stays 5 December 2026, and no one is asked
+to agree again. No test was edited: the page tests read the words from the contract's appendix.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| The touched test files | 1,321 passed plain and 1,321 with `-W error` |
+| The whole suite on a clean export of `4cbb843` | 8,706 passed in 50 min 38 s, no failure |
+| `python -m evals.need` against `071a474` | No |
+| The mailbox | Two mails from outside addresses landed in its inbox. One sent from it landed in an outside inbox with SPF, DKIM and DMARC pass, read in the raw headers |
+| Live | `4cbb843` pushed 18:10 IST, the new build serving about a minute after. `/health` 200, `/mcp` 401 with no token, `/` 200, `/ready` 200. `/privacy` shows both new sentences and the date `Sun 6 Dec 2026`, and no longer names Cloudflare |
+
+### Not checked
+
+- Any signed-in page on live after this deploy.
