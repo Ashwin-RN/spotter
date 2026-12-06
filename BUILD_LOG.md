@@ -2318,3 +2318,49 @@ to agree again. No test was edited: the page tests read the words from the contr
 ### Not checked
 
 - Any signed-in page on live after this deploy.
+
+## The app icon: Spots in black and white
+
+The owner's pick of 2026-12-06. The three favicon files change to Spots in black and white, and four brand drawings
+are added.
+
+The drawing is the main drawing's own head, ears, eyes, headband, knot and tails (`docs/brand/spots-main.svg`), in
+one colour, with no shadow and no outline. The headband is one cloth band with two stripes each side and a ring
+round the knot. The four ringed circles are replaced by a coat of four uneven spots, two of them cut off by the
+sides of the head. The spots and the ring are cut through the head, so what is behind shows.
+
+| File | What it holds now |
+|---|---|
+| `app/static/favicon.svg` | A black rounded tile with Spots in white. The same file as `docs/brand/spots-bw-day.svg` |
+| `app/static/favicon.ico` | The same, one image, 32 by 32 |
+| `app/static/apple-touch-icon.png` | The same, 180 by 180, with see-through corners. The file it replaces had none |
+| `docs/brand/spots-bw-day.svg` | New. The black tile, Spots in white |
+| `docs/brand/spots-bw-night.svg` | New. The same drawing reversed: a white tile, Spots in black |
+| `docs/brand/spots-bw-white.svg` | New. Spots with no tile, in white |
+| `docs/brand/spots-bw-black.svg` | New. Spots with no tile, in black |
+
+The icon does not turn over at night: a file that follows the device's setting needs a `style` element, which
+`svg_clean` in `tests/test_page_rules.py` turns down.
+
+No template, link, page text or model-read text changes. The file names, the sizes, the three links in every page
+head and the two icons the MCP server declares stay as they are, and stage 6's contract carries a dated note. The
+dumbbell stays as `icons/training.svg`. The colour drawings in `docs/brand/` stay.
+
+Static files are sent with `Cache-Control: public, max-age=3600`: a browser may show the old icon for up to 1 hour
+after a deploy.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| The 7 copied files | Each the same as the owner's picked file in the working tree (`cmp`). Git stores the 5 SVGs with its own line ends, as it does every text file here |
+| `tests/test_page_rules.py`, `tests/test_pages_text.py`, `tests/test_mcp.py` | 513 passed plain and 513 with `-W error` |
+| The docs tests | 1,976 passed plain and 1,976 with `-W error` |
+| `python -m evals.need main` | "evals needed: no": no eval run owed |
+| A `style` element put into `favicon.svg`, then taken out | 1 test red, `test_the_favicons_are_clean`; green again after |
+
+### Not checked
+
+- The icons on the live site.
+- The icon in the owner's assistant apps.
+- The tab icon at 16 px in a real browser.

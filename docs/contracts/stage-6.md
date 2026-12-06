@@ -1952,6 +1952,13 @@ Note, 2026-11-24: the three files now hold Spots, the mascot: a cheetah's head w
 whistle, on red. The file names, the sizes and the three links are unchanged. The dumbbell stays as
 `icons/training.svg`.
 
+Note, 2026-12-06: the three files now hold Spots in black and white: a black rounded tile with Spots in white. The
+drawing is the main drawing's own head, ears, eyes, headband, knot and tails (`docs/brand/spots-main.svg`), in one
+colour, with no shadow and no outline. `favicon.svg` is the same file as `docs/brand/spots-bw-day.svg`. It does not
+turn over at night: a file that follows the device's setting needs a `style` element, which `svg_clean` in
+`tests/test_page_rules.py` turns down. `apple-touch-icon.png` now has see-through corners. The file names, the sizes
+and the three links are unchanged. The dumbbell stays as `icons/training.svg`.
+
 - All from `/static`, so `img-src 'self'` covers them.
 
 #### Titles
