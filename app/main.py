@@ -52,7 +52,7 @@ from app import calllog, config, db, web
 from app.auth import FetchJson, JwksTokenVerifier, UserinfoClient, fetch_json
 from app.config import ROOT, Settings, load_settings
 from app.mcp_server import build_server
-from app.services import account
+from app.services import account, common
 
 ALL_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 MAX_BODY_BYTES = 1024 * 1024  # 1 MiB
@@ -165,7 +165,9 @@ async def _too_large(send: Send) -> None:
     body = TOO_LARGE.encode("utf-8")
     await send({"type": "http.response.start", "status": 413,
                 "headers": [(b"content-type", b"text/plain; charset=utf-8"),
-                            (b"content-length", str(len(body)).encode()), (b"connection", b"close")]})
+                            (b"content-length", str(len(body)).encode()), (b"connection", b"close"),
+                            # D15: nosniff and no-store, as on every MCP answer
+                            *((k.lower().encode(), v.encode()) for k, v in web.MCP_HEADERS.items())]})
     await send({"type": "http.response.body", "body": body})
 
 
@@ -251,7 +253,7 @@ def _set_up_logging() -> None:
 
 
 async def health(request: Request) -> PlainTextResponse:
-    return PlainTextResponse("OK")
+    return PlainTextResponse("OK", headers=web.MCP_HEADERS)  # D15: nosniff and no-store
 
 
 MIGRATIONS = ROOT / "migrations"
@@ -334,9 +336,9 @@ def ready_route(check: ReadyCheck):
 
     async def ready(request: Request) -> PlainTextResponse:
         missing = await check.answer()
-        if missing is None:
-            return PlainTextResponse("OK")
-        return PlainTextResponse(NOT_READY + missing, status_code=503)
+        if missing is None:  # D15: nosniff and no-store on both answers
+            return PlainTextResponse("OK", headers=web.MCP_HEADERS)
+        return PlainTextResponse(NOT_READY + missing, status_code=503, headers=web.MCP_HEADERS)
 
     return ready
 
@@ -394,15 +396,20 @@ async def finish_deletes_at_start() -> None:
         logging.getLogger("spotter").warning("The delete retry at start failed: %s", calllog.crash_text(exc))
 
 
-def lifespan_for(server=None):
+def lifespan_for(server=None, admission: common.Admission | None = None):
     """The one lifespan of both arms (decision 25). It starts the start-up retry as a task of its own and yields at
     once, so start and /ready never wait on the provider; with MCP set up, it runs the library's session manager
     around the yield, as before. The task is held on app.state.delete_retry, and at shutdown it is cancelled and
-    awaited (finish_deletes_at_start: the account in hand ends first)."""
+    awaited (finish_deletes_at_start: the account in hand ends first). The task starts with the app's Admission in
+    its context (common.ADMISSION, security part 2, D1), as a call's work has it."""
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
-        task = asyncio.ensure_future(finish_deletes_at_start())
+        held = common.ADMISSION.set(admission)  # the task copies the context as it starts
+        try:
+            task = asyncio.ensure_future(finish_deletes_at_start())
+        finally:
+            common.ADMISSION.reset(held)
         app.state.delete_retry = task
         try:
             if server is None:
@@ -423,6 +430,14 @@ def create_app(settings: Settings, fetch: FetchJson = fetch_json) -> Starlette:
     config.use_settings(settings)
     _set_up_logging()
     ready = ready_route(ReadyCheck())  # this app's own held answer
+    # The app's one Admission (security part 2, D1): its call slots from the pool, its overflow and the exports that
+    # may run at once (D2), and the pool's own wait.
+    admission = common.Admission(
+        common.app_slots(settings.db_pool_size, settings.db_max_overflow, web.EXPORTS_AT_ONCE), db.POOL_TIMEOUT)
+    if not common.person_slots(admission.ceiling)[2]:  # D2: fewer than 3 app slots
+        logging.getLogger("spotter").warning(
+            "Call slots: the app has %s, fewer than 3: one person's MCP and web slots cannot stay under it",
+            admission.ceiling)
     web_problem = web.problem(settings)
     if web_problem is not None:
         logging.getLogger("spotter").warning("Web sign-in disabled: %s", web_problem)
@@ -434,15 +449,17 @@ def create_app(settings: Settings, fetch: FetchJson = fetch_json) -> Starlette:
         # What the fallback hands /mcp/... and /.well-known/... to: they answer as they did with no mount at
         # "/", a redirect from /mcp/ to /mcp and a plain 404 for the rest.
         mcp_off = Router(routes=[Route("/mcp", not_configured, methods=ALL_METHODS)])
-        return SpotterApp(routes=[
+        built = SpotterApp(routes=[
             Route("/health", health),
             Route("/ready", ready),
-            *web.routes(settings),
+            *web.routes(settings, admission),
             Route("/mcp", not_configured, methods=ALL_METHODS),
             Mount("/", app=web.fallback(settings, mcp_off)),
-        ], middleware=[Middleware(BodyLimit)], lifespan=lifespan_for())
+        ], middleware=[Middleware(BodyLimit)], lifespan=lifespan_for(None, admission))
+        built.state.admission = admission  # the one Admission, for a look from outside (tests)
+        return built
 
-    server = build_server(settings, JwksTokenVerifier(settings, fetch), UserinfoClient(settings, fetch))
+    server = build_server(settings, JwksTokenVerifier(settings, fetch), UserinfoClient(settings, fetch), admission)
     mcp_app = server.streamable_http_app(
         streamable_http_path="/mcp",
         stateless_http=True,  # every call stands alone
@@ -451,18 +468,20 @@ def create_app(settings: Settings, fetch: FetchJson = fetch_json) -> Starlette:
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
 
-    return SpotterApp(
+    built = SpotterApp(
         routes=[
             Route("/health", health),
             Route("/ready", ready),
-            *web.routes(settings),
+            *web.routes(settings, admission),
             # Last: the MCP app answers /mcp and the protected-resource metadata under /.well-known/; every
             # other path no route answered gets the 404 page.
             Mount("/", app=web.fallback(settings, mcp_app)),
         ],
         middleware=[Middleware(BodyLimit)],  # inside RequestId (SpotterApp), before any route reads
-        lifespan=lifespan_for(server),
+        lifespan=lifespan_for(server, admission),
     )
+    built.state.admission = admission  # the one Admission, for a look from outside (tests)
+    return built
 
 
 app = create_app(load_settings())

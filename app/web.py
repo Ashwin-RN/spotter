@@ -1194,7 +1194,85 @@ def export_gated(endpoint, gate: ExportGate):
         finally:
             gate.free(user.id)
 
+    return kept_needs(run, endpoint)
+
+
+# The route's needs for the re-check under the lock (D6), as its own gates required them: guarded holds them for the
+# request's writes (logged_write).
+_NEEDS: ContextVar[common.Needs | None] = ContextVar("spotter_needs", default=None)
+
+
+def admission_of(request: Request) -> common.Admission:
+    """The app's Admission, which guarded put on the request. Missing is a wiring fault and raises: never a fresh one
+    (D1)."""
+    found = getattr(request.state, "admission", None)
+    if found is None:
+        raise LookupError(request.url.path)
+    return found
+
+
+def guarded(endpoint, admission: common.Admission | None, needs: common.Needs | None):
+    """Every route: the app's Admission on the request and in the context (common.ADMISSION) for the services, and the
+    route's needs for its writes' re-check (D6). Given back however the request ends. A route built with no Admission
+    raises when it is asked (D1)."""
+    async def run(request: Request) -> Response:
+        if admission is None:
+            raise LookupError(request.url.path)  # a wiring fault, never a fresh one
+        request.state.admission = admission
+        held = common.ADMISSION.set(admission)
+        wanted = _NEEDS.set(needs)
+        try:
+            return await endpoint(request)
+        finally:
+            _NEEDS.reset(wanted)
+            common.ADMISSION.reset(held)
+
     run.__name__ = endpoint.__name__
+    return run
+
+
+# D2: the page a post gets when no call slot came free in the wait. Nothing ran, so nothing was saved.
+BUSY = ("Busy", "Spotter is handling too many requests right now, so nothing was saved.", "Try again in a minute.")
+BUSY_RETRY_SECONDS = 60
+
+
+def busy_page(request: Request) -> Response:
+    """D2's refusal of a post: 503, the Busy words and Retry-After."""
+    response = message(request, *BUSY, status_code=503)
+    response.headers["Retry-After"] = str(BUSY_RETRY_SECONDS)
+    return response
+
+
+def admitted(endpoint):
+    """A route that writes, inside the forgery check: a signed-in person's post takes one of the person's web slots
+    first (D2), waiting up to the Admission's wait; with none free, the Busy page and the endpoint never runs. Keyed on
+    the account id as the cookie holds it: no read, nothing cleared (the gates do that). A safe method takes no slot.
+    A refusal writes no row: the Admission counts it."""
+    async def run(request: Request) -> Response:
+        admission = admission_of(request)
+        who = request.session.get(USER) if request.method not in csrf.SAFE_METHODS else None
+        if who is None:
+            return await endpoint(request)
+        key = ("web", who)
+        if not await admission.slot(key):
+            admission.refused_slot("web")
+            return busy_page(request)
+        try:
+            return await endpoint(request)
+        finally:
+            admission.free(key)
+
+    run.__name__ = endpoint.__name__
+    return run
+
+
+def kept_needs(run, endpoint, **more):
+    """run, a gate's wrapper round endpoint, carrying what endpoint's gates require (needs, D6) with more added, and
+    the endpoint the chain began with (origin). routes() reads them off the built handler."""
+    run.__name__ = endpoint.__name__
+    run.origin = getattr(endpoint, "origin", endpoint)
+    inner = getattr(endpoint, "needs", None)
+    run.needs = common.needing(inner, **more) if more else inner
     return run
 
 
@@ -1210,8 +1288,7 @@ def page_limited(endpoint, loads: PageLoads):
                     return too_many_pages(request, wait)
         return await endpoint(request)
 
-    run.__name__ = endpoint.__name__
-    return run
+    return kept_needs(run, endpoint)
 
 
 def failed(result: dict) -> bool:
@@ -1282,14 +1359,59 @@ def logged_write(user_id: int, function: str, write, *args):
     A form's key makes the write a keyed one (services.common.keyed). The write's own key is worked out: the
     start of the SHA-256 of the form's key and the write's fingerprint. So the same form sent again with the
     same fields gets the first result back and its row reads repeat, a form sent again with a field changed is
-    a new write, and two writes of one form have two keys. A missing or malformed form key: no key, as before."""
+    a new write, and two writes of one form have two keys. A missing or malformed form key: no key, as before.
+
+    D3: with the app's Admission in the context, a write is first counted in the account's write window in memory,
+    shared with MCP, before its row: over the limit, a keyed form is looked up, read only, for its kept answer, and
+    otherwise the existing too_many_writes with a sparse row. D6: the write carries its route's needs (common.CALL),
+    checked again under the lock; an account changed since its gates gets {error: account_suspended or
+    consent_required} and nothing is written."""
+    admission = common.ADMISSION.get()
+    if admission is not None and function in common.WRITE_FUNCTIONS:
+        over = admission.count("w", user_id, common.WRITE_LIMIT, common.WRITE_WINDOW_MINUTES * 60)
+        if over is not None:
+            return _over_the_limit(admission, user_id, function, write, args, common.too_many_writes(*over))
+    needs = _NEEDS.get()  # the route's gates (D6); None outside a route or on an owner route: nothing re-checked
+    called = common.CALL.set(None if needs is None else common.Call(function, "web", user_id, needs))
+    try:
+        return _logged_write(user_id, function, write, *args)
+    finally:
+        common.CALL.reset(called)
+
+
+def _form_claim(function: str, write, args) -> tuple[dict, dict | None]:
+    """(what the form sent, the write's claim when the form carries a key, else None): the write's own key is the
+    start of the SHA-256 of the form's key and the write's fingerprint."""
+    sent, form = web_sent(write, args), _FORM_KEY.get()
+    if not common.is_key(form):
+        return sent, None
+    mark = common.fingerprint(function, sent)
+    return sent, common.new_claim(function, hashlib.sha256(f"{form}:{mark}".encode()).hexdigest()[:40], mark)
+
+
+def _over_the_limit(admission: common.Admission, user_id: int, function: str, write, args, refusal: dict) -> dict:
+    """D3, as the MCP door does it: a keyed form over the limit is first looked up, read only, for its kept answer,
+    which is sent again; else the refusal, with a sparse row: one a minute per account, function and error code."""
+    _, claim = _form_claim(function, write, args)
+    if claim is not None:
+        looked = common._answer(claim, common._kept(user_id, claim["key"]))
+        if looked is not None:
+            other, kept = looked
+            if kept is not None:
+                return json.loads(kept)
+            refusal = other
+    if admission.sparse("web", user_id, function, refusal["error"]):
+        calllog.refused_row(function, db.utcnow(), refusal["error"], user_id)
+    return refusal
+
+
+def _logged_write(user_id: int, function: str, write, *args):
     started_at, start = db.utcnow(), time.monotonic()
     row_id = None
     notes = calllog.new_notes()
-    sent, form, claim, kept = web_sent(write, args), _FORM_KEY.get(), None, None
-    if common.is_key(form):
-        mark = common.fingerprint(function, sent)
-        claim = common.new_claim(function, hashlib.sha256(f"{form}:{mark}".encode()).hexdigest()[:40], mark)
+    kept = None
+    sent, claim = _form_claim(function, write, args)
+    if claim is not None:
         sent = {**sent, "key": True}  # for tried: the row says a key was sent, and never holds its value
     try:
         row_id = calllog.start(function, started_at, user_id, "web", calllog.tried(function, sent))
@@ -1302,6 +1424,9 @@ def logged_write(user_id: int, function: str, write, *args):
         else:
             result, kept = common.keyed(user_id, claim, lambda: write(*args))
             result = json.loads(kept) if kept is not None else result
+        return result
+    except common.AccountChanged as exc:  # D6: changed since the route's gates: nothing was written
+        result = {"error": exc.code}
         return result
     except BaseException as exc:
         code = "database_unavailable" if isinstance(exc, DATABASE_DOWN) else code
@@ -1328,6 +1453,11 @@ def logged_write(user_id: int, function: str, write, *args):
             log.warning("Web %s: the call log could not be finished: %s", function, type(exc).__name__)
 
 
+class AccountGone(Exception):
+    """A write refused under the lock (D6): the account changed since its route's gates let the post in. The person
+    is sent to Today, whose gates show what changed."""
+
+
 class AlreadyDone(Exception):
     """A form sent again whose first send was done and whose result was not kept (already_done). Shown as its own
     page, whichever form it was."""
@@ -1338,6 +1468,8 @@ async def write(user: User, function: str, service, *args) -> dict:
     result = await _db(logged_write, user.id, function, service, *args)
     if result.get("error") == "already_done":
         raise AlreadyDone
+    if result.get("error") in (common.SUSPENDED_CODE, "consent_required"):
+        raise AccountGone
     return result
 
 
@@ -1403,6 +1535,8 @@ def _db_safe(endpoint):
             return await endpoint(request)
         except DatabaseUnavailable:
             return not_set_up(request, "Spotter cannot reach its database right now.")
+        except AccountGone:  # D6: the account changed under the post; Today's gates show what changed
+            return redirect(links.page("today"))
         except AlreadyDone:
             return message(request, "Already done", "This form was already sent, and what it asked for was done then.",
                            "Nothing was done a second time. Go back and reload the page to see it.", status_code=409)
@@ -2110,8 +2244,8 @@ async def stop_health_page(request: Request) -> Response:
         return redirect(settings_landing("stop_health", UNCHANGED))
     try:
         result = await write(user, "stop_health", stop_health, user.id)
-    except (AlreadyDone, DatabaseUnavailable, *DATABASE_DOWN):
-        raise  # the already-done page, and the not-set-up page: Settings cannot draw without the database
+    except (AlreadyDone, AccountGone, DatabaseUnavailable, *DATABASE_DOWN):
+        raise  # the already-done page, Today (D6), and the not-set-up page: Settings cannot draw without the database
     except Exception:  # noqa: BLE001 - logged_write logged it and ended its call-log row; the person is told
         # The take-back may have gone through while the erase did not: Settings as it is now, the line in its card.
         request.state.choices = await _db(consent.state, user.id)
@@ -3938,6 +4072,10 @@ async def delete_account_page(request: Request) -> Response:
                    "Signing in again starts a new, empty account.")
 
 
+# D6: Delete my account's own post sets the mark, so its gate's "no delete started" is not checked again for its writes.
+delete_account_page.marks_delete = True
+
+
 async def placeholder(request: Request) -> Response:
     """A page that is not built yet. Never repeats any part of the address."""
     if await current_user(request) is None:
@@ -4102,8 +4240,7 @@ def status_gated(endpoint):
             return suspended_page(request)
         return await endpoint(request)
 
-    run.__name__ = endpoint.__name__
-    return run
+    return kept_needs(run, endpoint, active=True)
 
 
 # ---------------------------------------------------------------- routes
@@ -4186,8 +4323,9 @@ def delete_gated(endpoint):
             return not_finished_page(request, 403)
         return await endpoint(request)
 
-    run.__name__ = endpoint.__name__
-    return run
+    # The delete's own write is the one that set the mark (marks_delete): it is not refused by its own doing.
+    origin = getattr(endpoint, "origin", endpoint)
+    return kept_needs(run, endpoint, no_delete=not getattr(origin, "marks_delete", False))
 
 
 # The person's choices (consent-and-policy.md, the route table's gates). With no box 1 at the current version, only
@@ -4215,8 +4353,16 @@ def consent_gated(endpoint, terms_only: bool = False):
                     return redirect(links.page("consent"))
         return await endpoint(request)
 
-    run.__name__ = endpoint.__name__
-    return run
+    # What this gate requires of a post (D6), from the same lists it reads above.
+    if terms_only:
+        boxes = consent.BOXES[:1]
+    elif endpoint in OPEN_WITHOUT_TERMS:
+        boxes = ()
+    elif endpoint in OPEN_WITHOUT_HEALTH and endpoint is not settings_page:
+        boxes = consent.BOXES[:1]
+    else:
+        boxes = consent.BOXES[:2]
+    return kept_needs(run, endpoint, boxes=boxes) if boxes else kept_needs(run, endpoint)
 
 
 def policy_gated(endpoint):
@@ -4227,8 +4373,7 @@ def policy_gated(endpoint):
             return not_set_up(request, reason)
         return await endpoint(request)
 
-    run.__name__ = endpoint.__name__
-    return run
+    return kept_needs(run, endpoint)
 
 
 def gated(endpoint):
@@ -4238,8 +4383,17 @@ def gated(endpoint):
     return delete_gated(chosen if endpoint in OPEN_WHEN_SUSPENDED else status_gated(chosen))
 
 
-def routes(settings: Settings) -> list[BaseRoute]:
-    """The web routes. Each carries its own middleware, so /mcp and /.well-known never see the cookie."""
+# The posts that take no call slot (D2): the take-backs, the delete, the choices, sign-out, the export (it has its own
+# gate) and every owner route (a person who is not the owner keeps getting the 404), so the in-flight limit never
+# refuses them. Each stays bounded by its own rules. Compared as the routes table's original endpoints, never a
+# wrapped one.
+ADMISSION_FREE = (stop_assistant_page, stop_health_page, delete_account_page, consent_page, sign_out, export_page,
+                  *(endpoint for _, endpoint, _ in OWNER_PAGES))
+
+
+def routes(settings: Settings, admission: common.Admission | None = None) -> list[BaseRoute]:
+    """The web routes. Each carries its own middleware, so /mcp and /.well-known never see the cookie. admission:
+    create_app's one Admission (D1); a route built with none raises when it is asked (guarded)."""
     reason = problem(settings)
     stack = [Middleware(SecurityHeaders, headers=headers_for(settings)), Middleware(PageErrors)]
     # The three policy pages, straight after /hi, in both arms, never behind the page limit (the route table).
@@ -4261,14 +4415,22 @@ def routes(settings: Settings) -> list[BaseRoute]:
                  ("/consent", policy_gated(page_limited(delete_gated(status_gated(consent_page)), loads)),
                   ["GET", "POST"]),
                  ("/sign-out", sign_out, ["POST"])]
+        # Each row from here on: (path, handler, methods, the original endpoint, its needs for D6). A row's needs are
+        # read off its built handler: what the gates wrapped round it require (kept_needs).
+        table = [(*row, consent_page if row[0] == "/consent" else row[1], getattr(row[1], "needs", None))
+                 for row in table]
         # The signed-in pages, behind the page limit, the mark and the status gate; the export behind the mark and its
         # own gate instead. The owner's page behind the mark too.
-        table += [(path, page_limited(delete_gated(export_gated(endpoint, exports)) if endpoint is export_page
-                                      else gated(endpoint), loads), methods) for path, endpoint, methods in PAGES]
-        table += [(path, page_limited(delete_gated(consent_gated(endpoint, terms_only=True)), loads), methods)
-                  for path, endpoint, methods in OWNER_PAGES]
-        table += [(path, to_card(kind), ["GET"]) for path, kind in CARD_ADDRESSES]
-        table += [(path, page_limited(status_gated(placeholder), loads), ["GET"]) for path in PLACEHOLDERS.values()]
+        built_pages = [(path, page_limited(delete_gated(export_gated(endpoint, exports)) if endpoint is export_page
+                                           else gated(endpoint), loads), methods, endpoint)
+                       for path, endpoint, methods in PAGES]
+        table += [(*row, row[1].needs) for row in built_pages]
+        # The owner's routes are out of the re-check (D6): they lock the account acted on, not the owner's.
+        table += [(path, page_limited(delete_gated(consent_gated(endpoint, terms_only=True)), loads), methods,
+                   endpoint, None) for path, endpoint, methods in OWNER_PAGES]
+        table += [(path, to_card(kind), ["GET"], None, None) for path, kind in CARD_ADDRESSES]
+        table += [(path, page_limited(status_gated(placeholder), loads), ["GET"], placeholder, None)
+                  for path in PLACEHOLDERS.values()]
     else:
         off = _off(reason)
         table = [("/", home, ["GET"]),
@@ -4283,14 +4445,20 @@ def routes(settings: Settings) -> list[BaseRoute]:
         table += [(path, off, methods) for path, _, methods in OWNER_PAGES]
         table += [(path, off, ["GET"]) for path, _ in CARD_ADDRESSES]
         table += [(path, off, ["GET"]) for path in PLACEHOLDERS.values()]
+        table = [(*row, off, None) for row in table]
 
     built: list[BaseRoute] = []
-    for path, endpoint, methods in table:
+    for path, endpoint, methods, original, needs in table:
         handler = endpoint
         if any(m not in csrf.SAFE_METHODS for m in methods):
-            handler = csrf.protect(with_form_key(handler), refuse)
+            # D2: the slot inside the forgery check, only with web sign-in on (the session is there), never for the
+            # routes of ADMISSION_FREE.
+            inner = admitted(handler) if reason is None and original not in ADMISSION_FREE else handler
+            handler = csrf.protect(with_form_key(inner), refuse)
+        handler = guarded(handler, admission, needs)
         # Outermost, so a database outage while refusing a form is the not-set-up page, not a 500.
         handler = _db_safe(handler)
+        handler.needs = needs  # D6: what the route's gates require, for a look from outside (the routes walk)
         built.append(Route(path, handler, methods=methods, middleware=stack))
     static = [Middleware(SecurityHeaders, headers=headers_for(settings, static=True))]
     # The icon at the site's root too, where favicon crawlers look (icon-addresses.md): static's headers, no

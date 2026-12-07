@@ -7,14 +7,24 @@ the library stored for this request; nothing here reads the Authorization header
 Scopes: the metadata advertises SCOPES, and a client asks the provider for what is advertised there
 (the library's challenges carry no `scope=` of their own). The server requires only REQUIRED_SCOPES.
 
+Calls in flight (security part 2, D2). SpotterServer.call_tool takes one of the app's call slots (common.Admission,
+keyed on the token's subject) before the schema check and before the gate reads anything. With none free after the
+pool's wait the call gets database_unavailable and no call-log row: the refusal is counted in memory and logged in one
+warning line a minute. A crash in Spotter's own steps before the wrapper, or the library's unexpected-error class, is
+internal_error, never the crash's own text (D14). "Unknown tool" stays the library's.
+
 One wrapper runs every function (Wrapper.call below). In order: it notes the start time, reads the
 verified token, and finds the person's account without making one (the gate: users.find_user). An account is made
 only on Spotter's own page, with the person's yes (contract consent-and-policy.md, K3). No account, an account whose
 delete has started, or an account without all three yeses at the current version (consent.can_share) is refused
 with consent_required and the link to the choices page, before anything else: no refresh, no userinfo, no
 last_seen_at, and at most one bare call-log row a minute per subject (calllog.refused_row, decision 19). A suspended
-account passes the gate and meets ACCOUNT_SUSPENDED below, as before. Then it refreshes the row from the token
-(users.refresh_user), asks the provider's
+account passes the gate and gets ACCOUNT_SUSPENDED at once (D4): no userinfo, a refresh from the token only while its
+own window in memory is under the read limit, and a sparse row (one a minute per account, function and code). Then
+the account's windows in memory (D3): writes, reads and find_food's own limit, each counted before the call's row; over
+one, the existing too_many_writes or too_many_reads with a sparse row, a keyed write first looked up, read only, for
+its kept answer. Then the call carries the gate's needs for the re-check under the lock (common.CALL, D6). Then it
+refreshes the row from the token (users.refresh_user), asks the provider's
 userinfo for a missing email or name (at most once per LOOKUP_EVERY seconds per person), starts the
 call's call-log row (calllog.start), refuses a suspended account (ACCOUNT_SUSPENDED, every function and whoami too:
 contract owner-accounts.md, decisions 13 and 14), checks the person's permission switch against NEEDS, checks the
@@ -23,7 +33,8 @@ shape of a write's key when one was sent (invalid_key), runs the service with th
 write through services.common.keyed: one look for the key with no lock, then the work), turns a crash
 into {error: internal_error, ...}, keeps a keyed write's first answer or frees its key
 (services.common.settle), and completes the row (calllog.finish). The row exists before the service
-runs, so the write limit and the read limit count a call from its start. A query cancelled by a
+runs, so the database counts of the write limit and the read limit count a call from its start. A write whose account
+changed between the gate and the lock (common.AccountChanged) gets the suspended or consent answer and writes nothing. A query cancelled by a
 database limit, a lock wait that ran out or no free pooled connection is DATABASE_DOWN:
 database_unavailable, as for a database that is not there. The services, the user lookup and the call
 log are synchronous and use the database, so each runs in a worker thread, never on the event loop.
@@ -65,8 +76,9 @@ steps (LOG_STEPS), argument models, result models and words stay, since log runs
 names stay in common.WRITE_FUNCTIONS for the web's own rows. A log call first meets misfit on log's own schema, like
 any call; then log_shape.route, on the arguments as sent,
 gives the kind's function and its arguments in that function's own shape; then Wrapper.call("log", ...), so the
-account, the row, the switch and the key come first. The wrapper runs no write limit: each kind's service runs its
-own, so a log call that the routing or the kind's argument model refuses never meets it. Inside the work, kind= and
+account, the row, the switch and the key come first. The wrapper counts the call in the account's write window in
+memory (D3), whatever happens to it next; each kind's service still runs the database count, so a log call that the
+routing or the kind's argument model refuses meets only the first. Inside the work, kind= and
 word= are noted, the kind's argument model checks the routed arguments (misfit_model) and the kind's own step
 (LOG_STEPS) runs its service. Every refusal names log and each field as sent (log_shape.said_as_sent). log
 publishes no output schema: each answer is still held to its kind's result model here. guide's answer is held to
@@ -91,8 +103,9 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.routes import build_resource_metadata_url, create_protected_resource_routes
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
-from mcp.server.mcpserver.exceptions import ResourceError
+from mcp.server.mcpserver.exceptions import ResourceError, ToolError, UnexpectedToolError
 from mcp.server.mcpserver.utilities.func_metadata import FuncMetadata
+from mcp.shared.exceptions import MCPError
 from mcp.types import CallToolResult, Icon, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field, StrictBool, ValidationError
 from sqlalchemy.exc import InterfaceError, InternalError, OperationalError
@@ -648,7 +661,43 @@ class SpotterServer(MCPServer):
     async def call_tool(self, name: str, arguments: dict[str, Any], context=None):
         """The library's call, with the arguments as sent held for the wrapper (tried) while it runs. A call that
         does not fit its function (misfit) is Spotter's refusal instead, through the wrapper; its words are built in
-        the work, so a fault in them is internal_error with a row. An unknown function is the library's."""
+        the work, so a fault in them is internal_error with a row. An unknown function is the library's.
+
+        D2: the call's slot first, keyed on the token's subject, before the schema check and before the gate reads
+        anything: with none free after the wait, database_unavailable, and no row is written (the refusal is counted
+        in memory). The wrapper is told the slot is held, so a call takes one slot.
+
+        D14: an error of the library's unexpected-error class, or one raised by these steps before the wrapper, is
+        the existing internal_error, its type and frames logged, never its text."""
+        wrapper = self.wrapper
+        if wrapper is None:
+            return await super().call_tool(name, arguments, context)
+        if wrapper.admission is None:
+            raise LookupError(name)  # built with no Admission: a wiring fault, never a fresh one
+        try:
+            return await self._slotted(wrapper.admission, name, arguments, context)
+        except (MCPError, ToolError) as exc:
+            if not isinstance(exc, UnexpectedToolError):
+                raise  # the library's own answers, "Unknown tool" among them, stay
+            crashed = exc
+        except Exception as exc:  # noqa: BLE001 - Spotter's own steps before the wrapper
+            crashed = exc
+        log.error("MCP %s crashed before its work: %s", name, calllog.crash_text(crashed))
+        return _plain(internal_error(name))
+
+    async def _slotted(self, admission: common.Admission, name: str, arguments: dict[str, Any], context=None):
+        key = slot_key()
+        if not await admission.slot(key):
+            admission.refused_slot("mcp")
+            return _plain(database_unavailable())
+        holding = _SLOT.set(key)
+        try:
+            return await self._spotter_call_tool(name, arguments, context)
+        finally:
+            _SLOT.reset(holding)
+            admission.free(key)
+
+    async def _spotter_call_tool(self, name: str, arguments: dict[str, Any], context=None):
         held = _SENT.set(arguments)
         try:
             tool = self._tool_manager.get_tool(name)
@@ -664,6 +713,28 @@ class SpotterServer(MCPServer):
             return await super().call_tool(name, arguments, context)
         finally:
             _SENT.reset(held)
+
+
+# D2: the slot the call holds, set by SpotterServer.call_tool for the call's life: Wrapper.call takes none of its own.
+_SLOT: ContextVar = ContextVar("spotter_slot", default=None)
+
+
+def slot_key() -> tuple:
+    """The call's slot key (D2): the MCP door and the token's subject, as the token gives it. No read."""
+    token = get_access_token()
+    return "mcp", token.subject if token is not None else None
+
+
+def _plain(result: dict) -> CallToolResult:
+    """An error answer sent as it is, with no row: a slot refusal (D2) or a crash before the wrapper (D14)."""
+    text, _ = _json_text(result)
+    return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=result, is_error=True)
+
+
+# D6: what the MCP gate requires of an account (gate): active, no delete started, every box.
+MCP_NEEDS = common.Needs(True, True, consent.BOXES)
+# D3: the reads with a limit of their own (common.READ_LIMIT), counted in memory by the wrapper before the call's row.
+LOOKUP_LIMITED = ("find_food",)
 
 
 def consent_required() -> dict:
@@ -689,8 +760,9 @@ def gate(subject: str | None) -> User | None:
 class Wrapper:
     """Runs one function call from start to call-log row. See the module notes for the order."""
 
-    def __init__(self, userinfo: UserinfoClient) -> None:
+    def __init__(self, userinfo: UserinfoClient, admission: common.Admission | None = None) -> None:
         self.userinfo = userinfo
+        self.admission = admission  # create_app's one Admission; a call with none raises (Wrapper.call)
         self.memo = LookupMemo()
         # A refused subject's row: at most one a minute each (consent-and-policy.md, decision 19). One per built app.
         self.refused = LookupMemo(every=REFUSED_ROW_EVERY)
@@ -720,9 +792,67 @@ class Wrapper:
         return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=result,
                               is_error=True)
 
+    async def _sparse(self, function: str, started_at, account_id: int, result: dict) -> CallToolResult:
+        """A refusal with no full row (D3, D4): the sparse row, one a minute per account, function and code."""
+        if self.admission.sparse("mcp", account_id, function, result["error"]):
+            await anyio.to_thread.run_sync(calllog.refused_row, function, started_at, result["error"], account_id)
+        return _plain(result)
+
+    def _over(self, function: str, account_id: int) -> dict | None:
+        """D3: the account's windows in memory, counted before the call's row: writes, reads, and find_food's own
+        limit. The refusal, or None."""
+        window = common.WRITE_WINDOW_MINUTES * 60
+        if function in common.WRITE_FUNCTIONS:
+            over = self.admission.count("w", account_id, common.WRITE_LIMIT, window)
+            return None if over is None else common.too_many_writes(*over)
+        if function in READ_FUNCTIONS:
+            over = self.admission.count("r", account_id, common.READS_LIMIT, window)
+            if over is not None:
+                return common.too_many_reads(*over, common.READS_LIMIT)
+            if function in LOOKUP_LIMITED:
+                over = self.admission.count(function, account_id, common.READ_LIMIT, window)
+                return None if over is None else common.too_many_lookups(function, *over, common.READ_LIMIT)
+        return None
+
+    async def _kept_over(self, function: str, account_id: int, sent: dict, over: dict):
+        """D3: a keyed write over a limit is looked up, read only, for its kept answer: (the kept text or None, the
+        refusal to send when there is none: key_reused or already_done for that key, else over)."""
+        key = sent.get("key") if function in common.WRITE_FUNCTIONS else None
+        if not common.is_key(key):
+            return None, over
+        claim = common.new_claim(function, key, common.fingerprint(function, sent))
+        looked = await anyio.to_thread.run_sync(lambda: common._answer(claim, common._kept(account_id, key)))
+        if looked is None:
+            return None, over
+        refusal, kept = looked
+        return kept, refusal or over
+
     async def call(self, function: str, model: type[BaseModel], work: Callable[[int], dict],
                    add: Callable[[dict, AccessToken], dict] | None = None) -> CallToolResult:
-        """Run `work(account_id)` in a worker thread and return its dict as the call's result."""
+        """Run `work(account_id)` in a worker thread and return its dict as the call's result. The app's Admission
+        is held in the context for the services (common.ADMISSION) while it runs; the slot and the call context
+        (common.CALL) the call takes are given back here however it ends."""
+        if self.admission is None:
+            raise LookupError(function)  # built with no Admission: a wiring fault, never a fresh one
+        slot, called = [], []
+        if _SLOT.get() is None:  # not through call_tool: the slot is taken here, before the gate, as there (D2)
+            key = slot_key()
+            if not await self.admission.slot(key):
+                self.admission.refused_slot("mcp")
+                return _plain(database_unavailable())
+            slot.append(key)
+        held = common.ADMISSION.set(self.admission)
+        try:
+            return await self._call(function, model, work, add, called)
+        finally:
+            for token in called:
+                common.CALL.reset(token)
+            for key in slot:
+                self.admission.free(key)
+            common.ADMISSION.reset(held)
+
+    async def _call(self, function: str, model: type[BaseModel], work: Callable[[int], dict],
+                    add: Callable[[dict, AccessToken], dict] | None, called: list) -> CallToolResult:
         started_at = db.utcnow()
         start = time.monotonic()
         account_id = row_id = done = frame = None  # done: the work's own result, once it has one
@@ -738,16 +868,34 @@ class Wrapper:
             found = await anyio.to_thread.run_sync(gate, subject)
             if found is None:
                 return await self._refuse(function, started_at, subject)
+            if found.status == SUSPENDED:  # D4: the suspended answer whatever the count, no userinfo, the sparse row
+                # A window of its own, so a lift never finds the account over its limits; the refresh from the token
+                # only while that window is under the read limit.
+                if self.admission.count("suspended", found.id, common.READS_LIMIT,
+                                        common.WRITE_WINDOW_MINUTES * 60) is None:
+                    claims = (token.claims if token is not None else None) or {}
+                    await anyio.to_thread.run_sync(users.refresh_user, found, _claim(claims, "email"),
+                                                   _claim(claims, "name"), _claim(claims, "iss"))
+                return await self._sparse(function, started_at, found.id, {**ACCOUNT_SUSPENDED})
+            over = self._over(function, found.id)
+            if over is not None:
+                kept, over = await self._kept_over(function, found.id, sent, over)
+                if kept is not None:  # the kept answer, word for word, as a repeat gets it
+                    answer = json.loads(kept)
+                    return CallToolResult(content=[TextContent(type="text", text=kept)], structured_content=answer,
+                                          is_error="error" in answer)
+                return await self._sparse(function, started_at, found.id, over)
+            # D6: what this door required, checked again under the lock: active, no delete, all three boxes.
+            called.append(common.CALL.set(common.Call(function, "claude", found.id, MCP_NEEDS)))
             user = await self._account(token, found)
             account_id = user.id
             tried = calllog.tried(function, sent)
             # The row exists before the service runs, so the write limit counts this call from its start.
             row_id = await _start_row(function, started_at, account_id, tried)
             started = True
-            # A suspended account first, then the switch: before the service, so nothing is written. Suspended as the
-            # gate found it, too: the gate let it through for this answer only, without its yeses, so a suspension
-            # lifted during the refresh never lets the work run.
-            suspended = found.status == SUSPENDED or user.status == SUSPENDED
+            # A suspended account first, then the switch: before the service, so nothing is written. One the gate
+            # found suspended got its answer above (D4); this is one suspended during the refresh.
+            suspended = user.status == SUSPENDED
             refused = {**ACCOUNT_SUSPENDED} if suspended else not_allowed(function, user.claude_can)
             if refused is None and function in READ_FUNCTIONS:  # the read limit, before the read's work
                 refused = await anyio.to_thread.run_sync(check_reads, account_id, READ_FUNCTIONS)
@@ -775,6 +923,10 @@ class Wrapper:
                 # Raises on anything that cannot be sent, such as a lone surrogate: then the answer is internal_error.
                 text, size = _json_text(result)
             reply = False
+        except common.AccountChanged as exc:  # D6: changed between the gate and the lock: nothing was written
+            result = {**ACCOUNT_SUSPENDED} if exc.code == common.SUSPENDED_CODE else consent_required()
+            is_error, done = True, result
+            text, size = _json_text(result)
         except DATABASE_DOWN as exc:
             log.warning("MCP %s could not use the database: %s", function, type(exc).__name__)
             result, is_error, frame = database_unavailable(), True, calllog.frame_of(exc)
@@ -950,8 +1102,10 @@ def site_identity(origin: str | None) -> dict:
                       Icon(src=f"{origin}/static/favicon.svg", mime_type="image/svg+xml", sizes=["any"])]}
 
 
-def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: UserinfoClient) -> MCPServer:
-    """A fresh server per app: the library's session manager can be started only once."""
+def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: UserinfoClient,
+                 admission: common.Admission | None = None) -> MCPServer:
+    """A fresh server per app: the library's session manager can be started only once. admission: create_app's one
+    Admission (D1); a call or a resource read on a server built with none raises."""
     server = SpotterServer(
         name="Spotter",
         version="0.1",
@@ -970,7 +1124,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     )
     # Also set on the logger itself, so it holds even when something else configured logging first.
     logging.getLogger("mcp").setLevel(LIBRARY_LOG_LEVEL)
-    wrapper = Wrapper(userinfo)
+    wrapper = Wrapper(userinfo, admission)
     server.wrapper = wrapper
 
     @server.tool(
@@ -1611,6 +1765,20 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                      group_by=group_by, totals=totals, order=order, limit=limit, cursor=cursor)
         return await wrapper.call("get_data", GetDataResult, lambda account: services.get_data(account, data))
 
+    exercises: list[str] = []  # the exercise list's JSON, once read (D13)
+
+    def counted() -> None:
+        """D13: each resource read counts under the token's subject, the read limit's numbers; past it, refused with
+        the existing too_many_reads words."""
+        if admission is None:
+            raise LookupError(EXERCISES_URI)  # built with no Admission: a wiring fault, never a fresh one
+        token = get_access_token()
+        over = admission.count("resource", token.subject if token is not None else None, common.READS_LIMIT,
+                               common.WRITE_WINDOW_MINUTES * 60)
+        if over is not None:
+            refusal = common.too_many_reads(*over, common.READS_LIMIT)
+            raise ResourceError(f"{refusal['message']} {refusal['fix']}")
+
     @server.resource(
         CAN_AND_CANT_URI,
         name="can-and-cant",
@@ -1619,6 +1787,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         mime_type="text/markdown",
     )
     async def can_and_cant() -> str:
+        counted()
         return await _resource(functools.partial(CAN_AND_CANT.read_text, encoding="utf-8"))
 
     @server.resource(
@@ -1629,7 +1798,10 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         mime_type="application/json",
     )
     async def exercise_list() -> str:
-        return await _resource(lambda: json.dumps(services.all_exercises(), separators=(",", ":")))
+        counted()
+        if not exercises:  # built on the first read that works (a failed one is not kept); the list changes at deploy
+            exercises.append(await _resource(lambda: json.dumps(services.all_exercises(), separators=(",", ":"))))
+        return exercises[0]
 
     registered = {tool.name for tool in server._tool_manager.list_tools()}
     # This check is the guard: the switch alone would let a function without a level through at log_delete.

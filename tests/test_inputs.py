@@ -472,6 +472,7 @@ def refusal_findings(result: dict) -> list[str]:
 
 
 def test_the_sweep_through_mcp(owner_person, monkeypatch):
+    monkeypatch.setattr(common, "WRITE_LIMIT", 10 ** 6)  # the window in memory is not emptied with the call log
     client, token, user = owner_person
     monkeypatch.setattr(usda, "urlopen", _no_network)
     ids = seeded(user)
@@ -689,6 +690,7 @@ def form_base(address: str, fields: list[dict], today: date) -> dict:
 
 
 def test_the_sweep_through_every_form(client, monkeypatch):
+    monkeypatch.setattr(common, "WRITE_LIMIT", 10 ** 6)  # the window in memory is not emptied with the call log
     sign_in(client)
     uid = only_user().id
     assert "error" not in services.update_settings(uid, {"time_zone": "UTC"}, "web")

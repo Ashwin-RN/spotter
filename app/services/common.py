@@ -35,6 +35,16 @@ READS_LIMIT in WRITE_WINDOW_MINUTES is too_many_reads. The MCP wrapper runs it b
 function's work, in its own short session; find_food keeps its own READ_LIMIT as well. A conversation makes
 a handful of reads, so READS_LIMIT is only ever reached by a loop.
 
+The counts in memory (security part 2, D1 to D4). One Admission per app holds the call slots and the sliding windows.
+The MCP wrapper and the web count each account's writes, and the wrapper its reads and find_food's own limit, in
+those windows after the gate has found the account and before the call's row is started, so a call that never
+reaches a service is counted too; the refusals keep the words above. The database counts in the services stay as
+the floor after a restart, and leave out a suspended account's refused rows (D4).
+
+The re-check under the lock (D6). A write that came through MCP or a web post carries what its door checked (Call,
+Needs). lock_user() checks it again, after the look-up of the write's key and before its key row is made: a
+suspended account, a delete started or a box taken back since the door raises AccountChanged, and nothing is written.
+
 The duplicate guard. dedupe_key() is a SHA-256 of an entry's defining values, normalised.
 find_duplicate() looks for a live entry of the same person with the same date and key, created in
 the last DUPLICATE_MINUTES. It reads the entry's own created_at, and runs for the web and for
@@ -51,7 +61,7 @@ lock_user() does what it always did. Afterwards settle() keeps the first answer 
 row of a refusal or a preview. A key sent again gets that answer back (keyed), key_reused when the call is
 another one, and already_done when the first answer was not kept. A row with no answer yet is waited for, up
 to ANSWER_WAIT, while it is younger than ANSWER_LOST: an older one is already_done at the first look, before
-the work and the lock. Every read and delete of write_key names the person's id.
+the work and the lock. A row whose answer is too large to keep is made that old at once (D10). Every read and delete of write_key names the person's id.
 
 An entry's versions (contract edit-history.md). An edit keeps the row as it stood: keep_version() writes it to
 entry_version in the edit's own transaction, before the row changes, and drops the entry's versions beyond the
@@ -70,16 +80,19 @@ import json
 import logging
 import math
 import re
+import threading
 import time
+from collections import deque
 from contextvars import ContextVar
 from datetime import date, datetime, timedelta
+from typing import NamedTuple
 
-from sqlalchemy import Date, delete, func, select, update
+from sqlalchemy import Date, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app import db, formatting, users
 from app.calllog import KEY_HOURS, REQUEST_ID, VERSION_DAYS
-from app.models import CALLERS, CallLog, EntryVersion, Exercise, LiftSession, LiftSet, User, WriteKey
+from app.models import CALLERS, STATUSES, CallLog, EntryVersion, Exercise, LiftSession, LiftSet, User, WriteKey
 from app.rules import as_sent, error, keep, quote, span, to_float
 
 log = logging.getLogger("spotter.common")
@@ -133,6 +146,8 @@ READS_LIMIT = 300  # every read-level function through MCP, together, in the sam
 # rows with logged_by "import" created in any IMPORT_WINDOW_HOURS (app.services.imports).
 IMPORT_LIMIT = 10_000
 IMPORT_WINDOW_HOURS = 24
+SUSPENDED_STATUS = STATUSES[1]  # a suspended account's status
+SUSPENDED_CODE = "account_suspended"  # the code a suspended account's calls are answered with (D4)
 
 def not_found(kind: str) -> dict:
     """The one "not found" for a kind. It never repeats the id and never says why, so it reads the
@@ -225,10 +240,194 @@ def lock_user(s: Session, user_id: int) -> User | None:
             return None
     elif s.scalar(lock_statement(dialect, user_id)) is None:
         return None
+    # D6: a key sent again keeps its answer (the look-up first, which raises KeyKept), then the re-check of what the
+    # door checked, then the call's own key row: a call the re-check refuses leaves no key behind.
     claim = _CLAIM.get()
-    if claim is not None and claim["row"] is None:
-        _claim_key(s, user_id, claim)
+    claiming = claim is not None and claim["row"] is None
+    if claiming:
+        _look_up_key(s, user_id, claim)
+    call = CALL.get()
+    if call is not None and call.needs is not None and call.account_id == user_id:
+        _recheck(s, user_id, call.needs)
+    if claiming:
+        _write_key(s, user_id, claim)
     return s.get(User, user_id)
+
+
+# ---------------------------------------------------------------- the re-check under the lock (D6)
+
+class Needs(NamedTuple):
+    """What a door required of an account (D6), checked again under the lock: active (not suspended), no_delete (no
+    delete started), boxes (the consent boxes given at the current version)."""
+    active: bool
+    no_delete: bool
+    boxes: tuple
+
+
+NO_NEEDS = Needs(False, False, ())
+
+
+def needing(needs: Needs | None, active: bool = False, no_delete: bool = False, boxes: tuple = ()) -> Needs:
+    """needs with more added: what an outer gate requires on top of the gates inside it."""
+    base = needs or NO_NEEDS
+    return Needs(base.active or active, base.no_delete or no_delete, tuple(dict.fromkeys((*base.boxes, *boxes))))
+
+
+class Call(NamedTuple):
+    """The call running, for the re-check under the lock (D6): the account its door let in and what that door
+    required. needs None: nothing is checked again."""
+    function: str
+    caller: str
+    account_id: int
+    needs: Needs | None
+
+
+# The MCP wrapper and the web's logged_write set it for a write's work, and reset it in a finally. None: a direct
+# service call, which is never checked again.
+CALL: ContextVar[Call | None] = ContextVar("spotter_call", default=None)
+
+
+class AccountChanged(Exception):
+    """lock_user's re-check (D6): the account changed between the door and the lock, so the write writes nothing.
+    code: account_suspended or consent_required, the answers the door itself would have given."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__()
+        self.code = code
+
+
+def _recheck(s: Session, user_id: int, needs: Needs) -> None:
+    """Under the lock, only what the door checked, read in this session: the status, no delete started, the boxes."""
+    user = s.get(User, user_id)
+    if needs.active and user.status == SUSPENDED_STATUS:
+        raise AccountChanged(SUSPENDED_CODE)
+    if needs.no_delete and user.delete_started_at is not None:
+        raise AccountChanged("consent_required")
+    if needs.boxes:
+        from app.services import consent  # here: consent imports this module
+
+        given = consent.state(user_id, s)
+        if any(given[box] is None for box in needs.boxes):
+            raise AccountChanged("consent_required")
+
+
+# ---------------------------------------------------------------- the app's in-memory counts (D1, D2, D3)
+
+# The app's Admission while a call or a page runs: the MCP wrapper and the web's route wrapper set it. A service run
+# with none (a direct call, a test, the close command) keeps the behaviour from before: no window in memory.
+ADMISSION: ContextVar = ContextVar("spotter_admission", default=None)
+
+SLOT_POLL = 0.05  # seconds between two looks for a free slot
+WINDOWS_SWEEP_AT = 1000  # memory only: windows held before the ones with nothing recent are dropped
+# D2: calls in flight. One person's MCP calls (keyed on the token's subject) and web posts (keyed on the account id as
+# the cookie holds it) each have their own number of slots; together they are fewer than the app's, so one person
+# never holds every slot. The app's slots: the pool and its overflow, less the exports that may run at once (each
+# holds a connection while its file is written), less RESERVED_SLOTS.
+MCP_SLOTS = 4  # 5 calls in one turn is the most seen in 500 recorded runs: the fifth waits its turn
+WEB_SLOTS = 1  # a person's writes run one at a time under the account's lock: a second post waits
+RESERVED_SLOTS = 2  # connections no call or post can take, shared by the routes that take no slot and the clean-up
+SLOT_REFUSAL_LOG_SECONDS = 60  # one warning line a minute while slots are refused
+SPARSE_ROW_SECONDS = 60  # D3: a refused call's row, at most one a minute per door, account, function and code
+
+
+def person_slots(app: int) -> tuple[int, int, bool]:
+    """D2: one person's (MCP, web) slots for an app of `app` slots, and whether together they stay under it. Cut from
+    MCP_SLOTS and WEB_SLOTS when the pool is set smaller, never below 1 a door: the web's to at most the app's less 2,
+    then MCP's to at most the app's less 1 less the web's. With fewer than 3 app slots they cannot stay under it
+    (False), and create_app logs that."""
+    web = max(1, min(WEB_SLOTS, app - 2))
+    mcp = max(1, min(MCP_SLOTS, app - 1 - web))
+    return mcp, web, mcp + web < app
+
+
+def app_slots(pool: int, overflow: int, exports: int) -> int:
+    """The app's call slots (D2): pool plus overflow, less the exports at once, less RESERVED_SLOTS; at least 1."""
+    return max(1, pool + overflow - exports - RESERVED_SLOTS)
+
+
+def admission_clock() -> float:
+    """The Admission's clock, in seconds. Tests replace it."""
+    return time.monotonic()
+
+
+class Admission:
+    """One app's in-memory counts (D1), built once in create_app and handed to web.routes, build_server, the lifespan
+    and the clean-up: the call slots (D2) and the sliding windows (D3, D4, D13). Per process: a second process has its
+    own, and all of it starts empty at a restart."""
+
+    def __init__(self, ceiling: int, wait: float) -> None:
+        self.ceiling, self.wait = ceiling, wait  # the whole app's slots, seconds a call waits for one
+        mcp, web, _ = person_slots(ceiling)  # D2: cut to stay under the app's slots when the pool is small
+        self.per = {"mcp": mcp, "web": web}  # one person's slots on each door
+        self._lock = threading.Lock()
+        self._held: dict = {}
+        self._all = 0
+        self.refusals = {"mcp": 0, "web": 0}  # slot refusals, counted here: a refusal writes no row (D2)
+        self._refusal_logged: dict = {}
+        self._times: dict = {}
+        self._spans: dict = {}
+
+    def count(self, kind: str, key, limit: int, seconds: float):
+        """Count one more in the (kind, key) window of `seconds` and return None; or, with `limit` already in it,
+        count nothing and return (the count with this one, minutes until the oldest leaves, at least 1)."""
+        now = admission_clock()
+        with self._lock:
+            q = self._times.setdefault((kind, key), deque())
+            self._spans[(kind, key)] = seconds
+            while q and q[0] <= now - seconds:
+                q.popleft()
+            if len(q) >= limit:
+                return len(q) + 1, max(1, math.ceil((q[0] + seconds - now) / 60))
+            q.append(now)
+            if len(self._times) > WINDOWS_SWEEP_AT:  # the windows whose newest time has left them go
+                self._times = {k: v for k, v in self._times.items() if v and v[-1] > now - self._spans[k]}
+                self._spans = {k: self._spans[k] for k in self._times}
+            return None
+
+    def sparse(self, door: str, account_id: int, function: str, code: str) -> bool:
+        """D3: True when a refused call may write its sparse row now: one a minute per door, account, function and
+        error code."""
+        return self.count("sparse", (door, account_id, function, code), 1, SPARSE_ROW_SECONDS) is None
+
+    def _try(self, key) -> bool:
+        """key: (door, who), door "mcp" (who: the token's subject) or "web" (who: the account id)."""
+        with self._lock:
+            if self._held.get(key, 0) >= self.per[key[0]] or self._all >= self.ceiling:
+                return False
+            self._held[key] = self._held.get(key, 0) + 1
+            self._all += 1
+            return True
+
+    def refused_slot(self, door: str) -> None:
+        """A slot refusal (D2): counted here, and one warning line a minute for each door. No row, no address."""
+        now = admission_clock()
+        with self._lock:
+            self.refusals[door] = self.refusals.get(door, 0) + 1
+            logged = self._refusal_logged.get(door)
+            if logged is not None and now - logged < SLOT_REFUSAL_LOG_SECONDS:
+                return
+            self._refusal_logged[door] = now
+            count = self.refusals[door]
+        log.warning("Call slots full: %s refused on %s since start", count, door)
+
+    async def slot(self, key) -> bool:
+        """Take one of this person's slots on its door (key: (door, who)), waiting up to self.wait for one; False
+        when none came free. free() gives it back."""
+        import anyio
+
+        until = admission_clock() + self.wait
+        while not self._try(key):
+            if admission_clock() >= until:
+                return False
+            await anyio.sleep(SLOT_POLL)
+        return True
+
+    def free(self, key) -> None:
+        with self._lock:
+            self._held[key] = self._held.get(key, 1) - 1
+            if self._held[key] <= 0:
+                self._held.pop(key, None)
+            self._all -= 1
 
 
 # ---------------------------------------------------------------- a write's own key
@@ -276,12 +475,22 @@ def new_claim(function: str, key: str, mark: str) -> dict:
 def _claim_key(s: Session, user_id: int, claim: dict) -> None:
     """Under the person's lock: an expired row for the key is deleted, a live one raises KeyKept, and with none
     the call's own row is written, its answer empty. It commits with the write or not at all."""
+    _look_up_key(s, user_id, claim)
+    _write_key(s, user_id, claim)
+
+
+def _look_up_key(s: Session, user_id: int, claim: dict) -> None:
+    """_claim_key's first half: an expired row for the key is deleted, a live one raises KeyKept."""
     mine = (WriteKey.user_id == user_id, WriteKey.key == claim["key"])
     s.execute(delete(WriteKey).where(*mine, WriteKey.created_at < db.utcnow() - timedelta(hours=KEY_HOURS))
               .execution_options(synchronize_session=False))
     kept = s.execute(select(*KEPT).where(*mine)).first()
     if kept is not None:
         raise KeyKept(*kept)
+
+
+def _write_key(s: Session, user_id: int, claim: dict) -> None:
+    """_claim_key's second half: the call's own row, its answer empty."""
     row = WriteKey(user_id=user_id, key=claim["key"], function=claim["function"], fingerprint=claim["fingerprint"])
     s.add(row)
     s.flush()
@@ -351,8 +560,9 @@ def keyed(user_id: int, claim: dict, work) -> tuple[dict | None, str | None]:
 def settle(user_id: int, claim: dict, result: dict, text: str | None) -> None:
     """After the work, when this call claimed its key's row. A typed error or a preview frees the key: the row is
     deleted. A good result keeps its answer: text, the reply as it is sent, when that is at most ANSWER_MAX
-    bytes. Larger, or None because the reply failed, the answer stays empty and the next send is already_done.
-    Its own short transaction. A failure is logged by type and swallowed."""
+    bytes. Larger, or None because the reply failed, the answer stays empty and the row's time moves back by
+    ANSWER_LOST (D10), so the next send is already_done at once, never waiting ANSWER_WAIT for an answer that will
+    not come. Its own short transaction. A failure is logged by type and swallowed."""
     if claim["row"] is None:
         return
     mine = (WriteKey.id == claim["row"], WriteKey.user_id == user_id)
@@ -360,10 +570,15 @@ def settle(user_id: int, claim: dict, result: dict, text: str | None) -> None:
         change = delete(WriteKey).where(*mine)
     elif text is not None and len(text.encode("utf-8")) <= ANSWER_MAX:
         change = update(WriteKey).where(*mine).values(answer=text)
-    else:
-        return
+    else:  # D10: no answer can be kept: the row's time moves back by ANSWER_LOST (60 seconds of the key's day)
+        change = None
     try:
         with db.session_scope() as s:
+            if change is None:  # the time worked out here, not in SQL: the same on SQLite and Postgres
+                created = s.scalar(select(WriteKey.created_at).where(*mine))
+                if created is None:
+                    return
+                change = update(WriteKey).where(*mine).values(created_at=created - timedelta(seconds=ANSWER_LOST))
             s.execute(change.execution_options(synchronize_session=False))
     except Exception as exc:  # noqa: BLE001 - a key that could not be settled never costs the person their answer
         log.warning("A write's key could not be settled: %s", type(exc).__name__)
@@ -378,6 +593,11 @@ def check_write_limit(s: Session, user_id: int) -> dict | None:
     count, wait = _counted(s, user_id, WRITE_FUNCTIONS)
     if count <= WRITE_LIMIT:
         return None
+    return too_many_writes(count, wait)
+
+
+def too_many_writes(count: int, wait: int) -> dict:
+    """check_write_limit's refusal, shared with the window in memory (D3)."""
     return error("too_many_writes",
                  f"{count} write calls in the last {WRITE_WINDOW_MINUTES} minutes, this one included; "
                  f"the most is {WRITE_LIMIT}. "
@@ -388,11 +608,14 @@ def check_write_limit(s: Session, user_id: int) -> dict | None:
 def _counted(s: Session, user_id: int, functions) -> tuple[int, int]:
     """(rows, minutes to wait): this person's call-log rows of these functions started in the last
     WRITE_WINDOW_MINUTES, and the minutes until the oldest of them leaves the window, at least 1.
-    The write limit and the read throttle count the same way, here."""
+    The write limit and the read throttle count the same way, here. D4: a suspended account's refused rows are left
+    out, so a lift never finds the account over its limits."""
     now = db.utcnow()
     since = now - timedelta(minutes=WRITE_WINDOW_MINUTES)
+    not_suspended = or_(CallLog.error_code.is_(None), CallLog.error_code != SUSPENDED_CODE)
     count, oldest = s.execute(select(func.count(CallLog.id), func.min(CallLog.started_at)).where(
-        CallLog.user_id == user_id, CallLog.function.in_(functions), CallLog.started_at >= since)).one()
+        CallLog.user_id == user_id, CallLog.function.in_(functions), CallLog.started_at >= since,
+        not_suspended)).one()
     if not count:
         return 0, 0
     leaves = oldest + timedelta(minutes=WRITE_WINDOW_MINUTES) - now
@@ -406,6 +629,11 @@ def check_read_limit(s: Session, user_id: int, function: str, limit: int = READ_
     count, wait = _counted(s, user_id, (function,))
     if count <= limit:
         return None
+    return too_many_lookups(function, count, wait, limit)
+
+
+def too_many_lookups(function: str, count: int, wait: int, limit: int = READ_LIMIT) -> dict:
+    """check_read_limit's refusal, shared with the window in memory (D3)."""
     return error("too_many_reads",
                  f"{count} {function} calls in the last {WRITE_WINDOW_MINUTES} minutes, this one included; "
                  f"the most is {limit}.",
@@ -421,6 +649,11 @@ def check_reads(user_id: int, functions, limit: int = READS_LIMIT) -> dict | Non
         count, wait = _counted(s, user_id, tuple(functions))
     if count <= limit:
         return None
+    return too_many_reads(count, wait, limit)
+
+
+def too_many_reads(count: int, wait: int, limit: int = READS_LIMIT) -> dict:
+    """check_reads' refusal, shared with the window in memory (D3, D13)."""
     return error("too_many_reads",
                  f"{count} read calls in the last {WRITE_WINDOW_MINUTES} minutes, this one included; "
                  f"the most is {limit}.",

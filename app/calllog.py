@@ -40,6 +40,7 @@ exception's message: a database error's message can carry the statement's values
 person's data.
 """
 
+import contextvars
 import logging
 import threading
 import traceback
@@ -154,16 +155,17 @@ def start(function: str, started_at: datetime, user_id: int | None, caller: str 
         return None
 
 
-def refused_row(function: str, started_at: datetime, code: str) -> int | None:
+def refused_row(function: str, started_at: datetime, code: str, user_id: int | None = None) -> int | None:
     """Store a refused call's row, finished at once (consent-and-policy.md, decision 19): the function, the time and
-    the refusal (its code, the step it names and the outcome refused) only. No account, no request id, no caller, no
-    tried, no notes, no frame; ms and result_bytes 0. Then a due sweep starts, as after any finished call. Returns its
-    id, or None when the database cannot take it."""
+    the refusal (its code, the step it names and the outcome refused) only. No request id, no caller, no tried, no
+    notes, no frame; ms and result_bytes 0. No account for a caller the gate refused; user_id for the sparse row of an
+    account over a limit in memory or suspended (security part 2, D3 and D4). Then a due sweep starts, as after any
+    finished call. Returns its id, or None when the database cannot take it."""
     code = code[:ERROR_CODE_MAX]
     try:
         with db.session_scope() as session:
             row = CallLog(function=function, started_at=started_at, ms=0, ok=False, error_code=code, result_bytes=0,
-                          user_id=None, request_id=None, caller=None, tried=None, outcome="refused", step=step(code),
+                          user_id=user_id, request_id=None, caller=None, tried=None, outcome="refused", step=step(code),
                           frame=None, notes=None)
             session.add(row)
             session.flush()
@@ -208,14 +210,15 @@ def _due_now(now: datetime) -> tuple[bool, bool]:
 
 def start_sweep() -> None:
     """Start the sweep on a thread of its own, when a group is due and no sweep started here still runs. The call
-    that finished never waits on it. tests/conftest.py puts sweep in its place."""
+    that finished never waits on it. tests/conftest.py puts sweep in its place. The thread runs in a copy of the
+    starting call's context, so the app's Admission (common.ADMISSION) goes with the clean-up (security part 2, D1)."""
     global _running
     with _sweeping:
         if _running or not any(_due_now(db.utcnow())):
             return
         _running = True
     try:
-        threading.Thread(target=_sweep_beside, daemon=True).start()
+        threading.Thread(target=contextvars.copy_context().run, args=(_sweep_beside,), daemon=True).start()
     except BaseException:
         with _sweeping:
             _running = False
