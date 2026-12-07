@@ -639,6 +639,9 @@ that set the database address and drive the app's own functions:
 - A copied session may keep its access until it ends or is ended by a sign-out on every device.
 - An erase pressed again after a failed one is counted with the no-op posts of D12.
 - Spotter asks the provider for a fresh sign-in; whether Google asks for the password again is Google's choice.
+  Tried by the owner on live, 2026-12-07, signed in to Google: Google asked only to pick the account, no
+  password. So the fresh sign-in stops a copied cookie used on another machine, not a person at a computer
+  still signed in to Google.
 - The close command runs in its own process: the delete hold of D27 and the remembered deletes of D16 do not
   see it.
 - Many people behind one shared address share one address count.
