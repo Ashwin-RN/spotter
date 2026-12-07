@@ -71,17 +71,24 @@ delete_account(user_id)
     goes, and the schema's ON DELETE CASCADE takes every row they own with it, the record of their choices included.
     Its own call-log row is one of those kept, so calllog.finish still records how it ended.
     Exempt from the write limit, as set_claude_can is: the sign-in is already gone at the provider, so a refusal here
-    would leave the person half gone. The person can always leave.
+    would leave the person half gone. The person can always leave. Security part 2, D16: with the app's Admission in
+    the context, the delete is remembered there by the account's subject before the transaction commits, and forgotten
+    again when the commit fails, so a sign-in held before it cannot make the account again.
 
 finish_deletes(user_id=None)
     The retry of every marked account, or of the one given: the provider's delete again (no such user counts as
     done), then delete_account. Run at app start (main.create_app's lifespan), in the clean-up's daily group
     (calllog.sweep), at the person's next sign-in and by the close command. Never on an event loop: it calls the one
     provider seam, web_auth.delete_identity, through asyncio.run, so in a thread where a loop runs it does nothing and
-    leaves the retry to the next try. An account whose delete runs now in this process (deleting(user_id), held by
-    the page from before its mark to its answer) is left to it: when the daily group falls due on that delete's own
-    failed call, the account waits for the next start, daily group or sign-in. A failure is logged by type and frames
-    only, never an error's text, and the mark stays. Returns {finished: [account ids], left: [account ids]}.
+    leaves the retry to the next try. Each account is finished under the delete hold (deleting(user_id)), claimed
+    around it (security part 2, D27): an account whose hold another block has (the page, from before its mark to its
+    answer, a sign-in, another retry) is left to it: when the daily group falls due on that delete's own failed call,
+    the account waits for the next start, daily group or sign-in. A failure is logged by type and frames only, never an
+    error's text, and the mark stays. Returns {finished: [account ids], left: [account ids]}.
+
+deleting(user_id), deleting_now(user_id), finish_at_sign_in(user_id)
+    The delete hold (D27): one claim per account in this process, test-and-set, so only the block that took it
+    releases it. A sign-in makes one claim (finish_at_sign_in) and reads the account again under it.
 
 purge(user_id)
     Erases the person's health log and keeps the account (contract consent-and-policy.md): every row of the
@@ -407,7 +414,20 @@ def delete_account(user_id: int) -> dict:
     """Delete this person's account here and every row they own, and clear the reason on the owner's record of
     it. The provider's sign-in is deleted first, by the caller. Returns {deleted: true, rows: {table: rows
     deleted}} (user, every owned table, and lift_set through its sessions) or {error, message, fix}. A write:
-    lock_user first; never the write limit (see the module notes)."""
+    lock_user first; never the write limit (see the module notes). D16: remembered in the app's Admission before the
+    commit, forgotten when the commit fails."""
+    admission, remembered = common.ADMISSION.get(), []
+    try:
+        return _delete_account(user_id, admission, remembered)
+    except BaseException:
+        if remembered:  # D16: the commit failed, so nothing was deleted: the delete is not remembered
+            admission.forget_delete(*remembered)
+        raise
+
+
+def _delete_account(user_id: int, admission, remembered: list) -> dict:
+    """delete_account's transaction. remembered: filled with (subject, what was remembered before) once the delete is
+    remembered, before the commit."""
     with db.session_scope() as s:
         user = lock_user(s, user_id)
         if user is None:
@@ -424,8 +444,11 @@ def delete_account(user_id: int) -> dict:
         # The owner's record keeps the account number, the action and the date; the reason goes (decision 18).
         s.execute(update(OwnerAction).where(OwnerAction.account_id == user.id).values(reason=None)
                   .execution_options(synchronize_session=False))
+        subject = user.subject
         s.expunge(user)
         s.execute(delete(User).where(User.id == user_id).execution_options(synchronize_session=False))
+        if admission is not None:  # D16: before the commit, so a sign-in held before it cannot make it again
+            remembered.extend((subject, admission.remember_delete(subject, common.DELETES_REMEMBERED)))
         return {"deleted": True, "rows": rows}
 
 
@@ -458,28 +481,60 @@ def finish_one(user_id: int, subject: str) -> dict:
         return {**error("not_finished", "The rows were not deleted.", "Try again later."), "step": "rows"}
 
 
-# The accounts whose delete runs now in this process: the page's own steps, from before the mark to its answer. A
-# retry leaves each to it, so one delete never runs under another.
+# The accounts whose delete runs now in this process, or that a sign-in has claimed for a moment: the page's own
+# steps, from before the mark to its answer, each account the retry finishes, and a sign-in's one claim (D27). Each
+# other block leaves the account to the one holding it, so one delete never runs under another.
 _running: set[int] = set()
 _running_lock = threading.Lock()
 
 
 @contextmanager
-def deleting(user_id: int) -> Iterator[None]:
-    """Hold this account as being deleted here for the block: finish_deletes leaves it alone meanwhile. Released
-    however the block ends."""
+def deleting(user_id: int) -> Iterator[bool]:
+    """Hold this account as being deleted here for the block: yields True when this block took the hold, False when
+    another block holds it already. That block keeps it, and this one must run no step of a delete (D27). Only the
+    block that took the hold releases it, however the block ends."""
     with _running_lock:
-        _running.add(user_id)
+        first = user_id not in _running
+        if first:
+            _running.add(user_id)
     try:
-        yield
+        yield first
     finally:
-        with _running_lock:
-            _running.discard(user_id)
+        if first:
+            with _running_lock:
+                _running.discard(user_id)
+
+
+def deleting_now(user_id: int) -> bool:
+    """True while a block in this process holds this account's delete (deleting)."""
+    with _running_lock:
+        return user_id in _running
+
+
+# finish_at_sign_in's own answers, beside finish_one's: another block holds the account's delete; the account was not
+# marked when read under the claim (the claim is let go: the sign-in goes on); the row is gone.
+HELD, NOT_MARKED, GONE = {"held": True}, {"marked": False}, {"gone": True}
+
+
+def finish_at_sign_in(user_id: int) -> dict:
+    """D27: a sign-in's one claim on the account's delete, never a look and then a claim. Held by another block (a
+    press, the retry): HELD. Claimed here, the row is read again under the claim: gone, GONE; not marked, NOT_MARKED,
+    with the claim let go before the sign-in goes on; marked, finish_one under this claim, and its answer."""
+    with deleting(user_id) as first:
+        if not first:
+            return HELD
+        with db.new_session() as s:
+            row = s.execute(select(User.subject, User.delete_started_at).where(User.id == user_id)).first()
+        if row is None:
+            return GONE
+        if row.delete_started_at is None:
+            return NOT_MARKED
+        return finish_one(user_id, row.subject)
 
 
 def finish_deletes(user_id: int | None = None, stop: threading.Event | None = None) -> dict:
     """Finish every marked account, or only this one. Returns {finished: [ids], left: [ids]}: an account already gone
-    counts as finished; one whose delete runs now in this process (deleting) is left to it. With an event loop
+    counts as finished; one whose hold another block has in this process (deleting) is left to it. With an event loop
     running in this thread nothing runs: the account asked for, if any, comes back left. stop, once set, leaves every
     account not yet begun (the app's shutdown). See the module notes."""
     if _loop_running() or (stop is not None and stop.is_set()):  # the next try takes it
@@ -491,12 +546,14 @@ def finish_deletes(user_id: int | None = None, stop: threading.Event | None = No
         marked = list(s.execute(query).all())
     finished, left = [], []
     for marked_id, subject in marked:
-        with _running_lock:
-            held = marked_id in _running
-        if held or (stop is not None and stop.is_set()):
+        if stop is not None and stop.is_set():
             left.append(marked_id)
             continue
-        result = finish_one(marked_id, subject)
+        with deleting(marked_id) as first:  # D27: the page's hold, claimed around each account
+            if not first:  # its delete runs now in this process, or a sign-in holds it: left to that block
+                left.append(marked_id)
+                continue
+            result = finish_one(marked_id, subject)
         (left if result.get("error") == "not_finished" else finished).append(marked_id)
     return {"finished": finished, "left": left}
 

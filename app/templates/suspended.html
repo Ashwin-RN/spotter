@@ -1,9 +1,13 @@
 {% extends "base.html" %}
 {% block title %}Account suspended · Spotter{% endblock %}
 {% block main %}
+{% import "_parts.html" as parts %}
 {# A suspended account (contract owner-accounts.md, decisions 15, 16 and 18): one card, at most 480 px wide and centred
-   on a laptop (main.notice-page). What the person can still do: Export my data (the Settings form, unchanged), Delete
-   my account (its own page) and Sign out. The owner's reason is never shown. #}
+   on a laptop (main.notice-page). What the person can still do: Export my data (the Settings form, unchanged), the two
+   take-backs (security part 2, D28: Stop sending to my assistant while box 3 is given, the link to Stop keeping my
+   health data while box 2 is given or anything it erases is there), Delete my account (its own page) and Sign out.
+   A take-back's saved line (saved_words) or the erase's failure (choices_error) above them. The owner's reason is
+   never shown. #}
 <div class="card">
   <h1 class="title">Account suspended</h1>
   <p>This account is suspended, so its pages and your assistant cannot use it.</p>
@@ -13,6 +17,10 @@
     <button class="secondary">Export my data</button>
   </form>
   <p class="small">A zip of CSV files: everything you have logged, deleted entries included.</p>
+  {% if saved_words %}{{ parts.saved_line(saved_words) }}{% endif %}
+  {% if choices_error %}<div class="error"><p class="error" id="choices-error">{{ choices_error }}</p></div>{% endif %}
+  {% if stop_assistant %}{{ parts.stop_assistant_form(csrf_token) }}{% endif %}
+  {% if health_held %}<p><a class="action" href="/settings/stop-health">Stop keeping my health data</a></p>{% endif %}
   <p><a class="action is-danger" href="/settings/delete">Delete my account</a></p>
   <form class="sign-out" method="post" action="/sign-out">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

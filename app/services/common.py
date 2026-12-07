@@ -332,6 +332,9 @@ WEB_SLOTS = 1  # a person's writes run one at a time under the account's lock: a
 RESERVED_SLOTS = 2  # connections no call or post can take, shared by the routes that take no slot and the clean-up
 SLOT_REFUSAL_LOG_SECONDS = 60  # one warning line a minute while slots are refused
 SPARSE_ROW_SECONDS = 60  # D3: a refused call's row, at most one a minute per door, account, function and code
+# D16: seconds a delete this process made is remembered, so a sign-in held before it cannot make the account again. The
+# same as web.HELD_SECONDS, the most a hold is used: a test holds that it is never shorter.
+DELETES_REMEMBERED = 60 * 60
 
 
 def person_slots(app: int) -> tuple[int, int, bool]:
@@ -357,9 +360,9 @@ def admission_clock() -> float:
 class Admission:
     """One app's in-memory counts (D1), built once in create_app and handed to web.routes, build_server, the lifespan
     and the clean-up: the call slots (D2), the sliding windows (D3, D4, D13, and the erase's own count of D12), the USDA
-    budgets (D9, windows kept by app.services.usda), the times an erase carries (D5), and the web's sign-in gates with
-    its sign-up book (gates: web.SignInGates, D18 to D20; None where no web sign-in is served). Per process: a second
-    process has its own, and all of it starts empty at a restart."""
+    budgets (D9, windows kept by app.services.usda), the times an erase carries (D5), the deletes this process made
+    (D16), and the web's sign-in gates with its sign-up book (gates: web.SignInGates, D18 to D20; None where no web
+    sign-in is served). Per process: a second process has its own, and all of it starts empty at a restart."""
 
     def __init__(self, ceiling: int, wait: float, gates=None) -> None:
         self.ceiling, self.wait = ceiling, wait  # the whole app's slots, seconds a call waits for one
@@ -374,6 +377,7 @@ class Admission:
         self._times: dict = {}
         self._spans: dict = {}
         self._carried: dict = {}  # D5: (kind, account) -> the times of rows an erase removed, still counted
+        self._deleted: dict = {}  # D16: a deleted account's subject -> when this process deleted it (time.time)
 
     def count(self, kind: str, key, limit: int, seconds: float):
         """Count one more in the (kind, key) window of `seconds` and return None; or, with `limit` already in it,
@@ -427,6 +431,33 @@ class Admission:
             else:
                 self._carried.pop((kind, key), None)
             return list(kept)
+
+    def remember_delete(self, subject: str, forget_after: float) -> float | None:
+        """D16: this process is deleting the account of this subject now, remembered (wall-clock seconds, as a
+        sign-in's time is) before the delete commits. Deletes older than forget_after seconds are dropped first.
+        Returns what was remembered for the subject before, for forget_delete."""
+        now = time.time()
+        with self._lock:
+            self._deleted = {k: v for k, v in self._deleted.items() if now - v < forget_after}
+            before = self._deleted.get(subject)
+            self._deleted[subject] = now
+            return before
+
+    def forget_delete(self, subject: str, before: float | None) -> None:
+        """D16: a delete whose commit failed is not remembered: the subject goes back to what remember_delete found."""
+        with self._lock:
+            if before is None:
+                self._deleted.pop(subject, None)
+            else:
+                self._deleted[subject] = before
+
+    def deleted_at(self, subject: str, forget_after: float) -> float | None:
+        """D16: when this process last deleted an account of this subject, within forget_after seconds; else None.
+        Older deletes are dropped."""
+        now = time.time()
+        with self._lock:
+            self._deleted = {k: v for k, v in self._deleted.items() if now - v < forget_after}
+            return self._deleted.get(subject)
 
     def sparse(self, door: str, account_id: int, function: str, code: str) -> bool:
         """D3: True when a refused call may write its sparse row now: one a minute per door, account, function and

@@ -152,11 +152,7 @@
       {%- if not at %}<span><a class="plain-link" href="{{ consent_href }}">Give it</a></span>{% endif %}
       {#- The erase while box 2 is given, and after its take-back while anything it erases is still there. #}
       {%- if box == "health" and health_held %}<span><a class="action" href="{{ stop_health_href }}">Stop keeping my health data</a></span>
-      {%- elif box == "assistant" and at %}<form method="post" action="/settings/stop-assistant#{{ cards.stop_assistant }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <button class="secondary">Stop sending to my assistant</button>
-        <input type="hidden" name="key" value="{{ form_key() }}">
-      </form>{% endif %}</li>
+      {%- elif box == "assistant" and at %}{{ parts.stop_assistant_form(csrf_token, cards.stop_assistant) }}{% endif %}</li>
     {% endfor %}
   </ul>
 </section>

@@ -4,6 +4,15 @@
 {# The saved line after a write: its words, after a green dot. #}
 {% macro saved_line(words) %}<p class="ok">{{ words }}</p>{% endmacro %}
 
+{# Stop sending to my assistant: one form, keyed, on Settings' choices card (card: its anchor) and on the suspended
+   page (security part 2, D28: no anchor there, so a bare #). The action is one plain address with the card at its
+   end, as tests/test_inputs.py reads every template's form actions. #}
+{% macro stop_assistant_form(csrf_token, card="") %}<form method="post" action="/settings/stop-assistant#{{ card }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="secondary">Stop sending to my assistant</button>
+        <input type="hidden" name="key" value="{{ form_key() }}">
+      </form>{% endmacro %}
+
 {# The Undo strip after a delete: its words, then the one-button form that brings the entry back. After an edit,
    the same strip, with each of fields as a hidden field of the form. #}
 {% macro undo_strip(words, action, csrf_token, fields=()) %}<div class="ok undo">

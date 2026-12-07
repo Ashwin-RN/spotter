@@ -1,0 +1,627 @@
+"""Security part 2, the account pages (docs/contracts/security-part-2.md, package D: D27 to D30, and the third rule
+of D16).
+
+Delete pressed twice, the delete gate and a sign-in while the delete runs, and the retry under the same hold (D27);
+a delete remembered before its commit, so a hold from before it is refused and a sign-in after it is stamped later
+(D16); both take-backs for a suspended person, and the erase's failures on the suspended page (D28 with D7); the old
+suspend form (D29); the accounts page's limit (D30).
+
+No outside request: the provider's delete, the code exchange (a test's seam replaces it again) and USDA are replaced
+here. A test that holds on the base of this item says so in its docstring ("Guard").
+"""
+
+import re
+import time
+from datetime import timedelta
+
+import pytest
+from sqlalchemy import event, func, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app import calllog, db, services, users, web, web_auth
+from app.models import Bodyweight, OwnerAction, User
+from app.services import account, common, consent, owner, usda
+
+from .test_account_status import OWNER, REASON, is_suspended_page, status_of, suspend, suspended_web  # noqa: F401
+from .test_owner_accounts import NOW, fixed, owner_client  # noqa: F401
+from .test_web import CONTACT, client, only_user, post, seam, session_of, sign_in, web_client  # noqa: F401
+
+
+@pytest.fixture(autouse=True)
+def no_outside(monkeypatch):
+    """No request leaves the test: the provider's delete, the code exchange and USDA."""
+    async def deleted(subject):
+        return None
+
+    async def no_exchange(code, verifier=None):
+        raise AssertionError("an exchange reached the provider")
+
+    def no_usda(*args, **kwargs):
+        raise AssertionError("a request reached USDA")
+
+    monkeypatch.setattr(web_auth, "delete_identity", deleted)
+    monkeypatch.setattr(web_auth, "exchange", no_exchange)
+    monkeypatch.setattr(usda, "urlopen", no_usda)
+
+
+@pytest.fixture(autouse=True)
+def no_daily_group(monkeypatch):
+    """No finished call finishes a marked account unless the test says so (as tests/test_account_delete.py)."""
+    monkeypatch.setattr(calllog, "_swept", db.utcnow())
+    monkeypatch.setattr(calllog, "_retry", None)
+
+
+def weigh_ins(uid: int) -> int:
+    with db.session_scope() as s:
+        return s.scalar(select(func.count()).select_from(Bodyweight).where(Bodyweight.user_id == uid))
+
+
+def mark(uid: int) -> None:
+    with db.session_scope() as s:
+        s.execute(update(User).where(User.id == uid).values(delete_started_at=db.utcnow()))
+
+
+@pytest.fixture
+def policy_client(web_client):
+    """A client of an app whose policy settings are set, so a /consent post goes through policy_gated."""
+    return web_client(operator_name="Asha Example", operator_city="Testpur", operator_state="Teststate",
+                      contact_email=CONTACT)
+
+
+def user_count() -> int:
+    with db.session_scope() as s:
+        return s.scalar(select(func.count()).select_from(User))
+
+
+# ---------------------------------------------------------------- D27: Delete pressed twice
+
+def test_the_hold_is_test_and_set_and_only_the_block_that_took_it_lets_it_go():
+    with account.deleting(7) as first:
+        with account.deleting(7) as second:
+            assert (first, second) == (True, False)
+        assert account.deleting_now(7)  # the second block did not release the first one's hold
+    assert not account.deleting_now(7)
+
+
+def _press_while_held(client, uid):
+    with account.deleting(uid):  # the first press, still running
+        r = post(client, "/settings/delete", key="b" * 32)
+        still = account.deleting_now(uid)
+    return r, still
+
+
+def test_a_second_press_before_the_mark_is_told_being_deleted_and_keeps_the_first_hold(client):
+    sign_in(client)
+    uid = only_user().id
+    r, still = _press_while_held(client, uid)
+    assert r.status_code == 409 and "Being deleted" in r.text and "Your account is being deleted now." in r.text
+    assert "Nothing more to do here. Once it is done, everything you logged is gone." in r.text
+    assert "Not finished" not in r.text and still
+    assert 'action="/sign-out"' in r.text  # a session to end
+    assert only_user().delete_started_at is None  # nothing ran
+
+
+def test_a_second_press_after_the_mark_is_told_being_deleted_not_not_finished(client):
+    sign_in(client)
+    uid = only_user().id
+    mark(uid)
+    r, still = _press_while_held(client, uid)
+    assert r.status_code == 409 and "Your account is being deleted now." in r.text
+    assert "Not finished" not in r.text and still
+
+
+def test_the_delete_gate_while_the_delete_runs_gets_being_deleted_with_sign_out(client):
+    sign_in(client)
+    uid = only_user().id
+    mark(uid)
+    with account.deleting(uid):
+        r = client.get("/today")
+    assert r.status_code == 409 and "Being deleted" in r.text and 'action="/sign-out"' in r.text
+    r = client.get("/today")  # the delete stopped: the fixed words, as before
+    assert r.status_code == 403 and "Not finished" in r.text
+
+
+def test_a_sign_in_while_the_account_s_delete_runs_gets_being_deleted_with_no_sign_out(client):
+    sign_in(client)
+    uid = only_user().id
+    client.cookies.clear()
+    with account.deleting(uid):
+        r = sign_in(client)
+    assert r.status_code == 409 and "Being deleted" in r.text and "Your account is being deleted now." in r.text
+    assert 'action="/sign-out"' not in r.text  # the sign-in ended the session already
+    assert session_of(client) == {} and only_user().id == uid and only_user().delete_started_at is None
+
+
+def test_a_clean_up_claim_after_the_sign_in_read_the_row_is_told_being_deleted(client, monkeypatch):
+    """The retry claims the hold just after the sign-in read the marked row: the sign-in's own claim finds it held and
+    says so. Before, the sign-in looked at the hold apart from its claim, and told the person "Not finished" while the
+    delete ran."""
+    sign_in(client)
+    uid = only_user().id
+    mark(uid)
+    client.cookies.clear()
+    real = users.find_user
+
+    def found_then_claimed(subject):
+        row = real(subject)
+        with account._running_lock:
+            account._running.add(uid)  # the retry claims right after the read
+        return row
+
+    monkeypatch.setattr(users, "find_user", found_then_claimed)
+    try:
+        r = sign_in(client)
+    finally:
+        with account._running_lock:
+            account._running.discard(uid)
+    assert r.status_code == 409 and "Being deleted" in r.text and "Not finished" not in r.text
+    assert only_user().id == uid  # left to the block that holds it
+
+
+def test_a_marked_account_s_sign_in_finishes_the_delete_under_its_own_claim(client, monkeypatch):
+    sign_in(client)
+    uid = only_user().id
+    mark(uid)
+    client.cookies.clear()
+    seen, real = [], account.finish_one
+
+    def finish(user_id, subject):
+        seen.append(account.deleting_now(user_id))
+        return real(user_id, subject)
+
+    monkeypatch.setattr(account, "finish_one", finish)
+    r = sign_in(client)
+    assert r.status_code == 200 and "Your account is deleted" in r.text
+    assert seen == [True] and not account.deleting_now(uid)
+    assert user_count() == 0
+
+
+def test_a_sign_in_s_claim_on_an_account_gone_since_its_read_says_gone_and_lets_the_claim_go():
+    assert account.finish_at_sign_in(987654) is account.GONE and not account.deleting_now(987654)
+
+
+def test_an_unmarked_account_s_sign_in_lets_its_claim_go_before_it_goes_on(client, monkeypatch):
+    """Guard: the sign-in's claim on an account that is not marked is let go before the sign-in goes on."""
+    sign_in(client)
+    uid = only_user().id
+    client.cookies.clear()
+    held, real = [], users.refresh_user
+
+    def refresh(user, *args, **kwargs):
+        held.append(uid in account._running)
+        return real(user, *args, **kwargs)
+
+    monkeypatch.setattr(users, "refresh_user", refresh)
+    r = sign_in(client)
+    assert r.status_code == 303 and held == [False] and session_of(client)[web.USER] == uid
+
+
+def test_finish_deletes_claims_the_hold_around_each_account(make_user, monkeypatch):
+    user = make_user()
+    mark(user.id)
+    seen, real = [], account.finish_one
+
+    def held(user_id, subject):
+        seen.append(account.deleting_now(user_id))
+        return real(user_id, subject)
+
+    monkeypatch.setattr(account, "finish_one", held)
+    assert account.finish_deletes() == {"finished": [user.id], "left": []}
+    assert seen == [True] and not account.deleting_now(user.id)
+
+
+# ---------------------------------------------------------------- D16: a delete remembered
+
+@pytest.fixture
+def admitted_now():
+    """The app's Admission in the context, as a route or the retry has it."""
+    admission = common.Admission(10, 1.0)
+    held = common.ADMISSION.set(admission)
+    yield admission
+    common.ADMISSION.reset(held)
+
+
+def test_deletes_are_remembered_as_long_as_a_hold_is_used():
+    assert common.DELETES_REMEMBERED == 3600 and common.DELETES_REMEMBERED >= web.HELD_SECONDS
+
+
+def test_a_delete_is_remembered_before_its_transaction_commits(make_user, admitted_now, monkeypatch):
+    user = make_user()
+    order, real = [], admitted_now.remember_delete
+
+    def remember(subject, forget_after):
+        order.append("remembered")
+        return real(subject, forget_after)
+
+    def committed(session):
+        order.append("committed")
+
+    monkeypatch.setattr(admitted_now, "remember_delete", remember)
+    event.listen(Session, "after_commit", committed)
+    try:
+        assert account.delete_account(user.id)["deleted"] is True
+    finally:
+        event.remove(Session, "after_commit", committed)
+    assert "remembered" in order and order.index("remembered") < order.index("committed")
+    assert admitted_now.deleted_at(user.subject, web.HELD_SECONDS) is not None
+
+
+def test_a_delete_whose_commit_fails_is_not_remembered(make_user, admitted_now):
+    user = make_user()
+
+    def fail(session):
+        raise RuntimeError("the commit failed")
+
+    event.listen(Session, "before_commit", fail)
+    try:
+        with pytest.raises(RuntimeError):
+            account.delete_account(user.id)
+    finally:
+        event.remove(Session, "before_commit", fail)
+    assert admitted_now.deleted_at(user.subject, 3600) is None
+    with db.session_scope() as s:
+        assert s.get(User, user.id) is not None
+
+
+def test_a_forgotten_delete_puts_back_an_earlier_one_of_the_subject(monkeypatch):
+    admission = common.Admission(6, 1.0)
+    now = [1000.0]
+    monkeypatch.setattr(time, "time", lambda: now[0])
+    admission.remember_delete("a", 3600)
+    now[0] += 10
+    before = admission.remember_delete("a", 3600)  # a second delete of the subject, whose commit then fails
+    admission.forget_delete("a", before)
+    assert before == 1000.0 and admission.deleted_at("a", 3600) == 1000.0
+
+
+def test_remembered_deletes_are_dropped_once_older_than_the_hold(monkeypatch):
+    admission = common.Admission(6, 1.0)
+    now = [1000.0]
+    monkeypatch.setattr(time, "time", lambda: now[0])
+    admission.remember_delete("a", 60)
+    now[0] += 61
+    admission.remember_delete("b", 60)
+    assert admission._deleted == {"b": 1061.0} and admission.deleted_at("a", 60) is None
+    now[0] += 59
+    assert admission.deleted_at("b", 60) == 1061.0
+    now[0] += 1
+    assert admission.deleted_at("b", 60) is None and admission._deleted == {}
+
+
+def _held(client) -> dict:
+    """Signs in as a new person up to the choices page; the held cookie."""
+    r = sign_in(client, agree=False)
+    assert r.headers["location"].split("?")[0].endswith("/consent")
+    return dict(client.cookies)
+
+
+def _restore(client, cookies: dict) -> None:
+    client.cookies.clear()
+    for name, value in cookies.items():
+        client.cookies.set(name, value, domain=client.base_url.host)
+
+
+def test_a_hold_from_before_a_delete_of_its_account_is_refused(policy_client):
+    """A copied held cookie, posted after the account it made was deleted (within the join window, where nothing else
+    stops it): no account is made again."""
+    client = policy_client
+    held = _held(client)
+    csrf = session_of(client)["csrf"]
+    assert client.post("/consent", data={"terms": "yes", "health": "yes", "csrf_token": csrf}).status_code == 303
+    r = post(client, "/settings/delete")
+    assert r.status_code == 200 and "Your account is deleted" in r.text
+    _restore(client, held)
+    r = client.post("/consent", data={"terms": "yes", "csrf_token": csrf})
+    assert r.status_code == 303 and r.headers["location"].endswith("/sign-in")
+    assert user_count() == 0 and session_of(client) == {}
+
+
+def test_a_sign_in_after_a_delete_is_stamped_later_and_makes_the_account(policy_client):
+    client = policy_client
+    _held(client)
+    csrf = session_of(client)["csrf"]
+    assert client.post("/consent", data={"terms": "yes", "health": "yes", "csrf_token": csrf}).status_code == 303
+    assert post(client, "/settings/delete").status_code == 200
+    deleted = client.app.state.admission.deleted_at("user_01WEB", web.HELD_SECONDS)
+    assert deleted is not None
+    _held(client)
+    assert session_of(client)[web.SIGNED_IN_AT] > deleted
+    r = post(client, "/consent", terms="yes")
+    assert r.status_code == 303 and not r.headers["location"].endswith("/sign-in")
+    assert user_count() == 1
+
+
+def test_a_delete_landing_while_a_held_account_is_made_keeps_nothing(admitted_now, monkeypatch):
+    subject, held_at = "user_01HELD", int(time.time()) - 5
+    real = consent.agree
+
+    def agree(*args, **kwargs):
+        admitted_now.remember_delete(subject, 3600)  # a delete of this subject lands now, after the first look
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(consent, "agree", agree)
+    made = web.make_account(subject, "h@example.com", "Held", list(consent.BOXES), held_at, book=web.Signups())
+    assert made is web.SIGN_IN_AGAIN
+    assert users.find_user(subject) is None
+
+
+def test_a_hold_a_delete_refuses_is_refused_under_the_lock_before_any_work(admitted_now, monkeypatch):
+    """The first look, under the sign-up book's lock: nothing is looked up, counted or made."""
+    subject, held_at = "user_01EARLY", int(time.time()) - 5
+    admitted_now.remember_delete(subject, 3600)
+
+    def no_work(*args, **kwargs):
+        raise AssertionError("a refused hold went on to find, count or make")
+
+    monkeypatch.setattr(users, "find_user", no_work)
+    monkeypatch.setattr(users, "signups_closed", no_work)
+    monkeypatch.setattr(users, "create_user", no_work)
+    assert web.make_account(subject, None, None, ["terms"], held_at, book=web.Signups()) is web.SIGN_IN_AGAIN
+
+
+def test_a_hold_refused_by_a_delete_when_another_post_made_the_row(admitted_now, make_user, monkeypatch):
+    """The other way in: the insert meets a row another post made a moment ago (IntegrityError), and a delete of the
+    subject was remembered after the hold: nothing is given, the hold is refused."""
+    subject, held_at = "user_01RACE", int(time.time()) - 5
+    real = users.create_user
+
+    def raced(*args, **kwargs):
+        make_user(subject=subject, agreed=False)  # another post made the row
+        admitted_now.remember_delete(subject, 3600)
+        raise IntegrityError("INSERT INTO user", {}, Exception("unique"))
+
+    monkeypatch.setattr(users, "create_user", raced)
+    made = web.make_account(subject, None, None, ["terms"], held_at, book=web.Signups())
+    monkeypatch.setattr(users, "create_user", real)
+    assert made is web.SIGN_IN_AGAIN
+    assert consent.state(users.find_user(subject).id)["terms"] is None  # no yes given
+
+
+def test_the_hold_is_compared_by_the_subject_as_stored(admitted_now):
+    """A held subject with spaces round it is stored stripped; the remembered delete is the stored row's."""
+    admitted_now.remember_delete("user_01PAD", 3600)
+    made = web.make_account(" user_01PAD ", None, None, ["terms"], int(time.time()) - 5, book=web.Signups())
+    assert made is web.SIGN_IN_AGAIN and users.find_user("user_01PAD") is None
+
+
+# ---------------------------------------------------------------- D28: the take-backs while suspended
+
+def test_a_suspended_person_can_take_back_the_assistant_box(suspended_web):
+    client, user, _, _ = suspended_web
+    page = client.get("/today")
+    assert is_suspended_page(page) and 'action="/settings/stop-assistant#"' in page.text
+    assert consent.state(user.id)["assistant"] is not None
+    r = post(client, "/settings/stop-assistant", key="c" * 32)
+    assert r.status_code == 303 and consent.state(user.id)["assistant"] is None
+    landed = client.get(r.headers["location"])
+    assert is_suspended_page(landed) and "Sending to your assistant stopped." in landed.text
+    assert 'action="/settings/stop-assistant#"' not in landed.text  # nothing left to stop
+
+
+def test_a_suspended_person_can_stop_keeping_health_data_and_it_is_erased(suspended_web):
+    client, user, _, _ = suspended_web
+    assert 'href="/settings/stop-health"' in client.get("/today").text and weigh_ins(user.id) > 0
+    assert client.get("/settings/stop-health").status_code == 200  # the export offer and the erase form
+    r = post(client, "/settings/stop-health", key="d" * 32)
+    assert r.status_code == 303 and consent.state(user.id)["health"] is None and weigh_ins(user.id) == 0
+    landed = client.get(r.headers["location"])
+    assert is_suspended_page(landed) and "Your health log is erased." in landed.text
+    assert 'href="/settings/stop-health"' not in landed.text  # nothing left to erase
+    assert status_of(user.id)[0] == "suspended"  # the account stays suspended
+
+
+def test_a_suspended_person_s_erase_goes_through_with_the_slots_held(suspended_web, monkeypatch):
+    client, user, _, _ = suspended_web
+    admission = client.app.state.admission
+    key = ("web", user.id)
+    for _ in range(admission.per["web"]):
+        assert admission._try(key)
+    monkeypatch.setattr(admission, "ceiling", 0)  # every app slot held too
+    monkeypatch.setattr(admission, "wait", 0.2)
+    try:
+        r = post(client, "/settings/stop-health")
+    finally:
+        for _ in range(admission.per["web"]):
+            admission.free(key)
+    assert r.status_code == 303 and consent.state(user.id)["health"] is None and weigh_ins(user.id) == 0
+
+
+def test_the_erase_goes_through_while_a_delete_holds_the_account_before_its_mark(client):
+    """Guard: the delete hold taken in this process, the mark not yet set: the erase still runs."""
+    sign_in(client)
+    user = only_user()
+    assert "error" not in services.log_bodyweight(user.id, {"kg": 80}, "web")
+    with account.deleting(user.id):
+        r = post(client, "/settings/stop-health")
+    assert r.status_code == 303 and consent.state(user.id)["health"] is None and weigh_ins(user.id) == 0
+
+
+def test_a_suspended_person_s_skipped_erase_shows_on_the_suspended_page(suspended_web, monkeypatch):
+    """D7 with D28: box 2 given again between the take-back and the erase: nothing erased, 409, the suspended page."""
+    client, user, _, _ = suspended_web
+    real = account.purge
+
+    def given_again(user_id):
+        consent.agree(user_id, ["health"])  # another tab gives box 2 again
+        return real(user_id)
+
+    monkeypatch.setattr(web.account_checks, "purge", given_again)
+    before = weigh_ins(user.id)
+    r = post(client, "/settings/stop-health")
+    assert r.status_code == 409 and "Account suspended" in r.text and web.NOT_ERASED in r.text
+    assert "Your choices" not in r.text and weigh_ins(user.id) == before
+
+
+def test_a_suspended_person_s_failed_erase_shows_on_the_suspended_page(suspended_web, monkeypatch):
+    client, user, _, _ = suspended_web
+
+    def broken(user_id):
+        raise RuntimeError("the erase stopped")
+
+    monkeypatch.setattr(web.account_checks, "purge", broken)
+    r = post(client, "/settings/stop-health")
+    assert r.status_code == 500 and "Account suspended" in r.text and web.NOT_ERASED in r.text
+    assert "Your choices" not in r.text and 'href="/settings/stop-health"' in r.text  # pressed again from here
+
+
+def test_the_suspended_page_offers_only_the_take_backs_the_person_has(web_client, make_user):
+    """Guard: with box 3 and box 2 taken back and nothing to erase, the suspended page offers neither."""
+    client = web_client(owner_user_id=OWNER)
+    owner_row = make_user(subject=OWNER)
+    sign_in(client)
+    user = only_user_by("user_01WEB")
+    consent.take_back(user.id, "assistant")
+    consent.take_back(user.id, "health")  # nothing logged: nothing to erase either
+    suspend(owner_row, user.id)
+    page = client.get("/today")
+    assert is_suspended_page(page)
+    assert 'action="/settings/stop-assistant' not in page.text and 'href="/settings/stop-health"' not in page.text
+
+
+def only_user_by(subject: str) -> User | None:
+    with db.session_scope() as s:
+        found = s.scalar(select(User).where(User.subject == subject))
+        if found is not None:
+            s.expunge(found)
+        return found
+
+
+# ---------------------------------------------------------------- D29: the old suspend form
+
+def drawn_of(page: str, account_id: int) -> str:
+    form = re.search(r'name="account_id" value="%d">\s*<input type="hidden" name="drawn" value="([^"]*)"' % account_id,
+                     page)
+    return form.group(1)
+
+
+@pytest.fixture
+def owner_and_bea(web_client, make_user):
+    client = web_client(owner_user_id="user_01WEB")
+    sign_in(client)
+    me = only_user()
+    bea = make_user(email="bea@example.com", subject="user_01BEA")
+    return client, me, bea
+
+
+def test_an_owner_form_drawn_before_another_change_changes_nothing(owner_and_bea):
+    client, me, bea = owner_and_bea
+    drawn = drawn_of(client.get("/owner/accounts").text, bea.id)
+    assert suspend(me, bea.id)["changed"] is True  # in another tab
+    assert services.set_account_status(me, {"account_id": bea.id, "action": "lift"})["changed"] is True
+    rows = s_rows()
+    r = post(client, "/owner/accounts/status", account_id=str(bea.id), action="suspend", reason=REASON, drawn=drawn)
+    assert r.status_code == 303 and r.headers["location"].endswith("?saved=stale")
+    assert status_of(bea.id)[0] == "active" and s_rows() == rows
+    shown = client.get(r.headers["location"]).text
+    assert "Nothing changed. That account was suspended or lifted after this page was drawn. Check it below." in shown
+
+
+def test_a_double_press_of_one_suspend_form_says_already_suspended_not_out_of_date(owner_and_bea):
+    """The second post of one form meets the first's record row: the account is suspended already, the existing
+    no-op answer, never "out of date"."""
+    client, me, bea = owner_and_bea
+    drawn = drawn_of(client.get("/owner/accounts").text, bea.id)
+    first = post(client, "/owner/accounts/status", account_id=str(bea.id), action="suspend", reason=REASON, drawn=drawn)
+    second = post(client, "/owner/accounts/status", account_id=str(bea.id), action="suspend", reason=REASON,
+                  drawn=drawn)
+    assert first.headers["location"].endswith("?saved=suspended")
+    assert second.headers["location"].endswith("?saved=already_suspended")
+    assert status_of(bea.id)[0] == "suspended" and len(s_rows()) == 1
+
+
+def test_a_form_drawn_after_the_last_change_goes_through(owner_and_bea):
+    client, me, bea = owner_and_bea
+    assert suspend(me, bea.id)["changed"] is True
+    drawn = drawn_of(client.get("/owner/accounts").text, bea.id)
+    assert drawn == str(max(s_rows()))
+    r = post(client, "/owner/accounts/status", account_id=str(bea.id), action="lift", drawn=drawn)
+    assert r.headers["location"].endswith("?saved=lifted") and status_of(bea.id)[0] == "active"
+
+
+def test_a_suspend_form_with_no_drawn_field_is_taken_as_before(owner_and_bea):
+    """Guard: a form drawn before the deploy carries no drawn field."""
+    client, me, bea = owner_and_bea
+    assert suspend(me, bea.id)["changed"] is True
+    assert services.set_account_status(me, {"account_id": bea.id, "action": "lift"})["changed"] is True
+    r = post(client, "/owner/accounts/status", account_id=str(bea.id), action="suspend", reason=REASON)
+    assert r.headers["location"].endswith("?saved=suspended")
+
+
+@pytest.mark.parametrize("sent", ["abc", "", "-1", "1.5"])
+def test_a_drawn_field_it_cannot_read_is_out_of_date(make_user, sent):
+    me, bea = make_user(), make_user()
+    result = services.set_account_status(me, {"account_id": bea.id, "action": "suspend", "reason": "r",
+                                              "drawn": sent})
+    assert result == {"changed": False, "account_id": bea.id, "status": "active", "stale": True}
+
+
+def s_rows() -> list[int]:
+    with db.session_scope() as s:
+        return list(s.scalars(select(OwnerAction.id).order_by(OwnerAction.id)))
+
+
+@pytest.fixture
+def statements():
+    seen = []
+
+    def saw(conn, cursor, statement, *args):
+        seen.append(" ".join(statement.split()))
+
+    engine = db.get_engine()
+    event.listen(engine, "before_cursor_execute", saw)
+    yield seen
+    event.remove(engine, "before_cursor_execute", saw)
+
+
+def test_the_owner_form_s_drawn_mark_is_read_with_the_status(make_user, statements):
+    owner_id, person = make_user().id, make_user()
+    with db.session_scope() as s:
+        by = s.get(User, owner_id)
+    assert "error" not in owner.set_account_status(by, {"account_id": str(person.id), "action": "suspend",
+                                                        "reason": "r"})
+    newest = max(s_rows())
+    statements.clear()
+    found = owner.owner_accounts()
+    assert found["drawn"] == {person.id: newest, owner_id: 0}
+    marks = [st for st in statements if "max(owner_action.id)" in st]
+    assert len(marks) == 1 and re.search(r'"?user"?\.status', marks[0])  # one query: the status and its mark
+    assert all("drawn" not in line for line in found["accounts"])  # beside the lines, never in them
+
+
+# ---------------------------------------------------------------- D30: the accounts page's limit
+
+def test_the_page_draws_at_most_accounts_shown_and_counts_them_all(make_user, fixed, monkeypatch):
+    monkeypatch.setattr(owner, "ACCOUNTS_SHOWN", 2)
+    ids = [make_user(email=f"p{n}@example.com", created_at=NOW - timedelta(days=n),
+                     last_seen_at=NOW - timedelta(days=n)).id for n in range(3)]
+    found = owner.owner_accounts()
+    assert [a["account_id"] for a in found["accounts"]] == ids[:2]
+    assert (found["total"], found["seen"]) == (3, 3)  # counts of every account, the one not shown included
+    assert set(found["drawn"]) == set(ids[:2])
+
+
+def test_an_older_account_is_reached_by_its_number(owner_client, make_user, fixed, monkeypatch):
+    monkeypatch.setattr(owner, "ACCOUNTS_SHOWN", 1)
+    old = make_user(email="old@example.com", created_at=NOW - timedelta(days=9)).id
+    make_user(email="new@example.com", created_at=NOW - timedelta(days=1))
+    page = owner_client.get("/owner/accounts").text
+    assert "old@example.com" not in page
+    assert "The newest 1 are below. To see an older one, add ?account= and its number to this page's address." in page
+    one = owner_client.get(f"/owner/accounts?account={old}")
+    assert one.status_code == 200 and "old@example.com" in one.text and "new@example.com" not in one.text
+    assert f"Account {old} alone is below." in one.text and "The newest" not in one.text
+    assert f'name="account_id" value="{old}"' in one.text  # its form
+
+
+def test_every_account_shown_says_nothing_of_a_limit(owner_client, make_user, fixed):
+    """Guard."""
+    make_user(email="one@example.com")
+    page = owner_client.get("/owner/accounts").text
+    assert "Every account" in page and "The newest" not in page and "alone is below" not in page
+
+
+def test_an_account_number_no_account_has_shows_none(owner_client, fixed):
+    r = owner_client.get("/owner/accounts?account=987654")
+    assert r.status_code == 200 and "No account has the number 987654." in r.text
+    assert 'name="account_id"' not in r.text

@@ -260,7 +260,7 @@ def test_a_brand_new_subject_is_refused_and_after_its_yes_passes_the_gate(make_c
 # ---------------------------------------------------------------- the web
 
 GET_FILL = {"{date}": "2026-06-09", "{kind}": "bodyweight", "{entry_id}": "1", "{food_id}": "1", "{lift}": "Back Squat"}
-OPEN = {"/settings/export", "/settings/delete"}  # decision 16
+OPEN = {"/settings/export", "/settings/delete", "/settings/stop-assistant", "/settings/stop-health"}  # decision 16, and 13e
 
 
 def filled(path: str, ids: dict | None = None) -> str:

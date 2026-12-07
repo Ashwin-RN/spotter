@@ -2020,16 +2020,21 @@ async def callback(request: Request) -> Response:
         return sign_in_failed(request)  # no row can have it: nothing is held or made
 
     user = await _db(users.find_user, subject)
-    if user is not None and user.delete_started_at is not None:
-        # A delete that stopped part way: finish it now (decision 18), never sign in to it.
-        done = await _db(account_checks.finish_deletes, user.id)
-        request.session.clear()
-        if user.id in done["finished"]:
-            return message(request, "Your account is deleted",
-                           "Everything you logged here is deleted, and so is your sign-in.",
-                           "Signing in again starts a new, empty account.")
-        return not_finished_page(request, 403)
     if user is not None:
+        # D27: one claim on the account's delete, shared with the press and the retry, and the row read again under
+        # it: a delete running now in this process is told so; a delete that stopped part way is finished now under
+        # this claim (decision 18). Either way, never signed in to. Not marked: the claim is let go and the sign-in
+        # goes on.
+        claim = await _db(account_checks.finish_at_sign_in, user.id)
+        if claim is not account_checks.NOT_MARKED:
+            request.session.clear()
+            if claim is account_checks.HELD:
+                return being_deleted_page(request, sign_out=False)  # the session is ended already
+            if claim is account_checks.GONE or claim.get("error") != "not_finished":
+                return message(request, "Your account is deleted",
+                               "Everything you logged here is deleted, and so is your sign-in.",
+                               "Signing in again starts a new, empty account.")
+            return not_finished_page(request, 403)
         user = await _db(users.refresh_user, user, identity.email, identity.name)
         fill_session(request, user, identity.session_id)  # a fresh session: nothing carried over from before
         if keep:
@@ -2055,7 +2060,11 @@ async def callback(request: Request) -> Response:
         request.session[PROVIDER_SESSION] = identity.session_id
     if keep:
         request.session[NEW_KEEP] = True  # D16: signed, so the form can drop it and cannot add it
-    request.session[SIGNED_IN_AT] = int(time.time())
+    # D16: stamped later than a delete of this subject's account this process remembers, as a sign-in after a
+    # sign-out is (sign_in_time), so the delete refuses only the holds made before it
+    deleted = admission_of(request).deleted_at(subject.strip(), HELD_SECONDS)
+    now = int(time.time())
+    request.session[SIGNED_IN_AT] = now if deleted is None else max(now, math.floor(deleted) + 1)
     csrf.token(request)
     address = links.page("consent")
     return redirect(f"{address}?keep=1" if keep else address)
@@ -2370,8 +2379,23 @@ def make_account(subject: str, email: str | None, name: str | None, boxes: list[
     """Box 1's post for a new person, in the worker thread. D20: under the sign-up book's lock, one sign-up at a time
     in the process: find the person, count (every account this process made today, deleted or not, with the ones still
     there made by anything else), make, and the new account goes in the book. A refusal by the cap writes one INFO
-    line; a row found writes its age (D25). The new row, or {error, message, fix}: see _make_account."""
+    line; a row found writes its age (D25). The new row, or {error, message, fix}: see _make_account.
+
+    D16: the hold is refused (SIGN_IN_AGAIN) when this process deleted the subject's account at or after the hold's
+    sign-in time (held_at), looked at under the book's lock and again just before the account's own commit."""
+    admission = common.ADMISSION.get()
+
+    def hold_gone() -> bool:
+        """D16: this process deleted the subject's account at or after the hold's sign-in time."""
+        if admission is None or not isinstance(held_at, int) or isinstance(held_at, bool) \
+                or not isinstance(subject, str):
+            return False
+        deleted = admission.deleted_at(subject.strip(), HELD_SECONDS)
+        return deleted is not None and deleted >= held_at
+
     with book.lock:
+        if hold_gone():
+            return SIGN_IN_AGAIN
         found = users.find_user(subject)
         if found is None:
             refused = users.signups_closed(None, book.today())
@@ -2381,7 +2405,7 @@ def make_account(subject: str, email: str | None, name: str | None, boxes: list[
         elif found.created_at is not None:
             log.info("Web held sign-in found its row, %s seconds old",
                      int((db.utcnow() - found.created_at).total_seconds()))  # D25
-        made = _make_account(subject, email, name, boxes, held_at)
+        made = _make_account(subject, email, name, boxes, held_at, hold_gone)
         if found is None and not isinstance(made, dict):
             book.add(made)
         elif isinstance(made, dict) and made.get("error") == "signups_closed":
@@ -2389,13 +2413,19 @@ def make_account(subject: str, email: str | None, name: str | None, boxes: list[
         return made
 
 
+class _HoldGone(Exception):
+    """_make_account's own signal: a delete of the subject's account was remembered while the account was made, so
+    its transaction rolls back (D16)."""
+
+
 def _make_account(subject: str, email: str | None, name: str | None, boxes: list[str],
-                  held_at: object = None) -> User | dict:
+                  held_at: object = None, hold_gone=None) -> User | dict:
     """The cap again (decision 21), then the account and its yeses in one transaction. Another request that made the
     same account a moment earlier wins: its row gets these yeses only when it has no box 1 yet; with box 1 this post
     only signs in (D16). held_at: the held sign-in's time. An account the subject already has that is marked for
-    delete, suspended, signed out since then, or older than JOIN_SECONDS gets no yes: SIGN_IN_AGAIN. The new row, or
-    {error, message, fix}."""
+    delete, suspended, signed out since then, or older than JOIN_SECONDS gets no yes: SIGN_IN_AGAIN. So does a hold a
+    delete refuses (hold_gone, D16), looked at just before the commit: nothing of the transaction is kept. The new row,
+    or {error, message, fix}."""
     try:
         with db.session_scope() as s:
             made = users.create_user(subject, email, name, s=s)
@@ -2407,12 +2437,16 @@ def _make_account(subject: str, email: str | None, name: str | None, boxes: list
                 result = consent.agree(made.id, boxes, s=s)
                 if failed(result):
                     raise RuntimeError(result.get("error"))  # rolls the account back with its yeses
+            if hold_gone is not None and hold_gone():
+                raise _HoldGone  # D16: a delete was remembered while this ran: the account and its yeses roll back
             return made
+    except _HoldGone:
+        return SIGN_IN_AGAIN
     except IntegrityError:
         found = users.find_user(subject)
         if found is None:
             raise
-        if held_too_late(found, held_at):
+        if held_too_late(found, held_at) or (hold_gone is not None and hold_gone()):
             return SIGN_IN_AGAIN
         if consent.state(found.id)["terms"] is not None:
             return found  # D16: the other post gave box 1: this one only signs in
@@ -2556,7 +2590,8 @@ async def stop_health_page(request: Request) -> Response:
     Security part 2. D12: a post with box 2 not given is counted per account in a window of its own, the write limit's
     numbers, before that read, and past it gets the "Too many changes" page with nothing read or written; a post with
     box 2 given is never counted. D7: box 2 given again between the take-back and the erase erases nothing, and the
-    person sees NOT_ERASED with a 409 on Settings."""
+    person sees NOT_ERASED with a 409 on Settings. D28: open to a suspended person, who sees NOT_ERASED on the
+    suspended page in Settings' place."""
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
@@ -2575,9 +2610,13 @@ async def stop_health_page(request: Request) -> Response:
     except Exception:  # noqa: BLE001 - logged_write logged it and ended its call-log row; the person is told
         # The take-back may have gone through while the erase did not: Settings as it is now, the line in its card.
         request.state.choices = await _db(consent.state, user.id)
+        if user.status == owner_service.SUSPENDED:  # D28: Settings is closed to a suspended person: this page says it
+            return await suspended_page(request, user, error=NOT_ERASED, status_code=500)
         return await settings_view(request, user, choices_error=NOT_ERASED, status_code=500)
     if result.get("error") == account_checks.GIVEN_AGAIN["error"]:  # D7: box 2 given again before the erase
         request.state.choices = await _db(consent.state, user.id)  # nothing erased: the existing words, 409
+        if user.status == owner_service.SUSPENDED:  # D28: as above
+            return await suspended_page(request, user, error=NOT_ERASED, status_code=409)
         return await settings_view(request, user, choices_error=NOT_ERASED, status_code=409)
     if failed(result):
         return redirect(links.page("sign_in"))  # the row went between the read and the write
@@ -4446,6 +4485,17 @@ NOT_FINISHED_YET = ("Not finished yet. Your account is closed to every use now, 
                     "next try.")
 
 
+# D27: while this account's delete runs in this process, a second press, the delete gate and a sign-in get these words.
+BEING_DELETED = ("Being deleted", "Your account is being deleted now.",
+                 "Nothing more to do here. Once it is done, everything you logged is gone.")
+
+
+def being_deleted_page(request: Request, sign_out: bool = True) -> Response:
+    """D27: 409 with BEING_DELETED and Home. Nothing runs. Sign out in the card where there is a session to end;
+    sign_out False at a sign-in, which has ended the session already."""
+    return message(request, *BEING_DELETED, status_code=409, home_only=True, sign_out=sign_out)
+
+
 def not_finished_page(request: Request, status_code: int) -> Response:
     """The fixed words of a delete that has not finished. The one link is Home: every signed-in page refuses the
     account until the delete finishes. To a person still signed in, Sign out in the card (sign-out is behind no
@@ -4459,14 +4509,19 @@ async def delete_account_page(request: Request) -> Response:
     the account is refused everywhere from then on; then the sign-in at the provider; then every row here through
     delete_account, in one transaction; then the session. A fault after the mark leaves it set and answers the fixed
     words: the delete is finished at the next start, the daily clean-up or the person's next sign-in
-    (account.finish_deletes). A marked account never reaches this page: delete_gated answers first."""
+    (account.finish_deletes). A marked account never reaches this page: delete_gated answers first.
+
+    D27: the delete hold is test-and-set. A second press while the first runs, before its mark, gets Being deleted
+    (409) and leaves the first press's hold alone; after the mark, delete_gated answers it the same way."""
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
     if request.method != "POST":  # HEAD too: only a POST deletes
         return page(request, "delete_account.html", counts=await _db(_delete_counts, user.id),
                     settings_href=page_path("settings"))
-    with account_checks.deleting(user.id):  # no retry runs this delete under the page's own steps
+    with account_checks.deleting(user.id) as first:  # no retry runs this delete under the page's own steps
+        if not first:  # D27: another press, the retry or a sign-in holds it now: that block keeps the hold
+            return being_deleted_page(request)
         if failed(await _db(account_checks.mark_delete, user.id)):  # the row went between the read and the mark
             return redirect(links.page("sign_in"))
         try:
@@ -4522,20 +4577,23 @@ OWNER_DONE = {
     "owner_account": "Nothing changed. Your own account cannot be suspended.",
     "not_found": "Nothing changed. No account has that id.",
     "invalid": "Nothing changed. Check the form and try again.",
+    "stale": "Nothing changed. That account was suspended or lifted after this page was drawn. Check it below.",
 }
 OWNER_DONE_OK = ("suspended", "lifted")  # the two that changed something; the rest are drawn as a refusal
-OWNER_FORM_FIELDS = ("account_id", "action", "reason")
+OWNER_FORM_FIELDS = ("account_id", "action", "reason", "drawn")
 
 
 async def owner_accounts_page(request: Request) -> Response:
-    """GET: every account, with what each has logged and its status (decisions 1 and 5), its dates in the owner's own
-    time zone, and the record. Anyone but the owner, signed in or not, gets the one 404, which never says the page is
-    here (decision 3)."""
+    """GET: the newest accounts (owner_service.ACCOUNTS_SHOWN), with what each has logged and its status (decisions 1
+    and 5), its dates in the owner's own time zone, and the record; the totals count every account. ?account=N: that
+    account alone, with its form (D30). Each form carries drawn (D29). Anyone but the owner, signed in or not, gets the
+    one 404, which never says the page is here (decision 3)."""
     user = await current_user(request)
     if not owner_signed_in(user):
         return not_found_page(request)
-    found, mark = await _db(services.owner_accounts), request.query_params.get("saved", "")
-    return page(request, "owner_accounts.html", **found, zone=user.time_zone, owner_id=user.id,
+    one = address_id(request, "account")
+    found, mark = await _db(services.owner_accounts, one), request.query_params.get("saved", "")
+    return page(request, "owner_accounts.html", **found, one=one, zone=user.time_zone, owner_id=user.id,
                 done=OWNER_DONE.get(mark), done_ok=mark in OWNER_DONE_OK, reason_max=owner_service.REASON_MAX,
                 actions=OWNER_ACTION_WORDS, owner_links=OWNER_LINKS, owner_here=OWNER_LINKS[0][1])
 
@@ -4547,6 +4605,8 @@ OWNER_ACTION_WORDS = {owner_service.SUSPEND: "Suspended", owner_service.LIFT: "L
 def owner_outcome(result: dict) -> str:
     """The mark of a suspend or lift's answer: a key of OWNER_DONE."""
     if not failed(result):
+        if result.get("stale"):
+            return "stale"
         if result["changed"]:
             return "suspended" if result["status"] == owner_service.SUSPENDED else "lifted"
         return "already_suspended" if result["status"] == owner_service.SUSPENDED else "already_active"
@@ -4639,10 +4699,23 @@ async def owner_feedback_delete_page(request: Request) -> Response:
 
 # ---------------------------------------------------------------- a suspended account (owner-accounts.md)
 
-def suspended_page(request: Request) -> Response:
-    """The one page a suspended person gets for every gated page (decision 15): 403, with Export, a link to Delete
-    my account, and Sign out. The owner's reason is never shown (decision 18). No time zone form (page())."""
-    return page(request, "suspended.html", status_code=403)
+# The take-backs' saved lines the suspended page draws: a take-back lands on Settings, which a suspended person gets as
+# this page (D28).
+SUSPENDED_SAVED = ("stop_assistant", "stop_health")
+
+
+async def suspended_page(request: Request, user: User, error: str | None = None, status_code: int = 403) -> Response:
+    """The one page a suspended person gets for every gated page (decision 15): 403, with Export, the two take-backs
+    (D28: Stop sending to my assistant while box 3 is given, Stop keeping my health data while box 2 is given or
+    anything it erases is there), a link to Delete my account, and Sign out. A take-back's saved line, or error (a
+    failed or skipped erase, D7) with its own status. The owner's reason is never shown (decision 18). No time zone
+    form (page())."""
+    given = choices_of(request)
+    mark = request.query_params.get("saved")
+    return page(request, "suspended.html", status_code=status_code,
+                saved_words=SETTINGS_SAVED[mark] if mark in SUSPENDED_SAVED else None, choices_error=error,
+                stop_assistant=given["assistant"] is not None,
+                health_held=given["health"] is not None or await _db(holds_health_data, user.id))
 
 
 def status_gated(endpoint):
@@ -4651,7 +4724,7 @@ def status_gated(endpoint):
     async def run(request: Request) -> Response:
         user = await current_user(request)
         if user is not None and user.status == owner_service.SUSPENDED:
-            return suspended_page(request)
+            return await suspended_page(request, user)
         return await endpoint(request)
 
     return kept_needs(run, endpoint, active=True)
@@ -4723,17 +4796,21 @@ OWNER_PAGES = [
     ("/owner/feedback", owner_feedback_page, ["GET"]),
     ("/owner/feedback/delete", owner_feedback_delete_page, ["POST"]),
 ]
-# The two rows of PAGES a suspended person keeps (decision 16): what Settings promises everyone.
-OPEN_WHEN_SUSPENDED = (export_page, delete_account_page)
+# The rows of PAGES a suspended person keeps (decision 16): what Settings promises everyone, and the two take-backs
+# (security part 2, D28).
+OPEN_WHEN_SUSPENDED = (export_page, delete_account_page, stop_assistant_page, stop_health_page)
 
 
 def delete_gated(endpoint):
     """The endpoint behind the mark (consent-and-policy.md, decision 18): a signed-in person whose row is marked for
     delete gets the fixed words, 403, and the endpoint never runs, export and delete included. Before every other
-    gate. Anyone else goes straight through."""
+    gate. Anyone else goes straight through. D27: while the account's delete runs in this process, Being deleted
+    (409) in place of the fixed words."""
     async def run(request: Request) -> Response:
         user = await current_user(request)
         if user is not None and user.delete_started_at is not None:
+            if account_checks.deleting_now(user.id):
+                return being_deleted_page(request)
             return not_finished_page(request, 403)
         return await endpoint(request)
 

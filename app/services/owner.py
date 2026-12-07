@@ -24,17 +24,20 @@ The filters are checked first (filters, contract inputs.md decisions 9 and 10): 
 common.entry_id, request_id and function through rules.text with their column's length as the limit, caller
 against models.CALLERS. owner_feedback checks its account_id the same way.
 
-owner_accounts() -> {accounts, total, seen, seen_days, call_days, feedback_days}: the owner's page /owner/accounts
-reads it (contract owner-accounts.md, decisions 1 and 5). One line per account, newest first by created_at: its id,
+owner_accounts(account_id=None) -> {accounts, total, seen, drawn, seen_days, call_days, feedback_days}: the owner's
+page /owner/accounts reads it (contract owner-accounts.md, decisions 1 and 5). One line per account, newest first by
+created_at, at most ACCOUNTS_SHOWN of them, or the one account_id names (security part 2, D30): its id,
 email, name, time zone, joined and last_seen, entries: the live rows (deleted_at null, decision 6) of the five entry
 kinds (ENTRY_COUNTS) summed into one count, no count by kind (owner-pages.md C7), its calls in the last CALL_LOG_DAYS
 and its feedback in the last FEEDBACK_DAYS (decision 7: how long calllog keeps those rows, read from its
-constants). One GROUP BY user_id query a table. total is every account,
-seen the accounts seen in the last SEEN_DAYS (decision 23). Each line also carries the account's status, status_reason
-and status_at, and record the owner's last RECORD_ROWS actions, newest first (decision 21).
+constants). One GROUP BY user_id query a table, over the accounts shown. total is every account, and seen the
+accounts seen in the last SEEN_DAYS (decision 23), each a count of its own. Each line also carries the account's
+status, status_reason and status_at, and record the owner's last RECORD_ROWS actions, newest first (decision 21).
+drawn, beside the lines, is each shown account's newest suspend or lift record id, read with its status (D29).
 
 set_account_status(by_user, data) -> {changed, account_id, status}, or {error, message, fix}: the owner's suspend or
-lift of one account (decisions 9 to 12), from the owner's form on that page. It is not a function and does not go
+lift of one account (decisions 9 to 12), from the owner's form on that page. A form drawn before another suspend or
+lift of the account changes nothing and adds stale: true (D29). It is not a function and does not go
 through the web's write(): no call-log row, no write key, no write limit; its one trace is the owner_action row
 (decision 22). The caller has checked that by_user is the owner.
 """
@@ -65,6 +68,7 @@ TEXT_FILTERS = {"email": User.__table__.c.email.type.length, "request_id": CallL
 ENTRY_COUNTS = (("lift_sessions", LiftSession), ("bodyweights", Bodyweight), ("measurements", Measurement),
                 ("food_entries", FoodEntry), ("cardio_entries", CardioEntry))
 SEEN_DAYS = 7  # "seen in the last 7 days": a pick, a week (decision 23), not a number from data
+ACCOUNTS_SHOWN = 200  # security part 2, D30: the most account lines the page draws, newest first; a page size
 RECORD_ROWS = 20  # the record rows the page shows: a page size (decision 21), not a number from data
 REASON_MAX = OwnerAction.__table__.c.reason.type.length  # 200 (decision 9), the column's own length
 ACTIVE, SUSPENDED = STATUSES
@@ -162,29 +166,43 @@ def utc(at) -> str | None:
     return None if at is None else at.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def owner_accounts() -> dict:
+def owner_accounts(account_id: int | None = None) -> dict:
+    """The owner's accounts page (security part 2, D30): the newest ACCOUNTS_SHOWN accounts, or with account_id that
+    account alone (none when no account has it), each line with its counts; total and seen count every account. drawn,
+    beside the lines (D29): {account id: the id of its newest suspend or lift record, 0 with none}, read in the same
+    query as the status the line shows, for the form's drawn field."""
     now = db.utcnow()
     call_since = now - timedelta(days=calllog.CALL_LOG_DAYS)
     feedback_since = now - timedelta(days=calllog.FEEDBACK_DAYS)
+    seen_since = now - timedelta(days=SEEN_DAYS)
     with db.new_session() as s:
-        people = list(s.scalars(select(User).order_by(User.created_at.desc(), User.id.desc())))
+        newest = (select(func.max(OwnerAction.id))
+                  .where(OwnerAction.account_id == User.id, OwnerAction.action.in_((SUSPEND, LIFT)))
+                  .correlate(User).scalar_subquery())
+        shown = select(User, newest).order_by(User.created_at.desc(), User.id.desc())
+        shown = shown.where(User.id == account_id) if account_id is not None else shown.limit(ACCOUNTS_SHOWN)
+        found = s.execute(shown).all()
+        people = [person for person, _ in found]
+        drawn = {person.id: mark or 0 for person, mark in found}
+        ids = list(drawn)
+        total = s.scalar(select(func.count()).select_from(User))
+        seen = s.scalar(select(func.count()).select_from(User).where(User.last_seen_at >= seen_since))
         entries: Counter = Counter()
         for _, model in ENTRY_COUNTS:
-            entries.update(_per_account(s, model.user_id, model.deleted_at.is_(None)))
+            entries.update(_per_account(s, model.user_id, model.deleted_at.is_(None), model.user_id.in_(ids)))
         counts = {"entries": entries}
-        counts["calls"] = _per_account(s, CallLog.user_id, CallLog.started_at >= call_since)
-        counts["feedback"] = _per_account(s, Feedback.user_id, Feedback.created_at >= feedback_since)
+        counts["calls"] = _per_account(s, CallLog.user_id, CallLog.started_at >= call_since, CallLog.user_id.in_(ids))
+        counts["feedback"] = _per_account(s, Feedback.user_id, Feedback.created_at >= feedback_since,
+                                          Feedback.user_id.in_(ids))
         record = [{"at": utc(a.created_at), "action": a.action, "account_id": a.account_id,
                    "by_account_id": a.by_account_id, "reason": a.reason}
                   for a in s.scalars(select(OwnerAction).order_by(OwnerAction.created_at.desc(), OwnerAction.id.desc())
                                      .limit(RECORD_ROWS))]
-    seen_since = now - timedelta(days=SEEN_DAYS)
     lines = [{"account_id": u.id, "email": u.email, "name": u.name, "time_zone": u.time_zone,
               "joined": utc(u.created_at), "last_seen": utc(u.last_seen_at),
               **{field: by_account.get(u.id, 0) for field, by_account in counts.items()},
               "status": u.status, "status_reason": u.status_reason, "status_at": utc(u.status_at)} for u in people]
-    return {"accounts": lines, "total": len(people), "record": record,
-            "seen": sum(1 for u in people if u.last_seen_at is not None and u.last_seen_at >= seen_since),
+    return {"accounts": lines, "total": total, "record": record, "seen": seen, "drawn": drawn,
             "seen_days": SEEN_DAYS, "call_days": calllog.CALL_LOG_DAYS, "feedback_days": calllog.FEEDBACK_DAYS}
 
 
@@ -199,7 +217,12 @@ def set_account_status(by_user: User, data: dict) -> dict:
     and reason. A suspend needs a reason of 1 to REASON_MAX characters after trimming; a lift takes one or none, for
     the record. The owner's own account is refused. Suspending a suspended account or lifting an active one changes
     nothing and writes no record row: changed is false. Otherwise the user row (locked first, as every write locks it)
-    and one owner_action row change in one transaction."""
+    and one owner_action row change in one transaction.
+
+    Security part 2, D29: data's drawn, the form's newest suspend or lift record when it was drawn (0 with none), is
+    compared under the lock with the account's newest now. A form that would change the status and is behind changes
+    nothing: {changed: false, stale: true}. A form whose action is in effect already is the no-op above, never stale, so
+    a double press lands as before. No drawn: taken as before."""
     errors = []
     account_id = entry_id(data.get("account_id"))
     if account_id is None:
@@ -226,6 +249,13 @@ def set_account_status(by_user: User, data: dict) -> dict:
         status = SUSPENDED if action == SUSPEND else ACTIVE
         if target.status == status:
             return {"changed": False, "account_id": account_id, "status": status}
+        sent = data.get("drawn")
+        if sent is not None:  # D29: a form drawn before another suspend or lift changes nothing
+            drawn = 0 if sent in ("0", 0) else entry_id(sent)
+            newest = s.scalar(select(func.max(OwnerAction.id)).where(
+                OwnerAction.account_id == account_id, OwnerAction.action.in_((SUSPEND, LIFT)))) or 0
+            if drawn != newest:
+                return {"changed": False, "account_id": account_id, "status": target.status, "stale": True}
         target.status, target.status_reason, target.status_at = status, reason if action == SUSPEND else None, now
         s.add(OwnerAction(by_account_id=by_user.id, action=action, account_id=account_id, reason=reason or None,
                           created_at=now))

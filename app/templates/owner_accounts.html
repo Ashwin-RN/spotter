@@ -11,10 +11,14 @@
    columns name their windows, read from calllog's constants, and each count links to that account's calls or notes
    on /owner/calls and /owner/feedback. Under the heading, the links to the three owner pages. Each account but the owner's own carries one form: Suspend, with a reason, when active; Lift, with an
    optional reason, when suspended. The forms post to /owner/accounts/status and carry no key: they do not go
-   through a service's write (decision 22). The record is the last 20 suspends and lifts. #}
+   through a service's write (decision 22). The record is the last 20 suspends and lifts. Security part 2: the page
+   draws the newest owner.ACCOUNTS_SHOWN accounts and says so when there are more, or with ?account=N (one) that
+   account alone (D30); each form carries drawn, its account's newest suspend or lift record (D29). #}
 <div class="page-head">
   <h1>Accounts</h1>
   <p class="lede">{{ total|show("count") }} account{{ "" if total == 1 else "s" }}, {{ seen|show("count") }} seen in the last {{ seen_days|show("count") }} days.</p>
+  {% if one is not none %}<p class="small">{% if accounts %}Account {{ one }} alone is below.{% else %}No account has the number {{ one }}.{% endif %} <a href="/owner/accounts">See the newest accounts</a></p>
+  {% elif accounts|length < total %}<p class="small">The newest {{ accounts|length|show("count") }} are below. To see an older one, add ?account= and its number to this page's address.</p>{% endif %}
   <p class="lede">Entries leave out deleted ones. Calls cover the last {{ call_days|show("count") }} days and feedback the last {{ feedback_days|show("count") }}: Spotter keeps them that long.</p>
 </div>
 <nav class="segments" aria-label="Owner pages">{% for label, href in owner_links %}<a href="{{ href }}"{% if href == owner_here %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</nav>
@@ -26,7 +30,7 @@
 {% endif %}
 
 <section class="card" aria-labelledby="accounts-title">
-  <h2 id="accounts-title">Every account</h2>
+  <h2 id="accounts-title">{% if one is not none %}Account {{ one }}{% elif accounts|length < total %}The newest accounts{% else %}Every account{% endif %}</h2>
   <div class="table-wrap">
     <table class="rows many-cols" aria-labelledby="accounts-title">
       <thead><tr><th scope="col">Account</th><th scope="col">Name</th><th scope="col">Time zone</th><th scope="col">Joined</th><th scope="col">Last seen</th><th scope="col" class="num">Entries</th><th scope="col" class="num">Calls, {{ call_days|show("count") }} days</th><th scope="col" class="num">Feedback, {{ feedback_days|show("count") }} days</th><th scope="col">Status</th><th scope="col"><span class="sr">Suspend or lift</span></th></tr></thead>
@@ -35,12 +39,14 @@
         <tr><td class="lead">{{ a.email or "No email" }} <span class="small">Account {{ a.account_id }}</span></td><td data-label="Name">{{ a.name or "" }}</td><td data-label="Time zone">{{ a.time_zone or "Not set" }}</td><td data-label="Joined">{{ a.joined|day_utc(zone, today) }}</td><td data-label="Last seen">{% if a.last_seen %}{{ a.last_seen|day_utc(zone, today) }}{% endif %}</td><td class="num" data-label="Entries">{{ a.entries|show("count") }}</td><td class="num" data-label="Calls, {{ call_days|show("count") }} days"><a href="/owner/calls?account={{ a.account_id }}">{{ a.calls|show("count") }}</a></td><td class="num" data-label="Feedback, {{ feedback_days|show("count") }} days"><a href="/owner/feedback?account={{ a.account_id }}">{{ a.feedback|show("count") }}</a></td><td class="wrap-cell" data-label="Status">{% if a.status == "suspended" %}Suspended{% if a.status_at %} since {{ a.status_at|day_utc(zone, today) }}{% endif %}{% if a.status_reason %}<span class="small"> {{ a.status_reason }}</span>{% endif %}{% else %}Active{% endif %}</td><td class="wide-cell wrap-cell">{% if a.account_id != owner_id %}{% if a.status == "suspended" %}<form method="post" action="/owner/accounts/status">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="account_id" value="{{ a.account_id }}">
+          <input type="hidden" name="drawn" value="{{ drawn.get(a.account_id, 0) }}">
           <input type="hidden" name="action" value="lift">
           {{ parts.field("lift-" ~ a.account_id, "reason", "Reason for the record", maxlength=reason_max, hint="Optional") }}
           <div class="form-actions"><button class="secondary">Lift suspension</button></div>
         </form>{% else %}<form method="post" action="/owner/accounts/status">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="account_id" value="{{ a.account_id }}">
+          <input type="hidden" name="drawn" value="{{ drawn.get(a.account_id, 0) }}">
           <input type="hidden" name="action" value="suspend">
           {{ parts.field("suspend-" ~ a.account_id, "reason", "Reason", maxlength=reason_max, hint="Yours alone: the person never sees it.") }}
           <div class="form-actions"><button class="danger">Suspend</button></div>
