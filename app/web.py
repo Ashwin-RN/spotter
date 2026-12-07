@@ -2424,34 +2424,47 @@ def _make_account(subject: str, email: str | None, name: str | None, boxes: list
     same account a moment earlier wins: its row gets these yeses only when it has no box 1 yet; with box 1 this post
     only signs in (D16). held_at: the held sign-in's time. An account the subject already has that is marked for
     delete, suspended, signed out since then, or older than JOIN_SECONDS gets no yes: SIGN_IN_AGAIN. So does a hold a
-    delete refuses (hold_gone, D16), looked at just before the commit: nothing of the transaction is kept. The new row,
-    or {error, message, fix}."""
+    delete refuses (hold_gone, D16), looked at just before the commit: nothing of the transaction is kept. Both ways to
+    the row, the insert that makes or finds it and the insert that meets another post's (IntegrityError), join it the
+    same way, in one locked transaction (_join). The new row, or {error, message, fix}."""
     try:
         with db.session_scope() as s:
             made = users.create_user(subject, email, name, s=s)
             if isinstance(made, dict):
                 return made
-            if held_too_late(made, held_at):
-                return SIGN_IN_AGAIN  # nothing was written: the row was found, not made
-            if consent.state(made.id, s)["terms"] is None:  # else a row another post made with box 1: only signs in
-                result = consent.agree(made.id, boxes, s=s)
-                if failed(result):
-                    raise RuntimeError(result.get("error"))  # rolls the account back with its yeses
-            if hold_gone is not None and hold_gone():
-                raise _HoldGone  # D16: a delete was remembered while this ran: the account and its yeses roll back
-            return made
+            joined = _join(s, made.id, boxes, held_at, hold_gone)
+            if isinstance(joined, dict) and joined is not SIGN_IN_AGAIN:
+                raise RuntimeError(joined.get("error"))  # rolls the account back with its yeses
+            return joined  # SIGN_IN_AGAIN: nothing was written, the row was found, not made
     except _HoldGone:
         return SIGN_IN_AGAIN
     except IntegrityError:
         found = users.find_user(subject)
         if found is None:
             raise
-        if held_too_late(found, held_at) or (hold_gone is not None and hold_gone()):
-            return SIGN_IN_AGAIN
-        if consent.state(found.id)["terms"] is not None:
-            return found  # D16: the other post gave box 1: this one only signs in
-        result = consent.agree(found.id, boxes)
-        return found if not failed(result) else result
+    try:
+        with db.session_scope() as s:
+            return _join(s, found.id, boxes, held_at, hold_gone)
+    except _HoldGone:
+        return SIGN_IN_AGAIN
+
+
+def _join(s, user_id: int, boxes: list[str], held_at: object, hold_gone) -> User | dict:
+    """D16, a held post reaching its row, in the caller's transaction: the account's lock first, then the row read
+    under it (common.lock_user), the hold's checks and box 1 read under the lock. The yeses only when box 1 is not
+    given; with box 1 the post only signs in. The remembered deletes are looked at just before the commit (_HoldGone
+    rolls the transaction back). A row gone before the lock is SIGN_IN_AGAIN, as a refused hold. The row, SIGN_IN_AGAIN,
+    or agree's refusal."""
+    user = common.lock_user(s, user_id)
+    if user is None or held_too_late(user, held_at):
+        return SIGN_IN_AGAIN
+    if consent.state(user_id, s)["terms"] is None:
+        result = consent.agree(user_id, boxes, s=s)
+        if failed(result):
+            return result
+    if hold_gone is not None and hold_gone():
+        raise _HoldGone  # D16: a delete was remembered while this ran: the transaction rolls back
+    return user
 
 
 def after_choices(user: User, given: dict) -> str:

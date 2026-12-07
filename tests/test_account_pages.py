@@ -289,6 +289,46 @@ def test_remembered_deletes_are_dropped_once_older_than_the_hold(monkeypatch):
     assert admission.deleted_at("b", 60) is None and admission._deleted == {}
 
 
+def test_a_delete_is_remembered_no_earlier_than_a_second_after_the_last_of_its_subject(monkeypatch):
+    """D16, as D21 stamps a sign-out: a second delete of a subject inside one second is stamped a second after the
+    first, so it is at or after any sign-in stamped after the first (a whole second past it)."""
+    admission = common.Admission(6, 1.0)
+    now = [1000.3]
+    monkeypatch.setattr(time, "time", lambda: now[0])
+    admission.remember_delete("a", 3600)
+    now[0] = 1000.6
+    assert admission.remember_delete("a", 3600) == 1000.3
+    assert admission.deleted_at("a", 3600) == 1001.3
+    now[0] = 1005.0
+    admission.remember_delete("a", 3600)
+    assert admission.deleted_at("a", 3600) == 1005.0  # a later delete keeps its own time
+    admission.remember_delete("b", 3600)
+    assert admission.deleted_at("b", 3600) == 1005.0  # another subject is not pushed
+
+
+def test_two_deletes_inside_one_second_refuse_a_hold_copied_between_them(policy_client, monkeypatch):
+    """D16: delete, sign in, make, delete, all inside one second. A held cookie copied between the two deletes is
+    stamped a second past the first; the second is stamped no earlier, so the copy cannot make the account again."""
+    client = policy_client
+    now = [float(int(time.time())) + 0.1]  # a real time, frozen: the session's signature and its age read it too
+    monkeypatch.setattr(time, "time", lambda: now[0])
+    _held(client)
+    csrf = session_of(client)["csrf"]
+    assert client.post("/consent", data={"terms": "yes", "health": "yes", "csrf_token": csrf}).status_code == 303
+    assert post(client, "/settings/delete").status_code == 200 and user_count() == 0
+    now[0] += 0.2
+    held = _held(client)
+    csrf = session_of(client)["csrf"]
+    assert client.post("/consent", data={"terms": "yes", "health": "yes", "csrf_token": csrf}).status_code == 303
+    assert user_count() == 1
+    now[0] += 0.2
+    assert post(client, "/settings/delete").status_code == 200 and user_count() == 0
+    _restore(client, held)
+    r = client.post("/consent", data={"terms": "yes", "csrf_token": csrf})
+    assert r.status_code == 303 and r.headers["location"].endswith("/sign-in")
+    assert user_count() == 0
+
+
 def _held(client) -> dict:
     """Signs in as a new person up to the choices page; the held cookie."""
     r = sign_in(client, agree=False)
@@ -344,6 +384,29 @@ def test_a_delete_landing_while_a_held_account_is_made_keeps_nothing(admitted_no
     made = web.make_account(subject, "h@example.com", "Held", list(consent.BOXES), held_at, book=web.Signups())
     assert made is web.SIGN_IN_AGAIN
     assert users.find_user(subject) is None
+
+
+def test_a_delete_landing_while_a_held_post_joins_another_post_s_row_keeps_nothing(admitted_now, make_user,
+                                                                                   monkeypatch):
+    """The other way in: the insert meets a row another post made a moment ago, with no box 1 (IntegrityError), and a
+    delete of the subject lands while the held post gives its boxes. The remembered deletes are looked at just before
+    the commit: nothing is given, the hold is refused."""
+    subject, held_at = "user_01JOINED", int(time.time()) - 5
+    row = make_user(subject=subject, agreed=False)
+
+    def raced(*args, **kwargs):
+        raise IntegrityError("INSERT INTO user", {}, Exception("unique"))
+
+    real = consent.agree
+
+    def agree(*args, **kwargs):
+        admitted_now.remember_delete(subject, 3600)  # a delete of this subject lands now, after the first look
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(users, "create_user", raced)
+    monkeypatch.setattr(consent, "agree", agree)
+    assert web.make_account(subject, None, None, list(consent.BOXES), held_at, book=web.Signups()) is web.SIGN_IN_AGAIN
+    assert all(at is None for at in consent.state(row.id).values())
 
 
 def test_a_hold_a_delete_refuses_is_refused_under_the_lock_before_any_work(admitted_now, monkeypatch):

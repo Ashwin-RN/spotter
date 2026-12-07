@@ -192,9 +192,12 @@ def signups_closed(session: Session | None = None, made_here: tuple = ()) -> dic
             return signups_closed(own, made_here)
     now = db.utcnow()
     mine = {made for made in made_here if made[1] is not None and utc_day(made[1]) == now.date()}
+    # Today's rows first, then the book's still there: a delete committed between the two reads counts its account
+    # twice, never in neither, so the count fails safe (D20)
+    today = _signups_today(session, now)
     still_there = ({(row.id, row.created_at) for row in session.execute(
         select(User.id, User.created_at).where(User.id.in_([number for number, _ in mine])))} & mine) if mine else set()
-    if len(mine) + _signups_today(session, now) - len(still_there) >= cap:
+    if len(mine) + today - len(still_there) >= cap:
         return error("signups_closed", "Spotter is not taking new accounts for the rest of today.",
                      "Try again after midnight UTC.")
     return None

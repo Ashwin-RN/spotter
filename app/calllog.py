@@ -210,15 +210,21 @@ def _due_now(now: datetime) -> tuple[bool, bool]:
 
 def start_sweep() -> None:
     """Start the sweep on a thread of its own, when a group is due and no sweep started here still runs. The call
-    that finished never waits on it. tests/conftest.py puts sweep in its place. The thread runs in a copy of the
-    starting call's context, so the app's Admission (common.ADMISSION) goes with the clean-up (security part 2, D1)."""
+    that finished never waits on it. tests/conftest.py puts sweep in its place. The thread runs in a fresh context
+    that holds only the app's Admission (common.ADMISSION), so the clean-up has it (security part 2, D1, and the
+    remembered deletes of D16) and nothing else of the call that started it: not its needs (common.CALL), which
+    lock_user would check again against an account the clean-up deletes (D6), not its key claim, not its request id."""
     global _running
+    from app.services import common  # here: the services import this module
+
     with _sweeping:
         if _running or not any(_due_now(db.utcnow())):
             return
         _running = True
     try:
-        threading.Thread(target=contextvars.copy_context().run, args=(_sweep_beside,), daemon=True).start()
+        fresh = contextvars.Context()
+        fresh.run(common.ADMISSION.set, common.ADMISSION.get())
+        threading.Thread(target=fresh.run, args=(_sweep_beside,), daemon=True).start()
     except BaseException:
         with _sweeping:
             _running = False

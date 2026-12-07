@@ -237,13 +237,16 @@ def lock_user(s: Session, user_id: int) -> User | None:
     """Lock this person's row for the rest of the transaction, then return it. None if there is no
     such account. Call it first, before anything else reads in this session (see the module notes).
     With a claim in the context that has no row yet, the call's key is claimed here, under the lock:
-    KeyKept when the person's row for that key is already there."""
+    KeyKept when the person's row for that key is already there. The row is read again under the lock, so one
+    this session loaded before it keeps none of its old fields (D6's re-check and D16's held post read it)."""
     dialect = s.get_bind().dialect.name
     if dialect == "sqlite":
         if s.execute(lock_statement(dialect, user_id)).rowcount != 1:
             return None
     elif s.scalar(lock_statement(dialect, user_id)) is None:
         return None
+    # The lock statement flushed what the session held; the row is now read as it is under the lock
+    user = s.get(User, user_id, populate_existing=True)
     # D6: a key sent again keeps its answer (the look-up first, which raises KeyKept), then the re-check of what the
     # door checked, then the call's own key row: a call the re-check refuses leaves no key behind.
     claim = _CLAIM.get()
@@ -255,7 +258,7 @@ def lock_user(s: Session, user_id: int) -> User | None:
         _recheck(s, user_id, call.needs)
     if claiming:
         _write_key(s, user_id, claim)
-    return s.get(User, user_id)
+    return user
 
 
 # ---------------------------------------------------------------- the re-check under the lock (D6)
@@ -435,12 +438,14 @@ class Admission:
     def remember_delete(self, subject: str, forget_after: float) -> float | None:
         """D16: this process is deleting the account of this subject now, remembered (wall-clock seconds, as a
         sign-in's time is) before the delete commits. Deletes older than forget_after seconds are dropped first.
-        Returns what was remembered for the subject before, for forget_delete."""
+        Stamped no earlier than a second after the subject's last remembered delete, as D21 stamps a sign-out: a
+        sign-in after that delete is stamped a whole second past it (web), so a second delete in the same second still
+        refuses a hold made between the two. Returns what was remembered for the subject before, for forget_delete."""
         now = time.time()
         with self._lock:
             self._deleted = {k: v for k, v in self._deleted.items() if now - v < forget_after}
             before = self._deleted.get(subject)
-            self._deleted[subject] = now
+            self._deleted[subject] = now if before is None else max(now, before + 1)
             return before
 
     def forget_delete(self, subject: str, before: float | None) -> None:

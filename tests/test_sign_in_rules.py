@@ -23,7 +23,9 @@ from urllib.parse import parse_qs, urlparse
 
 import itsdangerous
 import pytest
+from sqlalchemy import delete as sa_delete
 from sqlalchemy import event, func, select, update
+from sqlalchemy.exc import IntegrityError
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
@@ -139,6 +141,108 @@ def test_the_form_can_drop_the_keep_tick_the_sign_in_gave(client):
     assert kept == "1"
     r = client.post("/consent", data={"csrf_token": token, "terms": "yes"})
     assert r.status_code == 303 and "max-age" not in set_cookie(r)
+
+
+JOIN_WAYS = ["the row found", "the insert meets the row"]
+
+
+def joining_row(make_user, monkeypatch, way: str) -> User:
+    """A row another post made a moment ago, with no box 1. A held post of its subject reaches it either way in: its
+    insert finds the row, or its insert meets the row (IntegrityError)."""
+    row = make_user(subject="user_01JOIN", agreed=False)
+    if way == JOIN_WAYS[1]:
+        def raced(*args, **kwargs):
+            raise IntegrityError("INSERT INTO user", {}, Exception("unique"))
+
+        monkeypatch.setattr(users, "create_user", raced)
+    return row
+
+
+def just_before_the_lock(monkeypatch, user_id: int, change) -> list:
+    """Another request's change to this account lands once, just before the held post takes the account's lock (the
+    lock's own statement): after any look the post made without it. Returns [what the change returned] once landed."""
+    real, landed = common.lock_statement, []
+
+    def lock(dialect, uid):
+        if uid == user_id and not landed:
+            landed.append(None)  # first: the change takes the lock itself, through this same statement
+            landed[0] = change(uid)
+        return real(dialect, uid)
+
+    monkeypatch.setattr(common, "lock_statement", lock)
+    return landed
+
+
+def hold(row: User):
+    return web.make_account(row.subject, None, None, list(consent.BOXES), int(time.time()) - 5, book=web.Signups())
+
+
+@pytest.mark.parametrize("way", JOIN_WAYS)
+def test_a_held_post_meeting_box_1_given_before_its_lock_only_signs_in(make_user, monkeypatch, way):
+    """D16: another post gives box 1 after the held post's look and before the account's lock. Box 1 is read under the
+    lock, so the held post records nothing (boxes 2 and 3 stay not given) and only signs in."""
+    row = joining_row(make_user, monkeypatch, way)
+    landed = just_before_the_lock(monkeypatch, row.id, lambda uid: consent.agree(uid, ["terms"]))
+    made = hold(row)
+    assert landed == [{"changed": ["terms"]}]
+    assert not isinstance(made, dict) and made.id == row.id
+    choices = consent.state(row.id)
+    assert choices["terms"] is not None and choices["health"] is None and choices["assistant"] is None
+
+
+@pytest.mark.parametrize("way", JOIN_WAYS)
+@pytest.mark.parametrize("change", [{"status": common.SUSPENDED_STATUS}, {"delete_started_at": "now"}],
+                         ids=["suspended", "delete started"])
+def test_a_held_post_meeting_a_change_before_its_lock_gives_nothing(make_user, monkeypatch, way, change):
+    """D16: the account is suspended or marked for delete after the held post's look and before the account's lock.
+    The row is read again under the lock, so the hold is refused and no box is given."""
+    row = joining_row(make_user, monkeypatch, way)
+    values = {k: db.utcnow() if v == "now" else v for k, v in change.items()}
+
+    def changed(uid):
+        with db.session_scope() as s:
+            s.execute(update(User).where(User.id == uid).values(**values))
+
+    landed = just_before_the_lock(monkeypatch, row.id, changed)
+    assert hold(row) is web.SIGN_IN_AGAIN
+    assert landed == [None]
+    assert all(at is None for at in consent.state(row.id).values())
+
+
+@pytest.mark.parametrize("way", JOIN_WAYS)
+def test_a_held_post_whose_row_goes_before_its_lock_is_sent_to_sign_in(make_user, monkeypatch, way):
+    """D16: the row the held post reached is deleted before the account's lock. The hold is refused as any refused
+    hold is (SIGN_IN_AGAIN, the person signs in again), and nothing is made."""
+    row = joining_row(make_user, monkeypatch, way)
+
+    def gone(uid):
+        with db.session_scope() as s:
+            s.execute(sa_delete(User).where(User.id == uid))
+
+    landed = just_before_the_lock(monkeypatch, row.id, gone)
+    assert hold(row) is web.SIGN_IN_AGAIN
+    assert landed == [None] and user_count() == 0
+
+
+@pytest.mark.parametrize("needs", [None, common.Needs(True, False, ())], ids=["the row", "the re-check"])
+def test_the_lock_reads_again_a_row_the_session_loaded_before_it(make_user, needs):
+    """D16, D6: a row this session loaded before the lock is read again under it, so lock_user's row and its re-check
+    see a change another request committed in between."""
+    user = make_user()
+    held = common.CALL.set(None if needs is None else common.Call("log", "web", user.id, needs))
+    try:
+        with db.session_scope() as s:
+            loaded = s.get(User, user.id)  # loaded before the lock, and held: the session keeps it while it is held
+            assert loaded.status != common.SUSPENDED_STATUS
+            with db.session_scope() as other:
+                other.execute(update(User).where(User.id == user.id).values(status=common.SUSPENDED_STATUS))
+            if needs is None:
+                assert common.lock_user(s, user.id) is loaded and loaded.status == common.SUSPENDED_STATUS
+            else:
+                with pytest.raises(common.AccountChanged):
+                    common.lock_user(s, user.id)
+    finally:
+        common.CALL.reset(held)
 
 
 # ---------------------------------------------------------------- D17: the sign-in state
@@ -404,6 +508,38 @@ def test_the_seam_tests_replace_stays(web_client, make_user, monkeypatch):
     monkeypatch.setattr(users, "_signups_today", lambda session, now: 1)
     r = callback(client)
     assert r.status_code == 403 and user_count() == 0
+
+
+def test_a_delete_between_the_cap_s_two_reads_never_opens_a_full_day(make_user, monkeypatch):
+    """D20: an account this process made today, deleted by a commit that lands between the count's two reads of the
+    user table. Today's rows are read first, so it is counted twice, never in neither: with the cap at 1 the day stays
+    full. On a fixed clock."""
+    now = datetime(2026, 3, 10, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(db, "utcnow", lambda: now)
+    cap(1)
+    user = make_user(agreed=False)
+    made_at = now - timedelta(hours=3)
+    with db.session_scope() as s:
+        s.execute(update(User).where(User.id == user.id).values(created_at=made_at))
+    reads, deleted = [], []
+
+    def between(conn, cursor, statement, parameters, context, executemany):
+        if deleted or not re.match(r'\s*SELECT\b.*\bFROM\s+"?user"?(\s|$)', statement, re.S | re.I):
+            return
+        reads.append(statement)
+        if len(reads) == 2:  # the second read: the delete has committed just before it
+            deleted.append(True)
+            with db.session_scope() as other:
+                other.execute(sa_delete(User).where(User.id == user.id))
+
+    engine = db.get_engine()
+    event.listen(engine, "before_cursor_execute", between)
+    try:
+        refused = users.signups_closed(None, ((user.id, made_at),))
+    finally:
+        event.remove(engine, "before_cursor_execute", between)
+    assert deleted and user_count() == 0
+    assert refused is not None and refused["error"] == "signups_closed"
 
 
 # ---------------------------------------------------------------- D21: the cookie and the sign-out stamp

@@ -161,6 +161,39 @@ def test_the_clean_up_runs_with_the_app_s_admission(http, monkeypatch):
     assert seen == [http.app.state.admission]
 
 
+def test_the_clean_up_a_call_starts_carries_nothing_of_that_call(http, monkeypatch):
+    """D1, D6: a call of an account marked for delete while it ran (its re-check refuses), finishing as the daily group
+    falls due, starts the clean-up in a context of its own: only the app's Admission goes with it, never the call's
+    needs or request id. So the clean-up finishes that very account, rows and all. The key claim is a guard: it was
+    never in the context by the time the row is finished."""
+    token = sign()
+    weigh_in(http, token)
+    user = one_user()
+    at_row_start(monkeypatch, user.id, mark)
+    monkeypatch.setattr(calllog, "start_sweep", START_SWEEP)
+    monkeypatch.setattr(calllog, "_swept", None)
+    monkeypatch.setattr(calllog, "_swept_keys", None)
+    seen, done = [], threading.Event()
+    real = calllog._sweep_beside
+
+    def beside():
+        seen.append((common.CALL.get(), common._CLAIM.get(), calllog.REQUEST_ID.get(), common.ADMISSION.get()))
+        try:
+            real()
+        finally:
+            done.set()
+
+    monkeypatch.setattr(calllog, "_sweep_beside", beside)
+    result = weigh_in(http, token, kg=81)
+    assert done.wait(10)  # first: the clean-up ends before the test can, so it never meets the real provider
+    assert result["isError"] is True and result["structuredContent"]["error"] == "consent_required"
+    with db.session_scope() as s:
+        assert s.get(User, user.id) is None and s.scalar(select(func.count()).select_from(Bodyweight)) == 0
+    admission = http.app.state.admission
+    assert admission.deleted_at(user.subject, web.HELD_SECONDS) is not None  # D16: the Admission went with it
+    assert seen == [(None, None, None, admission)]
+
+
 def test_a_door_built_with_no_admission_raises(app_settings):
     from app.auth import JwksTokenVerifier, UserinfoClient
 
