@@ -217,12 +217,19 @@ class JwksTokenVerifier:
             await asyncio.shield(task)  # a cancelled caller leaves the refresh running for the others
         return self._keys.get(kid) if self._age(self._clock()) < KEY_SET_MAX_AGE else None
 
+    def _seen(self, claims: dict[str, Any]) -> tuple[str, str]:
+        """D22: for the debug lines, whether iss and aud were absent, matched or differed; never their text."""
+        iss, aud = claims.get("iss"), claims.get("aud")
+        auds = aud if isinstance(aud, list) else [aud]
+        return ("absent" if iss is None else "matches" if iss == self.issuer else "differs",
+                "absent" if aud is None else "matches" if self.audience in auds else "differs")
+
     def _refused(self, reason: str, token: str) -> None:
         if not self.debug:
             return None
-        try:  # unverified, for diagnosis only: the two public claims that most often explain a refusal
+        try:  # unverified, for diagnosis only: whether the two claims that most often explain a refusal matched
             claims = jwt.decode(token, options={"verify_signature": False})
-            log.info("token refused: %s (iss=%s aud=%s)", reason, _short(claims.get("iss")), _short(claims.get("aud")))
+            log.info("token refused: %s (iss=%s aud=%s)", reason, *self._seen(claims))
         except (jwt.PyJWTError, ValueError, TypeError):
             log.info("token refused: %s", reason)
         return None
@@ -263,7 +270,7 @@ class JwksTokenVerifier:
         if self.debug:
             log.info(
                 "token verified: claims=%s iss=%s aud=%s scope=%s client_id=%s",
-                _short(sorted(claims)), _short(claims.get("iss")), _short(claims.get("aud")),
+                _short(sorted(claims)), *self._seen(claims),
                 _short(claims.get("scope")), _short(claims.get("client_id")),
             )
         return AccessToken(

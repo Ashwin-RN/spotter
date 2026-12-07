@@ -478,7 +478,8 @@ def test_debug_logs_claim_names_and_four_public_claims_only(provider, logs):
     message = record.getMessage()
     for name in ("client_id", "email", "exp", "iat", "iss", "scope", "sub", "aud"):
         assert repr(name) in message  # every claim name is listed
-    assert ISSUER in message and RESOURCE in message and "openid profile email" in message
+    assert "iss=matches aud=matches" in message and "openid profile email" in message
+    assert ISSUER not in message and RESOURCE not in message
     assert "client_01TEST" in message
     assert "user_01TEST" not in text and "asha@example.com" not in text  # values beyond the four are not
 
@@ -492,14 +493,14 @@ def test_debug_refusal_names_the_reason_but_not_the_token(provider, logs):
     token = sign(claims(aud="https://other.example/mcp"))
     assert verify(verifier(provider, auth_debug=True), token) is None
     assert token not in logs.text
-    assert "InvalidAudienceError" in logs.text and "https://other.example/mcp" in logs.text
+    assert "InvalidAudienceError (iss=matches aud=differs)" in logs.text and "https://other.example/mcp" not in logs.text
 
 
 def test_debug_refusal_cuts_long_claim_values(provider, logs):
     token = sign(claims(iss="https://" + "a" * 1000, aud=["https://" + "b" * 1000]))
     assert verify(verifier(provider, auth_debug=True), token) is None
     line = next(r.getMessage() for r in logs.records if r.getMessage().startswith("token refused"))
-    assert "a" * 200 not in line and "b" * 200 not in line and "(cut)" in line
+    assert "a" * 8 not in line and "b" * 8 not in line and line.endswith("(iss=differs aud=differs)")
 
 
 # ---------------------------------------------------------------- item 10: userinfo

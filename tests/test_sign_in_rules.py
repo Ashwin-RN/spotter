@@ -1,0 +1,777 @@
+"""Security part 2, sign-in and sessions (docs/contracts/security-part-2.md, package C: D12's consent half, D16 to D26).
+
+The held new person (D16), the sign-in state (D17), the exchanges (D18), the address count (D19), the daily cap (D20),
+the cookie and the sign-out stamp (D21), the debug lines (D22), hidden characters (D23), the form as drawn (D24), the
+measure lines (D25), PKCE on and off (D26), and the consent post's no-op and count (D12).
+
+No outside request: the provider's delete, the code exchange (a test's seam replaces it again) and USDA are replaced
+here. A test that holds on the base of this item says so in its docstring ("Guard").
+"""
+
+import asyncio
+import base64
+import dataclasses
+import hashlib
+import json
+import logging
+import re
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlparse
+
+import itsdangerous
+import pytest
+from sqlalchemy import event, func, select, update
+from starlette.applications import Starlette
+from starlette.testclient import TestClient
+
+from app import config, db, users, web, web_auth
+from app.models import User
+from app.services import common, consent, usda
+
+from .conftest import claims, settings, sign
+from .test_auth import ISSUER, RESOURCE, verifier, verify
+from .test_consent_web import (  # noqa: F401 - web_client: the policy settings filled, so /consent posts go through
+    ALL, SUBJECT, callback, choices_form, events, form_of, given, send_boxes, submitted, web_client,
+)
+from .test_web import (  # noqa: F401 - fixtures
+    CODE, PROVIDER, SESSION_KEYS, SITE, WEB, client, only_user, plant_session, post, seam, session_of, set_cookie,
+    sign_in, start, user_count,
+)
+
+
+@pytest.fixture(autouse=True)
+def no_outside(monkeypatch):
+    """No request leaves the test: the provider's delete, the code exchange and USDA."""
+    async def deleted(subject):
+        return None
+
+    async def no_exchange(code, verifier=None):
+        raise AssertionError("an exchange reached the provider")
+
+    def no_usda(*args, **kwargs):
+        raise AssertionError("a request reached USDA")
+
+    monkeypatch.setattr(web_auth, "delete_identity", deleted)
+    monkeypatch.setattr(web_auth, "exchange", no_exchange)
+    monkeypatch.setattr(usda, "urlopen", no_usda)
+
+
+def held_session(client, signed_in_at: int) -> None:
+    """A held new person's cookie, as the callback leaves it, held at signed_in_at."""
+    plant_session(client, {web.NEW_SUBJECT: SUBJECT, web.SIGNED_IN_AT: signed_in_at, "csrf": "t"})
+
+
+def drawn_of(page: str) -> str:
+    return re.search(r'name="drawn" value="([^"]*)"', page).group(1)
+
+
+def cap(n: int) -> None:
+    config.use_settings(dataclasses.replace(config.get_settings(), signups_per_day=n))
+
+
+# ---------------------------------------------------------------- D16: the held new person
+
+def test_the_hold_and_the_join_window_are_the_contract_s_caps():
+    assert web.HELD_SECONDS == 3600 and web.JOIN_SECONDS == 15 and web.STATE_SECONDS == 3600
+
+
+def test_a_held_sign_in_never_reaches_an_account_made_before_it(client, make_user):
+    """A copied held cookie posted after the person's account exists, past the join window: no session, no yes."""
+    user = make_user(subject=SUBJECT, agreed=False, created_at=db.utcnow() - timedelta(minutes=10))
+    held_session(client, int(time.time()) - 30)
+    r = client.post("/consent", data={"csrf_token": "t", **{box: "yes" for box in ALL}})
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in"
+    assert events() == [] and session_of(client) == {} and only_user().id == user.id
+
+
+def test_a_held_sign_in_past_its_age_makes_no_account(client):
+    """Inside the cookie's 14 days, past HELD_SECONDS: the hold is used no more, on the post and on the page."""
+    held_session(client, int(time.time()) - web.HELD_SECONDS - 5)
+    r = client.post("/consent", data={"csrf_token": "t", "terms": "yes"})
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in" and user_count() == 0
+    r = client.get("/consent")
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in"
+
+
+def test_a_double_post_of_box_1_still_signs_in_both(client):
+    """Guard: the same held cookie posted twice (a double press) makes one account and signs in both times."""
+    callback(client)
+    token, _ = form_of(client.get("/consent").text)
+    held = client.cookies.get(web.SESSION_COOKIE)
+    first = client.post("/consent", data={"csrf_token": token, "terms": "yes"})
+    client.cookies.set(web.SESSION_COOKIE, held, domain=client.base_url.host)
+    second = client.post("/consent", data={"csrf_token": token, "terms": "yes"})
+    assert first.status_code == second.status_code == 303 and user_count() == 1
+    assert second.headers["location"] != SITE + "/sign-in"
+    assert session_of(client)[web.USER] == only_user().id
+
+
+def test_a_held_post_that_joins_an_account_with_box_1_only_signs_in(client):
+    """The second post of a double press, with another box ticked: signed in, nothing recorded."""
+    callback(client)
+    token, _ = form_of(client.get("/consent").text)
+    held = client.cookies.get(web.SESSION_COOKIE)
+    assert client.post("/consent", data={"csrf_token": token, "terms": "yes"}).status_code == 303
+    user = only_user()
+    before = events()
+    client.cookies.set(web.SESSION_COOKIE, held, domain=client.base_url.host)
+    r = client.post("/consent", data={"csrf_token": token, "terms": "yes", "assistant": "yes"})
+    assert r.status_code == 303 and session_of(client)[web.USER] == user.id
+    assert events() == before and given(user.id)["assistant"] is None
+
+
+def test_the_keep_tick_is_not_taken_from_the_form(client):
+    """A held sign-in made without Keep me signed in stays a browser-session cookie whatever the form sends."""
+    callback(client)
+    token, kept = form_of(client.get("/consent?keep=1").text)
+    assert kept is None
+    r = client.post("/consent", data={"csrf_token": token, "keep": "1", "terms": "yes"})
+    assert r.status_code == 303 and "max-age" not in set_cookie(r)
+
+
+def test_the_form_can_drop_the_keep_tick_the_sign_in_gave(client):
+    """Guard: a held sign-in made with the tick, posted without it, is a browser-session cookie."""
+    r = callback(client, keep=True)
+    token, kept = form_of(client.get(r.headers["location"]).text)
+    assert kept == "1"
+    r = client.post("/consent", data={"csrf_token": token, "terms": "yes"})
+    assert r.status_code == 303 and "max-age" not in set_cookie(r)
+
+
+# ---------------------------------------------------------------- D17: the sign-in state
+
+def test_an_old_sign_in_state_is_refused_before_the_provider(client, seam):
+    """A cookie signed at /sign-in/go STATE_SECONDS ago and more: the callback fails with no exchange."""
+    class Then(itsdangerous.TimestampSigner):
+        def get_timestamp(self):
+            return int(time.time()) - web.STATE_SECONDS - 5
+
+    value = Then(settings(**WEB).session_key).sign(base64.b64encode(json.dumps({web.STATE: "old"}).encode())).decode()
+    client.cookies.set(web.SESSION_COOKIE, value, domain=client.base_url.host)
+    r = client.get("/auth/callback", params={"code": CODE, "state": "old"})
+    assert r.status_code == 400 and seam.codes == [] and web.STATE not in session_of(client)
+
+
+def test_a_state_younger_than_its_cap_still_signs_in(client, seam):
+    """Guard: a cookie signed a little under STATE_SECONDS ago is taken (red on the base only by that name)."""
+    class Then(itsdangerous.TimestampSigner):
+        def get_timestamp(self):
+            return int(time.time()) - web.STATE_SECONDS + 60
+
+    value = Then(settings(**WEB).session_key).sign(base64.b64encode(json.dumps({web.STATE: "st"}).encode())).decode()
+    client.cookies.set(web.SESSION_COOKIE, value, domain=client.base_url.host)
+    r = client.get("/auth/callback", params={"code": CODE, "state": "st"})
+    assert r.status_code == 303 and seam.codes == [CODE]
+
+
+def test_a_link_from_another_site_keeps_the_sign_in_under_way(client, seam):
+    state = start(client)
+    for site in ("cross-site", "same-site"):
+        stray = client.get("/sign-in/go", headers={"sec-fetch-site": site})
+        assert stray.status_code == 303 and stray.headers["location"] == SITE + "/sign-in"
+        assert "set-cookie" not in stray.headers
+    r = client.get("/auth/callback", params={"code": CODE, "state": state})
+    assert r.status_code == 303 and seam.codes == [CODE]
+
+
+def test_a_cross_site_start_and_a_head_are_not_counted_by_address(client, seam, monkeypatch):
+    monkeypatch.setattr(web, "ADDRESS_LIMIT", 1)
+    for _ in range(3):
+        r = client.get("/sign-in/go", headers={"Sec-Fetch-Site": "cross-site"})
+        assert r.status_code == 303 and r.headers["location"].endswith("/sign-in")
+        r = client.head("/sign-in/go")
+        assert r.status_code == 303 and r.headers["location"].endswith("/sign-in")
+        r = client.head("/auth/callback", params={"code": "x", "state": "y"})
+        assert r.status_code == 303
+    assert seam.states == [] and session_of(client) == {}  # nothing written, the provider never asked
+    assert client.get("/sign-in/go").status_code == 303 and len(seam.states) == 1  # the first counted start
+
+
+def test_a_callback_that_is_not_a_page_load_fails_and_keeps_the_state(client, seam, monkeypatch):
+    monkeypatch.setattr(web, "ADDRESS_LIMIT", 2)  # the start spends one; only the page load may spend the other
+    state = start(client)
+    r = client.get("/auth/callback", params={"code": CODE, "state": state}, headers={"Sec-Fetch-Dest": "image"})
+    assert r.status_code == 400 and session_of(client)[web.STATE] == state and seam.codes == []
+    client.head("/auth/callback", params={"code": CODE, "state": state})
+    assert session_of(client)[web.STATE] == state
+    r = client.get("/auth/callback", params={"code": CODE, "state": state}, headers={"Sec-Fetch-Dest": "document"})
+    assert r.status_code == 303 and seam.codes == [CODE]
+
+
+# ---------------------------------------------------------------- D18: exchanges
+
+@pytest.mark.parametrize("cap_name", ["EXCHANGES_AT_ONCE", "EXCHANGES_A_MINUTE"])
+def test_exchanges_past_a_cap_never_reach_the_provider(client, seam, monkeypatch, cap_name, logs):
+    monkeypatch.setattr(web, cap_name, 0)
+    r = client.get("/auth/callback", params={"code": CODE, "state": start(client)})
+    assert r.status_code == 400 and "Sign-in failed" in r.text and seam.codes == []
+    r = client.get("/auth/callback", params={"code": CODE, "state": start(client)})
+    lines = [rec.getMessage() for rec in logs.records if rec.levelno == logging.WARNING]
+    assert lines.count("Web sign-in refused by its exchanges gate") == 1  # one line a minute
+
+
+def test_a_failed_exchange_frees_its_place(client, seam, monkeypatch):
+    """Guard: in flight counts only running exchanges (red on the base only by the cap's name)."""
+    monkeypatch.setattr(web, "EXCHANGES_AT_ONCE", 1)
+    seam.fail = True
+    assert client.get("/auth/callback", params={"code": CODE, "state": start(client)}).status_code == 400
+    seam.fail = False
+    assert client.get("/auth/callback", params={"code": CODE, "state": start(client)}).status_code == 303
+    assert seam.codes == [CODE, CODE]
+
+
+def test_the_minute_count_rolls_with_its_clock(client, seam, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(web, "gate_clock", lambda: now[0])
+    monkeypatch.setattr(web, "EXCHANGES_A_MINUTE", 1)
+    assert client.get("/auth/callback", params={"code": CODE, "state": start(client)}).status_code == 303
+    client.cookies.clear()
+    assert client.get("/auth/callback", params={"code": CODE, "state": start(client)}).status_code == 400
+    now[0] += 61
+    assert client.get("/auth/callback", params={"code": CODE, "state": start(client)}).status_code == 303
+    assert len(seam.codes) == 2
+
+
+# ---------------------------------------------------------------- D19: by address
+
+def test_one_address_past_its_limit_is_refused_and_another_is_not(client, monkeypatch, logs):
+    """Counted by the edge's X-Real-IP; a forged X-Forwarded-For changes nothing. No address is logged."""
+    monkeypatch.setattr(web, "ADDRESS_LIMIT", 2)
+    one = {"x-real-ip": "203.0.113.7"}
+    for n in range(2):
+        assert client.get("/sign-in/go", headers={**one, "x-forwarded-for": f"198.51.100.{n}"}).status_code == 303
+    r = client.get("/sign-in/go", headers=one)
+    assert r.status_code == 429 and "Sign-in failed" in r.text and int(r.headers["retry-after"]) > 0
+    assert client.get("/auth/callback", headers=one).status_code == 429
+    assert client.get("/sign-in/go", headers={"x-real-ip": "203.0.113.8"}).status_code == 303
+    text = " | ".join(rec.getMessage() for rec in logs.records)
+    assert "refused by its address gate" in text and "203.0.113" not in text
+
+
+def test_an_ipv6_address_counts_by_its_64(client, monkeypatch):
+    monkeypatch.setattr(web, "ADDRESS_LIMIT", 1)
+    assert client.get("/sign-in/go", headers={"x-real-ip": "2001:db8:1:2::1"}).status_code == 303
+    assert client.get("/sign-in/go", headers={"x-real-ip": "2001:db8:1:2:ffff::9"}).status_code == 429
+    assert client.get("/sign-in/go", headers={"x-real-ip": "2001:db8:1:3::1"}).status_code == 303
+
+
+def test_a_held_box_1_post_is_counted(client, monkeypatch):
+    monkeypatch.setattr(web, "ADDRESS_LIMIT", 3)
+    callback(client)  # /sign-in/go and the callback: 2
+    token, _ = form_of(client.get("/consent").text)
+    assert client.post("/consent", data={"csrf_token": token, "health": "yes"}).status_code == 400  # 3, held
+    assert client.post("/consent", data={"csrf_token": token, "terms": "yes"}).status_code == 429  # 4, held
+    assert user_count() == 0
+
+
+def test_an_account_s_choices_post_is_not_counted(client, make_user, monkeypatch):
+    monkeypatch.setattr(web, "ADDRESS_LIMIT", 2)
+    make_user(subject=SUBJECT, agreed=False)
+    callback(client)  # 2: the limit is reached
+    token, _ = form_of(client.get("/consent").text)
+    for _ in range(3):
+        assert client.post("/consent", data={"csrf_token": token, "terms": "yes"}).status_code == 303
+
+
+def test_forgetting_the_oldest_addresses_writes_one_warning_naming_none(monkeypatch, caplog):
+    monkeypatch.setattr(web, "ADDRESSES_TRACKED", 3)
+    book = web.Addresses()
+    spotter = logging.getLogger("spotter")
+    spotter.addHandler(caplog.handler)
+    try:
+        with caplog.at_level(logging.WARNING, logger="spotter"):
+            for n in range(3):
+                assert book.take(f"203.0.113.{n}") is None
+            assert not caplog.records
+            assert book.take("203.0.113.9") is None
+    finally:
+        spotter.removeHandler(caplog.handler)
+    lines = [r.getMessage() for r in caplog.records]
+    assert lines == ["Web sign-in address count forgot its oldest addresses (more than 3)"]
+
+
+def test_a_sign_in_route_with_no_gates_raises_rather_than_make_them(app_settings):
+    """D1: the gates live on the app's one Admission; an Admission built without them is a wiring fault."""
+    bare = Starlette(routes=[r for r in web.routes(settings(**WEB), common.Admission(6, 1.0))
+                             if getattr(r, "path", None) == "/sign-in/go"])
+    with TestClient(bare, base_url=SITE, raise_server_exceptions=True) as plain, pytest.raises(LookupError):
+        plain.get("/sign-in/go")
+
+
+def test_the_app_s_admission_holds_its_sign_in_gates(client):
+    gates = client.app.state.admission.gates
+    assert isinstance(gates, web.SignInGates) and isinstance(gates.signups, web.Signups)
+
+
+# ---------------------------------------------------------------- D20: the daily cap
+
+def test_the_daily_cap_counts_an_account_deleted_today(web_client, seam):
+    client = web_client(signups_per_day=1)
+    assert sign_in(client).status_code == 303 and user_count() == 1
+    with db.session_scope() as s:
+        s.delete(s.get(User, only_user().id))
+    client.cookies.clear()
+    seam.identity = web_auth.Identity("user_01SECOND", "b@example.com", "Bea", None)
+    r = sign_in(client)
+    assert r.status_code == 403 and "Try again after midnight UTC." in r.text and user_count() == 0
+
+
+def test_make_delete_make_against_a_cap_of_2_reaches_the_cap(web_client, seam, logs):
+    client = web_client(signups_per_day=2)
+    assert sign_in(client).status_code == 303 and user_count() == 1
+    assert post(client, "/settings/delete").status_code == 200 and user_count() == 0
+    client.cookies.clear()
+    assert sign_in(client).status_code == 303 and user_count() == 1  # the same person again: the second creation
+    client.cookies.clear()
+    seam.identity = web_auth.Identity("user_01THIRD", "c@example.com", "Cy", None)
+    r = sign_in(client)
+    assert r.status_code == 403 and "Try again after midnight UTC." in r.text and user_count() == 1
+    assert [rec.getMessage() for rec in logs.records].count("Web sign-up refused by the daily cap") == 1
+
+
+def test_a_refusal_at_box_1_writes_one_line(web_client, make_user, logs):
+    client = web_client(signups_per_day=1)
+    callback(client)
+    make_user()  # another account takes today's one place
+    r = send_boxes(client, ALL)
+    assert r.status_code == 403 and user_count() == 1
+    assert [rec.getMessage() for rec in logs.records].count("Web sign-up refused by the daily cap") == 1
+
+
+def test_two_sign_ups_at_the_same_moment_pass_the_cap_once(web_client, monkeypatch):
+    """Both count before either inserts, on the base; under the book's lock one waits for the other."""
+    web_client(signups_per_day=1)
+    meet = threading.Barrier(2, timeout=2)
+    real = users._signups_today
+
+    def counted(session, now):
+        n = real(session, now)
+        try:
+            meet.wait()
+        except threading.BrokenBarrierError:
+            pass
+        return n
+
+    monkeypatch.setattr(users, "_signups_today", counted)
+    book = web.Signups()
+    done = []
+    runs = [threading.Thread(target=lambda s=s: done.append(
+        web.make_account(s, None, None, ["terms"], int(time.time()), book=book))) for s in ("user_01ONE", "user_01TWO")]
+    for run in runs:
+        run.start()
+    for run in runs:
+        run.join()
+    assert user_count() == 1 and sum(isinstance(d, dict) for d in done) == 1
+
+
+def test_a_creation_from_yesterday_utc_is_not_counted_today(app_settings):
+    cap(1)
+    midnight = db.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    yesterday = midnight - timedelta(seconds=1)  # made at 23:59:59 UTC, deleted since
+    assert users.signups_closed(None, ((999, yesterday),)) is None
+    assert users.signups_closed(None, ((999, midnight),)) is not None  # made today: counted
+
+
+def test_a_row_matched_by_number_alone_is_not_this_process_s_creation(make_user):
+    """A number reused by another maker: the book's (id, created_at) and the row's differ, so both count."""
+    cap(2)
+    other = make_user()
+    midnight = db.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    made_at = midnight + timedelta(hours=2)  # both times on today's UTC day, whatever the clock says
+    with db.session_scope() as s:
+        s.execute(update(User).where(User.id == other.id).values(created_at=made_at))
+    earlier = (other.id, midnight + timedelta(hours=1))  # this process made that number earlier today, deleted since
+    assert users.signups_closed(None, (earlier,)) is not None  # 1 made here + 1 by another: 2 of 2
+    assert users.signups_closed(None, ((other.id, made_at),)) is None  # the same creation: 1 of 2
+
+
+def test_the_book_keeps_a_creation_by_its_own_day(app_settings):
+    book = web.Signups()
+    now = db.utcnow()
+    book.add(SimpleNamespace(id=1, created_at=now))
+    book.add(SimpleNamespace(id=2, created_at=now - timedelta(days=1)))
+    assert (1, now) in book.today()
+    cap(2)
+    assert users.signups_closed(None, book.today()) is None  # the one of yesterday is not today's
+
+
+def test_the_seam_tests_replace_stays(web_client, make_user, monkeypatch):
+    """Guard: users._signups_today is still what counts the rows still there."""
+    client = web_client(signups_per_day=1)
+    monkeypatch.setattr(users, "_signups_today", lambda session, now: 1)
+    r = callback(client)
+    assert r.status_code == 403 and user_count() == 0
+
+
+# ---------------------------------------------------------------- D21: the cookie and the sign-out stamp
+
+def test_the_https_cookie_is_host_prefixed_and_plain_http_keeps_the_old_name(web_client):
+    header = set_cookie(sign_in(web_client()))
+    assert header.startswith("__host-spotter_session=") and "path=/" in header and "secure" in header
+    assert "domain=" not in header
+    local = web_client(base_url="http://localhost:8000", mcp_resource_url="http://localhost:8000/mcp")
+    assert set_cookie(sign_in(local)).startswith("spotter_session=")
+
+
+def test_a_cookie_of_the_old_name_signs_no_one_in(client):
+    """Everyone is signed out once at the deploy: a session under the old name is not read on https."""
+    sign_in(client)
+    value = client.cookies.get(web.SESSION_COOKIE)
+    client.cookies.clear()
+    client.cookies.set(web.LOCAL_SESSION_COOKIE, value, domain=client.base_url.host)
+    r = client.get("/settings")
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in"
+
+
+def test_two_sign_outs_in_one_second_end_a_session_made_between(client, make_user, monkeypatch):
+    """Out at t.3, a session stamped t+1 (sign_in_time), out again at t.8: the session is refused."""
+    t = int(time.time()) - 5
+    first = datetime.fromtimestamp(t + 0.3, timezone.utc)
+    user = make_user(subject=SUBJECT, signed_out_at=first)
+    plant_session(client, {web.USER: user.id, "csrf": "t", web.SIGNED_IN_AT: t + 1})
+    assert client.get("/settings").status_code == 200
+    monkeypatch.setattr(db, "utcnow", lambda: first + timedelta(microseconds=500_000))
+    web.mark_signed_out(user.id)
+    monkeypatch.undo()
+    r = client.get("/settings")
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in"
+
+
+def test_a_sign_out_is_stamped_no_earlier_than_a_second_after_the_last(make_user, monkeypatch):
+    first = datetime(2026, 1, 1, 12, 0, 0, 300_000, tzinfo=timezone.utc)
+    user = make_user(signed_out_at=first)
+    monkeypatch.setattr(db, "utcnow", lambda: first + timedelta(microseconds=200_000))
+    web.mark_signed_out(user.id)
+    with db.session_scope() as s:
+        assert s.get(User, user.id).signed_out_at == first + timedelta(seconds=1)
+    monkeypatch.setattr(db, "utcnow", lambda: first + timedelta(seconds=30))
+    web.mark_signed_out(user.id)
+    with db.session_scope() as s:
+        assert s.get(User, user.id).signed_out_at == first + timedelta(seconds=30)  # later than that: now
+
+
+# ---------------------------------------------------------------- D22: the debug lines
+
+def test_debug_logs_say_only_whether_issuer_and_audience_matched(provider, logs):
+    assert verify(verifier(provider, auth_debug=True), sign(claims())) is not None
+    assert verify(verifier(provider, auth_debug=True), sign(claims(aud="https://other.example/mcp"))) is None
+    assert ISSUER not in logs.text and RESOURCE not in logs.text and "other.example" not in logs.text
+    assert "iss=matches aud=matches" in logs.text and "iss=matches aud=differs" in logs.text
+
+
+def test_a_missing_claim_is_said_absent(provider, logs):
+    assert verify(verifier(provider, auth_debug=True), sign(claims(aud=None))) is None
+    line = next(r.getMessage() for r in logs.records if r.getMessage().startswith("token refused"))
+    assert line.endswith("(iss=matches aud=absent)")
+
+
+# ---------------------------------------------------------------- D23: hidden characters
+
+def test_a_provider_name_and_email_lose_hidden_characters(app_settings):
+    made = users.create_user("user_01HID", "a​@exam‮ple.com", "Al\x00i⁦ce﻿", None)
+    assert (made.email, made.name) == ("a@example.com", "Alice")
+    again = users.refresh_user(made, None, "‏‎\x07")
+    assert again.name == "Alice"  # all hidden: no usable value, the old one stays
+
+
+def test_joiners_in_a_name_are_kept_and_every_other_listed_mark_goes(app_settings):
+    marks = "؜​‎‏‪‫‬‭‮⁠⁦⁧⁨⁩﻿\x1f\x7f"
+    made = users.create_user("user_01JOIN", "x​@example.com", "Ne‌da‍" + marks + "x", None)
+    assert made.email == "x@example.com" and made.name == "Ne‌da‍x"
+
+
+def test_a_sign_in_stores_the_name_and_email_clean(client, seam):
+    seam.identity = web_auth.Identity("user_01WEB", "asha​@example.com", "Asha‮ Web\x00", "session_01ABC")
+    sign_in(client)
+    user = only_user()
+    assert (user.email, user.name) == ("asha@example.com", "Asha Web")
+
+
+# ---------------------------------------------------------------- D24: the form as drawn
+
+def test_a_choices_form_drawn_before_the_pages_changed_records_nothing_and_keeps_the_hold(client, monkeypatch):
+    callback(client)
+    form = choices_form(client.get("/consent").text)
+    monkeypatch.setattr(consent, "POLICY_DATE", consent.POLICY_DATE + timedelta(days=1))
+    r = client.post("/consent", data={**submitted(form), "terms": "yes"})
+    assert r.status_code == 409 and web.CONSENT_STALE in r.text and user_count() == 0
+    assert web.NEW_SUBJECT in session_of(client)  # the hold stays: the form drawn now makes the account
+    r = client.post("/consent", data={**submitted(choices_form(r.text)), "terms": "yes"})
+    assert r.status_code == 303 and user_count() == 1
+
+
+def test_an_old_choices_form_cannot_give_a_box_taken_back_since(client):
+    """Drawn while box 3 was open; box 3 given and then taken back in another tab; the old form posted with box 3
+    ticked: 409, nothing recorded, the form drawn again from what is given now, unticked."""
+    sign_in(client, agree=False)
+    assert send_boxes(client, ["terms", "health"]).status_code == 303
+    old = choices_form(client.get("/consent").text)
+    user = only_user()
+    consent.agree(user.id, ["assistant"])
+    consent.take_back(user.id, "assistant")
+    before = events()
+    r = client.post("/consent", data={**submitted(old), "assistant": "yes"})
+    assert r.status_code == 409 and web.CONSENT_STALE in r.text and events() == before
+    assert given(user.id)["assistant"] is None
+    assert 'name="assistant" value="yes" checked' not in choices_form(r.text)
+    r = client.post("/consent", data={**submitted(choices_form(r.text)), "assistant": "yes"})
+    assert r.status_code == 303 and given(user.id)["assistant"] is not None
+
+
+def test_a_choices_post_with_no_drawn_field_is_taken_as_before(client):
+    """Guard: a post that carries no drawn field (a form drawn before the deploy) is taken as today."""
+    callback(client)
+    token, _ = form_of(client.get("/consent").text)
+    r = client.post("/consent", data={"csrf_token": token, "terms": "yes", "health": "yes"})
+    assert r.status_code == 303 and user_count() == 1
+
+
+def test_a_form_whose_boxes_are_all_given_is_never_stale_under_the_lock(make_user):
+    user = make_user()
+    old = (consent.POLICY_DATE.isoformat(), -5)  # drawn before any change: behind
+    assert consent.agree(user.id, ["terms", "health"], drawn=old) == {"changed": []}
+
+
+def test_a_form_drawn_with_another_policy_date_giving_a_box_is_stale(make_user):
+    user = make_user(agreed=False)
+    consent.agree(user.id, ["terms"])
+    assert consent.agree(user.id, ["health"], drawn=("2000-01-01", consent.newest_event(user.id))) is consent.STALE
+    assert consent.state(user.id)["health"] is None
+    assert consent.agree(user.id, ["health"], drawn=(consent.POLICY_DATE.isoformat(), consent.newest_event(user.id))) \
+        == {"changed": ["health"]}
+
+
+def test_a_double_press_of_an_account_s_form_lands_as_before(client):
+    """Guard: the same drawn form sent twice: the first gives the box, the second is the no-op, not out of date."""
+    sign_in(client, agree=False)
+    assert send_boxes(client, ["terms"]).status_code == 303
+    form = submitted(choices_form(client.get("/consent").text))
+    first = client.post("/consent", data={**form, "health": "yes"})
+    second = client.post("/consent", data={**form, "health": "yes"})
+    assert first.status_code == second.status_code == 303
+    assert second.headers["location"] == first.headers["location"] == SITE + "/today"
+
+
+@pytest.fixture
+def statements():
+    seen = []
+
+    def saw(conn, cursor, statement, *args):
+        seen.append(" ".join(statement.split()))
+
+    engine = db.get_engine()
+    event.listen(engine, "before_cursor_execute", saw)
+    yield seen
+    event.remove(engine, "before_cursor_execute", saw)
+
+
+def test_the_consent_form_s_choices_and_drawn_stamp_come_from_one_query(client, monkeypatch, statements):
+    sign_in(client)
+    user = only_user()
+    newest = consent.newest_event(user.id)
+
+    def apart(*args, **kwargs):
+        raise AssertionError("the drawn stamp was read apart from the choices")
+
+    monkeypatch.setattr(consent, "newest_event", apart)
+    statements.clear()
+    r = client.get("/consent")
+    assert r.status_code == 200 and drawn_of(r.text) == f"{consent.POLICY_DATE.isoformat()}:{newest}"
+    reads = [st for st in statements if "FROM consent_event" in st]
+    assert reads and all("max(" not in st for st in reads)  # the rows themselves, the stamp taken from them
+
+
+def test_a_new_person_s_form_is_drawn_with_the_policy_date_and_no_choice(client):
+    callback(client)
+    assert drawn_of(client.get("/consent").text) == consent.POLICY_DATE.isoformat() + ":"
+
+
+@pytest.mark.parametrize("sent, parts", [
+    ("2026-12-06:", ("2026-12-06", None)), ("2026-12-06:41", ("2026-12-06", 41)), ("", ("", -1)),
+    ("2026-12-06", ("", -1)), ("2026-12-06:x1", ("", -1)), ("2026-12-06:١", ("", -1)), (None, ("", -1)),
+])
+def test_a_drawn_field_it_cannot_read_is_out_of_date(sent, parts):
+    assert web.drawn_parts(sent) == parts
+
+
+# ---------------------------------------------------------------- D12: the consent post's no-op and count
+
+def test_a_consent_post_with_nothing_new_takes_no_lock_and_writes_nothing(client, monkeypatch):
+    sign_in(client)
+    before = events()
+    calls = []
+    monkeypatch.setattr(consent, "agree", lambda *a, **k: calls.append(a) or {"changed": []})
+    monkeypatch.setattr(common, "lock_user", lambda *a, **k: calls.append(a))
+    r = send_boxes(client, ["terms", "health"])
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/today" and calls == [] and events() == before
+
+
+def test_choices_posts_that_give_a_box_are_counted_and_refused_past_the_limit(client, monkeypatch):
+    sign_in(client)
+    user = only_user()
+    monkeypatch.setattr(common, "WRITE_LIMIT", 2)
+    for _ in range(2):
+        assert post(client, "/settings/stop-assistant").status_code == 303
+        assert send_boxes(client, ["terms", "health", "assistant"]).status_code == 303
+    assert post(client, "/settings/stop-assistant").status_code == 303
+    before = events()
+    r = send_boxes(client, ["terms", "health", "assistant"])
+    assert r.status_code == 429 and "Too many changes" in r.text
+    assert events() == before and given(user.id)["assistant"] is None
+
+
+def test_no_op_posts_are_never_counted(client, monkeypatch):
+    """Guard: the base counts no consent post at all."""
+    sign_in(client)
+    monkeypatch.setattr(common, "WRITE_LIMIT", 1)
+    for _ in range(4):
+        assert send_boxes(client, ALL).status_code == 303
+
+
+def test_a_new_person_s_first_yes_is_not_counted(client, monkeypatch):
+    """Guard: the base counts no consent post at all."""
+    monkeypatch.setattr(common, "WRITE_LIMIT", 0)
+    callback(client)
+    assert send_boxes(client, ALL).status_code == 303 and user_count() == 1
+
+
+# ---------------------------------------------------------------- D25: the measure lines
+
+def test_the_measure_lines_are_written_without_auth_debug_and_name_nothing(client, seam, logs):
+    """The state age, the exchange's time, the held age at box 1 and a found row's age, at INFO with AUTH_DEBUG off;
+    no address, token, state, email or name."""
+    state = start(client)
+    client.get("/auth/callback", params={"code": CODE, "state": state}, headers={"x-real-ip": "203.0.113.5"})
+    token, _ = form_of(client.get("/consent").text)
+    held = client.cookies.get(web.SESSION_COOKIE)
+    client.post("/consent", data={"csrf_token": token, "terms": "yes"})
+    client.cookies.set(web.SESSION_COOKIE, held, domain=client.base_url.host)  # the double post finds the row
+    client.post("/consent", data={"csrf_token": token, "terms": "yes"})
+    spotter = [r for r in logs.records if r.name.startswith("spotter")]
+    text = " | ".join(r.getMessage() for r in spotter)
+    for line in ("sign-in state age", "exchange took", "held sign-in age at box 1", "held sign-in found its row"):
+        assert any(line in r.getMessage() and r.levelno == logging.INFO for r in spotter), line
+    for secret in (state, CODE, "asha@example.com", "Asha Web", "user_01WEB", "testclient", "203.0.113.5", held):
+        assert secret not in text
+
+
+# ---------------------------------------------------------------- D26: PKCE
+
+def test_pkce_is_off_unless_sign_in_pkce_is_1():
+    assert config.load_settings({}).sign_in_pkce is False
+    assert config.load_settings({"SIGN_IN_PKCE": "0"}).sign_in_pkce is False
+    assert config.load_settings({"SIGN_IN_PKCE": "yes"}).sign_in_pkce is False
+    assert config.load_settings({"SIGN_IN_PKCE": "1"}).sign_in_pkce is True
+
+
+def test_pkce_pair_is_s256_of_an_unreserved_verifier():
+    verifier_, challenge = web_auth.pkce_pair()
+    assert 43 <= len(verifier_) <= 128 and re.fullmatch(r"[A-Za-z0-9._~-]+", verifier_)
+    assert challenge == base64.urlsafe_b64encode(hashlib.sha256(verifier_.encode()).digest()).rstrip(b"=").decode()
+    assert web_auth.pkce_pair()[0] != verifier_
+
+
+def challenged_seam(monkeypatch, seam):
+    """With PKCE on: the challenged address and an exchange that takes the verifier, both recorded."""
+    sent, exchanged = [], []
+
+    def challenged(state, challenge):
+        sent.append((state, challenge))
+        return f"{PROVIDER}?state={state}&code_challenge={challenge}"
+
+    async def exchange(code, verifier=None):
+        exchanged.append((code, verifier))
+        return seam.identity
+
+    monkeypatch.setattr(web_auth, "challenged_sign_in_url", challenged)
+    monkeypatch.setattr(web_auth, "exchange", exchange)
+    return sent, exchanged
+
+
+def test_with_pkce_on_the_start_keeps_a_verifier_and_the_callback_sends_it(web_client, seam, monkeypatch):
+    sent, exchanged = challenged_seam(monkeypatch, seam)
+    client = web_client(sign_in_pkce=True)
+    assert client.get("/sign-in/go").status_code == 303
+    verifier_ = session_of(client)[web.PKCE_VERIFIER]
+    state, challenge = sent[-1]
+    assert seam.states == []  # the plain sign_in_url is not used
+    assert challenge == base64.urlsafe_b64encode(hashlib.sha256(verifier_.encode()).digest()).rstrip(b"=").decode()
+    r = client.get("/auth/callback", params={"code": CODE, "state": state})
+    assert r.status_code == 303 and exchanged == [(CODE, verifier_)]
+    assert web.PKCE_VERIFIER not in session_of(client)  # gone with the state
+
+
+def test_with_pkce_on_a_failed_state_takes_the_verifier_with_it(web_client, seam, monkeypatch):
+    sent, exchanged = challenged_seam(monkeypatch, seam)
+    client = web_client(sign_in_pkce=True)
+    client.get("/sign-in/go")
+    r = client.get("/auth/callback", params={"code": CODE, "state": "not-the-state"})
+    assert r.status_code == 400 and exchanged == []
+    assert web.PKCE_VERIFIER not in session_of(client) and web.STATE not in session_of(client)
+
+
+def test_with_pkce_on_an_existing_account_s_session_holds_only_the_four_values(web_client, seam, monkeypatch):
+    """tests/test_web.py's four session values, with PKCE on, for a sign-in to an account that exists."""
+    sign_in(web_client())  # the account exists, made with PKCE off
+    sent, exchanged = challenged_seam(monkeypatch, seam)
+    client = web_client(sign_in_pkce=True)
+    assert client.get("/sign-in/go").status_code == 303
+    assert client.get("/auth/callback", params={"code": CODE, "state": sent[-1][0]}).status_code == 303
+    assert set(session_of(client)) == SESSION_KEYS and exchanged[-1][1] is not None
+
+
+def test_with_pkce_off_nothing_changes(client, seam):
+    """Guard: no verifier kept, the plain address, and the exchange given the code alone (the seam takes one). Red on
+    the base only by the verifier's key name."""
+    assert client.get("/sign-in/go").status_code == 303
+    assert web.PKCE_VERIFIER not in session_of(client) and len(seam.states) == 1
+    assert client.get("/auth/callback", params={"code": CODE, "state": seam.states[-1]}).status_code == 303
+
+
+def test_a_start_from_before_the_setting_exchanges_without_a_verifier(web_client, seam, monkeypatch):
+    """A state made with PKCE off, come back after it was turned on: the exchange is sent no verifier."""
+    off = web_client()
+    state = start(off)
+    cookie = off.cookies.get(web.SESSION_COOKIE)
+    sent, exchanged = challenged_seam(monkeypatch, seam)
+    on = web_client(sign_in_pkce=True)
+    on.cookies.set(web.SESSION_COOKIE, cookie, domain=on.base_url.host)
+    assert on.get("/auth/callback", params={"code": CODE, "state": state}).status_code == 303
+    assert exchanged == [(CODE, None)]
+
+
+def test_the_challenged_address_carries_the_library_s_own_parameters(web_client):
+    web_client()  # its settings are the running ones: the client id the address is built with
+    query = parse_qs(urlparse(web_auth.challenged_sign_in_url("st", "ch")).query)
+    assert query["code_challenge"] == ["ch"] and query["code_challenge_method"] == ["S256"]
+    assert query["state"] == ["st"] and "max_age" not in query
+    plain = parse_qs(urlparse(web_auth.sign_in_url("st")).query)
+    assert "code_challenge" not in plain  # sign_in_url is unchanged
+
+
+def test_the_exchange_sends_the_verifier_to_the_library(web_client, monkeypatch):
+    seen = []
+
+    class Client:
+        def __init__(self, **kwargs):
+            self.user_management = self
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def authenticate_with_code(self, **kwargs):
+            seen.append(kwargs)
+            user = SimpleNamespace(id="user_01X", email="x@example.com", name="X", first_name=None, last_name=None)
+            return SimpleNamespace(user=user, access_token="not-a-jwt")
+
+    web_client()
+    monkeypatch.setattr(web_auth, "AsyncWorkOSClient", Client)  # no outside call: the library's client is replaced
+    asyncio.run(web_auth._authenticate("c1", "v1"))
+    asyncio.run(web_auth._authenticate("c2"))
+    assert seen == [{"code": "c1", "code_verifier": "v1"}, {"code": "c2"}]

@@ -19,6 +19,7 @@ common.units_note. Every stored number stays in kg and km.
 """
 
 import importlib.resources
+import unicodedata
 import zoneinfo
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
@@ -35,6 +36,9 @@ from app.models import User
 
 LAST_SEEN_EVERY = timedelta(minutes=1)
 SUBJECT_MAX, EMAIL_MAX, NAME_MAX, ISSUER_MAX = 255, 320, 128, 255  # the column lengths
+# D23: the direction and invisible marks _clean takes out of what the provider sends, by code point, with every control
+# character. U+200C and U+200D (the zero-width non-joiner and joiner) stay: real names use them.
+HIDDEN = frozenset({0x061C, 0x200B, 0x200E, 0x200F, *range(0x202A, 0x202F), 0x2060, *range(0x2066, 0x206A), 0xFEFF})
 
 
 def error(code: str, message: str, fix: str) -> dict:
@@ -42,10 +46,13 @@ def error(code: str, message: str, fix: str) -> dict:
 
 
 def _clean(value: object, limit: int, cut: bool) -> str | None:
-    """A usable new value, or None. Too long: cut to fit (email, name) or dropped (issuer)."""
-    if not isinstance(value, str) or not value.strip():
+    """A usable new value, or None, with the control characters and HIDDEN's marks taken out first (D23). Too long:
+    cut to fit (email, name) or dropped (issuer)."""
+    if not isinstance(value, str):
         return None
-    value = value.strip()
+    value = "".join(ch for ch in value if ord(ch) not in HIDDEN and unicodedata.category(ch) != "Cc").strip()
+    if not value:
+        return None
     if len(value) > limit:
         return value[:limit] if cut else None
     return value
@@ -53,6 +60,11 @@ def _clean(value: object, limit: int, cut: bool) -> str | None:
 
 def _find(session: Session, provider: str, subject: str) -> User | None:
     return session.scalar(select(User).where(User.provider == provider, User.subject == subject))
+
+
+def utc_day(at: datetime) -> date:
+    """D20: the UTC day of a creation time (a time with no zone is taken as UTC, as the database gives it)."""
+    return (at.astimezone(timezone.utc) if at.tzinfo is not None else at).date()
 
 
 def _signups_today(session: Session, now: datetime) -> int:
@@ -164,16 +176,25 @@ def refresh_user(user: User, email: str | None, name: str | None, issuer: str | 
         return found
 
 
-def signups_closed(session: Session | None = None) -> dict | None:
+def signups_closed(session: Session | None = None, made_here: tuple = ()) -> dict | None:
     """The refusal of a new account today when SIGNUPS_PER_DAY is set and today's accounts reach it, else None. With
-    no cap set, nothing is counted. A soft limit, as user_for_identity's."""
+    no cap set, nothing is counted. A soft limit, as user_for_identity's.
+
+    made_here (D20): (id, created_at) of every account this process made, one a creation, deleted ones included (the
+    web's sign-up book). Today's count is each of them whose created_at falls on today's UTC day, plus the rows still
+    there made today by anything else. A row is matched to a creation by its number and creation time together, so a
+    make, delete, make counts twice even when a number is reused, and a delete cannot lower the count."""
     cap = get_settings().signups_per_day
     if cap is None:
         return None
     if session is None:
         with db.new_session() as own:
-            return signups_closed(own)
-    if _signups_today(session, db.utcnow()) >= cap:
+            return signups_closed(own, made_here)
+    now = db.utcnow()
+    mine = {made for made in made_here if made[1] is not None and utc_day(made[1]) == now.date()}
+    still_there = ({(row.id, row.created_at) for row in session.execute(
+        select(User.id, User.created_at).where(User.id.in_([number for number, _ in mine])))} & mine) if mine else set()
+    if len(mine) + _signups_today(session, now) - len(still_there) >= cap:
         return error("signups_closed", "Spotter is not taking new accounts for the rest of today.",
                      "Try again after midnight UTC.")
     return None

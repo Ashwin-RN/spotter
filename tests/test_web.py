@@ -825,7 +825,7 @@ def set_cookie(response) -> str:
 
 def test_the_cookie_is_httponly_lax_and_secure_on_https(client):
     header = set_cookie(sign_in(client))
-    assert header.startswith(web.SESSION_COOKIE + "=")
+    assert header.startswith(web.SESSION_COOKIE.lower() + "=")
     assert "httponly" in header and "samesite=lax" in header and "secure" in header
 
 

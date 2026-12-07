@@ -64,6 +64,7 @@ class Settings:
     authkit_domain: str | None
     mcp_resource_url: str | None
     auth_debug: bool = False
+    sign_in_pkce: bool = False  # D26: SIGN_IN_PKCE=1 turns PKCE on for the web sign-in; off unless set
     database_url: str = field(default=DEFAULT_DATABASE_URL, repr=False)  # may carry a password
     workos_client_id: str | None = None
     workos_api_key: str | None = field(default=None, repr=False)
@@ -220,6 +221,7 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         authkit_domain=(env.get("AUTHKIT_DOMAIN") or "").strip().lower() or None,
         mcp_resource_url=_text(env, "MCP_RESOURCE_URL"),
         auth_debug=(env.get("AUTH_DEBUG") or "").strip() == "1",
+        sign_in_pkce=(env.get("SIGN_IN_PKCE") or "").strip() == "1",
         database_url=database_address(env.get("DATABASE_URL")),
         workos_client_id=_text(env, "WORKOS_CLIENT_ID"),
         workos_api_key=_text(env, "WORKOS_API_KEY"),

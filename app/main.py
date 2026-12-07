@@ -225,8 +225,11 @@ def library_handler() -> logging.Handler | None:
 
 def _set_up_logging() -> None:
     """Spotter's own log lines go to stderr through their own handler, added once, each with its request's id.
-    INFO lines are only ever written when AUTH_DEBUG is on; warnings always are. The access log never shows a
-    query string, and the server's error log never an exception's message.
+    INFO lines are written always for the measures the caps are set from (D25: a sign-in state's age at the callback,
+    each code exchange's time, a held sign-in's age at box 1, the age of a row a held post found; and the size of each
+    USDA reply), which name no address, token, state, email or name; the token and userinfo lines only when
+    AUTH_DEBUG is on. Warnings always are. The access log never shows a query string, and the server's error log
+    never an exception's message.
 
     The MCP library's lines (logger mcp and below) go only through a handler of Spotter's own, with the same
     format and _NoErrorText as a handler filter, and never on to the root logger: the library's server runs
@@ -434,7 +437,8 @@ def create_app(settings: Settings, fetch: FetchJson = fetch_json) -> Starlette:
     # The app's one Admission (security part 2, D1): its call slots from the pool, its overflow and the exports that
     # may run at once (D2), and the pool's own wait.
     admission = common.Admission(
-        common.app_slots(settings.db_pool_size, settings.db_max_overflow, web.EXPORTS_AT_ONCE), db.POOL_TIMEOUT)
+        common.app_slots(settings.db_pool_size, settings.db_max_overflow, web.EXPORTS_AT_ONCE), db.POOL_TIMEOUT,
+        gates=web.SignInGates())  # D1: the web's sign-in gates and sign-up book on the same one object
     if not common.person_slots(admission.ceiling)[2]:  # D2: fewer than 3 app slots
         logging.getLogger("spotter").warning(
             "Call slots: the app has %s, fewer than 3: one person's MCP and web slots cannot stay under it",

@@ -21,7 +21,12 @@ agree(user_id, boxes, s=None), take_back(user_id, box, s=None)
     The two writes. Each locks the person's row first (common.lock_user), then reads the state and writes a row only
     for a box that changes. Never the write limit: the person must always be able to say yes and to take a yes back,
     as with set_claude_can. Neither touches the user row's columns. Given a session, the write runs in the caller's
-    transaction (a new account and its yeses in one transaction); otherwise in its own.
+    transaction (a new account and its yeses in one transaction); otherwise in its own. agree takes the form's drawn
+    (D24): a form that would give a box and was drawn against another policy date or another newest choice writes
+    nothing and answers STALE.
+
+drawn_choices(user_id), newest_event(user_id)
+    What a choices form shows and the newest choice it is drawn against, read in one query (D24); the newest alone.
 
 Nothing here reads an IP address or a browser's name, and nothing is exported.
 """
@@ -30,7 +35,7 @@ from contextlib import contextmanager
 from datetime import date, datetime
 from typing import Iterator
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import db
@@ -58,13 +63,37 @@ def _session(s: Session | None) -> Iterator[Session]:
             yield own
 
 
-def _state(s: Session, user_id: int) -> dict[str, datetime | None]:
-    latest: dict[str, ConsentEvent] = {}
-    for row in s.scalars(select(ConsentEvent).where(ConsentEvent.user_id == user_id).order_by(ConsentEvent.id)):
-        latest[row.box] = row
+def _events(s: Session, user_id: int) -> list[ConsentEvent]:
+    return list(s.scalars(select(ConsentEvent).where(ConsentEvent.user_id == user_id).order_by(ConsentEvent.id)))
+
+
+def _given(events: list[ConsentEvent]) -> dict[str, datetime | None]:
+    latest: dict[str, ConsentEvent] = {row.box: row for row in events}  # by id: the latest row a box decides
     return {box: (row.at if (row := latest.get(box)) is not None and row.action == YES
                   and row.policy_version >= ASK_AGAIN_BEFORE else None)
             for box in BOXES}
+
+
+def _state(s: Session, user_id: int) -> dict[str, datetime | None]:
+    return _given(_events(s, user_id))
+
+
+def drawn_choices(user_id: int, s: Session | None = None) -> tuple[dict[str, datetime | None], int | None]:
+    """D24: (the choices a form shows, the id of the newest consent event or None), read in one query, so the two
+    cannot come from two moments. A read: no lock."""
+    if s is None:
+        with db.new_session() as own:
+            return drawn_choices(user_id, own)
+    events = _events(s, user_id)
+    return _given(events), (events[-1].id if events else None)
+
+
+def newest_event(user_id: int, s: Session | None = None) -> int | None:
+    """The id of this person's newest consent event, or None: what a choices form is drawn against (D24)."""
+    if s is not None:
+        return s.scalar(select(func.max(ConsentEvent.id)).where(ConsentEvent.user_id == user_id))
+    with db.new_session() as own:
+        return newest_event(user_id, own)
 
 
 def state(user: User | int, s: Session | None = None) -> dict[str, datetime | None]:
@@ -95,9 +124,16 @@ def _write(s: Session, user_id: int, box: str, action: str) -> None:
     s.add(ConsentEvent(user_id=user_id, box=box, action=action, policy_version=POLICY_DATE, at=db.utcnow()))
 
 
-def agree(user_id: int, boxes, s: Session | None = None) -> dict:
+STALE = {"error": "stale"}  # agree's answer to a form drawn before the pages or the person's choices changed (D24)
+_ANY = object()  # no drawn sent: taken as before
+
+
+def agree(user_id: int, boxes, s: Session | None = None, drawn: object = _ANY) -> dict:
     """Records a yes for each of boxes not given at the current version. Returns {changed: [the boxes given now, in
-    BOXES' order]} or {error, message, fix}. See the module notes."""
+    BOXES' order]} or {error, message, fix}, or STALE. See the module notes. drawn (D24): (the policy date as ISO
+    text, the newest consent event's id or None) the form was drawn with. Compared under the lock: a form whose boxes
+    are all given already is never stale ({changed: []}); otherwise a form drawn with another policy date or another
+    newest event is STALE, and nothing is written."""
     wanted = list(boxes)
     for box in wanted:
         if box not in BOXES:
@@ -107,6 +143,8 @@ def agree(user_id: int, boxes, s: Session | None = None) -> dict:
             return no_account()
         given = _state(session, user_id)
         changed = [box for box in BOXES if box in wanted and given[box] is None]
+        if changed and drawn is not _ANY and drawn != (POLICY_DATE.isoformat(), newest_event(user_id, session)):
+            return STALE
         for box in changed:
             _write(session, user_id, box, YES)
         session.flush()

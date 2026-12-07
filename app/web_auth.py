@@ -2,7 +2,9 @@
 the provider's library.
 
     sign_in_url(state)       -> the provider's sign-in address, carrying `state`
-    exchange(code)           -> Identity(subject, email, name, session_id)  (async, time-limited)
+    challenged_sign_in_url(state, challenge) -> the same, with a PKCE S256 challenge (D26)
+    exchange(code, verifier=None) -> Identity(subject, email, name, session_id)  (async, time-limited); the PKCE
+                                verifier only when the start sent a challenge
     sign_out_url(session_id) -> the provider's sign-out address, returning to the home page
     delete_identity(subject) -> None: the person's sign-in is deleted at the provider (async, time-limited).
                                 "No such user" counts as done, so a retry after a half-finished delete
@@ -14,7 +16,10 @@ is built on use, never at import, from the running settings.
 """
 
 import asyncio
+import base64
+import hashlib
 import logging
+import secrets
 from dataclasses import dataclass
 
 import jwt
@@ -68,6 +73,23 @@ def sign_in_url(state: str) -> str:
             provider="authkit", redirect_uri=callback_url(), state=state)
 
 
+def pkce_pair() -> tuple[str, str]:
+    """D26: (a fresh verifier, its S256 challenge), as RFC 7636 sets them: the verifier 86 characters of the
+    unreserved set, the challenge the unpadded base64url of its SHA-256. No network call."""
+    verifier = secrets.token_urlsafe(64)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
+    return verifier, challenge
+
+
+def challenged_sign_in_url(state: str, challenge: str) -> str:
+    """D26: sign_in_url carrying the S256 challenge, by the pinned library's own parameters. Builds an address; no
+    network call."""
+    with WorkOSClient(**_client_values()) as client:
+        return client.user_management.get_authorization_url(
+            provider="authkit", redirect_uri=callback_url(), state=state, code_challenge=challenge,
+            code_challenge_method="S256")
+
+
 def sign_out_url(session_id: str) -> str:
     """The provider's sign-out address for this provider session, coming back to the home page.
     Builds an address; no network call."""
@@ -95,19 +117,22 @@ def _name(user) -> str | None:
     return " ".join(p.strip() for p in parts) or None
 
 
-async def _authenticate(code: str) -> Identity:
+async def _authenticate(code: str, verifier: str | None = None) -> Identity:
     async with AsyncWorkOSClient(**_client_values()) as client:
-        result = await client.user_management.authenticate_with_code(code=code)
+        extra = {} if verifier is None else {"code_verifier": verifier}  # D26: only when a challenge was sent
+        result = await client.user_management.authenticate_with_code(code=code, **extra)
     user = result.user
     return Identity(subject=user.id, email=user.email, name=_name(user),
                     session_id=_session_id(result.access_token))
 
 
-async def exchange(code: str) -> Identity:
-    """Finish a sign-in: trade the one-time code for the person's identity. Any failure, including a
-    slow provider, raises SignInFailed. Never blocks the event loop."""
+async def exchange(code: str, verifier: str | None = None) -> Identity:
+    """Finish a sign-in: trade the one-time code for the person's identity, with the PKCE verifier when the start
+    sent a challenge (D26). Any failure, including a slow provider, raises SignInFailed. Never blocks the event
+    loop."""
     try:
-        return await asyncio.wait_for(_authenticate(code), timeout=EXCHANGE_SECONDS)
+        attempt = _authenticate(code) if verifier is None else _authenticate(code, verifier)
+        return await asyncio.wait_for(attempt, timeout=EXCHANGE_SECONDS)
     except Exception as exc:  # the provider's errors, the network's, a timeout, a malformed reply
         log.warning("Web sign-in failed at the provider: %s", type(exc).__name__)
         raise SignInFailed(type(exc).__name__) from None

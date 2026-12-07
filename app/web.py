@@ -123,6 +123,7 @@ import contextlib
 import hashlib
 import inspect
 import io
+import ipaddress
 import json
 import logging
 import math
@@ -141,6 +142,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote as url_quote, urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
+from itsdangerous import BadSignature
 from jinja2 import Environment, FileSystemLoader, pass_context
 from sqlalchemy.exc import IntegrityError, InterfaceError, InternalError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
@@ -149,7 +151,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.middleware.sessions import SessionMiddleware
-from starlette.requests import Request
+from starlette.requests import HTTPConnection, Request
 from starlette.responses import FileResponse, RedirectResponse, Response, StreamingResponse
 from starlette.routing import BaseRoute, Mount, Route, request_response
 from starlette.staticfiles import StaticFiles
@@ -282,7 +284,10 @@ def _environment() -> Environment:
 
 templates = Jinja2Templates(env=_environment())
 
-SESSION_COOKIE = "spotter_session"
+# D21: the cookie's name on an https site; a browser keeps a __Host- cookie only when it is Secure, has Path=/ and no
+# Domain. Plain http (localhost) cannot set Secure, so it keeps the old name there.
+SESSION_COOKIE = "__Host-spotter_session"
+LOCAL_SESSION_COOKIE = "spotter_session"
 SESSION_DAYS = 14
 SESSION_SECONDS = SESSION_DAYS * 24 * 3600
 MIN_SESSION_SECRET = 32  # characters
@@ -290,6 +295,16 @@ USER = "user_id"
 PROVIDER_SESSION = "provider_session"
 SIGNED_IN_AT = "signed_in_at"  # seconds since 1970, set once at sign-in
 STATE = "sign_in_state"
+PKCE_VERIFIER = "sign_in_verifier"  # D26: the PKCE verifier beside the state while SIGN_IN_PKCE is on, gone with it
+# D17: the callback refuses, before any exchange, a state whose cookie was signed (at /sign-in/go) this long ago or
+# more. A cap: revisited from the state-age line (D25).
+STATE_SECONDS = 60 * 60
+# D16: a held new person is used for at most HELD_SECONDS after the callback held them (a cap, revisited from the
+# hold-age line), and a held post joins an existing account only when it is younger than JOIN_SECONDS (a double
+# press, within the 10 s pool wait; revisited from the joined-row line).
+HELD_SECONDS = 60 * 60
+JOIN_SECONDS = 15
+NEW_KEEP = "new_keep"  # D16: a held new person's keep tick, in the signed session from the sign-in itself
 # The keep tick rides in the provider's state as this ending (contract consent-and-policy.md, decision 4): the state
 # itself is the one thing sent there and back, so the tick needs no key of its own in the cookie.
 KEEP_MARK = ".keep"
@@ -822,18 +837,30 @@ def logging_on(request: Request) -> bool:
     return given["terms"] is not None and given["health"] is not None
 
 
+SIGNED_AT = "spotter.session_signed_at"  # the scope key SessionCookie puts the sent cookie's signing time under (D17)
+
+
 class SessionCookie(SessionMiddleware):
     """Starlette's session, with Max-Age sent only for a kept sign-in (contract consent-and-policy.md, decision 4).
     Otherwise the cookie is a browser-session cookie: it ends when the browser closes. The signature's own 14 days and
     _fresh still bound both. A view that stamps a kept sign-in calls keep_signed_in; it does so once, at the callback
     for an account or at the box 1 post for a new person. No other request writes the cookie, so nothing rewrites
-    its lifetime."""
+    its lifetime. D17: when the cookie sent was signed goes in the request's scope (SIGNED_AT), for the callback's
+    look at the sign-in state's age; Starlette's own check still decides whether the cookie is good."""
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await super().__call__(scope, receive, send)
             return
         prefix = f"{self.session_cookie}=".encode("latin-1")
+        scope.pop(SIGNED_AT, None)
+        sent = HTTPConnection(scope).cookies.get(self.session_cookie)
+        if sent:
+            try:
+                scope[SIGNED_AT] = self.signer.unsign(sent.encode("utf-8"), max_age=self.max_age,
+                                                      return_timestamp=True)[1].timestamp()
+            except BadSignature:
+                pass
         max_age = f"Max-Age={self.max_age}; ".encode("latin-1")
 
         async def stamped(message: Message) -> None:
@@ -1293,6 +1320,148 @@ def page_limited(endpoint, loads: PageLoads):
         return await endpoint(request)
 
     return kept_needs(run, endpoint)
+
+
+# ---------------------------------------------------------------- the sign-in gates (D18, D19, D20)
+
+# Caps (security-part-2.md, "Caps"): none measured from real use yet; each revisited from the line named.
+EXCHANGES_AT_ONCE = 8  # D18: code exchanges in flight in the process; revisited from the exchange-time line (D25)
+EXCHANGES_A_MINUTE = 60  # D18: code exchanges started in the last minute, failed ones counted; from D18's warning
+EXCHANGE_WINDOW = 60  # seconds: EXCHANGES_A_MINUTE's window
+ADDRESS_LIMIT = 60  # D19: counted sign-in requests by one client address in ADDRESS_WINDOW; from D19's warning
+ADDRESS_WINDOW = 10 * 60  # seconds
+ADDRESSES_TRACKED = 10_000  # D19: addresses held before the oldest are forgotten (memory only)
+REFUSAL_LOG_SECONDS = 60  # one warning line per gate a minute while it refuses: log volume, not a security cap
+
+
+def gate_clock() -> float:
+    """The sign-in gates' clock, in seconds. Tests replace it."""
+    return time.monotonic()
+
+
+def client_address(request: Request) -> str:
+    """D19: the client's address as the platform's edge reports it, in X-Real-IP; else the socket's. An IPv6 address
+    counts by its /64: one client can rotate the low bits for free. Which header the edge sets is held to the live
+    check (security-part-2.md, "Exit check", point 6). Never logged or stored."""
+    sent = request.headers.get("x-real-ip", "").strip()
+    try:
+        address = ipaddress.ip_address(sent)
+    except ValueError:
+        return request.client.host if request.client is not None else "unknown"
+    return str(ipaddress.ip_network(f"{address}/64", strict=False)) if address.version == 6 else str(address)
+
+
+class Exchanges:
+    """D18: code exchanges in flight, and started in the last minute, in this process's memory."""
+
+    def __init__(self) -> None:
+        self._running = 0
+        self._started: deque[float] = deque()
+        self._lock = threading.Lock()
+
+    def take(self) -> bool:
+        """True and counted, or False with nothing counted when either cap is reached."""
+        now = gate_clock()
+        with self._lock:
+            while self._started and self._started[0] <= now - EXCHANGE_WINDOW:
+                self._started.popleft()
+            if self._running >= EXCHANGES_AT_ONCE or len(self._started) >= EXCHANGES_A_MINUTE:
+                return False
+            self._running += 1
+            self._started.append(now)
+            return True
+
+    def free(self) -> None:
+        """An exchange taken has ended, however it ended. The minute's count keeps it."""
+        with self._lock:
+            self._running -= 1
+
+
+class Addresses:
+    """D19: counted sign-in requests by client address in the last ADDRESS_WINDOW, in this process's memory."""
+
+    def __init__(self) -> None:
+        self._seen: dict[str, deque[float]] = {}
+        self._lock = threading.Lock()
+
+    def take(self, address: str) -> int | None:
+        """None and counted; or, with ADDRESS_LIMIT in the window already, the minutes until the oldest leaves it
+        (at least 1), with nothing counted. When more than ADDRESSES_TRACKED are held, the oldest are forgotten and
+        one warning line says so, naming none."""
+        now = gate_clock()
+        with self._lock:
+            seen = self._seen.setdefault(address, deque())
+            while seen and seen[0] <= now - ADDRESS_WINDOW:
+                seen.popleft()
+            if len(seen) >= ADDRESS_LIMIT:
+                return max(1, math.ceil((seen[0] + ADDRESS_WINDOW - now) / 60))
+            seen.append(now)
+            if len(self._seen) > PAGE_SWEEP_AT:  # the addresses with nothing left in the window go first
+                self._seen = {k: v for k, v in self._seen.items() if v and v[-1] > now - ADDRESS_WINDOW}
+            forgot = len(self._seen) > ADDRESSES_TRACKED
+            if forgot:  # the newest kept: a dict keeps the order addresses were first seen in
+                self._seen = dict(list(self._seen.items())[-ADDRESSES_TRACKED:])
+        if forgot:
+            log.warning("Web sign-in address count forgot its oldest addresses (more than %s)", ADDRESSES_TRACKED)
+        return None
+
+
+class Signups:
+    """D20, the sign-up book: every account this process made, as (id, created_at), one entry a creation, deleted ones
+    included; and the lock that makes one sign-up at a time in the process (make_account). users.signups_closed counts
+    the entries whose created_at falls on today's UTC day; older ones are dropped when the day turns."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self._day: date | None = None
+        self._made: list[tuple] = []
+
+    def today(self) -> tuple:
+        return tuple(self._made)
+
+    def add(self, user: User) -> None:
+        day = db.utcnow().date()
+        if self._day != day:  # none of an earlier day's creations is counted today
+            self._day = day
+            self._made = [made for made in self._made if made[1] is not None and users.utc_day(made[1]) >= day]
+        self._made.append((user.id, user.created_at))
+
+
+class SignInGates:
+    """One app's sign-in gates and sign-up book, held on its one Admission (D1; create_app makes both)."""
+
+    def __init__(self) -> None:
+        self.exchanges, self.addresses, self.signups = Exchanges(), Addresses(), Signups()
+        self._logged: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    def refused(self, gate: str) -> None:
+        """One warning line per gate per REFUSAL_LOG_SECONDS, so a flood cannot flood the log. It names no one."""
+        now = gate_clock()
+        with self._lock:
+            if now - self._logged.get(gate, -REFUSAL_LOG_SECONDS) < REFUSAL_LOG_SECONDS:
+                return
+            self._logged[gate] = now
+        log.warning("Web sign-in refused by its %s gate", gate)
+
+    def address(self, request: Request) -> Response | None:
+        """D19: None and counted, or the refusal: 429 with the sign-in failed words and Retry-After."""
+        wait = self.addresses.take(client_address(request))
+        if wait is None:
+            return None
+        self.refused("address")
+        response = sign_in_failed(request)
+        response.status_code = 429
+        response.headers["Retry-After"] = str(wait * 60)
+        return response
+
+
+def gates_of(request: Request) -> SignInGates:
+    """The app's sign-in gates, on its Admission. Missing is a wiring fault and raises: never a fresh set (D1)."""
+    gates = admission_of(request).gates
+    if gates is None:
+        raise LookupError(request.url.path)
+    return gates
 
 
 def failed(result: dict) -> bool:
@@ -1782,13 +1951,26 @@ async def sign_in(request: Request) -> Response:
 
 async def sign_in_go(request: Request) -> Response:
     """The sign-in button (decision 28): the state, with the keep tick riding in it (decision 4), then the provider.
-    Signed in: on to Today."""
+    Signed in: on to Today. D17, before the address count: a request from another site, and a HEAD, go to the sign-in
+    page and write nothing, so a link cannot replace a sign-in under way. Then the address count (D19). With
+    SIGN_IN_PKCE on (D26), a verifier is kept in the session beside the state and its S256 challenge is sent."""
+    if request.headers.get("sec-fetch-site") in ("cross-site", "same-site") or request.method == "HEAD":
+        return redirect(links.page("sign_in"))
     if await current_user(request) is not None:
         return redirect(links.page("today"))
+    refused = gates_of(request).address(request)
+    if refused is not None:
+        return refused
     state = secrets.token_urlsafe(32) + (KEEP_MARK if request.query_params.get("keep") == "on" else "")
     request.session[STATE] = state
+    request.session.pop(PKCE_VERIFIER, None)  # an earlier start's verifier goes with its state
     try:
-        address = web_auth.sign_in_url(state)
+        if get_settings().sign_in_pkce:
+            verifier, challenge = web_auth.pkce_pair()
+            address = web_auth.challenged_sign_in_url(state, challenge)
+            request.session[PKCE_VERIFIER] = verifier
+        else:
+            address = web_auth.sign_in_url(state)
     except Exception as exc:
         log.warning("Web sign-in could not start: %s", type(exc).__name__)
         return sign_in_failed(request)
@@ -1796,15 +1978,42 @@ async def sign_in_go(request: Request) -> Response:
 
 
 async def callback(request: Request) -> Response:
+    """The provider sends the person back here. D17, before the address count: a request that is not a page load fails
+    and leaves the pending state where it is, and a HEAD is answered without running. Then the address count (D19),
+    then the state, used once. A state whose cookie was signed STATE_SECONDS ago or more fails before any exchange
+    (D17), and an exchange past either of D18's caps is never started."""
+    gates = gates_of(request)
+    dest = request.headers.get("sec-fetch-dest")
+    if dest is not None and dest != "document":  # an image, a frame, a fetch: not a page load
+        return sign_in_failed(request)
+    if request.method == "HEAD":
+        return redirect(links.page("sign_in"))
+    refused = gates.address(request)
+    if refused is not None:
+        return refused
     expected = request.session.pop(STATE, None)  # single use, whatever happens next
+    verifier = request.session.pop(PKCE_VERIFIER, None)  # D26: goes when the state goes
     params = request.query_params
     code = params.get("code")
     if "error" in params or not code or not csrf.same(params.get("state"), expected):
         return sign_in_failed(request)
+    signed = request.scope.get(SIGNED_AT)  # when /sign-in/go wrote the cookie: no signed-out request rewrites it
+    age = None if signed is None else int(time.time() - signed)
+    log.info("Web sign-in state age: %s seconds", age)  # D25
+    if age is None or not -60 <= age < STATE_SECONDS:  # a minute's grace for a clock step, as _fresh
+        return sign_in_failed(request)
+    if not gates.exchanges.take():
+        gates.refused("exchanges")
+        return sign_in_failed(request)
+    started = time.monotonic()
     try:
-        identity = await web_auth.exchange(code)
+        # D26: the verifier only when the start sent a challenge; a start with none exchanges as before
+        identity = await (web_auth.exchange(code) if verifier is None else web_auth.exchange(code, verifier))
     except Exception:  # web_auth has logged the reason by type
         return sign_in_failed(request)
+    finally:
+        gates.exchanges.free()
+        log.info("Web sign-in exchange took %.1f seconds", time.monotonic() - started)  # D25
     keep = expected.endswith(KEEP_MARK)
     subject = identity.subject
     if not isinstance(subject, str) or not subject.strip() or len(subject.strip()) > users.SUBJECT_MAX:
@@ -1830,8 +2039,9 @@ async def callback(request: Request) -> Response:
             return redirect(links.page("consent"))  # the boxes first (decision 7)
         return redirect(links.page("today"))  # decision 1: a person starts on Today, not Settings
 
-    closed = await _db(users.signups_closed)  # decision 21: the cap, before anything is held
+    closed = await _db(users.signups_closed, None, gates.signups.today())  # decision 21, D20: before anything is held
     if closed is not None:
+        log.info("Web sign-up refused by the daily cap")  # D20: one line, naming no one
         return message(request, "No new accounts today", closed["message"], closed["fix"], status_code=403)
     # Decision 2: no row yet. The identity waits in the signed session until box 1, in a cookie that ends with the
     # browser; decision 26: the keep tick goes on to the choices page, which stamps it at box 1.
@@ -1843,6 +2053,8 @@ async def callback(request: Request) -> Response:
         request.session[NEW_NAME] = identity.name
     if identity.session_id:
         request.session[PROVIDER_SESSION] = identity.session_id
+    if keep:
+        request.session[NEW_KEEP] = True  # D16: signed, so the form can drop it and cannot add it
     request.session[SIGNED_IN_AT] = int(time.time())
     csrf.token(request)
     address = links.page("consent")
@@ -1855,7 +2067,10 @@ def mark_signed_out(user_id: int) -> None:
     with db.session_scope() as s:
         user = common.lock_user(s, user_id)
         if user is not None:
-            user.signed_out_at = db.utcnow()
+            now, before = db.utcnow(), user.signed_out_at
+            # D21: no earlier than a second after the last sign-out, so a session stamped (sign_in_time) between two
+            # sign-outs in one second is refused too.
+            user.signed_out_at = now if before is None else max(now, before + timedelta(seconds=1))
 
 
 async def sign_out(request: Request) -> Response:
@@ -2073,6 +2288,7 @@ CONSENT_REFUSED = "Spotter needs the first box ticked for any account. Tick it t
 CONSENT_ABOVE = ("Only the first box is needed for an account. Without the second, logging is off. "
                  "The third works only with the second.")
 CONSENT_KEPT = "A box you already agreed to stays agreed here. Settings takes back the second and third."
+CONSENT_STALE = "This page is out of date. Check your choices and save again."  # D24: a form drawn before a change
 KEEP_WORDS = f"Keep me signed in on this device for {SESSION_DAYS} days."  # appendix D, the sign-in box
 
 
@@ -2083,6 +2299,30 @@ def held_identity(request: Request) -> tuple[str, str | None, str | None] | None
         return None
     email, name = request.session.get(NEW_EMAIL), request.session.get(NEW_NAME)
     return subject, email if isinstance(email, str) else None, name if isinstance(name, str) else None
+
+
+def held_too_old(request: Request) -> bool:
+    """D16: True once HELD_SECONDS have gone since the callback held the new person: the hold is used no more."""
+    held_at = request.session.get(SIGNED_IN_AT)
+    return not isinstance(held_at, int) or isinstance(held_at, bool) or time.time() - held_at >= HELD_SECONDS
+
+
+def drawn_mark(newest: int | None) -> str:
+    """D24: what a choices form is drawn against, as its hidden drawn field: the policy date and the account's newest
+    consent event, the second empty when there is none (and for a new person, who has no account)."""
+    return f"{consent.POLICY_DATE.isoformat()}:{'' if newest is None else newest}"
+
+
+def drawn_parts(sent: object) -> tuple:
+    """D24: a posted drawn field as (policy date, newest consent event id or None), as drawn_mark wrote it. A field it
+    cannot read gives parts no current form has, so it is out of date."""
+    text = sent if isinstance(sent, str) else ""
+    day, mark, event = text.partition(":")
+    if not mark:
+        return ("", -1)
+    if event == "":
+        return (day, None)
+    return (day, int(event)) if event.isascii() and event.isdigit() else ("", -1)
 
 
 def fill_session(request: Request, user: User, provider_session: object) -> None:
@@ -2097,15 +2337,16 @@ def fill_session(request: Request, user: User, provider_session: object) -> None
 
 
 def consent_view(request: Request, ticked: set[str], given: dict, keep: bool, refused: str | None = None,
-                 status_code: int = 200) -> Response:
+                 status_code: int = 200, *, drawn: str) -> Response:
     """The three boxes: each ticked when given or sent ticked, with the date of a yes given. To a person who already
     has an account, under the form, Settings' Export my data form and Delete my account link: the Terms say one who
-    does not agree can download their data and delete their account (both open with no box given)."""
+    does not agree can download their data and delete their account (both open with no box given). drawn: the form's
+    drawn field (drawn_mark, D24)."""
     user = getattr(request.state, "user", None)
     boxes = [{**box, "ticked": box["name"] in ticked or given.get(box["name"]) is not None,
               "given": given.get(box["name"])} for box in CONSENT_BOXES]
     return page(request, "consent.html", status_code=status_code, boxes=boxes, keep=keep, refused=refused,
-                zone=user.time_zone if user is not None else None, csrf_token=csrf.token(request),
+                drawn=drawn, zone=user.time_zone if user is not None else None, csrf_token=csrf.token(request),
                 has_account=user is not None, above=CONSENT_ABOVE,
                 kept=CONSENT_KEPT if any(box["given"] is not None for box in boxes) else None)
 
@@ -2117,17 +2358,44 @@ SIGN_IN_AGAIN = {"error": "sign_in_again"}
 
 def held_too_late(user: User, held_at: object) -> bool:
     """True when a held sign-in may not reach this account: it is marked for delete, suspended, or was signed out (on
-    any device) at or after the time the sign-in was held. A row made just now passes."""
+    any device) at or after the time the sign-in was held, or it is older than JOIN_SECONDS (D16: a held sign-in
+    reaches only a row made a moment ago, a double post, never a settled account). A row made just now passes."""
     return (user.delete_started_at is not None or user.status == owner_service.SUSPENDED
-            or signed_out_since(user, held_at))
+            or signed_out_since(user, held_at)
+            or user.created_at is None or db.utcnow() - user.created_at > timedelta(seconds=JOIN_SECONDS))
 
 
 def make_account(subject: str, email: str | None, name: str | None, boxes: list[str],
-                 held_at: object = None) -> User | dict:
-    """Box 1's post for a new person, in the worker thread: the cap again (decision 21), then the account and its
-    yeses in one transaction. Another request that made the same account a moment earlier wins: its row gets these
-    yeses. held_at: the held sign-in's time. An account the subject already has that is marked for delete, suspended,
-    or signed out since then gets no yes: SIGN_IN_AGAIN. The new row, or {error, message, fix}."""
+                 held_at: object = None, *, book: Signups) -> User | dict:
+    """Box 1's post for a new person, in the worker thread. D20: under the sign-up book's lock, one sign-up at a time
+    in the process: find the person, count (every account this process made today, deleted or not, with the ones still
+    there made by anything else), make, and the new account goes in the book. A refusal by the cap writes one INFO
+    line; a row found writes its age (D25). The new row, or {error, message, fix}: see _make_account."""
+    with book.lock:
+        found = users.find_user(subject)
+        if found is None:
+            refused = users.signups_closed(None, book.today())
+            if refused is not None:
+                log.info("Web sign-up refused by the daily cap")  # D20: one line, naming no one
+                return refused
+        elif found.created_at is not None:
+            log.info("Web held sign-in found its row, %s seconds old",
+                     int((db.utcnow() - found.created_at).total_seconds()))  # D25
+        made = _make_account(subject, email, name, boxes, held_at)
+        if found is None and not isinstance(made, dict):
+            book.add(made)
+        elif isinstance(made, dict) and made.get("error") == "signups_closed":
+            log.info("Web sign-up refused by the daily cap")  # D20: one line, naming no one
+        return made
+
+
+def _make_account(subject: str, email: str | None, name: str | None, boxes: list[str],
+                  held_at: object = None) -> User | dict:
+    """The cap again (decision 21), then the account and its yeses in one transaction. Another request that made the
+    same account a moment earlier wins: its row gets these yeses only when it has no box 1 yet; with box 1 this post
+    only signs in (D16). held_at: the held sign-in's time. An account the subject already has that is marked for
+    delete, suspended, signed out since then, or older than JOIN_SECONDS gets no yes: SIGN_IN_AGAIN. The new row, or
+    {error, message, fix}."""
     try:
         with db.session_scope() as s:
             made = users.create_user(subject, email, name, s=s)
@@ -2135,9 +2403,10 @@ def make_account(subject: str, email: str | None, name: str | None, boxes: list[
                 return made
             if held_too_late(made, held_at):
                 return SIGN_IN_AGAIN  # nothing was written: the row was found, not made
-            result = consent.agree(made.id, boxes, s=s)
-            if failed(result):
-                raise RuntimeError(result.get("error"))  # rolls the account back with its yeses
+            if consent.state(made.id, s)["terms"] is None:  # else a row another post made with box 1: only signs in
+                result = consent.agree(made.id, boxes, s=s)
+                if failed(result):
+                    raise RuntimeError(result.get("error"))  # rolls the account back with its yeses
             return made
     except IntegrityError:
         found = users.find_user(subject)
@@ -2145,6 +2414,8 @@ def make_account(subject: str, email: str | None, name: str | None, boxes: list[
             raise
         if held_too_late(found, held_at):
             return SIGN_IN_AGAIN
+        if consent.state(found.id)["terms"] is not None:
+            return found  # D16: the other post gave box 1: this one only signs in
         result = consent.agree(found.id, boxes)
         return found if not failed(result) else result
 
@@ -2164,23 +2435,47 @@ async def consent_page(request: Request) -> Response:
     and the yeses in one transaction, then the held identity dropped and the session filled, with Max-Age when Keep me
     signed in rode along (decision 26). For an account: the boxes ticked now are given; nothing is taken back here.
     Then Today when logging is on, else Settings. No form key: a new person has no account to key on yet, and a yes
-    sent twice writes once."""
+    sent twice writes once.
+
+    Security part 2: a hold is used for HELD_SECONDS only, and a held post is counted by address first (D16, D19).
+    The keep tick comes from the sign-in, never from the form (D16). The form carries drawn (D24): a held person's
+    form drawn with another policy date makes nothing and keeps the hold; an account's post whose ticked boxes are all
+    given already redirects with no lock and no write (D12); any other account post is counted in a window of its own
+    (D12) and compared under the lock, and one drawn before a change records nothing (409, CONSENT_STALE)."""
     user = await current_user(request)
     held = held_identity(request) if user is None else None
     if user is None and held is None:
         return redirect(links.page("sign_in"))
-    given = choices_of(request) if user is not None else {box: None for box in consent.BOXES}
-    keep = held is not None and request.query_params.get("keep") == "1"
+    keep = held is not None and request.session.get(NEW_KEEP) is True  # D16: from the sign-in itself
+    # D24: the choices the form shows and what it is drawn against, read in one query
+    given, newest = (await _db(consent.drawn_choices, user.id) if user is not None
+                     else ({box: None for box in consent.BOXES}, None))
+    drawn = drawn_mark(newest)
     if request.method != "POST":
-        return consent_view(request, set(), given, keep)
+        if held is not None and held_too_old(request):
+            return redirect(links.page("sign_in"))
+        return consent_view(request, set(), given, keep, drawn=drawn)
+    if held is not None:  # D19's address count, then D16's age of the hold
+        refused = gates_of(request).address(request)
+        if refused is not None:
+            return refused
+        if held_too_old(request):
+            return redirect(links.page("sign_in"))
+        log.info("Web held sign-in age at box 1: %s seconds",
+                 int(time.time()) - request.session[SIGNED_IN_AT])  # D25
     form = await request.form()
     ticked = [box for box in consent.BOXES if form.get(box) == "yes"]
-    keep = held is not None and form.get("keep") == "1"
+    keep = keep and form.get("keep") == "1"  # D16: the form can drop the tick, never add it
+    sent = form.get("drawn")
     if "terms" not in ticked and given["terms"] is None:
-        return consent_view(request, set(ticked), given, keep, refused=CONSENT_REFUSED, status_code=400)
+        return consent_view(request, set(ticked), given, keep, refused=CONSENT_REFUSED, status_code=400, drawn=drawn)
     if held is not None:
+        # D24: a held new person's form drawn with another policy date: nothing made, the hold stays
+        if sent is not None and drawn_parts(sent)[0] != consent.POLICY_DATE.isoformat():
+            return consent_view(request, set(), given, keep, refused=CONSENT_STALE, status_code=409, drawn=drawn)
         subject, email, name = held
-        made = await _db(make_account, subject, email, name, ticked, request.session.get(SIGNED_IN_AT))
+        made = await _db(partial(make_account, book=gates_of(request).signups), subject, email, name, ticked,
+                         request.session.get(SIGNED_IN_AT))
         if isinstance(made, dict):
             request.session.clear()  # the held identity goes either way
             if made is SIGN_IN_AGAIN:
@@ -2192,7 +2487,21 @@ async def consent_page(request: Request) -> Response:
         if keep:
             keep_signed_in(request)
         return redirect(after_choices(made, await _db(consent.state, made.id)))
-    result = await _db(consent.agree, user.id, ticked)
+    if all(given[box] is not None for box in ticked):  # D12: nothing new to give: no lock and no write
+        return redirect(after_choices(user, given))
+    # D12: a post that would give a box, a stale one of D24 included, counted per account in a window of its own with
+    # the write limit's numbers, and refused past it; nothing is read or written then
+    over = admission_of(request).count("consent", user.id, common.WRITE_LIMIT, common.WRITE_WINDOW_MINUTES * 60)
+    if over is not None:
+        return too_many(request, common.too_many_writes(*over))
+    if sent is None:  # D24: no drawn field, a form drawn before the deploy: taken as before
+        result = await _db(consent.agree, user.id, ticked)
+    else:  # D24: compared inside agree, after its lock
+        result = await _db(partial(consent.agree, drawn=drawn_parts(sent)), user.id, ticked)
+    if result is consent.STALE:
+        given, newest = await _db(consent.drawn_choices, user.id)  # drawn again from what is given now
+        return consent_view(request, set(), given, keep, refused=CONSENT_STALE, status_code=409,
+                            drawn=drawn_mark(newest))
     if failed(result):
         return redirect(links.page("sign_in"))  # the row went between the read and the write
     return redirect(after_choices(user, await _db(consent.state, user.id)))
@@ -4505,9 +4814,10 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
     policies = [("/privacy", privacy_page, ["GET"]), ("/health-data", health_data_page, ["GET"]),
                 ("/terms", terms_page, ["GET"])]
     if reason is None:
+        https = settings.site_origin.startswith("https://")
         stack.append(Middleware(SessionCookie, secret_key=settings.session_key,
-                                session_cookie=SESSION_COOKIE, max_age=SESSION_SECONDS,
-                                same_site="lax", https_only=settings.site_origin.startswith("https://")))
+                                session_cookie=SESSION_COOKIE if https else LOCAL_SESSION_COOKIE,  # D21
+                                max_age=SESSION_SECONDS, same_site="lax", https_only=https))
         loads = PageLoads()  # this app's page-load count: one app a process, so one count
         exports = ExportGate()  # and its export count, the same way
         table = [("/", home, ["GET"]),

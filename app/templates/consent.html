@@ -6,7 +6,8 @@
    the yes back (the post counts a box 1 given before). Above the boxes web.CONSENT_ABOVE, always; under them web.CONSENT_KEPT, when a
    box is drawn given (changed 2026-12-05). Each box's words are web.CONSENT_BOXES, the appendix's own. The view passes the
    form token itself: a new person has no account yet. keep rides along hidden (decision 26). No form key: there is no
-   account to key on yet. #}
+   account to key on yet. drawn (security-part-2.md, D24): the policy date and the newest choice the form was drawn
+   with, so a form drawn before a change gives nothing. #}
 <div class="page-head">
   <h1>Your choices</h1>
 </div>
@@ -14,6 +15,7 @@
   <form class="stack" method="post" action="/consent">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% if keep %}<input type="hidden" name="keep" value="1">{% endif %}
+    <input type="hidden" name="drawn" value="{{ drawn }}">
     {% if refused %}<div class="error"><p class="error" id="consent-error">{{ refused }}</p></div>{% endif %}
     <p class="small">{{ above }}</p>
     <fieldset class="choices">

@@ -357,11 +357,13 @@ def admission_clock() -> float:
 class Admission:
     """One app's in-memory counts (D1), built once in create_app and handed to web.routes, build_server, the lifespan
     and the clean-up: the call slots (D2), the sliding windows (D3, D4, D13, and the erase's own count of D12), the USDA
-    budgets (D9, windows kept by app.services.usda) and the times an erase carries (D5). Per process: a second process
-    has its own, and all of it starts empty at a restart."""
+    budgets (D9, windows kept by app.services.usda), the times an erase carries (D5), and the web's sign-in gates with
+    its sign-up book (gates: web.SignInGates, D18 to D20; None where no web sign-in is served). Per process: a second
+    process has its own, and all of it starts empty at a restart."""
 
-    def __init__(self, ceiling: int, wait: float) -> None:
+    def __init__(self, ceiling: int, wait: float, gates=None) -> None:
         self.ceiling, self.wait = ceiling, wait  # the whole app's slots, seconds a call waits for one
+        self.gates = gates  # the web's sign-in gates (D1): the exchanges, the address count and the sign-up book
         mcp, web, _ = person_slots(ceiling)  # D2: cut to stay under the app's slots when the pool is small
         self.per = {"mcp": mcp, "web": web}  # one person's slots on each door
         self._lock = threading.Lock()
