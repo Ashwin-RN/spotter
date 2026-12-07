@@ -405,6 +405,7 @@ def lifespan_for(server=None, admission: common.Admission | None = None):
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
+        web.clear_exports()  # security part 2, D11: an export file left by a process that stopped mid-send
         held = common.ADMISSION.set(admission)  # the task copies the context as it starts
         try:
             task = asyncio.ensure_future(finish_deletes_at_start())

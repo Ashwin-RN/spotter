@@ -41,6 +41,10 @@ those windows after the gate has found the account and before the call's row is 
 reaches a service is counted too; the refusals keep the words above. The database counts in the services stay as
 the floor after a restart, and leave out a suspended account's refused rows (D4).
 
+The erase resets nothing (D5). The windows end only by time. account.purge carries the times of the imported rows and
+feedback notes it erases into the Admission before its transaction commits (carry, dropped again by uncarry if the
+commit fails), and the import and feedback caps count them with their own rows (carried).
+
 The re-check under the lock (D6). A write that came through MCP or a web post carries what its door checked (Call,
 Needs). lock_user() checks it again, after the look-up of the write's key and before its key row is made: a
 suspended account, a delete started or a box taken back since the door raises AccountChanged, and nothing is written.
@@ -352,8 +356,9 @@ def admission_clock() -> float:
 
 class Admission:
     """One app's in-memory counts (D1), built once in create_app and handed to web.routes, build_server, the lifespan
-    and the clean-up: the call slots (D2) and the sliding windows (D3, D4, D13). Per process: a second process has its
-    own, and all of it starts empty at a restart."""
+    and the clean-up: the call slots (D2), the sliding windows (D3, D4, D13, and the erase's own count of D12), the USDA
+    budgets (D9, windows kept by app.services.usda) and the times an erase carries (D5). Per process: a second process
+    has its own, and all of it starts empty at a restart."""
 
     def __init__(self, ceiling: int, wait: float) -> None:
         self.ceiling, self.wait = ceiling, wait  # the whole app's slots, seconds a call waits for one
@@ -366,6 +371,7 @@ class Admission:
         self._refusal_logged: dict = {}
         self._times: dict = {}
         self._spans: dict = {}
+        self._carried: dict = {}  # D5: (kind, account) -> the times of rows an erase removed, still counted
 
     def count(self, kind: str, key, limit: int, seconds: float):
         """Count one more in the (kind, key) window of `seconds` and return None; or, with `limit` already in it,
@@ -383,6 +389,42 @@ class Admission:
                 self._times = {k: v for k, v in self._times.items() if v and v[-1] > now - self._spans[k]}
                 self._spans = {k: self._spans[k] for k in self._times}
             return None
+
+    def uncount(self, kind: str, key) -> None:
+        """Take back the newest time count() put in the (kind, key) window: a count for something that then did not
+        happen (D9: a USDA request the account's budget refused is not sent, so the process's count is given back)."""
+        with self._lock:
+            q = self._times.get((kind, key))
+            if q:
+                q.pop()
+
+    def carry(self, kind: str, key, times) -> None:
+        """D5: the times of rows an erase removes (kind "import" or "feedback", key the account), kept so the import
+        and feedback caps still count them. Called before the erase commits; uncarry() drops them if it fails."""
+        if not times:  # nothing to carry: no entry is made
+            return
+        with self._lock:
+            self._carried.setdefault((kind, key), []).extend(times)
+
+    def uncarry(self, kind: str, key, times) -> None:
+        """D5: the times carry() took for an erase whose commit failed, dropped again (each once)."""
+        with self._lock:
+            kept = self._carried.get((kind, key), [])
+            for t in times:
+                if t in kept:
+                    kept.remove(t)
+            if not kept:
+                self._carried.pop((kind, key), None)
+
+    def carried(self, kind: str, key, since) -> list:
+        """D5: the carried times of (kind, key) at or after since, oldest first; the older ones are dropped."""
+        with self._lock:
+            kept = sorted(t for t in self._carried.get((kind, key), []) if t >= since)
+            if kept:
+                self._carried[(kind, key)] = kept
+            else:
+                self._carried.pop((kind, key), None)
+            return list(kept)
 
     def sparse(self, door: str, account_id: int, function: str, code: str) -> bool:
         """D3: True when a refused call may write its sparse row now: one a minute per door, account, function and

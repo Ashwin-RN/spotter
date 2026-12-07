@@ -127,7 +127,7 @@ from app.mcp_schemas import (
     WhatIsLoggedResult, Whole, WhoamiResult, whole_in,
 )
 from app.models import CLAUDE_CAN, STATUSES, User
-from app.services import common, consent, feedback, food, routines
+from app.services import common, consent, feedback, food, imports, routines
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -589,11 +589,14 @@ def _problem(function: str, schema: dict, arguments: dict, err: dict) -> dict:
 
 def schema_refusal(function: str, schema: dict, arguments: dict, unknown: list,
                    failure: ValidationError | None) -> dict:
-    """The one refusal for a call that does not fit its function: every unknown top-level key, then every schema
-    failure, as one answer (rules.combine)."""
+    """The one refusal for a call that does not fit its function: the unknown top-level keys, then the schema
+    failures, as one answer (rules.combine). Security part 2, D8: at most imports.PROBLEMS_SHOWN problems, the
+    unknown names and the schema failures together, so a long list of the wrong type gives a short answer."""
     taken = list(schema.get("properties", {}))
-    problems = [unknown_key(function, key, taken) for key in unknown]
-    problems += [_problem(function, schema, arguments, err) for err in (failure.errors() if failure else [])]
+    shown = imports.PROBLEMS_SHOWN
+    problems = [unknown_key(function, key, taken) for key in unknown[:shown]]
+    errors = failure.errors() if failure is not None and len(problems) < shown else []
+    problems += [_problem(function, schema, arguments, err) for err in errors[:shown - len(problems)]]
     return rules.combine(problems)
 
 
@@ -701,7 +704,9 @@ class SpotterServer(MCPServer):
         held = _SENT.set(arguments)
         try:
             tool = self._tool_manager.get_tool(name)
-            found = misfit(tool, arguments) if tool is not None and self.wrapper is not None else None
+            # D8: the schema check runs in a worker thread, so a very long list never holds the event loop.
+            found = (await anyio.to_thread.run_sync(misfit, tool, arguments)
+                     if tool is not None and self.wrapper is not None else None)
             if found is not None:
                 unknown, failure = found
 

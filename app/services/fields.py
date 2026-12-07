@@ -194,18 +194,21 @@ def _sent_names(where: str, value) -> tuple[list[str] | None, dict | None]:
                              NAME_FIX)
 
 
-def _each(where: str, one: Callable[[str], tuple[str | tuple[str, ...] | None, dict | None]]):
+def _each(where: str, one: Callable[[str], tuple[str | tuple[str, ...] | None, dict | None]], most: int):
     """A match hook: every name through one, every refusal at once. one may give several names for one sent: a
-    plain word's candidates."""
+    plain word's candidates. Security part 2, D8: each name once, in the order sent, and no more refusals than most,
+    the number of values the filter can name."""
     def match(value) -> tuple[frozenset | None, dict | None]:
         names, err = _sent_names(where, value)
         if err:
             return None, err
         found, errors = set(), []
-        for name in names:
+        for name in dict.fromkeys(names):  # D8: an exact repeat is dropped
             hit, problem = one(name)
             if problem:
                 errors.append(problem)
+                if len(errors) >= most:  # D8: no more bad names than the filter can name
+                    break
             elif isinstance(hit, tuple):
                 found.update(hit)
             else:
@@ -223,7 +226,7 @@ def on_list(field_name: str, names: list[str]):
         if hit or word:
             return hit or candidates, None
         return None, rules.unknown_exercise(name, names, f"filters.{field_name}: ")
-    return _each(f"filters.{field_name}", one)
+    return _each(f"filters.{field_name}", one, len(names))
 
 
 def one_of(field_name: str, word: str, options) -> Callable:
@@ -236,7 +239,7 @@ def one_of(field_name: str, word: str, options) -> Callable:
             return hit, None
         return None, rules.error("invalid_field", f"{word} '{rules.quote(name)}' is not a {word}.",
                                  f"Use one of: {', '.join(options)}.")
-    return _each(f"filters.{field_name}", one)
+    return _each(f"filters.{field_name}", one, len(options))
 
 
 def _kind(name):
@@ -585,7 +588,7 @@ def family_filter(names: list[str]):
         if not (hit or word):
             return None, rules.unknown_exercise(name, names, "filters.family: ")
         return ((_family_of(hit),) if hit else tuple(CANDIDATE + c for c in candidates)), None
-    return _each("filters.family", one)
+    return _each("filters.family", one, len(names))
 
 
 def family_narrow(held: frozenset, rows: list[Row]) -> frozenset:
@@ -769,7 +772,8 @@ MEASUREMENTS = Area(
         Field("id", "The measurement's id, for edit_entry with kind measurement.", None, None, True, (), False, False,
               ("measurement.id",), _at("id")),
         Field("kind", "waist, hips, chest, arm, thigh, steps, sleep_hours, resting_hr or water_ml.", None, None, True,
-              (), True, True, ("measurement.kind",), _at("kind"), match=_each("filters.kind", _kind)),
+              (), True, True, ("measurement.kind",), _at("kind"),
+              match=_each("filters.kind", _kind, len(rules.MEASUREMENTS))),
         Field("value", "The value, in unit. Its totals need one kind. sum, per_day and share only for steps, "
                        "sleep_hours and water_ml. Its per_day divides by the days with that kind.", None, None, True, T,
               False, False, ("measurement.value",), _at("value"), row_quantity=_measurement_quantity,
@@ -787,7 +791,7 @@ FOOD = Area(
         Field("id", "The entry's id, for edit_entry with kind food_entry.", None, None, True, (), False, False,
               ("food_entry.id",), _at("id")),
         Field("meal", "breakfast, lunch, dinner or snack.", None, None, True, (), True, True, ("food_entry.meal",),
-              _at("meal"), match=_each("filters.meal", _meal)),
+              _at("meal"), match=_each("filters.meal", _meal, len(MEALS))),
         Field("description", "What was eaten, as written.", None, None, True, (), False, False,
               ("food_entry.description",), _at("description")),
         Field("food", "The saved or USDA food's name, else the description: what group_by food groups on.", None,

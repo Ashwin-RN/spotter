@@ -12,7 +12,8 @@ log_food(user_id, data, by)
       out kcal, stored as a whole number and held to the same 0 to 5,000 a stated number is.
     - description is optional with saved_food_id or usda_fdc_id: it defaults to the saved food's
       name, or the USDA food's description (decision 14). The count goes in servings or grams.
-    - USDA ids are looked up before the user row is locked: no network call under the lock.
+    - USDA ids are looked up before the user row is locked: no network call under the lock. Every check that needs
+      no lookup runs first, and with one failing USDA is asked nothing (security part 2, D9: _refused_unlooked).
     - Macros (contract macros-and-asking.md): protein_g, carbs_g and fat_g in grams, each null when not logged, never
       0 g. With a number they go as sent, kept at 1 dp, marked macros_estimated: false only when sent false, left out
       true (an estimate the person can confirm), and null when the entry holds no macro, whatever was sent. Never
@@ -439,6 +440,11 @@ def log_food(user_id: int, data: dict | None, by: str) -> dict:
             limited = check_write_limit(s, user_id)
         if limited:
             return limited
+        # D9: every check that needs no lookup first; with one failing, USDA is asked nothing.
+        refused = _refused_unlooked(user_id, data, wanted,
+                                    lambda s, user, resolved: _entries(s, user, data, resolved)[2])
+        if refused:
+            return refused
     resolved = {}
     for fdc_id in wanted:  # the first that fails ends them: the call is refused on it; an id left out is unavailable
         resolved[fdc_id] = usda.food(fdc_id)
@@ -452,22 +458,7 @@ def log_food(user_id: int, data: dict | None, by: str) -> dict:
         if limited:
             return limited
         today = users.today_for(user)
-        errors = []
-        on, err = rules.entry_date(data.get("date"), today, "meals")
-        errors += [err] if err else []
-        raw = data.get("entries")
-        lo, hi = ENTRIES
-        if not isinstance(raw, list) or not lo <= len(raw) <= hi:
-            count = len(raw) if isinstance(raw, list) else 0
-            errors.append(rules.error("invalid_field", f"entries holds {count}; it needs {lo} to {hi}.",
-                                      "Send entries as a list: one object per food, each with a description."))
-            raw = raw[:hi] if isinstance(raw, list) else []
-        default_meal = meal_for(users.now_for(user))
-        checked = []
-        for n, item in enumerate(raw, start=1):
-            entry, errs = _check_entry(s, user.id, item, f"Entry {n}", default_meal, resolved)
-            errors += errs
-            checked.append(entry)
+        on, checked, errors = _entries(s, user, data, resolved)
         if errors:
             return rules.combine(errors)
         note_atwater(atwater_items(checked))
@@ -501,6 +492,43 @@ def log_food(user_id: int, data: dict | None, by: str) -> dict:
         return out
 
 
+def _entries(s, user: User, data: dict, resolved: dict) -> tuple:
+    """log_food's checks of the date and every entry: (the date, the checked entries, every error)."""
+    errors = []
+    on, err = rules.entry_date(data.get("date"), users.today_for(user), "meals")
+    errors += [err] if err else []
+    raw = data.get("entries")
+    lo, hi = ENTRIES
+    if not isinstance(raw, list) or not lo <= len(raw) <= hi:
+        count = len(raw) if isinstance(raw, list) else 0
+        errors.append(rules.error("invalid_field", f"entries holds {count}; it needs {lo} to {hi}.",
+                                  "Send entries as a list: one object per food, each with a description."))
+        raw = raw[:hi] if isinstance(raw, list) else []
+    default_meal = meal_for(users.now_for(user))
+    checked = []
+    for n, item in enumerate(raw, start=1):
+        entry, errs = _check_entry(s, user.id, item, f"Entry {n}", default_meal, resolved)
+        errors += errs
+        checked.append(entry)
+    return on, checked, errors
+
+
+# D9: what a USDA food is taken to be while the checks that need no lookup run first: no kcal and no macro, so no
+# worked-out number is refused on it.
+STAND_IN = {"description": "", "kcal_per_100g": 0, **dict.fromkeys(usda.MACRO_COLUMNS)}
+
+
+def _refused_unlooked(user_id: int, data: dict, wanted: list, check) -> dict | None:
+    """D9: before any USDA lookup, the refusal of every check that needs none, run with STAND_IN for each wanted
+    food and no lock; None when they all pass. check(s, user, resolved) gives the errors. No account: no_account."""
+    with db.new_session() as s:
+        user = s.get(User, user_id)
+        if user is None:
+            return no_account()
+        errors = check(s, user, dict.fromkeys(wanted, (STAND_IN, None)))
+    return rules.combine(errors) if errors else None
+
+
 def _first_set(s, user_id: int, on, key: str, size: int) -> list | None:
     """The live entries of the first set logged with this key in the last 10 minutes, or None."""
     since = db.utcnow() - timedelta(minutes=DUPLICATE_MINUTES)
@@ -527,6 +555,11 @@ def save_food(user_id: int, data: dict | None, by: str, drawn_at=None) -> dict:
             limited = check_write_limit(s, user_id)
         if limited:
             return limited
+        # D9: every check that needs no lookup first (the meal's sums need the foods: not added up here).
+        refused = _refused_unlooked(user_id, data, wanted,
+                                    lambda s, user, resolved: _save_values(s, user, data, resolved, meal, False)[0])
+        if refused:
+            return refused
     resolved = {}
     for fdc_id in wanted:
         resolved[fdc_id] = usda.food(fdc_id)
@@ -539,41 +572,7 @@ def save_food(user_id: int, data: dict | None, by: str, drawn_at=None) -> dict:
         limited = check_write_limit(s, user.id)
         if limited:
             return limited
-        errors, values = [], {}
-        values["name"], err = rules.required_text(data.get("name"), "name")
-        errors += [err] if err else []
-        if meal and data.get("serving_label") in (None, ""):
-            values["serving_label"] = MEAL_LABEL
-        else:
-            values["serving_label"], err = rules.required_text(data.get("serving_label"), "serving_label")
-            errors += [err] if err else []
-        if meal:
-            sent = [f for f in ("kcal_per_serving", *PER_SERVING) if data.get(f) not in (None, "")]
-            errors += [rules.error("invalid_field", f"{f} was sent with items.",
-                                   f"Leave {f} out: Spotter adds up a meal's numbers from its items.") for f in sent]
-            items, errs = _meal_items(s, user.id, data["items"], resolved)
-            errors += errs
-            if items is not None and not errs:
-                sums, errs = _meal_sums(items)
-                errors += errs
-                values.update(sums, items=json.dumps(items))
-        else:
-            values["kcal_per_serving"], err = rules.bounded("kcal_per_serving", data.get("kcal_per_serving"))
-            errors += [err] if err else []
-            for field in (f for f in PER_SERVING if f in data):  # left out: a saved one is kept, a new food has none
-                values[field] = None
-                if data[field] not in (None, ""):
-                    values[field], err = rules.bounded(field, data[field])
-                    errors += [err] if err else []
-            values["items"] = None
-        if meal or "grams_per_serving" in data:  # left out of a plain save: a saved one is kept, a new food has none
-            values["grams_per_serving"] = None
-            if data.get("grams_per_serving") not in (None, ""):
-                values["grams_per_serving"], err = rules.bounded("grams_per_serving", data["grams_per_serving"])
-                errors += [err] if err else []
-        unknown = [k for k in data if k not in SAVE_FIELDS]
-        errors += [rules.error("invalid_field", f"'{rules.quote(k)}' is not a field of a saved food.",
-                               f"Use: {', '.join(SAVE_FIELDS)}.") for k in unknown]
+        errors, values = _save_values(s, user, data, resolved, meal, True)
         if errors:
             return rules.combine(errors)
         name_key = " ".join(values["name"].split()).casefold()
@@ -609,6 +608,47 @@ def save_food(user_id: int, data: dict | None, by: str, drawn_at=None) -> dict:
                             f"{formatting.show(food.kcal_per_serving, 'kcal_per_serving')}{grams}{foods}."
                             + serving_macros_text(food)),
                 "links": {"foods": links.page("foods")}}
+
+
+def _save_values(s, user: User, data: dict, resolved: dict, meal: bool, add_up: bool) -> tuple[list, dict]:
+    """save_food's checks: (every error, the values to save). add_up: a meal's items added up into its numbers (only
+    with the foods looked up)."""
+    errors, values = [], {}
+    values["name"], err = rules.required_text(data.get("name"), "name")
+    errors += [err] if err else []
+    if meal and data.get("serving_label") in (None, ""):
+        values["serving_label"] = MEAL_LABEL
+    else:
+        values["serving_label"], err = rules.required_text(data.get("serving_label"), "serving_label")
+        errors += [err] if err else []
+    if meal:
+        sent = [f for f in ("kcal_per_serving", *PER_SERVING) if data.get(f) not in (None, "")]
+        errors += [rules.error("invalid_field", f"{f} was sent with items.",
+                               f"Leave {f} out: Spotter adds up a meal's numbers from its items.") for f in sent]
+        items, errs = _meal_items(s, user.id, data["items"], resolved)
+        errors += errs
+        if items is not None and not errs and add_up:
+            sums, errs = _meal_sums(items)
+            errors += errs
+            values.update(sums, items=json.dumps(items))
+    else:
+        values["kcal_per_serving"], err = rules.bounded("kcal_per_serving", data.get("kcal_per_serving"))
+        errors += [err] if err else []
+        for field in (f for f in PER_SERVING if f in data):  # left out: a saved one is kept, a new food has none
+            values[field] = None
+            if data[field] not in (None, ""):
+                values[field], err = rules.bounded(field, data[field])
+                errors += [err] if err else []
+        values["items"] = None
+    if meal or "grams_per_serving" in data:  # left out of a plain save: a saved one is kept, a new food has none
+        values["grams_per_serving"] = None
+        if data.get("grams_per_serving") not in (None, ""):
+            values["grams_per_serving"], err = rules.bounded("grams_per_serving", data["grams_per_serving"])
+            errors += [err] if err else []
+    unknown = [k for k in data if k not in SAVE_FIELDS]
+    errors += [rules.error("invalid_field", f"'{rules.quote(k)}' is not a field of a saved food.",
+                           f"Use: {', '.join(SAVE_FIELDS)}.") for k in unknown]
+    return errors, values
 
 
 def meal_name_taken(name: str) -> dict:

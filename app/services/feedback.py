@@ -40,6 +40,7 @@ from sqlalchemy import delete, func, select
 
 from app import calllog, db, rules
 from app.models import FEEDBACK_TOPICS, CallLog, Feedback, User
+from app.services import common
 from app.services.common import (
     DUPLICATE_MINUTES, check_data, check_write_limit, dedupe_key, entry_id, lock_user, no_account,
 )
@@ -78,8 +79,10 @@ def send_feedback(user_id: int, data) -> dict:
         ).order_by(Feedback.id).limit(1))
         if first is not None:
             return {"id": first, "duplicate": True, "summary": DUPLICATE}
-        sent = list(s.scalars(select(Feedback.created_at).where(
-            mine, Feedback.created_at >= now - timedelta(hours=WINDOW_HOURS)).order_by(Feedback.created_at.desc())))
+        since = now - timedelta(hours=WINDOW_HOURS)
+        admission = common.ADMISSION.get()  # D5: the notes an erase removed still count
+        sent = sorted([*s.scalars(select(Feedback.created_at).where(mine, Feedback.created_at >= since)),
+                       *(admission.carried("feedback", user_id, since) if admission is not None else [])], reverse=True)
         if len(sent) >= NOTES_PER_DAY:  # the wait: until the NOTES_PER_DAY-th newest leaves the window
             leaves = sent[NOTES_PER_DAY - 1] + timedelta(hours=WINDOW_HOURS) - now
             wait = max(1, math.ceil(leaves.total_seconds() / 3600))

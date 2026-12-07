@@ -34,6 +34,16 @@ food(fdc_id)  -> ({fdc_id, description, data_type, kcal_per_100g, protein_g_per_
   took. Nothing else about a failure is passed on: it could carry the address, the key or the query.
 - The cache is best effort. Rows are written with an upsert, so two first searches for one query at
   once both land; if a store fails anyway, the answer is still returned.
+- Budgets (security part 2, D9). With the app's Admission in the context (a call or a page), each try is counted
+  before it is sent: PROCESS_BUDGET an hour for the process, then ACCOUNT_BUDGET an hour for the call's account
+  (common.CALL). The process's is looked at first, so its refusal spends nothing of the account's, and an account's
+  refusal gives the process's count back: no request was sent. Over either, no request is made and the try fails
+  as rate_limited, so a write answers the existing usda_unavailable ("USDA is over its limit for now.") and
+  find_food its existing note; the call's row notes usda_budget=process or account. A direct call (no Admission)
+  has no budget.
+- A reply is read up to READ_MOST bytes; a longer one is bad_reply. Each reply read gives one INFO line of its
+  size, "over cap" past READ_MOST, on its own logger, spotter.usda.size, never on the call's row. A reply that is
+  an error status has no body read and no line.
 """
 
 import http.client
@@ -54,6 +64,7 @@ from app.auth import build_opener
 from app.config import get_settings
 from app.models import UsdaFood, UsdaSearch
 from app.rules import error
+from app.services import common
 
 BASE = "https://api.nal.usda.gov/fdc/v1"
 TIMEOUT_SECONDS = 5
@@ -73,8 +84,18 @@ STATUS_REASONS = {400: "bad_request", 401: "key_refused", 403: "key_refused", 42
 MESSAGES = {"key_refused": "USDA refused Spotter's key.", "rate_limited": "USDA is over its limit for now."}
 AGAIN = ("bad_request", "no_answer")  # tried again, as is a status from 500 to 599 (http_5NN)
 TRIES, TRIES_SECONDS = 3, 8
+# D9. The most bytes of one reply read: the size of Spotter's own largest request; a test reply is about 6 KB. Revisited
+# from the size lines.
+READ_MOST = 1024 * 1024
+# D9. Requests in BUDGET_SECONDS, counted before each try. The process: USDA's own limit per key is 1,000 an hour, the
+# rest is headroom below it. One account: one largest food write, 30 foods, 3 tries each. Revisited from the
+# usda_budget notes.
+PROCESS_BUDGET = 950
+ACCOUNT_BUDGET = 90
+BUDGET_SECONDS = 3600
 
 log = logging.getLogger("spotter.usda")
+size_log = logging.getLogger("spotter.usda.size")  # D9: the reply-size lines, apart from a lookup's warnings
 urlopen = build_opener().open  # refuses redirects (app.auth); tests replace this, nothing else does
 
 
@@ -112,11 +133,37 @@ def _post(path: str, body: dict, key: str):
         "X-Api-Key": key, "Accept": "application/json", "Content-Type": "application/json"}))
 
 
+def _spent() -> str | None:
+    """D9: None when one more request fits the process's budget and the account's, both then counted; else which ran
+    out, process or account. The process's is looked at first, so a refusal by it spends nothing of the account's; a
+    refusal by the account's gives the process's count back. With no Admission in the context (a direct call), None."""
+    admission = common.ADMISSION.get()
+    if admission is None:
+        return None
+    if admission.count("usda", "process", PROCESS_BUDGET, BUDGET_SECONDS) is not None:
+        return "process"
+    call = common.CALL.get()
+    if call is not None and admission.count("usda", call.account_id, ACCOUNT_BUDGET, BUDGET_SECONDS) is not None:
+        admission.uncount("usda", "process")  # nothing is sent
+        return "account"
+    return None
+
+
 def _open(request):
-    """(the decoded JSON of one try, None), or (None, why it failed: one of REASONS or http_NNN)."""
+    """(the decoded JSON of one try, None), or (None, why it failed: one of REASONS or http_NNN). Over a budget
+    (_spent): rate_limited, with no request made. A reply longer than READ_MOST: bad_reply (D9)."""
+    spent = _spent()
+    if spent is not None:
+        calllog.note("usda_budget", spent)
+        return None, "rate_limited"
     try:
         with urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-            return json.loads(response.read().decode("utf-8")), None
+            body = response.read(READ_MOST + 1)
+            if len(body) > READ_MOST:
+                size_log.info("USDA reply size: over cap")  # D9: an INFO line only, never on the call's row
+                return None, "bad_reply"
+            size_log.info("USDA reply size: %d bytes", len(body))
+            return json.loads(body.decode("utf-8")), None
     except urllib.error.HTTPError as exc:  # a status, or a redirect the opener refused (app.auth)
         return None, "redirect" if 300 <= exc.code < 400 else STATUS_REASONS.get(exc.code, f"http_{exc.code}")
     except ValueError:  # not UTF-8, or not JSON

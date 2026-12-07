@@ -831,7 +831,10 @@ def _run(s, user, rows: list, dry: bool, units: dict) -> dict:
     checked, failed, missed = _check_rows(s, user, rows, units, today)
     to_write, day_taken, decided = _decide(s, user, checked)
     writing = sum(_written_count(r) for r in to_write)
-    times = _imported_since(s, user.id, now - timedelta(hours=IMPORT_HOURS))
+    since = now - timedelta(hours=IMPORT_HOURS)
+    admission = common.ADMISSION.get()  # D5: the imported rows an erase removed still count
+    times = sorted(_imported_since(s, user.id, since)
+                   + (admission.carried("import", user.id, since) if admission is not None else []))
     within = len(times) + writing <= IMPORT_LIMIT
     if not dry and not within:
         over = len(times) + writing - IMPORT_LIMIT

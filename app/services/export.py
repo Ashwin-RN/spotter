@@ -35,17 +35,23 @@ export_data(user_id)
       avg_hr_bpm). A text cell that starts with =, +, - or @ gets a leading apostrophe, so a
       spreadsheet shows it as text and never runs it as a formula.
 
-Returns {files: {name: text}, rows: {name: count} (every CSV, README.txt aside), summary}. The web
-puts the files in a zip; nothing here writes a file.
+Returns {files: {name: text}, rows: {name: count} (every CSV, README.txt aside), summary}.
+
+Streamed (security part 2, D11). With SINK set to a path (web.export_page sets it), the same files are written into
+a zip at that path as their rows are read, and the answer is {rows, summary} with no files. Every table is read in
+batches of BATCH_ROWS (a server-side cursor on Postgres), inside the one transaction of one_moment, and written as
+read: nothing holds a whole table or a whole file in memory. The bytes of each file are the same either way.
 """
 
 import csv
 import io
 import json
+import zipfile
+from contextvars import ContextVar
 from datetime import date, datetime
+from pathlib import Path
 
 from sqlalchemy import select
-from sqlalchemy.orm import selectinload
 
 from app import db, formatting
 from app.models import (
@@ -53,6 +59,10 @@ from app.models import (
     Program, Routine, SavedFood, User,
 )
 from app.services.common import no_account, version_sets
+
+# D11: where export_data writes its zip when set (web.export_page), and how many rows each read fetches at once.
+SINK: ContextVar[Path | None] = ContextVar("spotter_export_sink", default=None)
+BATCH_ROWS = 1000
 
 ACCOUNT_COLUMNS = ("account_id", "email", "name", "time_zone", "weight_unit", "distance_unit", "calorie_target_kcal",
                    "protein_target_g", "carbs_target_g", "fat_target_g",  # macros-and-asking.md, decision 2 A
@@ -152,24 +162,37 @@ def _csv(header: list[str], rows: list[list]) -> str:
     return BOM + out.getvalue()
 
 
-def _table(s, model, renamed: dict, user_id: int, names: dict) -> tuple[str, int]:
+def _batched(s, statement):
+    """The rows of a statement, fetched BATCH_ROWS at a time (D11)."""
+    return s.execute(statement.execution_options(yield_per=BATCH_ROWS))
+
+
+def _table(s, model, renamed: dict, user_id: int, names: dict) -> tuple[list[str], object]:
+    """(the header, the rows as lists), the rows read in batches as they are taken."""
     columns = [c for c in model.__table__.columns if c.name not in LEFT_OUT]
     header = [renamed.get(c.name, c.name) for c in columns]
-    if model is FoodEntry:  # the saved food by name, and its id beside it
+    statement = select(model)
+    if model is FoodEntry:  # the saved food by name, and its id beside it: joined, never a map of every saved food
         header.insert(header.index("saved_food"), "saved_food_id")
-    rows = []
-    for row in s.scalars(select(model).where(model.user_id == user_id).order_by(model.id)):
-        values = []
-        for c in columns:
-            value = getattr(row, c.key)
-            if c.name == "exercise_id":
-                value = names["exercise"].get(value)
-            elif c.name == "saved_food_id":
+        statement = select(model, SavedFood.name).outerjoin(
+            SavedFood, (SavedFood.id == FoodEntry.saved_food_id) & (SavedFood.user_id == user_id))
+    statement = statement.where(model.user_id == user_id).order_by(model.id)
+
+    def rows():
+        for found in _batched(s, statement):
+            row, food = found[0], (found[1] if model is FoodEntry else None)
+            values = []
+            for c in columns:
+                value = getattr(row, c.key)
+                if c.name == "exercise_id":
+                    value = names["exercise"].get(value)
+                elif c.name == "saved_food_id":
+                    values.append(value)
+                    value = food
                 values.append(value)
-                value = names["saved_food"].get(value)
-            values.append(value)
-        rows.append(values)
-    return _csv(header, rows), len(rows)
+            yield values
+
+    return header, rows()
 
 
 def _before(version: EntryVersion, exercises: dict) -> str:
@@ -193,39 +216,74 @@ def one_moment(s) -> None:
         s.connection(execution_options={"isolation_level": "REPEATABLE READ", "postgresql_readonly": True})
 
 
+def _files(s, user: User, names: dict):
+    """(name, header, rows) for each CSV in ORDER, the rows read in batches as they are taken (D11)."""
+    account = [user.id, user.email, user.name, user.time_zone, user.weight_unit, user.distance_unit,
+               user.calorie_target_kcal, user.protein_target_g, user.carbs_target_g, user.fat_target_g,
+               user.target_sessions_per_week, user.target_cardio_minutes_per_week, user.add_back_exercise_kcal,
+               user.claude_can, user.created_at]
+    exercises = names["exercise"]
+    for name in ORDER:
+        if name == "account.csv":
+            yield name, list(ACCOUNT_COLUMNS), iter([account])
+        elif name == "lift_sets.csv":
+            sets = (select(LiftSet.session_id, LiftSet.exercise_id, LiftSet.set_number, LiftSet.weight_kg, LiftSet.reps,
+                           LiftSet.time_s, LiftSet.distance_m).join(LiftSession)
+                    .where(LiftSession.user_id == user.id).order_by(LiftSet.session_id, LiftSet.id))
+            yield name, list(SET_COLUMNS), ([x[0], exercises.get(x[1]), *x[2:]] for x in _batched(s, sets))
+        elif name == "entry_versions.csv":
+            versions = select(EntryVersion).where(EntryVersion.user_id == user.id).order_by(EntryVersion.id)
+            yield name, list(VERSION_COLUMNS), ([v.kind, v.entry_id, v.created_at, v.by, v.why, _before(v, exercises)]
+                                                for (v,) in _batched(s, versions))
+        elif name == "feedback.csv":
+            notes = select(Feedback).where(Feedback.user_id == user.id).order_by(Feedback.id)
+            yield name, list(FEEDBACK_COLUMNS), ([getattr(n, c) for c in FEEDBACK_COLUMNS]
+                                                 for (n,) in _batched(s, notes))
+        else:
+            model, renamed = TABLES[name]
+            yield (name, *_table(s, model, renamed, user.id, names))
+
+
+def _write(archive: zipfile.ZipFile, name: str, header: list[str], rows) -> int:
+    """One CSV written into the zip as its rows come, the same bytes _csv makes (D11). Returns its row count."""
+    with archive.open(name, "w", force_zip64=True) as raw:
+        text = io.TextIOWrapper(raw, encoding="utf-8", newline="")
+        text.write(BOM)
+        writer = csv.writer(text)
+        writer.writerow(header)
+        count = 0
+        for row in rows:
+            writer.writerow([_cell(v) for v in row])
+            count += 1
+        text.flush()
+        text.detach()
+    return count
+
+
 def export_data(user_id: int) -> dict:
-    """Every row this person owns, deleted rows included. See the module notes."""
+    """Every row this person owns, deleted rows included. See the module notes: with SINK set, written there."""
+    sink = SINK.get()
     with db.new_session() as s:
         one_moment(s)
         user = s.get(User, user_id)
         if user is None:
             return no_account()
-        names = {"exercise": {i: n for i, n in s.execute(select(Exercise.id, Exercise.name))},
-                 "saved_food": {i: n for i, n in s.execute(select(SavedFood.id, SavedFood.name).where(
-                     SavedFood.user_id == user.id))}}
-        files, rows = {}, {}
-        account = [user.id, user.email, user.name, user.time_zone, user.weight_unit, user.distance_unit,
-                   user.calorie_target_kcal, user.protein_target_g, user.carbs_target_g, user.fat_target_g,
-                   user.target_sessions_per_week, user.target_cardio_minutes_per_week, user.add_back_exercise_kcal,
-                   user.claude_can, user.created_at]
-        files["account.csv"], rows["account.csv"] = _csv(list(ACCOUNT_COLUMNS), [account]), 1
-        for name, (model, renamed) in TABLES.items():
-            files[name], rows[name] = _table(s, model, renamed, user.id, names)
-        sets = s.scalars(select(LiftSet).join(LiftSession).where(LiftSession.user_id == user.id)
-                         .order_by(LiftSet.session_id, LiftSet.id).options(selectinload(LiftSet.exercise)))
-        set_rows = [[x.session_id, x.exercise.name, x.set_number, x.weight_kg, x.reps, x.time_s, x.distance_m]
-                    for x in sets]
-        files["lift_sets.csv"], rows["lift_sets.csv"] = _csv(list(SET_COLUMNS), set_rows), len(set_rows)
-        versions = s.scalars(select(EntryVersion).where(EntryVersion.user_id == user.id).order_by(EntryVersion.id))
-        kept = [[v.kind, v.entry_id, v.created_at, v.by, v.why, _before(v, names["exercise"])] for v in versions]
-        files["entry_versions.csv"], rows["entry_versions.csv"] = _csv(list(VERSION_COLUMNS), kept), len(kept)
-        notes = s.scalars(select(Feedback).where(Feedback.user_id == user.id).order_by(Feedback.id))
-        sent = [[getattr(n, c) for c in FEEDBACK_COLUMNS] for n in notes]
-        files["feedback.csv"], rows["feedback.csv"] = _csv(list(FEEDBACK_COLUMNS), sent), len(sent)
-    files = {name: files[name] for name in ORDER}
-    files["README.txt"] = README
-    rows = {name: rows[name] for name in ORDER}
+        # The exercise list is Spotter's shared list, not the person's rows: its names are held as a map.
+        names = {"exercise": {i: n for i, n in s.execute(select(Exercise.id, Exercise.name))}}
+        rows, files = {}, None
+        if sink is None:
+            files = {}
+            for name, header, lines in _files(s, user, names):
+                lines = list(lines)
+                files[name], rows[name] = _csv(header, lines), len(lines)
+            files["README.txt"] = README
+        else:
+            with zipfile.ZipFile(sink, "w", zipfile.ZIP_DEFLATED) as archive:
+                for name, header, lines in _files(s, user, names):
+                    rows[name] = _write(archive, name, header, lines)
+                archive.writestr("README.txt", README)
     total = sum(rows.values())
-    return {"files": files, "rows": rows,
-            "summary": (f"{formatting.show(total, 'count')} rows in {formatting.show(len(ORDER), 'count')} CSV "
-                        "files, deleted rows included, times in UTC.")}
+    out = {"rows": rows,
+           "summary": (f"{formatting.show(total, 'count')} rows in {formatting.show(len(ORDER), 'count')} CSV "
+                       "files, deleted rows included, times in UTC.")}
+    return out if files is None else {"files": files, **out}

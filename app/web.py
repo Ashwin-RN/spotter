@@ -119,14 +119,17 @@ miles under the service's own name for that unit (form_field), filled at the sho
 sent (edit_changes). A kg and km account's pages are as they were.
 """
 
+import contextlib
 import hashlib
 import inspect
 import io
 import json
 import logging
 import math
+import os
 import re
 import secrets
+import tempfile
 import threading
 import time
 import zipfile
@@ -147,7 +150,7 @@ from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, RedirectResponse, Response
+from starlette.responses import FileResponse, RedirectResponse, Response, StreamingResponse
 from starlette.routing import BaseRoute, Mount, Route, request_response
 from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
@@ -163,6 +166,7 @@ from app.models import (
     Routine, SavedFood, User, WriteKey,
 )
 from app.services import account as account_checks, body, common, consent, lifts, measurements, progress as progress_data
+from app.services import export as export_service
 from app.services import feedback as feedback_service
 from app.services import goals as goal_rules, owner as owner_service, programs, trends as trend_rules
 from app.services.routines import page_read as routine_page_read
@@ -2201,7 +2205,11 @@ def stop_health(user_id: int) -> dict:
     taken = consent.take_back(user_id, "health")
     if failed(taken):
         return taken
-    result = account_checks.purge(user_id)
+    held = account_checks.AFTER_TAKE_BACK.set(True)  # D7: box 2 given again by the erase's lock: nothing erased
+    try:
+        result = account_checks.purge(user_id)
+    finally:
+        account_checks.AFTER_TAKE_BACK.reset(held)
     return result if failed(result) else {**result, "changed": taken["changed"]}
 
 
@@ -2234,14 +2242,23 @@ async def stop_assistant_page(request: Request) -> Response:
 async def stop_health_page(request: Request) -> Response:
     """GET: the export offer and the erase form. POST (only a POST erases; HEAD is a GET): box 2 taken back and the
     health log erased (stop_health). It reads first: with box 2 not given and nothing to erase, it writes nothing and
-    lands on Settings marked unchanged. Its key goes with the person's keys, as Delete my account's does."""
+    lands on Settings marked unchanged. Its key goes with the person's keys, as Delete my account's does.
+
+    Security part 2. D12: a post with box 2 not given is counted per account in a window of its own, the write limit's
+    numbers, before that read, and past it gets the "Too many changes" page with nothing read or written; a post with
+    box 2 given is never counted. D7: box 2 given again between the take-back and the erase erases nothing, and the
+    person sees NOT_ERASED with a 409 on Settings."""
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
     if request.method != "POST":
         return page(request, "stop_health.html", settings_href=page_path("settings"))
-    if choices_of(request)["health"] is None and not await _db(holds_health_data, user.id):
-        return redirect(settings_landing("stop_health", UNCHANGED))
+    if choices_of(request)["health"] is None:
+        over = admission_of(request).count("erase", user.id, common.WRITE_LIMIT, common.WRITE_WINDOW_MINUTES * 60)
+        if over is not None:  # D12: past the limit, nothing read or written
+            return too_many(request, common.too_many_writes(*over))
+        if not await _db(holds_health_data, user.id):
+            return redirect(settings_landing("stop_health", UNCHANGED))
     try:
         result = await write(user, "stop_health", stop_health, user.id)
     except (AlreadyDone, AccountGone, DatabaseUnavailable, *DATABASE_DOWN):
@@ -2250,6 +2267,9 @@ async def stop_health_page(request: Request) -> Response:
         # The take-back may have gone through while the erase did not: Settings as it is now, the line in its card.
         request.state.choices = await _db(consent.state, user.id)
         return await settings_view(request, user, choices_error=NOT_ERASED, status_code=500)
+    if result.get("error") == account_checks.GIVEN_AGAIN["error"]:  # D7: box 2 given again before the erase
+        request.state.choices = await _db(consent.state, user.id)  # nothing erased: the existing words, 409
+        return await settings_view(request, user, choices_error=NOT_ERASED, status_code=409)
     if failed(result):
         return redirect(links.page("sign_in"))  # the row went between the read and the write
     erased = result.get("changed") or any(result.get("rows", {}).values()) or result.get("cleared")
@@ -3998,24 +4018,109 @@ async def goal_status_page(request: Request) -> Response:
 def export_zip(files: dict) -> bytes:
     """The CSV texts as one zip, built in memory. Each file keeps only its own name."""
     buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-        for name, text in files.items():
-            archive.writestr(PurePosixPath(str(name).replace("\\", "/")).name or "file.txt", text)
+    _zip_files(files, buffer)
     return buffer.getvalue()
 
 
+def _zip_files(files: dict, target) -> None:
+    """The CSV texts as one zip written to target, a path or a binary file. Each file keeps only its own name."""
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, text in files.items():
+            archive.writestr(PurePosixPath(str(name).replace("\\", "/")).name or "file.txt", text)
+
+
+# D11: the export's zip is written into a folder of the app's own and sent from there. The file is removed when the
+# sending ends, fails or the reader goes away, and on every other path after it is made; anything left in the folder
+# is removed at start (clear_exports). Only the server's own user can read the folder (0700, set each time) and its
+# files (each made new with 0600), where the platform has modes.
+EXPORT_DIR = Path(tempfile.gettempdir()) / "spotter-exports"
+EXPORT_CHUNK = 64 * 1024  # bytes read from the file and sent at a time
+EXPORT_DIR_MODE, EXPORT_FILE_MODE = 0o700, 0o600
+
+
+def export_dir() -> Path:
+    """The one export folder, made if missing, its mode set to EXPORT_DIR_MODE each time: a folder made earlier with
+    another mode is narrowed."""
+    EXPORT_DIR.mkdir(mode=EXPORT_DIR_MODE, parents=True, exist_ok=True)
+    os.chmod(EXPORT_DIR, EXPORT_DIR_MODE)
+    return EXPORT_DIR
+
+
+def clear_exports() -> None:
+    """At start: the folder made private, and every file a process that stopped mid-send left in it removed."""
+    with contextlib.suppress(OSError):
+        export_dir()
+    if EXPORT_DIR.is_dir():
+        for left in EXPORT_DIR.iterdir():
+            with contextlib.suppress(OSError):
+                left.unlink()
+
+
+def new_export_file() -> Path:
+    """A new, empty file in the export folder, made with EXPORT_FILE_MODE, never one that is there already."""
+    path = export_dir() / f"{secrets.token_hex(16)}.zip"
+    os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0), EXPORT_FILE_MODE))
+    return path
+
+
+def export_size(path: Path) -> int:
+    return os.stat(path).st_size
+
+
+def _remove(path: Path) -> None:
+    with contextlib.suppress(OSError):
+        path.unlink()
+
+
+class ExportFile(StreamingResponse):
+    """D11: the zip sent from disk EXPORT_CHUNK bytes at a time, then removed however the sending ends."""
+
+    def __init__(self, path: Path, **kwargs) -> None:
+        self.path = path
+        super().__init__(self._chunks(), **kwargs)
+
+    async def _chunks(self):
+        with open(self.path, "rb") as file:
+            while chunk := await run_in_threadpool(file.read, EXPORT_CHUNK):
+                yield chunk
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            with contextlib.suppress(Exception):
+                await self.body_iterator.aclose()  # the file closed first: Windows cannot remove an open file
+            _remove(self.path)
+
+
 async def export_page(request: Request) -> Response:
-    """POST from Settings: everything the person owns, as a zip of CSVs (decision 10). A read: nothing changes."""
+    """POST from Settings: everything the person owns, as a zip of CSVs (decision 10). A read: nothing changes.
+    D11: the zip is written to a new file of the export folder as the rows are read (export_service.SINK), then sent
+    from disk (ExportFile); the file is removed on every path once it is made."""
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
-    result = await _db(services.export_data, user.id)
-    if failed(result):
-        return message(request, "Not exported", "Spotter could not put your data together this time.",
-                       "Go back to Settings and try again.", status_code=500)
     name = f"spotter-export-{users.today_for(user).isoformat()}.zip"
-    return Response(await run_in_threadpool(export_zip, result["files"]), media_type="application/zip",
-                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    path = await run_in_threadpool(new_export_file)
+    try:  # from here the file is removed on every path but the one that hands it to ExportFile, which removes it
+        # export_data writes the zip there as it reads: the worker thread runs in a copy of this context.
+        sink = export_service.SINK.set(path)
+        try:
+            result = await _db(services.export_data, user.id)
+            if not failed(result) and "files" in result:  # an answer of texts: written to the same file
+                await run_in_threadpool(_zip_files, result["files"], path)
+        finally:
+            export_service.SINK.reset(sink)
+        if failed(result):
+            _remove(path)
+            return message(request, "Not exported", "Spotter could not put your data together this time.",
+                           "Go back to Settings and try again.", status_code=500)
+        size = await run_in_threadpool(export_size, path)
+        return ExportFile(path, media_type="application/zip", headers={
+            "Content-Disposition": f'attachment; filename="{name}"', "Content-Length": str(size)})
+    except BaseException:
+        _remove(path)
+        raise
 
 
 def _delete_counts(user_id: int) -> list[tuple[str, int]]:

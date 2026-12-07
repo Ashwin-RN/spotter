@@ -86,7 +86,10 @@ finish_deletes(user_id=None)
 purge(user_id)
     Erases the person's health log and keeps the account (contract consent-and-policy.md): every row of the
     OWNED tables and of ERASED, the targets cleared, the call-log rows unlinked. The user row, the other settings and
-    the record of the person's choices stay. Exempt from the write limit, as delete_account is.
+    the record of the person's choices stay. Exempt from the write limit, as delete_account is. Security part 2: with
+    the app's Admission in the context, the times of the imported rows and feedback notes it erases are carried into
+    it before the commit, and dropped again if the commit fails (D5). With AFTER_TAKE_BACK set (web.stop_health), it
+    first checks under the lock whether box 2 was given again, and then erases nothing: GIVEN_AGAIN (D7).
 
 Every write here locks the user row first (common.lock_user), then checks the write limit
 (common.check_write_limit: 120 writes in 10 minutes), before any other read or work. The three
@@ -98,6 +101,8 @@ import logging
 import re
 import threading
 from contextlib import contextmanager
+from contextvars import ContextVar
+from datetime import timedelta
 from typing import Iterator
 from zoneinfo import ZoneInfo
 
@@ -109,6 +114,7 @@ from app.models import (
     Goal, LiftSession, LiftSet, Measurement, OwnerAction, Program, Routine, SavedFood, User, WriteKey, entry_models,
 )
 from app.rules import error, quote
+from app.services import common
 from app.services.common import check_by, check_data, check_write_limit, lock_user, no_account, truthy
 
 TIME_ZONE_NOTE = ("No time zone is set, so today is the UTC date. Set it now with update_settings: use the "
@@ -501,6 +507,13 @@ ERASED = (EntryVersion, WriteKey, Feedback)
 TARGETS = ("calorie_target_kcal", *MACRO_TARGETS, "target_sessions_per_week", "target_cardio_minutes_per_week")
 
 
+# D7: purge's answer when box 2 was given again after the take-back: nothing erased. A refusal, so the call is logged
+# as refused and its form key is freed. No words: only the erase page reads it, and draws the existing ones.
+GIVEN_AGAIN = {"error": "given_again"}
+# D7: set by web.stop_health around its purge: the erase checks under the lock whether box 2 is given again.
+AFTER_TAKE_BACK: ContextVar[bool] = ContextVar("spotter_after_take_back", default=False)
+
+
 def purge(user_id: int) -> dict:
     """Erase this person's health log and keep the account (consent-and-policy.md, K1): shared by "Stop keeping my
     health data" and the delete. In one transaction under the person's lock: every row of the OWNED tables (lift sets
@@ -509,26 +522,61 @@ def purge(user_id: int) -> dict:
 
     Returns {purged: true, rows: {table: rows erased}, cleared: [the targets cleared]} or {error, message, fix}. A write: lock_user first; never the
     write limit, as delete_account. The call's own call-log row is unlinked with the others, so calllog.finish still
-    records how it ended, and its own write key goes with the person's keys."""
-    with db.session_scope() as s:
-        user = lock_user(s, user_id)
-        if user is None:
-            return no_account()
-        rows = {model.__tablename__: s.scalar(select(func.count()).select_from(model).where(model.user_id == user.id))
-                for model in (*OWNED, *ERASED)}
-        rows["lift_set"] = s.scalar(select(func.count()).select_from(LiftSet).join(LiftSession)
-                                    .where(LiftSession.user_id == user.id))
-        # A food entry goes before its saved food; a session's sets go with it (ON DELETE CASCADE).
-        for model in (FoodEntry, *(m for m in OWNED if m is not FoodEntry), *ERASED):
-            s.execute(delete(model).where(model.user_id == user.id).execution_options(synchronize_session=False))
-        s.execute(update(CallLog).where(CallLog.user_id == user.id).values(user_id=None)
-                  .execution_options(synchronize_session=False))
-        cleared = [field for field in TARGETS if getattr(user, field) is not None]
-        for field in cleared:
-            setattr(user, field, None)
-        if cleared:
-            user.updated_at = db.utcnow()
-        return {"purged": True, "rows": rows, "cleared": cleared}
+    records how it ended, and its own write key goes with the person's keys.
+
+    Security part 2: with AFTER_TAKE_BACK set and box 2 given again by the time the lock is held, nothing is erased:
+    GIVEN_AGAIN (D7). With the app's Admission in the context, the times the import and feedback caps count are
+    carried into it before the commit, and dropped again when the commit fails (D5)."""
+    admission, carried = common.ADMISSION.get(), []
+    try:
+        with db.session_scope() as s:
+            return _purge(s, user_id, admission, carried)
+    except BaseException:
+        for kind, times in carried:  # D5: the commit failed, so nothing was erased: the carried times go again
+            admission.uncarry(kind, user_id, times)
+        raise
+
+
+def _purge(s, user_id: int, admission, carried: list) -> dict:
+    """purge's transaction. carried: filled with (kind, times) as each kind is carried (D5), before the commit."""
+    user = lock_user(s, user_id)
+    if user is None:
+        return no_account()
+    if AFTER_TAKE_BACK.get():
+        from app.services import consent  # here: consent imports common, which this module imports
+
+        if consent.state(user.id, s)["health"] is not None:  # D7: given again since the take-back: nothing erased
+            return GIVEN_AGAIN
+    erased = _counted_times(s, user.id) if admission is not None else {}
+    rows = {model.__tablename__: s.scalar(select(func.count()).select_from(model).where(model.user_id == user.id))
+            for model in (*OWNED, *ERASED)}
+    rows["lift_set"] = s.scalar(select(func.count()).select_from(LiftSet).join(LiftSession)
+                                .where(LiftSession.user_id == user.id))
+    # A food entry goes before its saved food; a session's sets go with it (ON DELETE CASCADE).
+    for model in (FoodEntry, *(m for m in OWNED if m is not FoodEntry), *ERASED):
+        s.execute(delete(model).where(model.user_id == user.id).execution_options(synchronize_session=False))
+    s.execute(update(CallLog).where(CallLog.user_id == user.id).values(user_id=None)
+              .execution_options(synchronize_session=False))
+    cleared = [field for field in TARGETS if getattr(user, field) is not None]
+    for field in cleared:
+        setattr(user, field, None)
+    if cleared:
+        user.updated_at = db.utcnow()
+    for kind, times in erased.items():  # D5: before the commit, what the erase removes still counts
+        admission.carry(kind, user.id, times)
+        carried.append((kind, times))
+    return {"purged": True, "rows": rows, "cleared": cleared}
+
+
+def _counted_times(s, user_id: int) -> dict:
+    """D5: the times of the rows this erase removes that the import cap and the feedback cap count, inside their
+    windows: {"import": [created_at], "feedback": [created_at]}."""
+    from app.services import feedback, imports  # here: both import this module's neighbours
+
+    now = db.utcnow()
+    return {"import": imports._imported_since(s, user_id, now - timedelta(hours=imports.IMPORT_HOURS)),
+            "feedback": list(s.scalars(select(Feedback.created_at).where(
+                Feedback.user_id == user_id, Feedback.created_at >= now - timedelta(hours=feedback.WINDOW_HOURS))))}
 
 
 # ---------------------------------------------------------------- exercises

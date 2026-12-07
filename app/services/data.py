@@ -12,9 +12,11 @@ what_is_logged(user_id)
 get_data(user_id, data)
     One query over one area: data holds area and, each optional, fields, filters, from_date, to_date, group_by,
     totals, order, limit and cursor. A null or a blank text is left out (R2). Every problem of a call comes back at
-    once (rules.combine) and nothing is read then. The range is both ends taken, left out the 28 days ending today,
-    never before log.oldest_day. Rows are lists under columns, in the person's units, the unit in each column's
-    name. With group_by, one row a group: its keys, a week's or month's days and days_logged, then each total.
+    once (rules.combine) and nothing is read then. Each list is read once in the order sent, an exact repeat dropped,
+    a repeated problem reported once, and a list stops checking once its bad items reach the number of values it can
+    name; group_by stops at its first repeat too (security part 2, D8). The range is both ends taken, left out the
+    28 days ending today, never before log.oldest_day. Rows are lists under columns, in the person's units, the unit
+    in each column's name. With group_by, one row a group: its keys, a week's or month's days and days_logged, then each total.
     Totals are worked from the stored numbers (exact fractions), then converted once to the person's units and
     rounded once at the quantity's shown step (formatting.shown_number). Shares are a group's whole percent of the
     sum over every group, by largest remainder, before order and paging (R8). Under a fanned group (muscle), a
@@ -259,6 +261,32 @@ def _dates(data: dict, today: date, floor: date, errors: list) -> tuple[date | N
     return start, end
 
 
+def _once_each(errors: list[dict]) -> list[dict]:
+    """D8: a repeated problem once: the same code and message twice is one, kept where it first came."""
+    seen, out = set(), []
+    for e in errors:
+        mark = (e.get("error"), e.get("message"))
+        if mark not in seen:
+            seen.add(mark)
+            out.append(e)
+    return out
+
+
+def _once(items):
+    """D8: each item of a list once, in the order sent, one at a time, so a check that stops early reads nothing past
+    where it stopped. A text, a number, a boolean or null is its own mark (with its type, so 1 and true differ); any
+    other item is turned to text (as_sent) only when it is reached."""
+    seen = set()
+    for item in items:
+        if item is None or isinstance(item, (str, int, float, bool)):
+            mark = (type(item).__name__, item)
+        else:
+            mark = ("text", as_sent(item))
+        if mark not in seen:
+            seen.add(mark)
+            yield item
+
+
 def _cursor_of(raw) -> dict | None:
     """A cursor Spotter gave, decoded: {q, f, t, o}; else None."""
     if not isinstance(raw, str) or len(raw) > CURSOR_MOST or not raw.startswith(CURSOR):
@@ -303,11 +331,14 @@ def _fields(area: Area, data: dict, grouped: bool, units, errors: list) -> list[
     if not sent:
         errors.append(rules.error("invalid_field", "fields holds no fields.",
                                   "Name at least one field, or leave fields out for every field."))
-    asked = []
-    for name in sent:
+    asked, bad = [], 0
+    for name in _once(sent):
         f = field_named(area, name)
         if f is None:
             errors.append(_no_field(area, name, units))
+            bad += 1
+            if bad >= len(area.fields):  # D8: no more bad names than the area has fields
+                break
         else:
             asked.append(f)
     if grouped:
@@ -331,12 +362,15 @@ def _filters(area: Area, data: dict, errors: list) -> dict:
         errors.append(rules.error("invalid_field", f"{area.name} takes no filters.",
                                   f"Leave filters out for {area.name}."))
         return {}
-    matched = {}
+    matched, bad = {}, 0
     for key, value in sent.items():
         f = field_named(area, key)
         if f is None or not f.filter:
             errors.append(rules.error("invalid_field", f"{as_sent(key)} is not a filter of {area.name}.",
                                       f"{area.name} filters on: {', '.join(taken)}."))
+            bad += 1
+            if bad >= len(taken):  # D8: no more bad names than the area has filters
+                break
         elif not _blank(value):
             held, err = f.match(value)
             if err:
@@ -363,13 +397,17 @@ def _groups(area: Area, data: dict, errors: list) -> list[str]:
     if len(sent) > hi:
         errors.append(rules.error("invalid_field", f"group_by holds {len(sent)} items: it takes {lo} to {hi}.",
                                   f"Send {lo} to {hi} items in group_by."))
-    kept = []
+    kept, bad = [], 0
     for name in sent:
         if name not in taken:
             errors.append(rules.error("invalid_field", f"{as_sent(name)} is not a group of {area.name}.",
                                       f"{area.name} groups by: {', '.join(taken)}."))
+            bad += 1
+            if bad >= len(taken):  # D8: no more bad names than the area has groups
+                break
         elif name in kept:
             errors.append(rules.error("invalid_field", f"group_by names {name} twice.", "Name each group once."))
+            break  # D8: it stops at its first repeat
         else:
             kept.append(name)
     times = [name for name in kept if name in TIME_GROUPS]
@@ -387,11 +425,14 @@ def _totals(area: Area, data: dict, query: Query, grouped: bool, units, errors: 
         errors.append(rules.error("invalid_field", f"totals must be an object of named fields, not {as_sent(sent)}.",
                                   "Send totals as an object, such as {\"kcal\": [\"sum\"]}."))
         return []
-    asked, shared = [], False
+    asked, shared, bad = [], False, 0
     for key, value in sent.items():
         f = field_named(area, key)
         if f is None:
             errors.append(_no_field(area, key, units))
+            bad += 1
+            if bad >= len(area.fields):  # D8: no more bad names than the area has fields
+                break
             continue
         if value is None:
             continue
@@ -402,11 +443,14 @@ def _totals(area: Area, data: dict, query: Query, grouped: bool, units, errors: 
         if not value:
             errors.append(rules.error("invalid_field", f"totals.{key} holds no totals.",
                                       f"Name at least one total for {key}, or leave it out."))
-        taken = (COUNT, *f.totals)
-        for total in value:
+        taken, wrong = (COUNT, *f.totals), 0
+        for total in _once(value):
             if not isinstance(total, str) or total not in TOTALS:
                 errors.append(rules.error("invalid_field", f"{as_sent(total)} is not a total.",
                                           f"Use: {', '.join(TOTALS)}."))
+                wrong += 1
+                if wrong >= len(TOTALS):  # D8: no more bad totals than there are totals
+                    break
             elif total not in taken:
                 errors.append(rules.error("invalid_field", f"{key} takes no {total}.", f"{key} takes: "
                                                                                       f"{', '.join(taken)}."))
@@ -464,7 +508,7 @@ def _plan(data: dict, today: date, floor: date, units) -> "Plan | dict":
                                   "from the first rows."))
     limit = _limit(data.get("limit"), errors)
     if area is None:
-        return rules.combine(errors)
+        return rules.combine(_once_each(errors))
 
     grouped = bool(data.get("group_by"))
     asked = _fields(area, data, grouped, units, errors)
@@ -497,7 +541,7 @@ def _plan(data: dict, today: date, floor: date, units) -> "Plan | dict":
         else:
             order = (columns.index(name), desc)
     if errors:
-        return rules.combine(errors)
+        return rules.combine(_once_each(errors))
 
     base, _ = _layout(area, shown, groups, totals, formatting.KG_KM)
     canon = {"area": area.name, "fields": None if asked is None else [f.name for f in asked],
