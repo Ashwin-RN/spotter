@@ -668,9 +668,10 @@ that set the database address and drive the app's own functions:
   (a 404 for a missing entry, a change to nothing) is not counted in the account's window of D3. Counting it
   before the page runs would need the write's own arguments to find a keyed form's kept answer, and some
   pages work those out only after reading the row. On a page that takes a slot (D2) such a post is one read
-  of the person's own data at a time; the pages D2 leaves out of the slots (the take-backs, `/consent`, the
-  delete, sign-out, export) are bounded only by the pool's wait. Each such post needs a session and a form
-  token, and writes nothing.
+  of the person's own data at a time. On the pages D2 leaves out of the slots, the posts that change nothing
+  and that D12 does not count (Stop sending to my assistant with box 3 not given; a `/consent` post whose
+  ticked boxes are all given already) are one read of the person's own row each, bounded only by the pool's
+  wait. Each such post needs a session and a form token, and writes nothing.
 
 ## For the owner's yes
 
