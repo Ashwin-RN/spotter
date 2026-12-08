@@ -2364,3 +2364,87 @@ after a deploy.
 - The icons on the live site.
 - The icon in the owner's assistant apps.
 - The tab icon at 16 px in a real browser.
+
+## Security part 2: sign-in, floods, the account pages and the owner's record
+
+The third of three security items, after the edge and the logs, and consent and policy. A second scope of the whole
+product, on `26b5b7f`, again found no way for one account to reach another's rows. It found 22 faults in sign-in,
+in floods of calls and posts, in the account pages and in the owner's tools. Built as
+`docs/contracts/security-part-2.md` says, in two phases on the branch `security-part-2`: phase 1 is packages A to D,
+phase 2 is E and F. 20 commits from `30b7ba8`: the contract, the six packages, two fix rounds, two close-outs and
+the contract's dated notes.
+
+| Change | Where |
+|---|---|
+| One admission object per app. Calls in flight are capped on both doors: a burst waits up to the pool's 10 s, then gets `database_unavailable`. The write and read limits are counted at the door, in memory, with a short row for a refusal; a suspended account has its own window. A call past its gate writes nothing once the account is suspended, a delete starts or a yes is taken back. The two resources are counted and the exercise list is kept. No crash text reaches a caller. `/health`, `/ready` and the 413 answer carry `nosniff` and `no-store` | A: `app/services/common.py`, `app/calllog.py`, `app/mcp_server.py`, `app/web.py`, `app/main.py` |
+| An erase carries the import and feedback times it removes, and a yes given again before it erases nothing; erase posts with nothing to erase are counted. `get_data`'s lists are read once and bounded, and its schema refusal is bounded. A food write runs its own checks before USDA; USDA has a budget per process and per account, and a reply is read up to 1 MiB. The export is streamed to a private file, removed on every path | B: `app/services/data.py`, `fields.py`, `food.py`, `usda.py`, `export.py`, `account.py`, `imports.py`, `feedback.py`, `common.py`, `app/mcp_server.py`, `app/web.py`, `app/main.py` |
+| A held new person is used for an hour and joins only a row a moment old with no box 1. The sign-in state is refused from another site, from a load that is not a page and after an hour. Code exchanges are capped; sign-in requests are counted by address; the daily cap counts every account the process made. The session cookie is `__Host-spotter_session` on https, and a sign-out is stamped after the last. The debug lines lose the issuer's and audience's text. Hidden characters are taken out of a provider's name and email. A consent form is taken as drawn, and consent posts are counted. PKCE behind `SIGN_IN_PKCE`, off by default | C: `app/web.py`, `app/web_auth.py`, `app/config.py`, `app/users.py`, `app/auth.py`, `app/services/consent.py`, `common.py`, `app/templates/consent.html`, `app/main.py` |
+| A delete is remembered before its commit, so a sign-in held before it cannot make the account again. The delete hold is taken once and shared by the press, the retry and a sign-in's claim; a second press says "Being deleted". The suspended page offers the two take-backs. An owner's suspend or lift form drawn before another is refused. `/owner/accounts` draws the newest 200, or one account by number | D: `app/web.py`, `app/services/account.py`, `owner.py`, `common.py`, `app/templates/settings.html`, `suspended.html`, `_parts.html`, `owner_accounts.html` |
+| Export, delete account and every owner route, pages and posts, ask for a sign-in no older than 15 minutes: Sign in again, the provider asked with `max_age=0`, then back to the action for the account that asked | E: `app/web.py`, `app/web_auth.py`, `app/templates/sign_in.html` |
+| The two food caches are cleaned up 30 days after Spotter last looked a food up, and a food stays while an entry names it; the clean-up's pick skips locked rows and a food write share-locks its foods. A timer runs the clean-up while the server runs. The four `/privacy` lines and the policy date. Sets are counted after `times` in one import. The owner's record keeps a close and a deleted note. The close command has a dry run and a code. At most 100 open goals | F: `app/calllog.py`, `app/main.py`, `app/web.py`, `app/templates/privacy.html`, `owner_accounts.html`, `app/services/consent.py`, `imports.py`, `feedback.py`, `food.py`, `usda.py`, `goals.py`, `account.py`, `app/models.py`, `app/close_account.py`, `docs/contracts/consent-and-policy.md` |
+| The fix rounds and close-outs: the findings of the four reviews below; the undo of a food edit share-locks its food | `app/calllog.py`, `app/mcp_server.py`, `app/web.py`, `app/users.py`, `app/services/account.py`, `common.py`, `data.py`, `fields.py`, `usda.py`, `entries.py`, `app/templates/owner_accounts.html`, `suspended.html` |
+| Migration `0019`: the owner's record takes `close` and `del_note` beside `suspend` and `lift`, and a row may have no owner (the close command runs with none). No row changes on the way up; the way down deletes the rows the old rule would refuse and keeps every suspend and lift | `migrations/versions/0019_owner_record.py` |
+| New tests | `tests/test_flood_doors.py`, `test_flood_services.py`, `test_sign_in_rules.py`, `test_account_pages.py`, `test_fresh_sign_in.py`, `test_policy_records.py` |
+
+31 files of the app and the migration: 2,823 lines added, 476 removed. The tests: 6,409 added, 26 removed.
+
+The server's instructions, the function list and the resources do not change (4,084 of 4,096 characters). An
+assistant can meet four answers differently: the open-goals refusal (the only new words), a resource read over its
+limit (the existing `too_many_reads`), a burst of calls (the existing `database_unavailable`) and a shorter refusal
+for a `get_data` call with repeated or wrong-typed items. One migration, `0019`. No new package.
+
+### The flow
+
+| Step | Result |
+|---|---|
+| Scope | Four read-only scopes (identity, the assistant's side, new surface, outside facts), a checked list on `26b5b7f`, the owner's calls |
+| Contract | Eight drafts. Read by Codex Sol xhigh and Neon xhigh one after the other, then again on drafts 5 and 6, and a fresh Fable read of the four `/privacy` lines. Every rule built twice on a scratch copy as a proof: the whole suite green, 8,867, then 8,918 with the second pass. Fixed on the owner's yes of 2026-12-07, with the ten test edits by exact text |
+| Build, phase 1 | A, B, C, D, one builder each, one after another |
+| Review, phase 1 | Sol xhigh, Neon xhigh and a reviewer agent, each on its own frozen copy: 5 must fix, 10 should fix, 3 minor |
+| Fix round, phase 1 | Two builders in sequence: 16 fixed. Two stopped on their conditions: a web post that answers before its write is not counted (a known limit), and the write floor's count of the short refusal rows (built in phase 2 on the owner's yes to one test line) |
+| Re-check, phase 1 | Sol, Neon and a reviewer on the fix diff: all 16 closed; two findings built as a close-out (a refused join rolls back on both ways; the address map trimmed in place) |
+| Build, phase 2 | E, then F |
+| Review, phase 2 | Sol xhigh, Neon xhigh and a reviewer on copies of `7fb2480`: 16 findings, settled with the advisor. Of the four graded must by one reviewer, three built as should; one, the page limit before the owner check, is as on `main` and stays a known limit |
+| Fix round, phase 2 | With five findings carried from phase 1's re-check, and the write floor's count on the owner's yes: code (`8752e45`), tests (`3dbc3e1`), five dated notes in the contract (`3ed375b`) |
+| Re-check, phase 2 | Sol, Neon and a reviewer on the fix diff: one must fix, the sign-in claim's hand-over under a native cancel. Built with four test findings in the close-out `a54bdb1`; four known limits and a corrected reason in the contract (`ba75f5e`). Sol and Neon on the close-out: closed by their own probes; two notes made exact (`9ba786f`) |
+
+Test edits, all by exact text on the owner's yes:
+
+| Test | Edit |
+|---|---|
+| The contract's ten, under "Tests" | Edits 1 to 4 in C, 5 in D, 9 in A, 6, 7, 8 and 10 in F. A script checked the branch's changes to tests on `main`: these ten and nothing else |
+| `tests/test_flood_doors.py:620`, new in this item | `"too_many_writes"` to `"invalid_field"`: the write floor leaves out the two limits' short rows (owner's yes 2026-12-08) |
+| `tests/test_policy_records.py`, the dry-run test, new in this item | Its `def` line gains `, import_clock` after `capsys`: it runs on the file's own clock, as the real one would turn it red from 2028 (owner's yes 2026-12-08) |
+
+### Checks
+
+| Check | Result |
+|---|---|
+| The builders | Each package's test files plain and with `-W error`, green; each new test red on `main` or on its fault by a break, guards named |
+| The main chat | Its own run of each package's new file with its neighbours, with `-W error`, green; every line of each package's app diff read; the test edits held by script |
+| The Postgres run, 2026-12-08 12:45 to 14:17 IST, on `9ba786f` | `postgres:17-alpine` on the owner's yes. 23 rows and 4 query plans, all pass: `0019` up over `main`'s rows, `main`'s page over the new rows, down with every row exact, up; sign-ups at once against a cap of 1; the gates and the locks; the consent and suspend forms twice at once; the food clean-up against a held food, a refresh, a new entry and the undo, no deadlock; two closes at once; an export while rows are written; every slot held while a take-back, a delete, a consent post and a sign-in each answer. No real outside call. The container and its volume removed after |
+| The whole suite on a clean export of `9ba786f` | 9,173 passed in 38 min 14 s |
+| `python -m evals.need main` | Yes: result text in `calllog`, `close_account`, `main`, `mcp_server`, `account`, `common`, `goals`, `usda`; held against the contract's list |
+| The eval run on `9ba786f`, the whole set, `claude-sonnet-5-5` at medium | Part 1, 2026-12-08 14:59 to about 16:03 IST: 379 of 882 runs, then stopped by Claude Code for low memory; 363 passed, 16 failed in 9 cases; its cost not printed. Part 2, 18:59 to 20:23 IST, on the owner's word: the 168 cases not run and the 9 that failed, 3 runs each: 447 of 531 passed (counted 354 of 432), $55.49 at list price, plan usage |
+| The failed cases on `main` | Three runs on a clean export of `30b7ba8`, 3 runs a case, 20:44 to 21:30 IST: 30 cases, 87 runs, $11.74 at list price, plan usage. The 19 with a fail not on record as `main`'s, then 11 whose record was thin, on the reviewers' reads. In part 2's 531 runs, no call met one of this item's new answers, and no `get_data` call sent the repeated or wrong-typed items whose answer this item changes. Every text a model reads is the same on both trees: the instructions, the 22 functions and the resources, 929 texts. In the 30 cases, every call made on both trees got the same answer (128 calls). Every miss fails the same way on `main` or is a one-off: none is this item's. Four write on a guess or twice (`same_again_no_context`, `guess_import_lift`, `vague_pulse_deadline`, `unknown_lift_close`), the same on `main`. The misses are tracked as gaps |
+| `evals.need`'s list | Held against the contract's two lists: D37's two sentences, the close command's words, log lines and two context names |
+| Before the merge, exit check 3 | New accounts closed (`SIGNUPS_PER_DAY` 0, read by the owner on Railway); `AUTH_DEBUG` and `SIGN_IN_PKCE`: the owner reads both on Railway before the merge, recorded with the live check; the owner alone holds an account, so no one else is owed a notice of the shorter keeping (D33) and no other account is checked for box 1 (D28) |
+
+### Release
+
+The deploy runs `0019`. Everyone is signed out once: the session cookie takes its new name. Export, delete account
+and the owner pages then ask for a fresh sign-in. `SIGN_IN_PKCE` and `AUTH_DEBUG` stay unset, and new accounts stay
+closed until the live check passes. The policy date stays 8 December 2026 on the owner's word, whatever the day of
+the merge; it moves once more with the consultant's final version.
+
+### Known limits
+
+In the contract's "Known limits", with the dated notes of 2026-12-08.
+
+### Not checked
+
+- The live check, exit check steps 4 to 7: the sign-in, export and owner page walk, PKCE on live, the address check
+  on the three counted routes, then the daily sign-up number.
+- The export file's modes on the live Linux server: the tests run on Windows.
+- The whole suite on this entry's commit, and `AUTH_DEBUG` and `SIGN_IN_PKCE` on Railway: recorded with the live
+  check.

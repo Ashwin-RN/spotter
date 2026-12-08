@@ -714,6 +714,10 @@ that set the database address and drive the app's own functions:
   only past a graceful-shutdown timeout, unset by default, or at a forced shutdown) would let it go while the delete's
   database work still runs in its thread. Both happen only as the process stops, after it has stopped taking
   requests. Spotter sends no such cancel; the sign-in's hand-over is built to withstand one.
+- Added 2026-12-08, on the owner's word before the merge: the policy date stays 8 December 2026 whatever the day
+  of the merge, and D33's "the day of the merge" gives way. It moves once more with the final version of the
+  policy texts. The owner alone holds an account on the live site, so no one else is owed the notice of D33 and
+  no other account is checked for box 1 (D28).
 
 ## For the owner's yes
 
