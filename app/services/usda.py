@@ -256,11 +256,13 @@ def _upsert(s, model, key: str, values: dict) -> None:
 
 def _cache(found: list[dict], query_key: str | None = None) -> None:
     """Store foods (and the search that found them) in the cache. Best effort: a failure here never
-    costs the caller its answer."""
+    costs the caller its answer. D32: the food rows are written in fdc_id order, the order hold_statement locks them
+    in, so a search storing foods and a write holding the same ones never wait on each other in a circle on Postgres;
+    the search's own list keeps the order USDA gave (relevance)."""
     now = db.utcnow()
     try:
         with db.session_scope() as s:
-            for f in found:
+            for f in sorted(found, key=lambda f: f["fdc_id"]):
                 _upsert(s, UsdaFood, "fdc_id", {**f, "fetched_at": now, "macros_read": True})
             if query_key is not None:
                 _upsert(s, UsdaSearch, "query_key", {"query_key": query_key, "fetched_at": now,
@@ -276,8 +278,9 @@ class FoodGone(Exception):
 
 def hold_statement(ids: list[int]):
     """D32: the cached foods of these ids, share-locked until the transaction ends (FOR SHARE on Postgres; SQLite has
-    no row locks and ignores it)."""
-    return select(UsdaFood.fdc_id).where(UsdaFood.fdc_id.in_(ids)).with_for_update(read=True)
+    no row locks and ignores it), in fdc_id order, the order _cache writes them in."""
+    return (select(UsdaFood.fdc_id).where(UsdaFood.fdc_id.in_(ids)).order_by(UsdaFood.fdc_id)
+            .with_for_update(read=True))
 
 
 def hold_foods(s, resolved: dict, again: bool = True) -> None:

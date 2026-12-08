@@ -152,6 +152,8 @@ IMPORT_LIMIT = 10_000
 IMPORT_WINDOW_HOURS = 24
 SUSPENDED_STATUS = STATUSES[1]  # a suspended account's status
 SUSPENDED_CODE = "account_suspended"  # the code a suspended account's calls are answered with (D4)
+# D3: the two limit refusals, whose sparse rows (calllog.refused_row: no caller) the database count leaves out
+LIMIT_CODES = ("too_many_writes", "too_many_reads")
 
 def not_found(kind: str) -> dict:
     """The one "not found" for a kind. It never repeats the id and never says why, so it reads the
@@ -431,11 +433,13 @@ class Admission:
         """D5: the times of rows an erase removes (kind "import" or "feedback", key the account), kept so the import
         and feedback caps still count them. Called before the erase commits; uncarry() drops them if it fails. since:
         the start of the cap's window; the times carried before that are dropped now, so erases with no read of the
-        caps between them do not grow the list."""
+        caps between them do not grow the list, and every other account's times of this kind go once the newest has
+        left the window, so an idle or deleted account's do not stay until a restart."""
         with self._lock:
             kept = self._carried.get((kind, key), [])
             if since is not None:
                 kept = [t for t in kept if t >= since]
+                self._carried = {k: v for k, v in self._carried.items() if k[0] != kind or (v and max(v) >= since)}
             kept.extend(times)
             if kept:
                 self._carried[(kind, key)] = kept
@@ -716,13 +720,17 @@ def _counted(s: Session, user_id: int, functions) -> tuple[int, int]:
     """(rows, minutes to wait): this person's call-log rows of these functions started in the last
     WRITE_WINDOW_MINUTES, and the minutes until the oldest of them leaves the window, at least 1.
     The write limit and the read throttle count the same way, here. D4: a suspended account's refused rows are left
-    out, so a lift never finds the account over its limits."""
+    out, so a lift never finds the account over its limits. D3: so are the sparse rows of the two limit refusals (the
+    rows calllog.refused_row writes, with no caller), so a call refused in memory never lengthens the throttle after a
+    restart; a full call refused by a limit has its caller and still counts. Each rule keeps a row with no error code
+    (SQL's NULL is never left out by a comparison here)."""
     now = db.utcnow()
     since = now - timedelta(minutes=WRITE_WINDOW_MINUTES)
     not_suspended = or_(CallLog.error_code.is_(None), CallLog.error_code != SUSPENDED_CODE)
+    not_sparse = or_(CallLog.error_code.is_(None), CallLog.error_code.not_in(LIMIT_CODES), CallLog.caller.is_not(None))
     count, oldest = s.execute(select(func.count(CallLog.id), func.min(CallLog.started_at)).where(
         CallLog.user_id == user_id, CallLog.function.in_(functions), CallLog.started_at >= since,
-        not_suspended)).one()
+        not_suspended, not_sparse)).one()
     if not count:
         return 0, 0
     leaves = oldest + timedelta(minutes=WRITE_WINDOW_MINUTES) - now

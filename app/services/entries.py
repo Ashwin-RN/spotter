@@ -92,7 +92,7 @@ from app.models import (
     Routine, SavedFood, entry_models,
 )
 from app.rules import error, quote
-from app.services import body, cardio, food, lifts, measurements, programs, routines
+from app.services import body, cardio, food, lifts, measurements, programs, routines, usda
 from app.services.common import (
     KIND_LABELS, check_by, check_data, check_write_limit, entry_changed, exercises, keep_version, lock_user,
     newest_version, no_account, not_found, owned, pair, put_back, read_version, row_dict, sent, truthy,
@@ -367,10 +367,21 @@ def _undo_edit(s, model, kind: str, user_id: int, entry_id, by) -> dict:
         taken = _day_taken(s, model, row, values["date"], user_id, "then send the same call again")
         if taken:
             return taken
+    hold_usda_food(s, kind, values)
     keep_version(s, row, by, "undo")
     put_back(s, row, values)
     return {**out, "entry": entry_dict(row), "undone": True, "before": before,
             "summary": f"{label}: the edit was undone."}
+
+
+def hold_usda_food(s, kind: str, values: dict) -> None:
+    """D32: an undo whose put-back values name a USDA food (an edit cleared the id; put_back sets it again by column
+    name) takes the share lock a food write takes on it (usda.hold_statement), under the person's lock and held until
+    the undo commits, so the clean-up cannot delete it in between. A food already gone is not looked up again: the
+    undo goes on with the entry's own numbers, and no USDA request is made."""
+    fdc_id = values.get("usda_fdc_id") if kind == "food_entry" else None
+    if fdc_id is not None:
+        s.scalars(usda.hold_statement([fdc_id])).all()
 
 
 # ---------------------------------------------------------------- edit

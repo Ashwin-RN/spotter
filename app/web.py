@@ -808,13 +808,13 @@ def signed_out_since(user: User, signed_in_at: object) -> bool:
     return out is not None and isinstance(signed_in_at, int) and signed_in_at <= out.timestamp()
 
 
-def sign_in_time(user: User | None) -> int:
-    """The sign-in time a new session stores: now in whole seconds, and always after the person's last sign-out, so a
-    sign-in in the same second as a sign-out is not refused by it (signed_out_since). At most a second ahead of the
-    clock, inside _fresh's minute of grace."""
-    now = int(time.time())
+def sign_in_time(user: User | None, held_at: int | None = None) -> int:
+    """The sign-in time a new session stores: now in whole seconds, or held_at, the time the callback held a new person
+    (D31: box 1 keeps it), and always after the person's last sign-out, so a sign-in in the same second as a sign-out is
+    not refused by it (signed_out_since). At most a second ahead of the clock, inside _fresh's minute of grace."""
+    at = int(time.time()) if held_at is None else held_at
     out = user.signed_out_at if user is not None else None
-    return now if out is None else max(now, math.floor(out.timestamp()) + 1)
+    return at if out is None else max(at, math.floor(out.timestamp()) + 1)
 
 
 async def current_user(request: Request) -> User | None:
@@ -1994,9 +1994,11 @@ async def hi_there(request: Request) -> Response:
 async def sign_in(request: Request) -> Response:
     """The sign-in page (decision 3): the unticked Keep me signed in box and the button, a GET form to /sign-in/go.
     It sets no cookie. Signed in: on to Today, unless ?to= names an action of FRESH_TARGETS (D31): then the same page
-    as Sign in again, its form carrying the action on. Anyone else gets the plain page whatever ?to= says."""
-    signed_in = await current_user(request) is not None
-    to = fresh_target(request.query_params.get("to"))
+    as Sign in again, its form carrying the action on. Anyone else gets the plain page whatever ?to= says. An owner
+    page's action is the owner's alone: for anyone else it is no action (owner_target)."""
+    user = await current_user(request)
+    signed_in = user is not None
+    to = owner_target(fresh_target(request.query_params.get("to")), user)
     if signed_in and to is not None:
         return page(request, "sign_in.html", keep_words=KEEP_WORDS, privacy_line=PRIVACY_LINE, again=to)
     if signed_in:
@@ -2011,11 +2013,14 @@ async def sign_in_go(request: Request) -> Response:
     counted by address like any start (D19). A fresh sign-in asked for by anyone not signed in is an ordinary one.
     D17, before the address count: a request from another site, and a HEAD, go to the sign-in page and write nothing,
     so a link cannot replace a sign-in under way. Then the address count (D19). With SIGN_IN_PKCE on (D26), a verifier
-    is kept in the session beside the state and its S256 challenge is sent."""
+    is kept in the session beside the state and its S256 challenge is sent. An owner page's action is the owner's
+    alone (owner_target). The provider's address (and the verifier) is built first, and the session written only once
+    it is built: a start that fails there leaves the session as it was."""
     if request.headers.get("sec-fetch-site") in ("cross-site", "same-site") or request.method == "HEAD":
         return redirect(links.page("sign_in"))
     asker = await current_user(request)
     to = fresh_target(request.query_params.get("to")) if request.query_params.get("again") == "1" else None
+    to = owner_target(to, asker)
     if asker is None:
         to = None  # D31: only a signed-in person is asked again; anyone else signs in as usual
     elif to is None:
@@ -2025,6 +2030,17 @@ async def sign_in_go(request: Request) -> Response:
         return refused
     state = (secrets.token_urlsafe(32) + ("" if to is None else f"{TO_MARK}{to}")
              + (KEEP_MARK if request.query_params.get("keep") == "on" else ""))
+    verifier = None
+    try:
+        if get_settings().sign_in_pkce:
+            verifier, challenge = web_auth.pkce_pair()
+            address = (web_auth.challenged_sign_in_url(state, challenge) if to is None
+                       else web_auth.challenged_sign_in_url(state, challenge, fresh=True))
+        else:
+            address = web_auth.sign_in_url(state) if to is None else web_auth.fresh_sign_in_url(state)
+    except Exception as exc:
+        log.warning("Web sign-in could not start: %s", type(exc).__name__)
+        return sign_in_failed(request)  # nothing written: the session is as it was
     request.session[STATE] = state
     if to is None:  # an earlier start's own time and asker go with its state
         request.session.pop(STATE_STARTED, None)
@@ -2033,17 +2049,8 @@ async def sign_in_go(request: Request) -> Response:
         request.session[STATE_STARTED] = int(time.time())  # D17: its age is its own, not the cookie's
         request.session[STATE_ASKER] = asker.id  # D31: the action is only for this account
     request.session.pop(PKCE_VERIFIER, None)  # an earlier start's verifier goes with its state
-    try:
-        if get_settings().sign_in_pkce:
-            verifier, challenge = web_auth.pkce_pair()
-            address = (web_auth.challenged_sign_in_url(state, challenge) if to is None
-                       else web_auth.challenged_sign_in_url(state, challenge, fresh=True))
-            request.session[PKCE_VERIFIER] = verifier
-        else:
-            address = web_auth.sign_in_url(state) if to is None else web_auth.fresh_sign_in_url(state)
-    except Exception as exc:
-        log.warning("Web sign-in could not start: %s", type(exc).__name__)
-        return sign_in_failed(request)
+    if verifier is not None:
+        request.session[PKCE_VERIFIER] = verifier
     return redirect(address)
 
 
@@ -2098,7 +2105,7 @@ async def callback(request: Request) -> Response:
         return sign_in_failed(request)  # no row can have it: nothing is held or made
 
     user = await _db(users.find_user, subject)
-    to = state_target(expected)
+    to = owner_target(state_target(expected), user)  # an owner page's action is the owner's alone
     if to is not None and (user is None or not isinstance(asker, int) or isinstance(asker, bool) or asker != user.id):
         to = None  # D31: back for another account, a new person or no asker kept: an ordinary sign-in
     if user is not None:
@@ -2106,7 +2113,7 @@ async def callback(request: Request) -> Response:
         # it: a delete running now in this process is told so; a delete that stopped part way is finished now under
         # this claim (decision 18). Either way, never signed in to. Not marked: the claim is let go and the sign-in
         # goes on.
-        claim = await _db(account_checks.finish_at_sign_in, user.id)
+        claim = await sign_in_claim(user.id)
         if claim is not account_checks.NOT_MARKED:
             request.session.clear()
             if claim is account_checks.HELD:
@@ -2404,6 +2411,15 @@ def fresh_target(value: object) -> int | None:
     return written.index(value) if value in written else None
 
 
+def owner_target(to: int | None, user: User | None) -> int | None:
+    """D31: an index of FRESH_TARGETS, kept for the owner when it names an owner page (a path of OWNER_PAGES); for
+    anyone else, signed in or not, an owner page's index is no action, as an index FRESH_TARGETS does not have. Other
+    actions are kept."""
+    if to is not None and any(FRESH_TARGETS[to] == path for path, _, _ in OWNER_PAGES) and not owner_signed_in(user):
+        return None
+    return to
+
+
 def state_target(state: str) -> int | None:
     """D31: the action a fresh start put in its state, after TO_MARK and before any KEEP_MARK (the state's own part has
     no dot), else None: anything else is an ordinary sign-in."""
@@ -2444,14 +2460,15 @@ def drawn_parts(sent: object) -> tuple:
     return (day, int(event)) if event.isascii() and event.isdigit() else ("", -1)
 
 
-def fill_session(request: Request, user: User, provider_session: object) -> None:
+def fill_session(request: Request, user: User, provider_session: object, held_at: int | None = None) -> None:
     """A fresh session for this account: exactly the user id, the provider's session id, the sign-in time and the
-    form token. Nothing carried over from before."""
+    form token. Nothing carried over from before. held_at: at box 1, the time the callback held the new person, kept
+    as the sign-in time (D31), never at or before the account's last sign-out (sign_in_time)."""
     request.session.clear()
     request.session[USER] = user.id
     if isinstance(provider_session, str) and provider_session:
         request.session[PROVIDER_SESSION] = provider_session
-    request.session[SIGNED_IN_AT] = sign_in_time(user)
+    request.session[SIGNED_IN_AT] = sign_in_time(user, held_at)
     csrf.token(request)
 
 
@@ -2652,8 +2669,8 @@ async def consent_page(request: Request) -> Response:
         if sent is not None and drawn_parts(sent)[0] != consent.POLICY_DATE.isoformat():
             return consent_view(request, set(), given, keep, refused=CONSENT_STALE, status_code=409, drawn=drawn)
         subject, email, name = held
-        made = await _db(partial(make_account, book=gates_of(request).signups), subject, email, name, ticked,
-                         request.session.get(SIGNED_IN_AT))
+        held_at = request.session.get(SIGNED_IN_AT)  # a whole number: held_too_old has looked at it
+        made = await _db(partial(make_account, book=gates_of(request).signups), subject, email, name, ticked, held_at)
         if isinstance(made, dict):
             request.session.clear()  # the held identity goes either way
             if made is SIGN_IN_AGAIN:
@@ -2661,7 +2678,8 @@ async def consent_page(request: Request) -> Response:
             if made.get("error") == "signups_closed":
                 return message(request, "No new accounts today", made["message"], made["fix"], status_code=403)
             return sign_in_failed(request)
-        fill_session(request, made, request.session.get(PROVIDER_SESSION))
+        # D31: the session keeps the callback's sign-in time, so the fresh window runs from the provider, not box 1
+        fill_session(request, made, request.session.get(PROVIDER_SESSION), held_at)
         if keep:
             keep_signed_in(request)
         return redirect(after_choices(made, await _db(consent.state, made.id)))
@@ -4704,14 +4722,36 @@ async def delete_account_page(request: Request) -> Response:
                    "Signing in again starts a new, empty account.")
 
 
-async def press_hold(user_id: int) -> bool | None:
-    """D27: a Delete press's try at the account's hold, as account.take_hold answers: True taken (the caller lets it go
-    with account.let_go), False a delete holds it. A sign-in's claim is waited for on the event loop, looked at again
-    every common.SLOT_POLL up to the pool's wait (db.POOL_TIMEOUT); None when it still held it then."""
+async def press_hold(user_id: int, sign_in: bool = False) -> bool | None:
+    """D27: a Delete press's try at the account's hold (a sign-in's claim with sign_in), as account.take_hold answers:
+    True taken (the caller lets it go with account.let_go), False a delete holds it. A sign-in's claim is waited for
+    on the event loop, looked at again every common.SLOT_POLL up to the pool's wait (db.POOL_TIMEOUT); None when it
+    still held it then."""
     until = time.monotonic() + db.POOL_TIMEOUT
-    while (first := account_checks.take_hold(user_id)) is None and time.monotonic() < until:
+    while (first := account_checks.take_hold(user_id, sign_in)) is None and time.monotonic() < until:
         await anyio.sleep(common.SLOT_POLL)
     return first
+
+
+async def sign_in_claim(user_id: int) -> dict:
+    """D27 with D2: a sign-in's one claim on the account, as account.finish_at_sign_in answers. The claim is taken on
+    the event loop, and another sign-in's claim waited for there as a press waits (press_hold), so no worker thread is
+    held while it waits: past the pool's wait BUSY, a delete holding it HELD, both with no worker run. Taken, it is
+    handed to finish_at_sign_in in the worker thread, which reads the row again under it and lets it go; a claim no
+    worker took over is let go here."""
+    first = await press_hold(user_id, sign_in=True)
+    if first is None:
+        return account_checks.BUSY
+    if not first:
+        return account_checks.HELD
+    handed = [user_id]
+    token = account_checks.CLAIMED_FOR_SIGN_IN.set(handed)
+    try:
+        return await _db(account_checks.finish_at_sign_in, user_id)
+    finally:
+        account_checks.CLAIMED_FOR_SIGN_IN.reset(token)
+        if handed:  # never taken over: the worker did not run
+            account_checks.let_go(user_id)
 
 
 # D6: Delete my account's own post sets the mark, so its gate's "no delete started" is not checked again for its writes.

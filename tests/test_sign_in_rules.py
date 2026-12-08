@@ -1204,3 +1204,80 @@ def test_agree_s_refusal_on_the_insert_meeting_the_row_is_answered_and_rolled_ba
     commits.clear()
     assert hold(row) is refusal
     assert commits == [] and only_user().id == row.id
+
+
+# ---------------------------------------------------------------- D16 with D31: box 1 keeps the callback's sign-in time
+
+BOX_1_LATE = web.FRESH_SIGN_IN_SECONDS + 60  # past the fresh window, well inside HELD_SECONDS
+
+
+def held_as(client, subject: str, signed_in_at: int) -> None:
+    """A held new person's cookie for this subject, held at signed_in_at, with a form token "t"."""
+    plant_session(client, {web.NEW_SUBJECT: subject, web.SIGNED_IN_AT: signed_in_at, "csrf": "t"})
+
+
+def is_asked_again(r) -> bool:
+    return r.status_code == 303 and r.headers["location"].endswith("/sign-in?to=0")
+
+
+def test_box_1_given_past_the_fresh_window_keeps_the_callback_s_time_so_export_asks_again(client):
+    """D31: the session box 1 makes keeps the sign-in time the callback held, so a person who gives box 1 more than
+    FRESH_SIGN_IN_SECONDS after the provider is asked to sign in again by Export. Before, box 1 stamped the time anew."""
+    held_at = int(time.time()) - BOX_1_LATE
+    held_as(client, SUBJECT, held_at)
+    r = client.post("/consent", data={"csrf_token": "t", **{box: "yes" for box in ALL}})
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/today"
+    assert session_of(client)[web.SIGNED_IN_AT] == held_at and session_of(client)[web.USER] == only_user().id
+    assert is_asked_again(post(client, "/settings/export"))
+
+
+@pytest.mark.parametrize("way", JOIN_WAYS)
+def test_box_1_that_joins_a_row_keeps_the_callback_s_time_too(client, make_user, monkeypatch, way):
+    """D31: the same when the join finds the account another post made a moment ago, by the insert's find or after
+    the insert meets the row (the IntegrityError path)."""
+    row = joining_row(make_user, monkeypatch, way)
+    held_at = int(time.time()) - BOX_1_LATE
+    held_as(client, row.subject, held_at)
+    r = client.post("/consent", data={"csrf_token": "t", **{box: "yes" for box in ALL}})
+    assert r.status_code == 303 and session_of(client)[web.USER] == row.id
+    assert session_of(client)[web.SIGNED_IN_AT] == held_at
+    assert is_asked_again(post(client, "/settings/export"))
+
+
+def test_box_1_inside_the_fresh_window_exports_at_once_a_guard(client):
+    """Guard: a person who gives box 1 a moment after the provider exports with no second sign-in."""
+    held_as(client, SUBJECT, int(time.time()) - 5)
+    assert client.post("/consent", data={"csrf_token": "t", **{box: "yes" for box in ALL}}).status_code == 303
+    r = post(client, "/settings/export")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+
+
+@pytest.mark.parametrize("way", JOIN_WAYS)
+def test_a_sign_out_after_the_callback_still_refuses_box_1_s_session_a_guard(client, make_user, monkeypatch, way):
+    """Guard: the row the join reaches was signed out on another device after the callback held this sign-in: no
+    session, no yes, on to sign in."""
+    row = joining_row(make_user, monkeypatch, way)
+    held_at = int(time.time()) - BOX_1_LATE
+    with db.session_scope() as s:
+        s.execute(update(User).where(User.id == row.id).values(signed_out_at=db.utcnow() - timedelta(seconds=30)))
+    held_as(client, row.subject, held_at)
+    r = client.post("/consent", data={"csrf_token": "t", **{box: "yes" for box in ALL}})
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in"
+    assert session_of(client) == {} and events() == []
+
+
+def test_a_sign_out_after_box_1_s_join_refuses_the_session_it_made(client, make_user, monkeypatch):
+    """A sign-out that lands after the join and before the session is used: the session keeps the callback's time,
+    which is before the sign-out, so it is refused. Box 1's stamp is never earlier than the last sign-out plus one
+    second (web.sign_in_time), and never later than the callback's when nothing came between. The refusal holds on the
+    base too (a guard); the last two lines are red there, as sign_in_time takes no held time."""
+    held_at = int(time.time()) - BOX_1_LATE
+    held_as(client, SUBJECT, held_at)
+    assert client.post("/consent", data={"csrf_token": "t", **{box: "yes" for box in ALL}}).status_code == 303
+    web.mark_signed_out(only_user().id)
+    r = client.get("/today")
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in" and session_of(client) == {}
+    out = datetime.fromtimestamp(held_at + 100, timezone.utc)
+    user = SimpleNamespace(signed_out_at=out)
+    assert web.sign_in_time(user, held_at) == held_at + 101  # a stamp is never at or before a sign-out
+    assert web.sign_in_time(SimpleNamespace(signed_out_at=None), held_at) == held_at

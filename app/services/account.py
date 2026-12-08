@@ -560,13 +560,36 @@ def deleting_now(user_id: int) -> bool:
 HELD, BUSY, NOT_MARKED, GONE = {"held": True}, {"busy": True}, {"marked": False}, {"gone": True}
 
 
+# D27 with D2: a sign-in's claim the web took on the event loop (web.sign_in_claim), handed to finish_at_sign_in in the
+# worker thread: [the account's id] until finish_at_sign_in takes it over, then []. The context is copied into the
+# worker, so the list is the one the web holds, and the web lets go a claim no worker took over.
+CLAIMED_FOR_SIGN_IN: ContextVar[list | None] = ContextVar("spotter_sign_in_claim", default=None)
+
+
+@contextmanager
+def _claimed(user_id: int) -> Iterator[bool]:
+    """A sign-in's claim taken already on the event loop, taken over by this block: let go however the block ends."""
+    try:
+        yield True
+    finally:
+        let_go(user_id)
+
+
 def finish_at_sign_in(user_id: int) -> dict:
     """D27: a sign-in's one claim on the account's delete, never a look and then a claim. Held by a delete (a press,
     the retry, a sign-in finishing one): HELD. Held by another sign-in's claim: waited for, up to the pool's wait
     (db.POOL_TIMEOUT), then BUSY. Claimed here, the row is read again under the claim: gone, GONE; not marked,
     NOT_MARKED, with the claim let go before the sign-in goes on; marked, the claim becomes a delete's hold and
-    finish_one runs under it, and its answer."""
-    with deleting(user_id, wait=db.POOL_TIMEOUT, sign_in=True) as first:
+    finish_one runs under it, and its answer. A web sign-in takes its claim on the event loop and waits there
+    (web.sign_in_claim, D2): the claim it hands over (CLAIMED_FOR_SIGN_IN) is taken over here, with no wait in this
+    thread. A direct call claims and waits here, as before."""
+    handed = CLAIMED_FOR_SIGN_IN.get()
+    if handed == [user_id]:
+        handed.clear()  # taken over: this block lets it go
+        claim = _claimed(user_id)
+    else:
+        claim = deleting(user_id, wait=db.POOL_TIMEOUT, sign_in=True)
+    with claim as first:
         if first is None:
             return BUSY
         if not first:

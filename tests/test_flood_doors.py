@@ -617,7 +617,7 @@ def test_a_suspended_account_s_sparse_rows_are_not_in_the_database_counts(make_u
     user = make_user()
     _rows(user.id, function, "account_suspended", common.WRITE_LIMIT + 5)
     assert _limit(user.id, kind, function) is None
-    _rows(user.id, function, "too_many_writes", common.WRITE_LIMIT + 5)
+    _rows(user.id, function, "invalid_field", common.WRITE_LIMIT + 5)
     assert _limit(user.id, kind, function) is not None
 
 
@@ -948,3 +948,47 @@ def test_health_ready_and_the_413_carry_nosniff_and_no_store(http):
     for name, r in answers.items():
         assert r.headers["x-content-type-options"] == "nosniff", name
         assert r.headers["cache-control"] == "no-store", name
+
+
+# ---------------------------------------------------------------- D3 and D4: the database floor and the sparse rows
+
+LIMIT_SPARSE = [("write", "log", "too_many_writes"), ("read", "get_log", "too_many_reads"),
+                ("write", "log", "too_many_reads"), ("read", "get_log", "too_many_writes")]
+
+
+@pytest.mark.parametrize("kind, function, code", LIMIT_SPARSE)
+def test_the_sparse_rows_of_the_two_limit_refusals_are_not_in_the_database_counts(make_user, monkeypatch, kind,
+                                                                                    function, code):
+    """D3: the rows calllog.refused_row writes for a call over a limit in memory are left out of the write and read
+    limits' database count, as D4 leaves out a suspended account's: they lengthen no throttle."""
+    monkeypatch.setattr(calllog, "start_sweep", lambda: None)  # no clean-up thread beside the test
+    monkeypatch.setattr(common, "WRITE_LIMIT", 3)
+    user = make_user()
+    for _ in range(common.WRITE_LIMIT + 5):
+        assert calllog.refused_row(function, db.utcnow(), code, user.id) is not None
+    assert _limit(user.id, kind, function) is None
+
+
+@pytest.mark.parametrize("kind, function, code", LIMIT_SPARSE[:2])
+def test_a_full_call_refused_by_a_limit_still_counts_a_guard(make_user, monkeypatch, kind, function, code):
+    """Guard: a call through a door has its caller on its row; refused by a limit, it still counts, as
+    tests/test_feedback.py's write limit counts it. Only the sparse rows, with no caller, are left out."""
+    monkeypatch.setattr(common, "WRITE_LIMIT", 3)
+    user = make_user()
+    now = db.utcnow()
+    with db.session_scope() as s:
+        s.add_all(CallLog(function=function, started_at=now, ms=1, ok=False, error_code=code, result_bytes=0,
+                          user_id=user.id, caller="claude", outcome="refused", step="limit")
+                  for _ in range(common.WRITE_LIMIT + 5))
+    assert _limit(user.id, kind, function) is not None
+
+
+def test_rows_with_no_code_and_no_caller_still_count_a_guard(make_user, monkeypatch):
+    """Guard: a row with no error code and no caller (as tests plant them, and as the base counted them) is counted: the
+    rule leaves out only a limit refusal's sparse row."""
+    monkeypatch.setattr(common, "WRITE_LIMIT", 3)
+    user = make_user()
+    with db.session_scope() as s:
+        s.add_all(CallLog(user_id=user.id, function="log", started_at=db.utcnow(), ms=1, ok=True, result_bytes=1)
+                  for _ in range(common.WRITE_LIMIT + 1))
+    assert _limit(user.id, "write", "log") is not None

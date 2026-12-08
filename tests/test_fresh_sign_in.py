@@ -591,3 +591,130 @@ def test_with_pkce_on_a_fresh_start_sends_its_challenge_and_max_age_and_the_veri
     assert exchanged[-1][0] == CODE and exchanged[-1][1] is not None
     assert back.status_code == 303 and back.headers["location"].endswith("/settings")
     assert web.PKCE_VERIFIER not in session_of(client)
+
+
+# ---------------------------------------------------------------- the owner's three actions are the owner's alone
+
+OWNERS = ["user_01SOMEONEELSE", None]  # OWNER_USER_ID naming another account, and unset
+OWNER_INDEXES = (2, 3, 4)
+NO_SUCH = 5  # an index FRESH_TARGETS does not have
+
+
+def answer(r) -> tuple:
+    """What a sign-in step answered, as a person sees it: the status, where it sends, and whether it is the Sign in
+    again page with an action on its form."""
+    return r.status_code, r.headers.get("location"), "Sign in again" in r.text, 'name="again"' in r.text
+
+
+def test_the_three_owner_targets_are_the_owner_pages():
+    """Guard: the indexes the tests below name are the three owner pages, and NO_SUCH is past the last action."""
+    assert [web.FRESH_TARGETS[i] for i in OWNER_INDEXES] == ["/owner/accounts", "/owner/calls", "/owner/feedback"]
+    assert NO_SUCH == len(web.FRESH_TARGETS)
+
+
+@pytest.mark.parametrize("owner", OWNERS, ids=["another owner", "no owner"])
+def test_a_non_owner_s_sign_in_again_page_for_an_owner_page_is_an_unknown_action(web_client, fresh, owner):
+    """D31: for a signed-in person who is not the owner, ?to= naming an owner page answers as an index FRESH_TARGETS
+    does not have: on to Today. Signed out, the plain page, as before."""
+    client = web_client(owner_user_id=owner)
+    signed_out = {to: answer(client.get("/sign-in", params={"to": str(to)})) for to in (*OWNER_INDEXES, NO_SUCH)}
+    assert all(signed_out[to] == signed_out[NO_SUCH] for to in OWNER_INDEXES), signed_out
+    sign_in(client)
+    signed_in = {to: answer(client.get("/sign-in", params={"to": str(to)})) for to in (*OWNER_INDEXES, NO_SUCH)}
+    assert signed_in[NO_SUCH][1].endswith("/today")
+    assert all(signed_in[to] == signed_in[NO_SUCH] for to in OWNER_INDEXES), signed_in
+
+
+@pytest.mark.parametrize("owner", OWNERS, ids=["another owner", "no owner"])
+def test_a_non_owner_s_fresh_start_for_an_owner_page_is_an_unknown_action(web_client, fresh, owner):
+    """D31: /sign-in/go?again=1&to=N for an owner page, from a signed-in person who is not the owner: on to Today as
+    for an unknown index, no provider asked, nothing written. Signed out: an ordinary sign-in either way."""
+    client = web_client(owner_user_id=owner)
+    sign_in(client)
+    before = session_of(client)
+    for to in (*OWNER_INDEXES, NO_SUCH):
+        r = client.get("/sign-in/go", params={"again": "1", "to": str(to)})
+        assert r.status_code == 303 and r.headers["location"].endswith("/today"), to
+        assert session_of(client) == before and fresh.fresh == [], to
+    client.cookies.clear()
+    for to in (*OWNER_INDEXES, NO_SUCH):
+        r = client.get("/sign-in/go", params={"again": "1", "to": str(to)})
+        assert r.status_code == 303 and r.headers["location"].startswith(PROVIDER), to
+        s = session_of(client)
+        assert web.TO_MARK not in s[web.STATE] and web.STATE_ASKER not in s, to
+    assert fresh.fresh == []
+
+
+@pytest.mark.parametrize("owner", OWNERS, ids=["another owner", "no owner"])
+def test_a_non_owner_s_callback_with_an_owner_page_in_its_state_is_an_ordinary_sign_in(web_client, fresh, owner):
+    """D31: a state carrying an owner page's index, come back for the account that asked, which is not the owner:
+    an ordinary sign-in, as a state carrying an index FRESH_TARGETS does not have."""
+    client = web_client(owner_user_id=owner)
+    sign_in(client)
+    uid = only_user().id
+    landed = {}
+    for to in (*OWNER_INDEXES, NO_SUCH):
+        s = session_of(client)
+        s.update({web.STATE: f"st{to}{web.TO_MARK}{to}", web.STATE_STARTED: int(time.time()), web.STATE_ASKER: uid})
+        plant_session(client, s)
+        landed[to] = answer(client.get("/auth/callback", params={"code": CODE, "state": s[web.STATE]}))
+    assert landed[NO_SUCH][0] == 303 and landed[NO_SUCH][1].endswith("/today")
+    assert all(landed[to] == landed[NO_SUCH] for to in OWNER_INDEXES), landed
+
+
+def test_the_owner_s_own_round_to_each_owner_page_is_unchanged_a_guard(web_client, fresh, fixed):
+    """Guard: the owner is asked again for each owner page and lands back on it."""
+    client = web_client(owner_user_id=OWNER)
+    sign_in(client)
+    for path, to in (("/owner/accounts", 2), ("/owner/calls", 3), ("/owner/feedback", 4)):
+        aged(client, OLD)
+        assert asked(client.get(path), to)
+        _, back = again(client, fresh, to)
+        assert back.status_code == 303 and back.headers["location"].endswith(path), path
+
+
+# ---------------------------------------------------------------- the provider's address before the session
+
+def failing(*args, **kwargs):
+    raise RuntimeError("the provider's address could not be built")
+
+
+@pytest.mark.parametrize("pkce", [False, True], ids=["plain", "pkce"])
+def test_a_start_whose_address_fails_leaves_the_session_as_it_was(web_client, fresh, monkeypatch, pkce):
+    """D17, D26, D31: the address (and the PKCE verifier) is built first and the session written only once it is
+    built: a start that fails there answers the failed page and leaves the session, and its earlier state, as they
+    were."""
+    client = web_client(sign_in_pkce=pkce)
+    for name in ("sign_in_url", "fresh_sign_in_url", "challenged_sign_in_url"):
+        monkeypatch.setattr(web_auth, name, failing)
+    planted = {web.STATE: "earlier", web.STATE_STARTED: int(time.time()), web.STATE_ASKER: 7,
+               web.PKCE_VERIFIER: "v" * 43}
+    plant_session(client, planted)
+    sent = client.cookies.get(web.SESSION_COOKIE)
+    r = client.get("/sign-in/go", params={"keep": "on"})
+    assert r.status_code == 400 and "Sign-in failed" in r.text
+    assert "set-cookie" not in r.headers and client.cookies.get(web.SESSION_COOKIE) == sent
+    assert session_of(client) == planted
+
+
+@pytest.mark.parametrize("pkce", [False, True], ids=["plain", "pkce"])
+def test_a_fresh_start_whose_address_fails_leaves_the_session_as_it_was(web_client, fresh, monkeypatch, pkce):
+    client = web_client(sign_in_pkce=pkce)
+    if pkce:  # the first sign-in through the seam, with its challenge and verifier
+        identity = fresh.identity
+
+        async def exchange(code, verifier=None):
+            return identity
+
+        monkeypatch.setattr(web_auth, "challenged_sign_in_url",
+                            lambda state, challenge, fresh=False: f"{PROVIDER}?state={state}")
+        monkeypatch.setattr(web_auth, "exchange", exchange)
+    sign_in(client)
+    for name in ("sign_in_url", "fresh_sign_in_url", "challenged_sign_in_url"):
+        monkeypatch.setattr(web_auth, name, failing)
+    before = session_of(client)
+    sent = client.cookies.get(web.SESSION_COOKIE)
+    r = client.get("/sign-in/go", params={"again": "1", "to": "0"})
+    assert r.status_code == 400 and "Sign-in failed" in r.text
+    assert "set-cookie" not in r.headers and client.cookies.get(web.SESSION_COOKIE) == sent
+    assert session_of(client) == before and web.STATE not in before

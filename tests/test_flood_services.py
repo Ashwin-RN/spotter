@@ -799,3 +799,76 @@ def test_a_file_left_in_the_export_folder_is_removed_at_start(monkeypatch):
 def test_export_zip_keeps_its_signature():
     """Guard: web.export_zip keeps its signature (D11)."""
     assert str(inspect.signature(web.export_zip)) == "(files: dict) -> bytes"
+
+
+# ---------------------------------------------------------------- D8: wrong-typed totals lists, and as_sent
+
+def test_wrong_typed_totals_lists_give_at_most_problems_shown(make_user):
+    """D8: a list of the wrong type on each of several valid fields gives at most PROBLEMS_SHOWN problems, as the
+    schema refusal does; the words of each are the existing ones."""
+    user = make_user(time_zone="UTC")
+    names = [f.name for f in fields.AREAS["food"].fields][:5]
+    assert len(names) == 5
+    r = services.get_data(user.id, {"area": "food", "group_by": ["day"], "totals": {name: 5 for name in names}})
+    assert r["error"] == "invalid_field" and len(r["errors"]) == imports.PROBLEMS_SHOWN, r
+    assert [e["message"] for e in r["errors"]] == [f"totals.{name} takes a list of totals, not 5."
+                                                   for name in names[:imports.PROBLEMS_SHOWN]]
+
+
+def test_fewer_wrong_typed_totals_lists_than_problems_shown_each_give_one_a_guard(make_user):
+    """Guard: under the bound, each wrong-typed list gives its one problem, as before."""
+    user = make_user(time_zone="UTC")
+    names = [f.name for f in fields.AREAS["food"].fields][:2]
+    r = services.get_data(user.id, {"area": "food", "group_by": ["day"], "totals": {name: [1] for name in names}})
+    assert len(r["errors"]) == 2, r
+
+
+def test_as_sent_of_a_huge_value_never_builds_the_whole_text():
+    """D8: as_sent cuts as it builds: a value of many megabytes as text is never written out whole."""
+    import tracemalloc
+
+    huge = [123456789] * 1_000_000  # about 11 MB as JSON text
+    tracemalloc.start()
+    try:
+        shown = fields.as_sent(huge)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert shown == rules.quote(json.dumps(huge[:20]))
+    assert peak < 1_000_000, peak
+
+
+@pytest.mark.parametrize("value", [5, 2.5, True, None, "yes", [1, "a"], {"a": [1, 2]}, "é" * 100, [0] * 40,
+                                   {"k": "x" * 200}, float("nan")])
+def test_as_sent_says_what_it_said_before_a_guard(value):
+    """Guard: the words of each refusal stay character for character: JSON as json.dumps writes it, cut by
+    rules.quote, text in single quotes."""
+    before = f"'{rules.quote(value)}'" if isinstance(value, str) else rules.quote(json.dumps(value, ensure_ascii=False))
+    assert fields.as_sent(value) == before
+
+
+# ---------------------------------------------------------------- D5: carried times pruned when carrying
+
+def test_an_idle_account_s_carried_times_go_once_another_account_carries():
+    """D5: carrying prunes every account's key of that kind whose newest time has left the window, so an idle or
+    deleted account's times do not stay until a restart."""
+    admission = common.Admission(10, 1.0)
+    now = db.utcnow()
+    since = now - timedelta(hours=24)
+    admission.carry("import", 1, [now - timedelta(hours=30)])  # account 1, idle since
+    admission.carry("import", 3, [now - timedelta(hours=2)])  # account 3: still inside the window
+    admission.carry("feedback", 1, [now - timedelta(hours=30)])  # another kind: not this carry's to prune
+    admission.carry("import", 2, [now], since)
+    assert ("import", 1) not in admission._carried
+    assert admission._carried[("import", 3)] == [now - timedelta(hours=2)]
+    assert admission._carried[("import", 2)] == [now]
+    assert ("feedback", 1) in admission._carried
+
+
+def test_a_carry_with_no_window_prunes_nothing_a_guard():
+    """Guard: a carry that names no window start (since) drops nothing, as before."""
+    admission = common.Admission(10, 1.0)
+    now = db.utcnow()
+    admission.carry("import", 1, [now - timedelta(hours=30)])
+    admission.carry("import", 2, [now])
+    assert set(admission._carried) == {("import", 1), ("import", 2)}

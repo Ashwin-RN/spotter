@@ -172,11 +172,19 @@ NAME_FIX = "Send one name or a list of names, or leave the filter out."
 
 
 def as_sent(value) -> str:
-    """A refused value as JSON writes it, cut by rules.quote, in single quotes when it is text: 5, 'yes', [1]."""
+    """A refused value as JSON writes it, cut by rules.quote, in single quotes when it is text: 5, 'yes', [1].
+    Security part 2, D8: the text is built a piece at a time and stops once it is longer than rules.quote shows, so a
+    huge value is never written out whole; what is shown is the same as from the whole text."""
     if isinstance(value, str):
         return f"'{rules.quote(value)}'"
     try:
-        text = json.dumps(value, ensure_ascii=False)
+        pieces, length = [], 0
+        for piece in json.JSONEncoder(ensure_ascii=False).iterencode(value):
+            pieces.append(piece)
+            length += len(piece)
+            if length > rules.QUOTE_MAX:  # enough for quote to cut it as it would cut the whole
+                break
+        text = "".join(pieces)
     except (TypeError, ValueError):
         text = repr(value)
     return rules.quote(text)

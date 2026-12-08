@@ -53,6 +53,7 @@ from app.services.fields import (
     AREAS, FIELD_COLUMNS, PERIOD_CELLS, ROW_KEYS, SUMMARY_AREAS, TIME_GROUPS, TOTALS, Area, Field, Query, as_sent,
     column, field_named, is_pace, names_of, unit_word,
 )
+from app.services.imports import PROBLEMS_SHOWN
 
 DATE, ID = ROW_KEYS
 DAY, WEEK, MONTH = TIME_GROUPS
@@ -433,7 +434,7 @@ def _totals(area: Area, data: dict, query: Query, grouped: bool, units, errors: 
         errors.append(rules.error("invalid_field", f"totals must be an object of named fields, not {as_sent(sent)}.",
                                   "Send totals as an object, such as {\"kcal\": [\"sum\"]}."))
         return []
-    asked, shared, bad = [], False, 0
+    asked, shared, bad, shapes = [], False, 0, 0
     for key, value in sent.items():
         f = field_named(area, key)
         if f is None:
@@ -447,6 +448,9 @@ def _totals(area: Area, data: dict, query: Query, grouped: bool, units, errors: 
         if not isinstance(value, list) or not all(isinstance(total, str) for total in value):  # D8: the shape
             errors.append(rules.error("invalid_field", f"totals.{key} takes a list of totals, not {as_sent(value)}.",
                                       f"Send totals.{key} as a list, such as [\"sum\"]."))
+            shapes += 1
+            if shapes >= PROBLEMS_SHOWN:  # D8: no more lists of the wrong type than the schema refusal shows
+                break
             continue
         if not value:
             errors.append(rules.error("invalid_field", f"totals.{key} holds no totals.",

@@ -879,3 +879,87 @@ def test_a_reopen_past_the_cap_on_the_goals_page_shows_the_same_line(client, mon
     r = post(client, f"/goals/{first['id']}/status", status="open")
     assert r.status_code == 400 and web.GOAL_ERROR_WORDS[("too_many_goals", None)] in r.text
     assert count(Goal, Goal.status == "open") == 1
+
+
+# ---------------------------------------------------------------- D32: an undo that puts a USDA food back
+
+def edited_usda_entry(user_id: int, fdc_id: int) -> int:
+    """A food entry logged from a cached USDA food, then edited to the person's own number: the edit clears the USDA
+    id and keeps the entry as it was as a version, which an undo puts back. Returns the entry's id."""
+    with db.session_scope() as s:
+        s.add(cached_food(fdc_id, db.utcnow()))
+        entry = usda_entry(user_id, fdc_id)
+        s.add(entry)
+        s.flush()
+        entry_id = entry.id
+    edited = services.edit_entry(user_id, "food_entry", entry_id, {"kcal": 250}, "claude")
+    assert "error" not in edited, edited
+    with db.session_scope() as s:
+        assert s.get(FoodEntry, entry_id).usda_fdc_id is None
+    return entry_id
+
+
+def test_an_undo_that_puts_back_a_usda_food_takes_its_share_lock(make_user):
+    """D32: under the person's lock, an undo whose put-back values name a USDA food share-locks the cached food, as a
+    food write does (usda.hold_statement), so the clean-up cannot delete it under the undo."""
+    user = make_user()
+    entry_id = edited_usda_entry(user.id, 4343)
+    with caught() as seen:
+        undone = services.restore_entry(user.id, "food_entry", entry_id, "claude", undo_edit=True)
+    assert undone.get("undone") is True, undone
+    held = [st for st in seen if st.startswith("SELECT usda_food.fdc_id") and st.endswith("FOR SHARE")]
+    assert held == [_pg(usda.hold_statement([4343]))]
+    with db.session_scope() as s:
+        assert s.get(FoodEntry, entry_id).usda_fdc_id == 4343
+
+
+def test_an_undo_with_no_usda_food_takes_no_share_lock_a_guard(make_user):
+    """Guard: an undo whose values name no USDA food asks for no food's lock."""
+    user = make_user()
+    entry = services.log_food(user.id, {"entries": [{"description": "Toast", "kcal": 120}]}, "claude")
+    entry_id = entry["entries"][0]["id"]
+    assert "error" not in services.edit_entry(user.id, "food_entry", entry_id, {"kcal": 150}, "claude")
+    with caught() as seen:
+        assert services.restore_entry(user.id, "food_entry", entry_id, "claude", undo_edit=True)["undone"] is True
+    assert not [st for st in seen if "FOR SHARE" in st]
+
+
+def test_an_undo_over_a_food_already_gone_still_undoes_with_its_numbers_a_guard(make_user):
+    """Guard: the clean-up deleted the cached food after the edit: the undo makes no USDA request, refuses nothing, and
+    puts the entry's own numbers back, the USDA id among them."""
+    user = make_user()
+    entry_id = edited_usda_entry(user.id, 4344)
+    with db.session_scope() as s:
+        s.execute(UsdaFood.__table__.delete().where(UsdaFood.fdc_id == 4344))
+    undone = services.restore_entry(user.id, "food_entry", entry_id, "claude", undo_edit=True)
+    assert undone.get("undone") is True and "error" not in undone, undone
+    with db.session_scope() as s:
+        row = s.get(FoodEntry, entry_id)
+        assert (row.kcal, row.usda_fdc_id, row.grams, row.source) == (100, 4344, 100, "usda")
+
+
+# ---------------------------------------------------------------- D32: the share lock and the cache write in one order
+
+def test_the_share_lock_takes_its_foods_in_fdc_id_order():
+    statement = _pg(usda.hold_statement([3, 1, 2]))
+    assert statement.startswith("SELECT usda_food.fdc_id") and statement.endswith("FOR SHARE")
+    assert "ORDER BY usda_food.fdc_id FOR SHARE" in statement
+
+
+def test_the_cache_writes_its_foods_in_fdc_id_order_and_keeps_the_search_s_list_as_usda_gave_it(monkeypatch):
+    """D32: a write of two foods and a search storing the same two lock them in one order (fdc_id), so neither waits
+    on the other in a circle on Postgres. The search's list keeps USDA's order (relevance)."""
+    written, real = [], usda._upsert
+
+    def upsert(s, model, key, values):
+        written.append((model, values[key], values.get("fdc_ids")))
+        return real(s, model, key, values)
+
+    monkeypatch.setattr(usda, "_upsert", upsert)
+    found = [usda._parsed(banana(fdc_id)) for fdc_id in (30, 10, 20)]  # the foods as a search gives them
+    usda._cache(found, "oats")
+    assert [fdc_id for model, fdc_id, _ in written if model is UsdaFood] == [10, 20, 30]
+    assert [ids for model, _, ids in written if model is UsdaSearch] == ["[30, 10, 20]"]
+    with db.session_scope() as s:
+        assert s.get(UsdaSearch, "oats").fdc_ids == "[30, 10, 20]"
+        assert sorted(s.scalars(select(UsdaFood.fdc_id))) == [10, 20, 30]

@@ -880,3 +880,85 @@ def test_an_account_number_no_account_has_shows_none(owner_client, fixed):
     r = owner_client.get("/owner/accounts?account=987654")
     assert r.status_code == 200 and "No account has the number 987654." in r.text
     assert 'name="account_id"' not in r.text
+
+
+# ---------------------------------------------------------------- D27 with D2: a sign-in waits on the event loop
+
+def test_a_sign_in_meeting_another_sign_in_s_claim_waits_on_the_event_loop_and_holds_no_worker_thread(
+        client, monkeypatch):
+    """D27, D2: a sign-in that meets another sign-in's claim waits for it on the event loop, looked at again every
+    common.SLOT_POLL up to the pool's wait, as a Delete press does: no worker thread is held or put to sleep meanwhile.
+    The sign-in's own work (the row read under its one claim) runs in a worker thread only once the claim is its own."""
+    from types import SimpleNamespace
+
+    sign_in(client)
+    uid = only_user().id
+    client.cookies.clear()
+    gone, entered, slept = threading.Event(), [], []
+    real_finish = account.finish_at_sign_in
+
+    def finish(user_id):
+        entered.append(gone.is_set())  # the other claim already let go when the worker began
+        return real_finish(user_id)
+
+    monkeypatch.setattr(account, "finish_at_sign_in", finish)
+    monkeypatch.setattr(account, "time", SimpleNamespace(monotonic=time.monotonic,
+                                                         sleep=lambda seconds: slept.append(seconds)))
+    assert account.take_hold(uid, sign_in=True) is True  # another sign-in's claim
+
+    def let_go():
+        gone.set()
+        account.let_go(uid)
+
+    threading.Timer(0.3, let_go).start()
+    r = sign_in(client)
+    assert r.status_code == 303 and session_of(client)[web.USER] == uid
+    assert entered == [True] and slept == []
+    assert not account.deleting_now(uid) and uid not in account._running
+
+
+def test_a_sign_in_past_the_wait_on_the_event_loop_gets_busy_and_runs_nothing(client, monkeypatch):
+    """D27, D2: past the pool's wait the sign-in answers Busy, as before, and its worker never ran."""
+    sign_in(client)
+    uid = only_user().id
+    client.cookies.clear()
+    monkeypatch.setattr(db, "POOL_TIMEOUT", 0.2)
+    ran = []
+    monkeypatch.setattr(account, "finish_at_sign_in", lambda user_id: ran.append(user_id) or account.BUSY)
+    assert account.take_hold(uid, sign_in=True) is True
+    try:
+        r = sign_in(client)
+    finally:
+        account.let_go(uid)
+    assert r.status_code == 503 and "Busy" in r.text and ran == [] and session_of(client) == {}
+
+
+def test_a_sign_in_meeting_a_delete_s_hold_is_told_being_deleted_at_once_a_guard(client, monkeypatch):
+    """Guard: a delete holds the account: the sign-in is told Being deleted at once, its worker never runs, and the
+    delete's hold stays the delete's."""
+    sign_in(client)
+    uid = only_user().id
+    client.cookies.clear()
+    ran = []
+    monkeypatch.setattr(account, "finish_at_sign_in", lambda user_id: ran.append(user_id) or account.HELD)
+    with account.deleting(uid) as first:
+        assert first is True
+        r = sign_in(client)
+        assert account.deleting_now(uid)
+    assert r.status_code == 409 and "Being deleted" in r.text and session_of(client) == {}
+
+
+def test_a_claim_taken_on_the_event_loop_is_let_go_when_its_worker_fails(client, monkeypatch):
+    """D27: the claim a sign-in takes on the event loop is let go on every way out, a worker that fails included. A
+    guard on the base, where no claim was taken on the event loop."""
+    sign_in(client)
+    uid = only_user().id
+    client.cookies.clear()
+
+    def broken(user_id):
+        raise RuntimeError("the worker failed")
+
+    monkeypatch.setattr(account, "finish_at_sign_in", broken)
+    with pytest.raises(RuntimeError):
+        sign_in(client)
+    assert uid not in account._running and not account.deleting_now(uid)
