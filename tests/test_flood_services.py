@@ -872,3 +872,43 @@ def test_a_carry_with_no_window_prunes_nothing_a_guard():
     admission.carry("import", 1, [now - timedelta(hours=30)])
     admission.carry("import", 2, [now])
     assert set(admission._carried) == {("import", 1), ("import", 2)}
+
+
+class CountedLock:
+    """A lock that counts how many times it is entered, standing in for the Admission's one lock."""
+
+    def __init__(self, lock):
+        self.lock, self.entered = lock, 0
+
+    def acquire(self, *args, **kwargs):
+        self.entered += 1
+        return self.lock.acquire(*args, **kwargs)
+
+    def release(self):
+        return self.lock.release()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+        return False
+
+
+@pytest.mark.parametrize("spent", [None, "process", "account"])
+def test_one_usda_request_enters_the_admission_s_lock_once(admitted, monkeypatch, spent):
+    """D9: one request's look at both budgets and their count is one step under the Admission's lock: the lock is
+    entered once, whether both fit, the process's is full or the account's is. A look in two steps, each under the
+    lock, fails here."""
+    monkeypatch.setattr(usda, "PROCESS_BUDGET", 1)
+    monkeypatch.setattr(usda, "ACCOUNT_BUDGET", 1)
+    if spent == "process":
+        assert admitted.count("usda", "process", usda.PROCESS_BUDGET, usda.BUDGET_SECONDS) is None
+    elif spent == "account":
+        assert admitted.count("usda", 7, usda.ACCOUNT_BUDGET, usda.BUDGET_SECONDS) is None
+    lock = CountedLock(admitted._lock)
+    admitted._lock = lock
+    with as_call(7):
+        assert usda._spent() == spent
+    assert lock.entered == 1

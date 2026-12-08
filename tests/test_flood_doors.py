@@ -992,3 +992,45 @@ def test_rows_with_no_code_and_no_caller_still_count_a_guard(make_user, monkeypa
         s.add_all(CallLog(user_id=user.id, function="log", started_at=db.utcnow(), ms=1, ok=True, result_bytes=1)
                   for _ in range(common.WRITE_LIMIT + 1))
     assert _limit(user.id, "write", "log") is not None
+
+
+def test_a_second_read_landing_inside_the_first_build_waits_for_it(http, monkeypatch):
+    """D13: the first build is held until the second read has been counted, the step just before its look at the
+    list, so the second read is sure to land while the first builds (no wait here can run out into a pass). With the
+    one lock per server it waits and reads the list the first built: one build."""
+    token = sign()
+    built, real = [], services.all_exercises
+    counted, second, real_count = [], threading.Event(), common.Admission.count
+    first_building, reached = threading.Event(), []
+
+    def count(self, kind, *args, **kwargs):
+        answer = real_count(self, kind, *args, **kwargs)
+        if kind == "resource":
+            counted.append(1)
+            if len(counted) == 2:
+                second.set()
+        return answer
+
+    def build():
+        built.append(1)
+        if len(built) == 1:
+            first_building.set()
+            reached.append(second.wait(10))  # held until the second read is counted
+        return real()
+
+    monkeypatch.setattr(common.Admission, "count", count)
+    monkeypatch.setattr(services, "all_exercises", build)
+    answers = []
+
+    def read():
+        answers.append(rpc(http, "resources/read", {"uri": "spotter://exercises"}, token=token).json())
+
+    first = threading.Thread(target=read)
+    first.start()
+    assert first_building.wait(10)
+    then = threading.Thread(target=read)
+    then.start()
+    first.join(20)
+    then.join(20)
+    assert reached == [True] and len(answers) == 2
+    assert built == [1] and answers[0]["result"] == answers[1]["result"]

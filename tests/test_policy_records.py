@@ -758,7 +758,7 @@ def marked(user_id: int):
         return s.get(User, user_id).delete_started_at
 
 
-def test_a_bare_number_is_a_dry_run_that_prints_the_account_and_the_command_and_changes_nothing(make_user, capsys):
+def test_a_bare_number_is_a_dry_run_that_prints_the_account_and_the_command_and_changes_nothing(make_user, capsys, import_clock):
     user = make_user(email="close.me@example.com", name="Close Me Person")
     for on, kg in (("2026-05-01", "80"), ("2026-05-02", "81")):
         assert "error" not in services.log_bodyweight(user.id, {"kg": kg, "date": on}, "web")
@@ -963,3 +963,148 @@ def test_the_cache_writes_its_foods_in_fdc_id_order_and_keeps_the_search_s_list_
     with db.session_scope() as s:
         assert s.get(UsdaSearch, "oats").fdc_ids == "[30, 10, 20]"
         assert sorted(s.scalars(select(UsdaFood.fdc_id))) == [10, 20, 30]
+
+
+# ---------------------------------------------------------------- D34: 1,000 sets a row takes
+
+def thousand_sets() -> list[dict]:
+    """Rows of sessions a row takes, holding exactly ITEMS_MAX sets after times: each session at most SESSION_SETS'
+    most, each set item at most TIMES' most, one session a day."""
+    from app import rules
+
+    most, times = rules.SESSION_SETS[1], imports.TIMES[1]
+    assert (imports.ITEMS_MAX, most, times) == (1000, 60, 20)  # the numbers the shapes below are built on
+    rows, left, day = [], imports.ITEMS_MAX, 1
+    while left:
+        sets = min(most, left)
+        rows.append(ti.lift(ti.ago(day), *[("Deadlift", 100, 5, times)] * (sets // times)))
+        left, day = left - sets, day + 1
+    assert sum(imports._counted(s) for r in rows for s in r["sets"]) == imports.ITEMS_MAX
+    return rows
+
+
+def test_1000_sets_after_times_in_sessions_a_row_takes_are_all_taken_and_one_more_is_the_call_s_refusal(
+        make_user, import_clock):
+    """D34: at the cap, with every session one a row takes, nothing is refused, the whole call or any row; one set
+    more is the whole call's refusal."""
+    user = make_user(time_zone=ti.ZONE)
+    rows = thousand_sets()
+    r = ti.imp(user, *rows, dry=True)
+    assert "error" not in r, r
+    assert r["failed"] == [] and r["counts"]["lift_session"]["written"] == len(rows), r["counts"]
+    rows[-1]["sets"].append({"exercise": "Deadlift", "weight": 100, "reps": 5})
+    before = ti.everything()
+    r = ti.imp(user, *rows, dry=True)
+    assert r["error"] == "items_out_of_range"
+    assert r["message"] == "These rows hold 1,001 sets and food entries. The most in one call is 1,000."
+    assert ti.everything() == before
+
+
+# ---------------------------------------------------------------- D35: the close row in the mark's own transaction
+
+def test_a_close_on_an_account_marked_already_looks_and_writes_in_the_lock_s_session_and_transaction(
+        make_user, monkeypatch):
+    """D35: for an account marked already, the look for a close row and the row's insert run in the session and the
+    transaction in which mark_delete's lock_user took the lock, so two close commands cannot both find none and both
+    write one. A look or an insert in a transaction of its own fails here."""
+    from app.services import account
+
+    user = make_user()
+    assert account.mark_delete(user.id)["marked"] is True  # a page's delete that stopped: marked, no close row
+    locked, looked, written = [], [], []
+    real = account.lock_user
+
+    def lock(s, uid):
+        found = real(s, uid)
+        locked.append((s, s.get_transaction()))
+        return found
+
+    def on_execute(state):
+        if state.is_select and "owner_action" in str(state.statement):
+            looked.append((state.session, state.session.get_transaction()))
+
+    def on_flush(session, context, instances):
+        if any(isinstance(row, OwnerAction) for row in session.new):
+            written.append((session, session.get_transaction()))
+
+    monkeypatch.setattr(account, "lock_user", lock)
+    event.listen(Session, "do_orm_execute", on_execute)
+    event.listen(Session, "before_flush", on_flush)
+    held = account.MARK_RECORD.set("close")
+    try:
+        assert account.mark_delete(user.id)["marked"] is True
+    finally:
+        account.MARK_RECORD.reset(held)
+        event.remove(Session, "do_orm_execute", on_execute)
+        event.remove(Session, "before_flush", on_flush)
+    assert len(locked) == 1 and locked[0][1] is not None
+    assert looked == locked and written == locked
+    assert close_rows(user.id) == 1
+
+
+# ---------------------------------------------------------------- D32: the two races on the food delete itself
+
+def on_the_food_delete(monkeypatch, act) -> list:
+    """calllog.sweep_delete hooked for the food delete only (the search delete runs as it is): act runs once, after the
+    food pick and before the delete. Returns the list of the keys the food delete was given."""
+    real, seen = calllog.sweep_delete, []
+
+    def hooked(key, picked, *args, **kwargs):
+        if key.class_ is UsdaFood and not seen:
+            seen.append(sorted(picked))
+            act()
+        return real(key, picked, *args, **kwargs)
+
+    monkeypatch.setattr(calllog, "sweep_delete", hooked)
+    return seen
+
+
+def old_foods(*fdc_ids: int) -> None:
+    with db.session_scope() as s:
+        s.add_all(cached_food(fdc_id, db.utcnow() - timedelta(days=usda.CACHE_DAYS + 1)) for fdc_id in fdc_ids)
+
+
+def test_a_food_named_by_an_entry_between_the_food_pick_and_the_food_delete_stays(make_user, monkeypatch):
+    """D32: the delete checks each picked food again for an entry naming it: the entry written after the pick keeps
+    the food. 4343, picked beside it and named by nothing, goes, so the delete did run on the picked keys."""
+    user = make_user()
+    old_foods(4242, 4343)
+
+    def named():
+        with db.session_scope() as s:
+            s.add(usda_entry(user.id, 4242))
+
+    seen = on_the_food_delete(monkeypatch, named)
+    assert calllog._delete_food_caches(db.utcnow()) == [True, True]
+    assert seen == [[4242, 4343]] and foods() == [4242]
+
+
+def test_a_food_stored_again_between_the_food_pick_and_the_food_delete_stays(monkeypatch):
+    """D32: the delete checks each picked food's age again: one a lookup stored again after the pick stays. 4343,
+    picked beside it and not stored again, goes."""
+    old_foods(4242, 4343)
+
+    def stored():
+        with db.session_scope() as s:
+            s.execute(update(UsdaFood).where(UsdaFood.fdc_id == 4242).values(fetched_at=db.utcnow()))
+
+    seen = on_the_food_delete(monkeypatch, stored)
+    assert calllog._delete_food_caches(db.utcnow()) == [True, True]
+    assert seen == [[4242, 4343]] and foods() == [4242]
+
+
+# ---------------------------------------------------------------- D35: a close row and the suspend form
+
+def test_a_close_row_does_not_make_the_suspend_form_out_of_date(owner_web, make_user):
+    """D29's newest record counts suspend and lift only: a close row (no owner on it) written after the form was drawn
+    is not a change of status."""
+    bea = make_user(email="bea@example.com")
+    page = owner_web.get(f"/owner/accounts?account={bea.id}").text
+    drawn = page.split('name="drawn" value="')[1].split('"')[0]
+    with db.session_scope() as s:
+        s.add(OwnerAction(by_account_id=None, action="close", account_id=bea.id))
+    r = post(owner_web, "/owner/accounts/status", account_id=str(bea.id), action="suspend", reason="Spam calls",
+             drawn=drawn)
+    assert "saved=suspended" in r.headers["location"]
+    with db.session_scope() as s:
+        assert s.get(User, bea.id).status == "suspended"

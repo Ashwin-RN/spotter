@@ -1281,3 +1281,43 @@ def test_a_sign_out_after_box_1_s_join_refuses_the_session_it_made(client, make_
     user = SimpleNamespace(signed_out_at=out)
     assert web.sign_in_time(user, held_at) == held_at + 101  # a stamp is never at or before a sign-out
     assert web.sign_in_time(SimpleNamespace(signed_out_at=None), held_at) == held_at
+
+
+def test_the_consent_form_is_drawn_from_one_statement_and_nothing_read_after_it(client, monkeypatch):
+    """D24: the page's one read of the choices is one statement on consent_event, inside consent.drawn_choices, and
+    the form shows what that statement gave: an event written once it has returned (box 3 given) is not on the form,
+    neither as a ticked box nor in the drawn stamp. Two reads, one for the choices and one for the stamp, fail here."""
+    sign_in(client)
+    user = only_user()
+    consent.take_back(user.id, "assistant")
+    newest = consent.newest_event(user.id)
+    real, reading, inside, answers = consent.drawn_choices, [], [], []
+
+    def saw(conn, cursor, statement, *args):
+        if threading.current_thread() in reading:
+            inside.append(" ".join(statement.split()))
+
+    def drawn(user_id, s=None):
+        if s is not None:  # the read itself, in the session drawn_choices opened
+            return real(user_id, s)
+        reading.append(threading.current_thread())
+        try:
+            answer = real(user_id)
+        finally:
+            reading.remove(threading.current_thread())
+        answers.append(answer)
+        consent.agree(user_id, ["assistant"])  # a newer event, once the one read has returned
+        return answer
+
+    engine = db.get_engine()
+    event.listen(engine, "before_cursor_execute", saw)
+    monkeypatch.setattr(consent, "drawn_choices", drawn)
+    try:
+        r = client.get("/consent")
+    finally:
+        event.remove(engine, "before_cursor_execute", saw)
+    assert r.status_code == 200 and len(answers) == 1
+    assert len(inside) == 1 and "FROM consent_event" in inside[0], inside
+    assert consent.newest_event(user.id) > newest and consent.state(user.id)["assistant"] is not None
+    assert drawn_of(r.text) == f"{consent.POLICY_DATE.isoformat()}:{newest}"
+    assert 'name="assistant" value="yes" checked' not in choices_form(r.text)

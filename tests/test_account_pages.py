@@ -962,3 +962,44 @@ def test_a_claim_taken_on_the_event_loop_is_let_go_when_its_worker_fails(client,
     with pytest.raises(RuntimeError):
         sign_in(client)
     assert uid not in account._running and not account.deleting_now(uid)
+
+
+def test_a_claim_whose_worker_never_starts_is_let_go_by_the_web_once_and_the_next_sign_in_goes_through(
+        client, monkeypatch):
+    """D27 with D2: the claim a sign-in takes on the event loop, when the call into the worker thread fails before
+    finish_at_sign_in runs (so nothing took it over), is let go by the web, once: the account's hold is free after,
+    and a second sign-in then goes through."""
+    sign_in(client)
+    uid = only_user().id
+    client.cookies.clear()
+    monkeypatch.setattr(db, "POOL_TIMEOUT", 0.5)  # a hold left behind answers Busy soon, not after the pool's wait
+    real_pool, real_let_go, ran, let_go = web.run_in_threadpool, account.let_go, [], []
+    broken = [True]
+
+    async def pool(function, *args, **kwargs):
+        if function is account.finish_at_sign_in and broken:
+            raise RuntimeError("the worker thread could not be started")
+        return await real_pool(function, *args, **kwargs)
+
+    def finish(user_id):
+        ran.append(user_id)
+        return real_finish(user_id)
+
+    def counted_let_go(user_id):
+        let_go.append(user_id)
+        return real_let_go(user_id)
+
+    real_finish = account.finish_at_sign_in
+    monkeypatch.setattr(account, "finish_at_sign_in", finish)
+    monkeypatch.setattr(web, "run_in_threadpool", pool)
+    monkeypatch.setattr(account, "let_go", counted_let_go)
+    with pytest.raises(RuntimeError, match="could not be started"):
+        sign_in(client)
+    assert ran == [] and let_go == [uid]
+    assert uid not in account._running and uid not in account._signing_in
+    assert account.take_hold(uid, sign_in=True) is True  # the hold is free
+    real_let_go(uid)
+    broken.clear()
+    r = sign_in(client)
+    assert r.status_code == 303 and session_of(client)[web.USER] == uid
+    assert ran == [uid] and uid not in account._running

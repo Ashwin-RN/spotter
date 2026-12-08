@@ -718,3 +718,52 @@ def test_a_fresh_start_whose_address_fails_leaves_the_session_as_it_was(web_clie
     assert r.status_code == 400 and "Sign-in failed" in r.text
     assert "set-cookie" not in r.headers and client.cookies.get(web.SESSION_COOKIE) == sent
     assert session_of(client) == before and web.STATE not in before
+
+
+# ---------------------------------------------------------------- a stale owner post, through to the landing
+
+def test_a_stale_owner_post_from_one_account_s_view_lands_on_the_plain_page_and_is_never_replayed(
+        web_client, fresh, fixed, make_user):
+    """D31: a stale suspend posted from /owner/accounts?account=N goes to Sign in again; the owner's callback completes
+    and lands on /owner/accounts with no ?account=N (the post's own fields are not kept for the landing); the post was
+    not replayed on the way: the account is still active and the owner's record has no row."""
+    from app.models import OwnerAction
+
+    client = web_client(owner_user_id=OWNER)
+    sign_in(client)
+    bea = make_user(email="bea@example.com")
+    page = client.get(f"/owner/accounts?account={bea.id}")
+    assert page.status_code == 200 and f'<input type="hidden" name="one" value="{bea.id}">' in page.text
+    drawn = page.text.split('name="drawn" value="')[1].split('"')[0]
+    aged(client, OLD)
+    r = post(client, "/owner/accounts/status", account_id=str(bea.id), action="suspend", reason="Spam calls",
+             drawn=drawn, one=str(bea.id))
+    assert asked(r, 2)
+    _, back = again(client, fresh, 2)
+    assert back.status_code == 303 and urlparse(back.headers["location"]).path == "/owner/accounts"
+    assert urlparse(back.headers["location"]).query == ""
+    assert client.get(back.headers["location"]).status_code == 200
+    with db.session_scope() as s:
+        assert s.get(User, bea.id).status == "active"
+        assert s.scalar(select(func.count()).select_from(OwnerAction)) == 0
+
+
+# ---------------------------------------------------------------- the asking account, against a known id
+
+@pytest.mark.parametrize("asker, first", [("own id as text", 1), ("True", 1), ("True", 2), ("own id", 1)],
+                         ids=["own id as text", "True, account 1", "True, account 2", "own id, the control"])
+def test_an_asker_that_is_not_the_account_s_own_number_drops_the_action(client, fresh, make_user, asker, first):
+    """D31: the asker kept beside the state must be the account's own id as a number. The account's id as text drops
+    the action, and so does True, with the account's id 1 (where True == 1) and with another id. The account's own
+    number lands on the action: the control."""
+    for _ in range(first - 1):
+        make_user()  # accounts before it, so its id is `first`
+    uid = make_user(subject="user_01WEB").id
+    assert uid == first
+    planted = {"own id as text": str(uid), "True": True, "own id": uid}[asker]
+    state = "s" * 43 + ".to1"
+    plant_session(client, {web.STATE: state, web.STATE_ASKER: planted, web.STATE_STARTED: int(time.time())})
+    r = client.get("/auth/callback", params={"code": CODE, "state": state})
+    lands = "/settings/delete" if asker == "own id" else "/today"
+    assert r.status_code == 303 and r.headers["location"].endswith(lands)
+    assert session_of(client)[web.USER] == uid
