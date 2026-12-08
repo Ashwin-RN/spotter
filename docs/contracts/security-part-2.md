@@ -678,8 +678,8 @@ that set the database address and drive the app's own functions:
 - Added 2026-12-08, after the review of the second phase: on the owner routes the page limit is looked at before
   the owner check, as on `main` before this item. A signed-in non-owner past the page limit is answered "too many"
   there, where an address no route answers says "not found", and a non-owner's look at an owner page counts in
-  that person's page limit. Putting the owner check first would give a non-owner a database read that nothing
-  counts. The owner pages' addresses are in the public source.
+  that person's page limit. The page limit reads the signed-in account before it counts, so the order costs no
+  read either way; it stays as on `main`. The owner pages' addresses are in the public source.
 - Added 2026-12-08, after the review of the second phase: D32 names `log_food` as the only write that puts a USDA
   food's id on an entry; the undo of a food edit puts one back too. The undo takes the same share lock on the food
   while it is cached, and goes on without it when it is gone: an entry whose food the clean-up removed between the
@@ -696,6 +696,22 @@ that set the database address and drive the app's own functions:
   `calllog.refused_row` writes with no caller), as D4 leaves out a suspended account's. A call refused in memory
   then never lengthens the throttle after a restart. A whole call refused by a limit keeps its caller and still
   counts.
+- Added 2026-12-08, after the re-check of the second phase's fixes: a web sign-in takes its claim on the delete
+  hold before its database call waits for a worker thread, and holds it while it waits. When every worker thread is
+  busy for longer than the pool's wait, that account's second sign-in or Delete press gets the Busy page.
+- Added 2026-12-08, after the re-check of the second phase's fixes: `get_data`'s `totals` keeps two bounds of D8, the
+  unknown names at the fields the area has and the lists of the wrong type at `PROBLEMS_SHOWN`, so a call that sends
+  both can list more than `PROBLEMS_SHOWN` problems: at most the area's fields and three.
+- Added 2026-12-08, after the re-check of the second phase's fixes: a refused value is cut as it is written, but one
+  long text inside a list or as a key is written whole before the cut, and the MCP schema refusal writes the whole
+  value, as on `main`. Both are bounded by the request body limit of 1 MiB.
+- Added 2026-12-08, after the re-check of the second phase's fixes: a keyed web form over the limit whose key holds
+  no kept answer is refused with `key_reused` or `already_done`, and that sparse row still counts in the database
+  floor of D3: one row a minute per account, function and code.
+- Added 2026-12-08, after the re-check of the second phase's fixes: the Delete press takes the account's hold on the
+  event loop and lets it go when its request ends. A native cancel of the request (asyncio's own, which uvicorn sends
+  only past a graceful-shutdown timeout, unset by default) would let it go while the delete's database work still runs
+  in its thread. Spotter sends no such cancel; the sign-in's hand-over is built to withstand one.
 
 ## For the owner's yes
 
