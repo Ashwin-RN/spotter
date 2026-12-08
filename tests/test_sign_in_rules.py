@@ -98,6 +98,15 @@ def test_a_held_sign_in_past_its_age_makes_no_account(client):
     assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in"
 
 
+def test_the_held_age_at_box_1_is_written_for_a_hold_past_its_age_too(client, logs):
+    """D25: the line is written before the too-old check, so the cap's line sees the ages past HELD_SECONDS."""
+    held_session(client, int(time.time()) - web.HELD_SECONDS - 5)
+    r = client.post("/consent", data={"csrf_token": "t", "terms": "yes"})
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in"
+    lines = [rec.getMessage() for rec in logs.records if "held sign-in age at box 1" in rec.getMessage()]
+    assert len(lines) == 1 and int(re.search(r"(\d+) seconds", lines[0]).group(1)) >= web.HELD_SECONDS
+
+
 def test_a_double_post_of_box_1_still_signs_in_both(client):
     """Guard: the same held cookie posted twice (a double press) makes one account and signs in both times."""
     callback(client)
@@ -362,6 +371,78 @@ def test_an_ipv6_address_counts_by_its_64(client, monkeypatch):
     assert client.get("/sign-in/go", headers={"x-real-ip": "2001:db8:1:3::1"}).status_code == 303
 
 
+def test_an_ipv4_mapped_address_counts_as_its_ipv4_address(client, monkeypatch):
+    """D19: ::ffff:a.b.c.d is unwrapped before the /64 rule, so two such clients are two addresses, and one is the
+    same address as its plain IPv4 form. Before, every such client fell in ::/64."""
+    monkeypatch.setattr(web, "ADDRESS_LIMIT", 1)
+    assert client.get("/sign-in/go", headers={"x-real-ip": "::ffff:203.0.113.7"}).status_code == 303
+    assert client.get("/sign-in/go", headers={"x-real-ip": "::ffff:203.0.113.8"}).status_code == 303
+    assert client.get("/sign-in/go", headers={"x-real-ip": "203.0.113.7"}).status_code == 429
+
+
+@pytest.mark.parametrize("host, counted", [("2001:db8:1:2::5", "2001:db8:1:2::/64"),
+                                           ("::ffff:198.51.100.4", "198.51.100.4"), ("198.51.100.4", "198.51.100.4")])
+def test_the_socket_s_address_is_counted_by_the_same_rule(host, counted):
+    """D19: with X-Real-IP missing or bad, the socket's address is unwrapped and cut to /64 as the header's is."""
+    for headers in ({}, {"x-real-ip": "not an address"}):
+        request = SimpleNamespace(headers=headers, client=SimpleNamespace(host=host))
+        assert web.client_address(request) == counted
+
+
+def test_past_the_tracked_addresses_the_forgetting_line_is_written_once_a_minute(monkeypatch, caplog):
+    now = [1000.0]
+    monkeypatch.setattr(web, "gate_clock", lambda: now[0])
+    monkeypatch.setattr(web, "ADDRESSES_TRACKED", 3)
+    book = web.Addresses()
+    spotter = logging.getLogger("spotter")
+    spotter.addHandler(caplog.handler)
+    try:
+        with caplog.at_level(logging.WARNING, logger="spotter"):
+            for n in range(20):
+                assert book.take(f"203.0.113.{n}") is None
+            assert len(caplog.records) == 1
+            now[0] += web.REFUSAL_LOG_SECONDS
+            for n in range(20, 25):
+                assert book.take(f"203.0.113.{n}") is None
+    finally:
+        spotter.removeHandler(caplog.handler)
+    assert len(caplog.records) == 2 and len(book._seen) == 3
+
+
+def test_the_address_forgotten_first_is_the_one_used_least_recently(monkeypatch):
+    """D19: a use counts as a use whether it is counted or refused, so the busiest address is never the first
+    forgotten."""
+    monkeypatch.setattr(web, "ADDRESSES_TRACKED", 3)
+    monkeypatch.setattr(web, "ADDRESS_LIMIT", 1)
+    book = web.Addresses()
+    for address in ("a", "b", "c"):
+        assert book.take(address) is None
+    assert book.take("a") is not None  # refused: used all the same
+    assert book.take("d") is None
+    assert set(book._seen) == {"a", "c", "d"}  # b, the least recently used, went
+
+
+def test_the_addresses_with_nothing_left_are_swept_at_most_once_a_window(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(web, "gate_clock", lambda: now[0])
+    monkeypatch.setattr(web, "PAGE_SWEEP_AT", 3)
+    book = web.Addresses()
+    for address in ("a", "b"):
+        book.take(address)
+    now[0] = 500
+    book.take("x")
+    now[0] = web.ADDRESS_WINDOW + 1
+    book.take("c")  # past 3 held, the first sweep: a and b have nothing left in the window
+    assert set(book._seen) == {"x", "c"}
+    now[0] = 2 * web.ADDRESS_WINDOW - 50  # x has nothing left now, but a window has not passed since the sweep
+    book.take("d")
+    book.take("e")  # past 3 held again
+    assert "x" in book._seen
+    now[0] = 2 * web.ADDRESS_WINDOW + 2
+    book.take("f")
+    assert "x" not in book._seen
+
+
 def test_a_held_box_1_post_is_counted(client, monkeypatch):
     monkeypatch.setattr(web, "ADDRESS_LIMIT", 3)
     callback(client)  # /sign-in/go and the callback: 2
@@ -412,7 +493,28 @@ def test_the_app_s_admission_holds_its_sign_in_gates(client):
 
 # ---------------------------------------------------------------- D20: the daily cap
 
-def test_the_daily_cap_counts_an_account_deleted_today(web_client, seam):
+DAY = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)  # a fixed UTC day for the cap's tests
+
+
+@pytest.fixture
+def ticking(monkeypatch):
+    """db.utcnow on a fixed clock that moves one second each reading: the cap's tests never read the real UTC day, and
+    two rows made one after the other never share a creation time (SQLite can give a deleted row's number again).
+    at[0] is the next reading; a test may move it."""
+    at = [DAY]
+    lock = threading.Lock()
+
+    def now():
+        with lock:
+            shown = at[0]
+            at[0] = shown + timedelta(seconds=1)
+            return shown
+
+    monkeypatch.setattr(db, "utcnow", now)
+    return at
+
+
+def test_the_daily_cap_counts_an_account_deleted_today(web_client, seam, ticking):
     client = web_client(signups_per_day=1)
     assert sign_in(client).status_code == 303 and user_count() == 1
     with db.session_scope() as s:
@@ -423,7 +525,7 @@ def test_the_daily_cap_counts_an_account_deleted_today(web_client, seam):
     assert r.status_code == 403 and "Try again after midnight UTC." in r.text and user_count() == 0
 
 
-def test_make_delete_make_against_a_cap_of_2_reaches_the_cap(web_client, seam, logs):
+def test_make_delete_make_against_a_cap_of_2_reaches_the_cap(web_client, seam, logs, ticking):
     client = web_client(signups_per_day=2)
     assert sign_in(client).status_code == 303 and user_count() == 1
     assert post(client, "/settings/delete").status_code == 200 and user_count() == 0
@@ -436,7 +538,7 @@ def test_make_delete_make_against_a_cap_of_2_reaches_the_cap(web_client, seam, l
     assert [rec.getMessage() for rec in logs.records].count("Web sign-up refused by the daily cap") == 1
 
 
-def test_a_refusal_at_box_1_writes_one_line(web_client, make_user, logs):
+def test_a_refusal_at_box_1_writes_one_line(web_client, make_user, logs, ticking):
     client = web_client(signups_per_day=1)
     callback(client)
     make_user()  # another account takes today's one place
@@ -445,7 +547,7 @@ def test_a_refusal_at_box_1_writes_one_line(web_client, make_user, logs):
     assert [rec.getMessage() for rec in logs.records].count("Web sign-up refused by the daily cap") == 1
 
 
-def test_two_sign_ups_at_the_same_moment_pass_the_cap_once(web_client, monkeypatch):
+def test_two_sign_ups_at_the_same_moment_pass_the_cap_once(web_client, monkeypatch, ticking):
     """Both count before either inserts, on the base; under the book's lock one waits for the other."""
     web_client(signups_per_day=1)
     meet = threading.Barrier(2, timeout=2)
@@ -471,7 +573,7 @@ def test_two_sign_ups_at_the_same_moment_pass_the_cap_once(web_client, monkeypat
     assert user_count() == 1 and sum(isinstance(d, dict) for d in done) == 1
 
 
-def test_a_creation_from_yesterday_utc_is_not_counted_today(app_settings):
+def test_a_creation_from_yesterday_utc_is_not_counted_today(app_settings, ticking):
     cap(1)
     midnight = db.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
     yesterday = midnight - timedelta(seconds=1)  # made at 23:59:59 UTC, deleted since
@@ -479,7 +581,7 @@ def test_a_creation_from_yesterday_utc_is_not_counted_today(app_settings):
     assert users.signups_closed(None, ((999, midnight),)) is not None  # made today: counted
 
 
-def test_a_row_matched_by_number_alone_is_not_this_process_s_creation(make_user):
+def test_a_row_matched_by_number_alone_is_not_this_process_s_creation(make_user, ticking):
     """A number reused by another maker: the book's (id, created_at) and the row's differ, so both count."""
     cap(2)
     other = make_user()
@@ -492,7 +594,7 @@ def test_a_row_matched_by_number_alone_is_not_this_process_s_creation(make_user)
     assert users.signups_closed(None, ((other.id, made_at),)) is None  # the same creation: 1 of 2
 
 
-def test_the_book_keeps_a_creation_by_its_own_day(app_settings):
+def test_the_book_keeps_a_creation_by_its_own_day(app_settings, ticking):
     book = web.Signups()
     now = db.utcnow()
     book.add(SimpleNamespace(id=1, created_at=now))
@@ -502,7 +604,22 @@ def test_the_book_keeps_a_creation_by_its_own_day(app_settings):
     assert users.signups_closed(None, book.today()) is None  # the one of yesterday is not today's
 
 
-def test_the_seam_tests_replace_stays(web_client, make_user, monkeypatch):
+def test_the_book_drops_yesterday_s_creations_when_the_utc_day_turns(app_settings, ticking):
+    """D20: the day is the UTC day of each creation: once the clock passes midnight UTC, the book's next entry drops
+    the creations of the day before, and they no longer count against today's cap."""
+    ticking[0] = DAY.replace(hour=23, minute=59, second=56)
+    book = web.Signups()
+    book.add(SimpleNamespace(id=1, created_at=db.utcnow()))  # made 23:59:56, the add reads 23:59:57
+    book.add(SimpleNamespace(id=2, created_at=db.utcnow()))  # made 23:59:58, the add reads 23:59:59
+    assert [made[0] for made in book.today()] == [1, 2]
+    ticking[0] = DAY.replace(hour=23, minute=59, second=59) + timedelta(seconds=2)  # 00:00:01, past midnight UTC
+    book.add(SimpleNamespace(id=3, created_at=db.utcnow()))
+    assert [made[0] for made in book.today()] == [3]
+    cap(2)
+    assert users.signups_closed(None, book.today()) is None  # one made today: 1 of 2
+
+
+def test_the_seam_tests_replace_stays(web_client, make_user, monkeypatch, ticking):
     """Guard: users._signups_today is still what counts the rows still there."""
     client = web_client(signups_per_day=1)
     monkeypatch.setattr(users, "_signups_today", lambda session, now: 1)
@@ -720,6 +837,27 @@ def test_the_consent_form_s_choices_and_drawn_stamp_come_from_one_query(client, 
     assert reads and all("max(" not in st for st in reads)  # the rows themselves, the stamp taken from them
 
 
+def test_the_consent_form_draws_its_choices_and_its_stamp_from_the_same_read(client, monkeypatch):
+    """D24: the choices the form shows and its drawn stamp both come from the page's one read. That read is made to
+    differ from the database (box 3 given, a newer event): a form showing the choices of another read (the gates' read
+    of the request) beside this stamp fails."""
+    sign_in(client)
+    user = only_user()
+    consent.take_back(user.id, "assistant")
+    assert consent.state(user.id)["assistant"] is None
+    real = consent.drawn_choices
+    marker = 987654
+
+    def drawn(user_id, s=None):
+        given, _ = real(user_id, s)
+        return {**given, "assistant": db.utcnow()}, marker
+
+    monkeypatch.setattr(consent, "drawn_choices", drawn)
+    r = client.get("/consent")
+    assert r.status_code == 200 and drawn_of(r.text) == f"{consent.POLICY_DATE.isoformat()}:{marker}"
+    assert 'name="assistant" value="yes" checked' in choices_form(r.text)
+
+
 def test_a_new_person_s_form_is_drawn_with_the_policy_date_and_no_choice(client):
     callback(client)
     assert drawn_of(client.get("/consent").text) == consent.POLICY_DATE.isoformat() + ":"
@@ -757,6 +895,22 @@ def test_choices_posts_that_give_a_box_are_counted_and_refused_past_the_limit(cl
     r = send_boxes(client, ["terms", "health", "assistant"])
     assert r.status_code == 429 and "Too many changes" in r.text
     assert events() == before and given(user.id)["assistant"] is None
+
+
+def test_a_stale_choices_post_is_counted_in_the_consent_window(client, monkeypatch):
+    """D12: a post that would give a box is counted, a stale one of D24 included: the out-of-date answer fills the
+    window, and the next post that would give a box is refused."""
+    sign_in(client, agree=False)
+    assert send_boxes(client, ["terms", "health"]).status_code == 303
+    old = choices_form(client.get("/consent").text)
+    user = only_user()
+    consent.agree(user.id, ["assistant"])  # in another tab: given, then taken back
+    consent.take_back(user.id, "assistant")
+    monkeypatch.setattr(common, "WRITE_LIMIT", 1)
+    r = client.post("/consent", data={**submitted(old), "assistant": "yes"})
+    assert r.status_code == 409 and web.CONSENT_STALE in r.text
+    r = client.post("/consent", data={**submitted(choices_form(r.text)), "assistant": "yes"})
+    assert r.status_code == 429 and "Too many changes" in r.text and given(user.id)["assistant"] is None
 
 
 def test_no_op_posts_are_never_counted(client, monkeypatch):
@@ -911,3 +1065,62 @@ def test_the_exchange_sends_the_verifier_to_the_library(web_client, monkeypatch)
     asyncio.run(web_auth._authenticate("c1", "v1"))
     asyncio.run(web_auth._authenticate("c2"))
     assert seen == [{"code": "c1", "code_verifier": "v1"}, {"code": "c2"}]
+
+
+def _library_class(client_class) -> type:
+    """The class the installed library's client gives as user_management, read from its own annotation: no client is
+    made and nothing is sent."""
+    import inspect
+    import typing
+
+    built = inspect.getattr_static(client_class, "user_management")
+    return typing.get_type_hints(built.func)["return"]
+
+
+def test_the_installed_library_takes_the_pkce_parameters_web_auth_sends(web_client, monkeypatch):
+    """D26, a guard: every keyword web_auth sends to the library's authenticate_with_code and get_authorization_url is
+    a parameter of the installed library's own methods, read with inspect.signature on its classes, code_verifier,
+    code_challenge and code_challenge_method among them. The other PKCE tests replace the library's client, so a
+    library that renamed a parameter would pass them."""
+    import inspect
+
+    sent: dict[str, list] = {"authenticate_with_code": [], "get_authorization_url": []}
+
+    class Client:
+        def __init__(self, **kwargs):
+            self.user_management = self
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        def get_authorization_url(self, **kwargs):
+            sent["get_authorization_url"].append(kwargs)
+            return PROVIDER
+
+        async def authenticate_with_code(self, **kwargs):
+            sent["authenticate_with_code"].append(kwargs)
+            user = SimpleNamespace(id="user_01X", email="x@example.com", name="X", first_name=None, last_name=None)
+            return SimpleNamespace(user=user, access_token="not-a-jwt")
+
+    web_client()
+    library = {"authenticate_with_code": _library_class(web_auth.AsyncWorkOSClient),
+               "get_authorization_url": _library_class(web_auth.WorkOSClient)}
+    monkeypatch.setattr(web_auth, "AsyncWorkOSClient", Client)  # no outside call: the library's clients are replaced
+    monkeypatch.setattr(web_auth, "WorkOSClient", Client)
+    asyncio.run(web_auth._authenticate("c1", "v1"))
+    web_auth.challenged_sign_in_url("st", "ch")
+    assert "code_verifier" in sent["authenticate_with_code"][0]
+    assert {"code_challenge", "code_challenge_method"} <= set(sent["get_authorization_url"][0])
+    for method, calls in sent.items():
+        taken = inspect.signature(getattr(library[method], method)).parameters
+        for kwargs in calls:
+            assert set(kwargs) <= set(taken), (method, set(kwargs) - set(taken))

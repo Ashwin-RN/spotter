@@ -1771,6 +1771,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         return await wrapper.call("get_data", GetDataResult, lambda account: services.get_data(account, data))
 
     exercises: list[str] = []  # the exercise list's JSON, once read (D13)
+    building = anyio.Lock()  # D13: one first load per server; a read landing during it waits and reads what it built
 
     def counted() -> None:
         """D13: each resource read counts under the token's subject, the read limit's numbers; past it, refused with
@@ -1805,7 +1806,10 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     async def exercise_list() -> str:
         counted()
         if not exercises:  # built on the first read that works (a failed one is not kept); the list changes at deploy
-            exercises.append(await _resource(lambda: json.dumps(services.all_exercises(), separators=(",", ":"))))
+            async with building:
+                if not exercises:  # looked at again under the lock: the read before this one may have built it
+                    exercises.append(await _resource(
+                        lambda: json.dumps(services.all_exercises(), separators=(",", ":"))))
         return exercises[0]
 
     registered = {tool.name for tool in server._tool_manager.list_tools()}

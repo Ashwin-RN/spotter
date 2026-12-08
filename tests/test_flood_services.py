@@ -144,6 +144,27 @@ def test_a_carried_time_leaves_once_older_than_the_window():
     assert admission.carried("feedback", 7, now) == [] and admission._carried == {}
 
 
+def test_carrying_drops_the_times_already_older_than_their_window():
+    """D5: carry() drops the carried times older than the window too, so erases that are never followed by a read of
+    the caps do not grow the list."""
+    admission = common.Admission(10, 1.0)
+    now = db.utcnow()
+    admission.carry("feedback", 7, [now - timedelta(hours=25)], since=now - timedelta(hours=48))
+    admission.carry("feedback", 7, [now - timedelta(hours=1)], since=now - timedelta(hours=24))
+    assert admission._carried == {("feedback", 7): [now - timedelta(hours=1)]}
+
+
+def test_an_erase_drops_the_carried_times_its_window_has_left(make_user, admitted):
+    """D5: an erase carries its times with each cap's window, so a carried time older than the window goes then."""
+    user = make_user(time_zone="UTC")
+    old = db.utcnow() - timedelta(hours=30)
+    admitted.carry("feedback", user.id, [old])
+    a_note(user.id)
+    account_checks.purge(user.id)
+    kept = admitted._carried[("feedback", user.id)]
+    assert old not in kept and len(kept) == 1
+
+
 def test_with_no_admission_an_erase_carries_nothing(make_user, monkeypatch):
     """Guard: a direct service call has no Admission (D1), so the caps count only the rows there, as before."""
     user = make_user(time_zone="UTC")
@@ -374,6 +395,56 @@ def test_group_by_stops_at_its_first_repeat_with_its_refusal():
     assert not any("is not a group" in w for w in words)  # nothing read past the repeat
 
 
+def test_group_by_stops_at_the_first_repeat_of_a_name_it_does_not_take():
+    """D8: group_by stops at its first repeat of any kind, a repeated bad name included."""
+    area = area_with_groups()
+    taken = [*area.groups, *(f.name for f in area.fields if f.group)]
+    assert len(taken) > 3  # so the bound on bad names cannot be what stops it
+    errors = []
+    data._groups(area, {"group_by": ["nope1", "nope1", "nope2"]}, errors)
+    words = [e["message"] for e in errors]
+    assert any("'nope1' is not a group" in w for w in words)
+    assert not any("nope2" in w for w in words)  # nothing read past the repeat
+
+
+def test_a_total_s_list_with_an_item_of_the_wrong_type_gets_the_shape_refusal(make_user):
+    """D8: a list in totals holding an item that is not text is refused as the wrong shape, once for that field, with
+    the existing words; never one refusal an item."""
+    user = make_user(time_zone="UTC")
+    r = services.get_data(user.id, {"area": "food", "group_by": ["day"], "totals": {"kcal": ["sum", 5, 6, {"a": 1}]}})
+    words = [e["message"] for e in r.get("errors") or [r]]
+    assert words == ['totals.kcal takes a list of totals, not ["sum", 5, 6, {"a": 1}].'], r
+
+
+def test_a_filter_s_list_with_an_item_of_the_wrong_type_gets_the_shape_refusal(make_user):
+    """Guard: a name filter's list holding an item that is not text is refused as the wrong shape, as before."""
+    user = make_user(time_zone="UTC")
+    r = services.get_data(user.id, {"area": "food", "filters": {"meal": ["lunch", 5]}})
+    assert r["message"] == 'filters.meal takes a name or a list of names, not ["lunch", 5].', r
+
+
+class Counted(str):
+    """A name that counts how often it is hashed: a repeat check that builds the whole list first hashes every one."""
+    hashed: list = []
+
+    def __hash__(self):
+        Counted.hashed.append(1)
+        return str.__hash__(self)
+
+
+def test_a_filter_s_repeats_are_dropped_as_each_name_is_reached():
+    """D8: the repeat check reads a name only when the loop reaches it, so a check that stops at its bound has read
+    nothing past it."""
+    Counted.hashed = []
+    names = [Counted(f"nope{i}") for i in range(1000)]
+    def one(name):
+        return None, {"error": "invalid_field", "message": "a bad name.", "fix": "Send another."}
+
+    found, err = fields._each("filters.meal", one, 4)(names)
+    assert found is None and len(err["errors"]) == 4
+    assert len(Counted.hashed) < 20  # a look and a mark for each of the 4 reached, never the 1,000
+
+
 def test_group_by_stops_once_its_bad_names_reach_the_names_it_takes():
     area = area_with_groups()
     taken = [*area.groups, *(f.name for f in area.fields if f.group)]
@@ -474,13 +545,43 @@ def test_a_refusal_by_the_process_budget_spends_nothing_of_the_account_s(admitte
     assert len(admitted._times[("usda", 7)]) == 1  # the process's refusal spent nothing of the account's
 
 
-def test_a_refusal_by_the_account_s_budget_gives_the_process_s_count_back(admitted, monkeypatch):
+def test_a_refusal_by_the_account_s_budget_counts_nothing_of_the_process_s(admitted, monkeypatch):
     monkeypatch.setattr(usda, "ACCOUNT_BUDGET", 1)
     with as_call(7):
         assert usda._spent() is None
         for _ in range(5):
             assert usda._spent() == "account"
     assert len(admitted._times[("usda", "process")]) == 1  # only the request that was sent
+
+
+def test_a_request_is_never_refused_by_a_count_an_account_refusal_would_give_back(admitted, monkeypatch):
+    """D9: both budgets looked at and counted in one step, under the Admission's one lock: a refusal by an account's
+    budget never holds a place of the process's, even for a moment, so another account's request landing then is not
+    refused by the process's budget. Before, the process's count was taken, then the account's refused, then the first
+    given back, each under its own lock."""
+    monkeypatch.setattr(usda, "PROCESS_BUDGET", 1)
+    monkeypatch.setattr(usda, "ACCOUNT_BUDGET", 1)
+    assert admitted.count("usda", 7, usda.ACCOUNT_BUDGET, usda.BUDGET_SECONDS) is None  # account 7's budget spent
+    real, reads, other, seven = common.admission_clock, [], [], []
+
+    def clock():
+        if seven:
+            reads.append(1)
+        if len(reads) == 2 and not other:  # account 7's request is between two of its steps: another lands
+            with as_call(8):
+                other.append(usda._spent())
+        return real()
+
+    monkeypatch.setattr(common, "admission_clock", clock)
+    with as_call(7):
+        seven.append(1)  # the clock's readings are counted in account 7's request only
+        assert usda._spent() == "account"
+        seven.clear()
+    if not other:  # one step: nothing landed inside it, so the other request comes after
+        with as_call(8):
+            other.append(usda._spent())
+    assert other == [None]
+    assert len(admitted._times[("usda", "process")]) == 1 and len(admitted._times[("usda", 8)]) == 1
 
 
 def spend_the_process_budget(admitted, monkeypatch) -> None:

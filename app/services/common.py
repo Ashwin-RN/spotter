@@ -394,26 +394,53 @@ class Admission:
             if len(q) >= limit:
                 return len(q) + 1, max(1, math.ceil((q[0] + seconds - now) / 60))
             q.append(now)
-            if len(self._times) > WINDOWS_SWEEP_AT:  # the windows whose newest time has left them go
-                self._times = {k: v for k, v in self._times.items() if v and v[-1] > now - self._spans[k]}
-                self._spans = {k: self._spans[k] for k in self._times}
+            self._sweep(now)
             return None
 
-    def uncount(self, kind: str, key) -> None:
-        """Take back the newest time count() put in the (kind, key) window: a count for something that then did not
-        happen (D9: a USDA request the account's budget refused is not sent, so the process's count is given back)."""
-        with self._lock:
-            q = self._times.get((kind, key))
-            if q:
-                q.pop()
+    def _sweep(self, now: float) -> None:
+        """Under the lock: once more than WINDOWS_SWEEP_AT windows are held, the ones whose newest time has left them
+        go."""
+        if len(self._times) > WINDOWS_SWEEP_AT:
+            self._times = {k: v for k, v in self._times.items() if v and v[-1] > now - self._spans[k]}
+            self._spans = {k: self._spans[k] for k in self._times}
 
-    def carry(self, kind: str, key, times) -> None:
-        """D5: the times of rows an erase removes (kind "import" or "feedback", key the account), kept so the import
-        and feedback caps still count them. Called before the erase commits; uncarry() drops them if it fails."""
-        if not times:  # nothing to carry: no entry is made
-            return
+    def count_both(self, kind: str, first, first_limit: int, second, second_limit: int, seconds: float):
+        """D9: one more in both the (kind, first) and the (kind, second) windows of `seconds`, under the one lock: None
+        when both fit, and both are counted; else which is full, "first" (looked at first) or "second", and nothing is
+        counted in either. Nothing is counted and then given back, so no other caller ever meets a count that is about
+        to go."""
+        now = admission_clock()
         with self._lock:
-            self._carried.setdefault((kind, key), []).extend(times)
+            windows = []
+            for key in (first, second):
+                q = self._times.setdefault((kind, key), deque())
+                self._spans[(kind, key)] = seconds
+                while q and q[0] <= now - seconds:
+                    q.popleft()
+                windows.append(q)
+            if len(windows[0]) >= first_limit:
+                return "first"
+            if len(windows[1]) >= second_limit:
+                return "second"
+            for q in windows:
+                q.append(now)
+            self._sweep(now)
+            return None
+
+    def carry(self, kind: str, key, times, since=None) -> None:
+        """D5: the times of rows an erase removes (kind "import" or "feedback", key the account), kept so the import
+        and feedback caps still count them. Called before the erase commits; uncarry() drops them if it fails. since:
+        the start of the cap's window; the times carried before that are dropped now, so erases with no read of the
+        caps between them do not grow the list."""
+        with self._lock:
+            kept = self._carried.get((kind, key), [])
+            if since is not None:
+                kept = [t for t in kept if t >= since]
+            kept.extend(times)
+            if kept:
+                self._carried[(kind, key)] = kept
+            else:  # nothing to carry: no entry is kept
+                self._carried.pop((kind, key), None)
 
     def uncarry(self, kind: str, key, times) -> None:
         """D5: the times carry() took for an erase whose commit failed, dropped again (each once)."""

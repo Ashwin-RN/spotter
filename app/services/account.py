@@ -88,7 +88,10 @@ finish_deletes(user_id=None)
 
 deleting(user_id), deleting_now(user_id), finish_at_sign_in(user_id)
     The delete hold (D27): one claim per account in this process, test-and-set, so only the block that took it
-    releases it. A sign-in makes one claim (finish_at_sign_in) and reads the account again under it.
+    releases it. The hold says what holds it: a delete, or a sign-in's one claim (finish_at_sign_in), which reads the
+    account again under it and becomes a delete's hold only when the row shows the mark. A press or a sign-in that
+    meets a sign-in's claim waits for it, up to the pool's wait (db.POOL_TIMEOUT), then claims; one that meets a
+    delete's hold is told so at once.
 
 purge(user_id)
     Erases the person's health log and keeps the account (contract consent-and-policy.md): every row of the
@@ -107,6 +110,7 @@ import asyncio
 import logging
 import re
 import threading
+import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import timedelta
@@ -483,44 +487,70 @@ def finish_one(user_id: int, subject: str) -> dict:
 
 # The accounts whose delete runs now in this process, or that a sign-in has claimed for a moment: the page's own
 # steps, from before the mark to its answer, each account the retry finishes, and a sign-in's one claim (D27). Each
-# other block leaves the account to the one holding it, so one delete never runs under another.
+# other block leaves the account to the one holding it, so one delete never runs under another. Every claim is in
+# _running; a sign-in's claim is in _signing_in as well until the row it reads shows the mark (D27: the hold says what
+# holds it, so "Being deleted" is said only while a delete runs).
 _running: set[int] = set()
+_signing_in: set[int] = set()
 _running_lock = threading.Lock()
 
 
-@contextmanager
-def deleting(user_id: int) -> Iterator[bool]:
-    """Hold this account as being deleted here for the block: yields True when this block took the hold, False when
-    another block holds it already. That block keeps it, and this one must run no step of a delete (D27). Only the
-    block that took the hold releases it, however the block ends."""
+def take_hold(user_id: int, sign_in: bool = False) -> bool | None:
+    """One try at the account's hold, test-and-set: True when taken (as a sign-in's claim with sign_in), False when a
+    delete holds it, None when a sign-in's claim holds it. Only the taker lets it go (let_go)."""
     with _running_lock:
-        first = user_id not in _running
-        if first:
-            _running.add(user_id)
+        if user_id in _running:
+            return None if user_id in _signing_in else False
+        _running.add(user_id)
+        if sign_in:
+            _signing_in.add(user_id)
+        return True
+
+
+def let_go(user_id: int) -> None:
+    """The hold take_hold gave, let go, whatever holds it."""
+    with _running_lock:
+        _running.discard(user_id)
+        _signing_in.discard(user_id)
+
+
+@contextmanager
+def deleting(user_id: int, wait: float = 0.0, sign_in: bool = False) -> Iterator[bool | None]:
+    """Hold this account for the block, as a delete (as a sign-in's claim with sign_in): yields True when this block
+    took the hold; False when a delete holds it, and this block must run no step of a delete (D27); None when a
+    sign-in's claim held it through `wait` seconds, looked at again every common.SLOT_POLL. Only the block that took the
+    hold releases it, however the block ends."""
+    until = time.monotonic() + wait
+    while (first := take_hold(user_id, sign_in)) is None and time.monotonic() < until:
+        time.sleep(common.SLOT_POLL)
     try:
         yield first
     finally:
         if first:
-            with _running_lock:
-                _running.discard(user_id)
+            let_go(user_id)
 
 
 def deleting_now(user_id: int) -> bool:
-    """True while a block in this process holds this account's delete (deleting)."""
+    """True while a delete holds this account in this process (deleting): never for a sign-in's claim alone."""
     with _running_lock:
-        return user_id in _running
+        return user_id in _running and user_id not in _signing_in
 
 
-# finish_at_sign_in's own answers, beside finish_one's: another block holds the account's delete; the account was not
-# marked when read under the claim (the claim is let go: the sign-in goes on); the row is gone.
-HELD, NOT_MARKED, GONE = {"held": True}, {"marked": False}, {"gone": True}
+# finish_at_sign_in's own answers, beside finish_one's: a delete holds the account; another sign-in's claim held it
+# through the pool's wait; the account was not marked when read under the claim (the claim is let go: the sign-in goes
+# on); the row is gone.
+HELD, BUSY, NOT_MARKED, GONE = {"held": True}, {"busy": True}, {"marked": False}, {"gone": True}
 
 
 def finish_at_sign_in(user_id: int) -> dict:
-    """D27: a sign-in's one claim on the account's delete, never a look and then a claim. Held by another block (a
-    press, the retry): HELD. Claimed here, the row is read again under the claim: gone, GONE; not marked, NOT_MARKED,
-    with the claim let go before the sign-in goes on; marked, finish_one under this claim, and its answer."""
-    with deleting(user_id) as first:
+    """D27: a sign-in's one claim on the account's delete, never a look and then a claim. Held by a delete (a press,
+    the retry, a sign-in finishing one): HELD. Held by another sign-in's claim: waited for, up to the pool's wait
+    (db.POOL_TIMEOUT), then BUSY. Claimed here, the row is read again under the claim: gone, GONE; not marked,
+    NOT_MARKED, with the claim let go before the sign-in goes on; marked, the claim becomes a delete's hold and
+    finish_one runs under it, and its answer."""
+    with deleting(user_id, wait=db.POOL_TIMEOUT, sign_in=True) as first:
+        if first is None:
+            return BUSY
         if not first:
             return HELD
         with db.new_session() as s:
@@ -529,6 +559,8 @@ def finish_at_sign_in(user_id: int) -> dict:
             return GONE
         if row.delete_started_at is None:
             return NOT_MARKED
+        with _running_lock:  # marked: a delete runs from here, and the hold says so
+            _signing_in.discard(user_id)
         return finish_one(user_id, row.subject)
 
 
@@ -619,21 +651,22 @@ def _purge(s, user_id: int, admission, carried: list) -> dict:
         setattr(user, field, None)
     if cleared:
         user.updated_at = db.utcnow()
-    for kind, times in erased.items():  # D5: before the commit, what the erase removes still counts
-        admission.carry(kind, user.id, times)
+    for kind, (since, times) in erased.items():  # D5: before the commit, what the erase removes still counts
+        admission.carry(kind, user.id, times, since)
         carried.append((kind, times))
     return {"purged": True, "rows": rows, "cleared": cleared}
 
 
 def _counted_times(s, user_id: int) -> dict:
     """D5: the times of the rows this erase removes that the import cap and the feedback cap count, inside their
-    windows: {"import": [created_at], "feedback": [created_at]}."""
+    windows, each with the start of its window: {"import": (since, [created_at]), "feedback": (since, [created_at])}."""
     from app.services import feedback, imports  # here: both import this module's neighbours
 
     now = db.utcnow()
-    return {"import": imports._imported_since(s, user_id, now - timedelta(hours=imports.IMPORT_HOURS)),
-            "feedback": list(s.scalars(select(Feedback.created_at).where(
-                Feedback.user_id == user_id, Feedback.created_at >= now - timedelta(hours=feedback.WINDOW_HOURS))))}
+    imported, noted = now - timedelta(hours=imports.IMPORT_HOURS), now - timedelta(hours=feedback.WINDOW_HOURS)
+    return {"import": (imported, imports._imported_since(s, user_id, imported)),
+            "feedback": (noted, list(s.scalars(select(Feedback.created_at).where(
+                Feedback.user_id == user_id, Feedback.created_at >= noted))))}
 
 
 # ---------------------------------------------------------------- exercises

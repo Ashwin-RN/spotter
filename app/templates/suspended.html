@@ -6,12 +6,12 @@
    on a laptop (main.notice-page). What the person can still do: Export my data (the Settings form, unchanged), the two
    take-backs (security part 2, D28: Stop sending to my assistant while box 3 is given, the link to Stop keeping my
    health data while box 2 is given or anything it erases is there), Delete my account (its own page) and Sign out.
-   A take-back's saved line (saved_words) or the erase's failure (choices_error) above them. The owner's reason is
-   never shown. #}
+   A take-back's saved line (saved_words) or the erase's failure (choices_error) above them. The sentence above the
+   forms names the take-backs only while one is shown (D28). The owner's reason is never shown. #}
 <div class="card">
   <h1 class="title">Account suspended</h1>
   <p>This account is suspended, so its pages and your assistant cannot use it.</p>
-  <p class="muted">You can still export your data and delete your account.</p>
+  <p class="muted">{% if stop_assistant or health_held %}You can still export your data, take back your choices and delete your account.{% else %}You can still export your data and delete your account.{% endif %}</p>
   <form method="post" action="/settings/export">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button class="secondary">Export my data</button>

@@ -11,7 +11,9 @@ here. A test that holds on the base of this item says so in its docstring ("Guar
 """
 
 import re
+import threading
 import time
+from contextlib import contextmanager
 from datetime import timedelta
 
 import pytest
@@ -209,6 +211,146 @@ def test_finish_deletes_claims_the_hold_around_each_account(make_user, monkeypat
     monkeypatch.setattr(account, "finish_one", held)
     assert account.finish_deletes() == {"finished": [user.id], "left": []}
     assert seen == [True] and not account.deleting_now(user.id)
+
+
+@pytest.mark.parametrize("marked", [True, False], ids=["marked", "not marked"])
+def test_the_sign_in_reads_the_row_under_its_own_claim(client, monkeypatch, marked):
+    """D27: a sign-in claims, then reads the row: at that read its claim is held, so a clean-up's claim landing then is
+    refused and leaves the account to the sign-in. A sign-in that read the row and then claimed would hold nothing at
+    its read, and the clean-up's claim would land."""
+    sign_in(client)
+    uid = only_user().id
+    if marked:
+        mark(uid)
+    client.cookies.clear()
+    inside, seen, clean_up = threading.local(), [], []
+    real_finish, real_session = account.finish_at_sign_in, db.new_session
+
+    def finish(user_id):
+        inside.on = True
+        try:
+            return real_finish(user_id)
+        finally:
+            inside.on = False
+
+    def session(*args, **kwargs):
+        if getattr(inside, "on", False) and not seen:  # the sign-in's first read of the row
+            seen.append(uid in account._running)
+            with account.deleting(uid) as first:  # the clean-up's claim lands now
+                clean_up.append(first)
+        return real_session(*args, **kwargs)
+
+    monkeypatch.setattr(account, "finish_at_sign_in", finish)
+    monkeypatch.setattr(db, "new_session", session)
+    r = sign_in(client)
+    assert seen == [True] and len(clean_up) == 1 and not clean_up[0]
+    if marked:
+        assert r.status_code == 200 and "Your account is deleted" in r.text and user_count() == 0
+    else:
+        assert r.status_code == 303 and session_of(client)[web.USER] == uid and not account.deleting_now(uid)
+
+
+@contextmanager
+def a_sign_in_claim_held(uid: int):
+    """A sign-in's own claim (finish_at_sign_in, in a thread of its own), held at its read of the row until go_on is
+    set or the block ends. Yields (go_on, the sign-in's answers)."""
+    inside, go_on, answers = threading.Event(), threading.Event(), []
+    signing = threading.Thread(target=lambda: answers.append(account.finish_at_sign_in(uid)))
+
+    def at_read(conn, cursor, statement, *args):
+        if threading.current_thread() is signing and not inside.is_set():
+            inside.set()
+            go_on.wait(10)
+
+    engine = db.get_engine()
+    event.listen(engine, "before_cursor_execute", at_read)
+    signing.start()
+    try:
+        assert inside.wait(5)
+        yield go_on, answers
+    finally:
+        go_on.set()
+        signing.join(10)
+        event.remove(engine, "before_cursor_execute", at_read)
+
+
+def test_a_press_meeting_a_sign_in_s_claim_deletes_once_the_claim_goes(client):
+    """D27: a sign-in's claim on an account that is not marked says nothing is being deleted: a Delete press meeting it
+    waits for it, then claims and deletes. Before, it was told Being deleted with nothing being deleted."""
+    sign_in(client)
+    uid = only_user().id
+    with a_sign_in_claim_held(uid) as (go_on, answers):
+        threading.Timer(0.3, go_on.set).start()
+        r = post(client, "/settings/delete", key="d" * 32)
+    assert answers == [account.NOT_MARKED]
+    assert r.status_code == 200 and "Your account is deleted" in r.text and user_count() == 0
+
+
+def test_a_press_meeting_a_sign_in_s_claim_past_the_pool_s_wait_gets_busy(client, monkeypatch):
+    """D27 with D2: past the pool's wait the press gets the Busy page (503), never Being deleted, and nothing ran."""
+    monkeypatch.setattr(db, "POOL_TIMEOUT", 0.2)
+    sign_in(client)
+    uid = only_user().id
+    with a_sign_in_claim_held(uid):
+        r = post(client, "/settings/delete", key="d" * 32)
+    assert r.status_code == 503 and "Busy" in r.text and "Being deleted" not in r.text
+    assert only_user().delete_started_at is None
+
+
+def test_a_sign_in_meeting_another_sign_in_s_claim_waits_for_it(make_user):
+    user = make_user()
+    with a_sign_in_claim_held(user.id) as (go_on, answers):
+        threading.Timer(0.3, go_on.set).start()
+        assert account.finish_at_sign_in(user.id) is account.NOT_MARKED
+    assert answers == [account.NOT_MARKED] and not account.deleting_now(user.id)
+
+
+def test_a_sign_in_meeting_another_sign_in_s_claim_past_the_wait_gets_busy(client, monkeypatch):
+    sign_in(client)
+    uid = only_user().id
+    client.cookies.clear()
+    monkeypatch.setattr(db, "POOL_TIMEOUT", 0.2)
+    with a_sign_in_claim_held(uid):
+        r = sign_in(client)
+    assert r.status_code == 503 and "Busy" in r.text and "Being deleted" not in r.text
+    assert session_of(client) == {}
+
+
+def test_a_page_meeting_a_sign_in_s_claim_on_a_marked_account_is_not_told_being_deleted(client):
+    """D27: Being deleted only while a delete runs. A sign-in's claim held before its read of the row is not a delete
+    yet, so a marked account's page then gets the fixed words of a delete not finished (403), as with no claim."""
+    sign_in(client)
+    uid = only_user().id
+    mark(uid)
+    with a_sign_in_claim_held(uid):
+        assert not account.deleting_now(uid)
+        r = client.get("/today")
+    assert r.status_code == 403 and "Being deleted" not in r.text and web.NOT_FINISHED_TITLE in r.text
+
+def test_a_press_meeting_a_sign_in_that_is_finishing_a_delete_is_told_being_deleted(client, monkeypatch):
+    """Guard: a sign-in that found the account marked holds a delete's hold while it finishes it: a press then is
+    told Being deleted, as one meeting any delete is."""
+    sign_in(client)
+    uid = only_user().id
+    mark(uid)
+    inside, go_on = threading.Event(), threading.Event()
+    real = account.finish_one
+
+    def finishing(user_id, subject):
+        inside.set()
+        go_on.wait(10)
+        return real(user_id, subject)
+
+    monkeypatch.setattr(account, "finish_one", finishing)
+    signing = threading.Thread(target=account.finish_at_sign_in, args=(uid,))
+    signing.start()
+    try:
+        assert inside.wait(5)
+        r = post(client, "/settings/delete", key="d" * 32)
+    finally:
+        go_on.set()
+        signing.join(10)
+    assert r.status_code == 409 and "Being deleted" in r.text
 
 
 # ---------------------------------------------------------------- D16: a delete remembered
@@ -542,6 +684,29 @@ def test_the_suspended_page_offers_only_the_take_backs_the_person_has(web_client
     assert 'action="/settings/stop-assistant' not in page.text and 'href="/settings/stop-health"' not in page.text
 
 
+def test_the_suspended_page_names_the_take_backs_when_it_shows_one(suspended_web):
+    """D28: with a take-back shown, the sentence names what the page now offers."""
+    client, user, _, _ = suspended_web
+    page = client.get("/today")
+    assert is_suspended_page(page) and 'action="/settings/stop-assistant#"' in page.text
+    assert "You can still export your data, take back your choices and delete your account." in page.text
+    assert "You can still export your data and delete your account." not in page.text
+
+
+def test_with_no_take_back_shown_the_suspended_page_s_sentence_stays(web_client, make_user):
+    """Guard: with neither take-back shown, the sentence is as it was."""
+    client = web_client(owner_user_id=OWNER)
+    owner_row = make_user(subject=OWNER)
+    sign_in(client)
+    user = only_user_by("user_01WEB")
+    consent.take_back(user.id, "assistant")
+    consent.take_back(user.id, "health")
+    suspend(owner_row, user.id)
+    page = client.get("/today")
+    assert is_suspended_page(page) and "You can still export your data and delete your account." in page.text
+    assert "take back your choices" not in page.text
+
+
 def only_user_by(subject: str) -> User | None:
     with db.session_scope() as s:
         found = s.scalar(select(User).where(User.subject == subject))
@@ -609,6 +774,33 @@ def test_a_suspend_form_with_no_drawn_field_is_taken_as_before(owner_and_bea):
     assert services.set_account_status(me, {"account_id": bea.id, "action": "lift"})["changed"] is True
     r = post(client, "/owner/accounts/status", account_id=str(bea.id), action="suspend", reason=REASON)
     assert r.headers["location"].endswith("?saved=suspended")
+
+
+def form_fields(page: str, account_id: int) -> dict:
+    """The hidden fields of the one account's form on the page, but the forgery token (post adds it)."""
+    start = page.index('name="account_id" value="%d"' % account_id)
+    form = page[page.rindex("<form", 0, start):page.index("</form>", start)]
+    return {name: value for name, value in re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)">', form)
+            if name != "csrf_token"}
+
+
+def test_a_status_form_posted_from_one_account_s_view_goes_back_to_it(owner_and_bea):
+    """D30: a suspend or lift posted from /owner/accounts?account=N comes back to ?account=N with its saved line."""
+    client, me, bea = owner_and_bea
+    fields_ = form_fields(client.get(f"/owner/accounts?account={bea.id}").text, bea.id)
+    r = post(client, "/owner/accounts/status", **fields_, reason=REASON)
+    assert r.status_code == 303 and r.headers["location"].endswith(f"/owner/accounts?account={bea.id}&saved=suspended")
+    shown = client.get(r.headers["location"]).text
+    assert "Account suspended." in shown and f"Account {bea.id} alone is below." in shown
+    assert status_of(bea.id)[0] == "suspended"
+
+
+def test_a_status_form_posted_from_the_list_goes_back_to_the_list(owner_and_bea):
+    """Guard: from the page with no account number, back to that page, as before."""
+    client, me, bea = owner_and_bea
+    fields_ = form_fields(client.get("/owner/accounts").text, bea.id)
+    r = post(client, "/owner/accounts/status", **fields_, reason=REASON)
+    assert r.headers["location"].endswith("/owner/accounts?saved=suspended")
 
 
 @pytest.mark.parametrize("sent", ["abc", "", "-1", "1.5"])

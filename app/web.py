@@ -142,6 +142,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote as url_quote, urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
+import anyio
 from itsdangerous import BadSignature
 from jinja2 import Environment, FileSystemLoader, pass_context
 from sqlalchemy.exc import IntegrityError, InterfaceError, InternalError, OperationalError
@@ -1340,15 +1341,30 @@ def gate_clock() -> float:
 
 
 def client_address(request: Request) -> str:
-    """D19: the client's address as the platform's edge reports it, in X-Real-IP; else the socket's. An IPv6 address
-    counts by its /64: one client can rotate the low bits for free. Which header the edge sets is held to the live
-    check (security-part-2.md, "Exit check", point 6). Never logged or stored."""
-    sent = request.headers.get("x-real-ip", "").strip()
+    """D19: the client's address as the platform's edge reports it, in X-Real-IP; else the socket's, counted by the
+    same rule (counted_address). Which header the edge sets is held to the live check (security-part-2.md, "Exit
+    check", point 6). Never logged or stored."""
+    sent = counted_address(request.headers.get("x-real-ip", "").strip())
+    if sent is not None:
+        return sent
+    if request.client is None:
+        return "unknown"
+    return counted_address(request.client.host) or request.client.host
+
+
+def counted_address(value: str) -> str | None:
+    """D19: an address as it is counted, or None when the value is not an address. An IPv4-mapped IPv6 address
+    (::ffff:a.b.c.d) is its IPv4 address; any other IPv6 address counts by its /64, as one client can rotate the low
+    bits for free."""
     try:
-        address = ipaddress.ip_address(sent)
+        address = ipaddress.ip_address(value)
     except ValueError:
-        return request.client.host if request.client is not None else "unknown"
-    return str(ipaddress.ip_network(f"{address}/64", strict=False)) if address.version == 6 else str(address)
+        return None
+    if address.version == 4:
+        return str(address)
+    if address.ipv4_mapped is not None:
+        return str(address.ipv4_mapped)
+    return str(ipaddress.IPv6Network((int(address) >> 64 << 64, 64)))
 
 
 class Exchanges:
@@ -1381,27 +1397,35 @@ class Addresses:
     """D19: counted sign-in requests by client address in the last ADDRESS_WINDOW, in this process's memory."""
 
     def __init__(self) -> None:
-        self._seen: dict[str, deque[float]] = {}
+        self._seen: dict[str, deque[float]] = {}  # in the order of last use, the least recently used first
+        self._swept_at: float | None = None
+        self._warned_at: float | None = None
         self._lock = threading.Lock()
 
     def take(self, address: str) -> int | None:
         """None and counted; or, with ADDRESS_LIMIT in the window already, the minutes until the oldest leaves it
-        (at least 1), with nothing counted. When more than ADDRESSES_TRACKED are held, the oldest are forgotten and
-        one warning line says so, naming none."""
+        (at least 1), with nothing counted. Either way the address is used, and moves to the end of the order. Past
+        PAGE_SWEEP_AT addresses, the ones with nothing left in the window go, at most once a window. When more than
+        ADDRESSES_TRACKED are held, the least recently used are forgotten, and one warning line a minute at most says
+        so, naming none."""
         now = gate_clock()
+        warn = False
         with self._lock:
-            seen = self._seen.setdefault(address, deque())
+            seen = self._seen.pop(address, None) or deque()
+            self._seen[address] = seen
             while seen and seen[0] <= now - ADDRESS_WINDOW:
                 seen.popleft()
             if len(seen) >= ADDRESS_LIMIT:
                 return max(1, math.ceil((seen[0] + ADDRESS_WINDOW - now) / 60))
             seen.append(now)
-            if len(self._seen) > PAGE_SWEEP_AT:  # the addresses with nothing left in the window go first
+            if len(self._seen) > PAGE_SWEEP_AT and (self._swept_at is None or now - self._swept_at >= ADDRESS_WINDOW):
+                self._swept_at = now
                 self._seen = {k: v for k, v in self._seen.items() if v and v[-1] > now - ADDRESS_WINDOW}
-            forgot = len(self._seen) > ADDRESSES_TRACKED
-            if forgot:  # the newest kept: a dict keeps the order addresses were first seen in
+            if len(self._seen) > ADDRESSES_TRACKED:  # the most recently used kept
                 self._seen = dict(list(self._seen.items())[-ADDRESSES_TRACKED:])
-        if forgot:
+                if self._warned_at is None or now - self._warned_at >= REFUSAL_LOG_SECONDS:
+                    self._warned_at, warn = now, True
+        if warn:
             log.warning("Web sign-in address count forgot its oldest addresses (more than %s)", ADDRESSES_TRACKED)
         return None
 
@@ -2030,6 +2054,8 @@ async def callback(request: Request) -> Response:
             request.session.clear()
             if claim is account_checks.HELD:
                 return being_deleted_page(request, sign_out=False)  # the session is ended already
+            if claim is account_checks.BUSY:  # another sign-in's claim held it through the pool's wait: nothing ran
+                return busy_page(request)
             if claim is account_checks.GONE or claim.get("error") != "not_finished":
                 return message(request, "Your account is deleted",
                                "Everything you logged here is deleted, and so is your sign-in.",
@@ -2506,10 +2532,11 @@ async def consent_page(request: Request) -> Response:
         refused = gates_of(request).address(request)
         if refused is not None:
             return refused
+        held_at = request.session.get(SIGNED_IN_AT)
+        if isinstance(held_at, int) and not isinstance(held_at, bool):  # D25: before the age check, so the line sees
+            log.info("Web held sign-in age at box 1: %s seconds", int(time.time()) - held_at)  # the ones past it too
         if held_too_old(request):
             return redirect(links.page("sign_in"))
-        log.info("Web held sign-in age at box 1: %s seconds",
-                 int(time.time()) - request.session[SIGNED_IN_AT])  # D25
     form = await request.form()
     ticked = [box for box in consent.BOXES if form.get(box) == "yes"]
     keep = keep and form.get("keep") == "1"  # D16: the form can drop the tick, never add it
@@ -4525,16 +4552,21 @@ async def delete_account_page(request: Request) -> Response:
     (account.finish_deletes). A marked account never reaches this page: delete_gated answers first.
 
     D27: the delete hold is test-and-set. A second press while the first runs, before its mark, gets Being deleted
-    (409) and leaves the first press's hold alone; after the mark, delete_gated answers it the same way."""
+    (409) and leaves the first press's hold alone; after the mark, delete_gated answers it the same way. A press that
+    meets a sign-in's claim waits for it (press_hold), then deletes; past the pool's wait it gets the Busy page (503)
+    and nothing ran."""
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
     if request.method != "POST":  # HEAD too: only a POST deletes
         return page(request, "delete_account.html", counts=await _db(_delete_counts, user.id),
                     settings_href=page_path("settings"))
-    with account_checks.deleting(user.id) as first:  # no retry runs this delete under the page's own steps
-        if not first:  # D27: another press, the retry or a sign-in holds it now: that block keeps the hold
-            return being_deleted_page(request)
+    first = await press_hold(user.id)  # no retry runs this delete under the page's own steps
+    if first is None:  # D27: a sign-in's claim held it through the pool's wait: nothing ran
+        return busy_page(request)
+    if not first:  # D27: another press, the retry or a sign-in finishing a delete holds it now: that block keeps it
+        return being_deleted_page(request)
+    try:
         if failed(await _db(account_checks.mark_delete, user.id)):  # the row went between the read and the mark
             return redirect(links.page("sign_in"))
         try:
@@ -4546,12 +4578,24 @@ async def delete_account_page(request: Request) -> Response:
         except Exception as exc:  # the database or a bug: the sign-in is gone, the rows are not
             log.warning("Web delete_account failed after the sign-in was deleted: %s", type(exc).__name__)
             result = None
+    finally:
+        account_checks.let_go(user.id)  # only this press took it
     if result is None or failed(result):
         return not_finished_page(request, 500)
     request.session.clear()  # as sign-out does; there is no provider sign-out: the provider user is gone
     request.state.user = None
     return message(request, "Your account is deleted", "Everything you logged here is deleted, and so is your sign-in.",
                    "Signing in again starts a new, empty account.")
+
+
+async def press_hold(user_id: int) -> bool | None:
+    """D27: a Delete press's try at the account's hold, as account.take_hold answers: True taken (the caller lets it go
+    with account.let_go), False a delete holds it. A sign-in's claim is waited for on the event loop, looked at again
+    every common.SLOT_POLL up to the pool's wait (db.POOL_TIMEOUT); None when it still held it then."""
+    until = time.monotonic() + db.POOL_TIMEOUT
+    while (first := account_checks.take_hold(user_id)) is None and time.monotonic() < until:
+        await anyio.sleep(common.SLOT_POLL)
+    return first
 
 
 # D6: Delete my account's own post sets the mark, so its gate's "no delete started" is not checked again for its writes.
@@ -4632,13 +4676,16 @@ def owner_outcome(result: dict) -> str:
 async def owner_status_page(request: Request) -> Response:
     """POST: the owner's suspend or lift of one account (decisions 2, 9 to 12 and 22), then back to the page with a
     one-line outcome. CSRF-checked as every form is, and owner only by decision 3: anyone else gets the 404 and
-    nothing changes. It does not go through write(): its one trace is the owner_action row."""
+    nothing changes. It does not go through write(): its one trace is the owner_action row. D30: a form drawn on
+    ?account=N carries one=N and comes back to ?account=N; anything else comes back to the page with no number."""
     user = await current_user(request)
     if not owner_signed_in(user):
         return not_found_page(request)
     form = await request.form()
     result = await _db(services.set_account_status, user, {name: form.get(name) for name in OWNER_FORM_FIELDS})
-    return redirect(marked(OWNER_PAGES[0][0], "saved", owner_outcome(result)))
+    one = common.entry_id(form.get("one"))
+    back = OWNER_PAGES[0][0] if one is None else marked(OWNER_PAGES[0][0], "account", str(one))
+    return redirect(marked(back, "saved", owner_outcome(result)))
 
 
 # ---------------------------------------------------------------- the owner's calls and feedback (owner-pages.md)

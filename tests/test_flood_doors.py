@@ -695,6 +695,30 @@ def test_a_refused_re_check_leaves_no_key_row_and_a_repeat_keeps_its_answer(clie
     assert again.headers["location"] == first.headers["location"] and weigh_ins() == before
 
 
+def test_a_repeat_that_reaches_the_lock_keeps_its_answer_over_a_change_since_its_gates(client, monkeypatch):
+    """D6: under the lock the key is looked up before the re-check. A repeat whose first look, with no lock, misses its
+    row (the first send commits just after it) reaches lock_user with the account suspended since its gates: it gets
+    its kept answer, not the re-check's refusal. With the re-check ahead of the look-up it would go to Today."""
+    sign_in(client)
+    user = only_user()
+    day = today_of(user).isoformat()
+    first = post(client, f"/day/{day}/weigh-in", kg="80", key="f" * 32)
+    assert first.status_code == 303
+    before, real, missed = weigh_ins(), common._kept, []
+
+    def kept(user_id, key):
+        if not missed:  # the look with no lock, before the work: the row is not seen yet
+            missed.append(key)
+            return None
+        return real(user_id, key)
+
+    monkeypatch.setattr(common, "_kept", kept)
+    at_row_start(monkeypatch, user.id, suspend)
+    again = post(client, f"/day/{day}/weigh-in", kg="80", key="f" * 32)
+    assert missed and again.status_code == 303 and again.headers["location"] == first.headers["location"]
+    assert weigh_ins() == before
+
+
 def test_an_mcp_delete_meets_the_switch_turned_down_after_its_door_and_deletes_nothing(http, monkeypatch):
     """Guard: the switch is not in the re-check: delete_entry, the only write the switch can refuse,
     checks it on the row lock_user returned, in its own transaction."""
@@ -835,6 +859,38 @@ def test_the_exercise_list_is_built_once_per_server(http, monkeypatch):
     monkeypatch.setattr(services, "all_exercises", lambda: built.append(1) or real())
     answers = [rpc(http, "resources/read", {"uri": "spotter://exercises"}, token=token).json() for _ in range(3)]
     assert built == [1] and answers[0]["result"] == answers[2]["result"]
+
+
+def test_two_first_reads_at_once_build_the_exercise_list_once(http, monkeypatch):
+    """D13: the first load is under one lock per server, so a second read landing while the first builds waits for it
+    and reads the list it built. Without the lock both build (each meets the other inside the build)."""
+    token = sign()
+    built, real = [], services.all_exercises
+    meet = threading.Barrier(2, timeout=1)
+
+    def build():
+        built.append(1)
+        try:
+            meet.wait()  # a second build, if there is one, meets this one here
+        except threading.BrokenBarrierError:
+            pass
+        return real()
+
+    monkeypatch.setattr(services, "all_exercises", build)
+    go, answers = threading.Barrier(2), []
+
+    def read():
+        go.wait()
+        answers.append(rpc(http, "resources/read", {"uri": "spotter://exercises"}, token=token).json())
+
+    threads = [threading.Thread(target=read) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert built == [1] and answers[0]["result"] == answers[1]["result"]
+    again = rpc(http, "resources/read", {"uri": "spotter://exercises"}, token=token).json()
+    assert built == [1] and again["result"] == answers[0]["result"]
 
 
 # ---------------------------------------------------------------- D14: no crash text

@@ -278,13 +278,17 @@ def _once(items):
     other item is turned to text (as_sent) only when it is reached."""
     seen = set()
     for item in items:
-        if item is None or isinstance(item, (str, int, float, bool)):
-            mark = (type(item).__name__, item)
-        else:
-            mark = ("text", as_sent(item))
+        mark = _mark(item)
         if mark not in seen:
             seen.add(mark)
             yield item
+
+
+def _mark(item):
+    """D8: an item of a sent list as its repeat check keys it (_once)."""
+    if item is None or isinstance(item, (str, int, float, bool)):
+        return (type(item).__name__, item)
+    return ("text", as_sent(item))
 
 
 def _cursor_of(raw) -> dict | None:
@@ -397,8 +401,12 @@ def _groups(area: Area, data: dict, errors: list) -> list[str]:
     if len(sent) > hi:
         errors.append(rules.error("invalid_field", f"group_by holds {len(sent)} items: it takes {lo} to {hi}.",
                                   f"Send {lo} to {hi} items in group_by."))
-    kept, bad = [], 0
+    kept, bad, seen = [], 0, set()
     for name in sent:
+        mark = _mark(name)
+        if mark in seen and name not in taken:
+            break  # D8: it stops at its first repeat, a repeated bad name too, with that name refused once already
+        seen.add(mark)
         if name not in taken:
             errors.append(rules.error("invalid_field", f"{as_sent(name)} is not a group of {area.name}.",
                                       f"{area.name} groups by: {', '.join(taken)}."))
@@ -436,7 +444,7 @@ def _totals(area: Area, data: dict, query: Query, grouped: bool, units, errors: 
             continue
         if value is None:
             continue
-        if not isinstance(value, list):
+        if not isinstance(value, list) or not all(isinstance(total, str) for total in value):  # D8: the shape
             errors.append(rules.error("invalid_field", f"totals.{key} takes a list of totals, not {as_sent(value)}.",
                                       f"Send totals.{key} as a list, such as [\"sum\"]."))
             continue

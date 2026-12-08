@@ -13,7 +13,8 @@
    optional reason, when suspended. The forms post to /owner/accounts/status and carry no key: they do not go
    through a service's write (decision 22). The record is the last 20 suspends and lifts. Security part 2: the page
    draws the newest owner.ACCOUNTS_SHOWN accounts and says so when there are more, or with ?account=N (one) that
-   account alone (D30); each form carries drawn, its account's newest suspend or lift record (D29). #}
+   account alone (D30), and its form carries one, so the post comes back to that view; each form carries drawn, its
+   account's newest suspend or lift record (D29). #}
 <div class="page-head">
   <h1>Accounts</h1>
   <p class="lede">{{ total|show("count") }} account{{ "" if total == 1 else "s" }}, {{ seen|show("count") }} seen in the last {{ seen_days|show("count") }} days.</p>
@@ -41,6 +42,7 @@
           <input type="hidden" name="account_id" value="{{ a.account_id }}">
           <input type="hidden" name="drawn" value="{{ drawn.get(a.account_id, 0) }}">
           <input type="hidden" name="action" value="lift">
+          {% if one is not none %}<input type="hidden" name="one" value="{{ one }}">{% endif %}
           {{ parts.field("lift-" ~ a.account_id, "reason", "Reason for the record", maxlength=reason_max, hint="Optional") }}
           <div class="form-actions"><button class="secondary">Lift suspension</button></div>
         </form>{% else %}<form method="post" action="/owner/accounts/status">
@@ -48,6 +50,7 @@
           <input type="hidden" name="account_id" value="{{ a.account_id }}">
           <input type="hidden" name="drawn" value="{{ drawn.get(a.account_id, 0) }}">
           <input type="hidden" name="action" value="suspend">
+          {% if one is not none %}<input type="hidden" name="one" value="{{ one }}">{% endif %}
           {{ parts.field("suspend-" ~ a.account_id, "reason", "Reason", maxlength=reason_max, hint="Yours alone: the person never sees it.") }}
           <div class="form-actions"><button class="danger">Suspend</button></div>
         </form>{% endif %}{% endif %}</td></tr>

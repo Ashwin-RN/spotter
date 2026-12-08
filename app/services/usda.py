@@ -36,8 +36,9 @@ food(fdc_id)  -> ({fdc_id, description, data_type, kcal_per_100g, protein_g_per_
   once both land; if a store fails anyway, the answer is still returned.
 - Budgets (security part 2, D9). With the app's Admission in the context (a call or a page), each try is counted
   before it is sent: PROCESS_BUDGET an hour for the process, then ACCOUNT_BUDGET an hour for the call's account
-  (common.CALL). The process's is looked at first, so its refusal spends nothing of the account's, and an account's
-  refusal gives the process's count back: no request was sent. Over either, no request is made and the try fails
+  (common.CALL), both looked at and counted in one step under the Admission's one lock. The process's is looked at
+  first, so its refusal spends nothing of the account's, and an account's refusal counts nothing of the process's:
+  no request was sent. Over either, no request is made and the try fails
   as rate_limited, so a write answers the existing usda_unavailable ("USDA is over its limit for now.") and
   find_food its existing note; the call's row notes usda_budget=process or account. A direct call (no Admission)
   has no budget.
@@ -135,18 +136,18 @@ def _post(path: str, body: dict, key: str):
 
 def _spent() -> str | None:
     """D9: None when one more request fits the process's budget and the account's, both then counted; else which ran
-    out, process or account. The process's is looked at first, so a refusal by it spends nothing of the account's; a
-    refusal by the account's gives the process's count back. With no Admission in the context (a direct call), None."""
+    out, process or account, and neither is counted. Both are looked at and counted in one step under the Admission's
+    one lock (count_both), the process's first, so a refusal by it spends nothing of the account's and a refusal by
+    the account's never holds a place of the process's. A call with no account (none in the context) has the process's
+    budget alone. With no Admission in the context (a direct call), None."""
     admission = common.ADMISSION.get()
     if admission is None:
         return None
-    if admission.count("usda", "process", PROCESS_BUDGET, BUDGET_SECONDS) is not None:
-        return "process"
     call = common.CALL.get()
-    if call is not None and admission.count("usda", call.account_id, ACCOUNT_BUDGET, BUDGET_SECONDS) is not None:
-        admission.uncount("usda", "process")  # nothing is sent
-        return "account"
-    return None
+    if call is None:
+        return "process" if admission.count("usda", "process", PROCESS_BUDGET, BUDGET_SECONDS) is not None else None
+    full = admission.count_both("usda", "process", PROCESS_BUDGET, call.account_id, ACCOUNT_BUDGET, BUDGET_SECONDS)
+    return {None: None, "first": "process", "second": "account"}[full]
 
 
 def _open(request):

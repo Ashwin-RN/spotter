@@ -202,8 +202,11 @@ def _each(where: str, one: Callable[[str], tuple[str | tuple[str, ...] | None, d
         names, err = _sent_names(where, value)
         if err:
             return None, err
-        found, errors = set(), []
-        for name in dict.fromkeys(names):  # D8: an exact repeat is dropped
+        found, errors, seen = set(), [], set()
+        for name in names:
+            if name in seen:  # D8: an exact repeat is dropped, as the loop reaches it
+                continue
+            seen.add(name)
             hit, problem = one(name)
             if problem:
                 errors.append(problem)
