@@ -3,12 +3,17 @@
 {% block main %}
 {# Sign in (contract consent-and-policy.md, decisions 3 and 28): one card, the unticked box, the button and the privacy line. A GET form:
    a signed-out visitor holds no form token, and /sign-in/go only sets the sign-in state and goes on to the provider.
-   Drawing this page sets no cookie. The box's days are web.SESSION_DAYS. #}
+   Drawing this page sets no cookie. The box's days are web.SESSION_DAYS. again (security-part-2.md, D31): a signed-in
+   person sent here for a fresh sign-in; the form carries the action's index on to /sign-in/go. #}
 <div class="page-head">
-  <h1>Sign in</h1>
+  <h1>{% if again is defined %}Sign in again{% else %}Sign in{% endif %}</h1>
 </div>
 <div class="card">
+  {% if again is defined %}<p>For this, Spotter asks you to sign in again.</p>
+  <p>Tick Keep me signed in again if you want it on this device.</p>{% endif %}
   <form class="stack" method="get" action="/sign-in/go">
+    {% if again is defined %}<input type="hidden" name="again" value="1">
+    <input type="hidden" name="to" value="{{ again }}">{% endif %}
     <label class="choice">
       <input type="checkbox" name="keep" value="on">
       <span>{{ keep_words }}</span>

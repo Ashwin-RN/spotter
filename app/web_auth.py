@@ -2,7 +2,9 @@
 the provider's library.
 
     sign_in_url(state)       -> the provider's sign-in address, carrying `state`
-    challenged_sign_in_url(state, challenge) -> the same, with a PKCE S256 challenge (D26)
+    fresh_sign_in_url(state) -> the same, with max_age=0: the provider asks for a sign-in again (D31)
+    challenged_sign_in_url(state, challenge, fresh=False) -> sign_in_url, or fresh_sign_in_url when fresh, with a
+                                PKCE S256 challenge (D26)
     exchange(code, verifier=None) -> Identity(subject, email, name, session_id)  (async, time-limited); the PKCE
                                 verifier only when the start sent a challenge
     sign_out_url(session_id) -> the provider's sign-out address, returning to the home page
@@ -73,6 +75,14 @@ def sign_in_url(state: str) -> str:
             provider="authkit", redirect_uri=callback_url(), state=state)
 
 
+def fresh_sign_in_url(state: str) -> str:
+    """D31: sign_in_url with max_age=0, so the provider asks the person to sign in again whatever sign-in it holds.
+    Whether it asks for a password is the provider's choice. Builds an address; no network call."""
+    with WorkOSClient(**_client_values()) as client:
+        return client.user_management.get_authorization_url(
+            provider="authkit", redirect_uri=callback_url(), state=state, max_age=0)
+
+
 def pkce_pair() -> tuple[str, str]:
     """D26: (a fresh verifier, its S256 challenge), as RFC 7636 sets them: the verifier 86 characters of the
     unreserved set, the challenge the unpadded base64url of its SHA-256. No network call."""
@@ -81,13 +91,14 @@ def pkce_pair() -> tuple[str, str]:
     return verifier, challenge
 
 
-def challenged_sign_in_url(state: str, challenge: str) -> str:
-    """D26: sign_in_url carrying the S256 challenge, by the pinned library's own parameters. Builds an address; no
-    network call."""
+def challenged_sign_in_url(state: str, challenge: str, fresh: bool = False) -> str:
+    """D26: sign_in_url, or fresh_sign_in_url when fresh (D31), carrying the S256 challenge, by the pinned library's own
+    parameters. Builds an address; no network call."""
+    extra = {"max_age": 0} if fresh else {}
     with WorkOSClient(**_client_values()) as client:
         return client.user_management.get_authorization_url(
             provider="authkit", redirect_uri=callback_url(), state=state, code_challenge=challenge,
-            code_challenge_method="S256")
+            code_challenge_method="S256", **extra)
 
 
 def sign_out_url(session_id: str) -> str:

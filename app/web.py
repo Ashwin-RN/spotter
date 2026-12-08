@@ -297,8 +297,19 @@ PROVIDER_SESSION = "provider_session"
 SIGNED_IN_AT = "signed_in_at"  # seconds since 1970, set once at sign-in
 STATE = "sign_in_state"
 PKCE_VERIFIER = "sign_in_verifier"  # D26: the PKCE verifier beside the state while SIGN_IN_PKCE is on, gone with it
-# D17: the callback refuses, before any exchange, a state whose cookie was signed (at /sign-in/go) this long ago or
-# more. A cap: revisited from the state-age line (D25).
+STATE_STARTED = "sign_in_started"  # D17: a signed-in start's own start time, beside the state, gone with it
+STATE_ASKER = "sign_in_asker"  # D31: the account a fresh sign-in was asked for, beside the state, gone with it
+# D31: export, delete account and every owner route need a sign-in no older than this, by SIGNED_IN_AT. A cap:
+# revisited from the "Fresh sign-in asked for" line.
+FRESH_SIGN_IN_SECONDS = 15 * 60
+# D31: where a fresh sign-in lands, by its index, which rides in the state after TO_MARK: the page Export is on (its
+# gates send a suspended person to the suspended page and a person with no box 1 to the choices page), the Delete
+# page, and the three owner pages. A post is never replayed.
+FRESH_TARGETS = ("/settings", "/settings/delete", "/owner/accounts", "/owner/calls", "/owner/feedback")
+TO_MARK = ".to"
+# D17: the callback refuses, before any exchange, a state this old or more: from the start time a signed-in start kept
+# beside it (STATE_STARTED), else from when its cookie was signed (at /sign-in/go). A cap: revisited from the state-age
+# line (D25).
 STATE_SECONDS = 60 * 60
 # D16: a held new person is used for at most HELD_SECONDS after the callback held them (a cap, revisited from the
 # hold-age line), and a held post joins an existing account only when it is younger than JOIN_SECONDS (a double
@@ -1211,6 +1222,17 @@ def export_refused(request: Request, why: str, wait: int) -> Response:
     return response
 
 
+def fresh_gated(endpoint, target: str, action: str):
+    """D31: the endpoint behind a fresh sign-in (stale_sign_in). Put outside the export's own gate, so a stale press
+    costs none of the hourly exports. A signed-out visitor goes straight through, to the sign-in."""
+    async def run(request: Request) -> Response:
+        if await current_user(request) is not None and (stale := stale_sign_in(request, target, action)) is not None:
+            return stale
+        return await endpoint(request)
+
+    return kept_needs(run, endpoint)
+
+
 def export_gated(endpoint, gate: ExportGate):
     """The export behind its gate: a signed-in person's export is taken from the gate first, refused past it, and
     freed when the zip is sent or the export fails. A signed-out visitor goes straight through, to the sign-in."""
@@ -1968,34 +1990,54 @@ async def hi_there(request: Request) -> Response:
 
 async def sign_in(request: Request) -> Response:
     """The sign-in page (decision 3): the unticked Keep me signed in box and the button, a GET form to /sign-in/go.
-    It sets no cookie. Signed in: on to Today."""
-    if await current_user(request) is not None:
+    It sets no cookie. Signed in: on to Today, unless ?to= names an action of FRESH_TARGETS (D31): then the same page
+    as Sign in again, its form carrying the action on. Anyone else gets the plain page whatever ?to= says."""
+    signed_in = await current_user(request) is not None
+    to = fresh_target(request.query_params.get("to"))
+    if signed_in and to is not None:
+        return page(request, "sign_in.html", keep_words=KEEP_WORDS, privacy_line=PRIVACY_LINE, again=to)
+    if signed_in:
         return redirect(links.page("today"))
     return page(request, "sign_in.html", keep_words=KEEP_WORDS, privacy_line=PRIVACY_LINE)
 
 
 async def sign_in_go(request: Request) -> Response:
     """The sign-in button (decision 28): the state, with the keep tick riding in it (decision 4), then the provider.
-    Signed in: on to Today. D17, before the address count: a request from another site, and a HEAD, go to the sign-in
-    page and write nothing, so a link cannot replace a sign-in under way. Then the address count (D19). With
-    SIGN_IN_PKCE on (D26), a verifier is kept in the session beside the state and its S256 challenge is sent."""
+    Signed in: on to Today, unless a fresh sign-in is asked for (D31: again=1 and an action of FRESH_TARGETS), which
+    asks the provider with max_age=0, keeps its own start time (D17) and the asking account beside the state, and is
+    counted by address like any start (D19). A fresh sign-in asked for by anyone not signed in is an ordinary one.
+    D17, before the address count: a request from another site, and a HEAD, go to the sign-in page and write nothing,
+    so a link cannot replace a sign-in under way. Then the address count (D19). With SIGN_IN_PKCE on (D26), a verifier
+    is kept in the session beside the state and its S256 challenge is sent."""
     if request.headers.get("sec-fetch-site") in ("cross-site", "same-site") or request.method == "HEAD":
         return redirect(links.page("sign_in"))
-    if await current_user(request) is not None:
+    asker = await current_user(request)
+    to = fresh_target(request.query_params.get("to")) if request.query_params.get("again") == "1" else None
+    if asker is None:
+        to = None  # D31: only a signed-in person is asked again; anyone else signs in as usual
+    elif to is None:
         return redirect(links.page("today"))
     refused = gates_of(request).address(request)
     if refused is not None:
         return refused
-    state = secrets.token_urlsafe(32) + (KEEP_MARK if request.query_params.get("keep") == "on" else "")
+    state = (secrets.token_urlsafe(32) + ("" if to is None else f"{TO_MARK}{to}")
+             + (KEEP_MARK if request.query_params.get("keep") == "on" else ""))
     request.session[STATE] = state
+    if to is None:  # an earlier start's own time and asker go with its state
+        request.session.pop(STATE_STARTED, None)
+        request.session.pop(STATE_ASKER, None)
+    else:
+        request.session[STATE_STARTED] = int(time.time())  # D17: its age is its own, not the cookie's
+        request.session[STATE_ASKER] = asker.id  # D31: the action is only for this account
     request.session.pop(PKCE_VERIFIER, None)  # an earlier start's verifier goes with its state
     try:
         if get_settings().sign_in_pkce:
             verifier, challenge = web_auth.pkce_pair()
-            address = web_auth.challenged_sign_in_url(state, challenge)
+            address = (web_auth.challenged_sign_in_url(state, challenge) if to is None
+                       else web_auth.challenged_sign_in_url(state, challenge, fresh=True))
             request.session[PKCE_VERIFIER] = verifier
         else:
-            address = web_auth.sign_in_url(state)
+            address = web_auth.sign_in_url(state) if to is None else web_auth.fresh_sign_in_url(state)
     except Exception as exc:
         log.warning("Web sign-in could not start: %s", type(exc).__name__)
         return sign_in_failed(request)
@@ -2005,8 +2047,11 @@ async def sign_in_go(request: Request) -> Response:
 async def callback(request: Request) -> Response:
     """The provider sends the person back here. D17, before the address count: a request that is not a page load fails
     and leaves the pending state where it is, and a HEAD is answered without running. Then the address count (D19),
-    then the state, used once. A state whose cookie was signed STATE_SECONDS ago or more fails before any exchange
-    (D17), and an exchange past either of D18's caps is never started."""
+    then the state, used once. A state STATE_SECONDS old or more fails before any exchange (D17): its age is from the
+    start time a signed-in start kept beside it, else from when its cookie was signed. An exchange past either of
+    D18's caps is never started. D31: a fresh sign-in that comes back for the account that asked lands back on its
+    action, whatever that account's boxes or status; back for another account, for a new person, or with no asking
+    account kept, it is an ordinary sign-in and the action is dropped."""
     gates = gates_of(request)
     dest = request.headers.get("sec-fetch-dest")
     if dest is not None and dest != "document":  # an image, a frame, a fetch: not a page load
@@ -2017,12 +2062,17 @@ async def callback(request: Request) -> Response:
     if refused is not None:
         return refused
     expected = request.session.pop(STATE, None)  # single use, whatever happens next
+    started_at = request.session.pop(STATE_STARTED, None)  # D17: goes when the state goes
+    asker = request.session.pop(STATE_ASKER, None)  # D31: goes when the state goes
     verifier = request.session.pop(PKCE_VERIFIER, None)  # D26: goes when the state goes
     params = request.query_params
     code = params.get("code")
     if "error" in params or not code or not csrf.same(params.get("state"), expected):
         return sign_in_failed(request)
-    signed = request.scope.get(SIGNED_AT)  # when /sign-in/go wrote the cookie: no signed-out request rewrites it
+    # D17: a signed-in start's own start time; else when /sign-in/go wrote the cookie (no signed-out request
+    # rewrites it)
+    signed = started_at if isinstance(started_at, int) and not isinstance(started_at, bool) \
+        else request.scope.get(SIGNED_AT)
     age = None if signed is None else int(time.time() - signed)
     log.info("Web sign-in state age: %s seconds", age)  # D25
     if age is None or not -60 <= age < STATE_SECONDS:  # a minute's grace for a clock step, as _fresh
@@ -2045,6 +2095,9 @@ async def callback(request: Request) -> Response:
         return sign_in_failed(request)  # no row can have it: nothing is held or made
 
     user = await _db(users.find_user, subject)
+    to = state_target(expected)
+    if to is not None and (user is None or not isinstance(asker, int) or isinstance(asker, bool) or asker != user.id):
+        to = None  # D31: back for another account, a new person or no asker kept: an ordinary sign-in
     if user is not None:
         # D27: one claim on the account's delete, shared with the press and the retry, and the row read again under
         # it: a delete running now in this process is told so; a delete that stopped part way is finished now under
@@ -2066,6 +2119,8 @@ async def callback(request: Request) -> Response:
         fill_session(request, user, identity.session_id)  # a fresh session: nothing carried over from before
         if keep:
             keep_signed_in(request)  # decision 4: stamped here for an account, once
+        if to is not None:  # D31: back to the action, whatever the boxes or the status: that page's gates send on
+            return redirect(FRESH_TARGETS[to])
         given = await _db(consent.state, user.id)
         if user.status != owner_service.SUSPENDED and (given["terms"] is None or given["health"] is None):
             return redirect(links.page("consent"))  # the boxes first (decision 7)
@@ -2326,6 +2381,30 @@ CONSENT_ABOVE = ("Only the first box is needed for an account. Without the secon
 CONSENT_KEPT = "A box you already agreed to stays agreed here. Settings takes back the second and third."
 CONSENT_STALE = "This page is out of date. Check your choices and save again."  # D24: a form drawn before a change
 KEEP_WORDS = f"Keep me signed in on this device for {SESSION_DAYS} days."  # appendix D, the sign-in box
+
+
+def stale_sign_in(request: Request, target: str, action: str) -> Response | None:
+    """D31: None when the session's sign-in (Spotter's own, SIGNED_IN_AT) is no older than FRESH_SIGN_IN_SECONDS.
+    Otherwise one INFO line naming the action, and the redirect to Sign in again, which lands back on target, a page
+    of FRESH_TARGETS. For a signed-in person only: the caller has found one."""
+    at = request.session.get(SIGNED_IN_AT)
+    if isinstance(at, int) and not isinstance(at, bool) and time.time() - at <= FRESH_SIGN_IN_SECONDS:
+        return None
+    log.info("Fresh sign-in asked for: %s", action)
+    return redirect(f"{links.page('sign_in')}?to={FRESH_TARGETS.index(target)}")
+
+
+def fresh_target(value: object) -> int | None:
+    """D31: an index of FRESH_TARGETS as the address or the state writes it (plain digits, as f"{index}"), else None."""
+    written = [str(index) for index in range(len(FRESH_TARGETS))]
+    return written.index(value) if value in written else None
+
+
+def state_target(state: str) -> int | None:
+    """D31: the action a fresh start put in its state, after TO_MARK and before any KEEP_MARK (the state's own part has
+    no dot), else None: anything else is an ordinary sign-in."""
+    head, mark, index = state.removesuffix(KEEP_MARK).rpartition(TO_MARK)
+    return fresh_target(index) if mark and head and "." not in head else None
 
 
 def held_identity(request: Request) -> tuple[str, str | None, str | None] | None:
@@ -4575,11 +4654,19 @@ async def delete_account_page(request: Request) -> Response:
     D27: the delete hold is test-and-set. A second press while the first runs, before its mark, gets Being deleted
     (409) and leaves the first press's hold alone; after the mark, delete_gated answers it the same way. A press that
     meets a sign-in's claim waits for it (press_hold), then deletes; past the pool's wait it gets the Busy page (503)
-    and nothing ran."""
+    and nothing ran.
+
+    D31: a sign-in older than FRESH_SIGN_IN_SECONDS is sent to sign in again, when the page is opened and when it is
+    posted, after the hold's answers (D27), so a second press is told Being deleted whatever its sign-in's age, and
+    inside the press's hold, so every way out lets it go."""
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
     if request.method != "POST":  # HEAD too: only a POST deletes
+        if account_checks.deleting_now(user.id):  # D27: the hold before the fresh sign-in check
+            return being_deleted_page(request)
+        if (stale := stale_sign_in(request, "/settings/delete", "delete")) is not None:
+            return stale
         return page(request, "delete_account.html", counts=await _db(_delete_counts, user.id),
                     settings_href=page_path("settings"))
     first = await press_hold(user.id)  # no retry runs this delete under the page's own steps
@@ -4588,6 +4675,8 @@ async def delete_account_page(request: Request) -> Response:
     if not first:  # D27: another press, the retry or a sign-in finishing a delete holds it now: that block keeps it
         return being_deleted_page(request)
     try:
+        if (stale := stale_sign_in(request, "/settings/delete", "delete")) is not None:
+            return stale  # D31: nothing marked; the finally lets the hold go
         if failed(await _db(account_checks.mark_delete, user.id)):  # the row went between the read and the mark
             return redirect(links.page("sign_in"))
         try:
@@ -4669,6 +4758,8 @@ async def owner_accounts_page(request: Request) -> Response:
     user = await current_user(request)
     if not owner_signed_in(user):
         return not_found_page(request)
+    if (stale := stale_sign_in(request, "/owner/accounts", "owner accounts")) is not None:  # D31
+        return stale
     one = address_id(request, "account")
     found, mark = await _db(services.owner_accounts, one), request.query_params.get("saved", "")
     return page(request, "owner_accounts.html", **found, one=one, zone=user.time_zone, owner_id=user.id,
@@ -4702,6 +4793,8 @@ async def owner_status_page(request: Request) -> Response:
     user = await current_user(request)
     if not owner_signed_in(user):
         return not_found_page(request)
+    if (stale := stale_sign_in(request, "/owner/accounts", "owner suspend or lift")) is not None:  # D31
+        return stale
     form = await request.form()
     result = await _db(services.set_account_status, user, {name: form.get(name) for name in OWNER_FORM_FIELDS})
     one = common.entry_id(form.get("one"))
@@ -4732,6 +4825,8 @@ async def owner_calls_page(request: Request) -> Response:
     user = await current_user(request)
     if not owner_signed_in(user):
         return not_found_page(request)
+    if (stale := stale_sign_in(request, "/owner/calls", "owner calls")) is not None:  # D31
+        return stale
     account_id, no_account = address_id(request, "account"), address_id(request, "no_account") is not None
     sent = {"limit": owner_service.LIMIT[1]}
     if no_account:
@@ -4751,6 +4846,8 @@ async def owner_feedback_page(request: Request) -> Response:
     user = await current_user(request)
     if not owner_signed_in(user):
         return not_found_page(request)
+    if (stale := stale_sign_in(request, "/owner/feedback", "owner feedback")) is not None:  # D31
+        return stale
     account_id = address_id(request, "account")
     sent = {"limit": feedback_service.LIMIT_SHOWN[1]}
     if account_id is not None:
@@ -4770,6 +4867,8 @@ async def owner_feedback_delete_page(request: Request) -> Response:
     user = await current_user(request)
     if not owner_signed_in(user):
         return not_found_page(request)
+    if (stale := stale_sign_in(request, "/owner/feedback", "owner feedback delete")) is not None:  # D31
+        return stale
     form = await request.form()
     note_id = common.entry_id(form.get("ids"))
     deleted = []
@@ -4880,6 +4979,18 @@ OWNER_PAGES = [
 # The rows of PAGES a suspended person keeps (decision 16): what Settings promises everyone, and the two take-backs
 # (security part 2, D28).
 OPEN_WHEN_SUSPENDED = (export_page, delete_account_page, stop_assistant_page, stop_health_page)
+
+
+def owner_gated(endpoint):
+    """D31: an owner route's first check, before the mark and the consent gates: anyone but the owner, signed in or
+    not, gets the one 404 (owner-accounts.md, decision 3), whatever their boxes or their account's state. The owner
+    goes on to those gates, then to the route, which asks for a fresh sign-in."""
+    async def run(request: Request) -> Response:
+        if not owner_signed_in(await current_user(request)):
+            return not_found_page(request)
+        return await endpoint(request)
+
+    return kept_needs(run, endpoint)
 
 
 def delete_gated(endpoint):
@@ -4994,13 +5105,16 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
                  for row in table]
         # The signed-in pages, behind the page limit, the mark and the status gate; the export behind the mark and its
         # own gate instead. The owner's page behind the mark too.
-        built_pages = [(path, page_limited(delete_gated(export_gated(endpoint, exports)) if endpoint is export_page
-                                           else gated(endpoint), loads), methods, endpoint)
+        # D31: the export behind a fresh sign-in, outside its own gate.
+        built_pages = [(path, page_limited(delete_gated(fresh_gated(export_gated(endpoint, exports), FRESH_TARGETS[0],
+                                                                    "export"))
+                                           if endpoint is export_page else gated(endpoint), loads), methods, endpoint)
                        for path, endpoint, methods in PAGES]
         table += [(*row, row[1].needs) for row in built_pages]
-        # The owner's routes are out of the re-check (D6): they lock the account acted on, not the owner's.
-        table += [(path, page_limited(delete_gated(consent_gated(endpoint, terms_only=True)), loads), methods,
-                   endpoint, None) for path, endpoint, methods in OWNER_PAGES]
+        # The owner's routes are out of the re-check (D6): they lock the account acted on, not the owner's. D31: the
+        # owner check first, before the mark and the consent gates.
+        table += [(path, page_limited(owner_gated(delete_gated(consent_gated(endpoint, terms_only=True))), loads),
+                   methods, endpoint, None) for path, endpoint, methods in OWNER_PAGES]
         table += [(path, to_card(kind), ["GET"], None, None) for path, kind in CARD_ADDRESSES]
         table += [(path, page_limited(status_gated(placeholder), loads), ["GET"], placeholder, None)
                   for path in PLACEHOLDERS.values()]
