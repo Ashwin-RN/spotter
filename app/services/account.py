@@ -561,9 +561,21 @@ HELD, BUSY, NOT_MARKED, GONE = {"held": True}, {"busy": True}, {"marked": False}
 
 
 # D27 with D2: a sign-in's claim the web took on the event loop (web.sign_in_claim), handed to finish_at_sign_in in the
-# worker thread: [the account's id] until finish_at_sign_in takes it over, then []. The context is copied into the
-# worker, so the list is the one the web holds, and the web lets go a claim no worker took over.
+# worker thread: [the account's id] until the worker takes it over or the web takes it back, then []. The context is
+# copied into the worker, so the list is the one the web holds. Each empties it in one step under _running_lock, so
+# one of the two wins: the worker keeps the claim, or the web lets it go and the worker does nothing.
 CLAIMED_FOR_SIGN_IN: ContextVar[list | None] = ContextVar("spotter_sign_in_claim", default=None)
+
+
+def took_back(user_id: int, handed: list) -> bool:
+    """D27 with D2: the web's take-back of the claim it handed, one step under _running_lock: True when no worker took
+    it over (the list emptied here, and the web lets the claim go: let_go takes the lock itself, so after this step);
+    False when a worker took it over first, whose claim it is."""
+    with _running_lock:
+        if handed != [user_id]:
+            return False
+        handed.clear()
+        return True
 
 
 @contextmanager
@@ -582,13 +594,19 @@ def finish_at_sign_in(user_id: int) -> dict:
     NOT_MARKED, with the claim let go before the sign-in goes on; marked, the claim becomes a delete's hold and
     finish_one runs under it, and its answer. A web sign-in takes its claim on the event loop and waits there
     (web.sign_in_claim, D2): the claim it hands over (CLAIMED_FOR_SIGN_IN) is taken over here, with no wait in this
-    thread. A direct call claims and waits here, as before."""
+    thread; one the web took back first (its request ended) is not this block's: BUSY at once, with no read, no wait,
+    no claim and no let-go (the answer goes nowhere). A direct call claims and waits here, as before."""
     handed = CLAIMED_FOR_SIGN_IN.get()
-    if handed == [user_id]:
-        handed.clear()  # taken over: this block lets it go
-        claim = _claimed(user_id)
-    else:
+    if handed is None:
         claim = deleting(user_id, wait=db.POOL_TIMEOUT, sign_in=True)
+    else:
+        with _running_lock:  # one step against the web's take-back (took_back): one of the two wins
+            taken = handed == [user_id]
+            if taken:
+                handed.clear()  # taken over: this block lets it go
+        if not taken:
+            return BUSY
+        claim = _claimed(user_id)
     with claim as first:
         if first is None:
             return BUSY

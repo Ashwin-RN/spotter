@@ -1034,3 +1034,57 @@ def test_a_second_read_landing_inside_the_first_build_waits_for_it(http, monkeyp
     then.join(20)
     assert reached == [True] and len(answers) == 2
     assert built == [1] and answers[0]["result"] == answers[1]["result"]
+
+
+def test_a_second_read_inside_the_first_build_is_seen_waiting_at_the_lock_itself_a_guard(make_client, monkeypatch):
+    """Guard, D13: the first build is held until the second read is seen waiting at the server's one lock itself (the
+    lock's own count of tasks waiting on it), with a bounded wait whose answer is asserted: with no lock the second
+    read never waits there, and this fails every time. Then the second read reads the list the first built: one
+    build."""
+    import anyio
+
+    locks, real_lock = [], anyio.Lock
+
+    class RecordedAnyio:
+        """mcp_server's anyio, each Lock it makes recorded."""
+
+        def __getattr__(self, name):
+            return getattr(anyio, name)
+
+        @staticmethod
+        def Lock(*args, **kwargs):  # noqa: N802 - anyio's own name
+            lock = real_lock(*args, **kwargs)
+            locks.append(lock)
+            return lock
+
+    monkeypatch.setattr(mcp_server, "anyio", RecordedAnyio())
+    http = make_client()
+    assert len(locks) == 1  # the server's one lock for the first build
+    building, token = locks[0], sign()
+    built, real, reached, first_building = [], services.all_exercises, [], threading.Event()
+
+    def build():
+        built.append(1)
+        if len(built) == 1:
+            first_building.set()
+            until = time.monotonic() + 10
+            while building.statistics().tasks_waiting < 1 and time.monotonic() < until:
+                time.sleep(0.01)
+            reached.append(building.statistics().tasks_waiting >= 1)  # the second read waits at the lock
+        return real()
+
+    monkeypatch.setattr(services, "all_exercises", build)
+    answers = []
+
+    def read():
+        answers.append(rpc(http, "resources/read", {"uri": "spotter://exercises"}, token=token).json())
+
+    first = threading.Thread(target=read)
+    first.start()
+    assert first_building.wait(10)
+    then = threading.Thread(target=read)
+    then.start()
+    first.join(20)
+    then.join(20)
+    assert reached == [True] and len(answers) == 2
+    assert built == [1] and answers[0]["result"] == answers[1]["result"]

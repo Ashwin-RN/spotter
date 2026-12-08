@@ -4738,7 +4738,8 @@ async def sign_in_claim(user_id: int) -> dict:
     the event loop, and another sign-in's claim waited for there as a press waits (press_hold), so no worker thread is
     held while it waits: past the pool's wait BUSY, a delete holding it HELD, both with no worker run. Taken, it is
     handed to finish_at_sign_in in the worker thread, which reads the row again under it and lets it go; a claim no
-    worker took over is let go here."""
+    worker took over is taken back and let go here (account.took_back), in one step against the worker's take-over, so
+    a worker that starts after this request ended (a native cancel returns at once) finds it gone and does nothing."""
     first = await press_hold(user_id, sign_in=True)
     if first is None:
         return account_checks.BUSY
@@ -4750,7 +4751,7 @@ async def sign_in_claim(user_id: int) -> dict:
         return await _db(account_checks.finish_at_sign_in, user_id)
     finally:
         account_checks.CLAIMED_FOR_SIGN_IN.reset(token)
-        if handed:  # never taken over: the worker did not run
+        if account_checks.took_back(user_id, handed):  # never taken over: the worker did not run, or not yet
             account_checks.let_go(user_id)
 
 

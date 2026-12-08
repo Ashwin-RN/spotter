@@ -1003,3 +1003,152 @@ def test_a_claim_whose_worker_never_starts_is_let_go_by_the_web_once_and_the_nex
     r = sign_in(client)
     assert r.status_code == 303 and session_of(client)[web.USER] == uid
     assert ran == [uid] and uid not in account._running
+
+
+# ---------------------------------------------------------------- D27 with D2: the claim's hand-over
+
+def test_a_sign_in_cancelled_before_its_worker_took_the_claim_over_leaves_a_press_s_hold_to_the_press(
+        make_user, monkeypatch):
+    """D27 with D2: a sign-in's request cancelled natively (task.cancel on its asyncio task, as a server sends past its
+    shutdown's grace) while its worker has not yet taken the claim over: the web takes the claim back and lets it go;
+    a Delete press then takes the hold and marks the account; the worker, run late, finds the claim taken back and does
+    nothing: no read, no finish_one, no let-go. The press's hold stays the press's and the account is not deleted."""
+    import asyncio
+
+    uid = make_user().id
+    entered, release, done = threading.Event(), threading.Event(), threading.Event()
+    worker, waited, answers, reads, finished, let_go, cancelled, pressed = [], [], [], [], [], [], [], []
+    real_finish, real_finish_one = account.finish_at_sign_in, account.finish_one
+    real_let_go, real_session = account.let_go, db.new_session
+
+    def finish(user_id):
+        worker.append(threading.get_ident())
+        entered.set()
+        try:
+            waited.append(release.wait(10))  # paused at its entry until the press has marked the account
+            answers.append(real_finish(user_id))
+            return answers[-1]
+        finally:
+            done.set()
+
+    def session(*args, **kwargs):
+        if worker and threading.get_ident() == worker[0]:
+            reads.append(1)
+        return real_session(*args, **kwargs)
+
+    def finish_one(user_id, subject):
+        finished.append(user_id)
+        return real_finish_one(user_id, subject)
+
+    def counted_let_go(user_id):
+        let_go.append(user_id)
+        return real_let_go(user_id)
+
+    monkeypatch.setattr(account, "finish_at_sign_in", finish)
+    monkeypatch.setattr(account, "finish_one", finish_one)
+    monkeypatch.setattr(account, "let_go", counted_let_go)
+    monkeypatch.setattr(db, "new_session", session)
+
+    async def run():
+        task = asyncio.create_task(web.sign_in_claim(uid))
+        until = time.monotonic() + 10
+        while not entered.is_set() and time.monotonic() < until:
+            await asyncio.sleep(0.01)
+        if not entered.is_set():
+            return
+        task.cancel()  # a native cancel: the await on the worker returns at once, the worker runs on
+        try:
+            await task
+        except asyncio.CancelledError:
+            cancelled.append(True)
+        pressed.append(account.take_hold(uid))  # a Delete press's hold, as press_hold takes it
+        pressed.append(account.mark_delete(uid))  # and its mark
+        release.set()
+        until = time.monotonic() + 10
+        while not done.is_set() and time.monotonic() < until:
+            await asyncio.sleep(0.01)
+
+    try:
+        asyncio.run(run())
+    finally:
+        release.set()
+        held = account.deleting_now(uid)
+        real_let_go(uid)
+    assert held  # the press's hold is still the press's
+    assert entered.is_set() and cancelled == [True] and done.is_set() and waited == [True]
+    assert pressed[0] is True and pressed[1].get("marked") is True
+    assert reads == [] and finished == [] and answers == [account.BUSY]
+    with db.session_scope() as s:
+        assert s.get(User, uid) is not None  # not deleted under the press
+    assert let_go == [uid]  # the web's, once
+
+
+def test_a_web_sign_in_lets_its_claim_go_once_a_guard(client, monkeypatch):
+    """Guard, D27 with D2: a web sign-in's claim, handed to its worker and taken over there, is let go exactly once,
+    by the worker: the web lets go only a claim it took back."""
+    sign_in(client)
+    uid = only_user().id
+    client.cookies.clear()
+    real_let_go, let_go = account.let_go, []
+
+    def counted_let_go(user_id):
+        let_go.append(user_id)
+        return real_let_go(user_id)
+
+    monkeypatch.setattr(account, "let_go", counted_let_go)
+    r = sign_in(client)
+    assert r.status_code == 303 and session_of(client)[web.USER] == uid
+    assert let_go == [uid]
+    assert uid not in account._running and uid not in account._signing_in
+
+
+def test_a_worker_failing_after_it_took_the_claim_over_lets_it_go_once_a_guard(client, monkeypatch):
+    """Guard, D27 with D2: a failure inside the worker after it took the claim over (its read under the claim) lets the
+    claim go exactly once, by the worker, and the account's hold is free after."""
+    sign_in(client)
+    uid = only_user().id
+    client.cookies.clear()
+    real_finish, real_session, real_let_go = account.finish_at_sign_in, db.new_session, account.let_go
+    inside, let_go = threading.local(), []
+
+    def finish(user_id):
+        inside.on = True
+        try:
+            return real_finish(user_id)
+        finally:
+            inside.on = False
+
+    def session(*args, **kwargs):
+        if getattr(inside, "on", False):
+            raise RuntimeError("the read under the claim failed")
+        return real_session(*args, **kwargs)
+
+    def counted_let_go(user_id):
+        let_go.append(user_id)
+        return real_let_go(user_id)
+
+    monkeypatch.setattr(account, "finish_at_sign_in", finish)
+    monkeypatch.setattr(db, "new_session", session)
+    monkeypatch.setattr(account, "let_go", counted_let_go)
+    with pytest.raises(RuntimeError, match="the read under the claim failed"):
+        sign_in(client)
+    assert let_go == [uid]
+    assert uid not in account._running and uid not in account._signing_in
+    assert account.take_hold(uid, sign_in=True) is True  # the hold is free
+    real_let_go(uid)
+
+
+def test_a_sign_in_meeting_a_delete_s_hold_runs_no_worker_a_guard(client, monkeypatch):
+    """Guard, D27 with D2: a sign-in that meets a delete's hold is told Being deleted and its worker never runs: the
+    function the worker would run is never called, and the delete's hold stays the delete's."""
+    sign_in(client)
+    uid = only_user().id
+    client.cookies.clear()
+    ran = []
+    monkeypatch.setattr(account, "finish_at_sign_in", lambda user_id: ran.append(user_id) or account.HELD)
+    with account.deleting(uid) as first:
+        assert first is True
+        r = sign_in(client)
+        assert account.deleting_now(uid)
+    assert r.status_code == 409 and "Being deleted" in r.text and session_of(client) == {}
+    assert ran == []
