@@ -701,7 +701,8 @@ that set the database address and drive the app's own functions:
   busy for longer than the pool's wait, that account's second sign-in or Delete press gets the Busy page.
 - Added 2026-12-08, after the re-check of the second phase's fixes: `get_data`'s `totals` keeps two bounds of D8, the
   unknown names at the fields the area has and the lists of the wrong type at `PROBLEMS_SHOWN`, so a call that sends
-  both can list more than `PROBLEMS_SHOWN` problems: at most the area's fields and three.
+  both can list more than `PROBLEMS_SHOWN` problems: the unknown names up to the area's fields, the lists of the
+  wrong type up to three, and in each list of the right type its bad totals up to what that list can name.
 - Added 2026-12-08, after the re-check of the second phase's fixes: a refused value is cut as it is written, but one
   long text inside a list or as a key is written whole before the cut, and the MCP schema refusal writes the whole
   value, as on `main`. Both are bounded by the request body limit of 1 MiB.
@@ -710,8 +711,9 @@ that set the database address and drive the app's own functions:
   floor of D3: one row a minute per account, function and code.
 - Added 2026-12-08, after the re-check of the second phase's fixes: the Delete press takes the account's hold on the
   event loop and lets it go when its request ends. A native cancel of the request (asyncio's own, which uvicorn sends
-  only past a graceful-shutdown timeout, unset by default) would let it go while the delete's database work still runs
-  in its thread. Spotter sends no such cancel; the sign-in's hand-over is built to withstand one.
+  only past a graceful-shutdown timeout, unset by default, or at a forced shutdown) would let it go while the delete's
+  database work still runs in its thread. Both happen only as the process stops, after it has stopped taking
+  requests. Spotter sends no such cancel; the sign-in's hand-over is built to withstand one.
 
 ## For the owner's yes
 
