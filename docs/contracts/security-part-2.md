@@ -672,6 +672,9 @@ that set the database address and drive the app's own functions:
   and that D12 does not count (Stop sending to my assistant with box 3 not given; a `/consent` post whose
   ticked boxes are all given already) are one read of the person's own row each, bounded only by the pool's
   wait. Each such post needs a session and a form token, and writes nothing.
+- Added 2026-12-08, with the fresh sign-in of D31: a person kept signed in who starts Sign in again and leaves it
+  at the provider keeps a sign-in that ends when the browser closes, as the start rewrites the cookie without
+  the keep. Finishing it with the box ticked keeps it again, as the page says.
 
 ## For the owner's yes
 
