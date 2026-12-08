@@ -675,6 +675,27 @@ that set the database address and drive the app's own functions:
 - Added 2026-12-08, with the fresh sign-in of D31: a person kept signed in who starts Sign in again and leaves it
   at the provider keeps a sign-in that ends when the browser closes, as the start rewrites the cookie without
   the keep. Finishing it with the box ticked keeps it again, as the page says.
+- Added 2026-12-08, after the review of the second phase: on the owner routes the page limit is looked at before
+  the owner check, as on `main` before this item. A signed-in non-owner past the page limit is answered "too many"
+  there, where an address no route answers says "not found", and a non-owner's look at an owner page counts in
+  that person's page limit. Putting the owner check first would give a non-owner a database read that nothing
+  counts. The owner pages' addresses are in the public source.
+- Added 2026-12-08, after the review of the second phase: D32 names `log_food` as the only write that puts a USDA
+  food's id on an entry; the undo of a food edit puts one back too. The undo takes the same share lock on the food
+  while it is cached, and goes on without it when it is gone: an entry whose food the clean-up removed between the
+  edit and the undo keeps its own numbers, and `get_data` shows no USDA name for it. A saved meal keeps its items'
+  USDA ids in its own list, which the clean-up does not look at: a meal's item can name a food the clean-up
+  removed, and the meal keeps its own numbers.
+- Added 2026-12-08, after the review of the second phase: a stale owner on one account's view of `/owner/accounts`
+  (`?account=N`), or posting from it, lands on the whole page after Sign in again.
+- Added 2026-12-08, after the review of the second phase: with `SIGN_IN_PKCE` on, `max_age=0` is asked through
+  `challenged_sign_in_url(..., fresh=True)`, not a function of its own; with it off, through `fresh_sign_in_url`.
+  `sign_in_url` is unchanged either way, which is what D31's words keep.
+- Added 2026-12-08, with the owner's yes to one edit of a test new in this item: the database count of D3 leaves
+  out the sparse rows of the two limit refusals (`too_many_writes` and `too_many_reads`, the rows
+  `calllog.refused_row` writes with no caller), as D4 leaves out a suspended account's. A call refused in memory
+  then never lengthens the throttle after a restart. A whole call refused by a limit keeps its caller and still
+  counts.
 
 ## For the owner's yes
 
