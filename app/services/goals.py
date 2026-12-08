@@ -53,6 +53,9 @@ set_goal(user_id, data, by)
     target_date and text change; kind, exercise, measurement_kind and distance_km cannot. Closing a
     goal sets closed_at; reopening clears it.
 
+    Open goals (security part 2, D37): with GOALS_OPEN open already, a new goal and a reopen are refused with
+    too_many_goals, and nothing is set. The same goal again within DUPLICATE_MINUTES is not a new goal.
+
 get_goals(user_id, include_closed=False)
     A read. Every open goal's numbers (goal_numbers), by id; with include_closed, the closed goals in
     a short form too.
@@ -101,7 +104,7 @@ Every write here locks the user row first (common.lock_user), then checks the wr
 from datetime import date, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from app import calllog, db, formatting, links, metrics, rules, users
@@ -769,6 +772,22 @@ def _wrong_way(kind: str, measurement_kind: str | None, direction: str, start: f
 
 # ---------------------------------------------------------------- set_goal
 
+# D37: the most open goals an account keeps. Every open goal is worked out on every read of get_goals and the Goals
+# page: at 100, get_goals takes 0.06 s and the page 0.44 s. A cap named before any data; revisited from the count of
+# too_many_goals in the call log.
+GOALS_OPEN = 100
+
+
+def too_many_goals() -> dict:
+    """D37's refusal of a new goal, or a reopen, with GOALS_OPEN open already."""
+    return rules.error("too_many_goals", f"{GOALS_OPEN} goals are open, the most an account keeps. Nothing was set.",
+                       "Mark a goal hit or dropped (goal_id and status), then set this one.")
+
+
+def _open_goals(s, user_id: int) -> int:
+    return s.scalar(select(func.count()).select_from(Goal).where(Goal.user_id == user_id, Goal.status == "open"))
+
+
 def set_goal(user_id: int, data: dict | None, by: str) -> dict:
     """Add a goal, or change one (goal_id). See the module notes.
 
@@ -906,6 +925,8 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
                                 "set twice: this is the first one.")
                 calllog.note("goal", "duplicate")  # the result has no duplicate field, so the call's row says it
             else:
+                if _open_goals(s, user.id) >= GOALS_OPEN:  # D37: a new goal past the cap
+                    return too_many_goals()
                 goal.start_value, goal.direction = start, direction
                 s.add(goal)
                 s.flush()
@@ -919,6 +940,8 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
                                  goal.distance_km)
                 if err:
                     return err
+            if status == "open" and goal.status != "open" and _open_goals(s, user.id) >= GOALS_OPEN:
+                return too_many_goals()  # D37: a reopen past the cap
             if status == "open" and goal.status != "open" and target_date is None and goal.target_date \
                     and goal.target_date <= today:
                 warnings.append(f"Reopened, but its target date {goal.target_date.isoformat()} has passed: "

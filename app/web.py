@@ -171,7 +171,7 @@ from app.models import (
 from app.services import account as account_checks, body, common, consent, lifts, measurements, progress as progress_data
 from app.services import export as export_service
 from app.services import feedback as feedback_service
-from app.services import goals as goal_rules, owner as owner_service, programs, trends as trend_rules
+from app.services import goals as goal_rules, owner as owner_service, programs, trends as trend_rules, usda
 from app.services.routines import page_read as routine_page_read
 
 log = logging.getLogger("spotter")
@@ -577,6 +577,9 @@ GOAL_ERROR_WORDS: dict[tuple[str, str], str | dict[str, str]] = {
         "lift": f"Give your estimated max now in kg, more than 0 and at most {_LIFT_MOST}.",
         "cardio_best": "Give your time now in minutes, from {minutes}.",
         "measurement": "Give your {what} measurement now, in {unit}, from {span}{whole}."},
+    # D37: a new goal past the cap on open goals; a reopen past it gets the same line on its own page (goal_status_page)
+    ("too_many_goals", None): f"{goal_rules.GOALS_OPEN} goals are open, the most an account keeps: mark one hit or "
+                              "dropped, then set this one.",
     ("invalid_field", "text"): f"Keep the notes to {formatting.show(rules.TEXT_MAX, 'count')} characters or fewer, "
                                "in plain text.",
     # A distance sent in miles (units.md R12): the form draws distance_mi with distances in miles. Its range is
@@ -2341,7 +2344,8 @@ def policy_view(name: str):
         return page(request, name, operator={"name": settings.operator_name, "city": settings.operator_city,
                                              "state": settings.operator_state},
                     contact=settings.contact_email, policy_iso=day.isoformat(),
-                    policy_day=f"{formatting.day(day, day)} {day.year}", numbers=POLICY_NUMBERS)
+                    policy_day=f"{formatting.day(day, day)} {day.year}", numbers=POLICY_NUMBERS,
+                    food_search_days=usda.CACHE_DAYS)  # D33: beside POLICY_NUMBERS, not in it
 
     view.__name__ = name.partition(".")[0] + "_page"
     return view
@@ -4495,6 +4499,8 @@ async def goal_status_page(request: Request) -> Response:
         return too_many(request, result)
     if "not_found" in codes(result):
         return not_found_page(request)
+    if "too_many_goals" in codes(result):  # D37: a reopen past the cap on open goals, in the Goals page's own line
+        return message(request, "Not changed", GOAL_ERROR_WORDS[("too_many_goals", None)], status_code=400)
     if failed(result):
         return message(request, "Not changed", "That goal was not changed.",
                        "Go back to Goals and use Hit, Drop or Reopen.", status_code=400)
@@ -4767,8 +4773,9 @@ async def owner_accounts_page(request: Request) -> Response:
                 actions=OWNER_ACTION_WORDS, owner_links=OWNER_LINKS, owner_here=OWNER_LINKS[0][1])
 
 
-# A record row's action, in the page's words.
-OWNER_ACTION_WORDS = {owner_service.SUSPEND: "Suspended", owner_service.LIFT: "Lifted"}
+# A record row's action, in the page's words: models.OWNER_RECORDS (security part 2, D35 adds the last two).
+OWNER_ACTION_WORDS = {owner_service.SUSPEND: "Suspended", owner_service.LIFT: "Lifted", "close": "Closed",
+                      feedback_service.DELETED_NOTE: "Note deleted"}
 
 
 def owner_outcome(result: dict) -> str:
@@ -4863,7 +4870,8 @@ async def owner_feedback_page(request: Request) -> Response:
 async def owner_feedback_delete_page(request: Request) -> Response:
     """POST: the owner's delete of one note for good, from the confirm step. The owner check first: anyone else gets
     the 404 and nothing is deleted. CSRF-checked as every form is; no key, and no trace (owner-pages.md C4). An id that
-    is no note, or not a whole number, deletes nothing: the page says the note was already gone."""
+    is no note, or not a whole number, deletes nothing: the page says the note was already gone. A note deleted leaves
+    one row on the owner's record (security part 2, D35), written after the fresh sign-in check, with the delete."""
     user = await current_user(request)
     if not owner_signed_in(user):
         return not_found_page(request)
@@ -4873,7 +4881,8 @@ async def owner_feedback_delete_page(request: Request) -> Response:
     note_id = common.entry_id(form.get("ids"))
     deleted = []
     if note_id is not None:
-        deleted = (await _db(services.owner_delete_feedback, {"ids": [note_id]}))["deleted"]
+        # D35: the delete leaves one record row a note, with the owner's account on it
+        deleted = (await _db(services.owner_delete_feedback, {"ids": [note_id]}, user.id))["deleted"]
     return redirect(marked(OWNER_LINKS[2][1], "saved", "deleted" if deleted else "gone"))
 
 

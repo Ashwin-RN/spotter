@@ -21,7 +21,8 @@ Around the whole app, BodyLimit: a request body over MAX_BODY_BYTES is answered 
 it. The largest real body, an import_entries call of 200 rows, is far under it.
 
 Both arms share one lifespan (consent-and-policy.md, decision 25): at start it finishes, in a task of its own, every
-account whose delete was marked and stopped, and the app serves at once.
+account whose delete was marked and stopped, and the app serves at once. A second task starts the clean-up on a timer
+while the server runs, traffic or not (security part 2, D32: sweep_timer).
 
 Outside everything, Starlette's own error layer included, RequestId (SpotterApp): every request gets one id of
 Spotter's own making, held in calllog.REQUEST_ID while it runs, written on its call-log rows and its log lines,
@@ -399,22 +400,38 @@ async def finish_deletes_at_start() -> None:
         logging.getLogger("spotter").warning("The delete retry at start failed: %s", calllog.crash_text(exc))
 
 
+async def sweep_timer() -> None:
+    """The clean-up on a timer (security part 2, D32): every calllog.SWEEP_RETRY_MINUTES, calllog.start_sweep in a
+    worker thread, which starts a sweep only when a group is due, so an idle server still sweeps, the food caches and
+    a stopped delete's daily retry included. It waits first: a start sweeps at its first finished call, as before. A
+    fault is logged by its type and frames and the timer goes on. Cancelled at shutdown; a sweep already running ends
+    with the process, and the database rolls back its open transaction."""
+    while True:
+        await asyncio.sleep(calllog.SWEEP_RETRY_MINUTES * 60)
+        try:
+            await anyio.to_thread.run_sync(calllog.start_sweep)
+        except Exception as exc:  # noqa: BLE001 - the timer never stops the app
+            logging.getLogger("spotter").warning("The clean-up timer: %s", calllog.crash_text(exc))
+
+
 def lifespan_for(server=None, admission: common.Admission | None = None):
     """The one lifespan of both arms (decision 25). It starts the start-up retry as a task of its own and yields at
     once, so start and /ready never wait on the provider; with MCP set up, it runs the library's session manager
     around the yield, as before. The task is held on app.state.delete_retry, and at shutdown it is cancelled and
-    awaited (finish_deletes_at_start: the account in hand ends first). The task starts with the app's Admission in
-    its context (common.ADMISSION, security part 2, D1), as a call's work has it."""
+    awaited (finish_deletes_at_start: the account in hand ends first). The clean-up's timer (sweep_timer, security
+    part 2, D32) is a second task, held on app.state.sweep_timer, cancelled and awaited at shutdown too. Both start
+    with the app's Admission in their context (common.ADMISSION, security part 2, D1), as a call's work has it."""
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
         web.clear_exports()  # security part 2, D11: an export file left by a process that stopped mid-send
-        held = common.ADMISSION.set(admission)  # the task copies the context as it starts
+        held = common.ADMISSION.set(admission)  # each task copies the context as it starts
         try:
             task = asyncio.ensure_future(finish_deletes_at_start())
+            timer = asyncio.ensure_future(sweep_timer())
         finally:
             common.ADMISSION.reset(held)
-        app.state.delete_retry = task
+        app.state.delete_retry, app.state.sweep_timer = task, timer
         try:
             if server is None:
                 yield
@@ -422,7 +439,10 @@ def lifespan_for(server=None, admission: common.Admission | None = None):
                 async with server.session_manager.run():  # without this every MCP call hangs
                     yield
         finally:
+            timer.cancel()
             task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await timer
             with contextlib.suppress(asyncio.CancelledError):
                 await task
 

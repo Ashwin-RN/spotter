@@ -12,7 +12,9 @@ entry's macros_estimated mark and portion, a saved meal's items, the cache's mac
 daily amounts in grams. 0016 (contract routines-and-programs.md) adds the person's training program (program), one a
 person. 0017 (contract owner-accounts.md) adds an account's status (user.status, status_reason, status_at) and the
 owner's record of each suspend and lift (owner_action). 0018 (contract consent-and-policy.md) adds the record of each
-yes and take-back (consent_event), and the times of the last sign-out and of a delete not yet finished on user.
+yes and take-back (consent_event), and the times of the last sign-out and of a delete not yet finished on user. 0019
+(contract security-part-2.md, D35) lets the owner's record hold a close and a note deleted too (OWNER_RECORDS), the
+close with no owner on it (owner_action.by_account_id may be empty).
 
 - Every table has an integer id, except the two shared caches, which are keyed on the provider's own id.
 - Times are timezone-aware UTC (UtcDateTime). Dates are the person's local date.
@@ -20,8 +22,8 @@ yes and take-back (consent_event), and the times of the last sign-out and of a d
 - Deleting a user deletes everything they own, in the database (ON DELETE CASCADE).
 - Allowed values for the string columns are listed here as tuples, and the services check them. Since 0012 the
   database also checks these closed lists: LOGGED_BY on the five entry tables, CLAUDE_CAN, the two units, GOAL_DIRECTIONS,
-  GOAL_STATUSES, and entry_version's by (CALLERS) and why; since 0017 STATUSES and OWNER_ACTIONS too; since 0018
-  CONSENT_BOXES and CONSENT_ACTIONS. A new value in
+  GOAL_STATUSES, and entry_version's by (CALLERS) and why; since 0017 STATUSES and OWNER_ACTIONS too (OWNER_RECORDS
+  since 0019); since 0018 CONSENT_BOXES and CONSENT_ACTIONS. A new value in
   one of those needs a one-line migration. The lists meant to grow stay unchecked: goal and measurement kinds, a
   measurement's unit, meals, food sources, feedback topics, an exercise's kind and category.
 - Since 0012 the database also holds a sign rule and a wide ceiling on every number a person's row holds, and three
@@ -52,7 +54,10 @@ LOGGED_BY = ("web", "claude", IMPORTED)
 CALLERS = ("web", "claude")  # who a write's `by` may name: the import's mark is never a caller
 CLAUDE_CAN = ("log_delete", "log")  # the two settings, the default first (contract switch: read only is gone)
 STATUSES = ("active", "suspended")  # an account's status, the default first (owner-accounts.md decision 8)
-OWNER_ACTIONS = ("suspend", "lift")  # what an owner_action row records (decision 19)
+OWNER_ACTIONS = ("suspend", "lift")  # the owner form's two (owner-accounts.md decision 19)
+# What an owner_action row records (0019, security part 2, D35): the form's two, the close command's close and the
+# owner's delete of a feedback note.
+OWNER_RECORDS = (*OWNER_ACTIONS, "close", "del_note")
 # The three boxes, in order (consent-and-policy.md): the Terms, keeping health data, sending it to the assistant.
 CONSENT_BOXES = ("terms", "health", "assistant")
 CONSENT_ACTIONS = ("yes", "take_back")  # what a consent_event row records
@@ -191,16 +196,17 @@ class ConsentEvent(Base):
 
 
 class OwnerAction(Base):
-    """The owner's record (0017, owner-accounts.md decisions 19 and 20): one row a suspend or a lift. The two account
-    columns are plain integers with no foreign key, and neither is user_id: the row outlives a deleted account, is not
-    the person's own table, is not exported and is not wiped on a delete. No email, no name."""
+    """The owner's record (0017, owner-accounts.md decisions 19 and 20): one row a suspend or a lift, and since 0019 a
+    close by the close command and a feedback note the owner deleted (security part 2, D35). The two account columns
+    are plain integers with no foreign key, and neither is user_id: the row outlives a deleted account, is not the
+    person's own table, is not exported and is not wiped on a delete. No email, no name."""
 
     __tablename__ = "owner_action"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    by_account_id: Mapped[int] = mapped_column(Integer)  # the owner's account
-    action: Mapped[str] = mapped_column(String(8))  # one of OWNER_ACTIONS
-    account_id: Mapped[int] = mapped_column(Integer, index=True)  # the account suspended or lifted
+    by_account_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the owner's; empty: the close command
+    action: Mapped[str] = mapped_column(String(8))  # one of OWNER_RECORDS
+    account_id: Mapped[int] = mapped_column(Integer, index=True)  # the account acted on
     reason: Mapped[str | None] = mapped_column(String(200), nullable=True)  # null: a lift with none given
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
 

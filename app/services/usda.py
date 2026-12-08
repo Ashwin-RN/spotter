@@ -42,6 +42,11 @@ food(fdc_id)  -> ({fdc_id, description, data_type, kcal_per_100g, protein_g_per_
   as rate_limited, so a write answers the existing usda_unavailable ("USDA is over its limit for now.") and
   find_food its existing note; the call's row notes usda_budget=process or account. A direct call (no Admission)
   has no budget.
+- The clean-up (security part 2, D32, calllog.sweep) deletes a search or a food fetched more than CACHE_DAYS ago, a
+  food only while no entry names it. A food write holds a share lock on each cached food it uses until it commits
+  (hold_foods), so the clean-up, which skips locked rows, leaves it; a food gone under that lock raises FoodGone, and
+  the write rolls back, fetches it again outside the lock (a second request, counted in both budgets as any try) and
+  runs once more.
 - A reply is read up to READ_MOST bytes; a longer one is bad_reply. Each reply read gives one INFO line of its
   size, "over cap" past READ_MOST, on its own logger, spotter.usda.size, never on the call's row. A reply that is
   an error status has no body read and no line.
@@ -262,6 +267,30 @@ def _cache(found: list[dict], query_key: str | None = None) -> None:
                                                      "fdc_ids": json.dumps([f["fdc_id"] for f in found])})
     except SQLAlchemyError:
         pass
+
+
+class FoodGone(Exception):
+    """D32: a cached food a write uses went between the write's read and its lock. The write rolls back, fetches the
+    food again outside the lock, and runs once more."""
+
+
+def hold_statement(ids: list[int]):
+    """D32: the cached foods of these ids, share-locked until the transaction ends (FOR SHARE on Postgres; SQLite has
+    no row locks and ignores it)."""
+    return select(UsdaFood.fdc_id).where(UsdaFood.fdc_id.in_(ids)).with_for_update(read=True)
+
+
+def hold_foods(s, resolved: dict, again: bool = True) -> None:
+    """D32: in a food write's own transaction, after its lock, a share lock on each cached food it uses, held until it
+    commits, so the clean-up cannot delete one under it. resolved: {fdc_id: (the food as read, None) or (None, its
+    refusal)}. With again, a food gone since the write read it raises FoodGone; with again False (the write's second
+    run) it goes on with what its second fetch gave."""
+    ids = [fdc_id for fdc_id, (found, _) in resolved.items() if found is not None]
+    if not ids:
+        return
+    held = set(s.scalars(hold_statement(ids)))
+    if again and any(fdc_id not in held for fdc_id in ids):
+        raise FoodGone
 
 
 def _as_dict(row: UsdaFood) -> dict:

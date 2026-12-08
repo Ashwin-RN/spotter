@@ -55,7 +55,7 @@ def _rebuilt() -> Iterator[list[str]]:
 
 def test_0018_follows_0017_and_is_the_head():
     script = ScriptDirectory.from_config(alembic_config("sqlite://"))
-    assert script.get_revision(UP).down_revision == DOWN and script.get_current_head() == UP
+    assert script.get_revision(UP).down_revision == DOWN and script.get_current_head() == "0019"
 
 
 def test_the_rules_hold_the_models_lists():
@@ -161,7 +161,7 @@ def test_the_record_goes_with_the_account(make_user):
 
 def test_the_test_database_at_the_head_matches_the_models():
     assert _agree(db.get_engine()) == []
-    assert _version(db.get_engine()) == UP
+    assert _version(db.get_engine()) == "0019"
 
 
 def test_the_offline_postgres_sql_adds_the_table_and_the_columns_and_its_down_drops_them():

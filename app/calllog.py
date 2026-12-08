@@ -23,7 +23,10 @@ starts and then at most once in SWEEP_HOURS (sweep). The same sweep deletes the 
 KEY_HOURS (contract idempotency.md), at most once in KEY_SWEEP_HOURS, and on the call log's own clock the
 entry versions older than VERSION_DAYS (contract edit-history.md) and the feedback older than FEEDBACK_DAYS
 (contract feedback.md). The daily group ends by finishing every account whose delete was marked and stopped
-(consent-and-policy.md, decision 18: account.finish_deletes).
+(consent-and-policy.md, decision 18: account.finish_deletes). With the write keys, hourly, go the two shared food
+caches (security part 2, D32, _delete_food_caches): a search, then a food, fetched from USDA more than
+usda.CACHE_DAYS ago, a food only while no entry names it, hidden entries included. Besides the finished calls, a timer
+in the app's lifespan (main.sweep_timer) starts a due sweep every SWEEP_RETRY_MINUTES while the server runs.
 
 A call refused before it reaches an account (consent-and-policy.md, decision 19) is one row written finished by
 refused_row: the function, the time and the refusal only.
@@ -49,7 +52,7 @@ from contextvars import ContextVar
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, exists, select, update
 
 from app import db
 from app.log_shape import table_word
@@ -57,7 +60,7 @@ from app.mcp_schemas import (
     FoodEntryIn, ImportFoodIn, ImportRowIn, ImportSetIn, LogPartIn, LogSetIn, MealItemIn, ProgramBlockIn,
     ProgramDayIn, RoutineLiftIn, SetIn,
 )
-from app.models import CallLog, EntryVersion, Feedback, WriteKey
+from app.models import CallLog, EntryVersion, Feedback, FoodEntry, UsdaFood, UsdaSearch, WriteKey
 
 log = logging.getLogger("spotter.calllog")
 
@@ -263,7 +266,8 @@ def sweep() -> None:
                 _retry = retry
         _finish_deletes()
     if keys:
-        done = _delete_old("write keys", WriteKey.created_at, now - timedelta(hours=KEY_HOURS))
+        done = all([_delete_old("write keys", WriteKey.created_at, now - timedelta(hours=KEY_HOURS)),
+                    *_delete_food_caches(now)])
         with _sweeping:
             if done:
                 _swept_keys, _retry_keys = now, None
@@ -300,6 +304,51 @@ def _delete_old(what: str, column, before: datetime) -> bool:
         if gone < SWEEP_BATCH:
             return True
     return False
+
+
+def _delete_food_caches(now: datetime) -> list[bool]:
+    """D32: the two shared food caches, searches then foods, fetched more than usda.CACHE_DAYS ago (the age past which
+    neither is used, and both are fetched again). A food stays while any entry names it, hidden entries included. A
+    search stores its foods with its own time, so a food a kept search names is never older than it and stays; a
+    cached search whose food went anyway is fetched again (usda.search). Each half: True when it finished."""
+    from app.services import usda  # here: the services import this module
+
+    before = now - timedelta(days=usda.CACHE_DAYS)
+    named = exists().where(FoodEntry.usda_fdc_id == UsdaFood.fdc_id)
+    return [_delete_cache("food searches", UsdaSearch.query_key, UsdaSearch.fetched_at, before),
+            _delete_cache("foods", UsdaFood.fdc_id, UsdaFood.fetched_at, before, ~named)]
+
+
+def _delete_cache(what: str, key, column, before: datetime, *where) -> bool:
+    """One food cache's delete, batched as _delete_old's (SWEEP_BATCH rows a transaction, at most SWEEP_BATCHES), in two
+    statements a transaction (D32): the pick, locked and skipping any row another transaction holds (a food a write
+    holds is left for a later run), then the delete of the picked rows with the age and every other condition checked
+    again on each row, so one fetched again or named by an entry since the pick stays. The delete runs even when the
+    pick is empty. SQLite ignores the locks. A failure is logged by type and stops the table's batches."""
+    for _ in range(SWEEP_BATCHES):
+        try:
+            with db.session_scope() as session:
+                picked = list(session.scalars(sweep_pick(key, column, before, *where)))
+                session.execute(sweep_delete(key, picked, column, before, *where))
+        except Exception as exc:  # noqa: BLE001 - the sweep never fails a call
+            log.warning("The %s could not be swept: %s", what, type(exc).__name__)
+            return False
+        if len(picked) < SWEEP_BATCH:
+            return True
+    return False
+
+
+def sweep_pick(key, column, before: datetime, *where):
+    """D32: a batch of a cache's rows past `before`, locked for the delete, skipping any row another transaction
+    holds (FOR UPDATE SKIP LOCKED on Postgres)."""
+    return (select(key).where(column < before, *where).order_by(key).limit(SWEEP_BATCH)
+            .with_for_update(skip_locked=True))
+
+
+def sweep_delete(key, picked: list, column, before: datetime, *where):
+    """D32: the picked rows, by their keys, each checked again for its age and the other conditions as it goes."""
+    return (delete(key.class_).where(key.in_(picked), column < before, *where)
+            .execution_options(synchronize_session=False))
 
 
 def new_notes() -> dict:

@@ -48,7 +48,7 @@ Model-read text changes: an eval run is owed at the release. Migration `0018`. N
 | D15 | The "kept, not erased" lines about a replaced weigh-in or measurement stay as they are |
 | D16 | The delete page's "Signing in again starts a new, empty account." stays |
 | D17 | The USDA line shows only where a USDA number shows |
-| D18 | Delete order: mark (`delete_started_at`, committed), the provider's delete, then the rows in one transaction, and the owner action reason cleared for that account. The retry runs at app start (D25), in the daily clean-up and at the person's next sign-in callback. No timer. The limit, stated plainly: on a quiet server a marked account waits for the next start (every deploy restarts) or the next finished call by anyone; meanwhile it is refused everywhere. Every retry logs by type and place only, never an error's text |
+| D18 | Delete order: mark (`delete_started_at`, committed), the provider's delete, then the rows in one transaction, and the owner action reason cleared for that account. The retry runs at app start (D25), in the daily clean-up and at the person's next sign-in callback. No timer. The limit, stated plainly: on a quiet server a marked account waits for the next start (every deploy restarts) or the next finished call by anyone; meanwhile it is refused everywhere. Every retry logs by type and place only, never an error's text. Changed 2026-12-08 (contract security-part-2.md, D32): a timer now runs the clean-up every `SWEEP_RETRY_MINUTES` while the server runs, traffic or not, so on a quiet server the daily group's retry waits at most a day, not for the next call |
 | D19 | A refused call's row holds the function, the time and the refusal only: `user_id`, `tried`, `caller`, `request_id` and notes null. At most one a minute per refused subject. This departs from the owner's earlier pick (no argument names; none once over the read limit; one a minute only for a subject with no account): a row with no account cannot count against an account's read limit, so the minute bound covers every refused subject, and caller and request id go too |
 | D20 | The three pages answer 503 until `OPERATOR_NAME`, `OPERATOR_CITY`, `OPERATOR_STATE` and `CONTACT_EMAIL` are set |
 | D21 | A closed sign-up is refused at the callback for an unknown subject, and checked again at box 1 |
@@ -559,6 +559,8 @@ Changed 2026-12-05: in appendix A, "The log of calls", the sentence on an automa
 
 Changed 2026-12-06: in appendix A, two sentences on email. The address became its own mailbox at Google Workspace that day, and the forwarding through Cloudflare was turned off. "Signing in with Google": the reply comes "from Spotter's own address", was "from a Gmail mailbox". "Who gets your data", Email: mail "is kept in Spotter's mailbox at Google Workspace, run by Google. Replies come from that address.", was "is forwarded by Cloudflare and kept in a Gmail mailbox, run by Google. Replies come from that mailbox until Spotter's own address can send." A wording fix: the policy date moves to 6 December 2026 and no one is asked to agree again.
 
+Changed 2026-12-08 (contract security-part-2.md, D32 and D33): in appendix A, four lines. "Food lookups": the search words and the foods that came back are removed at the first clean-up after 30 days have passed since Spotter last looked them up at USDA, and a food stays while an entry in any account uses it, hidden entries included; was "The search words are kept with no end date." "How long Spotter keeps it": the food search words' line says the same, was "Food search words: with no end date."; its last paragraph says clean-up runs by itself while Spotter's server runs, and a row stays past its limit only when the server is stopped or a clean-up fails or does not finish, was "Clean-up runs only while Spotter is in use. If no one uses Spotter for a while, a row stays past its limit until the next clean-up." "Deleting your account", what stays: the food search words' line adds the foods that came back and the same end, a food staying while another account's entry uses it, was "Food search words, which never had an account on them." The 30 is drawn from usda.CACHE_DAYS. The change shortens what is kept: the policy date moves to 8 December 2026 and no one is asked to agree again.
+
 ## Appendix A. /privacy
 
 ### Privacy
@@ -687,7 +689,7 @@ Spotter's own database holds no IP address and no browser name.
 
 Spotter keeps the words of the food searches it sends to USDA, and what came back, in a shared store with no account on it, so the same search is answered faster next time.
 
-The search words are kept with no end date.
+The search words and the foods that came back are removed at the first clean-up after 30 days have passed since Spotter last looked them up at USDA. A food stays while an entry in any account uses it, hidden entries included.
 
 #### How long Spotter keeps it
 
@@ -700,13 +702,13 @@ The search words are kept with no end date.
 - The record of your choices: as long as your account.
 - Your account's status, and a suspension's reason and date: as long as your account.
 - The record that the person who runs Spotter acted on an account (the account number, the action and the date): kept with no end date. Its reason is cleared when the account is deleted.
-- Food search words: with no end date.
+- Food search words and the foods that came back: until the first clean-up after 30 days have passed since Spotter last looked them up at USDA. A food stays while an entry in any account uses it, hidden entries included.
 - The host's logs: 7 days.
 - WorkOS's sign-in records: under WorkOS's own terms.
 - Mail you send to admin@spottermcp.com: kept in the mailbox until you ask for it to be erased.
 - Backups: Spotter keeps none today.
 
-Clean-up runs only while Spotter is in use. If no one uses Spotter for a while, a row stays past its limit until the next clean-up.
+Clean-up runs by itself while Spotter's server runs. If the server is stopped, or a clean-up fails or does not finish, a row stays past its limit until a later clean-up removes it.
 
 #### Your choices
 
@@ -741,7 +743,7 @@ What stays:
 
 - Your rows in the log of calls, with no account on them, until the first clean-up after 90 days. They hold fixed words such as the kind of entry, never a figure you logged.
 - If the person who runs Spotter ever acted on your account: the record of it, with the account number, the action and the date. The reason is cleared.
-- Food search words, which never had an account on them.
+- Food search words and the foods that came back, which never had an account on them, until the first clean-up after 30 days have passed since Spotter last looked them up at USDA. A food stays while another account's entry uses it, hidden entries included.
 - The host's logs, for 7 days.
 - Mail you sent to admin@spottermcp.com, until you ask for it to be erased.
 

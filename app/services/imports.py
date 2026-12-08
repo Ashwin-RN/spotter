@@ -59,8 +59,9 @@ import_entries(user_id, data, by)
     Whole-call refusals, nothing written: the write limit (the call is one write, a dry run too),
     time_zone_not_set, invalid_field (a field the call does not take, a dry_run
     that is neither true nor false), invalid_unit, rows_out_of_range, missing_unit, items_out_of_range (more than
-    1,000 set items and food entries), and too_many_imported (more than 10,000 imported rows created in
-    any 24 hours, counted over the five entry tables, deleted ones included).
+    1,000 sets and food entries, a set item counted as its times, security part 2, D34), and too_many_imported
+    (more than 10,000 imported rows created in any 24 hours, counted over the five entry tables, deleted ones
+    included).
 
     dry_run true or left out writes nothing (only true, false or left out are taken): it reads what the person holds and reports what a real run
     would do, the import limit included. The same rows sent with dry_run false then write exactly what it counted.
@@ -635,13 +636,23 @@ def _refused_whole(s, user, data: dict) -> dict | None:
     err = _missing_units(rows, units)  # from the rows as sent, before any row is checked
     if err:
         return err
-    items = sum(len(r.get(field)) for r in rows if isinstance(r, dict)
-                for field in ("sets", "entries") if isinstance(r.get(field), list))
+    items = sum(_counted(item) if field == "sets" else 1 for r in rows if isinstance(r, dict)
+                for field in ("sets", "entries") if isinstance(r.get(field), list) for item in r[field])
     if items > ITEMS_MAX:
         return rules.error("items_out_of_range",
                            f"These rows hold {_count(items)} sets and food entries. The most in one call is "
                            f"{_count(ITEMS_MAX)}.", "Send fewer rows in this call, and the rest in the next.")
     return None
+
+
+def _counted(item) -> int:
+    """D34: the sets one set item writes, as the row's own check reads its times: a whole number in TIMES, as a number
+    or as text, else 1 (a times the row's check refuses writes nothing, and the row says why)."""
+    times = item.get("times") if isinstance(item, dict) else None
+    if _blank(times):
+        return 1
+    count, err = rules.number(times, int, "times")
+    return count if err is None and TIMES[0] <= count <= TIMES[1] else 1
 
 
 def _check_rows(s, user, rows: list, units: dict, today: date) -> tuple[list[dict], list[dict], dict]:

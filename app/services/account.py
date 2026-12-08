@@ -63,6 +63,9 @@ all_exercises(kind=None, retired=False)
 mark_delete(user_id)
     The first step of a delete (consent-and-policy.md, decision 18): user.delete_started_at set and committed, under
     the lock. From then on the account is refused everywhere until the delete finishes. A mark already set stays.
+    With MARK_RECORD set (the close command, security part 2, D35), one owner_action row of that action, with no
+    owner on it, goes in the mark's own transaction; or by itself, under the same lock, when the account was marked
+    already and holds no such row. Never a second one.
 
 delete_account(user_id)
     The rows step of a delete, after the sign-in is deleted at the provider (decision 18). Local only. In one
@@ -402,15 +405,30 @@ OWNED = (LiftSession, Bodyweight, Measurement, Goal, SavedFood, FoodEntry, Cardi
 log = logging.getLogger("spotter.account")
 
 
+# D35: set by the close command around its mark_delete: the owner's record action ("close") the mark writes, with no
+# owner on it. None: no record row (a page's delete, the retries).
+MARK_RECORD: ContextVar[str | None] = ContextVar("spotter_mark_record", default=None)
+
+
 def mark_delete(user_id: int) -> dict:
     """The mark: delete_started_at set and committed, under the lock; one already set stays. Returns {marked: true,
-    subject} or {error, message, fix}. Never the write limit, as delete_account (see the module notes)."""
+    subject} or {error, message, fix}. Never the write limit, as delete_account (see the module notes). With
+    MARK_RECORD set, its record row goes in with the mark, or by itself when the account was marked already and has
+    no such row (D35)."""
+    record = MARK_RECORD.get()
     with db.session_scope() as s:
         user = lock_user(s, user_id)
         if user is None:
             return no_account()
         if user.delete_started_at is None:
             user.delete_started_at = db.utcnow()
+            if record is not None:
+                s.add(OwnerAction(by_account_id=None, action=record, account_id=user_id))
+        elif record is not None and s.scalar(select(func.count()).select_from(OwnerAction).where(
+                OwnerAction.account_id == user_id, OwnerAction.action == record)) == 0:
+            # Marked already (a page's delete that stopped) with no such row yet: written now, under the account's
+            # lock, so two close commands cannot both write one.
+            s.add(OwnerAction(by_account_id=None, action=record, account_id=user_id))
         return {"marked": True, "subject": user.subject}
 
 

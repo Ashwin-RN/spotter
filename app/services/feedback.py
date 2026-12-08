@@ -23,11 +23,14 @@ owner_feedback(data) -> {total, how, notes}
     AROUND_BEFORE up to the note, the newest BEFORE_MOST, and after it up to AROUND_AFTER, the oldest AFTER_MOST, in
     time order, each as owner_calls gives a call. around_cut says either side had more. No read filters by age.
 
-owner_delete_feedback(data) -> {deleted, not_found, summary}
+owner_delete_feedback(data, by_account_id=None) -> {deleted, not_found, summary}
     The owner's delete, from his page's confirm step, with no user_id either. Those of the ids (1 to DELETE_MOST)
     that are notes are deleted for good, in one transaction, with no lock: deleted lists them in id order, and
     not_found the ids sent that were no note, each once, in the order sent. summary says both counts in one line.
-    It leaves no trace: no call-log row, no note (owner-pages.md C4). The same call again deletes nothing.
+    No call-log row and no note (owner-pages.md C4). With by_account_id (the owner's page passes the owner's id), the
+    same transaction writes one owner_action row a note deleted, del_note, naming the note's account and the owner
+    (security part 2, D35): the account number, the action and the date, never a word of the note. The same call
+    again deletes nothing and records nothing.
 
 Every statement on feedback in send_feedback names the person's id. owner_feedback, owner_delete_feedback and the
 call log's sweep (calllog.FEEDBACK_DAYS) are the only ones that do not.
@@ -39,7 +42,7 @@ from datetime import timedelta
 from sqlalchemy import delete, func, select
 
 from app import calllog, db, rules
-from app.models import FEEDBACK_TOPICS, CallLog, Feedback, User
+from app.models import FEEDBACK_TOPICS, CallLog, Feedback, OwnerAction, User
 from app.services import common
 from app.services.common import (
     DUPLICATE_MINUTES, check_data, check_write_limit, dedupe_key, entry_id, lock_user, no_account,
@@ -118,12 +121,21 @@ def _fields(data: dict) -> tuple[dict, dict | None]:
     return fields, rules.combine(errors)
 
 
-def owner_delete_feedback(data: dict) -> dict:
+# What the owner's record calls a note deleted from his page (D35): one of models.OWNER_RECORDS.
+DELETED_NOTE = "del_note"
+
+
+def owner_delete_feedback(data: dict, by_account_id: int | None = None) -> dict:
     sent = list(dict.fromkeys(data.get("ids") or []))
     ids, deleted = [i for i in sent if entry_id(i) is not None], []
     if ids:
         with db.session_scope() as s:  # one statement: deleted is what this call removed, never another call's
-            deleted = sorted(s.scalars(delete(Feedback).where(Feedback.id.in_(ids)).returning(Feedback.id)))
+            gone = s.execute(delete(Feedback).where(Feedback.id.in_(ids))
+                             .returning(Feedback.id, Feedback.user_id)).all()
+            deleted = sorted(note_id for note_id, _ in gone)
+            if by_account_id is not None:  # D35: one record row a note, in the delete's own transaction
+                s.add_all(OwnerAction(by_account_id=by_account_id, action=DELETED_NOTE, account_id=user_id)
+                          for _, user_id in sorted(gone))
     not_found = [i for i in sent if i not in deleted]
     return {"deleted": deleted, "not_found": not_found, "summary": _summary(len(deleted), len(not_found))}
 

@@ -3,8 +3,9 @@
 {% block main %}
 {# The privacy page (contract consent-and-policy.md, appendix A), word for word. The fill-ins come from the view:
    who runs Spotter from the OPERATOR_* settings, the address from CONTACT_EMAIL, the date from consent.POLICY_DATE,
-   and each retention number from the constant the code keeps it by (web.POLICY_NUMBERS). The view answers 503 before
-   drawing it while a fill-in is missing. #}
+   and each retention number from the constant the code keeps it by (web.POLICY_NUMBERS; the food caches' days from
+   usda.CACHE_DAYS, beside it as food_search_days, security part 2, D33). The view answers 503 before drawing it while a
+   fill-in is missing. #}
 {% macro mail() %}<a class="plain-link" href="mailto:{{ contact }}">{{ contact }}</a>{% endmacro %}
 <div class="page-head">
   <h1>Privacy</h1>
@@ -129,7 +130,7 @@
 <section class="card" aria-labelledby="privacy-food">
   <h2 id="privacy-food">Food lookups</h2>
   <p>Spotter keeps the words of the food searches it sends to USDA, and what came back, in a shared store with no account on it, so the same search is answered faster next time.</p>
-  <p>The search words are kept with no end date.</p>
+  <p>The search words and the foods that came back are removed at the first clean-up after {{ food_search_days|show("count") }} days have passed since Spotter last looked them up at USDA. A food stays while an entry in any account uses it, hidden entries included.</p>
 </section>
 
 <section class="card" aria-labelledby="privacy-how-long">
@@ -144,13 +145,13 @@
     <li>The record of your choices: as long as your account.</li>
     <li>Your account's status, and a suspension's reason and date: as long as your account.</li>
     <li>The record that the person who runs Spotter acted on an account (the account number, the action and the date): kept with no end date. Its reason is cleared when the account is deleted.</li>
-    <li>Food search words: with no end date.</li>
+    <li>Food search words and the foods that came back: until the first clean-up after {{ food_search_days|show("count") }} days have passed since Spotter last looked them up at USDA. A food stays while an entry in any account uses it, hidden entries included.</li>
     <li>The host's logs: 7 days.</li>
     <li>WorkOS's sign-in records: under WorkOS's own terms.</li>
     <li>Mail you send to {{ mail() }}: kept in the mailbox until you ask for it to be erased.</li>
     <li>Backups: Spotter keeps none today.</li>
   </ul>
-  <p>Clean-up runs only while Spotter is in use. If no one uses Spotter for a while, a row stays past its limit until the next clean-up.</p>
+  <p>Clean-up runs by itself while Spotter's server runs. If the server is stopped, or a clean-up fails or does not finish, a row stays past its limit until a later clean-up removes it.</p>
 </section>
 
 <section class="card" aria-labelledby="privacy-choices">
@@ -183,7 +184,7 @@
   <ul class="plain-list">
     <li>Your rows in the log of calls, with no account on them, until the first clean-up after {{ numbers.call_log_days|show("count") }} days. They hold fixed words such as the kind of entry, never a figure you logged.</li>
     <li>If the person who runs Spotter ever acted on your account: the record of it, with the account number, the action and the date. The reason is cleared.</li>
-    <li>Food search words, which never had an account on them.</li>
+    <li>Food search words and the foods that came back, which never had an account on them, until the first clean-up after {{ food_search_days|show("count") }} days have passed since Spotter last looked them up at USDA. A food stays while another account's entry uses it, hidden entries included.</li>
     <li>The host's logs, for 7 days.</li>
     <li>Mail you sent to {{ mail() }}, until you ask for it to be erased.</li>
   </ul>

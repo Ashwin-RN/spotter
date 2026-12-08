@@ -562,7 +562,7 @@ def test_the_rows_drive_every_line_of_the_table_and_no_other():
     """Each (code, field) of web.GOAL_ERROR_WORDS, and each kind of a line that differs by kind, is driven by a row
     above: no line goes unproved, and no row lands on a line the table lacks."""
     driven = {(key, kind) for _, _, key, kind, _, _ in ERROR_ROWS}
-    assert {key for key, _ in driven} == set(web.GOAL_ERROR_WORDS)
+    assert {key for key, _ in driven} | {("too_many_goals", None)} == set(web.GOAL_ERROR_WORDS)
     by_kind = {(key, kind) for key, words in web.GOAL_ERROR_WORDS.items() if isinstance(words, dict) for kind in words}
     assert {(key, kind) for key, kind in driven if isinstance(web.GOAL_ERROR_WORDS[key], dict)} == by_kind
 
@@ -669,6 +669,7 @@ def test_a_refusal_the_table_does_not_know_shows_one_general_line_at_the_top(sig
 NOT_FROM_THE_FORM = "not from the form"
 NO_GOAL_ID = NOT_FROM_THE_FORM + ": the form sends no goal_id"
 SERVICE_REFUSALS = {
+    ("too_many_goals", "too_many_goals", None): [("too_many_goals", None)],
     ("_value", "<in_range>", None): [("invalid_field", "target_value"), ("invalid_field", "start_value")],
     ("_value", "<_at>", "target_value"): [("invalid_field", "target_value")],
     ("_value", "<_at>", "start_value"): [("invalid_field", "start_value")],

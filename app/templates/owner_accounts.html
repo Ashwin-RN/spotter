@@ -11,10 +11,11 @@
    columns name their windows, read from calllog's constants, and each count links to that account's calls or notes
    on /owner/calls and /owner/feedback. Under the heading, the links to the three owner pages. Each account but the owner's own carries one form: Suspend, with a reason, when active; Lift, with an
    optional reason, when suspended. The forms post to /owner/accounts/status and carry no key: they do not go
-   through a service's write (decision 22). The record is the last 20 suspends and lifts. Security part 2: the page
+   through a service's write (decision 22). The record is the last 20 actions. Security part 2: the page
    draws the newest owner.ACCOUNTS_SHOWN accounts and says so when there are more, or with ?account=N (one) that
    account alone (D30), and its form carries one, so the post comes back to that view; each form carries drawn, its
-   account's newest suspend or lift record (D29). #}
+   account's newest suspend or lift record (D29). The record holds a close and a note deleted too (D35): a close has no
+   owner on it, and its By says "The close command". #}
 <div class="page-head">
   <h1>Accounts</h1>
   <p class="lede">{{ total|show("count") }} account{{ "" if total == 1 else "s" }}, {{ seen|show("count") }} seen in the last {{ seen_days|show("count") }} days.</p>
@@ -68,14 +69,14 @@
       <thead><tr><th scope="col">When</th><th scope="col">Action</th><th scope="col">Account</th><th scope="col">By</th><th scope="col">Reason</th></tr></thead>
       <tbody>
         {% for r in record %}
-        <tr><td class="lead">{{ r.at|day_utc(zone, today) }}</td><td data-label="Action">{{ actions[r.action] }}</td><td data-label="Account">Account {{ r.account_id }}</td><td data-label="By">Account {{ r.by_account_id }}</td><td class="wide-cell" data-label="Reason">{{ r.reason or "" }}</td></tr>
+        <tr><td class="lead">{{ r.at|day_utc(zone, today) }}</td><td data-label="Action">{{ actions[r.action] }}</td><td data-label="Account">Account {{ r.account_id }}</td><td data-label="By">{% if r.by_account_id is none %}The close command{% else %}Account {{ r.by_account_id }}{% endif %}</td><td class="wide-cell" data-label="Reason">{{ r.reason or "" }}</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
-  <p class="small">The last {{ record|length|show("count") }} suspends and lifts, newest first.</p>
+  <p class="small">The last {{ record|length|show("count") }} actions, newest first.</p>
   {% else %}
-  <p class="empty-line">Nothing suspended or lifted yet.</p>
+  <p class="empty-line">No action recorded yet.</p>
   {% endif %}
 </section>
 {% endblock %}

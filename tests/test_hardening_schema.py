@@ -35,7 +35,7 @@ from .test_web import client, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 NOW = datetime(2026, 11, 10, 8, 30, tzinfo=timezone.utc)
 HARDENING = "0012"  # the revision this file's migration tests run to
-HEAD = "0018"  # the code's head, which /ready reads (consent-and-policy.md: 0018, consent and policy)
+HEAD = "0019"  # the code's head, which /ready reads (consent-and-policy.md: 0018, consent and policy)
 
 # ---------------------------------------------------------------- the rules of D12, as the contract lists them
 
@@ -995,4 +995,17 @@ def before_0018(diffs: list) -> list:
         if d[0] == "add_index":
             return d[1].table.name in NEW_TABLES_IN_0018
         return d[0] == "add_column" and (d[2], d[3].name) in NEW_COLUMNS_IN_0018
-    return [d for d in diffs if not is_0018(d)]
+    return [d for d in before_0019(diffs) if not is_0018(d)]
+
+
+def before_0019(diffs: list) -> list:
+    """compare_metadata's list at a revision before 0019, less 0019's own entry and nothing else: owner_action.
+    by_account_id going from not nullable (the database) to nullable (the models). Exactly one such entry while
+    owner_action exists (0018); none before 0018, where the whole table is still to add."""
+    def is_0019(d) -> bool:
+        return (isinstance(d, list) and len(d) == 1 and d[0][0] == "modify_nullable"
+                and d[0][2:4] == ("owner_action", "by_account_id") and d[0][5] is False and d[0][6] is True)
+    table_to_add = any(not isinstance(d, list) and d[0] == "add_table" and d[1].name == "owner_action" for d in diffs)
+    found = [d for d in diffs if is_0019(d)]
+    assert len(found) == (0 if table_to_add else 1), diffs
+    return [d for d in diffs if not is_0019(d)]

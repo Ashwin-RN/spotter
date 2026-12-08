@@ -14,6 +14,10 @@ log_food(user_id, data, by)
       name, or the USDA food's description (decision 14). The count goes in servings or grams.
     - USDA ids are looked up before the user row is locked: no network call under the lock. Every check that needs
       no lookup runs first, and with one failing USDA is asked nothing (security part 2, D9: _refused_unlooked).
+    - The cached USDA foods the write uses are share-locked after the user row, until it commits (security part 2,
+      D32: usda.hold_foods), so the clean-up cannot delete one under it. A food gone between the lookup and the lock
+      rolls the write back; the foods are looked up again outside the lock, a second request to USDA counted in
+      both budgets as any is, and the write runs once more, going on with whatever that second lookup gave.
     - Macros (contract macros-and-asking.md): protein_g, carbs_g and fat_g in grams, each null when not logged, never
       0 g. With a number they go as sent, kept at 1 dp, marked macros_estimated: false only when sent false, left out
       true (an estimate the person can confirm), and null when the entry holds no macro, whatever was sent. Never
@@ -86,7 +90,7 @@ from sqlalchemy import func, select
 
 from app import calllog, db, formatting, links, rules, users
 from app.models import IMPORTED, CardioEntry, FoodEntry, SavedFood, User
-from app.services import usda
+from app.services import common, usda
 from app.services.common import (
     DUPLICATE_MINUTES, check_by, check_data, check_read_limit, check_write_limit, dedupe_key, duplicate_note,
     entry_changed, entry_id, keep_version, lock_user, no_account, not_found, owned, truthy,
@@ -445,11 +449,35 @@ def log_food(user_id: int, data: dict | None, by: str) -> dict:
                                     lambda s, user, resolved: _entries(s, user, data, resolved)[2])
         if refused:
             return refused
+    try:
+        return _log_food_locked(user_id, data, by, _looked_up(wanted), True)
+    except usda.FoodGone:  # D32: a cached food went between the lookup and the lock: looked up again, once
+        _claim_open_again()
+    return _log_food_locked(user_id, data, by, _looked_up(wanted), False)
+
+
+def _looked_up(wanted: list) -> dict:
+    """{fdc_id: usda.food's answer} for the wanted ids, outside any lock. The first that fails ends them: the call is
+    refused on it; an id left out is unavailable."""
     resolved = {}
-    for fdc_id in wanted:  # the first that fails ends them: the call is refused on it; an id left out is unavailable
+    for fdc_id in wanted:
         resolved[fdc_id] = usda.food(fdc_id)
         if resolved[fdc_id][1] is not None:
             break
+    return resolved
+
+
+def _claim_open_again() -> None:
+    """D32: the write's transaction rolled back, and with it the key row lock_user wrote for a keyed call: the claim
+    is open again, so the write's second run claims the key anew under its own lock (common.lock_user)."""
+    claim = common._CLAIM.get()
+    if claim is not None:
+        claim["row"] = None
+
+
+def _log_food_locked(user_id: int, data: dict, by: str, resolved: dict, again: bool) -> dict:
+    """log_food's transaction, under the person's lock. again: usda.hold_foods raises FoodGone for a cached food gone
+    since the lookup (the first run); False on the second run."""
     with db.session_scope() as s:
         user = lock_user(s, user_id)
         if user is None:
@@ -461,6 +489,7 @@ def log_food(user_id: int, data: dict | None, by: str) -> dict:
         on, checked, errors = _entries(s, user, data, resolved)
         if errors:
             return rules.combine(errors)
+        usda.hold_foods(s, resolved, again)  # D32: the cached foods this write names stay until it commits
         note_atwater(atwater_items(checked))
 
         key = entry_key(on, [entry_tuple(e) for e in checked])
@@ -560,11 +589,15 @@ def save_food(user_id: int, data: dict | None, by: str, drawn_at=None) -> dict:
                                     lambda s, user, resolved: _save_values(s, user, data, resolved, meal, False)[0])
         if refused:
             return refused
-    resolved = {}
-    for fdc_id in wanted:
-        resolved[fdc_id] = usda.food(fdc_id)
-        if resolved[fdc_id][1] is not None:
-            break
+    try:
+        return _save_food_locked(user_id, data, by, drawn_at, meal, _looked_up(wanted), True)
+    except usda.FoodGone:  # D32: as log_food
+        _claim_open_again()
+    return _save_food_locked(user_id, data, by, drawn_at, meal, _looked_up(wanted), False)
+
+
+def _save_food_locked(user_id: int, data: dict, by: str, drawn_at, meal: bool, resolved: dict, again: bool) -> dict:
+    """save_food's transaction, under the person's lock; again as in _log_food_locked."""
     with db.session_scope() as s:
         user = lock_user(s, user_id)
         if user is None:
@@ -575,6 +608,7 @@ def save_food(user_id: int, data: dict | None, by: str, drawn_at=None) -> dict:
         errors, values = _save_values(s, user, data, resolved, meal, True)
         if errors:
             return rules.combine(errors)
+        usda.hold_foods(s, resolved, again)  # D32: as log_food
         name_key = " ".join(values["name"].split()).casefold()
         food = s.scalar(select(SavedFood).where(SavedFood.user_id == user.id, SavedFood.name_key == name_key))
         created = food is None

@@ -63,8 +63,14 @@ def run(capsys, *argv: str) -> tuple[int, str, str]:
     return status, out, err
 
 
+def confirmed(user_id: int) -> tuple[str, str, str]:
+    """The close command's three words for this account: its number, --confirm and the code its look shows (13h)."""
+    with db.session_scope() as s:
+        return str(user_id), close_account.CONFIRM, close_account.confirm_code(s.get(User, user_id))
+
+
 def test_it_closes_the_account_and_prints_the_number_and_the_counts(person, provider_delete, capsys):
-    status, out, err = run(capsys, str(person.id))
+    status, out, err = run(capsys, *confirmed(person.id))
     assert status == 0 and err == ""
     assert out.strip() == (f"Account {person.id} is closed. Rows deleted: user 1, lift_session 0, bodyweight 2, "
                            "measurement 0, goal 0, saved_food 0, food_entry 0, cardio_entry 0, routine 0, program 0, "
@@ -80,7 +86,7 @@ def test_it_marks_first_then_asks_the_provider(person, monkeypatch, capsys):
         seen.append(row_of(person.id).delete_started_at is not None)
 
     monkeypatch.setattr(web_auth, "delete_identity", fake)
-    assert run(capsys, str(person.id))[0] == 0 and seen == [True]
+    assert run(capsys, *confirmed(person.id))[0] == 0 and seen == [True]
 
 
 def test_it_refuses_the_owner_s_own_account(make_user, provider_delete, capsys):
@@ -104,7 +110,7 @@ def test_an_unknown_number_and_a_bad_argument_do_nothing(person, provider_delete
                          ids=["delete failed", "any exception"])
 def test_a_provider_failure_exits_1_with_the_mark_set_for_the_retry(person, provider_delete, capsys, failure):
     provider_delete["fail"] = failure
-    status, out, err = run(capsys, str(person.id))
+    status, out, err = run(capsys, *confirmed(person.id))
     assert status == 1 and out == "" and "stopped at the sign-in provider" in err
     assert row_of(person.id).delete_started_at is not None and weigh_ins() == 2
     provider_delete["fail"] = None  # the retry finishes it
@@ -120,7 +126,7 @@ def test_a_rows_failure_exits_1_with_the_mark_set(person, provider_delete, monke
         raise RuntimeError(SECRET)
 
     monkeypatch.setattr(account, "delete_account", broken)
-    status, out, err = run(capsys, str(person.id))
+    status, out, err = run(capsys, *confirmed(person.id))
     assert status == 1 and out == "" and "stopped at its rows" in err
     assert row_of(person.id).delete_started_at is not None and weigh_ins() == 2
 
@@ -132,7 +138,7 @@ def test_a_fault_is_printed_by_its_type_and_frames_only(person, provider_delete,
         raise RuntimeError(SECRET)
 
     monkeypatch.setattr(account, "mark_delete", broken)
-    status, out, err = run(capsys, str(person.id))
+    status, out, err = run(capsys, *confirmed(person.id))
     assert status == 1 and out == "" and err.startswith("FAILED: RuntimeError")
     assert provider_delete["subjects"] == []
 
@@ -141,15 +147,15 @@ def test_an_account_already_marked_is_finished(person, provider_delete, capsys):
     from app.services import account
 
     account.mark_delete(person.id)
-    assert run(capsys, str(person.id))[0] == 0 and row_of(person.id) is None
+    assert run(capsys, *confirmed(person.id))[0] == 0 and row_of(person.id) is None
 
 
-def test_the_reason_on_the_owner_s_record_is_cleared_and_no_record_row_is_written(person, make_user,
+def test_the_reason_on_the_owner_s_record_is_cleared_and_one_close_row_is_written(person, make_user,
                                                                                 provider_delete, capsys):
     config.use_settings(settings(owner_user_id=OWNER))
     owner = make_user(subject=OWNER)
     services.set_account_status(owner, {"account_id": person.id, "action": "suspend", "reason": "Under 18"})
-    assert run(capsys, str(person.id))[0] == 0
+    assert run(capsys, *confirmed(person.id))[0] == 0
     with db.session_scope() as s:
         record = [(r.action, r.account_id, r.reason) for r in s.scalars(select(OwnerAction))]
-    assert record == [("suspend", person.id, None)]
+    assert record == [("suspend", person.id, None), ("close", person.id, None)]
