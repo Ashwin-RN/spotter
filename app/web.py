@@ -1421,8 +1421,9 @@ class Addresses:
             if len(self._seen) > PAGE_SWEEP_AT and (self._swept_at is None or now - self._swept_at >= ADDRESS_WINDOW):
                 self._swept_at = now
                 self._seen = {k: v for k, v in self._seen.items() if v and v[-1] > now - ADDRESS_WINDOW}
-            if len(self._seen) > ADDRESSES_TRACKED:  # the most recently used kept
-                self._seen = dict(list(self._seen.items())[-ADDRESSES_TRACKED:])
+            if len(self._seen) > ADDRESSES_TRACKED:  # the most recently used kept, the map trimmed in place
+                while len(self._seen) > ADDRESSES_TRACKED:
+                    del self._seen[next(iter(self._seen))]
                 if self._warned_at is None or now - self._warned_at >= REFUSAL_LOG_SECONDS:
                     self._warned_at, warn = now, True
         if warn:
@@ -2444,15 +2445,26 @@ class _HoldGone(Exception):
     its transaction rolls back (D16)."""
 
 
+class _NotJoined(Exception):
+    """_make_account's own signal: _join answered with something other than the row (SIGN_IN_AGAIN, or agree's
+    refusal), so its transaction rolls back and the answer goes to the caller as it is (D16, D20)."""
+
+    def __init__(self, answer: dict) -> None:
+        super().__init__(answer.get("error"))
+        self.answer = answer
+
+
 def _make_account(subject: str, email: str | None, name: str | None, boxes: list[str],
                   held_at: object = None, hold_gone=None) -> User | dict:
     """The cap again (decision 21), then the account and its yeses in one transaction. Another request that made the
     same account a moment earlier wins: its row gets these yeses only when it has no box 1 yet; with box 1 this post
     only signs in (D16). held_at: the held sign-in's time. An account the subject already has that is marked for
     delete, suspended, signed out since then, or older than JOIN_SECONDS gets no yes: SIGN_IN_AGAIN. So does a hold a
-    delete refuses (hold_gone, D16), looked at just before the commit: nothing of the transaction is kept. Both ways to
-    the row, the insert that makes or finds it and the insert that meets another post's (IntegrityError), join it the
-    same way, in one locked transaction (_join). The new row, or {error, message, fix}."""
+    delete refuses (hold_gone, D16), looked at just before the commit. Both ways to the row, the insert that makes or
+    finds it and the insert that meets another post's (IntegrityError), join it the same way, in one locked transaction
+    (_join). Any answer of _join but the row leaves that transaction by rollback, so nothing of it is kept: a row the
+    insert just made and the join refused is not left with no choices and out of the sign-up book (D16, D20). The new
+    row, or {error, message, fix}; agree's refusal on the insert's way raises, as before."""
     try:
         with db.session_scope() as s:
             made = users.create_user(subject, email, name, s=s)
@@ -2461,18 +2473,27 @@ def _make_account(subject: str, email: str | None, name: str | None, boxes: list
             joined = _join(s, made.id, boxes, held_at, hold_gone)
             if isinstance(joined, dict) and joined is not SIGN_IN_AGAIN:
                 raise RuntimeError(joined.get("error"))  # rolls the account back with its yeses
-            return joined  # SIGN_IN_AGAIN: nothing was written, the row was found, not made
+            if isinstance(joined, dict):
+                raise _NotJoined(joined)  # SIGN_IN_AGAIN: the row the insert made, if it made one, rolls back
+            return joined
     except _HoldGone:
         return SIGN_IN_AGAIN
+    except _NotJoined as refused:
+        return refused.answer
     except IntegrityError:
         found = users.find_user(subject)
         if found is None:
             raise
     try:
         with db.session_scope() as s:
-            return _join(s, found.id, boxes, held_at, hold_gone)
+            joined = _join(s, found.id, boxes, held_at, hold_gone)
+            if isinstance(joined, dict):
+                raise _NotJoined(joined)  # SIGN_IN_AGAIN or agree's refusal: rolled back, answered as it is
+            return joined
     except _HoldGone:
         return SIGN_IN_AGAIN
+    except _NotJoined as refused:
+        return refused.answer
 
 
 def _join(s, user_id: int, boxes: list[str], held_at: object, hold_gone) -> User | dict:

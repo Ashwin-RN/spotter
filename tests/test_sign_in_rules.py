@@ -1124,3 +1124,83 @@ def test_the_installed_library_takes_the_pkce_parameters_web_auth_sends(web_clie
         taken = inspect.signature(getattr(library[method], method)).parameters
         for kwargs in calls:
             assert set(kwargs) <= set(taken), (method, set(kwargs) - set(taken))
+
+
+# ---------------------------------------------------------------- D16, D20: a refused join keeps nothing
+
+def test_a_fresh_account_its_own_join_refuses_is_not_kept(app_settings, monkeypatch):
+    """D16, D20: the insert makes the row, then the join under the lock refuses it (here past JOIN_SECONDS, as after a
+    stall or a clock step). The answer is SIGN_IN_AGAIN and the transaction rolls back: no account with no choices is
+    left, and the sign-up book holds no creation for it."""
+    monkeypatch.setattr(web, "JOIN_SECONDS", -1)  # any row is past the join window
+    book = web.Signups()
+    made = web.make_account(SUBJECT, None, None, list(consent.BOXES), int(time.time()) - 5, book=book)
+    assert made is web.SIGN_IN_AGAIN
+    assert user_count() == 0 and users.find_user(SUBJECT) is None and list(book.today()) == []
+
+
+@pytest.fixture
+def commits():
+    """The database commits made while the test runs."""
+    seen = []
+
+    def saw(conn):
+        seen.append(None)
+
+    engine = db.get_engine()
+    event.listen(engine, "commit", saw)
+    yield seen
+    event.remove(engine, "commit", saw)
+
+
+@pytest.mark.parametrize("way", JOIN_WAYS)
+def test_a_join_refused_on_a_row_found_commits_nothing_and_answers_as_before(make_user, monkeypatch, commits, way):
+    """D16: the row found (by the insert, or after the insert meets it) and refused under the lock: SIGN_IN_AGAIN as
+    before, the row kept as it was, no yes, and its transaction left by rollback, never by commit."""
+    row = joining_row(make_user, monkeypatch, way)
+    monkeypatch.setattr(web, "JOIN_SECONDS", -1)
+    commits.clear()
+    assert hold(row) is web.SIGN_IN_AGAIN
+    assert commits == []
+    assert only_user().id == row.id and all(at is None for at in consent.state(row.id).values())
+
+
+@pytest.mark.parametrize("way", JOIN_WAYS)
+def test_a_join_that_is_not_refused_still_commits_its_yeses(make_user, monkeypatch, commits, way):
+    """Guard: a held post joining a row a moment old, with no box 1, gives its yeses and signs in, as before."""
+    row = joining_row(make_user, monkeypatch, way)
+    made = hold(row)
+    assert not isinstance(made, dict) and made.id == row.id
+    assert commits and all(at is not None for at in consent.state(row.id).values())
+
+
+# ---------------------------------------------------------------- D19: the address map trimmed in place
+
+def test_past_the_tracked_addresses_the_map_is_trimmed_in_place(monkeypatch):
+    """D19: with no sweep due, forgetting the oldest addresses drops them from the map it holds, with no copy, and
+    every address forgotten past the cap goes in one take."""
+    now = [1000.0]
+    monkeypatch.setattr(web, "gate_clock", lambda: now[0])
+    monkeypatch.setattr(web, "PAGE_SWEEP_AT", 10_000)  # no sweep in this test
+    monkeypatch.setattr(web, "ADDRESSES_TRACKED", 5)
+    book = web.Addresses()
+    held = book._seen
+    for address in ("a", "b", "c", "d", "e"):
+        assert book.take(address) is None
+    assert book._seen is held
+    book.take("f")
+    assert book._seen is held and list(held) == ["b", "c", "d", "e", "f"]
+    monkeypatch.setattr(web, "ADDRESSES_TRACKED", 2)  # the cap lowered: three must go at the next take
+    book.take("c")
+    assert book._seen is held and list(held) == ["f", "c"]
+
+
+def test_agree_s_refusal_on_the_insert_meeting_the_row_is_answered_and_rolled_back(make_user, monkeypatch, commits):
+    """D16: the insert meets the row, and agree refuses the yeses under the lock: its refusal is the answer, as before,
+    and the transaction is left by rollback, never by commit."""
+    row = joining_row(make_user, monkeypatch, JOIN_WAYS[1])
+    refusal = {"error": "refused", "message": "Refused.", "fix": "None."}
+    monkeypatch.setattr(consent, "agree", lambda *args, **kwargs: refusal)
+    commits.clear()
+    assert hold(row) is refusal
+    assert commits == [] and only_user().id == row.id
