@@ -46,7 +46,7 @@ from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse
-from starlette.routing import Mount, Route, Router
+from starlette.routing import Mount, Route, Router, request_response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app import calllog, config, db, web
@@ -347,6 +347,14 @@ def ready_route(check: ReadyCheck):
     return ready
 
 
+def up_routes(settings: Settings, health_endpoint, ready_endpoint) -> list[Route]:
+    """/health and /ready, GET only as before, each answer gaining HSTS on an https site where it set none, as MCP's
+    answers do (added 2026-12-09 after the outside scan)."""
+    headers = web.mcp_headers_for(settings)
+    return [Route(path, web.SecurityHeaders(request_response(endpoint), headers), methods=["GET"])
+            for path, endpoint in (("/health", health_endpoint), ("/ready", ready_endpoint))]
+
+
 def _not_configured(problem: str):
     async def handler(request: Request) -> JSONResponse:
         return JSONResponse(
@@ -454,6 +462,7 @@ def create_app(settings: Settings, fetch: FetchJson = fetch_json) -> Starlette:
     config.use_settings(settings)
     _set_up_logging()
     ready = ready_route(ReadyCheck())  # this app's own held answer
+    up = up_routes(settings, health, ready)
     # The app's one Admission (security part 2, D1): its call slots from the pool, its overflow and the exports that
     # may run at once (D2), and the pool's own wait.
     admission = common.Admission(
@@ -475,8 +484,7 @@ def create_app(settings: Settings, fetch: FetchJson = fetch_json) -> Starlette:
         # "/", a redirect from /mcp/ to /mcp and a plain 404 for the rest.
         mcp_off = Router(routes=[Route("/mcp", not_configured, methods=ALL_METHODS)])
         built = SpotterApp(routes=[
-            Route("/health", health),
-            Route("/ready", ready),
+            *up,
             *web.routes(settings, admission),
             Route("/mcp", not_configured, methods=ALL_METHODS),
             Mount("/", app=web.fallback(settings, mcp_off)),
@@ -495,8 +503,7 @@ def create_app(settings: Settings, fetch: FetchJson = fetch_json) -> Starlette:
 
     built = SpotterApp(
         routes=[
-            Route("/health", health),
-            Route("/ready", ready),
+            *up,
             *web.routes(settings, admission),
             # Last: the MCP app answers /mcp and the protected-resource metadata under /.well-known/; every
             # other path no route answered gets the 404 page.

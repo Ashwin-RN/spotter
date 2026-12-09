@@ -496,6 +496,26 @@ def test_on_an_http_site_mcp_answers_carry_no_hsts(web_client):
     assert "strict-transport-security" not in r.headers
 
 
+@pytest.mark.parametrize("at, status", [(None, 200), (("0011",), 503)])
+def test_health_and_ready_carry_hsts_on_an_https_site(client, heads, at, status):
+    """Added 2026-12-09 after the outside scan: /health and /ready gain HSTS on an https site, as MCP's answers."""
+    heads.at = at
+    answers = {"/health": client.get("/health"), "/ready": client.get("/ready")}
+    assert (answers["/health"].status_code, answers["/ready"].status_code) == (200, status)
+    for path, r in answers.items():
+        for name, value in {**MCP_HEADERS, **HSTS}.items():
+            assert r.headers.get(name) == value, (path, name)
+
+
+def test_on_an_http_site_health_and_ready_carry_no_hsts(web_client, heads):
+    client = web_client(base_url=LOCAL, mcp_resource_url=LOCAL + "/mcp")
+    for path in ("/health", "/ready"):
+        r = client.get(path)
+        assert r.status_code == 200, path
+        assert {name: r.headers.get(name) for name in MCP_HEADERS} == MCP_HEADERS, path
+        assert "strict-transport-security" not in r.headers, path
+
+
 def test_the_pages_headers_are_unchanged(client):
     expected = {k.lower(): v for k, v in web.headers_for(settings(**WEB)).items()}
     pages = [client.get("/"), client.get("/sign-in"), client.get("/no-such-page")]

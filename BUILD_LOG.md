@@ -2470,3 +2470,33 @@ and the shell. The build served was `c50b910`, a docs push after `d219d69`: the 
 - The `/consent` post's address count on live: it counts only a held new person, and new accounts are closed. It
   uses the same count as the two routes checked.
 - The export file's modes on the live Linux server: the tests run on Windows.
+
+## The outside scan, and HSTS on `/health` and `/ready`
+
+One ZAP run, 2026-12-09, after security part 2's live check, on the owner's okay. A local copy of `d89f5db` with a
+made-up owner, a throwaway SQLite database and the flood caps raised so the attacks reached the pages: 26 page shapes
+and 32 forms, each once with valid values, 23 named rules, 24 minutes. Delete account, sign-out, the two take-backs
+and Suspend were left out; `/mcp` is off in that copy and was not scanned. On live, 12 public reads, passive only.
+
+| Found | Dealt with |
+|---|---|
+| SQL injection on 11 write forms | A false alarm: each write changes the page ZAP compares. Replayed by hand on the food form: the true and false payloads got the same answer and were stored as typed. No SQL in `app/` is built from input |
+| No `form-action` in the page policy, live and local | Left out, as both security contracts left it: sign-in and sign-out redirect through the provider. The owner's word, 2026-12-09: "skip the form limit, add the https line" |
+| No HSTS on `/health` and `/ready`, live | Built here |
+
+| Change | Where |
+|---|---|
+| `/health` and `/ready` gain HSTS on an https site where the answer set none, through the MCP answers' own headers; GET only, as before; `main.health` stays a seam | `app/main.py` `up_routes` |
+| The two addresses carry HSTS on https, on the 200 and the 503 of `/ready`, and none on a plain http site | `tests/test_edge.py` |
+
+No model-read text, no migration, no new package, no eval run.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| The new tests on the old code | 2 of 3 red (the http-site test is a guard) |
+| The first build, 15 test files plain and with `-W error` | 2,720 passed, 1 failed both times: `test_an_unhandled_500_and_a_413_carry_an_id` replaces `main.health`, which that build had removed. The code was changed back to keep the seam; the test is untouched |
+| The second build, the same 15 files plain and with `-W error` | 2,721 passed each time |
+| A POST to `/health` or `/ready` | 404, as on `main` |
+| `python -m evals.need main` | No |
