@@ -2445,9 +2445,28 @@ whatever the day of the merge; it moves once more with the final version of the 
 
 In the contract's "Known limits", with the dated notes of 2026-12-08.
 
+### The live check, 2026-12-09
+
+Exit check steps 4 to 7 on live, from about 19:15 to 20:26 IST: the owner at the keyboard, the main chat in Chrome
+and the shell. The build served was `c50b910`, a docs push after `d219d69`: the app is the same.
+
+| Step | Result |
+|---|---|
+| 4: the four addresses | `/health`, `/ready` and `/` 200, `/mcp` 401; `/health` and `/ready` carry `nosniff` and `no-store` |
+| 4: sign in | The owner signed in at 19:15:39 IST, Keep me signed in unticked. The cookie, read by the owner in the browser's tools: `__Host-spotter_session`, path `/`, a session cookie, HttpOnly, Secure, SameSite Lax |
+| 4: export | The zip arrived and opens: 13 CSVs and a README |
+| 4: an owner page | `/owner/accounts`: 2 accounts, both the owner's |
+| 4: sign in again | At 19:31:30 IST `/owner/accounts` sent the owner to Sign in again (`/sign-in?to=2`), and Google asked for a full sign-in (`prompt=login`). After it, the owner was back on `/owner/accounts`. Sign out worked: `/settings` then went to Sign in |
+| 4: a fresh assistant session | A Claude Code session with the claude.ai Spotter connector, started after the 2026-12-08 deploy, listed 22 functions and logged one entry: a 10 minute Outdoor Walk on Account 2, its notes marking it as a test (entry 28). On `/owner/accounts`, Account 2's entries went from 0 to 1 and its calls from 114 to 117 |
+| 4: the log's new lines | `Web sign-in state age: 12 seconds` at 19:15:38 IST and `Web sign-in exchange took 0.3 seconds` at 19:15:39, in Railway's log. Railway tags these INFO lines as errors, as they go to stderr |
+| 5: PKCE | `SIGN_IN_PKCE=1` set on Railway by the main chat on the owner's yes and deployed at 19:41 IST. `/sign-in/go` then sends `code_challenge_method=S256` and a challenge. A sign-in at 19:44 IST landed on Today. At 20:02 IST, past the 15 minutes, Export sent the owner to Sign in again; the fresh sign-in landed back on `/settings`, and Export then gave the file, with the test walk in `cardio_entries.csv`. The setting stays on |
+| 6: the address check | From the main chat's machine, with no cookies: 70 requests a run, `/sign-in/go` and `/auth/callback` in turn (the callback with no code, refused before any exchange), each with a new made-up address in the forged header. A forged `X-Real-IP` alone at 20:03 IST: refused from request 59, as the owner's sign-in at 20:02 had counted 2; `Retry-After` 540. A forged `X-Forwarded-For` alone at 20:14: refused from request 61. Both at 20:25: refused from request 61. Each run in its own window, and every request after the first refusal refused. The log said `Web sign-in refused by its address gate` once, at 20:03:39. The address counted is the one the edge sets, not the one a client sends |
+| 6: a second network | The owner signed in on a phone over mobile data at 20:08:29 IST, while the main machine's network was refused: state age 17 seconds, exchange 0.2 seconds |
+| 7: the daily sign-up number | Kept at 0 on the owner's word, 2026-12-09: new accounts stay closed |
+| Postgres | The owner applied Railway's Postgres patch during the walk. At 19:44 IST Postgres was online and `/ready` 200 |
+
 ### Not checked
 
-- The rest of the live check, exit check steps 4 to 7: the sign-in, export and owner page walk, a fresh assistant
-  session listing 22 functions and logging one entry, the log's new lines, PKCE on live, the address check on the 3
-  counted routes, then the daily sign-up number. New accounts stay closed until it passes.
+- The `/consent` post's address count on live: it counts only a held new person, and new accounts are closed. It
+  uses the same count as the two routes checked.
 - The export file's modes on the live Linux server: the tests run on Windows.
