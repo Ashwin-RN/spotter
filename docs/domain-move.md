@@ -63,3 +63,9 @@ Done:
 - One connector added again on the new address, from Claude: a fresh session's `whoami` answers for the new account (account 2) with the new sign-in server, and lists 27 functions, the owner's 3 among them, so the owner setting points at the new account (steps 9 and 10, for that one connector).
 
 Not checked here: web sign-in landing on Today as a new account, the other connectors added again, and `tools/probe.py` against the new address.
+
+## Note of 2026-12-09
+
+- The contact address (After the move): forwarding through Cloudflare was set up on 2026-11-28; on 2026-12-06 the address became its own mailbox at Google Workspace and the forwarding was turned off (`BUILD_LOG.md`, "Privacy: the contact address is its own mailbox").
+- The checks left open on 2026-11-18: `tools/probe.py` against `https://spottermcp.com` was run on 2026-11-18, 0 failed. Web sign-in landed on Today for the owner's account on 2026-12-05; as a new account it is not checked, since new accounts are closed. The other connectors added again: not checked.
+- Step 10 and the owner functions check: the three owner functions left the assistant's function list on 2026-12-05 for the owner pages `/owner/calls` and `/owner/feedback` (`BUILD_LOG.md`, "Consent and policy, and the owner pages"). `OWNER_USER_ID` now names the owner for those pages.
