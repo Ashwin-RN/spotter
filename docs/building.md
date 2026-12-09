@@ -33,8 +33,9 @@ each in its own git worktree, and are joined after.
 ## Tests before a push
 
 There is no commit hook. Before a push, the test files of the files touched run plain and with
-`-W error`, then the whole suite once on a clean export of the exact commit (`git archive` of it). A red
-run is never pushed.
+`-W error`, then the whole suite once on a clean export of the exact commit (`git archive` of it). A
+docs-only push skips the whole suite: the tests that read the changed docs are enough (the owner's word,
+2026-12-09). A red run is never pushed.
 
 The clean export: `git archive` of the exact commit into a new folder, then `git init`, one commit and
 `git branch -m main` inside it, so `tests/test_eval_need.py` can run. Run with `-p no:cacheprovider` and keep the

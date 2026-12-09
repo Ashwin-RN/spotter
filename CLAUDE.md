@@ -11,7 +11,7 @@ A fitness record kept by talking to an AI assistant over MCP, plus a small web a
 
 ## Tests before a push
 
-- Never push a red run. Until the owner rules otherwise, the whole suite runs once on a clean export of the exact commit before every push. The steps are in `docs/building.md`, under the same heading.
+- Never push a red run. A push that changes code runs the whole suite once on a clean export of the exact commit first. A docs-only push runs only the tests that read the changed docs (the owner's word, 2026-12-09). The steps are in `docs/building.md`, under the same heading.
 
 ## The owner's okay first
 
