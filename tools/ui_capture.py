@@ -1,0 +1,978 @@
+"""See a page as a person would, and check it: python tools/ui_capture.py <target> [options]
+
+Targets:
+  app            Starts Spotter in-process on 127.0.0.1 with a temporary SQLite database built by the migrations
+                 and two seeded accounts: "full" (evals/four_weeks.py: four weeks of everything and three goals, the
+                 28 days ending today) and "new" (an empty account). Captures the public pages, each signed-in page
+                 as each account, and the not-found page. Signed in by a session cookie the tool signs itself: no
+                 sign-in provider is called, and the provider functions are replaced so nothing can call one.
+  file <path>    A page on disk (an .html file, or a folder holding index.html), served from its folder on
+                 127.0.0.1 with the live site's page headers, the Content-Security-Policy included, so the page is
+                 judged under the same rules it would meet live. --no-headers serves it bare.
+  url <address>  A server already running on this machine (127.0.0.1, localhost or ::1 only).
+  --self-test    Runs the checks on a page with one planted fault per check and on a clean page, and says whether
+                 each check goes red on its fault and stays green on the clean page.
+  --copy <words> file and url: also clicks every copy button ([data-copy-for] or [data-copy]) on a phone, twice:
+                 once with the clipboard allowed, where what was copied must be the text the button names and one of
+                 the words file's copy lines; once with the clipboard refused (writeText rejects, execCommand fails),
+                 where the text the button names must end up selected, so a person can copy it by hand. A button
+                 inside a hidden part is first reached by going to the address of its nearest ancestor with an id.
+                 The words file holds each copy line as a "#### copy:<name>" heading over a ```text block.
+
+Each page is taken in each view (default: phone-day, phone-night, laptop-day, laptop-night, phone-day-noscript;
+phone is 375 x 812, laptop 1280 x 800, night is prefers-color-scheme: dark, noscript is JavaScript off). For each
+it saves the full page as full.png, and the screens a person scrolls through as 01.png, 02.png, ...: the page
+scrolled one screen at a time, each overlapping the last by OVERLAP px, so a fixed bar hides no strip of the page.
+Read the slices: a very tall picture loses detail when read, and full.png shows a fixed bar only once. Animations are stopped and reduced motion is asked for, so two runs of
+the same page give the same pictures. Every request that is not to this machine is refused and reported.
+
+Faults (red; the run exits 1 when any page has one):
+  overflow      an element crosses the right edge of the screen, or the page scrolls sideways
+  contrast      text under WCAG AA against the background it sits on (4.5:1, large text 3:1). Read from the DOM:
+                text over a gradient or an image with no solid colour under it is "not measured"; a pattern over a
+                solid colour is measured against the colour; text placed over another element's background by
+                positioning is measured against its own ancestors. The picture is the check there.
+  console       a console error or an uncaught script error
+  csp           a Content-Security-Policy violation the page reported
+  requests      a request that failed or answered 400 or more (the page's own address excepted, which is held to
+                its expected status), or a request to another machine
+  fonts         a web font that failed to load
+  status        the page answered a status other than the one expected (200; 404 for the not-found page), or a
+                signed-in page ended on /, /sign-in or /consent: its cookie did not sign it in
+  copy          with --copy: a copy button copied other than the text it names, or a line not in the words file,
+                or left nothing selected when the clipboard was refused, or could not be reached
+Notes (reported, never red, since a rule's reach is the owner's call):
+  radius        elements with rounded corners
+  off-token     colours in use that are none of the page's own colour tokens (the custom properties its
+                stylesheets declare, resolved in the current view)
+  fonts used    the first family of each piece of visible text, with a count
+  h1            the number of h1 elements
+
+Output: report.md (read this first), report.json, and one folder per page and view, in --out (default: a new
+folder under the system temp folder, printed at the end). The seeded accounts' dates move with today, so the
+pictures of the app change from one day to the next; compare runs from the same day.
+
+It is a tool, not a test: the browser never runs in the test suite. It sends nothing anywhere but 127.0.0.1.
+Playwright and its Chromium come from requirements-dev.txt and `python -m playwright install chromium`.
+"""
+
+import argparse
+import base64
+import functools
+import http.server
+import json
+import logging
+import secrets
+import shutil
+import socket
+import sys
+import tempfile
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlparse
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:  # run as a script from anywhere: the app and the evals import from the repo root
+    sys.path.insert(0, str(ROOT))
+
+from app.config import LOCAL_HOSTS  # noqa: E402
+
+HOST = "127.0.0.1"
+OVERLAP = 120  # px each slice repeats of the last: taller than the app's fixed tab bar
+SIGNED_OUT_PATHS = ("/", "/sign-in", "/consent")
+START_TIMEOUT = 30
+PAGE_TIMEOUT_MS = 30_000
+
+# name: (width, height, night, scripts)
+VIEWS = {
+    "phone-day": (375, 812, False, True),
+    "phone-night": (375, 812, True, True),
+    "laptop-day": (1280, 800, False, True),
+    "laptop-night": (1280, 800, True, True),
+    "phone-day-noscript": (375, 812, False, False),
+    "phone-night-noscript": (375, 812, True, False),
+    "laptop-day-noscript": (1280, 800, False, False),
+}
+DEFAULT_VIEWS = ("phone-day", "phone-night", "laptop-day", "laptop-night", "phone-day-noscript")
+FAULTS = ("overflow", "contrast", "console", "csp", "requests", "fonts", "status", "copy")
+
+# The public pages, then each signed-in page as each account: (name, account or None, address, expected status).
+APP_PAGES = (
+    ("home", None, "/", 200),
+    ("hi", None, "/hi", 200),
+    ("sign-in", None, "/sign-in", 200),
+    ("privacy", None, "/privacy", 200),
+    ("health-data", None, "/health-data", 200),
+    ("terms", None, "/terms", 200),
+    ("not-found", None, "/no-such-page", 404),
+    ("full-today", "full", "/today", 200),
+    ("full-progress", "full", "/progress", 200),
+    ("full-lift", "full", "/progress/back-squat", 200),
+    ("full-goals", "full", "/goals", 200),
+    ("full-foods", "full", "/foods", 200),
+    ("full-routines", "full", "/routines", 200),
+    ("full-settings", "full", "/settings", 200),
+    ("new-today", "new", "/today", 200),
+    ("new-progress", "new", "/progress", 200),
+    ("new-goals", "new", "/goals", 200),
+)
+
+
+# ---------------------------------------------------------------- the checks, run in the page
+
+CHECKS_JS = r"""
+() => {
+  const doc = document.documentElement;
+  const vw = doc.clientWidth;
+  const night = matchMedia('(prefers-color-scheme: dark)').matches;
+  const cv = document.createElement('canvas'); cv.width = 1; cv.height = 1;
+  const cx = cv.getContext('2d', {willReadFrequently: true});
+  const seen = new Map();
+  // Any CSS colour (oklch, color-mix, rgb ...) to [r, g, b, a] in sRGB bytes, through a 1-pixel canvas.
+  function rgba(css) {
+    if (seen.has(css)) return seen.get(css);
+    let v;
+    const m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(css);
+    if (m) {
+      let a = m[4] === undefined ? 1 : (m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]));
+      v = [Math.round(+m[1]), Math.round(+m[2]), Math.round(+m[3]), a];
+    } else {
+      cx.clearRect(0, 0, 1, 1);
+      cx.fillStyle = 'rgba(0, 0, 0, 0)';
+      cx.fillStyle = css;
+      cx.fillRect(0, 0, 1, 1);
+      const d = cx.getImageData(0, 0, 1, 1).data;
+      v = [d[0], d[1], d[2], d[3] / 255];
+    }
+    seen.set(css, v);
+    return v;
+  }
+  const key = c => c[3] === 0 ? 'transparent' : `${c[0]},${c[1]},${c[2]},${Math.round(c[3] * 100) / 100}`;
+  const show = c => c[3] >= 1 ? '#' + c.slice(0, 3).map(n => n.toString(16).padStart(2, '0')).join('')
+                              : `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${Math.round(c[3] * 100) / 100})`;
+  function over(top, under) {
+    const a = top[3];
+    return [0, 1, 2].map(i => top[i] * a + under[i] * (1 - a)).concat([1]);
+  }
+  function lum(c) {
+    const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+  }
+  function ratio(a, b) {
+    const x = lum(a), y = lum(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  }
+  function name(el) {
+    const part = e => {
+      let s = e.tagName.toLowerCase();
+      if (e.id) return s + '#' + e.id;
+      const cls = [...e.classList].slice(0, 2);
+      return cls.length ? s + '.' + cls.join('.') : s;
+    };
+    const parts = [];
+    for (let e = el; e && e !== doc && parts.length < 3; e = e.parentElement) {
+      parts.unshift(part(e));
+      if (e.id) break;
+    }
+    return parts.join(' > ');
+  }
+  function hidden(el, cs, r) {
+    if (r.width === 0 || r.height === 0) return true;
+    if (!el.checkVisibility({opacityProperty: true, visibilityProperty: true})) return true;
+    if (cs.clip === 'rect(0px, 0px, 0px, 0px)' || /inset\(50%/.test(cs.clipPath)) return true;
+    return r.width <= 1 && r.height <= 1;
+  }
+  function ownText(el) {
+    let t = '';
+    for (const n of el.childNodes) if (n.nodeType === 3) t += n.nodeValue;
+    return t.replace(/\s+/g, ' ').trim();
+  }
+
+  // The page's own colour tokens: every custom property its stylesheets declare, resolved here and now.
+  const names = new Set();
+  function walk(rules) {
+    for (const rule of rules) {
+      if (rule.style) for (const p of rule.style) if (p.startsWith('--')) names.add(p);
+      if (rule.cssRules) walk(rule.cssRules);
+    }
+  }
+  for (const sheet of document.styleSheets) { try { walk(sheet.cssRules); } catch (e) {} }
+  const tokens = new Set();
+  for (const host of [doc, document.body]) {
+    if (!host) continue;
+    const cs = getComputedStyle(host);
+    for (const n of names) {
+      const raw = cs.getPropertyValue(n).trim();
+      if (raw && CSS.supports('color', raw)) tokens.add(key(rgba(raw)));
+    }
+  }
+
+  const rootCs = getComputedStyle(doc);
+  const canvasColour = night && /dark/.test(rootCs.colorScheme) ? [18, 18, 18, 1] : [255, 255, 255, 1];
+  function background(el) {
+    const layers = [];
+    for (let e = el; e; e = e.parentElement) {
+      const s = getComputedStyle(e);
+      const c = rgba(s.backgroundColor);
+      // A pattern over a solid colour is measured against the colour; a picture or gradient alone is not measured.
+      if (s.backgroundImage && s.backgroundImage !== 'none' && c[3] < 1) return null;
+      if (c[3] > 0) { layers.push(c); if (c[3] >= 1) break; }
+    }
+    let base = canvasColour;
+    for (let i = layers.length - 1; i >= 0; i--) base = over(layers[i], base);
+    return base;
+  }
+
+  const out = {overflow: [], contrast: [], unmeasured: [], unmeasuredCount: 0, radius: [], radiusCount: 0, offToken: {},
+               fontsUsed: {}, h1: document.querySelectorAll('h1').length, tokenCount: tokens.size,
+               sideways: doc.scrollWidth > vw + 1 ? doc.scrollWidth : 0, viewportWidth: vw};
+  const crossing = new Set();
+  function note(prop, c, el) {
+    if (c[3] === 0 || tokens.has(key(c))) return;
+    const k = show(c);
+    const entry = out.offToken[k] || (out.offToken[k] = {count: 0, example: name(el) + ' ' + prop});
+    entry.count += 1;
+  }
+  for (const el of document.body ? document.body.querySelectorAll('*') : []) {
+    const cs = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    if (hidden(el, cs, r)) continue;
+
+    // overflow: crosses the right edge, and no scroller of its own (html and body aside) holds it
+    if (r.left < vw - 1 && r.right > vw + 1) {
+      let held = false;
+      for (let a = el.parentElement; a && a !== document.body && a !== doc; a = a.parentElement) {
+        const s = getComputedStyle(a);
+        if (/(auto|scroll|hidden|clip)/.test(s.overflowX) && a.getBoundingClientRect().right <= vw + 1) {
+          held = true; break;
+        }
+      }
+      if (!held) {
+        crossing.add(el);
+        if (!crossing.has(el.parentElement))
+          out.overflow.push({element: name(el), right: Math.round(r.right), width: Math.round(r.width)});
+      }
+    }
+
+    // radius
+    const radii = [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius,
+                   cs.borderBottomLeftRadius];
+    if (radii.some(v => v !== '0px')) {
+      out.radiusCount += 1;
+      if (out.radius.length < 12) out.radius.push({element: name(el), radius: cs.borderRadius});
+    }
+
+    // colours in use
+    const fill = rgba(cs.backgroundColor);
+    note('background', fill, el);
+    for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+      if (parseFloat(cs['border' + side + 'Width']) > 0 && cs['border' + side + 'Style'] !== 'none')
+        note('border', rgba(cs['border' + side + 'Color']), el);
+    }
+    if (el instanceof SVGGeometryElement || el instanceof SVGTextContentElement) {
+      if (cs.fill && cs.fill !== 'none' && !cs.fill.startsWith('url')) note('fill', rgba(cs.fill), el);
+      if (cs.stroke && cs.stroke !== 'none' && !cs.stroke.startsWith('url')) note('stroke', rgba(cs.stroke), el);
+    }
+
+    const text = ownText(el);
+    if (!text) continue;
+    const fg = rgba(cs.color);
+    note('text', fg, el);
+    const family = cs.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, '');
+    out.fontsUsed[family] = (out.fontsUsed[family] || 0) + 1;
+
+    // contrast
+    if (el.matches(':disabled, [aria-disabled="true"]') || el.closest('[aria-hidden="true"]')) continue;
+    const bg = background(el);
+    if (bg === null || fg[3] === 0) {
+      out.unmeasuredCount += 1;
+      if (out.unmeasured.length < 12) out.unmeasured.push({element: name(el), text: text.slice(0, 40)});
+      continue;
+    }
+    const seenFg = over(fg, bg);
+    const size = parseFloat(cs.fontSize);
+    const large = size >= 24 || (size >= 18.66 && parseInt(cs.fontWeight, 10) >= 700);
+    const need = large ? 3 : 4.5;
+    const got = ratio(seenFg, bg);
+    if (got < need)
+      out.contrast.push({element: name(el), text: text.slice(0, 40), ratio: Math.round(got * 100) / 100,
+                         need, colour: show(fg), background: show(bg)});
+  }
+  out.webFonts = [...document.fonts].map(f => ({family: f.family.replace(/^["']|["']$/g, ''), weight: f.weight,
+                                                style: f.style, status: f.status}));
+  return out;
+}
+"""
+
+# Collects the page's own CSP reports. Playwright injects it, so the page's policy does not apply to it.
+CSP_LISTENER_JS = """
+window.__spotterCsp = [];
+document.addEventListener('securitypolicyviolation', e => window.__spotterCsp.push(
+  {directive: e.effectiveDirective, blocked: e.blockedURI, source: e.sourceFile, line: e.lineNumber}));
+"""
+
+LOAD_FONTS_JS = "() => document.fonts.ready.then(() => document.fonts.size)"
+
+
+# ---------------------------------------------------------------- one capture
+
+@dataclass
+class Capture:
+    page: str
+    view: str
+    address: str
+    status: int | None = None
+    expected: int = 200
+    final: str = ""
+    faults: dict = field(default_factory=lambda: {name: [] for name in FAULTS})
+    notes: dict = field(default_factory=dict)
+    pictures: list = field(default_factory=list)
+
+    @property
+    def red(self) -> bool:
+        return any(self.faults.values())
+
+
+def local(url: str) -> bool:
+    parsed = urlparse(url)
+    if parsed.scheme in ("data", "blob", "about"):
+        return True
+    return parsed.scheme in ("http", "https") and (parsed.hostname or "").strip("[]").lower() in LOCAL_HOSTS
+
+
+def capture(browser, address: str, page_name: str, view: str, out: Path, expected: int = 200,
+            cookies: list | None = None) -> Capture:
+    """One page in one view. A page given cookies is a signed-in page, held to not ending signed out."""
+    width, height, night, scripts = VIEWS[view]
+    phone = width < 600
+    context = browser.new_context(viewport={"width": width, "height": height}, color_scheme="dark" if night else "light",
+                                  reduced_motion="reduce", java_script_enabled=scripts, is_mobile=phone,
+                                  has_touch=phone, device_scale_factor=1, service_workers="block")
+    if cookies:
+        context.add_cookies(cookies)
+    result = Capture(page_name, view, address, expected=expected)
+    outside: list[str] = []
+
+    def refuse_outside(route):
+        if local(route.request.url):
+            route.continue_()
+        else:
+            outside.append(route.request.url)
+            route.abort("blockedbyclient")
+
+    context.route("**/*", refuse_outside)
+    context.add_init_script(CSP_LISTENER_JS)
+    page = context.new_page()
+    console: list[tuple[str, str]] = []
+    errors: list[str] = []
+    retried = None
+    failed: list[str] = []
+    page.on("console", lambda m: console.append((m.text, m.location.get("url", ""))) if m.type == "error" else None)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("requestfailed", lambda r: None if r.url in outside else failed.append(f"{r.url} ({r.failure})"))
+
+    def answered(response):
+        if response.request.is_navigation_request() and response.request.frame == page.main_frame:
+            return
+        if response.status >= 400:
+            failed.append(f"{response.url} ({response.status})")
+
+    page.on("response", answered)
+    try:
+        try:
+            response = page.goto(address, wait_until="load", timeout=PAGE_TIMEOUT_MS)
+        except Exception as exc:  # noqa: BLE001 - only a failed connection is tried again, once
+            if "net::ERR_CONNECTION" not in str(exc):
+                raise
+            # A failed connection to the local server says nothing of the page: one more try, and it is noted.
+            retried = str(exc).splitlines()[0][:200]
+            response = page.goto(address, wait_until="load", timeout=PAGE_TIMEOUT_MS)
+        result.status = response.status if response is not None else None
+        result.final = page.url
+        try:
+            page.wait_for_load_state("networkidle", timeout=5_000)
+        except Exception:  # noqa: BLE001 - a page still busy after 5 s is captured as it stands
+            pass
+        page.evaluate(LOAD_FONTS_JS)
+        found = page.evaluate(CHECKS_JS)
+        csp = page.evaluate("() => window.__spotterCsp || []") if scripts else []
+        folder = out / page_name / view
+        folder.mkdir(parents=True, exist_ok=True)
+        full = folder / "full.png"
+        page.screenshot(path=str(full), full_page=True, animations="disabled", caret="hide")
+        result.pictures.append(str(full.relative_to(out)))
+        total = page.evaluate("() => Math.max(document.documentElement.scrollHeight, document.body ? "
+                              "document.body.scrollHeight : 0)")
+        tops = list(range(0, max(1, total - height + 1), height - OVERLAP))
+        if total > height and tops[-1] != total - height:
+            tops.append(total - height)
+        for i, top in enumerate(tops):
+            page.evaluate("y => window.scrollTo({top: y, behavior: 'instant'})", top)
+            part = folder / f"{i + 1:02d}.png"
+            page.screenshot(path=str(part), animations="disabled", caret="hide")
+            result.pictures.append(str(part.relative_to(out)))
+    except Exception as exc:  # noqa: BLE001 - a page that cannot be taken is a fault of its own, not a crash
+        result.faults["status"].append(f"the page could not be taken: {type(exc).__name__}: {str(exc)[:300]}")
+        context.close()
+        return result
+    context.close()
+
+    if result.status != expected:
+        result.faults["status"].append(f"answered {result.status}, expected {expected}")
+    ended = urlparse(result.final).path
+    if cookies and ended in SIGNED_OUT_PATHS:
+        result.faults["status"].append(f"ended on {ended}: the cookie did not sign this page in")
+    if found["sideways"]:
+        result.faults["overflow"].append(f"the page scrolls sideways: {found['sideways']} px wide at "
+                                         f"{found['viewportWidth']} px")
+    result.faults["overflow"] += [f"{o['element']}: right edge at {o['right']} px ({o['width']} px wide)"
+                                  for o in found["overflow"]]
+    result.faults["contrast"] += [f"{c['element']} \"{c['text']}\": {c['ratio']}:1, needs {c['need']}:1 "
+                                  f"({c['colour']} on {c['background']})" for c in found["contrast"]]
+    # The browser logs the page's own error status as a console error; the status check holds that status.
+    own = response.url if response is not None else address
+    result.faults["console"] += [text for text, where in console
+                                 if not (where == own and text.startswith("Failed to load resource"))]
+    result.faults["console"] += [f"uncaught: {e}" for e in errors]
+    result.faults["csp"] += [f"{v['directive']} blocked {v['blocked'] or 'inline'}"
+                             + (f" ({v['source']}:{v['line']})" if v.get("source") else "") for v in csp]
+    result.faults["requests"] += failed + [f"refused, not this machine: {u}" for u in outside]
+    result.faults["fonts"] += [f"{f['family']} {f['weight']} {f['style']}: {f['status']}"
+                               for f in found["webFonts"] if f["status"] == "error"]
+    result.notes = {
+        "radius": {"count": found["radiusCount"], "examples": found["radius"]},
+        "off_token": {"tokens_found": found["tokenCount"],
+                      "colours": dict(sorted(found["offToken"].items(), key=lambda kv: -kv[1]["count"]))},
+        "fonts_used": dict(sorted(found["fontsUsed"].items(), key=lambda kv: -kv[1])),
+        "h1": found["h1"],
+        "contrast_not_measured": {"count": found["unmeasuredCount"], "examples": found["unmeasured"]},
+    }
+    if retried:
+        result.notes["retried"] = f"the first try did not connect ({retried})"
+    if not scripts:
+        result.notes["csp_reports"] = "not collected with scripts off; console errors still are"
+    return result
+
+
+# ---------------------------------------------------------------- the copy buttons
+
+def words_lines(path: Path) -> dict[str, str]:
+    """The words file's copy lines: each "#### copy:<name>" heading and the ```text block under it."""
+    import re
+
+    text = Path(path).read_text(encoding="utf-8")
+    return dict(re.findall(r"^#### copy:(\S+)\s*\n.*?^```text\n(.*?)\n^```", text, re.S | re.M))
+
+
+COPY_BUTTONS_JS = "() => document.querySelectorAll('[data-copy-for], [data-copy]').length"
+# What the nth button says it copies: the text of the element it names, or its own data-copy.
+COPY_NAMED_JS = """i => { const b = document.querySelectorAll('[data-copy-for], [data-copy]')[i];
+  const from = b.dataset.copyFor ? document.getElementById(b.dataset.copyFor) : null;
+  return {label: (b.getAttribute('aria-label') || b.textContent || '').trim().slice(0, 40),
+          named: from ? from.textContent : b.dataset.copy, target: b.dataset.copyFor || null,
+          seen: b.checkVisibility({opacityProperty: true, visibilityProperty: true})}; }"""
+# A hidden button is reached the way a link reaches it: the address of its nearest ancestor with an id.
+COPY_REACH_JS = """i => { const b = document.querySelectorAll('[data-copy-for], [data-copy]')[i];
+  for (let e = b.parentElement; e; e = e.parentElement) if (e.id) { location.hash = e.id; return e.id; }
+  return null; }"""
+# The clipboard refused: writeText rejects as a frame refuses it, and the old way fails.
+REFUSE_JS = """
+if (navigator.clipboard) navigator.clipboard.writeText = () => Promise.reject(new DOMException('refused', 'NotAllowedError'));
+document.execCommand = () => false;
+"""
+# The clipboard allowed: what the page hands to writeText is kept as it was handed, before the system clipboard
+# rewrites its line ends (Windows stores CRLF), so the page's own text is held byte for byte.
+RECORD_JS = """
+if (navigator.clipboard) { const write = navigator.clipboard.writeText.bind(navigator.clipboard);
+  navigator.clipboard.writeText = t => { window.__spotterCopied = String(t); return write(t); }; }
+"""
+
+
+def copy_check(browser, address: str, page_name: str, words: dict[str, str]) -> Capture:
+    """Every copy button on the page, clicked with the clipboard allowed and refused, on a phone in day light."""
+    result = Capture(page_name, "copy", address)
+    width, height = VIEWS["phone-day"][:2]
+    copied_names: set[str] = set()
+    origin = "{0.scheme}://{0.netloc}".format(urlparse(address))
+    buttons = 0
+    for refused in (False, True):
+        context = browser.new_context(viewport={"width": width, "height": height}, is_mobile=True, has_touch=True,
+                                      reduced_motion="reduce", device_scale_factor=1, service_workers="block")
+        context.route("**/*", lambda route: route.continue_() if local(route.request.url)
+                      else route.abort("blockedbyclient"))
+        if refused:
+            context.add_init_script(REFUSE_JS)
+        else:
+            context.grant_permissions(["clipboard-read", "clipboard-write"], origin=origin)
+            context.add_init_script(RECORD_JS)
+        page = context.new_page()
+        try:
+            page.goto(address, wait_until="load", timeout=PAGE_TIMEOUT_MS)
+            buttons = page.evaluate(COPY_BUTTONS_JS)
+            for i in range(buttons):
+                page.goto(address, wait_until="load", timeout=PAGE_TIMEOUT_MS)
+                info = page.evaluate(COPY_NAMED_JS, i)
+                where = f"button {i + 1} \"{info['label']}\"" + (f" (#{info['target']})" if info["target"] else "")
+                if not info["seen"]:
+                    page.evaluate(COPY_REACH_JS, i)
+                    page.wait_for_timeout(150)
+                    info = page.evaluate(COPY_NAMED_JS, i)
+                    if not info["seen"]:
+                        result.faults["copy"].append(f"{where}: hidden, and its part's address does not show it")
+                        continue
+                button = page.locator("[data-copy-for], [data-copy]").nth(i)
+                if refused:
+                    page.evaluate("() => window.getSelection().removeAllRanges()")
+                    button.click()
+                    page.wait_for_timeout(150)
+                    chosen = page.evaluate("() => window.getSelection().toString()")
+                    if chosen != info["named"]:
+                        result.faults["copy"].append(f"{where}, clipboard refused: selected {chosen[:60]!r}, not the "
+                                                     "text it names")
+                    continue
+                page.evaluate("() => navigator.clipboard.writeText('').then(() => { window.__spotterCopied = null; })")
+                button.click()
+                page.wait_for_timeout(150)
+                handed = page.evaluate("() => window.__spotterCopied")
+                # The system clipboard's own line ends are read back as the page's: only CRLF, nothing else.
+                held = page.evaluate("() => navigator.clipboard.readText()").replace("\r\n", "\n")
+                got = handed if handed is not None else held
+                if handed is not None and held != handed:
+                    result.faults["copy"].append(f"{where}: the page handed {handed[:60]!r} but the clipboard holds "
+                                                 f"{held[:60]!r}")
+                if got != info["named"]:
+                    result.faults["copy"].append(f"{where}: copied {got[:60]!r}, not the text it names "
+                                                 f"{(info['named'] or '')[:60]!r}")
+                name = next((n for n, line in words.items() if line == got), None)
+                if name is None:
+                    result.faults["copy"].append(f"{where}: copied {got[:60]!r}, which is no copy line of the words "
+                                                 "file")
+                else:
+                    copied_names.add(name)
+        except Exception as exc:  # noqa: BLE001 - a page that cannot be clicked through is a fault of its own
+            result.faults["copy"].append(f"the check could not run: {type(exc).__name__}: {str(exc)[:300]}")
+        context.close()
+    result.status = 200
+    result.notes = {"copy": {"buttons": buttons, "lines_copied": sorted(copied_names),
+                             "lines_not_copied_here": sorted(set(words) - copied_names)}}
+    return result
+
+
+def capture_all(targets: list[tuple[str, str, int, list | None]], views: list[str], out: Path,
+                words: dict[str, str] | None = None) -> list[Capture]:
+    from playwright.sync_api import sync_playwright
+
+    results = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            for page_name, address, expected, cookies in targets:
+                for view in views:
+                    one = capture(browser, address, page_name, view, out, expected, cookies)
+                    print(f"{'RED  ' if one.red else 'green'}  {page_name} {view}", flush=True)
+                    results.append(one)
+                if words is not None:
+                    one = copy_check(browser, address, page_name, words)
+                    print(f"{'RED  ' if one.red else 'green'}  {page_name} copy", flush=True)
+                    results.append(one)
+        finally:
+            browser.close()
+    return results
+
+
+# ---------------------------------------------------------------- the report
+
+def report(results: list[Capture], out: Path, target: str) -> str:
+    red = [r for r in results if r.red]
+    lines = [f"# UI capture, {datetime.now().strftime('%Y-%m-%d %H:%M')}", "",
+             f"Target: {target}. Views: {', '.join(dict.fromkeys(r.view for r in results))}.",
+             f"Red: {len(red)} of {len(results)} captures. Pictures are under this folder: full.png is the whole page, "
+             "01.png and on are the screens a person scrolls through, each overlapping the last.", ""]
+    for page_name in dict.fromkeys(r.page for r in results):
+        mine = [r for r in results if r.page == page_name]
+        lines += [f"## {page_name} ({mine[0].address})", "", "| View | Result | Slices |", "|---|---|---|"]
+        for r in mine:
+            counts = ", ".join(f"{k} {len(v)}" for k, v in r.faults.items() if v) or "green"
+            slices = len([p for p in r.pictures if not p.endswith("full.png")])
+            lines.append(f"| {r.view} | {'RED: ' + counts if r.red else 'green'} | {slices} |")
+        lines.append("")
+        ends = {urlparse(r.final).path for r in mine if r.final and r.final != r.address}
+        if ends:
+            lines += [f"Ended at: {', '.join(sorted(ends))}", ""]
+        for r in mine:
+            for kind, items in r.faults.items():
+                for item in items[:8]:
+                    lines.append(f"- {r.view}, {kind}: {item}")
+                if len(items) > 8:
+                    lines.append(f"- {r.view}, {kind}: and {len(items) - 8} more (report.json)")
+        for r in mine:
+            if r.view == "copy":
+                c = r.notes.get("copy", {})
+                lines.append(f"- copy: {c.get('buttons', 0)} buttons, each clicked with the clipboard allowed and "
+                             f"refused; words lines copied: {', '.join(c.get('lines_copied', [])) or 'none'}; not "
+                             f"copied on this page: {', '.join(c.get('lines_not_copied_here', [])) or 'none'}")
+        first = next((r for r in mine if r.notes and r.view != "copy"), None)
+        if first is not None:
+            n = first.notes
+            off = n["off_token"]["colours"]
+            lines += ["", f"Notes ({first.view}): h1 {n['h1']}; rounded elements {n['radius']['count']}; "
+                      f"colour tokens found {n['off_token']['tokens_found']}; off-token colours {len(off)}"
+                      + (": " + ", ".join(f"{c} x{v['count']} ({v['example']})" for c, v in list(off.items())[:6])
+                         if off else "")
+                      + "; fonts used: " + (", ".join(f"{f} x{c}" for f, c in n["fonts_used"].items()) or "none")
+                      + (f"; contrast not measured on {n['contrast_not_measured']['count']}"
+                         if n["contrast_not_measured"]["count"] else "")]
+        lines.append("")
+    text = "\n".join(lines)
+    (out / "report.md").write_text(text, encoding="utf-8")
+    (out / "report.json").write_text(json.dumps([r.__dict__ for r in results], indent=1), encoding="utf-8")
+    return text
+
+
+# ---------------------------------------------------------------- serving a folder
+
+def serve_folder(folder: Path, headers: dict[str, str] | None, bare_under: str | None = None):
+    """A threaded static server for folder on 127.0.0.1 and a free port. Returns (server, base_url)."""
+
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        def end_headers(self):
+            if headers and not (bare_under and self.path.startswith(bare_under)):
+                for k, v in headers.items():
+                    self.send_header(k, v)
+            super().end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer((HOST, 0), functools.partial(Handler, directory=str(folder)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://{HOST}:{server.server_address[1]}"
+
+
+def page_headers() -> dict[str, str]:
+    from app.web import PAGE_HEADERS
+
+    return dict(PAGE_HEADERS)
+
+
+# ---------------------------------------------------------------- the app, seeded
+
+class _Quiet(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not str(record.msg).startswith(("Web sign-in disabled", "MCP endpoint disabled"))
+
+
+def _no_provider(*args, **kwargs):
+    raise RuntimeError("ui_capture serves no sign-in provider")
+
+
+async def _no_fetch(*args, **kwargs):
+    raise RuntimeError("ui_capture fetches nothing")
+
+
+def run_app(page_filter: list[str] | None, views: list[str], out: Path) -> list[Capture]:
+    spotter_log = logging.getLogger("spotter")
+    if not spotter_log.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+        handler.addFilter(_Quiet())
+        spotter_log.addHandler(handler)
+        spotter_log.setLevel(logging.ERROR)
+        spotter_log.propagate = False
+
+    import itsdangerous
+    import uvicorn
+    from alembic import command
+    from alembic.config import Config
+
+    from app import config, db, exercises, web, web_auth
+    from app.config import Settings
+    from app.main import create_app
+    from app.models import User
+    from app.services import consent
+    from evals.four_weeks import four_weeks
+
+    folder = Path(tempfile.mkdtemp(prefix="spotter-ui-db-"))
+    database_url = f"sqlite:///{(folder / 'ui.db').as_posix()}"
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.bind((HOST, 0))
+    base_url = f"http://{HOST}:{sock.getsockname()[1]}"
+    secret = secrets.token_hex(32)
+    # Every setting named here, none read from the environment: a real DATABASE_URL or WorkOS key in the shell is
+    # never used. The sign-in values are placeholders that only switch the web pages on.
+    settings = Settings(authkit_domain="example.authkit.app", mcp_resource_url=f"{base_url}/mcp",
+                        database_url=database_url, workos_client_id="client_ui_capture",
+                        workos_api_key="ui-capture-placeholder", session_secret=secret, signups_per_day=0,
+                        operator_name="Example Operator", operator_city="Example City",
+                        operator_state="Example State", contact_email="contact@example.com")
+    for name in ("sign_in_url", "exchange", "sign_out_url"):
+        setattr(web_auth, name, _no_provider)
+    config.use_settings(settings)
+    alembic = Config(str(ROOT / "alembic.ini"))
+    alembic.attributes["database_url"] = database_url
+    alembic.attributes["skip_logging"] = True
+    command.upgrade(alembic, "head")
+    app = create_app(settings, fetch=_no_fetch)
+    with db.session_scope() as session:
+        exercises.sync(session)
+
+    accounts: dict[str, int] = {}
+    now = db.utcnow()
+    with db.session_scope() as session:
+        for name, person in (("full", "Sam Example"), ("new", "Ari Example")):
+            user = User(provider=settings.auth_provider, subject=f"user_ui_{name}", email=f"{name}@example.com",
+                        name=person, time_zone="UTC", created_at=now, updated_at=now, last_seen_at=now)
+            session.add(user)
+            session.flush()
+            agreed = consent.agree(user.id, consent.BOXES, session)
+            if "error" in agreed:
+                raise RuntimeError(f"the choices failed: {agreed['error']}")
+            accounts[name] = user.id
+    seeded = four_weeks(accounts["full"])
+    if "error" in seeded:
+        raise RuntimeError(f"the four weeks failed: {seeded['error']}")
+
+    def cookie_for(account: str) -> list:
+        data = {web.USER: accounts[account], web.SIGNED_IN_AT: int(time.time())}
+        value = itsdangerous.TimestampSigner(secret).sign(base64.b64encode(json.dumps(data).encode())).decode()
+        return [{"name": web.LOCAL_SESSION_COOKIE, "value": value, "url": base_url}]
+
+    targets = [(name, base_url + address, expected, cookie_for(account) if account else None)
+               for name, account, address, expected in APP_PAGES
+               if not page_filter or any(f in name for f in page_filter)]
+    server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False, lifespan="on"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    thread.start()
+    try:
+        _wait_for(base_url)
+        return capture_all(targets, views, out)
+    finally:
+        server.should_exit = True
+        thread.join(timeout=15)
+        db.dispose()
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def _wait_for(base_url: str) -> None:
+    import urllib.request
+
+    deadline = time.monotonic() + START_TIMEOUT
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(f"{base_url}/health", timeout=2) as r:  # noqa: S310 - 127.0.0.1 only
+                if r.status == 200:
+                    return
+        except OSError:
+            pass
+        time.sleep(0.2)
+    raise RuntimeError("the local server did not start")
+
+
+# ---------------------------------------------------------------- the self-test
+
+SELF_TEST_FILES = {
+    "icon.svg": """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>""",
+    "tokens.css": """:root { --ink: #14120f; --paper: #fffaf0; --edge: #ddd0b8; }
+@media (prefers-color-scheme: dark) { :root { --ink: #f3ead8; --paper: #17150f; --edge: #3a352b; } }
+html, body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 sans-serif; }
+main { padding: 16px; border-top: 1px solid var(--edge); }
+""",
+    "good.html": """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Clean</title>
+<link rel="stylesheet" href="tokens.css"><link rel="icon" href="/icon.svg"></head>
+<body><main><h1>A clean page</h1><p>Every colour is a token, nothing runs off the side.</p></main></body></html>""",
+    "bad.css": """@font-face { font-family: "Gone"; src: url("gone.woff2") format("woff2"); }
+.wide { width: 600px; background: var(--paper); }
+.faint { color: #c8c8c8; font-family: "Gone", sans-serif; }
+.round { border-radius: 8px; border: 1px solid #777777; }
+""",
+    "bad.js": """throw new Error("planted script fault");""",
+    "bad.html": """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Faults</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="bad.css"><link rel="icon" href="/icon.svg">
+<script src="bad.js"></script></head>
+<body><main><h1>Planted faults</h1><div class="wide">Runs off a phone.</div>
+<p class="faint round">Too faint to read.</p><img src="missing.png" alt="missing">
+<script>document.title = "inline script the policy blocks";</script></main></body></html>""",
+    "words.md": """#### copy:line
+
+```text
+alpha line
+```
+
+#### copy:lines
+
+```text
+first line
+second line
+```
+""",
+    "copy.js": """document.addEventListener('click', e => {
+  const b = e.target.closest('[data-copy-for]'); if (!b) return;
+  const from = document.getElementById(b.dataset.copyFor);
+  navigator.clipboard.writeText(from.textContent).catch(() => {
+    const r = document.createRange(); r.selectNodeContents(from);
+    getSelection().removeAllRanges(); getSelection().addRange(r); });
+});""",
+    "copy-bad.js": """document.addEventListener('click', e => {
+  const b = e.target.closest('[data-copy-for]'); if (!b) return;
+  navigator.clipboard.writeText('alpha line ').catch(() => {});
+});""",
+    "copy-good.html": """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Copy, clean</title>
+<link rel="stylesheet" href="tokens.css"><link rel="icon" href="/icon.svg"><script src="copy.js" defer></script></head>
+<body><main><h1>Copy</h1><p><code id="a">alpha line</code><button type="button" data-copy-for="a">Copy</button></p>
+<section id="part" hidden><p><code id="b">alpha line</code><button type="button" data-copy-for="b">Copy</button></p></section>
+<pre><code id="c">first line
+second line</code></pre><button type="button" data-copy-for="c">Copy</button>
+<script src="copy-show.js"></script></main></body></html>""",
+    "copy-show.js": """addEventListener('hashchange', () => { const p = document.getElementById(location.hash.slice(1));
+  if (p) p.hidden = false; });""",
+    "copy-bad.html": """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Copy, faults</title>
+<link rel="stylesheet" href="tokens.css"><link rel="icon" href="/icon.svg"><script src="copy-bad.js" defer></script></head>
+<body><main><h1>Copy</h1><p><code id="a">alpha line</code><button type="button" data-copy-for="a">Copy</button></p>
+</main></body></html>""",
+    "open/outside.html": """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Outside</title>
+<link rel="icon" href="/icon.svg"></head><body><main><h1>Outside</h1>
+<img src="https://example.com/outside.png" alt="outside"></main></body></html>""",
+}
+
+
+def self_test() -> int:
+    folder = Path(tempfile.mkdtemp(prefix="spotter-ui-selftest-"))
+    out = folder / "out"
+    for name, text in SELF_TEST_FILES.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(text, encoding="utf-8")
+    server, base = serve_folder(folder, page_headers(), bare_under="/open/")
+    try:
+        views = ["phone-day", "phone-night"]
+        results = capture_all([("good", f"{base}/good.html", 200, None), ("bad", f"{base}/bad.html", 200, None),
+                               ("outside", f"{base}/open/outside.html", 200, None),
+                               ("missing", f"{base}/no-such-page.html", 404, None)], views, out)
+        words = words_lines(folder / "words.md")
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                copy_good = copy_check(browser, f"{base}/copy-good.html", "copy-good", words)
+                copy_bad = copy_check(browser, f"{base}/copy-bad.html", "copy-bad", words)
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+    by = {(r.page, r.view): r for r in results}
+    bad, good, outside = by[("bad", "phone-day")], by[("good", "phone-day")], by[("outside", "phone-day")]
+    checks = [
+        ("the clean page is green in every view", all(not by[("good", v)].red for v in views)),
+        ("the clean page has no off-token colour", not good.notes["off_token"]["colours"]),
+        ("the clean page found its tokens", good.notes["off_token"]["tokens_found"] >= 3),
+        ("the clean page has pictures", any(p.endswith("01.png") for p in good.pictures)),
+        ("overflow goes red on a 600 px box", any(".wide" in f for f in bad.faults["overflow"])),
+        ("contrast goes red on #c8c8c8 text", any(".faint" in f for f in bad.faults["contrast"])),
+        ("console goes red on a thrown error", any("planted script fault" in f for f in bad.faults["console"])),
+        ("csp goes red on an inline script", bool(bad.faults["csp"])),
+        ("requests go red on a missing picture", any("missing.png" in f for f in bad.faults["requests"])),
+        ("console keeps a missing picture's error", any("Failed to load resource" in f for f in bad.faults["console"])),
+        ("a page expected to answer 404 stays green", all(not by[("missing", v)].red for v in views)),
+        ("fonts go red on a missing web font", any("Gone" in f for f in bad.faults["fonts"])),
+        ("requests go red on another machine", any("example.com" in f for f in outside.faults["requests"])),
+        ("the off-token note names #777777", "#777777" in bad.notes["off_token"]["colours"]),
+        ("the radius note counts the rounded box", bad.notes["radius"]["count"] >= 1),
+        ("the words file gives its copy lines", words == {"line": "alpha line", "lines": "first line\nsecond line"}),
+        ("copy stays green on a clean page, two lines included, a hidden part reached by its address",
+         not copy_good.faults["copy"] and copy_good.notes["copy"]["buttons"] == 3
+         and copy_good.notes["copy"]["lines_copied"] == ["line", "lines"]),
+        ("copy goes red on text that differs from what was shown",
+         any("not the text it names" in f and "refused" not in f for f in copy_bad.faults["copy"])),
+        ("copy goes red on a line not in the words file",
+         any("no copy line of the words file" in f for f in copy_bad.faults["copy"])),
+        ("copy goes red when a refused clipboard leaves nothing selected",
+         any("clipboard refused" in f for f in copy_bad.faults["copy"])),
+    ]
+    for name, ok in checks:
+        print(f"{'PASS' if ok else 'FAIL'}  {name}")
+    shutil.rmtree(folder, ignore_errors=True)
+    failed = [name for name, ok in checks if not ok]
+    print(f"self-test: {len(checks) - len(failed)} of {len(checks)} pass")
+    return 1 if failed else 0
+
+
+# ---------------------------------------------------------------- main
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="python tools/ui_capture.py",
+                                     description="Take a page in fixed views, save the pictures and check them.",
+                                     formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     epilog="Views: " + ", ".join(VIEWS) + "\nApp pages: "
+                                            + ", ".join(p[0] for p in APP_PAGES))
+    parser.add_argument("target", nargs="?", choices=("app", "file", "url"), help="what to capture")
+    parser.add_argument("where", nargs="?", help="the path (file) or the address (url)")
+    parser.add_argument("--views", default=",".join(DEFAULT_VIEWS), help="comma-separated view names")
+    parser.add_argument("--pages", help="app only: comma-separated parts of page names to keep, e.g. today,progress")
+    parser.add_argument("--out", help="the folder for pictures and the report (default: a new temp folder)")
+    parser.add_argument("--no-headers", action="store_true", help="file only: serve without the live page headers")
+    parser.add_argument("--expect", type=int, default=200, help="file and url: the expected status (default 200)")
+    parser.add_argument("--self-test", action="store_true", help="check the checks on planted faults")
+    parser.add_argument("--copy", metavar="WORDS", help="file and url: click every copy button, clipboard allowed "
+                                                         "and refused, and hold what it copies to WORDS' copy lines")
+    args = parser.parse_args(argv)
+    if not args.self_test and args.target is None:
+        parser.error("name a target: app, file <path> or url <address>, or --self-test")
+    if args.copy and args.target not in ("file", "url"):
+        parser.error("--copy takes a file or a url target")
+    if args.copy and not Path(args.copy).is_file():
+        parser.error(f"no words file at {args.copy}")
+    if args.target in ("file", "url") and not args.where:
+        parser.error(f"{args.target} needs a {'path' if args.target == 'file' else 'address'}")
+    unknown = [v for v in args.views.split(",") if v not in VIEWS]
+    if unknown:
+        parser.error(f"unknown view: {', '.join(unknown)}. Views: {', '.join(VIEWS)}")
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    if args.self_test:
+        return self_test()
+    views = args.views.split(",")
+    out = Path(args.out) if args.out else Path(tempfile.gettempdir()) / "spotter-ui" / datetime.now().strftime(
+        "%Y%m%d-%H%M%S")
+    out.mkdir(parents=True, exist_ok=True)
+    if args.target == "app":
+        results = run_app(args.pages.split(",") if args.pages else None, views, out)
+        target = "Spotter, served locally with seeded accounts (full, new)"
+    elif args.target == "file":
+        path = Path(args.where).resolve()
+        page = path / "index.html" if path.is_dir() else path
+        if not page.is_file():
+            print(f"No page at {page}.")
+            return 2
+        server, base = serve_folder(page.parent, None if args.no_headers else page_headers())
+        try:
+            results = capture_all([(page.stem, f"{base}/{page.name}", args.expect, None)], views, out,
+                                  words_lines(Path(args.copy)) if args.copy else None)
+        finally:
+            server.shutdown()
+        target = f"{page} ({'bare' if args.no_headers else 'with the live page headers'})"
+    else:
+        if not local(args.where) or urlparse(args.where).scheme not in ("http", "https"):
+            print("url takes a server on this machine only: 127.0.0.1, localhost or ::1.")
+            return 2
+        name = (urlparse(args.where).path.strip("/").replace("/", "-") or "home")
+        results = capture_all([(name, args.where, args.expect, None)], views, out,
+                              words_lines(Path(args.copy)) if args.copy else None)
+        target = args.where
+    text = report(results, out, target)
+    red = sum(r.red for r in results)
+    print(f"\n{red} of {len(results)} captures red. Report: {out / 'report.md'}")
+    if red:
+        print("\n".join(line for line in text.splitlines() if line.startswith("- "))[:4000])
+    return 1 if red else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
