@@ -69,10 +69,10 @@ url = "https://spottermcp.com/mcp"
 
 Then sign in with `codex mcp login spotter`.
 
-[Gemini CLI](https://geminicli.com/docs/tools/mcp-server/), run once, then type `/mcp auth spotter` and sign in. Without `--scope user` it is added to the current project only:
+[Antigravity CLI](https://antigravity.google/docs/mcp/), run once, then type `/mcp`, pick spotter, marked Auth Needed, and choose Authenticate. Sign in in the browser, then paste the code it gives you into the terminal. It is added for all your projects:
 
 ```
-gemini mcp add --transport http --scope user spotter https://spottermcp.com/mcp
+agy mcp add --type http spotter https://spottermcp.com/mcp
 ```
 
 [Cursor](https://cursor.com/docs/mcp), in `~/.cursor/mcp.json`:
