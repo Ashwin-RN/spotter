@@ -13,7 +13,7 @@ Live: https://spottermcp.com
 - **Log by talking.** Say it in a sentence. No forms.
 - **Numbers worked out in code.** Bests, trends and goal pace come from your own log. Every food number is tagged with who supplied it: you, a saved food, the USDA table, or the assistant's estimate.
 - **Your record, not the assistant's.** It lives in Spotter under your sign-in, so the same data is there from any assistant you connect. Use more than one, or switch, with nothing to export or import.
-- **You set the limit.** The assistant can read, log and delete. One switch on Settings turns deleting off. A delete takes two steps: the assistant is first shown the entry and told to ask you. A deleted entry can be restored.
+- **You set the limit.** The assistant can read, log and delete. One switch on Settings turns deleting off. By default the assistant shows you the entry and a link, and you press Delete on that page. On Settings you can choose to say yes in the chat instead. A deleted entry can be restored.
 - **See it and take it with you.** A web app on the same account (Today, Progress with a page per lift, Goals, Foods, Routines, Settings, Privacy, Health data, Terms). From Settings you can export everything as CSV files or delete the account.
 
 ## Set up

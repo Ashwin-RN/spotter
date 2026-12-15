@@ -641,6 +641,7 @@ def test_a_routine_in_lb_is_kept_in_kg_saved_again_in_kg_changes_nothing_and_rea
 # ---------------------------------------------------------------- delete_entry's summary (decision 11, R14)
 
 def test_delete_entry_says_the_entry_in_the_person_s_units_on_the_preview_and_on_the_delete(lb):
+    assert "error" not in services.set_delete_in_chat(lb.id, "chat")  # 2026-12-15, delete by link: chat mode
     session = services.log_lifts(lb.id, {"sets": [bench(weight_lb=225)] * 3}, "claude")
     preview = services.delete_entry(lb.id, "lift_session", session["id"], "claude")
     assert preview["summary"] == f"Lift session on {said_day(lb)}: Bench Press 3 {TIMES} 5 at 225 lb."
@@ -720,7 +721,7 @@ def test_of_the_published_list_exactly_the_thirteen_differ_and_the_instructions_
     # data-on-request.md: DATA_RULE; exercise-list.md C4c
     # 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence
     # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-    assert len(mcp_server.INSTRUCTIONS) == 4084
+    assert len(mcp_server.INSTRUCTIONS) == 4092  # 2026-12-15, delete by link: 4,084 before
     who = next(t for t in tools if t["name"] == "whoami")
     assert who["description"].endswith(
         " It carries units: send each number in the field "
@@ -834,7 +835,7 @@ def test_0011_adds_the_two_columns_on_sqlite_and_comes_down_leaving_no_other_cha
     finally:
         engine.dispose()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_revision("0011").down_revision == "0010" and script.get_current_head() == "0019"  # consent and policy
+    assert script.get_revision("0011").down_revision == "0010" and script.get_current_head() == "0020"  # consent and policy; 0020, delete by link (2026-12-15)
 
 
 # ---------------------------------------------------------------- the six eval cases (decision 20)

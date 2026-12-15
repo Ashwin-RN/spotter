@@ -504,6 +504,7 @@ def test_a_speed_worked_out_in_an_edit_is_summarised_as_stored(user):
 # ---------------------------------------------------------------- log's kind words (log-and-guide.md, decision 52)
 
 def test_a_delete_previewed_by_log_s_word_is_confirmed_by_the_table_word_and_the_other_way(user):
+    assert "error" not in services.set_delete_in_chat(user.id, "chat")  # 2026-12-15, delete by link: chat mode
     session = log_session(user)
     preview = services.delete_entry(user.id, "lifts", session["id"], "claude")
     assert preview["dry_run"] is True and preview["kind"] == "lift_session"  # the answer echoes the table word

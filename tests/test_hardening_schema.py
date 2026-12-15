@@ -35,7 +35,7 @@ from .test_web import client, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 NOW = datetime(2026, 11, 10, 8, 30, tzinfo=timezone.utc)
 HARDENING = "0012"  # the revision this file's migration tests run to
-HEAD = "0019"  # the code's head, which /ready reads (consent-and-policy.md: 0018, consent and policy)
+HEAD = "0020"  # 2026-12-15, delete by link; the code's head, which /ready reads (consent-and-policy.md: 0018, consent and policy)
 
 # ---------------------------------------------------------------- the rules of D12, as the contract lists them
 
@@ -1008,4 +1008,11 @@ def before_0019(diffs: list) -> list:
     table_to_add = any(not isinstance(d, list) and d[0] == "add_table" and d[1].name == "owner_action" for d in diffs)
     found = [d for d in diffs if is_0019(d)]
     assert len(found) == (0 if table_to_add else 1), diffs
-    return [d for d in diffs if not is_0019(d)]
+    return [d for d in before_0020(diffs) if not is_0019(d)]
+
+
+def before_0020(diffs: list) -> list:
+    """compare_metadata's list at a revision before 0020, less 0020's own entry: user.delete_in_chat's add_column.
+    2026-12-15, the owner's yes (delete by link)."""
+    return [d for d in diffs if isinstance(d, list) or d[0] != "add_column" or (d[2], d[3].name) != ("user",
+                                                                                                    "delete_in_chat")]

@@ -277,21 +277,28 @@ def sibling_note(s, exercise, est: dict | None, minutes: float) -> str | None:
 def summary(entry: CardioEntry, today: date, units=None) -> str:
     """'Outdoor Run on Tue 10 Nov for 30:00, 5 km, pace 6:00 per km, about 300 kcal estimated.' In the person's
     units: '3 mi, pace 9:00 per mi', 'from body weight now, 185.2 lb'."""
-    text = (f"{entry.exercise.name} on {formatting.day(entry.date, today)} for "
-            f"{formatting.show(entry.minutes, 'session_time')}")
+    return ", ".join(summary_parts(entry, today, units)) + "."
+
+
+def summary_parts(entry: CardioEntry, today: date, units=None) -> list[str]:
+    """summary's parts, in order: the activity, its day and time; then, each when held, the distance and pace, the
+    estimate and the machine's figure. The delete page lists them one a line (BACKLOG DELETE-LINK)."""
+    parts = [f"{entry.exercise.name} on {formatting.day(entry.date, today)} for "
+             f"{formatting.show(entry.minutes, 'session_time')}"]
     if entry.distance_km:
         miles = units is not None and units.distance == "mi"
         pace = metrics.pace(entry.distance_km / formatting.MI if miles else entry.distance_km, entry.minutes)
-        text += (f", {formatting.show(entry.distance_km, 'km', units=units)}, pace "
-                 f"{pace} per {formatting.unit_word('distance', units)}")
+        parts.append(f"{formatting.show(entry.distance_km, 'km', units=units)}, pace "
+                     f"{pace} per {formatting.unit_word('distance', units)}")
     if entry.estimated_kcal is not None:
-        text += f", about {formatting.show(entry.estimated_kcal, 'kcal')} estimated"
+        estimate = f"about {formatting.show(entry.estimated_kcal, 'kcal')} estimated"
         if entry.date != today:  # decision 7: body weight now, even for an earlier day; say so
-            text += (" from body weight now, "
-                     f"{formatting.show(entry.estimate_weight_kg, 'bodyweight_derived', units=units)}")
+            estimate += (" from body weight now, "
+                         f"{formatting.show(entry.estimate_weight_kg, 'bodyweight_derived', units=units)}")
+        parts.append(estimate)
     if entry.machine_kcal is not None:
-        text += f", the machine said {formatting.show(entry.machine_kcal, 'kcal')}"
-    return text + "."
+        parts.append(f"the machine said {formatting.show(entry.machine_kcal, 'kcal')}")
+    return parts
 
 
 def log_cardio(user_id: int, data: dict | None, by: str) -> dict:

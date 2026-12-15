@@ -82,7 +82,7 @@ PUBLISHED = {
     "get_log": "80ea840b6a4c282d71d482c7cebd866194009421360424e19321496d362d90c3",  # units; inputs; exercise list: SetOut; C4e: NewBest's kinds; C3: a food entry's macros and portion, the day's macros, its goals
     "edit_entry": "1ed71545a59b45ea3f33cd5d00c2484b9bf94627c1e5c3ac35e20a8493b25933",  # units; inputs; exercise list: SetIn; C4f: a side; 2026-11-20: a pair's weight; log and guide: kind words, id words; C3: macros and portion; C3 fix: the mark when every macro held is sent
     "restore_entry": "db5805b51e0579a00cf98ee691b97eb549be9b909e97c70dab200b18f69866a2",  # routines: kind routine; inputs; log and guide: kind words, id words; C5c: kind program, the program's id
-    "delete_entry": "c620c9472e17682d32d586fae32462108375e3025ee1dc561daeb8da6c361096",  # routines: kind routine; units; inputs; log and guide: kind words, id words; C5c: kind program, the program's id, the first sentence; consent and policy: the restore sentence, deleted's words
+    "delete_entry": "eaf40ac05b4025f35fe24b012e76b1cc8e9de59e6a628eb4c29320dc655860b2",  # routines: kind routine; units; inputs; log and guide: kind words, id words; C5c: kind program, the program's id, the first sentence; consent and policy: the restore sentence, deleted's words; 2026-12-15, delete by link: the link and the chat choice
     "find_food": "5617c4b7971599e792514b908f3932323be7f47418684e7d5e8d4922c73677d5",  # inputs; log and guide: ids log takes; C3: macros a serving, a meal's items, USDA's a 100 g
     "save_food": "41736189b4b688d4d134fd90ce88fe65036d5ff363d1ce2642e07fe9cd61aee1",  # inputs; log and guide: ids log takes; C3: macros a serving, items; C3 fix: a macro left out is kept
     "get_trends": "3a457cf524ab39cf215b67149a2dd8cc9f70e6ed7aaac78ec57350a709d44050",  # inputs; workout streak: the description
@@ -95,7 +95,7 @@ PUBLISHED = {
 # switch decision 18; data-on-request.md: DATA_RULE after GOALS_RULE; exercise-list.md C4c: a lift in the person's
 # own words. 2026-11-20: the sleep routing sentence and the shorter Goals sentence; the meal sentence leads with
 # sending the meal the person named. log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-INSTRUCTIONS_AS_BUILT = "43a37f05b2814c961fac22280a4e73502b5cecf28bcac5cb186d55f3aa1be49c"
+INSTRUCTIONS_AS_BUILT = "0658583c651d15de1f77536b1f5edb8642e4448e871e13d096572a72d5abe4fa"  # 2026-12-15, delete by link
 
 
 def notes() -> list[Feedback]:
@@ -210,7 +210,7 @@ def test_0008_adds_the_feedback_table_the_models_match_and_it_comes_down_again()
     finally:
         engine.dispose()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_revision("0008").down_revision == "0007" and script.get_current_head() == "0019"  # consent and policy
+    assert script.get_revision("0008").down_revision == "0007" and script.get_current_head() == "0020"  # consent and policy; 0020, delete by link (2026-12-15)
 
 
 def test_the_topics_are_a_tuple_in_the_models_and_no_status_is():

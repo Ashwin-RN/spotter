@@ -669,6 +669,7 @@ def test_two_saves_of_new_names_at_once_at_19_live_one_lands_and_one_is_refused(
 
 def test_a_delete_through_mcp_takes_two_calls_and_a_restore_brings_it_back(writer):
     http, token, account = writer
+    assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     made = save(account)
     before = table()
     first = ok(http, token, "delete_entry", {"kind": "routine", "entry_id": made["id"]})
@@ -688,6 +689,7 @@ def test_a_delete_through_mcp_takes_two_calls_and_a_restore_brings_it_back(write
 
 def test_a_confirm_from_before_a_replace_deletes_nothing_and_answers_the_preview_again(writer, clock):
     http, token, account = writer
+    assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     made = save(account)
     code = ok(http, token, "delete_entry", {"kind": "routine", "entry_id": made["id"]})["confirm"]
     clock.at(0, seconds=5)
@@ -892,9 +894,9 @@ def test_the_kind_and_id_words_and_delete_entry_s_first_sentence_are_the_contrac
         "saved_food too. Or routine or program, to bring back a deleted one.")
     assert deleting["properties"]["entry_id"]["description"] == restoring["properties"]["entry_id"]["description"] == \
         entry_id
-    assert tools["delete_entry"]["description"].startswith(
-        "Deletes one of the person's entries, saved foods, routines or their program, in two calls. With no confirm, "
-        "nothing is deleted:")
+    assert tools["delete_entry"]["description"].startswith(  # 2026-12-15, delete by link: no "in two calls"
+        "Deletes one of the person's entries, saved foods, routines or their program. With no confirm, nothing is "
+        "deleted:")
     edit = tools["edit_entry"]["inputSchema"]["properties"]
     assert edit["entry_id"]["description"] == mcp_server.ENTRY_ID_DESCRIPTION and "routine" not in json.dumps(edit)
 
@@ -930,7 +932,7 @@ def test_only_the_two_new_ones_delete_entry_and_restore_entry_differ_in_the_publ
 def test_the_instructions_do_not_change_4084_characters():  # data-on-request.md: DATA_RULE; exercise-list.md C4c
     # 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence
     # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-    assert len(mcp_server.INSTRUCTIONS) == 4084
+    assert len(mcp_server.INSTRUCTIONS) == 4092  # 2026-12-15, delete by link: 4,084 before
     assert "routine" not in mcp_server.INSTRUCTIONS
 
 
@@ -1132,8 +1134,8 @@ def test_settings_links_to_the_page_and_says_what_each_setting_lets_the_assistan
             '  <p><a class="action" href="/routines">Saved routines</a></p>') in page
     assert ("Your assistant can log and import entries, edit and restore them, save foods, routines and programs, and "
             "set goals. It can change your time zone, units and targets, and delete entries, saved foods, routines and "
-            "programs. Before a delete it is shown the entry and told to ask you. A deleted entry is hidden, so Undo "
-            "brings it back.") in page  # units.md R16: units joins what it can change; C5c: programs
+            "programs. Before a delete it shows you the entry, and you say yes where you chose below. A deleted entry "
+            "is hidden, so Undo brings it back.") in page  # units.md R16: units; C5c: programs; 2026-12-15, delete by link
     assert ("Everything above except deleting. A second weigh-in or measurement on a day still replaces the first, "
             "which is kept.") in page
     assert links.page("routines").endswith("/routines") and ("/routines", web.routines_page, ["GET"]) in web.PAGES
@@ -1345,7 +1347,7 @@ def test_0010_builds_the_table_on_sqlite_and_comes_down_leaving_no_other_change(
     finally:
         engine.dispose()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_revision("0010").down_revision == "0009" and script.get_current_head() == "0019"  # consent and policy
+    assert script.get_revision("0010").down_revision == "0009" and script.get_current_head() == "0020"  # consent and policy; 0020, delete by link (2026-12-15)
 
 
 def test_the_model_is_no_entry_table_and_its_columns_are_in_the_contract_s_order():
@@ -1705,6 +1707,7 @@ def table_row(routine_id: int) -> Routine:
 
 def test_a_delete_preview_the_delete_and_a_restore_answer_with_the_routine_as_stored(writer, clock):
     http, token, account = writer
+    assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     made = save(account, "Legs day", [lift("Back Squat", 4, 5, 100)])
     hold(made["id"], ODD)
     stored = services.get_entry(account, "routine", made["id"])["entry"]

@@ -25,7 +25,9 @@ and Settings.
                                    /day/{date}/weigh-in and /day/{date}/measurement)
     /entries/{kind}/{id}/edit      the fields the kind allows on the web (GET, POST); a saved edit goes back to
                                    the day with "{Kind} saved." and Undo
-    /entries/{kind}/{id}/delete    POST: delete, back to the day with "{Kind} deleted." and Undo
+    /entries/{kind}/{id}/delete    POST: delete, back to the day with "{Kind} deleted." and Undo. GET: the page a delete
+                                   through the assistant links to (BACKLOG DELETE-LINK), for any kind delete_entry
+                                   takes: the entry and a Delete button that posts to that kind's own delete
     /entries/{kind}/{id}/restore   POST: undo a delete, back to the day; with undo_edit, undo the last edit,
                                    back to the day with "{Kind} edit undone."
     /progress                      one line per lift, the Trends card (get_trends), and the body weight
@@ -48,10 +50,11 @@ and Settings.
                                    /routines/program/{id}/delete and /restore
     /settings                      eight cards: the account, the time zone (POST), the units (POST, with its card
                                    field), the targets (POST to /settings/targets), the switch for what Claude may
-                                   do (POST to /settings/claude-can), the person's choices, the person's data (export,
+                                   do (POST to /settings/claude-can) with where a delete is confirmed beside it (POST
+                                   to /settings/delete-confirm), the person's choices, the person's data (export,
                                    delete), and More (Saved foods, Saved routines, and Sign out for a phone). Each post
-                                   lands on its own card, and a GET of /settings/targets or /settings/claude-can goes to
-                                   that card. With the Terms given and not the health data, only the choices, the data
+                                   lands on its own card, and a GET of /settings/targets, /settings/claude-can or
+                                   /settings/delete-confirm goes to that card. With the Terms given and not the health data, only the choices, the data
                                    and Sign out
     /settings/export               POST: a zip of CSVs, one per table the person owns, behind its gate (ExportGate)
     /settings/stop-assistant       POST: takes back sending to the assistant (box 3)
@@ -450,7 +453,8 @@ CLAUDE_CAN_LINES = {
     "log_delete": "Your assistant can log and import entries, edit and restore them, save foods, routines and "
                   "programs, and set goals. It can change your time zone, units and targets, and delete entries, "
                   "saved foods, routines and programs. "
-                  "Before a delete it is shown the entry and told to ask you. A deleted entry is hidden, so Undo "
+                  "Before a delete it shows you the entry, and you say yes where you chose below. A deleted entry "
+                  "is hidden, so Undo "
                   "brings it back.",
     "log": "Everything above except deleting. A second weigh-in or measurement on a day still replaces the first, "
            "which is kept.",
@@ -463,12 +467,15 @@ CLAUDE_CAN_LABELS = {"log_delete": "Read, log and delete", "log": "Read and log"
 # drawn without an error, so the Time zone card's form carries a field of its own (ZONE_CARD_FIELD, its value the
 # card's id) and only a post that carries it lands on the card. (the mark's kind, its card's id)
 SETTINGS_CARDS = {"time_zone": "zone", "targets": "targets", "claude_can": "assistant", "units": "units",
+                  # BACKLOG DELETE-LINK: where a delete is confirmed, a second form in the assistant's card.
+                  "delete_in_chat": "assistant",
                   # Your choices (consent-and-policy.md, K4): the choices page and both take-backs land on it.
                   "choices": "choices", "stop_assistant": "choices", "stop_health": "choices"}
 ZONE_CARD_FIELD = "card"
 # Each card's saved line, by the mark's kind: one at most on a page, in its own card.
 SETTINGS_SAVED = {"time_zone": "Time zone saved.", "targets": "Targets saved.",
                   "claude_can": "Your assistant's access saved.", "units": "Units saved.",
+                  "delete_in_chat": "Where you confirm a delete saved.",
                   "stop_assistant": "Sending to your assistant stopped. It can no longer read or log for you.",
                   "stop_health": "Your health log is erased."}
 # Settings restricted (box 1, not box 2): the choices card says so once (appendix D, changed 2026-12-05).
@@ -494,6 +501,17 @@ ZONE_ERROR_EMPTY = "Choose your time zone from the list."
 ZONE_ERROR_GENERAL = "The time zone was not saved. Choose yours from the list and try again."
 SWITCH_ERROR_WORDS = {"invalid_field": "Choose one of the two settings below."}
 SWITCH_ERROR_GENERAL = "What your assistant may do was not saved. Choose one of the two and try again."
+# Where a delete through the assistant is confirmed (BACKLOG DELETE-LINK): the choice's legend, its two choices as
+# (the form's value, its label, its line), the page first as the default, and the warning beside the chat choice.
+# set_delete_in_chat takes the two values. No text a connected model reads comes from these.
+DELETE_CONFIRM_LEGEND = "Where you confirm a delete"
+DELETE_CONFIRM_CHOICES = (
+    ("page", "On a Spotter page", "Your assistant shows you the entry and a link. You press Delete on that page."),
+    ("chat", "In the chat", "Your assistant shows you the entry, asks you, and deletes it when you say yes."),
+)
+DELETE_CONFIRM_WARNING = ("In the chat, your assistant can delete after asking you there. An assistant that runs on "
+                          "its own could then delete with nobody watching.")
+DELETE_CONFIRM_ERROR = "Where you confirm a delete was not saved. Choose one of the two and try again."
 
 
 def _target_span(field: str) -> str:
@@ -965,6 +983,7 @@ FRAMES = {
     "sign_in.html": (None, "notice-page", None),
     "consent.html": (None, "form-page", None),
     "stop_health.html": (None, "notice-page", "settings"),
+    "delete_entry.html": (None, "notice-page", "today"),  # the view names the tab: Settings for a food or routine
 }
 # The address marks of a page after a write (section L, The calm page): any of these, whatever its value,
 # makes the page calm, and so does a form sent back with its error.
@@ -2318,7 +2337,8 @@ def target_errors(result: dict, sent: dict) -> tuple[dict[str, str], list[str]]:
 async def settings_view(request: Request, user: User, zone_error: str | None = None, switch_error: str | None = None,
                         targets_refused: dict | None = None, targets_loose: list | None = None,
                         typed: dict | None = None, add_back: bool | None = None, units_error: str | None = None,
-                        choices_error: str | None = None, status_code: int = 200) -> Response:
+                        choices_error: str | None = None, delete_confirm_error: str | None = None,
+                        status_code: int = 200) -> Response:
     """Settings' eight cards. A form sent back with its refusal keeps what was typed (the targets and the add-back box)
     and shows no saved line. Each target's value is the stored one through formatting.field. The Units card shows
     the units in use, kg and km while none is chosen (users.units_for). The Your choices card: each box with the date
@@ -2326,7 +2346,8 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
     out (consent-and-policy.md, decision 6)."""
     groups, selected = zone_choices(user.time_zone)
     given = choices_of(request)
-    refused = bool(zone_error or switch_error or targets_refused or targets_loose or units_error or choices_error)
+    refused = bool(zone_error or switch_error or targets_refused or targets_loose or units_error or choices_error
+                   or delete_confirm_error)
     # The erase is offered while box 2 is given, and after it while anything it erases is still there.
     health_held = given["health"] is not None or await _db(holds_health_data, user.id)
     in_use = users.units_for(user)
@@ -2344,6 +2365,9 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                 add_back=bool(user.add_back_exercise_kcal) if add_back is None else add_back,
                 switch_error=switch_error,
                 choices=[(value, CLAUDE_CAN_LABELS[value], CLAUDE_CAN_LINES[value]) for value in CLAUDE_CAN],
+                delete_confirm=("chat" if user.delete_in_chat else "page"), delete_confirm_choices=DELETE_CONFIRM_CHOICES,
+                delete_confirm_legend=DELETE_CONFIRM_LEGEND, delete_confirm_warning=DELETE_CONFIRM_WARNING,
+                delete_confirm_error=delete_confirm_error,
                 unit_choices=UNIT_CHOICES, units_error=units_error,
                 unit_values={"weight_unit": in_use.weight, "distance_unit": in_use.distance},
                 foods_href=page_path("foods"), routines_href=page_path("routines"),
@@ -2351,6 +2375,23 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                 restricted=not logging_on(request), consent_href=page_path("consent"),
                 stop_health_href="/settings/stop-health", health_held=health_held, choices_error=choices_error,
                 logging_off=LOGGING_OFF)
+
+
+async def delete_in_chat_page(request: Request) -> Response:
+    """POST: where a delete through the assistant is confirmed (BACKLOG DELETE-LINK). Only the person sets it, here;
+    update_settings refuses it. Back to the assistant's card, saved or marked as no change."""
+    user = await current_user(request)
+    if user is None:
+        return redirect(links.page("sign_in"))
+    form = await request.form()
+    result = await write(user, "set_delete_in_chat", services.set_delete_in_chat, user.id,
+                         str(form.get("delete_in_chat") or ""))
+    if "too_many_writes" in codes(result):
+        return too_many(request, result)
+    if failed(result):
+        return await settings_view(request, user, status_code=400, delete_confirm_error=DELETE_CONFIRM_ERROR)
+    mark = UNCHANGED if result.get("changed") is False else ("saved", "delete_in_chat")
+    return redirect(settings_landing("delete_in_chat", mark))
 
 
 async def claude_can_page(request: Request) -> Response:
@@ -3973,6 +4014,65 @@ async def program_restore_page(request: Request) -> Response:
     return redirect(marked(links.page("routines"), "restored", PROGRAM))
 
 
+# ---------------------------------------------------------------- the delete page (BACKLOG DELETE-LINK)
+
+# The page a delete through the assistant links to (links.delete_page): one entry, saved food, routine or program,
+# and a Delete button. Its form posts to that kind's own Delete, so the delete, its token, its key, its redirect and the
+# Undo strip after it are the ones the day page, Foods and Routines already have. Each kind by its table word: (its
+# name inside a line, where Keep it goes back to). The page only reads: a GET or HEAD never deletes.
+DELETE_PAGE_KINDS = {**{kind: (name, "day") for kind, name in KIND_NAMES.items()},
+                     SAVED_FOOD: (SAVED_FOOD_WORDS.lower(), "foods"), ROUTINE: (ROUTINE_WORDS.lower(), "routines"),
+                     PROGRAM: (PROGRAM_WORDS.lower(), "routines")}
+DELETE_PAGE_NOTE = "Delete hides it. Undo on the next page brings it back."
+
+
+def delete_line(kind: str, found: dict, today, units) -> tuple[str, list[str]]:
+    """The entry as (its line, the lines listed under it): a session's or a cardio entry's lines from the service,
+    one a lift or one a part; else delete_entry's own summary where the kind has one; else the page's words for a
+    measurement, a food entry or a saved food, every number through formatting.show."""
+    if found.get("lines"):
+        return found["lines"][0], found["lines"][1:]
+    return delete_words(kind, found, today, units), []
+
+
+def delete_words(kind: str, found: dict, today, units) -> str:
+    """delete_line's one line, for a kind the service gives no lines for."""
+    if found.get("summary"):
+        return found["summary"]
+    entry = found["entry"]
+    if kind == "measurement":
+        return (f"{measurements.kind_word(entry['kind'])} "
+                f"{formatting.show(entry['value'], measurement_quantity(entry['kind']), units=units)} on "
+                f"{formatting.day(entry['date'], today)}.")
+    if kind == "food_entry":
+        meal = f", {entry['meal']}" if entry.get("meal") else ""
+        return (f"{entry['description']}, {formatting.show(entry['kcal'], 'kcal')}{meal}, on "
+                f"{formatting.day(entry['date'], today)}.")
+    return f"{entry['name']}, {entry['serving_label']}: {formatting.show(entry['kcal_per_serving'], 'kcal')}."
+
+
+async def delete_entry_page(request: Request) -> Response:
+    """GET: one of the person's own live entries, saved foods, routines or their program, with Delete and Keep it.
+    Signed out: sign in first. Any other kind, an id that is not plain, another person's entry or a deleted one: the
+    one 404, as the edit and Foods pages answer."""
+    user = await current_user(request)
+    if user is None:
+        return redirect(links.page("sign_in"))
+    kind, entry_id = request.path_params["kind"], request.path_params["entry_id"]
+    if kind not in DELETE_PAGE_KINDS or not plain_id(entry_id):
+        return not_found_page(request)
+    found = await _db(services.entry_to_delete, user.id, kind, entry_id)
+    if failed(found):
+        return not_found_page(request)
+    name, back = DELETE_PAGE_KINDS[kind]
+    today = users.today_for(user)
+    line, items = delete_line(kind, found, today, users.units_for(user))
+    back_href = page_path(back) if back != "day" else f"/day/{found['entry']['date']}"
+    return page(request, "delete_entry.html", kind=kind, entry_id=found["id"], kind_name=name,
+                line=line, items=items, note=DELETE_PAGE_NOTE,
+                back_href=back_href, current_tab="today" if back == "day" else "settings")
+
+
 # ---------------------------------------------------------------- the targets on Settings
 
 def targets_from_form(form, user: User) -> dict:
@@ -5013,7 +5113,8 @@ def _off(reason: str):
 
 # A refused targets or switch post leaves its own address in the bar. A GET of it goes to Settings at that card's
 # anchor, which signs a signed-out visitor in first: (the address, its card's kind in SETTINGS_CARDS).
-CARD_ADDRESSES = (("/settings/targets", "targets"), ("/settings/claude-can", "claude_can"))
+CARD_ADDRESSES = (("/settings/targets", "targets"), ("/settings/claude-can", "claude_can"),
+                  ("/settings/delete-confirm", "delete_in_chat"))
 
 
 def to_card(kind: str):
@@ -5027,6 +5128,7 @@ def to_card(kind: str):
 PAGES = [
     ("/settings", settings_page, ["GET", "POST"]),
     ("/settings/claude-can", claude_can_page, ["POST"]),
+    ("/settings/delete-confirm", delete_in_chat_page, ["POST"]),  # BACKLOG DELETE-LINK
     ("/today", today_page, ["GET"]),
     ("/day/{date}", day_page, ["GET"]),
     ("/day/{date}/weigh-in", log_weigh_in, ["POST"]),
@@ -5046,6 +5148,7 @@ PAGES = [
     ("/entries/{kind}/{entry_id}/edit", edit_page, ["GET", "POST"]),
     ("/entries/food_entry/{entry_id}/confirm", confirm_page, ["POST"]),
     ("/entries/{kind}/{entry_id}/delete", delete_page, ["POST"]),
+    ("/entries/{kind}/{entry_id}/delete", delete_entry_page, ["GET"]),  # BACKLOG DELETE-LINK: the link's page
     ("/entries/{kind}/{entry_id}/restore", restore_page, ["POST"]),
     ("/progress", progress_page, ["GET"]),
     ("/progress/{lift}", progress_lift_page, ["GET"]),

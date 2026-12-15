@@ -725,6 +725,7 @@ def test_an_mcp_delete_meets_the_switch_turned_down_after_its_door_and_deletes_n
     token = sign()
     assert weigh_in(http, token, kg=80)["isError"] is False
     user = one_user()
+    assert "error" not in services.set_delete_in_chat(user.id, "chat")  # 2026-12-15, delete by link: chat mode
     with db.session_scope() as s:
         entry_id = s.scalar(select(Bodyweight.id).where(Bodyweight.user_id == user.id))
     preview = call(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": entry_id})["structuredContent"]

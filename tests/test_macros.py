@@ -565,6 +565,7 @@ def test_a_save_over_a_saved_food_keeps_a_macro_left_out_and_null_clears_it(user
 
 
 def test_a_deleted_meal_brought_back_by_a_plain_save_takes_only_what_is_sent(user):
+    assert "error" not in services.set_delete_in_chat(user.id, "chat")  # 2026-12-15, delete by link: chat mode
     roti, dal, meal = lunch(user)
     preview = services.delete_entry(user.id, "saved_food", meal["id"], "claude")
     services.delete_entry(user.id, "saved_food", meal["id"], "claude", confirm=preview["confirm"])
@@ -706,7 +707,8 @@ def test_the_food_sentence_is_in_log_food_s_description_after_the_food_rule_and_
     assert LOG_FOOD_MACROS == ("Send protein_g, carbs_g and fat_g when the person gave them or you can work them "
                                "out; an estimate needs its portion.")
     assert f"{mcp_server.FOOD_RULE} {LOG_FOOD_MACROS} " in LOG_FOOD_DESCRIPTION
-    assert LOG_FOOD_MACROS not in mcp_server.INSTRUCTIONS and len(mcp_server.INSTRUCTIONS) == 4084
+    # 2026-12-15, delete by link: 4,084 before
+    assert LOG_FOOD_MACROS not in mcp_server.INSTRUCTIONS and len(mcp_server.INSTRUCTIONS) == 4092
     tools = registered_tools(http)
     # log_food is no longer registered (log-and-guide.md, deploy 2): its words from its description, its argument
     # model, whose schema is the one it published and guide's food topic gives, and its result model.

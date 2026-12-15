@@ -658,7 +658,7 @@ def test_the_instructions_say_the_new_sentence_and_are_4084_characters():
     assert "Use exercise names exactly as list_exercises gives them." not in text
     # 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence
     # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-    assert len(text) == 4084 < 4096
+    assert len(text) == 4092 < 4096  # 2026-12-15, delete by link: 4,084 before
     assert text.endswith("and do not also quote latest, should_be_today or ahead_by.")
 
 

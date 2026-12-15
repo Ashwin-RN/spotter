@@ -302,6 +302,7 @@ def test_a_web_edit_form_drawn_before_an_add_is_refused(user, how):
 @pytest.mark.parametrize("how", ["logged", "imported"])
 def test_a_delete_s_confirm_code_from_before_an_add_deletes_nothing_through_mcp(writer, how):
     http, token, account = writer
+    assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     first, on = started(account, how)
     older(first)
     code = ok(http, token, "delete_entry", {"kind": "lift_session", "entry_id": first})["confirm"]

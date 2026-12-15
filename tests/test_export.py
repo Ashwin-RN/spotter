@@ -75,6 +75,7 @@ def test_every_table_and_every_file(make_user):
                         "calorie_target_kcal": "2200", "protein_target_g": "150", "carbs_target_g": "",
                         "fat_target_g": "", "target_sessions_per_week": "",
                         "target_cardio_minutes_per_week": "", "add_back_exercise_kcal": "false", "claude_can": "log_delete",
+                        "delete_in_chat": "false",  # 2026-12-15, delete by link
                         "created_at": account[0]["created_at"]}]
     sets = table(r["files"]["lift_sets.csv"])
     # time_s and distance_m after reps, blank on a set of reps (exercise-list.md R15).

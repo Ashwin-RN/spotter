@@ -455,6 +455,8 @@ def test_edit_undo_delete_and_restore_by_log_s_word_answer_as_by_the_table_word(
     assert log_shape.TABLE_WORDS == LOG_WORDS
     table = LOG_WORDS[word]
     one, two = make_user().id, make_user().id  # the same entry for each; one is sent log's word, two the table word
+    assert "error" not in services.set_delete_in_chat(one, "chat")  # 2026-12-15, delete by link: chat mode
+    assert "error" not in services.set_delete_in_chat(two, "chat")  # 2026-12-15, delete by link: chat mode
     first, second = make(table, one), make(table, two)
     calls = [
         lambda uid, kind, entry: services.edit_entry(uid, kind, entry, EDITS[table](), "claude"),
@@ -473,6 +475,7 @@ def test_edit_undo_delete_and_restore_by_log_s_word_answer_as_by_the_table_word(
 
 def test_through_mcp_log_s_word_and_the_table_word_reach_the_same_entry_and_the_rows_keep_the_table_word(writer):
     http, token, account = writer
+    assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     entry = make("lift_session", account)
     preview = ok(http, token, "delete_entry", {"kind": "lifts", "entry_id": entry})
     assert (preview["kind"], preview["dry_run"]) == ("lift_session", True)
@@ -739,7 +742,8 @@ def test_restore_entry_publishes_undo_edit_and_no_allow_repeat_and_the_instructi
         "With undo_edit: true when the last edit was already undone, so nothing changed. Say so.")
     # switch decision 18. 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence.
     # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-    assert len(mcp_server.INSTRUCTIONS) == 4084 and "undo" not in mcp_server.INSTRUCTIONS
+    # 2026-12-15, delete by link: 4,084 before
+    assert len(mcp_server.INSTRUCTIONS) == 4092 and "undo" not in mcp_server.INSTRUCTIONS
     # No other function's arguments changed: the stale form's field is the web's alone.
     names = {name for t in tool_list(http, sign()) for name in t["inputSchema"]["properties"]}
     assert "undo_edit" in names and not {"updated_at", "drawn_at", "by"} & names
@@ -1422,7 +1426,7 @@ def test_0007_adds_the_version_table_the_models_match_and_it_comes_down_again():
     finally:
         engine.dispose()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_revision("0007").down_revision == "0006" and script.get_current_head() == "0019"  # consent and policy
+    assert script.get_revision("0007").down_revision == "0006" and script.get_current_head() == "0020"  # consent and policy; 0020, delete by link (2026-12-15)
 
 
 def test_every_kind_s_table_name_fits_the_version_s_kind_column():

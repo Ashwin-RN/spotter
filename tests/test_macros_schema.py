@@ -116,7 +116,7 @@ def test_0015_follows_0014_and_is_the_head():
     migration = _migration()
     assert migration.revision == UP and migration.down_revision == DOWN
     script = ScriptDirectory.from_config(alembic_config("sqlite://"))
-    assert script.get_current_head() == "0019" and script.get_revision(UP).down_revision == DOWN  # 0016 to 0018 follow it (0018: consent and policy)
+    assert script.get_current_head() == "0020" and script.get_revision(UP).down_revision == DOWN  # 0016 to 0018 follow it (0018: consent and policy); 0020, delete by link (2026-12-15)
 
 
 def test_the_migration_s_lists_are_the_contract_s():

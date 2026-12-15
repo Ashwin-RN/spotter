@@ -1192,7 +1192,9 @@ def test_each_form_posts_to_its_cards_anchor_and_each_redirect_names_it(signed):
     dom = parse(page)
     actions = [f.attrs.get("action") for f in dom.find_all("form")]
     assert actions == ["/sign-out", "/settings#zone", "/settings#units", "/settings/targets#targets",
-                       "/settings/claude-can#assistant", "/settings/stop-assistant#choices",  # consent-and-policy.md
+                       "/settings/claude-can#assistant",
+                       "/settings/delete-confirm#assistant",  # 2026-12-15, delete by link: a second form in the card
+                       "/settings/stop-assistant#choices",  # consent-and-policy.md
                        "/settings/export", "/sign-out", "/settings"]
     ids = {n.attrs.get("id") for n in dom.iter()}
     assert {"zone", "units", "targets", "assistant", "choices"} <= ids
@@ -1372,7 +1374,8 @@ def test_each_switch_refusal_says_the_pages_line_in_its_card(signed, data):
     card = card_by_title(r.text, "What your assistant may do")
     [box] = card.find_all("div", "error")
     assert [(p.attrs.get("id"), p.text()) for p in box.elements()] == [("claude-can-error", SWITCH_LINE)]
-    radios = [i for i in card.find_all("input") if i.attrs.get("type") == "radio"]
+    # 2026-12-15, the owner's yes (delete by link): the card holds a second form's radios, delete_in_chat
+    radios = [i for i in card.find_all("input") if i.attrs.get("type") == "radio" and i.attrs.get("name") == "claude_can"]
     assert [(i.attrs.get("aria-invalid"), i.attrs.get("aria-describedby")) for i in radios] == \
         [("true", "claude-can-error")] * 2  # switch decision 1: two settings
     assert [i.attrs["value"] for i in radios if "checked" in i.attrs] == ["log_delete"]
@@ -1403,7 +1406,11 @@ def test_the_switch_shows_two_labelled_radio_cards_and_checks_the_stored_one(sig
     services.set_claude_can(only_user().id, value)
     card = card_by_title(signed.get("/settings").text, "What your assistant may do")
     assert [shown(p) for p in card.find_all("p", "muted")] == [
-        "Only you can change this, here: your assistant is never offered this switch."]
+        "Only you can change this, here: your assistant is never offered this switch.",
+        "In the chat, your assistant can delete after asking you there. An assistant that runs on its own could then "
+        "delete with nobody watching."]  # 2026-12-15, the owner's yes (delete by link): the warning, in the card
+    # 2026-12-15, delete by link: the card holds two forms; the switch is the first
+    [card] = [f for f in card.find_all("form") if f.attrs.get("action", "").startswith("/settings/claude-can")]
     [fieldset] = card.find_all("fieldset", "choices")
     assert [lg.text() for lg in fieldset.find_all("legend")] == ["What your assistant may do"]
     choices = fieldset.find_all("label", "choice")
@@ -1501,8 +1508,9 @@ SWITCH_ALLOWS = {
     "log_delete": (SWITCH_EVERYTHING | {"delete_entry"},
                    "Your assistant can log and import entries, edit and restore them, save foods, routines and "
                    "programs, and set goals. It can change your time zone, units and targets, and delete entries, "
-                   "saved foods, routines and programs. Before a delete it is shown the entry and told to ask you. "
-                   "A deleted entry is hidden, so Undo brings it back."),  # units.md R16; routines-and-programs.md
+                   "saved foods, routines and programs. Before a delete it shows you the entry, and you say yes where "
+                   "you chose below. A deleted entry is hidden, so Undo brings it back."),  # units.md R16;
+    # routines-and-programs.md; 2026-12-15, the owner's yes (delete by link): the delete's yes is where they chose
     "log": (SWITCH_EVERYTHING,
             "Everything above except deleting. A second weigh-in or measurement on a day still replaces the first, "
             "which is kept."),

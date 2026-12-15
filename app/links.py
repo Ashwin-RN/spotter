@@ -8,6 +8,12 @@ Every other page is behind sign-in, and no link carries an id that grants access
 or a secret: a link only says where to go.
 
     page("progress_lift", lift="Back Squat")  ->  https://<site>/progress/back-squat
+
+delete_page(kind, entry_id) is the one link to a single entry: the page where the person deletes it, which a delete
+through the assistant hands out (BACKLOG DELETE-LINK). It carries the entry's kind and id, which grant nothing: the page
+is behind sign-in and shows only the signed-in person's own entry. It is not one of NAMES, which name pages alone.
+
+    delete_page("bodyweight", 12)  ->  https://<site>/entries/bodyweight/12/delete
 """
 
 import re
@@ -70,3 +76,20 @@ def page(name: str, **params) -> str:
     if origin is None:
         raise RuntimeError("Links need MCP_RESOURCE_URL to be set: it gives the site's address.")
     return origin + path
+
+
+DELETE_PATH = "/entries/{kind}/{entry_id}/delete"
+KIND_WORD = re.compile(r"[a-z]+(?:_[a-z]+)*")
+
+
+def delete_page(kind: str, entry_id: int) -> str:
+    """The full address of the page that deletes one entry. kind is a table word (lowercase words joined by _), and
+    entry_id a whole number above 0; anything else raises."""
+    if not isinstance(kind, str) or not KIND_WORD.fullmatch(kind):
+        raise ValueError(f"A delete link needs a kind word, not {kind!r}.")
+    if isinstance(entry_id, bool) or not isinstance(entry_id, int) or entry_id < 1:
+        raise ValueError(f"A delete link needs an id above 0, not {entry_id!r}.")
+    origin = get_settings().site_origin
+    if origin is None:
+        raise RuntimeError("Links need MCP_RESOURCE_URL to be set: it gives the site's address.")
+    return origin + DELETE_PATH.format(kind=kind, entry_id=entry_id)

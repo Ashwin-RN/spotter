@@ -51,19 +51,22 @@ PREVIEW_NOTE = ("Nothing was deleted. Show the person this entry and ask. Send t
 MISMATCH_NOTE = ("That confirm does not match this entry as it stands, so nothing was deleted. Show the person the "
                  "entry and ask again.")
 DELETED_NOTE = "Deleted. restore_entry with the same kind and id brings it back."
-RULE = ("Delete only the entry the person named. When their words fit more than one entry, ask which first: never call "
-        "delete_entry on a guess. The first delete_entry call deletes nothing and returns the entry: show it to the "
-        "person and ask, and delete only when they say yes. After a delete, say what was deleted and that restore_entry "
-        "brings it back. If the person did not want it deleted, restore it, and say they can turn deleting off on "
-        "Settings.")
+# 2026-12-15, the owner's yes (delete by link): RULE, DESCRIPTION and CONFIRM_WORDS name the link and the chat choice.
+RULE = ("Delete only the entry the person named. When their words fit more than one, ask which first: never call "
+        "delete_entry on a guess. The first delete_entry call deletes nothing: show the person the entry and its link, "
+        "where they delete it. No link: ask, and delete only on a yes. After a delete, say what was deleted and that "
+        "restore_entry brings it back. If the person did not want it deleted, restore it, and say they can turn "
+        "deleting off on Settings.")
 DESCRIPTION = (
-    "Deletes one of the person's entries, saved foods, routines or their program, in two calls. With no confirm, "
-    "nothing is deleted: the answer is a preview, with dry_run true, the entry as it stands and a confirm code. Send the same kind and id with that "
-    "confirm to delete. A confirm that does not match the entry as it stands deletes nothing and returns the preview "
-    "again. restore_entry brings a deleted entry back. " + RULE + " Allowed only when the person "
+    "Deletes one of the person's entries, saved foods, routines or their program. With no confirm, nothing is "
+    "deleted: the answer is a preview, with dry_run true and the entry as it stands. By default it carries "
+    "links.delete, a Spotter page where the person deletes the entry, and a confirm deletes nothing. When the person "
+    "chose on Settings to confirm in the chat, the preview has a confirm code instead: send the same kind and id with "
+    "that confirm to delete. A confirm that does not match the entry as it stands deletes nothing and returns the "
+    "preview again. restore_entry brings a deleted entry back. " + RULE + " Allowed only when the person "
     "lets Claude delete; otherwise the answer is not_allowed.")
-CONFIRM_WORDS = ("The confirm code from this entry's preview. Leave it out on the first call. Send it only after the "
-                 "person has seen the entry and said yes.")
+CONFIRM_WORDS = ("The confirm code from this entry's preview, when it gave one. Leave it out on the first call. Send it "
+                 "only after the person has seen the entry and said yes.")
 CLAUDE_CAN_WORDS = ("What the person allows Claude to do. log_delete (the default): everything, delete_entry too. log: "
                     "everything except delete_entry. Only the person can change it; Claude cannot.")
 
@@ -136,6 +139,7 @@ def stored(kind: str, entry_id: int) -> dict:
 
 def code_of(account: int, kind: str, entry_id: int) -> str:
     """The code a preview gives for the entry as it stands, from the service as an assistant calls it."""
+    assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     return services.delete_entry(account, kind, entry_id, "claude")["confirm"]
 
 
@@ -152,6 +156,7 @@ def live(kind: str, entry_id: int) -> bool:
 @pytest.mark.parametrize("kind", KINDS)
 def test_the_first_call_deletes_nothing_the_second_with_its_code_deletes_and_a_restore_brings_it_back(writer, kind):
     http, token, account = writer
+    assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     entry_id = make(account, kind)
     before = stored(kind, entry_id)
     first = preview(http, token, kind, entry_id)
@@ -320,6 +325,7 @@ def test_an_unknown_kind_answers_as_before_on_both_calls(writer):
 
 def test_the_two_rows_read_preview_then_written_and_say_what_each_tried(writer):
     http, token, account = writer
+    assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     entry_id = make(account, "bodyweight")
     code = preview(http, token, "bodyweight", entry_id)["confirm"]
     preview(http, token, "bodyweight", entry_id, confirm=code)
@@ -335,6 +341,7 @@ def test_a_marker_sent_as_confirm_reaches_no_call_log_column_and_no_log_line(mak
     client = make_client(auth_debug=True)
     token = sign()
     account = ok(client, token, "whoami")["account_id"]
+    assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     entry_id = make(account, "bodyweight")
     again = preview(client, token, "bodyweight", entry_id, confirm=MARKER)
     assert again["note"] == MISMATCH_NOTE and MARKER not in json.dumps(again)
@@ -350,6 +357,7 @@ def test_a_marker_sent_as_confirm_reaches_no_call_log_column_and_no_log_line(mak
 
 def test_a_key_on_the_first_call_stays_free_and_the_second_sent_twice_deletes_once_with_repeat(writer):
     http, token, account = writer
+    assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     entry_id = make(account, "bodyweight")
     first = call(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": entry_id, "key": K})
     assert first["structuredContent"]["dry_run"] is True and keys() == []  # a preview keeps no key
@@ -519,7 +527,7 @@ def test_0009_turns_every_account_to_log_delete_moves_no_updated_at_and_comes_do
     finally:
         engine.dispose()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_revision("0009").down_revision == "0008" and script.get_current_head() == "0019"  # consent and policy
+    assert script.get_revision("0009").down_revision == "0008" and script.get_current_head() == "0020"  # consent and policy; 0020, delete by link (2026-12-15)
 
 
 def test_0009_s_statement_is_built_so_postgres_gets_user_quoted(monkeypatch):
@@ -570,11 +578,13 @@ def test_the_rule_is_in_the_instructions_and_the_description_and_the_published_w
         "deleted": "True: the entry is deleted. False: a preview, and nothing was deleted. A deleted entry is hidden.",
         "dry_run": "True: a preview, and nothing was deleted. False: the entry was deleted.",
         "entry": "The entry as it stands, with the fields of its kind.",
-        "confirm": "On a preview: the code to send back as confirm, with the same kind and id, once the person has "
-                   "said yes.",
+        "confirm": "On a preview with no links.delete: the code to send back as confirm, with the same kind and id, "
+                   "once the person has said yes.",  # 2026-12-15, delete by link
         "note": "What to do next on a preview, or how to undo a delete.",
         "summary": "The entry in one line, in the person's units, to show the person before they say yes. Null for a "
-                   "measurement, a food entry or a saved food."}  # units.md R14
+                   "measurement, a food entry or a saved food.",  # units.md R14
+        "links": "On a preview for an account that confirms deletes on a page: the page where the person deletes the "
+                 "entry. Put links last in a reply."}  # 2026-12-15, delete by link
     who = {t["name"]: t for t in tool_list(http, sign())}["whoami"]
     assert who["outputSchema"]["properties"]["claude_can"]["description"] == CLAUDE_CAN_WORDS
 
@@ -584,7 +594,7 @@ def test_the_instructions_are_4084_characters_under_the_cap_and_still_end_with_t
     # data-on-request.md: DATA_RULE joined; exercise-list.md C4c
     # 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence
     # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-    assert len(text) == 4084 < 4096
+    assert len(text) == 4092 < 4096  # 2026-12-15, delete by link: 4,084 before
     assert text.endswith("Where a goal carries plan_line, say it as written, and do not also quote latest, "
                          "should_be_today or ahead_by.")
 
@@ -641,16 +651,20 @@ def test_no_text_says_three_settings_or_names_read_only_as_a_setting(http):
 
 def test_can_and_cant_and_the_readme_say_the_two_calls_and_the_two_settings():
     text = " ".join(CAN_AND_CANT.read_text(encoding="utf-8").split())
-    for said in ("A delete takes two calls. `delete_entry` with no `confirm` deletes nothing: it answers with "
-                 "`dry_run` true, the entry as it stands and a `confirm` code.",
+    # 2026-12-15, the owner's yes (delete by link): the link by default, the two calls in the chat.
+    for said in ("`delete_entry` with no `confirm` deletes nothing: it answers with `dry_run` true and the entry as it "
+                 "stands. By default it also gives `links.delete`, a Spotter page that shows the entry with a Delete "
+                 "button.",
+                 "Then a delete takes two calls: the first answers with a `confirm` code in place of the link,",
                  "When a person did not want an entry deleted, Claude restores it and says deleting can be turned off "
                  "there.",
-                 "| `delete_entry` | Deletes an entry in two calls: a preview, then the delete once the person says "
-                 "yes. |",
+                 "| `delete_entry` | Deletes an entry: a preview with a link to the page where the person deletes it, "
+                 "or, if they chose the chat on Settings, a preview, then the delete once they say yes. |",
                  "| `log_delete` (the default) | Everything, `delete_entry` too. |",
                  "With `log`, `delete_entry` answers `not_allowed`, and nothing is deleted.",
                  "It is a write, allowed at both settings."):
         assert said in text, said
     readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
     assert ("**You set the limit.** The assistant can read, log and delete. One switch on Settings turns deleting "
-            "off. A delete takes two steps: the assistant is first shown the entry and told to ask you.") in readme
+            "off. By default the assistant shows you the entry and a link, and you press Delete on that page. On "
+            "Settings you can choose to say yes in the chat instead.") in readme  # 2026-12-15, delete by link

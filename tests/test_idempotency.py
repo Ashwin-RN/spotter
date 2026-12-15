@@ -94,6 +94,7 @@ def a_weigh_in(account: int) -> int:
 
 def a_delete_s_second_call(account: int) -> dict:
     """A weigh-in's delete as its second call: the kind, the id and the code its preview gives (switch decision 7)."""
+    assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     entry = a_weigh_in(account)
     return {"kind": "bodyweight", "entry_id": entry,
             "confirm": services.delete_entry(account, "bodyweight", entry, "claude")["confirm"]}
@@ -778,7 +779,8 @@ def test_each_write_function_publishes_key_with_the_contract_s_words_and_no_othe
     assert mcp_server.KEY_DESCRIPTION == words and tr.check(words, tr.CLAUDE) == []
     # But for switch decision 18. 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence.
     # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-    assert len(mcp_server.INSTRUCTIONS) == 4084 and " key" not in mcp_server.INSTRUCTIONS
+    # 2026-12-15, delete by link: 4,084 before
+    assert len(mcp_server.INSTRUCTIONS) == 4092 and " key" not in mcp_server.INSTRUCTIONS
 
 
 # Every argument each of the five's services takes, as log sends it with that kind (log-and-guide.md): the five are
@@ -1144,8 +1146,9 @@ UNKEYED = ('action="/sign-out"', 'action="/settings/export"',  # they write noth
 def test_every_form_that_writes_carries_one_hidden_key_as_its_last_field_and_the_three_others_carry_none():
     forms = [form for path in sorted(TEMPLATES.glob("*.html")) for form in FORM.findall(path.read_text("utf-8"))]
     keyed = [form for form in forms if not any(action in form for action in UNKEYED)]
-    assert (len(forms), len(keyed)) == (37, 23)  # routines.md: a routine's Delete; units.md R16: the Units card; C5c:
-    # the program's Delete; owner-accounts.md: the owner's Suspend and Lift, and the suspended page's Export and Sign out
+    assert (len(forms), len(keyed)) == (39, 25)  # routines.md: a routine's Delete; units.md R16: the Units card; C5c:
+    # the program's Delete; owner-accounts.md: the owner's Suspend and Lift, and the suspended page's Export and Sign out;
+    # 2026-12-15, delete by link: the delete page's Delete and Settings' choice of where a delete is confirmed
     field = '<input type="hidden" name="key" value="{{ form_key() }}">'
     for form in forms:
         assert form.count(field) == (form in keyed) and form.count('name="key"') == form.count(field), form[:80]
@@ -1216,6 +1219,8 @@ FORMS = {
     "the targets": (None, "/settings", "/settings/targets#targets", "", {"calorie_target_kcal": "2200"}, False),
     "what the assistant may do": (None, "/settings", "/settings/claude-can#assistant", "", {"claude_can": "log"},
                                   True),
+    "where a delete is confirmed": (None, "/settings", "/settings/delete-confirm#assistant", "",
+                                    {"delete_in_chat": "chat"}, True),  # 2026-12-15, delete by link
     "stop sending to the assistant": (None, "/settings", "/settings/stop-assistant#choices", "", {}, False),
     "a food entry": (None, "/day/{day}", "/day/{day}/food#add-food", "", {"description": "Dal", "kcal": "300"},
                      True),

@@ -187,12 +187,14 @@ IMPORT_DESCRIPTION = (
 
 # Which entry to delete, and the two calls. Unlike the activity, a delete is never a guess, and the first call deletes
 # nothing (contract switch, decisions 7 and 15). The instructions and delete_entry's description carry the same text.
+# BACKLOG DELETE-LINK (2026-12-15): by default the preview carries a link to the page where the person deletes, and no
+# call deletes; with the Settings switch on, the two calls stand. One text for both, keyed on the link.
 DELETE_RULE = (
-    "Delete only the entry the person named. When their words fit more than one entry, ask which first: never call "
-    "delete_entry on a guess. The first delete_entry call deletes nothing and returns the entry: show it to the "
-    "person and ask, and delete only when they say yes. After a delete, say what was deleted and that restore_entry "
-    "brings it back. If the person did not want it deleted, restore it, and say they can turn deleting off on "
-    "Settings."
+    "Delete only the entry the person named. When their words fit more than one, ask which first: never call "
+    "delete_entry on a guess. The first delete_entry call deletes nothing: show the person the entry and its link, "
+    "where they delete it. No link: ask, and delete only on a yes. After a delete, say what was deleted and that "
+    "restore_entry brings it back. If the person did not want it deleted, restore it, and say they can turn deleting "
+    "off on Settings."
 )
 
 # Which read answers which question. get_trends and get_goals carry the same text.
@@ -271,8 +273,8 @@ READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempot
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
 # Setting the same value twice changes nothing the second time.
 SETTING = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
-# A delete is undone by restore_entry, but it still needs the person's go-ahead: it takes two calls, and the first
-# deletes nothing. Both carry this hint, since the second deletes.
+# A delete is undone by restore_entry, but it still needs the person's go-ahead: the first call deletes nothing, and
+# only the second, on an account that confirms in the chat, deletes. Every call carries this hint.
 DELETE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False)
 
 # What each function needs the person's permission switch (claude_can) to be at least, in order. The switch has two
@@ -1453,9 +1455,11 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         name="delete_entry",
         title="Delete an entry",
         description=(
-            "Deletes one of the person's entries, saved foods, routines or their program, in two calls. With no "
-            "confirm, nothing is deleted: the answer is a preview, with dry_run true, the entry as it stands and a "
-            "confirm code. Send the same kind and id with that confirm to delete. A confirm that does not match the entry as it stands deletes "
+            "Deletes one of the person's entries, saved foods, routines or their program. With no confirm, nothing "
+            "is deleted: the answer is a preview, with dry_run true and the entry as it stands. By default it carries "
+            "links.delete, a Spotter page where the person deletes the entry, and a confirm deletes nothing. When the "
+            "person chose on Settings to confirm in the chat, the preview has a confirm code instead: send the same "
+            "kind and id with that confirm to delete. A confirm that does not match the entry as it stands deletes "
             "nothing and returns the preview again. restore_entry brings a deleted entry back. "
             + DELETE_RULE + " Allowed only when the person lets Claude delete; otherwise the answer is not_allowed."
         ),
@@ -1465,8 +1469,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         kind: Annotated[str, Field(description=DELETE_KIND_DESCRIPTION)],
         entry_id: Annotated[Whole, Field(description=RESTORE_ID_DESCRIPTION)],
         confirm: Annotated[str | None, Field(
-            description="The confirm code from this entry's preview. Leave it out on the first call. Send it only "
-                        "after the person has seen the entry and said yes.")] = None,
+            description="The confirm code from this entry's preview, when it gave one. Leave it out on the first "
+                        "call. Send it only after the person has seen the entry and said yes.")] = None,
         key: Key = None,
     ) -> Annotated[CallToolResult, DeleteEntryResult]:
         sent = _sent(confirm=confirm)

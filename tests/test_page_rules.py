@@ -62,7 +62,10 @@ FRAME = {
     "/settings": ("settings", {"settings-page"}),
     "/settings/delete": ("settings", {"notice-page"}),
     "/settings/stop-health": ("settings", {"notice-page"}),  # consent-and-policy.md, K4: as Delete my account
+    "/entries/{kind}/{entry_id}/delete": ("today", {"notice-page"}),  # 2026-12-15, delete by link: an entry's
 }
+# The delete page of a saved food, a routine or the program sits under Settings, as Foods and Routines do.
+SETTINGS_DELETES = ("saved_food", "routine", "program")
 MESSAGE = (None, {"notice-page"})  # 404, 500 and every message page
 # The calm page: the address marks of a page after a write.
 MARKS = ("saved", "deleted", "restored", "notes", "kind", "add")
@@ -91,6 +94,9 @@ class Seen:
 
     def expected(self) -> tuple[str | None, set[str]]:
         tab, classes = MESSAGE if self.message else FRAME[self.route]
+        if (self.route == "/entries/{kind}/{entry_id}/delete" and not self.message
+                and self.address.split("?")[0].split("/")[2] in SETTINGS_DELETES):
+            tab = "settings"
         classes = {"page"} | classes
         if self.route == "/day/{date}" and not self.message and self.address.split("?")[0].split("/")[2] != self.today:
             classes.add("past")

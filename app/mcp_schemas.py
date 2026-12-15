@@ -1446,6 +1446,13 @@ class EditEntryResult(BaseModel):
 
 # ---------------------------------------------------------------- delete_entry and restore_entry
 
+class DeleteLinks(BaseModel):
+    model_config = TOP
+
+    delete: str = Field(description="The Spotter page that shows this entry with a Delete button. Give it to the "
+                                    "person: they delete it there.")
+
+
 class DeleteEntryResult(BaseModel):
     model_config = TOP
 
@@ -1456,13 +1463,17 @@ class DeleteEntryResult(BaseModel):
     dry_run: bool = Field(description="True: a preview, and nothing was deleted. False: the entry was deleted.")
     entry: dict = Field(description="The entry as it stands, with the fields of its kind.")
     confirm: str | None = Field(
-        default=None, description="On a preview: the code to send back as confirm, with the same kind and id, once "
-                                  "the person has said yes.")
+        default=None, description="On a preview with no links.delete: the code to send back as confirm, with the "
+                                  "same kind and id, once the person has said yes.")
     note: str | None = Field(default=None, description="What to do next on a preview, or how to undo a delete.")
     summary: str | None = Field(
         default=None,
         description="The entry in one line, in the person's units, to show the person before they say yes. Null for "
                     "a measurement, a food entry or a saved food.")
+    # BACKLOG DELETE-LINK: optional, so a client holding the old function list meets no new required field.
+    links: DeleteLinks | None = Field(
+        default=None, description="On a preview for an account that confirms deletes on a page: the page where the "
+                                  "person deletes the entry. Put links last in a reply.")
 
 
 class RestoreEntryResult(BaseModel):

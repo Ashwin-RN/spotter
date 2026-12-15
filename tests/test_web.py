@@ -983,7 +983,8 @@ def test_every_non_get_web_route_checks_the_token(client):
     sign_in(client)
     posting = [r for r in web.routes(settings(**WEB)) if getattr(r, "methods", None) and "POST" in r.methods]
     assert {r.path for r in posting} == {
-        "/sign-out", "/settings", "/settings/claude-can", "/day/{date}/weigh-in", "/day/{date}/measurement",
+        "/sign-out", "/settings", "/settings/claude-can", "/settings/delete-confirm",  # 2026-12-15, delete by link
+        "/day/{date}/weigh-in", "/day/{date}/measurement",
         "/entries/{kind}/{entry_id}/edit", "/entries/{kind}/{entry_id}/delete", "/entries/{kind}/{entry_id}/restore",
         "/day/{date}/food", "/day/{date}/cardio", "/foods", "/foods/{food_id}/edit", "/foods/{food_id}/delete",
         "/foods/{food_id}/restore", "/settings/targets", "/entries/food_entry/{entry_id}/confirm",

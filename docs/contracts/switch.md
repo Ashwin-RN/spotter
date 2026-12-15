@@ -187,3 +187,7 @@ Both settings allow `log` and `guide`. `log` is at `log` in `NEEDS`, as the five
 Settings, "Read and log" (line 103), as built: "Everything above except deleting. A second weigh-in or measurement on a day still replaces the first, which is kept."
 
 Why: at this setting a plain log, or a restore, of a second weigh-in or measurement on a day still sets the first aside, and nothing is erased (the logic audit's decision 3). No refusal was added.
+
+## Note, 2026-12-15: a delete confirmed on a page (BACKLOG DELETE-LINK)
+
+The rule on deleting (line 91) and the `delete_entry` row of `docs/can-and-cant.md` (line 99), as built: by default a delete through an assistant is confirmed on a Spotter page. The first call is a preview with `links.delete` and no `confirm` code, and any `confirm` is refused with `confirm_on_page`. A person who chooses on Settings to confirm in the chat (`user.delete_in_chat`, migration 0020) gets the two calls of this contract as they were. The rule now reads: "Delete only the entry the person named. When their words fit more than one, ask which first: never call delete_entry on a guess. The first delete_entry call deletes nothing: show the person the entry and its link, where they delete it. No link: ask, and delete only on a yes. After a delete, say what was deleted and that restore_entry brings it back. If the person did not want it deleted, restore it, and say they can turn deleting off on Settings."

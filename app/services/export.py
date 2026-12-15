@@ -67,7 +67,7 @@ BATCH_ROWS = 1000
 ACCOUNT_COLUMNS = ("account_id", "email", "name", "time_zone", "weight_unit", "distance_unit", "calorie_target_kcal",
                    "protein_target_g", "carbs_target_g", "fat_target_g",  # macros-and-asking.md, decision 2 A
                    "target_sessions_per_week", "target_cardio_minutes_per_week", "add_back_exercise_kcal",
-                   "claude_can", "created_at")
+                   "claude_can", "delete_in_chat", "created_at")
 LEFT_OUT = ("user_id", "dedupe_key", "name_key")
 # file -> (model, {column: the name written in its place})
 TABLES = {
@@ -221,7 +221,7 @@ def _files(s, user: User, names: dict):
     account = [user.id, user.email, user.name, user.time_zone, user.weight_unit, user.distance_unit,
                user.calorie_target_kcal, user.protein_target_g, user.carbs_target_g, user.fat_target_g,
                user.target_sessions_per_week, user.target_cardio_minutes_per_week, user.add_back_exercise_kcal,
-               user.claude_can, user.created_at]
+               user.claude_can, user.delete_in_chat, user.created_at]
     exercises = names["exercise"]
     for name in ORDER:
         if name == "account.csv":

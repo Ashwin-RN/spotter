@@ -133,6 +133,26 @@
     <div class="form-actions"><button class="primary">Save</button></div>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
+  {# Where a delete is confirmed (BACKLOG DELETE-LINK), beside the switch: its own form, posting to its own address and
+     landing on this card. The page first, the default; the warning under both, tied to the chat choice. Its words
+     from web.DELETE_CONFIRM_LEGEND, DELETE_CONFIRM_CHOICES and DELETE_CONFIRM_WARNING. #}
+  <form class="stack" method="post" action="/settings/delete-confirm#{{ cards.delete_in_chat }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if delete_confirm_error %}<div class="error"><p class="error" id="delete-confirm-error">{{ delete_confirm_error }}</p></div>{% endif %}
+    <fieldset class="choices">
+      <legend>{{ delete_confirm_legend }}</legend>
+      {% for value, label, line in delete_confirm_choices %}
+      {% set described = (["delete-confirm-error"] if delete_confirm_error else []) + (["delete-confirm-warning"] if value == "chat" else []) %}
+      <label class="choice">
+        <input type="radio" name="delete_in_chat" value="{{ value }}"{% if delete_confirm == value %} checked{% endif %}{% if delete_confirm_error %} aria-invalid="true"{% endif %}{% if described %} aria-describedby="{{ described|join(" ") }}"{% endif %}>
+        <span><strong>{{ label }}<br></strong> {{ line }}</span>
+      </label>
+      {% endfor %}
+    </fieldset>
+    <p class="muted" id="delete-confirm-warning">{{ delete_confirm_warning }}</p>
+    <div class="form-actions"><button class="primary">Save</button></div>
+    <input type="hidden" name="key" value="{{ form_key() }}">
+  </form>
 </section>
 {% endif %}
 

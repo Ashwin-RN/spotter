@@ -115,6 +115,10 @@ APP_PAGES = (
     ("full-foods", "full", "/foods", 200),
     ("full-routines", "full", "/routines", 200),
     ("full-settings", "full", "/settings", 200),
+    # The delete page a delete through the assistant links to (BACKLOG DELETE-LINK): {kind} is the full account's
+    # newest live row of that kind, filled once the four weeks are seeded (entry_ids).
+    ("full-delete-session", "full", "/entries/lift_session/{lift_session}/delete", 200),
+    ("full-delete-food", "full", "/entries/food_entry/{food_entry}/delete", 200),
     ("new-today", "new", "/today", 200),
     ("new-progress", "new", "/progress", 200),
     ("new-goals", "new", "/goals", 200),
@@ -735,12 +739,14 @@ def run_app(page_filter: list[str] | None, views: list[str], out: Path) -> list[
     if "error" in seeded:
         raise RuntimeError(f"the four weeks failed: {seeded['error']}")
 
+    ids = entry_ids(accounts["full"])
+
     def cookie_for(account: str) -> list:
         data = {web.USER: accounts[account], web.SIGNED_IN_AT: int(time.time())}
         value = itsdangerous.TimestampSigner(secret).sign(base64.b64encode(json.dumps(data).encode())).decode()
         return [{"name": web.LOCAL_SESSION_COOKIE, "value": value, "url": base_url}]
 
-    targets = [(name, base_url + address, expected, cookie_for(account) if account else None)
+    targets = [(name, base_url + address.format(**ids), expected, cookie_for(account) if account else None)
                for name, account, address, expected in APP_PAGES
                if not page_filter or any(f in name for f in page_filter)]
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False, lifespan="on"))
@@ -754,6 +760,21 @@ def run_app(page_filter: list[str] | None, views: list[str], out: Path) -> list[
         thread.join(timeout=15)
         db.dispose()
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def entry_ids(user_id: int) -> dict[str, int]:
+    """The newest live row of each kind an APP_PAGES address names, for that account: {lift_session, food_entry}."""
+    from sqlalchemy import select
+
+    from app import db
+    from app.models import FoodEntry, LiftSession
+
+    out = {}
+    with db.session_scope() as session:
+        for name, model in (("lift_session", LiftSession), ("food_entry", FoodEntry)):
+            out[name] = session.scalar(select(model.id).where(model.user_id == user_id, model.deleted_at.is_(None))
+                                       .order_by(model.id.desc()).limit(1))
+    return out
 
 
 def _wait_for(base_url: str) -> None:

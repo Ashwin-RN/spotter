@@ -54,7 +54,7 @@ BEFORE_INPUTS = {
     "get_log": "9e868d127ee56db380196a51a027872530f4758477f914076c09c29c917fcf62",  # exercise list: SetOut; C4e: NewBest; C3: a food entry's macros and portion, the day's macros, its goals
     "edit_entry": "90bc76937f94a754a74d9c1da43e06811b3c373aaaf3035d752b84b693e3138c",  # exercise list: SetIn; C4f: a side; 2026-11-20: a pair's weight; log and guide: kind words, id words; C3: macros and portion; C3 fix: the mark when every macro held is sent
     "restore_entry": "2fac8ff6f555fbc14a32ff5a102300a08d0bdf2d44c1415a1a3b7879ac4eb6f6",  # log and guide: kind words, id words; C5c: kind program, the program's id
-    "delete_entry": "5c5a42c30c3aa44cc2de13450a9bac713cab448aefcea26616b4e5ffdb5d024e",  # log and guide: kind words, id words; C5c: kind program, the program's id, the first sentence; consent and policy: the restore sentence, deleted's words
+    "delete_entry": "f48403e082468b2570e1c5ef64a3d245fd331d6c3e2eaac422cb32c4c4297c6e",  # log and guide: kind words, id words; C5c: kind program, the program's id, the first sentence; consent and policy: the restore sentence, deleted's words; 2026-12-15, delete by link
     "find_food": "604b2d990283e23b972257805fd8f662f738d6bb7d30e823a0ca8b77b67da6d8",  # log and guide: ids log takes; C3: macros a serving, a meal's items, USDA's a 100 g
     "save_food": "bdebb114e62368d0f68373ecb2de872df8de6e6e2c79a0e45e1d48c25802da54",  # log and guide: ids log takes; C3: macros a serving, items; C3 fix: a macro left out is kept
     "get_trends": "031bf414d4d577c618cc47f8252e8b59e573ea3c7284091f0568d42ba09072af",  # workout streak: the description
@@ -146,7 +146,7 @@ def test_the_instructions_are_unchanged():
     # data-on-request.md: DATA_RULE joined after; exercise-list.md C4c
     # 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence
     # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-    assert len(mcp_server.INSTRUCTIONS) == 4084
+    assert len(mcp_server.INSTRUCTIONS) == 4092  # 2026-12-15, delete by link: 4,084 before
 
 
 # ---------------------------------------------------------------- the person and the calls
@@ -197,6 +197,7 @@ def seeded(user: User) -> dict:
     today = users.today_for(user)
     day = lambda n: (today - timedelta(days=n)).isoformat()  # noqa: E731
     uid = user.id
+    assert "error" not in services.set_delete_in_chat(uid, "chat")  # 2026-12-15, delete by link: chat mode
     weigh_in = services.log_bodyweight(uid, {"kg": 80, "date": day(3)}, "claude")["id"]
     gone = services.log_bodyweight(uid, {"kg": 81, "date": day(4)}, "claude")["id"]
     assert "error" not in services.delete_entry(uid, "bodyweight", gone, "claude",

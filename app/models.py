@@ -14,7 +14,8 @@ person. 0017 (contract owner-accounts.md) adds an account's status (user.status,
 owner's record of each suspend and lift (owner_action). 0018 (contract consent-and-policy.md) adds the record of each
 yes and take-back (consent_event), and the times of the last sign-out and of a delete not yet finished on user. 0019
 (contract security-part-2.md, D35) lets the owner's record hold a close and a note deleted too (OWNER_RECORDS), the
-close with no owner on it (owner_action.by_account_id may be empty).
+close with no owner on it (owner_action.by_account_id may be empty). 0020 (BACKLOG DELETE-LINK) adds the person's
+choice of where a delete through the assistant is confirmed (user.delete_in_chat): false, the default, on a Spotter page.
 
 - Every table has an integer id, except the two shared caches, which are keyed on the provider's own id.
 - Times are timezone-aware UTC (UtcDateTime). Dates are the person's local date.
@@ -154,6 +155,11 @@ class User(Base):
     # The model's default decides every new account. The database's stays 'log': SQLite would have to rebuild user.
     claude_can: Mapped[str] = mapped_column(String(16), default="log_delete", server_default=text("'log'"))
     add_back_exercise_kcal: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Where a delete through the assistant is confirmed (0020): false, on a Spotter page the preview links to; true, in
+    # the chat, by the preview's confirm code. Only the person sets it, on Settings (account.set_delete_in_chat).
+    # The database's default alone, as status: an insert written against an older revision names no such column, and
+    # an insert reads it back (RETURNING), so a row just made carries it.
+    delete_in_chat: Mapped[bool] = mapped_column(Boolean, server_default=false())
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
     # Set by the code that edits the row; a last_seen_at touch is not an edit.
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)

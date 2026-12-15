@@ -1136,7 +1136,7 @@ def test_both_are_published_with_their_words_arguments_and_the_read_only_hints(h
     # exercise-list.md C4c: the sentence on a person's own words
     # 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence
     # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-    assert len(mcp_server.INSTRUCTIONS) == 4084 < 4096
+    assert len(mcp_server.INSTRUCTIONS) == 4092 < 4096  # 2026-12-15, delete by link: 4,084 before
     assert mcp_server.INSTRUCTIONS.endswith("do not also quote latest, should_be_today or ahead_by.")
 
 

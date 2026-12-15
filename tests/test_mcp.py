@@ -456,6 +456,7 @@ def every_result(client: TestClient, token: str) -> dict[str, list[dict]]:
     keep("restore_entry", undo)  # the edit undone: undone, before, summary
     keep("restore_entry", undo)  # the same undo again: duplicate, and its note
     set_switch(who["account_id"], "log_delete")
+    assert "error" not in services.set_delete_in_chat(who["account_id"], "chat")  # 2026-12-15, delete by link
     preview = keep("delete_entry", {"kind": "measurement", "entry_id": second["id"]})  # switch: a preview first
     keep("delete_entry", {"kind": "measurement", "entry_id": second["id"], "confirm": preview["confirm"]})
     keep("restore_entry", {"kind": "measurement", "entry_id": second["id"]})  # nothing in its place
@@ -1583,6 +1584,7 @@ def test_delete_is_refused_at_log_and_the_entry_stays(http):
     with db.session_scope() as session:
         assert session.get(Bodyweight, logged["id"]).deleted_at is None
     set_switch(one_user().id, "log_delete")
+    assert "error" not in services.set_delete_in_chat(one_user().id, "chat")  # 2026-12-15, delete by link: chat mode
     preview = ok(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": logged["id"]})  # switch decision 7
     assert ok(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": logged["id"],
                                             "confirm": preview["confirm"]})["deleted"] is True
@@ -1879,8 +1881,9 @@ CARDIO_WORDS = ("When the person's words fit more than one activity", "more than
                 "with nothing to go on, the walk", "Say in your reply which one was taken", "edit_entry",
                 "Never ask first")
 DELETE_WORDS = ("Delete only the entry the person named", "ask which first", "never call delete_entry on a guess",
-                "The first delete_entry call deletes nothing and returns the entry",
+                "The first delete_entry call deletes nothing: show the person the entry and its link",
                 "say what was deleted and that restore_entry brings it back")  # switch decision 15: the new rule
+# 2026-12-15, the owner's yes (delete by link): the first call shows the entry and its link, not "returns the entry".
 
 
 def test_the_instructions_say_log_the_activity_dont_ask_and_never_delete_on_a_guess():
@@ -1895,7 +1898,8 @@ def test_log_cardio_and_delete_entry_carry_the_same_rules(http):
     for words in CARDIO_WORDS:
         assert words in exercise, words
     delete = tools["delete_entry"]["description"]
-    for words in DELETE_WORDS + ("in two calls", "With no confirm, nothing is deleted"):  # switch decision 15
+    # 2026-12-15, delete by link: "in two calls" gave way to the link the preview carries by default
+    for words in DELETE_WORDS + ("By default it carries links.delete", "With no confirm, nothing is deleted"):
         assert words in delete, words
 
 
@@ -2330,7 +2334,7 @@ def test_the_instructions_send_every_entry_to_log_after_the_sentence_on_lift_nam
     # Where the sleep sentence stood: from 544, past the first 512 characters; "Spotter picks the lift." keeps its place.
     assert text.index(ROUTING_SENTENCE) == 544 and text.index(lift) + len(lift) == 497
     assert SLEEP_SENTENCE not in text and not [name for name in LOG_FUNCTIONS if name in text]
-    assert len(text) == 4084 < 4096 and text.endswith(PLAN_LINE_SENTENCE)
+    assert len(text) == 4092 < 4096 and text.endswith(PLAN_LINE_SENTENCE)  # 2026-12-15, delete by link: 4,084 before
     assert text.count("Goals: ") == 1 and mcp_server.GOALS_MONTH_END in text and mcp_server.MONTH_END_RULE not in text
     for word in ("sleep", "steps", "resting heart rate", "water"):  # what the sleep sentence named, now in log's kind
         assert word in log_shape.LOG_KIND_DESCRIPTION, word
@@ -2861,6 +2865,7 @@ def test_an_imported_row_of_every_kind_reads_back_through_mcp_as_import(http):
     passes its schema at every depth, and wherever it says who logged a row, it says import."""
     token, today = import_person(http)
     set_switch(one_user().id, "log_delete")
+    assert "error" not in services.set_delete_in_chat(one_user().id, "chat")  # 2026-12-15, delete by link: chat mode
     on = {n: (today - timedelta(days=n)).isoformat() for n in (1, 2, 3)}
     rows = [{"kind": "bodyweight", "date": on[2], "weight": 80.5},
             {"kind": "measurement", "date": on[2], "measurement_kind": "waist", "value": 84.5},

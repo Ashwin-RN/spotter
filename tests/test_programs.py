@@ -558,6 +558,7 @@ def test_another_person_s_program_never_reads_and_their_id_is_not_found(user, ma
 
 def test_a_delete_through_mcp_takes_two_calls_with_words_and_a_restore_brings_it_back(writer):
     http, token, account = writer
+    assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     for name, items in (("Push day", PUSH), ("Pull day", PULL), ("Legs day", LEGS)):
         services.save_routine(account, {"name": name, "lifts": items}, "web")
     made = ok(http, token, "save_program", PPL)

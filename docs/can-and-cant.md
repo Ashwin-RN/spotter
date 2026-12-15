@@ -220,13 +220,18 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   entry again. A saved food that `save_food` changed is undone the same way, with kind
   `saved_food`. An undo that would move a weigh-in or a measurement onto a day that has another
   one is refused, as an edit is: nothing is replaced.
-- **Deletes.** A delete hides the entry. A delete takes two calls. `delete_entry` with no `confirm`
-  deletes nothing: it answers with `dry_run` true, the entry as it stands and a `confirm` code.
-  Claude shows the person the entry and asks, and sends the same kind and id with that `confirm`
-  only when they say yes. A `confirm` that does not match the entry as it stands deletes nothing and
-  answers with the preview again. `restore_entry` undoes a delete. Claude can delete unless the
-  person has turned deleting off in Settings: then `delete_entry` answers `not_allowed`. When a
-  person did not want an entry deleted, Claude restores it and says deleting can be turned off there.
+- **Deletes.** A delete hides the entry. `delete_entry` with no `confirm` deletes nothing: it answers
+  with `dry_run` true and the entry as it stands. By default it also gives `links.delete`, a Spotter
+  page that shows the entry with a Delete button. Claude shows the person the entry and the link, and
+  the person deletes it there: a `confirm` deletes nothing and answers `confirm_on_page`. A person
+  can choose on Settings to confirm in the chat instead. Then a delete takes two calls: the first
+  answers with a `confirm` code in place of the link, Claude shows the person the entry and asks,
+  and sends the same kind and id with that `confirm` only when they say yes. A `confirm` that does
+  not match the entry as it stands deletes nothing and answers with the preview again. Only the
+  person can change where a delete is confirmed, on Settings. `restore_entry` undoes a delete.
+  Claude can delete unless the person has turned deleting off in Settings: then `delete_entry`
+  answers `not_allowed`. When a person did not want an entry deleted, Claude restores it and says
+  deleting can be turned off there.
 - **The write limit.** An account takes at most 120 writes in any 10 minutes, from the web and Claude
   together. Every write call counts, a refused one too (`not_allowed`, `too_many_writes` or any other
   error). Past the limit, a write is refused with `too_many_writes` and the minutes to wait. The
@@ -394,7 +399,7 @@ Each answer holds with the same time zone set at both runs. The last row is the 
   go into that day's session, as any sets do. A heart rate or the machine's calories in a plan are said
   in its words and never logged unless the person gives them that day.
 - Saving the same name again replaces the routine. There is no undo of a replace: save it again as it
-  was. `delete_entry` takes kind `routine`, in its two calls, and `restore_entry` brings a deleted
+  was. `delete_entry` takes kind `routine`, as it takes an entry, and `restore_entry` brings a deleted
   routine back.
 - A program is saved with `save_program`: its weeks in blocks, in order, each block with its training days,
   a day a weekday and a saved routine's name. 1 to 52 weeks in all, 1 to 7 days a block, each weekday at
@@ -402,7 +407,7 @@ Each answer holds with the same time zone set at both runs. The last row is the 
 - Week 1 starts on `start_on`: at most 2 years back and at most 52 weeks on. Left out, it is the saved
   program's start if that has not ended, else today, so a change keeps the program's week.
 - A person has one program. Saving one replaces it, and there is no undo of a replace: save it again as it
-  was. `delete_entry` takes kind `program`, in its two calls, and `restore_entry` brings it back.
+  was. `delete_entry` takes kind `program`, as it takes an entry, and `restore_entry` brings it back.
 - `get_routines` gives the program when one is saved: this week's number, today's routine or a rest day,
   the next day with a routine and this week's days, with its line in `words`. Before its start it gives
   the first day with a routine; after its end, that it ended. A day whose routine is no longer saved
@@ -513,7 +518,7 @@ Claude may call these functions, and nothing else:
 | `get_log` | What the person logged, day by day, for 1 to 14 days. |
 | `edit_entry` | Changes a session, a weigh-in, a measurement, a food entry or a cardio entry in place. |
 | `restore_entry` | Brings back a deleted or replaced entry, or undoes an entry's last edit. |
-| `delete_entry` | Deletes an entry in two calls: a preview, then the delete once the person says yes. |
+| `delete_entry` | Deletes an entry: a preview with a link to the page where the person deletes it, or, if they chose the chat on Settings, a preview, then the delete once they say yes. |
 | `find_food` | Looks a food up: saved foods and recent entries first, then USDA when it is on. |
 | `save_food` | Saves a food with its serving and calories, or a meal of several foods, or updates one. |
 | `get_trends` | How the person is doing: the weight trend and its rate, calories, sessions, cardio, maintenance. |

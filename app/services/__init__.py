@@ -2,7 +2,8 @@
 
 One module per area, so each later stage adds its own:
 
-  account       whoami, update_settings, set_claude_can (the Settings page only), list_exercises, all_exercises
+  account       whoami, update_settings, set_claude_can and set_delete_in_chat (the Settings page only), list_exercises,
+                all_exercises
                 (the exercises resource and the web's forms: every row, whatever the person logged),
                 delete_account (the Settings page only), account_empty (an empty account's Today)
   lifts         log_lifts
@@ -15,7 +16,7 @@ One module per area, so each later stage adds its own:
   trends        get_trends, get_days (the web only: the 28-day grid)
   progress      get_progress
   log           get_log
-  entries       get_entry, edit_entry, delete_entry, restore_entry
+  entries       get_entry, edit_entry, delete_entry, restore_entry, entry_to_delete (the delete page's read)
   export        export_data (the Settings page's download)
   imports       import_entries (history from another app, many dated rows a call)
   owner         owner_calls (the call log: it reads every account, so it takes no user_id), owner_accounts (every
@@ -41,13 +42,14 @@ Every write locks the user row first, then checks the write limit (common.WRITE_
 """
 
 from app.services.account import (
-    account_empty, all_exercises, delete_account, list_exercises, set_claude_can, update_settings, whoami,
+    account_empty, all_exercises, delete_account, list_exercises, set_claude_can, set_delete_in_chat, update_settings,
+    whoami,
 )
 from app.services.body import log_bodyweight
 from app.services.common import (
     DUPLICATE_MINUTES, READ_LIMIT, WRITE_FUNCTIONS, WRITE_LIMIT, WRITE_WINDOW_MINUTES,
 )
-from app.services.entries import delete_entry, edit_entry, entry_kinds, get_entry, restore_entry
+from app.services.entries import delete_entry, edit_entry, entry_kinds, entry_to_delete, get_entry, restore_entry
 from app.services.cardio import get_cardio, log_cardio
 from app.services.data import get_data, what_is_logged
 from app.services.export import export_data
@@ -66,13 +68,13 @@ from app.services.trends import get_days, get_trends
 
 __all__ = [
     "DUPLICATE_MINUTES", "READ_LIMIT", "WRITE_FUNCTIONS", "WRITE_LIMIT", "WRITE_WINDOW_MINUTES",
-    "account_empty", "all_exercises", "delete_account", "delete_entry", "edit_entry", "entry_kinds", "export_data",
+    "account_empty", "all_exercises", "delete_account", "delete_entry", "edit_entry", "entry_kinds", "entry_to_delete", "export_data",
     "find_food",
     "get_cardio", "get_data", "get_days", "get_entry", "get_goals", "get_log", "goal_charts", "get_progress",
     "get_routines", "get_trends", "import_entries", "list_exercises", "list_saved_foods",
     "log_bodyweight", "log_cardio", "log_food", "log_lifts", "log_measurement", "owner_accounts", "owner_calls",
     "owner_delete_feedback", "owner_feedback", "restore_entry", "save_food", "save_program", "save_routine",
     "send_feedback",
-    "set_account_status", "set_claude_can",
+    "set_account_status", "set_claude_can", "set_delete_in_chat",
     "set_goal", "update_settings", "what_is_logged", "whoami",
 ]

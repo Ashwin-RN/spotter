@@ -5,12 +5,15 @@ later stage adds is readable, deletable and restorable here with no new code. A 
 read by id; it is never deleted, only closed with set_goal (status dropped).
 
 get_entry(user_id, kind, entry_id)       -> {kind, id, entry, links, updated_at}
+entry_to_delete(user_id, kind, entry_id) -> {kind, id, entry, summary}: the delete page's read
 edit_entry(user_id, kind, entry_id, changes, by[, drawn_at])
                                          -> {kind, id, changed, before, after, summary, links[, note]}
 delete_entry(user_id, kind, entry_id[, by, confirm])
                                          -> {kind, id, deleted: true, entry, note}
                                             by claude: also dry_run false, or a preview
                                             {kind, id, deleted: false, dry_run: true, entry, confirm, note}
+                                            by claude on a page-confirm account: only the preview
+                                            {kind, id, deleted: false, dry_run: true, entry, note, links}
 restore_entry(user_id, kind, entry_id[, by, undo_edit])
                                          -> {kind, id, restored: true, entry, replaced [entries][, note]}
                                             with undo_edit, also {undone, duplicate, summary[, before]}
@@ -26,6 +29,11 @@ restore_entry(user_id, kind, entry_id[, by, undo_edit])
   them, so the code holds only for the entry as the person saw it. It is not a secret: it guards against a skipped
   step, not against a caller that means to skip it. Any other caller (the web's own clicks, a direct call) deletes at
   once, as before, and its answer has no dry_run.
+- Where the person confirms (BACKLOG DELETE-LINK): the two calls above are for an account that chose to confirm in the
+  chat (user.delete_in_chat, read on the locked row). Every other account, a new one's default, confirms on a Spotter
+  page: a call by claude never deletes. With no confirm it is the preview, with no confirm code and with links.delete,
+  the page (links.delete_page) where the person presses Delete. With any confirm it is confirm_on_page, which carries
+  the same link: no code, a right one included, lets an assistant delete with no person there.
 - One live entry per day. A table with a partial unique index on live rows (bodyweight: one per
   person and date) cannot hold two live rows for the same values. Restoring an entry there
   soft-deletes the live one in its place, and the result names it under "replaced", so the swap
@@ -89,7 +97,7 @@ from app import db, formatting, links, metrics, rules, users
 from app.log_shape import table_word
 from app.models import (
     CLAUDE_CAN, IMPORTED, Bodyweight, CardioEntry, Exercise, FoodEntry, Goal, LiftSession, Measurement, Program,
-    Routine, SavedFood, entry_models,
+    Routine, SavedFood, User, entry_models,
 )
 from app.rules import error, quote
 from app.services import body, cardio, food, lifts, measurements, programs, routines, usda
@@ -134,6 +142,12 @@ PREVIEW_NOTE = ("Nothing was deleted. Show the person this entry and ask. Send t
                 "only when they say yes.")
 MISMATCH_NOTE = ("That confirm does not match this entry as it stands, so nothing was deleted. Show the person the "
                  "entry and ask again.")
+# A delete through an assistant on an account that confirms on a page (BACKLOG DELETE-LINK): the preview's note, and the
+# refusal of any confirm.
+LINK_NOTE = ("Nothing was deleted. Show the person this entry and give them links.delete: they delete it on that page. "
+             "Send no confirm: it deletes nothing on this account.")
+ON_PAGE = ("confirm_on_page", "This account confirms each delete on a Spotter page, so nothing was deleted.",
+           "Send no confirm. Give the person links.delete: they delete the entry on that page.")
 ROUTINE_LIVE = "Nothing to do: it is live. get_routines shows it."  # not_deleted's fix for a routine or the program
 
 
@@ -216,6 +230,29 @@ def get_entry(user_id: int, kind: str, entry_id) -> dict:
                 "updated_at": row.updated_at.isoformat()}
 
 
+def entry_to_delete(user_id: int, kind: str, entry_id) -> dict:
+    """The delete page's read (BACKLOG DELETE-LINK): one of the person's live entries, saved foods, routines or their
+    program, with summary as delete_entry's preview gives it (None for a measurement, a food entry or a saved food),
+    and lines, the page's words for a session or a cardio entry (entry_lines; None for any other kind).
+    Another person's, a deleted one, a goal and an id that does not exist are not_found or unknown_kind, as for
+    delete_entry. A read: no lock, no write."""
+    kind = table_word(kind)
+    kinds = _deletable()
+    model = _model(kinds, kind)
+    if model is None:
+        return _unknown(kind, kinds)
+    with db.new_session() as s:
+        user = s.get(User, user_id)
+        if user is None:
+            return no_account()
+        row = owned(s, model, user_id, entry_id)
+        if row is None:
+            return not_found(kind)
+        today, units = users.today_for(user), users.units_for(user)
+        return {"kind": kind, "id": row.id, "entry": entry_dict(row), "summary": entry_words(row, today, units),
+                "lines": entry_lines(row, today, units)}
+
+
 def confirm_code(user_id: int, kind: str, row) -> str:
     """The code a delete through an assistant must send back: the first 12 hex characters of a SHA-256 over the
     account, the kind, the row's id and its updated_at. Worked out, never stored. Not a secret: see the module notes."""
@@ -250,6 +287,12 @@ def delete_entry(user_id: int, kind: str, entry_id, by: str | None = None, confi
         row = owned(s, model, user_id, entry_id)
         if row is None:
             return not_found(kind)
+        if by == "claude" and not user.delete_in_chat:  # confirmed on a page: this call never deletes
+            page = {"delete": links.delete_page(kind, row.id)}
+            if confirm is not None:
+                return {**error(*ON_PAGE), "links": page}
+            return _with_summary({"kind": kind, "id": row.id, "deleted": False, "dry_run": True,
+                                  "entry": entry_dict(row), "note": LINK_NOTE, "links": page}, row, user)
         if by == "claude":
             code = confirm_code(user_id, kind, row)
             if confirm != code:  # a preview: nothing of the row is set
@@ -261,6 +304,22 @@ def delete_entry(user_id: int, kind: str, entry_id, by: str | None = None, confi
         out = {"kind": kind, "id": row.id, "deleted": True, "entry": entry_dict(row),
                "note": "Deleted. restore_entry with the same kind and id brings it back."}
         return _with_summary({**out, "dry_run": False} if by == "claude" else out, row, user)
+
+
+def entry_lines(row, today, units=None) -> list[str] | None:
+    """The delete page's words for a session or a cardio entry, whose one line can run past a page's 25 words a
+    sentence: a head, then one line a lift or one a part, the words of entry_words. None for any other kind."""
+    if isinstance(row, LiftSession):
+        groups: dict[str, list[tuple]] = {}
+        for x in sorted(row.sets, key=lambda x: x.id):
+            groups.setdefault(x.exercise.name, []).append((x.exercise.name, x.weight_kg, x.reps, x.time_s,
+                                                           x.distance_m))
+        return [f"Lift session on {formatting.day(row.date, today)}."] + [lifts.sets_text(sets, units)
+                                                                         for sets in groups.values()]
+    if isinstance(row, CardioEntry):
+        head, *rest = cardio.summary_parts(row, today, units)
+        return [f"{head}."] + [part[:1].upper() + part[1:] for part in rest]
+    return None
 
 
 def entry_words(row, today, units=None) -> str | None:

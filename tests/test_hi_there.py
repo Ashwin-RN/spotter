@@ -592,7 +592,8 @@ def test_what_comes_back_in_part_two_holds_to_the_code(http):
     doc = " ".join(mcp_server.CAN_AND_CANT.read_text(encoding="utf-8").split())
     assert "`edit_entry` changes an entry in place and keeps its id" in doc
     assert "It undoes the last edit, once" in doc
-    assert "show it to the person and ask, and delete only when they say yes" in mcp_server.DELETE_RULE
+    assert "show the person the entry and its link, where they delete it" in mcp_server.DELETE_RULE  # 2026-12-15
+    assert "No link: ask, and delete only on a yes" in mcp_server.DELETE_RULE  # delete by link, the owner's yes
     assert "A delete hides the entry." in doc and "`restore_entry` undoes a delete." in doc
     goal = tools["set_goal"]
     assert "lift (an estimated one-rep max to reach)" in goal["description"]
@@ -855,6 +856,14 @@ def test_the_route_tables_differ_from_before_by_hi_alone(state):
     joined = joined[:go_at] + [SIGN_IN_GO_ROUTE] + joined[go_at:]
     consent_at = joined.index(("/auth/callback", "GET HEAD", False)) + 1
     joined = joined[:consent_at] + [CONSENT_ROUTE] + joined[consent_at:]
+    # 2026-12-15, the owner's yes (delete by link): where a delete is confirmed, its POST and its GET each straight
+    # after the switch's, and the delete page's GET straight after its POST.
+    for after, row in ((("/settings/claude-can", "POST", True), ("/settings/delete-confirm", "POST", True)),
+                       (("/entries/{kind}/{entry_id}/delete", "POST", True),
+                        ("/entries/{kind}/{entry_id}/delete", "GET HEAD", True)),
+                       (("/settings/claude-can", "GET HEAD", False), ("/settings/delete-confirm", "GET HEAD", False))):
+        at = joined.index(after) + 1
+        joined = joined[:at] + [row] + joined[at:]
     before = joined if state == "signed out" else [(p, m, False) for p, m, _ in joined]
     assert route_rows(OVERRIDES[state]) == before[:1] + [("/hi", "GET HEAD", False)] + POLICY_ROUTES + before[1:]
 
@@ -1303,7 +1312,7 @@ def test_the_page_sending_test_reads_the_note_and_keeps_its_one_exception(http):
     # switch decision 18, unchanged here (decision 11); DATA_RULE; C4c
     # 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence
     # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-    assert len(mcp_server.INSTRUCTIONS) == 4084
+    assert len(mcp_server.INSTRUCTIONS) == 4092  # 2026-12-15, delete by link: 4,084 before
 
 
 def test_the_new_names_are_in_whoami_alone_in_the_published_list(http):

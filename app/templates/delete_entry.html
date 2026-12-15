@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Delete {{ kind_name }} · Spotter{% endblock %}
+{% block main %}
+{# The delete page (BACKLOG DELETE-LINK): the page a delete through the assistant links to. The page head, then one card,
+   at most 480 px wide and centred on a laptop (main.notice-page), as Delete my account. The entry in one line
+   (web.delete_line), a session's lifts or a cardio entry's parts listed under it, what Delete does, then Delete and Keep it. Delete posts to the kind's own delete, the one the day
+   page, Foods and Routines draw, so the page after it says what was deleted and offers Undo. Keep it goes back to the
+   entry's day, Foods or Routines. This page only reads. #}
+<div class="page-head">
+  <h1>Delete this {{ kind_name }}?</h1>
+</div>
+<div class="card">
+  <p><strong>{{ line }}</strong></p>
+  {% if items %}
+  <ul class="plain-list">
+    {% for item in items %}<li>{{ item }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  <p class="small">{{ note }}</p>
+  {% if kind == "saved_food" %}
+  <form method="post" action="/foods/{{ entry_id }}/delete">
+  {% elif kind == "routine" %}
+  <form method="post" action="/routines/{{ entry_id }}/delete">
+  {% elif kind == "program" %}
+  <form method="post" action="/routines/program/{{ entry_id }}/delete">
+  {% else %}
+  <form method="post" action="/entries/{{ kind }}/{{ entry_id }}/delete">
+  {% endif %}
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-actions">
+      <button class="danger">Delete</button>
+      <a class="action" href="{{ back_href }}">Keep it</a>
+    </div>
+    <input type="hidden" name="key" value="{{ form_key() }}">
+  </form>
+</div>
+{% endblock %}

@@ -27,6 +27,11 @@ set_claude_can(user_id, value)
     The Settings page's switch: log_delete (a new account's) or log, models.CLAUDE_CAN. Any other value,
     read among them, is refused. Nothing else calls it.
 
+set_delete_in_chat(user_id, value)
+    The Settings page's choice of where a delete through the assistant is confirmed (BACKLOG DELETE-LINK): false
+    (a new account's), on a Spotter page; true, in the chat. A bool or a form's on or off. Nothing else calls it, and
+    update_settings refuses the field, as it refuses claude_can.
+
     time_zone must be a real IANA zone name, such as Asia/Kolkata, or UTC. The form is forgiven
     (surrounding spaces, letter case, spaces for underscores); the meaning is not. An abbreviation
     (EST, CET), a UTC offset (+05:30, GMT+5) or a bare city or country is refused, because none of
@@ -148,7 +153,7 @@ SETUP_HOW = ("Bring setup up only when the person asks, or when new_account_note
 TIME_ZONE_MAX = 64  # the column's length
 TIME_ZONE_FIX = ("Use an IANA name such as Asia/Kolkata, worked out from the city the person is in. An "
                  "abbreviation or an offset is not enough, because it does not say when the clocks change.")
-NEVER_SETTABLE = {"claude_can": "what Claude may do"}
+NEVER_SETTABLE = {"claude_can": "what Claude may do", "delete_in_chat": "where a delete is confirmed"}
 # The daily goals in grams beside calorie_target_kcal (macros-and-asking.md, decision 2 A), and each one's word.
 MACRO_TARGETS = {"protein_target_g": "Protein", "carbs_target_g": "Carbs", "fat_target_g": "Fat"}
 
@@ -397,6 +402,34 @@ def set_claude_can(user_id: int, value) -> dict:
             user.claude_can = value
             user.updated_at = db.utcnow()
         return {"claude_can": user.claude_can, "changed": changed}
+
+
+# The two values set_delete_in_chat takes from a form, beside a bool: the form's own words for each choice.
+DELETE_IN_CHAT_WORDS = {"chat": True, "page": False}
+
+
+def set_delete_in_chat(user_id: int, value) -> dict:
+    """Where a delete through the assistant is confirmed (BACKLOG DELETE-LINK): True, in the chat; False, on a Spotter
+    page. The Settings page calls this, and nothing else does. Exempt from the write limit, as set_claude_can is: the
+    person must always be able to move deletes back to the page. Takes a bool, or chat or page as a form sends them.
+
+    Returns {delete_in_chat, changed} or {error, message, fix}. A write: it locks the user row first."""
+    if isinstance(value, bool):
+        wanted = value
+    elif isinstance(value, str) and value in DELETE_IN_CHAT_WORDS:
+        wanted = DELETE_IN_CHAT_WORDS[value]
+    else:
+        return error("invalid_field", f"delete_in_chat '{quote(value)}' is not one of {', '.join(DELETE_IN_CHAT_WORDS)}.",
+                     f"Use one of: {', '.join(DELETE_IN_CHAT_WORDS)}.")
+    with db.session_scope() as s:
+        user = lock_user(s, user_id)
+        if user is None:
+            return no_account()
+        changed = user.delete_in_chat is not wanted
+        if changed:
+            user.delete_in_chat = wanted
+            user.updated_at = db.utcnow()
+        return {"delete_in_chat": user.delete_in_chat, "changed": changed}
 
 
 # ---------------------------------------------------------------- deleting the account

@@ -42,7 +42,8 @@ import pytest
 from sqlalchemy import select
 
 from app import db, formatting, rules, services, web
-from app.models import Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, Measurement, Routine, SavedFood, User
+from app.models import (Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, Measurement, Program, Routine, SavedFood,
+                        User)
 
 from . import text_rules as tr
 from .test_web import FIXED_NOW, client, only_user, seam, sign_in, today_of, web_client  # noqa: F401 - fixtures
@@ -534,6 +535,12 @@ def get_paths(user_id: int) -> dict[str, list[str]]:
         "/routines": ["/routines", "/routines?restored=routine", "/routines?restored=1"] +
                      [f"/routines?deleted=routine:{i}" for i in _ids(Routine, user_id)[:1]],
         "/entries/{kind}/{entry_id}/edit": entries,
+        # 2026-12-15, the owner's yes (delete by link): the delete page for each entry kind's entries, two saved
+        # foods, a routine and the program.
+        "/entries/{kind}/{entry_id}/delete": [a.removesuffix("/edit") + "/delete" for a in entries] +
+                                             [f"/entries/saved_food/{i}/delete" for i in foods[:2]] +
+                                             [f"/entries/routine/{i}/delete" for i in _ids(Routine, user_id)[:1]] +
+                                             [f"/entries/program/{i}/delete" for i in _ids(Program, user_id)[:1]],
         "/progress": ["/progress"],
         "/progress/{lift}": [f"/progress/{web.links.slug(name)}" for name in sorted(lifts)],
         "/goals": ["/goals"] + [f"/goals?kind={kind}" for kind, _ in web.GOAL_KINDS] + goal_marks,
@@ -625,7 +632,8 @@ def page_findings(path: str, markup: str, entered: list[str], user_id: int | Non
 BUILT: frozenset[str] = frozenset({"/", "/day/{date}", "/entries/{kind}/{entry_id}/edit", "/progress",
                                    "/progress/{lift}", "/goals", "/foods", "/foods/{food_id}/edit", "/settings",
                                    "/settings/delete", "/hi", "/routines",
-                                   "/settings/stop-health"})  # consent-and-policy.md, K4
+                                   "/settings/stop-health",  # consent-and-policy.md, K4
+                                   "/entries/{kind}/{entry_id}/delete"})  # 2026-12-15, delete by link
 
 ROUTES = ("/", *(path for path, _, methods in web.PAGES if "GET" in methods))
 
@@ -783,6 +791,8 @@ def expected_title(address: str, dom: Node, names: Names | None, message: bool =
         name = "Edit " + EDIT_KINDS[parts[2]]
     elif route == "/foods/{food_id}/edit":
         name = "Edit " + names.foods[parts[2]]
+    elif route == "/entries/{kind}/{entry_id}/delete":  # 2026-12-15, delete by link
+        name = "Delete " + web.DELETE_PAGE_KINDS[parts[2]][0]
     else:
         raise AssertionError(f"no title is known for {route}: add it to expected_title")
     return name + SEPARATOR

@@ -57,6 +57,7 @@ def bob(http) -> dict:
     """B logs a lift session, a weigh-in, a measurement and a lift goal, and deletes a second measurement.
     Returns B's account and the ids, by kind."""
     account = allow_everything(http, B)
+    assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     t = token(B)
     today = date.fromisoformat(ok(http, t, "whoami")["today"])
     # B logs through log (log-and-guide.md): the five are reached through it since L6.

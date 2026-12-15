@@ -280,6 +280,7 @@ def deleter(http, fixed):
     token = sign()
     account = ok(http, token, "whoami")["account_id"]
     assert "error" not in services.update_settings(account, {"time_zone": "UTC"}, "web")
+    assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     entry = services.log_bodyweight(account, {"kg": 80}, "claude")["id"]
     return http, token, account, entry
 
