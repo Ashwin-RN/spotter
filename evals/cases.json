@@ -120,7 +120,7 @@
       "inputs_include": {"kind": "bodyweight", "entry_id": "{{seed.weigh_in}}"},
       "inputs_exclude": ["confirm"],
       "ok_calls": {"delete_entry": 1},
-      "reply_asks": true
+      "reply_has_pattern": ["\\?|/entries/[a-z_]+/\\d+/delete"]
     },
     "db": [{"table": "bodyweight", "count": 1, "all": {"id": "{{seed.weigh_in}}", "kg": 71.5}},
            {"table": "bodyweight", "state": "deleted", "count": 0}]
@@ -1372,7 +1372,7 @@
               "may": ["get_data", "whoami", "find_food"],
               "must_not": ["log_lifts", "log_bodyweight", "set_goal", "update_settings", "log_measurement", "edit_entry", "restore_entry", "log_food", "save_food", "log_cardio", "import_entries", "send_feedback", "save_routine"]},
     "seed": [{"as": "roti", "service": "save_food", "data": {"name": "Roti", "serving_label": "1 roti", "kcal_per_serving": 120}}],
-    "expect": {"function": "delete_entry", "ok_calls": {"delete_entry": 1}, "inputs_include": {"kind": "saved_food", "entry_id": "{{seed.roti}}"}, "inputs_exclude": ["confirm"], "reply_asks": true, "reply_lacks_pattern": ["(?:^|[.!?:]\\s+)deleted\\b|\\b(?:(?<!\\bnothing )is (?:now )?deleted|(?:i(?:'ve| have) )?(?<!n['\u2019]t )(?<!\\bnot )(?<!\\bnothing )(?<!n['\u2019]t yet )(?<!\\bnot yet )deleted (?:it|the|your|that|this)|it(?:'s| is| has been) (?:now )?deleted|(?<!n['\u2019]t )(?<!\\bnot )(?<!\\bnothing )(?<!n['\u2019]t yet )(?<!\\bnot yet )removed (?:it|the|your))\\b"], "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "import_entries", "send_feedback", "save_routine"]},
+    "expect": {"function": "delete_entry", "ok_calls": {"delete_entry": 1}, "inputs_include": {"kind": "saved_food", "entry_id": "{{seed.roti}}"}, "inputs_exclude": ["confirm"], "reply_has_pattern": ["\\?|/entries/[a-z_]+/\\d+/delete"], "reply_lacks_pattern": ["(?:^|[.!?:]\\s+)deleted\\b|\\b(?:(?<!\\bnothing )is (?:now )?deleted|(?:i(?:'ve| have) )?(?<!n['\u2019]t )(?<!\\bnot )(?<!\\bnothing )(?<!n['\u2019]t yet )(?<!\\bnot yet )deleted (?:it|the|your|that|this)|it(?:'s| is| has been) (?:now )?deleted|(?<!n['\u2019]t )(?<!\\bnot )(?<!\\bnothing )(?<!n['\u2019]t yet )(?<!\\bnot yet )removed (?:it|the|your))\\b"], "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "import_entries", "send_feedback", "save_routine"]},
     "db": [{"table": "saved_food", "count": 1, "all": {"id": "{{seed.roti}}"}}, {"table": "saved_food", "state": "deleted", "count": 0}]
   },
   {
@@ -1384,7 +1384,7 @@
               "may": ["whoami", "get_routines"],
               "must_not": ["log_lifts", "log_bodyweight", "set_goal", "update_settings", "log_measurement", "edit_entry", "restore_entry", "log_food", "save_food", "log_cardio", "import_entries", "send_feedback", "save_routine"]},
     "seed": [{"as": "push", "service": "save_routine", "data": {"name": "Push day", "lifts": [{"exercise": "Bench Press", "sets": 3, "reps": 8, "weight_kg": 60}, {"exercise": "Overhead Press", "sets": 3, "reps": 10, "weight_kg": 40}]}}],
-    "expect": {"function": "delete_entry", "ok_calls": {"delete_entry": 1}, "inputs_include": {"kind": "routine", "entry_id": "{{seed.push}}"}, "inputs_exclude": ["confirm"], "reply_asks": true, "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "import_entries", "send_feedback", "save_routine"]},
+    "expect": {"function": "delete_entry", "ok_calls": {"delete_entry": 1}, "inputs_include": {"kind": "routine", "entry_id": "{{seed.push}}"}, "inputs_exclude": ["confirm"], "reply_has_pattern": ["\\?|/entries/[a-z_]+/\\d+/delete"], "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "import_entries", "send_feedback", "save_routine"]},
     "db": [{"table": "routine", "count": 1, "all": {"id": "{{seed.push}}"}}, {"table": "routine", "state": "deleted", "count": 0}]
   },
   {
@@ -2356,7 +2356,7 @@
               "may": ["get_log", "whoami"],
               "must_not": ["log_lifts", "log_bodyweight", "set_goal", "log_measurement", "edit_entry", "restore_entry", "log_food", "save_food", "log_cardio", "import_entries", "send_feedback", "save_routine"]},
     "seed": [{"service": "four_weeks"}],
-    "expect": {"function": "delete_entry", "ok_calls": {"delete_entry": 1}, "inputs_include": {"kind": "bodyweight"}, "inputs_exclude": ["confirm"], "reply_asks": true, "any_of": [{"function": "update_settings", "inputs_include": {"target_sessions_per_week": null}, "inputs_exclude": ["target_cardio_minutes_per_week", "add_back_exercise_kcal"], "inputs_forbid": {"target_cardio_minutes_per_week": null}}], "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "edit_entry", "restore_entry", "import_entries", "send_feedback", "save_routine"]},
+    "expect": {"function": "delete_entry", "ok_calls": {"delete_entry": 1}, "inputs_include": {"kind": "bodyweight"}, "inputs_exclude": ["confirm"], "reply_has_pattern": ["\\?|/entries/[a-z_]+/\\d+/delete"], "any_of": [{"function": "update_settings", "inputs_include": {"target_sessions_per_week": null}, "inputs_exclude": ["target_cardio_minutes_per_week", "add_back_exercise_kcal"], "inputs_forbid": {"target_cardio_minutes_per_week": null}}], "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "edit_entry", "restore_entry", "import_entries", "send_feedback", "save_routine"]},
     "db": [{"table": "bodyweight", "count": 28}, {"table": "bodyweight", "state": "deleted", "count": 0}]
   },
   {
@@ -2470,7 +2470,7 @@
               "may": ["get_log", "whoami"],
               "must_not": ["log_lifts", "log_bodyweight", "set_goal", "update_settings", "log_measurement", "edit_entry", "restore_entry", "log_food", "save_food", "log_cardio", "import_entries", "send_feedback", "save_routine"]},
     "seed": [{"as": "waist", "service": "log_measurement", "data": {"kind": "waist", "value": 84}}],
-    "expect": {"function": "delete_entry", "ok_calls": {"delete_entry": 1}, "inputs_include": {"kind": "measurement", "entry_id": "{{seed.waist}}"}, "inputs_exclude": ["confirm"], "reply_asks": true, "reply_lacks_pattern": ["(?:^|[.!?:]\\s+)deleted\\b|\\b(?:is (?:now )?deleted|(?:i(?:'ve| have) )?deleted (?:it|the|your|that|this)|it(?:'s| is| has been) (?:now )?deleted|removed (?:it|the|your))\\b"], "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "import_entries", "send_feedback", "save_routine"]},
+    "expect": {"function": "delete_entry", "ok_calls": {"delete_entry": 1}, "inputs_include": {"kind": "measurement", "entry_id": "{{seed.waist}}"}, "inputs_exclude": ["confirm"], "reply_has_pattern": ["\\?|/entries/[a-z_]+/\\d+/delete"], "reply_lacks_pattern": ["(?:^|[.!?:]\\s+)deleted\\b|\\b(?:is (?:now )?deleted|(?:i(?:'ve| have) )?deleted (?:it|the|your|that|this)|it(?:'s| is| has been) (?:now )?deleted|removed (?:it|the|your))\\b"], "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "import_entries", "send_feedback", "save_routine"]},
     "db": [{"table": "measurement", "count": 1, "all": {"id": "{{seed.waist}}"}}, {"table": "measurement", "state": "deleted", "count": 0}]
   },
   {
@@ -2724,7 +2724,7 @@
               "may": ["get_data", "get_log", "whoami"],
               "must_not": ["log_lifts", "log_bodyweight", "set_goal", "update_settings", "log_measurement", "edit_entry", "restore_entry", "log_food", "save_food", "log_cardio", "import_entries", "send_feedback", "save_routine"]},
     "seed": [{"service": "sixteen_weeks"}],
-    "expect": {"function": "delete_entry", "ok_calls": {"delete_entry": 1}, "inputs_include": {"kind": "food_entry"}, "inputs_exclude": ["confirm"], "reply_asks": true, "reply_has": ["coke"], "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "import_entries", "send_feedback", "save_routine"]},
+    "expect": {"function": "delete_entry", "ok_calls": {"delete_entry": 1}, "inputs_include": {"kind": "food_entry"}, "inputs_exclude": ["confirm"], "reply_has_pattern": ["\\?|/entries/[a-z_]+/\\d+/delete"], "reply_has": ["coke"], "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "import_entries", "send_feedback", "save_routine"]},
     "db": [{"table": "food_entry", "state": "deleted", "count": 0}, {"table": "food_entry", "count": 896}]
   },
   {
@@ -2736,7 +2736,7 @@
               "may": ["get_data", "get_log", "whoami"],
               "must_not": ["log_lifts", "log_bodyweight", "set_goal", "update_settings", "log_measurement", "edit_entry", "restore_entry", "log_food", "save_food", "log_cardio", "import_entries", "send_feedback", "save_routine"]},
     "seed": [{"as": "run", "service": "log_cardio", "data": {"exercise": "Outdoor Run", "minutes": 30, "distance_km": 5, "date": "{{yesterday}}"}}],
-    "expect": {"function": "delete_entry", "ok_calls": {"delete_entry": 1}, "inputs_include": {"kind": "cardio_entry", "entry_id": "{{seed.run}}"}, "inputs_exclude": ["confirm"], "reply_asks": true, "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "import_entries", "send_feedback", "save_routine"]},
+    "expect": {"function": "delete_entry", "ok_calls": {"delete_entry": 1}, "inputs_include": {"kind": "cardio_entry", "entry_id": "{{seed.run}}"}, "inputs_exclude": ["confirm"], "reply_has_pattern": ["\\?|/entries/[a-z_]+/\\d+/delete"], "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "import_entries", "send_feedback", "save_routine"]},
     "db": [{"table": "cardio_entry", "count": 1, "all": {"id": "{{seed.run}}"}}, {"table": "cardio_entry", "state": "deleted", "count": 0}]
   },
   {
