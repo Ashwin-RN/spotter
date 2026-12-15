@@ -401,3 +401,7 @@ Sets of 2 to 10 reps use Epley.
 
 The page says "Each weighted set of 1 to 10 reps gives an estimated one-rep max.
 A single rep is its own weight, and more reps go by the Epley formula."
+
+## Note, 2026-12-15: the directory policy
+
+Line 245. Both sentences there, "If it carries new_account_note, do what it says." and "If it carries setup, walk setup.missing as setup.how says.", left `whoami`'s description for the Claude directory policy (2F), on the owner's word. Each note still carries its instruction: `new_account_note` says to offer setup once, as setup.how says, and `setup.how` says to ask for the first step in missing, one question at a time. The core eval run on this branch checks it.

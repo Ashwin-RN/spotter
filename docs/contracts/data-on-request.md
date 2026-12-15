@@ -899,3 +899,5 @@ The `days` area's `weight_kg` (line 295), the day's weigh-in, is the last in the
 
 Line 178. On a row of 1 rep above 0 kg, `estimated_max_kg` is the weight, shown at the estimated max's own step.
 The field keeps its own words under decision 2 of the new contract.
+
+2026-12-15: the bar is 7,550, the owner's word ("raise the cap to 7,550"), after each function's annotations gained its title for the Claude directory policy (5E). `get_data`'s entry measured 7,514. Every 7,500 above is the bar as it stood before this note.

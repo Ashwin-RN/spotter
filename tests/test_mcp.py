@@ -586,7 +586,7 @@ def test_the_function_list_is_exactly_the_twelve(http):
         assert tool["title"] and tool["description"], tool["name"]
         hints = (READ_HINTS if tool["name"] in READS else SETTING_HINTS if tool["name"] in SETTINGS
                  else DELETE_HINTS if tool["name"] in DELETES else WRITE_HINTS)
-        assert tool["annotations"] == hints, tool["name"]
+        assert tool["annotations"] == {**hints, "title": tool["title"]}, tool["name"]
         schema = tool["inputSchema"]
         for obj in [schema, *schema.get("$defs", {}).values()]:
             for prop, spec in obj.get("properties", {}).items():
@@ -2631,8 +2631,11 @@ def test_import_entries_publishes_named_fields_and_a_strict_dry_run_with_no_defa
 def test_import_entries_is_annotated_as_the_log_functions_are(http):
     """Ruled after fix round 3: a write, not a setting. It writes up to 200 rows with no undo, a re-run can write again
     in the documented cases, and every real call counts against the write limit."""
-    hints = {name: t["annotations"] for name, t in registered_tools(http).items()}
+    tools = registered_tools(http)
+    hints = {name: {k: v for k, v in t["annotations"].items() if k != "title"} for name, t in tools.items()}
     assert hints["import_entries"] == WRITE_HINTS == hints["log"]  # the five, no longer registered (L6), are not here
+    for name in ("import_entries", "log"):
+        assert tools[name]["annotations"]["title"] == tools[name]["title"], name
     assert hints["import_entries"]["idempotentHint"] is False
 
 

@@ -72,25 +72,25 @@ DESTRUCTIVE = {"readOnlyHint": False, "destructiveHint": True, "idempotentHint":
 # log-and-guide.md: log and guide are new. The five log functions are no longer registered (L6): their rows went with
 # them.
 PUBLISHED = {
-    "whoami": "395eb54a0fbd3c884062ddd9ec397b9f62eb81f5414610c3d615a6a52c764f8c",  # first day, and the routine step at the join: setup; units; inputs; C3: the daily goals in targets
-    "list_exercises": "f29f1d02ded26e18a95c7fc1b9a35bcc7b5a6956ffce800495a8b14fd6ce05e9",  # exercise list C4d: search; C4f: a side; log and guide: log takes the person's words
-    "log": "da37eea52fb1bf2ea0cb48cd49d26fb986b22e3bf6b1b852bac29b0b0c9e8b98",  # log and guide: new
-    "guide": "6cd1e0ccb93506850e8e80b09fc5b9d863c49ab0cc4818c4bfa066e10544709f",  # log and guide: new
-    "set_goal": "4884389da3489b31587b727cd0f9a6bb3df852de4e5e4f594dfb0e6798260f3b",  # units; inputs
-    "get_progress": "85d4d8eb5e44dc5af3ea0a5eb58b86188c684d8c6cfa18d44a3b2f438d9e53e3",  # units; inputs; exercise list C4e: Best's kinds; 2026-11-20: Best.text; plateau read: moved, same_weeks, the description; its fix round: same_weeks' null
-    "update_settings": "467871ccb5681a52aa8a62d575fc30f633be70c7bba1f6429ca1e926215130ca",  # units; inputs; C3: the daily goals
-    "get_log": "c9cb9ae3ada02a65d5b612272cd127d71ef0b010c4d667760edb606c6ea476a3",  # units; inputs; exercise list: SetOut; C4e: NewBest's kinds; C3: a food entry's macros and portion, the day's macros, its goals
-    "edit_entry": "2570fdcf021e7d14a0d1419ff89e1979b66f94c804e88b3544d35710032bdc71",  # units; inputs; exercise list: SetIn; C4f: a side; 2026-11-20: a pair's weight; log and guide: kind words, id words; C3: macros and portion; C3 fix: the mark when every macro held is sent
-    "restore_entry": "72e22c17db53b4a9f1984905f6226cb0b321670a736d289c99de7113b66c1102",  # routines: kind routine; inputs; log and guide: kind words, id words; C5c: kind program, the program's id
-    "delete_entry": "c471e4a06577cbe533d0b4b72b81f9ca46e62fef1e7f0e79df9c9986a7869e4e",  # routines: kind routine; units; inputs; log and guide: kind words, id words; C5c: kind program, the program's id, the first sentence; consent and policy: the restore sentence, deleted's words
-    "find_food": "04fec870a886016e15d4081f06587b2e940217de7072c49ed653a7b4b92bda25",  # inputs; log and guide: ids log takes; C3: macros a serving, a meal's items, USDA's a 100 g
-    "save_food": "5abd9db8b0490a5f8473b090efcacf20c3dcc1ec3f4dd7484bc26ece3ad95229",  # inputs; log and guide: ids log takes; C3: macros a serving, items; C3 fix: a macro left out is kept
-    "get_trends": "2a38e97f676c18ce1d66d3ab9228a6d940a70d96ffbf30eed6f91faf221fdce8",  # inputs; workout streak: the description
-    "get_goals": "6d71cb0446594ce9d51a5eaa6719394018946cfa273a49d49a4bf559cc13a391",  # units; inputs
-    "import_entries": "1d890d48348660778e2105210bd298c8b5613f69c0981af43f9703b990960cec",  # inputs; exercise list: names, reps
-    "save_routine": "2e8a53847d39cf06243d016e94c7753f3b367a361505ce4f07cd58f83d30ff80",  # routines: new; units; inputs; exercise list: reps, help; C4c: help, band; C5a: sets and reps optional; C5b: holds, carries and cardio
-    "save_program": "dbacab901067299e6f69668440e43070e538f2daeaab2417a48b5761ae2c5b8f",  # C5c: new; S1: start_on left out keeps the program's start
-    "get_routines": "e325b099df11dd9f9be27af6ada63a8e1e476a621ba2cb9f10ef2d5af3c6129f",  # routines: new, R18's words; units; inputs; exercise list: reps; the matcher: exact true; C4c: help; log and guide: sets sent with log; C5a: last, same as last time, sets and reps optional; C5b: log_with, the kinds' plans, cardio's last, last's numbers as they are; C5c: the program, today's workout
+    "whoami": "428f5539575662086b674f74d947efd406b44835ac2a0a467b5ad35eeee03267",  # first day, and the routine step at the join: setup; units; inputs; C3: the daily goals in targets
+    "list_exercises": "fdec7805c44a02472de82eceefc480e420499b8a61388394786c6ba2ec9e3934",  # exercise list C4d: search; C4f: a side; log and guide: log takes the person's words
+    "log": "de3285587fea3edd37a41bf71ed919b56421e891024b3c5385e9ebaefc3e1eb8",  # log and guide: new
+    "guide": "e002bc2d31390cd571d2b83dc6a9d8bae910226fb808b9e9bc5953cceb19f6bb",  # log and guide: new
+    "set_goal": "1e1518d72cf0705f0a43a1b40ab96ab4abc07fac8c9ee6527ba5d6da2e6f6ee7",  # units; inputs
+    "get_progress": "4138e9e0ef2240b914afd0190cb6d2da8ef168c8200249328064d41be6d37c4e",  # units; inputs; exercise list C4e: Best's kinds; 2026-11-20: Best.text; plateau read: moved, same_weeks, the description; its fix round: same_weeks' null
+    "update_settings": "9f5505db18189657e32f4efe999d75f3de423376ffe88b3cc89e1ba69643f090",  # units; inputs; C3: the daily goals
+    "get_log": "80ea840b6a4c282d71d482c7cebd866194009421360424e19321496d362d90c3",  # units; inputs; exercise list: SetOut; C4e: NewBest's kinds; C3: a food entry's macros and portion, the day's macros, its goals
+    "edit_entry": "1ed71545a59b45ea3f33cd5d00c2484b9bf94627c1e5c3ac35e20a8493b25933",  # units; inputs; exercise list: SetIn; C4f: a side; 2026-11-20: a pair's weight; log and guide: kind words, id words; C3: macros and portion; C3 fix: the mark when every macro held is sent
+    "restore_entry": "db5805b51e0579a00cf98ee691b97eb549be9b909e97c70dab200b18f69866a2",  # routines: kind routine; inputs; log and guide: kind words, id words; C5c: kind program, the program's id
+    "delete_entry": "c620c9472e17682d32d586fae32462108375e3025ee1dc561daeb8da6c361096",  # routines: kind routine; units; inputs; log and guide: kind words, id words; C5c: kind program, the program's id, the first sentence; consent and policy: the restore sentence, deleted's words
+    "find_food": "5617c4b7971599e792514b908f3932323be7f47418684e7d5e8d4922c73677d5",  # inputs; log and guide: ids log takes; C3: macros a serving, a meal's items, USDA's a 100 g
+    "save_food": "41736189b4b688d4d134fd90ce88fe65036d5ff363d1ce2642e07fe9cd61aee1",  # inputs; log and guide: ids log takes; C3: macros a serving, items; C3 fix: a macro left out is kept
+    "get_trends": "3a457cf524ab39cf215b67149a2dd8cc9f70e6ed7aaac78ec57350a709d44050",  # inputs; workout streak: the description
+    "get_goals": "85e589756288f9cf7f90116b43d33edc01acde9d3630519a1c3e2ed053f155ef",  # units; inputs
+    "import_entries": "2b90203e080f5bf3065ebd44252b6d4b5ea0647911938194dd16de54f2c49fd8",  # inputs; exercise list: names, reps
+    "save_routine": "0ca9443916359060843cdcc676930ee174042098c9c4f20975fe51d4ec8f510d",  # routines: new; units; inputs; exercise list: reps, help; C4c: help, band; C5a: sets and reps optional; C5b: holds, carries and cardio
+    "save_program": "ac69d49052f6274101b866363533c2c41ccbb69f4c6abdfa3cacafa647f9101b",  # C5c: new; S1: start_on left out keeps the program's start
+    "get_routines": "4edf36e8d6ce73ffa03558a9541842f866bd26ecaab929d0c9ac48da190aeb76",  # routines: new, R18's words; units; inputs; exercise list: reps; the matcher: exact true; C4c: help; log and guide: sets sent with log; C5a: last, same as last time, sets and reps optional; C5b: log_with, the kinds' plans, cardio's last, last's numbers as they are; C5c: the program, today's workout
 }
 # switch decision 18; data-on-request.md: DATA_RULE after GOALS_RULE; exercise-list.md C4c: a lift in the person's
 # own words. 2026-11-20: the sleep routing sentence and the shorter Goals sentence; the meal sentence leads with
@@ -266,7 +266,7 @@ def test_send_feedback_is_published_after_the_nineteen_with_its_words_and_a_key(
     tool = tools[16]
     assert (tool["title"], tool["description"]) == ("Send feedback", described(CAP))
     assert tool["annotations"] == {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
-                                   "openWorldHint": False}
+                                   "openWorldHint": False, "title": "Send feedback"}
     schema = tool["inputSchema"]
     assert list(schema["properties"]) == ["text", "doing", "expected", "happened", "topic", "key"]
     assert schema["required"] == ["text"]

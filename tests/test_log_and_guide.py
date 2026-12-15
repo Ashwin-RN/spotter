@@ -1882,7 +1882,7 @@ def test_the_list_holds_log_and_guide_where_log_lifts_stood_and_none_of_the_five
 
 
 # log's and guide's published entries, as compact JSON: name, title, description, schemas and annotations.
-SIZES = {"log": 6229, "guide": 2082}
+SIZES = {"log": 6252, "guide": 2103}
 
 
 def test_log_publishes_no_output_schema_and_guide_its_result_and_each_size_is_pinned(http, capsys):

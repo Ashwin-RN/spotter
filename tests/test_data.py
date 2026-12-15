@@ -33,7 +33,7 @@ from .test_trace import OWNER, sign_for
 
 NOW = datetime(2026, 11, 16, 9, 0, tzinfo=timezone.utc)
 TODAY = NOW.date()  # a Monday
-SIZE_BAR = 7500
+SIZE_BAR = 7550  # 2026-12-15, the owner's word: 7,500 until the titles in annotations
 FLOOR = "2024-11-14"  # log.oldest_day of an account made today: 2 years and 2 days back
 LIFT_NAMES = [name for name, _ in exercises.LIFTS]
 CARDIO_NAMES = [name for name, _, _, _ in exercises.CARDIO]
@@ -1114,7 +1114,7 @@ def test_both_are_published_with_their_words_arguments_and_the_read_only_hints(h
     for name, title, words in (("what_is_logged", "What is logged", WHAT_IS_LOGGED_DESCRIPTION),
                                ("get_data", "Get data", GET_DATA_DESCRIPTION)):
         tool = tools[name]
-        assert (tool["title"], tool["description"], tool["annotations"]) == (title, words, READ_ONLY)
+        assert (tool["title"], tool["description"], tool["annotations"]) == (title, words, {**READ_ONLY, "title": title})
         assert tr.check(words, tr.CLAUDE) == [], name
     assert (len(WHAT_IS_LOGGED_DESCRIPTION), len(GET_DATA_DESCRIPTION)) == (355, 490)
     assert tools["what_is_logged"]["inputSchema"]["properties"] == {}

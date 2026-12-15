@@ -142,3 +142,8 @@ The feedback work is built on a tree of its own from the same edit-history code.
 | The privacy page | A card | Untouched: nothing new is stored | Nothing of this work changes |
 | Shared test files | `test_mcp.py`, `test_web.py`, `test_docs.py`, `test_evals.py` and others | The same files, other tests | Read each file both changed |
 | Migrations | `0008` | None | Nothing of this work changes |
+
+
+## Note, 2026-12-15: the directory policy
+
+Decision 11. The sentence "If it carries new_account_note, do what it says." left `whoami`'s description for the Claude directory policy (2F), on the owner's word. The note itself still carries the instruction: "Offer once to set Spotter up together, as setup.how says." The core eval run on this branch checks it.

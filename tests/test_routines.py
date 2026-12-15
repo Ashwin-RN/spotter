@@ -815,9 +815,9 @@ def test_the_published_words_arguments_results_and_annotations_are_the_contract_
     assert item["required"] == ["exercise"]  # C5b: each kind asks for its own in the service
     assert getting["inputSchema"]["properties"] == {}
     assert saving["annotations"] == {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True,
-                                     "openWorldHint": False}  # SETTING, as save_food
+                                     "openWorldHint": False, "title": "Save a routine"}  # SETTING, as save_food
     assert getting["annotations"] == {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
-                                      "openWorldHint": False}
+                                      "openWorldHint": False, "title": "Get routines"}
     assert (mcp_server.NEEDS["save_routine"], mcp_server.NEEDS["get_routines"]) == ("log", "read")
     assert "get_routines" in mcp_server.READ_FUNCTIONS and "save_routine" not in mcp_server.READ_FUNCTIONS
     out = saving["outputSchema"]

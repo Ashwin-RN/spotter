@@ -46,12 +46,12 @@ from .test_web import client, only_user, post, seam, sign_in, today_of, web_clie
 # edit_entry (a pair's weight) and get_progress (Best.text). log-and-guide.md L6: the five log functions' rows went
 # with their registrations; their argument models, which log routes to, are held to the same checks below.
 BEFORE_INPUTS = {
-    "whoami": "b38038e10238cf4ced8d65aebd4ebbfbd35ccabb604c254f75c00595ff94426a",  # C3: the daily goals in targets
+    "whoami": "e5f0461a175faf6f9c03b03c29573ed0a265776379d7a75db672e560c2e1cd9b",  # C3: the daily goals in targets
     "list_exercises": "5c4dace8b6b714d2523bc3e7a5f6ebb34b65753d7d4da2abb11f5c2bf12bbfa3",  # exercise list C4d: search; C4f: a side; log and guide: log takes the person's words
     "set_goal": "001cc988cf2a05368940fca6fc6a440cd0988ba2e50ecb9441336ebef98abec2",
     "get_progress": "a22f4129ceb89db044f72d02d037cc91d80979847fabe041318e3fe914e45753",  # exercise list C4e: Best; 2026-11-20: Best.text; plateau read: moved, same_weeks, the description; its fix round: same_weeks' null
     "update_settings": "b0de26c1baebb38324461efd63dcd1d4de7bad9771f4bbbfc1b2f82852de97ea",  # C3: the daily goals
-    "get_log": "0a7487c06e022de4836e876a3fd7b8c534d4c838345e9c5beb88b3936a0c9ba7",  # exercise list: SetOut; C4e: NewBest; C3: a food entry's macros and portion, the day's macros, its goals
+    "get_log": "9e868d127ee56db380196a51a027872530f4758477f914076c09c29c917fcf62",  # exercise list: SetOut; C4e: NewBest; C3: a food entry's macros and portion, the day's macros, its goals
     "edit_entry": "90bc76937f94a754a74d9c1da43e06811b3c373aaaf3035d752b84b693e3138c",  # exercise list: SetIn; C4f: a side; 2026-11-20: a pair's weight; log and guide: kind words, id words; C3: macros and portion; C3 fix: the mark when every macro held is sent
     "restore_entry": "2fac8ff6f555fbc14a32ff5a102300a08d0bdf2d44c1415a1a3b7879ac4eb6f6",  # log and guide: kind words, id words; C5c: kind program, the program's id
     "delete_entry": "5c5a42c30c3aa44cc2de13450a9bac713cab448aefcea26616b4e5ffdb5d024e",  # log and guide: kind words, id words; C5c: kind program, the program's id, the first sentence; consent and policy: the restore sentence, deleted's words
@@ -95,6 +95,7 @@ def without_inputs(tool: dict) -> dict:
     """A published tool with this work's changes taken out: additionalProperties at its top level and on the three
     argument objects, and the three old descriptions back. What it published before, when nothing else moved."""
     out = copy.deepcopy(tool)
+    out.get("annotations", {}).pop("title", None)  # the directory policy: each title copied into its annotations
     schema = out["inputSchema"]
     schema.pop("additionalProperties", None)
     for name in FORBIDDING:

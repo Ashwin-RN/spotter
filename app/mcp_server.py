@@ -1139,9 +1139,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             "Says whose Spotter account this is: the account id, the sign-in id, email, name, time zone, "
             "today's date for the person, their targets, what Claude may do, and the sign-in itself. "
             "Call it first. If it carries time_zone_note, set the time zone with update_settings before logging "
-            "anything: use the person's zone if you know it, otherwise ask once which city they are in. "
-            "If it carries new_account_note, do what it says."
-            " If it carries setup, walk setup.missing as setup.how says."
+            "anything: use the person's zone if you know it, otherwise ask once which city they are in."
             " It carries units: send each number in the field of the unit the person said, and say weights and "
             "distances as Spotter's summaries give them."
         ),
@@ -1338,9 +1336,9 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         title="Get the log",
         description=(
             "What the person logged, day by day: each day's lift sessions with their sets and bests, the "
-            "weigh-in and the measurements. One day by default, up to 14, ending on the date given or today. "
-            "Use it to answer what the person did on a day or in a week. The ids it gives work in edit_entry, "
-            "delete_entry and restore_entry."
+            "weigh-in, the measurements, food and cardio. One day by default, up to 14, ending on the date given "
+            "or today. Use it to answer what the person did on a day or in a week. The ids it gives work in "
+            "edit_entry, delete_entry and restore_entry."
         ),
         annotations=READ_ONLY,
     )
@@ -1818,6 +1816,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         raise RuntimeError(f"NEEDS does not match the functions: {sorted(registered ^ set(NEEDS))}")
     for tool in server._tool_manager.list_tools():  # every function takes only the fields it lists (decision 1)
         tool.parameters["additionalProperties"] = False
+    for tool in server._tool_manager.list_tools():  # the title in the annotations too; a copy, as the hints are shared
+        tool.annotations = tool.annotations.model_copy(update={"title": tool.title})
     return server
 
 

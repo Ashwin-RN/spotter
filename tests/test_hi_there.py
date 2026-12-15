@@ -1264,14 +1264,13 @@ def test_the_new_texts_are_the_contracts_and_none_says_page_or_form(http):
     who = whoami(http, token)
     texts = {"note": who["new_account_note"], "how": who["setup"]["how"],
              "link": schema["$defs"]["WhoamiLinks"]["properties"]["hi_there"]["description"],
-             "sentence": tool["description"].split(" It carries units:")[0].rsplit(". ", 1)[-1],  # units.md
              "field": schema["properties"]["new_account_note"]["description"],
              "setup field": schema["properties"]["setup"]["description"],
              "missing": schema["$defs"]["Setup"]["properties"]["missing"]["description"],
              "how field": schema["$defs"]["Setup"]["properties"]["how"]["description"],
              "targets": schema["properties"]["targets"]["description"],
              "section": section, "setting up": setting_up}
-    assert texts == {"note": NOTE, "how": HOW, "link": LINK_DESCRIPTION, "sentence": SENTENCE,
+    assert texts == {"note": NOTE, "how": HOW, "link": LINK_DESCRIPTION,
                      "field": FIELD_DESCRIPTION, "setup field": SETUP_FIELD, "missing": MISSING_FIELD,
                      "how field": HOW_FIELD, "targets": TARGETS_FIELD, "section": SECTION, "setting up": SETTING_UP}
     for where, text in texts.items():
@@ -1282,7 +1281,10 @@ def test_the_new_texts_are_the_contracts_and_none_says_page_or_form(http):
         else:  # what the model reads, and the two it may say on as written: the note and how
             surfaces = (tr.CLAUDE, tr.MESSAGE) if where in ("note", "how") else (tr.CLAUDE,)
             assert [f for surface in surfaces for f in tr.check(text, surface)] == [], where
-    assert tool["description"].split(" It carries units:")[0].endswith(f" {NOTE_SENTENCE} {SENTENCE}")  # units
+    # The directory policy: the two sentences left the description; each note says on its own what to do.
+    assert NOTE_SENTENCE not in tool["description"] and SENTENCE not in tool["description"]
+    assert "Offer once to set Spotter up together, as setup.how says." in texts["note"]
+    assert "Ask for the first step in missing, one question at a time" in texts["how"]
     assert doc.index("## What \"today\" means") < doc.index("## A new person") < doc.index("## Setting up") \
         < doc.index("## What Claude may do")
     assert re.search(r"\n\n## Setting up\n\n", doc) and "\n\n## What Claude may do" in doc
@@ -1310,7 +1312,9 @@ def test_the_new_names_are_in_whoami_alone_in_the_published_list(http):
     for tool in tools:
         text = json.dumps(tool)
         assert ("hi_there" in text and "new_account_note" in text) is (tool["name"] == "whoami"), tool["name"]
-        assert ("setup.missing" in text and '"Setup"' in text) is (tool["name"] == "whoami"), tool["name"]
+        # 2026-12-15: whoami's description no longer names setup.missing (the directory policy, 2F); the note does.
+        assert "setup.missing" not in text, tool["name"]
+        assert ('"Setup"' in text) is (tool["name"] == "whoami"), tool["name"]
 
 
 # ---------------------------------------------------------------- the eval cases

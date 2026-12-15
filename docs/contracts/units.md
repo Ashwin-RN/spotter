@@ -369,3 +369,7 @@ Decision 10 stays unbuilt for one test, by the owner's pick of 2026-11-25: wheth
 
 - On a lb account a gap from 0.0227 kg to under 0.05 kg reads "on the line", where the lb figures can differ by 0.1 lb.
 - The `vs_plan` field's own words already say kg: "On the line when the gap rounds to 0 at the unit's step: under 0.05 for kg or cm".
+
+## Note, 2026-12-15: the directory policy
+
+Lines 27 and 127. The sentence " If it carries setup, walk setup.missing as setup.how says." left `whoami`'s description for the Claude directory policy (2F), on the owner's word. The description now ends with the units sentence. The setup note itself still carries the instruction: `setup.how` says to ask for the first step in missing, one question at a time. The core eval run on this branch checks it.

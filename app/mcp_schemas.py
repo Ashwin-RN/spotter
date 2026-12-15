@@ -743,7 +743,7 @@ class GoalNumbers(BaseModel):
 
 class Targets(BaseModel):
     calorie_target_kcal: int | None = Field(description="Daily calorie target, or null when not set.")
-    # macros-and-asking.md P3. Short words: get_data's entry is held to 7,500 characters (data-on-request.md).
+    # macros-and-asking.md P3. Short words: get_data's entry is held to 7,550 characters (data-on-request.md).
     protein_target_g: int | None = Field(default=None, description="Protein goal, grams a day, or null.")
     carbs_target_g: int | None = Field(default=None, description="Carbs goal, grams a day, or null.")
     fat_target_g: int | None = Field(default=None, description="Fat goal, grams a day, or null.")

@@ -553,3 +553,5 @@ Gates G2 to G5 are not built. They are held by the function rework, the work tha
 - `what_is_logged` is called first: the instructions and its description say to call it before `get_data`.
 - `spotter://exercises` is still registered.
 - There is no `app/mcp_inputs.py` and no `docs/adding-a-feature.md`.
+
+2026-12-15: `get_data`'s bar is 7,550 (data-on-request.md, the dated note at its end); the 7,500 planned above is the bar as it stood before.

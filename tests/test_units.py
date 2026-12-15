@@ -723,7 +723,7 @@ def test_of_the_published_list_exactly_the_thirteen_differ_and_the_instructions_
     assert len(mcp_server.INSTRUCTIONS) == 4084
     who = next(t for t in tools if t["name"] == "whoami")
     assert who["description"].endswith(
-        " If it carries setup, walk setup.missing as setup.how says. It carries units: send each number in the field "
+        " It carries units: send each number in the field "
         "of the unit the person said, and say weights and distances as Spotter's summaries give them.")
     for name in THIRTEEN - {"whoami", "update_settings", "get_goals", "get_progress", "get_log", "delete_entry",
                             "get_routines"}:

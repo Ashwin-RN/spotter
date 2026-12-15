@@ -729,7 +729,10 @@ def test_save_program_is_published_in_the_contract_s_words_after_save_routine(ht
     assert names.index("save_program") == names.index("save_routine") + 1
     entry = tools["save_program"]
     assert (entry["title"], entry["description"]) == ("Save a program", SAVE_DESCRIPTION)
-    assert entry["annotations"] == tools["save_routine"]["annotations"]
+    untitled = [{k: v for k, v in t["annotations"].items() if k != "title"} for t in (entry, tools["save_routine"])]
+    assert untitled[0] == untitled[1]
+    assert (entry["annotations"]["title"], tools["save_routine"]["annotations"]["title"]) == ("Save a program",
+                                                                                           "Save a routine")
     assert mcp_server.NEEDS["save_program"] == "log" and "save_program" in common.WRITE_FUNCTIONS
     schema = entry["inputSchema"]
     assert list(schema["properties"]) == ["name", "blocks", "start_on", "key"] and schema["required"] == ["name",
