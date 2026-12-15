@@ -68,6 +68,9 @@ and Settings.
                                    account (contract owner-pages.md), the owner's alone as above
     /owner/feedback                the notes and the calls around each, and a delete for good after a confirm step
                                    (POST to /owner/feedback/delete), the owner's alone as above
+    /robots.txt, /sitemap.xml      for crawlers: every page above but the public ones closed, and the public ones
+                                   listed, from the site address, never the request's host (listing_routes, added
+                                   by main.create_app, not by routes())
 
 A suspended account (owner-accounts.md, decisions 15 to 17) can still sign in, and every row of PAGES and every
 placeholder answers it with the one suspended page (403), whose handler is never run, but Export (/settings/export)
@@ -140,6 +143,7 @@ from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache, partial
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote as url_quote, urlencode, urlsplit, urlunsplit
+from xml.sax.saxutils import escape as xml_escape
 from zoneinfo import ZoneInfo
 
 import anyio
@@ -5208,3 +5212,64 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
 async def root_favicon(request: Request) -> FileResponse:
     """/favicon.ico: the bytes of /static/favicon.ico, with its content type, as StaticFiles sends them."""
     return FileResponse(HERE / "static" / "favicon.ico")
+
+
+# ---------------------------------------------------------------- the listing: robots.txt and sitemap.xml
+
+# The pages anyone may read with no sign-in, in the sitemap's order. Every crawler may read them, search and AI bots
+# alike (the owner's pick, 2026-12-15).
+PUBLIC_PAGES = ("/", "/hi", "/privacy", "/health-data", "/terms")
+# The sign-in steps: no page worth listing, and /sign-in/go writes the sign-in state into the session.
+SIGN_IN_PATHS = ("/sign-in", "/sign-in/go", "/auth/callback", "/consent", "/sign-out")
+SITEMAP_NAMESPACE = "http://www.sitemaps.org/schemas/sitemap/0.9"
+
+
+def first_part(path: str) -> str:
+    """"/day/{date}/food" gives "/day": what a robots.txt line closes, everything under it included."""
+    return "/" + path.lstrip("/").split("/", 1)[0]
+
+
+def closed_paths() -> tuple[str, ...]:
+    """What robots.txt disallows, in this order: MCP_PATHS, the sign-in steps, then the first part of every row of
+    PAGES, OWNER_PAGES, CARD_ADDRESSES and PLACEHOLDERS, each once. Read off those lists, so a new signed-in page is
+    closed with no edit here."""
+    paths = (*MCP_PATHS, *SIGN_IN_PATHS, *(path for path, _, _ in PAGES), *(path for path, _, _ in OWNER_PAGES),
+             *(path for path, _ in CARD_ADDRESSES), *PLACEHOLDERS.values())
+    return tuple(dict.fromkeys(first_part(path) for path in paths))
+
+
+def robots_text(origin: str | None) -> str:
+    """robots.txt: one group for every crawler, closing closed_paths(), and the sitemap's address from the site
+    address. With no site address there is no sitemap, so no Sitemap line."""
+    lines = ["User-agent: *", *(f"Disallow: {path}" for path in closed_paths())]
+    if origin is not None:
+        lines += ["", f"Sitemap: {origin}/sitemap.xml"]
+    return "\n".join(lines) + "\n"
+
+
+def sitemap_text(origin: str) -> str:
+    """sitemap.xml: a sitemaps.org urlset of PUBLIC_PAGES, each as the site address and its path. No lastmod."""
+    rows = "".join(f"  <url><loc>{xml_escape(origin + path)}</loc></url>\n" for path in PUBLIC_PAGES)
+    return f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="{SITEMAP_NAMESPACE}">\n{rows}</urlset>\n'
+
+
+def listing_routes(settings: Settings) -> list[Route]:
+    """/robots.txt always, and /sitemap.xml when there is a site address (without one, the fallback's 404). Both are
+    built once from settings.site_origin, never from the request's host. The page header, no session, no database,
+    no page limit, in every arm of main.create_app. Not in routes(): its rows are pinned (test_hi_there.py)."""
+    origin = settings.site_origin
+    header = [Middleware(SecurityHeaders, headers=headers_for(settings))]
+    robots = robots_text(origin)
+
+    async def robots_page(request: Request) -> Response:
+        return Response(robots, media_type="text/plain")
+
+    built = [Route("/robots.txt", robots_page, methods=["GET"], middleware=header)]
+    if origin is not None:
+        sitemap = sitemap_text(origin)
+
+        async def sitemap_page(request: Request) -> Response:
+            return Response(sitemap, media_type="application/xml")
+
+        built.append(Route("/sitemap.xml", sitemap_page, methods=["GET"], middleware=header))
+    return built

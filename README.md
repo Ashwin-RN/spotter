@@ -22,7 +22,7 @@ Live: https://spottermcp.com
 2. **Sign in through the assistant.** There is no key to paste: the assistant opens Spotter's sign-in page, and you sign in with Google. Your account is made the first time you sign in on Spotter's own page and agree to the Terms. Your time zone is saved when you first open a Spotter page, or your assistant sets it.
 3. **Paste the starter prompt** below into a new chat.
 
-Sign-in is open only to invited Google accounts for now.
+New accounts are capped each day. The home page, https://spottermcp.com, says whether Spotter is taking new accounts.
 
 You can also sign in on the web at https://spottermcp.com, with the same Google account, to see your pages.
 
