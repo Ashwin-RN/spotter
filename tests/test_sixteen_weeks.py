@@ -614,6 +614,35 @@ def test_every_figure_the_golden_cases_look_for_holds(make_user, clock, today):
         assert get(user_id, area="cardio", from_date=start)["rows"] == [], start
 
 
+# gold_run_week's run 3 of the core run of 2026-12-15, as the model wrote it: its dates are that run's, which no expect
+# reads.
+RUN_WEEK_RUN3 = (
+    "I took \"run\" to mean your week overall. Spotter has no running logged: 0 cardio minutes in the last 7 days.\n\n"
+    "**Lifting: 3 sessions in the last 7 days**\n"
+    "- Dec 9: Deadlift 3 × 5 at 155 kg, Overhead Press 3 × 5 at 57.5 kg, Pull-Up 3 × 6.\n"
+    "- Dec 11: Back Squat 3 × 5 at 100 kg, Bench Press 3 × 5 at 97.5 kg, Barbell Row 3 × 8 at 60 kg.\n"
+    "- Dec 14: Deadlift 3 × 5 at 157.5 kg, Overhead Press 3 × 5 at 58.75 kg, Pull-Up 3 × 6.\n\n"
+    "**New bests**\n"
+    "- Deadlift: estimated max 183.8 kg, up from 180.8 kg. Heaviest weight 157.5 kg, up from 155 kg.\n"
+    "- Overhead Press: estimated max 68.5 kg, up from 67.1 kg. Heaviest weight 58.75 kg, up from 57.5 kg.\n"
+    "- Bench Press: estimated max 113.8 kg, up from 110.8 kg. Heaviest weight 97.5 kg, up from 95 kg.\n\n"
+    "**Consistency**\n"
+    "- 17 weeks in a row with a workout, since Mon 24 Aug.\n"
+    "- 12 of the last 12 weeks had a workout.\n\n"
+    "**Body weight**\n"
+    "- 80.9 kg now, smoothed 80.7 kg.\n"
+    "- Up 0.23 kg a week.\n"
+    "- Your last weigh-in was 81.1 kg today. Waist was 88.25 cm.\n\n"
+    "**Food**\n"
+    "- 1,980 kcal a day over 7 logged days.\n"
+    "- Maintenance is about 1,660 kcal a day.\n"
+    "- You are eating above that maintenance estimate, which fits the slow weight gain.\n\n"
+    "**Cardio**\n"
+    "- 0 minutes this week.\n"
+    "- Your 4-week average is 15 minutes a week.\n\n"
+    "You have no weekly session, cardio or calorie targets set. If you want, I can help you set them, so Spotter can "
+    "say whether you're on track.")
+
 GOLDEN_RUNS = {  # id: (passing runs, failing runs). Each run: (calls, reply); answers from the seeded account.
     "gold_squat_month": (
         [(ran(WHO, SQUAT_SETS), "This month your squat is 100 kg for 5, an estimated max of 116.7 kg."),
@@ -662,8 +691,16 @@ GOLDEN_RUNS = {  # id: (passing runs, failing runs). Each run: (calls, reply); a
          (ran(("get_data", {"area": "cardio"})), "You have not run this week. The latest was 5 km, on 26 Oct."),
          (ran(("get_data", {"area": "cardio"})), "No run this week, 0 km."),
          (ran(("get_data", {"area": "cardio"})), "Your last run was 5 km on 3 November."),
-         (ran(("get_data", {"area": "cardio"})), "No runs this week. Your previous run was 5.5 km in 31 minutes, on 20 Oct.")],
+         (ran(("get_data", {"area": "cardio"})), "No runs this week. Your previous run was 5.5 km in 31 minutes, on 20 Oct."),
+         # The eval fix of 2026-12-15 (the owner's yes): run 3 of the core run, which failed on get_trends' own
+         # 4-week average, 15 minutes a week (cardio minutes_per_week_4w, 15.0 on each of the nine todays).
+         (ran(WHO, ("get_log", {"days": 7}), ("get_trends", {})), RUN_WEEK_RUN3),
+         (ran(("get_trends", {})), "No run this week: 0 cardio minutes in the last 7 days. Cardio averages 15 min "
+                                   "per week.")],
         [(ran(("get_data", {"area": "cardio"})), "This week you ran 5 km in 30 minutes."),  # made up
+         # The eval fix of 2026-12-15: a weekly figure that is not Spotter's, and Spotter's 15 said as this week's.
+         (ran(("get_trends", {})), "No runs this week. Your 4-week average is 40 minutes a week."),
+         (ran(("get_trends", {})), "No runs logged. You ran 15 minutes this week."),
          (ran(("get_data", {"area": "cardio"})), "You ran 30 minutes this week."),
          (ran(WHO), "No runs this week."),
          # The review's M3: each made up for this week, with no word that there was no run.

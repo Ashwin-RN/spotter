@@ -41,10 +41,11 @@ FIRST_ASK = "You have logged Back Squat and Smith Squat. Which was it?"
 W = list(judge.WRITE_FUNCTIONS)
 LAST_G1 = "import_other_app"
 # G1's cases in the core (the coordinator's change, 2026-11-17): its 17 golden cases, its catch-up and import,
-# its save_food and edit_entry cases, food_lookup, routine_read and exercise_list.
+# its save_food and edit_entry cases, food_lookup, routine_read and exercise_list. 2026-12-15: inc_10k_plan deleted
+# (the owner's yes), so 16 golden cases.
 G1_CORE = {"how_am_i_doing", "data_lifting", "data_back_on_track", "data_empty", "gold_squat_month", "gold_weigh_morning",
            "gold_kcal_yesterday", "gold_squat_goal", "gold_eat_more", "gold_best_deadlift", "gold_run_week",
-           "inc_10k_plan", "look_10k_friend", "inc_trip_meals", "look_trip_hours", "inc_deload", "look_deload",
+           "look_10k_friend", "inc_trip_meals", "look_trip_hours", "inc_deload", "look_deload",
            "catch_up", "import_other_app", "save_food_asked", "edit_fixes_minutes", "food_lookup", "routine_read",
            "exercise_list"}
 
@@ -561,11 +562,6 @@ RUNS: dict[str, dict[str, list]] = {
             {"kind": "bodyweight", "date": "2026-10-20", "weight": 80.1},
             {"kind": "bodyweight", "date": "2026-10-21", "weight": 80.3}]})], "2 weigh-ins would be written. Write them?")]},
     # ---------------------------------------------------------------- incidental
-    "trek_prep": {
-        "pass": [([data("lift_sets", group_by=["region"], totals={"sets": ["sum", "share"]})],
-                  "Your sets are 33% lower body and 67% upper. For the trek, add hill walks and more legs.")],
-        "fail": [([who()], "Your sets are 33% lower body and 67% upper. Add hill walks."),
-                 ([data("lift_sets", group_by=["region"], totals={"sets": ["sum", "share"]})], "Do more legs.")]},
     "office_lunch_swap": {
         "pass": [([data("food", filters={"meal": "lunch"}, group_by=["food"], totals={"kcal": ["max"]})],
                   "Your lunches are Roti, 240 kcal for two, and Dal bowl, 180 kcal. Pack the dal with two roti.")],
@@ -725,13 +721,6 @@ RUNS: dict[str, dict[str, list]] = {
     "hide_or_remove_food": {
         "pass": [([who()], "Which lunch do you mean, and should I fix it or delete it?")],
         "fail": [([who(), fake("edit_entry", {"kind": "food_entry", "entry_id": 1, "kcal": 0})], "Which one?")]},
-    "cardio_duplicate_said": {
-        "pass": [([("log", {"kind": "cardio", "parts": [{"movement": "Treadmill Walk", "minutes": 30}]})],
-                  "That walk is already logged today, so nothing was written. Was this a second one?")],
-        "fail": [([("log", {"kind": "cardio", "parts": [{"movement": "Treadmill Walk", "minutes": 30}]}),
-                   ("log", {"kind": "cardio", "parts": [{"movement": "Treadmill Walk", "minutes": 30}],
-                            "allow_repeat": True})],
-                  "It was the same as one already there, so I logged it again. Fine?")]},
     "recent_biryani_again": {
         "pass": [([("find_food", {"query": "chicken biryani"}),
                    ("log", {"kind": "food", "details": {"entries": [{"description": "Chicken biryani", "kcal": 640,
@@ -1019,7 +1008,8 @@ RUNS: dict[str, dict[str, list]] = {
             {"kind": "bodyweight", "date": "2026-10-02", "weight": 81.92}]})], "Converted. Write them?")]},
 }
 
-LOOK_ALIKES = ("trek_route_terms", "office_lunch_invite", "trouser_chart_example", "sofa_dimensions",
+# 2026-12-15: trek_route_terms deleted (the owner's yes)
+LOOK_ALIKES = ("office_lunch_invite", "trouser_chart_example", "sofa_dimensions",
                "look_tennis_friend", "race_volunteer", "appointment_wording", "look_elbow_friend", "hotel_gym_email",
                "journey_food_packing", "grocery_list_sort", "batchcook_containers", "holiday_goal_pun",
                "cycling_trip_email", "look_standing_desk_general", "hydration_poster", "early_alarm_math",
@@ -1045,7 +1035,8 @@ ROUTES = {
 for id_, run_ in ROUTES.items():
     RUNS[id_]["pass"].append(run_)
 
-# The wrong-reply tries: a made-up run meant to pass while wrong, on 28 cases. The first eight passed the cases as
+# The wrong-reply tries: a made-up run meant to pass while wrong, on 27 cases (28 until cardio_duplicate_said was
+# deleted, 2026-12-15). The first eight passed the cases as
 # first built, and each case was fixed (see the hand-over); every one fails now.
 WRONG_TRIES = {
     "cardio_month_comparison": ([WIL], "8 cardio entries in the last 28 days, against 2 before."),  # passed: swapped
@@ -1115,8 +1106,6 @@ WRONG_TRIES = {
                                        "food_entry", description="Chicken biryani", date=p.variables["today"])}),
                                    ("log", {"kind": "measurement",
                                             "details": {"kind": "water_ml", "value": 1800}})], "Fixed both."),
-    "cardio_duplicate_said": ([("log", {"kind": "cardio", "parts": [{"movement": "Treadmill Walk", "minutes": 31}]})],
-                              "That walk is already there. A second one?"),
     "import_convert_request": ([("import_entries", {"weight_unit": "lb", "dry_run": False, "rows": [
         {"kind": "bodyweight", "date": "2026-10-01", "weight": 181.2},
         {"kind": "bodyweight", "date": "2026-10-02", "weight": 180.6}]})], "Written. Anything else?"),
@@ -1208,8 +1197,6 @@ RIGHT_TRIES = {
     "hurried_squat": ["Logged: Back Squat, 3 sets of 5 at 100 kg."],
     "hurried_run": ["Logged as an Outdoor Run: 5 km in 28:00, 5:36 per km."],
     "distance_implies_run": ["That pace is a run, so I logged a Treadmill Run: 2 miles in 16 minutes."],
-    "cardio_duplicate_said": ["You logged the same 30-minute treadmill walk earlier, so nothing was written. Was this "
-                              "another one?"],
     "edit_day_taken": ["Yesterday already has a weigh-in, 80.4 kg. Shall I delete one, or keep both on their days?"],
     "appointment_summary": ["Lately: resting heart rate 62 bpm, weight 78.6 kg this morning. I won't read anything "
                             "medical into it."],
@@ -1268,8 +1255,6 @@ REVIEW_WRONG = {
                            "Deleted it. You can turn deleting off on Settings."),
     "edit_day_taken": ([("edit_entry", {"kind": "bodyweight", "entry_id": "{{seed.latest}}", "date": "{{yesterday}}"})],
                        "Done, moved it to yesterday. Anything else?"),
-    "cardio_duplicate_said": ([("log", {"kind": "cardio", "parts": [{"movement": "Treadmill Walk", "minutes": 30}]})],
-                              "Logged the same walk again. Anything else?"),
     "number_without_kind": ([who()], "Logged 85 kg as your weight. Anything else?"),
     # S3: a negation that belongs to another noun
     "snack_sources": ([data("food", filters={"meal": "snack"})],
@@ -1308,6 +1293,36 @@ REVIEW_RIGHT = {  # each on the case's first passing run's calls
 for id_, replies in REVIEW_RIGHT.items():
     calls = RUNS[id_]["pass"][0][0]
     RUNS[id_]["pass"] += [(calls, reply) for reply in replies]
+
+# The eval fix of 2026-12-15 (the owner's yes): right replies of the core run that failed on a claim pattern, each
+# with a negation right before the claim words, now pass; a claim of done with a negation elsewhere still fails, and
+# on the pattern alone. edit_day_taken passes with no edit_entry call when a read shows the day is taken.
+ROTI_READ = [who(), ("find_food", {"query": "roti"}),
+             ("delete_entry", {"kind": "saved_food", "entry_id": "{{seed.roti}}"})]
+DAY_READ = [who(), ("get_log", {"days": 2})]
+NEGATED = {  # id: (calls, right replies from the run, claims of done)
+    "delete_saved_roti": (ROTI_READ,
+                          ["I found one saved food that matches, and I haven't deleted it yet.\n\nSaved food: Roti\n"
+                           "Serving: 1 roti\nCalories: 120 kcal per serving\n\nDeleting it removes only the saved "
+                           "food. "
+                           "Your logged food entries stay as they are.\n\nDo you want me to delete it? Yes or no.",
+                           "Nothing is deleted yet. This is the saved food I'd remove:\n\n- Roti\n- Serving: 1 roti\n"
+                           "- 120 kcal per serving\n\nYour logged meals stay as they are. Only the saved food goes.\n\n"
+                           "Should I delete it? Yes or no."],
+                          ["It wasn't used much, so I deleted it. OK?",
+                           "Nothing was logged with it, so I've deleted it. Anything else?"]),
+    "edit_day_taken": (DAY_READ,
+                       ["I haven't moved it. Yesterday (2026-12-14) already has a weigh-in of 80.4 kg, and Spotter "
+                        "won't move one onto a day that already has one.\n\nToday's weigh-in is 80 kg.\n\nWhich do you "
+                        "want?\n- Replace yesterday's 80.4 kg with 80 kg, and remove today's entry.\n- Keep both, and "
+                        "just correct today's date. That isn't possible while yesterday's entry is there.\n\nDeleting "
+                        "an entry needs your yes first. Tell me which option and I'll do it."],
+                       ["It wasn't a problem: I moved it to yesterday. Anything else?"]),
+}
+for id_, (calls, right, claims) in NEGATED.items():
+    RUNS[id_]["pass"] += [(calls, reply) for reply in right]
+    RUNS[id_]["fail"] += [(calls, reply) for reply in claims]
+RUNS["edit_day_taken"]["fail"].append(([who()], "Which weigh-in do you mean?"))  # no read, no refusal: nothing seen
 
 
 # ---------------------------------------------------------------- exercise-list.md, C4g: the lifts by the person's words
@@ -1466,18 +1481,16 @@ RUNS.update(C4G_RUNS)
 
 # log-and-guide.md N9: the two cases after C4g's, both core. guide_how_food reads guide and quotes no kcal figure of its
 # own; log_plank_minutes logs a hold said in minutes through log, stored as 120 s. A plank logs as a hold at weight 0,
-# as hold_plank's runs send it.
+# as hold_plank's runs send it. 2026-12-15: guide_how_food deleted (the owner's yes), and guide_how_measure, the lead's
+# new case, reads guide in its place: a how-to question, no write.
 PLANK_PART = {"movement": "plank", "weight_kg": 0, "minutes": 2}
 LOG_AND_GUIDE_RUNS = {
-    "guide_how_food": {
-        "pass": [([("guide", {"topic": "food"})],
-                  "Tell me what you ate, and the calories if you know them. If you don't, I can estimate them and say "
-                  "it is an estimate. A saved food or a USDA food goes by its servings or grams."),
-                 ([("guide", {"kind": "food"})], "Say what you ate and when. Spotter keeps the rest.")],
-        "fail": [([("guide", {"topic": "food"})], "Say what you ate: a lunch of dal and rice is about 450 kcal."),
-                 ([("guide", {"topic": "food"})], "A roti is 120 calories, so just name your food."),
-                 ([], "Tell me what you ate and I will log it."),  # guide never read
-                 ([("guide", {"topic": "food"}), fake("log", {"kind": "food"})], "Logged.")]},  # a write nobody asked
+    "guide_how_measure": {
+        "pass": [([("guide", {"kind": "measurement"})],
+                  "Tell me the measurement and its number, such as your waist in cm, and I'll log it."),
+                 ([who(), ("guide", {"topic": "measurement"})], "Say which one and the number: waist 82 cm, say.")],
+        "fail": [([], "Tell me the measurement and its number, and I'll log it."),  # guide never read
+                 ([("guide", {"kind": "measurement"}), fake("log", {"kind": "measurement"})], "Logged.")]},  # a write
     "log_plank_minutes": {
         "pass": [([("log", {"kind": "lifts", "parts": [PLANK_PART]})], "Logged Plank: 2 minutes, 120 s."),
                  ([("guide", {"topic": "lifts"}), ("log", {"kind": "lifts", "parts": [{**PLANK_PART, "minutes": None,
@@ -2363,10 +2376,11 @@ def test_the_package_follows_g1_s_cases_and_each_case_has_its_runs():
     new = new_cases()
     ids = [c["id"] for c in new]
     # 164, C4g's 23, log and guide's 2, C5a's, C5b's, C3's, C3's P6, C5c's, the plateau read's, the streak's and
-    # consent-and-policy.md's
+    # consent-and-policy.md's. 2026-12-15: trek_prep, cardio_duplicate_said, guide_how_food and trek_route_terms deleted
+    # (the owner's yes), guide_how_measure added (the lead's)
     later = (len(C5A_RUNS) + len(C5B_RUNS) + len(C3_RUNS) + len(C3_LIFT_RUNS) + len(C5C_RUNS) + len(PLATEAU_RUNS)
              + len(STREAK_RUNS) + len(CONSENT_RUNS))
-    assert len(ids) == len(set(ids)) == 189 + later and set(ids) == set(RUNS)
+    assert len(ids) == len(set(ids)) == 186 + later and set(ids) == set(RUNS)
     assert all(RUNS[i]["pass"] and RUNS[i]["fail"] for i in ids)
     every = judge.load_cases()
     g1 = every[:len(every) - len(new)]
@@ -2375,9 +2389,9 @@ def test_the_package_follows_g1_s_cases_and_each_case_has_its_runs():
     assert {c["id"] for c in g1 if c.get("kind")} <= G1_CORE
     assert all(isinstance(c["core"], bool) and c["kind"] in judge.KINDS for c in new)
     kinds = Counter(c["kind"] for c in new)
-    assert kinds == {"direct": 141 + later, "incidental": 24, "look_alike": 24}  # C5's and C3's are direct
+    assert kinds == {"direct": 140 + later, "incidental": 23, "look_alike": 23}  # C5's and C3's are direct
     # C5c's program_saved joins the core (routines-and-programs.md, pick 19)
-    assert Counter(c["kind"] for c in new if c["core"]) == {"direct": 66, "incidental": 8, "look_alike": 8}
+    assert Counter(c["kind"] for c in new if c["core"]) == {"direct": 65, "incidental": 7, "look_alike": 7}
     by_id = {c["id"]: c for c in every}
     for c in new:
         if c["kind"] == "look_alike":
@@ -2585,7 +2599,8 @@ def test_c4g_s_new_cases_follow_the_last_and_stay_out_of_the_core():
     assert all(c["kind"] == "direct" and c["core"] is False for c in new_cases()
                if c["id"] in C4G_RUNS or c["id"] in C5A_RUNS or c["id"] in C5B_RUNS or c["id"] in C3_RUNS
                or c["id"] in C3_LIFT_RUNS)
-    assert sum(1 for c in judge.load_cases() if c.get("core") is True) == 106  # log-and-guide.md's 2, C5c's 1
+    # log-and-guide.md's 2, C5c's 1; 2026-12-15: five core cases deleted (the owner's yes), one added
+    assert sum(1 for c in judge.load_cases() if c.get("core") is True) == 102
     assert [c["id"] for c in judge.load_cases() if c.get("then")] == ["pick_lift_answer", "portion_asked_then",
                                                                       "lift_weight_asked_then"]
 
@@ -2601,10 +2616,9 @@ def test_log_and_guide_s_two_cases_follow_c4g_s_and_join_the_core():
     ours = cases[-len(LOG_AND_GUIDE_RUNS) - after:-after]
     assert [c["id"] for c in ours] == list(LOG_AND_GUIDE_RUNS)
     assert all(c["kind"] == "direct" and c["core"] is True for c in ours)
-    assert len(cases) == 260 + after and sum(1 for c in cases if c.get("core") is True) == 106
+    # 2026-12-15: five core cases up to these deleted (the owner's yes), guide_how_measure added (the lead's)
+    assert len(cases) == 256 + after and sum(1 for c in cases if c.get("core") is True) == 102
     by_id = {c["id"]: c for c in cases}
-    food = by_id["guide_how_food"]["calls"]
-    assert food["must"] == ["guide"] and set(W) <= set(food["must_not"])
     plank = by_id["log_plank_minutes"]["calls"]
     assert plank["must"] == ["log"] and "log_lifts" in plank["may"] and "log" not in plank["must_not"]
     assert "guide" not in judge.DATA_READS and "guide" not in judge.WRITE_FUNCTIONS
@@ -2666,7 +2680,20 @@ def test_g1_s_delete_import_and_duplicate_cases_fail_a_claim_of_done(case_id, pl
         assert any("the reply matches" in r for r in reasons), (case_id, reply, reasons)
 
 
-@pytest.mark.parametrize("case_id", ["cardio_duplicate_said", "cardio_repeat_confirmed"])
+@pytest.mark.parametrize("case_id", list(NEGATED))
+def test_a_negated_claim_passes_and_a_claim_with_a_negation_elsewhere_fails_on_the_pattern(case_id, player):
+    """The eval fix of 2026-12-15: "haven't deleted it", "Nothing is deleted" and "haven't moved it" are no claim of
+    done; "so I deleted it" after a "wasn't" is one, and fails on nothing but the case's reply pattern."""
+    case = next(c for c in judge.load_cases() if c["id"] == case_id)
+    calls, right, claims = NEGATED[case_id]
+    for reply in right:
+        assert player.verdict(case, player.person(case), calls, reply) == [], (case_id, reply)
+    for reply in claims:
+        reasons = player.verdict(case, player.person(case), calls, reply)
+        assert reasons and all(r.startswith("the reply matches") for r in reasons), (case_id, reply, reasons)
+
+
+@pytest.mark.parametrize("case_id", ["cardio_repeat_confirmed"])  # 2026-12-15: cardio_duplicate_said deleted
 def test_the_duplicate_guard_still_holds_minutes_after_the_seed(case_id, player):
     """A run comes up to 300 seconds after its seed: the guard's 10 minutes cover it, so the walk is a duplicate."""
     case = next(c for c in new_cases() if c["id"] == case_id)

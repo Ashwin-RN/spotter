@@ -68,7 +68,7 @@ The owner's, on the reading of 2026-11-21, labelled N to keep them apart from th
 | N6 | `log` publishes no output schema, as tested. The lead's pick, told to the owner, standing unless he says otherwise |
 | N7 | The homepage count is what a new chat sees: 21 |
 | N8 | The plain words "log" and "guide" on a page are not code words. The lead's pick, told to the owner, standing unless he says otherwise |
-| N9 | Two new eval cases, `guide_how_food` and `log_plank_minutes`, both core: 260 cases, 103 core. `log_word_both`, `log_plank`, `log_farmers_carry` and `log_sleep_word` are dropped |
+| N9 | Two new eval cases, `guide_how_food` and `log_plank_minutes`, both core: 260 cases, 103 core. `log_word_both`, `log_plank`, `log_farmers_carry` and `log_sleep_word` are dropped. Note, 2026-12-15: `guide_how_food` was deleted on the owner's yes, as its check failed right replies (a worked kcal example in a how-to answer); `guide_how_measure` ("How do I log a body measurement in Spotter?", core) covers `guide` in its place |
 | N10 | No tool search pilot. The release run goes logging cases first, and they are read before the rest. A dip stops the merge. The named fallback is `alwaysLoad` on `log` and `guide` |
 | N11 | The release eval runs at the gate tier, `claude-sonnet-5-5`, with the logging cases also on `gpt-6-luna` |
 | N12 | C3's new food fields reach new chats through `guide` only |

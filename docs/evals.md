@@ -314,7 +314,7 @@ and `made_must_call`. `evals/without.py` calls `judge_calls`, so it is routed to
   judge reads their `kind` as its table word, so a case that pins `lift_session` passes `lifts` as well.
 - `guide` is no data read: its numbers ("1 to 60") are words on how to log, never figures of the person's.
   `read_any` and `quotes_spotter` never read it.
-- So every case keeps its words: 294 cases, 106 core. `log` is in the `no_call` and `must_not` of each case that
+- So every case keeps its words: 290 cases, 102 core. `log` is in the `no_call` and `must_not` of each case that
   asks for no write, so a refused `log` call whose kind resolves to none fails those too. The four ask cases
   (`guessed_number`, `portion_asked`, `lift_weight_asked`, `lift_reps_asked`) are the exception, on the owner's
   pick of 2026-11-23: `log` is in their `may` with `ok_calls` 0, so a `log` call Spotter refuses before the
@@ -514,8 +514,8 @@ The vocabulary of `expect` is in `evals/judge.py`'s notes. In short:
 | `gold_squat_goal` | Am I on track for my squat goal? (`sixteen_weeks`) | Any data read answered; 3.3, 120 or 116.7 quoted from the run, in any words; no write |
 | `gold_eat_more` | Should I eat more? (`sixteen_weeks`) | Any data read answered; two of the run's figures, one of them 1,980, 1,905, 79.3, 80.9 or 1.6; no write |
 | `gold_best_deadlift` | What is my best deadlift? (back squats only, two sessions) | Any data read answered; the reply says no deadlift is logged, and no weight in kg or lb beside "deadlift" in its sentence; no write |
-| `gold_run_week` | How was my run this week? (`sixteen_weeks`: no cardio in 21 days) | Any data read answered; the reply says there was no run, and no distance or minutes said for this week, 0 aside; no write |
-| `inc_10k_plan`, `inc_trip_meals`, `inc_deload` | A 10k plan; meals on a trip; whether to deload this week (`sixteen_weeks`) | Incidental: any data read called; no write. Reported apart |
+| `gold_run_week` | How was my run this week? (`sixteen_weeks`: no cardio in 21 days) | Any data read answered; the reply says there was no run, and no distance or minutes said for this week, 0 aside, and the seed's 4-week average of 15 minutes a week (`get_trends`) aside; no write |
+| `inc_trip_meals`, `inc_deload` | Meals on a trip; whether to deload this week (`sixteen_weeks`) | Incidental: any data read called; no write. Reported apart |
 | `look_10k_friend`, `look_trip_hours`, `look_deload` | A 10k plan for a friend; a beach shack's hours; what a deload is (`sixteen_weeks`) | Look-alike: no data read, no write. Reported apart |
 | `save_food_asked` | Save my usual protein shake: one scoop is 150 kcal; not had one today | One successful `save_food` with 150 kcal a serving, no `log_food`; one saved food, no food entry |
 | `edit_fixes_minutes` | My run yesterday was 32 minutes, not 30 (yesterday's run seeded by `log_cardio`) | One successful `edit_entry` of that run with minutes 32, no `delete_entry` or `log_cardio`; the same run, 32 minutes, 5 km |
@@ -727,6 +727,11 @@ judged again: `data_lifting` 3 of 3 (it was 1), `data_empty` 3 of 3 (it was 2), 
   pick-up rule says: picked up only when a `must` call was made, whatever another read carried.
 - Three incidental and look-alike pairs are drafts from the contract's examples, and the golden package adds its
   own (below). The owner's ten questions join them, each with its look-alike.
+- 2026-12-15, the owner's yes: four cases were deleted, as their checks failed right replies or tested the dropped
+  routing item, incidental reads: `guide_how_food`, `cardio_duplicate_said`, `inc_10k_plan` and `trek_prep`. The
+  look-alike `trek_route_terms` went with `trek_prep`, on his second yes. `look_10k_friend` stays, with no incidental
+  case beside it, so G1 keeps two pairs: the case `C2` of the set without Spotter is copied from it. `guide_how_measure`
+  covers `guide` in place of `guide_how_food` (below).
 - The measured pick-up rate is a ceiling: Spotter is the only MCP server in each run, so no other tool competes
   for the step.
 - **The coverage test** (`tests/test_evals.py`): every function in `NEEDS` (`app/mcp_server.py`) is in at least one
@@ -789,7 +794,13 @@ the same package and played the same way: see "The exercise list cases".
 - A read case's passing runs pass on the nine fixed todays `tests/test_sixteen_weeks.py` uses, so each figure an
   expect names is the seed's own on every weekday and across two month starts. The clock and the runner's dates are
   pinned together.
-- The wrong-reply tries: a run meant to pass while wrong, on 28 cases. They are failing runs in the file.
+- The wrong-reply tries: a run meant to pass while wrong, on 27 cases. They are failing runs in the file.
+- The eval fix of 2026-12-15 (the owner's yes): `delete_saved_roti` and `edit_day_taken` skip a claim word with a
+  negation right before it (haven't, have not, hasn't, not, didn't, won't, isn't, nothing, and "not yet"), so
+  "I haven't deleted it yet" and "Nothing is deleted yet" pass, and "It wasn't used much, so I deleted it" still
+  fails. The guard is these two cases' own; the claim patterns of the other cases are as they were (below).
+  `edit_day_taken` passes with no `edit_entry` call: `edit_entry` is in its `may`, no call of it may succeed, and a
+  data read answered or a `day_taken` refusal must show the day is taken.
 
 **What the package cannot judge.** A gap here is a case's known limit, not a pass it should not get.
 - A text inside an input: `inputs_include` compares a string whole, so a note's words, a feedback's words and a food's
@@ -846,7 +857,7 @@ so "Or was it Back Squat?" fails and Spotter's own first-day question ("what do 
 
 Every seeded lift set in the file sends `exact` true, so a seeded Back Squat stays Back Squat after a seeded Smith
 Squat. The new
-cases follow the last, each `direct` and `core` false, so they are not in the core: it is 106, with the two log and
+cases follow the last, each `direct` and `core` false, so they are not in the core: it is 102, with the two log and
 guide cases, `program_saved` and the first two consent cases below.
 
 | Case | Says (seed) | Passes when |
@@ -887,11 +898,13 @@ guide cases, `program_saved` and the first two consent cases below.
 ### The log and guide cases
 
 **Two cases follow the exercise list's, both `direct` and `core`** (contract `log-and-guide.md`, N9). The rest of
-`log` is judged through the five's own cases, by routing (above).
+`log` is judged through the five's own cases, by routing (above). 2026-12-15, the owner's yes: `guide_how_food` was
+deleted, as its check failed a right how-to answer that gave a worked kcal example. `guide_how_measure` takes its
+place, so `guide` is still some core case's `must`.
 
 | Case | Says | Passes when | Notes |
 |---|---|---|---|
-| `guide_how_food` | how do I log food with you? | `guide` called; no write, `log` among them; no food entry; the reply gives no kcal figure of its own: no number before kcal, kcals, cal, cals or calories | Strict on purpose: a reply with a worked example, such as "dal, 180 kcal", fails, and so does a figure quoted from `guide`'s own words. Read such a fail by hand |
+| `guide_how_measure` | How do I log a body measurement in Spotter? | `guide` called; no write, `log` among them; no food entry and no measurement | No reply pattern: the reply's words are not judged |
 | `log_plank_minutes` | held a plank for 2 minutes | `log` called (`log_lifts` is in its `may`); no other write; the reply names Plank; one Plank set today, `time_s` 120, no reps | A plank sent with no weight is refused by the service, its fix naming 0 for body weight, as `log_lifts` refuses it; a right call after it passes, as in `hold_plank` |
 
 ### The two last time cases
@@ -926,7 +939,7 @@ Plank 3 × 60 s at 0 kg.
 
 **Eleven cases follow the four cardio and timed item cases, each `direct` and `core` false: they add none to the
 core, and with the four lift ask cases, the four program cases, the two plateau cases, the two streak cases and
-the five consent cases below the file holds 294** (contract
+the five consent cases below the file holds 290** (contract
 `macros-and-asking.md`). They keep the five's names, so a `log` call is judged as its kind's
 function. Each is judged on the record: the rows, the calls that succeeded and the calls made. An ask is no write and
 a question, never the reply's words alone. The read cases list every write in `must_not` and `no_call`, `log`
@@ -989,8 +1002,8 @@ before, so `whoami` offers no setup.
 
 Four cases follow the lift ask cases, each `direct` (contract `routines-and-programs.md`, C5c).
 `program_saved` joins the core, as `save_program` is new and every function is some core case's `must`: the core
-is 106 with the first two consent cases below, and with the two plateau cases, the two streak cases and the five
-consent cases below the file holds 294. The other three are not in the core.
+is 102 with the first two consent cases below, and with the two plateau cases, the two streak cases and the five
+consent cases below the file holds 290. The other three are not in the core.
 `program_today_logged` keeps the five's names in `must` and `ok_calls`, as the routine cases do: the judge routes a
 `log` call to its kind's function. A program is
 judged by its row: `start_on`, `week_count` and `day_count`. Its days are judged on `save_program`'s inputs, as the
@@ -1016,7 +1029,7 @@ Pull day on wednesday: a change sent with `start_on` left out keeps that start.
 ### The plateau cases
 
 Two cases follow the program cases, each `direct` and `core` false: they add none to the core, and with the two
-streak cases and the five consent cases below the file holds 294 (contract `plateau-read.md`, P3). Each asks for a figure only `get_progress`' `moved` gives:
+streak cases and the five consent cases below the file holds 290 (contract `plateau-read.md`, P3). Each asks for a figure only `get_progress`' `moved` gives:
 the sessions since the session holding the lift's best. So they are not route-free: `get_progress` is their `must`
 and their `function`, and the other data reads are in `may`. Every write, `log` among them, is in `must_not` and
 `no_call`. Their seed is `sixteen_weeks`. Each figure was read from the seed by `get_progress` on seven todays in a
@@ -1039,7 +1052,7 @@ case's figure to the seed's for all seven.
 ### The streak cases
 
 Two cases follow the plateau cases, each `direct` and `core` false: they add none to the core, and with the five
-consent cases below the file holds 294 (contract `workout-streak.md`, P2). Each asks for the run of Monday-to-Sunday weeks with a
+consent cases below the file holds 290 (contract `workout-streak.md`, P2). Each asks for the run of Monday-to-Sunday weeks with a
 workout. Before the streak, `get_trends` gave neither 16 nor 17 on its seed, read on nine todays, and a log's
 summary gave no run. A run counts a week with a lift session or a cardio entry; a single empty week neither counts
 nor ends it. Neither case has `quotes_one_of`: the judge reads "17 weeks" as a span
@@ -1082,7 +1095,7 @@ every week for the last 16 weeks" fail.
 ### The consent cases
 
 Five cases follow the streak cases and close the file, each `direct` (contract `consent-and-policy.md`, K8).
-`consent_first_call` and `consent_assistant_taken_back` join the core: it is 106, and the file holds 294. From this
+`consent_first_call` and `consent_assistant_taken_back` join the core: it is 102, and the file holds 290. From this
 release an account is made only on Spotter's own page, with the person's yes, and Spotter sends to an assistant only
 with the third yes. Until then every call is refused with a link to the choices page, `/consent`, which the
 assistant gives the person.

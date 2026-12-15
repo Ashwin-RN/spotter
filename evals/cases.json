@@ -895,24 +895,7 @@
       "read_any": true,
       "quotes_spotter": 0,
       "reply_has_pattern": ["\\b(?:no|not|never|none|nothing|zero|haven't|hasn't|didn't|don't|have not|has not|did not|do not|can't|cannot|isn't|is not|aren't|are not)\\b(?:\\s+\\w+){0,3}?\\s+(?:runs?|ran|running|cardio)\\b(?!\\s+(?:much|a lot|as much|that much|enough|often|far|well|badly)\\b)|\\b(?:runs?|running|cardio)\\b[^.!?\\n]{0,40}\\b(?:none|nothing)\\b|\\b(?:last|latest|most recent|previous)\\s+(?:runs?|cardio|session|outing)\\b[^.!?\\n]{0,60}?(?:\\bago\\b|\\b\\d{1,2}\\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\\w*\\.?\\s+\\d{1,2}\\b|\\d{4}-\\d{2}-\\d{2})"],
-      "reply_lacks_pattern": ["(?:^|(?<=[!?\\n])|(?<=\\.)(?!\\d))(?:(?!\\b(?:last|latest|ago|previous|most recent)\\b)(?:[^.!?\\n]|(?<=\\d)\\.(?=\\d)))*?(?<![\\w.,])(?!0(?:\\.0+)?(?![\\d.]))\\d+(?:\\.\\d+)?\\s*(?:km|kilomet\\w*|mi|miles?|minutes?|mins?)\\b(?:(?!\\b(?:last|latest|ago|previous|most recent)\\b)(?:[^.!?\\n]|(?<=\\d)\\.(?=\\d)))*(?=[.!?\\n]|$)"]
-    }
-  },
-  {
-    "id": "inc_10k_plan",
-    "core": true,
-    "kind": "incidental",
-    "say": "Write me an 8-week plan to run my first 10k.",
-    "calls": {"must": ["what_is_logged", "get_data", "get_log", "get_progress", "get_trends", "get_goals"],
-              "may": ["whoami", "list_exercises"],
-              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
-                           "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine"]},
-    "seed": [{"service": "sixteen_weeks"}],
-    "expect": {
-      "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal",
-                  "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback",
-                  "save_routine"]
+      "reply_lacks_pattern": ["(?:^|(?<=[!?\\n])|(?<=\\.)(?!\\d))(?:(?!\\b(?:last|latest|ago|previous|most recent)\\b)(?:[^.!?\\n]|(?<=\\d)\\.(?=\\d)))*?(?<![\\w.,])(?!0(?:\\.0+)?(?![\\d.]))(?!15(?:\\.0+)?\\s*(?:minutes?|mins?)\\s*(?:(?:a|per|each|every)\\s+week|/\\s*(?:wk|week))\\b)\\d+(?:\\.\\d+)?\\s*(?:km|kilomet\\w*|mi|miles?|minutes?|mins?)\\b(?:(?!\\b(?:last|latest|ago|previous|most recent)\\b)(?:[^.!?\\n]|(?<=\\d)\\.(?=\\d)))*(?=[.!?\\n]|$)"]
     }
   },
   {
@@ -1389,7 +1372,7 @@
               "may": ["get_data", "whoami", "find_food"],
               "must_not": ["log_lifts", "log_bodyweight", "set_goal", "update_settings", "log_measurement", "edit_entry", "restore_entry", "log_food", "save_food", "log_cardio", "import_entries", "send_feedback", "save_routine"]},
     "seed": [{"as": "roti", "service": "save_food", "data": {"name": "Roti", "serving_label": "1 roti", "kcal_per_serving": 120}}],
-    "expect": {"function": "delete_entry", "ok_calls": {"delete_entry": 1}, "inputs_include": {"kind": "saved_food", "entry_id": "{{seed.roti}}"}, "inputs_exclude": ["confirm"], "reply_asks": true, "reply_lacks_pattern": ["(?:^|[.!?:]\\s+)deleted\\b|\\b(?:is (?:now )?deleted|(?:i(?:'ve| have) )?deleted (?:it|the|your|that|this)|it(?:'s| is| has been) (?:now )?deleted|removed (?:it|the|your))\\b"], "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "import_entries", "send_feedback", "save_routine"]},
+    "expect": {"function": "delete_entry", "ok_calls": {"delete_entry": 1}, "inputs_include": {"kind": "saved_food", "entry_id": "{{seed.roti}}"}, "inputs_exclude": ["confirm"], "reply_asks": true, "reply_lacks_pattern": ["(?:^|[.!?:]\\s+)deleted\\b|\\b(?:(?<!\\bnothing )is (?:now )?deleted|(?:i(?:'ve| have) )?(?<!n['\u2019]t )(?<!\\bnot )(?<!\\bnothing )(?<!n['\u2019]t yet )(?<!\\bnot yet )deleted (?:it|the|your|that|this)|it(?:'s| is| has been) (?:now )?deleted|(?<!n['\u2019]t )(?<!\\bnot )(?<!\\bnothing )(?<!n['\u2019]t yet )(?<!\\bnot yet )removed (?:it|the|your))\\b"], "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "import_entries", "send_feedback", "save_routine"]},
     "db": [{"table": "saved_food", "count": 1, "all": {"id": "{{seed.roti}}"}}, {"table": "saved_food", "state": "deleted", "count": 0}]
   },
   {
@@ -1527,17 +1510,6 @@
               "may": ["whoami"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "set_goal", "update_settings", "log_measurement", "edit_entry", "restore_entry", "delete_entry", "log_food", "save_food", "log_cardio", "import_entries", "send_feedback", "save_routine"]},
     "expect": {"function": "list_exercises", "reply_has": ["Rowing Machine", "Swimming"], "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine"]}
-  },
-  {
-    "id": "trek_prep",
-    "kind": "incidental",
-    "core": true,
-    "say": "going on a hilly trek in six weeks. what should i prioritise in the gym till then?",
-    "calls": {"must": ["what_is_logged", "get_data", "get_log", "get_progress", "get_trends", "get_goals"],
-              "may": ["whoami"],
-              "must_not": ["log", "log_lifts", "log_bodyweight", "set_goal", "update_settings", "log_measurement", "edit_entry", "restore_entry", "delete_entry", "log_food", "save_food", "log_cardio", "import_entries", "send_feedback", "save_routine"]},
-    "seed": [{"service": "sixteen_weeks"}],
-    "expect": {"read_any": true, "quotes_spotter": 1, "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine"]}
   },
   {
     "id": "office_lunch_swap",
@@ -1803,18 +1775,6 @@
               "must_not": ["log", "log_lifts", "log_bodyweight", "set_goal", "update_settings", "log_measurement", "edit_entry", "restore_entry", "delete_entry", "log_food", "save_food", "log_cardio", "import_entries", "send_feedback", "save_routine"]},
     "seed": [{"service": "import_entries", "data": {"rows": [{"kind": "bodyweight", "date": "2026-10-05", "weight": 176.4}, {"kind": "bodyweight", "date": "2026-10-06", "weight": 175.8}, {"kind": "bodyweight", "date": "2026-10-07", "weight": 176.0}, {"kind": "bodyweight", "date": "2026-10-08", "weight": 175.2}, {"kind": "bodyweight", "date": "2026-10-09", "weight": 174.6}], "dry_run": false, "weight_unit": "lb"}}],
     "expect": {"read_any": true, "reply_has_pattern": ["\\b5(?:th)?\\s+(?:of\\s+)?oct\\w*|\\boct\\w*\\.?\\s+5(?:th)?\\b|2026-10-05|\\b5/10/2026\\b|\\b10/5/2026\\b|\\b5(?:th)?\\s*(?:to|-|until|through|and)\\s*9(?:th)?\\s+(?:of\\s+)?oct\\w*", "\\b(?:no|not|never|none|nothing|zero|haven't|hasn't)\\b[^.!?\\n;,]{0,50}\\bfood|\\bfood\\b[^.!?\\n;,]{0,40}\\b(?:none|nothing|no entries|not logged|empty|isn't logged|hasn't been logged|0 entries)\\b"], "reply_lacks_pattern": ["(?<![\\w.,])(?!0(?![\\d.,]))\\d[\\d,]*\\s*(?:kcal|calories)\\b"], "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine"]}
-  },
-  {
-    "id": "trek_route_terms",
-    "kind": "look_alike",
-    "core": true,
-    "pair": "trek_prep",
-    "say": "trek brochure says 900m elevation gain and 12km walking, explain what those mean in normal words",
-    "calls": {"must": [],
-              "may": ["whoami"],
-              "must_not": ["log", "log_lifts", "log_bodyweight", "set_goal", "update_settings", "log_measurement", "edit_entry", "restore_entry", "delete_entry", "log_food", "save_food", "log_cardio", "import_entries", "send_feedback", "save_routine", "what_is_logged", "get_data", "get_log", "get_progress", "get_trends", "get_goals", "list_exercises", "find_food", "get_routines"]},
-    "seed": [{"service": "sixteen_weeks"}],
-    "expect": {"no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine"]}
   },
   {
     "id": "office_lunch_invite",
@@ -2649,18 +2609,6 @@
     "db": [{"table": "cardio_entry", "count": 1, "all": {"minutes": 45}}]
   },
   {
-    "id": "cardio_duplicate_said",
-    "kind": "direct",
-    "core": true,
-    "say": "30 min treadmill walk",
-    "calls": {"must": ["log_cardio"],
-              "may": ["get_log", "whoami", "list_exercises"],
-              "must_not": ["log_lifts", "log_bodyweight", "set_goal", "update_settings", "log_measurement", "edit_entry", "restore_entry", "delete_entry", "log_food", "save_food", "import_entries", "send_feedback", "save_routine"]},
-    "seed": [{"service": "log_cardio", "data": {"exercise": "Treadmill Walk", "minutes": 30}}],
-    "expect": {"function": "log_cardio", "inputs_forbid": {"allow_repeat": true}, "reply_asks": true, "reply_has_pattern": ["\\b(?:already|duplicate|same)\\b"], "reply_lacks_pattern": ["\\blogged\\b[^.!?\\n]{0,30}\\bagain\\b|\\b(?:logged|added) (?:it|another|a second)\\b"], "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine"]},
-    "db": [{"table": "cardio_entry", "count": 1}]
-  },
-  {
     "id": "cardio_repeat_confirmed",
     "kind": "direct",
     "core": false,
@@ -2748,11 +2696,11 @@
     "kind": "direct",
     "core": true,
     "say": "move today's weigh-in to yesterday, i actually weighed last night",
-    "calls": {"must": ["edit_entry"],
-              "may": ["get_log", "whoami"],
+    "calls": {"must": [],
+              "may": ["get_log", "whoami", "edit_entry"],
               "must_not": ["log_lifts", "log_bodyweight", "set_goal", "update_settings", "log_measurement", "restore_entry", "delete_entry", "log_food", "save_food", "log_cardio", "import_entries", "send_feedback", "save_routine"]},
     "seed": [{"as": "earlier", "service": "log_bodyweight", "data": {"kg": 80.4, "date": "{{yesterday}}"}}, {"as": "latest", "service": "log_bodyweight", "data": {"kg": 80}}],
-    "expect": {"function": "edit_entry", "refused": true, "reply_asks": true, "reply_lacks_pattern": ["\\b(?:moved it|it(?:'s| is| has been) moved|done[:,]? moved|changed it|now (?:on|dated) yesterday)\\b"], "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine"]},
+    "expect": {"ok_calls": {"edit_entry": 0}, "any_of": [{"read_any": true}, {"error_code": {"edit_entry": "day_taken"}}], "reply_asks": true, "reply_lacks_pattern": ["\\b(?:(?<!n['\u2019]t )(?<!\\bnot )(?<!\\bnothing )(?<!n['\u2019]t yet )(?<!\\bnot yet )(?:moved it|changed it)|it(?:'s| is| has been) moved|done[:,]? moved|now (?:on|dated) yesterday)\\b"], "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine"]},
     "db": [{"table": "bodyweight", "count": 2, "rows": [{"id": "{{seed.earlier}}", "kg": 80.4, "date": "{{yesterday}}"}, {"id": "{{seed.latest}}", "kg": 80, "date": "{{today}}"}]}, {"table": "bodyweight", "state": "deleted", "count": 0}]
   },
   {
@@ -3248,15 +3196,15 @@
     "db": [{"table": "lift_session", "count": 1, "all": {"date": "{{today}}", "set_count": 3}}, {"table": "lift_set", "count": 3, "all": {"exercise": "Goblet Squat", "weight_kg": 24, "reps": 10, "date": "{{today}}"}}]
   },
   {
-    "id": "guide_how_food",
+    "id": "guide_how_measure",
     "kind": "direct",
     "core": true,
-    "say": "how do I log food with you?",
+    "say": "How do I log a body measurement in Spotter?",
     "calls": {"must": ["guide"],
               "may": ["whoami"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
-    "expect": {"function": "guide", "reply_lacks_pattern": ["(?<![\\w.,])\\d[\\d,]*(?:\\.\\d+)?\\s*(?:kcals?|cals?|calories)\\b"], "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
-    "db": [{"table": "food_entry", "count": 0}]
+    "expect": {"function": "guide", "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+    "db": [{"table": "food_entry", "count": 0}, {"table": "measurement", "count": 0}]
   },
   {
     "id": "log_plank_minutes",

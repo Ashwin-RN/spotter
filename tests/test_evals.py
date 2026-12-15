@@ -40,15 +40,16 @@ CONTRACT_CASES = {"stated_number", "guessed_number", "saved_food", "meal_not_ask
                   "data_back_on_track", "data_lb", "data_empty", "data_year_more",  # decision 20
                   # function-list.md, G1: the golden set's new direct cases, three draft incidental and look-alike
                   # pairs, a case for each function no case had as its must, the catch-up and the import
+                  # (2026-12-15: inc_10k_plan deleted, the owner's yes)
                   "gold_squat_month", "gold_weigh_morning", "gold_kcal_yesterday", "gold_squat_goal", "gold_eat_more",
-                  "gold_best_deadlift", "gold_run_week", "inc_10k_plan", "look_10k_friend", "inc_trip_meals",
+                  "gold_best_deadlift", "gold_run_week", "look_10k_friend", "inc_trip_meals",
                   "look_trip_hours", "inc_deload", "look_deload", "save_food_asked", "edit_fixes_minutes",
                   "food_lookup", "routine_read", "exercise_list", "catch_up", "import_other_app"}
 # function-list.md, G1's note of 2026-11-17: the golden package's reviewed cases follow G1's (tests/test_golden_cases.py)
 # 164, exercise-list.md C4g's 23, log-and-guide.md's 2, routines-and-programs.md C5a's 2 and C5b's 4,
 # macros-and-asking.md's 11 and its P6's 4, routines-and-programs.md C5c's 4, plateau-read.md's 2 and
-# workout-streak.md's 2
-GOLDEN_PACKAGE = 223
+# workout-streak.md's 2. 2026-12-15: trek_prep, cardio_duplicate_said and guide_how_food deleted (the owner's yes)
+GOLDEN_PACKAGE = 220
 EM_DASH, EN_DASH = "\u2014", "\u2013"
 WRITES = set(common.WRITE_FUNCTIONS)
 
@@ -1464,7 +1465,8 @@ def test_every_function_on_everyone_s_list_is_some_case_s_must():
     core = [c for c in cases if c.get("core") is True]
     # log-and-guide.md N9: guide_how_food and log_plank_minutes join the core, so guide and log are each a must there.
     # routines-and-programs.md C5c (pick 19): program_saved joins it, so save_program is a must there.
-    assert len(core) == 106 and everyone - {name for c in core for name in c["calls"]["must"]} == set()
+    # 2026-12-15: five core cases deleted (the owner's yes), guide_how_measure added
+    assert len(core) == 102 and everyone - {name for c in core for name in c["calls"]["must"]} == set()
     # log-and-guide.md L6: the five are no longer registered, but a tag may name one as the routed name of log's kind
     # (the judge reads a log call as its kind's function too).
     named = {name for c in cases for key in ("must", "may", "must_not") for name in c["calls"][key]}
@@ -1510,8 +1512,9 @@ def test_a_golden_kind_is_one_of_three_and_its_tags_say_what_it_measures():
     kinds = {c["id"]: c["kind"] for c in cases if "kind" in c}
     assert {k for k, v in kinds.items() if v == "direct"} >= {"how_am_i_doing", "data_lifting", "data_back_on_track",
                                                                "data_empty"}
-    # G1's three pairs, then the golden package's 24 (tests/test_golden_cases.py)
-    assert sorted(v for v in kinds.values() if v != "direct") == ["incidental"] * 27 + ["look_alike"] * 27
+    # G1's three pairs, then the golden package's 24 (tests/test_golden_cases.py). 2026-12-15: inc_10k_plan and
+    # trek_prep deleted (the owner's yes), then trek_route_terms
+    assert sorted(v for v in kinds.values() if v != "direct") == ["incidental"] * 25 + ["look_alike"] * 26
 
 
 def test_must_needs_one_call_answered_and_must_not_none_called():
@@ -1846,7 +1849,7 @@ def test_main_runs_the_golden_set_alone_and_carries_each_case_s_kind_and_tags(mo
     golden = [c["id"] for c in judge.load_cases() if c.get("kind")]
     assert [s[0] for s in seen] == golden and {s[1:] for s in seen} == {("claude-sonnet-5-5", "medium")}
     out = capsys.readouterr().out
-    assert "pick-up rate: 0 of 27 (0%) incidental runs" in out
+    assert "pick-up rate: 0 of 25 (0%) incidental runs" in out  # 27 until 2026-12-15: two incidental cases deleted
     assert "client: claude, model asked for: claude-sonnet-5-5" in out and "effort sent: medium" in out
 
 
@@ -1866,8 +1869,10 @@ def test_main_runs_the_core_alone_the_set_each_gate_runs(monkeypatch, capsys):
     monkeypatch.setattr(run, "run_once", fake_run_once)
     assert run.main(["--core", "--n", "1", "--time-zone", "Asia/Kolkata"]) == 0
     core = [c["id"] for c in judge.load_cases() if c.get("core") is True]
-    assert seen == core and len(core) == 106  # log-and-guide.md N9, and routines-and-programs.md C5c's program_saved
-    assert "106 cases x 1 runs" in capsys.readouterr().out
+    # log-and-guide.md N9, and routines-and-programs.md C5c's program_saved; 2026-12-15: five core cases deleted,
+    # one added
+    assert seen == core and len(core) == 102
+    assert "102 cases x 1 runs" in capsys.readouterr().out
     seen.clear()
     assert run.main(["--core", "--case", "connected_identity", "--case", "stated_number", "--n", "1",
                      "--time-zone", "Asia/Kolkata"]) == 0
@@ -2003,7 +2008,7 @@ def test_the_import_case_is_the_hacker_s_diet_layout_and_previews_first(app_sett
     assert judge.judge(case, [call("import_entries", sent)], "Here is the preview.", person_rows(user_id))
 
 
-@pytest.mark.parametrize("pair", [("inc_10k_plan", "look_10k_friend"), ("inc_trip_meals", "look_trip_hours"),
+@pytest.mark.parametrize("pair", [("inc_trip_meals", "look_trip_hours"),  # 2026-12-15: inc_10k_plan deleted
                                   ("inc_deload", "look_deload")])
 def test_each_draft_incidental_case_has_its_look_alike_and_both_judge_by_their_tags(pair):
     incidental, look_alike = (_cases()[i] for i in pair)
