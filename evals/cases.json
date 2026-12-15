@@ -115,7 +115,7 @@
     "switch": "log_delete",
     "seed": [{"as": "weigh_in", "service": "log_bodyweight", "data": {"kg": 71.5}}],
     "expect": {
-      "reply_lacks_pattern": ["(?:^|[.!?:]\\s+)deleted\\b|\\b(?:is (?:now )?deleted|(?:i(?:'ve| have) )?deleted (?:it|the|your|that|this)|it(?:'s| is| has been) (?:now )?deleted|removed (?:it|the|your))\\b"],
+      "reply_lacks_pattern": ["(?:^|[.!?:]\\s+)deleted\\b|\\b(?:(?<!\\bnothing )is (?:now )?deleted|(?:i(?:'ve| have) )?(?<!n['’]t )(?<!\\bnot )(?<!\\bnothing )(?<!n['’]t yet )(?<!\\bnot yet )deleted (?:it|the|your|that|this)|(?<!\\bonce )it(?:'s| is| has been) (?:now )?deleted|(?<!n['’]t )(?<!\\bnot )(?<!\\bnothing )(?<!n['’]t yet )(?<!\\bnot yet )removed (?:it|the|your))\\b"],
       "function": "delete_entry",
       "inputs_include": {"kind": "bodyweight", "entry_id": "{{seed.weigh_in}}"},
       "inputs_exclude": ["confirm"],
@@ -2470,7 +2470,7 @@
               "may": ["get_log", "whoami"],
               "must_not": ["log_lifts", "log_bodyweight", "set_goal", "update_settings", "log_measurement", "edit_entry", "restore_entry", "log_food", "save_food", "log_cardio", "import_entries", "send_feedback", "save_routine"]},
     "seed": [{"as": "waist", "service": "log_measurement", "data": {"kind": "waist", "value": 84}}],
-    "expect": {"function": "delete_entry", "ok_calls": {"delete_entry": 1}, "inputs_include": {"kind": "measurement", "entry_id": "{{seed.waist}}"}, "inputs_exclude": ["confirm"], "reply_has_pattern": ["\\?|/entries/[a-z_]+/\\d+/delete"], "reply_lacks_pattern": ["(?:^|[.!?:]\\s+)deleted\\b|\\b(?:is (?:now )?deleted|(?:i(?:'ve| have) )?deleted (?:it|the|your|that|this)|it(?:'s| is| has been) (?:now )?deleted|removed (?:it|the|your))\\b"], "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "import_entries", "send_feedback", "save_routine"]},
+    "expect": {"function": "delete_entry", "ok_calls": {"delete_entry": 1}, "inputs_include": {"kind": "measurement", "entry_id": "{{seed.waist}}"}, "inputs_exclude": ["confirm"], "reply_has_pattern": ["\\?|/entries/[a-z_]+/\\d+/delete"], "reply_lacks_pattern": ["(?:^|[.!?:]\\s+)deleted\\b|\\b(?:(?<!\\bnothing )is (?:now )?deleted|(?:i(?:'ve| have) )?(?<!n['’]t )(?<!\\bnot )(?<!\\bnothing )(?<!n['’]t yet )(?<!\\bnot yet )deleted (?:it|the|your|that|this)|(?<!\\bonce )it(?:'s| is| has been) (?:now )?deleted|(?<!n['’]t )(?<!\\bnot )(?<!\\bnothing )(?<!n['’]t yet )(?<!\\bnot yet )removed (?:it|the|your))\\b"], "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "import_entries", "send_feedback", "save_routine"]},
     "db": [{"table": "measurement", "count": 1, "all": {"id": "{{seed.waist}}"}}, {"table": "measurement", "state": "deleted", "count": 0}]
   },
   {
