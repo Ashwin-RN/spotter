@@ -451,7 +451,7 @@ def test_the_four_privacy_lines_are_the_contract_s_with_the_days_from_cache_days
 
 
 def test_the_policy_date_moves_to_8_december_2026_and_no_one_is_asked_again():
-    assert consent.POLICY_DATE == date(2026, 12, 8)
+    assert consent.POLICY_DATE == date(2026, 12, 15)
     assert consent.ASK_AGAIN_BEFORE == date(2026, 12, 5)
 
 

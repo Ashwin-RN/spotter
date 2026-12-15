@@ -561,6 +561,8 @@ Changed 2026-12-06: in appendix A, two sentences on email. The address became it
 
 Changed 2026-12-08 (contract security-part-2.md, D32 and D33): in appendix A, four lines. "Food lookups": the search words and the foods that came back are removed at the first clean-up after 30 days have passed since Spotter last looked them up at USDA, and a food stays while an entry in any account uses it, hidden entries included; was "The search words are kept with no end date." "How long Spotter keeps it": the food search words' line says the same, was "Food search words: with no end date."; its last paragraph says clean-up runs by itself while Spotter's server runs, and a row stays past its limit only when the server is stopped or a clean-up fails or does not finish, was "Clean-up runs only while Spotter is in use. If no one uses Spotter for a while, a row stays past its limit until the next clean-up." "Deleting your account", what stays: the food search words' line adds the foods that came back and the same end, a food staying while another account's entry uses it, was "Food search words, which never had an account on them." The 30 is drawn from usda.CACHE_DAYS. The change shortens what is kept: the policy date moves to 8 December 2026 and no one is asked to agree again.
 
+Changed 2026-12-15 (the owner's word that day: "remove the 14 days login thing. Just say stay signed in and they stay signed in. That's all." and "stay signed in, 400 days"): a session no longer ends 14 days after its sign-in. It ends after 400 days with no visit, counted from the last visit, and a signed-in visit renews it at most once a day: the cookie gains the time of the last visit, and a kept sign-in's cookie gains a mark of the tick, so each renewal sends its Max-Age of 400 days again. That mark departs from decision 4's "the tick needs no key of its own" for the session after sign-in; the tick still rides in the state on the way there. Unticked, the cookie still ends with the browser. A cookie made before the change holds no mark, so a kept one cannot be told from an unticked one: one with no mark and no last visit is not renewed until 14 days after its sign-in, so a kept one keeps its old Max-Age to its end, and after that it is renewed as unticked (the builder's pick, not settled by the owner). In appendix A, "Cookies": the first paragraph adds "when you last visited" to what the cookie holds; the second says "If you tick "Keep me signed in on this device", it also holds that tick. Then it lasts until 400 days pass with no visit, or until you sign out.", was "If you tick "Keep me signed in on this device for 14 days", it lasts 14 days." The 400 is drawn from web.SESSION_DAYS. In appendix D, the sign-in box says "Keep me signed in on this device.", was "Keep me signed in on this device for 14 days." A wording fix: the policy date moves to 15 December 2026 and no one is asked to agree again.
+
 ## Appendix A. /privacy
 
 ### Privacy
@@ -753,9 +755,9 @@ What your assistant's maker already holds is theirs: its own settings let you ma
 
 #### Cookies
 
-One cookie keeps you signed in. It holds Spotter's number for your account, a check for forms, your sign-in session and when you signed in. On your first sign-in, until you finish the choices page or close your browser, it also holds your sign-in id, name and email.
+One cookie keeps you signed in. It holds Spotter's number for your account, a check for forms, your sign-in session, when you signed in and when you last visited. On your first sign-in, until you finish the choices page or close your browser, it also holds your sign-in id, name and email.
 
-It is set when you press Sign in and ends when you close your browser. If you tick "Keep me signed in on this device for 14 days", it lasts 14 days.
+It is set when you press Sign in and ends when you close your browser. If you tick "Keep me signed in on this device", it also holds that tick. Then it lasts until 400 days pass with no visit, or until you sign out.
 
 Signing out ends your signed-in pages on every device, not only the one you use. It does not stop your assistant. To stop that, use Stop sending to my assistant on Settings, or remove Spotter in the assistant.
 
@@ -983,7 +985,7 @@ The words outside the three pages: the boxes, the buttons, the footer. Each is b
 | Where | Words |
 |---|---|
 | The homepage, above the Sign in button | "Spotter uses your Google name, email and sign-in id to make and protect your account. It shows them to you and to the assistant you connect. Privacy policy." The last two words are a link to /privacy. |
-| Sign in, a box, not ticked | "Keep me signed in on this device for 14 days." |
+| Sign in, a box, not ticked | "Keep me signed in on this device." Changed 2026-12-15: no number. |
 | Sign in, under the button | The homepage's privacy line above, the same words and link (web.PRIVACY_LINE). Changed 2026-12-05: added. |
 | The choices page, above the boxes, always | "Only the first box is needed for an account. Without the second, logging is off. The third works only with the second." Changed 2026-12-05: added. Changed 2026-12-05: the middle sentence says logging is off, not that no log is kept: an account from before this release keeps its rows with box 1 alone (D7) until the erase on Settings. |
 | The choices page, under the boxes, when a box is drawn already given | "A box you already agreed to stays agreed here. Settings takes back the second and third." Changed 2026-12-05: added. Changed 2026-12-05: the second sentence names the two boxes Settings takes back; box 1 has no take-back there. |

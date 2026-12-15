@@ -416,7 +416,7 @@ def test_a_kept_sign_in_for_a_new_person_is_stamped_at_box_1_only(client):
     assert form_of(page.text)[1] == "1" and "set-cookie" not in page.headers
     done = send_boxes(client, ALL, "/consent?keep=1")
     assert f"max-age={web.SESSION_SECONDS};" in set_cookie(done)
-    assert set(session_of(client)) == SESSION_KEYS
+    assert set(session_of(client)) == SESSION_KEYS | {web.KEPT}
 
 
 def test_a_kept_sign_in_for_an_account_is_stamped_at_the_callback(client, make_user):

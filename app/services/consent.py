@@ -43,7 +43,7 @@ from app.models import CONSENT_ACTIONS, CONSENT_BOXES, ConsentEvent, User
 from app.rules import error, quote
 from app.services.common import lock_user, no_account
 
-POLICY_DATE = date(2026, 12, 8)  # the day of the last wording change (security part 2, D33); the merge was 5 Dec (D31)
+POLICY_DATE = date(2026, 12, 15)  # the day of the last wording change (the cookie lines, 400 days with no visit)
 ASK_AGAIN_BEFORE = date(2026, 12, 5)  # a yes stored against a version older than this is asked again (D27)
 BOXES = CONSENT_BOXES  # terms, health, assistant: boxes 1, 2 and 3
 YES, TAKE_BACK = CONSENT_ACTIONS

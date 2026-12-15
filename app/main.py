@@ -225,6 +225,13 @@ def library_handler() -> logging.Handler | None:
     return next((h for h in logging.getLogger("mcp").handlers if h.get_name() == LIBRARY_HANDLER), None)
 
 
+def _has_filter(logger: logging.Logger, kind: type) -> bool:
+    """True when the logger already holds a filter of this kind, matched by its module and name, not by isinstance:
+    a reload of this module makes new classes, and isinstance would miss the old class's filter and add another."""
+    return any(type(f).__module__ == kind.__module__ and type(f).__qualname__ == kind.__qualname__
+               for f in logger.filters)
+
+
 def _set_up_logging() -> None:
     """Spotter's own log lines go to stderr through their own handler, added once, each with its request's id.
     INFO lines are written always for the measures the caps are set from (D25: a sign-in state's age at the callback,
@@ -238,10 +245,10 @@ def _set_up_logging() -> None:
     logging.basicConfig on root when it is built, and a line there would keep an exception's message
     (security-edge.md, fix round). Its level stays as build_server sets it."""
     access = logging.getLogger("uvicorn.access")
-    if not any(isinstance(f, _NoQueryStrings) for f in access.filters):
+    if not _has_filter(access, _NoQueryStrings):
         access.addFilter(_NoQueryStrings())
     errors = logging.getLogger("uvicorn.error")
-    if not any(isinstance(f, _NoErrorText) for f in errors.filters):
+    if not _has_filter(errors, _NoErrorText):
         errors.addFilter(_NoErrorText())
     logger = logging.getLogger("spotter")
     if not logger.handlers:

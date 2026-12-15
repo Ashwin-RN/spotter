@@ -3,8 +3,9 @@
 {% block main %}
 {# Sign in (contract consent-and-policy.md, decisions 3 and 28): one card, the unticked box, the button and the privacy line. A GET form:
    a signed-out visitor holds no form token, and /sign-in/go only sets the sign-in state and goes on to the provider.
-   Drawing this page sets no cookie. The box's days are web.SESSION_DAYS. again (security-part-2.md, D31): a signed-in
-   person sent here for a fresh sign-in; the form carries the action's index on to /sign-in/go. #}
+   Drawing this page sets no cookie. The box's words are web.KEEP_WORDS, with no number since 2026-12-15. again
+   (security-part-2.md, D31): a signed-in person sent here for a fresh sign-in; the form carries the action's index on
+   to /sign-in/go. #}
 <div class="page-head">
   <h1>{% if again is defined %}Sign in again{% else %}Sign in{% endif %}</h1>
 </div>

@@ -784,11 +784,11 @@ DAY = 24 * 3600
 
 @pytest.mark.parametrize("age, signed_in", [
     (60, True),
-    (14 * DAY - 60, True),
-    (14 * DAY + 60, False),
-    (400 * DAY, False),
-], ids=["a minute", "a minute short of 14 days", "14 days and a minute", "over a year"])
-def test_a_session_lasts_14_days_from_sign_in(client, make_user, age, signed_in):
+    (400 * DAY - 60, True),
+    (400 * DAY + 60, False),
+    (800 * DAY, False),
+], ids=["a minute", "a minute short of 400 days", "400 days and a minute", "over two years"])
+def test_a_session_lasts_400_days_from_the_last_visit(client, make_user, age, signed_in):
     user = make_user()
     plant_session(client, {web.USER: user.id, "csrf": "t", web.SIGNED_IN_AT: int(time.time()) - age})
     r = client.get("/settings")
@@ -811,9 +811,75 @@ def test_a_session_without_a_usable_sign_in_time_is_signed_out(client, make_user
     assert r.status_code == 303 and session_of(client) == {}
 
 
-def test_a_kept_sign_in_lasts_14_days(client):
+def test_a_kept_sign_in_lasts_400_days(client):
     header = set_cookie(sign_in(client, keep=True))
-    assert f"max-age={14 * DAY};" in header
+    assert f"max-age={400 * DAY};" in header
+
+
+def test_a_visit_renews_the_session_for_another_400_days(client, make_user, monkeypatch):
+    """Stay signed in (2026-12-15): judged from the last visit, not the sign-in. A session signed in 800 days ago and
+    last seen 399 days ago is good; the visit moves the last visit to now and leaves the sign-in time alone (D31 reads
+    it); 399 days on it is still good, and 400 days and a minute on it is signed out."""
+    user = make_user()
+    now = int(time.time())
+    plant_session(client, {web.USER: user.id, "csrf": "t", web.SIGNED_IN_AT: now - 800 * DAY,
+                           web.LAST_VISIT: now - 399 * DAY})
+    r = client.get("/settings")
+    assert r.status_code == 200 and "set-cookie" in r.headers
+    after = session_of(client)
+    assert abs(after[web.LAST_VISIT] - time.time()) < 5 and after[web.SIGNED_IN_AT] == now - 800 * DAY
+    renewed = after[web.LAST_VISIT]
+    monkeypatch.setattr(time, "time", lambda: renewed + 399 * DAY)
+    assert client.get("/settings").status_code == 200
+    monkeypatch.setattr(time, "time", lambda: renewed + 400 * DAY + 60)
+    plant_session(client, after)  # signed at the patched time, so only the last visit can sign it out
+    r = client.get("/settings")
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in" and session_of(client) == {}
+
+
+@pytest.mark.parametrize("keep", [True, False], ids=["kept", "unticked"])
+def test_a_renewal_sets_the_cookie_again_with_max_age_only_when_kept(client, keep):
+    sign_in(client, keep=keep)
+    session = session_of(client)
+    assert (session.get(web.KEPT) is True) is keep
+    plant_session(client, {**session, web.LAST_VISIT: int(time.time()) - DAY})
+    header = set_cookie(client.get("/settings"))
+    if keep:
+        assert f"max-age={400 * DAY};" in header
+    else:
+        assert "max-age" not in header and "expires" not in header
+    assert abs(session_of(client)[web.LAST_VISIT] - time.time()) < 5
+
+
+def test_a_visit_within_a_day_of_the_last_renewal_writes_no_cookie(client):
+    sign_in(client, keep=True)
+    plant_session(client, {**session_of(client), web.LAST_VISIT: int(time.time()) - DAY + 60})
+    r = client.get("/settings")
+    assert r.status_code == 200 and "set-cookie" not in r.headers
+
+
+@pytest.mark.parametrize("days, renewed", [(5, False), (15, True)], ids=["5 days", "15 days"])
+def test_a_cookie_from_before_the_mark_is_renewed_only_after_14_days(client, make_user, days, renewed):
+    """A session with only the four keys may be a kept sign-in from before 2026-12-15, whose cookie has a Max-Age of 14
+    days: it is not renewed inside them, so that Max-Age stands. Past them it is renewed as unticked, with no Max-Age."""
+    user = make_user()
+    plant_session(client, {web.USER: user.id, "csrf": "t", web.PROVIDER_SESSION: "session_01ABC",
+                           web.SIGNED_IN_AT: int(time.time()) - days * DAY})
+    r = client.get("/settings")
+    assert r.status_code == 200
+    if renewed:
+        assert "max-age" not in set_cookie(r) and web.LAST_VISIT in session_of(client)
+    else:
+        assert "set-cookie" not in r.headers
+
+
+@pytest.mark.parametrize("last", ["yesterday", 1.5, True, [], 10**12],
+                         ids=["text", "float", "bool", "list", "far future"])
+def test_a_session_with_an_unusable_last_visit_is_signed_out(client, make_user, last):
+    user = make_user()
+    plant_session(client, {web.USER: user.id, "csrf": "t", web.SIGNED_IN_AT: int(time.time()), web.LAST_VISIT: last})
+    r = client.get("/settings")
+    assert r.status_code == 303 and session_of(client) == {}
 
 
 # ---------------------------------------------------------------- the cookie

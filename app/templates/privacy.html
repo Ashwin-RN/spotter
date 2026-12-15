@@ -194,8 +194,8 @@
 
 <section class="card" aria-labelledby="privacy-cookies">
   <h2 id="privacy-cookies">Cookies</h2>
-  <p>One cookie keeps you signed in. It holds Spotter's number for your account, a check for forms, your sign-in session and when you signed in. On your first sign-in, until you finish the choices page or close your browser, it also holds your sign-in id, name and email.</p>
-  <p>It is set when you press Sign in and ends when you close your browser. If you tick "Keep me signed in on this device for {{ numbers.session_days|show("count") }} days", it lasts {{ numbers.session_days|show("count") }} days.</p>
+  <p>One cookie keeps you signed in. It holds Spotter's number for your account, a check for forms, your sign-in session, when you signed in and when you last visited. On your first sign-in, until you finish the choices page or close your browser, it also holds your sign-in id, name and email.</p>
+  <p>It is set when you press Sign in and ends when you close your browser. If you tick "Keep me signed in on this device", it also holds that tick. Then it lasts until {{ numbers.session_days|show("count") }} days pass with no visit, or until you sign out.</p>
   <p>Signing out ends your signed-in pages on every device, not only the one you use. It does not stop your assistant. To stop that, use Stop sending to my assistant on Settings, or remove Spotter in the assistant.</p>
   <p>Until your time zone is set, your browser's own time zone is sent once and saved. One flag in your browser, kept until you close the tab, stops that check repeating.</p>
   <p>Spotter sets nothing else in your browser. The sign-in page belongs to WorkOS and sets its own.</p>

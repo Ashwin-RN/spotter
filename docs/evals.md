@@ -27,8 +27,9 @@ python -m evals.need HEAD~1   against any commit or branch
 - Pages are not surface: `app/web.py`, `app/templates/` and `app/static/` are left out.
 - The string check is strict on purpose. A changed log message says yes too: one run too many costs
   less than a changed note that goes out untested.
-- A change to `evals/cases.json`, `evals/judge.py`, `evals/run.py`, `evals/recorder.py`, `evals/codex_client.py`
-  or `evals/gemini_client.py` counts too.
+- A change to `evals/cases.json`, `evals/judge.py`, `evals/run.py`, `evals/recorder.py`, `evals/codex_client.py`,
+  `evals/gemini_client.py`, `evals/four_weeks.py` or `evals/sixteen_weeks.py` (the four and sixteen week seeds)
+  counts too.
 - The first line is `evals needed: yes` or `evals needed: no`. Each line after it names one thing that
   differs, such as `tool whoami: description`, `resource spotter://can-and-cant`, `result whoami`,
   `owner result whoami` or `result text app/services/goals.py`.

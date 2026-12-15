@@ -88,11 +88,13 @@ web and Claude together. The services' error texts are written for Claude; the p
 wrong in their own words.
 
 The session is Spotter's own signed cookie. After sign-in it holds exactly the user id, the CSRF token,
-the provider's session id (for signing out there too) and the sign-in time. Between the callback and box 1 a new
-person's subject, email and name wait in it instead (HELD). No provider token ever goes into it. A session older
-than SESSION_DAYS from its sign-in is signed out, however recently the cookie was renewed, and so is one made before
-the person's last sign-out. The cookie carries Max-Age only when Keep me signed in was ticked (SessionCookie);
-otherwise it ends with the browser. Every non-GET route checks the CSRF token first.
+the provider's session id (for signing out there too) and the sign-in time; later, the time of the last visit
+(LAST_VISIT) and, for a kept sign-in, its mark (KEPT). Between the callback and box 1 a new person's subject, email
+and name wait in it instead (HELD). No provider token ever goes into it. A session with no visit for SESSION_DAYS is
+signed out, counted from the last visit (from the sign-in before the first renewal), and so is one made before the
+person's last sign-out. A signed-in visit renews it at most once a RENEW_SECONDS (current_user). The cookie carries
+Max-Age only when Keep me signed in was ticked (SessionCookie); otherwise it ends with the browser. Every non-GET
+route checks the CSRF token first.
 
 A path no route answers gets the designed 404 page (fallback, mounted last by main.create_app), and a crash
 in a page route the designed 500 page (PageErrors), both with the page header. Every web write's redirect
@@ -293,12 +295,23 @@ templates = Jinja2Templates(env=_environment())
 # Domain. Plain http (localhost) cannot set Secure, so it keeps the old name there.
 SESSION_COOKIE = "__Host-spotter_session"
 LOCAL_SESSION_COOKIE = "spotter_session"
-SESSION_DAYS = 14
+# A session ends after this long with no visit (the owner's word, 2026-12-15: "stay signed in, 400 days"). A kept
+# sign-in's cookie carries it as Max-Age, set again at each renewal.
+SESSION_DAYS = 400
 SESSION_SECONDS = SESSION_DAYS * 24 * 3600
+# A signed-in visit renews the session at most once in this time: the session middleware writes the cookie only when
+# the session changes, so renewing on every request would add a cookie to every answer.
+RENEW_SECONDS = 24 * 3600
+# A kept sign-in's Max-Age before 2026-12-15. A cookie made then holds no KEPT, so it cannot be told from an unticked
+# one, and a renewal would take its Max-Age away. One with no LAST_VISIT is not renewed while younger than this; past
+# it, no kept cookie of that time is left in a browser.
+OLD_KEPT_SECONDS = 14 * 24 * 3600
 MIN_SESSION_SECRET = 32  # characters
 USER = "user_id"
 PROVIDER_SESSION = "provider_session"
 SIGNED_IN_AT = "signed_in_at"  # seconds since 1970, set once at sign-in
+LAST_VISIT = "last_visit"  # seconds since 1970, set at each renewal; until the first, the sign-in time stands for it
+KEPT = "kept"  # True in a kept sign-in's session, so a renewal sets the cookie's Max-Age again
 STATE = "sign_in_state"
 PKCE_VERIFIER = "sign_in_verifier"  # D26: the PKCE verifier beside the state while SIGN_IN_PKCE is on, gone with it
 STATE_STARTED = "sign_in_started"  # D17: a signed-in start's own start time, beside the state, gone with it
@@ -795,13 +808,30 @@ def _load_user(user_id: int) -> User | None:
         return session.get(User, user_id)
 
 
-def _fresh(signed_in_at: object) -> bool:
-    """True when the sign-in time is a real time less than SESSION_DAYS ago (a minute's grace for a
-    clock step, never further in the future)."""
-    if not isinstance(signed_in_at, int) or isinstance(signed_in_at, bool):
+def _fresh(at: object) -> bool:
+    """True when the time is a real time less than SESSION_DAYS ago (a minute's grace for a clock step, never further
+    in the future)."""
+    if not isinstance(at, int) or isinstance(at, bool):
         return False
-    age = time.time() - signed_in_at
+    age = time.time() - at
     return -60 <= age < SESSION_SECONDS
+
+
+def _real_time(at: object) -> bool:
+    """True when the time is whole seconds and not more than a minute ahead of the clock, however old."""
+    return isinstance(at, int) and not isinstance(at, bool) and at - time.time() <= 60
+
+
+def last_visit(session: dict) -> object:
+    """The time the session is judged by: the last renewal's, or the sign-in time before the first."""
+    return session[LAST_VISIT] if LAST_VISIT in session else session.get(SIGNED_IN_AT)
+
+
+def old_kept(session: dict) -> bool:
+    """True for a session that may be a kept sign-in from before 2026-12-15 (OLD_KEPT_SECONDS): no KEPT, no LAST_VISIT
+    and a sign-in younger than its old Max-Age. It is not renewed, so its cookie keeps the Max-Age it was given."""
+    return (KEPT not in session and LAST_VISIT not in session
+            and time.time() - session.get(SIGNED_IN_AT, 0) < OLD_KEPT_SECONDS)
 
 
 def signed_out_since(user: User, signed_in_at: object) -> bool:
@@ -822,10 +852,12 @@ def sign_in_time(user: User | None, held_at: int | None = None) -> int:
 
 
 async def current_user(request: Request) -> User | None:
-    """The signed-in person, looked up once per request. A session that is too old, has no usable
-    sign-in time, names a user that no longer exists, or was made before the person last signed out is cleared.
-    Without web sign-in there is no session and nobody is signed in. The person's choices are read with the row
-    (request.state.choices), so every page and every gate knows them."""
+    """The signed-in person, looked up once per request. A session with no visit for SESSION_DAYS, with no usable
+    sign-in time or last visit, that names a user that no longer exists, or that was made before the person last signed
+    out is cleared. A good session last renewed RENEW_SECONDS or more ago is renewed: LAST_VISIT moves to now, so the
+    cookie is written again, with a fresh Max-Age when kept (SessionCookie). Without web sign-in there is no session
+    and nobody is signed in. The person's choices are read with the row (request.state.choices), so every page and
+    every gate knows them."""
     if "session" not in request.scope:
         return None
     if hasattr(request.state, "user"):
@@ -833,12 +865,15 @@ async def current_user(request: Request) -> User | None:
     user_id = request.session.get(USER)
     user = None
     if (isinstance(user_id, int) and not isinstance(user_id, bool)
-            and _fresh(request.session.get(SIGNED_IN_AT))):
+            and _real_time(request.session.get(SIGNED_IN_AT)) and _fresh(last_visit(request.session))):
         user = await _db(_load_user, user_id)
         if user is not None and signed_out_since(user, request.session.get(SIGNED_IN_AT)):
             user = None
     if user is None and user_id is not None:
         request.session.clear()
+    if (user is not None and time.time() - last_visit(request.session) >= RENEW_SECONDS
+            and not old_kept(request.session)):
+        request.session[LAST_VISIT] = int(time.time())
     request.state.choices = await _db(consent.state, user.id) if user is not None else None
     request.state.user = user
     return user
@@ -860,12 +895,14 @@ SIGNED_AT = "spotter.session_signed_at"  # the scope key SessionCookie puts the 
 
 
 class SessionCookie(SessionMiddleware):
-    """Starlette's session, with Max-Age sent only for a kept sign-in (contract consent-and-policy.md, decision 4).
-    Otherwise the cookie is a browser-session cookie: it ends when the browser closes. The signature's own 14 days and
-    _fresh still bound both. A view that stamps a kept sign-in calls keep_signed_in; it does so once, at the callback
-    for an account or at the box 1 post for a new person. No other request writes the cookie, so nothing rewrites
-    its lifetime. D17: when the cookie sent was signed goes in the request's scope (SIGNED_AT), for the callback's
-    look at the sign-in state's age; Starlette's own check still decides whether the cookie is good."""
+    """Starlette's session, with Max-Age sent only for a kept sign-in (contract consent-and-policy.md, decision 4):
+    one whose session holds KEPT. Otherwise the cookie is a browser-session cookie: it ends when the browser closes.
+    The signature's own SESSION_DAYS, from the cookie's last writing, and _fresh, from the last visit, still bound
+    both. A view that stamps a kept sign-in calls keep_signed_in; it does so once, at the callback for an account or at
+    the box 1 post for a new person. Starlette writes the cookie only when the session changes, as at sign-in and at
+    a renewal (current_user, at most once a RENEW_SECONDS); a kept session's cookie carries a fresh Max-Age each time.
+    D17: when the cookie sent was signed goes in the request's scope (SIGNED_AT), for the callback's look at the
+    sign-in state's age; Starlette's own check still decides whether the cookie is good."""
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -884,7 +921,7 @@ class SessionCookie(SessionMiddleware):
 
         async def stamped(message: Message) -> None:
             if message["type"] == "http.response.start":
-                kept = getattr(scope.get("session"), "keep", False)
+                kept = (scope.get("session") or {}).get(KEPT) is True
                 message["headers"] = [
                     (name, value.replace(max_age, b"", 1)
                      if name.lower() == b"set-cookie" and value.startswith(prefix) and not kept else value)
@@ -895,8 +932,9 @@ class SessionCookie(SessionMiddleware):
 
 
 def keep_signed_in(request: Request) -> None:
-    """This response's session cookie carries Max-Age: the person ticked Keep me signed in."""
-    request.session.keep = True
+    """The session is marked kept, so this response's session cookie and each renewal's carry Max-Age: the person
+    ticked Keep me signed in."""
+    request.session[KEPT] = True
 
 
 # The page frame (section L, Navigation and Hooks). The four tabs, in order: (tab, path, label).
@@ -2395,7 +2433,7 @@ CONSENT_ABOVE = ("Only the first box is needed for an account. Without the secon
                  "The third works only with the second.")
 CONSENT_KEPT = "A box you already agreed to stays agreed here. Settings takes back the second and third."
 CONSENT_STALE = "This page is out of date. Check your choices and save again."  # D24: a form drawn before a change
-KEEP_WORDS = f"Keep me signed in on this device for {SESSION_DAYS} days."  # appendix D, the sign-in box
+KEEP_WORDS = "Keep me signed in on this device."  # appendix D, the sign-in box; no number since 2026-12-15
 
 
 def stale_sign_in(request: Request, target: str, action: str) -> Response | None:

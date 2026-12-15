@@ -14,7 +14,9 @@ environment. The migrations are run on it first, as the evals do. The throwaway 
 wrote, are deleted at the end.
 
 The app's own limits apply as they would to anyone: a person past 120 writes or 300 reads in ten minutes is
-refused, and those refusals show in the errors column (too_many_writes, too_many_reads). A
+refused, and those refusals show in the errors column (too_many_writes, too_many_reads). log:lifts adds its 2 sets
+to the person's one session of the day, and a session holds at most 60 sets (rules.SESSION_SETS), so a person's 31st
+log:lifts of the day and every one after it is refused too (sets_count_out_of_range). A
 database_unavailable there means the pool or a query limit gave way.
 
 It is a tool, not a test: its numbers are not asserted, and a laptop is not the host. Nothing is sent

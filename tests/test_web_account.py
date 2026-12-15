@@ -637,7 +637,7 @@ def test_another_persons_food_is_a_404_on_every_address_and_nothing_of_it_shows(
     gone = [signed.get(f"/foods/{theirs}/edit"), post(signed, f"/foods/{theirs}/edit", **ROTI),
             post(signed, f"/foods/{theirs}/delete"), post(signed, f"/foods/{theirs}/restore")]
     assert [r.status_code for r in gone] == [404] * 4
-    assert all("Secret stew" not in r.text and "321" not in r.text for r in gone)
+    assert all("Secret stew" not in r.text and "321" not in re.sub(r'name="csrf_token" value="[^"]*"', "", r.text) for r in gone)
     # Their deleted food named in the Undo mark: the strip shows, its form posts to an address that answers 404.
     page = signed.get(f"/foods?deleted=saved_food:{theirs}").text
     assert "Secret stew" not in page and post(signed, f"/foods/{theirs}/restore").status_code == 404

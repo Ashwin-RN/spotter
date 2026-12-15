@@ -270,6 +270,18 @@ def test_a_changed_case_file_is_yes_and_line_ends_alone_are_not(tmp_path):
                                                 "evals/codex_client.py", "evals/gemini_client.py"]
 
 
+@pytest.mark.parametrize("seed", ["four_weeks.py", "sixteen_weeks.py"])
+def test_a_changed_seed_alone_is_yes(tmp_path, seed):
+    """A seed decides the account a case runs on, so a change to it alone says yes (2026-12-15)."""
+    base, work = tmp_path / "base", tmp_path / "work"
+    for tree in (base, work):
+        (tree / "evals").mkdir(parents=True)
+        (tree / "evals" / seed).write_bytes(b"x = 1\n")
+    assert need.eval_file_lines(base, work) == []
+    (work / "evals" / seed).write_bytes(b"x = 2\n")
+    assert need.eval_file_lines(base, work) == [f"evals/{seed}"]
+
+
 def test_the_command_prints_the_answer_first_and_exits_0_1_or_2(monkeypatch, capsys):
     monkeypatch.setattr(need, "needed", lambda base: [])
     assert need.main([]) == 0 and capsys.readouterr().out == "evals needed: no\n"

@@ -267,7 +267,7 @@ def test_the_homepage_line_sits_above_sign_in_to_start_only_where_it_shows(web_c
 def test_the_sign_in_page_and_its_box(web_client):
     r = web_client().get("/sign-in")
     words = plain_words(main_of(r.text))
-    assert words == (f"Sign in Keep me signed in on this device for {web.SESSION_DAYS} days. Sign in with Google "
+    assert words == ("Sign in Keep me signed in on this device. Sign in with Google "
                      "Spotter uses your Google name, email and sign-in id to make and protect your account. It shows "
                      "them to you and to the assistant you connect. Privacy policy.")
     form = re.search(r"<form\b[^>]*>.*?</form>", r.text, re.S).group(0)

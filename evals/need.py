@@ -30,10 +30,11 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-# The eval files: the cases, the judge, the runner, the recorder (what quotes_spotter reads) and the two clients
-# (what each run sends). A change to any of them alone says yes (contract function-list.md, G1's fix round).
+# The eval files: the cases, the judge, the runner, the recorder (what quotes_spotter reads), the two clients
+# (what each run sends) and the four and sixteen week seeds (accounts the cases are seeded with). A change to any of
+# them alone says yes (contract function-list.md, G1's fix round; the two seeds since 2026-12-15).
 EVAL_FILES = ("evals/cases.json", "evals/judge.py", "evals/run.py", "evals/recorder.py", "evals/codex_client.py",
-              "evals/gemini_client.py")
+              "evals/gemini_client.py", "evals/four_weeks.py", "evals/sixteen_weeks.py")
 OWNER = "user_01OWNER"  # the owner's sign-in id, as tests/test_trace.py has it
 OTHER = "user_01OTHER"  # anyone else, as tests/test_feedback.py has it
 DOMAIN = "example.authkit.app"  # the fake provider of tests/conftest.py
