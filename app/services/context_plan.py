@@ -8,6 +8,7 @@ from app.services import programs, routines
 
 
 def compare_plan(s, user, exercise: str, today: date):
+    Goal, Routine, Program = fitness_store.plans()
     LiftSession, LiftSet = fitness_store.lifts()
     program = programs.live_program(s, user.id)
     if program is None:

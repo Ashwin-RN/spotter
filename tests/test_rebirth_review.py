@@ -27,7 +27,7 @@ def test_each_store_imports_first_in_a_new_process(module):
 def test_a_switched_process_starts_only_at_the_last_revision():
     for chosen in (dict(weight_writer="a"), dict(weight_writer="a", measure_writer="a"),
                    dict(weight_writer="a", measure_writer="a", activity_writer="a", food_writer="a")):
-        assert weight_store.heads_for(settings(rebuild_enabled=True, **chosen)) == ("0026",)
+        assert weight_store.heads_for(settings(rebuild_enabled=True, **chosen)) == ("0028",)  # 0028: notes
 
 
 @pytest.mark.parametrize("revision, back", [("0026", "0025"), ("0025", "0024"), ("0024", "0023")])

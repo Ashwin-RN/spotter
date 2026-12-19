@@ -1026,6 +1026,7 @@ def page(request: Request, name: str, status_code: int = 200, **context) -> Resp
         "signed_in": user is not None,
         "weight_enabled": weight_store.active(),
         "measure_enabled": measure_store.active(),
+        "memory_enabled": fitness_store.active("memory"),  # private notes have switched (Stage 7)
         "web_ready": problem(settings) is None,
         "mcp_url": settings.mcp_resource_url if settings.configured else None,
         "csrf_token": csrf.token(request) if user is not None else "",
@@ -3726,6 +3727,9 @@ async def delete_page(request: Request) -> Response:
     if user is None:
         return redirect(links.page("sign_in"))
     kind, entry_id = request.path_params["kind"], request.path_params["entry_id"]
+    if kind == NOTE and fitness_store.active("memory"):  # a note's link page posts here too (Stage 7)
+        from app.context_web import delete_note
+        return await delete_note(request, user, entry_id)
     climb = kind == CLIMB and fitness_store.active("activity")  # a climb's link page posts here too (Stage 4)
     if kind not in EDIT_FIELDS and not climb:
         return not_found_page(request)
@@ -4070,11 +4074,12 @@ STRIP_KINDS = {ROUTINE: (ROUTINE_WORDS, ""), PROGRAM: (PROGRAM_WORDS, f"{PROGRAM
 
 def routine_strip(params) -> dict | None:
     """The one strip Routines shows after a write: {"words", "undo"}, where undo is the address under /routines/ its
-    Undo form restores: the routine's id, or program/ and the program's id."""
-    kind, _, entry_id = str(params.get("deleted") or "").partition(":")
+    Undo form restores: the routine's id, or program/ and the program's id. Once plans have switched (Stage 6), the
+    mark carries the revision the delete left (entry_mark), and the strip sends it back."""
+    kind, entry_id, revision = read_mark(params.get("deleted")) or ("", "", None)
     if kind in STRIP_KINDS and plain_id(entry_id):
         words, under = STRIP_KINDS[kind]
-        return {"words": f"{words} deleted.", "undo": f"{under}{entry_id}"}
+        return {"words": f"{words} deleted.", "undo": f"{under}{entry_id}", **carried(revision)}
     words = ROUTINE_STRIPS.get(("restored", params.get("restored")))
     return {"words": words, "undo": None} if words else None
 
@@ -4094,7 +4099,8 @@ def program_card(program: dict | None, live_names: list[str], today) -> dict | N
     not saved now.", by its name key as save_routine folds it (programs.name_key)."""
     if program is None:
         return None
-    card = {"id": program["id"], "name": program["name"], "running": program["state"] == "running"}
+    card = {"id": program["id"], "name": program["name"], "running": program["state"] == "running",
+            **carried(program.get("revision"))}  # its revision once plans have switched (Stage 6), for Delete
     if not card["running"]:
         return {**card, "lines": [program["words"]], "days": [], "after": []}
     start = formatting.day(program["start_on"], today)
@@ -4139,33 +4145,59 @@ async def routines_page(request: Request) -> Response:
     result, left_out, plans = await _db(routine_page_read, user.id)  # the plans in the person's units
     today = users.today_for(user)
     cards = [{"id": r["id"], "name": r["name"], "rows": routine_rows(r["lifts"], plans.get(r["id"], []), today),
-              "left_out": left_out.get(r["id"], [])} for r in result.get("routines", [])]
+              "left_out": left_out.get(r["id"], []), **carried(r.get("revision"))} for r in result.get("routines", [])]
     program = program_card(result.get("program"), [r["name"] for r in result.get("routines", [])], today)
     return page(request, "routines.html", routines=cards, program=program, strip=routine_strip(request.query_params))
 
 
+async def plan_revision(request: Request, user: User, kind: str, entry_id: str) -> tuple[tuple, Response | None]:
+    """What a Routines form adds to delete_entry's or restore_entry's arguments once plans have switched (Stage 6): the
+    revision the page drew, as Foods' forms send a saved food's. A form with none writes nothing: the routine or
+    program changed since (or the page was drawn before the switch), or it is not this person's. Before the switch:
+    nothing added, and the form goes on as it always did."""
+    if not fitness_store.active("plan"):
+        return (), None
+    revision, missing = sent_revision(await request.form(), True)
+    if missing:
+        mine = await _db(holds_entry, user.id, kind, entry_id)
+        return (), changed_page(request, kind, "Routines") if mine else not_found_page(request)
+    return (revision,), None
+
+
 async def routine_delete_page(request: Request) -> Response:
-    """POST: delete a routine (soft) at once, as Foods' Delete does, back to Routines with Undo."""
+    """POST: delete a routine (soft) at once, as Foods' Delete does, back to Routines with Undo. Once plans have
+    switched, with the routine's revision as Routines drew it (plan_revision)."""
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
+    sent, refused = await plan_revision(request, user, ROUTINE, request.path_params["routine_id"])
+    if refused is not None:
+        return refused
     result = await write(user, "delete_entry", services.delete_entry, user.id, ROUTINE,
-                         request.path_params["routine_id"])
+                         request.path_params["routine_id"], *(("web", None, None, *sent) if sent else ()))
+    if "stale_revision" in codes(result):
+        return changed_page(request, ROUTINE, "Routines")
     if "too_many_writes" in codes(result):
         return too_many(request, result)
     if failed(result):
         return not_found_page(request)
-    return redirect(marked(links.page("routines"), "deleted", f"{ROUTINE}:{result['id']}"))
+    return redirect(marked(links.page("routines"), "deleted", entry_mark(ROUTINE, result)))
 
 
 async def routine_restore_page(request: Request) -> Response:
     """POST: Undo after a delete, back to Routines, which says the routine is restored. A stale strip can meet two
-    refusals: the routine is live already, or 20 others are."""
+    refusals: the routine is live already, or 20 others are. Once plans have switched, with the revision the strip
+    carries (plan_revision)."""
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
+    sent, refused = await plan_revision(request, user, ROUTINE, request.path_params["routine_id"])
+    if refused is not None:
+        return refused
     result = await write(user, "restore_entry", services.restore_entry, user.id, ROUTINE,
-                         request.path_params["routine_id"], "web")
+                         request.path_params["routine_id"], "web", *restore_arguments((), sent[0] if sent else None))
+    if "stale_revision" in codes(result):
+        return changed_page(request, ROUTINE, "Routines")
     if "too_many_writes" in codes(result):
         return too_many(request, result)
     if "not_deleted" in codes(result):
@@ -4181,27 +4213,39 @@ async def routine_restore_page(request: Request) -> Response:
 
 async def program_delete_page(request: Request) -> Response:
     """POST: delete the program (soft) at once, as a routine's Delete does, back to Routines with Undo (decision 19).
-    The person's own click: the switch is not read, as for a routine."""
+    The person's own click: the switch is not read, as for a routine. Once plans have switched, with the program's
+    revision as Routines drew it (plan_revision)."""
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
+    sent, refused = await plan_revision(request, user, PROGRAM, request.path_params["program_id"])
+    if refused is not None:
+        return refused
     result = await write(user, "delete_entry", services.delete_entry, user.id, PROGRAM,
-                         request.path_params["program_id"])
+                         request.path_params["program_id"], *(("web", None, None, *sent) if sent else ()))
+    if "stale_revision" in codes(result):
+        return changed_page(request, PROGRAM, "Routines")
     if "too_many_writes" in codes(result):
         return too_many(request, result)
     if failed(result):
         return not_found_page(request)
-    return redirect(marked(links.page("routines"), "deleted", f"{PROGRAM}:{result['id']}"))
+    return redirect(marked(links.page("routines"), "deleted", entry_mark(PROGRAM, result)))
 
 
 async def program_restore_page(request: Request) -> Response:
     """POST: Undo after the program's delete, back to Routines, which says the program is restored. A stale strip
-    meets one refusal: the program is live already (a save since brought it back). One a person, so no cap."""
+    meets one refusal: the program is live already (a save since brought it back). One a person, so no cap. Once
+    plans have switched, with the revision the strip carries (plan_revision)."""
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
+    sent, refused = await plan_revision(request, user, PROGRAM, request.path_params["program_id"])
+    if refused is not None:
+        return refused
     result = await write(user, "restore_entry", services.restore_entry, user.id, PROGRAM,
-                         request.path_params["program_id"], "web")
+                         request.path_params["program_id"], "web", *restore_arguments((), sent[0] if sent else None))
+    if "stale_revision" in codes(result):
+        return changed_page(request, PROGRAM, "Routines")
     if "too_many_writes" in codes(result):
         return too_many(request, result)
     if "not_deleted" in codes(result):
@@ -4227,6 +4271,9 @@ DELETE_PAGE_NOTE = "Delete hides it. Undo on the next page brings it back."
 CLIMB = "climb"
 CLIMBING_PAGE = "/settings/climbing"
 CLIMB_DELETE_NOTE = "Delete hides it. Your assistant can bring it back."
+# A private note, once memory has switched (Stage 7): its link page and its delete are the notes page's own
+# (context_web.note_delete_page and delete_note), and go back to it.
+NOTE = "context"
 
 
 def delete_line(kind: str, found: dict, today, units) -> tuple[str, list[str]]:
@@ -4272,6 +4319,9 @@ async def delete_entry_page(request: Request) -> Response:
     if user is None:
         return redirect(links.page("sign_in"))
     kind, entry_id = request.path_params["kind"], request.path_params["entry_id"]
+    if kind == NOTE and fitness_store.active("memory"):
+        from app.context_web import note_delete_page
+        return await note_delete_page(request, user, entry_id)
     kinds = {**DELETE_PAGE_KINDS, **({CLIMB: ("climb", CLIMBING_PAGE)} if fitness_store.active("activity") else {})}
     if kind not in kinds or not plain_id(entry_id):
         return not_found_page(request)
@@ -4866,11 +4916,20 @@ async def goal_status_page(request: Request) -> Response:
     form = await request.form()
     status = str(form.get("status") or "")
     goal_id = request.path_params["goal_id"]
+    data = {"goal_id": goal_id, "status": status}
+    if fitness_store.active("plan"):  # the goal's revision, as Goals drew it (Stage 6): a form with none writes nothing
+        revision, _ = sent_revision(form, True)
+        if revision is None:
+            found = await _db(services.get_entry, user.id, "goal", goal_id)
+            return not_found_page(request) if failed(found) else changed_page(request, "goal", "Goals")
+        data["revision"] = revision
     # A goal set to the status it already has: nothing to change, so nothing is written and the page says nothing
     # was saved. set_goal answers such a post as a success, so the web reads the status first.
     if status and await goal_status_now(user.id, goal_id) == status:
         return redirect(marked(links.page("goals"), *UNCHANGED))
-    result = await write(user, "set_goal", services.set_goal, user.id, {"goal_id": goal_id, "status": status}, "web")
+    result = await write(user, "set_goal", services.set_goal, user.id, data, "web")
+    if "stale_revision" in codes(result):
+        return changed_page(request, "goal", "Goals")
     if "too_many_writes" in codes(result):
         return too_many(request, result)
     if "not_found" in codes(result):
@@ -4970,7 +5029,10 @@ async def export_page(request: Request) -> Response:
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
-    legacy = weight_store.active() and (await request.form()).get("legacy") == "weight"
+    form = await request.form()
+    legacy = weight_store.active() and form.get("legacy") == "weight"
+    # Include my private notes (Stage 7): ticked, and notes switched, context.json goes in; never in the legacy one.
+    notes = fitness_store.active("memory") and not legacy and form.get("include_notes") == "yes"
     name = f"spotter-export-{users.today_for(user).isoformat()}.zip"
     path = await run_in_threadpool(new_export_file)
     try:  # from here the file is removed on every path but the one that hands it to ExportFile, which removes it
@@ -4980,6 +5042,8 @@ async def export_page(request: Request) -> Response:
             if legacy:
                 result = await _db(lambda: services.export_data(user.id, legacy=True))
                 name = name.replace("spotter-export", "spotter-legacy")
+            elif notes:
+                result = await _db(lambda: services.export_data(user.id, notes=True))
             else:
                 result = await _db(services.export_data, user.id)
             if not failed(result) and "files" in result:  # an answer of texts: written to the same file
@@ -5010,16 +5074,23 @@ EXTRA_DELETE_LABELS = {
     # Counted under DELETE_COUNTS' own words when this process writes them; listed here should another process have.
     "activity_session": "Lift sessions", "activity_cardio": "Cardio sessions", "food_log": "Food entries",
     "food_saved": "Saved foods",
+    # The switched plan store (Stage 6): the dated changes of a goal or the program, and the three kinds as above.
+    "plan_change": "Goal and program changes",
+    "plan_goal": "Goals", "plan_routine": "Routines", "plan_program": "Programs",
+    # The switched memory store (Stage 7), under the pilot's own words, so the two generations are counted together.
+    "memory_note": "Saved notes", "memory_revision": "Note revisions", "memory_choice": "Memory choices",
 }
+# Once plans have switched, fitness_revision holds their earlier versions too, and its line says so.
+PLAN_REVISIONS_LABEL = "Activity, food and plan revisions"
 
 
 def _delete_counts(user_id: int) -> list[tuple[str, int]]:
     """(what, how many) of everything Delete my account removes, deleted rows included. A read only."""
     with db.new_session() as s:
         extra = account_checks._extra_counts(s, user_id, closure=True)
-        # A session, cardio entry, food entry or saved food is counted from the store this process writes (Stages 4
-        # and 5): the old table's rows of a switched kind are never read again but by the legacy export, and go with
-        # the account as its other rows do, so they are added in, as measurements' are.
+        # A session, cardio entry, food entry, saved food, goal, routine or the program is counted from the store this
+        # process writes (Stages 4 to 6): the old table's rows of a switched kind are never read again but by the
+        # legacy export, and go with the account as its other rows do, so they are added in, as measurements' are.
         counts = []
         for model, label in DELETE_COUNTS:
             count = s.scalar(select(func.count()).select_from(model).where(model.user_id == user_id))
@@ -5033,7 +5104,9 @@ def _delete_counts(user_id: int) -> list[tuple[str, int]]:
         extra.pop(fitness_store.parts.name, None)  # a session's sets go with it, as the old sets are not listed
         listed = {}  # a label two tables share (the old climbs and the switched ones) is listed once, summed
         for name, count in extra.items():
-            listed[EXTRA_DELETE_LABELS[name]] = listed.get(EXTRA_DELETE_LABELS[name], 0) + count
+            label = (PLAN_REVISIONS_LABEL if name == fitness_store.revisions.name and fitness_store.active("plan")
+                     else EXTRA_DELETE_LABELS[name])
+            listed[label] = listed.get(label, 0) + count
         return counts + list(listed.items())
 
 

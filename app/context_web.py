@@ -7,7 +7,7 @@ from starlette.datastructures import UploadFile
 from starlette.requests import Request
 
 from app import db, fitness_store, rules
-from app.services import athlete_context, common, context_activity
+from app.services import athlete_context, common, context_activity, memory
 from app.services.athlete_context import ContextError
 
 
@@ -57,6 +57,8 @@ async def context_page(request: Request):
     user = await web.current_user(request)
     if user is None:
         return web.redirect(web.links.page("sign_in"))
+    if memory.active():  # private notes on the switched store (Stage 7): the pilot's services are never called
+        return await notes_page(request, user)
     error = None
     if request.method == "POST":
         form = await request.form()
@@ -99,6 +101,205 @@ async def context_page(request: Request):
     return web.page(request, "athlete_context.html", user=user, permissions=permissions,
                     records=records, kinds=KINDS, saved=request.query_params.get("saved") == "1",
                     error=error, status_code=400 if error else 200)
+
+
+# ---------------------------------------------------------------- private notes, once memory has switched (Stage 7)
+
+# The notes page: the two choices, then, with keep on, a new note, the person's notes (active first, history and the
+# deleted ones apart) and the Markdown download. Every form posts here with its action, the revision it was drawn with
+# (a note's, or the choices') and the hidden key. The person's own page needs keep only, never share. Each write goes
+# through web.write under the function an assistant's call would name, so it is logged, limited and keyed as theirs.
+NOTE_ENDS = ("resolved", "done", "cancelled")
+NOTE_ACTIONS = ("edit", *NOTE_ENDS, "reopen", "delete", "restore")
+NOTE_FIELDS = ("text", "kind", "subject", "exercise", "body_region", "date", "for_date", "until")
+NOTE_SAVED = {"choices": "Choices saved.", "note": "Note saved.", "edited": "Note saved.", "ended": "Note ended.",
+              "reopened": "Note open again.", "restored": "Note restored.",
+              "same": "This note is already there, so nothing new was saved."}
+# A listed note's edit form: each field by the name memory.edit takes it, and the name the note's view shows it by.
+NOTE_EDIT = {"text": ("text", "text"), "kind": ("note_kind", "kind"), "subject": ("subject", "subject"),
+             "exercise": ("exercise", "exercise"), "body_region": ("body_region", "body_region"),
+             "date": ("date", "effective_on"), "for_date": ("for_date", "for_date"), "until": ("until", "until")}
+NOTE_KEPT = ("kind", "subject", "date")  # a note always has one: left empty, it stays as it is
+NOTE_DELETED = "Note deleted. Restore, under Deleted, brings it back."
+NOTE_REFUSED = "That note was not saved. Check each field and try again."
+NOTE_WHERE = "your notes"
+PAGE_PATH = "/settings/context"
+NOTE_DELETE_NOTE = "Delete hides it. Restore, on your notes page, brings it back."
+KEEP_WARNING = "Turning keep off erases every note and its history for good."
+KIND_WORDS = (("fact", "Fact"), ("constraint", "Constraint: something to work around"),
+              ("preference", "Preference"), ("intention", "Intention: something you mean to do"))
+SUBJECT_WORDS = (("aims", "Aims"), ("body", "Body"), ("food", "Food"), ("training", "Training"), ("life", "Life"),
+                 ("gaps", "Gaps: what your log misses"))
+MARKDOWN_NAME = "spotter-notes.md"
+
+
+def _choose(user_id: int, keep: bool, share: bool, revision: int) -> dict:
+    """memory.set_choices with its arguments by position, as web.write passes them."""
+    return memory.set_choices(user_id, keep=keep, share=share, revision=revision)
+
+
+def _sent_note(form) -> dict:
+    """A new note's fields as typed: each one left empty is left out, so the service's default stands."""
+    return {name: str(form.get(name)) for name in NOTE_FIELDS if str(form.get(name) or "").strip()}
+
+
+def _edited(form, current: dict | None) -> dict:
+    """A listed note's edit form as memory.edit takes it: only the fields the form holds and the person changed, so a
+    field the form shows another way (a note about a family of lifts shows no lift) is never changed by being sent
+    back. An empty optional field clears it. current: the note as own_note gives it, or None (then every field the
+    form holds is sent, and memory.edit answers as it does for any note it cannot change)."""
+    out = {}
+    for name, (field, shown) in NOTE_EDIT.items():
+        if name not in form:
+            continue
+        value = str(form.get(name))
+        if name != "text":
+            value = value.strip() or None
+            if value is None and name in NOTE_KEPT:
+                continue
+        if current is not None and current.get(shown) == value:
+            continue
+        out[field] = value
+    return out
+
+
+def _revision(form) -> int | None:
+    """The revision a form was drawn with, or None when it carries none that is a plain whole number."""
+    try:
+        return whole(form.get("revision"), 0, REVISION_MAX)
+    except (ValueError, OverflowError):
+        return None
+
+
+async def change_note(request: Request, user, action: str, note_id, revision: int | None, form=None):
+    """A listed note's edit, end, reopen, delete or restore, with the revision its form was drawn with. A Response;
+    nothing is written on a refusal. No revision: the changed page for a note of the person's (a form drawn before
+    the switch, or tampered with), else not found, as for any other kind."""
+    from app import web
+
+    if type(note_id) is not int:
+        return web.not_found_page(request)
+    if revision is None:
+        mine = await web._db(_holds_note, user.id, note_id)
+        return web.changed_page(request, "note", NOTE_WHERE) if mine else web.not_found_page(request)
+    if action == "delete":
+        result = await web.write(user, "delete_entry", memory.delete, user.id, note_id, "web", None, None, revision)
+    elif action == "restore":
+        result = await web.write(user, "restore_entry", memory.restore, user.id, note_id, "web", False, revision)
+    else:
+        if action == "edit":
+            changes = _edited(form, await web._db(memory.own_note, user.id, note_id))
+        else:
+            changes = {"state": "active" if action == "reopen" else action}
+        result = await web.write(user, "edit_entry", memory.edit, user.id, note_id, {**changes, "revision": revision},
+                                 "web")
+    codes = web.codes(result)
+    if "too_many_writes" in codes:
+        return web.too_many(request, result)
+    if "not_found" in codes:
+        return web.not_found_page(request)
+    if "stale_revision" in codes:
+        return web.changed_page(request, "note", NOTE_WHERE)
+    if web.failed(result):
+        return None
+    if action == "delete":
+        return web.redirect(PAGE_PATH + "?deleted=1")
+    mark = {"edit": "edited", "reopen": "reopened", "restore": "restored"}.get(action, "ended")
+    return web.redirect(PAGE_PATH + "?saved=" + mark)
+
+
+def _holds_note(user_id: int, note_id: int) -> bool:
+    """Whether this note id is one of the person's own, deleted or not. A read only."""
+    with db.new_session() as s:
+        return s.scalar(select(memory.MemoryNote.id).where(memory.MemoryNote.user_id == user_id,
+                                                          memory.MemoryNote.id == note_id)) is not None
+
+
+async def notes_page(request: Request, user):
+    """GET: the notes page, or with view=markdown the download, built now and never stored. POST: one form's
+    action. See the notes above NOTE_ENDS."""
+    from app import web
+
+    if request.method != "POST":
+        if request.query_params.get("view") == "markdown":
+            text = await web._db(memory.own_markdown, user.id)
+            if text is None:
+                return web.not_found_page(request)
+            return web.Response(text, media_type="text/markdown; charset=utf-8",
+                                headers={"Content-Disposition": f'attachment; filename="{MARKDOWN_NAME}"'})
+        return await notes_view(request, user)
+    form = await request.form()
+    action = form.get("action")
+    if action == "choices":
+        revision = _revision(form)
+        if revision is None:
+            return web.changed_page(request, "choice", NOTE_WHERE)
+        result = await web.write(user, "memory_choices", _choose, user.id, form.get("keep") == "yes",
+                                 form.get("share") == "yes", revision)
+        if "stale_revision" in web.codes(result):
+            return web.changed_page(request, "choice", NOTE_WHERE)
+        if web.failed(result):
+            return await notes_view(request, user, "Spotter could not save these choices.", 400)
+        return web.redirect(PAGE_PATH + "?saved=choices")
+    if action == "add":
+        result = await web.write(user, "log", memory.save, user.id, _sent_note(form), "web")
+        if "too_many_writes" in web.codes(result):
+            return web.too_many(request, result)
+        if web.failed(result):
+            return await notes_view(request, user, NOTE_REFUSED, 400)
+        return web.redirect(PAGE_PATH + ("?saved=same" if result.get("duplicate") else "?saved=note"))
+    if action in NOTE_ACTIONS:
+        try:
+            note_id = whole(form.get("id"), 1, REVISION_MAX)
+        except (ValueError, OverflowError):
+            return web.not_found_page(request)
+        answer = await change_note(request, user, action, note_id, _revision(form), form)
+        if answer is not None:
+            return answer
+    return await notes_view(request, user, NOTE_REFUSED, 400)
+
+
+async def notes_view(request: Request, user, error: str | None = None, status_code: int = 200):
+    from app import web
+
+    found = await web._db(_choices_of, user.id)
+    listed = await web._db(memory.own_notes, user.id)
+    params = request.query_params
+    saved = NOTE_SAVED.get(params.get("saved")) if not error else None
+    return web.page(request, "memory_notes.html", user=user, choices=found, notes=listed, error=error,
+                    saved=saved, deleted=NOTE_DELETED if params.get("deleted") == "1" and not error else None,
+                    keep_warning=KEEP_WARNING, kinds=KIND_WORDS, subjects=SUBJECT_WORDS,
+                    regions=tuple((r, r) for r in memory.REGIONS), ends=memory.ENDS, current_tab="settings",
+                    status_code=status_code)
+
+
+def _choices_of(user_id: int) -> dict:
+    with db.new_session() as s:
+        return memory.choices(s, user_id)
+
+
+async def note_delete_page(request: Request, user, entry_id: str):
+    """GET /entries/context/{id}/delete, the page a note's links.delete names (Stage 7): the note, what Delete does,
+    then Delete and Keep it, on the delete page the other kinds share. Delete posts back to the same address
+    (delete_note). Keep off, another person's, a deleted or a missing note: the one 404."""
+    from app import web
+
+    note = await web._db(memory.own_note, user.id, int(entry_id)) if web.plain_id(entry_id) else None
+    if note is None:
+        return web.not_found_page(request)
+    return web.page(request, "delete_entry.html", kind="context", entry_id=note["id"], kind_name="note",
+                    line=note["text"], items=[], note=NOTE_DELETE_NOTE, revision=note["revision"],
+                    back_href=PAGE_PATH, current_tab="settings")
+
+
+async def delete_note(request: Request, user, entry_id: str):
+    """POST /entries/context/{id}/delete: the delete page's Delete, with the note's revision as the page drew it."""
+    from app import web
+
+    if not web.plain_id(entry_id):
+        return web.not_found_page(request)
+    answer = await change_note(request, user, "delete", int(entry_id), _revision(await request.form()))
+    return answer if answer is not None else web.not_found_page(request)
 
 
 RECENT_CLIMBS = 20  # the climbs the page lists, newest first, once activities have switched

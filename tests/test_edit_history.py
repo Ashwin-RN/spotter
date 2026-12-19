@@ -1426,7 +1426,7 @@ def test_0007_adds_the_version_table_the_models_match_and_it_comes_down_again():
     finally:
         engine.dispose()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_revision("0007").down_revision == "0006" and script.get_current_head() == "0026"  # consent and policy; 0020, delete by link (2026-12-15); 0023, weight storage (2026-12-18); 0026, measurements, activities and food (2026-12-19)
+    assert script.get_revision("0007").down_revision == "0006" and script.get_current_head() == "0028"  # consent and policy; 0020, delete by link (2026-12-15); 0023, weight storage (2026-12-18); 0026, measurements, activities and food (2026-12-19); 0027, plans, and 0028, notes (2026-12-19)
 
 
 def test_every_kind_s_table_name_fits_the_version_s_kind_column():

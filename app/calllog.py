@@ -286,10 +286,14 @@ def sweep() -> None:
                         old = measure_store.history.c.at <= now - timedelta(days=VERSION_DAYS)
                         session.execute(measure_store.history.delete().where(old))
                     from app import fitness_store
-                    if fitness_store.active("activity"):  # its table is there from 0025
-                        kept = fitness_store.revisions
+                    if any(fitness_store.active(domain) for domain in fitness_store.DOMAINS):  # there from 0025
+                        kept = fitness_store.revisions  # every switched kind's versions; plan_change is never swept
                         session.execute(kept.delete().where(
                             kept.c.created_at <= now - timedelta(days=VERSION_DAYS)))
+                    if fitness_store.active("memory"):  # a note's versions, there from 0028; a note itself never
+                        from app import memory_store
+                        session.execute(memory_store.revisions.delete().where(
+                            memory_store.revisions.c.at <= now - timedelta(days=VERSION_DAYS)))
             except Exception:
                 weight_done = False  # the group is due again at the retry, as a failed delete leaves it
                 log.warning("Could not clear expired weight data")

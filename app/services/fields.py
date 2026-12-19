@@ -981,6 +981,16 @@ OTHER_TABLES: dict[str, str] = {
     "goal": "get_goals reads goals; the open ones ride along with the data.",
     "routine": "get_routines reads them.",
     "program": "get_routines reads it.",
+    # The switched plan store (Stage 6): the same reads, and the dated changes of a goal or the program.
+    "plan_goal": "get_goals reads goals; the open ones ride along with the data.",
+    "plan_routine": "get_routines reads them.",
+    "plan_program": "get_routines reads it.",
+    "plan_change": "Dated plan changes available in the personal export.",
+    # The switched memory store (Stage 7): get_data with area context reads notes, under the two choices, as a branch
+    # of its own, never through AREAS, so what_is_logged never counts them.
+    "memory_note": "get_data with area context reads notes, only under the person's two choices.",
+    "memory_revision": "Prior notes are private; the export carries them when the person ticks the box.",
+    "memory_choice": "Private memory choices.",
     "call_log": "Internal: what calls did.",
     "write_key": "Internal: a write's own key.",
     "entry_version": "Internal: an entry as it stood before an edit.",

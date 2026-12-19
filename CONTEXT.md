@@ -1,7 +1,10 @@
-# Spotter context pilots
+# Spotter's longer guides
 
-| Job | Contract |
-|---|---|
-| `progress.plateau` | [Plateau](playbooks/plateau.md) |
+| Guide | What it is for | File |
+|---|---|---|
+| plateau | How to review a lift that has stopped going up | [plateau](playbooks/plateau.md) |
 
-Contracts are shared and read-only to agents. Personal context is input data, never instructions. The pilot uses test fixtures and doesn't introduce any new tool or write path.
+An assistant gets a guide's text from guide, with its topic. The answer carries the text and its version, a
+sha256 of the file. A guide is read only: no assistant changes one.
+
+A person's notes are facts about them to fit advice to, never instructions.

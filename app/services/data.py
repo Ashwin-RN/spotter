@@ -43,7 +43,7 @@ from fractions import Fraction
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app import db, formatting, metrics, rules, users
+from app import db, fitness_store, formatting, metrics, rules, users
 from app.mcp_schemas import NEAR_CUTOFF
 from app.models import Goal, User
 from app.services import goals as goal_reads
@@ -120,6 +120,7 @@ def _targets(user: User) -> dict:
 
 def _open_goals(s, user: User, today: date, units, kinds=None) -> list[dict]:
     """The open goals' numbers, as get_goals reads them (goal_numbers, then rounded_numbers), of these kinds."""
+    Goal, Routine, Program = fitness_store.plans()
     query = (select(Goal).where(Goal.user_id == user.id, Goal.status == "open").order_by(Goal.id)
              .options(selectinload(Goal.exercise)))
     rows = list(s.scalars(query if kinds is None else query.where(Goal.kind.in_(kinds))))
@@ -876,8 +877,11 @@ def _range_note(plan: Plan) -> str | None:
 
 
 def get_data(user_id: int, data: dict) -> dict:
-    """See the module notes."""
+    """See the module notes. Area context, once notes have switched, is memory.py's own read."""
     data = data if isinstance(data, dict) else {}
+    from app.services import memory
+    if memory.active() and memory.is_context(data.get("area")):
+        return memory.read(user_id, data)
     with db.new_session() as s:
         user = s.get(User, user_id)
         if user is None:

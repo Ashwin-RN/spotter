@@ -907,7 +907,8 @@ def read_version(model, version: EntryVersion) -> dict:
     for column in model.__table__.columns:
         if isinstance(column.type, Date) and values.get(column.name) is not None:
             values[column.name] = date.fromisoformat(values[column.name])
-        if column.name == "occurred_at" and values.get(column.name) is not None:  # a switched entry's known time
+        # a switched entry's known time, a switched goal's closing time
+        if column.name in ("occurred_at", "closed_at") and values.get(column.name) is not None:
             values[column.name] = datetime.fromisoformat(values[column.name])
     return values
 
@@ -931,6 +932,22 @@ def put_back(s: Session, row, values: dict) -> None:
     row.updated_at = db.utcnow()
     s.flush()
     s.expire(row)  # what the row is joined to (its activity, its saved food, its sets) is read again
+
+
+def revision_of(row) -> dict:
+    """{revision} for a goal, a routine or the program on the switched store, to send back with its next change; {} on
+    the old store, whose answers stay as they were."""
+    return {"revision": row.revision} if isinstance(row, fitness_store.PLANS) else {}
+
+
+def plan_not_allowed(s: Session, user: User, by: str) -> dict | None:
+    """On the switched plan store, consent_required for an account that may not change health data by this channel
+    (weight._allowed); None when it may, and always None while plans are on the old tables. A goal's, a routine's and
+    the program's writes ask it right after lock_user and check_write_limit."""
+    if not fitness_store.active("plan"):
+        return None
+    from app.services import weight
+    return None if weight._allowed(s, user, by) else weight._refused()
 
 
 def entry_changed(row, drawn_at) -> dict | None:

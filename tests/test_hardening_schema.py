@@ -35,7 +35,8 @@ from .test_web import client, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 NOW = datetime(2026, 11, 10, 8, 30, tzinfo=timezone.utc)
 HARDENING = "0012"  # the revision this file's migration tests run to
-HEAD = "0026"  # 2026-12-19, measurements (0024), activities (0025) and food (0026). /ready checks this head.
+HEAD = "0028"  # 2026-12-19, measurements (0024), activities (0025), food (0026), plans (0027) and notes (0028).
+# /ready checks this head.
 
 # ---------------------------------------------------------------- the rules of D12, as the contract lists them
 
@@ -130,15 +131,24 @@ CHECKS_IN_0026 = {
     "ck_food_saved_identity", "ck_food_saved_kcal_per_serving", "ck_food_saved_protein_g_per_serving",
     "ck_food_log_carbs_g", "ck_food_log_fat_g", "ck_food_log_grams", "ck_food_log_identity", "ck_food_log_kcal",
     "ck_food_log_protein_g", "ck_food_log_servings", "ck_food_log_source"}
+# 0027 (plans) adds five on three tables, the rules of the goal, routine and program tables they stand in for:
+# tests/test_rebirth_plans.py holds what the services refuse.
+CHECKS_IN_0027 = {"ck_plan_goal_direction", "ck_plan_goal_identity", "ck_plan_goal_status", "ck_plan_routine_identity",
+                  "ck_plan_program_identity"}
+# 0028 (private notes) adds eight on two tables: tests/test_rebirth_memory.py holds what the service refuses.
+CHECKS_IN_0028 = {"ck_memory_note_identity", "ck_memory_note_text", "ck_memory_note_kind", "ck_memory_note_subject",
+                  "ck_memory_note_state", "ck_memory_note_source", "ck_memory_choice_identity",
+                  "ck_memory_choice_share"}
 CHECKS_AT_HEAD = sorted({*CHECKS, "ck_lift_set_time_s", "ck_lift_set_distance_m", "ck_lift_set_measure",
                          *CHECKS_IN_0015, *CHECKS_IN_0017, *CHECKS_IN_0018, *CHECKS_IN_0022, *CHECKS_IN_0023,
-                         *CHECKS_IN_0024, *CHECKS_IN_0025, *CHECKS_IN_0026})
+                         *CHECKS_IN_0024, *CHECKS_IN_0025, *CHECKS_IN_0026, *CHECKS_IN_0027,
+                         *CHECKS_IN_0028})
 
 
 def test_the_lists_are_the_contract_s():
     assert len(NUMBER_RULES) == 24 and len(LIST_RULES) == 12 and len(CHECKS) == 39
     assert sorted({t for t, *_ in NUMBER_RULES} | {t for t, *_ in LIST_RULES}) == sorted(REBUILT)
-    assert len(NUMBER_RULES_AT_HEAD) == 26 and len(CHECKS_AT_HEAD) == 101
+    assert len(NUMBER_RULES_AT_HEAD) == 26 and len(CHECKS_AT_HEAD) == 114
 
 
 def _checks(connection) -> dict[str, set[str]]:
@@ -160,8 +170,9 @@ def test_every_rule_is_in_the_built_database():
     assert set(checks) == set(REBUILT) | NEW_TABLES_IN_0017 | NEW_TABLES_IN_0018 | {
         "context_climb", "fitness_writer", "weight_reading",
         "measurement_event", "activity_session", "activity_set", "activity_cardio", "activity_climb",
-        "fitness_revision", "food_saved", "food_log"}  # 0017's table holds a rule, 0018's two, 0022's one,
-    # 0023's writer one and its reading three, and each table of 0024 to 0026 but measurement_revision
+        "fitness_revision", "food_saved", "food_log", "plan_goal", "plan_routine", "plan_program",
+        "memory_note", "memory_choice"}  # 0017's table holds a rule, 0018's two, 0022's one, 0023's writer one and
+    # its reading three, and each table of 0024 to 0028 but measurement_revision, plan_change and memory_revision
     for name in CHECKS_AT_HEAD:
         assert any(name.startswith(f"ck_{t}_") and name in checks[t] for t in checks), name
     assert uniques["lift_set"][UQ_SET_NUMBER] == ["session_id", "exercise_id", "set_number"]
@@ -768,9 +779,10 @@ def test_inside_a_migration_on_sqlite_foreign_keys_are_off_and_the_run_still_com
                                                          - NEW_TABLES_IN_0018 - NEW_TABLES_IN_0021
                                                          - NEW_TABLES_IN_0022 - NEW_TABLES_IN_0023
                                                          - NEW_TABLES_IN_0024 - NEW_TABLES_IN_0025
-                                                         - NEW_TABLES_IN_0026
+                                                         - NEW_TABLES_IN_0026 - NEW_TABLES_IN_0027
+                                                         - NEW_TABLES_IN_0028
                                                          | {"alembic_version"})  # at 0012: less 0016's, 0017's, 0018's,
-            # and 0021's to 0026's
+            # and 0021's to 0028's
             assert c.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1  # a new connection: on again
     finally:
         engine.dispose()
@@ -1101,11 +1113,19 @@ NEW_INDEXES_IN_0025 = {"ix_activity_session_created", "ix_activity_session_day",
                        "ix_activity_climb_day", "ix_fitness_revision_entry", "ix_fitness_revision_expiry"}
 NEW_TABLES_IN_0026 = {"food_saved", "food_log"}
 NEW_INDEXES_IN_0026 = {"ix_food_log_created", "ix_food_log_day", "ix_food_log_saved"}
+# 0027 (goals, routines and the program): four tables and two indexes.
+NEW_TABLES_IN_0027 = {"plan_goal", "plan_routine", "plan_program", "plan_change"}
+NEW_INDEXES_IN_0027 = {"ix_plan_goal_status", "ix_plan_change_entry"}
+# 0028 (private notes): three tables and five indexes.
+NEW_TABLES_IN_0028 = {"memory_note", "memory_revision", "memory_choice"}
+NEW_INDEXES_IN_0028 = {"ix_memory_note_subject", "ix_memory_note_exercise", "ix_memory_note_family",
+                       "ix_memory_revision_note", "ix_memory_revision_at"}
 
 
 def before_0024(diffs: list) -> list:
-    """compare_metadata's list at a revision before 0024, less what 0024, 0025 and 0026 add."""
+    """compare_metadata's list at a revision before 0024, less what 0024 to 0028 add."""
     for tables, indexes in ((NEW_TABLES_IN_0024, NEW_INDEXES_IN_0024), (NEW_TABLES_IN_0025, NEW_INDEXES_IN_0025),
-                            (NEW_TABLES_IN_0026, NEW_INDEXES_IN_0026)):
+                            (NEW_TABLES_IN_0026, NEW_INDEXES_IN_0026), (NEW_TABLES_IN_0027, NEW_INDEXES_IN_0027),
+                            (NEW_TABLES_IN_0028, NEW_INDEXES_IN_0028)):
         diffs = _less(diffs, tables, indexes)
     return diffs

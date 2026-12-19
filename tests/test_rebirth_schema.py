@@ -41,6 +41,12 @@ ADDS = {
              ("add_index", "ix_fitness_revision_entry"), ("add_index", "ix_fitness_revision_expiry")},
     "0026": {("add_table", "food_saved"), ("add_table", "food_log"), ("add_index", "ix_food_log_created"),
              ("add_index", "ix_food_log_day"), ("add_index", "ix_food_log_saved")},
+    "0027": {("add_table", "plan_goal"), ("add_table", "plan_routine"), ("add_table", "plan_program"),
+             ("add_table", "plan_change"), ("add_index", "ix_plan_goal_status"), ("add_index", "ix_plan_change_entry")},
+    "0028": {("add_table", "memory_note"), ("add_table", "memory_revision"), ("add_table", "memory_choice"),
+             ("add_index", "ix_memory_note_subject"), ("add_index", "ix_memory_note_exercise"),
+             ("add_index", "ix_memory_note_family"), ("add_index", "ix_memory_revision_note"),
+             ("add_index", "ix_memory_revision_at")},
 }
 RULES = {"context_climb": {"ck_context_climb_attempts_range"},
          "fitness_writer": {"ck_fitness_writer_id_range"},
@@ -64,13 +70,13 @@ def test_each_of_the_six_migrations_adds_exactly_its_own_tables_and_indexes(tmp_
     cfg = alembic_config(address)
     command.upgrade(cfg, "0020")
     left = set().union(*ADDS.values())
-    assert len(left) == 45 and _differences(address) == left
-    for revision in ("0021", "0022", "0023", "0024", "0025", "0026"):
+    assert len(left) == 59 and _differences(address) == left
+    for revision in ("0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028"):
         command.upgrade(cfg, revision)
         left -= ADDS[revision]
         assert _differences(address) == left, revision
     assert left == set()
-    for revision, back in (("0026", "0025"), ("0025", "0024"), ("0024", "0023"), ("0023", "0022"),
+    for revision, back in (("0028", "0027"), ("0027", "0026"), ("0026", "0025"), ("0025", "0024"), ("0024", "0023"), ("0023", "0022"),
                            ("0022", "0021"), ("0021", "0020")):  # and each comes down alone
         command.downgrade(cfg, back)
         left |= ADDS[revision]

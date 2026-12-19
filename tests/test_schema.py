@@ -41,7 +41,9 @@ ALL_TABLES = {"user", "exercise", "lift_session", "lift_set", "bodyweight", "goa
               "measurement_event", "measurement_revision",  # measurements, migration 0024 (2026-12-19)
               "activity_session", "activity_set", "activity_cardio", "activity_climb",
               "fitness_revision",  # activities, migration 0025 (2026-12-19)
-              "food_saved", "food_log"}  # food, migration 0026 (2026-12-19)
+              "food_saved", "food_log",  # food, migration 0026 (2026-12-19)
+              "plan_goal", "plan_routine", "plan_program", "plan_change",  # plans, migration 0027 (2026-12-19)
+              "memory_note", "memory_revision", "memory_choice"}  # notes, migration 0028 (2026-12-19)
 # The seven tables 0001 gave an is_sample column and 0004 took it from.
 MARKED_TABLES = ("food_entry", "cardio_entry", "lift_session", "bodyweight", "measurement", "goal", "saved_food")
 
@@ -181,6 +183,8 @@ def test_the_list_of_tables_with_a_user_id_comes_from_the_schema():
                              "food_entry", "food_log", "food_saved",
                              "goal",
                              "lift_session", "measurement", "measurement_event", "measurement_revision",
+                             "memory_choice", "memory_note", "memory_revision",
+                             "plan_change", "plan_goal", "plan_program", "plan_routine",
                              "program", "routine", "saved_food", "weight_proposal",
                              "weight_reading", "weight_revision", "write_key"]
     assert [m.__tablename__ for m in entry_models()] == ["bodyweight", "cardio_entry", "food_entry",
@@ -616,7 +620,7 @@ def test_0004_applies_on_an_empty_database_and_follows_0003():
         engine.dispose()
     from alembic.script import ScriptDirectory
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_revision("0004").down_revision == "0003" and script.get_current_head() == "0026"  # consent and policy; 0020, delete by link (2026-12-15); 0023, weight storage (2026-12-18); 0026, measurements, activities and food (2026-12-19)
+    assert script.get_revision("0004").down_revision == "0003" and script.get_current_head() == "0028"  # consent and policy; 0020, delete by link (2026-12-15); 0023, weight storage (2026-12-18); 0026, measurements, activities and food (2026-12-19); 0027, plans, and 0028, notes (2026-12-19)
 
 
 def test_the_postgres_sql_deletes_the_marked_rows_and_drops_the_columns():

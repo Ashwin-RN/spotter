@@ -85,6 +85,12 @@ restore_entry(user_id, kind, entry_id[, by, undo_edit])
   kind words as well as the table words: log_shape.table_word maps lifts, food and cardio to lift_session,
   food_entry and cardio_entry at the door, before the kind check and before confirm_code hashes the kind. So a
   preview by one word and a confirm by the other match, and every answer echoes the table word.
+- Plans on the switched store (fitness_store.active("plan"), Stage 6, note of 2026-12-19): a routine and the program
+  are PlanRoutine and PlanProgram rows. A delete and a restore check authority and revision, keep no version and move
+  the revision, as a saved food's do. undo_edit undoes their last save (EDITORS names the function to change one) and,
+  for a goal, its last set_goal change: restore_entry takes kind goal with undo_edit only, and a goal is still never
+  deleted or restored. An undo of a goal or the program writes its own plan_change rows. On the old store a routine and
+  the program are nothing_to_undo and a goal unknown_kind, as before.
 """
 
 import hashlib
@@ -103,7 +109,7 @@ from app.models import (
     Routine, SavedFood, User, entry_models,
 )
 from app.rules import error, quote
-from app.services import body, cardio, food, lifts, measurements, programs, routines, usda
+from app.services import body, cardio, food, goals, lifts, measurements, programs, routines, usda
 from app.services.common import (
     KIND_LABELS, check_by, check_data, check_write_limit, entry_changed, exercises, keep_version, lock_user,
     newest_version, no_account, not_found, owned, pair, put_back, read_version, row_dict, sent, truthy,
@@ -152,6 +158,7 @@ LINK_NOTE = ("Nothing was deleted. Show the person this entry and give them link
 ON_PAGE = ("confirm_on_page", "This account confirms each delete on a Spotter page, so nothing was deleted.",
            "Send no confirm. Give the person links.delete: they delete the entry on that page.")
 ROUTINE_LIVE = "Nothing to do: it is live. get_routines shows it."  # not_deleted's fix for a routine or the program
+EDITORS = {"saved_food": "save_food", "routine": "save_routine", "program": "save_program", "goal": "set_goal"}
 
 
 # The models whose writes check authority and revision.
@@ -176,12 +183,12 @@ def entry_kinds() -> dict[str, type]:
 def _deletable() -> dict[str, type]:
     """What delete_entry and restore_entry take: every entry kind, a saved food, a routine and the program."""
     climb = {"climb": fitness_store.ActivityClimb} if fitness_store.active("activity") else {}
-    return {**entry_kinds(), "saved_food": fitness_store.pick(SavedFood), "routine": Routine, "program": Program,
-            **climb}
+    return {**entry_kinds(), "saved_food": fitness_store.pick(SavedFood), "routine": fitness_store.pick(Routine),
+            "program": fitness_store.pick(Program), **climb}
 
 
 def _readable() -> dict[str, type]:
-    return {**_deletable(), "goal": Goal}
+    return {**_deletable(), "goal": fitness_store.pick(Goal)}
 
 
 def _model(kinds: dict[str, type], kind):
@@ -199,7 +206,7 @@ def _unknown(kind, kinds: dict[str, type]) -> dict:
 def entry_dict(row) -> dict:
     if isinstance(row, fitness_store.SESSIONS):
         return session_dict(row)
-    if isinstance(row, Goal):
+    if isinstance(row, fitness_store.GOALS):
         return goal_dict(row)
     if isinstance(row, fitness_store.FOOD_ENTRIES):
         return {**food.entry_dict(row), "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
@@ -207,19 +214,19 @@ def entry_dict(row) -> dict:
         return cardio.cardio_dict(row)
     if isinstance(row, fitness_store.SAVED):
         return {**food.food_dict(row), "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
-    if isinstance(row, Routine):
+    if isinstance(row, fitness_store.ROUTINES):
         return {**routines.routine_dict(row), "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
-    if isinstance(row, Program):
+    if isinstance(row, fitness_store.PROGRAMS):
         return {**programs.program_dict(row), "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
     return row_dict(row)
 
 
 def _links(row) -> dict:
-    if isinstance(row, Goal):
+    if isinstance(row, fitness_store.GOALS):
         return {"goals": links.page("goals")}
     if isinstance(row, fitness_store.SAVED):
         return {"foods": links.page("foods")}
-    if isinstance(row, (Routine, Program)):
+    if isinstance(row, (*fitness_store.ROUTINES, *fitness_store.PROGRAMS)):
         return {"routines": links.page("routines")}
     return {"day": links.page("day", date=row.date)}
 
@@ -284,6 +291,8 @@ def delete_entry(user_id: int, kind: str, entry_id, by: str | None = None, confi
     log while the call waited refuses it. may_delete(claude_can) is None to go on, or the refusal, returned as it is:
     the MCP wrapper passes its own not_allowed. With by claude and none passed, only log_delete goes on; anything else
     raises before anything changes. The web passes no by: the person's own click is never checked."""
+    if (note := _note(kind)) is not None:  # a private note (Stage 7): memory.py's own delete
+        return note.delete(user_id, entry_id, by or "web", confirm, may_delete, revision)
     kind = table_word(kind)
     kinds = _deletable()
     model = _model(kinds, kind)
@@ -367,10 +376,10 @@ def entry_words(row, today, units=None) -> str | None:
         return body.weigh_in_text(row.kg, row.date, today, units)
     if isinstance(row, fitness_store.CARDIO):
         return cardio.summary(row, today, units)
-    if isinstance(row, Routine):  # routines-and-programs.md C5a: with no lift it places, the name alone
+    if isinstance(row, fitness_store.ROUTINES):  # routines-and-programs.md C5a: with no lift it places, the name alone
         words = routines.lift_words(json.loads(row.lifts), units=units)
         return f"{row.name}: {words}." if words else f"{row.name}."
-    if isinstance(row, Program):  # routines-and-programs.md, the note of 2026-11-23: words before a yes
+    if isinstance(row, fitness_store.PROGRAMS):  # routines-and-programs.md, the note of 2026-11-23: words before a yes
         return programs.program_words(row, today)
     return None
 
@@ -382,8 +391,12 @@ def _with_summary(out: dict, row, user) -> dict:
 
 
 def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo_edit: bool = False, revision=None) -> dict:
+    if (note := _note(kind)) is not None:
+        return note.restore(user_id, entry_id, by or "web", undo_edit, revision)
     kind = table_word(kind)
     kinds = _deletable()
+    if kind == "goal" and truthy(undo_edit) and fitness_store.active("plan"):  # a goal's change is undone, never more
+        kinds = {**kinds, "goal": fitness_store.PlanGoal}
     model = _model(kinds, kind)
     if model is None:
         return _unknown(kind, kinds)
@@ -426,7 +439,7 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
             if found is not None and (conflict := fitness_store.stale(found, revision)):
                 return conflict
         if truthy(undo_edit):
-            return _undo_edit(s, model, kind, user_id, entry_id, by)
+            return _undo_edit(s, model, kind, user, entry_id, by)
         row = owned(s, model, user_id, entry_id, deleted=True)
         if row is None:
             return not_found(kind)
@@ -462,23 +475,24 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
         return out
 
 
-def _undo_edit(s, model, kind: str, user_id: int, entry_id, by) -> dict:
+def _undo_edit(s, model, kind: str, user: User, entry_id, by) -> dict:
     """restore_entry with undo_edit, under the lock and after the write limit: a live entry goes back to its
     newest kept version, and what it held is kept as a version in turn (why undo). See the module notes."""
     err = check_by(by)
     if err:
         return err
+    user_id = user.id
     row = owned(s, model, user_id, entry_id)
     if row is None:
         return not_found(kind)
-    if kind == "routine":  # a replace keeps no version (decision 6): said again, it is back
+    if model is Routine:  # on the old store a replace keeps no version (decision 6): said again, it is back
         return error("nothing_to_undo", "A routine has no earlier values kept.",
                      "Save it again with save_routine, as it was.")
-    if kind == "program":  # the same: a save replaces it and keeps no version (R12)
+    if model is Program:  # the same: a save replaces it and keeps no version (R12)
         return error("nothing_to_undo", "A program has no earlier values kept.",
                      "Save it again with save_program, as it was.")
     version = newest_version(s, row)
-    editor = "save_food" if kind == "saved_food" else "edit_entry"
+    editor = EDITORS.get(kind, "edit_entry")
     if version is None:
         return error("nothing_to_undo", "This entry has no earlier values kept.", f"Edit it with {editor}.")
     label, before = KIND_LABELS[kind][0].capitalize(), entry_dict(row)
@@ -493,9 +507,14 @@ def _undo_edit(s, model, kind: str, user_id: int, entry_id, by) -> dict:
         taken = _day_taken(s, model, row, values["date"], user_id, "then send the same call again")
         if taken:
             return taken
+    if kind == "goal" and values.get("status") == "open" and row.status != "open" \
+            and goals._open_goals(s, user_id) >= goals.GOALS_OPEN:
+        return goals.too_many_goals()  # an undo that reopens a goal counts against the cap, as a reopen does
     hold_usda_food(s, kind, values)
+    facts = fitness_store.plan_facts(row)
     keep_version(s, row, by, "undo")
     put_back(s, row, values)
+    fitness_store.note_changes(s, row, users.today_for(user), facts)  # an undo is a change of a goal or the program
     return {**out, "entry": entry_dict(row), "undone": True, "before": before,
             "summary": f"{label}: the edit was undone."}
 
@@ -619,6 +638,12 @@ def _day_taken(s, model, row, on, user_id: int, then: str = "or choose another d
                  entry_id=taken.id)
 
 
+def _note(kind):
+    """memory.py when kind is context and notes have switched, else None: every other kind goes on as before."""
+    from app.services import memory
+    return memory if memory.active() and memory.is_context(kind) else None
+
+
 def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str, drawn_at=None) -> dict:
     """Change one entry in place. changes holds only the fields to change:
     lift_session {date?, notes?, sets?}, bodyweight {date?, kg?}, measurement {date?, value?}.
@@ -629,6 +654,8 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
     changed []. A goal is edited with set_goal. drawn_at, from a web form only: the entry's updated_at as
     its page drew it. An entry that changed since is entry_changed.
     """
+    if (note := _note(kind)) is not None:
+        return note.edit(user_id, entry_id, changes, by)
     kind = table_word(kind)
     if kind == "goal":
         return error("unknown_kind", "A goal is not edited here.",

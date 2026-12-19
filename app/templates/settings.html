@@ -17,7 +17,8 @@
 {% if rebuild_enabled and not restricted %}
 <section class="card">
   <h2>Fitness context</h2>
-  <p><a href="/settings/context">Manage athlete context</a></p>
+  <p><a href="/settings/context">{% if memory_enabled %}Your private notes{% else -%}
+  Manage athlete context{%- endif %}</a></p>
   <p><a href="/settings/climbing">Log a climb</a></p>
   <p><a href="/settings/import">Import a CSV</a></p>
 </section>
@@ -188,7 +189,9 @@
 <section class="card" aria-labelledby="data-title">
   <h2 id="data-title">Your data</h2>
   <form method="post" action="/settings/export">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% if memory_enabled %}
+    <label class="choice"><input type="checkbox" name="include_notes" value="yes">
+      <span>Include my private notes</span></label>{% endif %}
     <button class="secondary">Export my data</button>
     {% if weight_enabled %}
     <button class="secondary" name="legacy" value="weight">Export with pre-switch weigh-ins</button>

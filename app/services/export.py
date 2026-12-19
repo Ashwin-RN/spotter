@@ -49,6 +49,20 @@ climb_metadata.csv, food_entry_metadata.csv and saved_food_metadata.csv carry wh
 fitness_revisions.csv the prior versions still kept; entry_versions.csv leaves out the old tables' versions of a
 switched kind; README.txt names the added files. legacy True reads the old tables, as before.
 
+With the plan store active (fitness_store.active("plan"), Stage 6), and legacy False: goals.csv, routines.csv and
+programs.csv keep their headers and carry the new store's rows; fitness_revisions.csv carries a goal's, a routine's and
+the program's prior versions too, a goal's exercise by name; goal_metadata.csv, routine_metadata.csv and
+program_metadata.csv each row's revision; plan_changes.csv the dated changes of a goal or the program
+(fitness_store.PlanChange), which no sweep takes; README.txt names them. legacy True reads the old tables.
+
+With the memory store active (fitness_store.active("memory"), Stage 7), and legacy False: no file carries a private
+note, its versions or the two choices, and the pilot's note files (athlete_context.json's records, versions and
+permissions, context_notes.csv, context_versions.csv, context_permissions.csv, context_actions.csv) are left out too:
+rows from before the switch are read only by the legacy export, which keeps them. athlete_context.json still carries
+the climbs. notes True (the person ticked Include my private notes on Settings) adds context.json (memory.export: the
+choices, every note with its state and revision, deleted ones included, and the versions still kept), and README.txt
+names it. legacy True never takes it.
+
 Streamed (security part 2, D11). With SINK set to a path (web.export_page sets it), the same files are written into
 a zip at that path as their rows are read, and the answer is {rows, summary} with no files. Every table is read in
 batches of BATCH_ROWS (a server-side cursor on Postgres), inside the one transaction of one_moment, and written as
@@ -65,7 +79,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from app import fitness_store, measure_store
+from app import fitness_store, measure_store, memory_store
 from app import weight_store as store
 from app import db, formatting
 from app.context_models import ContextClimb, ContextPermission, ContextReceipt, ContextRecord, ContextVersion
@@ -112,18 +126,32 @@ TABLES = {
     "food_entry_metadata.csv": (fitness_store.FoodLog, {}),
     "saved_food_metadata.csv": (fitness_store.FoodSaved, {}),
     "fitness_revisions.csv": (fitness_store.Revision, {}),
+    # The plan store (Stage 6): each goal's, routine's and the program's revision beside goals.csv, routines.csv and
+    # programs.csv, as saved_food_metadata.csv is beside saved_foods.csv, and the dated changes.
+    "goal_metadata.csv": (fitness_store.PlanGoal, {}),
+    "routine_metadata.csv": (fitness_store.PlanRoutine, {}),
+    "program_metadata.csv": (fitness_store.PlanProgram, {}),
+    "plan_changes.csv": (fitness_store.PlanChange, {}),
+    # The memory store (Stage 7): its three tables go in context.json, and only when the person ticks the box. Never in
+    # ORDER, so no default export writes them.
+    "context.json (notes)": (memory_store.MemoryNote, {}),
+    "context.json (revisions)": (memory_store.MemoryRevision, {}),
+    "context.json (choices)": (memory_store.MemoryChoice, {}),
 }
 # The old table each switched model writes its current file in, under the old header.
 SHAPES = {store.Weight: Bodyweight, fitness_store.ActivitySession: LiftSession, fitness_store.ActivityCardio: CardioEntry,
-          fitness_store.FoodLog: FoodEntry, fitness_store.FoodSaved: SavedFood}
+          fitness_store.FoodLog: FoodEntry, fitness_store.FoodSaved: SavedFood,
+          fitness_store.PlanGoal: Goal, fitness_store.PlanRoutine: Routine, fitness_store.PlanProgram: Program}
 # Beside each switched entry: its revision, the zone its date was taken in and the time when it is known.
 TIMED = ("id", "occurred_at", "original_time", "zone", "revision")
 # The kinds whose versions each domain keeps in fitness_revisions.csv, not in entry_versions.csv.
-KEPT_APART = {"activity": ("lift_session", "cardio_entry"), "food": ("saved_food", "food_entry")}
+KEPT_APART = {"activity": ("lift_session", "cardio_entry"), "food": ("saved_food", "food_entry"),
+              "plan": ("goal", "routine", "program")}
 BOM = "\ufeff"           # the byte-order mark each CSV starts with (D16)
 FORMULA_START = "=+-@"   # what a spreadsheet would read as the start of a formula
 SET_COLUMNS = ("session_id", "exercise", "set_number", "weight_kg", "reps", "time_s", "distance_m")
 VERSION_COLUMNS = ("kind", "entry_id", "created_at", "by", "why", "before")
+PLAN_CHANGE_COLUMNS = ("kind", "entry_id", "on_date", "field", "old", "new", "created_at")
 FEEDBACK_COLUMNS = ("id", "created_at", "topic", "text", "doing", "expected", "happened")
 ORDER = ("account.csv", "lift_sessions.csv", "lift_sets.csv", "bodyweight.csv", "measurements.csv", "goals.csv",
          "saved_foods.csv", "routines.csv", "programs.csv", "food_entries.csv", "cardio_entries.csv",
@@ -213,19 +241,45 @@ FITNESS_REVISIONS = """  fitness_revisions.csv
                       before each edit or undo, as entry_versions.csv gives it. The newest 10 are
                       kept for an entry, for 90 days
 """
+# With the plan store (Stage 6): each plan row's revision, fitness_revisions.csv names a goal, a routine and the
+# program too, and the dated changes follow it.
+PLAN_FILES = """  goal_metadata.csv   each goal's revision, which counts its versions
+  routine_metadata.csv
+                      each routine's revision
+  program_metadata.csv
+                      the program's revision
+"""
+PLAN_REVISIONS = """  fitness_revisions.csv
+                      what a lift session, cardio session, climb, food entry, saved food, goal,
+                      routine or the program held before each edit or undo, as entry_versions.csv
+                      gives it, a goal's exercise by name. The newest 10 are kept for each, for
+                      90 days
+  plan_changes.csv    each change of a goal's target_value, target_date or status, and of the
+                      program's name, start_on or weeks (all its weeks): kind and entry_id name
+                      the goal or the program, on_date is the day of the change, old and new the
+                      values before and after it. These are kept when the versions are gone
+"""
+# context.json, when the person ticked Include my private notes (Stage 7).
+NOTES_FILE = """  context.json        your private notes, here because you ticked Include my private notes: choices
+                      holds keep, share and their revision; notes each note, deleted ones included,
+                      with its kind, subject, state and revision; revisions what a note held before
+                      each change, as JSON, kept for 90 days
+"""
 
 
 def _readme(legacy: bool) -> str:
-    """README.txt for this export: MEASURED once measurements have switched, and the activity and food stores' files
-    once either has. legacy: README as it was."""
+    """README.txt for this export: MEASURED once measurements have switched, and the activity, food and plan stores'
+    files once any has. legacy: README as it was."""
     if legacy:
         return README
     readme = MEASURED if measure_store.active() else README
+    plans = fitness_store.active("plan")
     added = (ACTIVITY_FILES if fitness_store.active("activity") else "") + (
-        FOOD_FILES if fitness_store.active("food") else "")
-    if not added:
+        FOOD_FILES if fitness_store.active("food") else "") + (PLAN_FILES if plans else "")
+    if not added and not plans:
         return readme
-    return readme.replace("\nDeleted rows are included", added + FITNESS_REVISIONS + "\nDeleted rows are included", 1)
+    kept = PLAN_REVISIONS if plans else FITNESS_REVISIONS
+    return readme.replace("\nDeleted rows are included", added + kept + "\nDeleted rows are included", 1)
 
 
 def _cell(value) -> str:
@@ -292,7 +346,7 @@ def _before(version: EntryVersion, exercises: dict) -> str:
     if "sets" in values:
         values["sets"] = [{"exercise": exercises.get(e), "set_number": n, "weight_kg": w, "reps": r, "time_s": t,
                            "distance_m": d} for e, n, w, r, t, d in version_sets(values["sets"])]
-    if version.kind == CardioEntry.__tablename__:  # the activity by name, where the id was
+    if version.kind in (CardioEntry.__tablename__, "goal"):  # the activity or a goal's exercise by name, for the id
         values = {"exercise" if k == "exercise_id" else k: exercises.get(x) if k == "exercise_id" else x
                   for k, x in values.items()}
     return json.dumps(values, ensure_ascii=False)
@@ -378,12 +432,15 @@ def _files(s, user: User, names: dict, legacy=False):
 def _fitness_files(s, user_id: int, exercises: dict, domains: list):
     """(name, header, rows) of the files the activity and food stores add: each entry's TIMED columns (a climb's with
     when it was logged, changed and deleted, which context_climbs.csv does not carry), each saved food's revision,
-    and the prior versions still kept, as entry_versions.csv gives them."""
+    and each plan row's revision, and the prior versions still kept, as entry_versions.csv gives them; once plans
+    have switched, their dated changes after those (plan_changes.csv)."""
     from datetime import timedelta
     from app.services.common import VERSION_DAYS
     files = {"activity": (("lift_session_metadata.csv", TIMED), ("cardio_metadata.csv", TIMED),
                           ("climb_metadata.csv", (*TIMED, "logged_by", "created_at", "updated_at", "deleted_at"))),
-             "food": (("food_entry_metadata.csv", TIMED), ("saved_food_metadata.csv", ("id", "revision")))}
+             "food": (("food_entry_metadata.csv", TIMED), ("saved_food_metadata.csv", ("id", "revision"))),
+             "plan": (("goal_metadata.csv", ("id", "revision")), ("routine_metadata.csv", ("id", "revision")),
+                      ("program_metadata.csv", ("id", "revision")))}
     for domain in domains:
         for name, columns in files[domain]:
             c = TABLES[name][0].__table__.c
@@ -394,6 +451,10 @@ def _fitness_files(s, user_id: int, exercises: dict, domains: list):
                                   ).order_by(kept.id)
     yield "fitness_revisions.csv", list(VERSION_COLUMNS), (
         [v.kind, v.entry_id, v.created_at, v.by, v.why, _before(v, exercises)] for (v,) in _batched(s, versions))
+    if "plan" in domains:  # the dated changes of a goal or the program, every one: no sweep takes them
+        c = TABLES["plan_changes.csv"][0].__table__.c
+        changed = select(*(c[column] for column in PLAN_CHANGE_COLUMNS)).where(c.user_id == user_id).order_by(c.id)
+        yield "plan_changes.csv", list(PLAN_CHANGE_COLUMNS), _batched(s, changed)
 
 
 def _daily() -> tuple[list[str], list[str]]:
@@ -425,7 +486,8 @@ def _private_json(private):
     return json.dumps(private, ensure_ascii=False, default=str, indent=2).encode("utf-8")
 
 
-def _rebuild_csv(s, user, private):
+def _rebuild_csv(s, user, private, switched=False):
+    """The pilot's CSV files. switched (notes on the memory store, not the legacy export): its tables are not read."""
     if private["permissions"]["retain"]:
         yield "context_permissions.csv", ("retain", "share"), [tuple(private["permissions"].values())]
     for key, name, fields in (
@@ -435,6 +497,8 @@ def _rebuild_csv(s, user, private):
     ):
         if private[key]:
             yield name, fields, [tuple(row.get(field) for field in fields) for row in private[key]]
+    if switched:
+        return
     actions = list(s.execute(select(ContextReceipt.record_id, ContextReceipt.operation, ContextReceipt.revision)
                              .where(ContextReceipt.user_id == user.id, ContextReceipt.fingerprint.is_not(None),
                                     ContextReceipt.operation != "erase")
@@ -443,8 +507,9 @@ def _rebuild_csv(s, user, private):
         yield "context_actions.csv", ("record_id", "operation", "revision"), actions
 
 
-def export_data(user_id: int, *, legacy=False) -> dict:
-    """Every row this person owns, deleted rows included. See the module notes: with SINK set, written there."""
+def export_data(user_id: int, *, legacy=False, notes=False) -> dict:
+    """Every row this person owns, deleted rows included. See the module notes: with SINK set, written there. notes:
+    context.json too, with the memory store active and legacy False."""
     sink = SINK.get()
     with db.new_session() as s:
         one_moment(s)
@@ -456,16 +521,24 @@ def export_data(user_id: int, *, legacy=False) -> dict:
         from app.context_models import climbs
         from app.services.athlete_context import export as context_export
 
-        private = context_export(s, user_id)
+        switched = fitness_store.active("memory") and not legacy  # the pilot's notes are the legacy export's alone
+        # Switched, the pilot's retired tables are not read at all: what the file would hold of them is empty.
+        private = (dict(permissions={"retain": False, "share": False}, records=[], versions=[]) if switched
+                   else context_export(s, user_id))
         c = fitness_store.climbs.c if fitness_store.active("activity") and not legacy else climbs.c
         day = c.date.label("on_date") if "date" in c else c.on_date  # the new store's climbs, under the file's names
         climb_columns = (c.id, day, c.scale, c.grade, c.attempts, c.completed)
         private['climbing'] = [dict(row) for row in s.execute(select(*climb_columns).where(
             c.user_id == user_id).order_by(day, c.id)).mappings()]
         extra = _private_json(private)
-        all_files = list(_rebuild_csv(s, user, private))
+        all_files = list(_rebuild_csv(s, user, private, switched))
         rows, files = {}, None
         readme = _readme(legacy)
+        kept = None
+        if switched and notes:
+            from app.services import memory
+            kept = json.dumps(memory.export(s, user_id), ensure_ascii=False, indent=2).encode("utf-8")
+            readme = readme.replace("\nDeleted rows are included", NOTES_FILE + "\nDeleted rows are included", 1)
         if sink is None:
             files = {}
             for name, header, lines in _files(s, user, names, legacy):
@@ -476,6 +549,8 @@ def export_data(user_id: int, *, legacy=False) -> dict:
             files["README.txt"] = readme
             if extra is not None:
                 files["athlete_context.json"] = extra
+            if kept is not None:
+                files["context.json"] = kept
         else:
             with zipfile.ZipFile(sink, "w", zipfile.ZIP_DEFLATED) as archive:
                 for name, header, lines in _files(s, user, names, legacy):
@@ -485,6 +560,8 @@ def export_data(user_id: int, *, legacy=False) -> dict:
                 archive.writestr("README.txt", readme)
                 if extra is not None:
                     archive.writestr("athlete_context.json", extra)
+                if kept is not None:
+                    archive.writestr("context.json", kept)
     total = sum(rows.values())
     out = {"rows": rows,
            "summary": (f"{formatting.show(total, 'count')} rows in {formatting.show(len(rows), 'count')} CSV "

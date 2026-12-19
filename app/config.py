@@ -84,6 +84,8 @@ class Settings:
     measure_writer: str | None = None  # the same writer, once measurements have switched too
     activity_writer: str | None = None  # and sessions, cardio and climbs
     food_writer: str | None = None  # and saved foods and food entries
+    plan_writer: str | None = None  # and goals, routines and the program
+    memory_writer: str | None = None  # and private notes
 
     @property
     def policy_problem(self) -> str | None:
@@ -245,6 +247,8 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         measure_writer=_text(env, "SPOTTER_MEASURE_WRITER"),
         activity_writer=_text(env, "SPOTTER_ACTIVITY_WRITER"),
         food_writer=_text(env, "SPOTTER_FOOD_WRITER"),
+        plan_writer=_text(env, "SPOTTER_PLAN_WRITER"),
+        memory_writer=_text(env, "SPOTTER_MEMORY_WRITER"),
         rebuild_enabled=(env.get("SPOTTER_REBUILD") or "").strip() == "1",
     )
 

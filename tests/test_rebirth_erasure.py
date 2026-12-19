@@ -27,7 +27,11 @@ MARKER = "fitness_receipt"  # scrubbed, not deleted: its key says "already done"
 # The nine tables of 0024 to 0026 (measurements, activities, food). tests/test_rebirth_activity_readers.py fills and
 # purges each for two people (test_a_purge_empties_the_nine_new_tables_and_leaves_another_account).
 LATER = ("measurement_event", "measurement_revision", "activity_session", "activity_set", "activity_cardio",
-         "activity_climb", "fitness_revision", "food_saved", "food_log")
+         "activity_climb", "fitness_revision", "food_saved", "food_log",
+         # 0027's four (plans): tests/test_rebirth_plan_surfaces.py deletes and purges each for two people.
+         "plan_goal", "plan_routine", "plan_program", "plan_change",
+         # 0028's three (notes): tests/test_rebirth_memory_surfaces.py purges and deletes each for two people.
+         "memory_note", "memory_revision", "memory_choice")
 
 
 def fill(uid: int, kg: float = 80) -> None:

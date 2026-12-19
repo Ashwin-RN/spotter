@@ -4,10 +4,10 @@
 {% import "_parts.html" as parts %}
 {% macro pace(g, value) %}{% if g.kind == "cardio_best" %}{{ value|show("time_pace") }}{% else %}{{ value|show("weight_rate" if g.kind in ("bodyweight", "lift") else "rate", units=units) }}&nbsp;{{ goal_unit(g) }} a week{% endif %}{% endmacro %}
 
-{% macro status_form(goal_id, status, label, button="link") %}
+{% macro status_form(goal_id, status, label, button="link", revision=none) %}
 <form method="post" action="/goals/{{ goal_id }}/status" class="inline">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <input type="hidden" name="status" value="{{ status }}">
+  <input type="hidden" name="status" value="{{ status }}">{% if revision %}<input type="hidden" name="revision" value="{{ revision }}">{% endif %}
   <button class="{{ button }}">{{ label }}</button>
   <input type="hidden" name="key" value="{{ form_key() }}">
 </form>
@@ -67,8 +67,8 @@
       </dl>
       {% if g.status == "behind" %}<p class="goal-ask">Ask your assistant how to reach this target by its date.</p>{% endif %}
       <div class="goal-actions">
-        {{ status_form(g.goal_id, "hit", "Hit", "secondary") }}
-        {{ status_form(g.goal_id, "dropped", "Drop") }}
+        {{ status_form(g.goal_id, "hit", "Hit", "secondary", g.revision|default(none)) }}
+        {{ status_form(g.goal_id, "dropped", "Drop", revision=g.revision|default(none)) }}
       </div>
     </li>
     {% endfor %}
@@ -87,7 +87,7 @@
       <li class="entry-line" id="goal-{{ g.goal_id }}">
         <div class="entry-main"><span class="entry-name">{{ g.label }}</span>{% if g.closed_at %}<span class="entry-figures">Closed {{ g.closed_at|day_utc(zone, today) }}</span>{% endif %}</div>
         <span class="entry-tags"><span class="tag tag-closed">{{ closed_words.get(g.status, g.status) }}</span></span>
-        <span class="entry-actions">{{ status_form(g.goal_id, "open", "Reopen") }}</span>
+        <span class="entry-actions">{{ status_form(g.goal_id, "open", "Reopen", revision=g.revision|default(none)) }}</span>
       </li>
       {% endfor %}
     </ul>

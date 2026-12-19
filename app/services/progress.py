@@ -318,6 +318,7 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
     Each also carries summary (see the module notes).
     An exercise not on the list (lifts and cardio) gives unknown_exercise with the closest names.
     """
+    Goal, Routine, Program = fitness_store.plans()
     with (db.new_session() if session is None else nullcontext(session)) as s:
         user = s.get(User, user_id)
         if user is None:
@@ -518,6 +519,7 @@ def bodyweight_view(user_id: int, today: date | None = None) -> dict:
 def _weighed(s, user: User, today: date) -> tuple[list, list[Goal], bool]:
     """What Progress' body weight card draws from, read one way for every frame: the person's weigh-ins in the one
     order (body.weigh_ins), their open goals by id, and whether the chart keeps its figures exact (weights in lb)."""
+    Goal, Routine, Program = fitness_store.plans()
     exact = users.units_for(user).weight == "lb"
     weighed = body.weigh_ins(s, user.id, today)
     goals = list(s.scalars(select(Goal).where(Goal.user_id == user.id, Goal.status == "open").order_by(Goal.id)))

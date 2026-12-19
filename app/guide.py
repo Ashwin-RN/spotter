@@ -14,6 +14,7 @@ It imports app.log_shape and app.mcp_schemas from the app, never app.main, app.m
 
 import copy
 import json
+from hashlib import sha256
 from typing import Any
 
 from app import rules
@@ -147,14 +148,69 @@ def with_activities(answers: dict) -> dict:
 ACTIVITY_ANSWERS = {False: with_activities(ANSWERS), True: with_activities(SWITCHED_ANSWERS)}
 
 
+# Once notes have switched (Stage 7), three more topics, each built when asked: context, how a note is saved and when
+# one is read, saved, edited or replaced; guides, the text of CONTEXT.md, the longer guides there are; plateau, the
+# plateau guide's own text (playbooks/plateau.md, the file the plateau review reads), with its version in note. A
+# changed file is a changed answer and version.
+CONTEXT_HOW = (
+    "Saves a note the person asked Spotter to keep: a fact, a constraint, a preference or an intention that changes "
+    "what good advice is for them. Never a number: weights, measurements, food and workouts are their own kinds. With "
+    "sharing off, the answer only says it was saved. Before advice about training, food or the body, read the notes "
+    "that fit with get_data, area context. Save a note only when the person asks you to keep something. If a note "
+    "was wrong, change that note with edit_entry. If something changed, save a new note with supersedes, the old "
+    "note's id. Set until only when the person gives a last day."
+)
+CONTEXT_FIELDS = {
+    "text": "The note in the person's words, 1 to 1,024 characters. A longer one is refused, never cut.",
+    "kind": "fact (when left out), constraint (something to work around, such as a sore shoulder), preference, or "
+            "intention (something the person means to do).",
+    "subject": "aims, body, food, training, life, or gaps (what the logged data misses).",
+    "exercise": "The lift or activity the note is about, as list_exercises gives it. Leave out for a general note.",
+    "body_region": "The part of the body it is about: a muscle, such as shoulders or lower back, or knee.",
+    "for_date": "An intention's day, YYYY-MM-DD.",
+    "until": "The note's last day, YYYY-MM-DD, only when the person gave one.",
+    "supersedes": "The id of the person's note this one replaces: that one goes to history.",
+}
+CONTEXT_TOP = {"date": "The day the note became true, YYYY-MM-DD. Leave out for today.",
+               "allow_repeat": "true saves it even when the same note was saved in the last 10 minutes.",
+               "key": "A new key for each new note. Sent again with the same note, nothing is saved twice."}
+
+
+def memory_answer(folded: str, read) -> dict | None:
+    """The answer of topic context, guides or plateau, once notes have switched; None for any other topic. read(name):
+    the bytes of guide name, plateau or guides (CONTEXT.md), read by the caller when asked (this module reads no file
+    of its own)."""
+    if folded == "context":
+        properties = {name: {"type": "integer" if name == "supersedes" else "string", "description": words}
+                      for name, words in CONTEXT_FIELDS.items()}
+        return {"topic": "context", "how": CONTEXT_HOW, "top": dict(CONTEXT_TOP),
+                "details": {"type": "object", "properties": properties, "additionalProperties": False,
+                            "required": ["text", "subject"]}}
+    if folded == "guides":
+        try:
+            listing = read("guides")
+        except OSError:
+            return _refusal("The list of guides cannot be read right now.", "Try again in a minute.")
+        return {"topic": "guides", "how": listing.decode("utf-8")}
+    if folded == "plateau":
+        try:
+            contract = read("plateau")
+        except OSError:
+            return _refusal("The plateau guide cannot be read right now.", "Try again in a minute.")
+        return {"topic": "plateau", "how": contract.decode("utf-8"), "note": "sha256:" + sha256(contract).hexdigest()}
+    return None
+
+
 def _refusal(message: str, fix: str) -> dict:
     return rules.combine([rules.error("invalid_field", message, fix, field="topic")])
 
 
-def answer(arguments: Any, measures: bool = False, activities: bool = False) -> dict:
+def answer(arguments: Any, measures: bool = False, activities: bool = False, memory=None) -> dict:
     """guide's answer for a call's arguments as sent: a topic's answer, or a refusal. kind is read as topic; both sent
     must fold to the same word. A copy, so a caller may change it. measures: measurements have switched, so the
     answers are SWITCHED_ANSWERS'. activities: activities have switched, so lifts and cardio are ACTIVITY_ANSWERS'.
+    memory: notes have switched, so topics context, guides and plateau answer (memory_answer): the callable that
+    reads a guide's bytes by its name. None otherwise.
     The caller says so: this module reads no store."""
     answers = (ACTIVITY_ANSWERS[bool(measures)] if activities else SWITCHED_ANSWERS if measures else ANSWERS)
     arguments = arguments if isinstance(arguments, dict) else {}
@@ -170,6 +226,8 @@ def answer(arguments: Any, measures: bool = False, activities: bool = False) -> 
     folded = fold(topic)
     if folded.startswith("log ") and folded != "log":
         folded = folded[4:]
+    if memory is not None and (found := memory_answer(folded, memory)) is not None:
+        return found
     if folded in LOG_TOPIC_WORDS:
         return copy.deepcopy(answers["log"])
     found = resolve_kind(folded)

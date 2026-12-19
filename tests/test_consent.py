@@ -205,19 +205,25 @@ def test_the_purge_erases_the_health_log_and_keeps_the_account_its_settings_and_
     before, others = _counts(me.id), _counts(other.id)
     # Something of every kind to erase. The 18 tables added after 0020 are empty here, where the old writer runs:
     # tests/test_rebirth_erasure.py fills and purges each of the first nine for two people, on the store that writes
-    # them, and tests/test_rebirth_activity_readers.py the nine of 0024 to 0026.
+    # them, tests/test_rebirth_activity_readers.py the nine of 0024 to 0026, tests/test_rebirth_plan_surfaces.py
+    # the four of 0027, and tests/test_rebirth_memory_surfaces.py the three of 0028.
     later = {"athlete_context_permission", "athlete_context_record", "athlete_context_version",
              "athlete_context_receipt", "context_climb", "weight_reading", "weight_revision", "weight_proposal",
              "fitness_receipt",
              "measurement_event", "measurement_revision", "activity_session", "activity_set", "activity_cardio",
-             "activity_climb", "fitness_revision", "food_saved", "food_log"}
+             "activity_climb", "fitness_revision", "food_saved", "food_log",
+             "plan_goal", "plan_routine", "plan_program", "plan_change",
+             "memory_note", "memory_revision", "memory_choice"}
     assert later <= erased and all(before[t] > 0 for t in (erased - later) | {"lift_set", "call_log"}), before
+    # The seven tables of 0027 and 0028 are named in the answer only once their store has switched; still erased.
+    unswitched = {"plan_goal", "plan_routine", "plan_program", "plan_change", "memory_note", "memory_revision",
+                  "memory_choice"}
     kept = columns(user_row(me.id))
     with db.session_scope() as s:
         calls = s.scalar(select(func.count()).select_from(CallLog))
 
     done = account.purge(me.id)
-    assert done == {"purged": True, "rows": {t: before[t] for t in erased | {"lift_set"}},
+    assert done == {"purged": True, "rows": {t: before[t] for t in (erased - unswitched) | {"lift_set"}},
                     "cleared": [field for field in account.TARGETS if kept[field] is not None]}
     after = _counts(me.id)
     assert {t: after[t] for t in erased | {"lift_set", "call_log"}} == {t: 0 for t in erased | {"lift_set", "call_log"}}
@@ -245,8 +251,10 @@ def test_the_purge_list_is_every_owned_table_and_the_three_erased(two_people):
 
 def test_a_purge_of_an_empty_account_or_none(make_user):
     user = make_user()
+    unswitched = {"plan_goal", "plan_routine", "plan_program", "plan_change", "memory_note", "memory_revision",
+                  "memory_choice"}  # named once their store has switched
     assert account.purge(user.id) == {"purged": True, "rows": {t: 0 for t in (
-        set(user_tables()) - {"call_log", "consent_event"}) | {"lift_set"}}, "cleared": []}
+        set(user_tables()) - {"call_log", "consent_event"} - unswitched) | {"lift_set"}}, "cleared": []}
     assert user_row(user.id).updated_at == user.updated_at  # nothing to clear: the row is not edited
     assert account.purge(987654)["error"] == "no_account"
 

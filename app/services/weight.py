@@ -22,8 +22,13 @@ def _json(value):
 
 
 def _authority(s, user, *, include_zone=True):
-    return common.fingerprint("authority", dict(consent=consent.newest_event(user.id, s), status=user.status,
-        changed=user.status_at, rights=user.claude_can, deletion=user.delete_in_chat, zone=user.time_zone if include_zone else None))
+    values = dict(consent=consent.newest_event(user.id, s), status=user.status, changed=user.status_at,
+                  rights=user.claude_can, deletion=user.delete_in_chat, zone=user.time_zone if include_zone else None)
+    from app import fitness_store
+    if fitness_store.active("memory"):  # the two note choices and their revision: a change is a change of authority
+        from app.services import memory
+        values["notes"] = memory.choice_key(s, user.id)
+    return common.fingerprint("authority", values)
 
 
 def shared_authority(user_id):
@@ -50,16 +55,28 @@ def invalidate(s, user_id):
               .values(answer=None, fingerprint=None, authority=None, proposal=None))
 
 
-def atomic(user_id, operation, key, sent, work, *, validate=None, by="claude", lookup_only=False):
-    """Validate the public reply and save its exact JSON before committing the mutation."""
-    if key is not None and not common.is_key(key):
+def atomic(user_id, operation, key, sent, work, *, validate=None, by="claude", lookup_only=False, gate=None):
+    """Validate the public reply and save its exact JSON before committing the mutation. gate(s, user): a refusal or
+    None, run under the lock before a bad key, a delete the account does not allow and a kept answer (a note call's
+    choices, memory.gate_for), so a note call's refusal is always the same bytes.
+
+    A private note save (memory.private_save: keep on, share off) answers a keyed retry the same whatever text it
+    sends: the first answer when it is still kept, already_done when it is not. Another text under a kept key is
+    saved as a new note, with no answer kept for it, and answers what the first did."""
+    bad_key = key is not None and not common.is_key(key)
+    if bad_key and gate is None:
         return common.invalid_key()
-    if key is not None:
-        key = receipt_key(key)
     with db.session_scope() as s:
         user = common.lock_user(s, user_id)
         if not _allowed(s, user, by):
             return _refused()
+        refused = gate(s, user) if gate is not None else None
+        if refused is not None:
+            return refused
+        if bad_key:
+            return common.invalid_key()
+        if key is not None:
+            key = receipt_key(key)
         if by == "claude" and operation == "delete_entry" and user.claude_can != "log_delete":
             return rules.error("not_allowed", "Deletion is disabled.", "Check Settings.")
         now = db.utcnow()
@@ -68,7 +85,21 @@ def atomic(user_id, operation, key, sent, work, *, validate=None, by="claude", l
         if key is not None:
             held = s.execute(select(receipts).where(receipts.c.user_id == user_id, receipts.c.key == key,
                                                      receipts.c.expires_at > now)).first()
-            if held:
+            private = False
+            if held and gate is not None and operation == "log" and by == "claude":
+                from app.services import memory
+                # Only a kept private save's own receipt: any other key's (a routine's, a held weigh-in's, one
+                # scrubbed) meets the ordinary checks below, which say nothing of a note.
+                private = held.answer == _json(memory.saved_privately()) and memory.private_save(s, user_id)
+            if private:  # never an answer that tells one text from another
+                if held.authority != authority:
+                    return common.already_done(operation)
+                if lookup_only:  # over the write limit: the limit's own refusal whatever the text, never a
+                    return None  # "Saved" that tells a matching text, or one for a note not written
+                if held.fingerprint == fingerprint:
+                    return memory.saved_privately()  # the same save sent again: its first answer
+                key = None  # another note under a kept key: saved as new, the key's first answer stands
+            elif held:
                 if held.operation != operation or held.fingerprint not in (None, fingerprint):
                     return common.key_reused()
                 if held.held_until is not None and (held.authority != authority or held.held_until <= now or

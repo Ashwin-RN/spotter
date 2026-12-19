@@ -24,7 +24,11 @@ def test_additive_extension_round_trip_preserves_old_data(tmp_path):
                          "weight_revision", "fitness_receipt", "weight_proposal",
                          # 0024 to 0026 (2026-12-19): measurements, activities and food
                          "measurement_event", "measurement_revision", "activity_session", "activity_set",
-                         "activity_cardio", "activity_climb", "fitness_revision", "food_saved", "food_log"}
+                         "activity_cardio", "activity_climb", "fitness_revision", "food_saved", "food_log",
+                         # 0027 (2026-12-19): goals, routines and the program
+                         "plan_goal", "plan_routine", "plan_program", "plan_change",
+                         # 0028 (2026-12-19): private notes
+                         "memory_note", "memory_revision", "memory_choice"}
         command.downgrade(cfg, "0020")
         assert set(inspect(engine).get_table_names()) == original
         command.upgrade(cfg, "head")

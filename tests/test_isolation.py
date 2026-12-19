@@ -90,6 +90,32 @@ EXEMPT = {
     "food_log": "A food entry in the switched store, reached by id under kind food_entry: "
                 "tests/test_rebirth_food.py test_another_account_cannot_reach_a_food and "
                 "test_a_second_account_sees_nothing_of_the_first.",
+    # The tables of 0027 (plans), reached only with plans switched on, under the kind each stands in for.
+    "plan_goal": "A goal in the switched store, reached by id under kind goal (set_goal's goal_id, get_entry, an "
+                 "undo, the Goals page's buttons): tests/test_rebirth_plans.py "
+                 "test_another_accounts_plans_are_not_found and tests/test_rebirth_plan_surfaces.py "
+                 "test_the_goal_buttons_send_the_goals_revision.",
+    "plan_routine": "A routine in the switched store, reached by id under kind routine: "
+                    "test_another_accounts_plans_are_not_found and tests/test_rebirth_plan_surfaces.py "
+                    "test_a_routines_or_the_programs_delete_and_undo_send_its_revision.",
+    "plan_program": "The program in the switched store, reached by id under kind program: "
+                    "test_another_accounts_plans_are_not_found and "
+                    "test_a_routines_or_the_programs_delete_and_undo_send_its_revision.",
+    "plan_change": "A goal's or the program's dated change: no function takes one. Only the export reads them, by "
+                   "the person's id: tests/test_rebirth_plan_surfaces.py "
+                   "test_the_export_carries_the_switched_plans_under_the_old_headers.",
+    # The tables of 0028 (private notes), reached only with notes switched on, under kind context.
+    "memory_note": "A note in the switched store, reached by id under kind context (edit_entry, delete_entry, "
+                   "restore_entry, get_data's cursor, the notes page and its delete page): tests/test_rebirth_memory.py "
+                   "test_22_another_accounts_note_and_cursor_answer_as_a_missing_one and "
+                   "tests/test_rebirth_memory_surfaces.py "
+                   "test_a_note_form_with_no_revision_writes_nothing_and_another_persons_note_is_not_found.",
+    "memory_revision": "A note's earlier version: no function takes one by id. Undo and the export read them by the "
+                       "person's id. Two people's are held apart in tests/test_rebirth_memory_surfaces.py "
+                       "test_the_purge_takes_every_note_version_choice_and_pilot_row_and_leaves_another_account.",
+    "memory_choice": "The person's two choices, one row keyed by the person's own id: no caller names another. "
+                     "Two people's are held apart in tests/test_rebirth_memory_surfaces.py "
+                     "test_the_purge_takes_every_note_version_choice_and_pilot_row_and_leaves_another_account.",
     "weight_reading": "A weigh-in in the switched weight store: get_entry, edit_entry, delete_entry, restore_entry and "
                       "the entry pages reach one by id under kind bodyweight, only with the store switched on. "
                       "test_a_gets_not_found_for_bs_reading, test_a_gets_the_same_answer_over_mcp and "

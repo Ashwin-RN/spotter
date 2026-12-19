@@ -10,6 +10,11 @@ Targets:
                  127.0.0.1 with the live site's page headers, the Content-Security-Policy included, so the page is
                  judged under the same rules it would meet live. --no-headers serves it bare.
   url <address>  A server already running on this machine (127.0.0.1, localhost or ::1 only).
+  --switched     app only: every area switched to the rebuild's stores (plans and private notes too), as a switched
+                 process runs them. The four weeks are seeded before the switch, so the switched pages show none of
+                 them; the full account gets private notes (active, ended, replaced and deleted) and the pages are
+                 SWITCHED_PAGES: Settings, goals, routines, the notes page, a note's delete page, and the new
+                 account's notes page with both choices off.
   --self-test    Runs the checks on a page with one planted fault per check and on a clean page, and says whether
                  each check goes red on its fault and stays green on the clean page.
   --copy <words> file and url: also clicks every copy button ([data-copy-for] or [data-copy]) on a phone, twice:
@@ -58,6 +63,7 @@ Playwright and its Chromium come from requirements-dev.txt and `python -m playwr
 
 import argparse
 import base64
+import dataclasses
 import functools
 import http.server
 import json
@@ -123,6 +129,18 @@ APP_PAGES = (
     ("new-progress", "new", "/progress", 200),
     ("new-goals", "new", "/goals", 200),
 )
+# With --switched: the pages the rebuild's later stages draw, plans and private notes. {note} is the full account's
+# newest live note (switched_notes).
+SWITCHED_PAGES = (
+    ("full-settings", "full", "/settings", 200),
+    ("full-goals", "full", "/goals", 200),
+    ("full-routines", "full", "/routines", 200),
+    ("full-notes", "full", "/settings/context", 200),
+    ("full-delete-note", "full", "/entries/context/{note}/delete", 200),
+    ("new-notes", "new", "/settings/context", 200),
+)
+SWITCHED_WRITER = "ui-capture"
+SWITCHED_FLOOR = 100_000  # above every id the four weeks give out, far under the stores' limit
 
 
 # ---------------------------------------------------------------- the checks, run in the page
@@ -677,7 +695,7 @@ async def _no_fetch(*args, **kwargs):
     raise RuntimeError("ui_capture fetches nothing")
 
 
-def run_app(page_filter: list[str] | None, views: list[str], out: Path) -> list[Capture]:
+def run_app(page_filter: list[str] | None, views: list[str], out: Path, switched: bool = False) -> list[Capture]:
     spotter_log = logging.getLogger("spotter")
     if not spotter_log.handlers:
         handler = logging.StreamHandler()
@@ -739,7 +757,13 @@ def run_app(page_filter: list[str] | None, views: list[str], out: Path) -> list[
     if "error" in seeded:
         raise RuntimeError(f"the four weeks failed: {seeded['error']}")
 
-    ids = entry_ids(accounts["full"])
+    if switched:  # the four weeks went in on the old tables; then every store switches, and the app is made again
+        switch_all(database_url)
+        settings = dataclasses.replace(settings, **switched_settings())
+        app = create_app(settings, fetch=_no_fetch)
+        ids = switched_notes(accounts["full"])
+    else:
+        ids = entry_ids(accounts["full"])
 
     def cookie_for(account: str) -> list:
         data = {web.USER: accounts[account], web.SIGNED_IN_AT: int(time.time())}
@@ -747,7 +771,7 @@ def run_app(page_filter: list[str] | None, views: list[str], out: Path) -> list[
         return [{"name": web.LOCAL_SESSION_COOKIE, "value": value, "url": base_url}]
 
     targets = [(name, base_url + address.format(**ids), expected, cookie_for(account) if account else None)
-               for name, account, address, expected in APP_PAGES
+               for name, account, address, expected in (SWITCHED_PAGES if switched else APP_PAGES)
                if not page_filter or any(f in name for f in page_filter)]
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False, lifespan="on"))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
@@ -760,6 +784,53 @@ def run_app(page_filter: list[str] | None, views: list[str], out: Path) -> list[
         thread.join(timeout=15)
         db.dispose()
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def switched_settings() -> dict:
+    """The rebuild on, and every area's writer named, for --switched."""
+    from app.fitness_store import DOMAINS
+
+    return dict(rebuild_enabled=True, weight_writer=SWITCHED_WRITER, measure_writer=SWITCHED_WRITER,
+                **{setting: SWITCHED_WRITER for setting, _, _ in DOMAINS.values()})
+
+
+def switch_all(database_url: str) -> None:
+    """Activates every store on the capture's own database, weight first, each with SWITCHED_FLOOR as its floor."""
+    from app import db, fitness_store, measure_store, weight_store
+
+    engine = db.make_engine(database_url)
+    try:
+        weight_store.activate(engine, writer=SWITCHED_WRITER, historical_max=SWITCHED_FLOOR)
+        measure_store.activate(engine, writer=SWITCHED_WRITER, historical_max=SWITCHED_FLOOR)
+        for domain, (_, _, kinds) in fitness_store.DOMAINS.items():
+            fitness_store.activate(engine, domain, writer=SWITCHED_WRITER,
+                                   historical_max=dict.fromkeys(kinds, SWITCHED_FLOOR))
+    finally:
+        engine.dispose()
+
+
+def switched_notes(user_id: int) -> dict[str, int]:
+    """Private notes for --switched: both choices on, then an active constraint, an intention, a fact replaced by
+    another, one ended and one deleted. {note}: the newest live one, for its delete page."""
+    from app.services import memory
+
+    def done(result: dict) -> dict:
+        if "error" in result:
+            raise RuntimeError(f"a note failed: {result['error']}")
+        return result
+
+    done(memory.set_choices(user_id, keep=True, share=True, revision=0))
+    save = functools.partial(memory.save, user_id, by="web")
+    done(save({"text": "Left shoulder sore on overhead pressing.", "kind": "constraint", "subject": "body",
+               "body_region": "shoulders"}))
+    home = done(save({"text": "Trains at home, dumbbells only.", "kind": "fact", "subject": "training"}))["id"]
+    done(save({"text": "Joined a gym with a full rack.", "kind": "fact", "subject": "training", "supersedes": home}))
+    ended = done(save({"text": "Prefers evening sessions.", "kind": "preference", "subject": "training"}))["id"]
+    done(memory.edit(user_id, ended, {"state": "resolved", "revision": 1}, "web"))
+    gone = done(save({"text": "Skips breakfast on work days.", "kind": "fact", "subject": "food"}))["id"]
+    done(memory.delete(user_id, gone, "web", revision=1))
+    note = done(save({"text": "Deload next week.", "kind": "intention", "subject": "training"}))["id"]
+    return {"note": note}
 
 
 def entry_ids(user_id: int) -> dict[str, int]:
@@ -938,11 +1009,14 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--no-headers", action="store_true", help="file only: serve without the live page headers")
     parser.add_argument("--expect", type=int, default=200, help="file and url: the expected status (default 200)")
     parser.add_argument("--self-test", action="store_true", help="check the checks on planted faults")
+    parser.add_argument("--switched", action="store_true", help="app only: every area switched, notes too")
     parser.add_argument("--copy", metavar="WORDS", help="file and url: click every copy button, clipboard allowed "
                                                          "and refused, and hold what it copies to WORDS' copy lines")
     args = parser.parse_args(argv)
     if not args.self_test and args.target is None:
         parser.error("name a target: app, file <path> or url <address>, or --self-test")
+    if args.switched and args.target != "app":
+        parser.error("--switched takes the app target")
     if args.copy and args.target not in ("file", "url"):
         parser.error("--copy takes a file or a url target")
     if args.copy and not Path(args.copy).is_file():
@@ -964,8 +1038,9 @@ def main(argv: list[str] | None = None) -> int:
         "%Y%m%d-%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
     if args.target == "app":
-        results = run_app(args.pages.split(",") if args.pages else None, views, out)
-        target = "Spotter, served locally with seeded accounts (full, new)"
+        results = run_app(args.pages.split(",") if args.pages else None, views, out, args.switched)
+        target = "Spotter, served locally with seeded accounts (full, new)" + (
+            ", every area switched" if args.switched else "")
     elif args.target == "file":
         path = Path(args.where).resolve()
         page = path / "index.html" if path.is_dir() else path

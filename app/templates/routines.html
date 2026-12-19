@@ -20,7 +20,7 @@
 </div>
 
 {% if strip and strip.undo %}
-{{ parts.undo_strip(strip.words, "/routines/" ~ strip.undo ~ "/restore", csrf_token) }}
+{{ parts.undo_strip(strip.words, "/routines/" ~ strip.undo ~ "/restore", csrf_token, (), strip.revision|default(none)) }}
 {% elif strip %}
 {{ parts.saved_line(strip.words) }}
 {% endif %}
@@ -30,7 +30,7 @@
   <div class="card-head">
     <h2 id="program-{{ program.id }}-title">{{ program.name }}</h2>
     <form method="post" action="/routines/program/{{ program.id }}/delete" class="inline">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% if program.revision is defined %}<input type="hidden" name="revision" value="{{ program.revision }}">{% endif %}
       <button class="link" aria-describedby="program-{{ program.id }}-title">Delete</button>
       <input type="hidden" name="key" value="{{ form_key() }}">
     </form>
@@ -62,7 +62,7 @@
   <div class="card-head">
     <h2 id="routine-{{ r.id }}-title">{{ r.name }}</h2>
     <form method="post" action="/routines/{{ r.id }}/delete" class="inline">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% if r.revision is defined %}<input type="hidden" name="revision" value="{{ r.revision }}">{% endif %}
       <button class="link" aria-describedby="routine-{{ r.id }}-title">Delete</button>
       <input type="hidden" name="key" value="{{ form_key() }}">
     </form>

@@ -15,7 +15,9 @@ LIMIT = 2_147_483_647
 DOMAINS = (("bodyweight", "0023", "weight_writer"), ("measurement", "0024", "measure_writer"),
            ("lift_session", "0025", "activity_writer"), ("cardio_entry", "0025", "activity_writer"),
            ("climb", "0025", "activity_writer"),
-           ("saved_food", "0026", "food_writer"), ("food_entry", "0026", "food_writer"))
+           ("saved_food", "0026", "food_writer"), ("food_entry", "0026", "food_writer"),
+           ("goal", "0027", "plan_writer"), ("routine", "0027", "plan_writer"), ("program", "0027", "plan_writer"),
+           ("note", "0028", "memory_writer"))
 REVISIONS = tuple(sorted({revision for _, revision, _ in DOMAINS}))  # the heads a switched process can run at
 
 
@@ -100,6 +102,15 @@ def verify(connection, settings=None):
             continue
         if found is None or (found.generation, found.writer) != (1, chosen) or version < revision:
             raise WrongWriter(f"This process cannot use the selected {kind} store.")
+
+
+def scrub_kept(c) -> None:
+    """Every person's kept answers emptied, as weight.invalidate empties one person's, and the held proposals gone: a
+    key then answers "already done" until it expires. Run in the transaction that switches a later store, so a
+    keyed write kept before the switch is never replayed with an id of the table it retired. Weight's own switch
+    keeps no answer (activate), so it needs none."""
+    c.execute(delete(pending))
+    c.execute(update(receipts).values(answer=None, fingerprint=None, authority=None, proposal=None))
 
 
 def activate(engine, *, writer, historical_max):
