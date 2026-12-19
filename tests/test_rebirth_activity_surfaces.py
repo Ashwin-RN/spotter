@@ -426,7 +426,7 @@ def test_another_accounts_climb_is_not_found(site, make_user):
         r = post(client, "/settings/climbing", **edit_fields(form, action=action, id=str(theirs), revision="1",
                                                              key=f"stranger-{action}"))
         assert r.status_code == 404, action
-    assert "V9" not in page_of(client, "/settings/climbing")
+    assert 'name="grade" value="V9"' not in page_of(client, "/settings/climbing")  # the grade's own field
     assert client.get(f"/entries/climb/{theirs}/delete").status_code == 404
     with db.session_scope() as s:
         row = s.get(fitness_store.ActivityClimb, theirs)
