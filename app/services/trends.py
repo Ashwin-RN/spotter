@@ -46,6 +46,8 @@ from datetime import timedelta
 
 from sqlalchemy import exists, or_, select, union_all
 
+from app import fitness_store
+from app import weight_store as store
 from app import db, formatting, links, metrics, users
 from app.models import CardioEntry, FoodEntry, LiftSession, User
 from app.services import body
@@ -77,6 +79,8 @@ TRENDS_HOW = (
 def workout_dates(s, user_id: int) -> list:
     """The date of every live lift session and live cardio entry of the person, of any age: the date columns
     alone, in one statement."""
+    LiftSession, _ = fitness_store.lifts()
+    CardioEntry = fitness_store.cardio_model()
     return list(s.execute(union_all(*(select(model.date).where(model.user_id == user_id, model.deleted_at.is_(None))
                                       for model in (LiftSession, CardioEntry)))).scalars())
 
@@ -84,6 +88,8 @@ def workout_dates(s, user_id: int) -> list:
 def week_had_workout(s, user_id: int, today) -> bool:
     """Whether the current Monday-to-Sunday week holds a live lift session or cardio entry. No upper bound: a row
     dated after today counts as today's (metrics.on_or_before). One statement."""
+    LiftSession, _ = fitness_store.lifts()
+    CardioEntry = fitness_store.cardio_model()
     monday = metrics.week_start(today)
     return bool(s.scalar(select(or_(*(exists().where(model.user_id == user_id, model.deleted_at.is_(None),
                                                      model.date >= monday)
@@ -132,16 +138,19 @@ def _bodyweight(weighed: list, today, start) -> tuple[dict | None, str | None, d
     pts = [(b.date, b.kg) for b in weighed]  # already in the one order
     if not pts:
         return None, None, None
+    raw_points = pts
+    pts = body.series(pts)
     smoothed = metrics.ewma(pts, today)
     rate = metrics.trend_rate(smoothed, today)
     series = [{"date": d.isoformat(), "kg": kg, "smoothed": _derived(sm)}
               for (d, kg), (_, sm) in zip(metrics.in_order(pts, today), smoothed)
               if metrics.on_or_before(d, today) >= start]
-    out = {"now": _derived(metrics.bodyweight_now(pts, today)), "smoothed": _derived(smoothed[-1][1]),
+    current = raw_points[-1][1] if store.active() else body.current(raw_points, today)
+    out = {"now": _derived(current), "smoothed": _derived(smoothed[-1][1]),
            "rate_per_week": rate["per_week"] if rate else None,
            "rate_window": {k: rate[k] for k in ("from", "to", "days")} if rate else None,
-           "weigh_ins_28d": len(series), "series": series}
-    raw = {"now": metrics.bodyweight_now(pts, today), "smoothed": smoothed[-1][1],
+           "weigh_ins_28d": sum(metrics.on_or_before(d, today) >= start for d, _ in raw_points), "series": series}
+    raw = {"now": current, "smoothed": smoothed[-1][1],
            "rate_per_week": _unrounded_rate(smoothed, today, rate),
            "series": [sm for (d, _), (_, sm) in zip(metrics.in_order(pts, today), smoothed)
                       if metrics.on_or_before(d, today) >= start]}
@@ -243,6 +252,9 @@ def get_trends(user_id: int, *, exact: bool = False) -> dict:
     intake_avg_kcal, weight_change_kg, days_logged, window_days, from, to} | null, maintenance_note,
     how, summary, links {progress, goals, settings}[, note]} or {error, message, fix}.
     A read: no lock, no write limit."""
+    _, FoodEntry = fitness_store.foods()
+    LiftSession, _ = fitness_store.lifts()
+    CardioEntry = fitness_store.cardio_model()
     with db.new_session() as s:
         user = s.get(User, user_id)
         if user is None:
@@ -266,12 +278,14 @@ def get_trends(user_id: int, *, exact: bool = False) -> dict:
         minutes_week = sum(c.minutes for c in moved if metrics.on_or_before(c.date, today) >= week)
         cardio = {"minutes_this_week": round(minutes_week, 1), "target_minutes": user.target_cardio_minutes_per_week,
                   "minutes_per_week_4w": round(sum(c.minutes for c in moved) / 4, 1)}
-        points = [(b.date, b.kg) for b in weighed]
+        points = body.series([(b.date, b.kg) for b in weighed])
         maintenance = metrics.maintenance(intake, points, today)
         maintenance_note = None if maintenance else metrics.maintenance_gap(intake, points, today)
         out = {"today": today.isoformat(), "bodyweight": _unrounded(weight, raw) if exact else weight,
                "calories": calories, "sessions": sessions,
-               "cardio": cardio, "maintenance": maintenance, "maintenance_note": maintenance_note, "how": TRENDS_HOW,
+               "cardio": cardio, "maintenance": maintenance, "maintenance_note": maintenance_note, "how": (
+                   TRENDS_HOW.replace("the 7-day average, else the latest weigh-in", "the latest weigh-in")
+                   .replace("every weigh-in", "each daily mean") if store.active() else TRENDS_HOW),
                "summary": _summary(weight, calories, sessions, cardio, maintenance, maintenance_note, raw,
                                    users.units_for(user),
                                    _weeks_text(metrics.workout_weeks(workout_dates(s, user.id), today), today)),
@@ -308,6 +322,9 @@ def get_days(user_id: int) -> dict:
     oldest first), weight {latest, high, low} | null (each {date, kg}), lift_sessions_28d, lift_days_28d,
     cardio_days_28d} or {error, message, fix}. Web only: no MCP function returns it. A read: no lock, no
     write limit."""
+    _, FoodEntry = fitness_store.foods()
+    LiftSession, _ = fitness_store.lifts()
+    CardioEntry = fitness_store.cardio_model()
     with db.new_session() as s:
         user = s.get(User, user_id)
         if user is None:

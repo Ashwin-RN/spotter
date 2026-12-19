@@ -18,7 +18,7 @@
 </div>
 
 {% if strip and strip.undo %}
-{{ parts.undo_strip(strip.words, "/entries/" ~ strip.undo[0] ~ "/" ~ strip.undo[1] ~ "/restore", csrf_token, strip.fields|default(())) }}
+{{ parts.undo_strip(strip.words, "/entries/" ~ strip.undo[0] ~ "/" ~ strip.undo[1] ~ "/restore", csrf_token, strip.fields|default(()), strip.revision|default(none)) }}
 {% elif strip %}
 {{ parts.saved_line(strip.words) }}
 {% endif %}
@@ -159,7 +159,7 @@
           {% if note %}<span class="entry-note">{{ note }}</span>{% endif %}
         </div>
         <span class="entry-tags"><span class="tag tag-{{ f.source }}">{{ source_words.get(f.source, f.source) }}</span></span>
-        {{ parts.entry_actions("food_entry", f.id, csrf_token, confirm=confirmable(f)) }}
+        {{ parts.entry_actions("food_entry", f.id, csrf_token, confirm=confirmable(f), revision=f.revision|default(none)) }}
       </li>
       {% endfor %}
     </ul>
@@ -231,7 +231,7 @@
   <div class="session">
     <div class="entry-line">
       <div class="entry-main"><span class="entry-name">Lift session</span></div>
-      {{ parts.entry_actions("lift_session", session.id, csrf_token) }}
+      {{ parts.entry_actions("lift_session", session.id, csrf_token, revision=session.revision|default(none)) }}
     </div>
     {{ parts.sets_table(session.sets, units) }}
     {% if session.new_bests %}
@@ -269,7 +269,7 @@
         {% if c.notes %}<p class="entry-note"><b>Notes</b> {{ c.notes }}</p>{% endif %}
       </div>
       {% if c.estimate %}<span class="entry-tags"><span class="tag tag-estimate">estimate</span></span>{% endif %}
-      {{ parts.entry_actions("cardio_entry", c.id, csrf_token) }}
+      {{ parts.entry_actions("cardio_entry", c.id, csrf_token, revision=c.revision|default(none)) }}
     </li>
     {% endfor %}
   </ul>
@@ -304,19 +304,25 @@
 <section class="card" aria-labelledby="weigh-in-title">
   <h2 id="weigh-in-title">Weigh-in</h2>
   {% if day.weigh_in %}
+  {% if day.readings is defined and day.readings|length > 1 %}
+  <p>Daily average {{ day.mean_kg|show("weigh_in") }}</p>
+  {% endif %}
+  {% for reading in day.readings|default([day.weigh_in]) %}
   <div class="entry-line">
-    <div class="entry-main"><span class="entry-big">{{ day.weigh_in.kg|show("weigh_in", unit=False) }}&nbsp;<span class="unit">{{ unit_word("weight", units) }}</span></span></div>
-    {{ parts.entry_actions("bodyweight", day.weigh_in.id, csrf_token) }}
+    <div class="entry-main"><span class="entry-big">{{ reading.kg|show("weigh_in", unit=False) }}&nbsp;<span class="unit">{{ unit_word("weight", units) }}</span></span></div>
+    {{ parts.entry_actions("bodyweight", reading.id, csrf_token, revision=reading.revision|default(none)) }}
   </div>
+  {% endfor %}
   {% else %}
   <p class="empty-line">No weigh-in on this day.</p>
   {% endif %}
   {% set errors = form_error.get("bodyweight", {}) %}
   {% set kept = typed.get("bodyweight", {}) %}{% set weight = form_field("kg", units) %}
-  {% set weigh_words = "Replace weigh-in" if day.weigh_in else "Add weigh-in" %}
+  {% set weigh_words = "Replace weigh-in" if day.weigh_in and not weight_enabled else "Add weigh-in" %}
   {% call parts.foldout("add-weigh-in", weigh_words, errors or "weigh-in" in adding) %}
   <form method="post" action="/day/{{ on.isoformat() }}/weigh-in#add-weigh-in">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if weight_enabled %}<input type="hidden" name="mode" value="reading">{% endif %}
     {% for field, text in errors.items() if field != weight %}
     <div class="error"><p>{{ text }}</p></div>
     {% endfor %}
@@ -332,12 +338,25 @@
   <h2 id="measurements-title">Measurements</h2>
   {% if day.measurements %}
   <ul class="entries">
-    {% for m in day.measurements %}
+    {% for m in day.measurements %}{% if m.events is defined %}
+    {# The adding kinds (measure_store.ADDING) once measurements have switched: the day's total, then each event in its order, each with
+       its own Edit and Delete. The total line has none: it is what the events come to. #}
+    <li class="entry-line">
+      <div class="entry-main"><span class="entry-name">{{ kind_word(m.kind) }}</span>
+        <span class="entry-figures">Day's total {{ m.value|show(measurement_quantity(m.kind)) }}</span></div>
+    </li>
+    {% for e in m.events %}
+    <li class="entry-line">
+      <div class="entry-main"><span class="entry-name">{{ "Added" if e.mode == "increment" else "Set the day's total" }}</span>
+        <span class="entry-figures">{{ e.value|show(measurement_quantity(m.kind)) }}</span></div>
+      {{ parts.entry_actions("measurement", e.id, csrf_token, revision=e.revision) }}
+    </li>
+    {% endfor %}{% else %}
     <li class="entry-line">
       <div class="entry-main"><span class="entry-name">{{ kind_word(m.kind) }}</span>
         <span class="entry-figures">{{ m.value|show(measurement_quantity(m.kind)) }}</span></div>
-      {{ parts.entry_actions("measurement", m.id, csrf_token) }}
-    </li>
+      {{ parts.entry_actions("measurement", m.id, csrf_token, revision=m.revision|default(none)) }}
+    </li>{% endif %}
     {% endfor %}
   </ul>
   {% else %}
@@ -348,11 +367,12 @@
   {% call parts.foldout("add-measurement", "Add measurement", errors or "measurement" in adding) %}
   <form method="post" action="/day/{{ on.isoformat() }}/measurement#add-measurement">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    {% for field, text in errors.items() if field not in ("kind", "value") %}
+    {% for field, text in errors.items() if field not in ("kind", "value", "mode") %}
     <div class="error"><p>{{ text }}</p></div>
     {% endfor %}
     {{ parts.field("measurement-kind", "kind", "Kind", errors.get("kind"), kept.get("kind"), choices=kind_choices, required=true) }}
-    {{ parts.field("measurement-value", "value", "Value", errors.get("value"), kept.get("value"), inputmode="decimal", required=true) }}
+    {{ parts.field("measurement-value", "value", "Value", errors.get("value"), kept.get("value"), inputmode="decimal", required=true) }}{% if measure_enabled %}
+    {{ parts.field("measurement-mode", "mode", mode_words.label, errors.get("mode"), kept.get("mode"), choices=mode_choices, empty=mode_words.left, hint="Other measurements keep one value a day.") }}{% endif %}
     <div class="form-actions"><button class="primary">Save measurement</button></div>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>

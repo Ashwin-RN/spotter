@@ -17,6 +17,7 @@ SQLite keeps SQLAlchemy's own pool and no limits: it is a laptop or the tests.
 """
 
 import threading
+from contextvars import ContextVar
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -39,7 +40,8 @@ STARTUP_OPTIONS = (f"-c statement_timeout={STATEMENT_TIMEOUT_MS} -c lock_timeout
 _engine: Engine | None = None
 _factory: sessionmaker[Session] | None = None
 # What the engine was built for: the address (kept private, it may hold a password) and the pool numbers.
-_address: tuple[str, int, int] | None = None
+_address: tuple | None = None
+transaction: ContextVar[Session | None] = ContextVar("transaction", default=None)
 _lock = threading.Lock()
 
 
@@ -83,12 +85,27 @@ def get_engine() -> Engine:
     settings = get_settings()
     if settings.database_problem:
         raise DatabaseNotConfigured(settings.database_problem)
-    wanted = (settings.database_url, settings.db_pool_size, settings.db_max_overflow)
+    from app import weight_store
+    wanted = (settings.database_url, settings.db_pool_size, settings.db_max_overflow,
+              settings.rebuild_enabled, *(getattr(settings, field) for _, _, field in weight_store.DOMAINS))
     with _lock:
         if _engine is None or wanted != _address:
             _dispose()
-            _engine = make_engine(*wanted)
+            _engine = make_engine(*wanted[:3])
             _factory = sessionmaker(_engine, expire_on_commit=False)
+            from app import weight_store
+            from sqlalchemy import inspect
+
+            @event.listens_for(_factory, "after_begin")
+            def check_generation(session, transaction, connection):
+                # One admission check per pool connection. Never read account data before
+                # acquiring a mutation lock. Recheck the live generation under that lock.
+                if transaction.nested or connection.info.get("admitted"):
+                    return
+                if settings.weight_writer or inspect(connection).has_table("fitness_writer"):
+                    weight_store.verify(connection, settings)
+                    connection.info["admitted"] = True
+
             _address = wanted
         return _engine
 
@@ -108,6 +125,10 @@ def new_session() -> Session:
 @contextmanager
 def session_scope() -> Iterator[Session]:
     """One unit of work: commits when the block ends, rolls back if it raises, always closes."""
+    existing = transaction.get()
+    if existing is not None:
+        yield existing
+        return
     session = new_session()
     try:
         yield session

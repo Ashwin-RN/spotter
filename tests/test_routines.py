@@ -1347,7 +1347,7 @@ def test_0010_builds_the_table_on_sqlite_and_comes_down_leaving_no_other_change(
     finally:
         engine.dispose()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_revision("0010").down_revision == "0009" and script.get_current_head() == "0020"  # consent and policy; 0020, delete by link (2026-12-15)
+    assert script.get_revision("0010").down_revision == "0009" and script.get_current_head() == "0026"  # consent and policy; 0020, delete by link (2026-12-15); 0023, weight storage (2026-12-18); 0026, measurements, activities and food (2026-12-19)
 
 
 def test_the_model_is_no_entry_table_and_its_columns_are_in_the_contract_s_order():

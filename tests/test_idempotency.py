@@ -1146,9 +1146,12 @@ UNKEYED = ('action="/sign-out"', 'action="/settings/export"',  # they write noth
 def test_every_form_that_writes_carries_one_hidden_key_as_its_last_field_and_the_three_others_carry_none():
     forms = [form for path in sorted(TEMPLATES.glob("*.html")) for form in FORM.findall(path.read_text("utf-8"))]
     keyed = [form for form in forms if not any(action in form for action in UNKEYED)]
-    assert (len(forms), len(keyed)) == (39, 25)  # routines.md: a routine's Delete; units.md R16: the Units card; C5c:
+    assert (len(forms), len(keyed)) == (48, 34)  # 2026-12-19, a listed climb's edit and delete form; routines.md: a routine's Delete; units.md R16: the Units card; C5c:
     # the program's Delete; owner-accounts.md: the owner's Suspend and Lift, and the suspended page's Export and Sign out;
-    # 2026-12-15, delete by link: the delete page's Delete and Settings' choice of where a delete is confirmed
+    # 2026-12-15, delete by link: the delete page's Delete and Settings' choice of where a delete is confirmed;
+    # 2026-12-19, the rebuild pilot's 8, each keyed: athlete_context.html's keeping and sharing, new note, a note's
+    # edit and its restore or erase; athlete_climbing.html's climb; athlete_import.html's preview and its confirm or
+    # cancel; athlete_weight_confirm.html's confirm (tests/test_rebirth_forms.py posts each)
     field = '<input type="hidden" name="key" value="{{ form_key() }}">'
     for form in forms:
         assert form.count(field) == (form in keyed) and form.count('name="key"') == form.count(field), form[:80]

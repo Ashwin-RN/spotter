@@ -266,7 +266,34 @@ def sweep() -> None:
                 _retry = retry
         _finish_deletes()
     if keys:
-        done = all([_delete_old("write keys", WriteKey.created_at, now - timedelta(hours=KEY_HOURS)),
+        from app import weight_store
+        weight_done = True
+        if weight_store.active():
+            try:
+                with db.session_scope() as session:
+                    receipts = weight_store.receipts
+                    session.execute(receipts.update().where(receipts.c.held_until <= now,
+                                                            receipts.c.proposal.is_not(None))
+                                    .values(answer=None, proposal=None))
+                    for table, column, cutoff in (
+                        (weight_store.pending, weight_store.pending.c.expires_at, now),
+                        (weight_store.receipts, weight_store.receipts.c.expires_at, now),
+                        (weight_store.history, weight_store.history.c.at, now - timedelta(days=VERSION_DAYS)),
+                    ):
+                        session.execute(table.delete().where(column <= cutoff))
+                    from app import measure_store
+                    if measure_store.active():  # its table is there only from 0024
+                        old = measure_store.history.c.at <= now - timedelta(days=VERSION_DAYS)
+                        session.execute(measure_store.history.delete().where(old))
+                    from app import fitness_store
+                    if fitness_store.active("activity"):  # its table is there from 0025
+                        kept = fitness_store.revisions
+                        session.execute(kept.delete().where(
+                            kept.c.created_at <= now - timedelta(days=VERSION_DAYS)))
+            except Exception:
+                weight_done = False  # the group is due again at the retry, as a failed delete leaves it
+                log.warning("Could not clear expired weight data")
+        done = all([weight_done, _delete_old("write keys", WriteKey.created_at, now - timedelta(hours=KEY_HOURS)),
                     *_delete_food_caches(now)])
         with _sweeping:
             if done:
@@ -313,8 +340,11 @@ def _delete_food_caches(now: datetime) -> list[bool]:
     cached search whose food went anyway is fetched again (usda.search). Each half: True when it finished."""
     from app.services import usda  # here: the services import this module
 
+    from app import fitness_store
+
     before = now - timedelta(days=usda.CACHE_DAYS)
-    named = exists().where(FoodEntry.usda_fdc_id == UsdaFood.fdc_id)
+    eaten = fitness_store.pick(FoodEntry)  # the entries of the store in use name the foods
+    named = exists().where(eaten.usda_fdc_id == UsdaFood.fdc_id)
     return [_delete_cache("food searches", UsdaSearch.query_key, UsdaSearch.fetched_at, before),
             _delete_cache("foods", UsdaFood.fdc_id, UsdaFood.fetched_at, before, ~named)]
 

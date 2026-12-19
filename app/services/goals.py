@@ -107,7 +107,7 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
-from app import calllog, db, formatting, links, metrics, rules, users
+from app import calllog, db, fitness_store, formatting, links, measure_store, metrics, rules, users
 from app.models import GOAL_STATUSES, CardioEntry, Goal, Measurement, User
 from app.services import body, cardio, lifts, measurements
 from app.services.common import (
@@ -292,8 +292,10 @@ def load_numbers(s, user_id: int, today: date, goals: list, lift_history: dict |
     """What the goals' kinds need, read once. goals: Goal rows, or unsaved ones (a goal being set).
     lift_history: lifts.history when the caller has it already, so it is not read twice.
 
-    Returns {lifts: lifts.history, weigh_ins: [Bodyweight], measurements: {kind: [Measurement]},
+    Returns {lifts: lifts.history, weigh_ins: [Bodyweight], measurements: {kind: [Measurement, or a
+    measure_store.Day with the new store]},
     cardio: {exercise_id: [CardioEntry with a distance]}}, every list in the one order."""
+    CardioEntry = fitness_store.cardio_model()
     kinds = {g.kind for g in goals}
     if lift_history is None:
         lift_history = lifts.history(s, user_id, today) if "lift" in kinds else NO_LIFTS
@@ -302,8 +304,11 @@ def load_numbers(s, user_id: int, today: date, goals: list, lift_history: dict |
         out["weigh_ins"] = body.weigh_ins(s, user_id, today)
     wanted = {g.measurement_kind for g in goals if g.kind == "measurement" and g.measurement_kind}
     if wanted:
-        rows = s.scalars(select(Measurement).where(Measurement.user_id == user_id, Measurement.deleted_at.is_(None),
-                                                   Measurement.kind.in_(wanted)))
+        if measure_store.active():  # one value a kind a day, from the one fold
+            rows = measure_store.days(s, user_id, kinds=wanted)
+        else:
+            rows = s.scalars(select(Measurement).where(Measurement.user_id == user_id,
+                                                       Measurement.deleted_at.is_(None), Measurement.kind.in_(wanted)))
         for m in sorted(rows, key=lambda m: metrics.order_key(m.date, m.id, today)):
             out["measurements"].setdefault(m.kind, []).append(m)
     activities = {g.exercise_id for g in goals if g.kind == "cardio_best" and g.exercise_id}
@@ -321,12 +326,18 @@ def _points(g, loaded: dict, today: date) -> list[tuple[date, float]]:
     if g.kind == "lift":
         return loaded["lifts"]["points"].get(g.exercise.name, [])
     if g.kind == "bodyweight":
-        return [(b.date, b.kg) for b in loaded["weigh_ins"]]
+        return body.series([(b.date, b.kg) for b in loaded["weigh_ins"]])
     if g.kind == "measurement":
         return [(m.date, m.value) for m in loaded["measurements"].get(g.measurement_kind, [])]
     # cardio.cardio_times, the one rule for a time at a distance (bests use it too): date and minutes.
     return [(d, minutes) for d, minutes, _ in cardio.cardio_times(loaded["cardio"].get(g.exercise_id, []),
                                                                    g.distance_km)]
+
+
+def _current(kind, points, loaded, today):
+    if kind == "bodyweight":
+        return body.current([(row.date, row.kg) for row in loaded["weigh_ins"]], today)
+    return metrics.goal_now(kind, points, today)
 
 
 def now_basis(kind: str, points: list, today: date) -> str | None:
@@ -486,7 +497,7 @@ def goal_numbers(goals: list, loaded: dict, today: date, charts: bool = False, u
         # One meaning of "where the person is now" for latest, status, the pace, the projection and the
         # plan line.
         lower = g.direction == "down"
-        now = metrics.goal_now(g.kind, points, today)
+        now = _current(g.kind, points, loaded, today)
         quantity = goal_quantity(g.kind, g.unit)
         # The series is the chart's actual line alone: built only for goal_charts. now is passed, so the plan
         # line reads nothing else from it.
@@ -720,7 +731,7 @@ def _start(g, loaded: dict, given, today: date, warnings: list,
     """Where a new goal starts, and where that number came from: the person's own numbers, or
     start_value when nothing is logged yet. units: the call's, the unit start_value is read and said in."""
     points = _points(g, loaded, today)
-    current = metrics.goal_now(g.kind, points, today)
+    current = _current(g.kind, points, loaded, today)
     if current is not None:
         source = _source(g, points, today)
         if given not in (None, ""):

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Import activity | Spotter{% endblock %}
+{% block main %}
+<div class="page-head"><h1>Import a CSV</h1><p><a href="/settings">Back to Settings</a></p></div>
+{% if result %}
+<section class="card">
+{% if result.error %}<p role="alert">{{ result.message or "Spotter could not import that file." }}</p>{% endif %}
+{% if result.warnings %}<ul>{% for warning in result.warnings %}<li>{{ warning }}</li>{% endfor %}</ul>{% endif %}
+{% if result.issues %}<ul>{% for issue in result.issues %}<li>Row {{ issue.row }}: {{ issue.message }}</li>{% endfor %}</ul>{% endif %}
+{% if result.report %}<p>{{ result.report.summary }}</p>{% elif result.summary %}<p>{{ result.summary }}</p>{% endif %}
+{% if result.report and result.report.weight_review %}
+{% set review = result.report.weight_review %}
+{% if review.older %}
+<p>Historical weigh-ins from {{ review.older.from }} to {{ review.older.to }} ({{ review.older.rows }}).</p>
+{% endif %}
+{% if review.unusual %}
+<h2>Check these weigh-ins before importing</h2>
+<ul>{% for reading in review.unusual %}
+<li>{{ reading.date }} has {{ reading.kg }} kg. The recent average was {{ reading.average_kg }} kg.</li>
+{% endfor %}</ul>
+{% endif %}
+{% endif %}
+{% if result.token %}
+<form method="post" action="/settings/import" class="stack">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<input type="hidden" name="token" value="{{ result.token }}">
+<button name="action" value="confirm">Confirm import</button><button name="action" value="cancel">Cancel</button>
+<input type="hidden" name="key" value="{{ form_key() }}">
+</form>
+{% endif %}
+</section>
+{% endif %}
+<form method="post" action="/settings/import" enctype="multipart/form-data" class="card stack">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<label>CSV file <input type="file" name="csv" accept=".csv,text/csv" required></label>
+<label>Source <select name="source"><option value="generic">Spotter CSV</option><option value="hevy">Hevy</option><option value="strava">Strava</option><option value="myfitnesspal">MyFitnessPal</option><option value="cronometer">Cronometer</option></select></label>
+<label>Distance unit <select name="distance_unit"><option value="">Use explicit CSV unit</option><option>km</option><option>mi</option><option>m</option></select></label>
+<label>Weight unit <select name="weight_unit"><option value="">Use explicit CSV unit</option><option>kg</option><option>lb</option></select></label>
+<label>Length unit <select name="length_unit"><option value="">Use explicit CSV unit</option><option>cm</option><option>in</option></select></label>
+<button name="action" value="preview">Preview only</button>
+<input type="hidden" name="key" value="{{ form_key() }}">
+</form>
+{% endblock %}

@@ -835,7 +835,7 @@ def test_0011_adds_the_two_columns_on_sqlite_and_comes_down_leaving_no_other_cha
     finally:
         engine.dispose()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_revision("0011").down_revision == "0010" and script.get_current_head() == "0020"  # consent and policy; 0020, delete by link (2026-12-15)
+    assert script.get_revision("0011").down_revision == "0010" and script.get_current_head() == "0026"  # consent and policy; 0020, delete by link (2026-12-15); 0023, weight storage (2026-12-18); 0026, measurements, activities and food (2026-12-19)
 
 
 # ---------------------------------------------------------------- the six eval cases (decision 20)

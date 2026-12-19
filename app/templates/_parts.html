@@ -15,26 +15,29 @@
 
 {# The Undo strip after a delete: its words, then the one-button form that brings the entry back. After an edit,
    the same strip, with each of fields as a hidden field of the form. #}
-{% macro undo_strip(words, action, csrf_token, fields=()) %}<div class="ok undo">
+{% macro undo_strip(words, action, csrf_token, fields=(), revision=none) %}<div class="ok undo">
   {{ words }}
   <form method="post" action="{{ action }}" class="inline">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% for name in fields %}<input type="hidden" name="{{ name }}" value="1">
-    {% endfor %}<button class="link">Undo</button>
+    {% endfor %}{% if revision %}<input type="hidden" name="revision" value="{{ revision }}">
+    {% endif %}<button class="link">Undo</button>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
 </div>{% endmacro %}
 
 {# An entry's actions in one slot: Confirm when asked (an estimate), then Edit, then the one-button Delete form. #}
-{% macro entry_actions(kind, id, csrf_token, confirm=false) %}<span class="entry-actions">
+{% macro entry_actions(kind, id, csrf_token, confirm=false, revision=none) %}<span class="entry-actions">
   {% if confirm %}<form method="post" action="/entries/{{ kind }}/{{ id }}/confirm" class="inline">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if revision %}<input type="hidden" name="revision" value="{{ revision }}">{% endif %}
     <button class="link" title="Keep this number as yours">Confirm</button>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
   {% endif %}<a class="action" href="/entries/{{ kind }}/{{ id }}/edit">Edit</a>
   <form method="post" action="/entries/{{ kind }}/{{ id }}/delete" class="inline">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if revision %}<input type="hidden" name="revision" value="{{ revision }}">{% endif %}
     <button class="link">Delete</button>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>

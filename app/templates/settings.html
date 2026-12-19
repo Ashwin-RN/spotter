@@ -14,6 +14,14 @@
   <h1>Settings</h1>
 </div>
 
+{% if rebuild_enabled and not restricted %}
+<section class="card">
+  <h2>Fitness context</h2>
+  <p><a href="/settings/context">Manage athlete context</a></p>
+  <p><a href="/settings/climbing">Log a climb</a></p>
+  <p><a href="/settings/import">Import a CSV</a></p>
+</section>
+{% endif %}
 {% if not restricted %}
 {# The user row's own words: name, email, zone, the sign-in provider's id and the account's own. #}
 <section class="card" id="account" aria-labelledby="account-title">
@@ -182,6 +190,9 @@
   <form method="post" action="/settings/export">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button class="secondary">Export my data</button>
+    {% if weight_enabled %}
+    <button class="secondary" name="legacy" value="weight">Export with pre-switch weigh-ins</button>
+    {% endif %}
   </form>
   <p class="small">A zip of CSV files: everything you have logged, deleted entries included.</p>
   <p><a class="action is-danger" href="/settings/delete">Delete my account</a></p>

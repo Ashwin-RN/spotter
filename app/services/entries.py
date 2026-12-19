@@ -93,6 +93,9 @@ from datetime import timezone
 
 from sqlalchemy import Index, select
 
+from app import fitness_store, measure_store
+from app import weight_store as store
+from app.services import measure, weight
 from app import db, formatting, links, metrics, rules, users
 from app.log_shape import table_word
 from app.models import (
@@ -151,14 +154,30 @@ ON_PAGE = ("confirm_on_page", "This account confirms each delete on a Spotter pa
 ROUTINE_LIVE = "Nothing to do: it is live. get_routines shows it."  # not_deleted's fix for a routine or the program
 
 
+# The models whose writes check authority and revision.
+SWITCHED = (store.Weight, measure_store.Event, *fitness_store.SWITCHED)
+
+
+def _stale(row, revision):
+    """stale_revision for a switched row whose revision is not the caller's, by the row's own store."""
+    if isinstance(row, store.Weight):
+        return weight.stale(row, revision)
+    if isinstance(row, measure_store.Event):
+        return measure.stale(row, revision)
+    return fitness_store.stale(row, revision)
+
+
 def entry_kinds() -> dict[str, type]:
     """Every entry kind, by table name."""
-    return {m.__tablename__: m for m in entry_models()}
+    return {m.__tablename__: store.model() if m is Bodyweight else measure_store.model() if m is Measurement
+            else fitness_store.pick(m) for m in entry_models()}
 
 
 def _deletable() -> dict[str, type]:
     """What delete_entry and restore_entry take: every entry kind, a saved food, a routine and the program."""
-    return {**entry_kinds(), "saved_food": SavedFood, "routine": Routine, "program": Program}
+    climb = {"climb": fitness_store.ActivityClimb} if fitness_store.active("activity") else {}
+    return {**entry_kinds(), "saved_food": fitness_store.pick(SavedFood), "routine": Routine, "program": Program,
+            **climb}
 
 
 def _readable() -> dict[str, type]:
@@ -178,15 +197,15 @@ def _unknown(kind, kinds: dict[str, type]) -> dict:
 
 
 def entry_dict(row) -> dict:
-    if isinstance(row, LiftSession):
+    if isinstance(row, fitness_store.SESSIONS):
         return session_dict(row)
     if isinstance(row, Goal):
         return goal_dict(row)
-    if isinstance(row, FoodEntry):
+    if isinstance(row, fitness_store.FOOD_ENTRIES):
         return {**food.entry_dict(row), "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
-    if isinstance(row, CardioEntry):
+    if isinstance(row, fitness_store.CARDIO):
         return cardio.cardio_dict(row)
-    if isinstance(row, SavedFood):
+    if isinstance(row, fitness_store.SAVED):
         return {**food.food_dict(row), "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
     if isinstance(row, Routine):
         return {**routines.routine_dict(row), "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
@@ -198,7 +217,7 @@ def entry_dict(row) -> dict:
 def _links(row) -> dict:
     if isinstance(row, Goal):
         return {"goals": links.page("goals")}
-    if isinstance(row, SavedFood):
+    if isinstance(row, fitness_store.SAVED):
         return {"foods": links.page("foods")}
     if isinstance(row, (Routine, Program)):
         return {"routines": links.page("routines")}
@@ -260,7 +279,7 @@ def confirm_code(user_id: int, kind: str, row) -> str:
     return hashlib.sha256(f"{user_id}|{kind}|{row.id}|{at}".encode()).hexdigest()[:12]
 
 
-def delete_entry(user_id: int, kind: str, entry_id, by: str | None = None, confirm=None, may_delete=None) -> dict:
+def delete_entry(user_id: int, kind: str, entry_id, by: str | None = None, confirm=None, may_delete=None, revision=None) -> dict:
     """may_delete (hardening D1): with by claude, the switch is checked again on the locked row, so a switch turned to
     log while the call waited refuses it. may_delete(claude_can) is None to go on, or the refusal, returned as it is:
     the MCP wrapper passes its own not_allowed. With by claude and none passed, only log_delete goes on; anything else
@@ -287,6 +306,13 @@ def delete_entry(user_id: int, kind: str, entry_id, by: str | None = None, confi
         row = owned(s, model, user_id, entry_id)
         if row is None:
             return not_found(kind)
+        if model in SWITCHED:
+            if not weight._allowed(s, user, by):
+                return weight._refused()
+            if conflict := _stale(row, revision):
+                return conflict
+            if model is measure_store.Event and (conflict := measure.removable(s, row)):
+                return conflict
         if by == "claude" and not user.delete_in_chat:  # confirmed on a page: this call never deletes
             page = {"delete": links.delete_page(kind, row.id)}
             if confirm is not None:
@@ -295,10 +321,18 @@ def delete_entry(user_id: int, kind: str, entry_id, by: str | None = None, confi
                                   "entry": entry_dict(row), "note": LINK_NOTE, "links": page}, row, user)
         if by == "claude":
             code = confirm_code(user_id, kind, row)
+            if model in SWITCHED:
+                scope = weight._authority(s, user)
+                code = hashlib.sha256(f"{code}|{scope}|{row.revision}".encode()).hexdigest()[:12]
             if confirm != code:  # a preview: nothing of the row is set
                 return _with_summary({"kind": kind, "id": row.id, "deleted": False, "dry_run": True,
                                       "entry": entry_dict(row), "confirm": code,
                                       "note": PREVIEW_NOTE if confirm is None else MISMATCH_NOTE}, row, user)
+        if model is store.Weight:
+            weight.keep(s, row, by, "delete")
+        if model is measure_store.Event:
+            measure.keep(s, row, by, "delete")
+        fitness_store.turn(row)
         row.deleted_at = db.utcnow()
         s.flush()
         out = {"kind": kind, "id": row.id, "deleted": True, "entry": entry_dict(row),
@@ -309,14 +343,14 @@ def delete_entry(user_id: int, kind: str, entry_id, by: str | None = None, confi
 def entry_lines(row, today, units=None) -> list[str] | None:
     """The delete page's words for a session or a cardio entry, whose one line can run past a page's 25 words a
     sentence: a head, then one line a lift or one a part, the words of entry_words. None for any other kind."""
-    if isinstance(row, LiftSession):
+    if isinstance(row, fitness_store.SESSIONS):
         groups: dict[str, list[tuple]] = {}
         for x in sorted(row.sets, key=lambda x: x.id):
             groups.setdefault(x.exercise.name, []).append((x.exercise.name, x.weight_kg, x.reps, x.time_s,
                                                            x.distance_m))
         return [f"Lift session on {formatting.day(row.date, today)}."] + [lifts.sets_text(sets, units)
                                                                          for sets in groups.values()]
-    if isinstance(row, CardioEntry):
+    if isinstance(row, fitness_store.CARDIO):
         head, *rest = cardio.summary_parts(row, today, units)
         return [f"{head}."] + [part[:1].upper() + part[1:] for part in rest]
     return None
@@ -325,13 +359,13 @@ def entry_lines(row, today, units=None) -> list[str] | None:
 def entry_words(row, today, units=None) -> str | None:
     """The entry in one line, in the person's units (R14), for delete_entry: a session, a weigh-in, a cardio entry,
     a routine and the program. None for any other kind."""
-    if isinstance(row, LiftSession):
+    if isinstance(row, fitness_store.SESSIONS):
         sets = [(x.exercise.name, x.weight_kg, x.reps, x.time_s, x.distance_m)
                 for x in sorted(row.sets, key=lambda x: x.id)]
         return f"Lift session on {formatting.day(row.date, today)}: {lifts.sets_text(sets, units)}."
-    if isinstance(row, Bodyweight):
+    if isinstance(row, (Bodyweight, store.Weight)):
         return body.weigh_in_text(row.kg, row.date, today, units)
-    if isinstance(row, CardioEntry):
+    if isinstance(row, fitness_store.CARDIO):
         return cardio.summary(row, today, units)
     if isinstance(row, Routine):  # routines-and-programs.md C5a: with no lift it places, the name alone
         words = routines.lift_words(json.loads(row.lifts), units=units)
@@ -347,18 +381,50 @@ def _with_summary(out: dict, row, user) -> dict:
     return {**out, "summary": words} if words is not None else out
 
 
-def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo_edit: bool = False) -> dict:
+def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo_edit: bool = False, revision=None) -> dict:
     kind = table_word(kind)
     kinds = _deletable()
     model = _model(kinds, kind)
     if model is None:
         return _unknown(kind, kinds)
     with db.session_scope() as s:
-        if lock_user(s, user_id) is None:
+        user = lock_user(s, user_id)
+        if user is None:
             return no_account()
         limited = check_write_limit(s, user_id)
         if limited:
             return limited
+        if model is measure_store.Event:
+            if not weight._allowed(s, user, by):
+                return weight._refused()
+            row = owned(s, model, user_id, entry_id, deleted=not truthy(undo_edit))
+            if row is None:
+                return not_found(kind)
+            if conflict := measure.stale(row, revision):
+                return conflict
+            return measure.undo(s, row, by) if truthy(undo_edit) else measure.restore(s, row, by)
+        if model is store.Weight:
+            if not weight._allowed(s, user, by):
+                return weight._refused()
+            row = owned(s, model, user_id, entry_id, deleted=not truthy(undo_edit))
+            if row is None:
+                return not_found(kind)
+            if conflict := weight.stale(row, revision):
+                return conflict
+            if truthy(undo_edit):
+                return weight.undo(s, row, by)
+            if row.deleted_at is None:
+                return error("not_deleted", "This weigh-in is already live.", "Read it on its day.")
+            weight.keep(s, row, by, "restore")
+            row.deleted_at = None
+            s.flush()
+            return dict(kind=kind, id=row.id, restored=True, entry=entry_dict(row), replaced=[])
+        if model in fitness_store.SWITCHED:
+            if not weight._allowed(s, user, by):
+                return weight._refused()
+            found = owned(s, model, user_id, entry_id, deleted=not truthy(undo_edit))
+            if found is not None and (conflict := fitness_store.stale(found, revision)):
+                return conflict
         if truthy(undo_edit):
             return _undo_edit(s, model, kind, user_id, entry_id, by)
         row = owned(s, model, user_id, entry_id, deleted=True)
@@ -385,6 +451,7 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
         for other in replaced:
             other.deleted_at = now
         s.flush()  # the live one leaves the index first
+        fitness_store.turn(row)
         row.deleted_at = None
         s.flush()
         out = {"kind": kind, "id": row.id, "restored": True, "entry": entry_dict(row),
@@ -574,13 +641,39 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
                      "Use save_routine with the same name and the whole routine.")
     if kind == "program":
         return error("unknown_kind", "A program is not edited here.", "Use save_program with the whole program.")
-    if not (isinstance(kind, str) and kind in EDITABLE):
+    if not (isinstance(kind, str) and (kind in EDITABLE or (kind == "climb" and fitness_store.active("activity")))):
         return error("unknown_kind", f"'{quote(kind)}' is not a kind of entry that can be edited.",
                      f"Use one of: {', '.join(EDITABLE)}.")
     changes, err = check_data(changes)
     err = err or check_by(by)
     if err:
         return err
+    if kind == "bodyweight" and store.active():
+        with db.session_scope() as s:
+            user = lock_user(s, user_id)
+            if user is None:
+                return no_account()
+            limited = check_write_limit(s, user.id)
+            return limited or weight.edit(s, user, entry_id, changes, by, drawn_at=drawn_at)
+    if kind == "measurement" and measure_store.active():
+        with db.session_scope() as s:
+            user = lock_user(s, user_id)
+            if user is None:
+                return no_account()
+            limited = check_write_limit(s, user.id)
+            return limited or measure.edit(s, user, entry_id, changes, by, drawn_at=drawn_at)
+    if kind == "climb" and fitness_store.active("activity"):
+        from app.services import context_activity
+        with db.session_scope() as s:
+            user = lock_user(s, user_id)
+            if user is None:
+                return no_account()
+            limited = check_write_limit(s, user.id)
+            return limited or context_activity.edit_climb(s, user, entry_id, changes, by)
+    revision = None
+    if kind in EDITABLE and entry_kinds()[kind] in fitness_store.SWITCHED:
+        changes = dict(changes)
+        revision = changes.pop("revision", None)  # the caller's revision is checked, never stored
     sent_changes = changes
     changes, sent_in, errors = _stored_units(kind, changes)
     if errors:
@@ -604,7 +697,9 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
         row = owned(s, model, user.id, entry_id)
         if row is None:
             return not_found(kind)
-        stale = entry_changed(row, drawn_at)
+        if model in fitness_store.SWITCHED and not weight._allowed(s, user, by):
+            return weight._refused()
+        stale = fitness_store.stale(row, revision) or entry_changed(row, drawn_at)
         if stale:
             return stale
         today = users.today_for(user)
@@ -724,6 +819,8 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
             row.sets = []
             s.flush()
             row.sets = [lifts.new_set(k) for k in new["sets"]]
+        if "date" in changed and getattr(row, "occurred_at", None) is not None:
+            row.occurred_at = row.original_time = None  # the time belonged to the day it left
         for field in changed:
             if field == "exercise":
                 row.exercise_id, row.exercise = new["exercise"].id, new["exercise"]
@@ -749,13 +846,13 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
             note = REESTIMATE_NOTE if est else cardio.NO_WEIGH_IN
         if row.logged_by == IMPORTED:
             pass  # it keeps the key it was imported under: app.services.imports reads it on every re-run
-        elif isinstance(row, LiftSession):
+        elif isinstance(row, fitness_store.SESSIONS):
             row.dedupe_key = lifts.session_key(row.date, row.notes, new.get("sets", current["sets"]))
-        elif isinstance(row, Bodyweight):
+        elif isinstance(row, (Bodyweight, store.Weight)):
             row.dedupe_key = body.weigh_in_key(row.date, row.kg)
-        elif isinstance(row, FoodEntry):
+        elif isinstance(row, fitness_store.FOOD_ENTRIES):
             row.dedupe_key = food.entry_key(row.date, [food.entry_tuple(row)])
-        elif isinstance(row, CardioEntry):
+        elif isinstance(row, fitness_store.CARDIO):
             # The numbers as a log keys them (logic-audit.md, R5): a speed that equals distance over minutes, on the
             # row as it now stands, is taken as worked out and left out of the key.
             numbers = {f: getattr(row, f) for f in CARDIO_NUMBERS}

@@ -18,7 +18,7 @@
 </div>
 
 {% if strip and strip.undo %}
-{{ parts.undo_strip(strip.words, "/foods/" ~ strip.undo ~ "/restore", csrf_token, strip.fields|default(())) }}
+{{ parts.undo_strip(strip.words, "/foods/" ~ strip.undo ~ "/restore", csrf_token, strip.fields|default(()), strip.revision|default(none)) }}
 {% elif strip %}
 {{ parts.saved_line(strip.words) }}
 {% endif %}
@@ -33,7 +33,7 @@
       <tbody>
         {% for f in foods %}
         <tr><td class="lead">{{ f.name }}{% if is_meal(f) %}<ul class="meal-foods" aria-label="Foods in {{ f.name }}">{% for item in f["items"] %}<li>{{ meal_item_words(item) }}</li>{% endfor %}</ul>{% endif %}</td><td data-label="Serving">{{ f.serving_label }}</td><td class="num" data-label="kcal">{{ f.kcal_per_serving|show("kcal_per_serving", unit=False) }}</td><td class="num" data-label="Times logged">{{ f.times_logged|show("count") }}</td>{% if weighed %}<td class="num" data-label="Grams (g)">{% if f.grams_per_serving is not none %}{{ f.grams_per_serving|show("grams", unit=False) }}{% endif %}</td>{% endif %}{% for column, label in macro_columns %}<td class="num" data-label="{{ label }}">{% if f[column] is not none %}{{ f[column]|show("grams", unit=False) }}{% endif %}</td>{% endfor %}<td>{% if not is_meal(f) %}<a class="action" href="/foods/{{ f.id }}/edit">Edit</a>{% endif %}</td><td><form method="post" action="/foods/{{ f.id }}/delete" class="inline">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% if f.revision is defined %}<input type="hidden" name="revision" value="{{ f.revision }}">{% endif %}
           <button class="link">Delete</button>
           <input type="hidden" name="key" value="{{ form_key() }}">
         </form></td></tr>

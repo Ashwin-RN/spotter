@@ -32,7 +32,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import db, formatting, links, metrics, rules, users
+from app import db, formatting, links, measure_store, metrics, rules, users
 from app.models import Measurement
 from app.services.common import (
     check_by, check_data, check_write_limit, dedupe_key, duplicate_note, find_duplicate, lock_user, no_account,
@@ -56,6 +56,9 @@ def measurement_key(on: date, kind: str, value: float) -> str:
 
 
 def measurements_for(s: Session, user_id: int, today: date, kind: str | None = None) -> list[Measurement]:
+    if measure_store.active():  # one value a kind a day, from the one fold
+        found = measure_store.days(s, user_id, kinds=None if kind is None else (kind,))
+        return sorted(found, key=lambda m: metrics.order_key(m.date, m.id, today))
     query = select(Measurement).where(Measurement.user_id == user_id, Measurement.deleted_at.is_(None))
     if kind is not None:
         query = query.where(Measurement.kind == kind)
@@ -97,6 +100,9 @@ def log_measurement(user_id: int, data: dict | None, by: str) -> dict:
         limited = check_write_limit(s, user.id)
         if limited:
             return limited
+        if measure_store.active():
+            from app.services import measure
+            return measure.record(s, user, data, by)
         today = users.today_for(user)
         errors = []
         kind, err = rules.match_kind(data.get("kind"))

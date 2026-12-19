@@ -594,3 +594,9 @@ def entry_models() -> list[type[Base]]:
     """Every model built from EntryColumns: the tables with the duplicate guard and soft delete."""
     return sorted((m.class_ for m in Base.registry.mappers if issubclass(m.class_, EntryColumns)),
                   key=lambda cls: cls.__tablename__)
+
+
+from app import context_models as _context_models
+from app import weight_store as _weight_store
+from app import measure_store as _measure_store
+from app import fitness_store as _fitness_store

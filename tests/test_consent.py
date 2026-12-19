@@ -203,7 +203,15 @@ def test_the_purge_erases_the_health_log_and_keeps_the_account_its_settings_and_
     me, other = two_people
     erased = set(user_tables()) - {"call_log", "consent_event"}  # every table of the person's own but those two
     before, others = _counts(me.id), _counts(other.id)
-    assert all(before[t] > 0 for t in erased | {"lift_set", "call_log"}), before  # something of every kind to erase
+    # Something of every kind to erase. The 18 tables added after 0020 are empty here, where the old writer runs:
+    # tests/test_rebirth_erasure.py fills and purges each of the first nine for two people, on the store that writes
+    # them, and tests/test_rebirth_activity_readers.py the nine of 0024 to 0026.
+    later = {"athlete_context_permission", "athlete_context_record", "athlete_context_version",
+             "athlete_context_receipt", "context_climb", "weight_reading", "weight_revision", "weight_proposal",
+             "fitness_receipt",
+             "measurement_event", "measurement_revision", "activity_session", "activity_set", "activity_cardio",
+             "activity_climb", "fitness_revision", "food_saved", "food_log"}
+    assert later <= erased and all(before[t] > 0 for t in (erased - later) | {"lift_set", "call_log"}), before
     kept = columns(user_row(me.id))
     with db.session_scope() as s:
         calls = s.scalar(select(func.count()).select_from(CallLog))
@@ -228,8 +236,9 @@ def test_the_purge_erases_the_health_log_and_keeps_the_account_its_settings_and_
 
 
 def test_the_purge_list_is_every_owned_table_and_the_three_erased(two_people):
-    assert {m.__tablename__ for m in (*account.OWNED, *account.ERASED)} == set(user_tables()) - {
+    assert {m.__tablename__ for m in (*account.OWNED, *account.ERASED, *account.SCRUBBED)} == set(user_tables()) - {
         "call_log", "consent_event"}
+    assert [m.__tablename__ for m in account.SCRUBBED] == ["fitness_receipt"]  # emptied and kept until its key expires
     assert set(account.TARGETS) == {"calorie_target_kcal", "protein_target_g", "carbs_target_g", "fat_target_g",
                                     "target_sessions_per_week", "target_cardio_minutes_per_week"}
 

@@ -127,6 +127,9 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select, update
 
+from app import fitness_store, measure_store
+from app import weight_store as store
+from app.context_models import ContextClimb, ContextPermission, ContextReceipt, ContextRecord, ContextVersion
 from app import calllog, db, exercises as exercise_list, formatting, links, rules, users, web_auth
 from app.models import (
     CLAUDE_CAN, EXERCISE_KINDS, IMPORTED, Bodyweight, CallLog, CardioEntry, EntryVersion, Exercise, Feedback, FoodEntry,
@@ -208,10 +211,21 @@ def whoami(user_id: int, offered=()) -> dict:
         return out
 
 
+def live_model(original):
+    """The model this process keeps an old entry table's rows in: the new weight, measurement, activity or food store
+    once it is active (weight_store, measure_store, fitness_store), else the table itself."""
+    if original is Bodyweight:
+        return store.model()
+    if original is Measurement:
+        return measure_store.model()
+    return fitness_store.pick(original)
+
+
 def _questions(user_id: int) -> dict:
-    """The seven questions "empty" asks, by table: a live row of each entry table, a live saved food, an open goal."""
-    asks = {m.__tablename__: select(m.id).where(m.user_id == user_id, m.deleted_at.is_(None))
-            for m in (*entry_models(), SavedFood)}
+    """The seven questions "empty" asks, by table: a live row of each entry table, a live saved food, an open goal.
+    Each is asked of the store that holds the kind now (live_model), under the old table's name."""
+    asks = {original.__tablename__: select(m.id).where(m.user_id == user_id, m.deleted_at.is_(None))
+            for original in (*entry_models(), SavedFood) for m in [live_model(original)]}
     asks["goal"] = select(Goal.id).where(Goal.user_id == user_id, Goal.status == "open")
     return asks
 
@@ -229,7 +243,7 @@ def _held(s, user: User) -> dict[str, bool]:
 def _imported(s, user_id: int, held: dict[str, bool]) -> bool:
     """A live imported row, asked only of the entry tables that hold a live row, stopping at the first found."""
     return any(_has(s, select(m.id).where(m.user_id == user_id, m.deleted_at.is_(None), m.logged_by == IMPORTED))
-               for m in entry_models() if held[m.__tablename__])
+               for original in entry_models() if held[original.__tablename__] for m in [live_model(original)])
 
 
 def _empty(s, user_id: int) -> bool:
@@ -366,6 +380,8 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
         if errors:
             return rules.combine(errors)
         changed = [field for field, value in values.items() if getattr(user, field) != value]
+        if "time_zone" in changed:
+            store.revoke(s, user.id)
         for field in changed:
             setattr(user, field, values[field])
         if changed:
@@ -399,6 +415,7 @@ def set_claude_can(user_id: int, value) -> dict:
             return no_account()
         changed = user.claude_can != value
         if changed:
+            store.revoke(s, user_id)
             user.claude_can = value
             user.updated_at = db.utcnow()
         return {"claude_can": user.claude_can, "changed": changed}
@@ -427,6 +444,7 @@ def set_delete_in_chat(user_id: int, value) -> dict:
             return no_account()
         changed = user.delete_in_chat is not wanted
         if changed:
+            store.revoke(s, user_id)
             user.delete_in_chat = wanted
             user.updated_at = db.utcnow()
         return {"delete_in_chat": user.delete_in_chat, "changed": changed}
@@ -454,6 +472,7 @@ def mark_delete(user_id: int) -> dict:
         if user is None:
             return no_account()
         if user.delete_started_at is None:
+            store.revoke(s, user_id)
             user.delete_started_at = db.utcnow()
             if record is not None:
                 s.add(OwnerAction(by_account_id=None, action=record, account_id=user_id))
@@ -473,7 +492,13 @@ def delete_account(user_id: int) -> dict:
     commit, forgotten when the commit fails."""
     admission, remembered = common.ADMISSION.get(), []
     try:
-        return _delete_account(user_id, admission, remembered)
+        result = _delete_account(user_id, admission, remembered)
+        if result.get("deleted"):
+            from app import context_precision
+            from app.services.context_import import discard
+            discard(user_id)
+            context_precision.discard(user_id)  # a weigh-in waiting for a yes, held in memory
+        return result
     except BaseException:
         if remembered:  # D16: the commit failed, so nothing was deleted: the delete is not remembered
             admission.forget_delete(*remembered)
@@ -487,7 +512,7 @@ def _delete_account(user_id: int, admission, remembered: list) -> dict:
         user = lock_user(s, user_id)
         if user is None:
             return no_account()
-        rows = {"user": 1}
+        rows = {"user": 1, **_extra_counts(s, user_id, closure=True)}
         for model in OWNED:
             rows[model.__tablename__] = s.scalar(select(func.count()).select_from(model)
                                                  .where(model.user_id == user.id))
@@ -499,6 +524,9 @@ def _delete_account(user_id: int, admission, remembered: list) -> dict:
         # The owner's record keeps the account number, the action and the date; the reason goes (decision 18).
         s.execute(update(OwnerAction).where(OwnerAction.account_id == user.id).values(reason=None)
                   .execution_options(synchronize_session=False))
+        # Food entries go first, by name. Left to the cascade, a saved food's delete sets its entries' link to null:
+        # an update, which the retired food_entry table refuses once food is on the switched store.
+        s.execute(delete(FoodEntry).where(FoodEntry.user_id == user.id).execution_options(synchronize_session=False))
         subject = user.subject
         s.expunge(user)
         s.execute(delete(User).where(User.id == user_id).execution_options(synchronize_session=False))
@@ -682,8 +710,22 @@ def finish_deletes(user_id: int | None = None, stop: threading.Event | None = No
     return {"finished": finished, "left": left}
 
 
-# What purge erases beside OWNED: an entry's versions, the write keys, the notes sent to Spotter's maker.
-ERASED = (EntryVersion, WriteKey, Feedback)
+# What purge erases beside OWNED: an entry's versions, the write keys, the notes sent to Spotter's maker, and the
+# tables added after 0020 (a child before its parent): saved notes and their choices, climbs, the weight and
+# measurement stores, and the activity and food stores (a set before its session, an entry before its saved food).
+FITNESS = (fitness_store.Revision, fitness_store.ActivitySet, fitness_store.ActivitySession,
+           fitness_store.ActivityCardio, fitness_store.ActivityClimb, fitness_store.FoodLog, fitness_store.FoodSaved)
+ERASED = (EntryVersion, WriteKey, Feedback, ContextVersion, ContextRecord, ContextPermission, ContextReceipt,
+          ContextClimb, store.PriorWeight, store.Proposal, store.Weight, measure_store.PriorEvent,
+          measure_store.Event, *FITNESS)
+# What purge empties and keeps: a weight receipt loses its answer and what binds it, and its key answers
+# "already done" until it expires (weight.invalidate; the sweep in calllog deletes it then).
+SCRUBBED = (store.Receipt,)
+# The tables added after 0020, as the delete page counts them.
+ADDED = (ContextClimb, ContextPermission, ContextRecord, ContextVersion, ContextReceipt, store.Weight,
+         store.PriorWeight, store.Proposal, store.Receipt, measure_store.Event, measure_store.PriorEvent, *FITNESS)
+# Rows that are no health data by themselves: a key, a receipt, the choice to keep notes.
+NOT_HEALTH = (WriteKey, ContextReceipt, ContextPermission)
 # The targets purge clears (decision 13). The other settings stay: units, time zone, the add-back switch.
 TARGETS = ("calorie_target_kcal", *MACRO_TARGETS, "target_sessions_per_week", "target_cardio_minutes_per_week")
 
@@ -711,11 +753,27 @@ def purge(user_id: int) -> dict:
     admission, carried = common.ADMISSION.get(), []
     try:
         with db.session_scope() as s:
-            return _purge(s, user_id, admission, carried)
+            result = _purge(s, user_id, admission, carried)
+        if result.get("purged"):
+            from app import context_precision
+            from app.services.context_import import discard
+            discard(user_id)
+            context_precision.discard(user_id)  # a weigh-in waiting for a yes, held in memory
+        return result
     except BaseException:
         for kind, times in carried:  # D5: the commit failed, so nothing was erased: the carried times go again
             admission.uncarry(kind, user_id, times)
         raise
+
+
+def _extra_counts(s, user_id, *, closure=False):
+    """{table: rows} of ADDED for this person. closure: only the tables that hold a row, for the delete page."""
+    counts = {}
+    for model in ADDED:
+        count = s.scalar(select(func.count()).select_from(model).where(model.user_id == user_id))
+        if count or not closure:
+            counts[model.__table__.name] = count
+    return counts
 
 
 def _purge(s, user_id: int, admission, carried: list) -> dict:
@@ -728,9 +786,15 @@ def _purge(s, user_id: int, admission, carried: list) -> dict:
 
         if consent.state(user.id, s)["health"] is not None:  # D7: given again since the take-back: nothing erased
             return GIVEN_AGAIN
+    from app.services import weight
+
     erased = _counted_times(s, user.id) if admission is not None else {}
-    rows = {model.__tablename__: s.scalar(select(func.count()).select_from(model).where(model.user_id == user.id))
+    rows = {model.__table__.name: s.scalar(select(func.count()).select_from(model).where(model.user_id == user.id))
             for model in (*OWNED, *ERASED)}
+    # Count the reply payloads we actually erase, never count a marker twice.
+    rows[store.receipts.name] = s.scalar(select(func.count()).select_from(store.receipts).where(
+        store.receipts.c.user_id == user_id, store.receipts.c.answer.is_not(None)))
+    weight.invalidate(s, user_id)  # SCRUBBED, and the proposals with it
     rows["lift_set"] = s.scalar(select(func.count()).select_from(LiftSet).join(LiftSession)
                                 .where(LiftSession.user_id == user.id))
     # A food entry goes before its saved food; a session's sets go with it (ON DELETE CASCADE).
@@ -859,6 +923,8 @@ def _search(rows: list[Exercise], search: str, key: str) -> list[Exercise]:
 
 def _logged(s, user_id: int) -> set[int]:
     """The exercise ids of the person's live lift sets and live cardio entries."""
+    CardioEntry = fitness_store.cardio_model()
+    LiftSession, LiftSet = fitness_store.lifts()
     lifts = s.scalars(select(LiftSet.exercise_id).join(LiftSession, LiftSet.session_id == LiftSession.id)
                       .where(LiftSession.user_id == user_id, LiftSession.deleted_at.is_(None)).distinct())
     cardio = s.scalars(select(CardioEntry.exercise_id)

@@ -18,12 +18,13 @@ from typing import Any
 
 from app import rules
 from app.log_shape import (
-    DETAIL_FIELDS, KIND_FUNCTIONS, KINDS, LOG_DESCRIPTION, MEASURE_WORDS, OPEN_WORDS, PART_MAP, TOP_FIELDS, fold,
-    resolve_kind,
+    ACTIVITY_COMMANDS, DETAIL_FIELDS, KIND_FUNCTIONS, KINDS, LOG_DESCRIPTION, MEASURE_COMMANDS, MEASURE_WORDS,
+    OPEN_WORDS, PART_MAP, TOP_FIELDS, fold, resolve_kind,
 )
 from app.mcp_schemas import (
     CONVERTS_LINE, LOG_ARGUMENTS, LOG_BODYWEIGHT_DESCRIPTION, LOG_CARDIO_DESCRIPTION, LOG_FOOD_DESCRIPTION,
-    LOG_LIFTS_DESCRIPTION, LOG_MEASUREMENT_DESCRIPTION,
+    LOG_LIFTS_DESCRIPTION, LOG_MEASUREMENT_DESCRIPTION, MEASURE_HOW, SET_NUMBER_DESCRIPTION, CardioCommand,
+    LiftsCommand, MeasureCommand,
 )
 
 # guide's own words (model-read).
@@ -104,13 +105,58 @@ def build() -> dict:
 ANSWERS = build()
 
 
+def switched() -> dict:
+    """Every topic's answer once measurements have switched (Stage 3): measurement takes mode, unit and occurred_at
+    (mcp_schemas.MeasureCommand), and its how says the modes. Every other topic is ANSWERS' own."""
+    measured = copy.deepcopy(ANSWERS["measurement"])
+    properties = MeasureCommand.model_json_schema()["properties"]
+    fields = (*DETAIL_FIELDS["measurement"], *MEASURE_COMMANDS)
+    measured["details"]["properties"] = {k: copy.deepcopy(properties[k]) for k in fields}
+    measured["how"] = MEASURE_HOW
+    overview = copy.deepcopy(ANSWERS["log"])
+    for line in overview["kinds"]:
+        if line["kind"] == "measurement":
+            line["records"] = MEASURE_HOW.split(". ")[0] + "."
+            line["details"] = list(fields)
+    return {**ANSWERS, "log": overview, "measurement": measured}
+
+
+SWITCHED_ANSWERS = switched()
+
+# Once activities have switched (Stage 4): lifts take details.session_id and a part's set_number, and cardio takes
+# details.occurred_at (mcp_schemas.LiftsCommand, CardioCommand). Each by its argument model's own words.
+ACTIVITY_MODELS = {"lifts": LiftsCommand, "cardio": CardioCommand}
+
+
+def with_activities(answers: dict) -> dict:
+    """answers, with lifts and cardio as they are once activities have switched. Every other topic is the same."""
+    out = {**answers, "log": copy.deepcopy(answers["log"])}
+    for kind, model in ACTIVITY_MODELS.items():
+        answer = copy.deepcopy(answers[kind])
+        properties = model.model_json_schema()["properties"]
+        for field in ACTIVITY_COMMANDS[kind]:
+            answer["details"]["properties"][field] = copy.deepcopy(properties[field])
+        if kind == "lifts":
+            answer["parts"]["fields"]["set_number"] = SET_NUMBER_DESCRIPTION
+        out[kind] = answer
+    for line in out["log"]["kinds"]:
+        line["details"] = [*line["details"], *ACTIVITY_COMMANDS.get(line["kind"], ())]
+    return out
+
+
+ACTIVITY_ANSWERS = {False: with_activities(ANSWERS), True: with_activities(SWITCHED_ANSWERS)}
+
+
 def _refusal(message: str, fix: str) -> dict:
     return rules.combine([rules.error("invalid_field", message, fix, field="topic")])
 
 
-def answer(arguments: Any) -> dict:
+def answer(arguments: Any, measures: bool = False, activities: bool = False) -> dict:
     """guide's answer for a call's arguments as sent: a topic's answer, or a refusal. kind is read as topic; both sent
-    must fold to the same word. A copy, so a caller may change it."""
+    must fold to the same word. A copy, so a caller may change it. measures: measurements have switched, so the
+    answers are SWITCHED_ANSWERS'. activities: activities have switched, so lifts and cardio are ACTIVITY_ANSWERS'.
+    The caller says so: this module reads no store."""
+    answers = (ACTIVITY_ANSWERS[bool(measures)] if activities else SWITCHED_ANSWERS if measures else ANSWERS)
     arguments = arguments if isinstance(arguments, dict) else {}
     unknown = [k for k in arguments if k not in ("topic", "kind")]
     sent = [arguments[k] for k in ("topic", "kind") if k in arguments]
@@ -125,9 +171,9 @@ def answer(arguments: Any) -> dict:
     if folded.startswith("log ") and folded != "log":
         folded = folded[4:]
     if folded in LOG_TOPIC_WORDS:
-        return copy.deepcopy(ANSWERS["log"])
+        return copy.deepcopy(answers["log"])
     found = resolve_kind(folded)
     if found is None:
         return _refusal(f"'{rules.quote(topic)}' is not a topic of guide.",
                         "Send a kind: lifts, bodyweight, measurement, food or cardio. Or log, for every kind.")
-    return copy.deepcopy(ANSWERS[found[0]])
+    return copy.deepcopy(answers[found[0]])

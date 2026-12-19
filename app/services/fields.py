@@ -23,12 +23,15 @@ why: a test holds the two and the fields' columns to app/models.py.
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import Session
 
+from app import fitness_store, measure_store
+from app import weight_store as store
+from app.services import weight
 from app import exercises, formatting, metrics, rules, users
 from app.models import (
     FOOD_SOURCES, MEALS, Bodyweight, CardioEntry, Exercise, FoodEntry, LiftSession, LiftSet, Measurement, SavedFood,
@@ -294,6 +297,7 @@ def _kept(s: Session, key: tuple, read: Callable[[], object]):
 def _lifting(s: Session, user: User, start, end) -> list[tuple]:
     """Every live session in range with its sets and lifts, in one statement: (session id, date, notes, set id, set
     number, weight, reps, time_s, distance_m, lift, category), a session with no set once with nulls."""
+    LiftSession, LiftSet = fitness_store.lifts()
     today = users.today_for(user)
 
     def read():
@@ -326,6 +330,7 @@ def load_sessions(s: Session, user: User, start, end) -> list[Row]:
 
 
 def load_cardio(s: Session, user: User, start, end) -> list[Row]:
+    CardioEntry = fitness_store.cardio_model()
     today = users.today_for(user)
     c = CardioEntry
 
@@ -345,11 +350,16 @@ def load_cardio(s: Session, user: User, start, end) -> list[Row]:
 def load_weigh_ins(s: Session, user: User, start, end) -> list[Row]:
     today = users.today_for(user)
 
+    model = store.model()
+
     def read():
-        return [{"date": d, "id": i, "kg": kg} for i, d, kg in s.execute(
-            select(Bodyweight.id, Bodyweight.date, Bodyweight.kg)
-            .where(Bodyweight.user_id == user.id, Bodyweight.deleted_at.is_(None),
-                   *_range(Bodyweight.date, start, end, today)).order_by(Bodyweight.id))]
+        columns = (model.id, model.date, model.kg)
+        if model is store.Weight:
+            columns += (model.occurred_at,)
+        query = select(*columns).where(model.user_id == user.id, model.deleted_at.is_(None),
+                                       *_range(model.date, start, end, today)).order_by(model.id)
+        return [{"date": d, "id": i, "kg": kg, "occurrence": (not time or time[0] is None, *time)}
+                for i, d, kg, *time in s.execute(query)]
     return _kept(s, ("weigh_ins", start, end), read)
 
 
@@ -358,6 +368,10 @@ def load_measurements(s: Session, user: User, start, end) -> list[Row]:
     m = Measurement
 
     def read():
+        if measure_store.active():  # one row a kind a day, its value the one fold; id is the deciding event's
+            found = measure_store.days(s, user.id, start=start, end=end if end is not None and end < today else None)
+            return [{"date": d.date, "id": d.id, "kind": d.kind, "value": d.value, "unit": d.unit}
+                    for d in sorted(found, key=lambda d: d.id)]
         return [{"date": d, "id": i, "kind": kind, "value": value, "unit": unit}
                 for i, d, kind, value, unit in s.execute(
                     select(m.id, m.date, m.kind, m.value, m.unit)
@@ -367,6 +381,7 @@ def load_measurements(s: Session, user: User, start, end) -> list[Row]:
 
 
 def load_food(s: Session, user: User, start, end) -> list[Row]:
+    SavedFood, FoodEntry = fitness_store.foods()
     today = users.today_for(user)
     e = FoodEntry
 
@@ -391,6 +406,7 @@ def load_food(s: Session, user: User, start, end) -> list[Row]:
 def load_saved_foods(s: Session, user: User, start, end) -> list[Row]:
     """Every live saved food whatever the range: times_logged counts its live entries in the range, last_logged is
     its latest live entry all time (as food._usage), and date is the day it was saved, in the person's zone."""
+    SavedFood, FoodEntry = fitness_store.foods()
     today = users.today_for(user)
     zone = users.zone_for(user.time_zone)
 
@@ -455,9 +471,11 @@ def load_days(s: Session, user: User, start, end) -> list[Row]:
         if (d := day(row)) is not None:
             d["food_entries"] += 1
             d["kcal"] = (d["kcal"] or 0) + int(row["kcal"])
-    for row in sorted(load_weigh_ins(s, user, start, end), key=lambda r: metrics.order_key(r["date"], r["id"], today)):
-        if (d := day(row)) is not None:
-            d["weigh_in"] = row["kg"]  # the day's live weigh-in; the last in the one order (effective date, then id)
+    readings = sorted(load_weigh_ins(s, user, start, end), key=lambda r: metrics.order_key(r["date"], r["id"], today))
+    points = [(row["date"], row["kg"]) for row in readings]
+    for on, kg in weight.daily(points) if store.active() else points:
+        if (d := day({"date": on})) is not None:
+            d["weigh_in"] = kg
     for row in load_measurements(s, user, start, end):
         if (d := day(row)) is not None:
             d["measurements"] += 1
@@ -666,12 +684,14 @@ SUM = {"sum": "count_avg", "per_day": "count_avg"}
 
 LIFT_SETS = Area(
     "lift_sets", "One set of a lift, in a live session.", ("set", "sets"), "sets",
-    ("lift_set", "lift_session", "exercise"), load_sets, (
-        Field("date", "The day trained.", None, None, True, (), False, False, ("lift_session.date",), _at("date")),
+    ("lift_set", "activity_set", "lift_session", "activity_session", "exercise"), load_sets, (
+        Field("date", "The day trained.", None, None, True, (), False, False,
+              ("lift_session.date", "activity_session.date"), _at("date")),
         Field("session_id", "The session's id, for edit_entry with kind lift_session.", None, None, True, (), False,
-              False, ("lift_set.session_id",), _at("session_id")),
+              False, ("lift_set.session_id", "activity_set.session_id"), _at("session_id")),
         Field("exercise", "The lift, as list_exercises names it.", None, None, True, (), True, True,
-              ("lift_set.exercise_id", "exercise.name"), _at("exercise"), match=on_list("exercise", LIFT_NAMES)),
+              ("lift_set.exercise_id", "activity_set.exercise_id", "exercise.name"),
+              _at("exercise"), match=on_list("exercise", LIFT_NAMES)),
         Field("family", "The lift's movement on any equipment, named by its usual lift, such as Bench Press for "
                         "Dumbbell Bench Press. A filter takes any lift of it, or a plain word such as squat.", None,
               None, False, (), True, True, (), _family, match=family_filter(LIFT_NAMES), narrow=family_narrow,
@@ -687,16 +707,18 @@ LIFT_SETS = Area(
                         "each secondary, in sets and volume.", None, None, False, (), True, True, (), _primary,
               fan=_muscles, match=one_of("muscle", "muscle", exercises.MUSCLE_NAMES), default=False),
         Field("set_number", "The set's number within its lift in the session, from 1.", "count", None, True, (), False,
-              False, ("lift_set.set_number",), _at("set_number")),
+              False, ("lift_set.set_number", "activity_set.set_number"), _at("set_number")),
         Field("weight_kg", "The weight lifted: one hand's for a pair, a minus weight for help, 0 for bodyweight "
                            "work.", "weight_kg", "weight", True,
-              ("avg", "max", "min"), False, False, ("lift_set.weight_kg",), _at("weight_kg")),
+              ("avg", "max", "min"), False, False, ("lift_set.weight_kg", "activity_set.weight_kg"), _at("weight_kg")),
         Field("reps", "Reps in the set.", "reps", None, True, ("sum", "avg", "max", "min", "per_day"), False, False,
-              ("lift_set.reps",), _at("reps"), total_quantity=AVG),
+              ("lift_set.reps", "activity_set.reps"), _at("reps"), total_quantity=AVG),
         Field("time_s", "A hold's or a carry's time in seconds, or null.", "seconds", "s", True,
-              ("sum", "avg", "max", "min", "per_day"), False, False, ("lift_set.time_s",), _at("time_s")),
+              ("sum", "avg", "max", "min", "per_day"), False, False,
+              ("lift_set.time_s", "activity_set.time_s"), _at("time_s")),
         Field("distance_m", "A carry's or a sled's distance in metres, or null.", "metres", "m", True,
-              ("sum", "avg", "max", "min", "per_day"), False, False, ("lift_set.distance_m",), _at("distance_m")),
+              ("sum", "avg", "max", "min", "per_day"), False, False,
+              ("lift_set.distance_m", "activity_set.distance_m"), _at("distance_m")),
         Field("estimated_max_kg", "Epley's estimated one-rep max: weight times 1 plus reps over 30. Null outside 1 to "
                                   "10 reps or at 0 kg.", "estimated_max", "weight", False, ("avg", "max", "min"),
               False, False, (), lambda row: metrics.epley(row["weight_kg"], row["reps"])),
@@ -708,19 +730,21 @@ LIFT_SETS = Area(
 
 LIFT_SESSIONS = Area(
     "lift_sessions", "One live lift session.", ("session", "sessions"), "sessions",
-    ("lift_session", "lift_set", "exercise"), load_sessions, (
-        Field("date", "The day trained.", None, None, True, (), False, False, ("lift_session.date",), _at("date")),
+    ("lift_session", "activity_session", "lift_set", "activity_set", "exercise"), load_sessions, (
+        Field("date", "The day trained.", None, None, True, (), False, False,
+              ("lift_session.date", "activity_session.date"), _at("date")),
         Field("id", "The session's id, for edit_entry with kind lift_session.", None, None, True, (), False, False,
-              ("lift_session.id",), _at("id")),
+              ("lift_session.id", "activity_session.id"), _at("id")),
         Field("exercises", "The lifts in it, in the order done. A filter keeps the sessions that hold any of them.",
-              None, None, False, (), True, False, ("lift_set.exercise_id", "exercise.name"),
+              None, None, False, (), True, False, ("lift_set.exercise_id", "activity_set.exercise_id", "exercise.name"),
               lambda row: ", ".join(_lifts_in(row)) or None, fan=lambda row: [(n, 1.0) for n in _lifts_in(row)],
               match=on_list("exercises", LIFT_NAMES)),
         Field("sets", "Sets in it.", "count", None, False, ("sum", "avg", "max", "min", "per_day"), False, False,
-              ("lift_set.id",), lambda row: len(row["sets"]), total_quantity=AVG),
+              ("lift_set.id", "activity_set.id"), lambda row: len(row["sets"]), total_quantity=AVG),
         Field("volume_kg", "Its sets' volume added up: " + ADDED_UP, "volume", "weight", False, T, False, False,
-              ("lift_set.weight_kg", "lift_set.reps"), _sets_volume),
-        Field("notes", "The person's notes.", None, None, True, (), False, False, ("lift_session.notes",),
+              ("lift_set.weight_kg", "activity_set.weight_kg", "lift_set.reps", "activity_set.reps"), _sets_volume),
+        Field("notes", "The person's notes.", None, None, True, (), False, False,
+              ("lift_session.notes", "activity_session.notes"),
               _at("notes")),
         Field("sessions", "One for each session: count it.", "count", None, False, ("share",), False, False, (), _one,
               total_quantity={"per_day": "count_avg"}),
@@ -728,36 +752,41 @@ LIFT_SESSIONS = Area(
     goals=lift_goals, goal_kinds=("lift",))
 
 CARDIO = Area(
-    "cardio", "One live cardio entry.", ("entry", "entries"), "entries", ("cardio_entry", "exercise"), load_cardio, (
-        Field("date", "The day.", None, None, True, (), False, False, ("cardio_entry.date",), _at("date")),
+    "cardio", "One live cardio entry.", ("entry", "entries"), "entries",
+    ("cardio_entry", "activity_cardio", "exercise"), load_cardio, (
+        Field("date", "The day.", None, None, True, (), False, False,
+              ("cardio_entry.date", "activity_cardio.date"), _at("date")),
         Field("id", "The entry's id, for edit_entry with kind cardio_entry.", None, None, True, (), False, False,
-              ("cardio_entry.id",), _at("id")),
+              ("cardio_entry.id", "activity_cardio.id"), _at("id")),
         Field("activity", "The activity, as list_exercises names it.", None, None, True, (), True, True,
-              ("cardio_entry.exercise_id", "exercise.name"), _at("activity"),
+              ("cardio_entry.exercise_id", "activity_cardio.exercise_id", "exercise.name"), _at("activity"),
               match=on_list("activity", CARDIO_NAMES)),
         Field("category", "walk, run, cycle, row, swim, machine or other.", None, None, True, (), True, False,
               ("exercise.category",), _at("category"),
               match=one_of("category", "category", exercises.CARDIO_CATEGORIES)),
-        Field("minutes", "How long.", "minutes", "min", True, T, False, False, ("cardio_entry.minutes",),
+        Field("minutes", "How long.", "minutes", "min", True, T, False, False,
+              ("cardio_entry.minutes", "activity_cardio.minutes"),
               _at("minutes")),
         Field("distance_km", "How far, when given.", "km", "distance", True, T, False, False,
-              ("cardio_entry.distance_km",), _at("distance_km")),
+              ("cardio_entry.distance_km", "activity_cardio.distance_km"), _at("distance_km")),
         Field("pace_per_km", "Minutes per distance as m:ss. Its avg is total minutes over total distance. Its min is "
                              "the fastest.", "pace", "pace", False, ("avg", "max", "min"), False, False, (), _pace,
               ratio=("minutes", "distance_km")),
         Field("speed_kmh", "Speed, as given or worked out from distance and minutes.", "speed", "speed", True,
-              ("max", "min"), False, False, ("cardio_entry.speed_kmh",), _at("speed_kmh")),
+              ("max", "min"), False, False, ("cardio_entry.speed_kmh", "activity_cardio.speed_kmh"), _at("speed_kmh")),
         Field("incline_pct", "Incline, when given.", "incline", "%", True, ("avg", "max", "min"), False, False,
-              ("cardio_entry.incline_pct",), _at("incline_pct")),
+              ("cardio_entry.incline_pct", "activity_cardio.incline_pct"), _at("incline_pct")),
         Field("avg_hr", "Average heart rate, when given.", "bpm", "bpm", True, ("avg", "max", "min"), False, False,
-              ("cardio_entry.avg_hr",), _at("avg_hr"), total_quantity={"avg": "count_avg"}),
+              ("cardio_entry.avg_hr", "activity_cardio.avg_hr"), _at("avg_hr"), total_quantity={"avg": "count_avg"}),
         Field("machine_kcal", "The machine's or watch's calories, when given.", "kcal", "kcal", True, T, False, False,
-              ("cardio_entry.machine_kcal",), _at("machine_kcal")),
+              ("cardio_entry.machine_kcal", "activity_cardio.machine_kcal"), _at("machine_kcal")),
         Field("estimated_kcal", "Spotter's estimate: MET x 3.5 x body weight / 200 x minutes.", "kcal", "kcal", True, T,
-              False, False, ("cardio_entry.estimated_kcal",), _at("estimated_kcal")),
+              False, False, ("cardio_entry.estimated_kcal", "activity_cardio.estimated_kcal"), _at("estimated_kcal")),
         Field("estimate_weight_kg", "The body weight the estimate used.", "bodyweight_derived", "weight", True, (),
-              False, False, ("cardio_entry.estimate_weight_kg",), _at("estimate_weight_kg")),
-        Field("notes", "The person's notes.", None, None, True, (), False, False, ("cardio_entry.notes",),
+              False, False,
+              ("cardio_entry.estimate_weight_kg", "activity_cardio.estimate_weight_kg"), _at("estimate_weight_kg")),
+        Field("notes", "The person's notes.", None, None, True, (), False, False,
+              ("cardio_entry.notes", "activity_cardio.notes"),
               _at("notes")),
         Field("entries", "One for each entry: count it.", "count", None, False, ("per_day", "share"), False, False, (),
               _one, total_quantity={"per_day": "count_avg"}),
@@ -765,97 +794,108 @@ CARDIO = Area(
     goals=cardio_goals, goal_kinds=("cardio_best",))
 
 WEIGH_INS = Area(
-    "weigh_ins", "One live weigh-in: at most one a day.", ("weigh-in", "weigh-ins"), "weigh_ins", ("bodyweight",),
+    "weigh_ins", "One live weigh-in: at most one a day.", ("weigh-in", "weigh-ins"), "weigh_ins", ("bodyweight", "weight_reading"),
     load_weigh_ins, (
-        Field("date", "The day.", None, None, True, (), False, False, ("bodyweight.date",), _at("date")),
+        Field("date", "The day.", None, None, True, (), False, False, ("bodyweight.date", "weight_reading.date"), _at("date")),
         Field("id", "The weigh-in's id, for edit_entry with kind bodyweight.", None, None, True, (), False, False,
-              ("bodyweight.id",), _at("id")),
+              ("bodyweight.id", "weight_reading.id"), _at("id")),
         Field("weight_kg", "Body weight.", "weigh_in", "weight", True, ("avg", "max", "min"), False, False,
-              ("bodyweight.kg",), _at("kg")),
+              ("bodyweight.kg", "weight_reading.kg"), _at("kg")),
         Field("weigh_ins", "One for each weigh-in: count it.", "count", None, False, (), False, False, (), _one),
     ),
-    goals=weight_goals, goal_kinds=("bodyweight",))
+    goals=weight_goals, goal_kinds=("bodyweight",), order=("-date", "-occurrence", "-id"))
 
 MEASUREMENTS = Area(
     "measurements", "One live measurement: at most one a kind a day.", ("measurement", "measurements"), "values",
-    ("measurement",), load_measurements, (
-        Field("date", "The day.", None, None, True, (), False, False, ("measurement.date",), _at("date")),
+    ("measurement", "measurement_event"), load_measurements, (
+        Field("date", "The day.", None, None, True, (), False, False, ("measurement.date", "measurement_event.date"),
+              _at("date")),
         Field("id", "The measurement's id, for edit_entry with kind measurement.", None, None, True, (), False, False,
-              ("measurement.id",), _at("id")),
+              ("measurement.id", "measurement_event.id"), _at("id")),
         Field("kind", "waist, hips, chest, arm, thigh, steps, sleep_hours, resting_hr or water_ml.", None, None, True,
-              (), True, True, ("measurement.kind",), _at("kind"),
+              (), True, True, ("measurement.kind", "measurement_event.kind"), _at("kind"),
               match=_each("filters.kind", _kind, len(rules.MEASUREMENTS))),
         Field("value", "The value, in unit. Its totals need one kind. sum, per_day and share only for steps, "
                        "sleep_hours and water_ml. Its per_day divides by the days with that kind.", None, None, True, T,
-              False, False, ("measurement.value",), _at("value"), row_quantity=_measurement_quantity,
+              False, False, ("measurement.value", "measurement_event.value"), _at("value"),
+              row_quantity=_measurement_quantity,
               per_day_by="rows", guard=value_guard),
         Field("unit", "The kind's unit: cm, steps, h, bpm or ml.", None, None, True, (), False, False,
-              ("measurement.unit",), _at("unit")),
+              ("measurement.unit", "measurement_event.unit"), _at("unit")),
         Field("values", "One for each measurement: count it.", "count", None, False, (), False, False, (), _one),
     ),
     goals=measurement_goals, goal_kinds=("measurement",))
 
 FOOD = Area(
-    "food", "One live food entry.", ("entry", "entries"), "entries", ("food_entry", "saved_food", "usda_food"),
+    "food", "One live food entry.", ("entry", "entries"), "entries",
+    ("food_entry", "food_log", "saved_food", "food_saved", "usda_food"),
     load_food, (
-        Field("date", "The day eaten.", None, None, True, (), False, False, ("food_entry.date",), _at("date")),
+        Field("date", "The day eaten.", None, None, True, (), False, False,
+              ("food_entry.date", "food_log.date"), _at("date")),
         Field("id", "The entry's id, for edit_entry with kind food_entry.", None, None, True, (), False, False,
-              ("food_entry.id",), _at("id")),
-        Field("meal", "breakfast, lunch, dinner or snack.", None, None, True, (), True, True, ("food_entry.meal",),
+              ("food_entry.id", "food_log.id"), _at("id")),
+        Field("meal", "breakfast, lunch, dinner or snack.", None, None, True, (), True, True,
+              ("food_entry.meal", "food_log.meal"),
               _at("meal"), match=_each("filters.meal", _meal, len(MEALS))),
         Field("description", "What was eaten, as written.", None, None, True, (), False, False,
-              ("food_entry.description",), _at("description")),
+              ("food_entry.description", "food_log.description"), _at("description")),
         Field("food", "The saved or USDA food's name, else the description: what group_by food groups on.", None,
-              None, False, (), False, True, ("saved_food.name", "usda_food.description"), _food_name, key=_food_key,
+              None, False, (), False, True,
+              ("saved_food.name", "food_saved.name", "usda_food.description"), _food_name, key=_food_key,
               shown=_food_shown),
-        Field("kcal", "Calories, whole.", "kcal", "kcal", True, T, False, False, ("food_entry.kcal",),
+        Field("kcal", "Calories, whole.", "kcal", "kcal", True, T, False, False, ("food_entry.kcal", "food_log.kcal"),
               lambda row: int(row["kcal"])),
         Field("source", "Who gave the number: you_said, saved_food, usda or claude_estimate.", None, None, True, (),
-              True, False, ("food_entry.source",), _at("source"), match=one_of("source", "source", FOOD_SOURCES)),
+              True, False,
+              ("food_entry.source", "food_log.source"), _at("source"), match=one_of("source", "source", FOOD_SOURCES)),
         Field("estimated", "true when the number is an estimate.", None, None, True, (), True, False,
-              ("food_entry.estimated",), _at("estimated"), match=true_or_false("estimated")),
+              ("food_entry.estimated", "food_log.estimated"), _at("estimated"), match=true_or_false("estimated")),
         Field("saved_food_id", "The saved food it came from, or null.", None, None, True, (), False, False,
-              ("food_entry.saved_food_id",), _at("saved_food_id")),
+              ("food_entry.saved_food_id", "food_log.saved_food_id"), _at("saved_food_id")),
         Field("servings", "Servings of the saved food.", "servings", None, True, ("sum", "avg"), False, False,
-              ("food_entry.servings",), _at("servings")),
+              ("food_entry.servings", "food_log.servings"), _at("servings")),
         Field("grams", "Grams of the USDA food.", "grams", "g", True, ("sum", "avg"), False, False,
-              ("food_entry.grams",), _at("grams")),
+              ("food_entry.grams", "food_log.grams"), _at("grams")),
         Field("usda_fdc_id", "The USDA food's id, or null.", None, None, True, (), False, False,
-              ("food_entry.usda_fdc_id",), _at("usda_fdc_id")),
+              ("food_entry.usda_fdc_id", "food_log.usda_fdc_id"), _at("usda_fdc_id")),
         # macros-and-asking.md decision 17: a macro's totals are Spotter's sums over the entries that hold it.
         Field("protein_g", "Protein in grams, or null: not logged, never 0 g. Its totals skip the nulls.", "grams", "g",
-              True, T, False, False, ("food_entry.protein_g",), _at("protein_g")),
+              True, T, False, False, ("food_entry.protein_g", "food_log.protein_g"), _at("protein_g")),
         Field("carbs_g", "Carbs in grams, or null: not logged, never 0 g. Its totals skip the nulls.", "grams", "g",
-              True, T, False, False, ("food_entry.carbs_g",), _at("carbs_g")),
+              True, T, False, False, ("food_entry.carbs_g", "food_log.carbs_g"), _at("carbs_g")),
         Field("fat_g", "Fat in grams, or null: not logged, never 0 g. Its totals skip the nulls.", "grams", "g", True,
-              T, False, False, ("food_entry.fat_g",), _at("fat_g")),
+              T, False, False, ("food_entry.fat_g", "food_log.fat_g"), _at("fat_g")),
         Field("macros_estimated", "true when the grams are an estimate, null with none.", None, None, True, (), True,
-              False, ("food_entry.macros_estimated",), _at("macros_estimated"),
+              False, ("food_entry.macros_estimated", "food_log.macros_estimated"), _at("macros_estimated"),
               match=true_or_false("macros_estimated")),
         Field("portion", "How much was eaten, in the person's words, or null.", None, None, True, (), False, False,
-              ("food_entry.portion",), _at("portion")),
+              ("food_entry.portion", "food_log.portion"), _at("portion")),
         Field("entries", "One for each entry: count it.", "count", None, False, ("per_day", "share"), False, False, (),
               _one, total_quantity={"per_day": "count_avg"}),
     ))
 
 SAVED_FOODS = Area(
     "saved_foods", "One live saved food. The range counts its use.", ("saved food", "saved foods"), "foods",
-    ("saved_food", "food_entry"), load_saved_foods, (
-        Field("id", "The saved food's id, to log it by.", None, None, True, (), False, False, ("saved_food.id",),
+    ("saved_food", "food_saved", "food_entry", "food_log"), load_saved_foods, (
+        Field("id", "The saved food's id, to log it by.", None, None, True, (), False, False,
+              ("saved_food.id", "food_saved.id"),
               _at("id")),
-        Field("name", "Its name.", None, None, True, (), False, False, ("saved_food.name",), _at("name")),
+        Field("name", "Its name.", None, None, True, (), False, False,
+              ("saved_food.name", "food_saved.name"), _at("name")),
         Field("serving_label", "What one serving is.", None, None, True, (), False, False,
-              ("saved_food.serving_label",), _at("serving_label")),
+              ("saved_food.serving_label", "food_saved.serving_label"), _at("serving_label")),
         Field("kcal_per_serving", "Calories in one serving.", "kcal_per_serving", "kcal", True, ("avg", "max", "min"),
-              False, False, ("saved_food.kcal_per_serving",), _at("kcal_per_serving")),
+              False, False, ("saved_food.kcal_per_serving", "food_saved.kcal_per_serving"), _at("kcal_per_serving")),
         Field("grams_per_serving", "Grams in one serving, or null.", "grams", "g", True, (), False, False,
-              ("saved_food.grams_per_serving",), _at("grams_per_serving")),
+              ("saved_food.grams_per_serving", "food_saved.grams_per_serving"), _at("grams_per_serving")),
         Field("protein_g_per_serving", "Protein in grams in one serving, or null.", "grams", "g", True,
-              ("avg", "max", "min"), False, False, ("saved_food.protein_g_per_serving",), _at("protein_g_per_serving")),
+              ("avg", "max", "min"), False, False,
+              ("saved_food.protein_g_per_serving", "food_saved.protein_g_per_serving"), _at("protein_g_per_serving")),
         Field("carbs_g_per_serving", "Carbs in grams in one serving, or null.", "grams", "g", True,
-              ("avg", "max", "min"), False, False, ("saved_food.carbs_g_per_serving",), _at("carbs_g_per_serving")),
+              ("avg", "max", "min"), False, False,
+              ("saved_food.carbs_g_per_serving", "food_saved.carbs_g_per_serving"), _at("carbs_g_per_serving")),
         Field("fat_g_per_serving", "Fat in grams in one serving, or null.", "grams", "g", True, ("avg", "max", "min"),
-              False, False, ("saved_food.fat_g_per_serving",), _at("fat_g_per_serving")),
+              False, False, ("saved_food.fat_g_per_serving", "food_saved.fat_g_per_serving"), _at("fat_g_per_serving")),
         Field("times_logged", "Live entries of it in the range.", "count", None, False, ("sum", "max"), False, False,
               (), _at("times_logged"), total_quantity=AVG),
         Field("last_logged", "The day of its latest live entry, or null.", None, None, False, (), False, False, (),
@@ -890,20 +930,53 @@ DAYS = Area(
     groups=("week", "month"), logged_days=entry_days, order=("-date",), goals=every_goal,
     goal_kinds=KINDS_NOW, entries_are_days=True)
 
+def describe_area(area: Area) -> Area:
+    if store.active():
+        if area is WEIGH_INS:
+            return replace(area, meaning="Individual readings, including repeats on one day.")
+        if area is DAYS:
+            return replace(area, fields=tuple(
+                replace(f, meaning="Daily mean of live readings, or null.") if f.name == "weight_kg" else f
+                for f in area.fields))
+    return area
+
+
 AREAS: dict[str, Area] = {a.name: a for a in (LIFT_SETS, LIFT_SESSIONS, CARDIO, WEIGH_INS, MEASUREMENTS, FOOD,
                                                SAVED_FOODS, DAYS)}
 
 _ENTRY = ("user_id", "dedupe_key", "logged_by", "created_at", "updated_at", "deleted_at")
 INTERNAL_COLUMNS: dict[str, tuple[str, ...]] = {
+    "weight_reading": (*_ENTRY, "revision", "original_unit", "original_value", "original_time", "zone", "occurred_at"),
+    "measurement_event": (*_ENTRY, "revision", "mode", "original_unit", "original_value", "original_time", "zone",
+                          "occurred_at"),
     "lift_session": _ENTRY, "bodyweight": _ENTRY, "measurement": _ENTRY, "food_entry": _ENTRY, "cardio_entry": _ENTRY,
     "lift_set": ("id",),
+    # The activity and food stores (app.fitness_store): the old tables' columns, read by the same fields, and a
+    # revision, the zone and the time beside them.
+    "activity_session": (*_ENTRY, "revision", "zone", "occurred_at", "original_time"),
+    "activity_cardio": (*_ENTRY, "revision", "zone", "occurred_at", "original_time"),
+    "food_log": (*_ENTRY, "revision", "zone", "occurred_at", "original_time"),
+    "activity_set": ("id", "user_id"),
     # A saved meal's items: find_food and the Foods page show them (macros-and-asking.md).
     "saved_food": ("user_id", "name_key", "created_at", "updated_at", "deleted_at", "items"),
+    "food_saved": ("user_id", "name_key", "created_at", "updated_at", "deleted_at", "items", "revision"),
     "exercise": ("id", "key", "kind", "met", "compendium_code", "retired"),
     "usda_food": ("fdc_id", "data_type", "kcal_per_100g", "fetched_at", "protein_g_per_100g", "carbs_g_per_100g",
                   "fat_g_per_100g", "macros_read"),
 }
 OTHER_TABLES: dict[str, str] = {
+    "fitness_writer": "Storage generation and allocation floor.",
+    "fitness_receipt": "Private retry protection.",
+    "weight_proposal": "Private uncommitted changes.",
+    "weight_revision": "Prior values available in the personal export.",
+    "measurement_revision": "Prior values available in the personal export.",
+    "athlete_context_permission": "Private memory choices.",
+    "athlete_context_record": "Memory is served only under the context permissions.",
+    "athlete_context_version": "Prior notes are private.",
+    "athlete_context_receipt": "Retry protection for notes.",
+    "context_climb": "Climbs are available through the activity service.",
+    "activity_climb": "Climbs are available through the activity service.",
+    "fitness_revision": "Prior values available in the personal export.",
     "user": "The settings: whoami gives them.",
     "goal": "get_goals reads goals; the open ones ride along with the data.",
     "routine": "get_routines reads them.",

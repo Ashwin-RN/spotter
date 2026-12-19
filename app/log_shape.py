@@ -117,7 +117,7 @@ def note_word(word: Any) -> str:
 
 # ---------------------------------------------------------------- the fields
 
-PART_FIELDS = tuple(LogPartIn.model_fields)  # movement, weight_kg, weight_lb, reps, time_s, distance_m, exact, ...
+PART_FIELDS = tuple(f for f in LogPartIn.model_fields if f != "set_number")  # movement, weight_kg, weight_lb, reps, time_s, distance_m, exact, ...
 # A part's fields each kind's function takes as they are, and the field each one is in that function.
 PART_MAP = {"lifts": {"movement": "exercise", "weight_kg": "weight_kg", "weight_lb": "weight_lb", "reps": "reps",
                       "time_s": "time_s", "distance_m": "distance_m", "exact": "exact"},
@@ -271,7 +271,7 @@ def _near(kind: str, row: str, key: Any, taken) -> str:
 def _part_problem(kind: str, i: int, key: Any) -> dict | None:
     """A part's key the kind does not take there, or None."""
     at = f"parts[{i}].{key_shown(key)}"
-    if key in PART_TAKES[kind]:
+    if key in PART_TAKES[kind] or (kind == "lifts" and key == "set_number"):
         return None
     if key in PART_FIELDS:  # another kind's part field: only a cardio part reaches here
         other = next(k for k in PART_MAP if k != kind)
@@ -291,10 +291,25 @@ def _part_problem(kind: str, i: int, key: Any) -> dict | None:
                   f"A {kind} part takes: {_words(kind)}." + _near(kind, row, key, PART_TAKES[kind]), at)
 
 
-def _detail_problem(kind: str, key: Any) -> dict | None:
+# The details a measurement takes once measurements have switched (mcp_schemas.MeasureCommand), beyond kind and value.
+MEASURE_COMMANDS = ("mode", "unit", "occurred_at")
+# The details lifts and cardio take once activities have switched (mcp_schemas.LiftsCommand, CardioCommand). route
+# passes a lift's session_id and a part's set_number on whatever the flag: the kind's argument model refuses them
+# until activities have switched.
+ACTIVITY_COMMANDS = {"lifts": ("session_id",), "cardio": ("occurred_at",)}
+
+
+def _detail_problem(kind: str, key: Any, weight_commands=False, measure_commands=False,
+                    activity_commands=False) -> dict | None:
     """A details key the kind does not take, or None. notes goes to the top only for a kind that takes notes."""
     at = f"details.{key_shown(key)}"
-    if key in DETAIL_FIELDS[kind]:
+    if weight_commands and kind == "bodyweight" and key in ("mode", "action", "proposal", "occurred_at"):
+        return None
+    if measure_commands and kind == "measurement" and key in MEASURE_COMMANDS:
+        return None
+    if activity_commands and key in ACTIVITY_COMMANDS.get(kind, ()):
+        return None
+    if key in DETAIL_FIELDS[kind] or (kind, key) in {("lifts", "session_id"), ("bodyweight", "intent")}:
         return None
     takes = PART_TAKES.get(kind, ())
     if takes and (key in takes or key in ("exercise", "sets")):
@@ -399,7 +414,7 @@ def _read(value: Any, shape: type) -> Any:
     return value
 
 
-def route(arguments: Any) -> Routed:
+def route(arguments: Any, *, weight_commands=False, measure_commands=False, activity_commands=False) -> Routed:
     """A log call as sent, routed to its kind's function (Routed). Every problem the shape makes is refused at once,
     with the kind when one resolved. A lift part is a set and the one cardio part the session, movement as exercise,
     each time and distance in the kind's own column; details are the kind's own fields; date, notes, allow_repeat and
@@ -469,6 +484,8 @@ def route(arguments: Any) -> Routed:
         found_here = [p for p in (_part_problem(kind, i, key) for key in part) if p]
         problems += found_here
         row = {PART_MAP[kind][key]: value for key, value in part.items() if key in PART_MAP[kind]}
+        if kind == "lifts" and "set_number" in part:
+            row["set_number"] = part["set_number"]
         if not found_here:
             problems += _convert(kind, i, part, row, converted)
         rows.append(row)
@@ -480,7 +497,7 @@ def route(arguments: Any) -> Routed:
         # details.kind takes a measurement's own word as the kind does: sleep is sleep_hours either way.
         details["kind"] = MEASURE_WORDS.get(fold(details["kind"]), details["kind"])
     for key in details:
-        problem = _detail_problem(kind, key)
+        problem = _detail_problem(kind, key, weight_commands, measure_commands, activity_commands)
         if problem:
             problems.append(problem)
     same = isinstance(details.get("kind"), str) and MEASURE_WORDS.get(fold(details["kind"])) == measure

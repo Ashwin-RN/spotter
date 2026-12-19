@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Confirm a weigh-in | Spotter{% endblock %}
+{% block main %}
+<div class="page-head"><h1>Confirm a weigh-in</h1><p><a href="/settings">Back to Settings</a></p></div>
+{% if saved %}<p role="status">Weigh-in saved.</p>{% endif %}
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if proposal %}
+<section class="card">
+{% if proposal.entry_id %}<p>Change weigh-in {{ proposal.entry_id }}</p>{% endif %}
+<p>{{ proposal.date }}: {% if proposal.kg is not none %}{{ proposal.kg }} kg{% else %}{{ proposal.lb }} lb{% endif %}</p>
+<form method="post" action="/settings/weigh-in-confirm" class="stack">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<input type="hidden" name="proposal" value="{{ proposal.key }}">
+{% if weight_enabled %}
+<button name="action" value="confirm">Confirm this weigh-in</button>
+<button name="action" value="cancel">Cancel</button>
+{% else %}<button>Confirm this weigh-in</button>{% endif %}
+<input type="hidden" name="key" value="{{ form_key() }}">
+</form>
+</section>
+{% elif not saved %}<p>No weigh-in is waiting for confirmation.</p>{% endif %}
+{% endblock %}

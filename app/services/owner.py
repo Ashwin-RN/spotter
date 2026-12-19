@@ -47,12 +47,14 @@ from datetime import timedelta
 
 from sqlalchemy import and_, case, func, null, select
 
+from app import weight_store as store
 from app import calllog, db, rules
 from app.config import get_settings
 from app.models import (
     CALLERS, OWNER_ACTIONS, STATUSES, Bodyweight, CallLog, CardioEntry, Feedback, FoodEntry, LiftSession, Measurement,
     OwnerAction, User,
 )
+from app.services.account import live_model
 from app.services.common import entry_id, lock_user
 
 HOURS = (1, 2160, 24)  # lowest, highest, when left out
@@ -73,6 +75,12 @@ RECORD_ROWS = 20  # the record rows the page shows: a page size (decision 21), n
 REASON_MAX = OwnerAction.__table__.c.reason.type.length  # 200 (decision 9), the column's own length
 ACTIVE, SUSPENDED = STATUSES
 SUSPEND, LIFT = OWNER_ACTIONS
+
+
+def entry_counted() -> list:
+    """The model each of ENTRY_COUNTS is counted in now: the new store of its kind once that is active
+    (account.live_model). A measurement counts its raw live events, as weight counts raw readings."""
+    return [live_model(model) for _, model in ENTRY_COUNTS]
 
 
 def filters(data: dict, names: tuple) -> tuple[dict, dict | None]:
@@ -188,7 +196,7 @@ def owner_accounts(account_id: int | None = None) -> dict:
         total = s.scalar(select(func.count()).select_from(User))
         seen = s.scalar(select(func.count()).select_from(User).where(User.last_seen_at >= seen_since))
         entries: Counter = Counter()
-        for _, model in ENTRY_COUNTS:
+        for model in entry_counted():
             entries.update(_per_account(s, model.user_id, model.deleted_at.is_(None), model.user_id.in_(ids)))
         counts = {"entries": entries}
         counts["calls"] = _per_account(s, CallLog.user_id, CallLog.started_at >= call_since, CallLog.user_id.in_(ids))
@@ -256,6 +264,7 @@ def set_account_status(by_user: User, data: dict) -> dict:
                 OwnerAction.account_id == account_id, OwnerAction.action.in_((SUSPEND, LIFT)))) or 0
             if drawn != newest:
                 return {"changed": False, "account_id": account_id, "status": target.status, "stale": True}
+        store.revoke(s, target.id)
         target.status, target.status_reason, target.status_at = status, reason if action == SUSPEND else None, now
         s.add(OwnerAction(by_account_id=by_user.id, action=action, account_id=account_id, reason=reason or None,
                           created_at=now))

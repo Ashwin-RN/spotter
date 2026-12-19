@@ -88,7 +88,7 @@ import re
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import aliased
 
-from app import db, formatting, links, log_shape, metrics, rules, users
+from app import db, fitness_store, formatting, links, log_shape, metrics, rules, users
 from app.exercises import BY_NAME as LISTED
 from app.models import CardioEntry, Exercise, LiftSession, LiftSet, Routine, User
 from app.services import cardio, lifts, programs
@@ -605,6 +605,7 @@ def latest_sessions(s, user_id: int, today, names: set[str]) -> dict[str, dict]:
     set of the lift in it in set order, as (weight_kg, reps, time_s, distance_m). One statement: a window over each
     lift's sessions, newest first, and that session's sets of the lift, so the weight to log and last time are
     always the same session."""
+    LiftSession, LiftSet = fitness_store.lifts()
     effective = case((LiftSession.date > today, today), else_=LiftSession.date)  # metrics.on_or_before
     per_session = (
         select(Exercise.name.label("lift"), LiftSession.id.label("session_id"), LiftSession.date.label("day"),
@@ -635,6 +636,7 @@ def latest_cardio(s, user_id: int, today, names: set[str]) -> dict[str, dict]:
     """{activity: {date, minutes, distance_km, incline_pct, speed_kmh, avg_hr, machine_kcal}} for these activities
     (R3, the note of 2026-11-22): each one's latest live entry in the one order (effective date, then id), with its
     real date. One statement, a window over each activity's entries, run only when a routine places a cardio item."""
+    CardioEntry = fitness_store.cardio_model()
     effective = case((CardioEntry.date > today, today), else_=CardioEntry.date)  # metrics.on_or_before
     ranked = (
         select(Exercise.name.label("activity"), CardioEntry.date.label("day"),

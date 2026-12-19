@@ -289,7 +289,11 @@ def _code_head() -> str | None:
 def _database_heads() -> tuple[str, ...]:
     """The revisions the database says it is at. Raises when it cannot be read."""
     with db.get_engine().connect() as connection:
-        return tuple(MigrationContext.configure(connection).get_current_heads())
+        heads = tuple(MigrationContext.configure(connection).get_current_heads())
+        from app import weight_store
+        if len(heads) == 1 and heads[0] in weight_store.REVISIONS:
+            weight_store.verify(connection)
+        return heads
 
 
 def _readiness() -> str | None:
@@ -440,6 +444,13 @@ def lifespan_for(server=None, admission: common.Admission | None = None):
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
+        from app import weight_store
+        chosen = weight_store.get_settings()
+        if chosen.weight_writer:
+            wanted = weight_store.heads_for(chosen)
+            heads = await asyncio.to_thread(_database_heads)
+            if len(heads) != 1 or heads[0] not in wanted:
+                raise weight_store.WrongWriter("The selected storage needs a later revision.")
         web.clear_exports()  # security part 2, D11: an export file left by a process that stopped mid-send
         held = common.ADMISSION.set(admission)  # each task copies the context as it starts
         try:

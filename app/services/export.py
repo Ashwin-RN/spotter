@@ -37,6 +37,18 @@ export_data(user_id)
 
 Returns {files: {name: text}, rows: {name: count} (every CSV, README.txt aside), summary}.
 
+With the new measurement store active (app.measure_store), and legacy False: measurements.csv keeps its header and
+carries one row a kind and day, the day's value from measure_store.days, in id order; measurement_events.csv carries
+every event, deleted ones included, and measurement_revisions.csv the prior versions still kept; entry_versions.csv
+leaves out the old table's measurement versions; README.txt is MEASURED. legacy True reads the old table, as before.
+
+With the new activity or food store active (app.fitness_store), and legacy False: lift_sessions.csv, lift_sets.csv,
+cardio_entries.csv, saved_foods.csv and food_entries.csv keep their headers and carry the new store's rows, and
+context_climbs.csv (and athlete_context.json) its climbs; lift_session_metadata.csv, cardio_metadata.csv,
+climb_metadata.csv, food_entry_metadata.csv and saved_food_metadata.csv carry what is new beside each row (TIMED), and
+fitness_revisions.csv the prior versions still kept; entry_versions.csv leaves out the old tables' versions of a
+switched kind; README.txt names the added files. legacy True reads the old tables, as before.
+
 Streamed (security part 2, D11). With SINK set to a path (web.export_page sets it), the same files are written into
 a zip at that path as their rows are read, and the answer is {rows, summary} with no files. Every table is read in
 batches of BATCH_ROWS (a server-side cursor on Postgres), inside the one transaction of one_moment, and written as
@@ -53,7 +65,10 @@ from pathlib import Path
 
 from sqlalchemy import select
 
+from app import fitness_store, measure_store
+from app import weight_store as store
 from app import db, formatting
+from app.context_models import ContextClimb, ContextPermission, ContextReceipt, ContextRecord, ContextVersion
 from app.models import (
     Bodyweight, CardioEntry, EntryVersion, Exercise, Feedback, FoodEntry, Goal, LiftSession, LiftSet, Measurement,
     Program, Routine, SavedFood, User,
@@ -73,14 +88,38 @@ LEFT_OUT = ("user_id", "dedupe_key", "name_key")
 TABLES = {
     "lift_sessions.csv": (LiftSession, {}),
     "bodyweight.csv": (Bodyweight, {}),
+    "weight_metadata.csv": (store.Weight, {}),
+    "weight_revisions.csv": (store.PriorWeight, {}),
     "measurements.csv": (Measurement, {}),
+    "measurement_events.csv": (measure_store.Event, {}),
+    "measurement_revisions.csv": (measure_store.PriorEvent, {}),
     "goals.csv": (Goal, {"exercise_id": "exercise"}),
     "saved_foods.csv": (SavedFood, {}),
     "routines.csv": (Routine, {}),
     "programs.csv": (Program, {}),
     "food_entries.csv": (FoodEntry, {"saved_food_id": "saved_food"}),
     "cardio_entries.csv": (CardioEntry, {"exercise_id": "exercise", "avg_hr": "avg_hr_bpm"}),
+    "context_climbs.csv": (ContextClimb, {}),
+    "context_permissions.csv": (ContextPermission, {}),
+    "context_notes.csv": (ContextRecord, {}),
+    "context_versions.csv": (ContextVersion, {}),
+    "context_actions.csv": (ContextReceipt, {}),
+    # The activity and food stores (app.fitness_store). lift_sets.csv carries the sets of either store.
+    "lift_sets.csv": (fitness_store.ActivitySet, {}),
+    "lift_session_metadata.csv": (fitness_store.ActivitySession, {}),
+    "cardio_metadata.csv": (fitness_store.ActivityCardio, {}),
+    "climb_metadata.csv": (fitness_store.ActivityClimb, {}),
+    "food_entry_metadata.csv": (fitness_store.FoodLog, {}),
+    "saved_food_metadata.csv": (fitness_store.FoodSaved, {}),
+    "fitness_revisions.csv": (fitness_store.Revision, {}),
 }
+# The old table each switched model writes its current file in, under the old header.
+SHAPES = {store.Weight: Bodyweight, fitness_store.ActivitySession: LiftSession, fitness_store.ActivityCardio: CardioEntry,
+          fitness_store.FoodLog: FoodEntry, fitness_store.FoodSaved: SavedFood}
+# Beside each switched entry: its revision, the zone its date was taken in and the time when it is known.
+TIMED = ("id", "occurred_at", "original_time", "zone", "revision")
+# The kinds whose versions each domain keeps in fitness_revisions.csv, not in entry_versions.csv.
+KEPT_APART = {"activity": ("lift_session", "cardio_entry"), "food": ("saved_food", "food_entry")}
 BOM = "\ufeff"           # the byte-order mark each CSV starts with (D16)
 FORMULA_START = "=+-@"   # what a spreadsheet would read as the start of a formula
 SET_COLUMNS = ("session_id", "exercise", "set_number", "weight_kg", "reps", "time_s", "distance_m")
@@ -138,6 +177,55 @@ units the account shows. account.csv names the units chosen: weight_unit and dis
 when none was chosen.
 A blank cell means no value. Exercises, activities and saved foods are given by name.
 """
+# With the new measurement store (app.measure_store), measurements.csv carries the day's value, and two files
+# carry the events behind it. Before the switch, and in the legacy export, README stays as it is.
+MEASURED = README.replace("""  measurements.csv    each measurement, in its unit
+""", """  measurements.csv    one row a kind and day, in its unit: the day's value. For water and steps
+                      that is the day's events in their order: a total sets the value and an
+                      increment adds to it
+  measurement_events.csv
+                      each measurement as logged, deleted ones included: mode is total or
+                      increment, original_value and original_unit are what was sent, occurred_at
+                      the time given with it, if one was, and revision counts its versions
+  measurement_revisions.csv
+                      what a measurement held before each change: entry_id is its id in
+                      measurement_events.csv, and snapshot holds the values as JSON. The newest
+                      10 are kept for a measurement, for 90 days
+""")
+
+
+# With the activity and food stores (app.fitness_store), the files they add. Before the switch, and in the legacy
+# export, README stays as it is.
+ACTIVITY_FILES = """  lift_session_metadata.csv
+                      each lift session's revision, which counts its versions, the zone its date
+                      was taken in, and occurred_at, the time it was done, if one was given
+  cardio_metadata.csv the same for each cardio session
+  climb_metadata.csv  the same for each climb in context_climbs.csv, with when it was logged,
+                      changed and deleted
+"""
+FOOD_FILES = """  food_entry_metadata.csv
+                      the same for each food entry: its revision, zone and occurred_at
+  saved_food_metadata.csv
+                      each saved food's revision
+"""
+FITNESS_REVISIONS = """  fitness_revisions.csv
+                      what a lift session, cardio session, climb, food entry or saved food held
+                      before each edit or undo, as entry_versions.csv gives it. The newest 10 are
+                      kept for an entry, for 90 days
+"""
+
+
+def _readme(legacy: bool) -> str:
+    """README.txt for this export: MEASURED once measurements have switched, and the activity and food stores' files
+    once either has. legacy: README as it was."""
+    if legacy:
+        return README
+    readme = MEASURED if measure_store.active() else README
+    added = (ACTIVITY_FILES if fitness_store.active("activity") else "") + (
+        FOOD_FILES if fitness_store.active("food") else "")
+    if not added:
+        return readme
+    return readme.replace("\nDeleted rows are included", added + FITNESS_REVISIONS + "\nDeleted rows are included", 1)
 
 
 def _cell(value) -> str:
@@ -169,18 +257,21 @@ def _batched(s, statement):
 
 def _table(s, model, renamed: dict, user_id: int, names: dict) -> tuple[list[str], object]:
     """(the header, the rows as lists), the rows read in batches as they are taken."""
-    columns = [c for c in model.__table__.columns if c.name not in LEFT_OUT]
+    shape = SHAPES.get(model, model)
+    columns = [c for c in shape.__table__.columns if c.name not in LEFT_OUT]
     header = [renamed.get(c.name, c.name) for c in columns]
     statement = select(model)
-    if model is FoodEntry:  # the saved food by name, and its id beside it: joined, never a map of every saved food
+    eaten = shape is FoodEntry
+    if eaten:  # the saved food by name, and its id beside it: joined, never a map of every saved food
+        saved = fitness_store.FoodSaved if model is fitness_store.FoodLog else SavedFood
         header.insert(header.index("saved_food"), "saved_food_id")
-        statement = select(model, SavedFood.name).outerjoin(
-            SavedFood, (SavedFood.id == FoodEntry.saved_food_id) & (SavedFood.user_id == user_id))
+        statement = select(model, saved.name).outerjoin(
+            saved, (saved.id == model.saved_food_id) & (saved.user_id == user_id))
     statement = statement.where(model.user_id == user_id).order_by(model.id)
 
     def rows():
         for found in _batched(s, statement):
-            row, food = found[0], (found[1] if model is FoodEntry else None)
+            row, food = found[0], (found[1] if eaten else None)
             values = []
             for c in columns:
                 value = getattr(row, c.key)
@@ -216,32 +307,99 @@ def one_moment(s) -> None:
         s.connection(execution_options={"isolation_level": "REPEATABLE READ", "postgresql_readonly": True})
 
 
-def _files(s, user: User, names: dict):
+def _files(s, user: User, names: dict, legacy=False):
     """(name, header, rows) for each CSV in ORDER, the rows read in batches as they are taken (D11)."""
     account = [user.id, user.email, user.name, user.time_zone, user.weight_unit, user.distance_unit,
                user.calorie_target_kcal, user.protein_target_g, user.carbs_target_g, user.fat_target_g,
                user.target_sessions_per_week, user.target_cardio_minutes_per_week, user.add_back_exercise_kcal,
                user.claude_can, user.delete_in_chat, user.created_at]
     exercises = names["exercise"]
+    switched = store.active() and not legacy
+    measured = measure_store.active() and not legacy
+    domains = [domain for domain in KEPT_APART if fitness_store.active(domain) and not legacy]
     for name in ORDER:
         if name == "account.csv":
             yield name, list(ACCOUNT_COLUMNS), iter([account])
         elif name == "lift_sets.csv":
-            sets = (select(LiftSet.session_id, LiftSet.exercise_id, LiftSet.set_number, LiftSet.weight_kg, LiftSet.reps,
-                           LiftSet.time_s, LiftSet.distance_m).join(LiftSession)
-                    .where(LiftSession.user_id == user.id).order_by(LiftSet.session_id, LiftSet.id))
+            sessions, parts = fitness_store.lifts() if "activity" in domains else (LiftSession, LiftSet)
+            sets = (select(parts.session_id, parts.exercise_id, parts.set_number, parts.weight_kg, parts.reps,
+                           parts.time_s, parts.distance_m).join(sessions, sessions.id == parts.session_id)
+                    .where(sessions.user_id == user.id).order_by(parts.session_id, parts.id))
             yield name, list(SET_COLUMNS), ([x[0], exercises.get(x[1]), *x[2:]] for x in _batched(s, sets))
         elif name == "entry_versions.csv":
             versions = select(EntryVersion).where(EntryVersion.user_id == user.id).order_by(EntryVersion.id)
+            if switched:
+                versions = versions.where(EntryVersion.kind != "bodyweight")
+            if measured:  # the old table's versions: measurement_revisions.csv holds the new store's
+                versions = versions.where(EntryVersion.kind != "measurement")
+            for domain in domains:  # the old tables' versions: fitness_revisions.csv holds the new stores'
+                versions = versions.where(EntryVersion.kind.not_in(KEPT_APART[domain]))
             yield name, list(VERSION_COLUMNS), ([v.kind, v.entry_id, v.created_at, v.by, v.why, _before(v, exercises)]
                                                 for (v,) in _batched(s, versions))
         elif name == "feedback.csv":
             notes = select(Feedback).where(Feedback.user_id == user.id).order_by(Feedback.id)
             yield name, list(FEEDBACK_COLUMNS), ([getattr(n, c) for c in FEEDBACK_COLUMNS]
                                                  for (n,) in _batched(s, notes))
+        elif name == "measurements.csv" and measured:  # one row a kind and day, the one fold's value
+            header, columns = _daily()
+            found = sorted(measure_store.days(s, user.id), key=lambda d: d.id)
+            yield name, header, ([getattr(d, c) for c in columns] for d in found)
         else:
             model, renamed = TABLES[name]
+            if model is Bodyweight and switched:
+                model = store.Weight
+            elif not legacy:  # the new activity or food store, once its domain is active
+                model = fitness_store.pick(model)
             yield (name, *_table(s, model, renamed, user.id, names))
+    if switched:
+        from datetime import timedelta
+        from app.services.common import VERSION_DAYS
+        w = TABLES["weight_metadata.csv"][0].__table__.c
+        h = TABLES["weight_revisions.csv"][0].__table__.c
+        meta = select(w.id, w.occurred_at, w.original_time, w.zone, w.original_value, w.original_unit, w.revision).where(
+            w.user_id == user.id).order_by(w.id)
+        prior = select(h.entry_id, h.revision, h.at, h.actor, h.action, h.snapshot).where(
+            h.user_id == user.id, h.at >= db.utcnow() - timedelta(days=VERSION_DAYS)).order_by(h.entry_id, h.revision)
+        for name, query in (("weight_metadata.csv", meta), ("weight_revisions.csv", prior)):
+            yield name, list(query.selected_columns.keys()), _batched(s, query)
+    if measured:
+        from datetime import timedelta
+        from app.services.common import VERSION_DAYS
+        e, h = measure_store.events.c, measure_store.history.c
+        logged = select(*(c for c in e if c.name not in LEFT_OUT)).where(e.user_id == user.id).order_by(e.id)
+        prior = select(h.entry_id, h.revision, h.at, h.actor, h.action, h.snapshot).where(
+            h.user_id == user.id, h.at >= db.utcnow() - timedelta(days=VERSION_DAYS)).order_by(h.entry_id, h.revision)
+        for name, query in (("measurement_events.csv", logged), ("measurement_revisions.csv", prior)):
+            yield name, list(query.selected_columns.keys()), _batched(s, query)
+    if domains:
+        yield from _fitness_files(s, user.id, exercises, domains)
+
+
+def _fitness_files(s, user_id: int, exercises: dict, domains: list):
+    """(name, header, rows) of the files the activity and food stores add: each entry's TIMED columns (a climb's with
+    when it was logged, changed and deleted, which context_climbs.csv does not carry), each saved food's revision,
+    and the prior versions still kept, as entry_versions.csv gives them."""
+    from datetime import timedelta
+    from app.services.common import VERSION_DAYS
+    files = {"activity": (("lift_session_metadata.csv", TIMED), ("cardio_metadata.csv", TIMED),
+                          ("climb_metadata.csv", (*TIMED, "logged_by", "created_at", "updated_at", "deleted_at"))),
+             "food": (("food_entry_metadata.csv", TIMED), ("saved_food_metadata.csv", ("id", "revision")))}
+    for domain in domains:
+        for name, columns in files[domain]:
+            c = TABLES[name][0].__table__.c
+            query = select(*(c[column] for column in columns)).where(c.user_id == user_id).order_by(c.id)
+            yield name, list(columns), _batched(s, query)
+    kept = fitness_store.Revision
+    versions = select(kept).where(kept.user_id == user_id, kept.created_at >= db.utcnow() - timedelta(days=VERSION_DAYS)
+                                  ).order_by(kept.id)
+    yield "fitness_revisions.csv", list(VERSION_COLUMNS), (
+        [v.kind, v.entry_id, v.created_at, v.by, v.why, _before(v, exercises)] for (v,) in _batched(s, versions))
+
+
+def _daily() -> tuple[list[str], list[str]]:
+    """measurements.csv's header, as the old table gives it, and the attribute of a measure_store.Day for each."""
+    columns = [c for c in Measurement.__table__.columns if c.name not in LEFT_OUT]
+    return [c.name for c in columns], [c.key for c in columns]
 
 
 def _write(archive: zipfile.ZipFile, name: str, header: list[str], rows) -> int:
@@ -260,7 +418,32 @@ def _write(archive: zipfile.ZipFile, name: str, header: list[str], rows) -> int:
     return count
 
 
-def export_data(user_id: int) -> dict:
+def _private_json(private):
+
+    if not any((private["records"], private["versions"], private["climbing"], private["permissions"]["retain"])):
+        return None
+    return json.dumps(private, ensure_ascii=False, default=str, indent=2).encode("utf-8")
+
+
+def _rebuild_csv(s, user, private):
+    if private["permissions"]["retain"]:
+        yield "context_permissions.csv", ("retain", "share"), [tuple(private["permissions"].values())]
+    for key, name, fields in (
+        ("records", "context_notes.csv", ("id", "revision", "kind", "scope", "text", "source_domain", "confirmed_at", "expires_at")),
+        ("versions", "context_versions.csv", ("id", "revision", "kind", "scope", "text", "source_domain", "confirmed_at", "expires_at")),
+        ("climbing", "context_climbs.csv", ("id", "on_date", "scale", "grade", "attempts", "completed")),
+    ):
+        if private[key]:
+            yield name, fields, [tuple(row.get(field) for field in fields) for row in private[key]]
+    actions = list(s.execute(select(ContextReceipt.record_id, ContextReceipt.operation, ContextReceipt.revision)
+                             .where(ContextReceipt.user_id == user.id, ContextReceipt.fingerprint.is_not(None),
+                                    ContextReceipt.operation != "erase")
+                             .order_by(ContextReceipt.record_id, ContextReceipt.revision)))
+    if actions:
+        yield "context_actions.csv", ("record_id", "operation", "revision"), actions
+
+
+def export_data(user_id: int, *, legacy=False) -> dict:
     """Every row this person owns, deleted rows included. See the module notes: with SINK set, written there."""
     sink = SINK.get()
     with db.new_session() as s:
@@ -270,20 +453,40 @@ def export_data(user_id: int) -> dict:
             return no_account()
         # The exercise list is Spotter's shared list, not the person's rows: its names are held as a map.
         names = {"exercise": {i: n for i, n in s.execute(select(Exercise.id, Exercise.name))}}
+        from app.context_models import climbs
+        from app.services.athlete_context import export as context_export
+
+        private = context_export(s, user_id)
+        c = fitness_store.climbs.c if fitness_store.active("activity") and not legacy else climbs.c
+        day = c.date.label("on_date") if "date" in c else c.on_date  # the new store's climbs, under the file's names
+        climb_columns = (c.id, day, c.scale, c.grade, c.attempts, c.completed)
+        private['climbing'] = [dict(row) for row in s.execute(select(*climb_columns).where(
+            c.user_id == user_id).order_by(day, c.id)).mappings()]
+        extra = _private_json(private)
+        all_files = list(_rebuild_csv(s, user, private))
         rows, files = {}, None
+        readme = _readme(legacy)
         if sink is None:
             files = {}
-            for name, header, lines in _files(s, user, names):
+            for name, header, lines in _files(s, user, names, legacy):
                 lines = list(lines)
                 files[name], rows[name] = _csv(header, lines), len(lines)
-            files["README.txt"] = README
+            for name, header, lines in all_files:
+                files[name], rows[name] = _csv(header, lines), len(lines)
+            files["README.txt"] = readme
+            if extra is not None:
+                files["athlete_context.json"] = extra
         else:
             with zipfile.ZipFile(sink, "w", zipfile.ZIP_DEFLATED) as archive:
-                for name, header, lines in _files(s, user, names):
+                for name, header, lines in _files(s, user, names, legacy):
                     rows[name] = _write(archive, name, header, lines)
-                archive.writestr("README.txt", README)
+                for name, header, lines in all_files:
+                    rows[name] = _write(archive, name, header, lines)
+                archive.writestr("README.txt", readme)
+                if extra is not None:
+                    archive.writestr("athlete_context.json", extra)
     total = sum(rows.values())
     out = {"rows": rows,
-           "summary": (f"{formatting.show(total, 'count')} rows in {formatting.show(len(ORDER), 'count')} CSV "
+           "summary": (f"{formatting.show(total, 'count')} rows in {formatting.show(len(rows), 'count')} CSV "
                        "files, deleted rows included, times in UTC.")}
     return out if files is None else {"files": files, **out}

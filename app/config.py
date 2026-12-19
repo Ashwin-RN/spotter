@@ -79,6 +79,11 @@ class Settings:
     operator_name: str | None = None  # who runs Spotter, on the policy pages; unset: the pages answer 503
     operator_city: str | None = None
     operator_state: str | None = None
+    rebuild_enabled: bool = False
+    weight_writer: str | None = None
+    measure_writer: str | None = None  # the same writer, once measurements have switched too
+    activity_writer: str | None = None  # and sessions, cardio and climbs
+    food_writer: str | None = None  # and saved foods and food entries
 
     @property
     def policy_problem(self) -> str | None:
@@ -236,6 +241,11 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         operator_name=_text(env, "OPERATOR_NAME"),
         operator_city=_text(env, "OPERATOR_CITY"),
         operator_state=_text(env, "OPERATOR_STATE"),
+        weight_writer=_text(env, "SPOTTER_WEIGHT_WRITER"),
+        measure_writer=_text(env, "SPOTTER_MEASURE_WRITER"),
+        activity_writer=_text(env, "SPOTTER_ACTIVITY_WRITER"),
+        food_writer=_text(env, "SPOTTER_FOOD_WRITER"),
+        rebuild_enabled=(env.get("SPOTTER_REBUILD") or "").strip() == "1",
     )
 
 

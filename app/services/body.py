@@ -26,13 +26,20 @@ Every write here locks the user row first (common.lock_user), then checks the wr
 (common.check_write_limit: 120 writes in 10 minutes), before any other read or work.
 """
 
-from datetime import date
+from datetime import date, timedelta
+from decimal import Decimal
+from hmac import compare_digest, digest
+
+from app.config import get_settings
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import weight_store as store
+from app.services import weight
 from app import db, formatting, links, metrics, rules, users
 from app.models import Bodyweight
+from app.services import consent
 from app.services.common import (
     check_by, check_data, check_write_limit, dedupe_key, duplicate_note, find_duplicate, in_range, lock_user,
     no_account, pair, row_dict, sent, truthy, with_units_note,
@@ -40,14 +47,33 @@ from app.services.common import (
 
 KIND = "bodyweight"
 RECENT_WEIGH_INS = 5
+CONFIRM_SECONDS = 300
 HOW = ("7-day average = mean of the weigh-ins in the 7 days ending on a date. The trend compares the average "
        "ending today with the one ending 4 weeks ago; without both, it is the simple change from the first "
        "weigh-in to the latest. Quote these numbers; do not work out your own.")
 
 
 def weigh_ins(s: Session, user_id: int, today: date) -> list[Bodyweight]:
-    rows = s.scalars(select(Bodyweight).where(Bodyweight.user_id == user_id, Bodyweight.deleted_at.is_(None)))
-    return sorted(rows, key=lambda b: metrics.order_key(b.date, b.id, today))
+    model = store.model()
+    rows = s.scalars(select(model).where(model.user_id == user_id, model.deleted_at.is_(None)))
+    return sorted(rows, key=lambda row: reading_order(row, today))
+
+
+def reading_order(row, today):
+    instant = getattr(row, "occurred_at", None)
+    return metrics.order_key(row.date, 0, today), instant is None, instant, row.id
+
+
+def series(points):
+    return weight.daily(points) if store.active() else points
+
+
+def current(points, today):
+    """The seven-day basis used for goals and calorie estimates, with latest fallback."""
+    if store.active() and points:
+        avg = metrics.bodyweight_average(series(points), today)
+        return points[-1][1] if avg is None else avg
+    return metrics.bodyweight_now(points, today)
 
 
 def check_kg(value) -> tuple[float | None, dict | None]:
@@ -75,6 +101,8 @@ def check_weight(data: dict, needed: bool = True) -> tuple[float | None, dict | 
     if err or field is None:
         return None, err
     kg, err = check_kg(value)
+    if store.active() and not err:
+        kg = rules.to_float(value)
     if err and field == "lb":
         err = rules.in_unit(err, "lb", data["lb"], rules.BODYWEIGHT_KG, "weigh_in")
     return kg, err
@@ -92,9 +120,13 @@ def weigh_in_key(on: date, kg: float) -> str:
 
 def _trend(points: list, today: date) -> dict | None:
     """metrics.bodyweight_trend, with its two 7-day averages at 1 dp for the result."""
-    trend = metrics.bodyweight_trend(points, today)
+    trend = metrics.bodyweight_trend(series(points), today)
     if trend is None:
         return None
+    if store.active():
+        trend.update(weigh_ins=len(points), first={"date": points[0][0].isoformat(), "kg": points[0][1]},
+                     latest={"date": points[-1][0].isoformat(), "kg": points[-1][1]},
+                     now_avg=metrics.bodyweight_average(series(points), today))
     return {**trend, **{k: None if trend[k] is None else formatting.rounded(trend[k], "bodyweight_derived")
                         for k in ("now_avg", "then_avg")}}
 
@@ -112,7 +144,37 @@ def _check(data: dict, today: date) -> tuple[date | None, float | None, dict | N
     return on, kg, None
 
 
-def log_bodyweight(user_id: int, data: dict | None, by: str) -> dict:
+def _baseline(s: Session, user_id: int, on: date) -> list[tuple[int, date, float]]:
+    rows = s.execute(select(Bodyweight.id, Bodyweight.date, Bodyweight.kg).where(
+        Bodyweight.user_id == user_id, Bodyweight.deleted_at.is_(None),
+        Bodyweight.date >= on - timedelta(days=6), Bodyweight.date <= on
+    ).order_by(Bodyweight.date, Bodyweight.id)).all()
+    return list({d: (i, d, kg) for i, d, kg in rows}.values())
+
+
+def _confirmation(secret: str, user_id: int, on: date, kg: float, rows: list, timestamp: int) -> str:
+    evidence = [(i, d.isoformat(), w) for i, d, w in rows]
+    message = repr(("bodyweight-confirm", user_id, on.isoformat(), kg, evidence, timestamp)).encode()
+    signature = digest(secret.encode(), message, "sha256").hex()
+    return f"{timestamp}.{signature}"
+
+
+def _check_confirmation(token, secret, user_id: int, on: date, kg: float, rows: list, now: int) -> bool:
+    if not secret or not isinstance(token, str) or len(token) > 88 or not token.isascii():
+        return False
+    stamp, dot, signature = token.partition(".")
+    if not dot or not stamp.isdigit() or len(signature) != 64:
+        return False
+    timestamp = int(stamp)
+    return 0 <= now - timestamp <= CONFIRM_SECONDS and compare_digest(
+        token, _confirmation(secret, user_id, on, kg, rows, timestamp))
+
+
+def confirm_bodyweight(user_id: int, data: dict, token: str) -> dict:
+    return log_bodyweight(user_id, data, "web", _trusted_confirmation=token)
+
+
+def log_bodyweight(user_id: int, data: dict | None, by: str, *, _trusted_confirmation: str | None = None) -> dict:
     """Record a weigh-in and return the trend.
 
     Returns {kind, id, duplicate, weigh_in, replaced, recent [{date, kg}] (newest first), trend, how,
@@ -123,6 +185,14 @@ def log_bodyweight(user_id: int, data: dict | None, by: str) -> dict:
     err = err or check_by(by)
     if err:
         return err
+    if data.get("intent") == "unclear":
+        return rules.error("ambiguous_log_intent", "This could be a lift or a weigh-in.",
+                           "Ask whether the person meant a lift or their body weight before logging.")
+    if store.active() and (data.get("action") or data.get("proposal")):
+        if any(v is not None and k not in ("action", "proposal", "key") for k, v in data.items()):
+            return rules.error("invalid_confirmation", "Confirmation cannot change the proposal.",
+                               "Send only its action and proposal.")
+        return weight.resolve(user_id, data.get("proposal"), data.get("action"), by)
     with db.session_scope() as s:
         user = lock_user(s, user_id)
         if user is None:
@@ -130,11 +200,32 @@ def log_bodyweight(user_id: int, data: dict | None, by: str) -> dict:
         limited = check_write_limit(s, user.id)
         if limited:
             return limited
+        if store.active():
+            if _trusted_confirmation is not None:
+                return rules.error("invalid_confirmation", "The old confirmation has expired.", "Review it again.")
+            return weight.record(s, user, data, by)
         today = users.today_for(user)
         units = users.units_for(user)
         on, kg, err = _check(data, today)
         if err:
             return err
+        if _trusted_confirmation is not None or (by == "claude" and data.get("intent") == "bodyweight"):
+            baseline = _baseline(s, user.id, on)
+            secret = get_settings().session_key
+            now = int(db.utcnow().timestamp())
+            previous = sum(Decimal(str(w)) for _, _, w in baseline) / len(baseline) if baseline else None
+            if _trusted_confirmation is not None:
+                if (by != "web" or not consent.can_log(user.id, s) or truthy(data.get("allow_repeat"))
+                        or not _check_confirmation(_trusted_confirmation, secret, user.id, on, kg, baseline, now)):
+                    return rules.error("invalid_confirmation", "This confirmation is no longer valid.",
+                                       "Review the current weigh-in and confirm the exact value again.")
+            elif previous is not None and abs(Decimal(str(kg)) - previous) > previous * Decimal("0.03"):
+                out = rules.error("ask_first", "This body weight differs from the recent average by more than 3%.",
+                                  "Ask the person to confirm it on Spotter before logging.")
+                out["links"] = {"day": links.page("day", date=on)}
+                if secret:
+                    out["confirmation"] = _confirmation(secret, user.id, on, kg, baseline, now)
+                return out
         key = weigh_in_key(on, kg)
 
         first = None if truthy(data.get("allow_repeat")) else find_duplicate(s, Bodyweight, user.id, on, key)
@@ -184,7 +275,7 @@ def _summary(row: Bodyweight, duplicate: bool, was: tuple[str, str] | None, poin
         text = weigh_in_text(row.kg, row.date, today, units)
     else:
         text = f"Weigh-in {was[1]} on {formatting.day(row.date, today)}. It replaces {was[0]}, kept, not erased."
-    trend = metrics.bodyweight_trend(points, today)
+    trend = metrics.bodyweight_trend(series(points), today)
     if trend is not None and trend["now_avg"] is not None:
         text += f" 7-day average {formatting.show(trend['now_avg'], 'bodyweight_derived', units=units)}."
     return text

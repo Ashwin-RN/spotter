@@ -38,6 +38,7 @@ from typing import Iterator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import weight_store as store
 from app import db
 from app.models import CONSENT_ACTIONS, CONSENT_BOXES, ConsentEvent, User
 from app.rules import error, quote
@@ -121,6 +122,7 @@ def _unknown(box) -> dict:
 
 
 def _write(s: Session, user_id: int, box: str, action: str) -> None:
+    store.revoke(s, user_id)
     s.add(ConsentEvent(user_id=user_id, box=box, action=action, policy_version=POLICY_DATE, at=db.utcnow()))
 
 

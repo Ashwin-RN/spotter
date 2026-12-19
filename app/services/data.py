@@ -50,7 +50,7 @@ from app.services import goals as goal_reads
 from app.services import log
 from app.services.common import no_account
 from app.services.fields import (
-    AREAS, FIELD_COLUMNS, PERIOD_CELLS, ROW_KEYS, SUMMARY_AREAS, TIME_GROUPS, TOTALS, Area, Field, Query, as_sent,
+    AREAS, describe_area, FIELD_COLUMNS, PERIOD_CELLS, ROW_KEYS, SUMMARY_AREAS, TIME_GROUPS, TOTALS, Area, Field, Query, as_sent,
     column, field_named, is_pace, names_of, unit_word,
 )
 from app.services.imports import PROBLEMS_SHOWN
@@ -156,6 +156,7 @@ def what_is_logged(user_id: int) -> dict:
 
 def _logged(s, user: User, area: Area, today: date, units) -> dict:
     """One area as what_is_logged gives it."""
+    area = describe_area(area)
     rows = area.load(s, user, None, None)
     dates = sorted(area.logged_days(s, user, None, None)) if area.entries_are_days else [r[DATE] for r in rows]
     ages = [(today - metrics.on_or_before(d, today)).days for d in dates]
@@ -883,7 +884,7 @@ def get_data(user_id: int, data: dict) -> dict:
             return no_account()
         today = users.today_for(user)
         units = users.units_for(user)
-        plan = _plan(data, today, log.oldest_day(user), units)
+        plan = _plan(data, today, log.oldest_day(user, s), units)
         if isinstance(plan, dict):
             return plan
         return _answer(s, user, plan, units)

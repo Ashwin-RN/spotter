@@ -1,0 +1,339 @@
+"""Weight commands and the transaction shared by candidate writes."""
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+import json
+from secrets import token_urlsafe
+
+from sqlalchemy import delete, select, update
+
+from app import db, links, rules, users
+from app.weight_store import Weight, allocate, history, pending, receipts, receipt_key
+
+_history = history
+from app.services import common, consent
+
+HOLD = timedelta(minutes=5)
+KIND = "bodyweight"
+
+
+def _json(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def _authority(s, user, *, include_zone=True):
+    return common.fingerprint("authority", dict(consent=consent.newest_event(user.id, s), status=user.status,
+        changed=user.status_at, rights=user.claude_can, deletion=user.delete_in_chat, zone=user.time_zone if include_zone else None))
+
+
+def shared_authority(user_id):
+    from app.models import User
+    with db.new_session() as s:
+        user = s.get(User, user_id)
+        if _allowed(s, user, "claude"):
+            return _authority(s, user, include_zone=False)
+
+
+def _allowed(s, user, by):
+    return (user is not None and user.status == "active" and user.delete_started_at is None
+            and (consent.can_share(user.id, s) if by == "claude" else consent.can_log(user.id, s)))
+
+
+def _refused():
+    return rules.error("consent_required", "This account cannot share or change health data.",
+                       "Check access in Settings.")
+
+
+def invalidate(s, user_id):
+    s.execute(delete(pending).where(pending.c.user_id == user_id))
+    s.execute(update(receipts).where(receipts.c.user_id == user_id)
+              .values(answer=None, fingerprint=None, authority=None, proposal=None))
+
+
+def atomic(user_id, operation, key, sent, work, *, validate=None, by="claude", lookup_only=False):
+    """Validate the public reply and save its exact JSON before committing the mutation."""
+    if key is not None and not common.is_key(key):
+        return common.invalid_key()
+    if key is not None:
+        key = receipt_key(key)
+    with db.session_scope() as s:
+        user = common.lock_user(s, user_id)
+        if not _allowed(s, user, by):
+            return _refused()
+        if by == "claude" and operation == "delete_entry" and user.claude_can != "log_delete":
+            return rules.error("not_allowed", "Deletion is disabled.", "Check Settings.")
+        now = db.utcnow()
+        authority = _authority(s, user)
+        fingerprint = common.fingerprint(operation, {"by": by, "arguments": common.fingerprint(operation, sent)})
+        if key is not None:
+            held = s.execute(select(receipts).where(receipts.c.user_id == user_id, receipts.c.key == key,
+                                                     receipts.c.expires_at > now)).first()
+            if held:
+                if held.operation != operation or held.fingerprint not in (None, fingerprint):
+                    return common.key_reused()
+                if held.held_until is not None and (held.authority != authority or held.held_until <= now or
+                                                       held.proposal is None):
+                    return _expired()
+                if held.authority != authority or held.answer is None:
+                    return common.already_done(operation)
+                result = json.loads(held.answer)
+                if result.get("proposal") and not s.scalar(select(pending.c.token).where(
+                        pending.c.user_id == user_id, pending.c.token == result["proposal"], pending.c.expires_at > now)):
+                    return _expired()
+                return result
+        if lookup_only:
+            return None
+        s.execute(delete(receipts).where(receipts.c.user_id == user_id, receipts.c.expires_at <= now))
+        s.execute(delete(pending).where(pending.c.user_id == user_id, pending.c.expires_at <= now))
+        s.execute(update(receipts).where(receipts.c.user_id == user_id, receipts.c.held_until <= now,
+                                         receipts.c.proposal.is_not(None)).values(answer=None, proposal=None))
+        s.info["locked_account"] = user
+        scope = db.transaction.set(s)
+        try:
+            result = work()
+            if "error" not in result and "errors" not in result and validate:
+                validate(result)
+            text = _json(result)
+            size = len(text.encode("utf-8"))
+            held = result.get("error") == "ask_first" and "proposal" in result
+            done = not ("error" in result or "errors" in result or result.get("dry_run"))
+            if key is not None and (done or held):
+                s.execute(receipts.insert().values(user_id=user_id, key=key, operation=operation,
+                    authority=_authority(s, user), fingerprint=fingerprint,
+                    proposal=result["proposal"] if held else None,
+                    held_until=datetime.fromisoformat(result["expires_at"]) if held else None,
+                    answer=text if size <= common.ANSWER_MAX else None,
+                    expires_at=now + timedelta(hours=common.KEY_HOURS)))
+            return result
+        finally:
+            db.transaction.reset(scope)
+            s.info.pop("locked_account", None)
+
+
+def daily(points):
+    totals = {}
+    for d, kg in points:
+        totals.setdefault(d, []).append(Decimal(str(kg)))
+    return [(d, float(sum(v) / len(v))) for d, v in totals.items()]
+
+
+def baseline(s, uid, on):
+    rows = s.execute(select(Weight.date, Weight.kg, Weight.id, Weight.revision).where(
+        Weight.user_id == uid, Weight.deleted_at.is_(None), Weight.date >= on - timedelta(days=6),
+        Weight.date <= on).order_by(Weight.date, Weight.id)).all()
+    return [tuple(row) for row in rows]
+
+
+def unusual(rows, kg):
+    groups = {}
+    for d, value, *_ in rows:
+        groups.setdefault(d, []).append(Decimal(str(value)))
+    if not groups:
+        return False
+    avg = sum(sum(group) / len(group) for group in groups.values()) / len(groups)
+    return abs(Decimal(str(kg)) - avg) > avg * Decimal("0.03")
+
+
+def _expired():
+    return rules.error("proposal_expired", "This proposal is no longer available.", "Review the entry again.")
+
+
+def hold(s, user, by, payload, evidence, *, duration=HOLD):
+    token = token_urlsafe(24)
+    now = db.utcnow()
+    s.execute(delete(pending).where(pending.c.user_id == user.id, pending.c.expires_at <= now))
+    s.execute(pending.insert().values(user_id=user.id, token=token, channel=by, payload=_json(payload),
+        evidence=common.fingerprint("baseline", {"rows": evidence}), authority=_authority(s, user),
+        expires_at=now + duration))
+    result = rules.error("ask_first", "The weight differs from the recent daily average by more than 3%.",
+                         "Confirm the exact proposed change or cancel it.")
+    result.update(proposal=token, change=payload, expires_at=(now + duration).isoformat())
+    return result
+
+
+def resolve(user_id, token, action, by):
+    if action not in ("confirm", "cancel") or not isinstance(token, str):
+        return _expired()
+    with db.session_scope() as s:
+        user = common.lock_user(s, user_id)
+        if not _allowed(s, user, by):
+            return _refused()
+        limited = common.check_write_limit(s, user_id)
+        if limited:
+            return limited
+        mine = (pending.c.user_id == user_id, pending.c.channel == by, pending.c.token == token)
+        item = s.execute(select(pending).where(*mine)).first()
+        if not item:
+            return _expired()
+        s.execute(delete(pending).where(*mine))
+        s.execute(update(receipts).where(receipts.c.user_id == user_id, receipts.c.proposal == token)
+                  .values(answer=None, proposal=None))
+        if item.expires_at <= db.utcnow() or item.authority != _authority(s, user):
+            return _expired()
+        if action == "cancel":
+            return {"cancelled": True, "summary": "Cancelled. Nothing was saved."}
+        data = json.loads(item.payload)
+        if data.get("operation") == "import":
+            from app.services import imports
+            return imports.confirm_weight(s, user, data, item.evidence)
+        on = date.fromisoformat(data["date"])
+        rows = baseline(s, user.id, on)
+        if item.evidence != common.fingerprint("baseline", {"rows": rows}):
+            return _expired()
+        if data.get("entry_id"):
+            return edit(s, user, data["entry_id"], data["changes"], by, approved=True)
+        return record(s, user, data, by, approved=True)
+
+
+def new(s, user, on, kg, by, dedupe, *, source=None, instant=None):
+    now = db.utcnow()
+    unit = "lb" if source and common.sent(source.get("lb")) else "kg"
+    raw = str(source[unit]) if source and unit in source else str(kg)
+    if len(raw) > 48:
+        raw = str(rules.to_float(raw))
+    original_time = instant.isoformat() if instant else None
+    return Weight(original_time=original_time, id=allocate(s), user_id=user.id, date=on, zone=user.time_zone, occurred_at=instant,
+                  kg=kg, original_unit=unit, original_value=raw, logged_by=by, dedupe_key=dedupe,
+                  created_at=now, updated_at=now, revision=1)
+
+
+def keep(s, row, by, action, table=None):
+    """Keep the row as it stands as a prior version, in its store's history (table), and move it to the next revision."""
+    history = _history if table is None else table
+    now = db.utcnow()
+    s.execute(history.insert().values(user_id=row.user_id, entry_id=row.id, revision=row.revision,
+              at=now, actor=by or "web", action=action, snapshot=_json(common.row_dict(row))))
+    row.revision += 1
+    row.updated_at = max(now, row.updated_at + timedelta(microseconds=1))
+    s.execute(delete(history).where(history.c.user_id == row.user_id, history.c.entry_id == row.id,
+        (history.c.revision < row.revision - common.VERSIONS_KEPT) |
+        (history.c.at < now - timedelta(days=common.VERSION_DAYS))))
+
+
+def stale(row, revision):
+    if revision is not None and (type(revision) is not int or revision != row.revision):
+        return rules.error("stale_revision", "This reading changed.", "Read it again before making a change.")
+
+
+def record(s, user, data, by, *, approved=False):
+    from app.services import body
+    if not _allowed(s, user, by):
+        return _refused()
+    if not isinstance(users.zone_for(user.time_zone), ZoneInfo):
+        return rules.error("time_zone_not_set", "A local time zone is needed.", "Set it with update_settings.")
+    today = users.today_for(user)
+    on, kg, error = body._check(data, today)
+    if error:
+        return error
+    mode = data.get("mode") or "legacy"
+    if mode not in ("reading", "legacy"):
+        return rules.error("invalid_field", "Use reading for a new observation.", "Correct a reading by ID.")
+    instant = None
+    if data.get("occurred_at") is not None:
+        try:
+            instant = datetime.fromisoformat(data["occurred_at"])
+            if instant.utcoffset() is None or instant.astimezone(users.zone_for(user.time_zone)).date() != on:
+                raise ValueError
+        except (TypeError, ValueError, OverflowError):
+            return rules.error("invalid_date", "The time does not match this local day.", "Give its UTC offset.")
+    rows = baseline(s, user.id, on)
+    existing = [r for r in rows if r[0] == on]
+    key = body.weigh_in_key(on, kg)
+    first = None if common.truthy(data.get("allow_repeat")) else common.find_duplicate(s, Weight, user.id, on, key)
+    replaced = None
+    if first:
+        row = first
+    else:
+        if mode == "legacy" and len(existing) > 1:
+            return rules.error("ambiguous_weight", "This day has several weigh-ins.",
+                               "Use mode reading for a new one or edit the exact ID.")
+        if not approved and unusual(rows, kg):
+            payload = {k: v for k, v in data.items() if k in ("kg", "lb", "mode", "occurred_at", "allow_repeat")}
+            return hold(s, user, by, {**payload, "date": on.isoformat()}, rows)
+        if mode == "legacy" and existing:
+            prior = s.get(Weight, existing[0][2])
+            keep(s, prior, by, "replace")
+            prior.deleted_at = db.utcnow()
+            replaced = common.row_dict(prior)
+        row = new(s, user, on, kg, by, key, source=data, instant=instant)
+        s.add(row)
+        s.flush()
+    points = [(r.date, r.kg) for r in body.weigh_ins(s, user.id, today)]
+    trend = body._trend(points, today)
+    summary = body._summary(row, bool(first), None, points, today, users.units_for(user))
+    if replaced:
+        summary += " Replaced the previous reading. It can be restored."
+    result = dict(kind=KIND, id=row.id, duplicate=bool(first), weigh_in=common.row_dict(row), replaced=replaced,
+        recent=[dict(date=d.isoformat(), kg=w) for d,w in reversed(points[-body.RECENT_WEIGH_INS:])],
+        trend=trend, how="Trends average daily means over logged days. Latest is the last reading.",
+        summary=summary, links={"progress": links.page("progress")})
+    return common.with_units_note(result, user, common.sent(data.get("lb")), False)
+
+
+def edit(s, user, entry_id, changes, by, *, drawn_at=None, approved=False):
+    from app.services import body, entries
+    if not _allowed(s, user, by):
+        return _refused()
+    row = common.owned(s, Weight, user.id, entry_id)
+    if row is None:
+        return common.not_found(KIND)
+    error = stale(row, changes.get("revision")) or entries.entry_changed(row, drawn_at)
+    if error:
+        return error
+    if set(changes) - {"kg", "lb", "date", "revision"} or not set(changes).intersection({"kg", "lb", "date"}):
+        return rules.error("invalid_field", "A weight edit needs a date or weight.", "Use kg or lb.")
+    on = row.date
+    if "date" in changes and changes["date"] != on.isoformat():
+        on, error = rules.entry_date(changes["date"], users.today_for(user), "weigh-ins")
+        if error:
+            return error
+    kg = row.kg
+    if "kg" in changes or "lb" in changes:
+        kg, error = body.check_weight(changes)
+        if error:
+            return error
+    before = common.row_dict(row)
+    changed = [name for name, new_value in (("date", on), ("kg", kg)) if getattr(row, name) != new_value]
+    if changed:
+        rows = baseline(s, user.id, on)
+        if not approved and unusual(rows, kg):
+            payload = dict(date=on.isoformat(), entry_id=row.id, kg=kg, before=before, changes={**changes, "revision": row.revision})
+            return hold(s, user, by, payload, rows)
+        keep(s, row, by, "edit")
+        if "date" in changed:
+            row.zone = user.time_zone
+            row.original_time = row.occurred_at = None
+        if "kg" in changed:
+            row.original_unit = "lb" if common.sent(changes.get("lb")) else "kg"
+            raw = str(changes[row.original_unit])
+            row.original_value = raw if len(raw) <= 48 else str(rules.to_float(raw))
+        row.date, row.kg = on, kg
+        if row.logged_by != "import":
+            row.dedupe_key = body.weigh_in_key(on, kg)
+        s.flush()
+    return dict(kind=KIND, id=row.id, changed=changed, before=before, after=common.row_dict(row),
+                summary="Weigh-in updated." if changed else "Nothing changed.", links={"day": links.page("day", date=on)})
+
+
+def undo(s, row, by):
+    item = s.execute(select(history).where(history.c.user_id == row.user_id, history.c.entry_id == row.id,
+        history.c.at >= db.utcnow() - timedelta(days=common.VERSION_DAYS)).order_by(history.c.revision.desc())
+        .limit(1)).first()
+    if not item or item.action not in ("edit", "undo"):
+        return rules.error("nothing_to_undo", "There is no recent edit to undo.", "Read the current entry.")
+    before = common.row_dict(row)
+    if item.action == "edit":
+        keep(s, row, by, "undo")
+        prior = json.loads(item.snapshot)
+        row.date = date.fromisoformat(prior["date"])
+        row.zone = prior["zone"]
+        row.original_time = prior["original_time"]
+        row.occurred_at = datetime.fromisoformat(prior["occurred_at"]) if prior["occurred_at"] else None
+        row.kg, row.original_unit, row.original_value = prior["kg"], prior["original_unit"], prior["original_value"]
+        if row.logged_by != "import":
+            from app.services.body import weigh_in_key
+            row.dedupe_key = weigh_in_key(row.date, row.kg)
+        s.flush()
+    return dict(kind=KIND, id=row.id, restored=True, entry=common.row_dict(row), before=before, replaced=[],
+                duplicate=item.action == "undo", undone=item.action == "edit", summary="Weigh-in edit undone.")
+

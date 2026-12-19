@@ -28,10 +28,11 @@ rows are lists under a columns header (Cell), their open goals OpenGoal, five fi
 and weekly amounts whoami's own Targets.
 """
 
+import functools
 import math
 from typing import Annotated
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool, create_model
 from pydantic_core import PydanticCustomError
 
 from app import rules
@@ -413,6 +414,14 @@ class LogBodyweightIn(BaseModel):
     date: str | None = Field(default=None, description=BODYWEIGHT_DATE_DESCRIPTION)
     allow_repeat: StrictBool = Field(default=False, description=BODYWEIGHT_ALLOW_REPEAT_DESCRIPTION)
     key: Key = None
+
+
+class WeightCommand(LogBodyweightIn):
+    intent: str | None = Field(default=None, description="Use unclear for an ambiguous number.")
+    mode: str | None = Field(default=None, description="Use reading for a new observation.")
+    action: str | None = Field(default=None, description="Confirm or cancel a proposed change.")
+    proposal: str | None = Field(default=None, description="The exact token returned with ask_first.")
+    occurred_at: str | None = Field(default=None, description="The observation time with UTC offset.")
 
 
 class LogMeasurementIn(BaseModel):
@@ -2134,6 +2143,246 @@ class GuideResult(BaseModel):
     note: str | None = Field(default=None, description="Present for measurement: how its kind word is sent.")
     kinds: list[dict] | None = Field(
         default=None, description="For topic log: every kind, its words, what it records, its parts and details.")
+
+
+class Reading(WeighIn):
+    revision: int = Field(description="Current version, to return with edits, deletes or undo.")
+    occurred_at: str | None = Field(description="Known instant in UTC, or null for a date-only reading.")
+    original_time: str | None = Field(description="Time with its supplied offset, if known.")
+    zone: str = Field(description="Account time zone at capture.")
+    original_unit: str = Field(description="Original unit, kg or lb.")
+    original_value: str = Field(description="Weight in the original unit.")
+
+
+class WeightDay(LogDay):
+    readings: list[Reading] = Field(description="Individual weigh-ins in occurrence order.")
+    mean_kg: float | None = Field(description="Arithmetic mean of this day's live readings.")
+    weigh_in: Reading | None = Field(description="Latest individual reading on this day.")
+
+
+class WeightLogResult(GetLogResult):
+    days: list[WeightDay] = Field(description="Days in the range, newest first.")
+
+
+class WeightImportResult(ImportEntriesResult):
+    weight_review: dict | None = Field(default=None, description="Unusual readings and historical dates to review.")
+
+
+class WeightImportRow(ImportRowIn):
+    date: str = Field(description="Local date or timestamp with offset. Reviewed weigh-ins can cover a lifetime. "
+                                  "Other rows keep the two-year limit.")
+
+
+# ---------------------------------------------------------------- the switched measurement store (Stage 3)
+# Published only once measurements have switched (mcp_server.build_server, guide.answer): water and steps are events
+# of a day, a total or an increment. The flag-off and weight-only schemas stay as they were.
+
+MEASURE_MODE_DESCRIPTION = ("Water and steps only. increment: a drink, or steps to add to the day. total: an amount "
+                            "stated for the day, or ordinary steps. With no mode the value is a total.")
+MEASURE_HOW = (
+    "Records one measurement: waist, hips, chest, arm or thigh in cm (or in, with unit in), steps, sleep_hours, "
+    "resting_hr in bpm, or water_ml. Water and steps keep each event of the day: send mode increment for a drink, "
+    "total for an amount stated for the day or ordinary steps. With no mode the value is a total. Other kinds keep "
+    "one value a day: another value that day replaces it, which is kept, not erased. The same value again within "
+    "10 minutes is a duplicate: nothing is written."
+)
+
+
+class MeasureCommand(LogMeasurementIn):
+    value: Number = Field(description="The value in the kind's unit: cm for the body sizes (or in, with unit in), "
+                                      "steps, hours of sleep, bpm, ml.")
+    mode: str | None = Field(default=None, description=MEASURE_MODE_DESCRIPTION)
+    unit: str | None = Field(default=None, description="in for a body size given in inches. Leave out for cm.")
+    occurred_at: str | None = Field(default=None, description="When it happened, with its UTC offset, on the same "
+                                                              "local day. Leave out when not known.")
+
+
+class MeasureEvent(MeasurementOut):
+    mode: str = Field(description="total: the day's figure at that point. increment: an amount added to it.")
+    revision: int = Field(description="Current version, to return with edits, deletes or undo.")
+    original_value: str | None = Field(description="The value as it was sent.")
+    original_unit: str | None = Field(description="The unit it was sent in.")
+    occurred_at: str | None = Field(default=None, description="Known instant in UTC, or null for a date-only event.")
+
+
+class MeasureDayValue(BaseModel):
+    date: str = Field(description="The day, YYYY-MM-DD.")
+    value: float | None = Field(description="The day's value of this kind, as every reader gives it.")
+    events: int = Field(description="The live events of this kind on the day.")
+
+
+class MeasureLogResult(LogMeasurementResult):
+    measurement: MeasureEvent = Field(description="The event as saved.")
+    replaced: MeasureEvent | None = Field(
+        description="For a kind with one value a day: the earlier value it replaced, or null. It is kept, not erased: "
+                    "restore_entry brings it back.")
+    day: MeasureDayValue = Field(description="The day's value after this call. Quote it for water and steps.")
+
+
+class MeasureLine(MeasurementOut):
+    revision: int = Field(description="The revision of the event that last set or added to the value.")
+    events: list[MeasureEvent] | None = Field(
+        default=None, description="Water and steps: each event of the day in its order, each with its own id and "
+                                  "revision for edit_entry, delete_entry and restore_entry. value is what they come to.")
+
+
+class MeasureLogDay(WeightDay):
+    measurements: list[MeasureLine] = Field(description="The day's measurements, one line per kind.")
+
+
+class MeasureGetLogResult(WeightLogResult):
+    days: list[MeasureLogDay] = Field(description="Days in the range, newest first.")
+
+
+class MeasureEditResult(EditEntryResult):
+    day: MeasureDayValue | None = Field(default=None, description="For a measurement: the day's value after it.")
+
+
+class MeasureRestoreResult(RestoreEntryResult):
+    day: MeasureDayValue | None = Field(default=None, description="For a measurement: the day's value after it.")
+
+
+# ---------------------------------------------------------------- the switched activity and food stores (Stages 4, 5)
+# Published only once activities (lift sessions, cardio, climbs) or food (entries and saved foods) have switched
+# (mcp_server.build_server, guide.answer): each such entry carries its revision, and an activity its zone and time.
+# Subclasses only, so the flag-off, weight-only and measure-only schemas stay as they were.
+
+REVISION_DESCRIPTION = "Current version, to return with edits, deletes or undo."
+ZONE_DESCRIPTION = "The time zone its day was taken in."
+OCCURRED_AT_DESCRIPTION = "Known instant in UTC, or null when only the day is known."
+ORIGINAL_TIME_DESCRIPTION = "The time with the offset it was sent with, or null."
+SET_NUMBER_DESCRIPTION = ("With details.session_id: this set's number for the lift in that session, the lift's next "
+                          "one. A set sent again with its number is written once.")
+SESSION_ID_DESCRIPTION = ("Today's session to add numbered sets to, by its id from log or get_log. Each part then "
+                          "needs set_number.")
+CARDIO_OCCURRED_AT_DESCRIPTION = ("When it started, with its UTC offset, on the same local day. Leave out when not "
+                                  "known.")
+NUMBERED_DUPLICATE_DESCRIPTION = ("True when every numbered set sent was already in the session: nothing was written. "
+                                  "Say so. A set sent without a number is always added.")
+REVISED_ENTRY = " It carries its revision: send that with the next change."
+
+
+# log's part once activities have switched: a lift's set may carry its number. No docstring, as LogPartIn.
+class NumberedPartIn(LogPartIn):
+    set_number: Whole | None = Field(default=None, description=SET_NUMBER_DESCRIPTION)
+
+
+class NumberedSetIn(LogSetIn):
+    """One set of a lift session."""
+
+    set_number: Whole | None = Field(default=None, description=SET_NUMBER_DESCRIPTION)
+
+
+class LiftsCommand(LogLiftsIn):
+    sets: list[NumberedSetIn] = Field(description=LIFTS_SETS_DESCRIPTION)
+    session_id: Whole | None = Field(default=None, description=SESSION_ID_DESCRIPTION)
+
+
+class CardioCommand(LogCardioIn):
+    occurred_at: str | None = Field(default=None, description=CARDIO_OCCURRED_AT_DESCRIPTION)
+
+
+class ActivitySessionOut(Session):
+    revision: int = Field(description=REVISION_DESCRIPTION)
+    zone: str | None = Field(default=None, description=ZONE_DESCRIPTION)
+    occurred_at: str | None = Field(default=None, description=OCCURRED_AT_DESCRIPTION)
+    original_time: str | None = Field(default=None, description=ORIGINAL_TIME_DESCRIPTION)
+
+
+class ActivityLogSession(ActivitySessionOut):
+    new_bests: list[NewBest] = Field(description="New bests this session set, against every earlier set of the lift.")
+
+
+class CardioEntryOut(BaseModel):
+    """A cardio entry with every stored field: these, its activity, minutes, distance and the machine's numbers."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: int = Field(description="The cardio entry's id.")
+    date: str = Field(description="The day, YYYY-MM-DD, on the person's own calendar.")
+    revision: int = Field(description=REVISION_DESCRIPTION)
+    zone: str | None = Field(default=None, description=ZONE_DESCRIPTION)
+    occurred_at: str | None = Field(default=None, description=OCCURRED_AT_DESCRIPTION)
+    original_time: str | None = Field(default=None, description=ORIGINAL_TIME_DESCRIPTION)
+
+
+class ActivityLogLiftsResult(LogLiftsResult):
+    duplicate: bool = Field(description=NUMBERED_DUPLICATE_DESCRIPTION)
+    session: ActivitySessionOut = Field(description="The session as saved, with every set in it.")
+
+
+class ActivityLogCardioResult(LogCardioResult):
+    entry: CardioEntryOut = Field(description="The cardio entry as saved, with every stored field.")
+
+
+class RevisedFoodEntry(FoodEntryOut):
+    revision: int = Field(description=REVISION_DESCRIPTION)
+
+
+class RevisedLogFoodEntry(LogFoodEntry):
+    revision: int = Field(description=REVISION_DESCRIPTION)
+
+
+class RevisedMeals(Meals):
+    breakfast: list[RevisedLogFoodEntry] = Field(description="Breakfast entries.")
+    lunch: list[RevisedLogFoodEntry] = Field(description="Lunch entries.")
+    dinner: list[RevisedLogFoodEntry] = Field(description="Dinner entries.")
+    snack: list[RevisedLogFoodEntry] = Field(description="Snacks.")
+
+
+class RevisedLogFood(LogFood):
+    meals: RevisedMeals = Field(description="The day's food entries, by meal, each with its tag.")
+
+
+class RevisedLogFoodResult(LogFoodResult):
+    entries: list[RevisedFoodEntry] = Field(description="The entries as saved, each with its tag.")
+
+
+class RevisedSavedFood(SavedFood):
+    revision: int = Field(description=REVISION_DESCRIPTION)
+
+
+class RevisedSavedFoodHit(RevisedSavedFood):
+    times_logged: int = Field(description="How often the person has logged it.")
+    last_logged: str | None = Field(description="When they last logged it, YYYY-MM-DD, or null.")
+
+
+class RevisedSaveFoodResult(SaveFoodResult):
+    food: RevisedSavedFood = Field(description="The saved food as it is now.")
+
+
+class RevisedFindFoodResult(FindFoodResult):
+    saved: list[RevisedSavedFoodHit] = Field(description="The person's saved foods that match: log one by its id.")
+
+
+@functools.cache
+def switched_log_result(base: type[BaseModel], activity: bool, food: bool) -> type[BaseModel]:
+    """get_log's result once activities or food have switched, on top of base (GetLogResult, WeightLogResult or
+    MeasureGetLogResult): each day's sessions and cardio, or its food, carry their revisions. base itself otherwise."""
+    if not (activity or food):
+        return base
+    day = base.model_fields["days"].annotation.__args__[0]
+    fields = {}
+    if activity:
+        fields["sessions"] = (list[ActivityLogSession], Field(
+            description="The lift sessions on this day, with their sets and new bests."))
+        fields["cardio"] = (list[CardioEntryOut], Field(
+            description="The day's cardio sessions, each with its activity, pace, estimate and the machine's number."))
+    if food:
+        fields["food"] = (RevisedLogFood, Field(description="The day's food by meal, with the day's totals."))
+    tag = ("Activity" if activity else "") + ("Food" if food else "")
+    switched_day = create_model(f"{tag}{day.__name__}", __base__=day, **fields)
+    return create_model(f"{tag}{base.__name__}", __base__=base,
+                        days=(list[switched_day], Field(description="Days in the range, newest first.")))
+
+
+@functools.cache
+def revised(base: type[BaseModel]) -> type[BaseModel]:
+    """edit_entry's, delete_entry's or restore_entry's result once activities or food have switched: its entries'
+    words say they carry their revision."""
+    fields = {name: (field.annotation, Field(default=field.default, description=field.description + REVISED_ENTRY))
+              for name, field in base.model_fields.items() if name in ("entry", "before", "after")}
+    return create_model(f"Revised{base.__name__}", __base__=base, **fields)
 
 
 RESULTS = {

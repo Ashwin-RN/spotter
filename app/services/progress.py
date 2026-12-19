@@ -48,11 +48,14 @@ bodyweight_frame(user_id, today=None, days=None)
     not rounded to 1 dp), as bodyweight_view gives them. Web only.
 """
 
+from contextlib import nullcontext
 from datetime import date, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
+from app import fitness_store
+from app import weight_store as store
 from app import db, formatting, links, metrics, rules, users
 from app.models import Exercise, FoodEntry, Goal, User
 from app.services import body, cardio, lifts, trends
@@ -157,8 +160,10 @@ def _same_weeks(s, user_id: int, today: date) -> dict:
     1 dp, as log_bodyweight's change is (the summary and exact read the 2 dp figure). kcal_average: the
     mean kcal of each day with food in the 84 days ending today, whole, None with none; days summed by effective
     date, as get_trends' calories are. Two reads: the weigh-ins and the food entries from 83 days before today."""
+    _, FoodEntry = fitness_store.foods()
     days = metrics.TWELVE_WEEKS_DAYS
     weighed = [(metrics.on_or_before(b.date, today), b.kg) for b in body.weigh_ins(s, user_id, today)]
+    weighed = body.series(weighed)
     now = metrics.bodyweight_average(weighed, today)
     then = metrics.bodyweight_average(weighed, today - timedelta(days=days))
     change = None if now is None or then is None else round(now - then, 2) + 0.0
@@ -283,7 +288,8 @@ def _today_words(name: str, history: dict, today: date, units, whole: bool,
     return text, "estimated_max_kg"
 
 
-def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = False, for_page: bool = False) -> dict:
+def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = False, for_page: bool = False,
+                 session=None) -> dict:
     """One lift over time, or a summary of every lift logged.
 
     exact: each lift's estimated maxes, bests and trend unrounded, the figures the summary says in lb. For the
@@ -312,7 +318,7 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
     Each also carries summary (see the module notes).
     An exercise not on the list (lifts and cardio) gives unknown_exercise with the closest names.
     """
-    with db.new_session() as s:
+    with (db.new_session() if session is None else nullcontext(session)) as s:
         user = s.get(User, user_id)
         if user is None:
             return no_account()
@@ -473,18 +479,19 @@ def bodyweight_chart(weigh_ins: list, goals: list[Goal], today: date, since: dat
     smoothed is metrics.ewma over every weigh-in, the window's or not (the line get_trends reports). None with
     fewer than 2 weigh-ins drawn. exact: smoothed unrounded, as get_trends' exact gives it, for a page in lb."""
     shown = (lambda v: v) if exact else _derived  # noqa: E731
-    every = metrics.in_order([(b.date, b.kg) for b in weigh_ins], today)
+    every = body.series(metrics.in_order([(b.date, b.kg) for b in weigh_ins], today))
     smoothed = [v for _, v in metrics.ewma(every, today)]
     drawn = [(p, sm) for p, sm in zip(every, smoothed)
              if since is None or metrics.on_or_before(p[0], today) >= since]
-    if len(drawn) < 2:
+    if len(drawn) < (1 if store.active() else 2):
         return None
     pts = [p for p, _ in drawn]
     goal = next((g for g in goals if g.kind == "bodyweight" and g.status == "open" and g.target_value is not None),
                 None)
     return {
         "points": [{"date": d.isoformat(), "kg": kg, "smoothed": shown(sm)} for (d, kg), sm in drawn],
-        "latest": {"date": pts[-1][0].isoformat(), "kg": pts[-1][1]},
+        "latest": {"date": pts[-1][0].isoformat(), "kg": weigh_ins[-1].kg if store.active() else pts[-1][1]},
+        **({"daily": True} if store.active() else {}),
         "goal": None if goal is None else {
             "target_kg": goal.target_value, "target_date": goal.target_date.isoformat() if goal.target_date else None},
     }

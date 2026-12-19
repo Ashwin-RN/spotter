@@ -27,6 +27,7 @@
   <form method="post" action="/entries/{{ kind }}/{{ entry_id }}/delete">
   {% endif %}
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if revision %}<input type="hidden" name="revision" value="{{ revision }}">{% endif %}
     <div class="form-actions">
       <button class="danger">Delete</button>
       <a class="action" href="{{ back_href }}">Keep it</a>

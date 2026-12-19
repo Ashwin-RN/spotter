@@ -32,7 +32,16 @@ ALL_TABLES = {"user", "exercise", "lift_session", "lift_set", "bodyweight", "goa
               "entry_version", "feedback", "routine",  # routine: routines.md, migration 0010
               "program",  # program: routines-and-programs.md, migration 0016
               "owner_action",  # owner_action: owner-accounts.md, migration 0017
-              "consent_event"}  # consent-and-policy.md, migration 0018
+              "consent_event",  # consent-and-policy.md, migration 0018
+              "athlete_context_permission", "athlete_context_record", "athlete_context_version",
+              "athlete_context_receipt",  # saved notes, migration 0021
+              "context_climb",  # climbs, migration 0022
+              "fitness_writer", "weight_reading", "weight_revision", "fitness_receipt",
+              "weight_proposal",  # weight storage, migration 0023 (2026-12-18)
+              "measurement_event", "measurement_revision",  # measurements, migration 0024 (2026-12-19)
+              "activity_session", "activity_set", "activity_cardio", "activity_climb",
+              "fitness_revision",  # activities, migration 0025 (2026-12-19)
+              "food_saved", "food_log"}  # food, migration 0026 (2026-12-19)
 # The seven tables 0001 gave an is_sample column and 0004 took it from.
 MARKED_TABLES = ("food_entry", "cardio_entry", "lift_session", "bodyweight", "measurement", "goal", "saved_food")
 
@@ -164,10 +173,16 @@ def test_deleting_a_user_deletes_everything_they_own(make_user, db_session):
 
 def test_the_list_of_tables_with_a_user_id_comes_from_the_schema():
     assert user_tables() == sorted(t.name for t in Base.metadata.tables.values() if "user_id" in t.c)
-    assert user_tables() == ["bodyweight", "call_log", "cardio_entry", "consent_event", "entry_version", "feedback",
-                             "food_entry",
+    assert user_tables() == ["activity_cardio", "activity_climb", "activity_session", "activity_set",
+                             "athlete_context_permission", "athlete_context_receipt", "athlete_context_record",
+                             "athlete_context_version",
+                             "bodyweight", "call_log", "cardio_entry", "consent_event", "context_climb",
+                             "entry_version", "feedback", "fitness_receipt", "fitness_revision",
+                             "food_entry", "food_log", "food_saved",
                              "goal",
-                             "lift_session", "measurement", "program", "routine", "saved_food", "write_key"]
+                             "lift_session", "measurement", "measurement_event", "measurement_revision",
+                             "program", "routine", "saved_food", "weight_proposal",
+                             "weight_reading", "weight_revision", "write_key"]
     assert [m.__tablename__ for m in entry_models()] == ["bodyweight", "cardio_entry", "food_entry",
                                                          "lift_session", "measurement"]
 
@@ -387,7 +402,8 @@ def test_the_first_migration_is_unchanged_in_what_it_builds():
 
 # What SQLite reports back for each model type. BigInteger: call_log.id, INTEGER on SQLite (hardening.md, decision 13).
 SQLITE_TYPES = {"Integer": "INTEGER", "BigInteger": "INTEGER", "String": "VARCHAR", "Text": "TEXT", "Float": "FLOAT", "Boolean": "BOOLEAN",
-                "Date": "DATE", "UtcDateTime": "DATETIME"}
+                "Date": "DATE", "UtcDateTime": "DATETIME",
+                "JSON": "JSON"}  # athlete_context_version.payload, migration 0021
 
 
 def _goal_columns(engine) -> list[str]:
@@ -600,7 +616,7 @@ def test_0004_applies_on_an_empty_database_and_follows_0003():
         engine.dispose()
     from alembic.script import ScriptDirectory
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_revision("0004").down_revision == "0003" and script.get_current_head() == "0020"  # consent and policy; 0020, delete by link (2026-12-15)
+    assert script.get_revision("0004").down_revision == "0003" and script.get_current_head() == "0026"  # consent and policy; 0020, delete by link (2026-12-15); 0023, weight storage (2026-12-18); 0026, measurements, activities and food (2026-12-19)
 
 
 def test_the_postgres_sql_deletes_the_marked_rows_and_drops_the_columns():

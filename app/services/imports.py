@@ -66,20 +66,41 @@ import_entries(user_id, data, by)
     dry_run true or left out writes nothing (only true, false or left out are taken): it reads what the person holds and reports what a real run
     would do, the import limit included. The same rows sent with dry_run false then write exactly what it counted.
 
+With the new weight store active (app.weight_store; until then none of this applies):
+    Weigh-ins go to that store unrounded, with the number, unit and time they were written with. Several readings
+    of one day in one call all go in, the timed ones first. A day held before the call is still "day taken".
+    A weigh-in to be written needs a review when it is more than 3% from the average of its 7 days
+    (weight.unusual), judged in the order the readings happened, or is more than two years old. A preview lists
+    these under weight_review. A real call that holds one writes nothing of any kind: it answers ask_first with a
+    proposal, and weight.resolve writes the same rows through confirm_weight, or nothing if anything they were
+    judged against has changed. Every other kind keeps its two years.
+    hold_for: a file's preview (context_import), bound to a proposal for that long whatever it holds.
+
+With the new measurement store active as well (app.measure_store):
+    A measurement row is written as one event, mode total, with the number and the unit it was sent in (in for a
+    body size sent in inches). A day held before the call is held as its value (measure_store.days): a row that
+    gives that value is already there, any other is day taken. Imported events are found by their key as before,
+    and a deleted one by its value too. Measurements need no review. The import limit counts both tables.
+
+With the new activity and food stores active (app.fitness_store): sessions, cardio and food go to the new tables, with
+logged_by import and the same keys; what is held is read there, never in the old tables. The import limit counts both
+generations.
+
 Every write here locks the user row first (common.lock_user), then checks the write limit
 (common.check_write_limit), before any other read or work.
 """
 
+import json
 import math
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
-from app import db, formatting, links, metrics, rules, users
+from app import db, fitness_store, formatting, links, measure_store, metrics, rules, users, weight_store
 from app.models import IMPORTED, Bodyweight, CardioEntry, FoodEntry, LiftSession, Measurement
-from app.services import body, cardio, common, food, lifts, measurements
+from app.services import body, cardio, common, food, lifts, measurements, weight
 from app.services.common import check_by, check_data, check_write_limit, exercises, lock_user, no_account
 from app.services.entries import SESSION_NOTE
 
@@ -91,6 +112,9 @@ IMPORT_HOURS = common.IMPORT_WINDOW_HOURS
 LISTED = 50                # the most rows failed and day_taken each list
 TIMES = (1, 20)
 PROBLEMS_SHOWN = 3         # the most problems one row's message repeats
+EARLIEST = date(1900, 1, 1)  # a reviewed weigh-in may be this old: before it, the year is a mistake
+NO_TIME = datetime.min.replace(tzinfo=timezone.utc)  # sorts rows with no time; never compared with a real one
+PROPOSED = ("rows", "from", "to", "units", "counts", "row_outcomes", "ranges", "weight_review", "summary")
 
 ORDER = ("bodyweight", "measurement", "lift_session", "food_entry", "cardio_entry")
 MODELS = {"bodyweight": Bodyweight, "measurement": Measurement, "lift_session": LiftSession,
@@ -262,8 +286,9 @@ def _missing_units(rows: list, units: dict) -> dict | None:
 
 # ---------------------------------------------------------------- the date rule
 
-def _date(raw, user, today: date, noun: str) -> tuple[date | None, dict | None]:
-    """The stored date for a row's date: see the module notes."""
+def _date(raw, user, today: date, noun: str, lifetime: bool = False) -> tuple[date | None, dict | None]:
+    """The stored date for a row's date: see the module notes. lifetime: a date more than two years back passes,
+    for a row that is then reviewed."""
     if _blank(raw):
         return None, rules.error("missing_field", "date is missing.", DATE_FIX)
     if not isinstance(raw, str):  # a number such as 20261109 is not a date, whatever it reads as
@@ -293,10 +318,20 @@ def _date(raw, user, today: date, noun: str) -> tuple[date | None, dict | None]:
     if on is None:
         _, err = rules.entry_date(text, today, noun)
         return None, {**err, "fix": DATE_FIX}
-    return rules.entry_date(on, today, noun)
+    kept, err = rules.entry_date(on, today, noun)
+    if lifetime and err is not None and err["error"] == "date_too_old":
+        if on >= EARLIEST:
+            return on, None
+        return None, rules.error("date_too_old", f"date {on.isoformat()} is before {EARLIEST.isoformat()}.",
+                                 "Check the year.")
+    return kept, err
 
 
-# ---------------------------------------------------------------- the row checks
+def _instant(raw: str) -> datetime | None:
+    """Keep the source offset even when the person recorded it while travelling."""
+    text = raw.strip()
+    return None if rules.ISO_DAY.fullmatch(text) else datetime.fromisoformat(text)
+
 
 def _unknown_fields(raw: dict, allowed: tuple, what: str, takes: str, where: str = "") -> list[dict]:
     at = f"{where}: " if where else ""
@@ -373,7 +408,10 @@ def _check_bodyweight(raw: dict, factor: float) -> tuple[dict | None, list[dict]
     if err:
         err = _renamed(err, "kg", "weight", fix=False) if err["message"].startswith("kg ") else err
         return None, [_call_unit(err, "weight", raw.get("weight"), factor, rules.BODYWEIGHT_KG, "weigh_in")]
-    return {"kg": kg, "match": kg}, []
+    if not weight_store.active():
+        return {"kg": kg, "match": kg}, []
+    kg = rules.to_float(_converted(raw.get("weight"), factor))  # unrounded: judged and stored as it is
+    return {"kg": kg, "match": round(kg, 2), "source": {"kg" if factor == 1.0 else "lb": raw["weight"]}}, []
 
 
 def _check_measurement(raw: dict, factor: float) -> tuple[dict | None, list[dict]]:
@@ -391,8 +429,13 @@ def _check_measurement(raw: dict, factor: float) -> tuple[dict | None, list[dict
         if kind in BODY_SIZES:
             err = _call_unit(err, kind, raw.get("value"), factor, rules.MEASUREMENTS[kind][1:3], "cm")
         return None, [err]
-    return {"measurement_kind": kind, "value": value, "unit": rules.MEASUREMENTS[kind][0],
-            "match": (kind, float(value))}, []
+    unit = rules.MEASUREMENTS[kind][0]
+    out = {"measurement_kind": kind, "value": value, "unit": unit, "match": (kind, float(value))}
+    if measure_store.active():  # the number and unit as the export wrote them, kept beside the value
+        sent_in = "in" if kind in BODY_SIZES and factor != 1.0 else unit
+        text = str(raw["value"]).strip()  # as measure.record keeps it
+        out["source"] = (text if 0 < len(text) <= 48 else str(value), sent_in)
+    return out, []
 
 
 def _check_food(s, user_id: int, raw: dict) -> tuple[dict | None, list[dict]]:
@@ -531,10 +574,13 @@ class _Held:
 
 
 def _held(s, user_id: int, kind: str, dates: set, keys: set) -> _Held:
-    model = MODELS[kind]
+    LiftSession, _ = fitness_store.lifts()
+    model = weight_store.model() if kind == "bodyweight" else fitness_store.pick(MODELS[kind])
     out = _Held(kind)
     if not dates:
         return out
+    if kind == "measurement" and measure_store.active():
+        return _held_events(s, user_id, out, dates, keys)
     on_dates = select(model).where(model.user_id == user_id, model.date.in_(dates),
                                    or_(model.deleted_at.is_(None), model.logged_by == IMPORTED))
     by_key = select(model).where(model.user_id == user_id, model.logged_by == IMPORTED, model.dedupe_key.in_(keys))
@@ -560,6 +606,23 @@ def _held(s, user_id: int, kind: str, dates: set, keys: set) -> _Held:
     return out
 
 
+def _held_events(s, user_id: int, out: _Held, dates: set, keys: set) -> _Held:
+    """_held for measurements on the new store. A live day is held as its value (measure_store.days), under the id
+    of the event that decided it: a row matches when it gives that value. Each imported event of the call's dates
+    and keys is held by its key, and a deleted one by its value too, so a row the person deleted never comes back."""
+    e = measure_store.Event
+    for day in measure_store.days(s, user_id, start=min(dates), end=max(dates)):
+        if day.date in dates:
+            out.add(day.date, day.kind, (day.kind, float(day.value)), day.id, True)
+    imported = select(e).where(e.user_id == user_id, e.logged_by == IMPORTED,
+                               or_(e.date.in_(dates), e.dedupe_key.in_(keys)))
+    for row in s.scalars(imported.order_by(e.id)):
+        match = (row.kind, float(row.value)) if row.deleted_at is not None else None
+        out.entries.append({"date": row.date, "part": row.kind, "match": match, "id": row.id, "used": False,
+                            "by_row": None, "key": row.dedupe_key})
+    return out
+
+
 def _row_key(r: dict) -> str:
     """The key this row is stored under when written whole: its own kind's (lifts.session_key, body.weigh_in_key,
     measurements.measurement_key, food.entry_key over the row's entries, cardio.cardio_key)."""
@@ -577,9 +640,12 @@ def _row_key(r: dict) -> str:
 
 def _imported_since(s, user_id: int, since: datetime) -> list[datetime]:
     """When each imported row of this person created since then was made, oldest first, over the five
-    entry tables, deleted ones included."""
+    entry tables, deleted ones included. With the new weight store active, over both weight tables: a row
+    imported just before the switch still counts. So for sessions, food and cardio on the new stores (fitness_store):
+    both generations count."""
     times = []
-    for model in MODELS.values():
+    for model in {*MODELS.values(), *map(fitness_store.pick, MODELS.values()), weight_store.model(),
+                  measure_store.model()}:
         times += s.scalars(select(model.created_at).where(model.user_id == user_id, model.logged_by == IMPORTED,
                                                           model.created_at >= since))
     return sorted(times)
@@ -587,11 +653,12 @@ def _imported_since(s, user_id: int, since: datetime) -> list[datetime]:
 
 # ---------------------------------------------------------------- the import
 
-def import_entries(user_id: int, data: dict | None, by: str) -> dict:
+def import_entries(user_id: int, data: dict | None, by: str, *, hold_for: timedelta | None = None) -> dict:
     """Bring rows over from another app. Returns {kind: "import", dry_run, rows, from, to, units, counts,
     row_outcomes, ranges, day_taken, failed, unknown_names, more_failed, more_day_taken,
-    imported_last_24h, import_limit, within_import_limit, summary, links[, note]} or {error, message,
-    fix}. See the module notes."""
+    imported_last_24h, import_limit, within_import_limit, summary, links[, note][, weight_review]} or
+    {error, message, fix[, proposal, change, expires_at]}. With hold_for, the preview with its proposal and
+    expires_at. See the module notes."""
     data, err = check_data(data)
     err = err or check_by(by)
     if err:
@@ -600,6 +667,8 @@ def import_entries(user_id: int, data: dict | None, by: str) -> dict:
         user = lock_user(s, user_id)
         if user is None:
             return no_account()
+        if weight_store.active() and not weight._allowed(s, user, by):
+            return weight._refused()
         limited = check_write_limit(s, user.id)
         if limited:
             return limited
@@ -608,7 +677,32 @@ def import_entries(user_id: int, data: dict | None, by: str) -> dict:
             return refused
         dry, _ = _dry_run(data.get("dry_run"))
         units, _ = _units(data)
+        if weight_store.active():
+            return _reviewed(s, user, data["rows"], dry, units, by, hold_for)
         return _run(s, user, data["rows"], dry, units)
+
+
+def confirm_weight(s, user, data: dict, evidence: str) -> dict:
+    """weight.resolve's half for an import: the rows of its proposal, written if they still read as they did when
+    they were shown. The lock, the account, its rights and the write limit are checked there."""
+    sent = json.loads(data["sent"])
+    return _run(s, user, sent["rows"], False, sent["units"], approved=evidence)
+
+
+def _reviewed(s, user, rows: list, dry: bool, units: dict, by: str, hold_for: timedelta | None) -> dict:
+    """A call with the new weight store active: a preview, a write that needs no review, or a proposal."""
+    asking: list = []
+    out = _run(s, user, rows, dry or hold_for is not None, units, asking=asking)
+    if "error" in out or (hold_for is None and (dry or not asking)):
+        return out
+    # As text of its own: json escapes what a database column refuses, such as a lone surrogate in a failed row.
+    payload = {"operation": KIND, "sent": json.dumps({"rows": rows, "units": units}, default=str)}
+    held = weight.hold(s, user, by, payload, asking[0], duration=hold_for or weight.HOLD)
+    if hold_for is not None:
+        return {**out, "proposal": held["proposal"], "expires_at": held["expires_at"]}
+    return {**held, "message": f"Nothing was saved. {_review_words(out['weight_review'], users.today_for(user))}",
+            "fix": "Show the person these weigh-ins. When they say yes, confirm this proposal. If not, cancel it.",
+            "change": {"operation": KIND, **{k: out[k] for k in PROPOSED if k in out}}}
 
 
 def _refused_whole(s, user, data: dict) -> dict | None:
@@ -681,7 +775,8 @@ def _check_rows(s, user, rows: list, units: dict, today: date) -> tuple[list[dic
         fields = ROW_FIELDS[kind]
         errors = _unknown_fields(raw, ("kind", "date", *fields), f"a {kind} row", f"A {kind} row takes: date, "
                                  + ", ".join(fields))
-        on, err = _date(raw.get("date"), user, today, DATE_NOUNS[kind])
+        reviewed = kind == "bodyweight" and weight_store.active()
+        on, err = _date(raw.get("date"), user, today, DATE_NOUNS[kind], lifetime=reviewed)
         errors += [err] if err else []
         missed = []
         if kind == "lift_session":
@@ -710,6 +805,8 @@ def _check_rows(s, user, rows: list, units: dict, today: date) -> tuple[list[dic
                            "entries": len(raw["entries"]) if kind == "food_entry" and isinstance(raw.get("entries"), list)
                            and raw["entries"] else 1})
             continue
+        if reviewed:
+            row["at"] = _instant(raw["date"])
         checked.append({**row, "n": n, "kind": kind, "date": on})
     return checked, failed, missed_names
 
@@ -723,7 +820,8 @@ def _decide(s, user, checked: list[dict]) -> tuple[list[dict], list[dict], list[
     keys = {kind: {r["key"] for r in checked if r["kind"] == kind} for kind in ORDER}
     held = {kind: _held(s, user.id, kind, dates[kind], keys[kind]) for kind in ORDER}
     pre_live = {kind: dict(h.live_days) for kind, h in held.items()}  # before the call: sessions, food, cardio
-    in_order = sorted(checked, key=lambda r: (ORDER.index(r["kind"]), r["date"], r["n"]))
+    in_order = sorted(checked, key=lambda r: (ORDER.index(r["kind"]), r["date"], r.get("at") is None,
+                                              r.get("at") or NO_TIME, r["n"]))
     # Sessions, food and cardio: every row of the call takes the imported rows that hold its own key first,
     # each holder once, and only then does the value match run for what is left. A holder is the import of a
     # row of the same kind, date and content (the key covers them all), so a key match takes no other row's
@@ -748,7 +846,9 @@ def _decide(s, user, checked: list[dict]) -> tuple[list[dict], list[dict], list[
             if h.find(on, part, r["match"], consume=False) or h.find_key(r["key"], consume=False):
                 r["outcome"] = "already_there"
                 continue
-            taker = h.live_days.get((on, part))
+            # The new weight store takes several readings a day, so there only a day held before the call is taken.
+            days = pre_live[kind] if kind == "bodyweight" and weight_store.active() else h.live_days
+            taker = days.get((on, part))
             if taker is not None:
                 r["outcome"], r["taker"] = "day_taken", taker
                 day_taken.append(r)
@@ -786,14 +886,29 @@ def _written_count(r: dict) -> int:
 def _write(s, user, to_write: list[dict], today: date) -> dict:
     """The rows, written in the order of work: weigh-ins first, so cardio's estimate sees them. Returns
     {"cardio_estimated": bool | None} (None when no cardio was written)."""
+    _, FoodEntry = fitness_store.foods()
+    CardioEntry = fitness_store.cardio_model()
+    LiftSession, _ = fitness_store.lifts()
     by_kind = {kind: [r for r in to_write if r["kind"] == kind] for kind in ORDER}
     for r in by_kind["bodyweight"]:
-        r["row"] = Bodyweight(user_id=user.id, date=r["date"], kg=r["kg"], logged_by=IMPORTED,
-                              dedupe_key=body.weigh_in_key(r["date"], r["kg"]))
+        key = body.weigh_in_key(r["date"], r["kg"])
+        if weight_store.active():
+            r["row"] = weight.new(s, user, r["date"], r["kg"], IMPORTED, key, source=r["source"], instant=r["at"])
+        else:
+            r["row"] = Bodyweight(user_id=user.id, date=r["date"], kg=r["kg"], logged_by=IMPORTED, dedupe_key=key)
     for r in by_kind["measurement"]:
-        r["row"] = Measurement(user_id=user.id, date=r["date"], kind=r["measurement_kind"], value=r["value"],
-                               unit=r["unit"], logged_by=IMPORTED,
-                               dedupe_key=measurements.measurement_key(r["date"], r["measurement_kind"], r["value"]))
+        key = measurements.measurement_key(r["date"], r["measurement_kind"], r["value"])
+        if measure_store.active():  # a total, as a call with no mode is, with what was sent kept beside it
+            now = db.utcnow()
+            sent, sent_in = r["source"]
+            r["row"] = measure_store.Event(
+                id=measure_store.allocate(s), user_id=user.id, date=r["date"], kind=r["measurement_kind"],
+                mode="total", value=r["value"], unit=r["unit"], original_value=sent, original_unit=sent_in,
+                occurred_at=None, original_time=None, zone=user.time_zone, logged_by=IMPORTED, dedupe_key=key,
+                revision=1, created_at=now, updated_at=now)
+        else:
+            r["row"] = Measurement(user_id=user.id, date=r["date"], kind=r["measurement_kind"], value=r["value"],
+                                   unit=r["unit"], logged_by=IMPORTED, dedupe_key=key)
     for r in by_kind["lift_session"]:
         session = LiftSession(user_id=user.id, date=r["date"], notes=r["notes"], logged_by=IMPORTED,
                               dedupe_key=lifts.session_key(r["date"], r["notes"], r["keyed"]))
@@ -810,7 +925,7 @@ def _write(s, user, to_write: list[dict], today: date) -> dict:
     s.add_all([r["row"] for r in by_kind["lift_session"]] + [x for r in by_kind["food_entry"] for x in r["rows"]])
     estimated = None
     if by_kind["cardio_entry"]:
-        kg = metrics.bodyweight_now([(b.date, b.kg) for b in body.weigh_ins(s, user.id, today)], today)
+        kg = body.current([(b.date, b.kg) for b in body.weigh_ins(s, user.id, today)], today)
         estimated = kg is not None
         for r in by_kind["cardio_entry"]:
             ex, values = r["exercise"], r["values"]
@@ -836,11 +951,75 @@ def _wait_hours(times: list[datetime], over: int, now: datetime) -> int:
     return max(1, math.ceil(leaves.total_seconds() / 3600))
 
 
-def _run(s, user, rows: list, dry: bool, units: dict) -> dict:
+def _review(s, user, to_write: list[dict], today: date) -> tuple[dict | None, list]:
+    """(what a person must look at before these weigh-ins are saved, or None; the readings each was judged
+    against). to_write is in the order the readings happened: each is judged against what the person held in its 7
+    days and the rows of this call before it, never against a later one."""
+    floor = today - timedelta(days=rules.OLDEST_DAYS)
+    earlier, unusual, old, evidence, held = [], [], [], [], {}
+    for r in to_write:
+        if r["kind"] != "bodyweight":
+            continue
+        on, kg = r["date"], r["kg"]
+        if on not in held:
+            held[on] = weight.baseline(s, user.id, on)
+            evidence.append([on, held[on]])
+        near = [(d, value) for d, value, *_ in held[on]] + [x for x in earlier if x[0] >= on - timedelta(days=6)]
+        if weight.unusual(near, kg):
+            means = [mean for _, mean in weight.daily(near)]
+            unusual.append({"row": r["n"], "date": on.isoformat(), "kg": rules.keep(kg, 2),
+                            "average_kg": rules.keep(sum(means) / len(means), 2)})
+        if on < floor:
+            old.append(on)
+        earlier.append((on, kg))
+    if not unusual and not old:
+        return None, evidence
+    return {"unusual": unusual, "older": {"rows": len(old), "from": min(old).isoformat(), "to": max(old).isoformat()}
+            if old else None}, evidence
+
+
+def _review_words(review: dict, today: date) -> str:
+    """The weigh-ins that need a yes, in a sentence or two. Every one is listed in weight_review."""
+    parts, unusual, older = [], review["unusual"], review["older"]
+    if unusual:
+        shown = [f"{formatting.show(u['kg'], 'weigh_in')} on {formatting.day(u['date'], today)} against "
+                 f"{formatting.show(u['average_kg'], 'weigh_in')}" for u in unusual[:PROBLEMS_SHOWN]]
+        more = len(unusual) - len(shown)
+        parts.append(f"{_n(len(unusual), 'weigh-in is', 'weigh-ins are')} more than 3% from the 7-day average before "
+                     f"{'it' if len(unusual) == 1 else 'them'}: {lifts._joined(shown)}"
+                     + (f", and {_count(more)} more." if more else "."))
+    if older:
+        span = _span(date.fromisoformat(older["from"]), date.fromisoformat(older["to"]), today)
+        parts.append(f"{_n(older['rows'], 'weigh-in is', 'weigh-ins are')} more than 2 years old{',' if span else ''}"
+                     f"{span}.")
+    return " ".join(parts)
+
+
+def _evidence(decided: list[dict], failed: list[dict], judged: list) -> list:
+    """All that decides what this call writes: each row's content and outcome, the rows refused, and the readings
+    its weigh-ins were judged against. Taken before the write, which gives the new rows their ids."""
+    return [[[r["n"], r["key"], r["outcome"], _taker_id(r["taker"]) if "taker" in r else None,
+              [food.entry_tuple(e) for e in r.get("unmatched", ())]] for r in decided],
+            [[f["row"], f["error"]] for f in failed], judged]
+
+
+def _run(s, user, rows: list, dry: bool, units: dict, *, asking: list | None = None,
+         approved: str | None = None) -> dict:
+    """Check, decide, and write unless dry. With the new weight store active: asking is given the evidence when the
+    weigh-ins need a review (or on any preview), and then nothing is written; approved is the evidence of the
+    proposal being confirmed, and a call that no longer matches it writes nothing."""
     today = users.today_for(user)
     now = db.utcnow()
     checked, failed, missed = _check_rows(s, user, rows, units, today)
     to_write, day_taken, decided = _decide(s, user, checked)
+    review = None
+    if weight_store.active():
+        review, judged = _review(s, user, to_write, today)
+        evidence = _evidence(decided, failed, judged)
+        if approved is not None:
+            if common.fingerprint("baseline", {"rows": evidence}) != approved:
+                return weight._expired()
+            review = None
     writing = sum(_written_count(r) for r in to_write)
     since = now - timedelta(hours=IMPORT_HOURS)
     admission = common.ADMISSION.get()  # D5: the imported rows an erase removed still count
@@ -854,20 +1033,25 @@ def _run(s, user, rows: list, dry: bool, units: dict) -> dict:
                            f"{_count(len(times))} rows were imported in the last {IMPORT_HOURS} hours. This call "
                            f"would take it past {_count(IMPORT_LIMIT)}. Nothing was saved.",
                            f"Wait {_count(wait)} hour{'s' if wait != 1 else ''}, then send it again.", wait_hours=wait)
+    if review and not dry and asking is None:
+        return weight._expired()
+    if asking is not None and (dry or review):
+        asking.append(evidence)
+        dry = True
     cardio_estimated = None
     if not dry and to_write:
         cardio_estimated = _write(s, user, to_write, today)["cardio_estimated"]
     elif any(r["kind"] == "cardio_entry" for r in to_write):  # a preview: a weigh-in held or to be written
-        cardio_estimated = any(r["kind"] == "bodyweight" for r in to_write) or metrics.bodyweight_now(
+        cardio_estimated = any(r["kind"] == "bodyweight" for r in to_write) or body.current(
             [(b.date, b.kg) for b in body.weigh_ins(s, user.id, today)], today) is not None
     return _result(user, rows, dry, units, decided, failed, day_taken, missed, to_write, len(times), within,
-                   cardio_estimated, today)
+                   cardio_estimated, today, review)
 
 
 def _ranges(decided: list[dict]) -> dict:
     def span(values):
         return {"lowest": min(values), "highest": max(values)} if values else None
-    weights = [r["kg"] for r in decided if r["kind"] == "bodyweight"]
+    weights = [rules.keep(r["kg"], 2) for r in decided if r["kind"] == "bodyweight"]
     sizes = [r["value"] for r in decided if r["kind"] == "measurement" and r["measurement_kind"] in BODY_SIZES]
     sets = [x["weight_kg"] for r in decided if r["kind"] == "lift_session" for x in r["sets"]]
     km = [r["values"]["distance_km"] for r in decided if r["kind"] == "cardio_entry"
@@ -893,7 +1077,7 @@ def _counts(decided: list[dict], failed: list[dict]) -> dict:
 
 
 def _result(user, rows, dry, units, decided, failed, day_taken, missed, to_write, imported, within,
-            cardio_estimated, today) -> dict:
+            cardio_estimated, today, review=None) -> dict:
     outcomes = {"written": 0, "already_there": 0, "day_taken": 0, "failed": len(failed)}
     for r in decided:
         outcomes[r["outcome"]] += 1
@@ -927,6 +1111,9 @@ def _result(user, rows, dry, units, decided, failed, day_taken, missed, to_write
         "links": {"progress": links.page("progress"), **({"day": links.page("day", date=end)} if end else {})},
     }
     note = _note(dry, to_write, cardio_estimated, within, imported, out)
+    if review:
+        out["weight_review"] = review
+        note = f"{note or ''} {_review_words(review, today)} Nothing is saved until the person confirms.".strip()
     if note:
         out["note"] = note
     return out

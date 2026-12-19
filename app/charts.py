@@ -414,7 +414,7 @@ def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", tod
     target_date} | None}, or None. Renders nothing under two weigh-ins. The line joins each point's
     smoothed value; points without one are left out of the line, and a line needs two.
     """
-    if not chart or len(chart.get("points") or []) < 2:
+    if not chart or len(chart.get("points") or []) < (1 if chart.get("daily") else 2):
         return Markup("")
     def shown(v: float) -> float:  # a stored kg in the unit the chart is drawn in
         return formatting.convert(v, "weigh_in", units)
@@ -436,7 +436,8 @@ def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", tod
     x = _dates(first, last, left + 6, right - 6)
 
     latest = chart["latest"]
-    desc = (f"{_count(len(pts), 'weigh-in', 'weigh-ins')} from {formatting.day(raw[0][0], today)} to "
+    names = ("daily average", "daily averages") if chart.get("daily") else ("weigh-in", "weigh-ins")
+    desc = (f"{_count(len(pts), *names)} from {formatting.day(raw[0][0], today)} to "
             f"{formatting.day(raw[-1][0], today)}. "
             f"Latest {formatting.show(latest['kg'], 'weigh_in', units=units)} on "
             f"{formatting.day(latest['date'], today)}.")

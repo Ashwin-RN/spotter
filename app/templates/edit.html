@@ -25,7 +25,8 @@
     {{ parts.field("edit-" ~ weight, weight, "Weight (" ~ unit_word("weight", units) ~ ")", errors.get(weight), values[weight], inputmode="decimal", required=true) }}
     {% elif kind == "measurement" %}
     <p id="edit-value-name">{{ kind_with_unit(entry.kind) }}</p>
-    {{ parts.field("edit-value", "value", "Value", errors.get("value"), values.value, inputmode=value_inputmode, required=true, describedby="edit-value-name") }}
+    {{ parts.field("edit-value", "value", "Value", errors.get("value"), values.value, inputmode=value_inputmode, required=true, describedby="edit-value-name") }}{% if event_words %}
+    <p class="small">{{ event_words }}</p>{% endif %}
     {% elif kind == "food_entry" %}
     {{ parts.field("edit-description", "description", "Food", errors.get("description"), values.description, required=true, maxlength=200) }}
     {{ parts.field("edit-kcal", "kcal", "Calories (kcal)", errors.get("kcal"), values.kcal, inputmode="numeric", required=true) }}
@@ -48,7 +49,7 @@
     {{ parts.field("edit-notes", "notes", "Notes", errors.get("notes"), values.notes, rows=3) }}
     {% endif %}
     {{ parts.field("edit-date", "date", "Date", errors.get("date"), values.date, type="date", required=true) }}
-    {% if updated_at %}<input type="hidden" name="updated_at" value="{{ updated_at }}">{% endif %}
+    {% if updated_at %}<input type="hidden" name="updated_at" value="{{ updated_at }}">{% endif %}{% if revision %}<input type="hidden" name="revision" value="{{ revision }}">{% endif %}
     <div class="form-actions">
       <button class="primary">Save</button>
       <a class="action" href="{{ day_href }}">Cancel</a>

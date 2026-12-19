@@ -69,6 +69,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app import calllog, db, formatting, links, metrics, rules, users
 from app.exercises import BY_NAME as LISTED, FAMILIES
+from app import fitness_store
 from app.models import IMPORTED, Exercise, LiftSession, LiftSet
 from app.services import trends
 from app.services.common import (
@@ -365,6 +366,7 @@ def set_row(x: LiftSet) -> tuple:
 
 def new_set(keyed) -> LiftSet:
     """A set to store, from number_sets' six items."""
+    LiftSession, LiftSet = fitness_store.lifts()
     e, n, w, r, t, d = keyed
     return LiftSet(exercise_id=e, set_number=n, weight_kg=w, reps=r, time_s=t, distance_m=d)
 
@@ -419,6 +421,7 @@ def history(s: Session, user_id: int, today: date, last_day: date | None = None)
     time_points: {lift: [(date, longest time_s)]}  a hold (best_kind hold): the longest time of one set at 0 kg, one
                point per session with such a set
     """
+    LiftSession, LiftSet = fitness_store.lifts()
     query = select(LiftSession).where(LiftSession.user_id == user_id, LiftSession.deleted_at.is_(None))
     if last_day is not None and last_day < today:
         query = query.where(LiftSession.date <= last_day)
@@ -501,6 +504,7 @@ def _most_at_zero(sets: list[tuple], figure: int) -> int | None:
 def last_logged(s: Session, user_id: int, names: list[str]) -> dict[str, date]:
     """{lift: the date of its latest live session} for those of these lifts the person has logged: the history a
     plain word's step reads in log_lifts (exercise-list.md R5). One statement."""
+    LiftSession, LiftSet = fitness_store.lifts()
     if not names:
         return {}
     return dict(s.execute(
@@ -522,6 +526,7 @@ def _prior(s: Session, user_id: int, exercise_ids: set, name_of: dict, on: date,
     before the session in the one order (effective date, then id). A new session (before None): every session whose
     effective date is on or before its date, so for one dated today every session, a later-dated one included. An add
     to session `before`: the sessions dated before it, and those of its effective date with a lower id. One query."""
+    LiftSession, LiftSet = fitness_store.lifts()
     query = select(LiftSet.exercise_id, LiftSet.weight_kg, LiftSet.reps, LiftSet.time_s,
                    LiftSet.distance_m).join(LiftSession).where(
         LiftSession.user_id == user_id, LiftSession.deleted_at.is_(None), LiftSet.exercise_id.in_(exercise_ids))
@@ -599,6 +604,7 @@ def compared_lift(name) -> str | None:
 def _live_sets(s: Session, user_id: int, names: set[str]) -> dict[str, list[tuple[int, float]]]:
     """{lift: [(set id, weight)]} for every live set of these lifts, this person's only. A set's id is the order it
     was logged in, whatever its date. One statement."""
+    LiftSession, LiftSet = fitness_store.lifts()
     found: dict[str, list[tuple[int, float]]] = {}
     if not names:
         return found
@@ -740,10 +746,59 @@ def _add(s: Session, session: LiftSession, sets: list[dict], notes: str, by_name
             "new_bests": new_bests, "summary": summary + _tail(new_bests, firsts), "links": _links(on, lifts)}
 
 
+
+def _referenced_sets(session: LiftSession, rows: list[dict], rows_sent: list[dict], by_name: dict) -> tuple[list, dict | None]:
+    seen = {(x.exercise_id, x.set_number): set_row(x)[2:] for x in session.sets}
+    top: dict[int, int] = {}
+    for movement, number in seen:
+        top[movement] = max(top.get(movement, 0), number)
+    fresh = []
+    for row, raw in zip(rows, rows_sent, strict=True):
+        set_number = raw.get("set_number")
+        if type(set_number) is not int or not 1 <= set_number <= rules.SESSION_SETS[1]:
+            return [], rules.error("invalid_set_reference", "Every targeted set needs a whole set number.",
+                                   "Use the lift's next set number, or its original number to repeat a request.")
+        movement = by_name[row["exercise"]].id
+        key = movement, set_number
+        value = _full(row)
+        if key in seen:
+            if seen[key] != value:
+                return [], rules.error("set_reference_conflict", "That set number already has different values.",
+                                       "Read the session and edit the existing set if it needs a correction.")
+            continue
+        if set_number != top.get(movement, 0) + 1:
+            return [], rules.error("invalid_set_reference", "That set is not the next set for this lift.",
+                                   "Read the current session and use the next set number.")
+        top[movement] = set_number
+        seen[key] = value
+        fresh.append(row)
+    return fresh, None
+
+
+def _referenced_session(s: Session, user_id: int, session_id, on: date, today: date, data: dict, notes: str):
+    LiftSession, LiftSet = fitness_store.lifts()
+    if type(session_id) is not int or not 1 <= session_id < 2**63 or truthy(data.get("new_session")) or notes:
+        return None, rules.error("invalid_session_reference", "A targeted set needs an existing session and no notes.",
+                                 "Use its session id, or start a new session without a reference.")
+    session = s.scalar(select(LiftSession).where(LiftSession.id == session_id, LiftSession.user_id == user_id,
+                                                LiftSession.deleted_at.is_(None)))
+    if session is None or session.date != today or on != today:
+        return None, rules.error("invalid_session_reference", "There is no matching live session for today.",
+                                 "Read today's session before sending a numbered set.")
+    return session, None
+
+
+def _set_replay(session: LiftSession) -> dict:
+    lifts = list(dict.fromkeys(item.exercise.name for item in session.sets))
+    return {"kind": KIND, "id": session.id, "duplicate": True, "session": session_dict(session),
+            "new_bests": [], "summary": "Those sets are already logged.", "links": _links(session.date, lifts)}
+
+
 def log_lifts(user_id: int, data: dict | None, by: str) -> dict:
-    """Log sets of lifting: into the date's session, or a new one. Returns {kind, id, duplicate (always false),
+    """Log sets of lifting: into the date's session, or a new one. Returns {kind, id, duplicate (true for a numbered replay),
     session, new_bests, summary, links[, hand_check][, units_note]} or {error, message, fix}. See the module notes for
     the rules."""
+    LiftSession, LiftSet = fitness_store.lifts()
     data, err = check_data(data)
     err = err or check_by(by)
     if err:
@@ -755,18 +810,37 @@ def log_lifts(user_id: int, data: dict | None, by: str) -> dict:
         limited = check_write_limit(s, user.id)
         if limited:
             return limited
+        if fitness_store.active("activity"):
+            from app.services import weight
+            if not weight._allowed(s, user, by):
+                return weight._refused()
         today = users.today_for(user)
         by_name = {e.name: e for e in exercises(s, "lift")}
-        on, sets, err = rules.check_session(data.get("date"), data.get("sets"), list(by_name), today, logging=True,
+        referenced = data.get("session_id") is not None
+        on, sets, err = rules.check_session(data.get("date"), data.get("sets"), list(by_name), today,
+                                            logging=not referenced,
                                             last_logged=lambda names: last_logged(s, user.id, names))
         notes, notes_err = rules.text(data.get("notes"), "notes")
         if err or notes_err:
             return rules.combine((err["errors"] if err else []) + ([notes_err] if notes_err else []))
 
-        # Which session: the person's live one with this date as stored, the latest by id (module notes).
-        target = None if truthy(data.get("new_session")) else s.scalar(
-            select(LiftSession).where(LiftSession.user_id == user.id, LiftSession.date == on,
-                                      LiftSession.deleted_at.is_(None)).order_by(LiftSession.id.desc()).limit(1))
+        session_id, rows = data.get("session_id"), data["sets"]
+        if session_id is not None:
+            target, err = _referenced_session(s, user.id, session_id, on, today, data, notes)
+            if err:
+                return err
+            sets, err = _referenced_sets(target, sets, rows, by_name)
+            if err:
+                return err
+            if not sets:
+                return _set_replay(target)
+        elif any(row.get("set_number") is not None for row in rows):
+            return rules.error("invalid_session_reference", "Numbered sets need an existing session id.",
+                               "Read today's session id, or leave out set numbers for ordinary logging.")
+        else:
+            target = None if truthy(data.get("new_session")) else s.scalar(
+                select(LiftSession).where(LiftSession.user_id == user.id, LiftSession.date == on,
+                                          LiftSession.deleted_at.is_(None)).order_by(LiftSession.id.desc()).limit(1))
         units = users.units_for(user)
         check = hand_check(s, user.id, sets, by_name, units)  # before any write: the stored sets are earlier ones
         if target is not None:

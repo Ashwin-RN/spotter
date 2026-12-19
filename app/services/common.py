@@ -94,7 +94,7 @@ from typing import NamedTuple
 from sqlalchemy import Date, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app import db, formatting, users
+from app import db, fitness_store, formatting, users, weight_store
 from app.calllog import KEY_HOURS, REQUEST_ID, VERSION_DAYS
 from app.models import CALLERS, STATUSES, CallLog, EntryVersion, Exercise, LiftSession, LiftSet, User, WriteKey
 from app.rules import as_sent, error, keep, quote, span, to_float
@@ -129,6 +129,7 @@ KIND_LABELS = {
     "measurement": ("measurement", "the id that logging it returned, or one from get_log"),
     "food_entry": ("food entry", "an id that logging it returned, or one from get_log"),
     "cardio_entry": ("cardio entry", "the id that logging it returned, or one from get_log"),
+    "climb": ("climb", "the id that recording it returned"),
     "saved_food": ("saved food", "the id that save_food returned, or one from find_food"),
     "routine": ("routine", "the id that save_routine returned, or one from get_routines"),
     "program": ("program", "the id that save_program returned, or one from get_routines"),
@@ -241,12 +242,19 @@ def lock_user(s: Session, user_id: int) -> User | None:
     With a claim in the context that has no row yet, the call's key is claimed here, under the lock:
     KeyKept when the person's row for that key is already there. The row is read again under the lock, so one
     this session loaded before it keeps none of its old fields (D6's re-check and D16's held post read it)."""
+    locked = s.info.get("locked_account")
+    if locked is not None:
+        if locked.id != user_id:
+            raise AccountChanged("consent_required")
+        return locked
     dialect = s.get_bind().dialect.name
     if dialect == "sqlite":
         if s.execute(lock_statement(dialect, user_id)).rowcount != 1:
             return None
     elif s.scalar(lock_statement(dialect, user_id)) is None:
         return None
+    if weight_store.active():
+        weight_store.verify(s.connection())
     # The lock statement flushed what the session held; the row is now read as it is under the lock
     user = s.get(User, user_id, populate_existing=True)
     # D6: a key sent again keeps its answer (the look-up first, which raises KeyKept), then the re-check of what the
@@ -701,7 +709,8 @@ def check_write_limit(s: Session, user_id: int) -> dict | None:
     as "in_progress", before the service runs); else None. wait_minutes: until the oldest counted
     row leaves the window, at least 1. A direct service call has no own row, so it gets one more
     allowed write than a call through MCP or the web. Call it right after lock_user."""
-    count, wait = _counted(s, user_id, WRITE_FUNCTIONS)
+    extra = ("record_precision",) if weight_store.active() else ()
+    count, wait = _counted(s, user_id, WRITE_FUNCTIONS + extra)
     if count <= WRITE_LIMIT:
         return None
     return too_many_writes(count, wait)
@@ -846,7 +855,7 @@ def version_of(row) -> dict:
     sets as [exercise id, set number, weight, reps, time_s, distance_m] in the order they were logged (exercise-list.md
     R15). One shape for all six kinds."""
     out = row_dict(row, NOT_KEPT)
-    if isinstance(row, LiftSession):
+    if isinstance(row, fitness_store.SESSIONS):
         out["sets"] = _sets(row)
     return out
 
@@ -863,28 +872,33 @@ def version_sets(sets: list) -> list:
 
 
 def _versions(row) -> tuple:
-    return (EntryVersion.user_id == row.user_id, EntryVersion.kind == row.__tablename__,
-            EntryVersion.entry_id == row.id)
+    kept = fitness_store.versions(row)
+    return (kept.user_id == row.user_id, kept.kind == fitness_store.kind_of(row), kept.entry_id == row.id)
 
 
 def keep_version(s: Session, row, by: str, why: str = "edit") -> None:
     """Keep the row as it stands as its entry's newest version, in the write's own transaction, before the row
-    changes. Then the entry's versions beyond the newest VERSIONS_KEPT are deleted."""
-    s.add(EntryVersion(user_id=row.user_id, kind=row.__tablename__, entry_id=row.id, by=by, why=why,
-                       request_id=REQUEST_ID.get(), before=json.dumps(version_of(row))))
+    changes. Then the entry's versions beyond the newest VERSIONS_KEPT are deleted. A switched entry keeps its
+    versions in the new store (fitness_store.versions) and moves to its next revision."""
+    kept = fitness_store.versions(row)
+    stamp = {"created_at": db.utcnow()} if kept is fitness_store.Revision else {}  # the old table stamps its own
+    s.add(kept(user_id=row.user_id, kind=fitness_store.kind_of(row), entry_id=row.id, by=by, why=why,
+               request_id=REQUEST_ID.get(), before=json.dumps(version_of(row)), **stamp))
+    fitness_store.turn(row)
     s.flush()
-    oldest_kept = s.scalar(select(EntryVersion.id).where(*_versions(row)).order_by(EntryVersion.id.desc())
+    oldest_kept = s.scalar(select(kept.id).where(*_versions(row)).order_by(kept.id.desc())
                            .offset(VERSIONS_KEPT - 1).limit(1))
     if oldest_kept is not None:
-        s.execute(delete(EntryVersion).where(*_versions(row), EntryVersion.id < oldest_kept)
+        s.execute(delete(kept).where(*_versions(row), kept.id < oldest_kept)
                   .execution_options(synchronize_session=False))
 
 
 def newest_version(s: Session, row) -> EntryVersion | None:
     """The entry's newest version no older than VERSION_DAYS, or None: an older one is never put back."""
-    return s.scalar(select(EntryVersion).where(
-        *_versions(row), EntryVersion.created_at >= db.utcnow() - timedelta(days=VERSION_DAYS),
-    ).order_by(EntryVersion.id.desc()).limit(1))
+    kept = fitness_store.versions(row)
+    return s.scalar(select(kept).where(
+        *_versions(row), kept.created_at >= db.utcnow() - timedelta(days=VERSION_DAYS),
+    ).order_by(kept.id.desc()).limit(1))
 
 
 def read_version(model, version: EntryVersion) -> dict:
@@ -893,6 +907,8 @@ def read_version(model, version: EntryVersion) -> dict:
     for column in model.__table__.columns:
         if isinstance(column.type, Date) and values.get(column.name) is not None:
             values[column.name] = date.fromisoformat(values[column.name])
+        if column.name == "occurred_at" and values.get(column.name) is not None:  # a switched entry's known time
+            values[column.name] = datetime.fromisoformat(values[column.name])
     return values
 
 
@@ -901,15 +917,16 @@ def put_back(s: Session, row, values: dict) -> None:
     its sets, which are left as they are when the version's are the row's own. A version's set of four items, from
     before time and distance, reads as six (version_sets). updated_at is now. Never deleted_at: a version does not
     hold it. A 0015 column a version does not hold (ADDED_IN_0015: one kept before it) is put back as null."""
-    values = {**dict.fromkeys(ADDED_IN_0015.get(row.__tablename__, ())), **values}
+    values = {**dict.fromkeys(ADDED_IN_0015.get(fitness_store.kind_of(row), ())), **values}
     for column in row.__table__.columns:
-        if column.name in values and column.name != "updated_at":
+        if column.name in values and column.name not in ("updated_at", "revision"):
             setattr(row, column.key, values[column.name])
     kept = version_sets(values["sets"]) if "sets" in values else None
     if kept is not None and kept != _sets(row):  # old first (hardening D9), as edit_entry replaces them
         row.sets = []
         s.flush()
-        row.sets = [LiftSet(exercise_id=e, set_number=n, weight_kg=w, reps=r, time_s=t, distance_m=d)
+        part = fitness_store.ActivitySet if isinstance(row, fitness_store.ActivitySession) else LiftSet
+        row.sets = [part(exercise_id=e, set_number=n, weight_kg=w, reps=r, time_s=t, distance_m=d)
                     for e, n, w, r, t, d in kept]
     row.updated_at = db.utcnow()
     s.flush()

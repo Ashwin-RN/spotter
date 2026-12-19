@@ -35,7 +35,7 @@ from .test_web import client, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 NOW = datetime(2026, 11, 10, 8, 30, tzinfo=timezone.utc)
 HARDENING = "0012"  # the revision this file's migration tests run to
-HEAD = "0020"  # 2026-12-15, delete by link; the code's head, which /ready reads (consent-and-policy.md: 0018, consent and policy)
+HEAD = "0026"  # 2026-12-19, measurements (0024), activities (0025) and food (0026). /ready checks this head.
 
 # ---------------------------------------------------------------- the rules of D12, as the contract lists them
 
@@ -105,14 +105,40 @@ CHECKS_IN_0015 = {"ck_food_entry_protein_g", "ck_food_entry_carbs_g", "ck_food_e
 CHECKS_IN_0017 = {"ck_user_status", "ck_owner_action_action"}
 # Migration 0018 (consent-and-policy.md) adds two list rules on a new table: consent_event's box and action.
 CHECKS_IN_0018 = {"ck_consent_event_box", "ck_consent_event_action"}
+# Migration 0022 (climbs) adds one number rule on a new table; 0023 (weight storage) adds four on two new tables.
+# tests/test_rebirth_schema.py holds what each refuses.
+CHECKS_IN_0022 = {"ck_context_climb_attempts_range"}
+CHECKS_IN_0023 = {"ck_fitness_writer_id_range", "ck_weight_reading_identity", "ck_weight_reading_weight",
+                  "ck_weight_reading_source"}
+# 0024 (measurements) adds four rules on one new table, 0025 (activities) 23 on five, 0026 (food) 14 on two. The new
+# tables carry the rules of the tables they stand in for; tests/test_rebirth_measures.py, test_rebirth_activities.py
+# and test_rebirth_food.py hold what the services refuse.
+CHECKS_IN_0024 = {"ck_measurement_event_identity", "ck_measurement_event_measure", "ck_measurement_event_mode",
+                  "ck_measurement_event_source"}
+CHECKS_IN_0025 = {
+    "ck_activity_session_identity", "ck_activity_session_source",
+    "ck_activity_set_distance_m", "ck_activity_set_measure", "ck_activity_set_reps", "ck_activity_set_set_number",
+    "ck_activity_set_time_s", "ck_activity_set_weight_kg",
+    "ck_activity_cardio_avg_hr", "ck_activity_cardio_distance_km", "ck_activity_cardio_estimate_weight_kg",
+    "ck_activity_cardio_estimated_kcal", "ck_activity_cardio_identity", "ck_activity_cardio_incline_pct",
+    "ck_activity_cardio_machine_kcal", "ck_activity_cardio_minutes", "ck_activity_cardio_source",
+    "ck_activity_cardio_speed_kmh",
+    "ck_activity_climb_attempts", "ck_activity_climb_identity", "ck_activity_climb_source",
+    "ck_fitness_revision_by", "ck_fitness_revision_why"}
+CHECKS_IN_0026 = {
+    "ck_food_saved_carbs_g_per_serving", "ck_food_saved_fat_g_per_serving", "ck_food_saved_grams_per_serving",
+    "ck_food_saved_identity", "ck_food_saved_kcal_per_serving", "ck_food_saved_protein_g_per_serving",
+    "ck_food_log_carbs_g", "ck_food_log_fat_g", "ck_food_log_grams", "ck_food_log_identity", "ck_food_log_kcal",
+    "ck_food_log_protein_g", "ck_food_log_servings", "ck_food_log_source"}
 CHECKS_AT_HEAD = sorted({*CHECKS, "ck_lift_set_time_s", "ck_lift_set_distance_m", "ck_lift_set_measure",
-                         *CHECKS_IN_0015, *CHECKS_IN_0017, *CHECKS_IN_0018})
+                         *CHECKS_IN_0015, *CHECKS_IN_0017, *CHECKS_IN_0018, *CHECKS_IN_0022, *CHECKS_IN_0023,
+                         *CHECKS_IN_0024, *CHECKS_IN_0025, *CHECKS_IN_0026})
 
 
 def test_the_lists_are_the_contract_s():
     assert len(NUMBER_RULES) == 24 and len(LIST_RULES) == 12 and len(CHECKS) == 39
     assert sorted({t for t, *_ in NUMBER_RULES} | {t for t, *_ in LIST_RULES}) == sorted(REBUILT)
-    assert len(NUMBER_RULES_AT_HEAD) == 26 and len(CHECKS_AT_HEAD) == 55
+    assert len(NUMBER_RULES_AT_HEAD) == 26 and len(CHECKS_AT_HEAD) == 101
 
 
 def _checks(connection) -> dict[str, set[str]]:
@@ -131,7 +157,11 @@ def test_every_rule_is_in_the_built_database():
         indexes = {t: {i["name"]: i["column_names"] for i in found.get_indexes(t)} for t in SWEEP_INDEXES}
         key_width = {col["name"]: col for col in found.get_columns("saved_food")}["name_key"]["type"].length
     assert sorted(name for names in checks.values() for name in names) == CHECKS_AT_HEAD
-    assert set(checks) == set(REBUILT) | NEW_TABLES_IN_0017 | NEW_TABLES_IN_0018  # 0017's table holds a rule, 0018's two
+    assert set(checks) == set(REBUILT) | NEW_TABLES_IN_0017 | NEW_TABLES_IN_0018 | {
+        "context_climb", "fitness_writer", "weight_reading",
+        "measurement_event", "activity_session", "activity_set", "activity_cardio", "activity_climb",
+        "fitness_revision", "food_saved", "food_log"}  # 0017's table holds a rule, 0018's two, 0022's one,
+    # 0023's writer one and its reading three, and each table of 0024 to 0026 but measurement_revision
     for name in CHECKS_AT_HEAD:
         assert any(name.startswith(f"ck_{t}_") and name in checks[t] for t in checks), name
     assert uniques["lift_set"][UQ_SET_NUMBER] == ["session_id", "exercise_id", "set_number"]
@@ -735,8 +765,12 @@ def test_inside_a_migration_on_sqlite_foreign_keys_are_off_and_the_run_still_com
         assert _version(engine) == HARDENING
         with engine.connect() as c:
             assert set(inspect(c).get_table_names()) == (set(Base.metadata.tables) - NEW_TABLES_IN_0016 - NEW_TABLES_IN_0017
-                                                         - NEW_TABLES_IN_0018
-                                                         | {"alembic_version"})  # at 0012: less 0016's, 0017's, 0018's
+                                                         - NEW_TABLES_IN_0018 - NEW_TABLES_IN_0021
+                                                         - NEW_TABLES_IN_0022 - NEW_TABLES_IN_0023
+                                                         - NEW_TABLES_IN_0024 - NEW_TABLES_IN_0025
+                                                         - NEW_TABLES_IN_0026
+                                                         | {"alembic_version"})  # at 0012: less 0016's, 0017's, 0018's,
+            # and 0021's to 0026's
             assert c.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1  # a new connection: on again
     finally:
         engine.dispose()
@@ -1014,5 +1048,64 @@ def before_0019(diffs: list) -> list:
 def before_0020(diffs: list) -> list:
     """compare_metadata's list at a revision before 0020, less 0020's own entry: user.delete_in_chat's add_column.
     2026-12-15, the owner's yes (delete by link)."""
-    return [d for d in diffs if isinstance(d, list) or d[0] != "add_column" or (d[2], d[3].name) != ("user",
-                                                                                                    "delete_in_chat")]
+    return [d for d in before_0021(diffs)
+            if isinstance(d, list) or d[0] != "add_column" or (d[2], d[3].name) != ("user", "delete_in_chat")]
+
+
+# What compare_metadata shows at a revision before 0021 that 0021 adds (saved notes): four tables, no index.
+NEW_TABLES_IN_0021 = {"athlete_context_permission", "athlete_context_record", "athlete_context_version",
+                      "athlete_context_receipt"}
+# 0022 (climbs): one table and its index.
+NEW_TABLES_IN_0022 = {"context_climb"}
+NEW_INDEXES_IN_0022 = {"ix_context_climb_user_date"}
+# 0023 (weight storage, 2026-12-18): five tables and six indexes. The rules are not in compare_metadata's list.
+NEW_TABLES_IN_0023 = {"fitness_writer", "weight_reading", "weight_revision", "fitness_receipt", "weight_proposal"}
+NEW_INDEXES_IN_0023 = {"ix_weight_day", "ix_weight_import", "ix_weight_key", "ix_weight_history_expiry",
+                       "ix_fitness_receipt_expires_at", "ix_weight_proposal_expires_at"}
+
+
+def _less(diffs: list, tables: set, indexes: set) -> list:
+    """diffs less one migration's own entries: its add_table lines and its add_index lines, each by name."""
+    def its(d) -> bool:
+        if isinstance(d, list):
+            return False
+        return (d[0] == "add_table" and d[1].name in tables) or (
+            d[0] == "add_index" and d[1].name in indexes and d[1].table.name in tables)
+    return [d for d in diffs if not its(d)]
+
+
+def before_0021(diffs: list) -> list:
+    """compare_metadata's list at a revision before 0021, less 0021's four tables, and 0022's (before_0022)."""
+    return _less(before_0022(diffs), NEW_TABLES_IN_0021, set())
+
+
+def before_0022(diffs: list) -> list:
+    """compare_metadata's list at a revision before 0022, less 0022's table and index, and 0023's (before_0023)."""
+    return _less(before_0023(diffs), NEW_TABLES_IN_0022, NEW_INDEXES_IN_0022)
+
+
+def before_0023(diffs: list) -> list:
+    """compare_metadata's list at a revision before 0023, less 0023's five tables and six indexes, and what 0024 to
+    0026 add (before_0024)."""
+    return _less(before_0024(diffs), NEW_TABLES_IN_0023, NEW_INDEXES_IN_0023)
+
+
+# 0024 (measurements, 2026-12-19): two tables and four indexes. 0025 (activities): five tables and 12 indexes.
+# 0026 (food): two tables and three indexes. tests/test_rebirth_schema.py pins each the other way.
+NEW_TABLES_IN_0024 = {"measurement_event", "measurement_revision"}
+NEW_INDEXES_IN_0024 = {"ix_measure_day", "ix_measure_import", "ix_measure_key", "ix_measure_history_expiry"}
+NEW_TABLES_IN_0025 = {"activity_session", "activity_set", "activity_cardio", "activity_climb", "fitness_revision"}
+NEW_INDEXES_IN_0025 = {"ix_activity_session_created", "ix_activity_session_day", "ix_activity_session_key",
+                       "ix_activity_set_exercise", "ix_activity_set_session", "ix_activity_cardio_created",
+                       "ix_activity_cardio_day", "ix_activity_cardio_exercise", "ix_activity_climb_created",
+                       "ix_activity_climb_day", "ix_fitness_revision_entry", "ix_fitness_revision_expiry"}
+NEW_TABLES_IN_0026 = {"food_saved", "food_log"}
+NEW_INDEXES_IN_0026 = {"ix_food_log_created", "ix_food_log_day", "ix_food_log_saved"}
+
+
+def before_0024(diffs: list) -> list:
+    """compare_metadata's list at a revision before 0024, less what 0024, 0025 and 0026 add."""
+    for tables, indexes in ((NEW_TABLES_IN_0024, NEW_INDEXES_IN_0024), (NEW_TABLES_IN_0025, NEW_INDEXES_IN_0025),
+                            (NEW_TABLES_IN_0026, NEW_INDEXES_IN_0026)):
+        diffs = _less(diffs, tables, indexes)
+    return diffs

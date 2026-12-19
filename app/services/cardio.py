@@ -4,6 +4,10 @@ log_cardio(user_id, data, by)
     data: exercise (a cardio name from the exercise list, matched like a lift name), minutes (1 to
     600, one decimal), date?, distance_km?, incline_pct?, speed_kmh?, avg_hr?, machine_kcal?, notes?,
     allow_repeat?
+    - On the switched store (fitness_store.active("activity")): the entry is an ActivityCardio, with its revision
+      and zone; a write refuses without authority (weight._allowed); occurred_at? is accepted, an ISO time with a UTC
+      offset whose day in the person's zone is the entry's date, else invalid_date. It is kept in UTC, and as sent in
+      original_time, as a weigh-in's is. Off, occurred_at is not a field.
     - The estimate: MET x 3.5 x kg / 200 x minutes (metrics.cardio_kcal), the MET from the 2024
       Adult Compendium of Physical Activities (app.exercises), kg = body weight now
       (metrics.bodyweight_now over body.weigh_ins). No weigh-in: no estimate, and a note. The
@@ -56,13 +60,13 @@ Every write here locks the user row first (common.lock_user), then checks the wr
 (common.check_write_limit), before any other read or work.
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from fractions import Fraction
 
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app import db, formatting, links, metrics, rules, users
+from app import db, fitness_store, formatting, links, metrics, rules, users
 from app.exercises import COMPENDIUM
 from app.models import CardioEntry, User
 from app.services import body, trends
@@ -88,7 +92,7 @@ def source(code: str) -> str:
 
 def estimate(s, user, exercise, minutes: float, today: date) -> dict | None:
     """The calorie estimate for this activity and time, from body weight now; None with no weigh-in."""
-    kg = metrics.bodyweight_now([(b.date, b.kg) for b in body.weigh_ins(s, user.id, today)], today)
+    kg = body.current([(b.date, b.kg) for b in body.weigh_ins(s, user.id, today)], today)
     if kg is None or exercise.met is None:
         return None
     return {"kcal": metrics.cardio_kcal(exercise.met, kg, minutes), "weight_kg": kg, "met": exercise.met,
@@ -120,6 +124,7 @@ def cardio_key(on, exercise_id: int, values: dict) -> str:
 
 def week_minutes(s, user, today: date) -> dict:
     """Minutes in the 7 days ending today (an entry dated after today counts as today's)."""
+    CardioEntry = fitness_store.cardio_model()
     start = today - timedelta(days=6)
     total = sum(s.scalars(select(CardioEntry.minutes).where(
         CardioEntry.user_id == user.id, CardioEntry.deleted_at.is_(None), CardioEntry.date >= start)))
@@ -301,9 +306,24 @@ def summary_parts(entry: CardioEntry, today: date, units=None) -> list[str]:
     return parts
 
 
+def known_time(user, value, on: date) -> tuple[datetime | None, dict | None]:
+    """occurred_at on the switched store: (the time, None), (None, None) when none was sent, or (None, invalid_date)
+    for a time with no UTC offset, or one whose day in the person's zone is not the entry's date. As a weigh-in's."""
+    if value is None:
+        return None, None
+    try:
+        instant = datetime.fromisoformat(value)
+        if instant.utcoffset() is None or instant.astimezone(users.zone_for(user.time_zone)).date() != on:
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
+        return None, rules.error("invalid_date", "The time does not match this local day.", "Give its UTC offset.")
+    return instant, None
+
+
 def log_cardio(user_id: int, data: dict | None, by: str) -> dict:
     """Returns {kind: "cardio_entry", id, duplicate, entry, pace, estimate, machine_kcal, week, summary,
     links {day, progress}[, note][, units_note]} or {error, message, fix}."""
+    CardioEntry = fitness_store.cardio_model()
     data, err = check_data(data)
     err = err or check_by(by)
     if err:
@@ -315,9 +335,15 @@ def log_cardio(user_id: int, data: dict | None, by: str) -> dict:
         limited = check_write_limit(s, user.id)
         if limited:
             return limited
+        switched = fitness_store.active("activity")
+        if switched:
+            from app.services import weight
+            if not weight._allowed(s, user, by):
+                return weight._refused()
         today = users.today_for(user)
+        named, accepted = (FIELDS, ACCEPTED) if not switched else ((*FIELDS, "occurred_at"), (*ACCEPTED, "occurred_at"))
         errors = [rules.error("invalid_field", f"'{rules.quote(k)}' is not a field of a cardio entry.",
-                              f"Use: {', '.join(FIELDS)}.") for k in data if k not in ACCEPTED]
+                              f"Use: {', '.join(named)}.") for k in data if k not in accepted]
         exercise, err = match_cardio(s, data.get("exercise"))
         errors += [err] if err else []
         raw = data
@@ -334,6 +360,9 @@ def log_cardio(user_id: int, data: dict | None, by: str) -> dict:
             errors += [in_miles(err, raw, values) if err and sent_miles else err] if err else []
         if errors:
             return rules.combine(errors)
+        instant, err = known_time(user, data.get("occurred_at"), on) if switched else (None, None)
+        if err:
+            return err
 
         given = {f: data.get(f) for f in NUMBER_FIELDS}
         key = cardio_key(on, exercise.id, {f: values[f] if given[f] not in (None, "") else None for f in NUMBER_FIELDS})
@@ -351,6 +380,8 @@ def log_cardio(user_id: int, data: dict | None, by: str) -> dict:
                               dedupe_key=key, estimated_kcal=est["kcal"] if est else None,
                               estimate_weight_kg=est["weight_kg"] if est else None,
                               **{f: values[f] for f in NUMBER_FIELDS})
+            if instant is not None:  # kept in UTC, as the store reads it back, and as sent beside it
+                row.occurred_at, row.original_time = instant.astimezone(timezone.utc), instant.isoformat()
             row.exercise = exercise
             s.add(row)
             s.flush()
@@ -389,6 +420,7 @@ def cardio_times(rows: list, distance_km: float) -> list[tuple[date, float, int]
 
 def sessions_of(s, user, activity, today: date) -> list[CardioEntry]:
     """An activity's live sessions, newest first in the one order (effective date, then id)."""
+    CardioEntry = fitness_store.cardio_model()
     rows = s.scalars(select(CardioEntry).where(
         CardioEntry.user_id == user.id, CardioEntry.exercise_id == activity.id, CardioEntry.deleted_at.is_(None)))
     return sorted(rows, key=lambda c: metrics.order_key(c.date, c.id, today), reverse=True)
@@ -452,6 +484,7 @@ def _with_note(out: dict, note: str | None) -> dict:
 def _activities(s, user, today: date) -> dict:
     """Every activity with a live session ever, by name. fastest_pace is the fastest pace's m:ss a km and
     fastest_min_per_km its number, minutes a km unrounded, for a page that shows it per mile."""
+    CardioEntry = fitness_store.cardio_model()
     rows = sorted(s.scalars(select(CardioEntry).where(CardioEntry.user_id == user.id,
                                                        CardioEntry.deleted_at.is_(None))
                             .options(selectinload(CardioEntry.exercise))),

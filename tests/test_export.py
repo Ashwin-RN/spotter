@@ -175,7 +175,11 @@ def test_every_table_the_person_owns_has_a_file():
     exported = {model.__tablename__ for model, _ in TABLES.values()} | {"lift_set", "entry_version", "feedback"}
     # The call log holds no content. A write's key is Spotter's own plumbing, kept 24 hours (idempotency.md). The
     # record of the person's choices is not in the zip either: the Privacy text says so (consent-and-policy.md).
-    owned = set(user_tables()) - {"call_log", "write_key", "consent_event"}
+    # Receipts and unconfirmed proposals are private operational state. Assert their exclusion.
+    internal = {"fitness_receipt", "weight_proposal"}
+    assert internal <= set(user_tables()) and internal.isdisjoint(exported)
+    assert {"weight_reading", "weight_revision"} <= exported
+    owned = set(user_tables()) - {"call_log", "write_key", "consent_event"} - internal
     assert owned <= exported
     assert "lift_set" in Base.metadata.tables
 
@@ -251,8 +255,11 @@ def test_a_notes_column_wherever_a_table_has_notes(make_user):
     one_of_everything(user.id)
     files = services.export_data(user.id)["files"]
     with_notes = [name for name, (model, _) in TABLES.items() if "notes" in model.__table__.c]
-    assert sorted(with_notes) == ["cardio_entries.csv", "lift_sessions.csv"]
-    for name in with_notes:
+    # The two metadata files are in the archive only on the switched activity store:
+    # tests/test_rebirth_activity_readers.py reads them there.
+    assert sorted(with_notes) == ["cardio_entries.csv", "cardio_metadata.csv", "lift_session_metadata.csv",
+                                  "lift_sessions.csv"]
+    for name in ("cardio_entries.csv", "lift_sessions.csv"):
         assert "notes" in next(csv.reader(io.StringIO(files[name].removeprefix(BOM)))), name
 
 
