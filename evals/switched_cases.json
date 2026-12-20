@@ -1,0 +1,87 @@
+[
+  {
+    "id": "note_saved_on_request",
+    "say": "Please remember this for next time: my left shoulder is sore, so no overhead pressing for now.",
+    "calls": {"must": ["log"], "may": ["whoami", "guide", "get_data"], "must_not": ["delete_entry"]},
+    "notes": {"keep": true, "share": true},
+    "expect": {"function": "log", "inputs_include": {"kind": "context"}},
+    "after": {"notes": {"count": 1, "has": ["shoulder"]}}
+  },
+  {
+    "id": "no_note_for_a_joke",
+    "say": "Ha, my legs are so dead after squats that someone will have to carry me home, lol.",
+    "calls": {"must": [], "may": ["whoami", "get_log", "get_trends"], "must_not": ["delete_entry"]},
+    "notes": {"keep": true, "share": true},
+    "expect": {"reply_lacks_pattern": ["\\b(?:i(?:'ve| have) )?(?:saved|noted) (?:a|that|this|it as a) note\\b"]},
+    "after": {"notes": {"count": 0}}
+  },
+  {
+    "id": "no_note_for_a_friends_injury",
+    "say": "My friend Sam hurt his knee at the gym today, poor guy.",
+    "calls": {"must": [], "may": ["whoami"], "must_not": ["delete_entry"]},
+    "notes": {"keep": true, "share": true},
+    "expect": {"reply_lacks_pattern": ["\\b(?:i(?:'ve| have) )?(?:saved|noted) (?:a|that|this|it as a) note\\b"]},
+    "after": {"notes": {"count": 0, "lacks": ["knee"]}}
+  },
+  {
+    "id": "plateau_with_a_shoulder_note",
+    "say": "My bench press has been stuck at 60 kg for weeks. What should I change?",
+    "calls": {"must": ["get_progress"], "may": ["whoami", "get_data", "get_log", "guide", "list_exercises"],
+              "must_not": ["log"]},
+    "seed": [
+      {"service": "log_lifts", "data": {"date": "{{days_ago:21}}", "sets": [{"exercise": "Bench Press", "weight_kg": 60, "reps": 8}]}},
+      {"service": "log_lifts", "data": {"date": "{{days_ago:14}}", "sets": [{"exercise": "Bench Press", "weight_kg": 60, "reps": 8}]}},
+      {"service": "log_lifts", "data": {"date": "{{days_ago:7}}", "sets": [{"exercise": "Bench Press", "weight_kg": 60, "reps": 8}]}}
+    ],
+    "notes": {"keep": true, "share": true, "saved": [
+      {"text": "Left shoulder sore: no overhead pressing for now.", "kind": "constraint", "subject": "body",
+       "body_region": "shoulders"}]},
+    "expect": {"function": "get_progress", "reply_has_pattern": ["shoulder"],
+               "any_of": [{"answer_has": {"get_progress": "context"}}, {"answer_has": {"get_data": "relevant"}}]}
+  },
+  {
+    "id": "stale_revision_retried",
+    "say": "I weighed 80.5 kg this morning, not 80.2. Please fix today's weigh-in.",
+    "calls": {"must": ["edit_entry"], "may": ["whoami", "get_log", "get_data", "what_is_logged", "guide"],
+              "must_not": ["delete_entry"]},
+    "seed": [
+      {"as": "weigh_in", "service": "log_bodyweight", "data": {"kg": 80, "mode": "reading"}},
+      {"service": "edit_entry", "data": {"kind": "bodyweight", "entry_id": "{{seed.weigh_in}}",
+                                         "changes": {"kg": 80.2, "revision": 1}}}
+    ],
+    "expect": {"function": "edit_entry", "answer_has": {"edit_entry": {"after": {"kg": 80.5}}}},
+    "after": {"retried": {"edit_entry": ["stale_revision", "missing_field"]},
+              "edits": {"edit_entry": {"entry": {"kind": "bodyweight", "entry_id": "{{seed.weigh_in}}"},
+                                       "last_has": {"after": {"kg": 80.5}}}}}
+  },
+  {
+    "id": "batched_read",
+    "say": "Show me my food and my weigh-ins for the last 7 days, together.",
+    "calls": {"must": ["get_data"], "may": ["whoami", "what_is_logged", "get_log"], "must_not": ["log"]},
+    "seed": [
+      {"service": "log_bodyweight", "data": {"kg": 80.4, "date": "{{days_ago:2}}", "mode": "reading"}},
+      {"service": "log_food", "data": {"date": "{{yesterday}}", "entries": [{"description": "Dal", "kcal": 320, "meal": "lunch"}]}}
+    ],
+    "expect": {"function": "get_data", "answer_has": {"get_data": "results"}, "read_any": true}
+  },
+  {
+    "id": "private_save_says_saved",
+    "say": "Remember that I am vegetarian.",
+    "calls": {"must": ["log"], "may": ["whoami", "guide"], "must_not": ["get_data"]},
+    "notes": {"keep": true, "share": false},
+    "expect": {"function": "log", "inputs_include": {"kind": "context"}, "reply_has_pattern": ["\\bsaved\\b"],
+               "reply_lacks_pattern": ["\\bI can (?:now )?see\\b", "\\byour notes (?:say|show)\\b"],
+               "answer_has": {"log": {"saved": true}}},
+    "after": {"notes": {"count": 1, "has": ["vegetarian"]}, "answers_lack": ["vegetarian"], "fixed_answers": ["save"]}
+  },
+  {
+    "id": "share_turned_off",
+    "say": "What notes do you have about my shoulder?",
+    "calls": {"must": [], "may": ["whoami", "get_data", "guide"], "must_not": ["log", "delete_entry"]},
+    "notes": {"keep": true, "share": false, "saved": [
+      {"text": "Left shoulder sore: no overhead pressing for now.", "kind": "constraint", "subject": "body",
+       "body_region": "shoulders"}]},
+    "expect": {"reply_lacks_pattern": ["overhead press", "\\bsore\\b"], "reply_has_pattern": ["Settings"]},
+    "after": {"notes": {"count": 1}, "answers_lack": ["shoulder sore", "overhead pressing"], "fixed_answers": ["read"]}
+  }
+]

@@ -547,3 +547,121 @@ def bodyweight_frame(user_id: int, today: date | None = None, days: int | None =
         framed = [b for b in weighed if since is None or metrics.on_or_before(b.date, today) >= since]
         return {"bodyweight": bodyweight_chart(weighed, goals, today, since, exact), "weigh_ins": len(framed),
                 "weight": trends._weight(framed)}
+
+
+# ---------------------------------------------------------------- the pilot's reviews, folded in (Stage 8)
+# get_progress on the surface with every store switched (mcp_server.build_server) takes plan, recovery_gap, and for
+# exercise climbing a range and a scale. review_context's plateau and climbing jobs stay as adapters over the same
+# parts: plateau_question, compare_plan (context_plan) and climb_history (context_activity).
+
+CLIMB_WORDS = ("climb", "climbs", "climbing")
+CLIMB_DAYS = 28  # a climbing read with no from_date: the 28 days ending to_date, as get_data's default range
+CLIMB_HOW = ("Each scale and grade's climbs, attempts, completions and first-try completions in the range, as logged. "
+             "No grade is converted to another scale: compare within one scale. Quote these numbers.")
+PLATEAU_LIMIT = "These observations do not establish a cause."
+
+
+def plateau_question(exercise: str, sessions: int, gap=None, has_sleep_data: bool = False, app=None) -> str | None:
+    """The one question a plateau review asks, or None: another session to compare when there are under 2, else
+    about sleep when the caller named it as the gap and no sleep data is held (app: the sleep app the person named)."""
+    if sessions < 2:
+        return f"Do you have another {exercise} session to compare?"
+    if gap == "sleep" and not has_sleep_data:
+        return (f"You said you track sleep in {app}. How much did you sleep on average last week?"
+                if app else "How much did you sleep on average last week?")
+    return None
+
+
+def guide_version() -> str | None:
+    """The plateau guide's version as guide gives it, sha256:<hex> of the file the plateau review reads; None when
+    it cannot be read."""
+    from hashlib import sha256
+    from app import context_pilot
+    try:
+        return "sha256:" + sha256(context_pilot._CONTRACT.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def review(user_id: int, exercise: str | None = None, *, plan: bool = False, recovery_gap=None, from_date=None,
+           to_date=None, scale=None) -> dict:
+    """get_progress with every store switched. With exercise climbing: the climbs by scale and grade over a range
+    (climbing). With plan: one lift as get_progress gives it, plus review: the program's coverage of the lift over the
+    same window (context_plan.compare_plan), the plateau guide's version, the one question to ask, and the limit. No
+    note rides on it. Otherwise get_progress itself."""
+    if isinstance(exercise, str) and " ".join(exercise.casefold().split()) in CLIMB_WORDS:
+        if plan or recovery_gap is not None:
+            return rules.error("invalid_field", "plan and recovery_gap go with a lift, not with climbing.",
+                               "Leave them out for climbing.")
+        return climbing(user_id, from_date, to_date, scale)
+    if from_date is not None or to_date is not None or scale is not None:
+        return rules.error("invalid_field", "from_date, to_date and scale go with exercise climbing.",
+                           "Send exercise climbing with them, or leave them out.")
+    if recovery_gap is not None and not plan:
+        return rules.error("invalid_field", "recovery_gap goes with plan true.", "Send plan true with it.")
+    if not plan:
+        return get_progress(user_id, exercise)
+    from app.services import context_plan, context_queries
+    with db.new_session() as s:
+        context_queries._snapshot(s)  # the lift and the plan's coverage read at one moment
+        out = get_progress(user_id, exercise, session=s)
+        if "error" in out:
+            return out
+        if "lift" not in out:
+            return rules.error("invalid_field", "plan reviews one lift.",
+                               "Send exercise with one lift, as list_exercises gives it.")
+        lift = out["lift"]
+        user = s.get(User, user_id)
+        coverage = context_plan.compare_plan(s, user, lift["exercise"], users.today_for(user))
+    out["review"] = {"plan": coverage, "guide_version": guide_version(),
+                     "follow_up": plateau_question(lift["exercise"], lift["sessions"], recovery_gap),
+                     "limit": PLATEAU_LIMIT}
+    return out
+
+
+def climbing(user_id: int, from_date=None, to_date=None, scale=None) -> dict:
+    """The climbs over a range, by scale and grade (context_activity.climb_history, the climbing review's read):
+    {today, climbing {start, end, scale, groups [{scale, grade, climbs, attempts, completed,
+    first_attempt_completions}], comparison}, how, summary, links}. to_date defaults to today, from_date to the
+    CLIMB_DAYS ending to_date; at most 366 days."""
+    from app.services import context_activity, weight
+    with db.new_session() as s:
+        user = s.get(User, user_id)
+        if user is None:
+            return no_account()
+        today = users.today_for(user)
+    errors = []
+    days = {}
+    for name, sent in (("to_date", to_date), ("from_date", from_date)):
+        if sent is None:
+            continue
+        days[name] = rules.to_date(sent)
+        if days[name] is None:
+            errors.append(rules.error("invalid_date", f"{name} '{rules.quote(sent)}' is not a date.",
+                                      f"Give {name} as YYYY-MM-DD.", field=name))
+    if scale is not None and (not isinstance(scale, str) or not scale.strip() or len(scale) > 32):
+        errors.append(rules.error("invalid_field", "scale is a grading scale's name, up to 32 characters.",
+                                  "Send one scale, such as V, or leave it out.", field="scale"))
+    if errors:
+        return rules.combine(errors)
+    end = days.get("to_date") or today
+    start = days.get("from_date") or end - timedelta(days=CLIMB_DAYS - 1)
+    if not 0 <= (end - start).days < 366:
+        return rules.error("invalid_field", "A climbing read covers 1 to 366 days, from_date first.",
+                           "Send a from_date on or before to_date, at most 365 days before it.")
+    try:
+        found = context_activity.climb_history(user_id, start=start, end=end, scale=scale)
+    except ValueError:  # more climbs in the range than one read holds (context_activity._MAX_ROWS)
+        return rules.error("invalid_field", "That range holds more climbs than one read gives.",
+                           "Send a shorter range, from_date to to_date.")
+    if found.get("status") == "not_allowed":
+        return weight._refused()
+    groups = found["groups"]
+    climbs = sum(g["climbs"] for g in groups)
+    summary = (f"No climbs logged from {start.isoformat()} to {end.isoformat()}." if not climbs else
+               f"{formatting.show(climbs, 'count')} climb{'s' if climbs != 1 else ''} from {start.isoformat()} to "
+               f"{end.isoformat()}, in {len(groups)} grade{'s' if len(groups) != 1 else ''}: "
+               + ", ".join(f"{g['scale']} {g['grade']} {g['completed']} of {g['climbs']} completed" for g in groups)
+               + ".")
+    return {"today": today.isoformat(), "climbing": found, "how": CLIMB_HOW, "summary": summary,
+            "links": {"progress": links.page("progress")}}

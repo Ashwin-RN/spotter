@@ -49,11 +49,35 @@ old tables left in place until the end. This note says where that stands. Writte
 - An edit corrects a note: its text, kind, subject, lift, part of the body, date, an intention's day, until or
   state. A note that changed is a new note that replaces the old one.
 
+## The switched surface (Stage 8)
+
+With every store switched, the six areas and notes, an assistant reads a surface of its own. Every other surface,
+nothing switched or some areas only, keeps the old one byte for byte.
+
+- Every write answers in one shape: the entry, its `id`, its `revision` and a `summary`. `edit_entry`,
+  `delete_entry` and `restore_entry` need the revision the last answer or read gave, and nothing changes without
+  it. With none the answer is `missing_field` with the entry as it stands and its revision, to send again, after
+  the same checks the call makes (a note's two choices, the delete switch, another account's id); with an old one,
+  `stale_revision`.
+- New inputs: `get_data` takes up to 5 `queries` in one call, and area `context` reads the person's notes;
+  `get_progress` takes `plan` (a lift's plateau review), `recovery_gap`, and the climbs by `from_date`, `to_date`
+  and `scale`; `get_progress`, `get_trends` and `get_goals` take `context` true, which adds the notes that fit when
+  the person shares them and nothing otherwise; `find_food` takes `repeat`; `get_log` takes `before`.
+- The words: the server's instructions, every function's description but the three older ones'
+  (`review_context`, `query_context`, `record_precision`), `guide`'s bodyweight and context topics and the
+  can-and-cant file (`docs/can-and-cant-switched.md`) are written as one whole in `app/agent_text.py`. The
+  instructions stay under 4,096 characters.
+- `SPOTTER_DIAGNOSTICS=1` adds a few allowlisted labels to a call's row on this surface (the guide topic asked,
+  whether notes were asked for, the number of queries, a cursor). Off until their wording and how long they are kept
+  are reviewed.
+- `python -m evals.run --switched` runs the switched cases (`evals/switched_cases.json`) on a database with every
+  store switched. Not run yet.
+
 ## Owed to later stages
 
 | Gap | Stage |
 |---|---|
-| `record_precision` is still its own function; read shapes and descriptions are not merged; a revision is optional over MCP; `edit_entry` takes no unit | 8 |
+| `record_precision`, `review_context` and `query_context` are still their own functions, with their own words; `edit_entry` takes no unit; the switched evals not run | 8 |
 | Import: vendor mapping, batch undo, a full round trip; a confirm can write a row its preview skipped | 9 |
 | Pages: no pictures taken of the stage 3 to 5 changes; no length display setting; cards | 10 |
 | The old path is still in the code beside the new one; the old tables; the legacy export | 11 |

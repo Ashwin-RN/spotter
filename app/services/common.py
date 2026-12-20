@@ -392,18 +392,19 @@ class Admission:
         self._carried: dict = {}  # D5: (kind, account) -> the times of rows an erase removed, still counted
         self._deleted: dict = {}  # D16: a deleted account's subject -> when this process deleted it (time.time)
 
-    def count(self, kind: str, key, limit: int, seconds: float):
+    def count(self, kind: str, key, limit: int, seconds: float, n: int = 1):
         """Count one more in the (kind, key) window of `seconds` and return None; or, with `limit` already in it,
-        count nothing and return (the count with this one, minutes until the oldest leaves, at least 1)."""
+        count nothing and return (the count with this one, minutes until the oldest leaves, at least 1). n: count n
+        at once, all or none (get_data's queries: each counts as one read)."""
         now = admission_clock()
         with self._lock:
             q = self._times.setdefault((kind, key), deque())
             self._spans[(kind, key)] = seconds
             while q and q[0] <= now - seconds:
                 q.popleft()
-            if len(q) >= limit:
-                return len(q) + 1, max(1, math.ceil((q[0] + seconds - now) / 60))
-            q.append(now)
+            if len(q) + n > limit:
+                return len(q) + n, max(1, math.ceil((q[0] + seconds - now) / 60)) if q else 1
+            q.extend([now] * n)
             self._sweep(now)
             return None
 
@@ -734,16 +735,38 @@ def _counted(s: Session, user_id: int, functions) -> tuple[int, int]:
     restart; a full call refused by a limit has its caller and still counts. Each rule keeps a row with no error code
     (SQL's NULL is never left out by a comparison here)."""
     now = db.utcnow()
-    since = now - timedelta(minutes=WRITE_WINDOW_MINUTES)
-    not_suspended = or_(CallLog.error_code.is_(None), CallLog.error_code != SUSPENDED_CODE)
-    not_sparse = or_(CallLog.error_code.is_(None), CallLog.error_code.not_in(LIMIT_CODES), CallLog.caller.is_not(None))
     count, oldest = s.execute(select(func.count(CallLog.id), func.min(CallLog.started_at)).where(
-        CallLog.user_id == user_id, CallLog.function.in_(functions), CallLog.started_at >= since,
-        not_suspended, not_sparse)).one()
+        *_in_window(user_id, functions, now))).one()
     if not count:
         return 0, 0
     leaves = oldest + timedelta(minutes=WRITE_WINDOW_MINUTES) - now
     return count, max(1, math.ceil(leaves.total_seconds() / 60))
+
+
+def _in_window(user_id: int, functions, now) -> tuple:
+    """_counted's rows: this person's, of these functions, started in the last WRITE_WINDOW_MINUTES, less the
+    suspended account's refusals and the limits' sparse rows."""
+    not_suspended = or_(CallLog.error_code.is_(None), CallLog.error_code != SUSPENDED_CODE)
+    not_sparse = or_(CallLog.error_code.is_(None), CallLog.error_code.not_in(LIMIT_CODES), CallLog.caller.is_not(None))
+    return (CallLog.user_id == user_id, CallLog.function.in_(functions),
+            CallLog.started_at >= now - timedelta(minutes=WRITE_WINDOW_MINUTES), not_suspended, not_sparse)
+
+
+# A batched get_data's queries, as its row's tried writes them (mcp_server.Wrapper._tried): queries[n], first when the
+# value was cut, so a cut never loses it (calllog.tried, counted).
+_BATCH = re.compile(r"(?:^| )queries\[(\d+)\]")
+
+
+def _batched(s: Session, user_id: int, functions) -> int:
+    """The reads _counted's get_data rows hold beyond their one each: a batch of n queries (its tried, queries[n])
+    is min(n, MAX_QUERIES) reads, as Admission.count counted it in memory."""
+    if "get_data" not in functions:
+        return 0
+    from app.services.context_queries import MAX_QUERIES
+    tried = s.scalars(select(CallLog.tried).where(
+        *_in_window(user_id, ("get_data",), db.utcnow()), CallLog.tried.like("%queries[%"))).all()
+    found = (_BATCH.search(text or "") for text in tried)
+    return sum(max(1, min(int(hit.group(1)), MAX_QUERIES)) - 1 for hit in found if hit)
 
 
 def check_read_limit(s: Session, user_id: int, function: str, limit: int = READ_LIMIT) -> dict | None:
@@ -765,12 +788,19 @@ def too_many_lookups(function: str, count: int, wait: int, limit: int = READ_LIM
                  "logged by its id meanwhile.", wait_minutes=wait)
 
 
-def check_reads(user_id: int, functions, limit: int = READS_LIMIT) -> dict | None:
+def check_reads(user_id: int, functions, limit: int = READS_LIMIT, extra: int = 0, *,
+                batches: bool = False) -> dict | None:
     """too_many_reads when this person has more than `limit` call-log rows of these functions (every
     read-level one) started in the last WRITE_WINDOW_MINUTES, this call's own row among them; else None.
-    Its own short session, no lock, nothing written: the MCP wrapper calls it before the read's work."""
+    Its own short session, no lock, nothing written: the MCP wrapper calls it before the read's work. extra: reads
+    this call makes beyond its own row. batches: once every store has switched, each query of a batched get_data
+    counts, as the window in memory (Admission.count) counts it, read from its row (_batched), so a restart forgets
+    none; without it, a row counts as one, as before."""
     with db.new_session() as s:
         count, wait = _counted(s, user_id, tuple(functions))
+        if batches and count:
+            count += _batched(s, user_id, tuple(functions))
+    count += extra
     if count <= limit:
         return None
     return too_many_reads(count, wait, limit)

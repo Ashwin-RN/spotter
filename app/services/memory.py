@@ -690,11 +690,14 @@ def _rank(note):
     return (note.state != "active", ORDER[note.kind], -note.effective_on.toordinal(), note.id)
 
 
-def _digest(s, user, filters: dict) -> str:
+def _digest(s, user, filters: dict, notes) -> str:
+    """The digest a page's cursor is bound to: the person, the read's filters, the choices' authority, and every note
+    of the person's, deleted ones too, by id and revision. notes: the rows the page was picked from (relevant), so
+    the digest and the page come from one read: a note changed after it, such as one promoted to a constraint,
+    changes the next read's digest, and the held cursor is then stale, never a page that skips it."""
     from app.services import weight
-    every = s.execute(select(MemoryNote.id, MemoryNote.revision).where(MemoryNote.user_id == user.id)
-                      .order_by(MemoryNote.id)).all()
-    bound = [user.id, filters, weight._authority(s, user, include_zone=False), [list(row) for row in every]]
+    every = sorted([note.id, note.revision] for note in notes)
+    bound = [user.id, filters, weight._authority(s, user, include_zone=False), every]
     return hashlib.sha256(json.dumps(bound, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -715,7 +718,7 @@ def _offset(cursor, digest: str) -> int | None:
 
 
 def relevant(user_id: int, *, exercise=None, subject=None, on=None, history=False, cursor=None, session=None,
-             by="claude") -> dict:
+             by="claude", budget: int | None = None) -> dict:
     """The notes that fit a question, a page at a time. See the module notes. Returns {area, relevant, returned,
     unread_constraints, complete, cursor (when more), exercises (the lifts a named one was read as), summary}."""
     with (db.new_session() if session is None else nullcontext(session)) as s:
@@ -735,10 +738,14 @@ def relevant(user_id: int, *, exercise=None, subject=None, on=None, history=Fals
             return rules.error("invalid_field", "subject is not one Spotter takes.",
                                f"Send subject: {', '.join(SUBJECTS)}.", field="filters.subject")
         day = on or users.today_for(user)
-        rows = s.scalars(select(MemoryNote).where(MemoryNote.user_id == user_id, MemoryNote.deleted_at.is_(None)))
-        picked = sorted((n for n in rows if _shown(n, day, history) and _matches(n, moves, subject)), key=_rank)
+        # One read of every note of the person's, deleted ones too: the page is picked from the live ones and the
+        # cursor's digest worked out from the same rows (_digest).
+        rows = s.scalars(select(MemoryNote).where(MemoryNote.user_id == user_id)
+                         .execution_options(populate_existing=True)).all()
+        picked = sorted((n for n in rows if n.deleted_at is None and _shown(n, day, history)
+                         and _matches(n, moves, subject)), key=_rank)
         digest = _digest(s, user, {"exercise": [m.key for m in moves], "subject": subject, "on": day.isoformat(),
-                                   "history": history})
+                                   "history": history}, rows)
         offset = 0
         if cursor is not None:
             offset = _offset(cursor, digest)
@@ -748,7 +755,7 @@ def relevant(user_id: int, *, exercise=None, subject=None, on=None, history=Fals
         for note in picked[offset:]:
             item = view(note)
             size = len(json.dumps(item, separators=(",", ":"), ensure_ascii=False).encode()) + 1
-            if page and used + size > BUDGET:
+            if page and used + size > (BUDGET if budget is None else budget):
                 break
             page.append(item)
             used += size
@@ -764,6 +771,33 @@ def relevant(user_id: int, *, exercise=None, subject=None, on=None, history=Fals
                           ("" if not rest else f" More remain, {unread} of them constraints: read on with cursor "
                                                "before advising." if unread else " More remain: send cursor."))
         return out
+
+
+def fitting(user_id: int, *, exercise=None, subject=None) -> dict:
+    """The notes that ride on an answer asked with context true (Stage 8: get_progress, the plateau review through it,
+    get_trends and get_goals, with every store switched): {context, context_complete[, context_cursor,
+    context_filters]}, or {} (nothing to add). Through the one gate, as get_data with area context reads them
+    (relevant), whole and inside BUDGET; the cursor and its filters read on in get_data with area context. exercise:
+    the lift asked about, read as relevant reads it; a name relevant does not take (a cardio activity, climbing) reads
+    as subject training. {} with keep off, share off, nothing that fits, or any refusal: the answer is then the same
+    bytes as one not asked, with no count, id or hint. The choices are read again before it returns, so share turned
+    off meanwhile adds nothing; the MCP wrapper's authority check runs on the whole reply after (weight.shared_authority,
+    which carries the choices), as for a get_data read of area context."""
+    if not active():
+        return {}
+    if exercise is not None and _movements(exercise)[1] is not None:
+        exercise, subject = None, subject or "training"
+    found = relevant(user_id, exercise=exercise, subject=subject)
+    if "error" in found or not found["relevant"]:
+        return {}
+    with db.new_session() as s:
+        if gate(s, user_id, "read") is not None:  # keep and share on at delivery
+            return {}
+    out = {"context": found["relevant"], "context_complete": found["complete"]}
+    if not found["complete"]:
+        filters = {"exercise": exercise} if exercise is not None else {"subject": subject} if subject else {}
+        out.update(context_cursor=found["cursor"], context_filters=filters)
+    return out
 
 
 HEADINGS = {"constraint": "Constraints", "intention": "Intentions", "fact": "Facts", "preference": "Preferences"}
@@ -850,10 +884,11 @@ def export(s, user_id: int) -> dict:
     return {"choices": kept, "notes": notes, "revisions": earlier}
 
 
-def read(user_id: int, data: dict) -> dict:
+def read(user_id: int, data: dict, session=None, budget: int | None = None) -> dict:
     """get_data with area context: filters exercise, subject, on and history, cursor, and view markdown. The gate
-    first, so a refusal never says more than the choices let it."""
-    with db.new_session() as s:
+    first, so a refusal never says more than the choices let it. session: a batched get_data's snapshot (its queries'
+    one moment); budget: the bytes of notes this read may send, less than BUDGET when other queries share the answer."""
+    with (db.new_session() if session is None else nullcontext(session)) as s:
         from app.services import weight
         user = s.get(User, user_id)
         if user is None:
@@ -898,7 +933,7 @@ def read(user_id: int, data: dict) -> dict:
         if errors:
             return rules.combine(errors)
         answer = relevant(user_id, exercise=exercise, subject=subject, on=on, history=history, cursor=cursor,
-                          session=s)
+                          session=s, budget=budget)
         if "error" in answer or view_sent is None:
             return answer
         text = markdown(answer)

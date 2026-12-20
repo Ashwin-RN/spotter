@@ -399,6 +399,26 @@ def note(key: str, word: str) -> None:
         notes[key] = word
 
 
+# Stage 8 diagnostics: the only labels a call's row may carry beside the notes above, each word checked. guide: the
+# first 8 hex of a guide's sha256 version (the plateau guide's); ctx: asked, when an answer was asked for its fitting
+# notes, never whether any went out (that would tell a person has notes); q: how many queries one get_data batched;
+# cursor: first or next page of a read that pages. No note text, id or count of notes. Written only when the
+# setting is on (Settings.diagnostic_labels) and every store is switched (mcp_server.Wrapper.diagnostics).
+LABELS = {"guide": lambda word: len(word) == 8 and all(c in "0123456789abcdef" for c in word),
+          "ctx": lambda word: word == "asked",
+          "q": lambda word: word in ("1", "2", "3", "4", "5"),
+          "cursor": lambda word: word in ("first", "next")}
+
+
+def label(key: str, word: str) -> None:
+    """Note one allowlisted label (LABELS) on the call running, when its word passes and the notes column has room
+    for it whole; anything else notes nothing."""
+    check = LABELS.get(key)
+    if check is None or not isinstance(word, str) or not check(word) or room(key) < len(word):
+        return
+    note(key, word)
+
+
 def noted(key: str) -> str | None:
     """The word noted under key in the call running, or None."""
     return (_NOTES.get() or {}).get(key)
@@ -420,13 +440,18 @@ def unnote(key: str) -> None:
         notes.pop(key, None)
 
 
-def tried(function: str, sent) -> str:
+def tried(function: str, sent, also=(), counted=()) -> str:
     """What a call sent, as names and counts: the known names sent, sorted. A list is name[n], a list of objects
     name[n]{fields any item sent}, an object name{fields}; one level deep. kind shows its value when it is a table
     name and the function's kind is one (TABLE_KINDS), read as its table word, and a list of objects with kinds
     counts them by table (rows.kind{food_entry=2}). Any other name is counted in other[n], never written. Cut at a
-    whole name past TRIED_MAX, ending " +more"."""
+    whole name past TRIED_MAX, ending " +more". also: top-level names known for this call only, beyond KNOWN_NAMES
+    (the published names of the default surface): get_data's queries once every store has switched
+    (mcp_server.Wrapper._tried), so its row carries the batch's count. counted: list names whose count a cut never
+    loses: past TRIED_MAX, each one's name[n] goes first as a word of its own, and its fields follow among the other
+    words as name{fields}, cut as they are. Within TRIED_MAX, and with counted empty, the words are as before."""
     other: set = set()
+    heads: dict[str, tuple[str, str]] = {}  # a counted name: (its count word, its fields word or "")
 
     def known(item: dict) -> list[str]:
         other.update(k for k in item if k not in KNOWN_NAMES)
@@ -434,12 +459,14 @@ def tried(function: str, sent) -> str:
 
     parts = []
     for name, value in (sent if isinstance(sent, dict) else {}).items():
-        if name not in KNOWN_NAMES:
+        if name not in KNOWN_NAMES and name not in also:
             other.add(name)
         elif isinstance(value, list):
             items = [v for v in value if isinstance(v, dict)]
             inner = "{" + ",".join(sorted(set().union(*(known(v) for v in items)))) + "}" if items else ""
             parts.append((name, f"{name}[{len(value)}]{inner}"))
+            if name in counted:
+                heads[name] = (f"{name}[{len(value)}]", name + inner if inner else "")
             kinds = Counter(v.get("kind") for v in items if v.get("kind") in TABLES)
             if kinds:
                 parts.append((name + ".kind", name + ".kind{" + ",".join(f"{k}={n}" for k, n in sorted(kinds.items()))
@@ -456,7 +483,10 @@ def tried(function: str, sent) -> str:
     words = [word for _, word in sorted(parts)]
     if len(" ".join(words)) <= TRIED_MAX:
         return " ".join(words)
-    kept: list[str] = []
+    kept: list[str] = [heads[name][0] for name, _ in sorted(parts) if name in heads]
+    if kept:
+        words = [heads[name][1] if name in heads else word for name, word in sorted(parts)]
+        words = [word for word in words if word]
     for word in words:
         if len(" ".join([*kept, word, "+more"])) > TRIED_MAX:
             break

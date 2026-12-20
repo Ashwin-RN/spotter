@@ -86,6 +86,9 @@ class Settings:
     food_writer: str | None = None  # and saved foods and food entries
     plan_writer: str | None = None  # and goals, routines and the program
     memory_writer: str | None = None  # and private notes
+    # Stage 8: allowlisted labels on a call's row (guide=, ctx=asked, q=, cursor=), on the surface with every store
+    # switched only. Off until their wording and retention are reviewed: SPOTTER_DIAGNOSTICS=1 turns them on.
+    diagnostic_labels: bool = False
 
     @property
     def policy_problem(self) -> str | None:
@@ -250,6 +253,7 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         plan_writer=_text(env, "SPOTTER_PLAN_WRITER"),
         memory_writer=_text(env, "SPOTTER_MEMORY_WRITER"),
         rebuild_enabled=(env.get("SPOTTER_REBUILD") or "").strip() == "1",
+        diagnostic_labels=(env.get("SPOTTER_DIAGNOSTICS") or "").strip() == "1",
     )
 
 

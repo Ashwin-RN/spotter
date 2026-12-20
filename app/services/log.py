@@ -33,7 +33,11 @@ get_log(user_id, date=None, days=1)
     progress}} or {error, message, fix}. A read: no lock, no write limit.
 """
 
-from datetime import timedelta
+import base64
+import hashlib
+import hmac
+import json
+from datetime import date as calendar_day, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -201,3 +205,66 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False) -> dict:
         return {"from": start.isoformat(), "to": end.isoformat(), "days": out_days, "totals": totals,
                 "summary": summary,
                 "links": {"day": links.page("day", date=end), "progress": links.page("progress")}}
+
+
+# ---------------------------------------------------------------- older pages (Stage 8)
+# get_log on the surface with every store switched (mcp_server.build_server): the pilot's timeline paging, folded in.
+# Each answer carries before, the cursor of the page of older days: the same days count, ending the day before this
+# page's first. A page is still 1 to 14 days. The cursor holds that end day and binds the account and what it lets
+# Claude see (weight._authority), so another account's cursor, a made-up one, or one from before a change of consent,
+# rights or the note choices is refused as invalid_cursor, and no day is skipped or read twice.
+
+def _cursor_digest(s, user: User, end) -> str:
+    bound = [user.id, end.isoformat(), weight._authority(s, user, include_zone=False)]
+    return hashlib.sha256(json.dumps(bound, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _cursor(s, user: User, end) -> str:
+    return base64.urlsafe_b64encode(f"{end.isoformat()}.{_cursor_digest(s, user, end)}".encode()).decode().rstrip("=")
+
+
+def _cursor_end(s, user: User, cursor):
+    """The end day a cursor holds when it is this account's, under what it lets Claude see now; else None."""
+    try:
+        text = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode("ascii")
+        held, digest = text.split(".", 1)
+        end = calendar_day.fromisoformat(held)
+    except (TypeError, ValueError, AttributeError):  # a UnicodeDecodeError and a base64 error are ValueErrors
+        return None
+    return end if hmac.compare_digest(digest.encode(), _cursor_digest(s, user, end).encode()) else None
+
+
+def invalid_cursor() -> dict:
+    return rules.error("invalid_cursor", "That before is not from this account's last get_log answer, or what this "
+                                         "account lets Claude see changed since.",
+                       "Call get_log again without before.", field="before")
+
+
+def get_log_page(user_id: int, date=None, days=None, before=None) -> dict:
+    """get_log's answer with before: the cursor of the next older page, or None when no older day can hold an entry
+    (oldest_day), and complete, true then. before sent: the page ending on the day its cursor holds, with days as
+    sent."""
+    sent = {} if days is None else {"days": days}
+    if before is not None:
+        if date is not None:
+            return rules.error("invalid_field", "Send date or before, not both.",
+                               "Send before alone, with days if you want them.", field="before")
+        with db.new_session() as s:
+            user = s.get(User, user_id)
+            if user is None:
+                return no_account()
+            end = _cursor_end(s, user, before) if isinstance(before, str) and len(before) <= 200 else None
+        if end is None:
+            return invalid_cursor()
+        date = end.isoformat()
+    out = get_log(user_id, date=date, **sent)
+    if "error" in out:
+        return out
+    with db.new_session() as s:
+        user = s.get(User, user_id)
+        if user is None:
+            return no_account()
+        older = rules.to_date(out["from"]) - timedelta(days=1)
+        out["before"] = None if older < oldest_day(user, s) else _cursor(s, user, older)
+    out["complete"] = out["before"] is None  # the one answer shape: a read that pages says when it is done
+    return out

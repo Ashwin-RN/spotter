@@ -17,6 +17,9 @@ delete_entry(user_id, kind, entry_id[, by, confirm])
 restore_entry(user_id, kind, entry_id[, by, undo_edit])
                                          -> {kind, id, restored: true, entry, replaced [entries][, note]}
                                             with undo_edit, also {undone, duplicate, summary[, before]}
+revision_asked(user_id, function, kind, entry_id[, undo_edit, may_delete])
+                                         -> {error missing_field, message, fix, field, kind, id, entry, revision}:
+                                            one of the three over chat with no revision, every store switched
 
 - Every lookup goes through common.owned(). Someone else's id, a deleted entry (for read and
   delete) and an id that does not exist all give the same not_found.
@@ -644,19 +647,8 @@ def _note(kind):
     return memory if memory.active() and memory.is_context(kind) else None
 
 
-def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str, drawn_at=None) -> dict:
-    """Change one entry in place. changes holds only the fields to change:
-    lift_session {date?, notes?, sets?}, bodyweight {date?, kg?}, measurement {date?, value?}.
-    sets, when given, replace the whole set list, numbered per exercise in the order given.
-
-    Returns {kind, id, changed [fields whose stored value differs], before, after, summary,
-    links {day}[, note]} or {error, message, fix}. The same values again are a success with
-    changed []. A goal is edited with set_goal. drawn_at, from a web form only: the entry's updated_at as
-    its page drew it. An entry that changed since is entry_changed.
-    """
-    if (note := _note(kind)) is not None:
-        return note.edit(user_id, entry_id, changes, by)
-    kind = table_word(kind)
+def _not_editable(kind) -> dict | None:
+    """edit_entry's refusal of a kind it does not edit (a table word), or None."""
     if kind == "goal":
         return error("unknown_kind", "A goal is not edited here.",
                      "Use set_goal with goal_id and the fields to change.")
@@ -671,6 +663,95 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
     if not (isinstance(kind, str) and (kind in EDITABLE or (kind == "climb" and fitness_store.active("activity")))):
         return error("unknown_kind", f"'{quote(kind)}' is not a kind of entry that can be edited.",
                      f"Use one of: {', '.join(EDITABLE)}.")
+    return None
+
+
+# A change over chat sent with no revision, once every store has switched (Stage 8, pick 5): the refusal's own words.
+REVISION_ASKED = ("missing_field", "revision is missing: a change over chat needs the entry's revision.",
+                  "Nothing was changed. entry is the entry as it stands: send the same call again with this revision.")
+
+
+def revision_asked(user_id: int, function: str, kind, entry_id, *, undo_edit=False, may_delete=None) -> dict:
+    """edit_entry, delete_entry or restore_entry through an assistant with no revision, once every store has switched
+    (mcp_server's revision_needed). Nothing is written. The answer is missing_field with field revision, as before,
+    and the entry as it stands (kind, id, entry) with its revision, so the next call can carry it.
+
+    It is reached through the same checks as the call itself, in its order, before anything of the entry is shown:
+    the MCP wrapper's (a note's choices, the delete switch, the write limit, under weight.atomic's lock), then the
+    call's own opening. delete_entry's is its own preview (delete_entry with no confirm, which sets nothing), the
+    delete switch again on the locked row among it. A note's delete (whose own path refuses a call with no revision
+    before its preview), edit_entry's and restore_entry's is _as_it_stands. A refusal on the way is answered as the
+    call answers it: not_allowed, the same not_found for another account's id as for an unknown one, and for a note
+    the one memory.not_allowed() unless keep and share are both on."""
+    if function == "delete_entry" and _note(kind) is None:
+        found = delete_entry(user_id, kind, entry_id, "claude", may_delete=may_delete)
+    else:
+        found = _as_it_stands(user_id, function, kind, entry_id, truthy(undo_edit), may_delete)
+    if "error" in found or "errors" in found:
+        return found
+    return {**error(*REVISION_ASKED, field="revision"), "kind": found["kind"], "id": found["id"],
+            "entry": found["entry"], "revision": found["entry"]["revision"]}
+
+
+def _as_it_stands(user_id: int, function: str, kind, entry_id, undo: bool, may_delete=None) -> dict:
+    """edit_entry's or restore_entry's opening, or a note's delete, run as the call runs it up to the lookup and no
+    further: the kind, the lock, the write limit, the person's consent and the row, a note's through memory's own gate
+    and, for its delete, the delete switch (may_delete) after it, as memory.delete has them. {kind, id, entry} or the
+    refusal. A read: nothing is set. Live rows only, but for restore_entry without undo_edit, which looks at a deleted
+    row too, as it does (its not_deleted comes after the revision)."""
+    deleted = function == "restore_entry" and not undo
+    if (note := _note(kind)) is not None:
+        with db.session_scope() as s:
+            user, refused = note._open(s, user_id, "change", "claude")
+            if user is None or refused is not None:
+                return refused
+            if function == "delete_entry" and may_delete is not None and (
+                    no := may_delete(user.claude_can)) is not None:
+                return no
+            row = note._owned(s, user_id, entry_id, deleted=deleted)
+            return note._not_found() if row is None else {"kind": "context", "id": row.id, "entry": note.view(row)}
+    kind = table_word(kind)
+    kinds = _deletable()
+    if function == "edit_entry":
+        refused = _not_editable(kind)
+        if refused is not None:
+            return refused
+    elif kind == "goal" and undo and fitness_store.active("plan"):  # a goal's change is undone, never more
+        kinds = {**kinds, "goal": fitness_store.PlanGoal}
+    model = _model(kinds, kind)
+    if model is None:
+        return _unknown(kind, kinds)
+    with db.session_scope() as s:
+        user = lock_user(s, user_id)
+        if user is None:
+            return no_account()
+        limited = check_write_limit(s, user_id)
+        if limited:
+            return limited
+        if model in SWITCHED and not weight._allowed(s, user, "claude"):
+            return weight._refused()
+        row = owned(s, model, user_id, entry_id, deleted=deleted)
+        if row is None:
+            return not_found(kind)
+        return {"kind": kind, "id": row.id, "entry": entry_dict(row)}
+
+
+def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str, drawn_at=None) -> dict:
+    """Change one entry in place. changes holds only the fields to change:
+    lift_session {date?, notes?, sets?}, bodyweight {date?, kg?}, measurement {date?, value?}.
+    sets, when given, replace the whole set list, numbered per exercise in the order given.
+
+    Returns {kind, id, changed [fields whose stored value differs], before, after, summary,
+    links {day}[, note]} or {error, message, fix}. The same values again are a success with
+    changed []. A goal is edited with set_goal. drawn_at, from a web form only: the entry's updated_at as
+    its page drew it. An entry that changed since is entry_changed.
+    """
+    if (note := _note(kind)) is not None:
+        return note.edit(user_id, entry_id, changes, by)
+    kind = table_word(kind)
+    refused = _not_editable(kind)
+    if refused is not None:
+        return refused
     changes, err = check_data(changes)
     err = err or check_by(by)
     if err:

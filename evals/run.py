@@ -1,10 +1,12 @@
 """Run the evals: python -m evals.run [--client claude|codex|gemini] [--n 3] [--threshold 1.0] [--case ID ...]
-[--golden] [--core] [--model M] [--effort E] [--keep] [--tool-search on|off] [--transcripts]
+[--golden] [--core] [--model M] [--effort E] [--keep] [--tool-search on|off] [--transcripts] [--switched]
 
 One local server for the whole run, with a temporary SQLite file. For each case, n fresh conversations with the
 client asked for, each with a new throwaway person: the Claude CLI (here), Codex (evals/codex_client.py) or a
 Gemini model with this process as the MCP host (evals/gemini_client.py). Each run is judged by what the server
 received (evals/recorder.py) and by that person's rows afterwards (evals/judge.py). See docs/evals.md.
+With --switched (the Claude CLI only), the cases are switched_cases.json and the server's database has every store
+switched, with the settings that make them active (evals/switched.py); without it nothing is switched.
 
 The sign-in token is never printed, never kept: every line that is printed or saved goes through
 judge.masked. For Claude, each run's MCP config file (the one place the token is written) is deleted after it; for
@@ -32,6 +34,7 @@ import zoneinfo
 from pathlib import Path
 
 from evals import judge
+from evals import switched as switched_mode
 from evals.issuer import DOMAIN, RESOURCE, FakeProvider, Key, claims, sign
 from evals.recorder import CallRecorder
 
@@ -295,8 +298,9 @@ class _QuietStartup(logging.Filter):
 class LocalServer:
     """The app, in-process, on 127.0.0.1, with its own SQLite file, behind the call recorder."""
 
-    def __init__(self, workdir: Path) -> None:
+    def __init__(self, workdir: Path, switched: bool = False) -> None:
         self.workdir = workdir
+        self.switched = switched  # every store switched in its database (evals/switched.py): --switched
         self.key = Key("eval-key")
         self.provider = FakeProvider(self.key)
         self.port = 0
@@ -327,12 +331,15 @@ class LocalServer:
 
         url = f"sqlite:///{(self.workdir / 'evals.db').as_posix()}"
         self.settings = Settings(authkit_domain=DOMAIN, mcp_resource_url=RESOURCE, auth_debug=False,
-                                 database_url=url, signups_per_day=100_000)
+                                 database_url=url, signups_per_day=100_000,
+                                 **(switched_mode.SETTINGS if self.switched else {}))
         config.use_settings(self.settings)
         alembic = Config(str(ROOT / "alembic.ini"))
         alembic.attributes["database_url"] = url
         alembic.attributes["skip_logging"] = True
         command.upgrade(alembic, "head")
+        if self.switched:  # before the app is built, so it starts on the switched stores
+            switched_mode.activate(url)
         app = create_app(self.settings, fetch=self.provider.fetch)
         with db.session_scope() as session:
             exercises.sync(session)
@@ -365,10 +372,11 @@ class LocalServer:
 
     # ------------------------------------------------------------ people
 
-    def new_person(self, zone: str, seeds: list[dict], switch: str | None = None) -> tuple[int, str, dict[str, int]]:
+    def new_person(self, zone: str, seeds: list[dict], switch: str | None = None,
+                   notes: dict | None = None) -> tuple[int, str, dict[str, int]]:
         """A fresh person with this time zone, this switch (None: the model's default, log_delete) and these
         rows, whose data may hold date placeholders and the ids of the rows seeded before them. Returns (user
-        id, token, seeded ids).
+        id, token, seeded ids). notes: a switched case's notes and note choices (evals/switched.py), seeded last.
 
         The person has made their choices: the three yeses are recorded through the consent service in the
         insert's own transaction, as the choices page makes an account and its yeses together (contract
@@ -409,6 +417,8 @@ class LocalServer:
                 raise RuntimeError(f"seed {seed.get('as')} failed: {result['error']}: {result.get('message')}")
             if seed.get("as"):
                 seeded[seed["as"]] = result["id"]
+        if notes is not None:
+            switched_mode.seed_notes(user_id, notes)
         token = sign(self.key, claims(subject, email=f"{subject}@example.com", name="Eval Person"))
         self.issued.append(token)
         return user_id, token, seeded
@@ -520,7 +530,7 @@ def run_once(server: LocalServer, case: dict, zone: str, claude: str, model: str
     """One Claude CLI run of a case. keep writes each turn's output to out-<label>.json (out-<label>-turn2.json for a
     second turn), and its error output beside it; transcripts makes that output the turn's whole transcript (the CLI's
     --verbose) and is kept with it. Every kept text is masked: the run's token, and anything shaped like a token."""
-    user_id, token, seeded = server.new_person(zone, case.get("seed") or [], case.get("switch"))
+    user_id, token, seeded = server.new_person(zone, case.get("seed") or [], case.get("switch"), case.get("notes"))
     variables = {**dates_for(zone), **{f"seed.{k}": v for k, v in seeded.items()}}
     resolved = judge.resolve(case, variables)
     config_path = workdir / f"mcp-{label}.json"
@@ -590,8 +600,12 @@ def run_once(server: LocalServer, case: dict, zone: str, claude: str, model: str
             reasons.append(f"{f'turn {i + 1}: ' if len(turns) > 1 else ''}CLI ended with {turn['subtype']}")
     outcome["other_models"] = other_models(parsed["models"], model)  # the one-model rule: see CHILD_SETS
     reasons += model_reasons(parsed["models"], model)
-    reasons += judge.judge(resolved, calls, parsed["reply"], person_rows(user_id),
-                           turns[0]["reply"] if len(turns) > 1 else None)
+    first = turns[0]["reply"] if len(turns) > 1 else None
+    if server.switched:  # a switched case: judge.py's verdict, then its own after checks
+        reasons += switched_mode.judge_run(resolved, calls, parsed["reply"], person_rows(user_id),
+                                           switched_mode.note_rows(user_id), first)
+    else:
+        reasons += judge.judge(resolved, calls, parsed["reply"], person_rows(user_id), first)
     outcome["reasons"] = [judge.masked(r, token) for r in reasons]
     outcome["reply"] = judge.masked(outcome["reply"], token)
     outcome["passed"] = not outcome["reasons"]
@@ -637,6 +651,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                         help="keep each run's whole transcript, masked, with everything --keep keeps: claude adds "
                              "--verbose; codex keeps its JSONL stream; gemini's is in results.json")
     parser.add_argument("--time-zone", help="the person's IANA time zone (default: the machine's)")
+    parser.add_argument("--switched", action="store_true",
+                        help="run switched_cases.json on a database with every store switched (evals/switched.py)")
     args = parser.parse_args(argv)
     if args.transcripts:  # a transcript is a kept file: it lives in the temporary directory --keep keeps
         args.keep = True
@@ -688,10 +704,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     if hasattr(sys.stdout, "reconfigure"):  # a reply's character the console cannot show is replaced, not fatal
         sys.stdout.reconfigure(errors="replace")
+    if args.switched and args.client != "claude":
+        print("--switched runs with the claude client only")
+        return 2
     try:
-        cases = judge.load_cases()
+        cases = switched_mode.load_cases() if args.switched else judge.load_cases()
     except ValueError as e:
-        print(f"cases.json: {e}")
+        print(f"{'switched_cases.json' if args.switched else 'cases.json'}: {e}")
         return 2
     if args.case:
         unknown = sorted(set(args.case) - {c["id"] for c in cases})
@@ -736,7 +755,7 @@ def main(argv: list[str] | None = None) -> int:
         redact = lambda text, _token: api.redact(text)  # noqa: E731
 
     workdir = Path(tempfile.mkdtemp(prefix="spotter-evals-"))
-    server = LocalServer(workdir)
+    server = LocalServer(workdir, switched=args.switched)
 
     def run_one(case: dict, label: str) -> dict:
         if args.client == "claude":

@@ -87,14 +87,11 @@ def plateau(
     if (plan is not None and start is not None and plan.account_id == account_id
             and plan.exercise == exercise and plan.start.isoformat() == start and plan.end.isoformat() == end):
         matched_plan = {"start": start, "end": end, "planned": plan.planned, "done": plan.done}
-    follow_up = None
-    if lift["sessions"] < 2:
-        follow_up = f"Do you have another {exercise} session to compare?"
-    elif gap == "sleep" and not has_sleep_data:
+    app = None  # the sleep app the person named, read only when the question would be about sleep
+    if lift["sessions"] >= 2 and gap == "sleep" and not has_sleep_data:
         app = next((row.text[:80] for row in latest if row.kind == "source" and row.source_domain == "sleep"
                     and row.scope in ("all", exercise)), None)
-        follow_up = (f"You said you track sleep in {app}. How much did you sleep on average last week?"
-                     if app else "How much did you sleep on average last week?")
+    follow_up = progress.plateau_question(exercise, lift["sessions"], gap, has_sleep_data, app)
     if session is None and not consent.can_share(account_id):
         return {"error": "sharing_not_allowed"}
     return {

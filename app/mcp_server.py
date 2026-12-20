@@ -124,6 +124,9 @@ from app.mcp_schemas import (ActivityLogCardioResult, ActivityLogLiftsResult, Ca
                              revised, switched_log_result)
 from app.mcp_schemas import PLAN_RESULTS
 from app.mcp_schemas import ContextSaveResult, MemoryGuideResult, note_edit, note_entry, with_notes
+from app.mcp_schemas import with_older, with_queries, with_repeat, with_review
+from app.mcp_schemas import SHAPED, shaped, with_context
+from app import answer_shape
 from app.services import memory
 from app import guide as guides
 from app.auth import JwksTokenVerifier, UserinfoClient
@@ -139,6 +142,7 @@ from app.mcp_schemas import (
 )
 from app.models import CLAUDE_CAN, STATUSES, User
 from app.services import common, consent, feedback, food, imports, routines
+from app.services import log as log_service, progress
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -400,12 +404,10 @@ class CancelledWeight(BaseModel):
 
 def _validate_write(function, model, result):
     if function == "log":
-        if "cancelled" in result:
-            model = CancelledWeight
-        elif "after" in result:
-            model = EditEntryResult
-        elif "row_outcomes" in result:
-            model = RESULTS["import_entries"]
+        special = (CancelledWeight if "cancelled" in result else EditEntryResult if "after" in result else
+                   RESULTS["import_entries"] if "row_outcomes" in result else None)
+        if special is not None:  # once every store has switched, in the one answer shape (Wrapper.one_shape)
+            model = shaped(special, True) if model in SHAPED else special
     model.model_validate(result)
     _json_text(result)
 
@@ -664,6 +666,18 @@ def misfit(tool, arguments: dict) -> tuple[list, ValidationError | None] | None:
     return (unknown, failure) if unknown or failure is not None else None
 
 
+def misfit_hiding(tool, arguments: dict, hidden=()) -> tuple[list, ValidationError | None] | None:
+    """misfit for a surface that keeps some of the function's fields out of its schema (SpotterServer.hidden: the
+    fields it takes with every store switched). Each is an unknown key whatever its value, and is never validated, so
+    the refusal is the same bytes as before the function took it."""
+    sent = [key for key in arguments if key in hidden]
+    if not sent:
+        return misfit(tool, arguments)
+    found = misfit(tool, {key: value for key, value in arguments.items() if key not in hidden})
+    unknown = set(found[0] if found else ()) | set(sent)
+    return [key for key in arguments if key in unknown], found[1] if found else None
+
+
 def read_arguments(model: type[BaseModel], arguments: dict) -> BaseModel:
     """The arguments as an argument model (mcp_schemas.LOG_ARGUMENTS) reads them, as the library reads a registered
     function's: a list or an object sent as JSON text is parsed first, by the library's own pre_parse_json, and a key
@@ -713,6 +727,9 @@ class SpotterServer(MCPServer):
         return app
 
     wrapper: "Wrapper | None" = None  # build_server sets it: a schema refusal runs through it
+    # build_server sets it off the surface with every store switched: by function, the Stage 8 fields its schema
+    # leaves out (FOLDED_FIELDS), refused as any unknown field is (misfit).
+    hidden: dict = {}
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context=None):
         """The library's call, with the arguments as sent held for the wrapper (tried) while it runs. A call that
@@ -758,7 +775,7 @@ class SpotterServer(MCPServer):
         try:
             tool = self._tool_manager.get_tool(name)
             # D8: the schema check runs in a worker thread, so a very long list never holds the event loop.
-            found = (await anyio.to_thread.run_sync(misfit, tool, arguments)
+            found = (await anyio.to_thread.run_sync(misfit_hiding, tool, arguments, self.hidden.get(name, ()))
                      if tool is not None and self.wrapper is not None else None)
             if found is not None:
                 unknown, failure = found
@@ -856,21 +873,49 @@ class Wrapper:
             await anyio.to_thread.run_sync(calllog.refused_row, function, started_at, result["error"], account_id)
         return _plain(result)
 
-    def _over(self, function: str, account_id: int) -> dict | None:
+    def _over(self, function: str, account_id: int, sent: dict | None = None) -> dict | None:
         """D3: the account's windows in memory, counted before the call's row: writes, reads, and find_food's own
-        limit. The refusal, or None."""
+        limit. The refusal, or None. A batched read counts each of its queries (reads_of)."""
         window = common.WRITE_WINDOW_MINUTES * 60
         if function in ALL_WRITES:
             over = self.admission.count("w", account_id, common.WRITE_LIMIT, window)
             return None if over is None else common.too_many_writes(*over)
         if function in ALL_READS:
-            over = self.admission.count("r", account_id, common.READS_LIMIT, window)
+            n = self.reads_of(function, sent)
+            over = (self.admission.count("r", account_id, common.READS_LIMIT, window) if n == 1 else
+                    self.admission.count("r", account_id, common.READS_LIMIT, window, n))
             if over is not None:
                 return common.too_many_reads(*over, common.READS_LIMIT)
             if function in LOOKUP_LIMITED:
                 over = self.admission.count(function, account_id, common.READ_LIMIT, window)
                 return None if over is None else common.too_many_lookups(function, *over, common.READ_LIMIT)
         return None
+
+    batched = False  # build_server sets it when get_data publishes queries: every store switched
+    one_shape = False  # build_server sets it with every store switched: each answer in the one shape (answer_shape)
+    diagnostics = False  # and with Settings.diagnostic_labels on: the labels of _label on the call's row
+
+    def reads_of(self, function: str, sent) -> int:
+        """The reads a call counts against the read limit: on the surface where get_data publishes queries, each query
+        of get_data and of query_context, 1 to MAX_QUERIES, counted as the call runs them (queries_sent: a list sent
+        as JSON text is parsed first); 1 for any other call, and for query_context on every other surface, as
+        before Stage 8."""
+        from app.services.context_queries import MAX_QUERIES
+        if not self.batched or function not in ("get_data", "query_context"):
+            return 1
+        queries = queries_sent(sent)
+        return min(len(queries), MAX_QUERIES) if isinstance(queries, list) and queries else 1
+
+    def _tried(self, function: str, sent: dict) -> str:
+        """The call's tried (calllog.tried). Where get_data publishes queries, a batch's queries as it runs them
+        (queries_sent), written queries[n]: the row then carries the batch's count, which the database's read count
+        adds up after a restart (common.check_reads, batches). The count is never cut: past the column's length it is
+        written first, as a word of its own, and only the field names are cut (calllog.tried, counted). Every other
+        call's, and every other surface's, as before."""
+        if self.batched and function == "get_data" and isinstance(sent, dict) and "queries" in sent:
+            return calllog.tried(function, {**sent, "queries": queries_sent(sent)}, also=("queries",),
+                                 counted=("queries",))
+        return calllog.tried(function, sent)
 
     async def _kept_over(self, function: str, account_id: int, sent: dict, over: dict):
         """D3: a keyed write over a limit is looked up, read only, for its kept answer: (the kept text or None, the
@@ -896,6 +941,9 @@ class Wrapper:
         (common.CALL) the call takes are given back here however it ends."""
         if self.admission is None:
             raise LookupError(function)  # built with no Admission: a wiring fault, never a fresh one
+        if self.one_shape and function not in REBUILD_READS:  # the one answer shape (answer_shape)
+            write = function in ALL_WRITES
+            model, work = shaped(model, write), functools.partial(_shaped_work, function, work, write)
         slot, called = [], []
         if _SLOT.get() is None:  # not through call_tool: the slot is taken here, before the gate, as there (D2)
             key = slot_key()
@@ -949,7 +997,7 @@ class Wrapper:
             note_gate = memory.gate_for(function, sent)
             note_refused = None if note_gate is None else await anyio.to_thread.run_sync(
                 memory.check, found.id, note_gate)
-            over = self._over(function, found.id)
+            over = self._over(function, found.id, sent)
             if over is not None:
                 if note_refused is not None:
                     return await self._sparse(function, started_at, found.id, note_refused)
@@ -967,7 +1015,7 @@ class Wrapper:
             called.append(common.CALL.set(common.Call(function, "claude", found.id, MCP_NEEDS)))
             user = await self._account(token, found)
             account_id = user.id
-            tried = calllog.tried(function, sent)
+            tried = self._tried(function, sent)
             # The row exists before the service runs, so the write limit counts this call from its start.
             row_id = await _start_row(function, started_at, None if function in REBUILD_READS else account_id, tried)
             started = True
@@ -976,7 +1024,12 @@ class Wrapper:
             suspended = user.status == SUSPENDED
             refused = {**ACCOUNT_SUSPENDED} if suspended else note_refused or not_allowed(function, user.claude_can)
             if refused is None and function in ALL_READS:  # the read limit, before the read's work
-                refused = await anyio.to_thread.run_sync(check_reads, account_id, ALL_READS)
+                if self.batched:  # each query of a batch, this call's own and earlier ones, from their rows' tried
+                    extra = 0 if row_id is not None else self.reads_of(function, sent) - 1  # no row: this call's
+                    refused = await anyio.to_thread.run_sync(functools.partial(
+                        check_reads, account_id, ALL_READS, common.READS_LIMIT, extra, batches=True))
+                else:
+                    refused = await anyio.to_thread.run_sync(check_reads, account_id, ALL_READS)
             key = sent.get("key") if function in ALL_WRITES else None
             # A write's own key: its shape, before anything looks it up. A note call's key is checked by
             # weight.atomic, after the note gate under the lock.
@@ -1023,6 +1076,11 @@ class Wrapper:
             text, size = _json_text(result)
 
         ms = int((time.monotonic() - start) * 1000)
+        if self.diagnostics:
+            try:
+                _label(function, sent, result)
+            except Exception as exc:  # noqa: BLE001 - a label never changes an answer: it is left out instead
+                log.warning("MCP %s: a diagnostic label could not be noted: %s", function, type(exc).__name__)
         code = result.get("error") if is_error else None
         # A reply that failed after the work finished reads as what the work did: a write that landed is written.
         trace = (calllog.outcome(done, function not in ALL_READS, kept is not None and not is_error),
@@ -1047,6 +1105,50 @@ class Wrapper:
                 return _plain(database_unavailable())
         return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=result,
                               is_error=is_error)
+
+
+def _shaped_work(function: str, work: Callable[[int], dict], write: bool, account: int) -> dict:
+    """A call's work, its answer in the one answer shape (answer_shape.shape): every store switched."""
+    return answer_shape.shape(function, work(account), write)
+
+
+def queries_sent(sent) -> Any:
+    """get_data's or query_context's queries as the call runs them: sent as JSON text, parsed first as the library's
+    own pre_parse_json parses it (text that is not JSON, or JSON of a string or a number, stays as sent); anything
+    else as sent. None when none were sent. Never raises."""
+    value = sent.get("queries") if isinstance(sent, dict) else None
+    if not isinstance(value, str):
+        return value
+    try:
+        parsed = json.loads(value)
+    except (ValueError, RecursionError):
+        return value
+    return value if isinstance(parsed, str | int | float) else parsed
+
+
+def _label(function: str, sent, result) -> None:
+    """The allowlisted diagnostic labels of a call (calllog.LABELS), from what it was sent and the version a guide
+    answer names: guide=, ctx=asked, q=, cursor=. Never a note's text, id or count, nor whether notes went out. Total:
+    any argument of any shape gives its labels or none, so a label never changes an answer (the wrapper also keeps a
+    fault here out of the answer)."""
+    sent = sent if isinstance(sent, dict) else {}
+    version = None
+    if isinstance(result, dict) and "error" not in result:
+        review = result.get("review") if function == "get_progress" else None
+        version = (result.get("note") if function == "guide" else
+                   review.get("guide_version") if isinstance(review, dict) else None)
+    if isinstance(version, str) and version.startswith("sha256:"):
+        calllog.label("guide", version[len("sha256:"):len("sha256:") + 8])
+    if function in CONTEXT_READS and sent.get("context") is True:
+        calllog.label("ctx", "asked")
+    queries = queries_sent(sent) if function == "get_data" else None
+    queries = queries if isinstance(queries, list) else []
+    if queries:
+        calllog.label("q", str(len(queries)))
+    if function in ("get_data", "get_log"):
+        paged = [sent] + [q for q in queries if isinstance(q, dict)]
+        field = "before" if function == "get_log" else "cursor"
+        calllog.label("cursor", "next" if any(q.get(field) is not None for q in paged) else "first")
 
 
 async def _start_row(function: str, started_at, account_id: int | None, tried: str) -> int | None:
@@ -1221,6 +1323,91 @@ MEMORY_TOPIC_LINE = " Or context, guides or plateau."
 
 GUIDES_FILE = Path(__file__).resolve().parent.parent / "CONTEXT.md"  # the list of the longer guides
 
+# get_data's fields, as each surface's get_data publishes them (build_server).
+DATA_AREA_WORDS = "An area, as what_is_logged names it, such as lift_sets or food."
+DataFields = Annotated[list[str] | None, Field(
+    description="The fields to show, as what_is_logged names them. Leave out for every field. Not with group_by.")]
+DataFilters = Annotated[dict[str, Any] | None, Field(
+    description="Only rows that match, by a filter field of what_is_logged: a name, a list of names, or true or "
+                "false, such as {\"exercise\": \"Back Squat\"}.")]
+DataFrom = Annotated[str | None, Field(
+    description="The first day, YYYY-MM-DD. Leave out with to_date for the last 28 days.")]
+DataTo = Annotated[str | None, Field(description="The last day, YYYY-MM-DD. Leave out for today.")]
+DataGroupBy = Annotated[list[str] | None, Field(
+    description="One or two groups: day, week, month, or a field what_is_logged marks as a group. Each row is then "
+                "one group.", min_length=1, max_length=2)]
+DataTotals = Annotated[dict[str, Any] | None, Field(
+    description="By field, as what_is_logged allows: sum, avg, max, min, count, per_day or share, such as "
+                "{\"kcal\": [\"sum\", \"per_day\"]}.")]
+DataOrder = Annotated[str | None, Field(
+    description="A column of the answer to sort by, smallest first, or with a minus sign first for largest first, "
+                "such as -kcal_sum. Leave out for newest first, or largest first for groups by a field.")]
+DataLimit = Annotated[whole_in(1, 300) | None, Field(description="The most rows: 1 to 300. Leave out for 100.")]
+DataCursor = Annotated[str | None, Field(description="more from the last answer, as it came, with the same query.")]
+DataView = Annotated[str | None, Field(description="Area context only: markdown gives the notes as Markdown.")]
+
+
+def folded_data_work(data: dict, queries, account: int) -> dict:
+    """get_data's work with every store switched: one query as before, or queries, read together in one snapshot
+    (context_queries.get_data_batch, with notes): never both."""
+    if queries is None:
+        return services.get_data(account, data) if "area" in data else rules.error(
+            "missing_field", "area is missing.", "Name an area, as what_is_logged gives it, or send queries.",
+            field="area")
+    if data:
+        return rules.error("invalid_field", "Send area and its fields, or queries, not both.",
+                           "Put each query's own fields inside queries.", field="queries")
+    from app.services.context_queries import get_data_batch
+    return get_data_batch(account, queries, notes=True)
+
+
+# The pilot's reads folded in (Stage 8): new fields of get_data, get_progress, get_log and find_food, published only
+# with every store switched (build_server's folded) and popped otherwise, as revision is, so every other surface
+# publishes what it did. get_data's queries come with an area that may be left out, so that surface defines its own
+# get_data. Their words are below; the functions' own descriptions on that surface are agent_text's.
+FOLDED_FIELDS = {"get_progress": ("plan", "recovery_gap", "from_date", "to_date", "scale", "context"),
+                 "get_log": ("before",), "find_food": ("repeat", "food_id", "servings"), "get_trends": ("context",),
+                 "get_goals": ("context",)}
+# The reads that take context true (Stage 8, package B): the notes that fit ride on the answer (memory.fitting). Each
+# read's notes: get_progress the lift asked about (training without one), get_trends every subject, get_goals aims.
+CONTEXT_READS = ("get_progress", "get_trends", "get_goals")
+CONTEXT_WORDS = ("true adds context: the person's notes that fit this answer, whole, when the person shares notes. "
+                 "Absent when none fit or notes are not shared.")
+PLAN_WORDS = ("With one lift: true adds review, the current program's coverage of the lift, the plateau guide's "
+              "version and the one question to ask before advising, if any.")
+RECOVERY_GAP_WORDS = "With plan: sleep when sleep may explain the stall. The review then asks about it."
+CLIMB_FROM_WORDS = ("With exercise climbing: the first day, YYYY-MM-DD. Leave out for the 28 days ending to_date. "
+                    "At most 366 days.")
+CLIMB_TO_WORDS = "With exercise climbing: the last day, YYYY-MM-DD. Leave out for today."
+CLIMB_SCALE_WORDS = "With exercise climbing: one grading scale, such as V. Leave out for every scale."
+BEFORE_WORDS = ("The before of the last answer, as it came, for the days before that page, with the same days. Not "
+                "with date.")
+REPEAT_WORDS = ("true adds repeat: whether the person logged this saved food in the last 366 days, the serving it "
+                "was logged on, and the question to ask before logging it again. query is then the food's name.")
+REPEAT_FOOD_WORDS = "With repeat: the id of the food the person confirmed, from repeat's options."
+REPEAT_SERVINGS_WORDS = "With repeat and food_id: the servings this time. repeat then gives the kcal."
+QUERIES_WORDS = ("Instead of area and its fields: 1 to 5 queries read at one moment, each an object of this "
+                 "function's own fields, such as {\"area\": \"food\", \"group_by\": [\"day\"]}. Each counts as "
+                 "one read. results gives each query's answer or its error, in order, 30,000 bytes in all.")
+AREA_OR_QUERIES = " Leave out with queries."
+
+
+def revision_needed(account: int, function: str, kind, entry_id, **options) -> dict:
+    """With every store switched (Stage 8, package B, pick 5): an edit, restore or delete over chat sent without the
+    entry's revision changes nothing, so a change never lands on an entry the assistant has not read as it stands.
+    It answers missing_field with the entry as it stands and its revision, to send again (entries.revision_asked),
+    after every check the call itself makes before it shows the entry. The schema keeps revision optional, so a client
+    holding the old list still sends the call. options: delete_entry's may_delete, restore_entry's undo_edit."""
+    return services.entries.revision_asked(account, function, kind, entry_id, **options)
+
+
+def with_fitting(answer: dict, account: int, asked: bool, *, exercise=None, subject=None) -> dict:
+    """A read's answer with the notes that fit it when context true was sent (memory.fitting), after every other
+    field; the answer itself, the same bytes, when it was not, when it is a refusal, or when none go out."""
+    if not asked or "error" in answer or "errors" in answer:
+        return answer
+    return {**answer, **memory.fitting(account, exercise=exercise, subject=subject)}
+
 
 def _guide_file(name: str) -> bytes:
     """A guide's bytes for guide's topics: plateau, the file the plateau review reads; guides, CONTEXT.md."""
@@ -1235,11 +1422,16 @@ def context_log_work(sent: dict, account: int) -> dict:
     return memory.from_log(account, sent)
 
 
-def guide_work(sent: dict, _account: int) -> dict:
+def guide_work(sent: dict, _account: int, folded: bool = False) -> dict:
     """One guide call's work: the topic's answer, or its refusal, and topic= on the row: the topic answered, or
-    none."""
-    answer = guides.answer(sent, measure_store.active(), activities=fitness_store.active("activity"),
-                           memory=_guide_file if fitness_store.active("memory") else None)
+    none. folded: every store switched (build_server), so the answer is in agent_text's words."""
+    stores = dict(measures=measure_store.active(), activities=fitness_store.active("activity"),
+                  memory=_guide_file if fitness_store.active("memory") else None)
+    if folded:
+        from app import agent_text
+        answer = agent_text.guide_answer(sent, **stores, weights=weight_store.active())
+    else:
+        answer = guides.answer(sent, stores["measures"], activities=stores["activities"], memory=stores["memory"])
     calllog.note("topic", "none" if "error" in answer else answer["topic"])
     return answer
 
@@ -1271,9 +1463,15 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     plan_results = {**{name: RESULTS[name] for name in PLAN_RESULTS}, **(PLAN_RESULTS if plan_enabled else {})}
     # Private notes likewise (Stage 7): only then kind context, area context and guide's three topics below.
     memory_enabled = weight_enabled and bool(settings.memory_writer)
+    # Every store switched (Stage 8): the pilot's reads folded in, as get_data's queries, get_progress' plan and
+    # climbing, get_log's before and find_food's repeat (FOLDED_FIELDS, popped otherwise).
+    folded = memory_enabled and measure_enabled and activity_enabled and food_enabled and plan_enabled
     log_result = switched_log_result(
         MeasureGetLogResult if measure_enabled else WeightLogResult if weight_enabled else GetLogResult,
         activity_enabled, food_enabled)
+    if folded:
+        log_result = with_older(log_result)
+    progress_result = with_review(plan_results["get_progress"]) if folded else plan_results["get_progress"]
     edit_result = MeasureEditResult if measure_enabled else EditEntryResult
     restore_result = MeasureRestoreResult if measure_enabled else RestoreEntryResult
     delete_result = revised(DeleteEntryResult) if fitness_enabled or plan_enabled else DeleteEntryResult
@@ -1303,16 +1501,31 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         delete_result, restore_result = note_entry(delete_result), note_entry(restore_result)
     data_result, guide_result = (with_notes(GetDataResult), MemoryGuideResult) if memory_enabled else (
         GetDataResult, GuideResult)
+    if folded:
+        data_result, find_result = with_queries(GetDataResult), with_repeat(find_result)
+
+    def one(model, write: bool = False):
+        """The published result: in the one answer shape once every store has switched, as Wrapper.call checks it."""
+        return shaped(model, write) if folded else model
+
+    progress_out = with_context(one(progress_result)) if folded else progress_result
+    trends_out = with_context(one(GetTrendsResult)) if folded else GetTrendsResult
+    goals_out = with_context(one(plan_results["get_goals"])) if folded else plan_results["get_goals"]
     note_line = MEMORY_CHANGE_LINE if memory_enabled else ""
     # edit_entry's exercise: once notes have switched, a note's too, where a null clears it. Unchanged otherwise.
     exercise_words, exercise_default = (MEMORY_EXERCISE_WORDS, not_sent()) if memory_enabled else ("", None)
     import_result = WeightImportResult if weight_enabled else ImportEntriesResult
     import_row = WeightImportRow if weight_enabled else ImportRowIn
+    # Every store switched: the words an assistant reads are agent_text's, written as one whole (Stage 8): the
+    # instructions, every description but the pilot three's (set below, after every function is registered), guide's
+    # answers and the can-and-cant file. Every other surface keeps the words above, byte for byte.
+    if folded:
+        from app import agent_text
     server = SpotterServer(
         name="Spotter",
         version="0.1",
         **site_identity(settings.site_origin),
-        instructions=INSTRUCTIONS,
+        instructions=agent_text.INSTRUCTIONS if folded else INSTRUCTIONS,
         log_level=LIBRARY_LOG_LEVEL,  # the library's own logging.basicConfig would otherwise set INFO
         token_verifier=verifier,
         auth=AuthSettings(
@@ -1327,6 +1540,9 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     # Also set on the logger itself, so it holds even when something else configured logging first.
     logging.getLogger("mcp").setLevel(LIBRARY_LOG_LEVEL)
     wrapper = Wrapper(userinfo, admission)
+    wrapper.batched = folded
+    wrapper.one_shape = folded
+    wrapper.diagnostics = folded and settings.diagnostic_labels
     server.wrapper = wrapper
 
     @server.tool(
@@ -1342,7 +1558,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         ),
         annotations=READ_ONLY,
     )
-    async def whoami() -> Annotated[CallToolResult, WhoamiResult]:
+    async def whoami() -> Annotated[CallToolResult, one(WhoamiResult)]:
         return await wrapper.call("whoami", WhoamiResult, lambda account_id: services.whoami(account_id, NEEDS),
                                   add=_sign_in)
 
@@ -1364,7 +1580,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         search: Annotated[str | None, Field(
             description="A word or two, such as row or hip thrust: up to 10 lifts and activities whose name, other "
                         "names or plain words hold it.")] = None,
-    ) -> Annotated[CallToolResult, ExercisesResult]:
+    ) -> Annotated[CallToolResult, one(ExercisesResult)]:
         return await wrapper.call("list_exercises", ExercisesResult,
                                   lambda account_id: services.list_exercises(account_id, kind, category, search))
 
@@ -1414,8 +1630,9 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         topic: Annotated[str | None, Field(description=guides.GUIDE_TOPIC_DESCRIPTION + (
             MEMORY_TOPIC_LINE if memory_enabled else ""))] = None,
         kind: Annotated[str | None, Field(description=GUIDE_KIND_DESCRIPTION)] = None,
-    ) -> Annotated[CallToolResult, guide_result]:
-        return await wrapper.call("guide", guide_result, functools.partial(guide_work, dict(_SENT.get() or {})))
+    ) -> Annotated[CallToolResult, one(guide_result)]:
+        return await wrapper.call("guide", guide_result, functools.partial(guide_work, dict(_SENT.get() or {}),
+                                                                           folded=folded))
 
     @server.tool(
         name="set_goal",
@@ -1470,7 +1687,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="With goal_id: hit (reached), dropped, or open (reopen).")] = None,
         revision: Annotated[StrictInt | None, Field(description=GOAL_REVISION)] = None,
         key: Key = None,
-    ) -> Annotated[CallToolResult, plan_results["set_goal"]]:
+    ) -> Annotated[CallToolResult, one(plan_results["set_goal"], True)]:
         data = _sent(kind=kind, exercise=exercise, measurement_kind=measurement_kind, distance_km=distance_km,
                      distance_mi=distance_mi, target_value=target_value, target_date=target_date, text=text,
                      start_value=start_value, weight_unit=weight_unit, goal_id=goal_id, status=status,
@@ -1492,7 +1709,19 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     async def get_progress(
         exercise: Annotated[str | None, Field(
             description="A lift or a cardio activity, as list_exercises gives it. Leave out for every lift.")] = None,
-    ) -> Annotated[CallToolResult, plan_results["get_progress"]]:
+        plan: Annotated[StrictBool, Field(description=PLAN_WORDS)] = False,
+        recovery_gap: Annotated[Literal["sleep"] | None, Field(description=RECOVERY_GAP_WORDS)] = None,
+        from_date: Annotated[str | None, Field(description=CLIMB_FROM_WORDS)] = None,
+        to_date: Annotated[str | None, Field(description=CLIMB_TO_WORDS)] = None,
+        scale: Annotated[str | None, Field(description=CLIMB_SCALE_WORDS)] = None,
+        context: Annotated[StrictBool, Field(description=CONTEXT_WORDS)] = False,
+    ) -> Annotated[CallToolResult, progress_out]:
+        if folded:  # the new fields are published, and taken, only here (FOLDED_FIELDS)
+            climbing = isinstance(exercise, str) and " ".join(exercise.casefold().split()) in progress.CLIMB_WORDS
+            return await wrapper.call("get_progress", progress_out, lambda account: with_fitting(progress.review(
+                account, exercise, plan=plan, recovery_gap=recovery_gap, from_date=from_date, to_date=to_date,
+                scale=scale), account, context, exercise=None if climbing else exercise,
+                subject="training" if climbing or exercise is None else None))
         return await wrapper.call("get_progress", plan_results["get_progress"],
                                   lambda account: services.get_progress(account, exercise))
 
@@ -1535,7 +1764,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="km or mi: how every page and every summary shows distances, paces and speeds. Set it when "
                         "the person asks, or when they answer a units_note. No stored number changes.")] = None,
         key: Key = None,
-    ) -> Annotated[CallToolResult, UpdateSettingsResult]:
+    ) -> Annotated[CallToolResult, one(UpdateSettingsResult, True)]:
         # A target sent as null is passed on, so the service clears it; one left out is not passed at all.
         data = {**_sent(time_zone=time_zone, weight_unit=weight_unit, distance_unit=distance_unit),
                 **_nullable(calorie_target_kcal=calorie_target_kcal, protein_target_g=protein_target_g,
@@ -1563,8 +1792,12 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         days: Annotated[Whole | None, Field(
             description="How many days to show, ending on date: 1 to 14. Leave out for one day.",
             json_schema_extra={"minimum": LOG_DAYS[0], "maximum": LOG_DAYS[1]})] = None,
+        before: Annotated[str | None, Field(description=BEFORE_WORDS)] = None,
     ) -> Annotated[CallToolResult, log_result]:
         sent = _sent(date=date, days=days)
+        if folded:  # before is published, and taken, only here (FOLDED_FIELDS)
+            return await wrapper.call("get_log", log_result,
+                                      lambda account: log_service.get_log_page(account, before=before, **sent))
         return await wrapper.call("get_log", log_result, lambda account: services.get_log(account, **sent))
 
     @server.tool(
@@ -1650,7 +1883,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         for_date: Annotated[str | None, Field(
             description="An intention's day, YYYY-MM-DD. null clears it.")] = not_sent(),
         key: Key = None,
-    ) -> Annotated[CallToolResult, edit_result]:
+    ) -> Annotated[CallToolResult, one(edit_result, True)]:
         # The cardio extras and notes pass an explicit null on (it clears them, or works the speed out); every
         # other field sent as null is the same as not sent.
         note = memory_enabled and memory.is_context(kind)  # a note's nulls clear; every other kind's are not sent
@@ -1667,6 +1900,9 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                    **_sent(text=text, state=state, note_kind=note_kind, subject=subject),
                    **(_nullable(until=until, body_region=body_region, for_date=for_date) if note else
                       _sent(until=None if until is NOT_SENT else until))}
+        if folded and revision is None:  # revision_needed
+            return await wrapper.call("edit_entry", edit_result,
+                                      lambda account: revision_needed(account, "edit_entry", kind, entry_id))
         return await wrapper.call("edit_entry", edit_result,
                                   lambda account: services.edit_entry(account, kind, entry_id, changes, "claude"))
 
@@ -1690,8 +1926,11 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                         "come back. An edit can be undone for 90 days.")] = False,
         revision: Annotated[StrictInt | None, Field(description=revision_words)] = None,
         key: Key = None,
-    ) -> Annotated[CallToolResult, restore_result]:
+    ) -> Annotated[CallToolResult, one(restore_result, True)]:
         sent = _sent(undo_edit=undo_edit or None, revision=revision)
+        if folded and revision is None:  # revision_needed
+            return await wrapper.call("restore_entry", restore_result, lambda account: revision_needed(
+                account, "restore_entry", kind, entry_id, undo_edit=undo_edit))
         return await wrapper.call("restore_entry", restore_result,
                                   lambda account: services.restore_entry(account, kind, entry_id, "claude", **sent))
 
@@ -1718,8 +1957,11 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                         "call. Send it only after the person has seen the entry and said yes.")] = None,
         revision: Annotated[StrictInt | None, Field(description=revision_words)] = None,
         key: Key = None,
-    ) -> Annotated[CallToolResult, delete_result]:
+    ) -> Annotated[CallToolResult, one(delete_result, True)]:
         sent = _sent(confirm=confirm, revision=revision)
+        if folded and revision is None:  # revision_needed
+            return await wrapper.call("delete_entry", delete_result, lambda account: revision_needed(
+                account, "delete_entry", kind, entry_id, may_delete=DELETE_CHECK))
         return await wrapper.call("delete_entry", delete_result,
                                   lambda account: services.delete_entry(account, kind, entry_id, "claude", **sent,
                                                                         may_delete=DELETE_CHECK))
@@ -1739,8 +1981,15 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         query: Annotated[str, Field(description="What the person ate, in their words, such as banana or roti.")],
         limit: Annotated[Whole | None, Field(
             description="How many of each kind of match to return. Leave out for 8.")] = None,
+        repeat: Annotated[StrictBool, Field(description=REPEAT_WORDS)] = False,
+        food_id: Annotated[Whole | None, Field(description=REPEAT_FOOD_WORDS)] = None,
+        servings: Annotated[Number | None, Field(description=REPEAT_SERVINGS_WORDS)] = None,
     ) -> Annotated[CallToolResult, find_result]:
         sent = _sent(limit=limit)
+        if folded and (repeat or food_id is not None or servings is not None):  # FOLDED_FIELDS: published only here
+            return await wrapper.call("find_food", find_result, lambda account: food.find_food_repeat(
+                account, query, limit, food_id=food_id, servings=servings) if repeat else rules.error(
+                "invalid_field", "food_id and servings go with repeat true.", "Send repeat true with them."))
         return await wrapper.call("find_food", find_result,
                                   lambda account: services.find_food(account, query, **sent))
 
@@ -1776,7 +2025,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                         "usda_fdc_id with grams, or the person's own description and kcal, with any macros they gave. "
                         "No estimate.")] = None,
         key: Key = None,
-    ) -> Annotated[CallToolResult, save_result]:
+    ) -> Annotated[CallToolResult, one(save_result, True)]:
         # A macro sent as null is passed on, so the service clears it; one left out is not passed, so a saved one stays.
         data = {**_sent(name=name, serving_label=serving_label, kcal_per_serving=kcal_per_serving,
                         grams_per_serving=grams_per_serving,
@@ -1798,8 +2047,11 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         ),
         annotations=READ_ONLY,
     )
-    async def get_trends() -> Annotated[CallToolResult, GetTrendsResult]:
-        return await wrapper.call("get_trends", GetTrendsResult, lambda account: services.get_trends(account))
+    async def get_trends(
+        context: Annotated[StrictBool, Field(description=CONTEXT_WORDS)] = False,  # FOLDED_FIELDS
+    ) -> Annotated[CallToolResult, trends_out]:
+        return await wrapper.call("get_trends", trends_out, lambda account: with_fitting(
+            services.get_trends(account), account, folded and context))
 
     @server.tool(
         name="get_goals",
@@ -1814,10 +2066,11 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     async def get_goals(
         include_closed: Annotated[StrictBool, Field(
             description="true also lists the goals marked hit or dropped. Leave out for open goals only.")] = False,
-    ) -> Annotated[CallToolResult, plan_results["get_goals"]]:
+        context: Annotated[StrictBool, Field(description=CONTEXT_WORDS)] = False,  # FOLDED_FIELDS
+    ) -> Annotated[CallToolResult, goals_out]:
         sent = _sent(include_closed=include_closed or None)
-        return await wrapper.call("get_goals", plan_results["get_goals"],
-                                  lambda account: services.get_goals(account, **sent))
+        return await wrapper.call("get_goals", goals_out, lambda account: with_fitting(
+            services.get_goals(account, **sent), account, folded and context, subject="aims"))
 
     @server.tool(
         name="import_entries",
@@ -1855,7 +2108,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="cm or in: the unit of every body size (waist, hips, chest, arm, thigh) in these rows. "
                         "Needed when a row holds a body size: a call without it is refused.")] = None,
         key: Key = None,
-    ) -> Annotated[CallToolResult, import_result]:
+    ) -> Annotated[CallToolResult, one(import_result, True)]:
         # The five fields the service takes and nothing else: it refuses any other. A row's fields go as sent.
         data = _sent(rows=[r.model_dump(exclude_none=True) for r in rows], dry_run=dry_run, weight_unit=weight_unit,
                      distance_unit=distance_unit, length_unit=length_unit)
@@ -1893,7 +2146,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="What it is about: logging, food, lifts, cardio, goals, import, pages, setup or other. "
                         "Leave out when unsure.")] = None,
         key: Key = None,
-    ) -> Annotated[CallToolResult, SendFeedbackResult]:
+    ) -> Annotated[CallToolResult, one(SendFeedbackResult, True)]:
         data = _sent(text=text, doing=doing, expected=expected, happened=happened, topic=topic)
         return await wrapper.call("send_feedback", SendFeedbackResult,
                                   lambda account: services.send_feedback(account, data))
@@ -1919,7 +2172,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         lifts: Annotated[list[RoutineLiftIn], Field(description=ROUTINE_LIFTS)],
         revision: Annotated[StrictInt | None, Field(description=ROUTINE_REVISION)] = None,
         key: Key = None,
-    ) -> Annotated[CallToolResult, plan_results["save_routine"]]:
+    ) -> Annotated[CallToolResult, one(plan_results["save_routine"], True)]:
         data = _sent(name=name, lifts=[x.model_dump(exclude_none=True) for x in lifts], revision=revision)
         return await wrapper.call("save_routine", plan_results["save_routine"],
                                   lambda account: services.save_routine(account, data, "claude"))
@@ -1941,7 +2194,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         start_on: Annotated[str | None, Field(description=PROGRAM_START_ON)] = None,
         revision: Annotated[StrictInt | None, Field(description=PROGRAM_REVISION)] = None,
         key: Key = None,
-    ) -> Annotated[CallToolResult, plan_results["save_program"]]:
+    ) -> Annotated[CallToolResult, one(plan_results["save_program"], True)]:
         data = _sent(name=name, start_on=start_on, blocks=[x.model_dump() for x in blocks], revision=revision)
         return await wrapper.call("save_program", plan_results["save_program"],
                                   lambda account: services.save_program(account, data, "claude"))
@@ -1985,51 +2238,53 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         return await wrapper.call("what_is_logged", WhatIsLoggedResult,
                                   lambda account: services.what_is_logged(account))
 
-    @server.tool(
-        name="get_data",
-        title="Get data",
-        description=(
-            "One query over the person's own entries, for a question the other reads do not answer. Name an area, "
-            "fields, filters, group_by and totals by the names what_is_logged gives. Spotter works out every total: "
-            "quote them, never work out your own. Left out, the range is the last 28 days. Rows are lists under "
-            "columns. Unlike the other functions, its numbers are in the person's units, and each column's name says "
-            "which. When more is given, send it as cursor with the same query for the next rows."
-            + (MEMORY_DATA_LINE if memory_enabled else "")
-        ),
-        annotations=READ_ONLY,
+    data_description = (
+        "One query over the person's own entries, for a question the other reads do not answer. Name an area, "
+        "fields, filters, group_by and totals by the names what_is_logged gives. Spotter works out every total: "
+        "quote them, never work out your own. Left out, the range is the last 28 days. Rows are lists under "
+        "columns. Unlike the other functions, its numbers are in the person's units, and each column's name says "
+        "which. When more is given, send it as cursor with the same query for the next rows."
+        + (MEMORY_DATA_LINE if memory_enabled else "")
     )
-    async def get_data(
-        area: Annotated[str, Field(description="An area, as what_is_logged names it, such as lift_sets or food.")],
-        fields: Annotated[list[str] | None, Field(
-            description="The fields to show, as what_is_logged names them. Leave out for every field. Not with "
-                        "group_by.")] = None,
-        filters: Annotated[dict[str, Any] | None, Field(
-            description="Only rows that match, by a filter field of what_is_logged: a name, a list of names, or true "
-                        "or false, such as {\"exercise\": \"Back Squat\"}.")] = None,
-        from_date: Annotated[str | None, Field(
-            description="The first day, YYYY-MM-DD. Leave out with to_date for the last 28 days.")] = None,
-        to_date: Annotated[str | None, Field(description="The last day, YYYY-MM-DD. Leave out for today.")] = None,
-        group_by: Annotated[list[str] | None, Field(
-            description="One or two groups: day, week, month, or a field what_is_logged marks as a group. Each row is "
-                        "then one group.", min_length=1, max_length=2)] = None,
-        totals: Annotated[dict[str, Any] | None, Field(
-            description="By field, as what_is_logged allows: sum, avg, max, min, count, per_day or share, such as "
-                        "{\"kcal\": [\"sum\", \"per_day\"]}.")] = None,
-        order: Annotated[str | None, Field(
-            description="A column of the answer to sort by, smallest first, or with a minus sign first for largest "
-                        "first, such as -kcal_sum. Leave out for newest first, or largest first for groups by a "
-                        "field.")] = None,
-        limit: Annotated[whole_in(1, 300) | None, Field(description="The most rows: 1 to 300. Leave out for 100.")]
-            = None,
-        cursor: Annotated[str | None, Field(
-            description="more from the last answer, as it came, with the same query.")] = None,
-        view: Annotated[str | None, Field(description="Area context only: markdown gives the notes as Markdown.")]
-            = None,
-    ) -> Annotated[CallToolResult, data_result]:
-        # Null is taken as left out (R2): _sent drops every None.
-        data = _sent(area=area, fields=fields, filters=filters, from_date=from_date, to_date=to_date,
-                     group_by=group_by, totals=totals, order=order, limit=limit, cursor=cursor, view=view)
-        return await wrapper.call("get_data", data_result, lambda account: services.get_data(account, data))
+    if not folded:
+        @server.tool(name="get_data", title="Get data", description=data_description, annotations=READ_ONLY)
+        async def get_data(
+            area: Annotated[str, Field(description=DATA_AREA_WORDS)],
+            fields: DataFields = None,
+            filters: DataFilters = None,
+            from_date: DataFrom = None,
+            to_date: DataTo = None,
+            group_by: DataGroupBy = None,
+            totals: DataTotals = None,
+            order: DataOrder = None,
+            limit: DataLimit = None,
+            cursor: DataCursor = None,
+            view: DataView = None,
+        ) -> Annotated[CallToolResult, data_result]:
+            # Null is taken as left out (R2): _sent drops every None.
+            data = _sent(area=area, fields=fields, filters=filters, from_date=from_date, to_date=to_date,
+                         group_by=group_by, totals=totals, order=order, limit=limit, cursor=cursor, view=view)
+            return await wrapper.call("get_data", data_result, lambda account: services.get_data(account, data))
+    else:  # every store switched: the same fields, area now left out with queries (query_context folded in)
+        @server.tool(name="get_data", title="Get data", description=data_description, annotations=READ_ONLY)
+        async def get_data(
+            area: Annotated[str | None, Field(description=DATA_AREA_WORDS + AREA_OR_QUERIES)] = None,
+            fields: DataFields = None,
+            filters: DataFilters = None,
+            from_date: DataFrom = None,
+            to_date: DataTo = None,
+            group_by: DataGroupBy = None,
+            totals: DataTotals = None,
+            order: DataOrder = None,
+            limit: DataLimit = None,
+            cursor: DataCursor = None,
+            view: DataView = None,
+            queries: Annotated[list[dict[str, Any]] | None, Field(
+                description=QUERIES_WORDS, min_length=1, max_length=5)] = None,
+        ) -> Annotated[CallToolResult, data_result]:
+            data = _sent(area=area, fields=fields, filters=filters, from_date=from_date, to_date=to_date,
+                         group_by=group_by, totals=totals, order=order, limit=limit, cursor=cursor, view=view)
+            return await wrapper.call("get_data", data_result, functools.partial(folded_data_work, data, queries))
 
     if settings.rebuild_enabled:
         from app import context_api, context_precision
@@ -2111,7 +2366,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     )
     async def can_and_cant() -> str:
         counted()
-        return await _resource(functools.partial(CAN_AND_CANT.read_text, encoding="utf-8"))
+        return await _resource(functools.partial((agent_text.CAN_AND_CANT if folded else CAN_AND_CANT).read_text,
+                                                 encoding="utf-8"))
 
     @server.resource(
         EXERCISES_URI,
@@ -2148,8 +2404,17 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         if not memory_enabled and tool.name in ("edit_entry", "get_data"):  # a note's fields, once notes have switched
             for name in (NOTE_FIELDS if tool.name == "edit_entry" else ("view",)):
                 tool.parameters["properties"].pop(name)
+        if not folded:  # the pilot's reads folded in, once every store has switched (get_data defines its own)
+            for name in FOLDED_FIELDS.get(tool.name, ()):
+                tool.parameters["properties"].pop(name)
+            if tool.name in FOLDED_FIELDS:  # and refused as an unknown field, whatever is sent (misfit)
+                server.hidden = {**server.hidden, tool.name: FOLDED_FIELDS[tool.name]}
     for tool in server._tool_manager.list_tools():  # the title in the annotations too; a copy, as the hints are shared
         tool.annotations = tool.annotations.model_copy(update={"title": tool.title})
+    if folded:  # agent_text's description for each of the 22; the pilot three keep their own
+        words = agent_text.descriptions()
+        for tool in server._tool_manager.list_tools():
+            tool.description = words.get(tool.name, tool.description)
     return server
 
 

@@ -892,3 +892,46 @@ def _limit(value) -> tuple[int | None, dict | None]:
         return None, rules.error("invalid_field", f"limit '{rules.quote(value)}' is not a whole number from 1 to 25.",
                                  "Give limit from 1 to 25, or leave it out for 8.")
     return int(number), None
+
+
+# ---------------------------------------------------------------- the pilot's repeat food, folded in (Stage 8)
+# find_food on the surface with every store switched (mcp_server.build_server) takes repeat, food_id and servings.
+# review_context's repeat_food job stays as an adapter over the same read, context_activity.repeat_food_history.
+
+REPEAT_DAYS = 366  # the history repeat reads: the 366 days ending today, the longest range that read takes
+
+
+def repeat(user_id: int, name, food_id=None, servings=None) -> dict:
+    """Whether the person logged this food before, from their own saved-food entries over the REPEAT_DAYS ending
+    today, and the serving it was logged on: repeat_food_history's answer as it gives it (status, and a question, the
+    options to confirm, or the serving basis; with food_id and servings, the kcal at that basis)."""
+    from decimal import InvalidOperation
+    from app.services import context_activity, weight
+    with db.new_session() as s:
+        user = s.get(User, user_id)
+        if user is None:
+            return no_account()
+        today = users.today_for(user)
+    try:
+        amount = None if servings is None else Decimal(str(servings))
+        found = context_activity.repeat_food_history(
+            user_id, name=name, start=today - timedelta(days=REPEAT_DAYS - 1), end=today,
+            confirmed_food_id=food_id, amount=amount, unit="servings" if amount is not None else None)
+    except (ValueError, TypeError, InvalidOperation):
+        return rules.error("invalid_field", "repeat reads a saved food by its name, up to 128 characters, and "
+                                            "servings as a number above 0.",
+                           "Send query as the saved food's name, and servings above 0, or leave servings out.")
+    if found.get("status") == "not_allowed":
+        return weight._refused()
+    return found
+
+
+def find_food_repeat(user_id: int, query, limit=None, *, food_id=None, servings=None) -> dict:
+    """find_food, with repeat added: what repeat gives for the query."""
+    out = find_food(user_id, query, **({} if limit is None else {"limit": limit}))
+    if "error" in out:
+        return out
+    again = repeat(user_id, query, food_id, servings)
+    if "error" in again:
+        return again
+    return {**out, "repeat": again}
