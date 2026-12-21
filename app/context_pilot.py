@@ -9,6 +9,14 @@ from app.services import consent, progress
 
 _CONTRACT = Path(__file__).resolve().parent.parent / "playbooks" / "plateau.md"
 _JOB = "progress.plateau"
+
+
+def guide_bytes(path: Path) -> bytes:
+    """A guide file's bytes with every line ending as LF: the one way a guide file is read (the plateau review here,
+    guide's topics in mcp_server, the guide's version in services/progress). A checkout can give the same file CRLF
+    line endings (git on Windows): the guide's text and its version are the file's, never the checkout's. Only a line
+    ending is changed; a carriage return that ends no line stays."""
+    return path.read_bytes().replace(b"\r\n", b"\n")
 _KINDS = {"constraint", "schedule", "aim", "intention", "coverage", "source"}
 _GENERAL = {"schedule", "coverage"}
 
@@ -53,7 +61,7 @@ def plateau(
     if not consent.can_share(account_id, session):
         return {"error": "sharing_not_allowed"}
     try:
-        contract = _CONTRACT.read_bytes()
+        contract = guide_bytes(_CONTRACT)
     except OSError:
         return {"error": "playbook_unavailable"}
     version = sha256(contract).hexdigest()

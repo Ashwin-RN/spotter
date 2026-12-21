@@ -584,7 +584,7 @@ def guide_version() -> str | None:
     from hashlib import sha256
     from app import context_pilot
     try:
-        return "sha256:" + sha256(context_pilot._CONTRACT.read_bytes()).hexdigest()
+        return "sha256:" + sha256(context_pilot.guide_bytes(context_pilot._CONTRACT)).hexdigest()
     except OSError:
         return None
 

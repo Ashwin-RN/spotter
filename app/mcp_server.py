@@ -1471,9 +1471,10 @@ def with_fitting(answer: dict, account: int, asked: bool, *, exercise=None, subj
 
 
 def _guide_file(name: str) -> bytes:
-    """A guide's bytes for guide's topics: plateau, the file the plateau review reads; guides, CONTEXT.md."""
+    """A guide's bytes for guide's topics: plateau, the file the plateau review reads; guides, CONTEXT.md. Read as
+    every guide file is (context_pilot.guide_bytes): its line endings LF whatever the checkout gave it."""
     from app import context_pilot
-    return (context_pilot._CONTRACT if name == "plateau" else GUIDES_FILE).read_bytes()
+    return context_pilot.guide_bytes(context_pilot._CONTRACT if name == "plateau" else GUIDES_FILE)
 
 
 def context_log_work(sent: dict, account: int) -> dict:
