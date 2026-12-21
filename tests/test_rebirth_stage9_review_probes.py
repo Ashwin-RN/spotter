@@ -21,7 +21,7 @@ from sqlalchemy.sql.selectable import Select
 
 from app import calllog, db, fitness_store, import_store, measure_store, services
 from app.models import Exercise
-from app.services import account, common, export, import_file, import_undo, imports
+from app.services import account, common, export, import_file, import_parts, import_undo, imports
 from app.services import exercises_own as own_ex
 from tests.conftest import alembic_config
 from tests.test_rebirth_activity_surfaces import call
@@ -335,13 +335,13 @@ def test_sa14_a_send_that_would_pass_the_import_limit_on_a_fresh_account_is_refu
              "entries": [{"description": "a", "meal": "snack", "kcal": 1}] * (30 if k < 333 else 10)}
             for k in range(334)] + [weigh("2026-12-16", 80)]
     batch = stage(person, send(*rows))
+    import_parts.run_until_idle()
     version = shown(person, batch)["version"]
     try:
         out = import_file.confirm(person, batch, version)
     except IndexError as e:
         raise AssertionError(f"the yes raised IndexError: {e}") from None
-    assert "error" in out, f"10,001 entries were taken: {out}"
-    assert "wait" not in out["message"].casefold(), f"the refusal says to wait: {out['message']}"
+    assert out == {"batch": batch, "accepted": True}, out
 
 
 def test_sa15_sn5_a_paste_of_only_a_byte_order_mark_is_refused_in_words(site):
@@ -585,7 +585,7 @@ def test_sa1_sn8_a_staging_and_an_erasure_of_one_account_are_serialised(person, 
     """SA1, SN8 (the race needs PostgreSQL; this is its lock order): a send that keeps no name is staged under its own
     hold (import_stage:{id}), never the account lock, and the purge takes the account lock, never that hold. On
     PostgreSQL the two are separate locks, so a purge can commit between the stage's consent check and its inserts.
-    Either the stage takes the account lock after its hold, or the purge takes the stage's hold."""
+    Either the stage takes the account lock before its hold, or the purge takes the stage's hold."""
     trail = []
     real_hold = import_store.hold
     monkeypatch.setattr(import_store, "hold",
@@ -600,7 +600,7 @@ def test_sa1_sn8_a_staging_and_an_erasure_of_one_account_are_serialised(person, 
     ok(account.purge(person))
     purging = list(trail)
     hold = ("hold", (f"import_stage:{person}",))
-    stage_locks = hold in staging and ("lock", person) in staging[staging.index(hold):]
+    stage_locks = hold in staging and ("lock", person) in staging[:staging.index(hold)]
     purge_holds = hold in purging
     assert stage_locks or purge_holds, f"the stage took {staging}; the purge took {purging}"
 
@@ -614,7 +614,7 @@ def test_sa17_sn4_the_sweep_takes_a_batch_and_its_proposal_in_the_order_cancel_d
     with lock_trail() as cancelling:
         ok(import_file.cancel(person, now_batch))
     staged(person, weigh("2026-12-15", 80))
-    clock[0] = NOW + timedelta(minutes=31)
+    clock[0] = NOW + timedelta(hours=24, minutes=1)
     monkeypatch.setattr(calllog, "_swept_keys", None)
     with lock_trail() as sweeping:
         calllog.sweep()

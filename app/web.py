@@ -127,6 +127,7 @@ miles under the service's own name for that unit (form_field), filled at the sho
 sent (edit_changes). A kg and km account's pages are as they were.
 """
 
+import asyncio
 import contextlib
 import hashlib
 import inspect
@@ -182,6 +183,7 @@ from app.services import account as account_checks, body, common, consent, lifts
 from app.services import export as export_service
 from app.services import feedback as feedback_service
 from app.services import goals as goal_rules, owner as owner_service, programs, trends as trend_rules, usda
+from app.services import import_parts
 from app.services.routines import page_read as routine_page_read
 
 log = logging.getLogger("spotter")
@@ -1385,6 +1387,77 @@ def admitted(endpoint):
             return await endpoint(request)
         finally:
             admission.free(key)
+
+    run.__name__ = endpoint.__name__
+    return run
+
+
+# P6: the import page's send on the folded surface holds up to 8 MiB of rows (import_parts.ROWS_BYTES) with 64 KiB of
+# form around them. main.BodyLimit takes that much on this path, and csrf.valid reads a field that large when the gate
+# below sets the scope's MAX_PART_SCOPE.
+IMPORT_PATH = "/settings/import"
+IMPORT_PART_BYTES = import_parts.ROWS_BYTES + 64 * 1024
+LARGE_BODY_BYTES = 1024 * 1024  # a body past this (main.MAX_BODY_BYTES), or of no stated length, is a large send
+LARGE_SENDS_AT_ONCE = 2  # large sends read at once in this process: each may hold 8 MiB as it is parsed
+LARGE_SEND_WAIT_SECONDS = 60  # a third waits this long for one to end, then gets the Busy page
+LARGE_SEND_POLL_SECONDS = 0.05
+
+
+class LargeSends:
+    """The large import sends being read in this process (P6, 6.9), in memory: at most LARGE_SENDS_AT_ONCE."""
+
+    def __init__(self) -> None:
+        self._running = 0
+        self._lock = threading.Lock()
+
+    def take(self) -> bool:
+        with self._lock:
+            if self._running >= LARGE_SENDS_AT_ONCE:
+                return False
+            self._running += 1
+            return True
+
+    def free(self) -> None:
+        with self._lock:
+            self._running = max(0, self._running - 1)
+
+    async def wait(self) -> bool:
+        """Take a place, waiting up to LARGE_SEND_WAIT_SECONDS for one to come free: False when none did."""
+        ends = time.monotonic() + LARGE_SEND_WAIT_SECONDS
+        while not self.take():
+            if time.monotonic() >= ends:
+                return False
+            await asyncio.sleep(LARGE_SEND_POLL_SECONDS)
+        return True
+
+
+def _declared_length(request: Request) -> int | None:
+    text = (request.headers.get("content-length") or "").strip()
+    return int(text) if text.isascii() and text.isdigit() else None
+
+
+def large_send_gated(endpoint, sends: LargeSends):
+    """The import page's posts on the folded surface (P6, 6.9), outside the forgery check, so a body is parsed only
+    inside it: each may hold a field of IMPORT_PART_BYTES (the scope's MAX_PART_SCOPE, which csrf.valid reads), and a
+    signed-in person's body over LARGE_BODY_BYTES, or of no stated length, waits for one of LARGE_SENDS_AT_ONCE places
+    first, up to LARGE_SEND_WAIT_SECONDS, then gets the Busy page with nothing read. Off the folded surface, and for a
+    safe method, the endpoint runs as before."""
+    from app import import_store
+
+    async def run(request: Request) -> Response:
+        if request.method in csrf.SAFE_METHODS or not import_store.folded():
+            return await endpoint(request)
+        request.scope[csrf.MAX_PART_SCOPE] = IMPORT_PART_BYTES
+        declared = _declared_length(request)
+        signed_in = "session" in request.scope and request.session.get(USER) is not None
+        if not signed_in or (declared is not None and declared <= LARGE_BODY_BYTES):
+            return await endpoint(request)
+        if not await sends.wait():
+            return busy_page(request)
+        try:
+            return await endpoint(request)
+        finally:
+            sends.free()
 
     run.__name__ = endpoint.__name__
     return run
@@ -2948,12 +3021,14 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     if failed(result):
         return not_found_page(request)
     day = next((d for d in result["days"] if d["date"] == on.isoformat()), None)
+    import_note = result.get("import_note")  # P6: an import still being written for the days read
     if day is None and on <= today:
         # The person's midnight passed between the page's date and get_log's own: today is no longer get_log's today,
         # so it is read once more, dated, as an older day is. Only in this edge.
         again = await _db(services.get_log, user.id, on.isoformat(), 1, True)
         if not failed(again):
             day = next((d for d in again["days"] if d["date"] == on.isoformat()), None)
+            import_note = again.get("import_note")
     if day is None:
         return not_found_page(request)
     # Prev and next only ever name a day that has a page: up to today, every day; after it, only the
@@ -2967,7 +3042,7 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     cardio = day.get("cardio") or []
     food = day.get("food")
     state = await _db(services.account_empty, user.id)
-    return page(request, "day.html", status_code=status_code, day=day, on=on, today=today,
+    return page(request, "day.html", status_code=status_code, day=day, on=on, today=today, import_note=import_note,
                 # The glance block, on today's page only: "now" figures, which would mislead on a past day.
                 glance=await glance_of(user.id, users.units_for(user)) if on == today else None,
                 cardio_pace=cardio_pace,
@@ -5620,8 +5695,10 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
     create_app's one Admission (D1); a route built with none raises when it is asked (guarded)."""
     reason = problem(settings)
     pages = PAGES
+    import_endpoint = None  # the import page's endpoint, behind the large-send gate (P6)
     if settings.rebuild_enabled:
         from app.context_web import climbing_page, context_page, import_page, own_exercises_page, weight_page
+        import_endpoint = import_page
         pages = [*pages, ("/settings/context", context_page, ["GET", "POST"]),
                  ("/settings/climbing", climbing_page, ["GET", "POST"]),
                  ("/settings/import", import_page, ["GET", "POST"]),
@@ -5684,6 +5761,7 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
         table = [(*row, off, None) for row in table]
 
     built: list[BaseRoute] = []
+    sends = LargeSends()  # this app's large import sends (P6), one count a process as the export's
     for path, endpoint, methods, original, needs in table:
         handler = endpoint
         if any(m not in csrf.SAFE_METHODS for m in methods):
@@ -5691,6 +5769,8 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
             # routes of ADMISSION_FREE.
             inner = admitted(handler) if reason is None and original not in ADMISSION_FREE else handler
             handler = csrf.protect(with_form_key(inner), refuse)
+            if reason is None and import_endpoint is not None and original is import_endpoint:
+                handler = large_send_gated(handler, sends)  # outside the forgery check: nothing parsed before it
         handler = guarded(handler, admission, needs)
         # Outermost, so a database outage while refusing a form is the not-set-up page, not a 500.
         handler = _db_safe(handler)

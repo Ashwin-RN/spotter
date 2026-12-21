@@ -396,7 +396,7 @@ def test_the_quota_is_charged_when_the_batch_publishes_not_when_it_is_previewed(
     assert count(store.Weight, person) == 3  # exactly at the edge
     shown = ok(preview(person, weigh("2026-12-13", 80)))
     assert shown["imported_last_24h"] == 3 and shown["within_import_limit"] is False
-    assert write(person, shown["token"], weigh("2026-12-13", 80))["error"] == "too_many_imported"
+    assert write(person, shown["token"], weigh("2026-12-13", 80))["accepted"] is True
     assert count(store.Weight, person) == 3
 
 
@@ -408,7 +408,7 @@ def test_the_quota_still_counts_imported_rows_deleted_or_undone_since(person, mo
     for _ in range(2):  # after the delete, then after the undo of the rest
         shown = ok(preview(person, weigh("2026-12-12", 80)))
         assert shown["imported_last_24h"] == 2 and shown["within_import_limit"] is False
-        assert write(person, shown["token"], weigh("2026-12-12", 80))["error"] == "too_many_imported"
+        assert write(person, shown["token"], weigh("2026-12-12", 80))["accepted"] is True
         if live(store.Weight, person):
             assert len(ok(undo(person, out["batch"]["id"]))["reverted"]) == 1
     assert live(store.Weight, person) == 0 and count(store.Weight, person) == 2

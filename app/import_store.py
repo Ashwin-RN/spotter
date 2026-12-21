@@ -1,6 +1,7 @@
 """The record of imports (Stage 9): a batch for each import, an item for each entry a published batch wrote, the
 rows a file's preview stages, the mappings a person saved on the import page and the choices made for a staged
-import's held days (0030), and the shapes of files the page did not recognise and the record of each undo (0032). Written only on the folded surface (folded: the rebuild on and every store switched),
+import's held days (0030), the shapes of files the page did not recognise and the record of each undo (0032), and an
+import written in parts: its run, a large send's rows, its parts and the exercises its plan names (0034). Written only on the folded surface (folded: the rebuild on and every store switched),
 where an item can point at an entry's revision; with any store not switched nothing reads or writes them, and every
 answer is as it was. app/services/imports.py writes them, app/services/import_undo.py reads them back, and the delete,
 the purge and the sweep remove them."""
@@ -14,12 +15,18 @@ from app.models import Base, UtcDateTime
 from migrations.import_v1 import COUNTS, STATUSES, tables
 from migrations.import_v2 import CHOICES, MAPPING_CHARACTERS, tables as page_tables
 from migrations.import_v3 import FILE_KINDS, SHAPE_ACCOUNTS, SHAPE_CHARACTERS, UNDO_COUNTS, tables as shape_tables
+from migrations.import_v4 import (ITEM_UNDO, PART_REASONS, PART_STATES, RUN_BY, RUN_COUNTS, RUN_REASONS, RUN_STATES,
+                                  extend, tables as part_tables)
 
 batches, items, stages = tables(Base.metadata, UtcDateTime())
+extend(batches, items)  # 0034: import_batch.page; import_item's place, group and undo columns
 mappings, choices = page_tables(Base.metadata, UtcDateTime())
 shapes_seen, shapes, undos = shape_tables(Base.metadata, UtcDateTime())
-__all__ = ("CHOICES", "COUNTS", "FILE_KINDS", "MAPPING_CHARACTERS", "SHAPE_ACCOUNTS", "SHAPE_CHARACTERS", "STATUSES",
-           "UNDO_COUNTS", "Batch", "Choice", "Item", "Mapping", "Shape", "ShapeSeen", "Stage", "Undo", "folded")
+runs, row_chunks, parts, run_exercises = part_tables(Base.metadata, UtcDateTime())
+__all__ = ("CHOICES", "COUNTS", "FILE_KINDS", "ITEM_UNDO", "MAPPING_CHARACTERS", "PART_REASONS", "PART_STATES",
+           "RUN_BY", "RUN_COUNTS", "RUN_REASONS", "RUN_STATES", "SHAPE_ACCOUNTS", "SHAPE_CHARACTERS", "STATUSES",
+           "UNDO_COUNTS", "Batch", "Choice", "Item", "Mapping", "Part", "Rows", "Run", "RunExercise", "Shape",
+           "ShapeSeen", "Stage", "Undo", "folded")
 
 
 class Batch(Base):
@@ -64,6 +71,32 @@ class Undo(Base):
     """What one undo of a batch did, in counts (0032)."""
     __tablename__ = undos.name
     __table__ = undos
+
+
+class Run(Base):
+    """A batch written in parts: its state, the plan version its yes accepted, the runner's claim and its counts
+    (0034). Keyed by the batch's (user_id, batch_id)."""
+    __tablename__ = runs.name
+    __table__ = runs
+
+
+class Rows(Base):
+    """A large send's rows until its yes, a chunk of up to 1,000 a row, compressed (0034)."""
+    __tablename__ = row_chunks.name
+    __table__ = row_chunks
+
+
+class Part(Base):
+    """One part of a run's plan: its frozen units and its state (0034)."""
+    __tablename__ = parts.name
+    __table__ = parts
+
+
+class RunExercise(Base):
+    """An exercise a run's plan names, with the revision the plan read (0034). Its key to exercise has no ON DELETE
+    action: a reserved exercise cannot be deleted."""
+    __tablename__ = run_exercises.name
+    __table__ = run_exercises
 
 
 def folded() -> bool:

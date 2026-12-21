@@ -30,6 +30,7 @@ FILES = {
                                       "record of this import"),
     "import_mappings.csv": (BY_DESIGN, "the column choices saved on the import page: never read back, and the new "
                                        "account saves its own as it reads each file"),
+    "import_unwritten.csv": (BY_DESIGN, "the parts of an import not yet written: a record, never replayed"),
     "context.json": (BY_DESIGN, NOTES), "context_notes.csv": (BY_DESIGN, NOTES),
     "context_versions.csv": (BY_DESIGN, NOTES), "context_permissions.csv": (BY_DESIGN, NOTES),
     "context_actions.csv": (BY_DESIGN, NOTES),

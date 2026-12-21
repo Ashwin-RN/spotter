@@ -39,6 +39,31 @@ confirm(user_id, batch_id, version) -> {batch, published | changed} | {error, me
 cancel(user_id, batch_id) -> {batch}
     A staged batch cancelled: its proposal and staged rows deleted. The sweep clears an expired one, the purge and the
     account's delete every one.
+after_undo(s, user_id, batch) -> None
+    The end of a published batch's undo, inline (import_undo.confirm) or in parts (the runner): the own exercises its
+    preview made taken back by cancel's rule (_take_back), its own plan never counted as a use, and one that only its
+    own entries, deleted now, name hidden, never deleted (the owner's ruling of 2026-12-21, "Hide it": a restore of
+    one of those entries, or the file imported again, shows it again); then the hidden marks it still owes kept
+    (_hide_kept). undo_own(s, user_id, batch) says, before the undo, what that will do to each.
+A hidden mark is kept by one settle (_hide_kept) for every end: an exercise another import still names, by its rows
+while staged or by its plan's reservation (import_run_exercise) while that import will still end, stays shown for it
+and the mark goes to that batch's record.
+
+A send may carry the file's lines beside its rows (posted, G2 and G3): left_lines, where each reason's rows were left
+out, and row_lines, the runs of file lines each sent row was made from. The page's details keep them; the preview
+names a left-out reason's lines and days on a line of its own, and says a refusal by its file line and counts refused
+rows in file rows. With neither, every word is as before.
+
+An import written in parts (P6, app/services/import_parts.py): a send's rows and the batch live ROWS_LIFE from the
+send, an end no later preview moves, its preview's token HOLD, never past that end. A small send with no unfinished
+run of the account takes the path above. Any other is stored
+(import_parts.put_rows) under a run that is checking, and the runner plans it and binds its preview (a plan version
+behind a token); view draws that stored preview and never decides; the yes accepts that version (import_parts.accept)
+and answers at once ({batch, accepted}), and the runner writes it in parts while the page draws its progress. A small
+yes past the 24-hour window, or behind an unfinished run, is accepted the same way from the decision it just checked.
+The page's details (units, source, left_out, ...) live on the batch (import_batch.page), read through _meta, so a
+preview whose token ended while its rows live is offered again (again) from them. Lock order: the account, then the
+stage hold, then the batch, then the run.
 """
 
 import csv
@@ -46,7 +71,7 @@ import hashlib
 import json
 import logging
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from io import StringIO
 
 from sqlalchemy import delete, func, or_, select, update
@@ -62,8 +87,10 @@ log = logging.getLogger(__name__)
 
 HOLD = timedelta(minutes=30)  # a staged preview's life on the page: the pilot page's 30 minutes
 WAIT = timedelta(hours=24)  # a preview waiting for room for the person's own exercises (_over_cap): time to make room
-ROWS = (1, 2_000)  # rows a send holds: a session, a weigh-in, a measurement, a cardio entry or a day's food is one
-ITEMS = 10_000  # sets and food entries a send holds, a set item counted as its times (import_entries' own is 1,000)
+ROWS_LIFE = timedelta(hours=24)  # a send's rows and its batch (P6): a preview whose token ended is offered again
+ROWS = (1, 200_000)  # rows a send holds: a session, a weigh-in, a measurement, a cardio entry or a day's food is one
+ITEMS = 500_000  # sets and food entries a send holds, a set item counted as its times (import_entries' own is 1,000)
+MIB = 1024 * 1024
 LEFT_OUT = 20  # reasons a send gives for rows the page left out
 REASON_CHARACTERS = 120
 MAPPINGS = 20  # mappings a send may save, one a file
@@ -106,6 +133,12 @@ def _fail(code: str, message: str) -> dict:
     return {"error": code, "message": message}
 
 
+def _parts():
+    """app.services.import_parts, read when called: it reads this module back (published, _clear, _preview)."""
+    from app.services import import_parts
+    return import_parts
+
+
 def _plain(text, most: int) -> bool:
     return isinstance(text, str) and 0 < len(text) <= most and not any(ord(c) < 32 or ord(c) == 127 for c in text)
 
@@ -113,16 +146,21 @@ def _plain(text, most: int) -> bool:
 # ---------------------------------------------------------------- what a send holds
 
 def posted(text) -> tuple[dict | None, str | None]:
-    """The rows field of a send, read and bounded: ({rows, units, source, left_out, mappings}, None) or (None, why)."""
+    """The rows field of a send, read and bounded: ({rows, units, source, left_out, mappings, ...}, None) or (None,
+    why). left_lines and row_lines are in the answer only when the page sent them (_left_lines_sent,
+    _row_lines_sent); any other shape of either refuses the send as any other unreadable field does."""
     again = "The rows could not be read. Pick the file again."
     if not isinstance(text, str) or not text.strip():
         return None, "Nothing was sent. Pick a file or paste rows first."
+    size = len(text.encode("utf-8"))
+    if size > _parts().ROWS_BYTES:  # first: a file that cannot be a real history (P6), before anything is read
+        return None, too_large_words(size)
     try:
         data = json.loads(text)
     except (ValueError, RecursionError):
         return None, again
     if not isinstance(data, dict) or set(data) - {"rows", "units", "source", "left_out", "mappings", "own", "aliases",
-                                                  "notes_cut", "shapes"}:
+                                                  "notes_cut", "shapes", "left_lines", "row_lines"}:
         return None, again
     rows, units = data.get("rows"), data.get("units") or {}
     lo, hi = ROWS
@@ -134,15 +172,15 @@ def posted(text) -> tuple[dict | None, str | None]:
                           "choose the exercises to keep, then preview again.")
     elif not lo <= len(rows) <= hi:
         count = len(rows)
-        return None, (f"This send holds {formatting.show(count, 'count')} rows. A send takes {lo} to "
-                      f"{formatting.show(hi, 'count')}: send the file in date ranges.")
+        return None, (f"This send holds {formatting.show(count, 'count')} rows. Spotter takes {lo} to "
+                      f"{formatting.show(hi, 'count')} in one import. Nothing was sent.")
     if not isinstance(units, dict) or set(units) - set(UNIT_FIELDS) or not all(isinstance(v, str) for v in units.values()):
         return None, again
     items = sum(imports._counted(item) if field == "sets" else 1 for r in rows if isinstance(r, dict)
                 for field in ("sets", "entries") if isinstance(r.get(field), list) for item in r[field])
     if items > ITEMS:
-        return None, (f"This send holds {formatting.show(items, 'count')} sets and food entries. A send takes at most "
-                      f"{formatting.show(ITEMS, 'count')}: send the file in date ranges.")
+        return None, (f"This send holds {formatting.show(items, 'count')} sets and food entries. Spotter takes at "
+                      f"most {formatting.show(ITEMS, 'count')} in one import. Nothing was sent.")
     source = data.get("source")
     if source is not None and imports._namespace(source) is None:
         return None, again
@@ -163,12 +201,92 @@ def posted(text) -> tuple[dict | None, str | None]:
     aliases, cut = _aliases_sent(data.get("aliases")), _cut_sent(data.get("notes_cut"))
     if own is None or aliases is None or cut is None:
         return None, again
+    lines = {}  # the file's lines (G2, G3): sent beside the rows, each field only when the page sent it
+    if "left_lines" in data:
+        lines["left_lines"] = _left_lines_sent(data["left_lines"], [x["reason"] for x in left])
+    if "row_lines" in data:
+        lines["row_lines"] = _row_lines_sent(data["row_lines"], len(rows))
+    if any(value is None for value in lines.values()):
+        return None, again
     kept = [_mapping_kept(m) for m in mappings]
     return {"rows": rows, "units": units, "source": imports._namespace(source) if source else None,
             "left_out": [{"reason": x["reason"], "rows": x["rows"]} for x in left],
             "mappings": [m for m, _ in kept if m is not None], "names_cut": sum(n for _, n in kept),
             "shapes": [x for x in map(_shape, shapes) if x is not None],
-            "own": own, "aliases": aliases, "notes_cut": cut}, None
+            "own": own, "aliases": aliases, "notes_cut": cut, **lines}, None
+
+
+LINES_SAID = 10  # lines and days a send gives for one reason its rows were left out
+RUNS_A_ROW = 50  # runs of file lines a sent row was made from
+LINE_MOST = 100_000_000  # a file line's number: past any file a send can hold
+
+
+def _file_line(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= LINE_MOST
+
+
+def _left_lines_sent(raw, reasons: list[str]) -> list[dict] | None:
+    """Where the page left rows out (G2): [{reason, lines, dates}], one a reason of the send's left_out, at most
+    LINES_SAID 1-based file lines and LINES_SAID days ("YYYY-MM-DD") each, or None when it is not that."""
+    if not isinstance(raw, list) or len(raw) > LEFT_OUT:
+        return None
+    out, seen = [], set()
+    for x in raw:
+        if not isinstance(x, dict) or set(x) != {"reason", "lines", "dates"} or x["reason"] not in reasons \
+                or x["reason"] in seen:
+            return None
+        seen.add(x["reason"])
+        lines, dates = x["lines"], x["dates"]
+        if not isinstance(lines, list) or len(lines) > LINES_SAID or not all(map(_file_line, lines)):
+            return None
+        if not isinstance(dates, list) or len(dates) > LINES_SAID or not all(
+                isinstance(d, str) and rules.ISO_DAY.fullmatch(d) and rules.to_date(d) is not None for d in dates):
+            return None
+        out.append({"reason": x["reason"], "lines": list(lines), "dates": list(dates)})
+    return out
+
+
+def _row_lines_sent(raw, rows: int) -> list | None:
+    """The file lines each sent row was made from (G3): a list beside rows, one item a row, each at most RUNS_A_ROW
+    runs [first, last] of 1-based lines, first <= last; or None when it is not that."""
+    if not isinstance(raw, list) or len(raw) != rows:
+        return None
+    for runs in raw:
+        if not isinstance(runs, list) or len(runs) > RUNS_A_ROW or not all(
+                isinstance(run, list) and len(run) == 2 and _file_line(run[0]) and _file_line(run[1])
+                and run[0] <= run[1] for run in runs):
+            return None
+    return raw
+
+
+def too_large_words(size: int) -> str:
+    """The refusal of a send past import_parts.ROWS_BYTES, with its size in MiB to one place, rounded up so it never
+    reads as the limit itself. import.js says the same words before anything is sent."""
+    tenths = -(-size * 10 // MIB)  # whole tenths of a MiB, rounded up, in integers: never a float's edge
+    return (f"This file holds {tenths // 10}.{tenths % 10} MiB of rows. Spotter takes up to "
+            f"{_parts().ROWS_BYTES // MIB} MiB in one import, about 150,000 entries. Nothing was sent.")
+
+
+def _day_too_large(rows: list, user) -> dict | None:
+    """A send one of whose days holds more than import_parts.DAY_MOST entries of one kind, or more than DAY_SETS sets,
+    refused whole with its numbers (P6): no real day holds more. The one rule every plan applies too
+    (import_parts.day_over), so a send this passes is never refused at its check or its yes for its days. None when
+    every day fits."""
+    words = _parts().day_over(rows, user)
+    return _fail("day_too_large", words) if words else None
+
+
+def _at(moment: datetime, user) -> str:
+    """'22 Dec, 2:05 pm': a moment in the person's own zone, as the progress page and the chat's answer say it
+    (import_parts.when_words, the one writer of those words)."""
+    return _parts().when_words(moment, user.time_zone)
+
+
+def _on(moment, user) -> str:
+    """'20 Jan': a moment's day in the person's own zone."""
+    if isinstance(moment, datetime):
+        moment = moment.astimezone(users.zone_for(user.time_zone)).date()
+    return f"{moment.day} {_parts()._month(moment)}"
 
 
 def _own_sent(raw, spotter: bool = False) -> list[dict] | None:
@@ -362,9 +480,10 @@ def pasted(text, units: dict) -> tuple[dict | None, str | None]:
 def stage(user_id: int, data: dict) -> dict:
     """See the module notes. The names the person keeps as their own exercises are made first, then their own names
     for exercises saved (_keep_names), so the rows that name them are read as theirs. Those and the staging are one
-    transaction under the account lock (exercises_own.all_or_none), the staging's own hold first (_one_stage), then
-    the account lock, then the consent check: a refusal of any part leaves nothing made, and an erasure that commits
-    first leaves the staging nothing to stage (erasure wins)."""
+    transaction under the account lock (exercises_own.all_or_none): the account lock first, then the staging's own
+    hold (_one_stage), then the consent check, as on the page (weight.atomic locks the account first), so a staging
+    and a write of the same account never wait on each other in a circle: a refusal of any part leaves nothing made,
+    and an erasure that commits first leaves the staging nothing to stage (erasure wins)."""
     from app.services import exercises_own
 
     def keep_and_stage():
@@ -414,17 +533,17 @@ def _keep_names(user_id: int, data: dict) -> dict:
     wanted = [(x["name"], x["kind"], x["records"], x["linked_to"]) for x in data.get("own", [])]
     hidden = {(rules.name_key(" ".join(x["name"].split())), x["kind"]) for x in data.get("own", []) if x.get("hidden")}
     if wanted:
-        with db.session_scope() as s:  # each hidden one's link and category now: a cancel puts them back
-            was = {e.id: (e.linked_id, e.category) for e in s.scalars(select(Exercise).where(
-                Exercise.user_id == user_id, Exercise.retired.is_(True)))}
+        with db.session_scope() as s:  # each hidden one's link, category and hide's cause now: a cancel puts them back
+            was = {e.id: (e.linked_id, e.category, exercises_own.hidden_by_undo(s, e)) for e in s.scalars(
+                select(Exercise).where(Exercise.user_id == user_id, Exercise.retired.is_(True)))}
         out = exercises_own.keep_named(user_id, wanted, "web")
         if "error" in out:
             why = out["message"].replace("The person has", "You have").replace("the person's", "your")
             return _fail(out["error"], f"{why} Nothing was sent. Choose a Spotter exercise for that name, "
                                        "or leave its rows out, then preview again.")
         for item in out["made"]:
-            if item.get("brought_back"):  # [id, revision, link before, category before]
-                made["shown"].append([item["id"], item["revision"], *was.get(item["id"], (None, None))])
+            if item.get("brought_back"):  # [id, revision, link before, category before, hidden by an undo before]
+                made["shown"].append([item["id"], item["revision"], *was.get(item["id"], (None, None, False))])
             else:
                 made["exercises"].append([item["id"], item["revision"]])
             what = f", recording {RECORDS_SAID[item['records']]}" if item.get("records") else ""
@@ -463,9 +582,9 @@ def _keep_names(user_id: int, data: dict) -> dict:
 
 def _one_stage(s, user_id: int) -> None:
     """One staging of this account's files at a time (import_store.hold): a second send of the same rows waits for the
-    first to commit, then finds its batch and answers it, so two at once make one batch. Taken first in the
-    transaction, before the account lock (stage's own path takes it next), so a staging and a write never wait on
-    each other in a circle."""
+    first to commit, then finds its batch and answers it, so two at once make one batch. Taken after the account
+    lock (exercises_own.all_or_none takes it first, as weight.atomic does on the page), so a staging and a write never
+    wait on each other in a circle."""
     import_store.hold(s, user_id, f"import_stage:{user_id}")
 
 
@@ -473,7 +592,7 @@ def _stage(user_id: int, data: dict, said: list[str] | None = None, made: dict |
            waiting: dict | None = None) -> dict:
     with db.session_scope() as s:
         _one_stage(s, user_id)
-        user = s.get(User, user_id)  # the account's lock is stage's own (all_or_none), taken after the hold
+        user = s.get(User, user_id)  # the account's lock is stage's own (all_or_none), taken before the hold
         if user is None:
             return no_account()
         if not weight._allowed(s, user, "web"):
@@ -484,6 +603,15 @@ def _stage(user_id: int, data: dict, said: list[str] | None = None, made: dict |
         refused = _refused(user, data)
         if refused:
             return refused
+        parts = _parts()
+        # P6: a file with a day no real history holds is refused whole first, on either path, by the one rule every
+        # plan applies (import_parts.day_over: of the small path, only a send of 7,001 to 10,000 sets on one day meets
+        # it); a small send with no unfinished run of the account is decided here, as before; any other is stored and
+        # checked by the runner
+        refused = _day_too_large(data["rows"], user)
+        if refused:
+            return refused
+        planned = not parts.small(data["rows"]) or parts.unfinished(s, user.id)
         units, _ = imports._units(data["units"])
         digest = imports._digest(data["rows"], units, data["source"])
         now = db.utcnow()
@@ -493,13 +621,14 @@ def _stage(user_id: int, data: dict, said: list[str] | None = None, made: dict |
                        for name, value in chosen.items() if value != LEFT} | set((made or {}).get("uses", [])))
         if uses:
             made = {**(made or {}), "uses": uses}
-        same = None  # the same rows sent again, with the same rows left out on the page: their one batch
+        same = None  # the same rows sent again, the same rows left out on the page, the same lines: their one batch
         for candidate in s.scalars(select(import_store.Batch).where(
                 import_store.Batch.user_id == user.id, import_store.Batch.status == "staged",
                 import_store.Batch.source_digest == digest, import_store.Batch.expires_at > now)
                 .order_by(import_store.Batch.id)):
-            pending = _pending(s, user.id, candidate)
-            if pending is not None and json.loads(pending.payload)["page"].get("left_out") == data["left_out"]:
+            details = _meta(s, candidate)  # the batch's own record of them, a plan path's included (P6)
+            if details and details.get("left_out") == data["left_out"] and all(
+                    (details.get(name) or None) == (data.get(name) or None) for name in ("left_lines", "row_lines")):
                 same = candidate
                 break
         _save_mappings(s, user.id, data["mappings"], now)
@@ -508,16 +637,17 @@ def _stage(user_id: int, data: dict, said: list[str] | None = None, made: dict |
             import_shapes.record(s, user.id, data.get("shapes", []), now)
             return {"batch": same.id}  # the same rows sent again: their one batch
         batch = import_store.Batch(user_id=user.id, namespace=data["source"], source_digest=digest, status="staged",
-                                   created_at=now, expires_at=now + HOLD,
+                                   created_at=now, expires_at=now + ROWS_LIFE,
                                    made=json.dumps(made, separators=(",", ":")) if made else None,
                                    **dict.fromkeys(import_store.COUNTS, 0))
         batch.excluded = sum(x["rows"] for x in data["left_out"])
         s.add(batch)
         s.flush()
-        s.add_all(import_store.Stage(user_id=user.id, batch_id=batch.id, position=k, expires_at=now + HOLD,
-                                     payload=json.dumps(row, separators=(",", ":"), default=str))
-                  for k, row in enumerate(data["rows"], start=1))
-        s.flush()
+        if not planned:
+            s.add_all(import_store.Stage(user_id=user.id, batch_id=batch.id, position=k, expires_at=now + ROWS_LIFE,
+                                         payload=json.dumps(row, separators=(",", ":"), default=str))
+                      for k, row in enumerate(data["rows"], start=1))
+            s.flush()
         meta = {"units": units, "source": data["source"], "left_out": data["left_out"]}
         cut = data.get("notes_cut") or {}
         if said or cut.get("entries"):  # Stage 9, package PX-B: what the preview says of them
@@ -526,9 +656,20 @@ def _stage(user_id: int, data: dict, said: list[str] | None = None, made: dict |
             meta = {**meta, "waiting": waiting}
         if data.get("names_cut"):  # names a saved mapping could not hold (_mapping_kept): the preview says how many
             meta = {**meta, "names_cut": data["names_cut"]}
-        out = _pend(s, user, batch, data["rows"], meta, [])
-        if "error" in out:
-            return out
+        for name in ("left_lines", "row_lines"):  # the file's lines, when the page sent them (G2, G3)
+            if data.get(name):
+                meta = {**meta, name: data[name]}
+        _keep_meta(batch, meta)
+        if planned:  # stored for the runner's check: no preview, no token, until it binds one (import_parts.bind)
+            parts.put_rows(s, user.id, batch.id, data["rows"])
+            s.add(import_store.Run(user_id=user.id, batch_id=batch.id, state="checking", by="web",
+                                   rows_total=len(data["rows"]), created_at=now, updated_at=now))
+            s.flush()
+            parts.wake(s)
+        else:
+            out = _pend(s, user, batch, data["rows"], meta, [])
+            if "error" in out:
+                return out
         import_shapes.record(s, user.id, data.get("shapes", []), now)  # mapped and previewed: its shape counted
         return {"batch": batch.id}
 
@@ -557,7 +698,13 @@ def _refused(user, data: dict) -> dict | None:
 
 def _pend(s, user, batch, rows: list, meta: dict, choices: list[dict]) -> dict:
     """The batch's rows decided as a write would decide them, nothing written, and the batch bound afresh: a new
-    proposal for HOLD (any earlier one of this batch deleted), its counts, its namespace and its staged rows' end."""
+    proposal (any earlier one of this batch deleted), its counts, its namespace and its page's details. The rows and
+    the batch end where their send set them (ROWS_LIFE from the send, P6, the owner's ruling of 2026-12-21) and that
+    end never moves: every proposal, HOLD's and a waiting preview's WAIT alike, ends by it. A Preview again made late
+    in the 24 hours, or a preview waiting for room, gets what is left of them."""
+    now = db.utcnow()
+    if batch.expires_at <= now:
+        return _fail("expired", "This preview has ended. Nothing was saved. Pick the file again.")
     bound = {"namespace": meta["source"], "choices": choices, "by": "web", "page": True}
     out = imports._run(s, user, rows, True, meta["units"], bound=bound)
     if "error" in out:
@@ -565,18 +712,50 @@ def _pend(s, user, batch, rows: list, meta: dict, choices: list[dict]) -> dict:
     old = _pending(s, user.id, batch)
     if old is not None:
         s.execute(delete(store.pending).where(store.pending.c.user_id == user.id, store.pending.c.token == old.token))
-    payload = {"operation": imports.KIND, "batch": batch.id, "digest": batch.source_digest, "page": meta}
-    token, ends = weight.pend(s, user, "web", payload, bound["evidence"],
-                              duration=WAIT if meta.get("waiting") else HOLD)
-    batch.proposal, batch.expires_at = imports._proposal(token), ends
+    # The token's copy of the page's details leaves out each sent row's lines: the batch holds them (_meta reads it)
+    page = {k: v for k, v in meta.items() if k != "row_lines"}
+    payload = {"operation": imports.KIND, "batch": batch.id, "digest": batch.source_digest, "page": page}
+    token, _ = weight.pend(s, user, "web", payload, bound["evidence"],
+                           duration=token_hold(batch, WAIT if meta.get("waiting") else HOLD, now))
+    batch.proposal = imports._proposal(token)
+    _keep_meta(batch, meta)
     batch.namespace = imports._batch_namespace(meta["source"], bound["decided"])
     for name, value in imports._six(bound["decided"], bound["failed"]).items():
         if name != "excluded":
             setattr(batch, name, value)
-    stages = import_store.stages
-    s.execute(update(stages).where(stages.c.user_id == user.id, stages.c.batch_id == batch.id).values(expires_at=ends))
+    keep_file_counts(batch, counts_in_file(meta, bound["decided"], bound["failed"]))
     s.flush()
     return out
+
+
+def token_hold(batch, hold: timedelta, now: datetime) -> timedelta:
+    """How long a preview's token lasts: hold, never past the end its send set for the rows and the batch
+    (batch.expires_at, ROWS_LIFE from the send; the owner's ruling 2 of 2026-12-21), 0 once that end is past. The one
+    rule for every token of a page batch: a small preview's (_pend: HOLD, or WAIT while it waits for room) and a plan's
+    (import_parts.bind: TOKEN_HOLD). A batch with no end of its own (None) gets hold."""
+    if batch.expires_at is None:
+        return hold
+    return max(timedelta(0), min(hold, batch.expires_at - now))
+
+
+def _keep_meta(batch, meta: dict) -> None:
+    """The page's details written to the batch (import_batch.page, P6): one home for them on both paths, read back
+    through _meta once the token that also carried them has ended."""
+    batch.page = json.dumps(meta, separators=(",", ":"), sort_keys=True)
+
+
+def counts_in_file(meta: dict, decided: list[dict], failed: list[dict]) -> dict | None:
+    """The preview's counts in the file's rows (file_counts) when the page sent each row's lines, else None."""
+    return file_counts(meta["row_lines"], decided, failed) if meta.get("row_lines") else None
+
+
+def keep_file_counts(batch, counts: dict | None) -> None:
+    """counts_in_file's counts kept on the batch's page details beside its counts as sent (imports._six), at each
+    binding of either path (_pend; import_parts' check): the published page says the counts its preview said
+    (_counts). Nothing when there are none."""
+    if counts is None or batch.page is None:
+        return
+    batch.page = json.dumps({**json.loads(batch.page), "file_counts": counts}, separators=(",", ":"), sort_keys=True)
 
 
 def _pending(s, user_id: int, batch):
@@ -588,6 +767,48 @@ def _pending(s, user_id: int, batch):
         if imports._proposal(row.token) == batch.proposal:
             return row
     return None
+
+
+def _meta(s, batch) -> dict:
+    """The page's details of a page batch (units, source, left_out, said, notes_cut, waiting, names_cut, as _stage
+    builds them): import_batch.page once written there (0034, P6), else the page part of the batch's live token, else
+    an empty dict (a chat batch, or a page batch whose token is gone and whose details were never written to it).
+    Every read of a page batch's details goes through it: a plan's token carries none."""
+    if batch.page is not None:
+        return json.loads(batch.page)
+    pending = _pending(s, batch.user_id, batch)
+    if pending is None:
+        return {}
+    return json.loads(pending.payload).get("page") or {}
+
+
+def _run_of(s, user_id: int, batch, lock: bool = False):
+    """The batch's run (import_run, P6), or None: a batch with none is decided and written in one request."""
+    query = select(import_store.Run).where(import_store.Run.user_id == user_id, import_store.Run.batch_id == batch.id)
+    return s.scalar(query.with_for_update() if lock else query)
+
+
+def _has_rows(s, user_id: int, batch) -> bool:
+    """Whether a plan path's send still holds its rows (import_rows)."""
+    return s.scalar(select(import_store.Rows.batch_id).where(
+        import_store.Rows.user_id == user_id, import_store.Rows.batch_id == batch.id).limit(1)) is not None
+
+
+def _recheck(s, user_id: int, batch, run) -> None:
+    """A run's preview set aside for a new one (P6, 6.2: a choice, Preview again, a resolve): its token deleted and
+    the run checking again, its failed tries forgotten, in one UPDATE; the runner plans and binds it afresh."""
+    old = _proposal_row(s, user_id, batch)
+    if old is not None:
+        s.execute(delete(store.pending).where(store.pending.c.user_id == user_id, store.pending.c.token == old.token))
+    batch.proposal = None
+    runs = import_store.runs
+    s.execute(update(runs).where(runs.c.user_id == user_id, runs.c.batch_id == batch.id,
+                                 runs.c.state.in_(("checking", "ready")))
+              .values(state="checking", attempts=0, last_error=None, next_attempt_at=None, claimed_by=None,
+                      claim_until=None, updated_at=db.utcnow()))
+    s.expire(run)
+    s.flush()
+    _parts().wake(s)
 
 
 def _rows(s, user_id: int, batch_id: int) -> list:
@@ -616,9 +837,21 @@ def _batch(s, user_id: int, batch_id, lock: bool = False):
 def _clear(s, user_id: int, batch, status: str | None) -> None:
     """A staged batch's proposal and staged rows deleted, and its status set (None: left as it is). A batch that ends
     unpublished (cancelled or expired) first takes away what its preview made (_undoes); the caller holds the
-    account's lock."""
-    if status in ("cancelled", "expired"):
+    account's lock. The one way a page batch ends unpublished: a run's (P6, checking or ready) has its own
+    reservations deleted first, so _undoes never counts them as a use, then what its preview made taken back, then
+    its run, parts and stored rows deleted."""
+    ending = status in ("cancelled", "expired")
+    run = _run_of(s, user_id, batch) if ending else None
+    mine = (import_store.run_exercises, import_store.parts, import_store.runs, import_store.row_chunks)
+    if run is not None:
+        reserved = mine[0]
+        s.execute(delete(reserved).where(reserved.c.user_id == user_id, reserved.c.batch_id == batch.id))
+    if ending:
         _undoes(s, user_id, batch)
+    if run is not None:
+        for table in mine[1:]:
+            s.execute(delete(table).where(table.c.user_id == user_id, table.c.batch_id == batch.id))
+        s.expire(run)
     old = _proposal_row(s, user_id, batch)  # a page's or an assistant's: either kind of preview ends here
     if old is not None:
         s.execute(delete(store.pending).where(store.pending.c.user_id == user_id, store.pending.c.token == old.token))
@@ -646,9 +879,10 @@ def _undoes(s, user_id: int, batch) -> None:
     points where it pointed before, and one it made is taken off, each only while it still points where the preview
     put it. An own exercise it made is deleted, as hide deletes one, only while it is as made and nothing uses it: an
     entry, a goal, a routine, a note or a name of theirs. One it showed again is hidden again while it is as shown. An
-    exercise another staged preview's rows name goes to that batch's record instead, to be taken back when that one
-    ends, with its hidden mark when it has one. One the person had before, or that an entry now uses, stays. A hidden
-    mark a published batch handed here (_hide_kept) is kept now. Each change keeps its version first."""
+    exercise another staged preview's rows name, or another import's plan reserved, goes to that batch's record
+    instead, to be taken back when that one ends, with its hidden mark when it has one. One the person had before, or
+    that an entry now uses, stays. A hidden mark a published batch handed here (_hide_kept) is kept now. Each change
+    keeps its version first (_take_back, the rule an undo's end shares)."""
     if not batch.made:
         return
     from app.models import Exercise
@@ -670,34 +904,179 @@ def _undoes(s, user_id: int, batch) -> None:
             row.exercise_id, row.scope = back.id, back.scope
     s.flush()
     others = _others(s, user_id, batch)
+    _take_back(s, user_id, batch, made, others)
+    # A hidden mark handed here by a published batch whose exercise this batch's rows named: kept now this one ends
+    mine = {entry[0] for entry in made.get("exercises", []) + made.get("shown", [])}
+    _hide_kept(s, user_id, batch.id, [x for x in made.get("hide", []) if x[0] not in mine], others)
+    common.own(s, user_id)  # the person's list read afresh in this transaction
+
+
+# What becomes of each own exercise an import's preview made, once the import is cancelled, ends unpublished or is
+# undone (_take_back): goes (deleted), hidden (hidden again, as before the preview showed it), undone (hidden by the
+# undo: only the import's own entries, deleted, name it; the owner's ruling of 2026-12-21, "Hide it"), or one of the
+# stays. In this order the undo's view says them.
+TAKEN_SAID = {
+    "goes": "{name} goes: nothing of yours names it.",
+    "hidden": "{name} is hidden again, as it was before this import.",
+    "undone": ("{name} is hidden, not deleted: only this import's entries name it, and the undo deletes them. "
+               "Restoring one of them, or importing the file again, shows it again."),
+    "filed": "{name} is hidden, not deleted, as your file held it: only this import's entries name it.",
+    "used": "{name} stays: something of yours names it besides this import's entries.",
+    "changed": "{name} stays: it changed since this import made it.",
+    "kept_hidden": "{name} stays hidden.",
+    "another": "{name} stays: another import names it.",
+}
+
+
+def _take_back(s, user_id: int, batch, made: dict, others: list[tuple], *, apply: bool = True) -> list[tuple]:
+    """Cancel's rule for the own exercises a batch's preview made or showed again (made's exercises and shown), the
+    one rule a cancel, an end unpublished and an undo take them back by (the owner's rulings of 2026-12-20 and
+    2026-12-21): one made is deleted, as hide deletes one, only while it is as made and nothing uses it (an entry,
+    deleted ones too, a goal, a routine, a note, a kept version, a name of the person's, or another import's plan);
+    its own plan is never a use (exercises_own._in_use, besides). One that only the batch's own entries name, each
+    deleted (_not_a_use: an undo took it back, or the person deleted it), is hidden, never deleted, its hide marked as
+    an undo's, so a restore of one of them shows it again (exercises_own.hide_undone, show_for). One shown again is
+    hidden again while it is as shown, as it was before: an undo's hide marked as one again. One another live import
+    names (_heir_of) goes to that batch's record instead, with its hidden mark when it has one, to be taken back when
+    that one ends. One gone is passed over; one changed since, or used by anything else, stays. [(name, what, exercise
+    id)] in made's order, what one of TAKEN_SAID's keys; apply False decides and changes nothing (the undo's view,
+    where the entries the undo would take back count as deleted). A batch never published has no entries: an end
+    unpublished decides as before."""
+    from app.models import Exercise
+    from app.services import exercises_own
     hide = {exercise_id: revision for exercise_id, revision in made.get("hide", [])}
+    reserving = _reserving(s, user_id, batch.id)
+    no_use = _not_a_use(s, user_id, batch, taking=not apply)
+    out = []
     for name, entries in (("exercises", made.get("exercises", [])), ("shown", made.get("shown", []))):
         for entry in entries:
             exercise_id, revision = entry[0], entry[1]
             row = s.scalar(select(Exercise).where(Exercise.user_id == user_id, Exercise.id == exercise_id))
-            if row is None or row.revision != revision or (name == "shown" and row.retired):
-                continue  # gone, or changed by the person since
-            heir = _heir(s, user_id, row, others)
+            if row is None:
+                continue  # gone already: nothing to take back or to say
+            if row.revision != revision or (name == "shown" and row.retired):
+                # changed by the person since, or hidden already (by the person, or by the file's own mark)
+                out.append((row.name, "kept_hidden" if row.retired else "changed", row.id))
+                continue
+            heir = _heir_of(s, user_id, row, others, reserving)
             if heir is not None:
-                _hand(heir, {name: [entry],
-                             **({"hide": [[exercise_id, hide[exercise_id]]]} if exercise_id in hide else {})})
+                out.append((row.name, "another", row.id))
+                if apply:
+                    _hand(heir, {name: [entry],
+                                 **({"hide": [[exercise_id, hide[exercise_id]]]} if exercise_id in hide else {})})
                 continue
             if name == "shown":
+                out.append((row.name, "hidden", row.id))
+                if apply:
+                    if len(entry) > 4 and entry[4]:  # an undo's hide before the preview showed it: one again
+                        exercises_own.hide_undone(s, row, "web")
+                    else:
+                        exercises_own._keep(s, row, exercises_own.REVISION_KIND, "web")
+                        row.retired = True
+                    if len(entry) >= 4:  # the link and category it had before the preview brought it back
+                        row.linked_id, row.category = entry[2], entry[3]
+                continue
+            if s.scalar(select(ExerciseAlias.id).where(ExerciseAlias.user_id == user_id,
+                                                       ExerciseAlias.exercise_id == row.id).limit(1)) is not None or \
+                    exercises_own._in_use(s, user_id, row, batch.id, but=no_use):
+                out.append((row.name, "used", row.id))
+                continue
+            if exercises_own._in_use(s, user_id, row, batch.id):  # its own entries alone, each deleted, name it
+                # One the file held hidden (its mark, still owed after a stop part way) is hidden as the file held it,
+                # never as the undo's: a restore of an entry does not show what the file hid
+                filed = exercise_id in hide
+                out.append((row.name, "filed" if filed else "undone", row.id))
+                if apply:
+                    if filed:
+                        exercises_own._keep(s, row, exercises_own.REVISION_KIND, "web")
+                        row.retired = True
+                    else:
+                        exercises_own.hide_undone(s, row, "web")
+                continue
+            out.append((row.name, "goes", row.id))
+            if apply:
                 exercises_own._keep(s, row, exercises_own.REVISION_KIND, "web")
-                row.retired = True
-                if len(entry) == 4:  # the link and category it had before the preview brought it back
-                    row.linked_id, row.category = entry[2], entry[3]
-                continue
-            if exercises_own._in_use(s, user_id, row) or s.scalar(select(ExerciseAlias.id).where(
-                    ExerciseAlias.user_id == user_id, ExerciseAlias.exercise_id == row.id).limit(1)) is not None:
-                continue
-            exercises_own._keep(s, row, exercises_own.REVISION_KIND, "web")
-            s.delete(row)
+                s.delete(row)
     s.flush()
-    # A hidden mark handed here by a published batch whose exercise this batch's rows named: kept now this one ends
-    mine = {entry[0] for entry in made.get("exercises", []) + made.get("shown", [])}
-    _hide_kept(s, user_id, [x for x in made.get("hide", []) if x[0] not in mine], others)
+    return out
+
+
+def _not_a_use(s, user_id: int, batch, *, taking: bool) -> dict:
+    """{kind: the ids, as a subquery, of the batch's own written entries that are no use of an exercise it made}: each
+    deleted now (an undo took it back, or the person deleted it since: it still exists, so it is a reason to hide, never
+    to delete). taking (the undo's view, before the undo): each the undo would take back too, live and as the import
+    wrote it (its revision the item's), while the undo still reaches the batch (import_undo's rule: no more than
+    common.VERSION_DAYS since it was written). exercises_own._in_use reads it."""
+    from app.services import exercises_own
+    Item = import_store.Item
+    reach = taking and not _past_undo(s, user_id, batch)
+    out = {}
+    for kind in exercises_own.UNDONE_KINDS:
+        model = import_store.destinations()[kind]
+        deleted = model.deleted_at.is_not(None)
+        query = (select(Item.entry_id).join(model, (model.user_id == Item.user_id) & (model.id == Item.entry_id))
+                 .where(Item.user_id == user_id, Item.batch_id == batch.id, Item.kind == kind,
+                        Item.outcome == "written", or_(deleted, model.revision == Item.revision) if reach else deleted))
+        out[kind] = query
+    return out
+
+
+def _past_undo(s, user_id: int, batch) -> bool:
+    """Whether an undo now reaches none of the batch's entries, as import_undo decides it: written more than
+    common.VERSION_DAYS ago (a batch written in parts, since its run was done)."""
+    since = db.utcnow() - timedelta(days=common.VERSION_DAYS)
+    run = _run_of(s, user_id, batch)
+    if run is not None:
+        return run.done_at is not None and run.done_at <= since
+    return batch.published_at is not None and batch.published_at <= since
+
+
+def after_undo(s, user_id: int, batch) -> None:
+    """The end of a published batch's undo (the frozen seam with the runner: import_undo.confirm calls it once an
+    inline undo took something back, import_parts once at the end of an undo in parts, a stop after a partial write
+    included). The own exercises the batch's preview made taken back by cancel's rule (_take_back, the owner's rulings
+    of 2026-12-21): its own plan never counted as a use, and one only its own entries, deleted now, name hidden; then
+    every hidden mark it still owes kept, by the settle the end of a write shares (_hide_kept): an exercise another
+    import still names stays shown for it. Its record keeps what else it holds (its names, the undo's sentences). In
+    the caller's transaction, the account held."""
+    if not batch.made:
+        return
+    made = json.loads(batch.made)
+    others = _others(s, user_id, batch)
+    taken = _take_back(s, user_id, batch, made, others)
+    settled = {exercise_id for _, what, exercise_id in taken if what in ("goes", "another")}
+    marks = [x for x in made.get("hide", []) if x[0] not in settled]
+    left = {k: v for k, v in made.items() if k not in ("exercises", "shown", "hide")}
+    batch.made = json.dumps(left, separators=(",", ":")) if left else None
+    _hide_kept(s, user_id, batch.id, marks, others)
     common.own(s, user_id)  # the person's list read afresh in this transaction
+
+
+def undo_own(s, user_id: int, batch) -> dict | None:
+    """What an undo of this published batch would do to the own exercises its preview made, decided now by the rule
+    the undo's end applies (after_undo), nothing changed: {line, lines}, the count of each outcome and a sentence an
+    exercise (TAKEN_SAID, SAID_SHOWN at most), or None when it made none. The entries the undo would take back count
+    as taken back (_take_back with apply False)."""
+    if not batch.made:
+        return None
+    made = json.loads(batch.made)
+    if not (made.get("exercises") or made.get("shown")):
+        return None
+    taken = _take_back(s, user_id, batch, made, _others(s, user_id, batch), apply=False)
+    if not taken:
+        return None
+    n = len(taken)
+    counts = {what: sum(1 for _, w, _ in taken if w == what) for what in TAKEN_SAID}
+    stays = sum(counts[what] for what in ("used", "changed", "kept_hidden", "another"))
+    parts = [f"{formatting.show(k, 'count')} {one if k == 1 else many}" for k, one, many in (
+        (counts["goes"], "goes", "go"), (counts["hidden"], "is hidden again", "are hidden again"),
+        (counts["undone"] + counts["filed"], "is hidden", "are hidden"), (stays, "stays", "stay")) if k]
+    order = list(TAKEN_SAID)  # what goes first, then what is hidden, then what stays
+    lines = [TAKEN_SAID[what].format(name=name) for name, what, _ in sorted(taken, key=lambda x: order.index(x[1]))]
+    if len(lines) > SAID_SHOWN:
+        lines = lines[:SAID_SHOWN] + [f"And {formatting.show(len(lines) - SAID_SHOWN, 'count')} more."]
+    return {"line": f"This import made {formatting.show(n, 'count')} {'exercise' if n == 1 else 'exercises'} of your "
+                    f"own. Once it is undone, {lifts_service._joined(parts)}.", "lines": lines}
 
 
 def _pass_on(s, user_id: int, batch, key: str, to, before) -> None:
@@ -741,10 +1120,13 @@ def _named(rows) -> set[str]:
 
 
 def _batch_rows(s, user_id: int, batch) -> list:
-    """A staged batch's rows: a page's staged rows, or an assistant's, as its proposal holds them."""
+    """A staged batch's rows: a page's staged rows, a plan path's stored rows (import_rows, P6), or an assistant's, as
+    its proposal holds them."""
     rows = _rows(s, user_id, batch.id)
     if rows:
         return rows
+    if _has_rows(s, user_id, batch):
+        return _parts().stage_rows(s, user_id, batch.id)
     pending = _proposal_row(s, user_id, batch)
     try:
         payload = json.loads(pending.payload) if pending is not None else {}
@@ -779,19 +1161,52 @@ def _heir(s, user_id: int, row, others: list[tuple]):
     return next((b for b, keys in others if keys & mine), None)
 
 
-def _hide_kept(s, user_id: int, marks: list, others: list[tuple]) -> None:
+# The run states whose batch will still settle what is handed to its record: a plan checked or ready (its cancel, end
+# or publish settles it), an import being written (its end) or being undone (its undo's end, after_undo). A run done
+# or stopped settles nothing more.
+SETTLES = ("checking", "ready", "queued", "writing", "waiting", "paused", "undoing")
+
+
+def _reserving(s, user_id: int, batch_id: int) -> dict:
+    """{own exercise id: the batch}: each own exercise another batch's plan reserved (import_run_exercise, joined to
+    the person's own exercises), whose run will still settle what its record is handed (SETTLES), the first such
+    batch by id. The second holder of "an import still names this exercise" (P6), beside a staged batch's rows."""
+    from app.models import Exercise
+    R, Run, B = import_store.RunExercise, import_store.Run, import_store.Batch
+    out: dict = {}
+    for exercise_id, batch in s.execute(
+            select(R.exercise_id, B).join(Exercise, Exercise.id == R.exercise_id)
+            .join(Run, (Run.user_id == R.user_id) & (Run.batch_id == R.batch_id))
+            .join(B, (B.user_id == R.user_id) & (B.id == R.batch_id))
+            .where(R.user_id == user_id, R.batch_id != batch_id, Exercise.user_id == user_id,
+                   Run.state.in_(SETTLES)).order_by(R.batch_id)):
+        out.setdefault(exercise_id, batch)
+    return out
+
+
+def _heir_of(s, user_id: int, row, others: list[tuple], reserving: dict):
+    """The batch that still names this own exercise, for what is handed to it: another live staged batch whose rows
+    name it (_heir), else another import whose plan reserved it (_reserving); None when none does."""
+    heir = _heir(s, user_id, row, others)
+    return heir if heir is not None else reserving.get(row.id)
+
+
+def _hide_kept(s, user_id: int, batch_id: int, marks: list, others: list[tuple]) -> None:
     """Each own exercise a Spotter export held hidden ([id, revision], made or shown again by a preview so its rows
-    could match it) hidden again once that batch is published, as it was in the file: a version kept first, then
-    hidden, never deleted (one with no live entry under it comes back hidden too). Only while it is as the preview
-    left it: one gone, hidden already or changed by the person since stays as it is. One another live staged batch's
-    rows name stays shown for that batch, and the mark goes to that batch's record, kept when it ends."""
+    could match it) hidden again once that batch (batch_id) is published, written or undone, as it was in the file: a
+    version kept first, then hidden, never deleted (one with no live entry under it comes back hidden too). Only while
+    it is as the preview left it: one gone, hidden already or changed by the person since stays as it is. One another
+    import still names (_heir_of: a live staged batch's rows, or another import's plan, accepted or not, P6) stays
+    shown for it, and the mark goes to that batch's record, kept when that one ends. The one settle of hidden marks:
+    the end of a write (_published_hides), a cancel or an end unpublished (_undoes) and an undo's end (after_undo)."""
     from app.models import Exercise
     from app.services import exercises_own
+    reserving = _reserving(s, user_id, batch_id) if marks else {}
     for exercise_id, revision in marks:
         row = s.scalar(select(Exercise).where(Exercise.user_id == user_id, Exercise.id == exercise_id))
         if row is None or row.retired or row.revision != revision:
             continue
-        heir = _heir(s, user_id, row, others)
+        heir = _heir_of(s, user_id, row, others, reserving)
         if heir is not None:
             _hand(heir, {"hide": [[exercise_id, revision]]})
             continue
@@ -808,16 +1223,19 @@ def _published_hides(s, user_id: int, batch) -> None:
     marks = made.pop("hide", [])
     if not marks:
         return
-    _hide_kept(s, user_id, marks, _others(s, user_id, batch))
+    _hide_kept(s, user_id, batch.id, marks, _others(s, user_id, batch))
     batch.made = json.dumps(made, separators=(",", ":"))
     common.own(s, user_id)
 
 
-def published(s, user_id: int, batch, rows: list) -> None:
+def published(s, user_id: int, batch, rows: list, *, hides: bool = True) -> None:
     """A batch just published, a page's or an assistant's: its hidden marks kept (_published_hides), and what its rows
     rest on taken off every other live preview's record, so no other preview's cancel or end takes it away: an own
-    exercise its rows name (as the alias lookup reads a name) and a name of the person's its send kept or confirmed."""
-    _published_hides(s, user_id, batch)
+    exercise its rows name (as the alias lookup reads a name) and a name of the person's its send kept or confirmed.
+    hides False (P6: a batch accepted to be written in parts) leaves the hidden marks for the runner, which keeps them
+    once the batch is written (import_parts, by _published_hides); every caller today leaves it True."""
+    if hides:
+        _published_hides(s, user_id, batch)
     from app.models import Exercise
     keys = _named(rows) | set(json.loads(batch.made).get("uses", []) if batch.made else [])
     aliases = _aliases(s, user_id)
@@ -956,19 +1374,26 @@ def view(user_id: int, batch_id, review: bool = False) -> dict | None:
     """See the module notes. None when the batch is not this person's. A staged batch whose rows now decide otherwise
     than the preview it is bound to (an entry logged or deleted since, on one of its days) carries a version no yes
     takes (_drifted): its yes writes nothing, binds it afresh and says so, so a yes never writes other than the page
-    the person saw said."""
+    the person saw said. A batch with a run (P6) is drawn from the run, never decided (_run_view). A staged batch
+    whose preview's token ended while its rows live answers expired with again: the page offers Preview again."""
     with db.new_session() as s:
         user = s.get(User, user_id)
         batch = _batch(s, user_id, batch_id) if user is not None else None
         if batch is None:
             return None
-        shown = {"batch": batch.id, "status": batch.status, "counts": _counts(batch)}
+        shown = {"batch": batch.id, "status": batch.status, "counts": _counts(batch), **_refused_words(batch)}
+        run = _run_of(s, user.id, batch)
+        if run is not None:
+            return {**shown, **_run_view(s, user, batch, run, review)}
         pending = _pending(s, user.id, batch) if batch.status == "staged" else None
-        if batch.status == "staged" and (pending is None or batch.expires_at <= db.utcnow()):
-            return {**shown, "status": "expired"}
+        now = db.utcnow()
+        if batch.status == "staged" and (pending is None or batch.expires_at <= now):
+            return {**shown, "status": "expired", **_again_offered(batch, now)}
         if pending is None:
             return shown
-        meta = json.loads(pending.payload)["page"]
+        if pending.expires_at <= now:  # the token ended, the rows live on (ROWS_LIFE): offered again
+            return {**shown, "status": "expired", **_again_offered(batch, now)}
+        meta = _meta(s, batch)
         choices = _choices(s, user.id, batch.id)
         bound = {"namespace": meta["source"], "choices": choices, "by": "web", "page": True}
         rows = _rows(s, user.id, batch.id)
@@ -978,7 +1403,174 @@ def view(user_id: int, batch_id, review: bool = False) -> dict | None:
             preview["waiting"] = _waiting_view(s, user.id, meta["waiting"], rows)
         if _moved(pending, out, bound):
             preview["version"] = common.fingerprint("import_page_moved", {"proposal": batch.proposal})
+        # A yes that would pass the 24-hour window, or wait behind an unfinished run, is accepted and written in
+        # parts (P6): the preview says so in place of today's lines, which a yes that fits keeps word for word
+        if not out.get("within_import_limit", True) and "error" not in out:
+            parts = _parts()
+            fits = parts.window(s, user, parts.Decision(out, bound))  # part by part, as the runner will write it
+            preview["window_line"] = _window_line(s, user, preview["writes"], {
+                "now": fits.now, "later": fits.later, "next_at": fits.next_at})
+        if "error" not in out and (not out.get("within_import_limit", True) or _parts().unfinished(s, user.id)):
+            preview["promise"] = PROMISE
         return {**shown, **preview}
+
+
+# The page's promise for a yes written in parts (P6): the plan path's preview, and a small one whose yes would pass the
+# 24-hour window or wait behind an unfinished run. A small yes that fits keeps today's line. An undo counts entries
+# more than 90 days old as past its reach (import_undo), so the promise is bounded by that, never "at any time".
+PROMISE = ("Your yes writes what this preview shows, in parts, by itself. You can leave this page. If you change a day "
+           "this import writes, Spotter leaves that day for you to look at and writes the rest; a day you do not look "
+           "at keeps your entries after 30 days. You can undo the whole import while it is written and for 90 days "
+           "after.")
+
+
+def _again_offered(batch, now) -> dict:
+    """{again: True} for a staged page batch whose rows live on past its preview's token (P6), else {}: a batch
+    already ended (cancelled, expired, refused at its check) has no rows to preview again."""
+    live = batch.status == "staged" and batch.page is not None and batch.expires_at > now
+    return {"again": True} if live else {}
+
+
+def _refused_words(batch) -> dict:
+    """{refused: words} for a page batch the runner's check refused (P6, 6.1: import_parts kept its words on the batch's
+    page details, page.refused, and ended it expired), so the page the person lands on says why; else {}."""
+    if batch.status != "expired" or batch.page is None:
+        return {}
+    words = json.loads(batch.page).get("refused")
+    return {"refused": words} if isinstance(words, str) and words else {}
+
+
+def _window_line(s, user, writes: int, window: dict | None) -> str | None:
+    """The preview's words for a yes past the 24-hour window (P6, in place of "This import would be refused now"):
+    how many entries are written now, how many later and from when. window: {now, later, next_at}, the one reckoning
+    of it (import_parts.window: part by part, as the runner writes them), the plan's own as its stored preview holds
+    it, or today's path's worked out by the caller. None when every entry fits now."""
+    limit = imports._limit()
+    if not window:
+        return None
+    fit, later, next_at = window["now"], window["later"], window["next_at"]
+    next_at = datetime.fromisoformat(next_at) if isinstance(next_at, str) else next_at
+    if not later or next_at is None:
+        return None
+    return (f"Spotter imports up to {formatting.show(limit, 'count')} entries in any {imports.IMPORT_HOURS} hours. "
+            f"{formatting.show(fit, 'count')} are written in the next few minutes, the other "
+            f"{formatting.show(later, 'count')} by themselves from about {_at(next_at, user)}. You do not need to "
+            "come back.")
+
+
+def _run_view(s, user, batch, run, review: bool) -> dict:
+    """A batch with a run, as the page draws it (P6), read and never decided: checking (its rows, behind another,
+    tried again); ready, its stored preview (import_run.preview) with the token's version and end; expired, offered
+    again while its rows live; accepted, its progress (import_parts.progress) in the page's words."""
+    now = db.utcnow()
+    if batch.status == "staged":
+        if batch.expires_at <= now:
+            return {"status": "expired"}
+        if run.state == "checking":
+            rows = _sent_rows_said(s, batch, run.rows_total)
+            return {"status": "checking", "rows": rows, "lines": _checking_lines(s, user, batch, run, rows)}
+        pending = _pending(s, user.id, batch)
+        if run.state != "ready" or pending is None or pending.expires_at <= now or not run.preview:
+            return {"status": "expired", **_again_offered(batch, now)}
+        preview = json.loads(run.preview)
+        if not review:
+            preview["review"] = None  # the review list is drawn on the review page only
+        meta = _meta(s, batch)
+        if meta.get("waiting"):
+            preview["waiting"] = _waiting_view(s, user.id, meta["waiting"], _batch_rows(s, user.id, batch))
+        line = _window_line(s, user, preview.get("writes", 0), preview.pop("window", None))
+        return {**preview, "status": "staged", "version": batch.proposal, "expires_at": pending.expires_at,
+                "promise": PROMISE, **({"window_line": line} if line else {})}
+    if batch.status != "published":
+        return {}
+    return {"progress": _progress_view(s, user, batch, run)}
+
+
+def _sent_rows_said(s, batch, sent: int) -> int:
+    """The rows sent, as the page counts them: the file's rows they were made from once the page sent each row's lines
+    (file_rows, the preview's unit), else as sent."""
+    lines = _meta(s, batch).get("row_lines")
+    return file_rows(lines, range(1, sent + 1)) if lines else sent
+
+
+def _checking_lines(s, user, batch, run, rows: int) -> list[str]:
+    """What the page says of a run being checked (section 9 of P6). rows: the rows sent (_sent_rows_said)."""
+    lines = [f"Checking your file: {formatting.show(rows, 'count')} rows. This page updates by itself."]
+    if _parts().unfinished(s, user.id):
+        lines.append("It is checked once your earlier import is written.")
+    if run.attempts:
+        lines.append(f"Spotter could not check it yet and tries again by itself until {_at(batch.expires_at, user)}. "
+                     "Nothing was saved.")
+    return lines
+
+
+REVIEW_WHY = {"changed": "You changed this day.", "earlier_import": "Your earlier import wrote this day first.",
+              "exercise_gone": "Its exercise is no longer there."}
+# The progress states the page refreshes on its own, every 3 seconds: something is under way
+MOVING = ("queued", "writing", "waiting", "undoing")
+
+
+def _progress_view(s, user, batch, run) -> dict | None:
+    """An accepted run's progress in the page's words (section 9 of P6): {state, lines, stop, refresh, review}, where
+    review lists each day left for the person ({number, day, why}) and stop says the page offers Stop and undo. None
+    when import_parts has no progress for it."""
+    p = _parts().progress(s, user.id, batch.id)
+    if p is None:
+        return None
+    show = formatting.show
+    limit = imports._limit()
+    lines, state = [], p.state
+    if state == "queued":
+        lines.append("Accepted. It starts once your earlier import is written.")
+    elif state == "writing":
+        lines.append(f"Writing: {show(p.entries_written, 'count')} of {show(p.entries_total, 'count')} entries "
+                     "written. You can leave this page: Spotter carries on.")
+    elif state == "waiting":
+        # Still to write: neither written nor on a day left for the person, kept as theirs or skipped (F11)
+        part = import_store.Part
+        settled = s.scalar(select(func.coalesce(func.sum(part.entries), 0)).where(
+            part.user_id == user.id, part.batch_id == batch.id, part.state.in_(("review", "kept", "skipped"))))
+        later = max(0, p.entries_total - p.entries_written - settled)
+        when = f" from about {_at(p.next_at, user)}" if p.next_at else ""
+        lines.append(f"{show(p.entries_written, 'count')} of {show(p.entries_total, 'count')} written. The other "
+                     f"{show(later, 'count')} {'is' if later == 1 else 'are'} written by "
+                     f"{'itself' if later == 1 else 'themselves'}{when}: Spotter imports up to "
+                     f"{show(limit, 'count')} entries in any {imports.IMPORT_HOURS} hours.")
+    elif state == "paused" and p.reason == "stuck":
+        lines.append(f"Spotter could not write the rest of this import and stopped trying. "
+                     f"{show(p.entries_written, 'count')} {'entry is' if p.entries_written == 1 else 'entries are'} "
+                     "written. You can undo it.")
+    elif state == "paused":
+        lines.append("Spotter stopped writing this import: this account does not allow it now. It carries on once "
+                     "it does.")
+    elif state == "undoing":
+        lines.append(f"Undoing: {show(p.undo_done, 'count')} of {show(p.undo_total, 'count')} entries taken back. "
+                     "Nothing more of this import is written.")
+        if run.attempts:
+            lines.append("Spotter is trying again by itself.")
+    review = []
+    if p.review and state != "undoing":
+        today = users.today_for(user)
+        held = list(s.scalars(select(import_store.Part).where(
+            import_store.Part.user_id == user.id, import_store.Part.batch_id == batch.id,
+            import_store.Part.state == "review").order_by(import_store.Part.from_date, import_store.Part.number)))
+        for part in held:
+            days = (json.loads(part.payload).get("days") or [{}]) if part.payload else [{}]
+            kind = KIND_WORDS.get(days[0].get("kind"), "")
+            review.append({"number": part.number, "day": formatting.day(part.from_date, today)
+                           + (f": {kind}" if kind else ""), "why": REVIEW_WHY.get(part.reason, "")})
+        n = len(review)
+        ends = min((part.settles_at for part in held if part.settles_at is not None), default=None)
+        settles = f" on {_on(ends, user)}" if ends is not None else ""
+        if n:
+            lines.append(f"{show(n, 'count')} {'day was' if n == 1 else 'days were'} not written: "
+                         f"{'it' if n == 1 else 'they'} changed after the preview. "
+                         f"{'It keeps' if n == 1 else 'Each keeps'} your entries; Spotter settles it that way by "
+                         f"itself{settles}.")
+    return {"state": state, "reason": p.reason, "lines": lines, "review": review,
+            "stop": state in ("queued", "writing", "waiting", "paused", "done"),
+            "refresh": state in MOVING or (state == "paused" and p.reason == "account"),
+            "done": state in ("done", "stopped") and not review}
 
 
 def _moved(pending, out: dict, bound: dict) -> bool:
@@ -991,11 +1583,12 @@ def _moved(pending, out: dict, bound: dict) -> bool:
 def _drifted(s, user, batch) -> bool:
     """A staged batch whose page was drawn after Spotter changed under its preview (view's version for it, or any
     page drawn before), bound afresh (_pend) when its rows now decide otherwise than its proposal: True when it was.
-    A yes or a choice sent from such a page is refused, and the page drawn next carries the new preview's version."""
+    A yes or a choice sent from such a page is refused, and the page drawn next carries the new preview's version.
+    A batch with a run (P6) never: its preview is the plan's, and a change under it is the runner's to find."""
     pending = _pending(s, user.id, batch)
-    if pending is None:
+    if pending is None or _run_of(s, user.id, batch) is not None:
         return False
-    meta, choices, rows = json.loads(pending.payload)["page"], _choices(s, user.id, batch.id), _rows(s, user.id, batch.id)
+    meta, choices, rows = _meta(s, batch), _choices(s, user.id, batch.id), _rows(s, user.id, batch.id)
     bound = {"namespace": meta["source"], "choices": choices, "by": "web", "page": True}
     if not _moved(pending, imports._run(s, user, rows, True, meta["units"], bound=bound), bound):
         return False
@@ -1003,43 +1596,56 @@ def _drifted(s, user, batch) -> bool:
 
 
 def _counts(batch) -> dict:
+    """The batch's counts as the page says them: in the file's rows where its preview counted them so
+    (keep_file_counts), else as sent; left_out is always the file's rows, as the page counted them before sending."""
+    file = json.loads(batch.page).get("file_counts") if batch.page else None
+    if isinstance(file, dict):
+        return {**file, "left_out": batch.excluded}
     return {"ready": batch.ready, "duplicate": batch.duplicate, "changed": batch.changed, "held": batch.ambiguous,
             "left_out": batch.excluded, "invalid": batch.invalid}
 
 
 def _preview(s, user, batch, out: dict, bound: dict, meta: dict, review: bool, sent: list) -> dict:
+    """The preview's dict. version: the batch's proposal; expires_at: its token's end (P6: never the batch's, which is
+    now its rows' end), None with no token (a plan being built: bind sets both)."""
     today = users.today_for(user)
+    pending = _pending(s, user.id, batch)
+    ends = pending.expires_at if pending is not None else None
     decided, failed = bound["decided"], bound["failed"]
     by = {"ready": [], "duplicate": [], "changed": [], "held": []}
     for r in sorted(decided, key=lambda r: r["n"]):
         by[{"written": "ready", "already_there": "duplicate", "changed": "changed", "day_taken": "held"}[r["outcome"]]
            ].append(r)
+    # Once the page sent each row's file lines (G3), every count of rows the preview shows is of the file's rows
+    # (file_rows): the groups, the summary and the choices alike, so no two counts of the same rows differ in unit.
+    # Without them, each count is of the rows as sent, as before.
+    at = meta.get("row_lines")
+    size = (lambda ns: file_rows(at, ns)) if at else len
     groups = []
     for key, name in NAMES:
         if key == "left_out":
-            rows, examples = batch.excluded, [f"{x['reason']}: {formatting.show(x['rows'], 'count')}"
-                                             for x in meta["left_out"]]
+            rows, examples = batch.excluded, _left_examples(meta["left_out"], meta.get("left_lines") or [], today)
         elif key == "invalid":
-            rows, examples = len(failed), [f["message"] for f in out["failed"][:EXAMPLES]]
+            rows = size([f["row"] for f in failed])
+            # A refusal says the file's line (G3). bound's refusals are the answer's (out["failed"]), in its order,
+            # each with its place kept (imports.AT_KEY)
+            examples = [f["message"] if at is None else _at_line(f, _runs_of(at, f), sent)
+                        for f in failed[:EXAMPLES]]
         else:
-            rows, examples = len(by[key]), [_line(r, today) for r in by[key][:EXAMPLES]]
+            rows, examples = size([r["n"] for r in by[key]]), [_line(r, today) for r in by[key][:EXAMPLES]]
         why = WHY[key]
         if key == "ready" and (held := sum(imports._written_count(r) for r in by[key])) != rows:
-            # The yes counts entries and the undo takes back entries: a row of food is one entry for each food
-            these = "This row holds" if rows == 1 else f"These {formatting.show(rows, 'count')} rows hold"
-            why += f" {these} {formatting.show(held, 'count')} entries: a row of food holds one entry for each food."
+            why += " " + _entries_line(rows, held, bool(at))
         groups.append({"key": key, "name": name, "rows": rows, "why": why, "examples": examples})
     days = {r["date"] for r in decided}
     clash = sorted({(r["date"], r["kind"]) for r in decided if r["outcome"] == "day_taken" or r.get("chosen")})
     clash_days = {on for on, _ in clash}
-    chosen = {"file": 0, "both": 0}
-    for r in decided:
-        if r.get("chosen"):
-            chosen[r["chosen"]] += 1
+    chosen = {key: size([r["n"] for r in decided if r.get("chosen") == key]) for key in ("file", "both")}
     review_out = _review(s, user, decided, bound["choices"], today) if review else None
     weights = out.get("weight_review")
+    summary = out["summary"] if not at else imports.summary_of(True, len(sent), decided, failed, today, bound, size)
     return {
-        "version": batch.proposal, "expires_at": batch.expires_at, "summary": out["summary"], "groups": groups,
+        "version": batch.proposal, "expires_at": ends, "summary": summary, "groups": groups,
         "units": _units_line(_units_used(sent, meta["units"])), "from": out["from"], "to": out["to"],
         "writes": sum(imports._written_count(r) for r in decided if r["outcome"] == "written"),
         "clash_days": len(clash_days), "file_days": len(days), "many": 3 * len(clash_days) > len(days),
@@ -1050,6 +1656,131 @@ def _preview(s, user, batch, out: dict, bound: dict, meta: dict, review: bool, s
         "review": review_out, "own": meta.get("said", []), "notes_cut": _cut_line(meta.get("notes_cut")),
         "keeps": _keeps(batch), "names_cut": _names_cut_line(meta.get("names_cut")),
     }
+
+
+def _entries_line(rows: int, held: int, in_file: bool) -> str:
+    """The ready group's line when its rows and the entries a yes writes differ: the yes counts entries and the undo
+    takes back entries. in_file: rows are the file's (file_rows), where a session's sets, a row each, make one entry."""
+    n = formatting.show(held, "count")
+    if not in_file:
+        these = "This row holds" if rows == 1 else f"These {formatting.show(rows, 'count')} rows hold"
+        return f"{these} {n} entries: a row of food holds one entry for each food."
+    these = "This row of the file makes" if rows == 1 else f"These {formatting.show(rows, 'count')} rows of the file make"
+    return (f"{these} {n} {'entry' if held == 1 else 'entries'}: each session, weigh-in, measurement, cardio entry "
+            "and food is one entry, however many rows of the file it was made from.")
+
+
+def _left_examples(left_out: list[dict], left_lines: list[dict], today) -> list[str]:
+    """The left-out group's lines: each reason with its count, and, where the page sent them (G2), its rows' file
+    lines and days on a line of their own beneath it."""
+    where = {x["reason"]: x for x in left_lines}
+    out = []
+    for x in left_out:
+        out.append(f"{x['reason']}: {formatting.show(x['rows'], 'count')}")
+        said = where.get(x["reason"])
+        if said is not None:
+            line = _left_where(said["lines"], said["dates"], x["rows"], today)
+            if line:
+                out.append(line)
+    return out
+
+
+def _left_where(lines: list[int], dates: list[str], rows: int, today) -> str:
+    """'Lines 14, 15 and 22, and 6 more. Their days: Tue 1 Dec and Wed 2 Dec.': the lines the page named, how many
+    rows of the reason it did not name, and the days it read; '' when it named neither."""
+    words = []
+    if lines:
+        more = rows - len(lines)
+        words.append(f"{'Line' if len(lines) == 1 else 'Lines'} "
+                     f"{lifts_service._joined([str(n) for n in lines])}"
+                     + (f", and {formatting.show(more, 'count')} more." if more > 0 else "."))
+    days = list(dict.fromkeys(dates))
+    if days:
+        words.append(f"{'Its day' if len(days) == 1 and rows == 1 else 'Their days'}: "
+                     f"{lifts_service._joined([formatting.day(rules.to_date(d), today) for d in days])}.")
+    return " ".join(words)
+
+
+def _runs_of(row_lines: list, failed: dict) -> list:
+    """The runs of file lines the page sent for a refused row, [] when it sent none for it."""
+    n = failed.get("row")
+    return row_lines[n - 1] if isinstance(n, int) and 0 < n <= len(row_lines) else []
+
+
+def _lines_in(runs: list) -> int:
+    """The file rows a sent row was made from: its runs' lines, or 1 when the page sent none for it."""
+    return sum(last - first + 1 for first, last in runs) or 1
+
+
+def file_rows(row_lines: list, ns) -> int:
+    """How many of the file's rows the sent rows numbered ns were made from (row_lines, as the page sent them): each
+    line once, however many of the rows share it (one line can make a weigh-in and a measurement), and a row the page
+    sent no lines for as one. The one count of rows the page shows once the page sent each row's lines (G3): the
+    preview's groups and summary (imports.summary_of) and the published page's counts (file_counts)."""
+    runs, lone = [], 0
+    for n in set(ns):
+        got = row_lines[n - 1] if isinstance(n, int) and 0 < n <= len(row_lines) else []
+        if got:
+            runs += got
+        else:
+            lone += 1
+    total, end = 0, 0
+    for first, last in sorted(runs):
+        if last > end:
+            total += last - max(first, end + 1) + 1
+            end = last
+    return total + lone
+
+
+# The counts the page keeps in the file's rows (file_counts), by the batch's own count of the same rows (_counts)
+FILE_COUNTED = {"ready": "written", "duplicate": "already_there", "changed": "changed", "held": "day_taken"}
+
+
+def file_counts(row_lines: list, decided: list[dict], failed: list[dict]) -> dict:
+    """The preview's counts in the file's rows (file_rows): {ready, duplicate, changed, held, invalid}. Kept on the batch's
+    page details at each binding (meta["file_counts"]), so the published page says the counts its preview said."""
+    out = {key: file_rows(row_lines, [r["n"] for r in decided if r["outcome"] == outcome])
+           for key, outcome in FILE_COUNTED.items()}
+    out["invalid"] = file_rows(row_lines, [f["row"] for f in failed])
+    return out
+
+
+def _at_line(failed: dict, runs: list, sent: list) -> str:
+    """A refusal's message with its sent row said as the file's lines (G3): 'Line 11: ' where its set or entry is
+    the one line the page made it from (as many lines as the row's sets or foods, in order), else the row's lines,
+    'Lines 10 to 12, set 2: ', the set kept; the message as it is when the page sent no line for the row. The row's
+    place and the words after it are read from the refusal's own record of them (imports.AT_KEY), never parsed back
+    out of its sentence."""
+    at = failed.get(imports.AT_KEY)
+    if at is None or not runs:
+        return failed["message"]
+    rest, item = at["rest"], at["item"]
+    what, k = (item[0], item[1]) if item else (None, None)
+    if what is not None:
+        row = sent[failed["row"] - 1] if 0 < failed["row"] <= len(sent) else None
+        items = row.get("sets" if what == "set" else "entries") if isinstance(row, dict) else None
+        if isinstance(items, list) and len(items) == _lines_in(runs):
+            return f"Line {_nth_line(runs, int(k))}: {rest}"
+    head = _runs_words(runs)
+    return f"{head}, {what} {k}: {rest}" if what is not None and head.startswith("Lines") else f"{head}: {rest}"
+
+
+def _nth_line(runs: list, k: int) -> int:
+    """The k-th line (1-based) of runs, read in order."""
+    for first, last in runs:
+        if k <= last - first + 1:
+            return first + k - 1
+        k -= last - first + 1
+    return runs[-1][1]
+
+
+def _runs_words(runs: list) -> str:
+    """'Line 14', 'Lines 10 and 11', 'Lines 10 to 12', 'Lines 3, 7 and 10 to 12': a file's line numbers as an
+    editor shows them, with no comma."""
+    said = []
+    for a, b in runs:
+        said += [str(a)] if a == b else [str(a), str(b)] if b == a + 1 else [f"{a} to {b}"]
+    return f"{'Line' if _lines_in(runs) == 1 else 'Lines'} {lifts_service._joined(said)}"
 
 
 def _names_cut_line(n) -> str | None:
@@ -1297,9 +2028,12 @@ def _choose(user_id, batch_id, version, scope, on, kind, choice, part=None) -> d
         if batch is None:
             return _fail("not_found", "That import is not there. Start again from the file.")
         pending = _pending(s, user.id, batch) if batch.status == "staged" else None
-        if pending is None or batch.expires_at <= db.utcnow():
+        now = db.utcnow()
+        # A token that ended answers as before, and the batch is left for Preview again while its rows live (P6)
+        if pending is None or pending.expires_at <= now or batch.expires_at <= now:
             return _fail("expired", "This preview has ended. Pick the file again.")
-        if json.loads(pending.payload)["page"].get("waiting"):
+        meta = _meta(s, batch)
+        if meta.get("waiting"):
             return {**_fail("own_waiting", OWN_WAITING), "batch": batch.id}
         if version != batch.proposal:
             _drifted(s, user, batch)  # bound afresh when Spotter changed under it: the next page carries its version
@@ -1315,7 +2049,10 @@ def _choose(user_id, batch_id, version, scope, on, kind, choice, part=None) -> d
                                   measure=part if kind == "measurement" else None, from_date=start, to_date=end,
                                   choice=choice, created_at=db.utcnow()))
         s.flush()
-        meta = json.loads(pending.payload)["page"]
+        run = _run_of(s, user.id, batch, lock=True)
+        if run is not None:  # a plan's preview (P6): the choice recorded, the runner plans it afresh
+            _recheck(s, user.id, batch, run)
+            return {"batch": batch.id}
         out = _pend(s, user, batch, _rows(s, user.id, batch.id), meta, _choices(s, user.id, batch.id))
         return out if "error" in out else {"batch": batch.id}
 
@@ -1344,21 +2081,22 @@ def _confirm(user_id: int, batch_id, version) -> dict:
                 _clear(s, user.id, batch, "expired")
             return {**_fail("expired", "This preview has ended. Nothing was saved. Pick the file again."),
                     "batch": batch.id}
-        waiting = _pending(s, user.id, batch)
-        if waiting is not None and json.loads(waiting.payload)["page"].get("waiting"):
+        meta = _meta(s, batch)
+        if meta.get("waiting"):
             return {**_fail("own_waiting", OWN_WAITING), "batch": batch.id}  # nothing is written while it waits
+        run = _run_of(s, user.id, batch, lock=True)
         if version != batch.proposal:
-            if _drifted(s, user, batch):  # the page was drawn after Spotter changed under its preview
+            if run is None and _drifted(s, user, batch):  # the page was drawn after Spotter changed under its preview
                 return {"batch": batch.id, "changed": True}
             return {**_fail("preview_changed", "This preview changed since that page was drawn. Nothing was saved. "
                                                "Read it again, then say yes."), "batch": batch.id}
         pending = _pending(s, user.id, batch)
         item = weight.take(s, user, pending.token, "web") if pending is not None else None
-        if item is None:
-            _clear(s, user.id, batch, "expired")
+        if item is None:  # the token ended: its rows live on (ROWS_LIFE), and the page offers Preview again (P6)
             return {**_fail("expired", "This preview has ended. Nothing was saved. Pick the file again."),
                     "batch": batch.id}
-        meta = json.loads(item.payload)["page"]
+        if run is not None:
+            return _accepted(s, user, batch, run, json.loads(item.payload))
         rows, choices = _rows(s, user.id, batch.id), _choices(s, user.id, batch.id)
         if imports._digest(rows, meta["units"], meta["source"]) != batch.source_digest:
             _clear(s, user.id, batch, "expired")
@@ -1372,9 +2110,48 @@ def _confirm(user_id: int, batch_id, version) -> dict:
         if "error" in out:
             _clear(s, user.id, batch, "expired")
             return {**_fail(out["error"], f"{out['message']} {out.get('fix', '')}".strip()), "batch": batch.id}
+        if "defer" in out:  # past the 24-hour window or behind an unfinished run (P6): accepted, written in parts
+            return _deferred(s, user, batch, rows, meta, choices, out["defer"])
         published(s, user.id, batch, rows)  # its hidden marks kept, and what it rests on no other preview's to take
         _clear(s, user.id, batch, None)
         return {"batch": batch.id, "published": True}
+
+
+CHANGED_SAID = "This preview changed since that page was drawn. Nothing was saved. Read it again, then say yes."
+
+
+def _accepted(s, user, batch, run, payload: dict) -> dict:
+    """A plan's yes (P6, 6.3), its token just taken: the plan version the token names accepted (import_parts.accept),
+    in this transaction, or nothing. A run that is not ready, or a token for another version, is refused as a changed
+    preview; an exercise the plan names that changed since sends the run back to checking ({batch, changed})."""
+    if run.state != "ready" or payload.get("plan") != run.plan_version:
+        return {**_fail("preview_changed", CHANGED_SAID), "batch": batch.id}
+    receipt = _parts().accept(s, user, batch, run.plan_version, "web")
+    return _receipt_answer(batch, receipt)
+
+
+def _receipt_answer(batch, receipt) -> dict:
+    if receipt.accepted:
+        return {"batch": batch.id, "accepted": True}
+    if receipt.state == "checking":  # something the plan rested on changed: a new plan, a new preview
+        return {"batch": batch.id, "changed": True}
+    return {**_fail(receipt.error or "preview_changed", CHANGED_SAID), "batch": batch.id}
+
+
+def _deferred(s, user, batch, rows: list, meta: dict, choices: list, decision) -> dict:
+    """A small yes that would pass the 24-hour window, or wait behind an unfinished run (P6, 6.3): the plan built from
+    the decision just checked (import_parts.prepare), bound with no token (the yes took its own), and accepted, all
+    in this transaction. Nothing is written here: the runner writes it. The batch has no run yet: bind makes it, the
+    one owner of that insert on this path (a plan path's run is made at its send)."""
+    parts = _parts()
+    try:
+        plan = parts.prepare(s, user, batch, rows, meta, choices, decision=decision)
+    except parts.Refused as refused:  # the send's own check applies the same day rule, so not expected here
+        _clear(s, user.id, batch, "expired")
+        return {**_fail("day_too_large", refused.words), "batch": batch.id}
+    parts.bind(s, user, batch, plan, "web", token=False)
+    receipt = parts.accept(s, user, batch, plan.version, "web")
+    return _receipt_answer(batch, receipt)
 
 
 def cancel(user_id: int, batch_id) -> dict:
@@ -1387,6 +2164,73 @@ def cancel(user_id: int, batch_id) -> dict:
             return _fail("not_found", "That import is not there.")
         if batch.status == "staged":
             _clear(s, user_id, batch, "cancelled")
+        return {"batch": batch.id}
+
+
+def again(user_id: int, batch_id) -> dict:
+    """Preview again (P6, 6.2): a staged page batch whose preview's token ended while its rows live is previewed
+    afresh from its own details (_meta) and rows, by today's path (_pend) or, with a run, by the runner (checking).
+    A live preview, or a run already checking, is left as it is. {batch} or the refusal."""
+    return context_import._as_web(user_id, lambda: _again(user_id, batch_id))
+
+
+def _again(user_id: int, batch_id) -> dict:
+    with db.session_scope() as s:
+        user = lock_user(s, user_id)
+        if user is None:
+            return no_account()
+        if not weight._allowed(s, user, "web"):
+            return weight._refused()
+        limited = check_write_limit(s, user.id)
+        if limited:
+            return limited
+        batch = _batch(s, user.id, batch_id, lock=True)
+        if batch is None:
+            return _fail("not_found", "That import is not there. Start again from the file.")
+        now = db.utcnow()
+        meta = _meta(s, batch)
+        if batch.status != "staged" or batch.expires_at <= now or not meta:
+            return {**_fail("expired", "This preview has ended. Nothing was saved. Pick the file again."),
+                    "batch": batch.id}
+        run = _run_of(s, user.id, batch, lock=True)
+        pending = _pending(s, user.id, batch)
+        live = pending is not None and pending.expires_at > now
+        if run is not None:
+            if run.state == "ready" and not live:
+                _recheck(s, user.id, batch, run)
+            return {"batch": batch.id}
+        if live:
+            return {"batch": batch.id}  # a second click: the preview the first made
+        out = _pend(s, user, batch, _rows(s, user.id, batch.id), meta, _choices(s, user.id, batch.id))
+        return out if "error" in out else {"batch": batch.id}
+
+
+def keep_yours(user_id: int, batch_id, number) -> dict:
+    """A day an import being written left for the person (a review part, P6 6.5), settled as their entries now:
+    import_parts.keep_yours under the account's lock and the batch's. {batch} or the refusal."""
+    return context_import._as_web(user_id, lambda: _keep_yours(user_id, batch_id, number))
+
+
+def _keep_yours(user_id: int, batch_id, number) -> dict:
+    with db.session_scope() as s:
+        user = lock_user(s, user_id)
+        if user is None:
+            return no_account()
+        if not weight._allowed(s, user, "web"):
+            return weight._refused()
+        limited = check_write_limit(s, user.id)
+        if limited:
+            return limited
+        batch = _batch(s, user.id, batch_id, lock=True)
+        if batch is None or _run_of(s, user.id, batch) is None:
+            return _fail("not_found", "That import is not there. Start again from the file.")
+        part = common.entry_id(number)
+        if part is None:
+            return {**_fail("not_found", "That day is not there. Reload the page."), "batch": batch.id}
+        receipt = _parts().keep_yours(s, user, batch, part)
+        if receipt.error:
+            return {**_fail(receipt.error, "That day is settled already, or is not there. Reload the page."),
+                    "batch": batch.id}
         return {"batch": batch.id}
 
 
@@ -1457,11 +2301,12 @@ def _rows_naming(rows: list, key: str, kind: str) -> int:
     return n
 
 
-def _without(rows: list, left: set) -> tuple[list, int]:
+def _without(rows: list, left: set) -> tuple[list, int, list[int]]:
     """rows with every set and cardio row of a left (name key, kind) taken out, and a session left with no set taken
-    out with them: (the rows kept, how many sets and cardio rows were taken out)."""
-    kept, out = [], 0
-    for r in rows:
+    out with them: (the rows kept, how many sets and cardio rows were taken out, the place in rows of each row
+    kept, so what is sent beside the rows, each row's file lines, follows them)."""
+    kept, out, places = [], 0, []
+    for at, r in enumerate(rows):
         if isinstance(r, dict) and r.get("kind") == "lift_session" and isinstance(r.get("sets"), list):
             sets = [x for x in r["sets"] if not (isinstance(x, dict) and isinstance(x.get("exercise"), str)
                                                   and (rules.name_key(x["exercise"]), "lift") in left)]
@@ -1470,12 +2315,14 @@ def _without(rows: list, left: set) -> tuple[list, int]:
             if gone and not sets:
                 continue
             kept.append({**r, "sets": sets} if gone else r)
+            places.append(at)
         elif isinstance(r, dict) and r.get("kind") == "cardio_entry" and isinstance(r.get("exercise"), str) \
                 and (rules.name_key(r["exercise"]), "cardio") in left:
             out += 1
         else:
             kept.append(r)
-    return kept, out
+            places.append(at)
+    return kept, out, places
 
 
 def _waiting_view(s, user_id: int, waiting: dict, rows: list) -> dict:
@@ -1517,8 +2364,7 @@ def waiting_imports(user_id: int) -> list[dict]:
         for batch in s.scalars(select(import_store.Batch).where(
                 import_store.Batch.user_id == user_id, import_store.Batch.status == "staged",
                 import_store.Batch.expires_at > db.utcnow()).order_by(import_store.Batch.id)):
-            pending = _pending(s, user_id, batch)
-            waiting = json.loads(pending.payload)["page"].get("waiting") if pending is not None else None
+            waiting = _meta(s, batch).get("waiting")  # the batch's own record: a plan's token carries no page (P6)
             if waiting:
                 held, room = _room(s, user_id)
                 out.append({"batch": batch.id, "adds": len(_new_own(s, user_id, waiting["own"])), "room": room})
@@ -1530,9 +2376,10 @@ def resolve(user_id: int, batch_id, version, picks: dict) -> dict:
     the exercise named for use)}, pick one of PICKS; a name with no pick stays kept as the person's own. Leave takes
     the name's sets and cardio rows out of the staged rows, said as left out. Use keeps the file's name as the
     person's name for the exercise named, which must be on their list for that kind. When the names still kept fit
-    the room, they are made and the names kept (_keep_names), in the one transaction under the stage's hold and the
-    account's lock (exercises_own.all_or_none), and the preview is bound afresh for HOLD; else the choices are kept
-    and the preview still waits. {batch} or the refusal."""
+    the room, they are made and the names kept (_keep_names), in the one transaction under the account's lock, then
+    the stage's hold (exercises_own.all_or_none), and the preview is bound afresh for HOLD; else the choices are kept
+    and the preview still waits. A batch with a run (P6) is not decided here: its rows and details are kept on the
+    batch, its token deleted, and the runner plans it afresh (checking). {batch} or the refusal."""
     from app.services import exercises_own
 
     def work():
@@ -1549,12 +2396,14 @@ def resolve(user_id: int, batch_id, version, picks: dict) -> dict:
             if batch is None:
                 return _fail("not_found", "That import is not there. Start again from the file.")
             pending = _pending(s, user.id, batch) if batch.status == "staged" else None
-            if pending is None or batch.expires_at <= db.utcnow():
+            now = db.utcnow()
+            if pending is None or pending.expires_at <= now or batch.expires_at <= now:
                 return _fail("expired", "This preview has ended. Pick the file again.")
             if version != batch.proposal:
                 return {**_fail("preview_changed", "This preview changed since that page was drawn. Read it again."),
                         "batch": batch.id}
-            meta = json.loads(pending.payload)["page"]
+            meta = _meta(s, batch)
+            planned = _run_of(s, user.id, batch) is not None
             waiting = meta.get("waiting")
             if not waiting:
                 return {"batch": batch.id}  # a second send of the same choices: done already
@@ -1583,25 +2432,36 @@ def resolve(user_id: int, batch_id, version, picks: dict) -> dict:
                 dropped.add(at)
             own = [x for at, x in enumerate(own) if at not in dropped]
             aliases += used
-            rows = _rows(s, user.id, batch.id)
+            rows = _batch_rows(s, user.id, batch) if planned else _rows(s, user.id, batch.id)
             if left:
-                rows, out = _without(rows, left)
+                rows, out, places = _without(rows, left)
+                if meta.get("row_lines"):  # each row kept keeps its own file lines (G3)
+                    meta["row_lines"] = [meta["row_lines"][at] for at in places]
                 if out:
                     reasons = [x for x in meta["left_out"] if x["reason"] != LEFT_REASON]
                     before = next((x["rows"] for x in meta["left_out"] if x["reason"] == LEFT_REASON), 0)
                     meta["left_out"] = (reasons + [{"reason": LEFT_REASON, "rows": before + out}])[-LEFT_OUT:]
                     batch.excluded += out
-                s.execute(delete(import_store.stages).where(import_store.stages.c.user_id == user.id,
-                                                            import_store.stages.c.batch_id == batch.id))
-                s.add_all(import_store.Stage(user_id=user.id, batch_id=batch.id, position=k,
-                                             expires_at=batch.expires_at,
-                                             payload=json.dumps(row, separators=(",", ":"), default=str))
-                          for k, row in enumerate(rows, start=1))
+                if planned:  # a plan path's rows are stored afresh, as its send stored them
+                    chunks = import_store.row_chunks
+                    s.execute(delete(chunks).where(chunks.c.user_id == user.id, chunks.c.batch_id == batch.id))
+                    _parts().put_rows(s, user.id, batch.id, rows)
+                else:
+                    s.execute(delete(import_store.stages).where(import_store.stages.c.user_id == user.id,
+                                                                import_store.stages.c.batch_id == batch.id))
+                    s.add_all(import_store.Stage(user_id=user.id, batch_id=batch.id, position=k,
+                                                 expires_at=batch.expires_at,
+                                                 payload=json.dumps(row, separators=(",", ":"), default=str))
+                              for k, row in enumerate(rows, start=1))
                 batch.source_digest = imports._digest(rows, meta["units"], meta["source"])
                 s.flush()
             meta["waiting"] = {"own": own, "aliases": aliases}
             choices = _choices(s, user.id, batch.id)
             if _over_cap(user.id, own) is not None:
+                if planned:  # still more than the room: it waits, as chosen, on a plan made afresh
+                    _keep_meta(batch, meta)
+                    _recheck(s, user.id, batch, _run_of(s, user.id, batch, lock=True))
+                    return {"batch": batch.id}
                 out = _pend(s, user, batch, rows, meta, choices)  # still more than the room: it waits, as chosen
                 return out if "error" in out else {"batch": batch.id}
         said = _keep_names(user_id, {"own": own, "aliases": aliases})
@@ -1615,6 +2475,10 @@ def resolve(user_id: int, batch_id, version, picks: dict) -> dict:
                 meta = {**meta, "said": meta.get("said", []) + said["lines"],
                         "notes_cut": meta.get("notes_cut") or {"entries": 0, "characters": 0}}
             _hand(batch, said["made"])
+            if planned:  # the names made: the runner plans it afresh, and its preview is the usual one
+                _keep_meta(batch, meta)
+                _recheck(s, user_id, batch, _run_of(s, user_id, batch, lock=True))
+                return {"batch": batch.id}
             out = _pend(s, user, batch, rows, meta, _choices(s, user_id, batch.id))
             return out if "error" in out else {"batch": batch.id}
 

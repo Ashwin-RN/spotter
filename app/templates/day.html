@@ -17,6 +17,10 @@
   {% endif %}
 </div>
 
+{# get_log's import_note (P6): an import still being written for this day, so its figures may grow. Absent
+   otherwise. #}
+{% if import_note %}<p class="notice">{{ import_note }}</p>{% endif %}
+
 {% if strip and strip.undo %}
 {{ parts.undo_strip(strip.words, "/entries/" ~ strip.undo[0] ~ "/" ~ strip.undo[1] ~ "/restore", csrf_token, strip.fields|default(()), strip.revision|default(none)) }}
 {% elif strip %}

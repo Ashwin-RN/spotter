@@ -35,7 +35,8 @@ LATER = ("measurement_event", "measurement_revision", "activity_session", "activ
          # 0029 to 0032's nine with an owner (Stage 9): tests/test_rebirth_import_batch.py, test_rebirth_import_page.py
          # and test_rebirth_own_exercises.py fill and purge them.
          "import_batch", "import_item", "import_stage", "import_mapping", "import_choice", "import_shape_seen",
-         "import_undo", "exercise", "exercise_alias")
+         "import_undo", "exercise", "exercise_alias",
+         "import_run", "import_rows", "import_part", "import_run_exercise")
 
 
 def fill(uid: int, kg: float = 80) -> None:

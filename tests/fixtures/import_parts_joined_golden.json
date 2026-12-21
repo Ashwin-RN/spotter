@@ -1,0 +1,1238 @@
+{
+ "folded": {
+  "chat_again": {
+   "batch": {
+    "counts": {
+     "ambiguous": 0,
+     "changed": 0,
+     "duplicate": 0,
+     "excluded": 0,
+     "invalid": 0,
+     "ready": 5
+    },
+    "id": 1,
+    "status": "published"
+   },
+   "error": "already_done",
+   "fix": "Read them with get_log. batch is the import as it was written.",
+   "message": "This token's rows were written already. Nothing was written again."
+  },
+  "chat_preview": {
+   "batch": {
+    "counts": {
+     "ambiguous": 0,
+     "changed": 0,
+     "duplicate": 0,
+     "excluded": 0,
+     "invalid": 0,
+     "ready": 5
+    },
+    "id": 1,
+    "status": "staged"
+   },
+   "changed": [],
+   "counts": {
+    "bodyweight": {
+     "already_there": 0,
+     "day_taken": 0,
+     "failed": 0,
+     "written": 1
+    },
+    "cardio_entry": {
+     "already_there": 0,
+     "day_taken": 0,
+     "failed": 0,
+     "written": 1
+    },
+    "food_entry": {
+     "already_there": 0,
+     "day_taken": 0,
+     "failed": 0,
+     "written": 2
+    },
+    "lift_session": {
+     "already_there": 0,
+     "day_taken": 0,
+     "failed": 0,
+     "written": 1
+    },
+    "measurement": {
+     "already_there": 0,
+     "day_taken": 0,
+     "failed": 0,
+     "written": 1
+    }
+   },
+   "day_taken": [],
+   "dry_run": true,
+   "expires_at": "<expires_at>",
+   "failed": [],
+   "from": "2026-12-12",
+   "import_limit": 50000,
+   "imported_last_24h": 0,
+   "kind": "import",
+   "links": {
+    "day": "https://spotter.example.app/day/2026-12-14",
+    "progress": "https://spotter.example.app/progress"
+   },
+   "more_changed": 0,
+   "more_day_taken": 0,
+   "more_failed": 0,
+   "note": "Bests are worked out from history: get_progress shows them. Calorie estimates for imported cardio use body weight now, as every earlier-dated entry's does.",
+   "ranges": {
+    "body_size_cm": {
+     "highest": 84.5,
+     "lowest": 84.5
+    },
+    "bodyweight_kg": {
+     "highest": 80.4,
+     "lowest": 80.4
+    },
+    "heaviest_set_kg": 100.0,
+    "longest_km": 5.0
+   },
+   "repeated_rows": 0,
+   "row_outcomes": {
+    "already_there": 0,
+    "changed": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 5
+   },
+   "rows": 5,
+   "summary": "Preview, nothing written. 5 rows from 12 to 14 Dec. Would write 1 weigh-in, 1 measurement, 1 lift session, 2 food entries and 1 cardio session. Every weigh-in is 80.4 kg. Every body size is 84.5 cm. The heaviest set is 100 kg. The longest distance is 5 km.",
+   "to": "2026-12-14",
+   "token": "<token>",
+   "units": {
+    "distance": "km",
+    "length": "cm",
+    "weight": "kg"
+   },
+   "unknown_names": [],
+   "within_import_limit": true
+  },
+  "chat_yes": {
+   "batch": {
+    "counts": {
+     "ambiguous": 0,
+     "changed": 0,
+     "duplicate": 0,
+     "excluded": 0,
+     "invalid": 0,
+     "ready": 5
+    },
+    "id": 1,
+    "status": "published"
+   },
+   "changed": [],
+   "counts": {
+    "bodyweight": {
+     "already_there": 0,
+     "day_taken": 0,
+     "failed": 0,
+     "written": 1
+    },
+    "cardio_entry": {
+     "already_there": 0,
+     "day_taken": 0,
+     "failed": 0,
+     "written": 1
+    },
+    "food_entry": {
+     "already_there": 0,
+     "day_taken": 0,
+     "failed": 0,
+     "written": 2
+    },
+    "lift_session": {
+     "already_there": 0,
+     "day_taken": 0,
+     "failed": 0,
+     "written": 1
+    },
+    "measurement": {
+     "already_there": 0,
+     "day_taken": 0,
+     "failed": 0,
+     "written": 1
+    }
+   },
+   "day_taken": [],
+   "dry_run": false,
+   "failed": [],
+   "from": "2026-12-12",
+   "import_limit": 50000,
+   "imported_last_24h": 0,
+   "kind": "import",
+   "links": {
+    "day": "https://spotter.example.app/day/2026-12-14",
+    "progress": "https://spotter.example.app/progress"
+   },
+   "more_changed": 0,
+   "more_day_taken": 0,
+   "more_failed": 0,
+   "note": "Bests are worked out from history: get_progress shows them. Calorie estimates for imported cardio use body weight now, as every earlier-dated entry's does.",
+   "ranges": {
+    "body_size_cm": {
+     "highest": 84.5,
+     "lowest": 84.5
+    },
+    "bodyweight_kg": {
+     "highest": 80.4,
+     "lowest": 80.4
+    },
+    "heaviest_set_kg": 100.0,
+    "longest_km": 5.0
+   },
+   "repeated_rows": 0,
+   "row_outcomes": {
+    "already_there": 0,
+    "changed": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 5
+   },
+   "rows": 5,
+   "summary": "Imported 5 of 5 rows from 12 to 14 Dec: 1 weigh-in, 1 measurement, 1 lift session, 2 food entries and 1 cardio session. Nothing was replaced.",
+   "to": "2026-12-14",
+   "units": {
+    "distance": "km",
+    "length": "cm",
+    "weight": "kg"
+   },
+   "unknown_names": [],
+   "within_import_limit": true
+  },
+  "confirm": [
+   303,
+   "/settings/import?batch=2",
+   ""
+  ],
+  "export": {
+   "README.txt": "40add14301f56eef",
+   "account.csv": "c39dd93b54111697",
+   "bodyweight.csv": "7c65a9387d0c0153",
+   "cardio_entries.csv": "3405d0b0120194c9",
+   "cardio_metadata.csv": "629fb777247a23a4",
+   "climb_metadata.csv": "5f9c186abae5067a",
+   "entry_versions.csv": "619b5f0a95a8be86",
+   "feedback.csv": "3febd3ed0fb3e3e9",
+   "fitness_revisions.csv": "619b5f0a95a8be86",
+   "food_entries.csv": "f6c838c905709dc6",
+   "food_entry_metadata.csv": "7b0f7240f7262153",
+   "goal_metadata.csv": "eabef43840ea67f8",
+   "goals.csv": "0d41d6e83c5ad524",
+   "import_batches.csv": "24409987631d0619",
+   "import_mappings.csv": "1a54862051f6d11d",
+   "lift_session_metadata.csv": "a2581d0e21e9c44e",
+   "lift_sessions.csv": "06c6d28e17eebede",
+   "lift_sets.csv": "0bcd02844a245391",
+   "manifest.csv": "f14d21a305e026d6",
+   "measurement_events.csv": "a157f2e104273722",
+   "measurement_revisions.csv": "d0b80966089b842d",
+   "measurements.csv": "cffd626f87dc9b9a",
+   "own_exercises.csv": "4df9f97a6d75eba3",
+   "plan_changes.csv": "6334cd071f8de54c",
+   "program_metadata.csv": "eabef43840ea67f8",
+   "programs.csv": "a4c8b844ea3275b4",
+   "routine_metadata.csv": "eabef43840ea67f8",
+   "routines.csv": "27d1fb1735b2ce8a",
+   "saved_food_metadata.csv": "eabef43840ea67f8",
+   "saved_foods.csv": "18610617e0e4da7d",
+   "weight_metadata.csv": "d1e613584fcf8eab",
+   "weight_revisions.csv": "d0b80966089b842d"
+  },
+  "get_log": {
+   "days": [
+    {
+     "cardio": [],
+     "date": "2026-12-13",
+     "food": {
+      "estimated_kcal": 0,
+      "estimated_share_pct": 0,
+      "meals": {
+       "breakfast": [],
+       "dinner": [],
+       "lunch": [
+        {
+         "carbs_g": null,
+         "date": "2026-12-13",
+         "description": "Rice",
+         "estimated": false,
+         "fat_g": null,
+         "grams": null,
+         "id": 301,
+         "kcal": 500,
+         "macros_estimated": null,
+         "meal": "lunch",
+         "portion": null,
+         "protein_g": null,
+         "revision": 1,
+         "saved_food_id": null,
+         "saved_food_name": null,
+         "serving_label": null,
+         "servings": null,
+         "source": "you_said",
+         "usda_fdc_id": null
+        },
+        {
+         "carbs_g": null,
+         "date": "2026-12-13",
+         "description": "Dal",
+         "estimated": false,
+         "fat_g": null,
+         "grams": null,
+         "id": 302,
+         "kcal": 220,
+         "macros_estimated": null,
+         "meal": "lunch",
+         "portion": null,
+         "protein_g": null,
+         "revision": 1,
+         "saved_food_id": null,
+         "saved_food_name": null,
+         "serving_label": null,
+         "servings": null,
+         "source": "you_said",
+         "usda_fdc_id": null
+        }
+       ],
+       "snack": []
+      },
+      "net_kcal": null,
+      "remaining_kcal": null,
+      "target_kcal": null,
+      "total_kcal": 720
+     },
+     "mean_kg": null,
+     "measurements": [],
+     "readings": [],
+     "sessions": [
+      {
+       "created_at": "2026-12-17T12:00:00+00:00",
+       "date": "2026-12-13",
+       "deleted_at": null,
+       "id": 901,
+       "logged_by": "import",
+       "new_bests": [],
+       "notes": "",
+       "occurred_at": null,
+       "original_time": null,
+       "revision": 1,
+       "sets": [
+        {
+         "distance_m": null,
+         "exercise": "Back Squat",
+         "reps": 5,
+         "set_number": 1,
+         "time_s": null,
+         "weight_kg": 100.0
+        }
+       ],
+       "updated_at": "2026-12-17T12:00:00+00:00",
+       "zone": "UTC"
+      }
+     ],
+     "summary": "Back Squat 1 \u00d7 5 at 100 kg.",
+     "weigh_in": null
+    },
+    {
+     "cardio": [
+      {
+       "avg_hr": null,
+       "created_at": "2026-12-17T12:00:00+00:00",
+       "date": "2026-12-12",
+       "deleted_at": null,
+       "distance_km": 5.0,
+       "estimate": {
+        "kcal": 393,
+        "met": 9.3,
+        "source": "2024 Adult Compendium of Physical Activities, code 12050",
+        "weight_kg": 80.4
+       },
+       "estimate_weight_kg": 80.4,
+       "estimated_kcal": 393.0,
+       "exercise": "Outdoor Run",
+       "exercise_id": 246,
+       "id": 801,
+       "incline_pct": null,
+       "logged_by": "import",
+       "machine_kcal": null,
+       "minutes": 30.0,
+       "notes": "",
+       "occurred_at": null,
+       "original_time": null,
+       "pace": {
+        "min_per_km": "6:00",
+        "speed_kmh": 10.0
+       },
+       "revision": 1,
+       "speed_kmh": 10.0,
+       "updated_at": "2026-12-17T12:00:00+00:00",
+       "zone": "UTC"
+      }
+     ],
+     "date": "2026-12-12",
+     "food": {
+      "estimated_kcal": 0,
+      "estimated_share_pct": 0,
+      "meals": {
+       "breakfast": [],
+       "dinner": [],
+       "lunch": [],
+       "snack": []
+      },
+      "net_kcal": null,
+      "remaining_kcal": null,
+      "target_kcal": null,
+      "total_kcal": 0
+     },
+     "mean_kg": null,
+     "measurements": [],
+     "readings": [],
+     "sessions": [],
+     "summary": "Outdoor Run on Sat 12 Dec for 30:00, 5 km, pace 6:00 per km, about 393 kcal estimated from body weight now, 80.4 kg.",
+     "weigh_in": null
+    },
+    {
+     "cardio": [],
+     "date": "2026-12-11",
+     "food": {
+      "estimated_kcal": 0,
+      "estimated_share_pct": 0,
+      "meals": {
+       "breakfast": [],
+       "dinner": [],
+       "lunch": [],
+       "snack": []
+      },
+      "net_kcal": null,
+      "remaining_kcal": null,
+      "target_kcal": null,
+      "total_kcal": 0
+     },
+     "mean_kg": null,
+     "measurements": [],
+     "readings": [],
+     "sessions": [],
+     "summary": "",
+     "weigh_in": null
+    }
+   ],
+   "from": "2026-12-11",
+   "links": {
+    "day": "https://spotter.example.app/day/2026-12-13",
+    "progress": "https://spotter.example.app/progress"
+   },
+   "summary": "3 days, 1 session, 0 weigh-ins, 0 measurements, 2 food entries, 1 cardio session.",
+   "to": "2026-12-13",
+   "totals": {
+    "cardio_entries": 1,
+    "food_entries": 2,
+    "measurements": 0,
+    "sessions": 1,
+    "weigh_ins": 0
+   }
+  },
+  "get_trends": {
+   "bodyweight": {
+    "now": 80.4,
+    "rate_per_week": null,
+    "rate_window": null,
+    "series": [
+     {
+      "date": "2026-12-14",
+      "kg": 80.4,
+      "smoothed": 80.4
+     }
+    ],
+    "smoothed": 80.4,
+    "weigh_ins_28d": 1
+   },
+   "calories": {
+    "avg_28d": 720,
+    "avg_7d": 720,
+    "days_logged_28d": 1,
+    "days_logged_7d": 1,
+    "estimated_share_pct_28d": 0,
+    "target_kcal": null
+   },
+   "cardio": {
+    "minutes_per_week_4w": 7.5,
+    "minutes_this_week": 30.0,
+    "target_minutes": null
+   },
+   "how": "bodyweight.now is the latest weigh-in. smoothed is an exponentially weighted moving average over each daily mean in date order (alpha 0.1: each step moves a tenth of the way to the new weigh-in), at the latest one. rate_per_week is the smoothed weight's change between the latest weigh-in, which must be in the last 7 days, and the last weigh-in 14 to 42 days ago, scaled to 7 days; rate_window names them. Calories are averages over logged days (a day with at least one food entry) in the last 7 and 28 days, whole kcal. Sessions and cardio count the 7 days ending today; the per-week figures are the last 28 days divided by 4. maintenance is the average intake over the logged days of the last 21 (at least 14 needed), less the change in the 7-day average weight over those 21 days x 7,700 kcal per kg / 21; it is an estimate for the person to weigh up and never changes their calorie target. A workout is a lift session or a cardio entry, never food, a weigh-in or a measurement, and weeks run Monday to Sunday: the run counts the weeks in a row with a workout, where a single empty week neither counts nor ends it, 2 empty weeks in a row end it, and the current week is left out while it has none. Beside it, the weeks with a workout of the last 12. Quote these numbers; do not work out your own.",
+   "links": {
+    "goals": "https://spotter.example.app/goals",
+    "progress": "https://spotter.example.app/progress",
+    "settings": "https://spotter.example.app/settings"
+   },
+   "maintenance": null,
+   "maintenance_note": "Needs food logged on 13 more of the last 21 days.",
+   "note": "The weekly rate needs a weigh-in from 14 to 42 days ago.",
+   "sessions": {
+    "per_week_4w": 0.2,
+    "target_per_week": null,
+    "this_week": 1
+   },
+   "summary": "Body weight 80.4 kg now, smoothed 80.4 kg. Calories 720 a day over 1 logged day of the last 7, 720 over 1 of the last 28. 1 lift session in the last 7 days. 30 cardio minutes in the last 7 days. Weeks with a workout, Monday to Sunday: 1 of 1 week since the first workout. Maintenance: needs food logged on 13 more of the last 21 days.",
+   "today": "2026-12-17"
+  },
+  "page": [
+   200,
+   null,
+   "<main class=\"page\">\n\n<div class=\"page-head\">\n  <h1>Import</h1>\n  <p><a href=\"/settings\">Back to Settings</a></p>\n</div>\n\n\n\n<section class=\"card\" aria-labelledby=\"intro-title\">\n  <h2 id=\"intro-title\">Bring your history over</h2>\n  <p>Your file is read on this device, by this page. Spotter never receives the file: only the rows you approve are\n    sent, and you see what they would do before anything is saved.</p>\n  <p class=\"small\">Recognised: Hevy, MyFitnessPal, Cronometer and Spotter's own export. Strava is recognised too: check\n    its columns. Any other CSV file, JSON file or zip of CSV files: you say what each column is.</p>\n</section>\n<section class=\"card\" id=\"import-file\" aria-labelledby=\"file-title\" hidden>\n  <h2 id=\"file-title\">Choose a file</h2>\n  <input class=\"sr\" type=\"file\" id=\"import-pick\" accept=\".csv,.tsv,.txt,.json,.zip,text/csv,application/json,application/zip\">\n  <label class=\"drop-zone\" id=\"import-drop\" for=\"import-pick\">\n    <span class=\"drop-title\">Drop a file here, or tap to pick one</span>\n    <span class=\"small\">CSV, JSON, or a zip of CSV files</span>\n  </label>\n  <p class=\"small\" id=\"import-status\" role=\"status\" aria-live=\"polite\"></p>\n  <p class=\"error\" id=\"import-problem\" role=\"alert\" hidden></p>\n</section>\n<section class=\"card\" id=\"import-map\" aria-labelledby=\"map-title\" hidden></section>\n<form method=\"post\" action=\"/settings/import\" enctype=\"multipart/form-data\" id=\"import-send\" hidden>\n  <input type=\"hidden\" name=\"csrf_token\" value=\"*\">\n  <input type=\"hidden\" name=\"action\" value=\"stage\">\n  <input type=\"hidden\" name=\"rows\" id=\"import-rows\" value=\"\">\n  <input type=\"hidden\" name=\"key\" value=\"*\">\n</form>\n<form method=\"post\" action=\"/settings/import\" class=\"card stack\" id=\"import-paste\" aria-labelledby=\"paste-title\">\n  <h2 id=\"paste-title\">Or paste rows</h2>\n  <div class=\"field\">\n    <label for=\"pasted\">Rows, as CSV or tab separated text</label>\n    <textarea id=\"pasted\" name=\"pasted\" rows=\"6\" spellcheck=\"false\"></textarea>\n    <p class=\"hint\" id=\"paste-plain\">The first line names the columns: kind and date, then each kind's own. A weigh-in:\n      weight. A measurement: measurement_kind and value. A lift set: exercise, weight and reps. Food: description,\n      kcal and meal. Cardio: exercise, minutes and distance. With scripts off, the pasted text is sent to Spotter and\n      read there. Nothing is saved until you say yes to its preview.</p>\n  </div>\n  <div class=\"field-row\" id=\"paste-units\">\n    <div class=\"field\"><label for=\"paste-weight\">Weight unit</label>\n      <select id=\"paste-weight\" name=\"weight_unit\"><option value=\"\">No weights</option><option>kg</option><option>lb</option><option value=\"st\">stones</option><option value=\"st_lb\">st and lb</option></select></div>\n    <div class=\"field\"><label for=\"paste-distance\">Distance unit</label>\n      <select id=\"paste-distance\" name=\"distance_unit\"><option value=\"\">No distances</option><option>km</option><option>mi</option></select></div>\n    <div class=\"field\"><label for=\"paste-length\">Body size unit</label>\n      <select id=\"paste-length\" name=\"length_unit\"><option value=\"\">No body sizes</option><option>cm</option><option>in</option></select></div>\n  </div>\n  <input type=\"hidden\" name=\"csrf_token\" value=\"*\">\n  <div class=\"form-actions\"><button class=\"primary\" name=\"action\" value=\"paste\">Preview</button></div>\n  <input type=\"hidden\" name=\"key\" value=\"*\">\n</form>\n\n<section class=\"card\" aria-labelledby=\"history-title\">\n  <h2 id=\"history-title\">Your imports</h2>\n  <div class=\"table-wrap\">\n  <table class=\"import-counts import-history\">\n    <thead><tr><th scope=\"col\">When</th><th scope=\"col\">From</th><th scope=\"col\">What it wrote</th><th scope=\"col\">State</th></tr></thead>\n    <tbody>\n    \n    <tr><th scope=\"row\" class=\"name\"><a class=\"nowrap\" href=\"/settings/import?batch=1\">Thu 17 Dec</a></th><td>No app named</td><td class=\"remark\">1 weigh-in, 1 measurement, 1 lift session, 1 cardio entry, 2 food entries</td><td>Imported</td></tr>\n    \n    </tbody>\n  </table>\n  </div>\n  <p class=\"small\">Open one to see what it wrote, or to undo it.</p>\n</section>\n\n<script type=\"application/json\" id=\"import-saved\">[]</script>\n<script type=\"application/json\" id=\"import-names\">{\"cardio\": {\"aliases\": {\"12330\": \"Incline Treadmill Walk\", \"airdyne\": \"Air Bike\", \"assaultbike\": \"Air Bike\", \"assaultrunner\": \"Curved Treadmill Walk\", \"battlingrope\": \"Battle Ropes\", \"circuit\": \"Circuit Training\", \"climbingmachine\": \"Vertical Climber\", \"concept2rower\": \"Rowing Machine\", \"concept2skierg\": \"Ski Erg\", \"crosstrainer\": \"Elliptical\", \"curvedtreadmill\": \"Curved Treadmill Walk\", \"curvedtreadmillrunning\": \"Curved Treadmill Run\", \"curvedtreadmillwalking\": \"Curved Treadmill Walk\", \"cycleclass\": \"Spin Class\", \"echobike\": \"Air Bike\", \"ellipticaltrainer\": \"Elliptical\", \"exercisebike\": \"Stationary Bike\", \"fanbike\": \"Air Bike\", \"gymbike\": \"Stationary Bike\", \"hiitclass\": \"HIIT\", \"hiitworkout\": \"HIIT\", \"hike\": \"Hiking\", \"hyroxski\": \"Ski Erg\", \"inclinewalk\": \"Incline Treadmill Walk\", \"inclinewalking\": \"Incline Treadmill Walk\", \"indoorbike\": \"Stationary Bike\", \"indoorcyclingclass\": \"Spin Class\", \"indoorrowing\": \"Rowing Machine\", \"intervaltraining\": \"HIIT\", \"jumpingrope\": \"Jump Rope\", \"lapswim\": \"Swimming\", \"lapswimming\": \"Swimming\", \"leisureswim\": \"Swimming\", \"nonmotorisedtreadmill\": \"Curved Treadmill Walk\", \"nonmotorizedtreadmill\": \"Curved Treadmill Walk\", \"outdoorbikeride\": \"Outdoor Cycling\", \"outdoorrunning\": \"Outdoor Run\", \"outdoorwalking\": \"Outdoor Walk\", \"poolswim\": \"Swimming\", \"recumbent\": \"Recumbent Bike\", \"recumbentbicycle\": \"Recumbent Bike\", \"recumbentcycling\": \"Recumbent Bike\", \"roadbike\": \"Outdoor Cycling\", \"roadcycling\": \"Outdoor Cycling\", \"roadrun\": \"Outdoor Run\", \"rower\": \"Rowing Machine\", \"rowerg\": \"Rowing Machine\", \"rowing\": \"Rowing Machine\", \"rpmclass\": \"Spin Class\", \"runonthetreadmill\": \"Treadmill Run\", \"runoutside\": \"Outdoor Run\", \"skiergometer\": \"Ski Erg\", \"skimachine\": \"Ski Erg\", \"skipping\": \"Jump Rope\", \"skippingrope\": \"Jump Rope\", \"soccer\": \"Football\", \"spin\": \"Spin Class\", \"spinbike\": \"Stationary Bike\", \"spinning\": \"Spin Class\", \"stairmachine\": \"Stair Climber\", \"stairmaster\": \"Stair Climber\", \"stationarycycling\": \"Stationary Bike\", \"stepmill\": \"Stair Climber\", \"swimminglap\": \"Swimming\", \"tabata\": \"HIIT\", \"treadmillinclinewalk\": \"Incline Treadmill Walk\", \"treadmilljog\": \"Treadmill Run\", \"treadmillrunning\": \"Treadmill Run\", \"treadmillwalking\": \"Treadmill Walk\", \"uphilltreadmillwalk\": \"Incline Treadmill Walk\", \"uprightbike\": \"Stationary Bike\", \"versaclimber\": \"Vertical Climber\", \"versaclimbermachine\": \"Vertical Climber\", \"walkonthetreadmill\": \"Treadmill Walk\", \"walkoutside\": \"Outdoor Walk\"}, \"close\": [[\"treadmill walking\", \"Treadmill Walk\"], [\"walk on the treadmill\", \"Treadmill Walk\"], [\"treadmill running\", \"Treadmill Run\"], [\"treadmill jog\", \"Treadmill Run\"], [\"run on the treadmill\", \"Treadmill Run\"], [\"outdoor walking\", \"Outdoor Walk\"], [\"walk outside\", \"Outdoor Walk\"], [\"outdoor running\", \"Outdoor Run\"], [\"run outside\", \"Outdoor Run\"], [\"road run\", \"Outdoor Run\"], [\"upright bike\", \"Stationary Bike\"], [\"exercise bike\", \"Stationary Bike\"], [\"stationary cycling\", \"Stationary Bike\"], [\"indoor bike\", \"Stationary Bike\"], [\"gym bike\", \"Stationary Bike\"], [\"spin bike\", \"Stationary Bike\"], [\"road cycling\", \"Outdoor Cycling\"], [\"outdoor bike ride\", \"Outdoor Cycling\"], [\"road bike\", \"Outdoor Cycling\"], [\"rower\", \"Rowing Machine\"], [\"rowing\", \"Rowing Machine\"], [\"row erg\", \"Rowing Machine\"], [\"concept2 rower\", \"Rowing Machine\"], [\"indoor rowing\", \"Rowing Machine\"], [\"elliptical trainer\", \"Elliptical\"], [\"cross trainer\", \"Elliptical\"], [\"stairmaster\", \"Stair Climber\"], [\"stepmill\", \"Stair Climber\"], [\"stair machine\", \"Stair Climber\"], [\"skipping\", \"Jump Rope\"], [\"skipping rope\", \"Jump Rope\"], [\"jumping rope\", \"Jump Rope\"], [\"leisure swim\", \"Swimming\"], [\"pool swim\", \"Swimming\"], [\"swimming laps\", \"Swimming\"], [\"lap swimming\", \"Swimming\"], [\"lap swim\", \"Swimming\"], [\"hike\", \"Hiking\"], [\"circuit\", \"Circuit Training\"], [\"soccer\", \"Football\"], [\"incline walk\", \"Incline Treadmill Walk\"], [\"incline walking\", \"Incline Treadmill Walk\"], [\"treadmill incline walk\", \"Incline Treadmill Walk\"], [\"12-3-30\", \"Incline Treadmill Walk\"], [\"uphill treadmill walk\", \"Incline Treadmill Walk\"], [\"curved treadmill\", \"Curved Treadmill Walk\"], [\"curved treadmill walking\", \"Curved Treadmill Walk\"], [\"non-motorised treadmill\", \"Curved Treadmill Walk\"], [\"non-motorized treadmill\", \"Curved Treadmill Walk\"], [\"assault runner\", \"Curved Treadmill Walk\"], [\"curved treadmill running\", \"Curved Treadmill Run\"], [\"recumbent bicycle\", \"Recumbent Bike\"], [\"recumbent cycling\", \"Recumbent Bike\"], [\"recumbent\", \"Recumbent Bike\"], [\"spinning\", \"Spin Class\"], [\"spin\", \"Spin Class\"], [\"rpm class\", \"Spin Class\"], [\"indoor cycling class\", \"Spin Class\"], [\"cycle class\", \"Spin Class\"], [\"assault bike\", \"Air Bike\"], [\"echo bike\", \"Air Bike\"], [\"airdyne\", \"Air Bike\"], [\"fan bike\", \"Air Bike\"], [\"ski ergometer\", \"Ski Erg\"], [\"ski machine\", \"Ski Erg\"], [\"concept2 skierg\", \"Ski Erg\"], [\"hyrox ski\", \"Ski Erg\"], [\"versaclimber\", \"Vertical Climber\"], [\"climbing machine\", \"Vertical Climber\"], [\"versa climber machine\", \"Vertical Climber\"], [\"battling ropes\", \"Battle Ropes\"], [\"hiit workout\", \"HIIT\"], [\"interval training\", \"HIIT\"], [\"hiit class\", \"HIIT\"], [\"tabata\", \"HIIT\"], [\"treadmill walk\", \"Treadmill Walk\"], [\"treadmill run\", \"Treadmill Run\"], [\"outdoor walk\", \"Outdoor Walk\"], [\"outdoor run\", \"Outdoor Run\"], [\"stationary bike\", \"Stationary Bike\"], [\"outdoor cycling\", \"Outdoor Cycling\"], [\"rowing machine\", \"Rowing Machine\"], [\"elliptical\", \"Elliptical\"], [\"stair climber\", \"Stair Climber\"], [\"jump rope\", \"Jump Rope\"], [\"swimming\", \"Swimming\"], [\"hiking\", \"Hiking\"], [\"circuit training\", \"Circuit Training\"], [\"badminton\", \"Badminton\"], [\"football\", \"Football\"], [\"incline treadmill walk\", \"Incline Treadmill Walk\"], [\"curved treadmill walk\", \"Curved Treadmill Walk\"], [\"curved treadmill run\", \"Curved Treadmill Run\"], [\"recumbent bike\", \"Recumbent Bike\"], [\"spin class\", \"Spin Class\"], [\"air bike\", \"Air Bike\"], [\"ski erg\", \"Ski Erg\"], [\"vertical climber\", \"Vertical Climber\"], [\"battle ropes\", \"Battle Ropes\"], [\"hiit\", \"HIIT\"]], \"logging\": false, \"longest\": 80, \"mine\": {}, \"names\": {\"airbike\": \"Air Bike\", \"badminton\": \"Badminton\", \"battlerope\": \"Battle Ropes\", \"circuittraining\": \"Circuit Training\", \"curvedtreadmillrun\": \"Curved Treadmill Run\", \"curvedtreadmillwalk\": \"Curved Treadmill Walk\", \"elliptical\": \"Elliptical\", \"football\": \"Football\", \"hiit\": \"HIIT\", \"hiking\": \"Hiking\", \"inclinetreadmillwalk\": \"Incline Treadmill Walk\", \"jumprope\": \"Jump Rope\", \"outdoorcycling\": \"Outdoor Cycling\", \"outdoorrun\": \"Outdoor Run\", \"outdoorwalk\": \"Outdoor Walk\", \"recumbentbike\": \"Recumbent Bike\", \"rowingmachine\": \"Rowing Machine\", \"skierg\": \"Ski Erg\", \"spinclass\": \"Spin Class\", \"stairclimber\": \"Stair Climber\", \"stationarybike\": \"Stationary Bike\", \"swimming\": \"Swimming\", \"treadmillrun\": \"Treadmill Run\", \"treadmillwalk\": \"Treadmill Walk\", \"verticalclimber\": \"Vertical Climber\"}, \"own\": [], \"own_keys\": {}, \"shown\": 3, \"words\": {}}, \"lift\": {\"aliases\": {\"45degreebackextension\": \"Back Extension\", \"45degreelegpress\": \"Leg Press\", \"abcrunch\": \"Crunch\", \"abcrunchmachine\": \"Machine Crunch\", \"abdominalcrunchmachine\": \"Machine Crunch\", \"abductormachine\": \"Machine Hip Abduction\", \"abmachine\": \"Machine Crunch\", \"abroller\": \"Ab Wheel Rollout\", \"abrollout\": \"Ab Wheel Rollout\", \"abwheel\": \"Ab Wheel Rollout\", \"adductormachine\": \"Machine Hip Adduction\", \"airsquat\": \"Bodyweight Squat\", \"alternatingdumbbellcurl\": \"Dumbbell Curl\", \"alternatinghammercurl\": \"Dumbbell Hammer Curl\", \"americankettlebellswing\": \"Kettlebell Swing\", \"antirotationpress\": \"Pallof Press\", \"arnolddumbbellpress\": \"Dumbbell Arnold Press\", \"arnoldpress\": \"Dumbbell Arnold Press\", \"assistedchinup\": \"Assisted Pull-Up\", \"assisteddipmachine\": \"Assisted Dip\", \"assistedpullupmachine\": \"Assisted Pull-Up\", \"australianpullup\": \"Inverted Row\", \"backextensionmachine\": \"Machine Back Extension\", \"backhyperextension\": \"Back Extension\", \"backwardsleddrag\": \"Sled Drag\", \"ballslam\": \"Medicine Ball Slam\", \"bandedlateralwalk\": \"Band Lateral Walk\", \"bandedpullup\": \"Band-Assisted Pull-Up\", \"bandedsidewalk\": \"Band Lateral Walk\", \"bandpullup\": \"Band-Assisted Pull-Up\", \"bandwalk\": \"Band Lateral Walk\", \"barbellbacksquat\": \"Back Squat\", \"barbellbench\": \"Bench Press\", \"barbellbenchpress\": \"Bench Press\", \"barbellbentoverrow\": \"Barbell Row\", \"barbellbicepcurl\": \"Barbell Curl\", \"barbellboxsquat\": \"Box Squat\", \"barbellchestpress\": \"Bench Press\", \"barbellclean\": \"Clean\", \"barbellclosegripbenchpress\": \"Close-Grip Bench Press\", \"barbelldeadlift\": \"Deadlift\", \"barbelldeclinebench\": \"Decline Bench Press\", \"barbelldeclinebenchpress\": \"Decline Bench Press\", \"barbelldeclinepress\": \"Decline Bench Press\", \"barbellforwardlunge\": \"Barbell Lunge\", \"barbellfrontsquat\": \"Front Squat\", \"barbellglutebridge\": \"Glute Bridge\", \"barbellgoodmorning\": \"Good Morning\", \"barbellhangclean\": \"Hang Clean\", \"barbellhipthrust\": \"Hip Thrust\", \"barbellinclinebench\": \"Incline Bench Press\", \"barbellinclinebenchpress\": \"Incline Bench Press\", \"barbellinclinechestpress\": \"Incline Bench Press\", \"barbellinclinepress\": \"Incline Bench Press\", \"barbelloverheadpress\": \"Overhead Press\", \"barbellpowerclean\": \"Power Clean\", \"barbellpushpress\": \"Push Press\", \"barbellrdl\": \"Romanian Deadlift\", \"barbellrearfootelevatedsplitsquat\": \"Barbell Bulgarian Split Squat\", \"barbellrearlunge\": \"Barbell Reverse Lunge\", \"barbellromaniandeadlift\": \"Romanian Deadlift\", \"barbellshoulderpress\": \"Overhead Press\", \"barbellskullcrusher\": \"EZ Bar Skull Crusher\", \"barbellsplitjerk\": \"Split Jerk\", \"barbellsquat\": \"Back Squat\", \"barbellstaticlunge\": \"Barbell Lunge\", \"barbellstifflegdeadlift\": \"Stiff-Leg Deadlift\", \"barbellsumodeadlift\": \"Sumo Deadlift\", \"barbellthruster\": \"Thruster\", \"bardip\": \"Dip\", \"barhang\": \"Dead Hang\", \"barmuscleup\": \"Muscle-Up\", \"barpushdown\": \"Triceps Pushdown\", \"bbbench\": \"Bench Press\", \"bbbenchpress\": \"Bench Press\", \"bbbentoverrow\": \"Barbell Row\", \"bbbicepcurl\": \"Barbell Curl\", \"bbchestpress\": \"Bench Press\", \"bbclosegripbenchpress\": \"Close-Grip Bench Press\", \"bbcurl\": \"Barbell Curl\", \"bbdeadlift\": \"Deadlift\", \"bbdeclinebench\": \"Decline Bench Press\", \"bbdeclinebenchpress\": \"Decline Bench Press\", \"bbdeclinepress\": \"Decline Bench Press\", \"bbfloorpress\": \"Barbell Floor Press\", \"bbhipthrust\": \"Hip Thrust\", \"bbinclinebench\": \"Incline Bench Press\", \"bbinclinebenchpress\": \"Incline Bench Press\", \"bbinclinechestpress\": \"Incline Bench Press\", \"bbinclinepress\": \"Incline Bench Press\", \"bboverheadpress\": \"Overhead Press\", \"bbrdl\": \"Romanian Deadlift\", \"bbreverselunge\": \"Barbell Reverse Lunge\", \"bbromaniandeadlift\": \"Romanian Deadlift\", \"bbrow\": \"Barbell Row\", \"bbshoulderpress\": \"Overhead Press\", \"bbshrug\": \"Barbell Shrug\", \"bbsquat\": \"Back Squat\", \"bbthruster\": \"Thruster\", \"bbuprightrow\": \"Barbell Upright Row\", \"bbwalkinglunge\": \"Barbell Walking Lunge\", \"bbwristcurl\": \"Barbell Wrist Curl\", \"beltsquatmachine\": \"Belt Squat\", \"benchdumbbellrow\": \"Dumbbell Row\", \"benchlegraise\": \"Lying Leg Raise\", \"bentoverbarbellrow\": \"Barbell Row\", \"bentoverreversefly\": \"Dumbbell Rear Delt Fly\", \"bicepcurlmachine\": \"Machine Curl\", \"bicepmachine\": \"Machine Curl\", \"bicyclekick\": \"Bicycle Crunch\", \"blockpull\": \"Rack Pull\", \"bodyrow\": \"Inverted Row\", \"bodyweightglutebridge\": \"Glute Bridge\", \"bodyweightrow\": \"Inverted Row\", \"bodyweightwalkinglunge\": \"Walking Lunge\", \"boxstepup\": \"Step-Up\", \"bss\": \"Bulgarian Split Squat\", \"burpeejump\": \"Burpee Broad Jump\", \"butterflymachine\": \"Pec Deck\", \"cableabduction\": \"Cable Hip Abduction\", \"cableadduction\": \"Cable Hip Adduction\", \"cablebicepcurl\": \"Cable Curl\", \"cablechestfly\": \"Cable Crossover\", \"cabledonkeykick\": \"Cable Glute Kickback\", \"cablefacepull\": \"Face Pull\", \"cablefly\": \"Cable Crossover\", \"cableinclinefly\": \"Incline Cable Fly\", \"cablekickback\": \"Cable Glute Kickback\", \"cablelatpulldown\": \"Lat Pulldown\", \"cableoverheadextension\": \"Overhead Cable Triceps Extension\", \"cableoverheadtricepextension\": \"Overhead Cable Triceps Extension\", \"cablepallofpress\": \"Pallof Press\", \"cablepressstanding\": \"Cable Chest Press\", \"cablepullover\": \"Straight-Arm Pulldown\", \"cablepushdown\": \"Triceps Pushdown\", \"cablereardeltraise\": \"Cable Rear Delt Fly\", \"cablereversefly\": \"Cable Rear Delt Fly\", \"cableropecurl\": \"Cable Hammer Curl\", \"cablerow\": \"Seated Cable Row\", \"cableseatedrow\": \"Seated Cable Row\", \"cableshoulderexternalrotation\": \"Cable External Rotation\", \"cablesideraise\": \"Cable Lateral Raise\", \"cabletriceppushdown\": \"Triceps Pushdown\", \"calfextensionmachine\": \"Machine Calf Press\", \"calfpressmachine\": \"Machine Calf Press\", \"calfpressonlegpress\": \"Leg Press Calf Raise\", \"calfraisemachine\": \"Calf Raise\", \"camberedbarcurl\": \"EZ Bar Curl\", \"candj\": \"Clean and Jerk\", \"captainchair\": \"Captain\\u0027s Chair Knee Raise\", \"captainchairlegraise\": \"Captain\\u0027s Chair Knee Raise\", \"cgbp\": \"Close-Grip Bench Press\", \"chairdip\": \"Bench Dip\", \"chestdip\": \"Dip\", \"chestflymachine\": \"Pec Deck\", \"chestpressmachine\": \"Machine Chest Press\", \"chestsupporteddbrow\": \"Chest-Supported Dumbbell Row\", \"chestsupportedmachinerow\": \"Machine Row\", \"chesttofloorburpee\": \"Burpee\", \"closegripbarbellbenchpress\": \"Close-Grip Bench Press\", \"closegripbench\": \"Close-Grip Bench Press\", \"closegripcablerow\": \"Seated Cable Row\", \"closegripdbpress\": \"Close-Grip Dumbbell Bench Press\", \"closegripdumbbellpress\": \"Close-Grip Dumbbell Bench Press\", \"closegrippulldown\": \"Close-Grip Lat Pulldown\", \"concentrationcurl\": \"Dumbbell Concentration Curl\", \"conventionaldeadlift\": \"Deadlift\", \"crabwalk\": \"Band Lateral Walk\", \"crunchmachine\": \"Machine Crunch\", \"crushpress\": \"Close-Grip Dumbbell Bench Press\", \"dbbench\": \"Dumbbell Bench Press\", \"dbbenchpress\": \"Dumbbell Bench Press\", \"dbbentoverrow\": \"Bent-Over Dumbbell Row\", \"dbbicepcurl\": \"Dumbbell Curl\", \"dbbulgariansplitsquat\": \"Bulgarian Split Squat\", \"dbcalfraise\": \"Dumbbell Calf Raise\", \"dbchestfly\": \"Dumbbell Fly\", \"dbchestpress\": \"Dumbbell Bench Press\", \"dbchestsupportedrow\": \"Chest-Supported Dumbbell Row\", \"dbclosegripbenchpress\": \"Close-Grip Dumbbell Bench Press\", \"dbcurl\": \"Dumbbell Curl\", \"dbdeadlift\": \"Dumbbell Deadlift\", \"dbdeclinebench\": \"Decline Dumbbell Press\", \"dbdeclinebenchpress\": \"Decline Dumbbell Press\", \"dbdeclinepress\": \"Decline Dumbbell Press\", \"dbfloorpress\": \"Dumbbell Floor Press\", \"dbfly\": \"Dumbbell Fly\", \"dbfrontraise\": \"Dumbbell Front Raise\", \"dbgobletsquat\": \"Goblet Squat\", \"dbhammercurl\": \"Dumbbell Hammer Curl\", \"dbhipthrust\": \"Dumbbell Hip Thrust\", \"dbincline\": \"Incline Dumbbell Press\", \"dbinclinebench\": \"Incline Dumbbell Press\", \"dbinclinebenchpress\": \"Incline Dumbbell Press\", \"dbinclinechestpress\": \"Incline Dumbbell Press\", \"dbinclinefly\": \"Incline Dumbbell Fly\", \"dbinclinepress\": \"Incline Dumbbell Press\", \"dbkickback\": \"Dumbbell Triceps Kickback\", \"dblateralraise\": \"Lateral Raise\", \"dblunge\": \"Dumbbell Lunge\", \"dblyingtricepextension\": \"Dumbbell Skull Crusher\", \"dboverheadpress\": \"Dumbbell Shoulder Press\", \"dboverheadtricepextension\": \"Overhead Dumbbell Triceps Extension\", \"dbpreachercurl\": \"Dumbbell Preacher Curl\", \"dbpullover\": \"Dumbbell Pullover\", \"dbrdl\": \"Dumbbell Romanian Deadlift\", \"dbreardeltfly\": \"Dumbbell Rear Delt Fly\", \"dbreversefly\": \"Dumbbell Rear Delt Fly\", \"dbreverselunge\": \"Dumbbell Reverse Lunge\", \"dbromaniandeadlift\": \"Dumbbell Romanian Deadlift\", \"dbrow\": \"Dumbbell Row\", \"dbshoulderpress\": \"Dumbbell Shoulder Press\", \"dbshrug\": \"Dumbbell Shrug\", \"dbsidebend\": \"Dumbbell Side Bend\", \"dbskullcrusher\": \"Dumbbell Skull Crusher\", \"dbsquat\": \"Dumbbell Squat\", \"dbstepup\": \"Step-Up\", \"dbstifflegdeadlift\": \"Dumbbell Romanian Deadlift\", \"dbthruster\": \"Dumbbell Thruster\", \"dbuprightrow\": \"Dumbbell Upright Row\", \"dbwalkinglunge\": \"Dumbbell Walking Lunge\", \"dbwristcurl\": \"Dumbbell Wrist Curl\", \"declinebarbellbenchpress\": \"Decline Bench Press\", \"declinebarbellpress\": \"Decline Bench Press\", \"declinebenchcrunch\": \"Decline Crunch\", \"declinedbpress\": \"Decline Dumbbell Press\", \"declinedumbbellbenchpress\": \"Decline Dumbbell Press\", \"declineleveragechestpress\": \"Decline Plate-Loaded Press\", \"declinepressup\": \"Decline Push-Up\", \"declinesmithbenchpress\": \"Decline Smith Press\", \"diamondpushup\": \"Close-Grip Push-Up\", \"dipmachine\": \"Machine Dip\", \"dl\": \"Deadlift\", \"doublekettlebellfrontsquat\": \"Kettlebell Front Squat\", \"doublekettlebellpress\": \"Kettlebell Overhead Press\", \"doublekettlebellthruster\": \"Kettlebell Thruster\", \"dumbbellbench\": \"Dumbbell Bench Press\", \"dumbbellbentoverrow\": \"Bent-Over Dumbbell Row\", \"dumbbellbicepcurl\": \"Dumbbell Curl\", \"dumbbellbulgariansplitsquat\": \"Bulgarian Split Squat\", \"dumbbellchestfly\": \"Dumbbell Fly\", \"dumbbellchestpress\": \"Dumbbell Bench Press\", \"dumbbellchestsupportedrow\": \"Chest-Supported Dumbbell Row\", \"dumbbellclosegripbenchpress\": \"Close-Grip Dumbbell Bench Press\", \"dumbbelldeclinebench\": \"Decline Dumbbell Press\", \"dumbbelldeclinebenchpress\": \"Decline Dumbbell Press\", \"dumbbelldeclinepress\": \"Decline Dumbbell Press\", \"dumbbellfarmercarry\": \"Farmer\\u0027s Carry\", \"dumbbellflye\": \"Dumbbell Fly\", \"dumbbellforwardlunge\": \"Dumbbell Lunge\", \"dumbbellgobletsquat\": \"Goblet Squat\", \"dumbbellinclinebench\": \"Incline Dumbbell Press\", \"dumbbellinclinebenchpress\": \"Incline Dumbbell Press\", \"dumbbellinclinechestpress\": \"Incline Dumbbell Press\", \"dumbbellinclinefly\": \"Incline Dumbbell Fly\", \"dumbbellinclinepress\": \"Incline Dumbbell Press\", \"dumbbellkickback\": \"Dumbbell Triceps Kickback\", \"dumbbelllateralraise\": \"Lateral Raise\", \"dumbbelllyingtricepextension\": \"Dumbbell Skull Crusher\", \"dumbbelloverheadextension\": \"Overhead Dumbbell Triceps Extension\", \"dumbbelloverheadpress\": \"Dumbbell Shoulder Press\", \"dumbbelloverheadtricepextension\": \"Overhead Dumbbell Triceps Extension\", \"dumbbellrdl\": \"Dumbbell Romanian Deadlift\", \"dumbbellrearlunge\": \"Dumbbell Reverse Lunge\", \"dumbbellreversefly\": \"Dumbbell Rear Delt Fly\", \"dumbbellsqueezepress\": \"Close-Grip Dumbbell Bench Press\", \"dumbbellstaticlunge\": \"Dumbbell Lunge\", \"dumbbellstepup\": \"Step-Up\", \"dumbbellstifflegdeadlift\": \"Dumbbell Romanian Deadlift\", \"dumbbellswing\": \"Kettlebell Swing\", \"elbowplank\": \"Plank\", \"externalrotation\": \"Cable External Rotation\", \"ezbarbicepcurl\": \"EZ Bar Curl\", \"ezbarlyingtricepextension\": \"EZ Bar Skull Crusher\", \"ezbaroverheadextension\": \"Overhead EZ Bar Triceps Extension\", \"ezbaroverheadtricepextension\": \"Overhead EZ Bar Triceps Extension\", \"ezcurl\": \"EZ Bar Curl\", \"ezpreachercurl\": \"EZ Bar Preacher Curl\", \"ezskullcrusher\": \"EZ Bar Skull Crusher\", \"farmerhandlecarry\": \"Farmer\\u0027s Carry\", \"farmerwalk\": \"Farmer\\u0027s Carry\", \"feetelevatedpushup\": \"Decline Push-Up\", \"flatbench\": \"Bench Press\", \"flatbenchpress\": \"Bench Press\", \"flatdbpress\": \"Dumbbell Bench Press\", \"flatdumbbellfly\": \"Dumbbell Fly\", \"flatdumbbellpress\": \"Dumbbell Bench Press\", \"floorcrunch\": \"Crunch\", \"floorlegraise\": \"Lying Leg Raise\", \"forearmplank\": \"Plank\", \"freesquat\": \"Bodyweight Squat\", \"frenchpress\": \"Overhead EZ Bar Triceps Extension\", \"frontbarbellsquat\": \"Front Squat\", \"frontboxjump\": \"Box Jump\", \"frontdumbbellraise\": \"Dumbbell Front Raise\", \"frontplank\": \"Plank\", \"frontplateraise\": \"Plate Front Raise\", \"fullburpee\": \"Burpee\", \"fullclean\": \"Clean\", \"fullsnatch\": \"Snatch\", \"getup\": \"Kettlebell Turkish Get-Up\", \"ghdhamstringcurl\": \"Glute-Ham Raise\", \"ghdraise\": \"Glute-Ham Raise\", \"ghr\": \"Glute-Ham Raise\", \"glutedrive\": \"Plate-Loaded Hip Thrust\", \"glutedrivemachine\": \"Plate-Loaded Hip Thrust\", \"glutekickbackmachine\": \"Machine Glute Kickback\", \"glutemachine\": \"Machine Glute Kickback\", \"glutepullthrough\": \"Cable Pull-Through\", \"glutethrust\": \"Hip Thrust\", \"gravitron\": \"Assisted Pull-Up\", \"hacksquatmachine\": \"Hack Squat\", \"halo\": \"Kettlebell Halo\", \"hammergrippullup\": \"Neutral-Grip Pull-Up\", \"hammerstrengthchestpress\": \"Plate-Loaded Chest Press\", \"hammerstrengthdeclinepress\": \"Decline Plate-Loaded Press\", \"hammerstrengthhighrow\": \"Plate-Loaded High Row\", \"hammerstrengthinclinepress\": \"Incline Plate-Loaded Press\", \"hammerstrengthpulldown\": \"Plate-Loaded Lat Pulldown\", \"hammerstrengthrow\": \"Plate-Loaded Row\", \"hammerstrengthshoulderpress\": \"Plate-Loaded Shoulder Press\", \"handelevatedpushup\": \"Incline Push-Up\", \"handoverhandsledpull\": \"Sled Pull\", \"hangfromthebar\": \"Dead Hang\", \"hangingkneetuck\": \"Hanging Knee Raise\", \"hangingkneeup\": \"Hanging Knee Raise\", \"hexbardeadlift\": \"Trap Bar Deadlift\", \"hexbardl\": \"Trap Bar Deadlift\", \"hexbarshrug\": \"Trap Bar Shrug\", \"highbarsquat\": \"Back Squat\", \"highrowmachine\": \"Plate-Loaded High Row\", \"hightolowcablefly\": \"Cable Crossover\", \"hipabductionmachine\": \"Machine Hip Abduction\", \"hipabductor\": \"Machine Hip Abduction\", \"hipadductionmachine\": \"Machine Hip Adduction\", \"hipadductor\": \"Machine Hip Adduction\", \"hipbeltsquat\": \"Belt Squat\", \"hipbridge\": \"Glute Bridge\", \"hipthrustmachine\": \"Plate-Loaded Hip Thrust\", \"horizontallegpress\": \"Machine Leg Press\", \"hspu\": \"Handstand Push-Up\", \"hyperextension\": \"Back Extension\", \"hyroxburpee\": \"Burpee Broad Jump\", \"hyroxlunge\": \"Sandbag Lunge\", \"hyroxsledpull\": \"Sled Pull\", \"inclinebarbellbenchpress\": \"Incline Bench Press\", \"inclinebarbellpress\": \"Incline Bench Press\", \"inclinebenchcablefly\": \"Incline Cable Fly\", \"inclinebenchcurl\": \"Incline Dumbbell Curl\", \"inclinecableflye\": \"Incline Cable Fly\", \"inclinechestpressmachine\": \"Incline Machine Press\", \"inclinecurl\": \"Incline Dumbbell Curl\", \"inclinedbcurl\": \"Incline Dumbbell Curl\", \"inclinedbfly\": \"Incline Dumbbell Fly\", \"inclinedbpress\": \"Incline Dumbbell Press\", \"inclinedumbbellbenchpress\": \"Incline Dumbbell Press\", \"inclinedumbbellchestpress\": \"Incline Dumbbell Press\", \"inclinedumbbellflye\": \"Incline Dumbbell Fly\", \"inclinedumbbellrow\": \"Chest-Supported Dumbbell Row\", \"inclinelegpress\": \"Leg Press\", \"inclineleveragechestpress\": \"Incline Plate-Loaded Press\", \"inclineplateloadedchestpress\": \"Incline Plate-Loaded Press\", \"inclinepressup\": \"Incline Push-Up\", \"inclinesmithbenchpress\": \"Incline Smith Press\", \"innerthighmachine\": \"Machine Hip Adduction\", \"isolateralchestpress\": \"Plate-Loaded Chest Press\", \"isolateralhighrow\": \"Plate-Loaded High Row\", \"isolateralpulldown\": \"Plate-Loaded Lat Pulldown\", \"isolateralrow\": \"Plate-Loaded Row\", \"isolateralshoulderpress\": \"Plate-Loaded Shoulder Press\", \"jackknifesitup\": \"V-Up\", \"kbclean\": \"Kettlebell Clean\", \"kbdeadlift\": \"Kettlebell Deadlift\", \"kbfrontsquat\": \"Kettlebell Front Squat\", \"kbgobletsquat\": \"Goblet Squat\", \"kbhalo\": \"Kettlebell Halo\", \"kbhighpull\": \"Kettlebell Sumo High Pull\", \"kboverheadpress\": \"Kettlebell Overhead Press\", \"kbpress\": \"Kettlebell Overhead Press\", \"kbrdl\": \"Kettlebell Romanian Deadlift\", \"kbromaniandeadlift\": \"Kettlebell Romanian Deadlift\", \"kbrow\": \"Kettlebell Row\", \"kbshoulderpress\": \"Kettlebell Overhead Press\", \"kbsnatch\": \"Kettlebell Snatch\", \"kbswing\": \"Kettlebell Swing\", \"kbthruster\": \"Kettlebell Thruster\", \"kbwindmill\": \"Kettlebell Windmill\", \"kettlebellgobletsquat\": \"Goblet Squat\", \"kettlebellhighpull\": \"Kettlebell Sumo High Pull\", \"kettlebellpress\": \"Kettlebell Overhead Press\", \"kettlebellrdl\": \"Kettlebell Romanian Deadlift\", \"kettlebellshoulderpress\": \"Kettlebell Overhead Press\", \"kettlebellsinglelegdeadlift\": \"Single-Leg Kettlebell Romanian Deadlift\", \"kettlebellsumodeadlift\": \"Kettlebell Deadlift\", \"kneeextension\": \"Leg Extension\", \"kneelingcablecrunch\": \"Cable Crunch\", \"landminerow\": \"T-Bar Row\", \"lateral\": \"Lateral Raise\", \"lateralraisemachine\": \"Machine Lateral Raise\", \"latprayer\": \"Straight-Arm Pulldown\", \"latpull\": \"Lat Pulldown\", \"legcurlmachine\": \"Leg Curl\", \"legextensionmachine\": \"Leg Extension\", \"legpresscalfpress\": \"Leg Press Calf Raise\", \"leveragechestpress\": \"Plate-Loaded Chest Press\", \"leverageisorow\": \"Plate-Loaded Row\", \"leverageshoulderpress\": \"Plate-Loaded Shoulder Press\", \"lowbarsquat\": \"Back Squat\", \"lowcablefly\": \"Low Cable Crossover\", \"lowerbackmachine\": \"Machine Back Extension\", \"lowrow\": \"Seated Cable Row\", \"lowtohighcablefly\": \"Low Cable Crossover\", \"lyingdumbbelltricepextension\": \"Dumbbell Skull Crusher\", \"lyinghamstringcurl\": \"Leg Curl\", \"lyinglegcurl\": \"Leg Curl\", \"lyingtbarrow\": \"Chest-Supported T-Bar Row\", \"machineassisteddip\": \"Assisted Dip\", \"machineassistedpullup\": \"Assisted Pull-Up\", \"machinebench\": \"Machine Chest Press\", \"machinebenchpress\": \"Machine Chest Press\", \"machinebicepcurl\": \"Machine Curl\", \"machinecalfraise\": \"Calf Raise\", \"machinechestfly\": \"Pec Deck\", \"machinechestsupportedrow\": \"Machine Row\", \"machinefly\": \"Pec Deck\", \"machinehacksquat\": \"Hack Squat\", \"machinehipthrust\": \"Plate-Loaded Hip Thrust\", \"machineinclinebench\": \"Incline Machine Press\", \"machineinclinebenchpress\": \"Incline Machine Press\", \"machineinclinechestpress\": \"Incline Machine Press\", \"machineinclinepress\": \"Incline Machine Press\", \"machineoverheadpress\": \"Machine Shoulder Press\", \"machinepullup\": \"Assisted Pull-Up\", \"machinereardeltfly\": \"Reverse Pec Deck\", \"machinereversefly\": \"Reverse Pec Deck\", \"machineseatedrow\": \"Machine Row\", \"machinesideraise\": \"Machine Lateral Raise\", \"medballslam\": \"Medicine Ball Slam\", \"militarypress\": \"Overhead Press\", \"monsterwalk\": \"Band Lateral Walk\", \"multihipkickback\": \"Machine Glute Kickback\", \"narrowgripbenchpress\": \"Close-Grip Bench Press\", \"narrowgrippulldown\": \"Close-Grip Lat Pulldown\", \"narrowpushup\": \"Close-Grip Push-Up\", \"naturalglutehamraise\": \"Nordic Hamstring Curl\", \"neutralgripcurl\": \"Dumbbell Hammer Curl\", \"nordic\": \"Nordic Hamstring Curl\", \"nordiccurl\": \"Nordic Hamstring Curl\", \"nordichamstring\": \"Nordic Hamstring Curl\", \"obliquemachine\": \"Machine Torso Rotation\", \"obliquesidebend\": \"Dumbbell Side Bend\", \"oh\": \"Overhead Squat\", \"ohp\": \"Overhead Press\", \"onearmcablelateralraise\": \"Cable Lateral Raise\", \"onearmcablerow\": \"Single-Arm Cable Row\", \"onearmdumbbellpreachercurl\": \"Dumbbell Preacher Curl\", \"onearmdumbbellrow\": \"Dumbbell Row\", \"onearmfarmercarry\": \"Suitcase Carry\", \"onearmkbswing\": \"Single-Arm Kettlebell Swing\", \"onearmkettlebellclean\": \"Kettlebell Clean\", \"onearmkettlebellrow\": \"Kettlebell Row\", \"onearmkettlebellsnatch\": \"Kettlebell Snatch\", \"onearmkettlebellswing\": \"Single-Arm Kettlebell Swing\", \"onearmlandminepress\": \"Landmine Press\", \"onearmlatpulldown\": \"Single-Arm Lat Pulldown\", \"onelegglutebridge\": \"Single-Leg Glute Bridge\", \"oneleglegextension\": \"Single-Leg Leg Extension\", \"oneleglegpress\": \"Single-Leg Leg Press\", \"onelegrdl\": \"Single-Leg Dumbbell Romanian Deadlift\", \"outerthighmachine\": \"Machine Hip Abduction\", \"overhandpullup\": \"Pull-Up\", \"overheaddumbbellextension\": \"Overhead Dumbbell Triceps Extension\", \"overheadezbarextension\": \"Overhead EZ Bar Triceps Extension\", \"overheadropeextension\": \"Overhead Cable Triceps Extension\", \"parallelbardip\": \"Dip\", \"parallelgrippullup\": \"Neutral-Grip Pull-Up\", \"pecdec\": \"Pec Deck\", \"pecdeckfly\": \"Pec Deck\", \"pecfly\": \"Pec Deck\", \"pendlayrow\": \"Barbell Row\", \"pendulumsquatmachine\": \"Pendulum Squat\", \"plateloadedbench\": \"Plate-Loaded Chest Press\", \"plateloadedbenchpress\": \"Plate-Loaded Chest Press\", \"plateloadedcalfpress\": \"Leg Press Calf Raise\", \"plateloadedchestsupportedrow\": \"Plate-Loaded Row\", \"plateloadeddeclinebench\": \"Decline Plate-Loaded Press\", \"plateloadeddeclinebenchpress\": \"Decline Plate-Loaded Press\", \"plateloadeddeclinepress\": \"Decline Plate-Loaded Press\", \"plateloadedinclinebench\": \"Incline Plate-Loaded Press\", \"plateloadedinclinebenchpress\": \"Incline Plate-Loaded Press\", \"plateloadedinclinechestpress\": \"Incline Plate-Loaded Press\", \"plateloadedinclinepress\": \"Incline Plate-Loaded Press\", \"plateloadedlegpress\": \"Leg Press\", \"plateloadedoverheadpress\": \"Plate-Loaded Shoulder Press\", \"plateloadedpulldown\": \"Plate-Loaded Lat Pulldown\", \"plateloadedseatedrow\": \"Plate-Loaded Row\", \"plateraise\": \"Plate Front Raise\", \"plyoboxjump\": \"Box Jump\", \"plyometricboxjump\": \"Box Jump\", \"powerjerk\": \"Push Jerk\", \"preachercurlmachine\": \"Machine Preacher Curl\", \"pressup\": \"Push-Up\", \"pronelegcurl\": \"Leg Curl\", \"prowler\": \"Sled Push\", \"prowlerpush\": \"Sled Push\", \"pullapart\": \"Band Pull-Apart\", \"pullover\": \"Dumbbell Pullover\", \"pullthrough\": \"Cable Pull-Through\", \"quadextension\": \"Leg Extension\", \"rackdeadlift\": \"Rack Pull\", \"reardeltmachine\": \"Reverse Pec Deck\", \"reardeltpecdeck\": \"Reverse Pec Deck\", \"reardeltraise\": \"Dumbbell Rear Delt Fly\", \"rearfootelevatedsplitsquat\": \"Bulgarian Split Squat\", \"resistancebandpullup\": \"Band-Assisted Pull-Up\", \"reversedumbbellfly\": \"Dumbbell Rear Delt Fly\", \"reverseflymachine\": \"Reverse Pec Deck\", \"reversegripbentoverrow\": \"Reverse-Grip Barbell Row\", \"reversegrippulldown\": \"Reverse-Grip Lat Pulldown\", \"reversehyper\": \"Reverse Hyperextension\", \"reversehypermachine\": \"Reverse Hyperextension\", \"reversemachinefly\": \"Reverse Pec Deck\", \"reversesleddrag\": \"Sled Drag\", \"ringrow\": \"Suspension Row\", \"romanchairbackextension\": \"Back Extension\", \"romanchairkneeraise\": \"Captain\\u0027s Chair Knee Raise\", \"ropecrunch\": \"Cable Crunch\", \"ropecurl\": \"Cable Hammer Curl\", \"ropefacepull\": \"Face Pull\", \"ropehammercurl\": \"Cable Hammer Curl\", \"ropepressdown\": \"Rope Pushdown\", \"ropesledpull\": \"Sled Pull\", \"ropestraightarmpulldown\": \"Straight-Arm Pulldown\", \"ropetriceppushdown\": \"Rope Pushdown\", \"rotarytorso\": \"Machine Torso Rotation\", \"russiankettlebellswing\": \"Kettlebell Swing\", \"sandbagwalkinglunge\": \"Sandbag Lunge\", \"sealrowdumbbell\": \"Chest-Supported Dumbbell Row\", \"seatedbackextension\": \"Machine Back Extension\", \"seatedcalfmachine\": \"Seated Calf Raise\", \"seatedcalfpress\": \"Machine Calf Press\", \"seatedcalfraisemachine\": \"Seated Calf Raise\", \"seatedchestpress\": \"Machine Chest Press\", \"seatedconcentrationcurl\": \"Dumbbell Concentration Curl\", \"seateddipmachine\": \"Machine Dip\", \"seateddumbbellcurl\": \"Dumbbell Curl\", \"seateddumbbellpress\": \"Dumbbell Shoulder Press\", \"seateddumbbellshoulderpress\": \"Dumbbell Shoulder Press\", \"seateddumbbelltricepextension\": \"Overhead Dumbbell Triceps Extension\", \"seatedhamstringcurl\": \"Seated Leg Curl\", \"seatedlateralraise\": \"Lateral Raise\", \"seatedlegcurlmachine\": \"Seated Leg Curl\", \"seatedlegpress\": \"Machine Leg Press\", \"seatedlegpressmachine\": \"Machine Leg Press\", \"seatedmachineshoulderpress\": \"Machine Shoulder Press\", \"seatedonearmcablerow\": \"Single-Arm Cable Row\", \"seatedrowmachine\": \"Machine Row\", \"seatedtwist\": \"Russian Twist\", \"selectorisedchestpress\": \"Machine Chest Press\", \"selectorisedlegpress\": \"Machine Leg Press\", \"shoulderpressmachine\": \"Machine Shoulder Press\", \"sidebend\": \"Dumbbell Side Bend\", \"sidebridge\": \"Side Plank\", \"sidelateralraise\": \"Lateral Raise\", \"sideraise\": \"Lateral Raise\", \"singlearmcablelateralraise\": \"Cable Lateral Raise\", \"singlearmdumbbellrow\": \"Dumbbell Row\", \"singlearmfarmerwalk\": \"Suitcase Carry\", \"singlearmkickback\": \"Dumbbell Triceps Kickback\", \"singlearmlandminepress\": \"Landmine Press\", \"singlearmpulldown\": \"Single-Arm Lat Pulldown\", \"singlelegdumbbellrdl\": \"Single-Leg Dumbbell Romanian Deadlift\", \"singlelegextension\": \"Single-Leg Leg Extension\", \"singleleghipbridge\": \"Single-Leg Glute Bridge\", \"singlelegkbrdl\": \"Single-Leg Kettlebell Romanian Deadlift\", \"singlelegkettlebelldeadlift\": \"Single-Leg Kettlebell Romanian Deadlift\", \"singlelegpress\": \"Single-Leg Leg Press\", \"singlelegrdl\": \"Single-Leg Dumbbell Romanian Deadlift\", \"singlelegromaniandeadlift\": \"Single-Leg Dumbbell Romanian Deadlift\", \"singlelegstandingcurl\": \"Standing Leg Curl\", \"slamball\": \"Medicine Ball Slam\", \"sldl\": \"Stiff-Leg Deadlift\", \"sledlegpress\": \"Leg Press\", \"sledropepull\": \"Sled Pull\", \"sledwalkback\": \"Sled Drag\", \"smithbacksquat\": \"Smith Squat\", \"smithbench\": \"Smith Bench Press\", \"smithbentoverrow\": \"Smith Row\", \"smithchestpress\": \"Smith Bench Press\", \"smithclosegripbenchpress\": \"Close-Grip Smith Bench Press\", \"smithdeclinebench\": \"Decline Smith Press\", \"smithdeclinebenchpress\": \"Decline Smith Press\", \"smithdeclinepress\": \"Decline Smith Press\", \"smithinclinebench\": \"Incline Smith Press\", \"smithinclinebenchpress\": \"Incline Smith Press\", \"smithinclinechestpress\": \"Incline Smith Press\", \"smithinclinepress\": \"Incline Smith Press\", \"smithmachinebench\": \"Smith Bench Press\", \"smithmachinebenchpress\": \"Smith Bench Press\", \"smithmachinebentoverrow\": \"Smith Row\", \"smithmachinebulgariansplitsquat\": \"Smith Bulgarian Split Squat\", \"smithmachinecalfraise\": \"Smith Calf Raise\", \"smithmachineclosegripbenchpress\": \"Close-Grip Smith Bench Press\", \"smithmachinedeclinepress\": \"Decline Smith Press\", \"smithmachinehipthrust\": \"Smith Hip Thrust\", \"smithmachineinclinebenchpress\": \"Incline Smith Press\", \"smithmachineinclinepress\": \"Incline Smith Press\", \"smithmachineoverheadpress\": \"Smith Shoulder Press\", \"smithmachinerdl\": \"Smith Romanian Deadlift\", \"smithmachineromaniandeadlift\": \"Smith Romanian Deadlift\", \"smithmachinerow\": \"Smith Row\", \"smithmachineshoulderpress\": \"Smith Shoulder Press\", \"smithmachineshrug\": \"Smith Shrug\", \"smithmachinesplitsquat\": \"Smith Bulgarian Split Squat\", \"smithmachinesquat\": \"Smith Squat\", \"smithmachineuprightrow\": \"Smith Upright Row\", \"smithmilitarypress\": \"Smith Shoulder Press\", \"smithoverheadpress\": \"Smith Shoulder Press\", \"smithrdl\": \"Smith Romanian Deadlift\", \"smithsplitsquat\": \"Smith Bulgarian Split Squat\", \"squatclean\": \"Clean\", \"squatsnatch\": \"Snatch\", \"squeezepress\": \"Close-Grip Dumbbell Bench Press\", \"standingbarbellcurl\": \"Barbell Curl\", \"standingbarbellpress\": \"Overhead Press\", \"standingcableabduction\": \"Cable Hip Abduction\", \"standingcableadduction\": \"Cable Hip Adduction\", \"standingcablechestpress\": \"Cable Chest Press\", \"standingcablecurl\": \"Cable Curl\", \"standingcablefly\": \"Cable Crossover\", \"standingcalfraise\": \"Calf Raise\", \"standingcalfraisemachine\": \"Calf Raise\", \"standingdumbbellcalfraise\": \"Dumbbell Calf Raise\", \"standingdumbbellcurl\": \"Dumbbell Curl\", \"standingdumbbellpress\": \"Dumbbell Shoulder Press\", \"standingfrenchpress\": \"Overhead EZ Bar Triceps Extension\", \"standinghamstringcurl\": \"Standing Leg Curl\", \"standingpress\": \"Overhead Press\", \"stiffleggeddeadlift\": \"Stiff-Leg Deadlift\", \"straightarmlatpulldown\": \"Straight-Arm Pulldown\", \"straightbarcurl\": \"Barbell Curl\", \"straightbarpushdown\": \"Triceps Pushdown\", \"straightlegdeadlift\": \"Stiff-Leg Deadlift\", \"straightleghangingraise\": \"Hanging Leg Raise\", \"strictpress\": \"Overhead Press\", \"suitcasewalk\": \"Suitcase Carry\", \"sumodl\": \"Sumo Deadlift\", \"sumohighpull\": \"Kettlebell Sumo High Pull\", \"supinatedpulldown\": \"Reverse-Grip Lat Pulldown\", \"tbarrowmachine\": \"Chest-Supported T-Bar Row\", \"tgu\": \"Kettlebell Turkish Get-Up\", \"torsorotationmachine\": \"Machine Torso Rotation\", \"trapbardl\": \"Trap Bar Deadlift\", \"trianglepushup\": \"Close-Grip Push-Up\", \"tricepdip\": \"Dip\", \"tricepdipmachine\": \"Machine Dip\", \"tricepextensionmachine\": \"Machine Triceps Extension\", \"tricepkickback\": \"Dumbbell Triceps Kickback\", \"tricepmachine\": \"Machine Triceps Extension\", \"triceppressdown\": \"Triceps Pushdown\", \"triceppushup\": \"Close-Grip Push-Up\", \"tricepropepushdown\": \"Rope Pushdown\", \"trxrow\": \"Suspension Row\", \"turkishgetup\": \"Kettlebell Turkish Get-Up\", \"twoarmdumbbellrow\": \"Bent-Over Dumbbell Row\", \"twohandkettlebellswing\": \"Kettlebell Swing\", \"underhandbarbellrow\": \"Reverse-Grip Barbell Row\", \"underhandpulldown\": \"Reverse-Grip Lat Pulldown\", \"underhandpullup\": \"Chin-Up\", \"unilaterallegpress\": \"Single-Leg Leg Press\", \"upwardcablefly\": \"Low Cable Crossover\", \"vbarpulldown\": \"Close-Grip Lat Pulldown\", \"vbarpushdown\": \"Triceps Pushdown\", \"verticalkneeraise\": \"Captain\\u0027s Chair Knee Raise\", \"vsitup\": \"V-Up\", \"walkinglungewithdumbbell\": \"Dumbbell Walking Lunge\", \"wallballshot\": \"Wall Ball\", \"wallhandstandpushup\": \"Handstand Push-Up\", \"wallsquat\": \"Wall Sit\", \"weightedchinup\": \"Chin-Up\", \"weighteddip\": \"Dip\", \"weightedplank\": \"Plank\", \"weightedpullup\": \"Pull-Up\", \"weightedpushup\": \"Push-Up\", \"weightedrussiantwist\": \"Russian Twist\", \"weightedsitup\": \"Sit-Up\", \"wheelrollout\": \"Ab Wheel Rollout\", \"widegriplatpulldown\": \"Lat Pulldown\", \"widegrippulldown\": \"Lat Pulldown\", \"widegrippullup\": \"Pull-Up\", \"windmill\": \"Kettlebell Windmill\", \"woodchop\": \"Cable Woodchop\", \"woodchopper\": \"Cable Woodchop\", \"yaterow\": \"Reverse-Grip Barbell Row\"}, \"close\": [[\"barbell bench press\", \"Bench Press\"], [\"flat bench press\", \"Bench Press\"], [\"flat bench\", \"Bench Press\"], [\"bb bench\", \"Bench Press\"], [\"barbell bench\", \"Bench Press\"], [\"bb bench press\", \"Bench Press\"], [\"barbell chest press\", \"Bench Press\"], [\"bb chest press\", \"Bench Press\"], [\"db bench press\", \"Dumbbell Bench Press\"], [\"db bench\", \"Dumbbell Bench Press\"], [\"flat dumbbell press\", \"Dumbbell Bench Press\"], [\"dumbbell chest press\", \"Dumbbell Bench Press\"], [\"flat db press\", \"Dumbbell Bench Press\"], [\"dumbbell bench\", \"Dumbbell Bench Press\"], [\"db chest press\", \"Dumbbell Bench Press\"], [\"smith machine bench press\", \"Smith Bench Press\"], [\"smith machine bench\", \"Smith Bench Press\"], [\"smith bench\", \"Smith Bench Press\"], [\"smith chest press\", \"Smith Bench Press\"], [\"chest press machine\", \"Machine Chest Press\"], [\"seated chest press\", \"Machine Chest Press\"], [\"machine bench press\", \"Machine Chest Press\"], [\"selectorised chest press\", \"Machine Chest Press\"], [\"machine bench\", \"Machine Chest Press\"], [\"hammer strength chest press\", \"Plate-Loaded Chest Press\"], [\"iso-lateral chest press\", \"Plate-Loaded Chest Press\"], [\"leverage chest press\", \"Plate-Loaded Chest Press\"], [\"plate loaded bench\", \"Plate-Loaded Chest Press\"], [\"plate loaded bench press\", \"Plate-Loaded Chest Press\"], [\"standing cable chest press\", \"Cable Chest Press\"], [\"cable press standing\", \"Cable Chest Press\"], [\"incline barbell bench press\", \"Incline Bench Press\"], [\"barbell incline bench press\", \"Incline Bench Press\"], [\"incline barbell press\", \"Incline Bench Press\"], [\"barbell incline press\", \"Incline Bench Press\"], [\"barbell incline bench\", \"Incline Bench Press\"], [\"bb incline bench\", \"Incline Bench Press\"], [\"bb incline press\", \"Incline Bench Press\"], [\"bb incline bench press\", \"Incline Bench Press\"], [\"barbell incline chest press\", \"Incline Bench Press\"], [\"bb incline chest press\", \"Incline Bench Press\"], [\"db incline\", \"Incline Dumbbell Press\"], [\"db incline press\", \"Incline Dumbbell Press\"], [\"incline db press\", \"Incline Dumbbell Press\"], [\"dumbbell incline press\", \"Incline Dumbbell Press\"], [\"incline dumbbell bench press\", \"Incline Dumbbell Press\"], [\"dumbbell incline chest press\", \"Incline Dumbbell Press\"], [\"incline dumbbell chest press\", \"Incline Dumbbell Press\"], [\"dumbbell incline bench\", \"Incline Dumbbell Press\"], [\"db incline bench\", \"Incline Dumbbell Press\"], [\"dumbbell incline bench press\", \"Incline Dumbbell Press\"], [\"db incline bench press\", \"Incline Dumbbell Press\"], [\"db incline chest press\", \"Incline Dumbbell Press\"], [\"smith incline press\", \"Incline Smith Press\"], [\"smith machine incline press\", \"Incline Smith Press\"], [\"smith machine incline bench press\", \"Incline Smith Press\"], [\"incline smith bench press\", \"Incline Smith Press\"], [\"smith incline bench\", \"Incline Smith Press\"], [\"smith incline bench press\", \"Incline Smith Press\"], [\"smith incline chest press\", \"Incline Smith Press\"], [\"incline chest press machine\", \"Incline Machine Press\"], [\"machine incline press\", \"Incline Machine Press\"], [\"machine incline bench\", \"Incline Machine Press\"], [\"machine incline bench press\", \"Incline Machine Press\"], [\"machine incline chest press\", \"Incline Machine Press\"], [\"hammer strength incline press\", \"Incline Plate-Loaded Press\"], [\"incline plate-loaded chest press\", \"Incline Plate-Loaded Press\"], [\"incline leverage chest press\", \"Incline Plate-Loaded Press\"], [\"plate loaded incline bench\", \"Incline Plate-Loaded Press\"], [\"plate loaded incline press\", \"Incline Plate-Loaded Press\"], [\"plate loaded incline bench press\", \"Incline Plate-Loaded Press\"], [\"plate loaded incline chest press\", \"Incline Plate-Loaded Press\"], [\"decline barbell bench press\", \"Decline Bench Press\"], [\"barbell decline bench press\", \"Decline Bench Press\"], [\"decline barbell press\", \"Decline Bench Press\"], [\"barbell decline bench\", \"Decline Bench Press\"], [\"bb decline bench\", \"Decline Bench Press\"], [\"barbell decline press\", \"Decline Bench Press\"], [\"bb decline press\", \"Decline Bench Press\"], [\"bb decline bench press\", \"Decline Bench Press\"], [\"decline db press\", \"Decline Dumbbell Press\"], [\"dumbbell decline press\", \"Decline Dumbbell Press\"], [\"decline dumbbell bench press\", \"Decline Dumbbell Press\"], [\"dumbbell decline bench\", \"Decline Dumbbell Press\"], [\"db decline bench\", \"Decline Dumbbell Press\"], [\"db decline press\", \"Decline Dumbbell Press\"], [\"dumbbell decline bench press\", \"Decline Dumbbell Press\"], [\"db decline bench press\", \"Decline Dumbbell Press\"], [\"smith decline press\", \"Decline Smith Press\"], [\"smith machine decline press\", \"Decline Smith Press\"], [\"decline smith bench press\", \"Decline Smith Press\"], [\"smith decline bench\", \"Decline Smith Press\"], [\"smith decline bench press\", \"Decline Smith Press\"], [\"hammer strength decline press\", \"Decline Plate-Loaded Press\"], [\"decline leverage chest press\", \"Decline Plate-Loaded Press\"], [\"plate loaded decline bench\", \"Decline Plate-Loaded Press\"], [\"plate loaded decline press\", \"Decline Plate-Loaded Press\"], [\"plate loaded decline bench press\", \"Decline Plate-Loaded Press\"], [\"close grip bench\", \"Close-Grip Bench Press\"], [\"cgbp\", \"Close-Grip Bench Press\"], [\"narrow grip bench press\", \"Close-Grip Bench Press\"], [\"close-grip barbell bench press\", \"Close-Grip Bench Press\"], [\"barbell close grip bench press\", \"Close-Grip Bench Press\"], [\"bb close grip bench press\", \"Close-Grip Bench Press\"], [\"close grip dumbbell press\", \"Close-Grip Dumbbell Bench Press\"], [\"close grip db press\", \"Close-Grip Dumbbell Bench Press\"], [\"squeeze press\", \"Close-Grip Dumbbell Bench Press\"], [\"dumbbell squeeze press\", \"Close-Grip Dumbbell Bench Press\"], [\"crush press\", \"Close-Grip Dumbbell Bench Press\"], [\"dumbbell close grip bench press\", \"Close-Grip Dumbbell Bench Press\"], [\"db close grip bench press\", \"Close-Grip Dumbbell Bench Press\"], [\"smith close grip bench press\", \"Close-Grip Smith Bench Press\"], [\"smith machine close grip bench press\", \"Close-Grip Smith Bench Press\"], [\"bb floor press\", \"Barbell Floor Press\"], [\"db floor press\", \"Dumbbell Floor Press\"], [\"barbell squat\", \"Back Squat\"], [\"barbell back squat\", \"Back Squat\"], [\"high bar squat\", \"Back Squat\"], [\"low bar squat\", \"Back Squat\"], [\"bb squat\", \"Back Squat\"], [\"smith machine squat\", \"Smith Squat\"], [\"smith back squat\", \"Smith Squat\"], [\"db squat\", \"Dumbbell Squat\"], [\"barbell front squat\", \"Front Squat\"], [\"front barbell squat\", \"Front Squat\"], [\"double kettlebell front squat\", \"Kettlebell Front Squat\"], [\"kb front squat\", \"Kettlebell Front Squat\"], [\"dumbbell goblet squat\", \"Goblet Squat\"], [\"kettlebell goblet squat\", \"Goblet Squat\"], [\"kb goblet squat\", \"Goblet Squat\"], [\"db goblet squat\", \"Goblet Squat\"], [\"barbell box squat\", \"Box Squat\"], [\"ohs\", \"Overhead Squat\"], [\"45 degree leg press\", \"Leg Press\"], [\"plate loaded leg press\", \"Leg Press\"], [\"sled leg press\", \"Leg Press\"], [\"incline leg press\", \"Leg Press\"], [\"selectorised leg press\", \"Machine Leg Press\"], [\"horizontal leg press\", \"Machine Leg Press\"], [\"seated leg press\", \"Machine Leg Press\"], [\"seated leg press machine\", \"Machine Leg Press\"], [\"one leg leg press\", \"Single-Leg Leg Press\"], [\"single leg press\", \"Single-Leg Leg Press\"], [\"unilateral leg press\", \"Single-Leg Leg Press\"], [\"hack squat machine\", \"Hack Squat\"], [\"machine hack squat\", \"Hack Squat\"], [\"pendulum squat machine\", \"Pendulum Squat\"], [\"belt squat machine\", \"Belt Squat\"], [\"hip belt squat\", \"Belt Squat\"], [\"air squat\", \"Bodyweight Squat\"], [\"free squat\", \"Bodyweight Squat\"], [\"wall squat\", \"Wall Sit\"], [\"bss\", \"Bulgarian Split Squat\"], [\"dumbbell bulgarian split squat\", \"Bulgarian Split Squat\"], [\"rear foot elevated split squat\", \"Bulgarian Split Squat\"], [\"db bulgarian split squat\", \"Bulgarian Split Squat\"], [\"smith machine bulgarian split squat\", \"Smith Bulgarian Split Squat\"], [\"smith split squat\", \"Smith Bulgarian Split Squat\"], [\"smith machine split squat\", \"Smith Bulgarian Split Squat\"], [\"barbell rear foot elevated split squat\", \"Barbell Bulgarian Split Squat\"], [\"bodyweight walking lunge\", \"Walking Lunge\"], [\"db walking lunge\", \"Dumbbell Walking Lunge\"], [\"walking lunge with dumbbells\", \"Dumbbell Walking Lunge\"], [\"bb walking lunge\", \"Barbell Walking Lunge\"], [\"db lunge\", \"Dumbbell Lunge\"], [\"dumbbell forward lunge\", \"Dumbbell Lunge\"], [\"dumbbell static lunge\", \"Dumbbell Lunge\"], [\"barbell forward lunge\", \"Barbell Lunge\"], [\"barbell static lunge\", \"Barbell Lunge\"], [\"db reverse lunge\", \"Dumbbell Reverse Lunge\"], [\"dumbbell rear lunge\", \"Dumbbell Reverse Lunge\"], [\"barbell rear lunge\", \"Barbell Reverse Lunge\"], [\"bb reverse lunge\", \"Barbell Reverse Lunge\"], [\"dumbbell step-up\", \"Step-Up\"], [\"db step up\", \"Step-Up\"], [\"box step-up\", \"Step-Up\"], [\"barbell thruster\", \"Thruster\"], [\"bb thruster\", \"Thruster\"], [\"db thruster\", \"Dumbbell Thruster\"], [\"kb thruster\", \"Kettlebell Thruster\"], [\"double kettlebell thruster\", \"Kettlebell Thruster\"], [\"barbell deadlift\", \"Deadlift\"], [\"conventional deadlift\", \"Deadlift\"], [\"bb deadlift\", \"Deadlift\"], [\"dl\", \"Deadlift\"], [\"hex bar deadlift\", \"Trap Bar Deadlift\"], [\"trap bar dl\", \"Trap Bar Deadlift\"], [\"hex bar dl\", \"Trap Bar Deadlift\"], [\"db deadlift\", \"Dumbbell Deadlift\"], [\"kb deadlift\", \"Kettlebell Deadlift\"], [\"kettlebell sumo deadlift\", \"Kettlebell Deadlift\"], [\"barbell sumo deadlift\", \"Sumo Deadlift\"], [\"sumo dl\", \"Sumo Deadlift\"], [\"block pull\", \"Rack Pull\"], [\"rack deadlift\", \"Rack Pull\"], [\"barbell romanian deadlift\", \"Romanian Deadlift\"], [\"barbell rdl\", \"Romanian Deadlift\"], [\"bb rdl\", \"Romanian Deadlift\"], [\"bb romanian deadlift\", \"Romanian Deadlift\"], [\"dumbbell rdl\", \"Dumbbell Romanian Deadlift\"], [\"db rdl\", \"Dumbbell Romanian Deadlift\"], [\"dumbbell stiff leg deadlift\", \"Dumbbell Romanian Deadlift\"], [\"db stiff leg deadlift\", \"Dumbbell Romanian Deadlift\"], [\"db romanian deadlift\", \"Dumbbell Romanian Deadlift\"], [\"smith rdl\", \"Smith Romanian Deadlift\"], [\"smith machine rdl\", \"Smith Romanian Deadlift\"], [\"smith machine romanian deadlift\", \"Smith Romanian Deadlift\"], [\"kettlebell rdl\", \"Kettlebell Romanian Deadlift\"], [\"kb rdl\", \"Kettlebell Romanian Deadlift\"], [\"kb romanian deadlift\", \"Kettlebell Romanian Deadlift\"], [\"sldl\", \"Stiff-Leg Deadlift\"], [\"stiff legged deadlift\", \"Stiff-Leg Deadlift\"], [\"barbell stiff leg deadlift\", \"Stiff-Leg Deadlift\"], [\"straight leg deadlift\", \"Stiff-Leg Deadlift\"], [\"single leg rdl\", \"Single-Leg Dumbbell Romanian Deadlift\"], [\"single leg dumbbell rdl\", \"Single-Leg Dumbbell Romanian Deadlift\"], [\"one leg rdl\", \"Single-Leg Dumbbell Romanian Deadlift\"], [\"single leg romanian deadlift\", \"Single-Leg Dumbbell Romanian Deadlift\"], [\"single leg kettlebell deadlift\", \"Single-Leg Kettlebell Romanian Deadlift\"], [\"single leg kb rdl\", \"Single-Leg Kettlebell Romanian Deadlift\"], [\"kettlebell single leg deadlift\", \"Single-Leg Kettlebell Romanian Deadlift\"], [\"barbell good morning\", \"Good Morning\"], [\"barbell hip thrust\", \"Hip Thrust\"], [\"bb hip thrust\", \"Hip Thrust\"], [\"glute thrust\", \"Hip Thrust\"], [\"smith machine hip thrust\", \"Smith Hip Thrust\"], [\"hip thrust machine\", \"Plate-Loaded Hip Thrust\"], [\"machine hip thrust\", \"Plate-Loaded Hip Thrust\"], [\"glute drive\", \"Plate-Loaded Hip Thrust\"], [\"glute drive machine\", \"Plate-Loaded Hip Thrust\"], [\"db hip thrust\", \"Dumbbell Hip Thrust\"], [\"barbell glute bridge\", \"Glute Bridge\"], [\"hip bridge\", \"Glute Bridge\"], [\"bodyweight glute bridge\", \"Glute Bridge\"], [\"one leg glute bridge\", \"Single-Leg Glute Bridge\"], [\"single leg hip bridge\", \"Single-Leg Glute Bridge\"], [\"kb swing\", \"Kettlebell Swing\"], [\"russian kettlebell swing\", \"Kettlebell Swing\"], [\"two hand kettlebell swing\", \"Kettlebell Swing\"], [\"american kettlebell swing\", \"Kettlebell Swing\"], [\"dumbbell swing\", \"Kettlebell Swing\"], [\"one arm kettlebell swing\", \"Single-Arm Kettlebell Swing\"], [\"one arm kb swing\", \"Single-Arm Kettlebell Swing\"], [\"pull-through\", \"Cable Pull-Through\"], [\"glute pull through\", \"Cable Pull-Through\"], [\"hyperextension\", \"Back Extension\"], [\"45 degree back extension\", \"Back Extension\"], [\"roman chair back extension\", \"Back Extension\"], [\"back hyperextension\", \"Back Extension\"], [\"back extension machine\", \"Machine Back Extension\"], [\"lower back machine\", \"Machine Back Extension\"], [\"seated back extension\", \"Machine Back Extension\"], [\"reverse hyper\", \"Reverse Hyperextension\"], [\"reverse hyper machine\", \"Reverse Hyperextension\"], [\"barbell power clean\", \"Power Clean\"], [\"squat clean\", \"Clean\"], [\"full clean\", \"Clean\"], [\"barbell clean\", \"Clean\"], [\"barbell hang clean\", \"Hang Clean\"], [\"c and j\", \"Clean and Jerk\"], [\"squat snatch\", \"Snatch\"], [\"full snatch\", \"Snatch\"], [\"kb clean\", \"Kettlebell Clean\"], [\"one arm kettlebell clean\", \"Kettlebell Clean\"], [\"kb snatch\", \"Kettlebell Snatch\"], [\"one arm kettlebell snatch\", \"Kettlebell Snatch\"], [\"kb high pull\", \"Kettlebell Sumo High Pull\"], [\"kettlebell high pull\", \"Kettlebell Sumo High Pull\"], [\"sumo high pull\", \"Kettlebell Sumo High Pull\"], [\"ohp\", \"Overhead Press\"], [\"military press\", \"Overhead Press\"], [\"barbell overhead press\", \"Overhead Press\"], [\"standing press\", \"Overhead Press\"], [\"barbell shoulder press\", \"Overhead Press\"], [\"strict press\", \"Overhead Press\"], [\"standing barbell press\", \"Overhead Press\"], [\"bb overhead press\", \"Overhead Press\"], [\"bb shoulder press\", \"Overhead Press\"], [\"db shoulder press\", \"Dumbbell Shoulder Press\"], [\"seated dumbbell press\", \"Dumbbell Shoulder Press\"], [\"seated dumbbell shoulder press\", \"Dumbbell Shoulder Press\"], [\"dumbbell overhead press\", \"Dumbbell Shoulder Press\"], [\"standing dumbbell press\", \"Dumbbell Shoulder Press\"], [\"db overhead press\", \"Dumbbell Shoulder Press\"], [\"smith machine shoulder press\", \"Smith Shoulder Press\"], [\"smith overhead press\", \"Smith Shoulder Press\"], [\"smith machine overhead press\", \"Smith Shoulder Press\"], [\"smith military press\", \"Smith Shoulder Press\"], [\"shoulder press machine\", \"Machine Shoulder Press\"], [\"seated machine shoulder press\", \"Machine Shoulder Press\"], [\"machine overhead press\", \"Machine Shoulder Press\"], [\"hammer strength shoulder press\", \"Plate-Loaded Shoulder Press\"], [\"iso-lateral shoulder press\", \"Plate-Loaded Shoulder Press\"], [\"leverage shoulder press\", \"Plate-Loaded Shoulder Press\"], [\"plate loaded overhead press\", \"Plate-Loaded Shoulder Press\"], [\"kettlebell press\", \"Kettlebell Overhead Press\"], [\"kb press\", \"Kettlebell Overhead Press\"], [\"double kettlebell press\", \"Kettlebell Overhead Press\"], [\"kettlebell shoulder press\", \"Kettlebell Overhead Press\"], [\"kb overhead press\", \"Kettlebell Overhead Press\"], [\"kb shoulder press\", \"Kettlebell Overhead Press\"], [\"arnold press\", \"Dumbbell Arnold Press\"], [\"arnold dumbbell press\", \"Dumbbell Arnold Press\"], [\"barbell push press\", \"Push Press\"], [\"power jerk\", \"Push Jerk\"], [\"barbell split jerk\", \"Split Jerk\"], [\"single arm landmine press\", \"Landmine Press\"], [\"one arm landmine press\", \"Landmine Press\"], [\"press-up\", \"Push-Up\"], [\"weighted push-up\", \"Push-Up\"], [\"hands elevated push-up\", \"Incline Push-Up\"], [\"incline press-up\", \"Incline Push-Up\"], [\"feet elevated push-up\", \"Decline Push-Up\"], [\"decline press-up\", \"Decline Push-Up\"], [\"diamond push-up\", \"Close-Grip Push-Up\"], [\"triangle push-up\", \"Close-Grip Push-Up\"], [\"narrow push-up\", \"Close-Grip Push-Up\"], [\"triceps push-up\", \"Close-Grip Push-Up\"], [\"hspu\", \"Handstand Push-Up\"], [\"wall handstand push-up\", \"Handstand Push-Up\"], [\"parallel bar dip\", \"Dip\"], [\"weighted dip\", \"Dip\"], [\"chest dip\", \"Dip\"], [\"triceps dip\", \"Dip\"], [\"bar dip\", \"Dip\"], [\"assisted dip machine\", \"Assisted Dip\"], [\"machine assisted dip\", \"Assisted Dip\"], [\"chair dip\", \"Bench Dip\"], [\"seated dip machine\", \"Machine Dip\"], [\"dip machine\", \"Machine Dip\"], [\"triceps dip machine\", \"Machine Dip\"], [\"weighted pull-up\", \"Pull-Up\"], [\"wide grip pull-up\", \"Pull-Up\"], [\"overhand pull-up\", \"Pull-Up\"], [\"assisted pull-up machine\", \"Assisted Pull-Up\"], [\"machine assisted pull-up\", \"Assisted Pull-Up\"], [\"assisted chin-up\", \"Assisted Pull-Up\"], [\"gravitron\", \"Assisted Pull-Up\"], [\"machine pull-up\", \"Assisted Pull-Up\"], [\"banded pull-up\", \"Band-Assisted Pull-Up\"], [\"resistance band pull-up\", \"Band-Assisted Pull-Up\"], [\"band pull-up\", \"Band-Assisted Pull-Up\"], [\"underhand pull-up\", \"Chin-Up\"], [\"weighted chin-up\", \"Chin-Up\"], [\"hammer grip pull-up\", \"Neutral-Grip Pull-Up\"], [\"parallel grip pull-up\", \"Neutral-Grip Pull-Up\"], [\"bar muscle-up\", \"Muscle-Up\"], [\"bar hang\", \"Dead Hang\"], [\"hang from the bar\", \"Dead Hang\"], [\"wide grip lat pulldown\", \"Lat Pulldown\"], [\"lat pull\", \"Lat Pulldown\"], [\"cable lat pulldown\", \"Lat Pulldown\"], [\"wide grip pulldown\", \"Lat Pulldown\"], [\"hammer strength pulldown\", \"Plate-Loaded Lat Pulldown\"], [\"iso-lateral pulldown\", \"Plate-Loaded Lat Pulldown\"], [\"plate loaded pulldown\", \"Plate-Loaded Lat Pulldown\"], [\"close grip pulldown\", \"Close-Grip Lat Pulldown\"], [\"v-bar pulldown\", \"Close-Grip Lat Pulldown\"], [\"narrow grip pulldown\", \"Close-Grip Lat Pulldown\"], [\"underhand pulldown\", \"Reverse-Grip Lat Pulldown\"], [\"reverse grip pulldown\", \"Reverse-Grip Lat Pulldown\"], [\"supinated pulldown\", \"Reverse-Grip Lat Pulldown\"], [\"one arm lat pulldown\", \"Single-Arm Lat Pulldown\"], [\"single arm pulldown\", \"Single-Arm Lat Pulldown\"], [\"straight arm lat pulldown\", \"Straight-Arm Pulldown\"], [\"lat prayer\", \"Straight-Arm Pulldown\"], [\"cable pullover\", \"Straight-Arm Pulldown\"], [\"rope straight arm pulldown\", \"Straight-Arm Pulldown\"], [\"bent-over barbell row\", \"Barbell Row\"], [\"bb row\", \"Barbell Row\"], [\"pendlay row\", \"Barbell Row\"], [\"barbell bent over row\", \"Barbell Row\"], [\"bb bent over row\", \"Barbell Row\"], [\"two arm dumbbell row\", \"Bent-Over Dumbbell Row\"], [\"dumbbell bent over row\", \"Bent-Over Dumbbell Row\"], [\"db bent over row\", \"Bent-Over Dumbbell Row\"], [\"smith machine row\", \"Smith Row\"], [\"smith bent over row\", \"Smith Row\"], [\"smith machine bent over row\", \"Smith Row\"], [\"underhand barbell row\", \"Reverse-Grip Barbell Row\"], [\"yates row\", \"Reverse-Grip Barbell Row\"], [\"reverse grip bent over row\", \"Reverse-Grip Barbell Row\"], [\"one arm dumbbell row\", \"Dumbbell Row\"], [\"single arm dumbbell row\", \"Dumbbell Row\"], [\"db row\", \"Dumbbell Row\"], [\"bench dumbbell row\", \"Dumbbell Row\"], [\"one arm kettlebell row\", \"Kettlebell Row\"], [\"kb row\", \"Kettlebell Row\"], [\"one arm cable row\", \"Single-Arm Cable Row\"], [\"seated one arm cable row\", \"Single-Arm Cable Row\"], [\"cable row\", \"Seated Cable Row\"], [\"low row\", \"Seated Cable Row\"], [\"close grip cable row\", \"Seated Cable Row\"], [\"cable seated row\", \"Seated Cable Row\"], [\"incline dumbbell row\", \"Chest-Supported Dumbbell Row\"], [\"chest supported db row\", \"Chest-Supported Dumbbell Row\"], [\"seal row dumbbell\", \"Chest-Supported Dumbbell Row\"], [\"dumbbell chest supported row\", \"Chest-Supported Dumbbell Row\"], [\"db chest supported row\", \"Chest-Supported Dumbbell Row\"], [\"seated row machine\", \"Machine Row\"], [\"chest supported machine row\", \"Machine Row\"], [\"machine chest supported row\", \"Machine Row\"], [\"machine seated row\", \"Machine Row\"], [\"hammer strength row\", \"Plate-Loaded Row\"], [\"iso-lateral row\", \"Plate-Loaded Row\"], [\"plate loaded seated row\", \"Plate-Loaded Row\"], [\"leverage iso row\", \"Plate-Loaded Row\"], [\"plate loaded chest supported row\", \"Plate-Loaded Row\"], [\"hammer strength high row\", \"Plate-Loaded High Row\"], [\"high row machine\", \"Plate-Loaded High Row\"], [\"iso-lateral high row\", \"Plate-Loaded High Row\"], [\"landmine row\", \"T-Bar Row\"], [\"lying t-bar row\", \"Chest-Supported T-Bar Row\"], [\"t-bar row machine\", \"Chest-Supported T-Bar Row\"], [\"bodyweight row\", \"Inverted Row\"], [\"australian pull-up\", \"Inverted Row\"], [\"body row\", \"Inverted Row\"], [\"trx row\", \"Suspension Row\"], [\"ring row\", \"Suspension Row\"], [\"cable face pull\", \"Face Pull\"], [\"rope face pull\", \"Face Pull\"], [\"bb upright row\", \"Barbell Upright Row\"], [\"db upright row\", \"Dumbbell Upright Row\"], [\"smith machine upright row\", \"Smith Upright Row\"], [\"farmers walk\", \"Farmer\\u0027s Carry\"], [\"dumbbell farmers carry\", \"Farmer\\u0027s Carry\"], [\"farmers handles carry\", \"Farmer\\u0027s Carry\"], [\"suitcase walk\", \"Suitcase Carry\"], [\"one arm farmers carry\", \"Suitcase Carry\"], [\"single arm farmers walk\", \"Suitcase Carry\"], [\"prowler push\", \"Sled Push\"], [\"prowler\", \"Sled Push\"], [\"rope sled pull\", \"Sled Pull\"], [\"hand over hand sled pull\", \"Sled Pull\"], [\"sled rope pull\", \"Sled Pull\"], [\"hyrox sled pull\", \"Sled Pull\"], [\"backward sled drag\", \"Sled Drag\"], [\"reverse sled drag\", \"Sled Drag\"], [\"sled walk back\", \"Sled Drag\"], [\"front plank\", \"Plank\"], [\"forearm plank\", \"Plank\"], [\"weighted plank\", \"Plank\"], [\"elbow plank\", \"Plank\"], [\"side bridge\", \"Side Plank\"], [\"hanging knee tuck\", \"Hanging Knee Raise\"], [\"hanging knee up\", \"Hanging Knee Raise\"], [\"straight leg hanging raise\", \"Hanging Leg Raise\"], [\"captains chair\", \"Captain\\u0027s Chair Knee Raise\"], [\"vertical knee raise\", \"Captain\\u0027s Chair Knee Raise\"], [\"roman chair knee raise\", \"Captain\\u0027s Chair Knee Raise\"], [\"captain\\u0027s chair leg raise\", \"Captain\\u0027s Chair Knee Raise\"], [\"floor leg raise\", \"Lying Leg Raise\"], [\"bench leg raise\", \"Lying Leg Raise\"], [\"floor crunch\", \"Crunch\"], [\"ab crunch\", \"Crunch\"], [\"kneeling cable crunch\", \"Cable Crunch\"], [\"rope crunch\", \"Cable Crunch\"], [\"ab crunch machine\", \"Machine Crunch\"], [\"ab machine\", \"Machine Crunch\"], [\"crunch machine\", \"Machine Crunch\"], [\"abdominal crunch machine\", \"Machine Crunch\"], [\"decline bench crunch\", \"Decline Crunch\"], [\"weighted sit-up\", \"Sit-Up\"], [\"bicycle kicks\", \"Bicycle Crunch\"], [\"jackknife sit-up\", \"V-Up\"], [\"v sit-up\", \"V-Up\"], [\"seated twist\", \"Russian Twist\"], [\"weighted russian twist\", \"Russian Twist\"], [\"ab wheel\", \"Ab Wheel Rollout\"], [\"ab rollout\", \"Ab Wheel Rollout\"], [\"ab roller\", \"Ab Wheel Rollout\"], [\"wheel rollout\", \"Ab Wheel Rollout\"], [\"cable pallof press\", \"Pallof Press\"], [\"anti-rotation press\", \"Pallof Press\"], [\"wood chop\", \"Cable Woodchop\"], [\"woodchopper\", \"Cable Woodchop\"], [\"side bend\", \"Dumbbell Side Bend\"], [\"db side bend\", \"Dumbbell Side Bend\"], [\"oblique side bend\", \"Dumbbell Side Bend\"], [\"rotary torso\", \"Machine Torso Rotation\"], [\"torso rotation machine\", \"Machine Torso Rotation\"], [\"oblique machine\", \"Machine Torso Rotation\"], [\"ball slam\", \"Medicine Ball Slam\"], [\"slam ball\", \"Medicine Ball Slam\"], [\"med ball slam\", \"Medicine Ball Slam\"], [\"dumbbell flye\", \"Dumbbell Fly\"], [\"db fly\", \"Dumbbell Fly\"], [\"flat dumbbell fly\", \"Dumbbell Fly\"], [\"dumbbell chest fly\", \"Dumbbell Fly\"], [\"db chest fly\", \"Dumbbell Fly\"], [\"pec fly\", \"Pec Deck\"], [\"pec deck fly\", \"Pec Deck\"], [\"butterfly machine\", \"Pec Deck\"], [\"machine fly\", \"Pec Deck\"], [\"chest fly machine\", \"Pec Deck\"], [\"pec dec\", \"Pec Deck\"], [\"machine chest fly\", \"Pec Deck\"], [\"cable fly\", \"Cable Crossover\"], [\"standing cable fly\", \"Cable Crossover\"], [\"cable chest fly\", \"Cable Crossover\"], [\"high to low cable fly\", \"Cable Crossover\"], [\"incline db fly\", \"Incline Dumbbell Fly\"], [\"incline dumbbell flye\", \"Incline Dumbbell Fly\"], [\"dumbbell incline fly\", \"Incline Dumbbell Fly\"], [\"db incline fly\", \"Incline Dumbbell Fly\"], [\"incline cable flye\", \"Incline Cable Fly\"], [\"incline bench cable fly\", \"Incline Cable Fly\"], [\"cable incline fly\", \"Incline Cable Fly\"], [\"low to high cable fly\", \"Low Cable Crossover\"], [\"low cable fly\", \"Low Cable Crossover\"], [\"upward cable fly\", \"Low Cable Crossover\"], [\"db pullover\", \"Dumbbell Pullover\"], [\"pullover\", \"Dumbbell Pullover\"], [\"dumbbell lateral raise\", \"Lateral Raise\"], [\"side lateral raise\", \"Lateral Raise\"], [\"side raise\", \"Lateral Raise\"], [\"db lateral raise\", \"Lateral Raise\"], [\"laterals\", \"Lateral Raise\"], [\"seated lateral raise\", \"Lateral Raise\"], [\"single arm cable lateral raise\", \"Cable Lateral Raise\"], [\"cable side raise\", \"Cable Lateral Raise\"], [\"one arm cable lateral raise\", \"Cable Lateral Raise\"], [\"lateral raise machine\", \"Machine Lateral Raise\"], [\"machine side raise\", \"Machine Lateral Raise\"], [\"db front raise\", \"Dumbbell Front Raise\"], [\"front dumbbell raise\", \"Dumbbell Front Raise\"], [\"plate raise\", \"Plate Front Raise\"], [\"front plate raise\", \"Plate Front Raise\"], [\"bent over reverse fly\", \"Dumbbell Rear Delt Fly\"], [\"rear delt raise\", \"Dumbbell Rear Delt Fly\"], [\"db rear delt fly\", \"Dumbbell Rear Delt Fly\"], [\"reverse dumbbell fly\", \"Dumbbell Rear Delt Fly\"], [\"dumbbell reverse fly\", \"Dumbbell Rear Delt Fly\"], [\"db reverse fly\", \"Dumbbell Rear Delt Fly\"], [\"rear delt machine\", \"Reverse Pec Deck\"], [\"reverse machine fly\", \"Reverse Pec Deck\"], [\"rear delt pec deck\", \"Reverse Pec Deck\"], [\"reverse fly machine\", \"Reverse Pec Deck\"], [\"machine rear delt fly\", \"Reverse Pec Deck\"], [\"machine reverse fly\", \"Reverse Pec Deck\"], [\"cable reverse fly\", \"Cable Rear Delt Fly\"], [\"cable rear delt raise\", \"Cable Rear Delt Fly\"], [\"pull-aparts\", \"Band Pull-Apart\"], [\"external rotation\", \"Cable External Rotation\"], [\"cable shoulder external rotation\", \"Cable External Rotation\"], [\"bb shrug\", \"Barbell Shrug\"], [\"db shrug\", \"Dumbbell Shrug\"], [\"hex bar shrug\", \"Trap Bar Shrug\"], [\"smith machine shrug\", \"Smith Shrug\"], [\"dumbbell bicep curl\", \"Dumbbell Curl\"], [\"db curl\", \"Dumbbell Curl\"], [\"alternating dumbbell curl\", \"Dumbbell Curl\"], [\"standing dumbbell curl\", \"Dumbbell Curl\"], [\"seated dumbbell curl\", \"Dumbbell Curl\"], [\"db bicep curl\", \"Dumbbell Curl\"], [\"bb curl\", \"Barbell Curl\"], [\"barbell bicep curl\", \"Barbell Curl\"], [\"standing barbell curl\", \"Barbell Curl\"], [\"straight bar curl\", \"Barbell Curl\"], [\"bb bicep curl\", \"Barbell Curl\"], [\"ez curl\", \"EZ Bar Curl\"], [\"ez bar bicep curl\", \"EZ Bar Curl\"], [\"cambered bar curl\", \"EZ Bar Curl\"], [\"cable bicep curl\", \"Cable Curl\"], [\"standing cable curl\", \"Cable Curl\"], [\"bicep curl machine\", \"Machine Curl\"], [\"biceps machine\", \"Machine Curl\"], [\"machine bicep curl\", \"Machine Curl\"], [\"ez preacher curl\", \"EZ Bar Preacher Curl\"], [\"db preacher curl\", \"Dumbbell Preacher Curl\"], [\"one arm dumbbell preacher curl\", \"Dumbbell Preacher Curl\"], [\"preacher curl machine\", \"Machine Preacher Curl\"], [\"db hammer curl\", \"Dumbbell Hammer Curl\"], [\"alternating hammer curl\", \"Dumbbell Hammer Curl\"], [\"neutral grip curl\", \"Dumbbell Hammer Curl\"], [\"rope hammer curl\", \"Cable Hammer Curl\"], [\"cable rope curl\", \"Cable Hammer Curl\"], [\"rope curl\", \"Cable Hammer Curl\"], [\"incline curl\", \"Incline Dumbbell Curl\"], [\"incline db curl\", \"Incline Dumbbell Curl\"], [\"incline bench curl\", \"Incline Dumbbell Curl\"], [\"concentration curl\", \"Dumbbell Concentration Curl\"], [\"seated concentration curl\", \"Dumbbell Concentration Curl\"], [\"cable pushdown\", \"Triceps Pushdown\"], [\"bar pushdown\", \"Triceps Pushdown\"], [\"straight bar pushdown\", \"Triceps Pushdown\"], [\"v-bar pushdown\", \"Triceps Pushdown\"], [\"triceps pressdown\", \"Triceps Pushdown\"], [\"cable triceps pushdown\", \"Triceps Pushdown\"], [\"rope triceps pushdown\", \"Rope Pushdown\"], [\"tricep rope pushdown\", \"Rope Pushdown\"], [\"rope pressdown\", \"Rope Pushdown\"], [\"cable overhead extension\", \"Overhead Cable Triceps Extension\"], [\"overhead rope extension\", \"Overhead Cable Triceps Extension\"], [\"cable overhead triceps extension\", \"Overhead Cable Triceps Extension\"], [\"dumbbell overhead extension\", \"Overhead Dumbbell Triceps Extension\"], [\"overhead dumbbell extension\", \"Overhead Dumbbell Triceps Extension\"], [\"seated dumbbell triceps extension\", \"Overhead Dumbbell Triceps Extension\"], [\"dumbbell overhead triceps extension\", \"Overhead Dumbbell Triceps Extension\"], [\"db overhead triceps extension\", \"Overhead Dumbbell Triceps Extension\"], [\"french press\", \"Overhead EZ Bar Triceps Extension\"], [\"ez bar overhead extension\", \"Overhead EZ Bar Triceps Extension\"], [\"overhead ez bar extension\", \"Overhead EZ Bar Triceps Extension\"], [\"standing french press\", \"Overhead EZ Bar Triceps Extension\"], [\"ez bar overhead triceps extension\", \"Overhead EZ Bar Triceps Extension\"], [\"ez skull crusher\", \"EZ Bar Skull Crusher\"], [\"barbell skull crusher\", \"EZ Bar Skull Crusher\"], [\"ez bar lying triceps extension\", \"EZ Bar Skull Crusher\"], [\"db skull crusher\", \"Dumbbell Skull Crusher\"], [\"lying dumbbell triceps extension\", \"Dumbbell Skull Crusher\"], [\"dumbbell lying triceps extension\", \"Dumbbell Skull Crusher\"], [\"db lying triceps extension\", \"Dumbbell Skull Crusher\"], [\"triceps kickback\", \"Dumbbell Triceps Kickback\"], [\"db kickback\", \"Dumbbell Triceps Kickback\"], [\"dumbbell kickback\", \"Dumbbell Triceps Kickback\"], [\"single arm kickback\", \"Dumbbell Triceps Kickback\"], [\"triceps machine\", \"Machine Triceps Extension\"], [\"tricep extension machine\", \"Machine Triceps Extension\"], [\"bb wrist curl\", \"Barbell Wrist Curl\"], [\"db wrist curl\", \"Dumbbell Wrist Curl\"], [\"leg extensions machine\", \"Leg Extension\"], [\"quad extension\", \"Leg Extension\"], [\"knee extension\", \"Leg Extension\"], [\"one leg leg extension\", \"Single-Leg Leg Extension\"], [\"single leg extension\", \"Single-Leg Leg Extension\"], [\"lying leg curl\", \"Leg Curl\"], [\"prone leg curl\", \"Leg Curl\"], [\"lying hamstring curl\", \"Leg Curl\"], [\"leg curl machine\", \"Leg Curl\"], [\"seated hamstring curl\", \"Seated Leg Curl\"], [\"seated leg curl machine\", \"Seated Leg Curl\"], [\"standing hamstring curl\", \"Standing Leg Curl\"], [\"single leg standing curl\", \"Standing Leg Curl\"], [\"nordic curl\", \"Nordic Hamstring Curl\"], [\"nordics\", \"Nordic Hamstring Curl\"], [\"nordic hamstring\", \"Nordic Hamstring Curl\"], [\"natural glute ham raise\", \"Nordic Hamstring Curl\"], [\"ghr\", \"Glute-Ham Raise\"], [\"ghd raise\", \"Glute-Ham Raise\"], [\"ghd hamstring curl\", \"Glute-Ham Raise\"], [\"standing calf raise\", \"Calf Raise\"], [\"standing calf raise machine\", \"Calf Raise\"], [\"calf raise machine\", \"Calf Raise\"], [\"machine calf raise\", \"Calf Raise\"], [\"smith machine calf raise\", \"Smith Calf Raise\"], [\"db calf raise\", \"Dumbbell Calf Raise\"], [\"standing dumbbell calf raise\", \"Dumbbell Calf Raise\"], [\"seated calf raise machine\", \"Seated Calf Raise\"], [\"seated calf machine\", \"Seated Calf Raise\"], [\"leg press calf press\", \"Leg Press Calf Raise\"], [\"calf press on leg press\", \"Leg Press Calf Raise\"], [\"plate loaded calf press\", \"Leg Press Calf Raise\"], [\"calf press machine\", \"Machine Calf Press\"], [\"seated calf press\", \"Machine Calf Press\"], [\"calf extension machine\", \"Machine Calf Press\"], [\"hip abductor\", \"Machine Hip Abduction\"], [\"abductor machine\", \"Machine Hip Abduction\"], [\"hip abduction machine\", \"Machine Hip Abduction\"], [\"outer thigh machine\", \"Machine Hip Abduction\"], [\"standing cable abduction\", \"Cable Hip Abduction\"], [\"cable abduction\", \"Cable Hip Abduction\"], [\"monster walk\", \"Band Lateral Walk\"], [\"band walk\", \"Band Lateral Walk\"], [\"banded lateral walk\", \"Band Lateral Walk\"], [\"crab walk\", \"Band Lateral Walk\"], [\"banded side walk\", \"Band Lateral Walk\"], [\"hip adductor\", \"Machine Hip Adduction\"], [\"adductor machine\", \"Machine Hip Adduction\"], [\"hip adduction machine\", \"Machine Hip Adduction\"], [\"inner thigh machine\", \"Machine Hip Adduction\"], [\"standing cable adduction\", \"Cable Hip Adduction\"], [\"cable adduction\", \"Cable Hip Adduction\"], [\"cable kickback\", \"Cable Glute Kickback\"], [\"cable donkey kick\", \"Cable Glute Kickback\"], [\"glute kickback machine\", \"Machine Glute Kickback\"], [\"glute machine\", \"Machine Glute Kickback\"], [\"multi-hip kickback\", \"Machine Glute Kickback\"], [\"turkish get-up\", \"Kettlebell Turkish Get-Up\"], [\"tgu\", \"Kettlebell Turkish Get-Up\"], [\"get-up\", \"Kettlebell Turkish Get-Up\"], [\"kb windmill\", \"Kettlebell Windmill\"], [\"windmill\", \"Kettlebell Windmill\"], [\"kb halo\", \"Kettlebell Halo\"], [\"halo\", \"Kettlebell Halo\"], [\"sandbag walking lunge\", \"Sandbag Lunge\"], [\"hyrox lunges\", \"Sandbag Lunge\"], [\"wall ball shot\", \"Wall Ball\"], [\"burpee jump\", \"Burpee Broad Jump\"], [\"hyrox burpees\", \"Burpee Broad Jump\"], [\"front box jump\", \"Box Jump\"], [\"plyo box jump\", \"Box Jump\"], [\"plyometric box jump\", \"Box Jump\"], [\"full burpee\", \"Burpee\"], [\"chest to floor burpee\", \"Burpee\"], [\"bench press\", \"Bench Press\"], [\"dumbbell bench press\", \"Dumbbell Bench Press\"], [\"smith bench press\", \"Smith Bench Press\"], [\"machine chest press\", \"Machine Chest Press\"], [\"plate-loaded chest press\", \"Plate-Loaded Chest Press\"], [\"cable chest press\", \"Cable Chest Press\"], [\"incline bench press\", \"Incline Bench Press\"], [\"incline dumbbell press\", \"Incline Dumbbell Press\"], [\"incline smith press\", \"Incline Smith Press\"], [\"incline machine press\", \"Incline Machine Press\"], [\"incline plate-loaded press\", \"Incline Plate-Loaded Press\"], [\"decline bench press\", \"Decline Bench Press\"], [\"decline dumbbell press\", \"Decline Dumbbell Press\"], [\"decline smith press\", \"Decline Smith Press\"], [\"decline plate-loaded press\", \"Decline Plate-Loaded Press\"], [\"close-grip bench press\", \"Close-Grip Bench Press\"], [\"close-grip dumbbell bench press\", \"Close-Grip Dumbbell Bench Press\"], [\"close-grip smith bench press\", \"Close-Grip Smith Bench Press\"], [\"barbell floor press\", \"Barbell Floor Press\"], [\"dumbbell floor press\", \"Dumbbell Floor Press\"], [\"back squat\", \"Back Squat\"], [\"smith squat\", \"Smith Squat\"], [\"dumbbell squat\", \"Dumbbell Squat\"], [\"front squat\", \"Front Squat\"], [\"kettlebell front squat\", \"Kettlebell Front Squat\"], [\"goblet squat\", \"Goblet Squat\"], [\"box squat\", \"Box Squat\"], [\"overhead squat\", \"Overhead Squat\"], [\"leg press\", \"Leg Press\"], [\"machine leg press\", \"Machine Leg Press\"], [\"single-leg leg press\", \"Single-Leg Leg Press\"], [\"hack squat\", \"Hack Squat\"], [\"pendulum squat\", \"Pendulum Squat\"], [\"belt squat\", \"Belt Squat\"], [\"bodyweight squat\", \"Bodyweight Squat\"], [\"wall sit\", \"Wall Sit\"], [\"bulgarian split squat\", \"Bulgarian Split Squat\"], [\"smith bulgarian split squat\", \"Smith Bulgarian Split Squat\"], [\"barbell bulgarian split squat\", \"Barbell Bulgarian Split Squat\"], [\"walking lunge\", \"Walking Lunge\"], [\"dumbbell walking lunge\", \"Dumbbell Walking Lunge\"], [\"barbell walking lunge\", \"Barbell Walking Lunge\"], [\"dumbbell lunge\", \"Dumbbell Lunge\"], [\"barbell lunge\", \"Barbell Lunge\"], [\"dumbbell reverse lunge\", \"Dumbbell Reverse Lunge\"], [\"barbell reverse lunge\", \"Barbell Reverse Lunge\"], [\"step-up\", \"Step-Up\"], [\"barbell step-up\", \"Barbell Step-Up\"], [\"thruster\", \"Thruster\"], [\"dumbbell thruster\", \"Dumbbell Thruster\"], [\"kettlebell thruster\", \"Kettlebell Thruster\"], [\"deadlift\", \"Deadlift\"], [\"trap bar deadlift\", \"Trap Bar Deadlift\"], [\"dumbbell deadlift\", \"Dumbbell Deadlift\"], [\"kettlebell deadlift\", \"Kettlebell Deadlift\"], [\"sumo deadlift\", \"Sumo Deadlift\"], [\"rack pull\", \"Rack Pull\"], [\"romanian deadlift\", \"Romanian Deadlift\"], [\"dumbbell romanian deadlift\", \"Dumbbell Romanian Deadlift\"], [\"smith romanian deadlift\", \"Smith Romanian Deadlift\"], [\"kettlebell romanian deadlift\", \"Kettlebell Romanian Deadlift\"], [\"stiff-leg deadlift\", \"Stiff-Leg Deadlift\"], [\"single-leg dumbbell romanian deadlift\", \"Single-Leg Dumbbell Romanian Deadlift\"], [\"single-leg kettlebell romanian deadlift\", \"Single-Leg Kettlebell Romanian Deadlift\"], [\"good morning\", \"Good Morning\"], [\"hip thrust\", \"Hip Thrust\"], [\"smith hip thrust\", \"Smith Hip Thrust\"], [\"plate-loaded hip thrust\", \"Plate-Loaded Hip Thrust\"], [\"dumbbell hip thrust\", \"Dumbbell Hip Thrust\"], [\"glute bridge\", \"Glute Bridge\"], [\"single-leg glute bridge\", \"Single-Leg Glute Bridge\"], [\"kettlebell swing\", \"Kettlebell Swing\"], [\"single-arm kettlebell swing\", \"Single-Arm Kettlebell Swing\"], [\"cable pull-through\", \"Cable Pull-Through\"], [\"back extension\", \"Back Extension\"], [\"machine back extension\", \"Machine Back Extension\"], [\"reverse hyperextension\", \"Reverse Hyperextension\"], [\"power clean\", \"Power Clean\"], [\"clean\", \"Clean\"], [\"hang clean\", \"Hang Clean\"], [\"clean and jerk\", \"Clean and Jerk\"], [\"snatch\", \"Snatch\"], [\"power snatch\", \"Power Snatch\"], [\"kettlebell clean\", \"Kettlebell Clean\"], [\"kettlebell snatch\", \"Kettlebell Snatch\"], [\"kettlebell sumo high pull\", \"Kettlebell Sumo High Pull\"], [\"overhead press\", \"Overhead Press\"], [\"dumbbell shoulder press\", \"Dumbbell Shoulder Press\"], [\"smith shoulder press\", \"Smith Shoulder Press\"], [\"machine shoulder press\", \"Machine Shoulder Press\"], [\"plate-loaded shoulder press\", \"Plate-Loaded Shoulder Press\"], [\"kettlebell overhead press\", \"Kettlebell Overhead Press\"], [\"dumbbell arnold press\", \"Dumbbell Arnold Press\"], [\"push press\", \"Push Press\"], [\"push jerk\", \"Push Jerk\"], [\"split jerk\", \"Split Jerk\"], [\"landmine press\", \"Landmine Press\"], [\"push-up\", \"Push-Up\"], [\"incline push-up\", \"Incline Push-Up\"], [\"decline push-up\", \"Decline Push-Up\"], [\"close-grip push-up\", \"Close-Grip Push-Up\"], [\"handstand push-up\", \"Handstand Push-Up\"], [\"dip\", \"Dip\"], [\"assisted dip\", \"Assisted Dip\"], [\"bench dip\", \"Bench Dip\"], [\"machine dip\", \"Machine Dip\"], [\"pull-up\", \"Pull-Up\"], [\"assisted pull-up\", \"Assisted Pull-Up\"], [\"band-assisted pull-up\", \"Band-Assisted Pull-Up\"], [\"chin-up\", \"Chin-Up\"], [\"neutral-grip pull-up\", \"Neutral-Grip Pull-Up\"], [\"muscle-up\", \"Muscle-Up\"], [\"dead hang\", \"Dead Hang\"], [\"lat pulldown\", \"Lat Pulldown\"], [\"plate-loaded lat pulldown\", \"Plate-Loaded Lat Pulldown\"], [\"close-grip lat pulldown\", \"Close-Grip Lat Pulldown\"], [\"reverse-grip lat pulldown\", \"Reverse-Grip Lat Pulldown\"], [\"single-arm lat pulldown\", \"Single-Arm Lat Pulldown\"], [\"straight-arm pulldown\", \"Straight-Arm Pulldown\"], [\"barbell row\", \"Barbell Row\"], [\"bent-over dumbbell row\", \"Bent-Over Dumbbell Row\"], [\"smith row\", \"Smith Row\"], [\"reverse-grip barbell row\", \"Reverse-Grip Barbell Row\"], [\"dumbbell row\", \"Dumbbell Row\"], [\"kettlebell row\", \"Kettlebell Row\"], [\"single-arm cable row\", \"Single-Arm Cable Row\"], [\"seated cable row\", \"Seated Cable Row\"], [\"chest-supported dumbbell row\", \"Chest-Supported Dumbbell Row\"], [\"machine row\", \"Machine Row\"], [\"plate-loaded row\", \"Plate-Loaded Row\"], [\"plate-loaded high row\", \"Plate-Loaded High Row\"], [\"t-bar row\", \"T-Bar Row\"], [\"chest-supported t-bar row\", \"Chest-Supported T-Bar Row\"], [\"inverted row\", \"Inverted Row\"], [\"suspension row\", \"Suspension Row\"], [\"face pull\", \"Face Pull\"], [\"barbell upright row\", \"Barbell Upright Row\"], [\"dumbbell upright row\", \"Dumbbell Upright Row\"], [\"cable upright row\", \"Cable Upright Row\"], [\"smith upright row\", \"Smith Upright Row\"], [\"farmer\\u0027s carry\", \"Farmer\\u0027s Carry\"], [\"suitcase carry\", \"Suitcase Carry\"], [\"sled push\", \"Sled Push\"], [\"sled pull\", \"Sled Pull\"], [\"sled drag\", \"Sled Drag\"], [\"plank\", \"Plank\"], [\"side plank\", \"Side Plank\"], [\"dead bug\", \"Dead Bug\"], [\"hanging knee raise\", \"Hanging Knee Raise\"], [\"hanging leg raise\", \"Hanging Leg Raise\"], [\"captain\\u0027s chair knee raise\", \"Captain\\u0027s Chair Knee Raise\"], [\"lying leg raise\", \"Lying Leg Raise\"], [\"crunch\", \"Crunch\"], [\"cable crunch\", \"Cable Crunch\"], [\"machine crunch\", \"Machine Crunch\"], [\"decline crunch\", \"Decline Crunch\"], [\"sit-up\", \"Sit-Up\"], [\"reverse crunch\", \"Reverse Crunch\"], [\"bicycle crunch\", \"Bicycle Crunch\"], [\"v-up\", \"V-Up\"], [\"russian twist\", \"Russian Twist\"], [\"ab wheel rollout\", \"Ab Wheel Rollout\"], [\"pallof press\", \"Pallof Press\"], [\"cable woodchop\", \"Cable Woodchop\"], [\"dumbbell side bend\", \"Dumbbell Side Bend\"], [\"machine torso rotation\", \"Machine Torso Rotation\"], [\"medicine ball slam\", \"Medicine Ball Slam\"], [\"dumbbell fly\", \"Dumbbell Fly\"], [\"pec deck\", \"Pec Deck\"], [\"cable crossover\", \"Cable Crossover\"], [\"incline dumbbell fly\", \"Incline Dumbbell Fly\"], [\"incline cable fly\", \"Incline Cable Fly\"], [\"low cable crossover\", \"Low Cable Crossover\"], [\"dumbbell pullover\", \"Dumbbell Pullover\"], [\"lateral raise\", \"Lateral Raise\"], [\"cable lateral raise\", \"Cable Lateral Raise\"], [\"machine lateral raise\", \"Machine Lateral Raise\"], [\"dumbbell front raise\", \"Dumbbell Front Raise\"], [\"cable front raise\", \"Cable Front Raise\"], [\"plate front raise\", \"Plate Front Raise\"], [\"dumbbell rear delt fly\", \"Dumbbell Rear Delt Fly\"], [\"reverse pec deck\", \"Reverse Pec Deck\"], [\"cable rear delt fly\", \"Cable Rear Delt Fly\"], [\"band pull-apart\", \"Band Pull-Apart\"], [\"cable external rotation\", \"Cable External Rotation\"], [\"barbell shrug\", \"Barbell Shrug\"], [\"dumbbell shrug\", \"Dumbbell Shrug\"], [\"trap bar shrug\", \"Trap Bar Shrug\"], [\"smith shrug\", \"Smith Shrug\"], [\"cable shrug\", \"Cable Shrug\"], [\"dumbbell curl\", \"Dumbbell Curl\"], [\"barbell curl\", \"Barbell Curl\"], [\"ez bar curl\", \"EZ Bar Curl\"], [\"cable curl\", \"Cable Curl\"], [\"machine curl\", \"Machine Curl\"], [\"ez bar preacher curl\", \"EZ Bar Preacher Curl\"], [\"dumbbell preacher curl\", \"Dumbbell Preacher Curl\"], [\"machine preacher curl\", \"Machine Preacher Curl\"], [\"cable preacher curl\", \"Cable Preacher Curl\"], [\"dumbbell hammer curl\", \"Dumbbell Hammer Curl\"], [\"cable hammer curl\", \"Cable Hammer Curl\"], [\"incline dumbbell curl\", \"Incline Dumbbell Curl\"], [\"dumbbell concentration curl\", \"Dumbbell Concentration Curl\"], [\"triceps pushdown\", \"Triceps Pushdown\"], [\"rope pushdown\", \"Rope Pushdown\"], [\"overhead cable triceps extension\", \"Overhead Cable Triceps Extension\"], [\"overhead dumbbell triceps extension\", \"Overhead Dumbbell Triceps Extension\"], [\"overhead ez bar triceps extension\", \"Overhead EZ Bar Triceps Extension\"], [\"ez bar skull crusher\", \"EZ Bar Skull Crusher\"], [\"dumbbell skull crusher\", \"Dumbbell Skull Crusher\"], [\"dumbbell triceps kickback\", \"Dumbbell Triceps Kickback\"], [\"machine triceps extension\", \"Machine Triceps Extension\"], [\"barbell wrist curl\", \"Barbell Wrist Curl\"], [\"dumbbell wrist curl\", \"Dumbbell Wrist Curl\"], [\"leg extension\", \"Leg Extension\"], [\"single-leg leg extension\", \"Single-Leg Leg Extension\"], [\"leg curl\", \"Leg Curl\"], [\"seated leg curl\", \"Seated Leg Curl\"], [\"standing leg curl\", \"Standing Leg Curl\"], [\"nordic hamstring curl\", \"Nordic Hamstring Curl\"], [\"glute-ham raise\", \"Glute-Ham Raise\"], [\"calf raise\", \"Calf Raise\"], [\"smith calf raise\", \"Smith Calf Raise\"], [\"dumbbell calf raise\", \"Dumbbell Calf Raise\"], [\"seated calf raise\", \"Seated Calf Raise\"], [\"leg press calf raise\", \"Leg Press Calf Raise\"], [\"machine calf press\", \"Machine Calf Press\"], [\"machine hip abduction\", \"Machine Hip Abduction\"], [\"cable hip abduction\", \"Cable Hip Abduction\"], [\"band lateral walk\", \"Band Lateral Walk\"], [\"machine hip adduction\", \"Machine Hip Adduction\"], [\"cable hip adduction\", \"Cable Hip Adduction\"], [\"cable glute kickback\", \"Cable Glute Kickback\"], [\"machine glute kickback\", \"Machine Glute Kickback\"], [\"kettlebell turkish get-up\", \"Kettlebell Turkish Get-Up\"], [\"kettlebell windmill\", \"Kettlebell Windmill\"], [\"kettlebell halo\", \"Kettlebell Halo\"], [\"sandbag lunge\", \"Sandbag Lunge\"], [\"wall ball\", \"Wall Ball\"], [\"burpee broad jump\", \"Burpee Broad Jump\"], [\"box jump\", \"Box Jump\"], [\"burpee\", \"Burpee\"]], \"logging\": true, \"longest\": 80, \"mine\": {}, \"names\": {\"abwheelrollout\": \"Ab Wheel Rollout\", \"assisteddip\": \"Assisted Dip\", \"assistedpullup\": \"Assisted Pull-Up\", \"backextension\": \"Back Extension\", \"backsquat\": \"Back Squat\", \"bandassistedpullup\": \"Band-Assisted Pull-Up\", \"bandlateralwalk\": \"Band Lateral Walk\", \"bandpullapart\": \"Band Pull-Apart\", \"barbellbulgariansplitsquat\": \"Barbell Bulgarian Split Squat\", \"barbellcurl\": \"Barbell Curl\", \"barbellfloorpress\": \"Barbell Floor Press\", \"barbelllunge\": \"Barbell Lunge\", \"barbellreverselunge\": \"Barbell Reverse Lunge\", \"barbellrow\": \"Barbell Row\", \"barbellshrug\": \"Barbell Shrug\", \"barbellstepup\": \"Barbell Step-Up\", \"barbelluprightrow\": \"Barbell Upright Row\", \"barbellwalkinglunge\": \"Barbell Walking Lunge\", \"barbellwristcurl\": \"Barbell Wrist Curl\", \"beltsquat\": \"Belt Squat\", \"benchdip\": \"Bench Dip\", \"benchpress\": \"Bench Press\", \"bentoverdumbbellrow\": \"Bent-Over Dumbbell Row\", \"bicyclecrunch\": \"Bicycle Crunch\", \"bodyweightsquat\": \"Bodyweight Squat\", \"boxjump\": \"Box Jump\", \"boxsquat\": \"Box Squat\", \"bulgariansplitsquat\": \"Bulgarian Split Squat\", \"burpee\": \"Burpee\", \"burpeebroadjump\": \"Burpee Broad Jump\", \"cablechestpress\": \"Cable Chest Press\", \"cablecrossover\": \"Cable Crossover\", \"cablecrunch\": \"Cable Crunch\", \"cablecurl\": \"Cable Curl\", \"cableexternalrotation\": \"Cable External Rotation\", \"cablefrontraise\": \"Cable Front Raise\", \"cableglutekickback\": \"Cable Glute Kickback\", \"cablehammercurl\": \"Cable Hammer Curl\", \"cablehipabduction\": \"Cable Hip Abduction\", \"cablehipadduction\": \"Cable Hip Adduction\", \"cablelateralraise\": \"Cable Lateral Raise\", \"cablepreachercurl\": \"Cable Preacher Curl\", \"cablepullthrough\": \"Cable Pull-Through\", \"cablereardeltfly\": \"Cable Rear Delt Fly\", \"cableshrug\": \"Cable Shrug\", \"cableuprightrow\": \"Cable Upright Row\", \"cablewoodchop\": \"Cable Woodchop\", \"calfraise\": \"Calf Raise\", \"captainchairkneeraise\": \"Captain\\u0027s Chair Knee Raise\", \"chestsupporteddumbbellrow\": \"Chest-Supported Dumbbell Row\", \"chestsupportedtbarrow\": \"Chest-Supported T-Bar Row\", \"chinup\": \"Chin-Up\", \"clean\": \"Clean\", \"cleanandjerk\": \"Clean and Jerk\", \"closegripbenchpress\": \"Close-Grip Bench Press\", \"closegripdumbbellbenchpress\": \"Close-Grip Dumbbell Bench Press\", \"closegriplatpulldown\": \"Close-Grip Lat Pulldown\", \"closegrippushup\": \"Close-Grip Push-Up\", \"closegripsmithbenchpress\": \"Close-Grip Smith Bench Press\", \"crunch\": \"Crunch\", \"deadbug\": \"Dead Bug\", \"deadhang\": \"Dead Hang\", \"deadlift\": \"Deadlift\", \"declinebenchpress\": \"Decline Bench Press\", \"declinecrunch\": \"Decline Crunch\", \"declinedumbbellpress\": \"Decline Dumbbell Press\", \"declineplateloadedpress\": \"Decline Plate-Loaded Press\", \"declinepushup\": \"Decline Push-Up\", \"declinesmithpress\": \"Decline Smith Press\", \"dip\": \"Dip\", \"dumbbellarnoldpress\": \"Dumbbell Arnold Press\", \"dumbbellbenchpress\": \"Dumbbell Bench Press\", \"dumbbellcalfraise\": \"Dumbbell Calf Raise\", \"dumbbellconcentrationcurl\": \"Dumbbell Concentration Curl\", \"dumbbellcurl\": \"Dumbbell Curl\", \"dumbbelldeadlift\": \"Dumbbell Deadlift\", \"dumbbellfloorpress\": \"Dumbbell Floor Press\", \"dumbbellfly\": \"Dumbbell Fly\", \"dumbbellfrontraise\": \"Dumbbell Front Raise\", \"dumbbellhammercurl\": \"Dumbbell Hammer Curl\", \"dumbbellhipthrust\": \"Dumbbell Hip Thrust\", \"dumbbelllunge\": \"Dumbbell Lunge\", \"dumbbellpreachercurl\": \"Dumbbell Preacher Curl\", \"dumbbellpullover\": \"Dumbbell Pullover\", \"dumbbellreardeltfly\": \"Dumbbell Rear Delt Fly\", \"dumbbellreverselunge\": \"Dumbbell Reverse Lunge\", \"dumbbellromaniandeadlift\": \"Dumbbell Romanian Deadlift\", \"dumbbellrow\": \"Dumbbell Row\", \"dumbbellshoulderpress\": \"Dumbbell Shoulder Press\", \"dumbbellshrug\": \"Dumbbell Shrug\", \"dumbbellsidebend\": \"Dumbbell Side Bend\", \"dumbbellskullcrusher\": \"Dumbbell Skull Crusher\", \"dumbbellsquat\": \"Dumbbell Squat\", \"dumbbellthruster\": \"Dumbbell Thruster\", \"dumbbelltricepkickback\": \"Dumbbell Triceps Kickback\", \"dumbbelluprightrow\": \"Dumbbell Upright Row\", \"dumbbellwalkinglunge\": \"Dumbbell Walking Lunge\", \"dumbbellwristcurl\": \"Dumbbell Wrist Curl\", \"ezbarcurl\": \"EZ Bar Curl\", \"ezbarpreachercurl\": \"EZ Bar Preacher Curl\", \"ezbarskullcrusher\": \"EZ Bar Skull Crusher\", \"facepull\": \"Face Pull\", \"farmercarry\": \"Farmer\\u0027s Carry\", \"frontsquat\": \"Front Squat\", \"glutebridge\": \"Glute Bridge\", \"glutehamraise\": \"Glute-Ham Raise\", \"gobletsquat\": \"Goblet Squat\", \"goodmorning\": \"Good Morning\", \"hacksquat\": \"Hack Squat\", \"handstandpushup\": \"Handstand Push-Up\", \"hangclean\": \"Hang Clean\", \"hangingkneeraise\": \"Hanging Knee Raise\", \"hanginglegraise\": \"Hanging Leg Raise\", \"hipthrust\": \"Hip Thrust\", \"inclinebenchpress\": \"Incline Bench Press\", \"inclinecablefly\": \"Incline Cable Fly\", \"inclinedumbbellcurl\": \"Incline Dumbbell Curl\", \"inclinedumbbellfly\": \"Incline Dumbbell Fly\", \"inclinedumbbellpress\": \"Incline Dumbbell Press\", \"inclinemachinepress\": \"Incline Machine Press\", \"inclineplateloadedpress\": \"Incline Plate-Loaded Press\", \"inclinepushup\": \"Incline Push-Up\", \"inclinesmithpress\": \"Incline Smith Press\", \"invertedrow\": \"Inverted Row\", \"kettlebellclean\": \"Kettlebell Clean\", \"kettlebelldeadlift\": \"Kettlebell Deadlift\", \"kettlebellfrontsquat\": \"Kettlebell Front Squat\", \"kettlebellhalo\": \"Kettlebell Halo\", \"kettlebelloverheadpress\": \"Kettlebell Overhead Press\", \"kettlebellromaniandeadlift\": \"Kettlebell Romanian Deadlift\", \"kettlebellrow\": \"Kettlebell Row\", \"kettlebellsnatch\": \"Kettlebell Snatch\", \"kettlebellsumohighpull\": \"Kettlebell Sumo High Pull\", \"kettlebellswing\": \"Kettlebell Swing\", \"kettlebellthruster\": \"Kettlebell Thruster\", \"kettlebellturkishgetup\": \"Kettlebell Turkish Get-Up\", \"kettlebellwindmill\": \"Kettlebell Windmill\", \"landminepress\": \"Landmine Press\", \"lateralraise\": \"Lateral Raise\", \"latpulldown\": \"Lat Pulldown\", \"legcurl\": \"Leg Curl\", \"legextension\": \"Leg Extension\", \"legpress\": \"Leg Press\", \"legpresscalfraise\": \"Leg Press Calf Raise\", \"lowcablecrossover\": \"Low Cable Crossover\", \"lyinglegraise\": \"Lying Leg Raise\", \"machinebackextension\": \"Machine Back Extension\", \"machinecalfpress\": \"Machine Calf Press\", \"machinechestpress\": \"Machine Chest Press\", \"machinecrunch\": \"Machine Crunch\", \"machinecurl\": \"Machine Curl\", \"machinedip\": \"Machine Dip\", \"machineglutekickback\": \"Machine Glute Kickback\", \"machinehipabduction\": \"Machine Hip Abduction\", \"machinehipadduction\": \"Machine Hip Adduction\", \"machinelateralraise\": \"Machine Lateral Raise\", \"machinelegpress\": \"Machine Leg Press\", \"machinepreachercurl\": \"Machine Preacher Curl\", \"machinerow\": \"Machine Row\", \"machineshoulderpress\": \"Machine Shoulder Press\", \"machinetorsorotation\": \"Machine Torso Rotation\", \"machinetricepextension\": \"Machine Triceps Extension\", \"medicineballslam\": \"Medicine Ball Slam\", \"muscleup\": \"Muscle-Up\", \"neutralgrippullup\": \"Neutral-Grip Pull-Up\", \"nordichamstringcurl\": \"Nordic Hamstring Curl\", \"overheadcabletricepextension\": \"Overhead Cable Triceps Extension\", \"overheaddumbbelltricepextension\": \"Overhead Dumbbell Triceps Extension\", \"overheadezbartricepextension\": \"Overhead EZ Bar Triceps Extension\", \"overheadpress\": \"Overhead Press\", \"overheadsquat\": \"Overhead Squat\", \"pallofpress\": \"Pallof Press\", \"pecdeck\": \"Pec Deck\", \"pendulumsquat\": \"Pendulum Squat\", \"plank\": \"Plank\", \"platefrontraise\": \"Plate Front Raise\", \"plateloadedchestpress\": \"Plate-Loaded Chest Press\", \"plateloadedhighrow\": \"Plate-Loaded High Row\", \"plateloadedhipthrust\": \"Plate-Loaded Hip Thrust\", \"plateloadedlatpulldown\": \"Plate-Loaded Lat Pulldown\", \"plateloadedrow\": \"Plate-Loaded Row\", \"plateloadedshoulderpress\": \"Plate-Loaded Shoulder Press\", \"powerclean\": \"Power Clean\", \"powersnatch\": \"Power Snatch\", \"pullup\": \"Pull-Up\", \"pushjerk\": \"Push Jerk\", \"pushpress\": \"Push Press\", \"pushup\": \"Push-Up\", \"rackpull\": \"Rack Pull\", \"reversecrunch\": \"Reverse Crunch\", \"reversegripbarbellrow\": \"Reverse-Grip Barbell Row\", \"reversegriplatpulldown\": \"Reverse-Grip Lat Pulldown\", \"reversehyperextension\": \"Reverse Hyperextension\", \"reversepecdeck\": \"Reverse Pec Deck\", \"romaniandeadlift\": \"Romanian Deadlift\", \"ropepushdown\": \"Rope Pushdown\", \"russiantwist\": \"Russian Twist\", \"sandbaglunge\": \"Sandbag Lunge\", \"seatedcablerow\": \"Seated Cable Row\", \"seatedcalfraise\": \"Seated Calf Raise\", \"seatedlegcurl\": \"Seated Leg Curl\", \"sideplank\": \"Side Plank\", \"singlearmcablerow\": \"Single-Arm Cable Row\", \"singlearmkettlebellswing\": \"Single-Arm Kettlebell Swing\", \"singlearmlatpulldown\": \"Single-Arm Lat Pulldown\", \"singlelegdumbbellromaniandeadlift\": \"Single-Leg Dumbbell Romanian Deadlift\", \"singlelegglutebridge\": \"Single-Leg Glute Bridge\", \"singlelegkettlebellromaniandeadlift\": \"Single-Leg Kettlebell Romanian Deadlift\", \"singleleglegextension\": \"Single-Leg Leg Extension\", \"singleleglegpress\": \"Single-Leg Leg Press\", \"situp\": \"Sit-Up\", \"sleddrag\": \"Sled Drag\", \"sledpull\": \"Sled Pull\", \"sledpush\": \"Sled Push\", \"smithbenchpress\": \"Smith Bench Press\", \"smithbulgariansplitsquat\": \"Smith Bulgarian Split Squat\", \"smithcalfraise\": \"Smith Calf Raise\", \"smithhipthrust\": \"Smith Hip Thrust\", \"smithromaniandeadlift\": \"Smith Romanian Deadlift\", \"smithrow\": \"Smith Row\", \"smithshoulderpress\": \"Smith Shoulder Press\", \"smithshrug\": \"Smith Shrug\", \"smithsquat\": \"Smith Squat\", \"smithuprightrow\": \"Smith Upright Row\", \"snatch\": \"Snatch\", \"splitjerk\": \"Split Jerk\", \"standinglegcurl\": \"Standing Leg Curl\", \"stepup\": \"Step-Up\", \"stifflegdeadlift\": \"Stiff-Leg Deadlift\", \"straightarmpulldown\": \"Straight-Arm Pulldown\", \"suitcasecarry\": \"Suitcase Carry\", \"sumodeadlift\": \"Sumo Deadlift\", \"suspensionrow\": \"Suspension Row\", \"tbarrow\": \"T-Bar Row\", \"thruster\": \"Thruster\", \"trapbardeadlift\": \"Trap Bar Deadlift\", \"trapbarshrug\": \"Trap Bar Shrug\", \"triceppushdown\": \"Triceps Pushdown\", \"vup\": \"V-Up\", \"walkinglunge\": \"Walking Lunge\", \"wallball\": \"Wall Ball\", \"wallsit\": \"Wall Sit\"}, \"own\": [], \"own_keys\": {}, \"records\": {\"Burpee Broad Jump\": \"distance and time\", \"Dead Hang\": \"time\", \"Farmer\\u0027s Carry\": \"distance and time\", \"Plank\": \"time\", \"Sandbag Lunge\": \"distance and time\", \"Side Plank\": \"time\", \"Sled Drag\": \"distance and time\", \"Sled Pull\": \"distance and time\", \"Sled Push\": \"distance and time\", \"Suitcase Carry\": \"distance and time\", \"Wall Sit\": \"time\"}, \"shown\": 3, \"words\": {\"bench\": {\"candidates\": [\"Bench Press\", \"Smith Bench Press\"], \"pick\": \"Bench Press\", \"word\": \"bench\"}, \"benchpress\": {\"candidates\": [\"Bench Press\", \"Smith Bench Press\"], \"pick\": \"Bench Press\", \"word\": \"bench press\"}, \"bentoverrow\": {\"candidates\": [\"Barbell Row\", \"Bent-Over Dumbbell Row\", \"Smith Row\"], \"pick\": \"Barbell Row\", \"word\": \"bent over row\"}, \"bicepcurl\": {\"candidates\": [\"Dumbbell Curl\", \"Barbell Curl\", \"EZ Bar Curl\", \"Cable Curl\", \"Machine Curl\"], \"pick\": \"Dumbbell Curl\", \"word\": \"bicep curl\"}, \"calfpress\": {\"candidates\": [\"Leg Press Calf Raise\", \"Machine Calf Press\"], \"pick\": \"Leg Press Calf Raise\", \"word\": \"calf press\"}, \"calfraise\": {\"candidates\": [\"Calf Raise\", \"Smith Calf Raise\", \"Dumbbell Calf Raise\"], \"pick\": \"Calf Raise\", \"word\": \"calf raise\"}, \"chestfly\": {\"candidates\": [\"Dumbbell Fly\", \"Pec Deck\", \"Cable Crossover\"], \"pick\": \"Dumbbell Fly\", \"word\": \"chest fly\"}, \"chestpress\": {\"candidates\": [\"Machine Chest Press\", \"Plate-Loaded Chest Press\", \"Cable Chest Press\"], \"pick\": \"Machine Chest Press\", \"word\": \"chest press\"}, \"chestsupportedrow\": {\"candidates\": [\"Machine Row\", \"Chest-Supported Dumbbell Row\", \"Plate-Loaded Row\"], \"pick\": \"Machine Row\", \"word\": \"chest supported row\"}, \"closegripbenchpress\": {\"candidates\": [\"Close-Grip Bench Press\", \"Close-Grip Smith Bench Press\"], \"pick\": \"Close-Grip Bench Press\", \"word\": \"close grip bench press\"}, \"crunch\": {\"candidates\": [\"Crunch\", \"Cable Crunch\", \"Machine Crunch\"], \"pick\": \"Crunch\", \"word\": \"crunch\"}, \"curl\": {\"candidates\": [\"Dumbbell Curl\", \"Barbell Curl\", \"EZ Bar Curl\", \"Cable Curl\", \"Machine Curl\"], \"pick\": \"Dumbbell Curl\", \"word\": \"curl\"}, \"deadlift\": {\"candidates\": [\"Deadlift\", \"Trap Bar Deadlift\"], \"pick\": \"Deadlift\", \"word\": \"deadlift\"}, \"declinebench\": {\"candidates\": [\"Decline Bench Press\", \"Decline Smith Press\"], \"pick\": \"Decline Bench Press\", \"word\": \"decline bench\"}, \"declinebenchpress\": {\"candidates\": [\"Decline Bench Press\", \"Decline Smith Press\"], \"pick\": \"Decline Bench Press\", \"word\": \"decline bench press\"}, \"declinepress\": {\"candidates\": [\"Decline Bench Press\", \"Decline Smith Press\"], \"pick\": \"Decline Bench Press\", \"word\": \"decline press\"}, \"dip\": {\"candidates\": [\"Dip\", \"Assisted Dip\"], \"pick\": \"Dip\", \"word\": \"dip\"}, \"dumbbellpress\": {\"candidates\": [\"Dumbbell Bench Press\", \"Dumbbell Shoulder Press\"], \"pick\": \"Dumbbell Bench Press\", \"word\": \"dumbbell press\"}, \"floorpress\": {\"candidates\": [\"Barbell Floor Press\", \"Dumbbell Floor Press\"], \"pick\": \"Barbell Floor Press\", \"word\": \"floor press\"}, \"fly\": {\"candidates\": [\"Dumbbell Fly\", \"Pec Deck\", \"Cable Crossover\"], \"pick\": \"Dumbbell Fly\", \"word\": \"fly\"}, \"frontraise\": {\"candidates\": [\"Dumbbell Front Raise\", \"Cable Front Raise\", \"Plate Front Raise\"], \"pick\": \"Dumbbell Front Raise\", \"word\": \"front raise\"}, \"glutekickback\": {\"candidates\": [\"Cable Glute Kickback\", \"Machine Glute Kickback\"], \"pick\": \"Cable Glute Kickback\", \"word\": \"glute kickback\"}, \"hammercurl\": {\"candidates\": [\"Dumbbell Hammer Curl\", \"Cable Hammer Curl\"], \"pick\": \"Dumbbell Hammer Curl\", \"word\": \"hammer curl\"}, \"hamstringcurl\": {\"candidates\": [\"Leg Curl\", \"Seated Leg Curl\", \"Standing Leg Curl\"], \"pick\": \"Leg Curl\", \"word\": \"hamstring curl\"}, \"hipabduction\": {\"candidates\": [\"Machine Hip Abduction\", \"Cable Hip Abduction\"], \"pick\": \"Machine Hip Abduction\", \"word\": \"hip abduction\"}, \"hipadduction\": {\"candidates\": [\"Machine Hip Adduction\", \"Cable Hip Adduction\"], \"pick\": \"Machine Hip Adduction\", \"word\": \"hip adduction\"}, \"hipthrust\": {\"candidates\": [\"Hip Thrust\", \"Smith Hip Thrust\", \"Plate-Loaded Hip Thrust\", \"Dumbbell Hip Thrust\"], \"pick\": \"Hip Thrust\", \"word\": \"hip thrust\"}, \"inclinebench\": {\"candidates\": [\"Incline Bench Press\", \"Incline Smith Press\"], \"pick\": \"Incline Bench Press\", \"word\": \"incline bench\"}, \"inclinebenchpress\": {\"candidates\": [\"Incline Bench Press\", \"Incline Smith Press\"], \"pick\": \"Incline Bench Press\", \"word\": \"incline bench press\"}, \"inclinechestpress\": {\"candidates\": [\"Incline Machine Press\", \"Incline Plate-Loaded Press\"], \"pick\": \"Incline Machine Press\", \"word\": \"incline chest press\"}, \"inclinefly\": {\"candidates\": [\"Incline Dumbbell Fly\", \"Incline Cable Fly\"], \"pick\": \"Incline Dumbbell Fly\", \"word\": \"incline fly\"}, \"inclinepress\": {\"candidates\": [\"Incline Bench Press\", \"Incline Smith Press\"], \"pick\": \"Incline Bench Press\", \"word\": \"incline press\"}, \"lateralraise\": {\"candidates\": [\"Lateral Raise\", \"Cable Lateral Raise\", \"Machine Lateral Raise\"], \"pick\": \"Lateral Raise\", \"word\": \"lateral raise\"}, \"latpulldown\": {\"candidates\": [\"Lat Pulldown\", \"Plate-Loaded Lat Pulldown\"], \"pick\": \"Lat Pulldown\", \"word\": \"lat pulldown\"}, \"legcurl\": {\"candidates\": [\"Leg Curl\", \"Seated Leg Curl\", \"Standing Leg Curl\"], \"pick\": \"Leg Curl\", \"word\": \"leg curl\"}, \"legpress\": {\"candidates\": [\"Leg Press\", \"Machine Leg Press\"], \"pick\": \"Leg Press\", \"word\": \"leg press\"}, \"lunge\": {\"candidates\": [\"Walking Lunge\", \"Dumbbell Lunge\", \"Barbell Lunge\", \"Dumbbell Walking Lunge\"], \"pick\": \"Walking Lunge\", \"word\": \"lunge\"}, \"lyingtricepextension\": {\"candidates\": [\"EZ Bar Skull Crusher\", \"Dumbbell Skull Crusher\"], \"pick\": \"EZ Bar Skull Crusher\", \"word\": \"lying triceps extension\"}, \"overheadpress\": {\"candidates\": [\"Overhead Press\", \"Smith Shoulder Press\"], \"pick\": \"Overhead Press\", \"word\": \"overhead press\"}, \"overheadtricepextension\": {\"candidates\": [\"Overhead Cable Triceps Extension\", \"Overhead Dumbbell Triceps Extension\", \"Overhead EZ Bar Triceps Extension\"], \"pick\": \"Overhead Cable Triceps Extension\", \"word\": \"overhead triceps extension\"}, \"preachercurl\": {\"candidates\": [\"EZ Bar Preacher Curl\", \"Dumbbell Preacher Curl\", \"Machine Preacher Curl\", \"Cable Preacher Curl\"], \"pick\": \"EZ Bar Preacher Curl\", \"word\": \"preacher curl\"}, \"pulldown\": {\"candidates\": [\"Lat Pulldown\", \"Plate-Loaded Lat Pulldown\"], \"pick\": \"Lat Pulldown\", \"word\": \"pulldown\"}, \"pullup\": {\"candidates\": [\"Pull-Up\", \"Assisted Pull-Up\", \"Band-Assisted Pull-Up\"], \"pick\": \"Pull-Up\", \"word\": \"pull-up\"}, \"pushdown\": {\"candidates\": [\"Triceps Pushdown\", \"Rope Pushdown\"], \"pick\": \"Triceps Pushdown\", \"word\": \"pushdown\"}, \"rdl\": {\"candidates\": [\"Romanian Deadlift\", \"Dumbbell Romanian Deadlift\", \"Smith Romanian Deadlift\", \"Kettlebell Romanian Deadlift\"], \"pick\": \"Romanian Deadlift\", \"word\": \"rdl\"}, \"reardeltfly\": {\"candidates\": [\"Dumbbell Rear Delt Fly\", \"Reverse Pec Deck\", \"Cable Rear Delt Fly\"], \"pick\": \"Dumbbell Rear Delt Fly\", \"word\": \"rear delt fly\"}, \"reversefly\": {\"candidates\": [\"Dumbbell Rear Delt Fly\", \"Reverse Pec Deck\", \"Cable Rear Delt Fly\"], \"pick\": \"Dumbbell Rear Delt Fly\", \"word\": \"reverse fly\"}, \"reverselunge\": {\"candidates\": [\"Dumbbell Reverse Lunge\", \"Barbell Reverse Lunge\"], \"pick\": \"Dumbbell Reverse Lunge\", \"word\": \"reverse lunge\"}, \"romaniandeadlift\": {\"candidates\": [\"Romanian Deadlift\", \"Dumbbell Romanian Deadlift\", \"Smith Romanian Deadlift\", \"Kettlebell Romanian Deadlift\"], \"pick\": \"Romanian Deadlift\", \"word\": \"romanian deadlift\"}, \"row\": {\"candidates\": [\"Barbell Row\", \"Dumbbell Row\", \"Seated Cable Row\", \"Machine Row\", \"Bent-Over Dumbbell Row\"], \"pick\": \"Barbell Row\", \"word\": \"row\"}, \"seatedrow\": {\"candidates\": [\"Seated Cable Row\", \"Machine Row\", \"Plate-Loaded Row\"], \"pick\": \"Seated Cable Row\", \"word\": \"seated row\"}, \"shoulderpress\": {\"candidates\": [\"Dumbbell Shoulder Press\", \"Overhead Press\", \"Smith Shoulder Press\", \"Machine Shoulder Press\", \"Plate-Loaded Shoulder Press\", \"Kettlebell Overhead Press\"], \"pick\": \"Dumbbell Shoulder Press\", \"word\": \"shoulder press\"}, \"shrug\": {\"candidates\": [\"Barbell Shrug\", \"Dumbbell Shrug\", \"Trap Bar Shrug\", \"Smith Shrug\", \"Cable Shrug\"], \"pick\": \"Barbell Shrug\", \"word\": \"shrug\"}, \"skullcrusher\": {\"candidates\": [\"EZ Bar Skull Crusher\", \"Dumbbell Skull Crusher\"], \"pick\": \"EZ Bar Skull Crusher\", \"word\": \"skull crusher\"}, \"sled\": {\"candidates\": [\"Sled Push\", \"Sled Pull\", \"Sled Drag\"], \"pick\": \"Sled Push\", \"word\": \"sled\"}, \"squat\": {\"candidates\": [\"Back Squat\", \"Smith Squat\"], \"pick\": \"Back Squat\", \"word\": \"squat\"}, \"thruster\": {\"candidates\": [\"Thruster\", \"Dumbbell Thruster\", \"Kettlebell Thruster\"], \"pick\": \"Thruster\", \"word\": \"thruster\"}, \"tricepextension\": {\"candidates\": [\"Overhead Cable Triceps Extension\", \"Overhead Dumbbell Triceps Extension\", \"Overhead EZ Bar Triceps Extension\", \"Machine Triceps Extension\"], \"pick\": \"Overhead Cable Triceps Extension\", \"word\": \"triceps extension\"}, \"uprightrow\": {\"candidates\": [\"Barbell Upright Row\", \"Dumbbell Upright Row\", \"Cable Upright Row\", \"Smith Upright Row\"], \"pick\": \"Barbell Upright Row\", \"word\": \"upright row\"}, \"walkinglunge\": {\"candidates\": [\"Walking Lunge\", \"Dumbbell Walking Lunge\", \"Barbell Walking Lunge\", \"Sandbag Lunge\"], \"pick\": \"Walking Lunge\", \"word\": \"walking lunge\"}, \"wristcurl\": {\"candidates\": [\"Barbell Wrist Curl\", \"Dumbbell Wrist Curl\"], \"pick\": \"Barbell Wrist Curl\", \"word\": \"wrist curl\"}}}, \"lists\": {\"cardio\": [\"Treadmill Walk\", \"Treadmill Run\", \"Outdoor Walk\", \"Outdoor Run\", \"Stationary Bike\", \"Outdoor Cycling\", \"Rowing Machine\", \"Elliptical\", \"Stair Climber\", \"Jump Rope\", \"Swimming\", \"Hiking\", \"Circuit Training\", \"Badminton\", \"Football\", \"Incline Treadmill Walk\", \"Curved Treadmill Walk\", \"Curved Treadmill Run\", \"Recumbent Bike\", \"Spin Class\", \"Air Bike\", \"Ski Erg\", \"Vertical Climber\", \"Battle Ropes\", \"HIIT\"], \"lift\": [\"Bench Press\", \"Dumbbell Bench Press\", \"Smith Bench Press\", \"Machine Chest Press\", \"Plate-Loaded Chest Press\", \"Cable Chest Press\", \"Incline Bench Press\", \"Incline Dumbbell Press\", \"Incline Smith Press\", \"Incline Machine Press\", \"Incline Plate-Loaded Press\", \"Decline Bench Press\", \"Decline Dumbbell Press\", \"Decline Smith Press\", \"Decline Plate-Loaded Press\", \"Close-Grip Bench Press\", \"Close-Grip Dumbbell Bench Press\", \"Close-Grip Smith Bench Press\", \"Barbell Floor Press\", \"Dumbbell Floor Press\", \"Back Squat\", \"Smith Squat\", \"Dumbbell Squat\", \"Front Squat\", \"Kettlebell Front Squat\", \"Goblet Squat\", \"Box Squat\", \"Overhead Squat\", \"Leg Press\", \"Machine Leg Press\", \"Single-Leg Leg Press\", \"Hack Squat\", \"Pendulum Squat\", \"Belt Squat\", \"Bodyweight Squat\", \"Wall Sit\", \"Bulgarian Split Squat\", \"Smith Bulgarian Split Squat\", \"Barbell Bulgarian Split Squat\", \"Walking Lunge\", \"Dumbbell Walking Lunge\", \"Barbell Walking Lunge\", \"Dumbbell Lunge\", \"Barbell Lunge\", \"Dumbbell Reverse Lunge\", \"Barbell Reverse Lunge\", \"Step-Up\", \"Barbell Step-Up\", \"Thruster\", \"Dumbbell Thruster\", \"Kettlebell Thruster\", \"Deadlift\", \"Trap Bar Deadlift\", \"Dumbbell Deadlift\", \"Kettlebell Deadlift\", \"Sumo Deadlift\", \"Rack Pull\", \"Romanian Deadlift\", \"Dumbbell Romanian Deadlift\", \"Smith Romanian Deadlift\", \"Kettlebell Romanian Deadlift\", \"Stiff-Leg Deadlift\", \"Single-Leg Dumbbell Romanian Deadlift\", \"Single-Leg Kettlebell Romanian Deadlift\", \"Good Morning\", \"Hip Thrust\", \"Smith Hip Thrust\", \"Plate-Loaded Hip Thrust\", \"Dumbbell Hip Thrust\", \"Glute Bridge\", \"Single-Leg Glute Bridge\", \"Kettlebell Swing\", \"Single-Arm Kettlebell Swing\", \"Cable Pull-Through\", \"Back Extension\", \"Machine Back Extension\", \"Reverse Hyperextension\", \"Power Clean\", \"Clean\", \"Hang Clean\", \"Clean and Jerk\", \"Snatch\", \"Power Snatch\", \"Kettlebell Clean\", \"Kettlebell Snatch\", \"Kettlebell Sumo High Pull\", \"Overhead Press\", \"Dumbbell Shoulder Press\", \"Smith Shoulder Press\", \"Machine Shoulder Press\", \"Plate-Loaded Shoulder Press\", \"Kettlebell Overhead Press\", \"Dumbbell Arnold Press\", \"Push Press\", \"Push Jerk\", \"Split Jerk\", \"Landmine Press\", \"Push-Up\", \"Incline Push-Up\", \"Decline Push-Up\", \"Close-Grip Push-Up\", \"Handstand Push-Up\", \"Dip\", \"Assisted Dip\", \"Bench Dip\", \"Machine Dip\", \"Pull-Up\", \"Assisted Pull-Up\", \"Band-Assisted Pull-Up\", \"Chin-Up\", \"Neutral-Grip Pull-Up\", \"Muscle-Up\", \"Dead Hang\", \"Lat Pulldown\", \"Plate-Loaded Lat Pulldown\", \"Close-Grip Lat Pulldown\", \"Reverse-Grip Lat Pulldown\", \"Single-Arm Lat Pulldown\", \"Straight-Arm Pulldown\", \"Barbell Row\", \"Bent-Over Dumbbell Row\", \"Smith Row\", \"Reverse-Grip Barbell Row\", \"Dumbbell Row\", \"Kettlebell Row\", \"Single-Arm Cable Row\", \"Seated Cable Row\", \"Chest-Supported Dumbbell Row\", \"Machine Row\", \"Plate-Loaded Row\", \"Plate-Loaded High Row\", \"T-Bar Row\", \"Chest-Supported T-Bar Row\", \"Inverted Row\", \"Suspension Row\", \"Face Pull\", \"Barbell Upright Row\", \"Dumbbell Upright Row\", \"Cable Upright Row\", \"Smith Upright Row\", \"Farmer\\u0027s Carry\", \"Suitcase Carry\", \"Sled Push\", \"Sled Pull\", \"Sled Drag\", \"Plank\", \"Side Plank\", \"Dead Bug\", \"Hanging Knee Raise\", \"Hanging Leg Raise\", \"Captain\\u0027s Chair Knee Raise\", \"Lying Leg Raise\", \"Crunch\", \"Cable Crunch\", \"Machine Crunch\", \"Decline Crunch\", \"Sit-Up\", \"Reverse Crunch\", \"Bicycle Crunch\", \"V-Up\", \"Russian Twist\", \"Ab Wheel Rollout\", \"Pallof Press\", \"Cable Woodchop\", \"Dumbbell Side Bend\", \"Machine Torso Rotation\", \"Medicine Ball Slam\", \"Dumbbell Fly\", \"Pec Deck\", \"Cable Crossover\", \"Incline Dumbbell Fly\", \"Incline Cable Fly\", \"Low Cable Crossover\", \"Dumbbell Pullover\", \"Lateral Raise\", \"Cable Lateral Raise\", \"Machine Lateral Raise\", \"Dumbbell Front Raise\", \"Cable Front Raise\", \"Plate Front Raise\", \"Dumbbell Rear Delt Fly\", \"Reverse Pec Deck\", \"Cable Rear Delt Fly\", \"Band Pull-Apart\", \"Cable External Rotation\", \"Barbell Shrug\", \"Dumbbell Shrug\", \"Trap Bar Shrug\", \"Smith Shrug\", \"Cable Shrug\", \"Dumbbell Curl\", \"Barbell Curl\", \"EZ Bar Curl\", \"Cable Curl\", \"Machine Curl\", \"EZ Bar Preacher Curl\", \"Dumbbell Preacher Curl\", \"Machine Preacher Curl\", \"Cable Preacher Curl\", \"Dumbbell Hammer Curl\", \"Cable Hammer Curl\", \"Incline Dumbbell Curl\", \"Dumbbell Concentration Curl\", \"Triceps Pushdown\", \"Rope Pushdown\", \"Overhead Cable Triceps Extension\", \"Overhead Dumbbell Triceps Extension\", \"Overhead EZ Bar Triceps Extension\", \"EZ Bar Skull Crusher\", \"Dumbbell Skull Crusher\", \"Dumbbell Triceps Kickback\", \"Machine Triceps Extension\", \"Barbell Wrist Curl\", \"Dumbbell Wrist Curl\", \"Leg Extension\", \"Single-Leg Leg Extension\", \"Leg Curl\", \"Seated Leg Curl\", \"Standing Leg Curl\", \"Nordic Hamstring Curl\", \"Glute-Ham Raise\", \"Calf Raise\", \"Smith Calf Raise\", \"Dumbbell Calf Raise\", \"Seated Calf Raise\", \"Leg Press Calf Raise\", \"Machine Calf Press\", \"Machine Hip Abduction\", \"Cable Hip Abduction\", \"Band Lateral Walk\", \"Machine Hip Adduction\", \"Cable Hip Adduction\", \"Cable Glute Kickback\", \"Machine Glute Kickback\", \"Kettlebell Turkish Get-Up\", \"Kettlebell Windmill\", \"Kettlebell Halo\", \"Sandbag Lunge\", \"Wall Ball\", \"Burpee Broad Jump\", \"Box Jump\", \"Burpee\"]}, \"zone\": \"UTC\"}</script>\n\n</main>"
+  ],
+  "published_page": [
+   200,
+   null,
+   "<main class=\"page\">\n\n<div class=\"page-head\">\n  <h1>Import</h1>\n  <p><a href=\"/settings\">Back to Settings</a></p>\n</div>\n\n\n\n\n\n<section class=\"card\" aria-labelledby=\"status-title\">\n  \n  <h2 id=\"status-title\">Imported</h2>\n  <p>2,000 rows were written.\n    0 already there, 0 held on days Spotter already had,\n    0 changed, 0 refused, 0 left out.</p>\n  \n  <p>Thu 17 Dec: 2,000 weigh-ins.</p>\n  <p><a href=\"/settings/import?batch=2&amp;undo=1#undo\">Undo this import</a></p>\n  <p class=\"small\">You see what an undo would do before anything changes.</p>\n  \n  \n  <p><a href=\"/settings/import\">Import another file</a></p>\n</section>\n\n\n\n\n</main>"
+  ],
+  "published_view": {
+   "batch": 2,
+   "counts": {
+    "changed": 0,
+    "duplicate": 0,
+    "held": 0,
+    "invalid": 0,
+    "left_out": 0,
+    "ready": 2000
+   },
+   "status": "published"
+  },
+  "stage": [
+   303,
+   "/settings/import?batch=2",
+   ""
+  ],
+  "view": {
+   "batch": 2,
+   "chosen": {
+    "both": 0,
+    "file": 0
+   },
+   "clash_days": 0,
+   "counts": {
+    "changed": 0,
+    "duplicate": 0,
+    "held": 0,
+    "invalid": 0,
+    "left_out": 0,
+    "ready": 2000
+   },
+   "expires_at": "<expires_at>",
+   "file_days": 2000,
+   "from": "2021-03-19",
+   "groups": [
+    {
+     "examples": [
+      "Tue 8 Sep: weigh-in 80 kg",
+      "Mon 7 Sep: weigh-in 80 kg",
+      "Sun 6 Sep: weigh-in 80 kg"
+     ],
+     "key": "ready",
+     "name": "Ready",
+     "rows": 2000,
+     "why": "New to Spotter: written when you say yes."
+    },
+    {
+     "examples": [],
+     "key": "duplicate",
+     "name": "Already there",
+     "rows": 0,
+     "why": "Spotter already holds the same entry: nothing is written twice."
+    },
+    {
+     "examples": [],
+     "key": "changed",
+     "name": "Changed",
+     "rows": 0,
+     "why": "Imported before from this app, with other numbers now: shown, never written."
+    },
+    {
+     "examples": [],
+     "key": "held",
+     "name": "Held",
+     "rows": 0,
+     "why": "Spotter already has entries of this kind on these days. Spotter's were kept."
+    },
+    {
+     "examples": [],
+     "key": "left_out",
+     "name": "Left out",
+     "rows": 0,
+     "why": "Left out on this device before sending."
+    },
+    {
+     "examples": [],
+     "key": "invalid",
+     "name": "Invalid",
+     "rows": 0,
+     "why": "Spotter's checks refused these rows: each says why."
+    }
+   ],
+   "keeps": 0,
+   "lifts": [],
+   "many": false,
+   "names_cut": null,
+   "notes_cut": null,
+   "own": [],
+   "quota": {
+    "imported": 6,
+    "limit": 50000,
+    "within": true
+   },
+   "review": null,
+   "status": "staged",
+   "summary": "Preview, nothing written. 2,000 rows from 19 Mar 2021 to 8 Sep 2026. Would write 2,000 weigh-ins. Every weigh-in is 80 kg.",
+   "to": "2026-09-08",
+   "units": "Read as you chose: weights in kg. Spotter keeps kg, km and cm, and converts each number once.",
+   "unknown": [],
+   "version": "<version>",
+   "weigh_ins": {
+    "highest": "80 kg",
+    "latest": "80.4 kg on Mon 14 Dec",
+    "lowest": "80 kg",
+    "older": "1,368 weigh-ins are more than 2 years old, from 19 Mar 2021 to 15 Dec 2024.",
+    "unusual": []
+   },
+   "writes": 2000
+  },
+  "view_page": [
+   200,
+   null,
+   "<main class=\"page\">\n\n<div class=\"page-head\">\n  <h1>Import</h1>\n  <p><a href=\"/settings\">Back to Settings</a></p>\n</div>\n\n\n\n\n\n<section class=\"card import-preview\" aria-labelledby=\"preview-title\">\n  <h2 id=\"preview-title\">Check before you import</h2>\n  \n  \n  \n  <p>Nothing is saved yet. Preview, nothing written. 2,000 rows from 19 Mar 2021 to 8 Sep 2026. Would write 2,000 weigh-ins. Every weigh-in is 80 kg.</p>\n  \n  \n  \n  <p class=\"small\">Read as you chose: weights in kg. Spotter keeps kg, km and cm, and converts each number once.</p>\n  \n  \n  \n  <div class=\"table-wrap\">\n  <table class=\"import-counts\">\n    <thead><tr><th scope=\"col\">Rows</th><th scope=\"col\" class=\"num\">Count</th><th scope=\"col\">Why, and some of them</th></tr></thead>\n    <tbody>\n    \n    <tr>\n      <th scope=\"row\" class=\"name\">Ready</th>\n      <td class=\"num\">2,000</td>\n      <td class=\"remark\">New to Spotter: written when you say yes.<ul class=\"examples\"><li>Tue 8 Sep: weigh-in 80 kg</li><li>Mon 7 Sep: weigh-in 80 kg</li><li>Sun 6 Sep: weigh-in 80 kg</li></ul></td>\n    </tr>\n    \n    <tr>\n      <th scope=\"row\" class=\"name\">Already there</th>\n      <td class=\"num\">0</td>\n      <td class=\"remark\">Spotter already holds the same entry: nothing is written twice.</td>\n    </tr>\n    \n    <tr>\n      <th scope=\"row\" class=\"name\">Changed</th>\n      <td class=\"num\">0</td>\n      <td class=\"remark\">Imported before from this app, with other numbers now: shown, never written.</td>\n    </tr>\n    \n    <tr>\n      <th scope=\"row\" class=\"name\">Held</th>\n      <td class=\"num\">0</td>\n      <td class=\"remark\">Spotter already has entries of this kind on these days. Spotter&#39;s were kept.</td>\n    </tr>\n    \n    <tr>\n      <th scope=\"row\" class=\"name\">Left out</th>\n      <td class=\"num\">0</td>\n      <td class=\"remark\">Left out on this device before sending.</td>\n    </tr>\n    \n    <tr>\n      <th scope=\"row\" class=\"name\">Invalid</th>\n      <td class=\"num\">0</td>\n      <td class=\"remark\">Spotter&#39;s checks refused these rows: each says why.</td>\n    </tr>\n    \n    </tbody>\n  </table>\n  </div>\n  \n  \n  <h3>Weigh-ins</h3>\n  \n  <p>The file's weigh-ins run from 80 kg to 80 kg. Your latest in Spotter: 80.4 kg on Mon 14 Dec.</p>\n  \n  <p>1,368 weigh-ins are more than 2 years old, from 19 Mar 2021 to 15 Dec 2024. Your yes covers them.</p>\n  \n  \n  \n  <form method=\"post\" action=\"/settings/import\" class=\"form-actions\">\n    <input type=\"hidden\" name=\"csrf_token\" value=\"*\">\n    <input type=\"hidden\" name=\"batch\" value=\"2\">\n    <input type=\"hidden\" name=\"version\" value=\"*\">\n    <button class=\"primary\" name=\"action\" value=\"confirm\">Yes, import 2,000 entries</button>\n    \n    <button class=\"secondary\" name=\"action\" value=\"cancel\">Cancel</button>\n    <input type=\"hidden\" name=\"key\" value=\"*\">\n  </form>\n  <p class=\"small\">This preview lasts 30 minutes. Your yes writes exactly what it shows, or nothing if anything in\n    Spotter changed since.</p>\n</section>\n\n\n\n\n</main>"
+  ]
+ },
+ "mixed: five, no notes": {
+  "chat_preview": {
+   "error": "time_zone_not_set",
+   "fix": "Set it with update_settings first: use the person's time zone if you know it, otherwise ask once which city they are in. Then send the import again.",
+   "message": "The person's time zone is not set, so today has no date to check against."
+  },
+  "export": {
+   "README.txt": "c24b8572b541fefc",
+   "account.csv": "8002141eaf2b3f98",
+   "bodyweight.csv": "92c5decc346a7e5a",
+   "cardio_entries.csv": "f09a35057f82bb42",
+   "cardio_metadata.csv": "6ebe216b69598444",
+   "climb_metadata.csv": "5f9c186abae5067a",
+   "entry_versions.csv": "619b5f0a95a8be86",
+   "feedback.csv": "3febd3ed0fb3e3e9",
+   "fitness_revisions.csv": "619b5f0a95a8be86",
+   "food_entries.csv": "01aa7b2d21ee892a",
+   "food_entry_metadata.csv": "6ebe216b69598444",
+   "goal_metadata.csv": "eabef43840ea67f8",
+   "goals.csv": "0d41d6e83c5ad524",
+   "lift_session_metadata.csv": "6ebe216b69598444",
+   "lift_sessions.csv": "5fb97e54eaaa4669",
+   "lift_sets.csv": "76f469a71e6da1d5",
+   "measurement_events.csv": "14b4c1800eb57825",
+   "measurement_revisions.csv": "d0b80966089b842d",
+   "measurements.csv": "0df6922c7dce1a35",
+   "plan_changes.csv": "6334cd071f8de54c",
+   "program_metadata.csv": "eabef43840ea67f8",
+   "programs.csv": "a4c8b844ea3275b4",
+   "routine_metadata.csv": "eabef43840ea67f8",
+   "routines.csv": "27d1fb1735b2ce8a",
+   "saved_food_metadata.csv": "eabef43840ea67f8",
+   "saved_foods.csv": "18610617e0e4da7d",
+   "weight_metadata.csv": "d8c73cbdf6afee94",
+   "weight_revisions.csv": "d0b80966089b842d"
+  },
+  "get_log": {
+   "days": [
+    {
+     "cardio": [],
+     "date": "2026-12-13",
+     "food": {
+      "estimated_kcal": 0,
+      "estimated_share_pct": 0,
+      "meals": {
+       "breakfast": [],
+       "dinner": [],
+       "lunch": [],
+       "snack": []
+      },
+      "net_kcal": null,
+      "remaining_kcal": null,
+      "target_kcal": null,
+      "total_kcal": 0
+     },
+     "mean_kg": null,
+     "measurements": [],
+     "readings": [],
+     "sessions": [],
+     "summary": "",
+     "weigh_in": null
+    },
+    {
+     "cardio": [],
+     "date": "2026-12-12",
+     "food": {
+      "estimated_kcal": 0,
+      "estimated_share_pct": 0,
+      "meals": {
+       "breakfast": [],
+       "dinner": [],
+       "lunch": [],
+       "snack": []
+      },
+      "net_kcal": null,
+      "remaining_kcal": null,
+      "target_kcal": null,
+      "total_kcal": 0
+     },
+     "mean_kg": null,
+     "measurements": [],
+     "readings": [],
+     "sessions": [],
+     "summary": "",
+     "weigh_in": null
+    },
+    {
+     "cardio": [],
+     "date": "2026-12-11",
+     "food": {
+      "estimated_kcal": 0,
+      "estimated_share_pct": 0,
+      "meals": {
+       "breakfast": [],
+       "dinner": [],
+       "lunch": [],
+       "snack": []
+      },
+      "net_kcal": null,
+      "remaining_kcal": null,
+      "target_kcal": null,
+      "total_kcal": 0
+     },
+     "mean_kg": null,
+     "measurements": [],
+     "readings": [],
+     "sessions": [],
+     "summary": "",
+     "weigh_in": null
+    }
+   ],
+   "from": "2026-12-11",
+   "links": {
+    "day": "https://spotter.example.app/day/2026-12-13",
+    "progress": "https://spotter.example.app/progress"
+   },
+   "summary": "3 days, 0 sessions, 0 weigh-ins, 0 measurements, 0 food entries, 0 cardio sessions.",
+   "to": "2026-12-13",
+   "totals": {
+    "cardio_entries": 0,
+    "food_entries": 0,
+    "measurements": 0,
+    "sessions": 0,
+    "weigh_ins": 0
+   }
+  },
+  "get_trends": {
+   "bodyweight": null,
+   "calories": null,
+   "cardio": {
+    "minutes_per_week_4w": 0.0,
+    "minutes_this_week": 0,
+    "target_minutes": null
+   },
+   "how": "bodyweight.now is the latest weigh-in. smoothed is an exponentially weighted moving average over each daily mean in date order (alpha 0.1: each step moves a tenth of the way to the new weigh-in), at the latest one. rate_per_week is the smoothed weight's change between the latest weigh-in, which must be in the last 7 days, and the last weigh-in 14 to 42 days ago, scaled to 7 days; rate_window names them. Calories are averages over logged days (a day with at least one food entry) in the last 7 and 28 days, whole kcal. Sessions and cardio count the 7 days ending today; the per-week figures are the last 28 days divided by 4. maintenance is the average intake over the logged days of the last 21 (at least 14 needed), less the change in the 7-day average weight over those 21 days x 7,700 kcal per kg / 21; it is an estimate for the person to weigh up and never changes their calorie target. A workout is a lift session or a cardio entry, never food, a weigh-in or a measurement, and weeks run Monday to Sunday: the run counts the weeks in a row with a workout, where a single empty week neither counts nor ends it, 2 empty weeks in a row end it, and the current week is left out while it has none. Beside it, the weeks with a workout of the last 12. Quote these numbers; do not work out your own.",
+   "links": {
+    "goals": "https://spotter.example.app/goals",
+    "progress": "https://spotter.example.app/progress",
+    "settings": "https://spotter.example.app/settings"
+   },
+   "maintenance": null,
+   "maintenance_note": "Needs food logged on 14 more of the last 21 days.",
+   "sessions": {
+    "per_week_4w": 0.0,
+    "target_per_week": null,
+    "this_week": 0
+   },
+   "summary": "No weigh-ins yet. No food logged in the last 28 days. 0 lift sessions in the last 7 days. 0 cardio minutes in the last 7 days. Maintenance: needs food logged on 14 more of the last 21 days.",
+   "today": "2026-12-17"
+  },
+  "over_preview": {
+   "error": "time_zone_not_set",
+   "fix": "Set it with update_settings first: use the person's time zone if you know it, otherwise ask once which city they are in. Then send the import again.",
+   "message": "The person's time zone is not set, so today has no date to check against."
+  },
+  "page": [
+   200,
+   null,
+   "<main class=\"page\">\n<div class=\"page-head\"><h1>Import a CSV</h1><p><a href=\"/settings\">Back to Settings</a></p></div>\n\n<form method=\"post\" action=\"/settings/import\" enctype=\"multipart/form-data\" class=\"card stack\">\n<input type=\"hidden\" name=\"csrf_token\" value=\"*\">\n<label>CSV file <input type=\"file\" name=\"csv\" accept=\".csv,text/csv\" required></label>\n<label>Source <select name=\"source\"><option value=\"generic\">Spotter CSV</option><option value=\"hevy\">Hevy</option><option value=\"strava\">Strava</option><option value=\"myfitnesspal\">MyFitnessPal</option><option value=\"cronometer\">Cronometer</option></select></label>\n<label>Distance unit <select name=\"distance_unit\"><option value=\"\">Use explicit CSV unit</option><option>km</option><option>mi</option><option>m</option></select></label>\n<label>Weight unit <select name=\"weight_unit\"><option value=\"\">Use explicit CSV unit</option><option>kg</option><option>lb</option></select></label>\n<label>Length unit <select name=\"length_unit\"><option value=\"\">Use explicit CSV unit</option><option>cm</option><option>in</option></select></label>\n<button name=\"action\" value=\"preview\">Preview only</button>\n<input type=\"hidden\" name=\"key\" value=\"*\">\n</form>\n</main>"
+  ],
+  "stage": [
+   400,
+   null,
+   "<main class=\"page\">\n<div class=\"page-head\"><h1>Import a CSV</h1><p><a href=\"/settings\">Back to Settings</a></p></div>\n\n<section class=\"card\">\n<p role=\"alert\">Choose a CSV file.</p>\n\n\n\n\n\n</section>\n\n<form method=\"post\" action=\"/settings/import\" enctype=\"multipart/form-data\" class=\"card stack\">\n<input type=\"hidden\" name=\"csrf_token\" value=\"*\">\n<label>CSV file <input type=\"file\" name=\"csv\" accept=\".csv,text/csv\" required></label>\n<label>Source <select name=\"source\"><option value=\"generic\">Spotter CSV</option><option value=\"hevy\">Hevy</option><option value=\"strava\">Strava</option><option value=\"myfitnesspal\">MyFitnessPal</option><option value=\"cronometer\">Cronometer</option></select></label>\n<label>Distance unit <select name=\"distance_unit\"><option value=\"\">Use explicit CSV unit</option><option>km</option><option>mi</option><option>m</option></select></label>\n<label>Weight unit <select name=\"weight_unit\"><option value=\"\">Use explicit CSV unit</option><option>kg</option><option>lb</option></select></label>\n<label>Length unit <select name=\"length_unit\"><option value=\"\">Use explicit CSV unit</option><option>cm</option><option>in</option></select></label>\n<button name=\"action\" value=\"preview\">Preview only</button>\n<input type=\"hidden\" name=\"key\" value=\"*\">\n</form>\n</main>"
+  ]
+ },
+ "mixed: notes, no food": {
+  "chat_preview": {
+   "error": "time_zone_not_set",
+   "fix": "Set it with update_settings first: use the person's time zone if you know it, otherwise ask once which city they are in. Then send the import again.",
+   "message": "The person's time zone is not set, so today has no date to check against."
+  },
+  "export": {
+   "README.txt": "78999ea20629748d",
+   "account.csv": "8002141eaf2b3f98",
+   "bodyweight.csv": "92c5decc346a7e5a",
+   "cardio_entries.csv": "f09a35057f82bb42",
+   "cardio_metadata.csv": "6ebe216b69598444",
+   "climb_metadata.csv": "5f9c186abae5067a",
+   "entry_versions.csv": "619b5f0a95a8be86",
+   "feedback.csv": "3febd3ed0fb3e3e9",
+   "fitness_revisions.csv": "619b5f0a95a8be86",
+   "food_entries.csv": "01aa7b2d21ee892a",
+   "goal_metadata.csv": "eabef43840ea67f8",
+   "goals.csv": "0d41d6e83c5ad524",
+   "lift_session_metadata.csv": "6ebe216b69598444",
+   "lift_sessions.csv": "5fb97e54eaaa4669",
+   "lift_sets.csv": "76f469a71e6da1d5",
+   "measurement_events.csv": "14b4c1800eb57825",
+   "measurement_revisions.csv": "d0b80966089b842d",
+   "measurements.csv": "0df6922c7dce1a35",
+   "plan_changes.csv": "6334cd071f8de54c",
+   "program_metadata.csv": "eabef43840ea67f8",
+   "programs.csv": "a4c8b844ea3275b4",
+   "routine_metadata.csv": "eabef43840ea67f8",
+   "routines.csv": "27d1fb1735b2ce8a",
+   "saved_foods.csv": "18610617e0e4da7d",
+   "weight_metadata.csv": "d8c73cbdf6afee94",
+   "weight_revisions.csv": "d0b80966089b842d"
+  },
+  "get_log": {
+   "days": [
+    {
+     "cardio": [],
+     "date": "2026-12-13",
+     "food": {
+      "estimated_kcal": 0,
+      "estimated_share_pct": 0,
+      "meals": {
+       "breakfast": [],
+       "dinner": [],
+       "lunch": [],
+       "snack": []
+      },
+      "net_kcal": null,
+      "remaining_kcal": null,
+      "target_kcal": null,
+      "total_kcal": 0
+     },
+     "mean_kg": null,
+     "measurements": [],
+     "readings": [],
+     "sessions": [],
+     "summary": "",
+     "weigh_in": null
+    },
+    {
+     "cardio": [],
+     "date": "2026-12-12",
+     "food": {
+      "estimated_kcal": 0,
+      "estimated_share_pct": 0,
+      "meals": {
+       "breakfast": [],
+       "dinner": [],
+       "lunch": [],
+       "snack": []
+      },
+      "net_kcal": null,
+      "remaining_kcal": null,
+      "target_kcal": null,
+      "total_kcal": 0
+     },
+     "mean_kg": null,
+     "measurements": [],
+     "readings": [],
+     "sessions": [],
+     "summary": "",
+     "weigh_in": null
+    },
+    {
+     "cardio": [],
+     "date": "2026-12-11",
+     "food": {
+      "estimated_kcal": 0,
+      "estimated_share_pct": 0,
+      "meals": {
+       "breakfast": [],
+       "dinner": [],
+       "lunch": [],
+       "snack": []
+      },
+      "net_kcal": null,
+      "remaining_kcal": null,
+      "target_kcal": null,
+      "total_kcal": 0
+     },
+     "mean_kg": null,
+     "measurements": [],
+     "readings": [],
+     "sessions": [],
+     "summary": "",
+     "weigh_in": null
+    }
+   ],
+   "from": "2026-12-11",
+   "links": {
+    "day": "https://spotter.example.app/day/2026-12-13",
+    "progress": "https://spotter.example.app/progress"
+   },
+   "summary": "3 days, 0 sessions, 0 weigh-ins, 0 measurements, 0 food entries, 0 cardio sessions.",
+   "to": "2026-12-13",
+   "totals": {
+    "cardio_entries": 0,
+    "food_entries": 0,
+    "measurements": 0,
+    "sessions": 0,
+    "weigh_ins": 0
+   }
+  },
+  "get_trends": {
+   "bodyweight": null,
+   "calories": null,
+   "cardio": {
+    "minutes_per_week_4w": 0.0,
+    "minutes_this_week": 0,
+    "target_minutes": null
+   },
+   "how": "bodyweight.now is the latest weigh-in. smoothed is an exponentially weighted moving average over each daily mean in date order (alpha 0.1: each step moves a tenth of the way to the new weigh-in), at the latest one. rate_per_week is the smoothed weight's change between the latest weigh-in, which must be in the last 7 days, and the last weigh-in 14 to 42 days ago, scaled to 7 days; rate_window names them. Calories are averages over logged days (a day with at least one food entry) in the last 7 and 28 days, whole kcal. Sessions and cardio count the 7 days ending today; the per-week figures are the last 28 days divided by 4. maintenance is the average intake over the logged days of the last 21 (at least 14 needed), less the change in the 7-day average weight over those 21 days x 7,700 kcal per kg / 21; it is an estimate for the person to weigh up and never changes their calorie target. A workout is a lift session or a cardio entry, never food, a weigh-in or a measurement, and weeks run Monday to Sunday: the run counts the weeks in a row with a workout, where a single empty week neither counts nor ends it, 2 empty weeks in a row end it, and the current week is left out while it has none. Beside it, the weeks with a workout of the last 12. Quote these numbers; do not work out your own.",
+   "links": {
+    "goals": "https://spotter.example.app/goals",
+    "progress": "https://spotter.example.app/progress",
+    "settings": "https://spotter.example.app/settings"
+   },
+   "maintenance": null,
+   "maintenance_note": "Needs food logged on 14 more of the last 21 days.",
+   "sessions": {
+    "per_week_4w": 0.0,
+    "target_per_week": null,
+    "this_week": 0
+   },
+   "summary": "No weigh-ins yet. No food logged in the last 28 days. 0 lift sessions in the last 7 days. 0 cardio minutes in the last 7 days. Maintenance: needs food logged on 14 more of the last 21 days.",
+   "today": "2026-12-17"
+  },
+  "over_preview": {
+   "error": "time_zone_not_set",
+   "fix": "Set it with update_settings first: use the person's time zone if you know it, otherwise ask once which city they are in. Then send the import again.",
+   "message": "The person's time zone is not set, so today has no date to check against."
+  },
+  "page": [
+   200,
+   null,
+   "<main class=\"page\">\n<div class=\"page-head\"><h1>Import a CSV</h1><p><a href=\"/settings\">Back to Settings</a></p></div>\n\n<form method=\"post\" action=\"/settings/import\" enctype=\"multipart/form-data\" class=\"card stack\">\n<input type=\"hidden\" name=\"csrf_token\" value=\"*\">\n<label>CSV file <input type=\"file\" name=\"csv\" accept=\".csv,text/csv\" required></label>\n<label>Source <select name=\"source\"><option value=\"generic\">Spotter CSV</option><option value=\"hevy\">Hevy</option><option value=\"strava\">Strava</option><option value=\"myfitnesspal\">MyFitnessPal</option><option value=\"cronometer\">Cronometer</option></select></label>\n<label>Distance unit <select name=\"distance_unit\"><option value=\"\">Use explicit CSV unit</option><option>km</option><option>mi</option><option>m</option></select></label>\n<label>Weight unit <select name=\"weight_unit\"><option value=\"\">Use explicit CSV unit</option><option>kg</option><option>lb</option></select></label>\n<label>Length unit <select name=\"length_unit\"><option value=\"\">Use explicit CSV unit</option><option>cm</option><option>in</option></select></label>\n<button name=\"action\" value=\"preview\">Preview only</button>\n<input type=\"hidden\" name=\"key\" value=\"*\">\n</form>\n</main>"
+  ],
+  "stage": [
+   400,
+   null,
+   "<main class=\"page\">\n<div class=\"page-head\"><h1>Import a CSV</h1><p><a href=\"/settings\">Back to Settings</a></p></div>\n\n<section class=\"card\">\n<p role=\"alert\">Choose a CSV file.</p>\n\n\n\n\n\n</section>\n\n<form method=\"post\" action=\"/settings/import\" enctype=\"multipart/form-data\" class=\"card stack\">\n<input type=\"hidden\" name=\"csrf_token\" value=\"*\">\n<label>CSV file <input type=\"file\" name=\"csv\" accept=\".csv,text/csv\" required></label>\n<label>Source <select name=\"source\"><option value=\"generic\">Spotter CSV</option><option value=\"hevy\">Hevy</option><option value=\"strava\">Strava</option><option value=\"myfitnesspal\">MyFitnessPal</option><option value=\"cronometer\">Cronometer</option></select></label>\n<label>Distance unit <select name=\"distance_unit\"><option value=\"\">Use explicit CSV unit</option><option>km</option><option>mi</option><option>m</option></select></label>\n<label>Weight unit <select name=\"weight_unit\"><option value=\"\">Use explicit CSV unit</option><option>kg</option><option>lb</option></select></label>\n<label>Length unit <select name=\"length_unit\"><option value=\"\">Use explicit CSV unit</option><option>cm</option><option>in</option></select></label>\n<button name=\"action\" value=\"preview\">Preview only</button>\n<input type=\"hidden\" name=\"key\" value=\"*\">\n</form>\n</main>"
+  ]
+ },
+ "mixed: weight only": {
+  "chat_preview": {
+   "error": "time_zone_not_set",
+   "fix": "Set it with update_settings first: use the person's time zone if you know it, otherwise ask once which city they are in. Then send the import again.",
+   "message": "The person's time zone is not set, so today has no date to check against."
+  },
+  "export": {
+   "README.txt": "1292b9b6e4fe420f",
+   "account.csv": "8002141eaf2b3f98",
+   "bodyweight.csv": "92c5decc346a7e5a",
+   "cardio_entries.csv": "f09a35057f82bb42",
+   "entry_versions.csv": "619b5f0a95a8be86",
+   "feedback.csv": "3febd3ed0fb3e3e9",
+   "food_entries.csv": "01aa7b2d21ee892a",
+   "goals.csv": "0d41d6e83c5ad524",
+   "lift_sessions.csv": "5fb97e54eaaa4669",
+   "lift_sets.csv": "76f469a71e6da1d5",
+   "measurements.csv": "0df6922c7dce1a35",
+   "programs.csv": "a4c8b844ea3275b4",
+   "routines.csv": "27d1fb1735b2ce8a",
+   "saved_foods.csv": "18610617e0e4da7d",
+   "weight_metadata.csv": "d8c73cbdf6afee94",
+   "weight_revisions.csv": "d0b80966089b842d"
+  },
+  "get_log": {
+   "days": [
+    {
+     "cardio": [],
+     "date": "2026-12-13",
+     "food": {
+      "estimated_kcal": 0,
+      "estimated_share_pct": 0,
+      "meals": {
+       "breakfast": [],
+       "dinner": [],
+       "lunch": [],
+       "snack": []
+      },
+      "net_kcal": null,
+      "remaining_kcal": null,
+      "target_kcal": null,
+      "total_kcal": 0
+     },
+     "mean_kg": null,
+     "measurements": [],
+     "readings": [],
+     "sessions": [],
+     "summary": "",
+     "weigh_in": null
+    },
+    {
+     "cardio": [],
+     "date": "2026-12-12",
+     "food": {
+      "estimated_kcal": 0,
+      "estimated_share_pct": 0,
+      "meals": {
+       "breakfast": [],
+       "dinner": [],
+       "lunch": [],
+       "snack": []
+      },
+      "net_kcal": null,
+      "remaining_kcal": null,
+      "target_kcal": null,
+      "total_kcal": 0
+     },
+     "mean_kg": null,
+     "measurements": [],
+     "readings": [],
+     "sessions": [],
+     "summary": "",
+     "weigh_in": null
+    },
+    {
+     "cardio": [],
+     "date": "2026-12-11",
+     "food": {
+      "estimated_kcal": 0,
+      "estimated_share_pct": 0,
+      "meals": {
+       "breakfast": [],
+       "dinner": [],
+       "lunch": [],
+       "snack": []
+      },
+      "net_kcal": null,
+      "remaining_kcal": null,
+      "target_kcal": null,
+      "total_kcal": 0
+     },
+     "mean_kg": null,
+     "measurements": [],
+     "readings": [],
+     "sessions": [],
+     "summary": "",
+     "weigh_in": null
+    }
+   ],
+   "from": "2026-12-11",
+   "links": {
+    "day": "https://spotter.example.app/day/2026-12-13",
+    "progress": "https://spotter.example.app/progress"
+   },
+   "summary": "3 days, 0 sessions, 0 weigh-ins, 0 measurements, 0 food entries, 0 cardio sessions.",
+   "to": "2026-12-13",
+   "totals": {
+    "cardio_entries": 0,
+    "food_entries": 0,
+    "measurements": 0,
+    "sessions": 0,
+    "weigh_ins": 0
+   }
+  },
+  "get_trends": {
+   "bodyweight": null,
+   "calories": null,
+   "cardio": {
+    "minutes_per_week_4w": 0.0,
+    "minutes_this_week": 0,
+    "target_minutes": null
+   },
+   "how": "bodyweight.now is the latest weigh-in. smoothed is an exponentially weighted moving average over each daily mean in date order (alpha 0.1: each step moves a tenth of the way to the new weigh-in), at the latest one. rate_per_week is the smoothed weight's change between the latest weigh-in, which must be in the last 7 days, and the last weigh-in 14 to 42 days ago, scaled to 7 days; rate_window names them. Calories are averages over logged days (a day with at least one food entry) in the last 7 and 28 days, whole kcal. Sessions and cardio count the 7 days ending today; the per-week figures are the last 28 days divided by 4. maintenance is the average intake over the logged days of the last 21 (at least 14 needed), less the change in the 7-day average weight over those 21 days x 7,700 kcal per kg / 21; it is an estimate for the person to weigh up and never changes their calorie target. A workout is a lift session or a cardio entry, never food, a weigh-in or a measurement, and weeks run Monday to Sunday: the run counts the weeks in a row with a workout, where a single empty week neither counts nor ends it, 2 empty weeks in a row end it, and the current week is left out while it has none. Beside it, the weeks with a workout of the last 12. Quote these numbers; do not work out your own.",
+   "links": {
+    "goals": "https://spotter.example.app/goals",
+    "progress": "https://spotter.example.app/progress",
+    "settings": "https://spotter.example.app/settings"
+   },
+   "maintenance": null,
+   "maintenance_note": "Needs food logged on 14 more of the last 21 days.",
+   "sessions": {
+    "per_week_4w": 0.0,
+    "target_per_week": null,
+    "this_week": 0
+   },
+   "summary": "No weigh-ins yet. No food logged in the last 28 days. 0 lift sessions in the last 7 days. 0 cardio minutes in the last 7 days. Maintenance: needs food logged on 14 more of the last 21 days.",
+   "today": "2026-12-17"
+  },
+  "over_preview": {
+   "error": "time_zone_not_set",
+   "fix": "Set it with update_settings first: use the person's time zone if you know it, otherwise ask once which city they are in. Then send the import again.",
+   "message": "The person's time zone is not set, so today has no date to check against."
+  },
+  "page": [
+   200,
+   null,
+   "<main class=\"page\">\n<div class=\"page-head\"><h1>Import a CSV</h1><p><a href=\"/settings\">Back to Settings</a></p></div>\n\n<form method=\"post\" action=\"/settings/import\" enctype=\"multipart/form-data\" class=\"card stack\">\n<input type=\"hidden\" name=\"csrf_token\" value=\"*\">\n<label>CSV file <input type=\"file\" name=\"csv\" accept=\".csv,text/csv\" required></label>\n<label>Source <select name=\"source\"><option value=\"generic\">Spotter CSV</option><option value=\"hevy\">Hevy</option><option value=\"strava\">Strava</option><option value=\"myfitnesspal\">MyFitnessPal</option><option value=\"cronometer\">Cronometer</option></select></label>\n<label>Distance unit <select name=\"distance_unit\"><option value=\"\">Use explicit CSV unit</option><option>km</option><option>mi</option><option>m</option></select></label>\n<label>Weight unit <select name=\"weight_unit\"><option value=\"\">Use explicit CSV unit</option><option>kg</option><option>lb</option></select></label>\n<label>Length unit <select name=\"length_unit\"><option value=\"\">Use explicit CSV unit</option><option>cm</option><option>in</option></select></label>\n<button name=\"action\" value=\"preview\">Preview only</button>\n<input type=\"hidden\" name=\"key\" value=\"*\">\n</form>\n</main>"
+  ],
+  "stage": [
+   400,
+   null,
+   "<main class=\"page\">\n<div class=\"page-head\"><h1>Import a CSV</h1><p><a href=\"/settings\">Back to Settings</a></p></div>\n\n<section class=\"card\">\n<p role=\"alert\">Choose a CSV file.</p>\n\n\n\n\n\n</section>\n\n<form method=\"post\" action=\"/settings/import\" enctype=\"multipart/form-data\" class=\"card stack\">\n<input type=\"hidden\" name=\"csrf_token\" value=\"*\">\n<label>CSV file <input type=\"file\" name=\"csv\" accept=\".csv,text/csv\" required></label>\n<label>Source <select name=\"source\"><option value=\"generic\">Spotter CSV</option><option value=\"hevy\">Hevy</option><option value=\"strava\">Strava</option><option value=\"myfitnesspal\">MyFitnessPal</option><option value=\"cronometer\">Cronometer</option></select></label>\n<label>Distance unit <select name=\"distance_unit\"><option value=\"\">Use explicit CSV unit</option><option>km</option><option>mi</option><option>m</option></select></label>\n<label>Weight unit <select name=\"weight_unit\"><option value=\"\">Use explicit CSV unit</option><option>kg</option><option>lb</option></select></label>\n<label>Length unit <select name=\"length_unit\"><option value=\"\">Use explicit CSV unit</option><option>cm</option><option>in</option></select></label>\n<button name=\"action\" value=\"preview\">Preview only</button>\n<input type=\"hidden\" name=\"key\" value=\"*\">\n</form>\n</main>"
+  ]
+ },
+ "off": {
+  "chat_preview": {
+   "error": "time_zone_not_set",
+   "fix": "Set it with update_settings first: use the person's time zone if you know it, otherwise ask once which city they are in. Then send the import again.",
+   "message": "The person's time zone is not set, so today has no date to check against."
+  },
+  "export": {
+   "README.txt": "1292b9b6e4fe420f",
+   "account.csv": "8002141eaf2b3f98",
+   "bodyweight.csv": "92c5decc346a7e5a",
+   "cardio_entries.csv": "f09a35057f82bb42",
+   "entry_versions.csv": "619b5f0a95a8be86",
+   "feedback.csv": "3febd3ed0fb3e3e9",
+   "food_entries.csv": "01aa7b2d21ee892a",
+   "goals.csv": "0d41d6e83c5ad524",
+   "lift_sessions.csv": "5fb97e54eaaa4669",
+   "lift_sets.csv": "76f469a71e6da1d5",
+   "measurements.csv": "0df6922c7dce1a35",
+   "programs.csv": "a4c8b844ea3275b4",
+   "routines.csv": "27d1fb1735b2ce8a",
+   "saved_foods.csv": "18610617e0e4da7d"
+  },
+  "get_log": {
+   "days": [
+    {
+     "cardio": [],
+     "date": "2026-12-13",
+     "food": {
+      "estimated_kcal": 0,
+      "estimated_share_pct": 0,
+      "meals": {
+       "breakfast": [],
+       "dinner": [],
+       "lunch": [],
+       "snack": []
+      },
+      "net_kcal": null,
+      "remaining_kcal": null,
+      "target_kcal": null,
+      "total_kcal": 0
+     },
+     "measurements": [],
+     "sessions": [],
+     "summary": "",
+     "weigh_in": null
+    },
+    {
+     "cardio": [],
+     "date": "2026-12-12",
+     "food": {
+      "estimated_kcal": 0,
+      "estimated_share_pct": 0,
+      "meals": {
+       "breakfast": [],
+       "dinner": [],
+       "lunch": [],
+       "snack": []
+      },
+      "net_kcal": null,
+      "remaining_kcal": null,
+      "target_kcal": null,
+      "total_kcal": 0
+     },
+     "measurements": [],
+     "sessions": [],
+     "summary": "",
+     "weigh_in": null
+    },
+    {
+     "cardio": [],
+     "date": "2026-12-11",
+     "food": {
+      "estimated_kcal": 0,
+      "estimated_share_pct": 0,
+      "meals": {
+       "breakfast": [],
+       "dinner": [],
+       "lunch": [],
+       "snack": []
+      },
+      "net_kcal": null,
+      "remaining_kcal": null,
+      "target_kcal": null,
+      "total_kcal": 0
+     },
+     "measurements": [],
+     "sessions": [],
+     "summary": "",
+     "weigh_in": null
+    }
+   ],
+   "from": "2026-12-11",
+   "links": {
+    "day": "https://spotter.example.app/day/2026-12-13",
+    "progress": "https://spotter.example.app/progress"
+   },
+   "summary": "3 days, 0 sessions, 0 weigh-ins, 0 measurements, 0 food entries, 0 cardio sessions.",
+   "to": "2026-12-13",
+   "totals": {
+    "cardio_entries": 0,
+    "food_entries": 0,
+    "measurements": 0,
+    "sessions": 0,
+    "weigh_ins": 0
+   }
+  },
+  "get_trends": {
+   "bodyweight": null,
+   "calories": null,
+   "cardio": {
+    "minutes_per_week_4w": 0.0,
+    "minutes_this_week": 0,
+    "target_minutes": null
+   },
+   "how": "bodyweight.now is the 7-day average, else the latest weigh-in. smoothed is an exponentially weighted moving average over every weigh-in in date order (alpha 0.1: each step moves a tenth of the way to the new weigh-in), at the latest one. rate_per_week is the smoothed weight's change between the latest weigh-in, which must be in the last 7 days, and the last weigh-in 14 to 42 days ago, scaled to 7 days; rate_window names them. Calories are averages over logged days (a day with at least one food entry) in the last 7 and 28 days, whole kcal. Sessions and cardio count the 7 days ending today; the per-week figures are the last 28 days divided by 4. maintenance is the average intake over the logged days of the last 21 (at least 14 needed), less the change in the 7-day average weight over those 21 days x 7,700 kcal per kg / 21; it is an estimate for the person to weigh up and never changes their calorie target. A workout is a lift session or a cardio entry, never food, a weigh-in or a measurement, and weeks run Monday to Sunday: the run counts the weeks in a row with a workout, where a single empty week neither counts nor ends it, 2 empty weeks in a row end it, and the current week is left out while it has none. Beside it, the weeks with a workout of the last 12. Quote these numbers; do not work out your own.",
+   "links": {
+    "goals": "https://spotter.example.app/goals",
+    "progress": "https://spotter.example.app/progress",
+    "settings": "https://spotter.example.app/settings"
+   },
+   "maintenance": null,
+   "maintenance_note": "Needs food logged on 14 more of the last 21 days.",
+   "sessions": {
+    "per_week_4w": 0.0,
+    "target_per_week": null,
+    "this_week": 0
+   },
+   "summary": "No weigh-ins yet. No food logged in the last 28 days. 0 lift sessions in the last 7 days. 0 cardio minutes in the last 7 days. Maintenance: needs food logged on 14 more of the last 21 days.",
+   "today": "2026-12-17"
+  },
+  "over_preview": {
+   "error": "time_zone_not_set",
+   "fix": "Set it with update_settings first: use the person's time zone if you know it, otherwise ask once which city they are in. Then send the import again.",
+   "message": "The person's time zone is not set, so today has no date to check against."
+  },
+  "page": [
+   404,
+   null,
+   "<main class=\"page notice-page out\">\n<div class=\"card\">\n  <h1 class=\"title\">Page not found</h1>\n  <p>There is nothing here.</p>\n  <p class=\"muted\">Go back to Today and start from there.</p>\n  <div class=\"form-actions\">\n    \n    <a class=\"button primary\" href=\"/\">Home</a>\n    <a class=\"button secondary\" href=\"/sign-in\">Sign in</a>\n    \n  </div>\n  \n  \n</div>\n</main>"
+  ],
+  "stage": [
+   404,
+   null,
+   "<main class=\"page notice-page out\">\n<div class=\"card\">\n  <h1 class=\"title\">Page not found</h1>\n  <p>There is nothing here.</p>\n  <p class=\"muted\">Go back to Today and start from there.</p>\n  <div class=\"form-actions\">\n    \n    <a class=\"button primary\" href=\"/\">Home</a>\n    <a class=\"button secondary\" href=\"/sign-in\">Sign in</a>\n    \n  </div>\n  \n  \n</div>\n</main>"
+  ]
+ }
+}

@@ -19,7 +19,11 @@ Last of all, web.fallback at "/": /mcp, /.well-known and anything under them go 
 and every other path no route answered gets the designed 404 page with the page header.
 
 Around the whole app, BodyLimit: a request body over MAX_BODY_BYTES is answered 413 before any route reads
-it. The largest real body, an import_entries call of 200 rows, is far under it.
+it. The largest real body, an import_entries call of 200 rows, is far under it. The import page's send on the folded
+surface takes IMPORT_BODY_BYTES (P6: 8 MiB of rows), and at most 2 such large sends are read at once (web.LargeSends).
+
+On the folded surface, with import_runner set, the lifespan also starts this process's import runner
+(import_parts.start), which writes accepted imports in parts, and closes it at shutdown.
 
 Both arms share one lifespan (consent-and-policy.md, decision 25): at start it finishes, in a task of its own, every
 account whose delete was marked and stopped, and the app serves at once. A second task starts the clean-up on a timer
@@ -59,6 +63,11 @@ from app.services import account, common
 ALL_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 MAX_BODY_BYTES = 1024 * 1024  # 1 MiB
 TOO_LARGE = "That request is larger than Spotter takes (1 MiB)."
+# P6: the import page's send on the folded surface takes up to 8 MiB of rows (import_parts.ROWS_BYTES) and 64 KiB of
+# form around them; import_file.posted refuses rows past 8 MiB with their size. Every other body keeps 1 MiB.
+IMPORT_PATH = web.IMPORT_PATH
+IMPORT_BODY_BYTES = web.IMPORT_PART_BYTES
+TOO_LARGE_IMPORT = "That import is larger than Spotter takes (8 MiB of rows)."
 
 
 class RequestId:
@@ -107,19 +116,31 @@ class BodyLimit:
     dropped, so the 413 is the only answer. A body cut short there can make the app fail; that failure is
     the refused request's, and is not raised again. If the app had already started its answer, nothing can
     replace it, and the receive simply raises.
+
+    A POST to the import page on the folded surface (P6) takes IMPORT_BODY_BYTES instead, and its 413 names that
+    limit; with the rebuild off or in a mixed state it is 1 MiB as everywhere.
     """
 
     def __init__(self, app: ASGIApp, limit: int = MAX_BODY_BYTES) -> None:
         self.app = app
         self.limit = limit
 
+    def _limit_for(self, scope: Scope) -> tuple[int, str]:
+        """(the most this request's body may hold, the 413's words for it)."""
+        if scope.get("method") == "POST" and scope.get("path") == IMPORT_PATH:
+            from app import import_store
+            if import_store.folded():
+                return IMPORT_BODY_BYTES, TOO_LARGE_IMPORT
+        return self.limit, TOO_LARGE
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        limit, words = self._limit_for(scope)
         declared = _content_length(scope)
-        if declared is not None and declared > self.limit:
-            await _too_large(send)
+        if declared is not None and declared > limit:
+            await _too_large(send, words)
             return
         received = 0
         started = refused = False
@@ -131,10 +152,10 @@ class BodyLimit:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.limit:
+                if received > limit:
                     if not started:
                         refused = True
-                        await _too_large(send)
+                        await _too_large(send, words)
                     raise _BodyTooLarge
             return message
 
@@ -163,8 +184,8 @@ def _content_length(scope: Scope) -> int | None:
     return None
 
 
-async def _too_large(send: Send) -> None:
-    body = TOO_LARGE.encode("utf-8")
+async def _too_large(send: Send, words: str = TOO_LARGE) -> None:
+    body = words.encode("utf-8")
     await send({"type": "http.response.start", "status": 413,
                 "headers": [(b"content-type", b"text/plain; charset=utf-8"),
                             (b"content-length", str(len(body)).encode()), (b"connection", b"close"),
@@ -440,11 +461,15 @@ def lifespan_for(server=None, admission: common.Admission | None = None):
     around the yield, as before. The task is held on app.state.delete_retry, and at shutdown it is cancelled and
     awaited (finish_deletes_at_start: the account in hand ends first). The clean-up's timer (sweep_timer, security
     part 2, D32) is a second task, held on app.state.sweep_timer, cancelled and awaited at shutdown too. Both start
-    with the app's Admission in their context (common.ADMISSION, security part 2, D1), as a call's work has it."""
+    with the app's Admission in their context (common.ADMISSION, security part 2, D1), as a call's work has it.
+
+    P6: with import_runner set and the folded surface on (import_store.folded), the import runner is started on its
+    own thread (import_parts.start, with the app's Admission), held on app.state.import_runner (None otherwise), and
+    closed at shutdown in a worker thread (Runner.close joins it for up to import_parts.JOIN_SECONDS)."""
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
-        from app import weight_store
+        from app import import_store, weight_store
         chosen = weight_store.get_settings()
         if chosen.weight_writer:
             wanted = weight_store.heads_for(chosen)
@@ -458,7 +483,11 @@ def lifespan_for(server=None, admission: common.Admission | None = None):
             timer = asyncio.ensure_future(sweep_timer())
         finally:
             common.ADMISSION.reset(held)
-        app.state.delete_retry, app.state.sweep_timer = task, timer
+        runner = None
+        if chosen.import_runner and import_store.folded():
+            from app.services import import_parts
+            runner = import_parts.start(admission)
+        app.state.delete_retry, app.state.sweep_timer, app.state.import_runner = task, timer, runner
         try:
             if server is None:
                 yield
@@ -472,6 +501,8 @@ def lifespan_for(server=None, admission: common.Admission | None = None):
                 await timer
             with contextlib.suppress(asyncio.CancelledError):
                 await task
+            if runner is not None:
+                await anyio.to_thread.run_sync(runner.close)
 
     return lifespan
 

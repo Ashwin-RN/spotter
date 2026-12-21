@@ -67,6 +67,15 @@ manifest.csv, written last: the format version (FORMAT_VERSION, 2: the pilot's e
 and each other file of the archive with its rows (blank for README.txt and a JSON file). README.txt names the four.
 Anywhere else none of them is written, and every file is as before.
 
+An import written in parts (P6, app/services/import_parts.py), on the folded surface: a batch with a run gives the
+run's state in import_batches.csv while it is not done or stopped (RUN_SHOWN; done and stopped read as the batch
+does), read in the same one_moment session, and README.txt's line for that file then names those states
+(BATCHES_FILE_RUNS). import_unwritten.csv (import_parts.unwritten: batch_id, part, state, kind, date, values) carries
+what an accepted run has not written, one row an entry (each food its own) of a part still to write (todo) or left
+for the person (review), values as a person reads them (import_parts.public: no internal id or key), only when there
+is one, after import_mappings.csv, with its README.txt line then. An account with no run exports every byte as
+before, and nothing of import_parts is called for it.
+
 With the memory store active (fitness_store.active("memory"), Stage 7), and legacy False: no file carries a private
 note, its versions or the two choices, and the pilot's note files (athlete_context.json's records, versions and
 permissions, context_notes.csv, context_versions.csv, context_permissions.csv, context_actions.csv) are left out too:
@@ -310,6 +319,28 @@ MAPPINGS_FILE = """  import_mappings.csv each set of column choices you saved on
 """
 MANIFEST_FILE = """  manifest.csv        this archive's format_version, and each other file in it with its rows
 """
+# An import written in parts (P6): a run's state in import_batches.csv, and what it has not written yet. Each is in
+# README.txt only when the archive holds one, so an export with no run is as before.
+RUN_SHOWN = ("checking", "ready", "queued", "writing", "waiting", "paused", "undoing")
+BATCHES_FILE_RUNS = """  import_batches.csv  each import: a batch row has its batch_id, when it was created and published,
+                      the app it came from (source), its state (published, undone, partly_undone
+                      when an undo left some entries as they were, staged, cancelled or expired,
+                      or, for an import Spotter writes in parts, checking, ready, queued,
+                      writing, waiting, paused or undoing) and its counts: ready, duplicate,
+                      changed, held, left_out and invalid. An item row names one entry the batch
+                      wrote (outcome written) or replaced (outcome updated): its kind and
+                      entry_id, the id in that kind's file
+"""
+UNWRITTEN_FILE_NAME = "import_unwritten.csv"
+UNWRITTEN_COLUMNS = ("batch_id", "part", "state", "kind", "date", "values")
+UNWRITTEN_FILE = """  import_unwritten.csv
+                      what an import you said yes to, which Spotter writes in parts, has not
+                      written yet, one row an entry (each food its own): its batch_id and part,
+                      state todo (still to write) or review (a day left for you to look at), its
+                      kind and date, and values, the entry as JSON, named as that kind's own
+                      file names its columns: an exercise by its name, weights in kg,
+                      distances in km
+"""
 # context.json, when the person ticked Include my private notes (Stage 7).
 NOTES_FILE = """  context.json        your private notes, here because you ticked Include my private notes: choices
                       holds keep, share and their revision; notes each note, deleted ones included,
@@ -476,8 +507,9 @@ def one_moment(s) -> None:
         s.connection(execution_options={"isolation_level": "REPEATABLE READ", "postgresql_readonly": True})
 
 
-def _files(s, user: User, names: dict, legacy=False):
-    """(name, header, rows) for each CSV in ORDER, the rows read in batches as they are taken (D11)."""
+def _files(s, user: User, names: dict, legacy=False, seen: set | None = None):
+    """(name, header, rows) for each CSV in ORDER, the rows read in batches as they are taken (D11). seen: a set
+    _batch_rows adds "runs" to once it gives a run's state, for README.txt (P6)."""
     account = [user.id, user.email, user.name, user.time_zone, user.weight_unit, user.distance_unit,
                user.calorie_target_kcal, user.protein_target_g, user.carbs_target_g, user.fat_target_g,
                user.target_sessions_per_week, user.target_cardio_minutes_per_week, user.add_back_exercise_kcal,
@@ -547,8 +579,24 @@ def _files(s, user: User, names: dict, legacy=False):
         yield from _fitness_files(s, user.id, exercises, domains, tidy)
     if import_store.folded() and not legacy:
         yield OWN_FILE_NAME, list(OWN_COLUMNS), _own_rows(s, user.id)
-        yield BATCHES_FILE_NAME, list(BATCH_COLUMNS), _batch_rows(s, user.id)
+        yield BATCHES_FILE_NAME, list(BATCH_COLUMNS), _batch_rows(s, user.id, seen)
         yield MAPPINGS_FILE_NAME, list(MAPPING_COLUMNS), _mapping_rows(s, user.id)
+        unwritten = _unwritten_rows(s, user.id)
+        if unwritten is not None:
+            yield UNWRITTEN_FILE_NAME, list(UNWRITTEN_COLUMNS), unwritten
+
+
+def _unwritten_rows(s, user_id: int):
+    """import_unwritten.csv's rows (import_parts.unwritten), or None when there is none: no todo or review part of
+    the account, or none that gives a row. An account with no part never reaches import_parts."""
+    from itertools import chain
+    part = import_store.Part
+    if s.scalar(select(part.id).where(part.user_id == user_id, part.state.in_(("todo", "review"))).limit(1)) is None:
+        return None
+    from app.services import import_parts  # here, not above: at load time it would import imports, a writer
+    rows = iter(import_parts.unwritten(s, user_id))
+    first = next(rows, None)
+    return None if first is None else chain([first], rows)
 
 
 def _mapping_rows(s, user_id: int):
@@ -558,14 +606,20 @@ def _mapping_rows(s, user_id: int):
     return _batched(s, query)
 
 
-def _batch_rows(s, user_id: int):
+def _batch_rows(s, user_id: int, seen: set | None = None):
     """import_batches.csv's rows: each batch in id order, then each item in its batch's order. A batch undone with
-    any member kept or expired (import_undo's record) is partly_undone."""
-    b, i, u = import_store.Batch, import_store.Item, import_store.Undo
+    any member kept or expired (import_undo's record) is partly_undone. A batch whose run is in RUN_SHOWN gives the
+    run's state, and adds "runs" to seen."""
+    b, i, u, r = import_store.Batch, import_store.Item, import_store.Undo, import_store.Run
     partly = {batch_id for batch_id, kept, expired in s.execute(
         select(u.batch_id, u.kept, u.expired).where(u.user_id == user_id)) if kept or expired}
+    runs = dict(s.execute(select(r.batch_id, r.state).where(r.user_id == user_id, r.state.in_(RUN_SHOWN))).all())
     for (batch,) in _batched(s, select(b).where(b.user_id == user_id).order_by(b.id)):
         state = "partly_undone" if batch.status == "undone" and batch.id in partly else batch.status
+        if batch.id in runs:
+            state = runs[batch.id]
+            if seen is not None:
+                seen.add("runs")
         yield ["batch", batch.id, batch.created_at, batch.published_at, batch.namespace, state, batch.ready,
                batch.duplicate, batch.changed, batch.ambiguous, batch.excluded, batch.invalid, None, None, None]
     for (item,) in _batched(s, select(i).where(i.user_id == user_id).order_by(i.batch_id, i.id)):
@@ -677,6 +731,16 @@ def _rebuild_csv(s, user, private, switched=False):
         yield "context_actions.csv", ("record_id", "operation", "revision"), actions
 
 
+def _with_runs(readme: str, seen: set, rows: dict) -> str:
+    """README.txt with what an import written in parts adds (P6), only when the archive holds it: a run's state in
+    import_batches.csv's line, and import_unwritten.csv's line before the manifest's. Otherwise readme as it is."""
+    if "runs" in seen:
+        readme = readme.replace(BATCHES_FILE, BATCHES_FILE_RUNS, 1)
+    if UNWRITTEN_FILE_NAME in rows:
+        readme = readme.replace(MANIFEST_FILE, UNWRITTEN_FILE + MANIFEST_FILE, 1)
+    return readme
+
+
 def export_data(user_id: int, *, legacy=False, notes=False) -> dict:
     """Every row this person owns, deleted rows included. See the module notes: with SINK set, written there. notes:
     context.json too, with the memory store active and legacy False."""
@@ -706,6 +770,7 @@ def export_data(user_id: int, *, legacy=False, notes=False) -> dict:
         all_files = list(_rebuild_csv(s, user, private, switched))
         rows, files = {}, None
         readme = _readme(legacy)
+        seen: set = set()  # what the files hold that README.txt names only then (P6)
         kept = None
         if switched and notes:
             from app.services import memory
@@ -715,12 +780,12 @@ def export_data(user_id: int, *, legacy=False, notes=False) -> dict:
         quoted = manifest  # the same surface: a leading apostrophe doubled (_cell)
         if sink is None:
             files = {}
-            for name, header, lines in _files(s, user, names, legacy):
+            for name, header, lines in _files(s, user, names, legacy, seen):
                 lines = list(lines)
                 files[name], rows[name] = _csv(header, lines, quoted), len(lines)
             for name, header, lines in all_files:
                 files[name], rows[name] = _csv(header, lines, quoted), len(lines)
-            files["README.txt"] = readme
+            files["README.txt"] = _with_runs(readme, seen, rows)
             if extra is not None:
                 files["athlete_context.json"] = extra
             if kept is not None:
@@ -730,11 +795,11 @@ def export_data(user_id: int, *, legacy=False, notes=False) -> dict:
                 files[MANIFEST_NAME], rows[MANIFEST_NAME] = _csv(list(MANIFEST_COLUMNS), listed, quoted), len(listed)
         else:
             with zipfile.ZipFile(sink, "w", zipfile.ZIP_DEFLATED) as archive:
-                for name, header, lines in _files(s, user, names, legacy):
+                for name, header, lines in _files(s, user, names, legacy, seen):
                     rows[name] = _write(archive, name, header, lines, quoted)
                 for name, header, lines in all_files:
                     rows[name] = _write(archive, name, header, lines, quoted)
-                archive.writestr("README.txt", readme)
+                archive.writestr("README.txt", _with_runs(readme, seen, rows))
                 if extra is not None:
                     archive.writestr("athlete_context.json", extra)
                 if kept is not None:

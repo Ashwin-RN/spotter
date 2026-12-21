@@ -396,6 +396,7 @@ class Admission:
         self._spans: dict = {}
         self._carried: dict = {}  # D5: (kind, account) -> the times of rows an erase removed, still counted
         self._deleted: dict = {}  # D16: a deleted account's subject -> when this process deleted it (time.time)
+        self._runner = False  # P6: the import runner's one slot, counted in _all while held
 
     def count(self, kind: str, key, limit: int, seconds: float, n: int = 1):
         """Count one more in the (kind, key) window of `seconds` and return None; or, with `limit` already in it,
@@ -553,6 +554,26 @@ class Admission:
             if self._held[key] <= 0:
                 self._held.pop(key, None)
             self._all -= 1
+
+    def runner_slot(self) -> bool:
+        """The import runner's one slot (P6, section 6.8), counted in the app's slots under the same lock as _try:
+        taken only when nothing else runs or 2 call slots stay free after it, so people's calls come first. False when
+        it is held already or there is no room."""
+        with self._lock:
+            if getattr(self, "_runner", False):
+                return False
+            if self._all and self.ceiling - (self._all + 1) < 2:
+                return False
+            self._runner = True
+            self._all += 1
+            return True
+
+    def free_runner(self) -> None:
+        """The runner's slot given back (called in a finally); nothing when it is not held."""
+        with self._lock:
+            if getattr(self, "_runner", False):
+                self._runner = False
+                self._all -= 1
 
 
 # ---------------------------------------------------------------- a write's own key

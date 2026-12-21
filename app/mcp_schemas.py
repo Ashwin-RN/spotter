@@ -2246,6 +2246,12 @@ def folded_import(agent_text) -> tuple[type[BaseModel], type[BaseModel]]:
         expires_at: str | None = Field(default=None, description=words["expires_at"])
         batch: ImportBatchOut = Field(description=words["batch"])
         import_limit: int = Field(description=words["import_limit"])  # this surface's own (imports.FOLDED_IMPORT_LIMIT)
+        # P6: past the limit a yes is accepted and written in parts, never refused, on this surface only.
+        within_import_limit: bool = Field(description=words["within_import_limit"])
+        note: str | None = Field(default=None, description=words["note"])
+        # P6: true on a yes Spotter accepted to write in parts after the call; every other answer leaves it out.
+        # Here before any answer carries it, as weight.atomic validates an answer before it commits.
+        accepted: bool | None = Field(default=None, description=words["accepted"])
 
     return BoundImportRow, BoundImportResult
 
@@ -2743,6 +2749,15 @@ def with_older(base: type[BaseModel]) -> type[BaseModel]:
         "Send it as before, with the same days, for the days before this page. Null when no older day can hold an "
         "entry."))), complete=(bool | None, Field(default=None, description=(
             "True when no older day can hold an entry: before is null."))))
+
+
+@functools.cache
+def with_import_note(base: type[BaseModel], words: str) -> type[BaseModel]:
+    """get_log's or get_trends' result with every store switched (P6): import_note, present while an import is still
+    being written for days the answer covers. words: its description (agent_text.IMPORT_NOTE_WORDS, passed by
+    build_server, as this module imports nothing of the app's but rules)."""
+    return create_model(f"Noted{base.__name__}", __base__=base,
+                        import_note=(str | None, Field(default=None, description=words)))
 
 
 # ---------------------------------------------------------------- one answer shape (Stage 8, package B)

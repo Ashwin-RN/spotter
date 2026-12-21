@@ -145,7 +145,7 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import selectinload
 
 from app import db, fitness_store, formatting, import_store, links, measure_store, metrics, rules, users, weight_store
@@ -160,6 +160,7 @@ ITEMS_MAX = 1_000          # set items and food entries together, in one call
 IMPORT_LIMIT = common.IMPORT_LIMIT          # imported rows created in any IMPORT_HOURS, off the folded surface
 FOLDED_IMPORT_LIMIT = common.FOLDED_IMPORT_LIMIT  # the same on the folded surface (import_store.folded), the owner's word
 CHUNK = 500                # rows one INSERT writes on the folded surface (_write_many, _ledger)
+IN_LIST = 500              # the most values one IN list of a read holds (P6): longer lists go in chunks of this many
 IMPORT_HOURS = common.IMPORT_WINDOW_HOURS
 LISTED = 50                # the most rows failed and day_taken each list
 TIMES = (1, 20)
@@ -226,10 +227,26 @@ def _n(n: int, one: str, many: str) -> str:
 
 def _at(n: int, message: str) -> str:
     """'Row 4: ' before a message, or 'Row 4, set 2: ' where the message names its set or entry."""
+    item, rest = _item_of(message)
+    return f"{row_head(n, item)}: {rest}"
+
+
+def _item_of(message: str) -> tuple[tuple[str, int] | None, str]:
+    """(the set or entry a check's message names, as ("set", 2), or None; the message after it)."""
     m = _AT.match(message)
-    if m:
-        return f"Row {n}, {m.group(1).lower()} {m.group(2)}: {message[m.end():]}"
-    return f"Row {n}: {message}"
+    return ((m.group(1).lower(), int(m.group(2))), message[m.end():]) if m else (None, message)
+
+
+def row_head(n: int, item: tuple[str, int] | None = None) -> str:
+    """'Row 4', or 'Row 4, set 2' where a refusal names its set or entry: where every refusal of a call starts. A
+    refused row's place is kept beside its message (_failure's AT_KEY), so a page that says the row another way (the
+    file's lines, import_file._at_line) reads the place, never the sentence."""
+    return f"Row {n}" if item is None else f"Row {n}, {item[0]} {item[1]}"
+
+
+# A refused row's place and its words after it ({"item": ["set", 2] or None, "rest": text}), kept beside its message
+# for the import page (import_file._at_line). Never in an answer: _result leaves it out, as it leaves out entries and on.
+AT_KEY = "at"
 
 
 def _renamed(err: dict, old: str, new: str, fix: bool = True) -> dict:
@@ -650,7 +667,7 @@ def _check_food(s, user_id: int, raw: dict, bound: bool = False,
         count = len(items) if isinstance(items, list) else 0
         return None, [rules.error("invalid_field", f"entries holds {_count(count)}. It needs {lo} to {hi}.",
                                   "Send entries as a list: one object per food, each with description, kcal and meal.")]
-    errors, checked, refused = [], [], 0
+    errors, checked, refused, ordinals = [], [], 0, []
     for k, item in enumerate(items, start=1):
         where = f"Entry {k}"
         mine = _check_food_entry(s, user_id, item, allowed, bound, spotter, where)
@@ -659,9 +676,13 @@ def _check_food(s, user_id: int, raw: dict, bound: bool = False,
             refused += 1
         else:
             checked.append(mine)
+            ordinals.append(k)
     if errors and not (bound and checked):
         return None, errors
-    out = {"entries": checked, "match": [(e["meal"], e["description"].casefold(), int(e["kcal"])) for e in checked]}
+    # ordinals: each checked entry's place in the row as sent, from 1, aligned with entries and never inside one
+    # (_content hashes the entries): an item's key past a refused entry keeps the file's order (P6)
+    out = {"entries": checked, "ordinals": ordinals,
+           "match": [(e["meal"], e["description"].casefold(), int(e["kcal"])) for e in checked]}
     if errors:  # bound: the day's other entries go in; the ones refused are left out, each with its reason (T-C)
         out["left_out"] = {"errors": errors, "entries": refused}
     return out, []
@@ -846,15 +867,16 @@ def _failure(n: int, kind, on, raw_date, errors: list[dict]) -> dict:
     """One failed row: its number, kind and date, the first problem's code, every problem's message up to
     PROBLEMS_SHOWN, and the closest names where a name missed."""
     if len(errors) == 1:
-        message = _at(n, errors[0]["message"])
+        item, rest = _item_of(errors[0]["message"])
     else:
         shown = " ".join(e["message"] for e in errors[:PROBLEMS_SHOWN])
         more = len(errors) - PROBLEMS_SHOWN
-        message = f"Row {n}: {_count(len(errors))} problems. {shown}" + (f" And {_count(more)} more." if more > 0 else "")
+        item, rest = None, f"{_count(len(errors))} problems. {shown}" + (f" And {_count(more)} more." if more > 0 else "")
     out = {"row": n, "kind": kind if kind in ORDER else (rules.quote(kind) if isinstance(kind, str) else None),
            "date": on.isoformat() if on else (rules.quote(raw_date) if isinstance(raw_date, str) else None),
-           "error": errors[0]["error"], "message": message,
-           "fix": " ".join(dict.fromkeys(e["fix"] for e in errors[:PROBLEMS_SHOWN]))}
+           "error": errors[0]["error"], "message": f"{row_head(n, item)}: {rest}",
+           "fix": " ".join(dict.fromkeys(e["fix"] for e in errors[:PROBLEMS_SHOWN])),
+           AT_KEY: {"item": list(item) if item else None, "rest": rest}}
     closest = next((e.get("closest") for e in errors if e["error"] == "unknown_exercise"), None)
     if closest is not None:
         out["closest"] = closest
@@ -868,16 +890,31 @@ class _Held:
     imported rows on any date that hold one of the call's keys. Each with its match value, and for an
     imported row the key it was stored under. live_days: (date, part) to a live entry, for "day taken"."""
 
+    # P6: indexed by (date, part, match), by (date, part), by key and by id, each index a list in the order the
+    # entries were held, so every look-up returns the first match in that order, as the scan of entries did.
+
     def __init__(self, kind: str):
         self.kind = kind
         self.entries: list[dict] = []
         self.ids: set[int] = set()
         self.live_days: dict[tuple, dict] = {}
+        self._by_match: dict[tuple, list[dict]] = {}
+        self._by_day: dict[tuple, list[dict]] = {}
+        self._by_key: dict = {}
+        self._by_id: dict = {}
+
+    def hold(self, held: dict) -> dict:
+        """An entry held, last in the order, in every index."""
+        self.entries.append(held)
+        self._by_match.setdefault((held["date"], held["part"], held["match"]), []).append(held)
+        self._by_day.setdefault((held["date"], held["part"]), []).append(held)
+        self._by_key.setdefault(held["key"], []).append(held)
+        self._by_id.setdefault(held["id"], []).append(held)
+        return held
 
     def add(self, on: date, part, match, entry_id, live: bool, by_row: int | None = None, key: str | None = None) -> dict:
-        held = {"date": on, "part": part, "match": match, "id": entry_id, "used": False, "by_row": by_row, "key": key,
-                "live": live}
-        self.entries.append(held)
+        held = self.hold({"date": on, "part": part, "match": match, "id": entry_id, "used": False, "by_row": by_row,
+                          "key": key, "live": live})
         if entry_id is not None:
             self.ids.add(entry_id)
         if live and (on, part) not in self.live_days:
@@ -887,8 +924,8 @@ class _Held:
     def find_key(self, key: str, consume: bool, origin: tuple | None = None) -> dict | None:
         """An imported row stored under this key, wherever the person has since moved, changed or deleted it. origin:
         a row's own source, which never matches an entry imported from another source id (_other)."""
-        for held in self.entries:
-            if held["key"] == key and not (consume and held["used"]) and not _other(held, origin):
+        for held in self._by_key.get(key, ()):
+            if not (consume and held["used"]) and not _other(held, origin):
                 if consume:
                     held["used"] = True
                 return held
@@ -896,29 +933,56 @@ class _Held:
 
     def take_id(self, entry_id: int) -> None:
         """The held entry with this id, taken (a bound row's own, by its source), so no other row matches it."""
-        for held in self.entries:
-            if held["id"] == entry_id:
-                held["used"] = True
+        for held in self._by_id.get(entry_id, ()):
+            held["used"] = True
 
     def drop(self, entry_id: int) -> None:
-        """The deleted entry with this id held no more: one an undo took back, which no row of a corrected file after
-        the undo matches. A live one is never dropped."""
-        self.entries = [h for h in self.entries if h["id"] != entry_id or h.get("live")]
+        """The deleted entry with this id held no more (drop_many of one id)."""
+        self.drop_many((entry_id,))
+
+    def drop_many(self, entry_ids) -> None:
+        """The deleted entries with these ids held no more: ones an undo took back, which no row of a corrected file
+        after the undo matches. A live one is never dropped. One pass over the entries and over each index list an
+        entry dropped sits in, however many ids: dropping a large undo's entries one at a time rebuilt the list for
+        each (P6 fix round, F3)."""
+        gone = [h for entry_id in set(entry_ids) for h in self._by_id.get(entry_id, ()) if not h.get("live")]
+        if not gone:
+            return
+        out = {id(h) for h in gone}
+        self.entries = [h for h in self.entries if id(h) not in out]
+        for index, key in ((self._by_match, lambda h: (h["date"], h["part"], h["match"])),
+                           (self._by_day, lambda h: (h["date"], h["part"])), (self._by_key, lambda h: h["key"]),
+                           (self._by_id, lambda h: h["id"])):
+            for k in {key(h) for h in gone}:
+                kept = [x for x in index.get(k, ()) if id(x) not in out]
+                if kept:
+                    index[k] = kept
+                else:
+                    index.pop(k, None)
 
     def find(self, on: date, part, match, consume: bool, origin: tuple | None = None) -> dict | None:
-        for held in self.entries:
-            if held["date"] == on and held["part"] == part and held["match"] == match and not (
-                    consume and held["used"]) and not _other(held, origin):
+        for held in self._by_match.get((on, part, match), ()):
+            if not (consume and held["used"]) and not _other(held, origin):
                 if consume:
                     held["used"] = True
                 return held
         return None
+
+    def on_day(self, on: date, part) -> list[dict]:
+        """The entries held on this day (and part), in the order held."""
+        return list(self._by_day.get((on, part), ()))
 
 
 def _other(held: dict, origin: tuple | None) -> bool:
     """Whether a held entry came from another source id than the row's: then they are two activities, whatever their
     numbers (the owner's ruling, 2026-12-20). An entry or a row with no source id is never another one's."""
     return origin is not None and held.get("source") is not None and held["source"] != origin
+
+
+def chunks(values) -> list[list]:
+    """The values, sorted, in lists of at most IN_LIST: one IN list a query (P6)."""
+    ordered = sorted(values, key=lambda v: (v is None, str(type(v)), v))
+    return [ordered[start:start + IN_LIST] for start in range(0, len(ordered), IN_LIST)]
 
 
 def _sources(s, user_id: int, held: dict) -> None:
@@ -928,10 +992,12 @@ def _sources(s, user_id: int, held: dict) -> None:
         if not ids:
             continue
         Item = import_store.Item
-        source = {entry_id: (namespace, source_id) for entry_id, namespace, source_id in s.execute(
-            select(Item.entry_id, Item.namespace, Item.source_id).where(
-                Item.user_id == user_id, Item.kind == kind, Item.entry_id.in_(ids), Item.outcome == "written",
-                Item.source_id.is_not(None)))}
+        source = {}
+        for some in chunks(ids):
+            source.update({entry_id: (namespace, source_id) for entry_id, namespace, source_id in s.execute(
+                select(Item.entry_id, Item.namespace, Item.source_id).where(
+                    Item.user_id == user_id, Item.kind == kind, Item.entry_id.in_(some), Item.outcome == "written",
+                    Item.source_id.is_not(None)))})
         for h in held[kind].entries:
             h["source"] = source.get(h["id"])
 
@@ -949,13 +1015,23 @@ def _held(s, user_id: int, kind: str, dates: set, keys: set) -> _Held:
         return out
     if kind == "measurement" and measure_store.active():
         return _held_events(s, user_id, out, dates, keys)
-    on_dates = select(model).where(model.user_id == user_id, model.date.in_(dates),
+    def on_dates(some):
+        return select(model).where(model.user_id == user_id, model.date.in_(some),
                                    or_(model.deleted_at.is_(None), model.logged_by == IMPORTED))
-    by_key = select(model).where(model.user_id == user_id, model.logged_by == IMPORTED, model.dedupe_key.in_(keys))
-    for query in (on_dates, by_key):
-        if kind == "lift_session":
-            query = query.options(selectinload(LiftSession.sets))
-        for row in s.scalars(query.order_by(model.id)):
+
+    def by_key(some):
+        return select(model).where(model.user_id == user_id, model.logged_by == IMPORTED, model.dedupe_key.in_(some))
+
+    # Every date chunk read, merged and sorted by id, then every key chunk the same: the order one query of each gave,
+    # which find returns the first match of (P6)
+    for query, values in ((on_dates, dates), (by_key, keys)):
+        found = {}
+        for some in chunks(values):
+            statement = query(some)
+            if kind == "lift_session":
+                statement = statement.options(selectinload(LiftSession.sets))
+            found.update((row.id, row) for row in s.scalars(statement.order_by(model.id)))
+        for row in (found[k] for k in sorted(found)):
             if row.id in out.ids:
                 continue
             live, key = row.deleted_at is None, row.dedupe_key if row.logged_by == IMPORTED else None
@@ -983,12 +1059,15 @@ def _held_events(s, user_id: int, out: _Held, dates: set, keys: set) -> _Held:
     for day in measure_store.days(s, user_id, start=min(dates), end=max(dates)):
         if day.date in dates:
             out.add(day.date, day.kind, (day.kind, float(day.value)), day.id, True)
-    imported = select(e).where(e.user_id == user_id, e.logged_by == IMPORTED,
-                               or_(e.date.in_(dates), e.dedupe_key.in_(keys)))
-    for row in s.scalars(imported.order_by(e.id)):
+    found = {}  # one query's rows, by date or by key, read in chunks (P6) and taken in id order
+    for column, values in ((e.date, dates), (e.dedupe_key, keys)):
+        for some in chunks(values):
+            found.update((row.id, row) for row in s.scalars(select(e).where(
+                e.user_id == user_id, e.logged_by == IMPORTED, column.in_(some))))
+    for row in (found[k] for k in sorted(found)):
         match = (row.kind, float(row.value)) if row.deleted_at is not None else None
-        out.entries.append({"date": row.date, "part": row.kind, "match": match, "id": row.id, "used": False,
-                            "by_row": None, "key": row.dedupe_key})
+        out.hold({"date": row.date, "part": row.kind, "match": match, "id": row.id, "used": False,
+                  "by_row": None, "key": row.dedupe_key})
     return out
 
 
@@ -1013,11 +1092,18 @@ def _imported_since(s, user_id: int, since: datetime) -> list[datetime]:
     imported just before the switch still counts. So for sessions, food and cardio on the new stores (fitness_store):
     both generations count."""
     times = []
-    for model in {*MODELS.values(), *map(fitness_store.pick, MODELS.values()), weight_store.model(),
-                  measure_store.model()}:
-        times += s.scalars(select(model.created_at).where(model.user_id == user_id, model.logged_by == IMPORTED,
-                                                          model.created_at >= since))
+    for query in imported_queries(user_id, since):
+        times += s.scalars(query)
     return sorted(times)
+
+
+def imported_queries(user_id: int, since: datetime) -> list:
+    """The selects _imported_since reads, created_at of this person's imported rows since then, one a table (P6: a
+    part's write counts them and reads the one time it waits for, never the list, import_parts._wait_at)."""
+    return [select(model.created_at.label("at")).where(model.user_id == user_id, model.logged_by == IMPORTED,
+                                                       model.created_at >= since)
+            for model in sorted({*MODELS.values(), *map(fitness_store.pick, MODELS.values()), weight_store.model(),
+                                 measure_store.model()}, key=lambda m: m.__tablename__)]
 
 
 # ---------------------------------------------------------------- the import
@@ -1338,6 +1424,10 @@ def _by_token(s, user, data: dict, units: dict, namespace: str | None, by: str, 
     if not isinstance(token, str) or not token:
         return rules.error(*words.IMPORT_TOKEN_EXPIRED)
     batch = _by_proposal(s, user, token)
+    if batch is not None and batch.status == "published":
+        progress = _being_written(s, user, batch)
+        if progress is not None:  # P6: accepted and still being written in parts: how far it is
+            return progress
     if batch is not None and batch.status in ("published", "undone"):
         return {**rules.error(*(words.IMPORT_DONE if batch.status == "published" else words.IMPORT_UNDONE)),
                 "batch": _batch_out(batch)}
@@ -1369,12 +1459,70 @@ def _publish(s, user, payload: dict, evidence: str, batch) -> dict:
     sent = json.loads(payload["sent"])
     bound = {"namespace": sent.get("source"), "batch": batch}
     out = _run(s, user, sent["rows"], False, sent["units"], approved=evidence, bound=bound)
+    if "defer" in out:  # P6: accepted whole and written in parts after this call
+        return _accepted(s, user, sent, batch, out["defer"])
     if "error" in out:
         _end(s, user, batch)  # the proposal is spent: a new preview starts afresh
         return rules.error(*words.IMPORT_TOKEN_EXPIRED) if out["error"] == "proposal_expired" else out
     from app.services import import_file
     import_file.published(s, user.id, batch, sent["rows"])
     return {**out, "batch": _batch_out(batch)}
+
+
+def _accepted(s, user, sent: dict, batch, decision) -> dict:
+    """A chat yes past the window, over the limit, or behind an unfinished import (P6, section 6.3): the plan built
+    from the decision just checked, bound with no token (the call took its own), and accepted, in this transaction;
+    nothing is written here. The answer: the call's fields as decided, with dry_run false, no token, the batch
+    published, the summary IMPORT_ACCEPTED and accepted true."""
+    from app.services import import_parts
+    meta = {"units": sent["units"], "source": sent.get("source"), "left_out": []}
+    try:
+        plan = import_parts.prepare(s, user, batch, sent["rows"], meta, [], decision=decision)
+    except import_parts.Refused as large:
+        _end(s, user, batch)
+        return rules.error("invalid_field", large.words, "Leave that day out of the rows, and send the rest.")
+    import_parts.bind(s, user, batch, plan, "claude", token=False)
+    receipt = import_parts._accept(s, user, batch, plan.version, "claude", rows=sent["rows"])
+    if receipt.error is not None:  # not expected in the request that bound it: nothing was accepted
+        _end(s, user, batch)
+        return rules.error(*_words().IMPORT_TOKEN_EXPIRED)
+    return {**decision.out, "dry_run": False, "token": None, "batch": _batch_out(batch),
+            "summary": _accepted_words(user, receipt, plan.window), "accepted": True}
+
+
+def _accepted_words(user, receipt, window) -> str:
+    """The summary of a chat yes accepted to be written in parts, as the runner will write it: behind an earlier
+    import of the account (queued), all of it now, all of it once the 24-hour window lets it in, or part now and the
+    rest then. window: the plan's (import_parts.Window), worked out in this transaction from the times accept reads."""
+    from app.services import import_parts
+    words = _words()
+
+    def counted(n: int) -> str:
+        return f"{_count(n)} {'entry' if n == 1 else 'entries'}"
+
+    entries = counted(receipt.entries)
+    if receipt.state == "queued":
+        return words.IMPORT_ACCEPTED_QUEUED.format(entries=entries)
+    if not window.later or window.next_at is None:
+        return words.IMPORT_ACCEPTED_NOW.format(entries=entries)
+    when = import_parts.when_words(window.next_at, user.time_zone)
+    if not window.now:
+        return words.IMPORT_ACCEPTED.format(entries=entries, next_at=when)
+    return words.IMPORT_ACCEPTED_SPLIT.format(entries=entries, now=_count(window.now), later=_count(window.later),
+                                              next_at=when)
+
+
+def _being_written(s, user, batch) -> dict | None:
+    """A token sent again after its yes was accepted, while its import is being written in parts (P6): how far it
+    is, written of entries, with the batch. None for a batch with no run, or one whose run has ended."""
+    from app.services import import_parts
+    progress = import_parts.progress(s, user.id, batch.id)
+    if progress is None or progress.state in ("done", "stopped"):
+        return None
+    words = _words()
+    message = words.IMPORT_PROGRESS.format(written=_count(progress.entries_written),
+                                           entries=_count(progress.entries_total))
+    return {**rules.error(words.IMPORT_DONE[0], message, words.IMPORT_DONE[2]), "batch": _batch_out(batch)}
 
 
 def cancel(user_id: int, token, by: str) -> dict:
@@ -1429,22 +1577,24 @@ def _ledger(s, user, decided: list[dict], failed: list[dict], batch, now: dateti
     """The published batch, and one item for each entry written: its kind, id and revision as committed, the row's
     source, occurrence and content key; and one updated item for each entry a held day's "file" choice deleted
     (removed), with its revision before. The batch's excluded count is the page's, kept. In the write's own
-    transaction. Written CHUNK items to a statement, in this order (CHUNK 0: one at a time, through the ORM)."""
+    transaction. Written CHUNK items to a statement, in this order (CHUNK 0: one at a time, through the ORM). P6: each
+    written item keeps its row's place (position, the row's n as sent, and ordinal, a food entry's place in its row
+    from 1, else 0) and its plan group (grp, groups); an updated item its group."""
     written = []
+    numbered = groups(decided)
     for r in decided:
         if r["outcome"] != "written":
             continue
         source = r.get("origin") or {}
-        for part, row in enumerate(r["rows"] if r["kind"] == "food_entry" else [r["row"]]):
+        food = r["kind"] == "food_entry"
+        for part, row in enumerate(r["rows"] if food else [r["row"]]):
             written.append(dict(user_id=user.id, batch_id=batch.id, namespace=source.get("namespace"),
                                 source_id=source.get("id"), part=part, occurrence=r["occurrence"],
                                 content=r["content"], outcome="written", kind=r["kind"], entry_id=row.id,
-                                revision=row.revision))
-    for kind, entry_id, prior, revision in removed:
-        content = hashlib.sha256(json.dumps(["replaced", kind, entry_id]).encode("utf-8")).hexdigest()
-        written.append(dict(user_id=user.id, batch_id=batch.id, namespace=None, source_id=None, part=0,
-                            occurrence=1, content=content, outcome="updated", kind=kind, entry_id=entry_id,
-                            revision=revision, prior_revision=prior))
+                                revision=row.revision, position=r["n"],
+                                ordinal=r["unmatched_ordinals"][part] if food else 0, grp=numbered.get(day_key(r))))
+    for kind, entry_id, prior, revision, key in removed:
+        written.append(updated_item(user.id, batch.id, kind, entry_id, prior, revision, numbered.get(key)))
     if CHUNK:
         _insert(s, import_store.items, written, serial=True)
     else:
@@ -1454,6 +1604,38 @@ def _ledger(s, user, decided: list[dict], failed: list[dict], batch, now: dateti
             setattr(batch, name, value)
     batch.status, batch.published_at = "published", now
     s.flush()
+
+
+def updated_item(user_id: int, batch_id: int, kind: str, entry_id: int, prior: int, revision: int, grp) -> dict:
+    """The item of an entry a held day's "file" choice deleted in its day's place: its revision before and after."""
+    content = hashlib.sha256(json.dumps(["replaced", kind, entry_id]).encode("utf-8")).hexdigest()
+    return dict(user_id=user_id, batch_id=batch_id, namespace=None, source_id=None, part=0, occurrence=1,
+                content=content, outcome="updated", kind=kind, entry_id=entry_id, revision=revision,
+                prior_revision=prior, position=None, ordinal=None, grp=grp)
+
+
+def _part_order(part) -> tuple:
+    """A day key's part in sort order: a cardio entry's exercise id, a measurement's kind, else none."""
+    return (0, part, "") if isinstance(part, int) else (1, 0, "" if part is None else str(part))
+
+
+def day_key(r: dict) -> tuple:
+    """A decided row's day key (P6): (kind, date, part), part as part_of gives it."""
+    return r["kind"], r["date"], part_of(r)
+
+
+def day_order(key: tuple) -> tuple:
+    """A day key in the plan's order: ORDER, then date, then part."""
+    kind, on, part = key
+    return ORDER.index(kind), on, _part_order(part)
+
+
+def groups(decided: list[dict]) -> dict:
+    """The plan groups (P6): each day key on which a held day's "file" or "both" choice writes, numbered from 1 in the
+    plan's order across the whole import, so a group's number is unique in its batch. A group is every written row of
+    its day key. The inline write numbers them the same way."""
+    keys = {day_key(r) for r in decided if r["outcome"] == "written" and r.get("chosen")}
+    return {key: g for g, key in enumerate(sorted(keys, key=day_order), start=1)}
 
 
 def _reviewed(s, user, rows: list, dry: bool, units: dict, by: str, hold_for: timedelta | None) -> dict:
@@ -1623,22 +1805,7 @@ def _by_source(s, user, checked: list[dict]) -> None:
     sourced = [r for r in checked if r.get("origin")]
     if not sourced:
         return
-    Item, Batch = import_store.Item, import_store.Batch
-    found: dict[tuple, list] = {}
-    # By account, namespace and id: the first three columns of ix_import_item_source. An item of an undone batch whose
-    # entry the undo took back is no longer brought in (the owner's ruling, 2026-12-20): a corrected file after an
-    # undo is decided afresh, and the entry the undo deleted is no duplicate of it. One whose entry an undo kept (the
-    # person changed it since) still holds its source id, as a published batch's does.
-    undone = []
-    for item, status in s.execute(
-            select(Item, Batch.status).join(Batch, (Batch.user_id == Item.user_id) & (Batch.id == Item.batch_id))
-            .where(Item.user_id == user.id, Item.namespace.in_({r["origin"]["namespace"] for r in sourced}),
-                   Item.source_id.in_({r["origin"]["id"] for r in sourced}), Item.source_id.is_not(None))
-            .order_by(Item.id)):
-        found.setdefault((item.namespace, item.source_id), []).append(item)
-        if status == "undone":
-            undone.append(item)
-    taken_back = _taken_back(s, user.id, undone)
+    found, taken_back = _sourced(s, user.id, {(r["origin"]["namespace"], r["origin"]["id"]) for r in sourced})
     for r in sourced:
         earlier = found.get((r["origin"]["namespace"], r["origin"]["id"]))
         if not earlier:
@@ -1650,9 +1817,80 @@ def _by_source(s, user, checked: list[dict]) -> None:
             # The entries this id wrote: the row holds them, and no other row of the call can take them.
             r["outcome"], r["holds"] = "already_there", {item.entry_id for item in same}
         elif standing:  # "was" names the first entry it wrote; "wrote" each one, a row of food's every entry
-            r["outcome"], r["was"], r["wrote"] = "changed", standing[0].entry_id, {item.entry_id for item in standing}
+            # wrote and undone_ids are ids among the row's own kind's held entries (_choose, _decide): an id alone is
+            # one kind's, so an entry the source wrote in another kind is never one of them. "was" is the row's own
+            # kind's first entry when the source wrote one (as before P6), else the first it wrote in another kind
+            own = [item for item in standing if item.kind == r["kind"]]
+            r["outcome"], r["was"] = "changed", (own or standing)[0].entry_id
+            r["was_kind"] = (own or standing)[0].kind  # an entry id is one kind's: "was" is read with its kind
+            r["wrote"] = {item.entry_id for item in own}
         else:  # corrected after its undo: decided afresh, and the entries the undo deleted never match it
-            r["undone_ids"] = {item.entry_id for item in earlier}
+            r["undone_ids"] = {item.entry_id for item in earlier if item.kind == r["kind"]}
+
+
+def _sourced(s, user_id: int, sources: set) -> tuple[dict, set]:
+    """The one reading of source identity on the folded surface (P6): ({(namespace, source id): [item, ...]} of every
+    item of the account with one of these sources, of any kind, in item id order; the ids of those an undo took back).
+    A preview decides a row by it (_by_source) and a part's write checks its days by it (source_entries), so the two
+    never disagree on which entries a source id names, whatever their kind. By account, namespace and id: the first
+    three columns of ix_import_item_source. An item of an undone batch whose entry the undo took back is no longer
+    brought in (the owner's ruling, 2026-12-20): a corrected file after an undo is decided afresh, and the entry the
+    undo deleted is no duplicate of it. One whose entry an undo kept (the person changed it since) still holds its
+    source id, as a published batch's does."""
+    found: dict[tuple, list] = {}
+    undone = []
+    for item, status in _items_by_source(s, user_id, sources):
+        found.setdefault((item.namespace, item.source_id), []).append(item)
+        if status == "undone":
+            undone.append(item)
+    return found, _taken_back(s, user_id, undone)
+
+
+def source_entries(s, user_id: int, sources: set) -> dict:
+    """(P6, section 6.4 step 8b) {(namespace, source id): {(kind, entry id), ...}}: the entries each source names now,
+    of any kind, as _by_source reads them (_sourced: an item an undo took back no longer counted). An entry id alone
+    is one kind's (each kind its own sequence), so an entry is always named with its kind."""
+    found, taken_back = _sourced(s, user_id, sources)
+    return {source: {(item.kind, item.entry_id) for item in items if item.id not in taken_back}
+            for source, items in found.items()}
+
+
+def _source_chunks(sources: set) -> list[list[tuple]]:
+    """The (namespace, source id) pairs in groups of at most IN_LIST ids, each group [(namespace, [ids]), ...]: one
+    query a group, its IN lists IN_LIST values in all, however many namespaces the pairs name (P6)."""
+    by_namespace: dict = {}
+    for namespace, source_id in sources:
+        by_namespace.setdefault(namespace, set()).add(source_id)
+    out, current, size = [], [], 0
+    for namespace in sorted(by_namespace, key=lambda n: (n is None, n or "")):
+        ids = sorted(by_namespace[namespace], key=str)
+        while ids:
+            taken, ids = ids[:IN_LIST - size], ids[IN_LIST - size:]
+            current.append((namespace, taken))
+            size += len(taken)
+            if size == IN_LIST:
+                out.append(current)
+                current, size = [], 0
+    if current:
+        out.append(current)
+    return out
+
+
+def _items_by_source(s, user_id: int, sources: set) -> list[tuple]:
+    """(item, its batch's status) of every item of the account with one of these sources, matched as a (namespace, id)
+    pair, in item id order: by account, namespace and id, the first three columns of ix_import_item_source. The pairs
+    go IN_LIST ids a query (_source_chunks); every chunk is read, then the items sorted by id, as one query gave
+    them."""
+    Item, Batch = import_store.Item, import_store.Batch
+    out = {}
+    for group in _source_chunks(sources):
+        named = or_(*(and_(Item.namespace.is_(None) if namespace is None else Item.namespace == namespace,
+                           Item.source_id.in_(ids)) for namespace, ids in group))
+        for item, status in s.execute(
+                select(Item, Batch.status).join(Batch, (Batch.user_id == Item.user_id) & (Batch.id == Item.batch_id))
+                .where(Item.user_id == user_id, named, Item.source_id.is_not(None))):
+            out[item.id] = (item, status)
+    return [out[k] for k in sorted(out)]
 
 
 def _undone(s, user_id: int, held: dict) -> None:
@@ -1663,13 +1901,12 @@ def _undone(s, user_id: int, held: dict) -> None:
     for kind, h in held.items():
         gone = sorted({e["id"] for e in h.entries if e["id"] is not None and not e.get("live")})
         taken = set()
-        for start in range(0, len(gone), CHUNK or 500):
+        for some in chunks(gone):
             taken |= set(s.scalars(select(Item.entry_id).join(
                 Batch, (Batch.user_id == Item.user_id) & (Batch.id == Item.batch_id)).where(
                 Item.user_id == user_id, Item.kind == kind, Item.outcome == "written", Batch.status == "undone",
-                Item.entry_id.in_(gone[start:start + (CHUNK or 500)]))))
-        for entry_id in sorted(taken):
-            h.drop(entry_id)
+                Item.entry_id.in_(some))))
+        h.drop_many(taken)
 
 
 def _taken_back(s, user_id: int, undone: list) -> set:
@@ -1682,10 +1919,38 @@ def _taken_back(s, user_id: int, undone: list) -> set:
         by_kind.setdefault(item.kind, []).append(item)
     for kind, found in by_kind.items():
         model = models[kind]
-        live = set(s.scalars(select(model.id).where(model.user_id == user_id, model.id.in_({i.entry_id for i in found}),
-                                                    model.deleted_at.is_(None))))
+        live = set()
+        for some in chunks({i.entry_id for i in found}):
+            live |= set(s.scalars(select(model.id).where(model.user_id == user_id, model.id.in_(some),
+                                                         model.deleted_at.is_(None))))
         out |= {i.id for i in found if i.entry_id not in live}
     return out
+
+
+def key_entries(s, user_id: int, kind: str, keys: set) -> dict:
+    """(P6, section 6.4 step 8b) {dedupe key: {(kind, entry id), ...}}: the entries of one kind each duplicate key
+    finds now, as _held's by_key reads them (imported rows, live or deleted, less those an undo took back, as _undone
+    counts them). IN_LIST keys a query."""
+    Item, Batch = import_store.Item, import_store.Batch
+    by_key: dict[str, set] = {}
+    if not keys:
+        return by_key
+    model = import_store.destinations()[kind]
+    rows = []
+    for some in chunks(keys):
+        rows += s.execute(select(model.id, model.dedupe_key, model.deleted_at).where(
+            model.user_id == user_id, model.logged_by == IMPORTED, model.dedupe_key.in_(some))).all()
+    gone = {row.id for row in rows if row.deleted_at is not None}
+    taken = set()
+    for some in chunks(gone):
+        taken |= set(s.scalars(select(Item.entry_id).join(
+            Batch, (Batch.user_id == Item.user_id) & (Batch.id == Item.batch_id)).where(
+            Item.user_id == user_id, Item.kind == kind, Item.outcome == "written", Batch.status == "undone",
+            Item.entry_id.in_(some))))
+    for row in rows:
+        if row.id not in taken:
+            by_key.setdefault(row.dedupe_key, set()).add((kind, row.id))
+    return by_key
 
 
 def _content(r: dict) -> str:
@@ -1738,12 +2003,16 @@ def _decide(s, user, checked: list[dict], bound: dict | None = None) -> tuple[li
     if bound is not None:
         _sources(s, user.id, held)
         _undone(s, user.id, held)
+        dropped: dict[str, set] = {}
         for r in in_order:  # a row decided by its source takes the entries its id wrote, and only those
             if r.get("outcome") == "already_there":
                 for entry_id in sorted(r["holds"]):
                     held[r["kind"]].take_id(entry_id)
-            for entry_id in sorted(r.get("undone_ids", ())):  # deleted by an undo: no duplicate of a corrected row
-                held[r["kind"]].drop(entry_id)
+            # deleted by an undo: no duplicate of a corrected row. Dropped at once below: a drop and a take touch
+            # entries by id and never read each other, so the order between them changes nothing
+            dropped.setdefault(r["kind"], set()).update(r.get("undone_ids", ()))
+        for kind, ids in dropped.items():
+            held[kind].drop_many(ids)
         to_write, day_taken, checked = _decide_bound(in_order, held, pre_live, checked)
         if bound.get("choices"):
             _choose(s, user, bound, to_write, day_taken, held, in_order)
@@ -1785,10 +2054,7 @@ def _decide(s, user, checked: list[dict], bound: dict | None = None) -> tuple[li
             continue
         part = r["exercise"].id if kind == "cardio_entry" else None
         if kind == "food_entry":
-            k = r["by_key"]
-            r["matched"], r["unmatched"] = list(r["entries"][:k]), []
-            for entry, match in zip(r["entries"][k:], r["match"][k:]):
-                r["matched" if h.find(on, None, match, consume=True) else "unmatched"].append(entry)
+            _match_food(r, h, on)
             if not r["unmatched"]:
                 r["outcome"] = "already_there"
                 continue
@@ -1803,6 +2069,21 @@ def _decide(s, user, checked: list[dict], bound: dict | None = None) -> tuple[li
         r["outcome"] = "written"
         to_write.append(r)
     return to_write, day_taken, checked
+
+
+def _match_food(r: dict, h: _Held, on: date) -> None:
+    """A food row's entries matched: the first by_key ones by their key, then each of the rest by its value, each held
+    entry once. matched and unmatched, and beside unmatched the place of each in the row as sent (unmatched_ordinals,
+    from _check_food's ordinals), never inside an entry (P6)."""
+    k = r["by_key"]
+    ordinals = r.get("ordinals") or list(range(1, len(r["entries"]) + 1))
+    r["matched"], r["unmatched"], r["unmatched_ordinals"] = list(r["entries"][:k]), [], []
+    for entry, match, ordinal in zip(r["entries"][k:], r["match"][k:], ordinals[k:]):
+        if h.find(on, None, match, consume=True):
+            r["matched"].append(entry)
+        else:
+            r["unmatched"].append(entry)
+            r["unmatched_ordinals"].append(ordinal)
 
 
 def _decide_bound(in_order: list[dict], held: dict, pre_live: dict,
@@ -1827,6 +2108,7 @@ def _decide_bound(in_order: list[dict], held: dict, pre_live: dict,
         if r.get("outcome"):  # decided by its source
             if kind == "food_entry":
                 r["matched"], r["unmatched"] = (list(r["entries"]) if r["outcome"] == "already_there" else []), []
+                r["unmatched_ordinals"] = []
             continue
         if kind == "measurement":
             part = r["measurement_kind"]
@@ -1844,10 +2126,7 @@ def _decide_bound(in_order: list[dict], held: dict, pre_live: dict,
             continue
         part = r["exercise"].id if kind == "cardio_entry" else None
         if kind == "food_entry":
-            k = r["by_key"]
-            r["matched"], r["unmatched"] = list(r["entries"][:k]), []
-            for entry, match in zip(r["entries"][k:], r["match"][k:]):
-                r["matched" if h.find(on, None, match, consume=True) else "unmatched"].append(entry)
+            _match_food(r, h, on)
             if not r["unmatched"]:
                 r["outcome"] = "already_there"
                 continue
@@ -1856,8 +2135,7 @@ def _decide_bound(in_order: list[dict], held: dict, pre_live: dict,
             continue
         taker = pre_live[kind].get((on, part))
         if taker is not None and _other(taker, _origin(r)):  # another source id's activity never holds the day
-            taker = next((x for x in h.entries if x["date"] == on and x["part"] == part and x.get("live")
-                          and not _other(x, _origin(r))), None)
+            taker = next((x for x in h.on_day(on, part) if x.get("live") and not _other(x, _origin(r))), None)
         if taker is not None:
             r["outcome"], r["taker"] = "day_taken", taker
             day_taken.append(r)
@@ -1910,7 +2188,8 @@ def _choose(s, user, bound: dict, to_write: list[dict], day_taken: list[dict], h
     used = {kind: {h["id"] for h in held[kind].entries if h["used"] and h["id"] is not None} for kind in held}
     for r in in_order:
         if r.get("outcome") == "changed":
-            used[r["kind"]].update(r.get("wrote") or ({r["was"]} if r.get("was") is not None else set()))
+            # wrote: the row's own kind's entries (_by_source); a "was" in another kind is no entry of this one
+            used[r["kind"]].update(r["wrote"] if "wrote" in r else ({r["was"]} if r.get("was") is not None else set()))
     replaced: dict[tuple, list] = {}
     for r in list(day_taken):
         part = part_of(r)
@@ -1934,16 +2213,24 @@ def _choose(s, user, bound: dict, to_write: list[dict], day_taken: list[dict], h
 
 def _remove_replaced(s, user, bound: dict) -> list[tuple]:
     """The person's entries a "file" choice replaces, deleted through the delete's own path (entries.remove), so each
-    keeps its version and can be restored: [(kind, id, revision before, revision after)]. Each was checked live at
-    that revision by the evidence a moment before."""
+    keeps its version and can be restored: [(kind, id, revision before, revision after, its day key)]. Each was
+    checked live at that revision by the evidence a moment before."""
+    out = []
+    for kind, on, part, ids in bound.get("replaced", ()):
+        key = (kind, date.fromisoformat(on), part)
+        out += [(*done, key) for done in remove_replaced(s, user.id, kind, ids, bound.get("by", "web"))]
+    return out
+
+
+def remove_replaced(s, user_id: int, kind: str, ids, by: str) -> list[tuple]:
+    """Entries of one kind a "file" choice replaces ([id, revision] each), deleted through the delete's own path
+    (entries.remove): [(kind, id, revision before, revision after)]. The inline write's and a part's (P6)."""
     from app.services import entries as entry_service
-    models, out = import_store.destinations(), []
-    for kind, _, _, ids in bound.get("replaced", ()):
-        model = models[kind]
-        for entry_id, revision in ids:
-            row = s.scalar(select(model).where(model.user_id == user.id, model.id == entry_id))
-            entry_service.remove(s, row, bound.get("by", "web"))
-            out.append((kind, entry_id, revision, row.revision))
+    model, out = import_store.destinations()[kind], []
+    for entry_id, revision in ids:
+        row = s.scalar(select(model).where(model.user_id == user_id, model.id == entry_id))
+        entry_service.remove(s, row, by)
+        out.append((kind, entry_id, revision, row.revision))
     return out
 
 
@@ -2025,16 +2312,106 @@ def _write(s, user, to_write: list[dict], today: date) -> dict:
 
 
 def _insert(s, table, rows: list[dict], serial: bool = False) -> None:
-    """Rows into one table, CHUNK a statement (a Core multi-row INSERT), in the order given. Each row names every
-    column but a serial id (serial: the database gives it, in this order); a column a row leaves out is NULL, as the
-    ORM's insert leaves a column it was not given, and none of these tables has a default of its own."""
+    """Rows into one table, CHUNK a statement, in the order given. Each row names every column but a serial id
+    (serial: the database gives it, in this order); a column a row leaves out is NULL, as the ORM's insert leaves a
+    column it was not given, and none of these tables has a default of its own. Each chunk goes as one executemany of
+    the table's one compiled INSERT (the driver batches it: insertmanyvalues on PostgreSQL), never as a statement
+    compiled afresh with a bound value for every cell of every row, whose compiling alone cost a part more memory
+    than its rows (P6 fix round)."""
     columns = [c.name for c in table.c if not (serial and c.name == "id")]
     for row in rows:
         unknown = set(row) - set(columns)
         if unknown:
             raise ValueError(f"{table.name} has no column {sorted(unknown)[0]}")
+    statement = table.insert()
     for start in range(0, len(rows), CHUNK):
-        s.execute(table.insert().values([{c: row.get(c) for c in columns} for row in rows[start:start + CHUNK]]))
+        s.execute(statement, [{c: row.get(c) for c in columns} for row in rows[start:start + CHUNK]])
+
+
+def unit_values(r: dict, estimate: dict | None = None) -> dict:
+    """A decided row's frozen values (P6, section 4), in Spotter's units, already converted: what it is written with,
+    inline or a part at a time. bodyweight {kg, dedupe_key, source, at}; measurement {kind, value, unit,
+    original_value, original_unit, dedupe_key}; lift_session {notes, dedupe_key, sets}; food_entry {dedupe_key,
+    entries, each with o, its place in the row}; cardio_entry {exercise_id, notes, dedupe_key, estimated_kcal,
+    estimate_weight_kg, and cardio.NUMBER_FIELDS}. estimate: a cardio row's {kcal, weight_kg}, or None."""
+    kind, on = r["kind"], r["date"]
+    if kind == "bodyweight":
+        return {"kg": r["kg"], "dedupe_key": body.weigh_in_key(on, r["kg"]), "source": r["source"], "at": r["at"]}
+    if kind == "measurement":
+        sent, sent_in = r["source"]
+        return {"kind": r["measurement_kind"], "value": r["value"], "unit": r["unit"], "original_value": sent,
+                "original_unit": sent_in,
+                "dedupe_key": measurements.measurement_key(on, r["measurement_kind"], r["value"])}
+    if kind == "lift_session":
+        return {"notes": "" if r["notes"] is None else r["notes"],
+                "dedupe_key": lifts.session_key(on, r["notes"], r["keyed"]), "sets": [list(x) for x in r["keyed"]]}
+    if kind == "food_entry":
+        return {"dedupe_key": food.entry_key(on, [food.entry_tuple(e) for e in r["unmatched"]]),
+                "entries": [{"o": o, "meal": e["meal"], "description": e["description"], "kcal": e["kcal"],
+                             "source": e["source"], "estimated": e["estimated"],
+                             **{k: e[k] for k in FOOD_KEPT if e.get(k) is not None}}
+                            for e, o in zip(r["unmatched"], r["unmatched_ordinals"])]}
+    ex, values = r["exercise"], r["values"]
+    return {"exercise_id": ex.id, "notes": r["notes"] or "", "dedupe_key": cardio.cardio_key(on, ex.id, r["given"]),
+            "estimated_kcal": estimate["kcal"] if estimate else None,
+            "estimate_weight_kg": estimate["weight_kg"] if estimate else None,
+            **{f: values[f] for f in cardio.NUMBER_FIELDS}}
+
+
+def cardio_estimate(r: dict, kg) -> dict | None:
+    """A cardio row's calorie estimate: a Spotter export's own, where its row kept one (_kept_estimate), as the file
+    has it; else cardio.estimate's own sum on kg, body weight now read once for the call, or None with no weight or
+    no MET."""
+    if r.get("kept"):
+        return {"kcal": r["kept"]["estimated_kcal"], "weight_kg": r["kept"]["estimate_weight_kg"]}
+    ex = r["exercise"]
+    return None if kg is None or ex.met is None else {
+        "kcal": metrics.cardio_kcal(ex.met, kg, r["values"]["minutes"]), "weight_kg": kg}
+
+
+# The row builders the inline write (_write_many) and a part (write_units) share (P6): each a table's columns from a
+# row's frozen values (unit_values), its id and its zone.
+
+def _weigh_in_row(user_id: int, zone, on: date, v: dict, entry_id: int) -> dict:
+    at = v.get("at")
+    if isinstance(at, str):
+        at = datetime.fromisoformat(at)
+    return weight.values(SimpleNamespace(id=user_id, time_zone=zone), on, v["kg"], IMPORTED, v["dedupe_key"],
+                         entry_id, source=v["source"], instant=at)
+
+
+def _event_row(user_id: int, zone, on: date, v: dict, entry_id: int) -> dict:
+    now = db.utcnow()
+    return dict(id=entry_id, user_id=user_id, date=on, kind=v["kind"], mode="total", value=v["value"], unit=v["unit"],
+                original_value=v["original_value"], original_unit=v["original_unit"], occurred_at=None,
+                original_time=None, zone=zone, logged_by=IMPORTED, dedupe_key=v["dedupe_key"], revision=1,
+                created_at=now, updated_at=now, deleted_at=None)
+
+
+def _timed_row(user_id: int, zone, **values) -> dict:
+    """fitness_store._complete's columns for a timed entry: revision 1, its times, the zone."""
+    now = db.utcnow()
+    return {**values, "user_id": user_id, "logged_by": IMPORTED, "revision": 1, "zone": zone, "occurred_at": None,
+            "original_time": None, "created_at": now, "updated_at": now, "deleted_at": None}
+
+
+def _session_rows(user_id: int, zone, on: date, v: dict, entry_id: int) -> tuple[dict, list[dict]]:
+    session = _timed_row(user_id, zone, id=entry_id, date=on, notes=v["notes"], dedupe_key=v["dedupe_key"])
+    sets = [dict(user_id=user_id, session_id=entry_id, exercise_id=e, set_number=n, weight_kg=w, reps=reps, time_s=t,
+                 distance_m=d) for e, n, w, reps, t, d in v["sets"]]
+    return session, sets
+
+
+def _food_row(user_id: int, zone, on: date, key: str, e: dict, entry_id: int) -> dict:
+    return _timed_row(user_id, zone, id=entry_id, date=on, meal=e["meal"], description=e["description"],
+                      kcal=e["kcal"], source=e["source"], estimated=e["estimated"], saved_food_id=None, dedupe_key=key,
+                      **{k: e[k] for k in FOOD_KEPT if e.get(k) is not None})
+
+
+def _cardio_row(user_id: int, zone, on: date, v: dict, entry_id: int) -> dict:
+    return _timed_row(user_id, zone, id=entry_id, date=on, exercise_id=v["exercise_id"], notes=v["notes"],
+                      dedupe_key=v["dedupe_key"], estimated_kcal=v["estimated_kcal"],
+                      estimate_weight_kg=v["estimate_weight_kg"], **{f: v[f] for f in cardio.NUMBER_FIELDS})
 
 
 def _write_many(s, user, by_kind: dict, to_write: list[dict], today: date) -> dict:
@@ -2043,7 +2420,8 @@ def _write_many(s, user, by_kind: dict, to_write: list[dict], today: date) -> di
     zone read once. Each row as the per-row path builds it: a weigh-in by weight.values, a measurement as its event,
     a session, food entry or cardio entry as fitness_store._complete completes it (revision 1, its times, the zone),
     and a session's sets after it, numbered by the database in the order sent. Each written row is given as its id
-    and revision, all _ledger and the held days read of it."""
+    and revision, all _ledger and the held days read of it. The rows are built from their frozen values by the
+    builders a part's write_units uses (P6)."""
     ids = {kind: iter(weight_store.allocate_many(s, kind, n)) for kind, n in (
         ("bodyweight", len(by_kind["bodyweight"])), ("measurement", len(by_kind["measurement"])),
         ("lift_session", len(by_kind["lift_session"])),
@@ -2051,43 +2429,26 @@ def _write_many(s, user, by_kind: dict, to_write: list[dict], today: date) -> di
         ("cardio_entry", len(by_kind["cardio_entry"]))) if n}
     timed = by_kind["lift_session"] or by_kind["food_entry"] or by_kind["cardio_entry"]
     zone = s.scalar(select(User.time_zone).where(User.id == user.id)) if timed else None
-
-    def entry(**values) -> dict:  # _complete's columns for a timed entry
-        now = db.utcnow()
-        return {**values, "user_id": user.id, "logged_by": IMPORTED, "revision": 1, "zone": zone, "occurred_at": None,
-                "original_time": None, "created_at": now, "updated_at": now, "deleted_at": None}
-
     weigh_ins, events = [], []
     for r in by_kind["bodyweight"]:
-        key = body.weigh_in_key(r["date"], r["kg"])
-        weigh_ins.append(weight.values(user, r["date"], r["kg"], IMPORTED, key, next(ids["bodyweight"]),
-                                       source=r["source"], instant=r["at"]))
+        weigh_ins.append(_weigh_in_row(user.id, user.time_zone, r["date"], unit_values(r), next(ids["bodyweight"])))
         r["row"] = SimpleNamespace(id=weigh_ins[-1]["id"], revision=1)
     for r in by_kind["measurement"]:
-        now = db.utcnow()
-        sent, sent_in = r["source"]
-        events.append(dict(id=next(ids["measurement"]), user_id=user.id, date=r["date"], kind=r["measurement_kind"],
-                           mode="total", value=r["value"], unit=r["unit"], original_value=sent, original_unit=sent_in,
-                           occurred_at=None, original_time=None, zone=user.time_zone, logged_by=IMPORTED,
-                           dedupe_key=measurements.measurement_key(r["date"], r["measurement_kind"], r["value"]),
-                           revision=1, created_at=now, updated_at=now, deleted_at=None))
+        events.append(_event_row(user.id, user.time_zone, r["date"], unit_values(r), next(ids["measurement"])))
         r["row"] = SimpleNamespace(id=events[-1]["id"], revision=1)
     _insert(s, weight_store.readings, weigh_ins)
     _insert(s, measure_store.events, events)
     sessions, sets, foods = [], [], []
     for r in by_kind["lift_session"]:
-        sessions.append(entry(id=next(ids["lift_session"]), date=r["date"], notes="" if r["notes"] is None else r["notes"],
-                              dedupe_key=lifts.session_key(r["date"], r["notes"], r["keyed"])))
-        r["row"] = SimpleNamespace(id=sessions[-1]["id"], revision=1)
-        sets += [dict(user_id=user.id, session_id=sessions[-1]["id"], exercise_id=e, set_number=n, weight_kg=w,
-                      reps=reps, time_s=t, distance_m=d) for e, n, w, reps, t, d in r["keyed"]]
+        session, its_sets = _session_rows(user.id, zone, r["date"], unit_values(r), next(ids["lift_session"]))
+        sessions.append(session)
+        sets += its_sets
+        r["row"] = SimpleNamespace(id=session["id"], revision=1)
     for r in by_kind["food_entry"]:
-        key = food.entry_key(r["date"], [food.entry_tuple(e) for e in r["unmatched"]])
+        v = unit_values(r)
         r["rows"] = []
-        for e in r["unmatched"]:
-            foods.append(entry(id=next(ids["food_entry"]), date=r["date"], meal=e["meal"], description=e["description"],
-                               kcal=e["kcal"], source=e["source"], estimated=e["estimated"], saved_food_id=None,
-                               dedupe_key=key, **{k: e[k] for k in FOOD_KEPT if e.get(k) is not None}))
+        for e in v["entries"]:
+            foods.append(_food_row(user.id, zone, r["date"], v["dedupe_key"], e, next(ids["food_entry"])))
             r["rows"].append(SimpleNamespace(id=foods[-1]["id"], revision=1))
     _insert(s, fitness_store.sessions, sessions)
     _insert(s, fitness_store.parts, sets, serial=True)
@@ -2099,23 +2460,63 @@ def _write_many(s, user, by_kind: dict, to_write: list[dict], today: date) -> di
         estimated = kg is not None if fresh else None
         runs = []
         for r in by_kind["cardio_entry"]:
-            ex, values = r["exercise"], r["values"]
-            if r.get("kept"):
-                est = {"kcal": r["kept"]["estimated_kcal"], "weight_kg": r["kept"]["estimate_weight_kg"]}
-            else:
-                est = None if kg is None or ex.met is None else {
-                    "kcal": metrics.cardio_kcal(ex.met, kg, values["minutes"]), "weight_kg": kg}
-            runs.append(entry(id=next(ids["cardio_entry"]), date=r["date"], exercise_id=ex.id, notes=r["notes"] or "",
-                              dedupe_key=cardio.cardio_key(r["date"], ex.id, r["given"]),
-                              estimated_kcal=est["kcal"] if est else None,
-                              estimate_weight_kg=est["weight_kg"] if est else None,
-                              **{f: values[f] for f in cardio.NUMBER_FIELDS}))
+            runs.append(_cardio_row(user.id, zone, r["date"], unit_values(r, cardio_estimate(r, kg)),
+                                    next(ids["cardio_entry"])))
             r["row"] = SimpleNamespace(id=runs[-1]["id"], revision=1)
         _insert(s, fitness_store.cardio, runs)
     for r in to_write:
         if "held" in r:
             r["held"]["id"] = r["row"].id
     return {"cardio_estimated": estimated}
+
+
+def write_units(s, user, part_units: list, zone: str) -> list[dict]:
+    """One part's frozen units written (P6, section 6.4 step 9) with the row builders _write_many uses: ids from
+    weight_store.allocate_many by kind, in the units' order, the units' frozen values and the run's zone, created_at
+    now. Each unit carries its day's date (date, a date or its ISO text) beside its payload fields. Returns the item
+    rows for _ledger's table, by position then ordinal, each with position, ordinal, part and grp; the caller adds
+    batch_id."""
+    def on(u):
+        return u["date"] if isinstance(u["date"], date) else date.fromisoformat(u["date"])
+
+    by_kind = {kind: [u for u in part_units if u["kind"] == kind] for kind in ORDER}
+    sizes = {kind: (sum(len(u["values"]["entries"]) for u in units) if kind == "food_entry" else len(units))
+             for kind, units in by_kind.items()}
+    ids = {kind: iter(weight_store.allocate_many(s, kind, n)) for kind, n in sizes.items() if n}
+    items = []
+
+    def item(u, entry_id, part, ordinal):
+        source = u.get("origin") or {}
+        items.append(dict(user_id=user.id, namespace=source.get("namespace"), source_id=source.get("id"), part=part,
+                          occurrence=u["occurrence"], content=u["content"], outcome="written", kind=u["kind"],
+                          entry_id=entry_id, revision=1, position=u["k"], ordinal=ordinal, grp=u.get("g")))
+
+    weigh_ins, events, sessions, sets, foods, runs = [], [], [], [], [], []
+    for u in by_kind["bodyweight"]:
+        weigh_ins.append(_weigh_in_row(user.id, zone, on(u), u["values"], next(ids["bodyweight"])))
+        item(u, weigh_ins[-1]["id"], 0, 0)
+    for u in by_kind["measurement"]:
+        events.append(_event_row(user.id, zone, on(u), u["values"], next(ids["measurement"])))
+        item(u, events[-1]["id"], 0, 0)
+    for u in by_kind["lift_session"]:
+        session, its_sets = _session_rows(user.id, zone, on(u), u["values"], next(ids["lift_session"]))
+        sessions.append(session)
+        sets += its_sets
+        item(u, session["id"], 0, 0)
+    for u in by_kind["food_entry"]:
+        for part, e in enumerate(u["values"]["entries"]):
+            foods.append(_food_row(user.id, zone, on(u), u["values"]["dedupe_key"], e, next(ids["food_entry"])))
+            item(u, foods[-1]["id"], part, e["o"])
+    for u in by_kind["cardio_entry"]:
+        runs.append(_cardio_row(user.id, zone, on(u), u["values"], next(ids["cardio_entry"])))
+        item(u, runs[-1]["id"], 0, 0)
+    _insert(s, weight_store.readings, weigh_ins)
+    _insert(s, measure_store.events, events)
+    _insert(s, fitness_store.sessions, sessions)
+    _insert(s, fitness_store.parts, sets, serial=True)
+    _insert(s, fitness_store.eaten, foods)
+    _insert(s, fitness_store.cardio, runs)
+    return sorted(items, key=lambda x: (x["position"], x["ordinal"]))
 
 
 def _limit() -> int:
@@ -2134,36 +2535,65 @@ def _review(s, user, to_write: list[dict], today: date) -> tuple[dict | None, li
     against). to_write is in the order the readings happened: each is judged against what the person held in its 7
     days and the rows of this call before it, never against a later one."""
     floor = today - timedelta(days=rules.OLDEST_DAYS)
-    earlier, unusual, old, evidence, held = [], [], [], [], {}
+    unusual, old, evidence, held = [], [], [], {}
     days = sorted({r["date"] for r in to_write if r["kind"] == "bodyweight"})
     # One read of every live reading the weigh-ins' 7 days cover; each day's baseline sliced from it, as
     # weight.baseline reads it (by date, then id)
     span = weight.readings(s, user.id, days[0] - timedelta(days=6), days[-1]) if days else []
     dates = [row[0] for row in span]
-    earlier_dates, in_order = [], True  # the call's rows come by date (_decide): then its 7 days are a tail of earlier
-    for r in to_write:
-        if r["kind"] != "bodyweight":
-            continue
+    # Each row is judged against the readings of its 7 days held before the call and every earlier row of the call
+    # dated on or after its 7 days' first day, as weight.unusual and weight.daily group them by date. The groups are
+    # kept as running sums a date (P6 fix round, F3): a row costs the dates in its window, never the rows (a day may
+    # hold 5,000 weigh-ins). Each sum adds the same Decimals in the same order the list's sum did, the held readings
+    # of a date (by id) before the call's (in call order), so every answer is the same to the last digit.
+    held_sum: dict[date, list] = {}  # a date's readings held before the call: [sum, count]
+    for d, value, *_ in span:
+        total = held_sum.setdefault(d, [0, 0])
+        total[0] += Decimal(str(value))
+        total[1] += 1
+    both: dict[date, list] = {}  # a date's held readings, then the call's earlier rows: [sum, count]
+    call: dict[date, list] = {}  # the call's earlier rows alone: [sum, count]
+    first_at: dict[date, int] = {}  # where each date first came in the call, for the order its group takes
+    call_dates: list[date] = []  # the call's dates so far, sorted
+    held_dates: dict[date, list] = {}  # a row's date: the dates its 7 days hold readings on, sorted
+    for k, r in enumerate(r for r in to_write if r["kind"] == "bodyweight"):
         on, kg = r["date"], r["kg"]
+        start = on - timedelta(days=6)
         if on not in held:
-            held[on] = span[bisect.bisect_left(dates, on - timedelta(days=6)):bisect.bisect_right(dates, on)]
+            held[on] = span[bisect.bisect_left(dates, start):bisect.bisect_right(dates, on)]
             evidence.append([on, held[on]])
-        in_order = in_order and (not earlier_dates or earlier_dates[-1] <= on)
-        week = earlier[bisect.bisect_left(earlier_dates, on - timedelta(days=6)):] if in_order else \
-            [x for x in earlier if x[0] >= on - timedelta(days=6)]
-        near = [(d, value) for d, value, *_ in held[on]] + week
-        if weight.unusual(near, kg):
-            means = [mean for _, mean in weight.daily(near)]
+            held_dates[on] = sorted({d for d, *_ in held[on]})
+        ahead = sorted(call_dates[bisect.bisect_left(call_dates, start):], key=first_at.get)
+        groups = [both[d] if d in both else held_sum[d] for d in held_dates[on]]
+        groups += [call[d] for d in ahead if d not in held_sum or d > on]
+        if _unusual(groups, kg):
+            means = [float(total / n) for total, n in groups]
             unusual.append({"row": r["n"], "date": on.isoformat(), "kg": rules.keep(kg, 2),
                             "average_kg": rules.keep(sum(means) / len(means), 2)})
         if on < floor:
             old.append(on)
-        earlier.append((on, kg))
-        earlier_dates.append(on)
+        value = Decimal(str(kg))
+        if on not in call:
+            first_at[on] = k
+            bisect.insort(call_dates, on)
+            call[on] = [0, 0]
+            both[on] = list(held_sum.get(on, (0, 0)))
+        for total in (call[on], both[on]):
+            total[0] += value
+            total[1] += 1
     if not unusual and not old:
         return None, evidence
     return {"unusual": unusual, "older": {"rows": len(old), "from": min(old).isoformat(), "to": max(old).isoformat()}
             if old else None}, evidence
+
+
+def _unusual(groups: list, kg) -> bool:
+    """weight.unusual over readings already summed a date ([sum, count] each, in the order its groups take): more than
+    3% from the mean of the daily means. False with no reading."""
+    if not groups:
+        return False
+    avg = sum(total / n for total, n in groups) / len(groups)
+    return abs(Decimal(str(kg)) - avg) > avg * Decimal("0.03")
 
 
 def _review_words(review: dict, today: date) -> str:
@@ -2203,6 +2633,29 @@ def _cardio_basis(s, user, to_write: list[dict]) -> list | None:
         model.user_id == user.id, model.deleted_at.is_(None)).order_by(model.id))]
 
 
+def decide(s, user, rows: list, units: dict, bound: dict) -> "import_parts.Decision":
+    """The decide half of _run (P6, section 7): the rows checked and decided as a bound preview decides them, nothing
+    written and no window or limit checked. Returns import_parts.Decision(out, bound): out exactly what
+    _run(s, user, rows, True, units, bound=bound) answers, and bound the same dict _run fills (namespace, choices, by,
+    page, decided, failed, evidence, replaced). out may be a refusal (an error), as _run's."""
+    from app.services import import_parts
+    return import_parts.Decision(_run(s, user, rows, True, units, bound=bound), bound)
+
+
+def _unfinished(s, user_id: int) -> bool:
+    from app.services import import_parts
+    return import_parts.unfinished(s, user_id)
+
+
+def _estimated(s, user, to_write: list[dict], today: date) -> bool | None:
+    """A preview's cardio note: whether its cardio gets an estimate, a weigh-in held or to be written (a row that keeps
+    its file's estimate needs none); None when it writes no cardio to estimate."""
+    if not any(r["kind"] == "cardio_entry" and not r.get("kept") for r in to_write):
+        return None
+    return any(r["kind"] == "bodyweight" for r in to_write) or body.current(
+        [(b.date, b.kg) for b in body.weigh_ins(s, user.id, today)], today) is not None
+
+
 def _run(s, user, rows: list, dry: bool, units: dict, *, asking: list | None = None,
          approved: str | None = None, bound: dict | None = None) -> dict:
     """Check, decide, and write unless dry. With the new weight store active: asking is given the evidence when the
@@ -2239,6 +2692,14 @@ def _run(s, user, rows: list, dry: bool, units: dict, *, asking: list | None = N
                    + (admission.carried("import", user.id, since) if admission is not None else []))
     limit = _limit()
     within = len(times) + writing <= limit
+    if bound is not None and not dry and import_store.folded() and (
+            writing > limit or not within or _unfinished(s, user.id)):
+        # P6: past the window, over the limit, or behind an unfinished import of the account: nothing is written in
+        # this request. The caller builds the plan from this decision, accepts it, and the runner writes it in parts.
+        from app.services import import_parts
+        out = _result(user, rows, True, units, decided, failed, day_taken, missed, to_write, len(times), within,
+                      _estimated(s, user, to_write, today), today, review, bound)
+        return {"defer": import_parts.Decision(out, bound)}
     if bound is not None and not dry and writing > limit:  # never fits, however long the person leaves it
         return rules.error("too_many_imported",
                            f"This import holds {_count(writing)} entries. Spotter imports at most "
@@ -2261,10 +2722,8 @@ def _run(s, user, rows: list, dry: bool, units: dict, *, asking: list | None = N
     removed = _remove_replaced(s, user, bound) if bound is not None and not dry else []
     if not dry and to_write:
         cardio_estimated = _write(s, user, to_write, today)["cardio_estimated"]
-    elif any(r["kind"] == "cardio_entry" and not r.get("kept") for r in to_write):
-        # a preview: a weigh-in held or to be written (a row that keeps its file's estimate needs none)
-        cardio_estimated = any(r["kind"] == "bodyweight" for r in to_write) or body.current(
-            [(b.date, b.kg) for b in body.weigh_ins(s, user.id, today)], today) is not None
+    else:
+        cardio_estimated = _estimated(s, user, to_write, today)
     if bound is not None and not dry:
         _ledger(s, user, decided, failed, bound["batch"], now, removed)
     return _result(user, rows, dry, units, decided, failed, day_taken, missed, to_write, len(times), within,
@@ -2314,16 +2773,8 @@ def _result(user, rows, dry, units, decided, failed, day_taken, missed, to_write
         outcomes[r["outcome"]] += 1
     counts = _counts(decided, failed)
     ranges = _ranges(decided, bound)
-    seen, repeated = set(), 0
-    for r in sorted(decided, key=lambda r: r["n"]):
-        same = (r["kind"], r["date"], tuple(r["match"]) if isinstance(r["match"], list) else r["match"])
-        repeated += same in seen
-        seen.add(same)
-    # Matched entries of food rows not already there whole: a written row, or a day-taken one, as counts has them.
-    entries_there = sum(len(r["matched"]) for r in decided
-                        if r["kind"] == "food_entry" and r["outcome"] in ("written", "day_taken"))
-    dated = [r["date"] for r in decided] + [f["on"] for f in failed if f.get("on")]  # dates that passed
-    start, end = (min(dated), max(dated)) if dated else (None, None)
+    repeated = len(_repeated(decided))
+    start, end = _dated(decided, failed)
     taken = [{"row": r["n"], "kind": r["kind"], "date": r["date"].isoformat(),
               "entry_id": _taker_id(r["taker"]), **({"by_row": r["taker"]["by_row"]} if r["taker"]["by_row"] else {})}
              for r in sorted(day_taken, key=lambda r: r["n"])]
@@ -2334,26 +2785,67 @@ def _result(user, rows, dry, units, decided, failed, day_taken, missed, to_write
                                                           ("length", "length_unit")) if field in units},
         "counts": counts, "row_outcomes": outcomes, "repeated_rows": repeated, "ranges": ranges,
         "day_taken": taken[:LISTED],
-        "failed": [{k: v for k, v in f.items() if k not in ("entries", "on")} for f in failed[:LISTED]],
+        "failed": [{k: v for k, v in f.items() if k not in ("entries", "on", AT_KEY)} for f in failed[:LISTED]],
         "unknown_names": list(missed.values()),
         "more_failed": max(0, len(failed) - LISTED), "more_day_taken": max(0, len(taken) - LISTED),
         "imported_last_24h": imported, "import_limit": _limit(), "within_import_limit": within,
-        "summary": _summary(dry, len(rows), outcomes, counts, ranges, start, end, today, repeated, entries_there),
+        "summary": summary_of(dry, len(rows), decided, failed, today, bound),
         "links": {"progress": links.page("progress"), **({"day": links.page("day", date=end)} if end else {})},
     }
-    note = _note(dry, to_write, cardio_estimated, within, imported, out)
+    note = _note(dry, to_write, cardio_estimated, within, imported, out, bound is not None)
     if review:
         out["weight_review"] = review
         note = f"{note or ''} {_review_words(review, today)} Nothing is saved until the person confirms.".strip()
     if note:
         out["note"] = note
     if bound is not None:
+        # entry_id is the row's own kind's (its kind) unless the source id was written as another kind (P6 fix round,
+        # F1): then entry_kind names that kind, so the entry is never read as one of the row's kind. Only then, so an
+        # answer whose entry is of the row's kind stays as it was, word for word.
         changed = [{"row": r["n"], "kind": r["kind"], "date": r["date"].isoformat(), "source": r["origin"],
-                    "entry_id": r["was"]} for r in sorted(decided, key=lambda r: r["n"]) if r["outcome"] == "changed"]
+                    "entry_id": r["was"], **({"entry_kind": r["was_kind"]} if r["was_kind"] != r["kind"] else {})}
+                   for r in sorted(decided, key=lambda r: r["n"]) if r["outcome"] == "changed"]
         out.update(changed=changed[:LISTED], more_changed=max(0, len(changed) - LISTED))
-        if changed:
-            out["summary"] += " " + _words().IMPORT_CHANGED_LINE.format(rows=_n(len(changed), "row", "rows"))
     return out
+
+
+def _repeated(decided: list[dict]) -> list[int]:
+    """The rows (their n) that repeat an earlier row of the call: the same kind, day and content."""
+    seen, out = set(), []
+    for r in sorted(decided, key=lambda r: r["n"]):
+        same = (r["kind"], r["date"], tuple(r["match"]) if isinstance(r["match"], list) else r["match"])
+        if same in seen:
+            out.append(r["n"])
+        seen.add(same)
+    return out
+
+
+def _dated(decided: list[dict], failed: list[dict]) -> tuple:
+    """(first, last) of the dates that passed, a refused row's included; (None, None) with none."""
+    dated = [r["date"] for r in decided] + [f["on"] for f in failed if f.get("on")]
+    return (min(dated), max(dated)) if dated else (None, None)
+
+
+def summary_of(dry: bool, rows: int, decided: list[dict], failed: list[dict], today, bound=None, size=None) -> str:
+    """A call's summary (_summary, then the changed rows' line on a bound call), its rows counted by size: size(ns),
+    how many the rows numbered ns count for in the caller's unit; None, one a row, the call's own. The import page
+    passes the file's rows each sent row was made from (import_file.file_rows), so every count it shows is in one
+    unit. rows: how many rows were sent."""
+    count = size or len
+    by = {"written": [], "already_there": [], "day_taken": [], "changed": []}
+    for r in decided:
+        by[r["outcome"]].append(r["n"])
+    outcomes = {name: count(by[name]) for name in ("written", "already_there", "day_taken")}
+    outcomes["failed"] = count([f["row"] for f in failed])
+    # Matched entries of food rows not already there whole: a written row, or a day-taken one, as counts has them.
+    entries_there = sum(len(r["matched"]) for r in decided
+                        if r["kind"] == "food_entry" and r["outcome"] in ("written", "day_taken"))
+    start, end = _dated(decided, failed)
+    text = _summary(dry, count(list(range(1, rows + 1))), outcomes, _counts(decided, failed), _ranges(decided, bound),
+                    start, end, today, count(_repeated(decided)), entries_there)
+    if bound is not None and by["changed"]:
+        text += " " + _words().IMPORT_CHANGED_LINE.format(rows=_n(count(by["changed"]), "row", "rows"))
+    return text
 
 
 def _taker_id(taker: dict) -> int | None:
@@ -2435,7 +2927,8 @@ def _summary(dry: bool, total: int, outcomes: dict, counts: dict, ranges: dict, 
     return " ".join(parts)
 
 
-def _note(dry: bool, to_write: list[dict], cardio_estimated, within: bool, imported: int, out: dict) -> str | None:
+def _note(dry: bool, to_write: list[dict], cardio_estimated, within: bool, imported: int, out: dict,
+          bound: bool = False) -> str | None:
     notes = []
     if any(r["kind"] == "lift_session" for r in to_write):
         notes.append(SESSION_NOTE)
@@ -2447,7 +2940,12 @@ def _note(dry: bool, to_write: list[dict], cardio_estimated, within: bool, impor
     if out["more_day_taken"]:
         notes.append(f"The first {_count(LISTED)} rows left out for a held day are listed, and "
                      f"{_count(out['more_day_taken'])} more {'was' if out['more_day_taken'] == 1 else 'were'} left out.")
-    if dry and not within:
+    if dry and not within and bound and import_store.folded():
+        # P6: a yes past the window is accepted, and Spotter writes the rest itself as the window allows
+        notes.append(f"Spotter imports at most {_count(_limit())} entries in any {IMPORT_HOURS} hours, and "
+                     f"{_count(imported)} were imported in the last {IMPORT_HOURS} hours: on a yes, Spotter "
+                     "writes what fits now and the rest by itself later.")
+    elif dry and not within:
         notes.append(f"Sent to be written, this call would be refused: {_count(imported)} rows were imported in the "
                      f"last {IMPORT_HOURS} hours, and the most is {_count(_limit())}.")
     return " ".join(notes) or None

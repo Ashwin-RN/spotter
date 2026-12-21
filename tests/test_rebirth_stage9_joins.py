@@ -16,6 +16,7 @@ every store switched) unless it says otherwise.
 Synthetic data only; no network."""
 
 import json
+from pathlib import Path
 
 from sqlalchemy import func, select
 
@@ -70,7 +71,7 @@ def test_the_limit_is_50000_on_the_folded_surface_and_10000_everywhere_else():
     assert "At most 50,000 imported rows in any 24 hours." in agent_text.IMPORT_DESCRIPTION.replace("\n", " ")
     assert "10,000" not in agent_text.IMPORT_DESCRIPTION
     assert "At most 10,000 imported rows in any 24 hours." in mcp_server.IMPORT_DESCRIPTION  # the other surfaces'
-    text = open(ROOT_DOC, encoding="utf-8").read()
+    text = Path(ROOT_DOC).read_text(encoding="utf-8")
     assert "10,000" not in text and text.count("50,000") == 2
 
 

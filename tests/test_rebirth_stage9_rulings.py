@@ -119,7 +119,7 @@ def test_a_preview_that_ends_takes_away_what_it_made_when_the_sweep_clears_it(pe
     ok(own_ex.alias(person, "Benchy", "Bench Press", "web"))
     stage(person, send(session("2026-12-14"), own=[own()], aliases=[{"words": "Benchy", "exercise": "Back Squat"},
                                                                     {"words": "Squatto", "exercise": "Back Squat"}]))
-    clock[0] = NOW + timedelta(minutes=31)
+    clock[0] = NOW + timedelta(hours=24, minutes=1)
     monkeypatch.setattr(calllog, "_swept_keys", None)
     calllog.sweep()
     assert own_names(person) == {} and names(person) == {"Benchy": "Bench Press"}

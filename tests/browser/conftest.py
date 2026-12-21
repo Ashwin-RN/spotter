@@ -82,7 +82,11 @@ def served(switched, person, seam):
     # test that reads uvicorn.access through the root logger sees it as before.
     loggers = [logging.getLogger(n) for n in ("uvicorn", "uvicorn.error", "uvicorn.access")]
     kept = [(x, x.level, list(x.handlers), x.propagate, x.disabled) for x in loggers]
-    server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False, lifespan="on", log_config=None))
+    # The selector loop, as on Linux: Windows' proactor loop never closes a connection's socket when the browser
+    # resets it (asyncio's _call_connection_lost raises at shutdown() before close()), and Python 3.12's
+    # Server.wait_closed then waits on it for ever, so the server never stops.
+    server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False, lifespan="on", log_config=None,
+                                           loop="asyncio:SelectorEventLoop"))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
     deadline = time.monotonic() + 30

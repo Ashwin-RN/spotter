@@ -477,6 +477,8 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
         fitness_store.turn(row)
         row.deleted_at = None
         s.flush()
+        from app.services import exercises_own  # here, not above: it reads the services this module serves
+        exercises_own.show_for(s, user_id, row, by or "web")  # an own exercise an import's undo hid, shown again
         out = {"kind": kind, "id": row.id, "restored": True, "entry": entry_dict(row),
                "replaced": [entry_dict(r) for r in replaced]}
         if replaced:

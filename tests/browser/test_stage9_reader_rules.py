@@ -243,14 +243,12 @@ def test_reps_with_no_weight_column_ask_no_unit_and_are_sent_at_0(page, served):
 
 # ---------------------------------------------------------------- rule 9: each pick starts afresh
 
-def test_a_new_pick_takes_away_the_ranges_and_the_files_of_the_last(page, served):
+def test_a_new_pick_takes_away_the_files_of_the_last(page, served):
     first = date(2026, 12, 16) - timedelta(days=2000)
     lines = ["date,weight_kg"] + [f"{first + timedelta(days=k)},80" for k in range(2001)]
     pick(page, "weights.csv", ("\n".join(lines) + "\n").encode())
-    page.page.click("#import-go")
-    page.page.wait_for_selector("#import-ranges button", timeout=60_000)
     pick(page, "small.csv", b"date,weight_kg\n2026-12-10,80.5\n")
-    assert page.page.locator("#import-ranges button").count() == 0
+    assert page.page.locator("#import-ranges").count() == 0
     assert [h.split(" ")[0] for h in page.page.locator(".map-file h3").all_inner_texts()] == ["small.csv"]
 
 

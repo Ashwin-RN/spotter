@@ -16,7 +16,7 @@ from sqlalchemy import select
 from app import db, fitness_store, measure_store, services
 from app import weight_store as store
 from app.models import Exercise
-from app.services import context_activity, exercises_own, export, import_file
+from app.services import context_activity, exercises_own, export, import_file, import_parts
 
 from .test_import_own import names_of, own_of, rows_field
 from .test_import_page import every_set, ok, pick, send, staged_rows, tags, zipped
@@ -357,7 +357,7 @@ def test_a_two_digit_year_whose_order_cannot_be_told_is_asked_and_nothing_is_sen
     assert page.posts == []
 
 
-def test_one_local_day_is_never_split_across_two_date_ranges(page, served):
+def test_one_local_day_is_never_split_across_two_parts(page, served):
     """A16, N12: a Strava file of 2,001 runs, times in UTC, for a person in Kolkata, is sent in date ranges. Two runs
     on one Kolkata day (00:30 and 10:30 there, two UTC days) are in one range: the second range never finds its own
     first range's run holding that day."""
@@ -373,32 +373,21 @@ def test_one_local_day_is_never_split_across_two_date_ranges(page, served):
     lines[-1] = lines[-1].replace(",1800,5.0", ",2400,6.5")  # the day's second run is not the first one again
     data = (STRAVA + "\n".join(lines) + "\n").encode()
 
-    def ranges():
-        pick(page, "activities.csv", data)
-        page.page.select_option("#unit-distance_unit", "km")
+    pick(page, "activities.csv", data)
+    page.page.select_option("#unit-distance_unit", "km")
+    with page.page.expect_navigation(timeout=120_000):
         page.page.click("#import-go")
-        page.page.wait_for_selector("#import-ranges button")
-        return page.page.locator("#import-ranges button")
-
-    buttons = ranges()
-    offered = buttons.all_inner_texts()
-    with page.page.expect_navigation(timeout=120_000):
-        buttons.nth(0).click()
-    ok(yes(served.user_id, int(page.page.url.split("batch=")[1].split("&")[0])))
-    page.page.goto(f"{served.base_url}/settings/import")
-    buttons = ranges()
-    with page.page.expect_navigation(timeout=120_000):
-        buttons.nth(len(offered) - 1).click()
+    import_parts.run_until_idle()
     view = import_file.view(served.user_id, int(page.page.url.split("batch=")[1].split("&")[0]))
     groups = {g["key"]: g for g in view["groups"]}
     sent = [sorted(r["date"] for r in rows_field(body)["rows"])[-2:] for body in page.posts]
-    print(f"RECORD A16: ranges offered {offered}; the last dates each range sent {sent}; the last range previews "
+    print(f"RECORD A16: the last dates each range sent {sent}; the last range previews "
           f"{ {k: g['rows'] for k, g in groups.items()} }")
     day = {"2026-06-01T19:00:00Z", "2026-06-02T05:00:00Z"}  # 00:30 and 10:30 on 2 June in Kolkata
     last = {r["date"] for r in rows_field(page.posts[-1])["rows"]}
     earlier = {r["date"] for body in page.posts[:-1] for r in rows_field(body)["rows"]}
     assert groups["held"]["rows"] == 0 and day <= last and not day & earlier, (
-        f"ranges offered {offered}; the last range previews as "
+        f"the last range previews as "
         f"{ {k: g['rows'] for k, g in groups.items() if g['rows']} }: {groups['held']['examples']}; the Kolkata day's "
         f"runs sent in the last range: {sorted(day & last)}, in an earlier one: {sorted(day & earlier)}")
 

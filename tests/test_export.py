@@ -174,13 +174,13 @@ def test_every_table_the_person_owns_has_a_file():
     from app.services.export import TABLES
     exported = {model.__tablename__ for model, _ in TABLES.values()} | {"lift_set", "entry_version", "feedback"} | {
         "exercise", "exercise_alias", "import_batch", "import_item",  # own_exercises.csv and import_batches.csv (Stage 9)
-        "import_mapping"}  # import_mappings.csv: the person's saved column choices
+        "import_mapping", "import_run", "import_part"}  # import_mappings.csv: the person's saved column choices
     # The call log holds no content. A write's key is Spotter's own plumbing, kept 24 hours (idempotency.md). The
     # record of the person's choices is not in the zip either: the Privacy text says so (consent-and-policy.md).
     # Receipts and unconfirmed proposals are private operational state. Assert their exclusion.
     internal = {"fitness_receipt", "weight_proposal",
                 "import_stage", "import_shape_seen",  # a staged row and a file shape: never exported (docs/rebirth.md)
-                "import_choice", "import_undo"}  # a staged import's choices and an undo's counts: the import pages' own
+                "import_choice", "import_undo", "import_rows", "import_run_exercise"}  # a staged import's choices and an undo's counts: the import pages' own
     assert internal <= set(user_tables()) and internal.isdisjoint(exported)
     assert {"weight_reading", "weight_revision"} <= exported
     owned = set(user_tables()) - {"call_log", "write_key", "consent_event"} - internal

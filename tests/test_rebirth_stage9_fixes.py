@@ -75,23 +75,23 @@ def test_a_second_stage_that_starts_between_the_firsts_look_and_its_insert_answe
         assert len(mappings_of(person)) == 1 and [r[0] for r in seen_rows()] == [person]
 
 
-def test_a_stage_holds_its_turn_before_it_reads_and_before_the_account_lock(person, monkeypatch):
-    """The stage's hold is its first statement on both paths; on the path that keeps names it comes before the account
-    lock, so a stage and a write of the same account never wait on each other in a circle."""
+def test_a_stage_takes_the_account_lock_then_its_turn_before_it_reads(person, monkeypatch):
+    """The account lock is the stage's first statement on both paths, then its hold, as on the page (weight.atomic), so
+    a stage and a write of the same account never wait on each other in a circle."""
     order = []
     real_hold, real_lock = import_store.hold, exercises_own.lock_user
     monkeypatch.setattr(import_store, "hold", lambda s, uid, *names: (order.append(("hold", names)),
                                                                      real_hold(s, uid, *names))[1])
     monkeypatch.setattr(exercises_own, "lock_user", lambda s, uid: (order.append(("lock", uid)), real_lock(s, uid))[1])
     ok(import_file.stage(person, a_send(weigh("2026-12-10", 80))))
-    assert order[0] == ("hold", (f"import_stage:{person}",))
+    assert order[:2] == [("lock", person), ("hold", (f"import_stage:{person}",))], order
     order.clear()
     lifted = {"kind": "lift_session", "date": "2026-12-10", "sets": [{"exercise": "Zorbo Pull", "weight": 40,
                                                                       "reps": 5}]}
     data = data_of(json.dumps({"rows": [lifted], "units": UNITS, "source": None, "left_out": [], "mappings": [],
                                "own": [{"name": "Zorbo Pull", "kind": "lift", "records": "reps", "linked_to": None}]}))
     ok(import_file.stage(person, data))
-    assert order[:2] == [("hold", (f"import_stage:{person}",)), ("lock", person)], order
+    assert order[:2] == [("lock", person), ("hold", (f"import_stage:{person}",))], order
 
 
 # ---------------------------------------------------------------- a mapping saved by two sends at once
@@ -318,7 +318,7 @@ def test_a_cancelled_or_ended_preview_takes_away_the_hidden_own_exercise_it_made
     _, clock = switched
     ok(import_file.stage(person, data_of(hidden_send(pressed("2026-12-11")))))
     assert own_state(person) == {HIDDEN: False}
-    clock[0] = NOW + timedelta(minutes=31)
+    clock[0] = NOW + timedelta(hours=24, minutes=1)
     monkeypatch.setattr(calllog, "_swept_keys", None)
     calllog.sweep()
     assert own_state(person) == {}

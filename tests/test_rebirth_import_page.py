@@ -76,7 +76,9 @@ def test_a_send_that_is_not_rows_as_the_page_posts_them_is_refused_whole(text):
 
 def test_a_send_takes_1_to_2000_rows_and_says_so_past_that():
     data, why = import_file.posted(sent(*[weigh("2026-12-01", 80)] * 2001))
-    assert data is None and "2,000" in why and "date ranges" in why
+    assert why is None and len(data["rows"]) == 2001
+    data, why = import_file.posted(sent(*[{}] * 200_001))
+    assert data is None and "200,000" in why and "date ranges" not in why
     data, why = import_file.posted(sent(*[weigh("2026-12-01", 80)] * 2000))
     assert why is None and len(data["rows"]) == 2000
 
@@ -91,14 +93,15 @@ def test_a_saved_mapping_keeps_headers_and_choices_and_drops_anything_else():
 
 # ---------------------------------------------------------------- staging and the preview
 
-def test_a_send_stages_its_rows_for_30_minutes_and_writes_nothing(person):
+def test_a_send_stages_its_rows_for_24_hours_its_preview_for_30_minutes_and_writes_nothing(person):
     batch = staged(person, weigh("2026-12-14", 80), waist("2026-12-14", 82))
     assert batches(person) == [(batch, "staged")] and stages(person) == 2 and proposals(person) == 1
     assert live(store.Weight, person) == 0 and items(person) == []
     with db.new_session() as s:
         b = s.get(import_store.Batch, batch)
-        assert b.expires_at == NOW + timedelta(minutes=30) and b.ready == 2
-        assert all(e == NOW + timedelta(minutes=30) for e in s.scalars(select(import_store.Stage.expires_at)))
+        assert b.expires_at == NOW + timedelta(hours=24) and b.ready == 2
+        assert all(e == NOW + timedelta(hours=24) for e in s.scalars(select(import_store.Stage.expires_at)))
+        assert s.scalar(select(store.pending.c.expires_at).where(store.pending.c.user_id == person)) == NOW + timedelta(minutes=30)
     view = shown(person, batch)
     assert view["status"] == "staged" and group(view, "ready")["rows"] == 2 and view["writes"] == 2
 
@@ -211,6 +214,7 @@ def test_an_ended_preview_says_so_writes_nothing_and_the_sweep_clears_it(person,
     clock[0] = NOW + timedelta(minutes=31)
     assert shown(person, batch)["status"] == "expired"
     assert import_file.confirm(person, batch, version)["error"] == "expired" and live(store.Weight, person) == 0
+    clock[0] = NOW + timedelta(hours=24, minutes=1)
     monkeypatch.setattr(calllog, "_swept_keys", None)
     calllog.sweep()
     assert stages(person) == 0 and proposals(person) == 0
@@ -243,7 +247,7 @@ def test_the_quota_is_charged_at_publication_and_holds_at_its_edge(person, monke
     assert yes(person, second).get("changed") is True  # its neighbours' weigh-ins came after its preview
     view = shown(person, second)
     assert view["quota"] == {"imported": 2, "limit": 2, "within": False}
-    assert import_file.confirm(person, second, view["version"])["error"] == "too_many_imported"
+    assert import_file.confirm(person, second, view["version"]) == {"batch": second, "accepted": True}
     assert live(store.Weight, person) == 2 and stages(person) == 0
 
 
@@ -333,8 +337,8 @@ def test_with_scripts_off_pasted_rows_are_read_by_the_server_and_previewed(site)
 
 def test_a_send_too_large_for_one_post_is_refused_by_the_request_limit_not_raised(site):
     client, _, uid, _ = site
-    big = sent(*[{"kind": "bodyweight", "date": "2026-12-14", "weight": 80, "notes": "x" * 600}] * 2000)
-    assert len(big) > 1024 * 1024
+    big = sent(*[{"kind": "bodyweight", "date": "2026-12-14", "weight": 80, "notes": "x" * 4000}] * 2200)
+    assert len(big) > 8 * 1024 * 1024 + 64 * 1024
     r = client.post(PAGE, data={"csrf_token": session_of(client)["csrf"], "action": "stage"},
                     files={"rows": (None, big)})
     assert r.status_code in (400, 413) and batches(uid) == []

@@ -47,7 +47,8 @@ ALL_TABLES = {"user", "exercise", "lift_session", "lift_set", "bodyweight", "goa
               "import_batch", "import_item", "import_stage",  # the record of imports, migration 0029 (2026-12-20)
               "import_mapping", "import_choice",  # the import page, migration 0030
               "exercise_alias",  # a person's own names for exercises, migration 0031
-              "import_shape_seen", "import_shape", "import_undo"}  # file shapes and undo, migration 0032
+              "import_shape_seen", "import_shape", "import_undo",  # file shapes and undo, migration 0032
+              "import_run", "import_rows", "import_part", "import_run_exercise"}  # import parts, migration 0034 (2026-12-21)
 # The seven tables 0001 gave an is_sample column and 0004 took it from.
 MARKED_TABLES = ("food_entry", "cardio_entry", "lift_session", "bodyweight", "measurement", "goal", "saved_food")
 
@@ -186,8 +187,8 @@ def test_the_list_of_tables_with_a_user_id_comes_from_the_schema():
                              "entry_version", "exercise", "exercise_alias", "feedback", "fitness_receipt",
                              "fitness_revision",
                              "food_entry", "food_log", "food_saved",
-                             "goal", "import_batch", "import_choice", "import_item", "import_mapping",
-                             "import_shape_seen", "import_stage", "import_undo",
+                             "goal", "import_batch", "import_choice", "import_item", "import_mapping", "import_part",
+                             "import_rows", "import_run", "import_run_exercise", "import_shape_seen", "import_stage", "import_undo",
                              "lift_session", "measurement", "measurement_event", "measurement_revision",
                              "memory_choice", "memory_note", "memory_revision",
                              "plan_change", "plan_goal", "plan_program", "plan_routine",

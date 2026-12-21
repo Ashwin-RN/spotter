@@ -1,0 +1,1372 @@
+[
+ {
+  "batch": {
+   "counts": {
+    "ambiguous": 0,
+    "changed": 0,
+    "duplicate": 0,
+    "excluded": 0,
+    "invalid": 1,
+    "ready": 7
+   },
+   "id": 1,
+   "status": "staged"
+  },
+  "changed": [],
+  "counts": {
+   "bodyweight": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 2
+   },
+   "cardio_entry": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 1
+   },
+   "food_entry": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 1,
+    "written": 4
+   },
+   "lift_session": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 1
+   },
+   "measurement": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 1
+   }
+  },
+  "day_taken": [],
+  "dry_run": true,
+  "expires_at": "<expires_at>",
+  "failed": [
+   {
+    "date": "2026-12-04",
+    "error": "invalid_field",
+    "fix": "Give kcal as a number from 0 to 5,000 on entry 2: it is kept as a whole number.",
+    "kind": "food_entry",
+    "message": "Row 6, entry 2: kcal 'lots' is not a number.",
+    "row": 6
+   }
+  ],
+  "from": "2026-12-01",
+  "import_limit": 50000,
+  "imported_last_24h": 0,
+  "kind": "import",
+  "links": {
+   "day": "https://spotter.example.app/day/2026-12-05",
+   "progress": "https://spotter.example.app/progress"
+  },
+  "more_changed": 0,
+  "more_day_taken": 0,
+  "more_failed": 0,
+  "note": "Bests are worked out from history: get_progress shows them. Calorie estimates for imported cardio use body weight now, as every earlier-dated entry's does.",
+  "ranges": {
+   "body_size_cm": {
+    "highest": 84.5,
+    "lowest": 84.5
+   },
+   "bodyweight_kg": {
+    "highest": 80.4,
+    "lowest": 80.2
+   },
+   "heaviest_set_kg": 100.0,
+   "longest_km": 5.0
+  },
+  "repeated_rows": 0,
+  "row_outcomes": {
+   "already_there": 0,
+   "changed": 0,
+   "day_taken": 0,
+   "failed": 1,
+   "written": 7
+  },
+  "rows": 7,
+  "summary": "Preview, nothing written. 7 rows from 1 to 5 Dec. Would write 2 weigh-ins, 1 measurement, 1 lift session, 4 food entries and 1 cardio session. 1 row was refused. Weigh-ins run from 80.2 kg to 80.4 kg. Every body size is 84.5 cm. The heaviest set is 100 kg. The longest distance is 5 km.",
+  "to": "2026-12-05",
+  "token": "<token>",
+  "units": {
+   "distance": "km",
+   "length": "cm",
+   "weight": "kg"
+  },
+  "unknown_names": [],
+  "within_import_limit": true
+ },
+ {
+  "batch": {
+   "counts": {
+    "ambiguous": 0,
+    "changed": 0,
+    "duplicate": 0,
+    "excluded": 0,
+    "invalid": 1,
+    "ready": 7
+   },
+   "id": 1,
+   "status": "published"
+  },
+  "changed": [],
+  "counts": {
+   "bodyweight": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 2
+   },
+   "cardio_entry": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 1
+   },
+   "food_entry": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 1,
+    "written": 4
+   },
+   "lift_session": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 1
+   },
+   "measurement": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 1
+   }
+  },
+  "day_taken": [],
+  "dry_run": false,
+  "failed": [
+   {
+    "date": "2026-12-04",
+    "error": "invalid_field",
+    "fix": "Give kcal as a number from 0 to 5,000 on entry 2: it is kept as a whole number.",
+    "kind": "food_entry",
+    "message": "Row 6, entry 2: kcal 'lots' is not a number.",
+    "row": 6
+   }
+  ],
+  "from": "2026-12-01",
+  "import_limit": 50000,
+  "imported_last_24h": 0,
+  "kind": "import",
+  "links": {
+   "day": "https://spotter.example.app/day/2026-12-05",
+   "progress": "https://spotter.example.app/progress"
+  },
+  "more_changed": 0,
+  "more_day_taken": 0,
+  "more_failed": 0,
+  "note": "Bests are worked out from history: get_progress shows them. Calorie estimates for imported cardio use body weight now, as every earlier-dated entry's does.",
+  "ranges": {
+   "body_size_cm": {
+    "highest": 84.5,
+    "lowest": 84.5
+   },
+   "bodyweight_kg": {
+    "highest": 80.4,
+    "lowest": 80.2
+   },
+   "heaviest_set_kg": 100.0,
+   "longest_km": 5.0
+  },
+  "repeated_rows": 0,
+  "row_outcomes": {
+   "already_there": 0,
+   "changed": 0,
+   "day_taken": 0,
+   "failed": 1,
+   "written": 7
+  },
+  "rows": 7,
+  "summary": "Imported 7 of 7 rows from 1 to 5 Dec: 2 weigh-ins, 1 measurement, 1 lift session, 4 food entries and 1 cardio session. 1 was refused. Nothing was replaced.",
+  "to": "2026-12-05",
+  "units": {
+   "distance": "km",
+   "length": "cm",
+   "weight": "kg"
+  },
+  "unknown_names": [],
+  "within_import_limit": true
+ },
+ {
+  "batch": {
+   "counts": {
+    "ambiguous": 0,
+    "changed": 0,
+    "duplicate": 0,
+    "excluded": 0,
+    "invalid": 1,
+    "ready": 7
+   },
+   "id": 1,
+   "status": "published"
+  },
+  "error": "already_done",
+  "fix": "Read them with get_log. batch is the import as it was written.",
+  "message": "This token's rows were written already. Nothing was written again."
+ },
+ {
+  "batch": {
+   "counts": {
+    "ambiguous": 0,
+    "changed": 0,
+    "duplicate": 7,
+    "excluded": 0,
+    "invalid": 1,
+    "ready": 0
+   },
+   "id": 2,
+   "status": "staged"
+  },
+  "changed": [],
+  "counts": {
+   "bodyweight": {
+    "already_there": 2,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "cardio_entry": {
+    "already_there": 1,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "food_entry": {
+    "already_there": 4,
+    "day_taken": 0,
+    "failed": 1,
+    "written": 0
+   },
+   "lift_session": {
+    "already_there": 1,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "measurement": {
+    "already_there": 1,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   }
+  },
+  "day_taken": [],
+  "dry_run": true,
+  "expires_at": "<expires_at>",
+  "failed": [
+   {
+    "date": "2026-12-04",
+    "error": "invalid_field",
+    "fix": "Give kcal as a number from 0 to 5,000 on entry 2: it is kept as a whole number.",
+    "kind": "food_entry",
+    "message": "Row 6, entry 2: kcal 'lots' is not a number.",
+    "row": 6
+   }
+  ],
+  "from": "2026-12-01",
+  "import_limit": 50000,
+  "imported_last_24h": 9,
+  "kind": "import",
+  "links": {
+   "day": "https://spotter.example.app/day/2026-12-05",
+   "progress": "https://spotter.example.app/progress"
+  },
+  "more_changed": 0,
+  "more_day_taken": 0,
+  "more_failed": 0,
+  "ranges": {
+   "body_size_cm": {
+    "highest": 84.5,
+    "lowest": 84.5
+   },
+   "bodyweight_kg": {
+    "highest": 80.4,
+    "lowest": 80.2
+   },
+   "heaviest_set_kg": 100.0,
+   "longest_km": 5.0
+  },
+  "repeated_rows": 0,
+  "row_outcomes": {
+   "already_there": 7,
+   "changed": 0,
+   "day_taken": 0,
+   "failed": 1,
+   "written": 0
+  },
+  "rows": 7,
+  "summary": "Preview, nothing written. 7 rows from 1 to 5 Dec. Would write nothing. 7 rows are already there. 1 row was refused. Weigh-ins run from 80.2 kg to 80.4 kg. Every body size is 84.5 cm. The heaviest set is 100 kg. The longest distance is 5 km.",
+  "to": "2026-12-05",
+  "token": "<token>",
+  "units": {
+   "distance": "km",
+   "length": "cm",
+   "weight": "kg"
+  },
+  "unknown_names": [],
+  "within_import_limit": true
+ },
+ {
+  "batch": {
+   "counts": {
+    "ambiguous": 0,
+    "changed": 0,
+    "duplicate": 7,
+    "excluded": 0,
+    "invalid": 1,
+    "ready": 0
+   },
+   "id": 2,
+   "status": "published"
+  },
+  "changed": [],
+  "counts": {
+   "bodyweight": {
+    "already_there": 2,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "cardio_entry": {
+    "already_there": 1,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "food_entry": {
+    "already_there": 4,
+    "day_taken": 0,
+    "failed": 1,
+    "written": 0
+   },
+   "lift_session": {
+    "already_there": 1,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "measurement": {
+    "already_there": 1,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   }
+  },
+  "day_taken": [],
+  "dry_run": false,
+  "failed": [
+   {
+    "date": "2026-12-04",
+    "error": "invalid_field",
+    "fix": "Give kcal as a number from 0 to 5,000 on entry 2: it is kept as a whole number.",
+    "kind": "food_entry",
+    "message": "Row 6, entry 2: kcal 'lots' is not a number.",
+    "row": 6
+   }
+  ],
+  "from": "2026-12-01",
+  "import_limit": 50000,
+  "imported_last_24h": 9,
+  "kind": "import",
+  "links": {
+   "day": "https://spotter.example.app/day/2026-12-05",
+   "progress": "https://spotter.example.app/progress"
+  },
+  "more_changed": 0,
+  "more_day_taken": 0,
+  "more_failed": 0,
+  "ranges": {
+   "body_size_cm": {
+    "highest": 84.5,
+    "lowest": 84.5
+   },
+   "bodyweight_kg": {
+    "highest": 80.4,
+    "lowest": 80.2
+   },
+   "heaviest_set_kg": 100.0,
+   "longest_km": 5.0
+  },
+  "repeated_rows": 0,
+  "row_outcomes": {
+   "already_there": 7,
+   "changed": 0,
+   "day_taken": 0,
+   "failed": 1,
+   "written": 0
+  },
+  "rows": 7,
+  "summary": "Nothing new: all 7 rows from 1 to 5 Dec are already there.",
+  "to": "2026-12-05",
+  "units": {
+   "distance": "km",
+   "length": "cm",
+   "weight": "kg"
+  },
+  "unknown_names": [],
+  "within_import_limit": true
+ },
+ {
+  "batch": {
+   "counts": {
+    "ambiguous": 0,
+    "changed": 0,
+    "duplicate": 7,
+    "excluded": 0,
+    "invalid": 1,
+    "ready": 0
+   },
+   "id": 2,
+   "status": "published"
+  },
+  "error": "already_done",
+  "fix": "Read them with get_log. batch is the import as it was written.",
+  "message": "This token's rows were written already. Nothing was written again."
+ },
+ {
+  "batch": {
+   "counts": {
+    "ambiguous": 0,
+    "changed": 0,
+    "duplicate": 0,
+    "excluded": 0,
+    "invalid": 0,
+    "ready": 2
+   },
+   "id": 3,
+   "status": "staged"
+  },
+  "changed": [],
+  "counts": {
+   "bodyweight": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "cardio_entry": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 1
+   },
+   "food_entry": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "lift_session": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 1
+   },
+   "measurement": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   }
+  },
+  "day_taken": [],
+  "dry_run": true,
+  "expires_at": "<expires_at>",
+  "failed": [],
+  "from": "2026-12-06",
+  "import_limit": 50000,
+  "imported_last_24h": 9,
+  "kind": "import",
+  "links": {
+   "day": "https://spotter.example.app/day/2026-12-06",
+   "progress": "https://spotter.example.app/progress"
+  },
+  "more_changed": 0,
+  "more_day_taken": 0,
+  "more_failed": 0,
+  "note": "Bests are worked out from history: get_progress shows them. Calorie estimates for imported cardio use body weight now, as every earlier-dated entry's does.",
+  "ranges": {
+   "body_size_cm": null,
+   "bodyweight_kg": null,
+   "heaviest_set_kg": 140.0,
+   "longest_km": 7.0
+  },
+  "repeated_rows": 0,
+  "row_outcomes": {
+   "already_there": 0,
+   "changed": 0,
+   "day_taken": 0,
+   "failed": 0,
+   "written": 2
+  },
+  "rows": 2,
+  "summary": "Preview, nothing written. 2 rows on Sun 6 Dec. Would write 1 lift session and 1 cardio session. The heaviest set is 140 kg. The longest distance is 7 km.",
+  "to": "2026-12-06",
+  "token": "<token>",
+  "units": {
+   "distance": "km",
+   "length": "cm",
+   "weight": "kg"
+  },
+  "unknown_names": [],
+  "within_import_limit": true
+ },
+ {
+  "batch": {
+   "counts": {
+    "ambiguous": 0,
+    "changed": 0,
+    "duplicate": 0,
+    "excluded": 0,
+    "invalid": 0,
+    "ready": 2
+   },
+   "id": 3,
+   "status": "published"
+  },
+  "changed": [],
+  "counts": {
+   "bodyweight": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "cardio_entry": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 1
+   },
+   "food_entry": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "lift_session": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 1
+   },
+   "measurement": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   }
+  },
+  "day_taken": [],
+  "dry_run": false,
+  "failed": [],
+  "from": "2026-12-06",
+  "import_limit": 50000,
+  "imported_last_24h": 9,
+  "kind": "import",
+  "links": {
+   "day": "https://spotter.example.app/day/2026-12-06",
+   "progress": "https://spotter.example.app/progress"
+  },
+  "more_changed": 0,
+  "more_day_taken": 0,
+  "more_failed": 0,
+  "note": "Bests are worked out from history: get_progress shows them. Calorie estimates for imported cardio use body weight now, as every earlier-dated entry's does.",
+  "ranges": {
+   "body_size_cm": null,
+   "bodyweight_kg": null,
+   "heaviest_set_kg": 140.0,
+   "longest_km": 7.0
+  },
+  "repeated_rows": 0,
+  "row_outcomes": {
+   "already_there": 0,
+   "changed": 0,
+   "day_taken": 0,
+   "failed": 0,
+   "written": 2
+  },
+  "rows": 2,
+  "summary": "Imported 2 of 2 rows on Sun 6 Dec: 1 lift session and 1 cardio session. Nothing was replaced.",
+  "to": "2026-12-06",
+  "units": {
+   "distance": "km",
+   "length": "cm",
+   "weight": "kg"
+  },
+  "unknown_names": [],
+  "within_import_limit": true
+ },
+ {
+  "batch": {
+   "counts": {
+    "ambiguous": 0,
+    "changed": 0,
+    "duplicate": 0,
+    "excluded": 0,
+    "invalid": 0,
+    "ready": 2
+   },
+   "id": 3,
+   "status": "published"
+  },
+  "error": "already_done",
+  "fix": "Read them with get_log. batch is the import as it was written.",
+  "message": "This token's rows were written already. Nothing was written again."
+ },
+ {
+  "batch": {
+   "counts": {
+    "ambiguous": 0,
+    "changed": 1,
+    "duplicate": 0,
+    "excluded": 0,
+    "invalid": 0,
+    "ready": 0
+   },
+   "id": 4,
+   "status": "staged"
+  },
+  "changed": [
+   {
+    "date": "2026-12-06",
+    "entry_id": 802,
+    "kind": "cardio_entry",
+    "row": 1,
+    "source": {
+     "id": "run-1",
+     "namespace": "hevy"
+    }
+   }
+  ],
+  "counts": {
+   "bodyweight": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "cardio_entry": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "food_entry": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "lift_session": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "measurement": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   }
+  },
+  "day_taken": [],
+  "dry_run": true,
+  "expires_at": "<expires_at>",
+  "failed": [],
+  "from": "2026-12-06",
+  "import_limit": 50000,
+  "imported_last_24h": 11,
+  "kind": "import",
+  "links": {
+   "day": "https://spotter.example.app/day/2026-12-06",
+   "progress": "https://spotter.example.app/progress"
+  },
+  "more_changed": 0,
+  "more_day_taken": 0,
+  "more_failed": 0,
+  "ranges": {
+   "body_size_cm": null,
+   "bodyweight_kg": null,
+   "heaviest_set_kg": null,
+   "longest_km": 7.0
+  },
+  "repeated_rows": 0,
+  "row_outcomes": {
+   "already_there": 0,
+   "changed": 1,
+   "day_taken": 0,
+   "failed": 0,
+   "written": 0
+  },
+  "rows": 1,
+  "summary": "Preview, nothing written. 1 row on Sun 6 Dec. Would write nothing. The longest distance is 7 km. 1 row carry a source id imported before with other content: listed under changed, not written.",
+  "to": "2026-12-06",
+  "token": "<token>",
+  "units": {
+   "distance": "km",
+   "length": "cm",
+   "weight": "kg"
+  },
+  "unknown_names": [],
+  "within_import_limit": true
+ },
+ {
+  "batch": {
+   "counts": {
+    "ambiguous": 0,
+    "changed": 1,
+    "duplicate": 0,
+    "excluded": 0,
+    "invalid": 0,
+    "ready": 0
+   },
+   "id": 4,
+   "status": "published"
+  },
+  "changed": [
+   {
+    "date": "2026-12-06",
+    "entry_id": 802,
+    "kind": "cardio_entry",
+    "row": 1,
+    "source": {
+     "id": "run-1",
+     "namespace": "hevy"
+    }
+   }
+  ],
+  "counts": {
+   "bodyweight": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "cardio_entry": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "food_entry": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "lift_session": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "measurement": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   }
+  },
+  "day_taken": [],
+  "dry_run": false,
+  "failed": [],
+  "from": "2026-12-06",
+  "import_limit": 50000,
+  "imported_last_24h": 11,
+  "kind": "import",
+  "links": {
+   "day": "https://spotter.example.app/day/2026-12-06",
+   "progress": "https://spotter.example.app/progress"
+  },
+  "more_changed": 0,
+  "more_day_taken": 0,
+  "more_failed": 0,
+  "ranges": {
+   "body_size_cm": null,
+   "bodyweight_kg": null,
+   "heaviest_set_kg": null,
+   "longest_km": 7.0
+  },
+  "repeated_rows": 0,
+  "row_outcomes": {
+   "already_there": 0,
+   "changed": 1,
+   "day_taken": 0,
+   "failed": 0,
+   "written": 0
+  },
+  "rows": 1,
+  "summary": "Imported 0 of 1 row on Sun 6 Dec. Nothing was replaced. 1 row carry a source id imported before with other content: listed under changed, not written.",
+  "to": "2026-12-06",
+  "units": {
+   "distance": "km",
+   "length": "cm",
+   "weight": "kg"
+  },
+  "unknown_names": [],
+  "within_import_limit": true
+ },
+ {
+  "batch": {
+   "counts": {
+    "ambiguous": 0,
+    "changed": 1,
+    "duplicate": 0,
+    "excluded": 0,
+    "invalid": 0,
+    "ready": 0
+   },
+   "id": 4,
+   "status": "published"
+  },
+  "error": "already_done",
+  "fix": "Read them with get_log. batch is the import as it was written.",
+  "message": "This token's rows were written already. Nothing was written again."
+ },
+ {
+  "batch": {
+   "counts": {
+    "ambiguous": 2,
+    "changed": 0,
+    "duplicate": 0,
+    "excluded": 0,
+    "invalid": 0,
+    "ready": 0
+   },
+   "id": 5,
+   "status": "staged"
+  },
+  "changed": [],
+  "counts": {
+   "bodyweight": {
+    "already_there": 0,
+    "day_taken": 1,
+    "failed": 0,
+    "written": 0
+   },
+   "cardio_entry": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "food_entry": {
+    "already_there": 0,
+    "day_taken": 1,
+    "failed": 0,
+    "written": 0
+   },
+   "lift_session": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "measurement": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   }
+  },
+  "day_taken": [
+   {
+    "date": "2026-12-03",
+    "entry_id": 301,
+    "kind": "food_entry",
+    "row": 1
+   },
+   {
+    "date": "2026-12-01",
+    "entry_id": 501,
+    "kind": "bodyweight",
+    "row": 2
+   }
+  ],
+  "dry_run": true,
+  "expires_at": "<expires_at>",
+  "failed": [],
+  "from": "2026-12-01",
+  "import_limit": 50000,
+  "imported_last_24h": 11,
+  "kind": "import",
+  "links": {
+   "day": "https://spotter.example.app/day/2026-12-03",
+   "progress": "https://spotter.example.app/progress"
+  },
+  "more_changed": 0,
+  "more_day_taken": 0,
+  "more_failed": 0,
+  "ranges": {
+   "body_size_cm": null,
+   "bodyweight_kg": {
+    "highest": 81.0,
+    "lowest": 81.0
+   },
+   "heaviest_set_kg": null,
+   "longest_km": null
+  },
+  "repeated_rows": 0,
+  "row_outcomes": {
+   "already_there": 0,
+   "changed": 0,
+   "day_taken": 2,
+   "failed": 0,
+   "written": 0
+  },
+  "rows": 2,
+  "summary": "Preview, nothing written. 2 rows from 1 to 3 Dec. Would write nothing. 2 rows fall on days Spotter already holds. Every weigh-in is 81 kg.",
+  "to": "2026-12-03",
+  "token": "<token>",
+  "units": {
+   "distance": "km",
+   "length": "cm",
+   "weight": "kg"
+  },
+  "unknown_names": [],
+  "within_import_limit": true
+ },
+ {
+  "batch": {
+   "counts": {
+    "ambiguous": 2,
+    "changed": 0,
+    "duplicate": 0,
+    "excluded": 0,
+    "invalid": 0,
+    "ready": 0
+   },
+   "id": 5,
+   "status": "published"
+  },
+  "changed": [],
+  "counts": {
+   "bodyweight": {
+    "already_there": 0,
+    "day_taken": 1,
+    "failed": 0,
+    "written": 0
+   },
+   "cardio_entry": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "food_entry": {
+    "already_there": 0,
+    "day_taken": 1,
+    "failed": 0,
+    "written": 0
+   },
+   "lift_session": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "measurement": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   }
+  },
+  "day_taken": [
+   {
+    "date": "2026-12-03",
+    "entry_id": 301,
+    "kind": "food_entry",
+    "row": 1
+   },
+   {
+    "date": "2026-12-01",
+    "entry_id": 501,
+    "kind": "bodyweight",
+    "row": 2
+   }
+  ],
+  "dry_run": false,
+  "failed": [],
+  "from": "2026-12-01",
+  "import_limit": 50000,
+  "imported_last_24h": 11,
+  "kind": "import",
+  "links": {
+   "day": "https://spotter.example.app/day/2026-12-03",
+   "progress": "https://spotter.example.app/progress"
+  },
+  "more_changed": 0,
+  "more_day_taken": 0,
+  "more_failed": 0,
+  "ranges": {
+   "body_size_cm": null,
+   "bodyweight_kg": {
+    "highest": 81.0,
+    "lowest": 81.0
+   },
+   "heaviest_set_kg": null,
+   "longest_km": null
+  },
+  "repeated_rows": 0,
+  "row_outcomes": {
+   "already_there": 0,
+   "changed": 0,
+   "day_taken": 2,
+   "failed": 0,
+   "written": 0
+  },
+  "rows": 2,
+  "summary": "Imported 0 of 2 rows from 1 to 3 Dec. 2 were left out: their days already hold an entry. Nothing was replaced.",
+  "to": "2026-12-03",
+  "units": {
+   "distance": "km",
+   "length": "cm",
+   "weight": "kg"
+  },
+  "unknown_names": [],
+  "within_import_limit": true
+ },
+ {
+  "batch": {
+   "counts": {
+    "ambiguous": 2,
+    "changed": 0,
+    "duplicate": 0,
+    "excluded": 0,
+    "invalid": 0,
+    "ready": 0
+   },
+   "id": 5,
+   "status": "published"
+  },
+  "error": "already_done",
+  "fix": "Read them with get_log. batch is the import as it was written.",
+  "message": "This token's rows were written already. Nothing was written again."
+ },
+ {
+  "batch": {
+   "counts": {
+    "ambiguous": 0,
+    "changed": 0,
+    "duplicate": 0,
+    "excluded": 0,
+    "invalid": 0,
+    "ready": 1
+   },
+   "id": 6,
+   "status": "staged"
+  },
+  "changed": [],
+  "counts": {
+   "bodyweight": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 1
+   },
+   "cardio_entry": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "food_entry": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "lift_session": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "measurement": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   }
+  },
+  "day_taken": [],
+  "dry_run": true,
+  "error": "missing_field",
+  "expires_at": "<expires_at>",
+  "failed": [],
+  "field": "token",
+  "fix": "Nothing was written. This answer is a fresh preview with its token: show it, and on the person's yes send the same rows with dry_run false and this token.",
+  "from": "2026-12-07",
+  "import_limit": 50000,
+  "imported_last_24h": 11,
+  "kind": "import",
+  "links": {
+   "day": "https://spotter.example.app/day/2026-12-07",
+   "progress": "https://spotter.example.app/progress"
+  },
+  "message": "token is missing: a write needs the token of the preview the person said yes to.",
+  "more_changed": 0,
+  "more_day_taken": 0,
+  "more_failed": 0,
+  "ranges": {
+   "body_size_cm": null,
+   "bodyweight_kg": {
+    "highest": 79.9,
+    "lowest": 79.9
+   },
+   "heaviest_set_kg": null,
+   "longest_km": null
+  },
+  "repeated_rows": 0,
+  "row_outcomes": {
+   "already_there": 0,
+   "changed": 0,
+   "day_taken": 0,
+   "failed": 0,
+   "written": 1
+  },
+  "rows": 1,
+  "summary": "Preview, nothing written. 1 row on Mon 7 Dec. Would write 1 weigh-in. Every weigh-in is 79.9 kg.",
+  "to": "2026-12-07",
+  "token": "<token>",
+  "units": {
+   "distance": "km",
+   "length": "cm",
+   "weight": "kg"
+  },
+  "unknown_names": [],
+  "within_import_limit": true
+ },
+ {
+  "batch": {
+   "counts": {
+    "ambiguous": 0,
+    "changed": 0,
+    "duplicate": 0,
+    "excluded": 0,
+    "invalid": 1,
+    "ready": 1
+   },
+   "id": 7,
+   "status": "staged"
+  },
+  "changed": [],
+  "counts": {
+   "bodyweight": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 1
+   },
+   "cardio_entry": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "food_entry": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "lift_session": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "measurement": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   }
+  },
+  "day_taken": [],
+  "dry_run": true,
+  "expires_at": "<expires_at>",
+  "failed": [
+   {
+    "date": "2026-12-08",
+    "error": "unknown_kind",
+    "fix": "Use one of: bodyweight, measurement, lift_session, food_entry, cardio_entry.",
+    "kind": "nonsense",
+    "message": "Row 2: 'nonsense' is not a kind of row.",
+    "row": 2
+   }
+  ],
+  "from": "2026-12-08",
+  "import_limit": 50000,
+  "imported_last_24h": 11,
+  "kind": "import",
+  "links": {
+   "day": "https://spotter.example.app/day/2026-12-08",
+   "progress": "https://spotter.example.app/progress"
+  },
+  "more_changed": 0,
+  "more_day_taken": 0,
+  "more_failed": 0,
+  "ranges": {
+   "body_size_cm": null,
+   "bodyweight_kg": {
+    "highest": 79.5,
+    "lowest": 79.5
+   },
+   "heaviest_set_kg": null,
+   "longest_km": null
+  },
+  "repeated_rows": 0,
+  "row_outcomes": {
+   "already_there": 0,
+   "changed": 0,
+   "day_taken": 0,
+   "failed": 1,
+   "written": 1
+  },
+  "rows": 2,
+  "summary": "Preview, nothing written. 2 rows on Tue 8 Dec. Would write 1 weigh-in. 1 row was refused. Every weigh-in is 79.5 kg.",
+  "to": "2026-12-08",
+  "token": "<token>",
+  "units": {
+   "distance": "km",
+   "length": "cm",
+   "weight": "kg"
+  },
+  "unknown_names": [],
+  "within_import_limit": true
+ },
+ {
+  "batch": {
+   "counts": {
+    "ambiguous": 0,
+    "changed": 0,
+    "duplicate": 0,
+    "excluded": 0,
+    "invalid": 1,
+    "ready": 1
+   },
+   "id": 7,
+   "status": "published"
+  },
+  "changed": [],
+  "counts": {
+   "bodyweight": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 1
+   },
+   "cardio_entry": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "food_entry": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "lift_session": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   },
+   "measurement": {
+    "already_there": 0,
+    "day_taken": 0,
+    "failed": 0,
+    "written": 0
+   }
+  },
+  "day_taken": [],
+  "dry_run": false,
+  "failed": [
+   {
+    "date": "2026-12-08",
+    "error": "unknown_kind",
+    "fix": "Use one of: bodyweight, measurement, lift_session, food_entry, cardio_entry.",
+    "kind": "nonsense",
+    "message": "Row 2: 'nonsense' is not a kind of row.",
+    "row": 2
+   }
+  ],
+  "from": "2026-12-08",
+  "import_limit": 50000,
+  "imported_last_24h": 11,
+  "kind": "import",
+  "links": {
+   "day": "https://spotter.example.app/day/2026-12-08",
+   "progress": "https://spotter.example.app/progress"
+  },
+  "more_changed": 0,
+  "more_day_taken": 0,
+  "more_failed": 0,
+  "ranges": {
+   "body_size_cm": null,
+   "bodyweight_kg": {
+    "highest": 79.5,
+    "lowest": 79.5
+   },
+   "heaviest_set_kg": null,
+   "longest_km": null
+  },
+  "repeated_rows": 0,
+  "row_outcomes": {
+   "already_there": 0,
+   "changed": 0,
+   "day_taken": 0,
+   "failed": 1,
+   "written": 1
+  },
+  "rows": 2,
+  "summary": "Imported 1 of 2 rows on Tue 8 Dec: 1 weigh-in. 1 was refused. Nothing was replaced.",
+  "to": "2026-12-08",
+  "units": {
+   "distance": "km",
+   "length": "cm",
+   "weight": "kg"
+  },
+  "unknown_names": [],
+  "within_import_limit": true
+ },
+ {
+  "batch": {
+   "counts": {
+    "ambiguous": 0,
+    "changed": 0,
+    "duplicate": 0,
+    "excluded": 0,
+    "invalid": 1,
+    "ready": 1
+   },
+   "id": 7,
+   "status": "published"
+  },
+  "error": "already_done",
+  "fix": "Read them with get_log. batch is the import as it was written.",
+  "message": "This token's rows were written already. Nothing was written again."
+ }
+]

@@ -93,6 +93,10 @@ class Settings:
     # read from no variable: nothing turns it on, and on it would change nothing yet. docs/rebirth.md says what
     # switching it on needs (the owner's word, credits and a daily cap, a privacy sentence, an eval).
     import_model: bool = False
+    # Stage 9, P6: the runner that writes an accepted import in parts (app/services/import_parts.py), started only on
+    # the folded surface. False here, so an app built from these settings in a test has no runner; load_settings sets
+    # it unless IMPORT_RUNNER=0.
+    import_runner: bool = False
 
     @property
     def policy_problem(self) -> str | None:
@@ -258,6 +262,7 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         memory_writer=_text(env, "SPOTTER_MEMORY_WRITER"),
         rebuild_enabled=(env.get("SPOTTER_REBUILD") or "").strip() == "1",
         diagnostic_labels=(env.get("SPOTTER_DIAGNOSTICS") or "").strip() == "1",
+        import_runner=(env.get("IMPORT_RUNNER") or "").strip() != "0",
     )
 
 

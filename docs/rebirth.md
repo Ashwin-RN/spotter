@@ -285,11 +285,38 @@ Not brought back, by design:
   this import.
 - `import_mappings.csv` (added 2026-12-21): the column choices saved on the import page are never read back; the new
   account saves its own as the import page reads each file.
+- `import_unwritten.csv` (added 2026-12-21): the parts of an import not yet written are a record and are never
+  replayed.
 - In every file, `id`, `created_at`, `updated_at`, `logged_by` (every imported entry is logged by `import`) and
   deleted entries, `deleted_at`: a deleted entry is never imported.
 - `session_id` in `lift_sets.csv`: an id, so each set is compared beside its session.
 - `saved_food_id` and `saved_food` in `food_entries.csv`: the saved food an entry came from, which is not imported.
 - `rows` in `manifest.csv`: each file's count of rows counts deleted ones too.
+
+## Stage 9, P6 package C: what reads an import written in parts, and its words (2026-12-21)
+
+Live only on the folded surface. Anywhere else nothing below is read or said, and every answer, page and export is
+as before, byte for byte. An account with no import written in parts is as before too: nothing of
+`app/services/import_parts.py` is called for it.
+
+- The import page's list and an import's own page read its run: the list names a run still being written
+  (Accepted, Writing, Waiting, Paused, Undoing) and a finished one with days left for the person ("Imported, 3 days
+  to look at"); both carry `progress`, which the page draws. Undo of such an import shows what it wrote and replaced
+  so far, in counts, and its yes stops the run: nothing more is written, and what was written is taken back in
+  parts. The promise on the page: the whole import can be undone while it is written and for 90 days after, as an
+  undo counts entries more than 90 days old as past it.
+- The export: `import_batches.csv` gives such an import's state while it is checked or written (checking, ready,
+  queued, writing, waiting, paused, undoing), and README.txt then names those states. `import_unwritten.csv`
+  (batch_id, part, state, kind, date, values) holds each entry not written yet, still to write (todo) or on a day
+  left for the person (review), only when there is one, with its README.txt line then. It is a record, never
+  replayed: a round trip leaves it out by design, as it does `import_batches.csv`.
+- `get_log`, its older pages and the day page carry `import_note` while an import is still being written for a day
+  they show ("An import is still being written for 3 Jan 2016 to 20 Dec 2026: these totals may grow."), and
+  `get_trends` while one is written for any day, as its trend and weeks read every weigh-in and workout.
+- `import_entries`: up to 50,000 imported rows are written in any 24 hours. A yes past that, or while an earlier
+  import is still being written, is accepted whole: nothing is written in the call, the answer has `accepted` true
+  and says when Spotter starts, and Spotter writes the rows itself, in parts, after it. `within_import_limit` false
+  in a preview means exactly that, no longer a refusal.
 
 ## Working rule
 

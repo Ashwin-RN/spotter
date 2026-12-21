@@ -28,9 +28,13 @@ get_log(user_id, date=None, days=1)
     With the new activity and food stores active (app.fitness_store), sessions, food and cardio are read there, never
     from the old tables, and each entry carries its revision.
 
+    On the folded surface, while an import is still being written for a day the answer covers
+    (import_history.span_note), it
+    carries import_note, agent_text.IMPORT_SPAN_NOTE's words; otherwise there is no such key.
+
     Returns {from, to, days [{date, sessions, weigh_in, measurements, food, cardio, summary}], totals {sessions,
     weigh_ins, measurements, food_entries, cardio_entries}, summary, links {day: <to>,
-    progress}} or {error, message, fix}. A read: no lock, no write limit.
+    progress}[, import_note]} or {error, message, fix}. A read: no lock, no write limit.
 """
 
 import base64
@@ -212,9 +216,14 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False) -> dict:
                    f"{_plural(totals['weigh_ins'], 'weigh-in')}, {_plural(totals['measurements'], 'measurement')}, "
                    f"{_plural(totals['food_entries'], 'food entry', 'food entries')}, "
                    f"{_plural(totals['cardio_entries'], 'cardio session')}.")
-        return {"from": start.isoformat(), "to": end.isoformat(), "days": out_days, "totals": totals,
-                "summary": summary,
-                "links": {"day": links.page("day", date=end), "progress": links.page("progress")}}
+        out = {"from": start.isoformat(), "to": end.isoformat(), "days": out_days, "totals": totals,
+               "summary": summary,
+               "links": {"day": links.page("day", date=end), "progress": links.page("progress")}}
+        from app.services import import_history  # here, not above: at load time it would import imports, a writer
+        note = import_history.span_note(s, user.id, today, start, None if later_too else end)
+        if note:
+            out["import_note"] = note
+        return out
 
 
 # ---------------------------------------------------------------- older pages (Stage 8)

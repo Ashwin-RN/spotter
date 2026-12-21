@@ -283,6 +283,10 @@ fields of that kind. Every row it writes is marked `import` in `logged_by`, whoe
   is written, or nothing when anything it rests on has changed. With no token nothing is written: the
   answer is a fresh preview with its token. A token is spent once. `dry_run` is true, false or left out:
   any other value is refused.
+- **Written in parts.** A yes that would pass the imported rows in any 24 hours (Caps, below), or that
+  comes while an earlier import is still being written, is accepted whole: nothing is written in the call, the
+  answer has `accepted` true, and Spotter writes the rows itself, in parts, after it. Nothing more is
+  sent. While it is written, `get_log` and `get_trends` carry `import_note` for the days it covers.
 - **A file the person brings.** Spotter's import page reads an export on the person's own device and
   sends only the rows they map, with its own preview and yes. Its rows count toward the same 50,000
   imported rows in any 24 hours. A batch it writes is the person's: Claude sees its entries as any
@@ -379,7 +383,7 @@ person to review are covered by their yes to the preview. An import needs the pe
 |---|---|
 | Rows a call | 1 to 200 |
 | Sets and food entries a call | 1,000 at most, together |
-| Imported rows in any 24 hours | 50,000, deleted ones counted, each counted when it is written. A preview says whether the real run would pass. |
+| Imported rows in any 24 hours | 50,000 written, deleted ones counted, each counted when it is written. A yes past it is accepted, and Spotter writes the rest in parts as the 24 hours allow. A preview says whether the rows fit now. |
 | The write limit | One call is one write of the 120, a preview too |
 
 - The 1,000 sets and food entries run out before the 200 rows for food at six entries a day: 166 days

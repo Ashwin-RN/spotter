@@ -486,7 +486,10 @@ async def import_file_page(request: Request):
     that changes a batch answers with a redirect to the batch's own address, so a reload shows its status and never
     sends it again. Stage 9, package P5: the empty page lists the person's imports; a published batch's address says
     what it wrote and offers its undo, two steps (?undo=1 draws what an undo would do and its yes, bound by the
-    service's code), and an undone one says what the undo did (app/services/import_history.py)."""
+    service's code), and an undone one says what the undo did (app/services/import_history.py). P6: a large send is
+    stored and checked by the runner, its page saying so; a preview whose token ended is offered again (again); an
+    accepted import being written in parts draws its progress, each day left for the person with Keep yours (keep),
+    and Stop and undo through the undo above."""
     from app import web
     from app.services import import_file, import_history
 
@@ -514,7 +517,7 @@ async def import_file_page(request: Request):
                 return _no_import(web, request)
             error, batch_id = done.get("message") or "Spotter could not undo that import. Reload the page.", batch
         elif action in ("stage", "paste"):
-            # Up to 1 MB of rows read in a worker thread, as the database calls are: never on the event loop
+            # Up to 8 MiB of rows (P6) read in a worker thread, as the database calls are: never on the event loop
             if action == "stage":
                 data, error = await web._db(import_file.posted, _text(form, "rows"))
             else:
@@ -544,6 +547,11 @@ async def import_file_page(request: Request):
                                      _text(form, "version"), _picks(form))
         elif action == "cancel":
             result = await web.write(user, IMPORT_FUNCTION, import_file.cancel, user.id, batch)
+        elif action == "again":  # P6: a preview whose token ended while its rows live, previewed afresh
+            result = await web.write(user, IMPORT_FUNCTION, import_file.again, user.id, batch)
+        elif action == "keep":  # P6: a day an import being written left for the person, kept as theirs
+            result = await web.write(user, IMPORT_FUNCTION, import_file.keep_yours, user.id, batch,
+                                     _text(form, "part"))
         elif action != "undo":
             error = "Spotter could not tell what that button was for. Reload the page."
         if result is not None and "too_many_writes" in web.codes(result):
@@ -553,16 +561,19 @@ async def import_file_page(request: Request):
             return web.redirect(f"/settings/import?batch={result['batch']}" + ("&review=1" if back else "")
                                 + ("&changed=1" if result.get("changed") else ""))
         if result is not None:
+            if result.get("error") == "not_found" and "batch" not in result and action in ("again", "keep"):
+                return _no_import(web, request)
             error = result.get("message") or "Spotter could not do that. Reload the page."
             # A refusal of a choice, a yes or a cancel keeps the person on their batch: its preview drawn again
-            batch_id = result.get("batch", batch if action in ("choose", "confirm", "cancel", "own") else None)
+            batch_id = result.get("batch", batch if action in ("choose", "confirm", "cancel", "own", "again", "keep")
+                                  else None)
     view = record = undo = None
     refused = error is not None
     if batch_id is not None:
         view = await web._db(import_file.view, user.id, batch_id, review)
         if view is None and error is None:
             return _no_import(web, request)
-        if error is None and view["status"] == "staged" and request.query_params.get("changed") == "1":
+        if error is None and view["status"] in ("staged", "checking") and request.query_params.get("changed") == "1":
             error = IMPORT_CHANGED
         if error is None and view is not None and request.query_params.get("done") in IMPORT_DONE:
             error = IMPORT_DONE[request.query_params["done"]]
@@ -577,8 +588,10 @@ async def import_file_page(request: Request):
     elif view["status"] == "staged" and view.get("waiting"):  # the preview waits for room: its own page (resolve)
         return web.page(request, "import_cap.html", user=user, view=view, waiting=view["waiting"], error=error,
                         current_tab="settings", status_code=400 if refused else 200)
+    # P6: a file being checked, or an import being written or undone, redraws itself every 3 seconds
+    moving = view is not None and (view["status"] == "checking" or bool((view.get("progress") or {}).get("refresh")))
     return web.page(request, "import_file.html", user=user, view=view, data=data, error=error,
-                    review=review, record=record, undo=undo, history=history,
+                    review=review, record=record, undo=undo, history=history, refresh=moving and undo is None,
                     current_tab="settings", status_code=400 if refused else 200)
 
 

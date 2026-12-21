@@ -380,20 +380,16 @@ def test_PA9_PN4_dates_that_read_both_ways_are_asked_even_when_a_row_does_not_re
 
 # ---------------------------------------------------------------- ranges
 
-def test_PA7_a_unit_changed_after_the_ranges_are_offered_is_the_unit_sent(page, served):
+def test_PA7_a_unit_changed_before_preview_is_the_unit_sent(page, served):
     """PA7 (Astra MUST FIX 8): 2,001 daily weigh-ins of 176, weight_kg. Preview offers ranges; the person changes kg
     to lb, then presses a range. The range must send lb, or the ranges go away until Preview is pressed again."""
     first = date(2026, 12, 16) - timedelta(days=2000)
     lines = ["date,weight_kg"] + [f"{first + timedelta(days=k)},176" for k in range(2001)]
     pick(page, "weights.csv", ("\n".join(lines) + "\n").encode())
     p = page.page
-    p.click("#import-go")
-    p.wait_for_selector("#import-ranges button", timeout=60_000)
     p.select_option("#unit-weight_unit", "lb")
-    if p.locator("#import-ranges button").count() == 0:
-        return  # the ranges went away with the change
     with p.expect_navigation(timeout=120_000):
-        p.locator("#import-ranges button").nth(0).click()
+        p.click("#import-go")
     body = bodies(page)[-1]
     saved = [m["units"] for m in body.get("mappings", [])]
     assert body["units"].get("weight_unit") == "lb", (

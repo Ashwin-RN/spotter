@@ -1025,6 +1025,11 @@ OTHER_TABLES: dict[str, str] = {
     "import_undo": "Internal: what an import's undo did, for the page that says so.",
     "import_shape_seen": "Internal: an account's count of a file's columns, kept as a hash.",
     "import_shape": "Internal: a file's columns, which the owner reads once 3 accounts bring them.",
+    # An import written in parts (P6, 0034): no read takes them; the import page shows the run's progress.
+    "import_run": "Internal: an import being written in parts, its state and counts, for its page and its undo.",
+    "import_rows": "Internal: a large file's rows held for an import until the person's yes or its end.",
+    "import_part": "Internal: one part of an import being written, for the writing and its undo.",
+    "import_run_exercise": "Internal: the exercises an import being written names, kept until it is done.",
     # A person's own names for exercises (Stage 9, 0031): list_exercises gives them with each exercise.
     "exercise_alias": "list_exercises gives the person's own names for an exercise with it.",
     "call_log": "Internal: what calls did.",

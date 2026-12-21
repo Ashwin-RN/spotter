@@ -729,9 +729,12 @@ MEMORY = (memory_store.MemoryRevision, memory_store.MemoryNote, memory_store.Mem
 # The record of imports (Stage 9): a batch's items, staged rows, held-day choices and undo record (0032) before the
 # batch, the import page's saved mappings (0030), and the account's counts of unrecognised file shapes (0032), whose
 # readable names go too when the accounts left fall under 3 (_forget_shapes, called last). Erasure wins over
-# undo: once they are gone, no batch of this person's can be undone, and a token of theirs finds nothing.
-IMPORTS = (import_store.Item, import_store.Stage, import_store.Choice, import_store.Undo, import_store.Batch,
-           import_store.Mapping, import_store.ShapeSeen)
+# undo: once they are gone, no batch of this person's can be undone, and a token of theirs finds nothing. An import
+# written in parts (0034): a send's rows, the parts, and the exercises its plan names before the run, the run before
+# its batch; the exercises named go before OWN_EXERCISES, as their key to exercise has no ON DELETE action.
+IMPORTS = (import_store.Item, import_store.Stage, import_store.Rows, import_store.Choice, import_store.Undo,
+           import_store.Part, import_store.RunExercise, import_store.Run, import_store.Batch, import_store.Mapping,
+           import_store.ShapeSeen)
 # The person's own exercises and their own names for exercises (0031), last: after every set, entry, goal and version
 # that points at one. Shared rows have no owner, so the delete by owner never reaches them.
 OWN_EXERCISES = (ExerciseAlias, Exercise)

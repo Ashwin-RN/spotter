@@ -250,7 +250,8 @@ def get_trends(user_id: int, *, exact: bool = False) -> dict:
     days_logged_28d, estimated_share_pct_28d, target_kcal} | null, sessions {this_week, target_per_week,
     per_week_4w}, cardio {minutes_this_week, target_minutes, minutes_per_week_4w}, maintenance {kcal,
     intake_avg_kcal, weight_change_kg, days_logged, window_days, from, to} | null, maintenance_note,
-    how, summary, links {progress, goals, settings}[, note]} or {error, message, fix}.
+    how, summary, links {progress, goals, settings}[, note][, import_note]} or {error, message, fix}. import_note:
+    on the folded surface, while an import is still being written (import_history.span_note).
     A read: no lock, no write limit."""
     _, FoodEntry = fitness_store.foods()
     LiftSession, _ = fitness_store.lifts()
@@ -293,6 +294,11 @@ def get_trends(user_id: int, *, exact: bool = False) -> dict:
                          "settings": links.page("settings")}}
         if rate_note:
             out["note"] = rate_note
+        # P6: an import still being written for any day (its trend and weeks read every weigh-in and workout)
+        from app.services import import_history  # here, not above: at load time it would import imports, a writer
+        noted = import_history.span_note(s, user.id, today)
+        if noted:
+            out["import_note"] = noted
         return out
 
 

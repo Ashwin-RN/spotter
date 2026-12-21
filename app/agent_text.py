@@ -104,7 +104,8 @@ IMPORT_DESCRIPTION = (
     "row's speed is in the call's distance unit an hour. "
     "Size. Up to 200 rows and up to 1,000 sets and food entries a call, oldest first, with one day's rows of a "
     "kind in the same call, every weigh-in of a day among them. Send the rest in the next call. At most 50,000 "
-    "imported rows in any 24 hours. "
+    "imported rows in any 24 hours. A yes past that, or while an earlier import is still being written, is "
+    "accepted whole: the answer has accepted true, and Spotter writes the rows itself, in parts, after the call. "
     "Dates. Send each row's timestamp with its offset when the export gives one, or its date. A row of any kind "
     "may go back any number of years: send every row the export holds. A date after today is refused. "
     "Weigh-ins to review. A weigh-in more than 3% from the average of its 7 days, or more than 2 years old, needs "
@@ -166,8 +167,9 @@ IMPORT_RESULT_WORDS = {
     "more_changed": "Changed rows beyond the 50 listed.",
     "token": "A preview's token, to send with dry_run false once the person says yes. Absent on a write.",
     "expires_at": "When the token ends, after 5 minutes.",
-    "batch": ("This import's record: its id, its status (staged for a preview, published once written) and its six "
-              "counts in rows: ready, duplicate, changed, ambiguous (a day already held), excluded and invalid."),
+    "batch": ("This import's record: its id, its status (staged for a preview, published once written or accepted) "
+              "and its six counts in rows: ready, duplicate, changed, ambiguous (a day already held), excluded and "
+              "invalid."),
     "changed_source": "The row's source as sent: namespace and id.",
     "changed_entry": "The entry the earlier import of that id wrote.",
     "source_id": "The export's own id for the record, 1 to 128 characters.",
@@ -175,7 +177,31 @@ IMPORT_RESULT_WORDS = {
     "batch_status": "staged, published, undone, expired or cancelled.",
     "batch_counts": "In rows: ready, duplicate, changed, ambiguous, excluded and invalid.",
     "import_limit": "The most imported rows in any 24 hours: 50,000.",
+    # P6: an import written in parts. within_import_limit and note keep their meaning on every other surface.
+    "within_import_limit": ("Whether the rows this call writes keep within import_limit. False in a preview means a "
+                            "yes is accepted and Spotter writes the rows itself, in parts, after the call."),
+    "note": ("Present when it applies: bests are worked out from history, how imported cardio got its calorie "
+             "estimate, the rows beyond the 50 listed, or that a yes would be written in parts."),
+    "accepted": ("True when Spotter took the person's yes and writes the rows itself, in parts, after this call: "
+                 "nothing more to send. Absent on every other answer."),
 }
+# P6, an import written in parts. IMPORT_ACCEPTED: the summary of a chat yes written in parts when the 24-hour window
+# holds all of it back, {entries} the count with its noun ("1,000 entries", "1 entry") and {next_at} as
+# import_parts.when_words gives it; IMPORT_ACCEPTED_NOW when all of it fits the window now; IMPORT_ACCEPTED_SPLIT when
+# {now} fit now and the other {later} from {next_at}; IMPORT_ACCEPTED_QUEUED when it waits behind an earlier import of
+# the account. IMPORT_PROGRESS: the answer to a token sent again while its import is written.
+# IMPORT_SPAN_NOTE: get_log's and get_trends' import_note, {days} as formatting.days gives the span; IMPORT_NOTE_WORDS
+# that field's description.
+IMPORT_ACCEPTED = "Accepted: {entries}. Spotter writes them itself, from about {next_at}. Nothing more to send."
+IMPORT_ACCEPTED_NOW = "Accepted: {entries}. Spotter writes them itself in the next few minutes. Nothing more to send."
+IMPORT_ACCEPTED_SPLIT = ("Accepted: {entries}. Spotter writes them itself: {now} in the next few minutes, the other "
+                         "{later} from about {next_at}. Nothing more to send.")
+IMPORT_ACCEPTED_QUEUED = ("Accepted: {entries}. Spotter writes them itself once the earlier import is written. Nothing "
+                          "more to send.")
+IMPORT_PROGRESS = ("This import was accepted: {written} of {entries} entries are written. Spotter writes the rest "
+                   "itself. Nothing more to send.")
+IMPORT_SPAN_NOTE = "An import is still being written for {days}: these totals may grow."
+IMPORT_NOTE_WORDS = "Present while an import is still being written for days these figures cover: say it with them."
 IMPORT_TOKEN_ASKED = ("missing_field", "token is missing: a write needs the token of the preview the person said yes to.",
                       "Nothing was written. This answer is a fresh preview with its token: show it, and on the "
                       "person's yes send the same rows with dry_run false and this token.")

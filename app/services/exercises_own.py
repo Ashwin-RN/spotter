@@ -49,7 +49,7 @@ as the plan store's changes are kept. Answers: {exercise | alias, summary} or {e
 import json
 import re
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 
 from app import db, exercises as exercise_list, fitness_store, formatting, import_store, rules
 from app.memory_store import MemoryNote
@@ -144,14 +144,14 @@ def all_or_none(user_id: int, work, refused=lambda out: "error" in out, first=No
     """work() with every write it makes in one transaction under the account lock: an answer refused (by default, one
     with an error) keeps none of them. The own exercises and names an import makes for its rows, and the rows'
     preview, go together: a refusal of any part leaves nothing made (the cap reached at the third name, a unit
-    refused after the names). first(s), when given, runs before the account lock: a lock that must come before it
-    (import_file._one_stage)."""
+    refused after the names). first(s), when given, runs right after the account lock and before work: the stage
+    hold (import_file._one_stage). The lock order everywhere is the account, then the hold (P6)."""
     with db.session_scope() as s:
-        if first is not None:
-            first(s)
         user = lock_user(s, user_id)
         if user is None:
             return no_account()
+        if first is not None:
+            first(s)
         token = db.transaction.set(s) if db.transaction.get() is None else None
         held = s.info.get("locked_account")
         s.info["locked_account"] = user
@@ -302,8 +302,7 @@ def create(user_id: int, name, records=None, linked_to=None, by: str = "claude",
                                f"Take the name '{rules.quote(kept)}' off first. Nothing was changed.", exercise=named)
         if hidden is not None:  # the same exercise, hidden before: brought back, as it was
             row = s.get(Exercise, hidden.id)
-            _keep(s, row, REVISION_KIND, by)
-            row.retired = False
+            _show(s, row, by)
             if link is not None:
                 row.linked_id, row.category = link.id, link.category
             s.flush()
@@ -420,15 +419,26 @@ _VERSION_ID = '"exercise_id": {}'
 _VERSION_SET = "[{}, "
 
 
-def _in_use(s, user_id: int, row: Exercise) -> bool:
+def _in_use(s, user_id: int, row: Exercise, besides: int | None = None, but: dict | None = None) -> bool:
     """Whether anything of the person's points at the own exercise: a set or a cardio entry (deleted ones too), a
-    goal, a routine item, a note, or a kept version of a session, a cardio entry or a goal. A version is read by its
-    text, so one that only looks like it counts too: then the exercise is hidden, never deleted."""
+    goal, a routine item, a note, a kept version of a session, a cardio entry or a goal, or an import plan. A version is
+    read by its text, so one that only looks like it counts too: then the exercise is hidden, never deleted.
+    besides: an import batch that made the exercise, whose own plan (its reservations) is never a use of what it made.
+    but: {kind: entry ids, as a subquery}, entries of a kind in UNDONE_KINDS that are no use here, with their kept
+    versions: an import's own entries its undo takes back (import_file._not_a_use). They still exist, so an exercise
+    only they name may be hidden, never deleted (import_file._take_back, the owner's ruling of 2026-12-21, "Hide it")."""
     S, C, G, R = (fitness_store.ActivitySet, fitness_store.ActivityCardio, fitness_store.PlanGoal,
                   fitness_store.Revision)
-    if s.scalar(select(func.count()).select_from(S).where(S.user_id == user_id, S.exercise_id == row.id)):
+    gone = {kind: ids for kind, ids in (but or {}).items() if kind in UNDONE_KINDS}
+    sets = select(func.count()).select_from(S).where(S.user_id == user_id, S.exercise_id == row.id)
+    if "lift_session" in gone:
+        sets = sets.where(S.session_id.not_in(gone["lift_session"]))
+    if s.scalar(sets):
         return True
-    if s.scalar(select(func.count()).select_from(C).where(C.user_id == user_id, C.exercise_id == row.id)):
+    cardio = select(func.count()).select_from(C).where(C.user_id == user_id, C.exercise_id == row.id)
+    if "cardio_entry" in gone:
+        cardio = cardio.where(C.id.not_in(gone["cardio_entry"]))
+    if s.scalar(cardio):
         return True
     if s.scalar(select(func.count()).select_from(G).where(G.user_id == user_id, G.exercise_id == row.id)):
         return True
@@ -439,8 +449,87 @@ def _in_use(s, user_id: int, row: Exercise) -> bool:
         return True
     text = or_(R.before.like(f"%{_VERSION_ID.format(row.id)},%"), R.before.like(f"%{_VERSION_ID.format(row.id)}}}%"),
                R.before.like(f"%{_VERSION_SET.format(row.id)}%"))
-    return bool(s.scalar(select(func.count()).select_from(R).where(
-        R.user_id == user_id, R.kind.in_(("lift_session", "cardio_entry", "goal")), text)))
+    if row.id in _reserved(s, user_id, besides):  # an import still being written, or a plan, names it (P6)
+        return True
+    versions = select(func.count()).select_from(R).where(
+        R.user_id == user_id, R.kind.in_(("lift_session", "cardio_entry", "goal")), text)
+    for kind, ids in gone.items():  # a kept version of one of those entries is that entry's: no use either
+        versions = versions.where(~and_(R.kind == kind, R.entry_id.in_(ids)))
+    return bool(s.scalar(versions))
+
+
+UNDONE_KINDS = ("lift_session", "cardio_entry")  # the entries an import writes that name an exercise
+
+
+def _reserved(s, user_id: int, besides: int | None = None) -> set[int]:
+    """The own exercise ids an import plan of the person's names (import_parts.reserved), on the folded surface;
+    besides: that batch's own plan left out, read from the same rows (import_run_exercise)."""
+    if not import_store.folded():
+        return set()
+    if besides is not None:
+        R = import_store.RunExercise
+        return set(s.scalars(select(R.exercise_id).where(R.user_id == user_id, R.batch_id != besides)))
+    from app.services import import_parts
+    return import_parts.reserved(s, user_id)
+
+
+# An own exercise an import's undo hid (import_file._take_back): the version kept at that hide says so (HIDDEN_BY), so
+# a restore of one of its entries shows it again (show_for) while it is as that undo left it. Any other hide (the
+# person's, a file's hidden mark) is never undone by a restore.
+HIDDEN_BY, UNDO_HIDE = "hidden_by", "import_undo"
+
+
+def _show(s, row: Exercise, by: str) -> None:
+    """A hidden own exercise shown again, as it was: its version kept first. The one way back for a hidden one: create
+    (the person's say, an import's own names included) and a restore of an entry an undo's hide left under it."""
+    _keep(s, row, REVISION_KIND, by)
+    row.retired = False
+    s.flush()
+
+
+def hide_undone(s, row: Exercise, by: str) -> None:
+    """An own exercise hidden by an import's undo (import_file._take_back): its version kept first, marked as that
+    undo's (HIDDEN_BY), then hidden. Nothing is deleted: its entries stay, and a restore of one shows it again."""
+    _keep(s, row, REVISION_KIND, by, extra={HIDDEN_BY: UNDO_HIDE})
+    row.retired = True
+    s.flush()
+
+
+def hidden_by_undo(s, row: Exercise) -> bool:
+    """Whether this hidden own exercise was hidden by an import's undo and is as that undo left it: its newest kept
+    version is that hide's (HIDDEN_BY) and it moved one revision since, the hide itself."""
+    if not row.retired:
+        return False
+    R = fitness_store.Revision
+    newest = s.scalar(select(R.before).where(R.user_id == row.user_id, R.kind == REVISION_KIND, R.entry_id == row.id)
+                      .order_by(R.id.desc()).limit(1))
+    if newest is None:
+        return False
+    before = json.loads(newest)
+    return before.get(HIDDEN_BY) == UNDO_HIDE and before.get("revision") == row.revision - 1
+
+
+def show_for(s, user_id: int, entry, by: str) -> None:
+    """An entry just brought back (restore_entry, or an undo putting back an entry an import deleted): each own exercise
+    it names that an import's undo hid, and that is as that undo left it (hidden_by_undo), shown again (_show), so its
+    entry is never live under an exercise the lists leave out. A hide of any other cause stays. Off the folded surface,
+    where no own exercise exists, nothing."""
+    if not import_store.folded():
+        return
+    if isinstance(entry, fitness_store.ActivitySession):
+        ids = {x.exercise_id for x in entry.sets}
+    elif isinstance(entry, fitness_store.ActivityCardio):
+        ids = {entry.exercise_id}
+    else:
+        return
+    shown = False
+    for row in s.scalars(select(Exercise).where(Exercise.user_id == user_id, Exercise.id.in_(sorted(ids)),
+                                                Exercise.retired.is_(True))):
+        if hidden_by_undo(s, row):
+            _show(s, row, by)
+            shown = True
+    if shown:
+        own(s, user_id)  # the person's list read afresh in this transaction
 
 
 def hide(user_id: int, exercise, by: str = "claude") -> dict:
@@ -508,6 +597,9 @@ def merge_into(user_id: int, exercise, into, by: str = "claude") -> dict:
         row = _owned(s, user.id, exercise)
         if row is None:
             return _not_own(exercise)
+        if row.id in _reserved(s, user.id):  # its plan would write to a retired exercise (P6)
+            return rules.error("in_use", "An import still being written names it: merge it once that import is done.",
+                               "Wait for the import to finish, then merge it.")
         # Spotter's live exercises of its kind and the person's own, but this one: a shared one that took its name
         # (pick 8) is here too, the one a merge is for.
         mine = own(s, user.id)

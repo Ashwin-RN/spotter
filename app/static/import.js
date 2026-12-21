@@ -1,7 +1,8 @@
 // The import page: reads a file on this device, lets the person map its columns, and sends only the mapped rows.
 // The file's bytes never leave the browser: the one request this script causes is the page's own form post, whose
 // "rows" field holds the rows as import_entries takes them (kind, date and each kind's fields), the units chosen,
-// the reasons rows were left out, and the mappings to save (headers and choices, never a value). No fetch, no XHR,
+// the reasons rows were left out, the file lines of those rows and of the rows each sent row is made of (left_lines,
+// row_lines), and the mappings to save (headers and choices, never a value). No fetch, no XHR,
 // no inline script. Every bound below is said to the person when it is hit.
 (function () {
   "use strict";
@@ -9,16 +10,18 @@
     fileBytes: 20 * 1024 * 1024, // a file the page reads
     zipEntries: 40, // files a zip may hold
     expandedBytes: 50 * 1024 * 1024, // what a zip's files open to, together
-    rows: 100000, // rows of one table
+    rows: 1000000, // rows of one table
     columns: 200,
     cellChars: 4096,
-    cells: 4000000, // cells of every table together
+    cells: 20000000, // cells of every table together
     names: 300, // exercise or meal names listed for mapping
     setsRow: 1000, // sets one row of a sets column may stand for
     sets: 1000000, // sets every file together may stand for
-    sendRows: 2000, // rows one send holds (the server's own bound)
-    sendItems: 10000, // sets and food entries one send holds, a set counted as its times (the server's own bound)
-    sendBytes: 1000000 // the rows field, so the post stays under Spotter's 1 MiB request limit
+    // One import is one send (P6): Spotter writes a large one in parts by itself. These are the server's own bounds
+    // (import_file.ROWS, ITEMS and import_parts.ROWS_BYTES); a send past one is refused here with its numbers.
+    sendRows: 200000, // rows one send holds
+    sendItems: 500000, // sets and food entries one send holds, a set counted as its times
+    rowsBytes: 8 * 1024 * 1024 // the rows field: 8 MiB, about 150,000 entries
   };
   var card = document.getElementById("import-file");
   var mapCard = document.getElementById("import-map");
@@ -199,13 +202,18 @@
       table.signature = named.map(function (h, c) { return h + ": " + valueKind(rows, c); });
       return table;
     }
-    // The column names repeated inside the file (two exports joined): each such line is left out, and counted.
-    var headers = rows[0].map(function (h) { return h.trim(); }), body = [], bodyLines = [], repeats = 0;
+    // The column names repeated inside the file (two exports joined): each such line is left out, counted, and the
+    // first 10 of them named by their line (repeatLines).
+    var headers = rows[0].map(function (h) { return h.trim(); }), body = [], bodyLines = [], repeats = 0, repeatLines = [];
     for (var r = 1; r < rows.length; r++) {
-      if (rows[r].length === headers.length && rows[r].every(function (c, k) { return norm(c) === norm(headers[k]); })) { repeats++; continue; }
+      if (rows[r].length === headers.length && rows[r].every(function (c, k) { return norm(c) === norm(headers[k]); })) {
+        repeats++;
+        if (repeatLines.length < 10) repeatLines.push(lines[r]);
+        continue;
+      }
       body.push(rows[r]); bodyLines.push(lines[r]);
     }
-    return { name: name, format: "csv", headers: headers, rows: body, lines: bodyLines, above: above, repeats: repeats, delimiter: delim };
+    return { name: name, format: "csv", headers: headers, rows: body, lines: bodyLines, above: above, repeats: repeats, repeatLines: repeatLines, delimiter: delim };
   }
   function filled(row) { return row.filter(function (c) { return String(c).trim() !== ""; }).length; }
   function mostOf(list) { // the value the list holds most often, the larger on a tie
@@ -558,6 +566,12 @@
     { id: "spotter_batches", app: "Spotter", source: "spotter", verified: true, kind: "none",
       test: function (h) { return all(h, ["row", "batch_id", "state", "kind", "entry_id", "outcome"]); },
       reason: "A record of earlier imports, not imported", said: "Not imported: a record of earlier imports" },
+    // import_unwritten.csv (P6): the parts of an import being written that were not written yet when the export was
+    // made. Shown, never sent: the import they belong to writes them itself, or keeps the person's day.
+    { id: "spotter_unwritten", app: "Spotter", source: "spotter", verified: true, kind: "none",
+      test: function (h) { return all(h, ["batch_id", "part", "state", "kind", "date", "values"]); },
+      reason: "The parts of an import not written yet, not imported",
+      said: "Not imported: the parts of an import Spotter had not written yet" },
     // import_mappings.csv (Stage 9): the column choices the person saved on this page. Shown, never read back: this
     // account keeps its own.
     { id: "spotter_mappings", app: "Spotter", source: "spotter", verified: true, kind: "none",
@@ -1137,14 +1151,6 @@
     return sign + pad(Math.floor(m / 60), 2) + ":" + pad(m % 60, 2);
   }
   function thisYear() { return new Date(wallOf(Date.now())).getUTCFullYear(); } // in the person's zone
-  // The day a row's date falls on for the person, as Spotter will read it: a date is that date, a time with an offset
-  // other than zero keeps its own date, and a UTC time is moved to the zone.
-  function localDay(date) {
-    var s = String(date);
-    if (s.length === 10 || !/(Z|[+-]00:00)$/.test(s)) return s.slice(0, 10);
-    var wall = new Date(wallOf(Date.parse(s)));
-    return pad(wall.getUTCFullYear(), 4) + "-" + pad(wall.getUTCMonth() + 1, 2) + "-" + pad(wall.getUTCDate(), 2);
-  }
 
   // A time after a date, in every format: 20:50, 20:50:05, 8:50 PM, 8:50 p.m., after a space, a comma or a T. Its
   // groups: hour, minute, second, and AM or PM.
@@ -1581,8 +1587,101 @@
   }
   function otherUnit(u) { return u === "kg" ? "lb" : u === "lb" ? "kg" : ""; }
 
+  // ---------------------------------------------------------------- a file whose rows are wider than its names (G1)
+  // Column alignment is judged for the whole file, never a row at a time: when rows hold more cells than the column
+  // names (the first row's cells, in a file with no header row) and any of them holds a value past the names, a stray
+  // delimiter or a comma not in quotes may have moved that row's values one column on, and every wide row is suspect.
+  // The page says so beside the file, with the count and one line of it, and offers to read the file at its row
+  // width: as many columns as its widest row, those past the names named by their place. By default the file is read
+  // as before (a row with a value past the names left out, the other wide rows read with their empty cells past the
+  // names dropped), and the warning says that too: nothing is cut unsaid. Null when no wide row holds a value.
+  function widthOf(table) {
+    if (table.width !== undefined) return table.width;
+    var named = table.headers.slice(), h = named.length, widest = h, wide = 0, valued = 0, first = -1;
+    table.rows.forEach(function (r, i) {
+      if (r.length <= h) return;
+      wide++;
+      if (r.length > widest) widest = r.length;
+      for (var c = h; c < r.length; c++) {
+        if (String(r[c]).trim() !== "") { valued++; if (first < 0) first = i; break; }
+      }
+    });
+    if (!valued) { table.width = null; return null; }
+    var shorter = table.rows.filter(function (r) { return r.length >= h && r.length < widest; }).length, extra = [];
+    for (var c = h; c < widest; c++) extra.push("Column " + (c + 1));
+    table.width = { named: named, headers: named.concat(extra), wide: wide, valued: valued, widest: widest, shorter: shorter,
+      line: lineOf(table, first), text: table.rows[first].join(table.delimiter || ",").slice(0, 160) };
+    return table.width;
+  }
+  function widthWords(entry) {
+    var w = entry.table.width, h = w.named.length, names = entry.table.headerless ? "the " + count(h, "cell", "cells") + " of its first row" : "its " + count(h, "column name", "column names");
+    var first = count(w.wide, "row holds", "rows hold") + " more cells than " + names + (w.valued < w.wide ? ", " + count(w.valued, "of them with a value", "of them with values") + " past them" : ", with values past them") +
+      ": a stray delimiter or a comma outside quotes may have moved values one column on. Line " + w.line + " reads: " + w.text + ".";
+    if (!entry.atWidth) {
+      return first + " As read now, " + count(w.valued, "row with a value past the names is", "rows with values past the names are") + " left out" +
+        (w.valued < w.wide ? ", and the other " + count(w.wide - w.valued, "wide row is read by the names, its", "wide rows are read by the names, their") + " empty cells past them dropped" : "") +
+        ". Check the first values beside each column below, or read the file at its row width.";
+    }
+    return first + " Read at its row width: " + count(w.widest, "column", "columns") + (w.widest - h === 1 ? ", the one" : ", the " + (w.widest - h).toLocaleString("en-GB")) + " past the names named by their place" +
+      (w.shorter ? ", and " + count(w.shorter, "row shorter than that is", "rows shorter than that are") + " read with " + (w.shorter === 1 ? "its" : "their") + " last cells empty" : "") +
+      ". The names may sit one column off from the values: check the first values beside each column below.";
+  }
+  // The person's choice: the file read by its names (as at first), or at its row width. The file's entry is made again
+  // for its columns, as a file picked afresh is: a saved mapping of those columns, its shape, or the first guess.
+  function readAtWidth(index, on) {
+    var old = state.entries[index], table = old.table, w = table.width;
+    table.headers = (on ? w.headers : w.named).slice();
+    if (table.headerless) table.signature = table.headers.map(function (h, c) { return h + ": " + valueKind(table.rows, c); });
+    var fresh = entryOf(table);
+    fresh.atWidth = on; fresh.remember = old.remember; fresh.showUnused = old.showUnused;
+    state.entries[index] = fresh;
+    namesFrom(fresh, state.remembered, state.conflicts);
+    ["lift", "cardio"].forEach(function (list) {
+      Object.keys(state.remembered[list]).forEach(function (n) { if (state.names[list][n] === undefined) state.names[list][n] = state.remembered[list][n]; });
+    });
+    rerender();
+  }
+
+  // The names the person chose when they last sent a file of these columns (its saved mapping): offered again, to be
+  // confirmed again. A saved choice never hides a name Spotter now holds exactly as the file writes it (rule 8): that
+  // name is shown in the names step with the old choice beside it (conflicts), and its exact exercise is filled in.
+  function namesFrom(e, remembered, conflicts) {
+    var names = e.saved && e.saved.names;
+    if (!names || typeof names !== "object") return;
+    ["lift", "cardio"].forEach(function (list) {
+      var mine = own(names, list);
+      if (!mine || typeof mine !== "object") return;
+      Object.keys(mine).forEach(function (name) {
+        var v = mine[name];
+        if (typeof v !== "string" || !(v === LEFT || spotter.lists[list].indexOf(v) >= 0)) return;
+        if (readName(name, list).how === "exact") { if (v !== name) conflicts[list][name] = v; return; }
+        remembered[list][name] = v;
+      });
+    });
+  }
+
   function prepare(found) {
-    var entries = found.tables.map(function (table) {
+    var entries = found.tables.map(function (table) { widthOf(table); return entryOf(table); });
+    var source = null, apps = entries.filter(function (e) { return e.shape; }).map(function (e) { return e.shape.source; });
+    if (apps.length && apps.every(function (a) { return a === apps[0]; })) source = apps[0];
+    var remembered = { lift: Object.create(null), cardio: Object.create(null) };
+    var conflicts = { lift: Object.create(null), cardio: Object.create(null) };
+    entries.forEach(function (e) { namesFrom(e, remembered, conflicts); });
+    var chosen = { lift: Object.create(null), cardio: Object.create(null) };
+    ["lift", "cardio"].forEach(function (list) { Object.keys(remembered[list]).forEach(function (n) { chosen[list][n] = remembered[list][n]; }); });
+    var ownFile = ownFileOf(entries);
+    state = { entries: entries, split: {}, names: chosen, remembered: remembered, conflicts: conflicts, meals: Object.create(null), source: source,
+      notImported: found.notImported || [], passed: found.passed || [], pasted: !!found.pasted,
+      manifest: !found.pasted && (found.formatVersion || 0) > 0, // a Spotter archive whose manifest.csv was read
+      ownFile: ownFile.exercises, aliasFile: ownFile.aliases, aliasDropped: ownFile.dropped, aliasChoice: Object.create(null),
+      own: { lift: Object.create(null), cardio: Object.create(null) },
+      picked: { lift: Object.create(null), cardio: Object.create(null) } }; // the names the person chose on this page
+    render();
+  }
+
+  // A file's entry on the page: its kind, each column's field, its dates' format and zone, its options, units and
+  // what is asked; from a saved mapping of its columns, its shape, or the first guess.
+  function entryOf(table) {
       var shape = table.shape, memo = savedFor(table), kind, fields, format, zone, options = {}, asks = [], notImported = null;
       var savedUnits = null, suggested = false, words = false;
       if (memo && !(shape && memo.shape !== shape.id) && !memoFits(memo, table)) memo = null;
@@ -1631,37 +1730,6 @@
       if (shape && shape.weights) entry.logged = true; // weight_metadata.csv: used unless the person says not
       fileUnits(entry);
       return entry;
-    });
-    var source = null, apps = entries.filter(function (e) { return e.shape; }).map(function (e) { return e.shape.source; });
-    if (apps.length && apps.every(function (a) { return a === apps[0]; })) source = apps[0];
-    // The names the person chose when they last sent a file of these columns: offered again, to be confirmed again.
-    // A saved choice never hides a name Spotter now holds exactly as the file writes it (rule 8): that name is shown
-    // in the names step with the old choice beside it (conflicts), and its exact exercise is filled in.
-    var remembered = { lift: Object.create(null), cardio: Object.create(null) };
-    var conflicts = { lift: Object.create(null), cardio: Object.create(null) };
-    entries.forEach(function (e) {
-      var names = e.saved && e.saved.names;
-      if (!names || typeof names !== "object") return;
-      ["lift", "cardio"].forEach(function (list) {
-        var mine = own(names, list);
-        if (!mine || typeof mine !== "object") return;
-        Object.keys(mine).forEach(function (name) {
-          var v = mine[name];
-          if (typeof v !== "string" || !(v === LEFT || spotter.lists[list].indexOf(v) >= 0)) return;
-          if (readName(name, list).how === "exact") { if (v !== name) conflicts[list][name] = v; return; }
-          remembered[list][name] = v;
-        });
-      });
-    });
-    var chosen = { lift: Object.create(null), cardio: Object.create(null) };
-    ["lift", "cardio"].forEach(function (list) { Object.keys(remembered[list]).forEach(function (n) { chosen[list][n] = remembered[list][n]; }); });
-    var ownFile = ownFileOf(entries);
-    state = { entries: entries, split: {}, names: chosen, remembered: remembered, conflicts: conflicts, meals: Object.create(null), source: source,
-      notImported: found.notImported || [], passed: found.passed || [], pasted: !!found.pasted,
-      manifest: !found.pasted && (found.formatVersion || 0) > 0, // a Spotter archive whose manifest.csv was read
-      ownFile: ownFile.exercises, aliasFile: ownFile.aliases, aliasDropped: ownFile.dropped, aliasChoice: Object.create(null),
-      own: { lift: Object.create(null), cardio: Object.create(null) } };
-    render();
   }
 
   function columnValues(table, col) { // the date column's values the format is guessed from
@@ -1698,12 +1766,11 @@
     go.addEventListener("click", function () { preview(); });
     mapCard.appendChild(el("p", { class: "error", id: "import-map-problem", role: "alert", hidden: true }));
     mapCard.appendChild(el("div", { class: "form-actions" }, [go]));
-    mapCard.appendChild(el("div", { id: "import-ranges" }));
   }
 
   // Drawn again after every choice that changes the rows (a field, a kind, a format, a unit, an option, a name, a
-  // meal): the names step, the notes and the units follow, any ranges offered go (they were cut from the old rows),
-  // and keyboard focus goes back to the control the person changed.
+  // meal): the names step, the notes and the units follow, and keyboard focus goes back to the control the person
+  // changed.
   function rerender() {
     var y = window.scrollY, active = document.activeElement, id = active && active.id && mapCard.contains(active) ? active.id : "";
     render();
@@ -1779,6 +1846,15 @@
     if (entry.kind === "none") {
       if (entry.guessedNone) box.appendChild(el("p", { class: "warn-line", text: entry.notImported + "." }));
       return box;
+    }
+    if (table.width) { // rows wider than the names, some with values past them (G1): said, and the person chooses
+      var widthId = "width-" + index, w = table.width;
+      var pickWidth = el("select", { id: widthId }, [
+        el("option", { value: "names", text: "By its " + count(w.named.length, table.headerless ? "column of the first row" : "column name", table.headerless ? "columns of the first row" : "column names") + ", as at first", selected: !entry.atWidth }),
+        el("option", { value: "width", text: "At its row width, " + count(w.widest, "column", "columns"), selected: !!entry.atWidth })]);
+      pickWidth.addEventListener("change", function () { readAtWidth(index, pickWidth.value === "width"); });
+      box.appendChild(el("p", { class: "warn-line", id: "width-note-" + index, text: widthWords(entry) }));
+      box.appendChild(el("div", { class: "field" }, [el("label", { for: widthId, text: "Read this file" }), pickWidth]));
     }
     var formatId = "format-" + index, zoneId = "zone-" + index;
     var format = el("select", { id: formatId });
@@ -1963,7 +2039,7 @@
       GROUP_UNITS[group].forEach(function (v) { select.appendChild(el("option", { value: v, text: unitText(group, v), selected: value === v })); });
       select.addEventListener("change", function () {
         slots.forEach(function (s) { s.entry.chosen[slotKey(group, s.col)] = select.value; fileUnits(s.entry); });
-        rerender(); // the rows, and any ranges cut from them, follow the unit
+        rerender(); // the rows follow the unit
       });
       return el("div", { class: "field" }, [el("label", { for: id, text: label }), select]);
     }
@@ -1985,6 +2061,14 @@
       el("div", { class: "field-row" }, parts)]);
   }
 
+  // Whether a row's cells can be told apart as the file is read now: a row with values past the names, or with fewer
+  // cells than they name, is left out (build), and no value of it is offered to choose for (a meal to place).
+  function cellsFit(entry, raw) {
+    var t = entry.table, named = entry.atWidth && t.width ? t.width.named.length : t.headers.length;
+    if (raw.length > t.headers.length) return !raw.slice(t.headers.length).some(function (c) { return String(c).trim() !== ""; });
+    return raw.length >= named;
+  }
+
   function distinct(kinds, field) {
     var seen = Object.create(null), out = [];
     state.entries.forEach(function (e) {
@@ -1992,6 +2076,7 @@
       var col = e.fields.indexOf(field);
       if (col < 0) return;
       e.table.rows.forEach(function (r) {
+        if (!cellsFit(e, r)) return;
         var v = String(r[col] || "").trim();
         if (v && !seen[v] && out.length < LIMITS.names) { seen[v] = true; out.push(v); }
       });
@@ -2008,14 +2093,36 @@
     return mine[name];
   }
 
-  var HOW_WORDS = {
-    read: function (r, list) { return "Spotter reads this as " + r.suggestion + ((spotter[list].own || []).indexOf(r.suggestion) >= 0 ? ", one of your own exercises." : "."); },
-    picked: function (r) { return "Spotter picks " + r.suggestion + " for this word, as it does in chat. It could also be " + r.choices.filter(function (c) { return c !== r.suggestion; }).join(", ") + "."; },
-    ask: function (r) { return "This word could be " + r.choices.join(", ") + ": choose one."; },
-    closest: function (r, list, keep) { return "Not on Spotter's list. Closest: " + r.choices.join(", ") + "." + (keep ? " Kept as your own exercise unless you choose one of them." : " The first is filled in: check it."); },
-    none: function (r, list, keep) { return keep ? "Not on Spotter's list, and no name is close. Kept as your own exercise unless you choose another." : "Not on Spotter's list, and no name is close: choose one, or leave its rows out."; },
-    exact: function (r, list) { return "Spotter now holds this name as written: " + r.suggestion + " is filled in. When you last sent this file you chose " + state.conflicts[list][r.suggestion] + " for it: choose that again if it still holds."; }
-  };
+  // What the names step says of a name: how Spotter reads it, then the choice as it stands (G6c). The words that ask
+  // the person to choose, or to check what was filled in, are said only while that is so: once a choice is made, on
+  // this page or when the file was last sent, they say the choice.
+  function nameWords(list, name, r, keep, current) {
+    var picked = !!state.picked[list][name];
+    var now = current === OWN ? "Kept as your own exercise." : current === LEFT ? "Its rows are left out." : "You chose " + current + ".";
+    if (r.how === "read") {
+      var reads = "Spotter reads this as " + r.suggestion + ((spotter[list].own || []).indexOf(r.suggestion) >= 0 ? ", one of your own exercises." : ".");
+      return current === r.suggestion ? reads : reads + " " + now;
+    }
+    if (r.how === "picked") {
+      var picks = "Spotter picks " + r.suggestion + " for this word, as it does in chat. It could also be " + r.choices.filter(function (c) { return c !== r.suggestion; }).join(", ") + ".";
+      return current === r.suggestion ? picks : picks + " " + now;
+    }
+    if (r.how === "ask") return "This word could be " + r.choices.join(", ") + (current ? ". " + now : ": choose one.");
+    if (r.how === "closest") {
+      var near = "Not on Spotter's list. Closest: " + r.choices.join(", ") + ".";
+      if (keep && current === OWN) return near + " Kept as your own exercise unless you choose one of them.";
+      if (!keep && current === r.suggestion && !picked) return near + " The first is filled in: check it.";
+      return near + " " + now;
+    }
+    if (r.how === "none") {
+      if (keep && current === OWN) return "Not on Spotter's list, and no name is close. Kept as your own exercise unless you choose another.";
+      if (!current) return "Not on Spotter's list, and no name is close: choose one, or leave its rows out.";
+      return "Not on Spotter's list, and no name is close. " + now;
+    }
+    var before = state.conflicts[list][r.suggestion]; // exact: Spotter now holds the name as written
+    if (current === r.suggestion && !picked) return "Spotter now holds this name as written: " + r.suggestion + " is filled in. When you last sent this file you chose " + before + " for it: choose that again if it still holds.";
+    return "Spotter now holds this name as written. When you last sent this file you chose " + before + " for it. " + now;
+  }
 
   function nameSelect(id, list, name, info, keep) {
     var current = chosenName(list, name), select = el("select", { id: id });
@@ -2040,6 +2147,7 @@
     select.appendChild(every);
     select.addEventListener("change", function () {
       state.names[list][name] = select.value;
+      state.picked[list][name] = true;
       if (select.value === OWN) ownSetting(list, name).chosen = true;
       rerender(); // which rows are lift sets, and the notes, follow the name
       var again = document.getElementById(id);
@@ -2102,7 +2210,10 @@
       var info = readName(f.name, f.list), id = "name-" + k, noteId = "name-note-" + k, keep = ownable(f.list, f.name);
       var file = fromFile(f.list, f.name), current = chosenName(f.list, f.name);
       var memo = state.remembered[f.list][f.name] !== undefined && state.remembered[f.list][f.name] === state.names[f.list][f.name];
-      var words = HOW_WORDS[info.how](info, f.list, keep);
+      var words = nameWords(f.list, f.name, info, keep, current);
+      // set apart while a name still asks to be chosen or checked: never once the person chose, or chose to leave it out
+      var look = current === "" || (!state.picked[f.list][f.name] && current !== OWN && current !== LEFT &&
+        (info.how === "closest" || info.how === "none" || info.how === "ask" || info.how === "exact"));
       if (file) words = "One of your own exercises in the file" + (!file.hidden ? "" : hiddenKept(f.list, f.name) ? ", hidden there: it comes back hidden, as it was" : ", hidden there: it comes back shown") + ". " + words;
       if (memo) words = "Your choice when you last sent this file. " + words;
       var select = nameSelect(id, f.list, f.name, info, keep);
@@ -2111,7 +2222,7 @@
       rows.appendChild(el("tr", { "data-name": f.name, "data-list": f.list }, [
         el("th", { scope: "row", class: "name" }, [el("label", { for: id, text: f.name }),
           el("span", { class: "small count", text: rowsSaid + (f.list === "cardio" ? ", cardio" : "") })]),
-        el("td", { class: "remark" + ((info.how === "closest" || info.how === "none" || info.how === "ask" || info.how === "exact") && current !== OWN ? " warn-line" : ""), id: noteId, text: words }),
+        el("td", { class: "remark" + (look ? " warn-line" : ""), id: noteId, text: words }),
         el("td", {}, [select, current === OWN ? ownControls(id, f.list, f.name) : null])]));
     });
     aliases.forEach(function (x) {
@@ -2182,14 +2293,31 @@
     var first = raw.filter(function (c) { return String(c == null ? "" : c).trim(); })[0];
     return !!first && /^(grand )?(totals?|sum|summary|averages?|avg|mean)\b/i.test(String(first).trim());
   }
-  function Left() { this.reasons = Object.create(null); this.order = []; this.stated = Object.create(null); this.files = Object.create(null); }
-  Left.prototype.add = function (reason, n) {
-    if (!(reason in this.reasons)) { this.reasons[reason] = 0; this.order.push(reason); }
+  // The rows left out, by reason. Each reason keeps where its rows were (G2): the file lines of its first 10 rows, and
+  // the first 10 days they are on where a row's date reads, sent beside left_out as left_lines. A reason added while a
+  // file row is read (row) takes that row's line and day; a count of rows that are no entry rows (lines of the column
+  // names, a whole file) takes the lines it is given, or none.
+  var LINES_KEPT = 10;
+  function Left() {
+    this.reasons = Object.create(null); this.order = []; this.stated = Object.create(null); this.files = Object.create(null);
+    this.where = Object.create(null); this.at = null;
+  }
+  // The file row being read: its line, and how its day is read where the row is left out before its date is (dayOf).
+  Left.prototype.row = function (line, dayOf) { this.at = { line: line, dayOf: dayOf, day: undefined }; };
+  Left.prototype.dated = function (day) { if (this.at) this.at.day = day; };
+  Left.prototype.none = function () { this.at = null; };
+  Left.prototype.add = function (reason, n, lines) {
+    if (!(reason in this.reasons)) { this.reasons[reason] = 0; this.order.push(reason); this.where[reason] = { lines: [], dates: [] }; }
     this.reasons[reason] += n || 1;
+    var w = this.where[reason], at = this.at;
+    (lines || (at ? [at.line] : [])).forEach(function (l) { if (w.lines.length < LINES_KEPT) w.lines.push(l); });
+    if (lines || !at) return;
+    if (at.day === undefined) at.day = at.dayOf ? at.dayOf() : null;
+    if (at.day && w.dates.length < LINES_KEPT && w.dates.indexOf(at.day) < 0) w.dates.push(at.day);
   };
   // A row left out for a stated reason (a deleted mark, a choice of the person's, a row the export sums): the file
   // says so, not the mapping. With no row left, the page names these reasons and not the mapping (nothingMade).
-  Left.prototype.state = function (reason, n) { this.add(reason, n); this.stated[reason] = true; };
+  Left.prototype.state = function (reason, n, lines) { this.add(reason, n, lines); this.stated[reason] = true; };
   // A whole file left out (an export's own records, a file the person left out): never an entry row.
   Left.prototype.file = function (reason, n) { this.state(reason, n); this.files[reason] = true; };
   Left.prototype.ofEntries = function () {
@@ -2214,10 +2342,23 @@
     var mappingMade = ranked.some(function (r) { return MAPPING_REASONS.test(r); });
     return mappingMade ? lead + " Check the mapping: give the date column and at least one number a Spotter field." : lead;
   }
-  var MAPPING_REASONS = /^(A row with no date|A row with no number|An empty set|A set with no exercise|A cardio row with no (exercise|time)|A food row with no (calories|meal))$/;
+  var MAPPING_REASONS = /^(A row with no date|A row with no number|An empty set|A set with no exercise|A cardio row with no (exercise|time)|A food row with no (calories|meal)|A row whose .+ is not a number Spotter can read)$/;
+  var REASONS_SENT = 20, REASON_CHARACTERS = 120; // import_file.LEFT_OUT and REASON_CHARACTERS
   Left.prototype.list = function () {
     var self = this;
-    return this.order.slice(0, 20).map(function (r) { return { reason: r.slice(0, 120), rows: self.reasons[r] }; });
+    return this.order.slice(0, REASONS_SENT).map(function (r) { return { reason: r.slice(0, REASON_CHARACTERS), rows: self.reasons[r] }; });
+  };
+  // left_lines: for each reason left_out sends whose rows have a line, its words as left_out sends them, the lines and
+  // the days. A reason of whole files, with no line, is not in it.
+  Left.prototype.lines = function () {
+    var self = this, said = Object.create(null); // once a reason's words: two reasons cut to the same words are one
+    return this.order.slice(0, REASONS_SENT).filter(function (r) {
+      var words = r.slice(0, REASON_CHARACTERS), first = self.where[r].lines.length && !said[words];
+      said[words] = true;
+      return first;
+    }).map(function (r) {
+      return { reason: r.slice(0, REASON_CHARACTERS), lines: self.where[r].lines.slice(), dates: self.where[r].dates.slice() };
+    });
   };
 
   // A row's cells by field. colOf: the column each field's value came from, so its number is read in that column's
@@ -2360,6 +2501,40 @@
     return entry.table.rows.filter(function (r) { return cols.some(function (c) { return quantity(r[c[0]], c[1]).kind === "range"; }); }).length;
   }
 
+  // A mapped number Spotter cannot read (G3, the owner's ruling of 2026-12-21): its file row is left out before its
+  // rows are grouped into a session or a day's food, with its line and a reason naming the column, so one such cell
+  // (20kg db, 300 kcal, ten) never takes the rest of its session or meal with it. A cell reads when the page reads it
+  // (a number with a unit beside it where its field takes one, a range where its field takes one, a time written as a
+  // clock), or when it is a number as Spotter reads one sent as text (rules.NUMBER_TEXT: 5., .5). The sets column
+  // keeps its own reason. Null when every mapped number of the row reads.
+  var SPOTTER_NUMBER = /^\s*[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)\s*$/;
+  var TIMES = { seconds: true, minutes: true, clock: true };
+  function readsAsNumber(field, text, metric) {
+    var v = String(text == null ? "" : text).trim();
+    if (!v || SPOTTER_NUMBER.test(v)) return true;
+    if (TIMES[field]) return clockSeconds(v) !== null;
+    var target = field === "amount" ? metric : field, u = unitField(target) || (target === "distance_m" ? "distance_unit" : null);
+    if (u || NUMBER_FIELDS.indexOf(target) >= 0) return quantity(v, u).kind !== "bad";
+    return false; // a number the page sends as written: only Spotter's own reading
+  }
+  function unreadableIn(entry, cells) {
+    var label = function (col) { return labelOf(entry.table, col).replace(/\s+/g, " ").slice(0, 60); };
+    var pairs = (cells.body || []).map(function (p) { return [p[0], p[1], p[3]]; }); // a weigh-in's or a body size's
+    Object.keys(cells.colOf).forEach(function (f) {
+      if (f === "sets" || (NUMERIC.indexOf(f) < 0 && !TIMES[f])) return;
+      if (f === "amount") { // read in its metric's unit; a row of a metric Spotter does not keep is left out for that
+        var metric = cells.metric === undefined ? null : metricOf(cells.metric);
+        if (metric) pairs.push([f, cells[f], cells.colOf[f], metric]);
+        return;
+      }
+      pairs.push([f, cells[f], cells.colOf[f]]);
+    });
+    for (var k = 0; k < pairs.length; k++) {
+      if (!readsAsNumber(pairs[k][0], pairs[k][1], pairs[k][3])) return "A row whose " + label(pairs[k][2]) + " is not a number Spotter can read";
+    }
+    return null;
+  }
+
   // Where a set with no weight and no reps goes: a lift that records a time, or a distance and a time, when Spotter
   // reads the name as one surely (a name, an alias, a word's pick, or the person's own choice of a lift); else cardio.
   // A name kept as the person's own counts only once they chose it, or a Spotter export's own_exercises.csv holds it:
@@ -2468,6 +2643,7 @@
     state.entries.forEach(function (entry, index) {
       var table = entry.table, kind = entry.kind, folder = table.folder || "";
       var sessionsById = own(sessionsIn, folder), weightsById = own(weightsIn, folder);
+      left.none(); // no file row is being read: a whole file, or the lines of the column names, takes no row's line
       if (leftOutFile(entry)) {
         if (!(entry.shape && (entry.shape.sessions || entry.shape.own || entry.shape.manifest || (entry.shape.weights && entry.logged)))) {
           left.file(entry.shape ? (entry.shape.weights ? "Not used: each weigh-in's logged number and unit" : entry.shape.reason) :
@@ -2536,12 +2712,22 @@
         var d = parseDate(withTime(r[dateCol], r), entry.format, "utc");
         return !!d && d.length > 10 && d.slice(11, 19) !== "00:00:00";
       });
+      // sessions and days of food, each with the file lines of the rows it is made of (sessionLines, foodLines: G3)
       var sessions = Object.create(null), sessionOrder = [], foods = Object.create(null), foodOrder = [], keepers = Object.create(null);
+      var sessionLines = Object.create(null), foodLines = Object.create(null);
       // the column names repeated inside the file: left out when it was read, and counted here (parseDelimited)
-      if (table.repeats) left.state("The column names repeated inside the file", table.repeats);
+      if (table.repeats) left.state("The column names repeated inside the file", table.repeats, table.repeatLines || []);
       // rows of a weigh-in column that look like another unit, by row: the person's choice for them (jumpsOf)
       var jumpCol = Object.keys(entry.jumps || {}).map(Number)[0], jump = jumpCol === undefined ? null : entry.jumps[jumpCol];
+      // the cells the column names name: at the row width the person chose (G1), a row at least that long but
+      // shorter than the widest is read with its last cells empty, as the page said beside the file
+      var namedWidth = entry.atWidth && table.width ? table.width.named.length : table.headers.length;
       table.rows.forEach(function (raw, rowAt) {
+        var line = lineOf(table, rowAt);
+        left.row(line, function () { // a row left out before its date is read: its day, where its date cell reads
+          var d = dateCol >= 0 && entry.format ? parseDate(withTime(raw[dateCol], raw), entry.format, entry.zone) : null;
+          return d ? dayOf(d) : null;
+        });
         if (raw.length > table.headers.length) { // cells past the last column: read when empty, else the file's strictness
           if (raw.slice(table.headers.length).some(function (c) { return String(c).trim() !== ""; })) {
             left.add("A row with values in more cells than its header names, so its columns cannot be told");
@@ -2549,7 +2735,8 @@
           }
           raw = raw.slice(0, table.headers.length);
         }
-        if (raw.length < table.headers.length) { left.add("A row with fewer cells than its header names, so its columns cannot be told"); return; }
+        if (raw.length < namedWidth) { left.add("A row with fewer cells than its header names, so its columns cannot be told"); return; }
+        if (raw.length < table.headers.length) raw = raw.concat(new Array(table.headers.length - raw.length).fill(""));
         if (mapped.some(function (col) { return String(raw[col] == null ? "" : raw[col]).length > LIMITS.cellChars; })) {
           left.add("A row with a cell longer than " + count(LIMITS.cellChars, "character", "characters"));
           return;
@@ -2572,9 +2759,14 @@
         var date = parseDate(dateRaw, entry.format, entry.zone);
         if (!date) { left.add(dateRaw ? "A date that does not read in the format chosen" : "A row with no date"); return; }
         if (/2$/.test(entry.format) && +date.slice(0, 4) > thisYear()) { // 2-digit years: 99 could be 1999 or 2099 (rule 1)
+          left.dated(null); // its day is the one thing that cannot be told
           left.add("A date whose 2-digit year reads past this year, so 19 could be meant");
           return;
         }
+        left.dated(dayOf(date));
+        // a mapped number Spotter cannot read: this file row alone is left out, before any grouping (G3)
+        var unreadable = unreadableIn(entry, cells);
+        if (unreadable && kind !== "food") { left.add(unreadable); return; }
         if (kind === "body") {
           why.r = "";
           var logged = weightsById && entry.shape && entry.shape.id === "spotter_bodyweight" && cells.source_id ? own(weightsById, cells.source_id) : null;
@@ -2592,13 +2784,14 @@
             if (out === null) { left.add(why.r); return null; }
             return { value: out, units: ownUnits() };
           });
-          for (var b = before; b < rows.length; b++) rowFile.set(rows[b], entry);
+          for (var b = before; b < rows.length; b++) { rowFile.set(rows[b], entry); rowLines.set(rows[b], [line]); }
           return;
         }
         if (kind === "food") {
           var meal = own(MEALS, norm(cells.meal)) || state.meals[cells.meal];
           if (!meal) { left.add(cells.meal ? "A meal not placed yet" : "A food row with no meal"); return; }
           if (!cells.kcal) { left.add("A food row with no calories"); return; }
+          if (unreadable) { left.add(unreadable); return; } // the rest of its day's food is sent (G3)
           var app = entry.shape && entry.shape.app !== "Spotter" ? entry.shape.app + " " : "";
           var item = { description: cells.description || (app + meal + " total").replace(/^./, function (c) { return c.toUpperCase(); }), kcal: cells.kcal, meal: meal };
           // The macros and the portion as the file writes them, for a meal's or a day's total too: a blank cell is no
@@ -2607,8 +2800,9 @@
           if (cells.portion) item.portion = cells.portion_unit ? cells.portion + " " + cells.portion_unit : cells.portion;
           if (spotterFood(entry)) SPOTTER_FOOD.forEach(function (f) { if (cells[f]) item[f] = cells[f]; });
           var day = date;
-          if (!foods[day]) { foods[day] = []; foodOrder.push(day); }
+          if (!foods[day]) { foods[day] = []; foodLines[day] = []; foodOrder.push(day); }
           foods[day].push(item);
+          foodLines[day].push(line);
           return;
         }
         why.r = "";
@@ -2640,6 +2834,7 @@
           if (unitsHere) cardio.units = unitsHere;
           rows.push(cardio);
           rowFile.set(cardio, entry);
+          rowLines.set(cardio, [line]);
           return;
         }
         // lift sets
@@ -2675,6 +2870,7 @@
           withKept(done, cells.notes, (cells.keep || []).map(function (p) { return p[0] + ": " + cleanNote(p[1]); }).join("\n"), said);
           rows.push(done);
           rowFile.set(done, entry);
+          rowLines.set(done, [line]);
           return;
         }
         setsMade += times;
@@ -2705,7 +2901,9 @@
           if (/^spotter:/.test(cells.workout || "")) sessions[key].source = { id: "lift_session:" + cells.workout.slice(8) };
           sessionOrder.push(key);
           keepers[key] = noteKeeper();
+          sessionLines[key] = [];
         }
+        sessionLines[key].push(line);
         var keptHere = (cells.keep || []).slice(); // a set type other than normal is kept too, never dropped unsaid
         if (cells.set_type && norm(cells.set_type) !== "normal") keptHere.unshift([cells.typeLabel || "set_type", cells.set_type]);
         keepSet(keepers[key], cells.exercise, keptHere);
@@ -2735,15 +2933,18 @@
         if (!s.notes) delete s.notes;
         rows.push(s);
         rowFile.set(s, entry);
+        rowLines.set(s, sessionLines[key]);
       });
       foodOrder.forEach(function (day) {
         for (var k = 0; k < foods[day].length; k += 30) {
           var eaten = { kind: "food_entry", date: day, entries: foods[day].slice(k, k + 30) };
           rows.push(eaten);
           rowFile.set(eaten, entry);
+          rowLines.set(eaten, foodLines[day].slice(k, k + 30));
         }
       });
     });
+    left.none();
     if (!state.source) rows.forEach(function (r) { delete r.source; }); // an id needs the app it came from
     if (said.zero) notes.push(count(said.zero, "set has", "sets have") + " no weight: each is sent at 0 kg, Spotter's own way to keep a set with no added weight. A set at 0 kg never counts as a weight lifted or a best.");
     if (said.dropped) notes.push(count(said.dropped, "set carries", "sets carry") + " a number its Spotter lift does not record (reps, a time or a distance): each is sent without that number.");
@@ -2756,6 +2957,24 @@
   }
 
   var rowFile = new WeakMap(); // each row made, to the file it came from
+  // Each row made, to the file lines of the rows it is made of (G3): a session's sets, a day's food, one weigh-in or
+  // one cardio entry. Sent beside rows as row_lines, so Spotter names a file line and counts file rows.
+  var rowLines = new WeakMap();
+  var RUNS_KEPT = 50; // runs one sent row's lines are sent in, at most (the frozen send)
+  function runsOf(lines) { // [2, 3, 4, 7] as [[2, 4], [7, 7]], the first 50 runs: a run never names a line not in it
+    var sorted = lines.slice().sort(function (a, b) { return a - b; }), runs = [];
+    sorted.forEach(function (n) {
+      var last = runs[runs.length - 1];
+      if (last && n <= last[1] + 1) last[1] = Math.max(last[1], n); else runs.push([n, n]);
+    });
+    return runs.slice(0, RUNS_KEPT);
+  }
+  // A row's day as Spotter places it: a date, or a time with its zone moved to the person's zone (imports._date).
+  function dayOf(date) {
+    if (date.length <= 10 || !/(Z|[+-]\d{2}:\d{2})$/.test(date)) return date.slice(0, 10);
+    var at = Date.parse(date);
+    return isNaN(at) ? date.slice(0, 10) : new Date(wallOf(at)).toISOString().slice(0, 10);
+  }
 
   // The unit kinds a send still needs: a number of a kind no unit names, neither the send's, its row's nor its set's.
   function needUnits(rows, call) {
@@ -2847,7 +3066,7 @@
   // kind (CSV or JSON), its column names and the field each was given, so Spotter can count which unknown exports
   // people bring. Never a value, a file name or a row. Pasted rows are no file: none is sent for them. A file left out
   // or left unmapped (a followers list, a profile file) is never one (the owner's ruling, 2026-12-20), and a file with
-  // no header row never is: it has no column names. rows null: every mapped file (the room a range send leaves).
+  // no header row never is: it has no column names. rows null: every mapped file.
   function shapesOf(rows) {
     if (state.pasted) return [];
     var sent = new Set();
@@ -2865,6 +3084,10 @@
     var units = {};
     Object.keys(state.call || {}).forEach(function (u) { if (state.call[u]) units[u] = state.call[u]; });
     var body = { rows: rows, units: units, source: state.source, left_out: left.list(), mappings: mappings(entryNames) };
+    // where the rows were (G2, G3): the lines of each reason's rows left out, and of the rows each sent row is made of
+    var where = left.lines();
+    if (where.length) body.left_lines = where;
+    if (rows.length) body.row_lines = rows.map(function (r) { return runsOf(rowLines.get(r) || []); });
     var unknown = shapesOf(room ? null : rows);
     if (unknown.length) body.shapes = unknown;
     if (kept && kept.own.length) body.own = kept.own;
@@ -2878,8 +3101,6 @@
     if (sending) return; // a second click while the first send is on its way stages nothing more
     fail("");
     var built = build(), rows = built.rows;
-    var ranges = document.getElementById("import-ranges");
-    ranges.textContent = "";
     if (built.tooMany) { fail(tooManyWords()); return; }
     var troubles = [];
     state.entries.forEach(function (e) { troubles = troubles.concat(mappingTroubles(e)); });
@@ -2924,8 +3145,19 @@
     var unplaced = distinct(["food"], "meal").filter(function (m) { return !own(MEALS, norm(m)) && norm(m) !== "total" && !state.meals[m]; });
     if (unplaced.length) { fail("Say where each meal goes first: " + unplaced.slice(0, 5).join(", ") + "."); return; }
     var whole = JSON.stringify(bodyOf(rows, built.left, built.entryNames, kept));
-    if (rows.length <= LIMITS.sendRows && itemsOf(rows) <= LIMITS.sendItems && utf8Length(whole) <= LIMITS.sendBytes) return send(whole);
-    offerRanges(rows, built.left, ranges, built.entryNames, kept);
+    var bytes = utf8Length(whole);
+    if (bytes > LIMITS.rowsBytes) { fail(tooLargeWords(bytes)); return; }
+    if (rows.length > LIMITS.sendRows) { fail("This file holds " + count(rows.length, "row", "rows") + " to send. Spotter takes up to " + count(LIMITS.sendRows, "row", "rows") + " in one import. Nothing was sent."); return; }
+    var items = itemsOf(rows);
+    if (items > LIMITS.sendItems) { fail("This file holds " + count(items, "set or food entry", "sets and food entries") + ". Spotter takes up to " + count(LIMITS.sendItems, "set or food entry", "sets and food entries") + " in one import. Nothing was sent."); return; }
+    send(whole);
+  }
+
+  // A send past 8 MiB of rows, refused here before anything is sent, in the server's own words
+  // (import_file.too_large_words): its size in MiB to one place, rounded up so it never reads as the limit itself.
+  function tooLargeWords(bytes) {
+    var mib = Math.ceil(bytes * 10 / (1024 * 1024)) / 10;
+    return "This file holds " + mib.toFixed(1) + " MiB of rows. Spotter takes up to " + Math.round(LIMITS.rowsBytes / (1024 * 1024)) + " MiB in one import, about 150,000 entries. Nothing was sent.";
   }
 
   function itemsOf(rows) {
@@ -2937,50 +3169,19 @@
     return n;
   }
 
-  function offerRanges(rows, left, box, entryNames, kept) {
-    var room = LIMITS.sendBytes - utf8Length(JSON.stringify(bodyOf([], left, entryNames, kept, true))) - 16;
-    // Ranges are cut between the person's own days, as Spotter will read each row's date (localDay): a day is never
-    // in two ranges, so a later range never finds its own day held by an earlier one.
-    var days = new Map();
-    rows.forEach(function (r) { days.set(r, localDay(r.date)); });
-    var sorted = rows.slice().sort(function (a, b) { var x = days.get(a), y = days.get(b); return x < y ? -1 : x > y ? 1 : 0; });
-    var parts = [], current = null;
-    for (var k = 0; k < sorted.length;) {
-      var day = days.get(sorted[k]), group = [], bytes = 0;
-      while (k < sorted.length && days.get(sorted[k]) === day) { group.push(sorted[k]); bytes += utf8Length(JSON.stringify(sorted[k])) + 1; k++; }
-      var items = itemsOf(group);
-      if (bytes > room || group.length > LIMITS.sendRows || items > LIMITS.sendItems) { fail("The rows of " + day + " alone are too many for one send. Leave some columns out."); return; }
-      if (!current || current.rows.length + group.length > LIMITS.sendRows || current.bytes + bytes > room || current.items + items > LIMITS.sendItems) {
-        current = { from: day, to: day, rows: [], bytes: 0, items: 0 };
-        parts.push(current);
-      }
-      current.rows = current.rows.concat(group); current.bytes += bytes; current.items += items; current.to = day;
-    }
-    box.appendChild(el("p", { class: "warn-line", text: "This file's rows are too many for one send: " + count(rows.length, "row", "rows") +
-      ". A send takes " + count(LIMITS.sendRows, "row", "rows") + ", " + count(LIMITS.sendItems, "set or food entry", "sets and food entries") + " and about " + Math.floor(LIMITS.sendBytes / 1000) + " KB. Send it in these date ranges, one at a time. After each import, pick the file again for the next range: your mapping is saved." }));
-    var list = el("ul", { class: "import-ranges" });
-    parts.forEach(function (part, k) {
-      var button = el("button", { type: "button", class: "secondary", text: "Preview " + part.from + " to " + part.to });
-      button.addEventListener("click", function () { send(JSON.stringify(bodyOf(part.rows, left, entryNames, kept))); });
-      list.appendChild(el("li", {}, [el("span", { text: "Range " + (k + 1) + ": " + count(part.rows.length, "row", "rows") + " " }), button]));
-    });
-    box.appendChild(list);
-  }
-
-  // One send at a time: Preview and every range's button wait while it is on its way, so a double click stages one
-  // batch. Coming back to the page (the browser's back button) lets the person send again.
+  // One send at a time: Preview waits while it is on its way, so a double click stages one batch. Coming back to the page (the browser's back button) lets the person send again.
   var sending = false;
   function send(json) {
     if (sending) return;
     sending = true;
-    Array.prototype.forEach.call(mapCard.querySelectorAll("#import-go, #import-ranges button"), function (b) { b.disabled = true; });
+    Array.prototype.forEach.call(mapCard.querySelectorAll("#import-go"), function (b) { b.disabled = true; });
     document.getElementById("import-rows").value = json;
     say("Sending the rows for a preview. Nothing is saved yet.");
     sendForm.submit();
   }
   window.addEventListener("pageshow", function () {
     sending = false;
-    Array.prototype.forEach.call(mapCard.querySelectorAll("#import-go, #import-ranges button"), function (b) { b.disabled = false; });
+    Array.prototype.forEach.call(mapCard.querySelectorAll("#import-go"), function (b) { b.disabled = false; });
   });
 
   // ------------------------------------------------------------ the way in

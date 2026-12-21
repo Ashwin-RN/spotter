@@ -1,5 +1,5 @@
 """The import page's first guess for a file no shape knows, in Chromium: one test a rule, each on a small synthetic file
-made here, then the files another AI made up for the rehearsal (private/stage-9/samples/grok), each read cold and
+made here, then the files another AI made up for the owner's rehearsal, each read cold and
 what it writes recorded (lines starting RECORD, shown with -rP). That last test is skipped where the folder is absent:
 its files are read from there, never copied in."""
 

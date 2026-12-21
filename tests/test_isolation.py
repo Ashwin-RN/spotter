@@ -67,6 +67,13 @@ EXEMPT = {
     "import_shape_seen": "An account's count of a file shape: no function takes its id, and the owner's page reads "
                          "only shapes from 3 accounts: tests/test_rebirth_import_p5.py "
                          "test_below_3_accounts_a_shape_is_a_hash_and_counts_only.",
+    "import_run": "An import being written, reached only through the person's own batch: "
+                  "tests/test_import_parts_page.py test_another_persons_run_batch_is_not_found.",
+    "import_rows": "A send's rows until its yes, reached only through the person's own batch, as import_stage.",
+    "import_part": "A part of an import, reached only through its run and batch: "
+                   "test_another_persons_run_batch_is_not_found.",
+    "import_run_exercise": "The exercises an import being written names, read by the person's id alone: no function "
+                           "takes its key.",
     "call_log": "Written by the MCP wrapper, never read back by id, and holds no content.",
     "write_key": "A write's own key (idempotency.md): no function reads it by id. services.common reads and deletes "
                  "it by the person's id and the key together, and tests/test_idempotency.py holds that one person's "

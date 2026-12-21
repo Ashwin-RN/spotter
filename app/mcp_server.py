@@ -126,7 +126,7 @@ from app.mcp_schemas import (ActivityLogCardioResult, ActivityLogLiftsResult, Ca
                              revised, switched_log_result)
 from app.mcp_schemas import PLAN_RESULTS
 from app.mcp_schemas import ContextSaveResult, MemoryGuideResult, note_edit, note_entry, with_notes
-from app.mcp_schemas import with_older, with_queries, with_repeat, with_review
+from app.mcp_schemas import with_import_note, with_older, with_queries, with_repeat, with_review
 from app.mcp_schemas import SHAPED, shaped, with_context
 from app import answer_shape
 from app.services import memory
@@ -1531,7 +1531,9 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         MeasureGetLogResult if measure_enabled else WeightLogResult if weight_enabled else GetLogResult,
         activity_enabled, food_enabled)
     if folded:
-        log_result = with_older(log_result)
+        from app import agent_text
+        # P6: import_note, while an import is still being written for the days read (import_history.span_note)
+        log_result = with_import_note(with_older(log_result), agent_text.IMPORT_NOTE_WORDS)
     progress_result = with_review(plan_results["get_progress"]) if folded else plan_results["get_progress"]
     edit_result = MeasureEditResult if measure_enabled else EditEntryResult
     restore_result = MeasureRestoreResult if measure_enabled else RestoreEntryResult
@@ -1570,7 +1572,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         return shaped(model, write) if folded else model
 
     progress_out = with_context(one(progress_result)) if folded else progress_result
-    trends_out = with_context(one(GetTrendsResult)) if folded else GetTrendsResult
+    trends_out = (with_import_note(with_context(one(GetTrendsResult)), agent_text.IMPORT_NOTE_WORDS) if folded
+                  else GetTrendsResult)
     goals_out = with_context(one(plan_results["get_goals"])) if folded else plan_results["get_goals"]
     note_line = MEMORY_CHANGE_LINE if memory_enabled else ""
     # edit_entry's exercise: once notes have switched, a note's too, where a null clears it. Unchanged otherwise.
