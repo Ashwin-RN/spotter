@@ -2500,3 +2500,61 @@ No model-read text, no migration, no new package, no eval run.
 | The second build, the same 15 files plain and with `-W error` | 2,721 passed each time |
 | A POST to `/health` or `/ready` | 404, as on `main` |
 | `python -m evals.need main` | No |
+
+## The rebuild, stages 1 to 9
+
+**Dates:** 2026-12-19 to 2026-12-21. **Branch:** `rebuild/spotter-rebirth`, pushed, not merged. **The note that says what is built:** `docs/rebirth.md`.
+
+**Result: Spotter's records sit on new tables behind switches, with a surface for assistants that is live only when every store has switched, and imports on that surface. Nothing is switched on the live site, and `main` is untouched.**
+
+With no setting, every area runs on the old tables and answers as before. That was held at each stage by comparing the off and mixed states with the commit before.
+
+### What was built
+
+| Commit | Stage | What | Migrations |
+|---|---|---|---|
+| `2f030cc` | 1 to 5 | Weight, measurements (with water and steps as events in a day), activities and food on new tables, each behind its own switch. One write transaction with a kept answer for a keyed retry; a revision on every entry that an edit, delete or restore checks; the old table retired at activation | 0021 to 0026 |
+| `2acaf6e` | | One test looks for another person's climbing grade in the grade field, not anywhere on the page | |
+| `733d0cb` | 6 and 7 | Goals, routines and the program, each change kept as a version that can be undone. Private notes with two choices, keep and share: a note reaches an assistant only with both on | 0027, 0028 |
+| `d4013f0` | 8 | The folded surface. `get_data` takes 1 to 5 queries on one snapshot; every write answers in one shape; an edit, delete or restore with no revision changes nothing and returns the entry with its revision; the model-read words for the surface live in one file (`app/agent_text.py`) | none |
+| `c6b5f6f` | 9 | Imports. A batch with its items, previewed, bound to its preview by a token, undone as a whole from Settings. The import page reads a CSV, a zip or a Spotter export on the person's device and sends only the mapped rows. An unknown exercise name is kept as the person's own, up to 500. Ids from a sequence per kind. The limit is 50,000 imported entries in 24 hours | 0029 to 0033 |
+| `f083bce` | 9 | An import written in parts. A file past 2,000 entries is stored, checked and planned off the request, said yes to once, and written part by part by one runner thread a process (`app/services/import_parts.py`), each part whole or not at all. It waits on the 24 hour limit and carries on by itself. A day that changed since the preview is left for the person. A stop or an undo takes back in parts | 0034 |
+| `596300b` | | A guide file is read with its line endings as LF by one reader (`context_pilot.guide_bytes`), so the guides list, the plateau guide and its version no longer follow a checkout's line endings | |
+
+### What the stages found out
+
+| Found | Where | What was done |
+|---|---|---|
+| A shared id counter made every account's writes wait behind one import | The load run of stage 9, on PostgreSQL | Ids come from a sequence per kind (0033). Eight imports at once: 0 of 16 calls failed, where 6 had |
+| One request should write about 15,000 entries at most; a ten-year file holds 61,500 | Timing one write, about 1 ms of Python an entry | The import written in parts |
+| Two reviewers who did not see each other's work found 17 faults in one package whose own tests were green | The reviews of stage 9 | Two reviewers on the same item at important points; a probe test for every finding before its fix |
+| The review of the import in parts, read after it was built, found 4 faults that had to be fixed: a source id read as the wrong kind of entry, memory at 50,000 entries, an undo that mishandled the person's own exercises, a preview that outlived its rows | One outside read of the built code | One fix round. The check of a 100,007-entry file peaks at 93.7 MB on PostgreSQL, where it had peaked at 275.8 MB |
+| A review after the build costs a whole round | The same | A contract's size cases are reviewed before the build, and the PostgreSQL run comes before the last fix round |
+| The browser tests left sockets open under `-W error` | Windows' proactor loop never closes a connection the browser resets | The browser tests' server runs on the selector loop, as on Linux |
+| A clean export made on Windows writes the files with CRLF, and a guide answered with the file's bytes | The whole run on a clean export of `f083bce` | `596300b`. A clean export on Windows is made with `git -c core.autocrlf=false archive` |
+| Files another AI made up to look like other apps' exports broke rules that the real exports had not: rows wider than the header, one unreadable set in a session, counts in two units on one page | The rehearsal of stage 9 | A file whose rows are wider than its header is warned about and can be read at its row width; one unreadable set is left out by its line; the page counts in the file's rows |
+
+### Checks
+
+| Check | Result |
+|---|---|
+| Stages 1 to 5: the whole suite on a clean export of `2f030cc` | 9,840 of 9,841; the 1 was a test that failed by chance, fixed in `2acaf6e`, whose file then passed alone on a clean export (22 passed, plain and with `-W error`) |
+| Stage 8: the whole suite on a copy of the tree | 10,167 passed |
+| Stage 9, after the last fix: 164 test files, plain | 9,587 passed without the browser, 249 in the browser |
+| The browser tests, with `-W error` | 249 passed |
+| 2,176 tests that open the files of the last fix, with `-W error` | 2,176 passed |
+| The import written in parts on a throwaway PostgreSQL 17, 24 steps: two runners on one part 200 times, a kill and a restart, an undo and an erasure racing a part, a shutdown at 50 chosen points, 8 ten-year files at once, the memory gates, migration 0034 down and up over data | 22 passed or were recorded the first time. One red was a fault in the rig, which read a file without its byte-order mark. One step had 2 of about 500 parts over 2 seconds (worst 2.186) with 8 imports at once, and passed alone (worst 1.016) |
+| The whole suite on a clean export of `f083bce` | 1 failed, 11,101 passed, 5 skipped. The 1 was the guides test, CRLF from the export; fixed in `596300b` |
+| `596300b`: 28 test files that open the changed code, plain and with `-W error` | 3,306 passed each time |
+| `596300b` on clean exports, the once-red test's file and the new tests | 127 passed on an export with the commit's own line endings, 34 on one with CRLF |
+| `python -m evals.need main` | Yes |
+| The 2 new switched eval cases, 3 runs each, `claude-sonnet-5-5` | 6 of 6 passed |
+
+### Not checked
+
+- No whole run on a clean export of `596300b`, `c6b5f6f`, `d4013f0` or `733d0cb` on its own.
+- The review of the import in parts read the code before its fix round. Nobody outside has read the fixed code.
+- Nothing is switched on the live site, and none of the rebuild has run there.
+- No assistant host but the Claude CLI has used the folded surface. The whole eval set has not been run on it.
+- The app process peaks at about 762 MB in the PostgreSQL rig. That has not been held against the live host's memory.
+- The owner's own check of 10 numbers from his imported files against the apps they came from.
