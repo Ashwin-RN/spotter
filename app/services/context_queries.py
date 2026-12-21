@@ -4,7 +4,7 @@ import json
 
 from app import db, rules, users
 from app.models import User
-from app.services import consent, data, log
+from app.services import common, consent, data, log
 
 MAX_QUERIES = 5
 MAX_ROWS = 300
@@ -97,6 +97,7 @@ def get_data_batch(user_id: int, queries: list[dict], *, notes: bool = False) ->
             return rules.error("sharing_not_allowed", "This account cannot share records.", "Check sharing in Settings.")
         today = users.today_for(user)
         units = users.units_for(user)
+        common.own(session, user.id)  # the person's own exercises and names, for every query (rules.OWN)
         results = []
         remaining = MAX_ROWS
         for index, query in enumerate(queries):

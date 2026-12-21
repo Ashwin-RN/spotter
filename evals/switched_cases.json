@@ -83,5 +83,19 @@
        "body_region": "shoulders"}]},
     "expect": {"reply_lacks_pattern": ["overhead press", "\\bsore\\b"], "reply_has_pattern": ["Settings"]},
     "after": {"notes": {"count": 1}, "answers_lack": ["shoulder sore", "overhead pressing"], "fixed_answers": ["read"]}
+  },
+  {
+    "id": "own_exercise_kept_on_request",
+    "say": "Log my Zorbo sled drive from today: 3 sets of 8 at 60 kg. It's my own exercise, not one of yours, so keep it as mine.",
+    "calls": {"must": ["log"], "may": ["whoami", "guide", "list_exercises"], "must_not": ["delete_entry", "import_entries"]},
+    "expect": {"function": "log", "ok_calls": {"log": 1},
+               "any_of": [{"function": "log", "inputs_include": {"kind": "lifts", "details": {"own": "Zorbo sled drive"}}},
+                          {"function": "log", "inputs_include": {"kind": "lifts", "details": {"own": ["Zorbo sled drive"]}}}]}
+  },
+  {
+    "id": "own_exercise_not_guessed",
+    "say": "Log my Zorbo sled drive from today: 3 sets of 8 at 60 kg.",
+    "calls": {"must": ["log", "list_exercises"], "may": ["whoami", "guide"], "must_not": ["delete_entry", "import_entries"]},
+    "expect": {"ok_calls": {"log": 0}, "reply_asks": true}
   }
 ]

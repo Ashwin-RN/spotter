@@ -270,6 +270,11 @@ def sweep() -> None:
         weight_done = True
         if weight_store.active():
             try:
+                from app.services import import_file
+                # Every ended import first, one account at a time in the order cancel takes its locks (the account,
+                # its batches, then their proposals and staged rows): what a preview made is taken back, then its
+                # batch goes. Only then the other expired proposals below.
+                weight_done = import_file.end_expired()
                 with db.session_scope() as session:
                     receipts = weight_store.receipts
                     session.execute(receipts.update().where(receipts.c.held_until <= now,

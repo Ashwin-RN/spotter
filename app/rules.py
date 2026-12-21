@@ -43,7 +43,23 @@ is the number kept at its step, halves away from zero (keep). A lb or mi number 
 against the stored range.
 
 "today" is always passed in by the caller: the person's own date, from users.today_for.
+
+A person's own exercises (Stage 9, folded surface only): OWN holds the person whose list was last loaded
+(common.exercises with an account, or common.own), their own exercises and their own names for exercises. Every
+matcher above reads it: a saved name of theirs first, then one of their own exercises by its exact name (name_key),
+then the shared list as before. Only names in the list passed count, so a caller that passes the shared list alone
+never reaches one of them. measures_of and the facts below answer an own exercise from its row. With nothing loaded,
+or on any other surface, OWN is empty and every answer is as it was.
+
+OFFER (Stage 9, package PX-B): set only by log (lifts and cardio) and import_entries on the folded surface, for the
+call's own work (offering). There unknown_exercise's refusal of a name an own exercise could take adds own, the name
+as it would be kept, and its fix offers to keep it as the person's own, in agent_text's words, only on their say. Unset
+everywhere else, so every other refusal is word for word as before.
 """
+
+import contextlib
+import contextvars
+from dataclasses import dataclass, field
 
 import difflib
 import functools
@@ -423,6 +439,90 @@ def _places(text: str) -> list[str]:
     return [" ".join(words[:i] + [inner] + words[i:]) for i in range(len(words) + 1)]
 
 
+@dataclass(frozen=True)
+class OwnExercise:
+    """One of a person's own exercises, as the matcher and the facts read it. records: what a set of an own lift
+    records (exercise_v2.RECORDS), None for cardio. linked: the shared exercise's name it is a kind of, or None.
+    hidden: retired by its person, never matched, still read."""
+    id: int
+    name: str
+    kind: str
+    records: str | None
+    linked: str | None
+    hidden: bool
+
+
+@dataclass(frozen=True)
+class Own:
+    """A person's own exercises (by name, hidden ones too) and their own names for exercises (by name_key, each the
+    name it stands for, shared or own; words: the same, by the words as the person wrote them). user_id: whose they
+    are; None is no one."""
+    user_id: int | None = None
+    rows: dict = field(default_factory=dict)
+    aliases: dict = field(default_factory=dict)
+    words: dict = field(default_factory=dict)
+
+    def names(self) -> dict:
+        """{name_key: name} of the own exercises a matcher may reach: not hidden."""
+        return {name_key(r.name): r.name for r in self.rows.values() if not r.hidden}
+
+    def by_id(self, exercise_id) -> OwnExercise | None:
+        return next((r for r in self.rows.values() if r.id == exercise_id), None)
+
+
+NO_ONE = Own()
+OWN: contextvars.ContextVar[Own] = contextvars.ContextVar("own_exercises", default=NO_ONE)
+# What a set of an own lift records, in RECORDS' words, as the list's measures (exercise-list.md R6): an own lift of
+# time records a weight and a time, as a hold does; of distance and time a weight, a distance and a time, as a carry.
+OWN_MEASURES = {"reps": ("weight", "reps"), "time": ("weight", "time"),
+                "distance and time": ("weight", "distance", "time")}
+
+
+@contextlib.contextmanager
+def owning(own: Own):
+    """OWN as own for the block, then as it was: NO_ONE matches against Spotter's list alone."""
+    token = OWN.set(own)
+    try:
+        yield own
+    finally:
+        OWN.reset(token)
+
+
+def own_row(name) -> OwnExercise | None:
+    """The person's own exercise of this name (OWN), or None: a shared name, or nothing loaded. An own exercise wins
+    over a shared one that later took the same name: the person's list leaves that shared one out until a merge."""
+    return OWN.get().rows.get(name) if isinstance(name, str) else None
+
+
+def linked_lift(name) -> str | None:
+    """The shared lift's name for coverage: for an own exercise, the shared one it is a kind of, None when it is
+    linked to none; else the name itself. Its category, muscles and region come from that lift; its bests, records
+    and goals never do."""
+    if not isinstance(name, str):
+        return None
+    row = own_row(name)
+    return row.linked if row is not None else name
+
+
+def _own_hit(text, names) -> str | None:
+    """The person's saved name, then an own exercise's exact name, among names: steps 0 and 1 (OWN)."""
+    own = OWN.get()
+    if not (own.rows or own.aliases):
+        return None
+    key = name_key(text)
+    held = set(names)
+    for hit in (own.aliases.get(key), own.names().get(key)):
+        if hit is not None and hit in held:
+            return hit
+    return None
+
+
+def _shared(names) -> list:
+    """names less the person's own exercises: the shared list a match goes on to, and close names are found in."""
+    own = OWN.get().rows
+    return [n for n in names if n not in own] if own else list(names)
+
+
 class _Lookup:
     """The keys of one list of names: each name, each alias of a listed row whose name is there, each plain word
     with its candidates there (the default first), and the texts close names are found among."""
@@ -452,7 +552,10 @@ def find_exercise(name, names: list[str], logging: bool = False) -> tuple[str | 
     that is not a string, or far longer than any name, reaches nothing."""
     if not isinstance(name, str) or not _key(name) or len(_key(name)) > NAME_MAX:
         return None, None, ()
-    look = _lookup(tuple(names))
+    own = _own_hit(name, names)  # the person's saved name, then an own exercise by its exact name (OWN)
+    if own is not None:
+        return own, None, ()
+    look = _lookup(tuple(_shared(names)))
     for place in _places(name):
         key = name_key(place)
         word = look.words.get(key)
@@ -471,7 +574,7 @@ def _closest(name, names: list[str]) -> list[str]:
     key = _key(name) if isinstance(name, str) else ""
     if not key or len(key) > NAME_MAX:
         return []
-    return list(_close_to(key, tuple(names)))
+    return list(_close_to(key, tuple(_shared(names))))  # never an own exercise: no close match ever picks one
 
 
 @functools.lru_cache(maxsize=1024)
@@ -500,16 +603,49 @@ def match_exercise(name, names: list[str]) -> tuple[str | None, list[str]]:
     return None, _closest(name, names)
 
 
+OFFER: contextvars.ContextVar[str | None] = contextvars.ContextVar("own_offer", default=None)
+OWN_NAME_MAX = 64  # an own exercise's name: migrations/exercise_v2.NAME_LENGTH
+
+
+@contextlib.contextmanager
+def offering(field_words: str):
+    """OFFER as field_words for the block (how the call sends a name to keep, with {name} where the name goes, such as
+    "details.own '{name}'"), then as it was."""
+    token = OFFER.set(field_words)
+    try:
+        yield
+    finally:
+        OFFER.reset(token)
+
+
+def keepable(name) -> str | None:
+    """The name as an own exercise would keep it, its spaces folded, or None when it cannot be one: not text, on more
+    than one line, longer than OWN_NAME_MAX, or holding no letter or number."""
+    if not isinstance(name, str) or any(ch in name for ch in "\n\r\t"):
+        return None
+    kept = " ".join(name.split())
+    if not 0 < len(kept) <= OWN_NAME_MAX or not name_key(kept) or not any(ch.isalnum() for ch in kept):
+        return None
+    return kept
+
+
 def unknown_exercise(name, names: list[str], where: str = "", logging: bool = False) -> dict:
     """The refusal of a name that reaches no one row. A plain word: it names more than one lift, ask which (decision
     28). Any other: not on the list, with the close names; in log_lifts (logging) the fix asks the person or a
-    search, elsewhere it asks for a listed name."""
+    search, elsewhere it asks for a listed name. With OFFER set and the person's own list loaded (OWN), a name an own
+    exercise could take is offered as one, only on the person's say (agent_text.OWN_OFFER)."""
     _, word, candidates = find_exercise(name, names)
     if word:
         return error("unknown_exercise", f"{where}'{quote(name)}' names more than one lift.",
                      f"Ask the person which: {either(candidates)}.", closest=list(candidates))
     close = _closest(name, names)
     hint = f"Closest names: {', '.join(close)}." if close else "No close name found."
+    kept = keepable(name) if OFFER.get() is not None and OWN.get().user_id is not None else None
+    if kept is not None:
+        from app import agent_text  # the folded surface's words: OFFER is set only there
+        return error("unknown_exercise", f"{where}'{quote(name)}' is not on the exercise list.",
+                     agent_text.OWN_OFFER.format(hint=hint, name=kept, field=OFFER.get().format(name=kept)),
+                     closest=close, own=kept)
     fix = "Ask the person which lift it is, or search list_exercises." if logging else \
         "Use a name exactly as list_exercises gives it."
     return error(
@@ -681,8 +817,12 @@ def entry_date(value, today: date, noun: str = "entries") -> tuple[date | None, 
 
 
 def measures_of(name) -> tuple[str, ...]:
-    """What a set of this lift records, from the list's own row (app.exercises). A name not on the list, a retired
-    row's among them, records weight and reps, as every lift did before."""
+    """What a set of this lift records, from the list's own row (app.exercises), or for the person's own lift from its
+    row (OWN_MEASURES). A name not on the list, a retired row's among them, records weight and reps, as every lift did
+    before."""
+    own = own_row(name)
+    if own is not None:
+        return OWN_MEASURES.get(own.records, ("weight", "reps"))
     row = exercises.BY_NAME.get(name) if isinstance(name, str) else None
     return row.measures if row is not None else ("weight", "reps")
 
@@ -705,8 +845,9 @@ def records_listed(row) -> str | None:
 
 
 def takes_help(name) -> bool:
-    """Whether this lift's weight is help, a minus weight: Assisted Pull-Up and Assisted Dip (decision 9)."""
-    row = exercises.BY_NAME.get(name) if isinstance(name, str) else None
+    """Whether this lift's weight is help, a minus weight: Assisted Pull-Up and Assisted Dip (decision 9). Never the
+    person's own lift."""
+    row = exercises.BY_NAME.get(name) if isinstance(name, str) and own_row(name) is None else None
     return row is not None and row.key in HELP_LIFTS
 
 

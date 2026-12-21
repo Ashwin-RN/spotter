@@ -1,0 +1,306 @@
+"""Batch undo (Stage 9, package P1): an import's entries taken back together, as a service. The page that offers it is a
+later package (the owner's pick D7: Settings only, no assistant function). Live only on the folded surface
+(import_store.folded), where a batch is recorded; anywhere else every batch is not_found.
+
+preview(user_id, batch_id) -> {batch, code, revert, kept, expired, gone}
+confirm(user_id, batch_id, code[, by]) -> {batch, reverted, kept, expired, gone}
+
+code binds a confirm to the batch its preview read: its id, account, creation and token. A batch's id is never given
+again (import_v1: AUTOINCREMENT on SQLite, a sequence on Postgres), and a code for an erased batch names no later one:
+it is not_found.
+
+Each list holds members: {kind, id, revision (the entry's now, or None when it is gone), committed (its revision
+once the batch committed)}, and a kept member its why. A member is an entry the batch wrote (an item, outcome written)
+or changed (outcome updated: the import page's "take the file's" choice deletes the person's entry of a held day).
+    revert   unchanged since the batch: its revision is the committed one, and it is live, or, for an updated entry the
+             batch deleted, still deleted. A written entry is deleted through the delete's own path (entries.remove),
+             an updated one the batch deleted is restored as restore_entry restores it, and any other updated one put
+             back to the version this batch's own edit kept, through its store's undo. Each is a new revision: no row
+             is deleted outright.
+    kept     left as it is, and reported, with why: changed (edited, deleted and restored, or deleted by the person
+             since: a later edit is never lost to an undo), out_of_range (a measurement whose removal would leave its
+             day's value outside the kind's range), refused (its store's undo refused it at the confirm, such as a
+             day it would move to that is held), replaced_changed (an entry the batch deleted in its day's place,
+             left deleted because the batch's entry that took its place on that day, of that kind and activity, is
+             kept as changed: both back would count the day twice).
+    expired  past what undo can rest on: a batch published more than common.VERSION_DAYS (90) days ago, or an
+             updated entry whose newest kept version is no longer the one this batch's edit kept (it aged out, or a
+             later undo, restore or replace came after it). Reported, never touched.
+    gone     the entry no longer exists.
+preview and confirm decide each member by the same rules (_plan). confirm reverts every member of revert together, in
+one transaction under the person's lock after the write limit, checking each again there; a member reverts only when
+something was put back. The batch is marked undone only when one did: a confirm that reverts nothing leaves it
+published, and says so. An undo that reverted something leaves its counts in import_undo (0032), for the page and the
+export, and the counts behind its sentences (said) on the batch (SAID_KEY, said_counts), so its page says them for
+good. Every other member is reported as it stands. A batch already undone, or one that never
+published, is nothing_to_undo; another person's, one erased, or a code that is not this batch's, is not_found.
+Erasure wins over undo: the purge and the account's delete remove every batch. A re-import after an undo previews
+afresh: the undone entries are deleted imported rows, already there, so none comes back silently.
+"""
+
+import json
+from datetime import timedelta
+
+from sqlalchemy import select
+
+from app import db, fitness_store, import_store, measure_store
+from app import weight_store as store
+from app.models import User
+from app.rules import error
+from app.services import common, entries, measure, weight
+from app.services.common import check_write_limit, lock_user, no_account, not_found
+
+KIND = "import"
+NOTHING = ("nothing_to_undo", "This import has nothing to undo: it was undone already, or never written.",
+           "Read the import again.")
+LISTS = ("revert", "kept", "expired", "gone")
+
+
+def preview(user_id: int, batch_id) -> dict:
+    """What confirm would do now, and the code a confirm sends back. A read: nothing is set."""
+    with db.new_session() as s:
+        user = s.get(User, user_id)
+        if user is None:
+            return no_account()
+        batch = _batch(s, user_id, batch_id)
+        if batch is None:
+            return not_found(KIND)
+        plan = _plan(s, batch)
+        out = {"batch": _out(batch), "code": _code(batch), **{name: [_member(m) for m in plan[name]] for name in LISTS}}
+        said = _said(plan["kept"])
+        return {**out, "said": said} if said else out
+
+
+def confirm(user_id: int, batch_id, code, by: str = "web") -> dict:
+    """Revert the unchanged members together and, when one reverted, mark the batch undone; report the rest. See the
+    module notes."""
+    with db.session_scope() as s:
+        user = lock_user(s, user_id)
+        if user is None:
+            return no_account()
+        if not weight._allowed(s, user, by):
+            return weight._refused()
+        limited = check_write_limit(s, user.id)
+        if limited:
+            return limited
+        batch = _batch(s, user.id, batch_id, lock=True)  # the account first, then the batch, as every import path
+        if batch is None or not isinstance(code, str) or code != _code(batch):
+            return not_found(KIND)
+        if batch.status != "published":
+            return error(*NOTHING)
+        plan = _plan(s, batch)
+        reverted, kept = [], list(plan["kept"])
+        for item, row, _ in plan["revert"]:
+            if item.outcome == "written":
+                if isinstance(row, measure_store.Event) and measure.removable(s, row):
+                    kept.append((item, row, "out_of_range"))
+                    continue
+                entries.remove(s, row, by)
+            elif _put_back(s, user, row, by).get("undone") is not True:
+                kept.append((item, row, "refused"))  # its store's undo put nothing back: left, and reported
+                continue
+            reverted.append((item, row, None))
+        if reverted:
+            batch.status = "undone"
+            # What this undo did, in counts (0032): the page says it, and a batch with any member kept or expired
+            # reads as partly undone.
+            s.add(import_store.Undo(user_id=user.id, batch_id=batch.id, reverted=len(reverted), kept=len(kept),
+                                    expired=len(plan["expired"]), gone=len(plan["gone"]), created_at=db.utcnow()))
+            _keep_said(batch, kept)
+        s.flush()
+        out = {"batch": _out(batch), "reverted": [_member(m) for m in reverted], "kept": [_member(m) for m in kept],
+               "expired": [_member(m) for m in plan["expired"]], "gone": [_member(m) for m in plan["gone"]]}
+        said = _said(kept)
+        return {**out, "said": said} if said else out
+
+
+def _batch(s, user_id: int, batch_id, lock: bool = False):
+    """The person's own batch by its id, or None: another person's, an erased one and a malformed id alike. lock: its
+    row held (FOR UPDATE) to the end of the transaction."""
+    found = common.entry_id(batch_id)
+    if found is None or not import_store.folded():
+        return None
+    query = select(import_store.Batch).where(import_store.Batch.user_id == user_id, import_store.Batch.id == found)
+    return s.scalar(query.with_for_update() if lock else query)
+
+
+def _code(batch) -> str:
+    """What binds a confirm to this batch and no other: its account, id, creation, digest and token's hash."""
+    return common.fingerprint("import_undo", {
+        "user": batch.user_id, "id": batch.id, "created_at": batch.created_at.isoformat(),
+        "digest": batch.source_digest, "proposal": batch.proposal})[:24]
+
+
+def _plan(s, batch) -> dict:
+    """{revert, kept, expired, gone}: each a list of (item, entry row or None, why or None), in the order the batch
+    wrote them. preview's and confirm's one set of rules."""
+    out = {name: [] for name in LISTS}
+    if batch.status != "published":
+        return out
+    models = import_store.destinations()
+    old = batch.published_at <= db.utcnow() - timedelta(days=common.VERSION_DAYS)
+    items = s.scalars(select(import_store.Item).where(import_store.Item.user_id == batch.user_id,
+                                                      import_store.Item.batch_id == batch.id)
+                      .order_by(import_store.Item.id))
+    for item in items:
+        model = models[item.kind]
+        row = s.scalar(select(model).where(model.user_id == batch.user_id, model.id == item.entry_id))
+        if row is None:
+            out["gone"].append((item, None, None))
+        elif old:
+            out["expired"].append((item, row, None))
+        elif item.outcome == "updated" and row.deleted_at is not None and row.revision == item.revision:
+            out["revert"].append((item, row, None))  # the batch deleted it in its day's place, and nothing since
+        elif row.revision != item.revision or row.deleted_at is not None:
+            out["kept"].append((item, row, "changed"))
+        elif item.outcome == "updated" and not _version_kept(s, item, row):
+            out["expired"].append((item, row, None))
+        elif item.outcome == "written" and isinstance(row, measure_store.Event) and measure.removable(s, row):
+            out["kept"].append((item, row, "out_of_range"))
+        else:
+            out["revert"].append((item, row, None))
+    # An entry the batch deleted in its day's place comes back only when what took its place goes: a live entry of
+    # the batch on that day, of that kind and activity, kept because the person changed it since, still stands in
+    # for it (replaced_changed). Both on the day would count it twice, and the person's later edit is never lost to an
+    # undo. Nor does it come back when the batch's entry that took its place was deleted since: by a later import that
+    # took that day in its turn (replaced_later), or by the person (replaced_deleted, the owner's pick by the lead:
+    # their own delete of the day's entry stands, and the answer says so).
+    later = _replaced_later(s, batch)
+    standing: dict[tuple, str] = {}
+    for item, row, _ in out["kept"]:
+        if item.outcome != "written" or row is None:
+            continue
+        place = _place(item, row)
+        if row.deleted_at is None:
+            standing[place] = "replaced_changed"
+        elif place not in standing:
+            standing[place] = "replaced_later" if (item.kind, item.entry_id) in later else "replaced_deleted"
+    for member in [m for m in out["revert"] if m[0].outcome == "updated" and m[1].deleted_at is not None]:
+        why = standing.get(_place(member[0], member[1]))
+        if why is not None:
+            out["revert"].remove(member)
+            out["kept"].append((member[0], member[1], why))
+    out["kept"].sort(key=lambda m: m[0].id)
+    return out
+
+
+def _replaced_later(s, batch) -> set:
+    """(kind, entry id) of each entry a later published batch of the person's deleted in its day's place."""
+    item, other = import_store.Item, import_store.Batch
+    return {(kind, entry_id) for kind, entry_id in s.execute(
+        select(item.kind, item.entry_id).join(other, (other.user_id == item.user_id) & (other.id == item.batch_id))
+        .where(item.user_id == batch.user_id, item.outcome == "updated", other.id > batch.id,
+               other.status == "published"))}
+
+
+# The undo's answer, in one plain sentence each, for what an undo leaves deleted in the batch's place
+REPLACED_SAID = {
+    "replaced_deleted": ("{n} you had before this import {verb} not brought back: you deleted the import's entry that "
+                         "took {its} place, and that delete stands."),
+    "replaced_later": ("{n} you had before this import {verb} not brought back: a later import took {its} place, and "
+                       "that one stands."),
+}
+
+
+def _said(kept: list) -> list[str]:
+    """The answer's sentences for the members an undo leaves deleted in the batch's place (REPLACED_SAID)."""
+    out = []
+    for why, words in REPLACED_SAID.items():
+        n = sum(1 for _, _, w in kept if w == why)
+        if n:
+            out.append(words.format(n="1 entry" if n == 1 else f"{n} entries", verb="is" if n == 1 else "are",
+                                    its="its" if n == 1 else "their"))
+    return out
+
+
+# Where an undone batch keeps the counts behind its undo's sentences (_said), so the page says them after the undo, on
+# a reload and for good: the batch's made record, which nothing reads once a batch has published. A stored value with
+# no column of its own: import_undo would hold them as two counts, as it holds reverted and kept, once a migration
+# adds them.
+SAID_KEY = "undo_said"
+
+
+def _not_back(kept: list) -> dict:
+    """{why: count} of the members an undo leaves deleted in the batch's place that its sentences name (REPLACED_SAID),
+    the ones with none left out."""
+    counts = {why: sum(1 for _, _, w in kept if w == why) for why in REPLACED_SAID}
+    return {why: n for why, n in counts.items() if n}
+
+
+def _keep_said(batch, kept: list) -> None:
+    """The counts behind this undo's sentences kept on the batch (SAID_KEY), when there are any."""
+    counts = _not_back(kept)
+    if counts:
+        held = json.loads(batch.made) if batch.made else {}
+        batch.made = json.dumps({**held, SAID_KEY: counts}, separators=(",", ":"))
+
+
+def said_counts(batch) -> dict:
+    """{why: count} an undone batch's undo left deleted in its place, as _keep_said kept them: {} when none."""
+    if batch.status != "undone" or not batch.made:
+        return {}
+    try:
+        counts = json.loads(batch.made).get(SAID_KEY) or {}
+    except (ValueError, AttributeError):
+        return {}
+    return {why: n for why, n in counts.items() if why in REPLACED_SAID and isinstance(n, int) and n > 0}
+
+
+def _place(item, row) -> tuple:
+    """An entry's place on its day: its kind, its date, and a cardio entry's activity."""
+    return item.kind, row.date, getattr(row, "exercise_id", None) if item.kind == "cardio_entry" else None
+
+
+def _version_kept(s, item, row) -> bool:
+    """Whether an updated entry's newest kept version is the one this batch's own edit kept: an edit, of the
+    revision the entry held before the batch (prior_revision), no older than common.VERSION_DAYS. Only then does its
+    store's undo put back what the batch changed."""
+    since = db.utcnow() - timedelta(days=common.VERSION_DAYS)
+    for model, history in ((store.Weight, store.history), (measure_store.Event, measure_store.history)):
+        if isinstance(row, model):  # as weight.undo and measure.undo read it: the newest by revision
+            newest = s.execute(select(history.c.revision, history.c.action).where(
+                history.c.user_id == row.user_id, history.c.entry_id == row.id, history.c.at >= since)
+                .order_by(history.c.revision.desc()).limit(1)).first()
+            return newest is not None and newest.action == "edit" and newest.revision == item.prior_revision
+    version = common.newest_version(s, row)  # as entries._undo_edit reads it
+    return (version is not None and version.why == "edit"
+            and json.loads(version.before).get("revision") == item.prior_revision)
+
+
+def _put_back(s, user, row, by) -> dict:
+    """An updated member back to its version from before the batch, through its store's own undo: its answer, undone
+    true when it put something back. One the batch deleted comes back as restore_entry brings it back."""
+    if row.deleted_at is not None:
+        return _restore(s, row, by)
+    if isinstance(row, store.Weight):
+        return weight.undo(s, row, by)
+    if isinstance(row, measure_store.Event):
+        return measure.undo(s, row, by)
+    return entries._undo_edit(s, type(row), fitness_store.kind_of(row), user, row.id, by)
+
+
+def _restore(s, row, by) -> dict:
+    """A deleted entry back, as restore_entry restores it: a weigh-in keeps a version first, a measurement goes through
+    its store's restore, an activity or food entry moves to its next revision."""
+    if isinstance(row, measure_store.Event):
+        return {"undone": "error" not in measure.restore(s, row, by)}
+    if isinstance(row, store.Weight):
+        weight.keep(s, row, by, "restore")
+    else:
+        fitness_store.turn(row)
+    row.deleted_at = None
+    s.flush()
+    return {"undone": True}
+
+
+def _member(member) -> dict:
+    item, row, why = member
+    out = {"kind": item.kind, "id": item.entry_id, "revision": None if row is None else row.revision,
+           "committed": item.revision}
+    return {**out, "why": why} if why else out
+
+
+def _out(batch) -> dict:
+    return {"id": batch.id, "status": batch.status, "published_at": batch.published_at.isoformat()
+            if batch.published_at else None,
+            "counts": {name: getattr(batch, name) for name in import_store.COUNTS}}

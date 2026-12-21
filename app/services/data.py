@@ -48,7 +48,7 @@ from app.mcp_schemas import NEAR_CUTOFF
 from app.models import Goal, User
 from app.services import goals as goal_reads
 from app.services import log
-from app.services.common import no_account
+from app.services.common import no_account, own
 from app.services.fields import (
     AREAS, describe_area, FIELD_COLUMNS, PERIOD_CELLS, ROW_KEYS, SUMMARY_AREAS, TIME_GROUPS, TOTALS, Area, Field, Query, as_sent,
     column, field_named, is_pace, names_of, unit_word,
@@ -888,6 +888,7 @@ def get_data(user_id: int, data: dict) -> dict:
             return no_account()
         today = users.today_for(user)
         units = users.units_for(user)
+        own(s, user.id)  # the person's own exercises and names, for the filters and each lift's coverage (rules.OWN)
         plan = _plan(data, today, log.oldest_day(user, s), units)
         if isinstance(plan, dict):
             return plan

@@ -1,0 +1,2 @@
+﻿id,kind,exercise,distance_km,measurement_kind,unit,start_value,start_date,direction,target_value,target_date,status,text,created_at,updated_at,closed_at
+41,bodyweight,,,,kg,82,2026-11-01,down,78,2027-03-31,active,,2026-11-01T00:00:00Z,2026-11-01T00:00:00Z,

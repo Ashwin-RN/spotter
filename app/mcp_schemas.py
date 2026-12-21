@@ -2173,6 +2173,83 @@ class WeightImportRow(ImportRowIn):
                                   "Other rows keep the two-year limit.")
 
 
+@functools.cache
+def folded_import(agent_text) -> tuple[type[BaseModel], type[BaseModel]]:
+    """(row model, result model) of import_entries on the surface with every store switched (Stage 9, package P1):
+    WeightImportRow with a row's source, and WeightImportResult with the token, the batch and the changed rows. Their
+    words are agent_text's (the module, passed by build_server, as this module imports nothing of the app's but
+    rules); every other surface publishes the models above, as before. Additive: nothing is removed or renamed."""
+    words = agent_text.IMPORT_RESULT_WORDS
+
+    class ImportSourceIn(BaseModel):
+        """Where an imported row came from: the export's own id for it, and the app."""
+
+        model_config = ConfigDict(extra="allow")  # the service refuses anything else, in its own words
+
+        namespace: str | None = Field(default=None, description=agent_text.IMPORT_SOURCE_WORDS)
+        id: str | int = Field(description=words["source_id"])
+
+    # Fix job F: a set of reps, a time or a distance, and a food's macros and portion, as the import page takes them.
+    set_words, food_words = agent_text.IMPORT_SET_WORDS, agent_text.IMPORT_FOOD_WORDS
+
+    # Stone (job U): with weight_unit st_lb a weight is stones and pounds as one value, such as "12 st 4 lb": text.
+    stone_words = agent_text.IMPORT_STONE_WORDS
+
+    class BoundSetIn(ImportSetIn):
+        weight: Number | str = Field(description=stone_words["set"])
+        reps: Whole | None = Field(default=None, description=set_words["reps"])
+        time_s: Whole | None = Field(default=None, description=set_words["time_s"])
+        distance: Number | None = Field(default=None, description=set_words["distance"])
+
+    class BoundFoodIn(ImportFoodIn):
+        protein_g: Number | None = Field(default=None, description=food_words["protein_g"])
+        carbs_g: Number | None = Field(default=None, description=food_words["carbs_g"])
+        fat_g: Number | None = Field(default=None, description=food_words["fat_g"])
+        portion: str | None = Field(default=None, description=food_words["portion"])
+
+    class BoundImportRow(WeightImportRow):
+        date: str = Field(description=agent_text.IMPORT_ROW_DATE_WORDS)
+        source: ImportSourceIn | None = Field(default=None, description=agent_text.IMPORT_ROW_SOURCE_WORDS)
+        weight: Number | str | None = Field(default=None, description=stone_words["row"])
+        sets: list[BoundSetIn] | None = Field(default=None, description=ImportRowIn.model_fields["sets"].description)
+        entries: list[BoundFoodIn] | None = Field(default=None,
+                                                  description=ImportRowIn.model_fields["entries"].description)
+
+    class BoundOutcomes(ImportOutcomes):
+        changed: int = Field(description=words["outcome_changed"])
+
+    class ImportChanged(BaseModel):
+        row: int = Field(description="The row's number as sent, from 1.")
+        kind: str = Field(description="The row's kind.")
+        date: str = Field(description="The row's date, YYYY-MM-DD.")
+        source: dict = Field(description=words["changed_source"])
+        entry_id: int = Field(description=words["changed_entry"])
+
+    class ImportBatchOut(BaseModel):
+        id: int = Field(description=words["batch_id"])
+        status: str = Field(description=words["batch_status"])
+        counts: dict[str, int] = Field(description=words["batch_counts"])
+
+    # Package PX-B: an unknown name may also be kept as the person's own exercise, said where the names are given.
+    unknown = agent_text.IMPORT_UNKNOWN_WORDS
+
+    class BoundUnknownName(ImportUnknownName):
+        name: str = Field(description=unknown["name"])
+        closest: list[str] = Field(description=unknown["closest"])
+
+    class BoundImportResult(WeightImportResult):
+        unknown_names: list[BoundUnknownName] = Field(description=unknown["unknown_names"])
+        row_outcomes: BoundOutcomes = Field(description="The same, in rows, for every kind together.")
+        changed: list[ImportChanged] = Field(description=words["changed"])
+        more_changed: int = Field(description=words["more_changed"])
+        token: str | None = Field(default=None, description=words["token"])
+        expires_at: str | None = Field(default=None, description=words["expires_at"])
+        batch: ImportBatchOut = Field(description=words["batch"])
+        import_limit: int = Field(description=words["import_limit"])  # this surface's own (imports.FOLDED_IMPORT_LIMIT)
+
+    return BoundImportRow, BoundImportResult
+
+
 # ---------------------------------------------------------------- the switched measurement store (Stage 3)
 # Published only once measurements have switched (mcp_server.build_server, guide.answer): water and steps are events
 # of a day, a total or an increment. The flag-off and weight-only schemas stay as they were.

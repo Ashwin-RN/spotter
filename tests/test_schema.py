@@ -43,7 +43,11 @@ ALL_TABLES = {"user", "exercise", "lift_session", "lift_set", "bodyweight", "goa
               "fitness_revision",  # activities, migration 0025 (2026-12-19)
               "food_saved", "food_log",  # food, migration 0026 (2026-12-19)
               "plan_goal", "plan_routine", "plan_program", "plan_change",  # plans, migration 0027 (2026-12-19)
-              "memory_note", "memory_revision", "memory_choice"}  # notes, migration 0028 (2026-12-19)
+              "memory_note", "memory_revision", "memory_choice",  # notes, migration 0028 (2026-12-19)
+              "import_batch", "import_item", "import_stage",  # the record of imports, migration 0029 (2026-12-20)
+              "import_mapping", "import_choice",  # the import page, migration 0030
+              "exercise_alias",  # a person's own names for exercises, migration 0031
+              "import_shape_seen", "import_shape", "import_undo"}  # file shapes and undo, migration 0032
 # The seven tables 0001 gave an is_sample column and 0004 took it from.
 MARKED_TABLES = ("food_entry", "cardio_entry", "lift_session", "bodyweight", "measurement", "goal", "saved_food")
 
@@ -179,9 +183,11 @@ def test_the_list_of_tables_with_a_user_id_comes_from_the_schema():
                              "athlete_context_permission", "athlete_context_receipt", "athlete_context_record",
                              "athlete_context_version",
                              "bodyweight", "call_log", "cardio_entry", "consent_event", "context_climb",
-                             "entry_version", "feedback", "fitness_receipt", "fitness_revision",
+                             "entry_version", "exercise", "exercise_alias", "feedback", "fitness_receipt",
+                             "fitness_revision",
                              "food_entry", "food_log", "food_saved",
-                             "goal",
+                             "goal", "import_batch", "import_choice", "import_item", "import_mapping",
+                             "import_shape_seen", "import_stage", "import_undo",
                              "lift_session", "measurement", "measurement_event", "measurement_revision",
                              "memory_choice", "memory_note", "memory_revision",
                              "plan_change", "plan_goal", "plan_program", "plan_routine",
@@ -620,7 +626,8 @@ def test_0004_applies_on_an_empty_database_and_follows_0003():
         engine.dispose()
     from alembic.script import ScriptDirectory
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_revision("0004").down_revision == "0003" and script.get_current_head() == "0028"  # consent and policy; 0020, delete by link (2026-12-15); 0023, weight storage (2026-12-18); 0026, measurements, activities and food (2026-12-19); 0027, plans, and 0028, notes (2026-12-19)
+    assert script.get_revision("0004").down_revision == "0003" and "0004" in {r.revision for r in script.iterate_revisions(
+        script.get_current_head(), "base")}  # one head, and 0004 on its line
 
 
 def test_the_postgres_sql_deletes_the_marked_rows_and_drops_the_columns():

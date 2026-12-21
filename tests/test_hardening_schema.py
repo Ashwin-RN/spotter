@@ -5,6 +5,7 @@ keys off while a migration runs on SQLite; the wider saved food key; the call lo
 The tests on the shared test database use bound parameters and the inspector only, so they run on Postgres too. The
 up, down and up tests build their own SQLite files."""
 
+import functools
 import itertools
 import math
 import subprocess
@@ -35,7 +36,7 @@ from .test_web import client, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 NOW = datetime(2026, 11, 10, 8, 30, tzinfo=timezone.utc)
 HARDENING = "0012"  # the revision this file's migration tests run to
-HEAD = "0028"  # 2026-12-19, measurements (0024), activities (0025), food (0026), plans (0027) and notes (0028).
+HEAD = "0033"  # 2026-12-19, measurements (0024), activities (0025), food (0026), plans (0027) and notes (0028); 2026-12-20, Stage 9 (0029 to 0033).
 # /ready checks this head.
 
 # ---------------------------------------------------------------- the rules of D12, as the contract lists them
@@ -139,16 +140,28 @@ CHECKS_IN_0027 = {"ck_plan_goal_direction", "ck_plan_goal_identity", "ck_plan_go
 CHECKS_IN_0028 = {"ck_memory_note_identity", "ck_memory_note_text", "ck_memory_note_kind", "ck_memory_note_subject",
                   "ck_memory_note_state", "ck_memory_note_source", "ck_memory_choice_identity",
                   "ck_memory_choice_share"}
+# 0029 to 0032 (Stage 9, 2026-12-20) add 31: ten on the record of imports, seven on the import page's two tables, four
+# on exercise and three on exercise_alias (a person's own exercises), seven on the file shapes and the undo record.
+CHECKS_IN_0029 = {"ck_import_batch_counts", "ck_import_batch_published", "ck_import_batch_status",
+                  "ck_import_item_entry", "ck_import_item_kind", "ck_import_item_numbers", "ck_import_item_outcome",
+                  "ck_import_item_prior", "ck_import_item_source", "ck_import_stage_position"}
+CHECKS_IN_0030 = {"ck_import_mapping_fingerprint", "ck_import_mapping_size", "ck_import_choice_choice",
+                  "ck_import_choice_dates", "ck_import_choice_kind", "ck_import_choice_measure", "ck_import_choice_part"}
+CHECKS_IN_0031 = {"ck_exercise_link", "ck_exercise_owner", "ck_exercise_records", "ck_exercise_revision",
+                  "ck_exercise_alias_revision", "ck_exercise_alias_scope", "ck_exercise_alias_words"}
+CHECKS_IN_0032 = {"ck_import_shape_seen_fingerprint", "ck_import_shape_seen_seen", "ck_import_shape_seen_times",
+                  "ck_import_shape_file_kind", "ck_import_shape_fingerprint", "ck_import_shape_size",
+                  "ck_import_undo_counts"}
 CHECKS_AT_HEAD = sorted({*CHECKS, "ck_lift_set_time_s", "ck_lift_set_distance_m", "ck_lift_set_measure",
                          *CHECKS_IN_0015, *CHECKS_IN_0017, *CHECKS_IN_0018, *CHECKS_IN_0022, *CHECKS_IN_0023,
                          *CHECKS_IN_0024, *CHECKS_IN_0025, *CHECKS_IN_0026, *CHECKS_IN_0027,
-                         *CHECKS_IN_0028})
+                         *CHECKS_IN_0028, *CHECKS_IN_0029, *CHECKS_IN_0030, *CHECKS_IN_0031, *CHECKS_IN_0032})
 
 
 def test_the_lists_are_the_contract_s():
     assert len(NUMBER_RULES) == 24 and len(LIST_RULES) == 12 and len(CHECKS) == 39
     assert sorted({t for t, *_ in NUMBER_RULES} | {t for t, *_ in LIST_RULES}) == sorted(REBUILT)
-    assert len(NUMBER_RULES_AT_HEAD) == 26 and len(CHECKS_AT_HEAD) == 114
+    assert len(NUMBER_RULES_AT_HEAD) == 26 and len(CHECKS_AT_HEAD) == 145
 
 
 def _checks(connection) -> dict[str, set[str]]:
@@ -171,7 +184,8 @@ def test_every_rule_is_in_the_built_database():
         "context_climb", "fitness_writer", "weight_reading",
         "measurement_event", "activity_session", "activity_set", "activity_cardio", "activity_climb",
         "fitness_revision", "food_saved", "food_log", "plan_goal", "plan_routine", "plan_program",
-        "memory_note", "memory_choice"}  # 0017's table holds a rule, 0018's two, 0022's one, 0023's writer one and
+        "memory_note", "memory_choice", "exercise", "exercise_alias", "import_batch", "import_item", "import_stage",
+        "import_mapping", "import_choice", "import_shape_seen", "import_shape", "import_undo"}  # 0017's table holds a rule, 0018's two, 0022's one, 0023's writer one and
     # its reading three, and each table of 0024 to 0028 but measurement_revision, plan_change and memory_revision
     for name in CHECKS_AT_HEAD:
         assert any(name.startswith(f"ck_{t}_") and name in checks[t] for t in checks), name
@@ -196,7 +210,9 @@ def test_no_rule_on_the_lists_meant_to_grow_nor_on_the_call_log():
     for left_out in ("ck_goal_kind", "ck_measurement_kind", "ck_measurement_unit", "ck_food_entry_meal",
                      "ck_food_entry_source", "ck_feedback_topic", "ck_exercise_kind", "ck_exercise_category"):
         assert left_out not in named
-    assert "call_log" not in checks and "feedback" not in checks and "exercise" not in checks
+    assert "call_log" not in checks and "feedback" not in checks  # 0031's four rules on exercise hold a person's own
+    assert checks["exercise"] == CHECKS_IN_0031 - {"ck_exercise_alias_revision", "ck_exercise_alias_scope",
+                                                   "ck_exercise_alias_words"}  # rows, none the list's kind or category
 
 
 # ---------------------------------------------------------------- direct inserts against the rules
@@ -780,7 +796,7 @@ def test_inside_a_migration_on_sqlite_foreign_keys_are_off_and_the_run_still_com
                                                          - NEW_TABLES_IN_0022 - NEW_TABLES_IN_0023
                                                          - NEW_TABLES_IN_0024 - NEW_TABLES_IN_0025
                                                          - NEW_TABLES_IN_0026 - NEW_TABLES_IN_0027
-                                                         - NEW_TABLES_IN_0028
+                                                         - NEW_TABLES_IN_0028 - tables_after_0028()
                                                          | {"alembic_version"})  # at 0012: less 0016's, 0017's, 0018's,
             # and 0021's to 0028's
             assert c.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1  # a new connection: on again
@@ -1128,4 +1144,41 @@ def before_0024(diffs: list) -> list:
                             (NEW_TABLES_IN_0026, NEW_INDEXES_IN_0026), (NEW_TABLES_IN_0027, NEW_INDEXES_IN_0027),
                             (NEW_TABLES_IN_0028, NEW_INDEXES_IN_0028)):
         diffs = _less(diffs, tables, indexes)
-    return diffs
+    return [d for d in diffs if _entry(d) not in after_0028()]
+
+
+def _entry(d) -> tuple:
+    """One compare_metadata entry as a plain key: its kind, table and name; a column's nested changes, each by kind,
+    table and column."""
+    if isinstance(d, list):
+        return ("modify", tuple(sorted((x[0], x[2], x[3]) for x in d)))
+    if d[0] in ("add_column", "remove_column"):
+        return d[0], d[2], d[3].name
+    if d[0] in ("add_table", "remove_table"):
+        return d[0], d[1].name
+    if d[0] in ("add_fk", "remove_fk"):
+        return d[0], d[1].parent.name, d[1].name
+    return d[0], d[1].table.name, d[1].name
+
+
+@functools.cache
+def after_0028() -> frozenset:
+    """What the migrations after 0028 add or change, as _entry keys: compare_metadata's entries at 0028 less those at
+    the head (none, when the head matches the models). The tests of older migrations leave these out, so no later
+    table, column, index or rule can turn one red, and a fault of their own still shows. Two databases of its own,
+    built once."""
+    found = []
+    for revision in ("0028", "head"):
+        address = _sqlite_at(f"at-{revision}.db")
+        command.upgrade(alembic_config(address), revision)
+        engine = make_engine(address)
+        try:
+            found.append({_entry(d) for d in _agree(engine)})
+        finally:
+            engine.dispose()
+    return frozenset(found[0] - found[1])
+
+
+def tables_after_0028() -> set:
+    """The tables the migrations after 0028 add."""
+    return {key[1] for key in after_0028() if key[0] == "add_table"}

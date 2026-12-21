@@ -24,7 +24,9 @@ export_data(user_id)
       entry's activity, a food entry's saved food (its id too). A blank cell is no value. A whole
       number is written without a decimal point (100, not 100.0).
     - Never the owner's id, a duplicate key or a casefolded name: those are Spotter's own bookkeeping.
-      The call log is not exported: it holds no content, only that calls happened.
+      The call log is not exported: it holds no content, only that calls happened. Nor are the shapes of files the
+      import page did not recognise (import_shape_seen, import_shape: Stage 9, P5): a hash and counts kept to learn
+      which apps' exports people bring, not the person's record.
     Rows are in id order. The csv module writes them (RFC 4180: CRLF line ends, quotes where needed).
     - Each CSV starts with the UTF-8 byte-order mark (D16), so a spreadsheet reads it as UTF-8. The web
       writes the text as it gets it.
@@ -33,7 +35,8 @@ export_data(user_id)
       metres, on every account (exercise-list.md R16); lift_sets.csv has them after reps (R15).
     - Headers are lower snake_case, a fixed-unit number column named with its unit (weight_kg,
       avg_hr_bpm). A text cell that starts with =, +, - or @ gets a leading apostrophe, so a
-      spreadsheet shows it as text and never runs it as a formula.
+      spreadsheet shows it as text and never runs it as a formula. On the folded surface (not the legacy
+      export) a text that starts with an apostrophe gets one too, so taking exactly one off gives it back.
 
 Returns {files: {name: text}, rows: {name: count} (every CSV, README.txt aside), summary}.
 
@@ -55,6 +58,15 @@ the program's prior versions too, a goal's exercise by name; goal_metadata.csv, 
 program_metadata.csv each row's revision; plan_changes.csv the dated changes of a goal or the program
 (fitness_store.PlanChange), which no sweep takes; README.txt names them. legacy True reads the old tables.
 
+On the folded surface (import_store.folded: every store switched, Stage 9), and legacy False: own_exercises.csv (the
+person's own exercises and names), import_batches.csv (each import batch: its id, times, source, state and the six
+counts, then each item: which entry, of which kind, came from which batch, written or updated; never a token, a code
+or a staged row), import_mappings.csv (each column mapping the person saved on the import page, in id order: its
+fingerprint, shape, the stored JSON text and when it was saved and last used; an import does not read it back), and
+manifest.csv, written last: the format version (FORMAT_VERSION, 2: the pilot's export, with no manifest, counts as 1)
+and each other file of the archive with its rows (blank for README.txt and a JSON file). README.txt names the four.
+Anywhere else none of them is written, and every file is as before.
+
 With the memory store active (fitness_store.active("memory"), Stage 7), and legacy False: no file carries a private
 note, its versions or the two choices, and the pilot's note files (athlete_context.json's records, versions and
 permissions, context_notes.csv, context_versions.csv, context_permissions.csv, context_actions.csv) are left out too:
@@ -70,22 +82,24 @@ read: nothing holds a whole table or a whole file in memory. The bytes of each f
 """
 
 import csv
+import decimal
 import io
 import json
+import math
 import zipfile
 from contextvars import ContextVar
 from datetime import date, datetime
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
-from app import fitness_store, measure_store, memory_store
+from app import fitness_store, import_store, measure_store, memory_store
 from app import weight_store as store
 from app import db, formatting
 from app.context_models import ContextClimb, ContextPermission, ContextReceipt, ContextRecord, ContextVersion
 from app.models import (
-    Bodyweight, CardioEntry, EntryVersion, Exercise, Feedback, FoodEntry, Goal, LiftSession, LiftSet, Measurement,
-    Program, Routine, SavedFood, User,
+    Bodyweight, CardioEntry, EntryVersion, Exercise, ExerciseAlias, Feedback, FoodEntry, Goal, LiftSession, LiftSet,
+    Measurement, Program, Routine, SavedFood, User,
 )
 from app.services.common import no_account, version_sets
 
@@ -259,6 +273,43 @@ PLAN_REVISIONS = """  fitness_revisions.csv
                       the goal or the program, on_date is the day of the change, old and new the
                       values before and after it. These are kept when the versions are gone
 """
+# On the folded surface (Stage 9): the person's own exercises and their own names for exercises.
+OWN_FILE_NAME = "own_exercises.csv"
+OWN_COLUMNS = ("row", "name", "kind", "records", "linked_to", "hidden", "alias_for", "revision", "created_at",
+               "updated_at")
+OWN_FILE = """  own_exercises.csv   your own exercises and your own names for exercises. row is exercise or
+                      alias. An exercise row has its name, kind (lift or cardio), what a set of it
+                      records, the exercise on Spotter's list it is a kind of (linked_to), and
+                      whether it is hidden. An alias row has the words you use in name and the
+                      exercise they stand for in alias_for. lift_sets.csv, cardio_entries.csv and
+                      goals.csv name your own exercises as they name the others
+"""
+# On the folded surface (Stage 9, P5): the record of imports, and the archive's own list of its files.
+BATCHES_FILE_NAME = "import_batches.csv"
+BATCH_COLUMNS = ("row", "batch_id", "created_at", "published_at", "source", "state", "ready", "duplicate", "changed",
+                 "held", "left_out", "invalid", "kind", "entry_id", "outcome")
+MANIFEST_NAME = "manifest.csv"
+MANIFEST_COLUMNS = ("format_version", "file", "rows")
+FORMAT_VERSION = 2  # the pilot's export, which has no manifest, is 1. app/static/import.js reads up to this one
+BATCHES_FILE = """  import_batches.csv  each import: a batch row has its batch_id, when it was created and published,
+                      the app it came from (source), its state (published, undone, partly_undone
+                      when an undo left some entries as they were, staged, cancelled or expired)
+                      and its counts: ready, duplicate, changed, held, left_out and invalid. An
+                      item row names one entry the batch wrote (outcome written) or replaced
+                      (outcome updated): its kind and entry_id, the id in that kind's file
+"""
+# On the folded surface (Stage 9): the column choices the person saved on the import page.
+MAPPINGS_FILE_NAME = "import_mappings.csv"
+MAPPING_COLUMNS = ("fingerprint", "shape", "mapping", "created_at", "used_at")
+MAPPINGS_FILE = """  import_mappings.csv each set of column choices you saved on the import page, offered again for the
+                      next file with the same columns: fingerprint (a SHA-256 of that file's column
+                      names, in order), shape (the app's file it was read as, or mapped when you
+                      chose the columns yourself), mapping (the choices, as JSON: the column names,
+                      what each is, the date format, units and exercise names), when it was saved
+                      and when it was last used. An import does not read this file back
+"""
+MANIFEST_FILE = """  manifest.csv        this archive's format_version, and each other file in it with its rows
+"""
 # context.json, when the person ticked Include my private notes (Stage 7).
 NOTES_FILE = """  context.json        your private notes, here because you ticked Include my private notes: choices
                       holds keep, share and their revision; notes each note, deleted ones included,
@@ -279,28 +330,80 @@ def _readme(legacy: bool) -> str:
     if not added and not plans:
         return readme
     kept = PLAN_REVISIONS if plans else FITNESS_REVISIONS
-    return readme.replace("\nDeleted rows are included", added + kept + "\nDeleted rows are included", 1)
+    own = OWN_FILE + BATCHES_FILE + MAPPINGS_FILE + MANIFEST_FILE if import_store.folded() else ""
+    return readme.replace("\nDeleted rows are included", added + kept + own + "\nDeleted rows are included", 1)
 
 
-def _cell(value) -> str:
+SIGNIFICANT = 15  # the digits a stored number is written with on the folded surface: every decimal of 15 digits or
+# fewer reads back from a double as written, and the 16th and 17th digits of a double are only its binary rounding
+TIDY = decimal.Context(prec=SIGNIFICANT, rounding=decimal.ROUND_HALF_EVEN)
+
+
+def _tidy(value: float) -> float:
+    """A stored float as its shortest decimal of at most SIGNIFICANT digits, as a float that prints as that decimal:
+    176 lb stored as 79.83225712000001 kg is written 79.83225712. A number the person sent with 15 digits or fewer is
+    written exactly as stored. Nothing stored changes: this is how the export writes it."""
+    if not math.isfinite(value):
+        return value
+    return float(TIDY.create_decimal(value))  # the stored double rounded once, half to even, to SIGNIFICANT digits
+
+
+def _tidied(value):
+    """A JSON value with each float in it tidied (_tidy), at any depth."""
+    if isinstance(value, float):
+        return _tidy(value)
+    if isinstance(value, dict):
+        return {k: _tidied(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_tidied(v) for v in value]
+    return value
+
+
+def _tidy_text(text):
+    """A stored JSON text (a weigh-in's or a measurement's earlier version) with each float written as _tidy writes
+    it, the rest of its text as stored. A text that is not JSON, holds no float to tidy, or is laid out otherwise
+    than json.dumps lays it out, is written as stored."""
+    if not isinstance(text, str):
+        return text
+    floats = []
+    try:
+        values = json.loads(text, parse_float=lambda literal: floats.append(literal) or float(literal))
+    except ValueError:
+        return text
+    if all(repr(_tidy(float(f))) == f for f in floats):
+        return text
+    for separators in ((",", ":"), (", ", ": ")):
+        for ascii_only in (False, True):
+            if json.dumps(values, ensure_ascii=ascii_only, separators=separators) == text:
+                return json.dumps(_tidied(values), ensure_ascii=ascii_only, separators=separators)
+    return text
+
+
+def _cell(value, quoted: bool = False) -> str:
+    """One CSV cell. quoted (the folded surface's export, never the legacy one): a text that starts with an
+    apostrophe gets one more before it too, so a reader takes exactly one off any text that starts with one, and
+    =x, '=x and 'x each come back as written (the owner's ruling, 2026-12-20); and a float is written tidied
+    (_tidy), with no binary rounding noise."""
     if value is None:
         return ""
     if isinstance(value, bool):
         return "true" if value else "false"
+    if quoted and isinstance(value, float):
+        value = _tidy(value)
     if isinstance(value, float) and value.is_integer():
         return str(int(value))  # 100.0 kcal is written 100
     if isinstance(value, (date, datetime)):
         return value.isoformat()
-    if isinstance(value, str) and value and value[0] in FORMULA_START:
+    if isinstance(value, str) and value and (value[0] in FORMULA_START or (quoted and value[0] == "'")):
         return "'" + value  # text, never a formula
     return str(value)
 
 
-def _csv(header: list[str], rows: list[list]) -> str:
+def _csv(header: list[str], rows: list[list], quoted: bool = False) -> str:
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(header)
-    writer.writerows([_cell(v) for v in row] for row in rows)
+    writer.writerows([_cell(v, quoted) for v in row] for row in rows)
     return BOM + out.getvalue()
 
 
@@ -340,8 +443,9 @@ def _table(s, model, renamed: dict, user_id: int, names: dict) -> tuple[list[str
     return header, rows()
 
 
-def _before(version: EntryVersion, exercises: dict) -> str:
-    """A version's values for entry_versions.csv. See the module notes."""
+def _before(version: EntryVersion, exercises: dict, tidy: bool = False) -> str:
+    """A version's values for entry_versions.csv. See the module notes. tidy (the folded surface's export): each float
+    written as _tidy writes it."""
     values = {k: x for k, x in json.loads(version.before).items() if k not in LEFT_OUT}
     if "sets" in values:
         values["sets"] = [{"exercise": exercises.get(e), "set_number": n, "weight_kg": w, "reps": r, "time_s": t,
@@ -349,7 +453,18 @@ def _before(version: EntryVersion, exercises: dict) -> str:
     if version.kind in (CardioEntry.__tablename__, "goal"):  # the activity or a goal's exercise by name, for the id
         values = {"exercise" if k == "exercise_id" else k: exercises.get(x) if k == "exercise_id" else x
                   for k, x in values.items()}
-    return json.dumps(values, ensure_ascii=False)
+    if version.kind in OWN_VERSION_NAMES:  # an own exercise or a name of the person's: no stored key, scope or raw id
+        renamed = OWN_VERSION_NAMES[version.kind]
+        values = {renamed.get(k, k): exercises.get(x) if k in renamed else x
+                  for k, x in values.items() if k not in OWN_VERSION_LEFT_OUT}
+    return json.dumps(_tidied(values) if tidy else values, ensure_ascii=False)
+
+
+# The versions of a person's own exercise and of their own names (Stage 9): the stored key, the words' key and the
+# scope (the account's id) are left out, and each exercise id is given as its name.
+OWN_VERSION_LEFT_OUT = ("scope", "key", "words_key")
+OWN_VERSION_NAMES = {"exercise": {"linked_id": "linked_to", "merged_into": "merged_into"},
+                     "exercise_alias": {"exercise_id": "exercise"}}
 
 
 def one_moment(s) -> None:
@@ -371,6 +486,7 @@ def _files(s, user: User, names: dict, legacy=False):
     switched = store.active() and not legacy
     measured = measure_store.active() and not legacy
     domains = [domain for domain in KEPT_APART if fitness_store.active(domain) and not legacy]
+    tidy = import_store.folded() and not legacy  # the folded surface: each float tidied (_tidy), JSON ones too
     for name in ORDER:
         if name == "account.csv":
             yield name, list(ACCOUNT_COLUMNS), iter([account])
@@ -388,8 +504,8 @@ def _files(s, user: User, names: dict, legacy=False):
                 versions = versions.where(EntryVersion.kind != "measurement")
             for domain in domains:  # the old tables' versions: fitness_revisions.csv holds the new stores'
                 versions = versions.where(EntryVersion.kind.not_in(KEPT_APART[domain]))
-            yield name, list(VERSION_COLUMNS), ([v.kind, v.entry_id, v.created_at, v.by, v.why, _before(v, exercises)]
-                                                for (v,) in _batched(s, versions))
+            yield name, list(VERSION_COLUMNS), ([v.kind, v.entry_id, v.created_at, v.by, v.why,
+                                                 _before(v, exercises, tidy)] for (v,) in _batched(s, versions))
         elif name == "feedback.csv":
             notes = select(Feedback).where(Feedback.user_id == user.id).order_by(Feedback.id)
             yield name, list(FEEDBACK_COLUMNS), ([getattr(n, c) for c in FEEDBACK_COLUMNS]
@@ -415,7 +531,8 @@ def _files(s, user: User, names: dict, legacy=False):
         prior = select(h.entry_id, h.revision, h.at, h.actor, h.action, h.snapshot).where(
             h.user_id == user.id, h.at >= db.utcnow() - timedelta(days=VERSION_DAYS)).order_by(h.entry_id, h.revision)
         for name, query in (("weight_metadata.csv", meta), ("weight_revisions.csv", prior)):
-            yield name, list(query.selected_columns.keys()), _batched(s, query)
+            yield name, list(query.selected_columns.keys()), _snapshots(_batched(s, query),
+                                                                        tidy and name.endswith("_revisions.csv"))
     if measured:
         from datetime import timedelta
         from app.services.common import VERSION_DAYS
@@ -424,12 +541,65 @@ def _files(s, user: User, names: dict, legacy=False):
         prior = select(h.entry_id, h.revision, h.at, h.actor, h.action, h.snapshot).where(
             h.user_id == user.id, h.at >= db.utcnow() - timedelta(days=VERSION_DAYS)).order_by(h.entry_id, h.revision)
         for name, query in (("measurement_events.csv", logged), ("measurement_revisions.csv", prior)):
-            yield name, list(query.selected_columns.keys()), _batched(s, query)
+            yield name, list(query.selected_columns.keys()), _snapshots(_batched(s, query),
+                                                                        tidy and name.endswith("_revisions.csv"))
     if domains:
-        yield from _fitness_files(s, user.id, exercises, domains)
+        yield from _fitness_files(s, user.id, exercises, domains, tidy)
+    if import_store.folded() and not legacy:
+        yield OWN_FILE_NAME, list(OWN_COLUMNS), _own_rows(s, user.id)
+        yield BATCHES_FILE_NAME, list(BATCH_COLUMNS), _batch_rows(s, user.id)
+        yield MAPPINGS_FILE_NAME, list(MAPPING_COLUMNS), _mapping_rows(s, user.id)
 
 
-def _fitness_files(s, user_id: int, exercises: dict, domains: list):
+def _mapping_rows(s, user_id: int):
+    """import_mappings.csv's rows: each mapping the person saved, in id order, its mapping the JSON text stored."""
+    c = import_store.mappings.c
+    query = select(*(c[column] for column in MAPPING_COLUMNS)).where(c.user_id == user_id).order_by(c.id)
+    return _batched(s, query)
+
+
+def _batch_rows(s, user_id: int):
+    """import_batches.csv's rows: each batch in id order, then each item in its batch's order. A batch undone with
+    any member kept or expired (import_undo's record) is partly_undone."""
+    b, i, u = import_store.Batch, import_store.Item, import_store.Undo
+    partly = {batch_id for batch_id, kept, expired in s.execute(
+        select(u.batch_id, u.kept, u.expired).where(u.user_id == user_id)) if kept or expired}
+    for (batch,) in _batched(s, select(b).where(b.user_id == user_id).order_by(b.id)):
+        state = "partly_undone" if batch.status == "undone" and batch.id in partly else batch.status
+        yield ["batch", batch.id, batch.created_at, batch.published_at, batch.namespace, state, batch.ready,
+               batch.duplicate, batch.changed, batch.ambiguous, batch.excluded, batch.invalid, None, None, None]
+    for (item,) in _batched(s, select(i).where(i.user_id == user_id).order_by(i.batch_id, i.id)):
+        yield ["item", item.batch_id, None, None, None, None, None, None, None, None, None, None, item.kind,
+               item.entry_id, item.outcome]
+
+
+def _manifest(names: list[str], rows: dict) -> list[list]:
+    """manifest.csv's rows: each file of the archive but the manifest, in the order written, with its rows."""
+    return [[FORMAT_VERSION, name, rows.get(name)] for name in names]
+
+
+def _own_rows(s, user_id: int):
+    """own_exercises.csv's rows: each of the person's own exercises, hidden ones too, in the order they were made,
+    then each of their own names for an exercise, the exercise by name (Spotter's or their own)."""
+    exercises = list(s.scalars(select(Exercise).where(Exercise.user_id == user_id).order_by(Exercise.id)))
+    linked = dict(s.execute(select(Exercise.id, Exercise.name).where(
+        Exercise.id.in_({e.linked_id for e in exercises if e.linked_id is not None}))).all()) if exercises else {}
+    for e in exercises:
+        yield ["exercise", e.name, e.kind, e.records, linked.get(e.linked_id), bool(e.retired), None, e.revision,
+               e.created_at, e.updated_at]
+    aliases = s.execute(select(ExerciseAlias, Exercise.name).join(Exercise, Exercise.id == ExerciseAlias.exercise_id)
+                        .where(ExerciseAlias.user_id == user_id).order_by(ExerciseAlias.id)).all()
+    for a, name in aliases:
+        yield ["alias", a.words, None, None, None, None, name, a.revision, a.created_at, a.updated_at]
+
+
+def _snapshots(rows, tidy: bool):
+    """A revisions file's rows, its last column (snapshot, a stored JSON text) tidied (_tidy_text) when tidy."""
+    for row in rows:
+        yield [*row[:-1], _tidy_text(row[-1])] if tidy else row
+
+
+def _fitness_files(s, user_id: int, exercises: dict, domains: list, tidy: bool = False):
     """(name, header, rows) of the files the activity and food stores add: each entry's TIMED columns (a climb's with
     when it was logged, changed and deleted, which context_climbs.csv does not carry), each saved food's revision,
     and each plan row's revision, and the prior versions still kept, as entry_versions.csv gives them; once plans
@@ -450,7 +620,7 @@ def _fitness_files(s, user_id: int, exercises: dict, domains: list):
     versions = select(kept).where(kept.user_id == user_id, kept.created_at >= db.utcnow() - timedelta(days=VERSION_DAYS)
                                   ).order_by(kept.id)
     yield "fitness_revisions.csv", list(VERSION_COLUMNS), (
-        [v.kind, v.entry_id, v.created_at, v.by, v.why, _before(v, exercises)] for (v,) in _batched(s, versions))
+        [v.kind, v.entry_id, v.created_at, v.by, v.why, _before(v, exercises, tidy)] for (v,) in _batched(s, versions))
     if "plan" in domains:  # the dated changes of a goal or the program, every one: no sweep takes them
         c = TABLES["plan_changes.csv"][0].__table__.c
         changed = select(*(c[column] for column in PLAN_CHANGE_COLUMNS)).where(c.user_id == user_id).order_by(c.id)
@@ -463,7 +633,7 @@ def _daily() -> tuple[list[str], list[str]]:
     return [c.name for c in columns], [c.key for c in columns]
 
 
-def _write(archive: zipfile.ZipFile, name: str, header: list[str], rows) -> int:
+def _write(archive: zipfile.ZipFile, name: str, header: list[str], rows, quoted: bool = False) -> int:
     """One CSV written into the zip as its rows come, the same bytes _csv makes (D11). Returns its row count."""
     with archive.open(name, "w", force_zip64=True) as raw:
         text = io.TextIOWrapper(raw, encoding="utf-8", newline="")
@@ -472,7 +642,7 @@ def _write(archive: zipfile.ZipFile, name: str, header: list[str], rows) -> int:
         writer.writerow(header)
         count = 0
         for row in rows:
-            writer.writerow([_cell(v) for v in row])
+            writer.writerow([_cell(v, quoted) for v in row])
             count += 1
         text.flush()
         text.detach()
@@ -516,8 +686,10 @@ def export_data(user_id: int, *, legacy=False, notes=False) -> dict:
         user = s.get(User, user_id)
         if user is None:
             return no_account()
-        # The exercise list is Spotter's shared list, not the person's rows: its names are held as a map.
-        names = {"exercise": {i: n for i, n in s.execute(select(Exercise.id, Exercise.name))}}
+        # The exercise list is Spotter's shared list, not the person's rows: its names are held as a map, with the
+        # person's own exercises (0031), never another person's.
+        names = {"exercise": {i: n for i, n in s.execute(select(Exercise.id, Exercise.name).where(
+            or_(Exercise.user_id.is_(None), Exercise.user_id == user_id)))}}
         from app.context_models import climbs
         from app.services.athlete_context import export as context_export
 
@@ -539,29 +711,37 @@ def export_data(user_id: int, *, legacy=False, notes=False) -> dict:
             from app.services import memory
             kept = json.dumps(memory.export(s, user_id), ensure_ascii=False, indent=2).encode("utf-8")
             readme = readme.replace("\nDeleted rows are included", NOTES_FILE + "\nDeleted rows are included", 1)
+        manifest = import_store.folded() and not legacy  # Stage 9, P5: the archive's list of its files, last
+        quoted = manifest  # the same surface: a leading apostrophe doubled (_cell)
         if sink is None:
             files = {}
             for name, header, lines in _files(s, user, names, legacy):
                 lines = list(lines)
-                files[name], rows[name] = _csv(header, lines), len(lines)
+                files[name], rows[name] = _csv(header, lines, quoted), len(lines)
             for name, header, lines in all_files:
-                files[name], rows[name] = _csv(header, lines), len(lines)
+                files[name], rows[name] = _csv(header, lines, quoted), len(lines)
             files["README.txt"] = readme
             if extra is not None:
                 files["athlete_context.json"] = extra
             if kept is not None:
                 files["context.json"] = kept
+            if manifest:
+                listed = _manifest(list(files), rows)
+                files[MANIFEST_NAME], rows[MANIFEST_NAME] = _csv(list(MANIFEST_COLUMNS), listed, quoted), len(listed)
         else:
             with zipfile.ZipFile(sink, "w", zipfile.ZIP_DEFLATED) as archive:
                 for name, header, lines in _files(s, user, names, legacy):
-                    rows[name] = _write(archive, name, header, lines)
+                    rows[name] = _write(archive, name, header, lines, quoted)
                 for name, header, lines in all_files:
-                    rows[name] = _write(archive, name, header, lines)
+                    rows[name] = _write(archive, name, header, lines, quoted)
                 archive.writestr("README.txt", readme)
                 if extra is not None:
                     archive.writestr("athlete_context.json", extra)
                 if kept is not None:
                     archive.writestr("context.json", kept)
+                if manifest:
+                    listed = _manifest(archive.namelist(), rows)
+                    rows[MANIFEST_NAME] = _write(archive, MANIFEST_NAME, list(MANIFEST_COLUMNS), listed, quoted)
     total = sum(rows.values())
     out = {"rows": rows,
            "summary": (f"{formatting.show(total, 'count')} rows in {formatting.show(len(rows), 'count')} CSV "

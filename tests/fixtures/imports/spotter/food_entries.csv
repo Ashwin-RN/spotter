@@ -1,0 +1,2 @@
+﻿id,date,meal,description,kcal,source,estimated,saved_food,servings,usda_fdc_id,grams,protein_g,carbs_g,fat_g,macros_estimated,portion,dedupe_key,logged_by,created_at,updated_at,deleted_at
+61,2026-12-12,lunch,Rice and dal,550,said,false,,,,,,,,,,,web,2026-12-12T13:00:00Z,2026-12-12T13:00:00Z,

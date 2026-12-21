@@ -582,7 +582,8 @@ UNPOSTED = {"/sign-out", "/settings/export",  # they write nothing through a ser
             "/sign-in/go", "/consent", "/settings/stop-assistant", "/settings/stop-health",
             # The rebuild pilot's pages: drawn only with the rebuild switched on, and some of their forms send their
             # action by a button or a file. tests/test_rebirth_forms.py sweeps their 8 forms with this sweep's values.
-            "/settings/context", "/settings/climbing", "/settings/import", "/settings/weigh-in-confirm"}
+            "/settings/context", "/settings/climbing", "/settings/import", "/settings/weigh-in-confirm",
+            "/settings/exercises"}  # Stage 9's Your exercises page: drawn only on the folded surface
 
 
 def drawn_forms(page: str) -> list[tuple[str, list[dict]]]:

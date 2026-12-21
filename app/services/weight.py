@@ -149,9 +149,15 @@ def daily(points):
 
 
 def baseline(s, uid, on):
+    return readings(s, uid, on - timedelta(days=6), on)
+
+
+def readings(s, uid, start, end):
+    """The person's live readings from start to end, as (date, kg, id, revision), by date then id: baseline's 7 days,
+    or one span an import slices each day's 7 days from (imports._review)."""
     rows = s.execute(select(Weight.date, Weight.kg, Weight.id, Weight.revision).where(
-        Weight.user_id == uid, Weight.deleted_at.is_(None), Weight.date >= on - timedelta(days=6),
-        Weight.date <= on).order_by(Weight.date, Weight.id)).all()
+        Weight.user_id == uid, Weight.deleted_at.is_(None), Weight.date >= start,
+        Weight.date <= end).order_by(Weight.date, Weight.id)).all()
     return [tuple(row) for row in rows]
 
 
@@ -169,17 +175,51 @@ def _expired():
     return rules.error("proposal_expired", "This proposal is no longer available.", "Review the entry again.")
 
 
-def hold(s, user, by, payload, evidence, *, duration=HOLD):
+def pend(s, user, by, payload, evidence, *, duration=HOLD):
+    """One single-use proposal bound to the account, its authority and the evidence it was judged against, held for
+    duration: (its token, when it ends). hold's for a weigh-in, and an import's preview on the folded surface."""
     token = token_urlsafe(24)
     now = db.utcnow()
     s.execute(delete(pending).where(pending.c.user_id == user.id, pending.c.expires_at <= now))
     s.execute(pending.insert().values(user_id=user.id, token=token, channel=by, payload=_json(payload),
         evidence=common.fingerprint("baseline", {"rows": evidence}), authority=_authority(s, user),
         expires_at=now + duration))
+    return token, now + duration
+
+
+def hold(s, user, by, payload, evidence, *, duration=HOLD):
+    token, ends = pend(s, user, by, payload, evidence, duration=duration)
     result = rules.error("ask_first", "The weight differs from the recent daily average by more than 3%.",
                          "Confirm the exact proposed change or cancel it.")
-    result.update(proposal=token, change=payload, expires_at=(now + duration).isoformat())
+    result.update(proposal=token, change=payload, expires_at=ends.isoformat())
     return result
+
+
+def take(s, user, token, by):
+    """The proposal behind this token, taken: deleted, so it is spent once. Its row, or None when it is not this
+    account's by this channel, has ended, or was made under another authority (resolve's own checks)."""
+    if not isinstance(token, str):
+        return None
+    mine = (pending.c.user_id == user.id, pending.c.channel == by, pending.c.token == token)
+    item = s.execute(select(pending).where(*mine)).first()
+    if not item:
+        return None
+    s.execute(delete(pending).where(*mine))
+    s.execute(update(receipts).where(receipts.c.user_id == user.id, receipts.c.proposal == token)
+              .values(answer=None, proposal=None))
+    if item.expires_at <= db.utcnow() or item.authority != _authority(s, user):
+        return None
+    return item
+
+
+def _bound_import(s, user_id, token) -> bool:
+    """Whether this token is a bound import's preview (Stage 9, imports._preview: its payload names its batch). Only
+    import_entries takes it, and cancel() in imports; to resolve it is an unknown proposal, and nothing changes."""
+    row = s.execute(select(pending.c.payload).where(pending.c.user_id == user_id, pending.c.token == token)).first()
+    if row is None:
+        return False
+    payload = json.loads(row.payload)
+    return isinstance(payload, dict) and payload.get("operation") == "import" and "batch" in payload
 
 
 def resolve(user_id, token, action, by):
@@ -192,14 +232,10 @@ def resolve(user_id, token, action, by):
         limited = common.check_write_limit(s, user_id)
         if limited:
             return limited
-        mine = (pending.c.user_id == user_id, pending.c.channel == by, pending.c.token == token)
-        item = s.execute(select(pending).where(*mine)).first()
-        if not item:
+        if _bound_import(s, user_id, token):  # an import's token is import_entries' alone: left as it is
             return _expired()
-        s.execute(delete(pending).where(*mine))
-        s.execute(update(receipts).where(receipts.c.user_id == user_id, receipts.c.proposal == token)
-                  .values(answer=None, proposal=None))
-        if item.expires_at <= db.utcnow() or item.authority != _authority(s, user):
+        item = take(s, user, token, by)
+        if item is None:
             return _expired()
         if action == "cancel":
             return {"cancelled": True, "summary": "Cancelled. Nothing was saved."}
@@ -217,15 +253,20 @@ def resolve(user_id, token, action, by):
 
 
 def new(s, user, on, kg, by, dedupe, *, source=None, instant=None):
+    return Weight(**values(user, on, kg, by, dedupe, allocate(s), source=source, instant=instant))
+
+
+def values(user, on, kg, by, dedupe, entry_id, *, source=None, instant=None) -> dict:
+    """Every column of a new weigh-in, given its id: what new builds, and what an import writes many at a time."""
     now = db.utcnow()
     unit = "lb" if source and common.sent(source.get("lb")) else "kg"
     raw = str(source[unit]) if source and unit in source else str(kg)
     if len(raw) > 48:
         raw = str(rules.to_float(raw))
     original_time = instant.isoformat() if instant else None
-    return Weight(original_time=original_time, id=allocate(s), user_id=user.id, date=on, zone=user.time_zone, occurred_at=instant,
-                  kg=kg, original_unit=unit, original_value=raw, logged_by=by, dedupe_key=dedupe,
-                  created_at=now, updated_at=now, revision=1)
+    return dict(original_time=original_time, id=entry_id, user_id=user.id, date=on, zone=user.time_zone,
+                occurred_at=instant, kg=kg, original_unit=unit, original_value=raw, logged_by=by, dedupe_key=dedupe,
+                created_at=now, updated_at=now, revision=1, deleted_at=None)
 
 
 def keep(s, row, by, action, table=None):

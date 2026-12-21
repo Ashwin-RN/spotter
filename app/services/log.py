@@ -42,7 +42,7 @@ from datetime import date as calendar_day, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app import fitness_store, measure_store
+from app import fitness_store, import_store, measure_store
 from app import weight_store as store
 from app.services import body, weight
 from app import db, formatting, links, rules, users
@@ -51,12 +51,22 @@ from app.services import cardio, food, lifts
 from app.services.common import no_account, row_dict
 
 DAYS = (1, 14)
+# The switched stores whose entries carry a day: oldest_day reads the earliest live one of each on the folded surface,
+# one row each through its (user_id, date) index.
+LIVE_DATED = (store.Weight, measure_store.Event, fitness_store.ActivitySession, fitness_store.ActivityCardio,
+              fitness_store.ActivityClimb, fitness_store.FoodLog)
 
 
 def oldest_day(user: User, s=None):
     """The oldest day an entry of this account can be dated: its created_at date in UTC, less rules.OLDEST_DAYS, less
-    one day for the time zone. get_log refuses an end date before it; a window may start before it."""
+    one day for the time zone. get_log refuses an end date before it; a window may start before it. With the weight
+    store active, lowered to the oldest live weigh-in; on the folded surface (every store switched), to the oldest live
+    entry of any switched store, so a read reaches imported history."""
     floor = user.created_at.date() - timedelta(days=rules.OLDEST_DAYS + 1)
+    if s is not None and import_store.folded():  # Stage 9: a bound import may carry any past date, of any kind
+        firsts = [s.scalar(select(model.date).where(model.user_id == user.id, model.deleted_at.is_(None))
+                           .order_by(model.date).limit(1)) for model in LIVE_DATED]
+        return min([first for first in firsts if first is not None] + [floor])
     if s is not None and store.active():
         model = store.Weight
         first = s.scalar(select(model.date).where(model.user_id == user.id, model.deleted_at.is_(None))

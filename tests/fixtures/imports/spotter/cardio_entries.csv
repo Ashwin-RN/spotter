@@ -1,0 +1,2 @@
+﻿id,date,exercise,minutes,distance_km,incline_pct,speed_kmh,avg_hr_bpm,machine_kcal,estimated_kcal,estimate_weight_kg,notes,dedupe_key,logged_by,created_at,updated_at,deleted_at
+71,2026-12-13,Outdoor Run,30,5,,,150,,300,80,Easy,,web,2026-12-13T07:00:00Z,2026-12-13T07:00:00Z,

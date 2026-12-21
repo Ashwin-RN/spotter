@@ -46,6 +46,27 @@ CASES = {
 # hold A away from B's rows. (The user table is the account itself: it has no user_id, so it never appears in
 # user_tables().)
 EXEMPT = {
+    # Stage 9 (0029 to 0032), reached only on the folded surface.
+    "exercise": "A person's own exercise (0031): tests/test_rebirth_own_isolation.py holds A away from B's on every "
+                "MCP function, service, page, write, the export and the import page; its REACH names the tests.",
+    "exercise_alias": "A person's own name for an exercise (0031): tests/test_rebirth_own_isolation.py, as REACH "
+                      "names.",
+    "import_batch": "An import's record, reached by its token or the page's batch id with the person's id: "
+                    "tests/test_rebirth_import_batch.py test_another_account_cannot_use_a_token, "
+                    "tests/test_rebirth_import_page.py test_another_persons_batch_is_not_found and "
+                    "tests/test_rebirth_import_p5.py test_another_accounts_import_answers_the_same_404_as_a_missing_one.",
+    "import_item": "What an import wrote, reached only through its own batch: the three tests named for import_batch.",
+    "import_stage": "A file's staged rows, reached only through their batch's token: "
+                    "test_another_account_cannot_use_a_token.",
+    "import_choice": "A held day's choice, made and read only through the person's own staged batch: "
+                     "test_another_persons_batch_is_not_found.",
+    "import_undo": "A batch undo's record, read only through the person's own batch: "
+                   "test_another_accounts_import_answers_the_same_404_as_a_missing_one.",
+    "import_mapping": "A saved mapping, read and written by the person's id alone (import_file.py): no function takes "
+                      "its id.",
+    "import_shape_seen": "An account's count of a file shape: no function takes its id, and the owner's page reads "
+                         "only shapes from 3 accounts: tests/test_rebirth_import_p5.py "
+                         "test_below_3_accounts_a_shape_is_a_hash_and_counts_only.",
     "call_log": "Written by the MCP wrapper, never read back by id, and holds no content.",
     "write_key": "A write's own key (idempotency.md): no function reads it by id. services.common reads and deletes "
                  "it by the person's id and the key together, and tests/test_idempotency.py holds that one person's "

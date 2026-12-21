@@ -229,8 +229,19 @@ def note_changes(s, row, on, before: dict) -> None:
 @event.listens_for(OrmSession, "before_flush")
 def _complete(session, flush_context, instances):
     """A new switched row takes its id from the writer, its times, revision 1 and, for an entry, the person's zone.
-    A set takes its owner from its session."""
-    for row in list(session.new):
+    A set takes its owner from its session. The ids of each kind are taken at once (weight_store.allocate_many),
+    ascending in the order the rows were added, and the person's zone is read once a flush (stage 9, T-C)."""
+    fresh = list(session.new)
+    wanting: dict[str, list] = {}
+    for row in fresh:
+        kind = ALLOCATED.get(type(row))
+        if kind is not None and row.id is None:
+            wanting.setdefault(kind, []).append(row)
+    for kind, rows in wanting.items():
+        for row, new_id in zip(rows, weight_store.allocate_many(session, kind, len(rows))):
+            row.id = new_id
+    zones: dict = {}
+    for row in fresh:
         if isinstance(row, ActivitySet):
             if row.user_id is None and row.session is not None:
                 row.user_id = row.session.user_id
@@ -239,8 +250,6 @@ def _complete(session, flush_context, instances):
         if kind is None:
             continue
         now = db.utcnow()
-        if row.id is None:
-            row.id = weight_store.allocate(session, kind)
         if row.revision is None:
             row.revision = 1
         if row.created_at is None:
@@ -248,7 +257,9 @@ def _complete(session, flush_context, instances):
         if row.updated_at is None:
             row.updated_at = row.created_at
         if isinstance(row, TIMED) and row.zone is None:
-            row.zone = session.scalar(select(User.time_zone).where(User.id == row.user_id))
+            if row.user_id not in zones:
+                zones[row.user_id] = session.scalar(select(User.time_zone).where(User.id == row.user_id))
+            row.zone = zones[row.user_id]
         if getattr(row, "notes", "") is None:
             row.notes = ""
     for row in session.dirty:  # a changed plan row's updated_at moves, as the old tables' own columns did
@@ -292,6 +303,7 @@ def activate(engine, domain, *, writer, historical_max):
             if floors[kind] < allocated:
                 raise weight_store.WrongWriter(f"The declared floor for {kind} misses allocated IDs.")
             c.execute(state.insert().values(kind=kind, generation=1, writer=writer, last_id=floors[kind]))
+            weight_store.seed(c, kind, floors[kind])
         weight_store.scrub_kept(c)  # no answer kept before the switch, with an id of a retired table, is replayed
         for name in old_tables:
             if c.dialect.name == "sqlite":

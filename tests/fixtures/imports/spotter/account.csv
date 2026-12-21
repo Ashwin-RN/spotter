@@ -1,0 +1,2 @@
+﻿account_id,email,name,time_zone,weight_unit,distance_unit,calorie_target_kcal,protein_target_g,carbs_target_g,fat_target_g,target_sessions_per_week,target_cardio_minutes_per_week,add_back_exercise_kcal,claude_can,delete_in_chat,created_at
+1,person@example.com,Example Person,UTC,kg,km,,,,,,,false,log,false,2026-01-01T00:00:00Z

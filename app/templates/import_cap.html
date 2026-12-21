@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Import · Spotter{% endblock %}
+{% block main %}
+{# A preview waiting for room for the person's own exercises (context_web.import_file_page, app/services/import_file.py
+   resolve). The file's rows are staged and nothing is made: the page says how many own exercises the file would add and
+   the room left, lists each name with its rows, and offers its ways on for each: keep it as their own, use one they
+   already have (the file's name becomes their name for it), or leave its rows out. Or they make room on Your
+   exercises and come back here: Your exercises links this preview while it waits. Every word is the page's own. #}
+<div class="page-head">
+  <h1>Import</h1>
+  <p><a href="/settings">Back to Settings</a></p>
+</div>
+{% if error %}<section class="card"><p class="error" role="alert">{{ error }}</p></section>{% endif %}
+{% set w = waiting %}
+<section class="card import-cap" aria-labelledby="cap-title">
+  <h2 id="cap-title">Room for your own exercises</h2>
+  <p>{{ w.message }}</p>
+  <p>Nothing is imported yet. This preview waits here for 24 hours, with the file's rows and your choices.</p>
+  {% if not w.fits %}
+  <h3>The ways on</h3>
+  <ul class="examples">
+    <li>Use an exercise you already have for some of the names below: the file's name becomes your name for it.</li>
+    <li>Leave some out below: their rows are not imported.</li>
+    <li>Make room on <a href="/settings/exercises">Your exercises</a>: hiding one you never logged deletes it and
+      frees its place. One with entries still counts when it is hidden or merged. Your exercises links back here.</li>
+  </ul>
+  {% endif %}
+  <form method="post" action="/settings/import">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="batch" value="{{ view.batch }}">
+    <input type="hidden" name="version" value="{{ view.version }}">
+    {% if w.names and not w.fits %}
+    <div class="table-wrap">
+      <table class="rows import-cap-names">
+        <thead><tr><th scope="col">Name in the file</th><th scope="col">In the file</th><th scope="col">What to do</th></tr></thead>
+        <tbody>
+        {% for n in w.names %}
+        <tr>
+          <td class="lead">{{ n.name }}<span class="small"> {{ "Lift" if n.kind == "lift" else "Cardio" }}</span></td>
+          <td data-label="In the file">{{ n.rows }}</td>
+          {# wide-cell: on a phone the choice spans the row, so its words are never cut. The box below it is
+             labelled on the page: it is read only with "Use one I have". #}
+          <td class="wide-cell" data-label="What to do">
+            <label class="sr" for="pick-{{ n.at }}">What to do with {{ n.name }}</label>
+            <select id="pick-{{ n.at }}" name="pick_{{ n.at }}">
+              <option value="own">Keep as my own exercise</option>
+              <option value="use">Use one I have, named below</option>
+              <option value="leave">Leave its rows out</option>
+            </select>
+            <label class="small" for="use-{{ n.at }}">With Use one I have: which of yours<span class="sr"> for {{ n.name }}</span></label>
+            <input id="use-{{ n.at }}" name="use_{{ n.at }}" list="names-{{ n.kind }}" maxlength="120" autocomplete="off">
+          </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% for kind, names in w.lists.items() %}
+    <datalist id="names-{{ kind }}">{% for name in names %}<option value="{{ name }}">{% endfor %}</datalist>
+    {% endfor %}
+    {% endif %}
+    <div class="form-actions">
+      <button class="primary" name="action" value="own">Preview again</button>
+      <button class="secondary" name="action" value="cancel">Cancel</button>
+    </div>
+    <input type="hidden" name="key" value="{{ form_key() }}">
+  </form>
+</section>
+{% endblock %}

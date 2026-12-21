@@ -36,7 +36,10 @@ it to keep, and works out numbers from what they log. It knows nothing else.
 
 Exercise and cardio activity names come from one shared list. A lift can be logged in the person's own
 words: Spotter takes the usual lift, or the one the person has logged that fits the set, and asks when two
-fit. Every other function takes names as `list_exercises` gives them.
+fit. Every other function takes names as `list_exercises` gives them. The list also holds the person's own
+exercises. A name Spotter does not know is refused with the closest names. Only when the person says so,
+Claude keeps it as their own exercise: `details.own` on `log`, or `own` on `import_entries`. Its bests
+stay its own.
 
 ## What its numbers are
 
@@ -274,14 +277,26 @@ food and cardio. Claude reads the export and sends it as dated rows, each with i
 fields of that kind. Every row it writes is marked `import` in `logged_by`, whoever sent it.
 
 - **A preview first.** With `dry_run` true or left out, nothing is written. The result says what would
-  be written, what is already there, what falls on a day Spotter already holds, and what was refused
-  and why. Claude shows the person, and sends the same rows with `dry_run` false only when they say
-  yes. `dry_run` is true, false or left out: any other value is refused.
+  be written, what is already there, what falls on a day Spotter already holds, what changed, and what
+  was refused and why, and gives a `token` that lasts 5 minutes. Claude shows the person, and only when
+  they say yes sends the same rows with `dry_run` false and that token. Exactly what the preview showed
+  is written, or nothing when anything it rests on has changed. With no token nothing is written: the
+  answer is a fresh preview with its token. A token is spent once. `dry_run` is true, false or left out:
+  any other value is refused.
+- **A file the person brings.** Spotter's import page reads an export on the person's own device and
+  sends only the rows they map, with its own preview and yes. Its rows count toward the same 50,000
+  imported rows in any 24 hours. A batch it writes is the person's: Claude sees its entries as any
+  imported entries.
+- **Source.** When the export gives each record an id, the row carries it as `source`, with the app's
+  name as its namespace, or the call names the app once. A record imported before is already there. If
+  its content has changed since, it is listed under `changed` and never written: Claude shows those to
+  the person.
 - **Units.** Weights, distances, speeds and body sizes go as the export writes them, with `weight_unit`
-  (kg or lb), `distance_unit` (km or mi) and `length_unit` (cm or in). Spotter converts them: lb x
-  0.45359237, mi x 1.609344, in x 2.54, kept at 2 decimal places. A row's `speed` is in the call's
-  distance unit an hour. The preview gives the lowest and highest numbers after conversion, so a wrong
-  unit shows before anything is written.
+  (kg, lb, st, or st_lb for stones and pounds as one value, such as 12 st 4 lb), `distance_unit` (km or
+  mi) and `length_unit` (cm or in). Spotter converts them: lb x 0.45359237, st x 6.35029318 (14 lb), mi
+  x 1.609344, in x 2.54, kept at 2 decimal places. A weigh-in sent in stones keeps its original as
+  pounds. A row's `speed` is in the call's distance unit an hour. The preview gives the lowest and
+  highest numbers after conversion, so a wrong unit shows before anything is written.
 - **A unit is never assumed.** A call whose rows hold a weight (a weigh-in's or a set's) needs
   `weight_unit`. A distance or a speed needs `distance_unit`. A body size (waist, hips, chest, arm or
   thigh) needs `length_unit`. A call that holds one of them without its unit is refused whole with
@@ -294,11 +309,23 @@ fields of that kind. Every row it writes is marked `import` in `logged_by`, whoe
   Spotter reads it: nothing is written, and it is not counted as a write.
 - **Names.** A name not on the exercise list fails its row, and is never guessed. `unknown_names` gives
   each such name once, with the closest listed names Spotter found. They can be wrong.
-  "Squat (Barbell)" is read as Back Squat.
-- **Food** comes in as the other app's own numbers: tagged `you_said`, estimated false, and never among
-  the recent entries `find_food` offers. Each entry needs its meal.
+  "Squat (Barbell)" is read as Back Squat. A name the person says to keep as their own exercise goes in
+  `own`: Spotter makes it, recording what its sets show (reps, a time, or a distance and a time), and its
+  rows go in under it.
+- **Sets** go as `log` takes them: reps, a time in `time_s`, or a distance in the call's distance unit,
+  as the lift records. The import page takes the same.
+- **Food** comes in as the other app's own numbers: tagged `you_said`, estimated false, with its
+  protein, carbs, fat and portion as the export gives them, and never among the recent entries
+  `find_food` offers. Nothing is estimated for an import: a macro the export leaves out stays unknown.
+  Each entry needs its meal. An entry read back from Spotter's own export keeps who gave its number:
+  `you_said`, `claude_estimate`, `saved_food` or `usda`.
 - **Cardio** gets its calorie estimate from body weight now, as every earlier-dated entry's does. With no
-  weigh-in, imported cardio has no estimate.
+  weigh-in, imported cardio has no estimate. A cardio entry read back from Spotter's own export keeps
+  the estimate it had.
+- **Spotter's own export read back** brings back entries only, never the account, goals, routines, the
+  program, saved foods or notes. Not yet brought back: an entry's earlier versions, a measurement's
+  events (a day comes back as its value), climbs, and the time of day and time zone an entry was logged
+  at.
 - **Bests** are worked out from the whole history at read time: `get_progress` shows them after an import.
 - **Weigh-ins.** Several readings of one day in one call all go in, the timed ones first. A weigh-in more
   than 3% from the average of its 7 days, or more than 2 years old, needs the person's review: a preview
@@ -319,15 +346,17 @@ rest is in `import_entries`' own description:
 - Each row's timestamp goes with its offset when the export gives one, or its date. Weigh-ins may go
   back any number of years. Other rows more than 2 years old are left out, and Claude says how many.
 - When a name is not on the exercise list, Claude asks the person once per name which listed name it
-  is, or whether to leave it out. It never leaves a lift out without saying so.
+  is, whether to keep it as their own exercise, or whether to leave it out. It never leaves a lift out
+  without saying so.
 - From a phone's health store, one value a day: the day's total steps, the night's total sleep, the
   day's resting heart rate as the app gives it, and the day's first weigh-in.
 - Each food entry goes with its meal as the export names it. When the export gives only a meal's or a
   day's total, it goes as one entry described as that total, such as Breakfast from the old app.
 - For an import only, when the export gives only a day's total, Claude asks the person once which meal
   such totals go under. Logging food never asks which meal.
-- A food entry's calories go only as the export gives them, never estimated for an import. A food entry
-  with no calories is left out, and Claude tells the person how many.
+- A food entry's calories, protein, carbs, fat and portion go only as the export gives them, never
+  estimated for an import. A food entry with no calories is left out, and Claude tells the person how
+  many.
 - When the export does not say which unit it uses, Claude asks the person. One call names one unit for
   each quantity: rows in another unit go in a separate call.
 
@@ -341,8 +370,8 @@ rest is in `import_entries`' own description:
 | A timestamp with no offset | Refused |
 | Any other form of a date, such as 20261116 or 2026-W01-1 | Refused |
 
-Then the usual rule: never after today, at most 2 years back, but for a weigh-in the person reviews. An
-import needs the person's time zone set.
+Then: never after today, and any number of years back, for every kind. Weigh-ins Spotter asks the
+person to review are covered by their yes to the preview. An import needs the person's time zone set.
 
 ### Caps
 
@@ -350,7 +379,7 @@ import needs the person's time zone set.
 |---|---|
 | Rows a call | 1 to 200 |
 | Sets and food entries a call | 1,000 at most, together |
-| Imported rows in any 24 hours | 10,000, deleted ones counted. A preview says whether the real run would pass. |
+| Imported rows in any 24 hours | 50,000, deleted ones counted, each counted when it is written. A preview says whether the real run would pass. |
 | The write limit | One call is one write of the 120, a preview too |
 
 - The 1,000 sets and food entries run out before the 200 rows for food at six entries a day: 166 days
@@ -389,6 +418,7 @@ Each answer holds with the same time zone set at both runs. The last row is the 
 | Between the runs, the person | The rows sent again |
 |---|---|
 | Changed nothing | Already there |
+| Changed nothing, and the export changed a record it sends with the same source id | Changed: listed, not written |
 | Edited an imported row | Already there: the edit stands |
 | Moved an imported row to another date | Already there: not written again on its first date |
 | Deleted an imported row, edited or moved first or not | Already there: it stays deleted |
@@ -399,8 +429,8 @@ Each answer holds with the same time zone set at both runs. The last row is the 
 
 ### Known limits
 
-- Version 1 has no undo. An imported row is deleted like any other entry, one at a time, and
-  `restore_entry` brings it back.
+- Claude cannot undo an import as a whole. An imported row is deleted like any other entry, one at a
+  time, and `restore_entry` brings it back.
 - A food entry imported beside entries the person had deleted is remembered by its own content and
   date, not by the whole day it came with. If the person moves it to another day and the same file is
   sent again, it comes back on its first day. If they edit it, delete it, and the same file is sent

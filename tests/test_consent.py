@@ -213,11 +213,14 @@ def test_the_purge_erases_the_health_log_and_keeps_the_account_its_settings_and_
              "measurement_event", "measurement_revision", "activity_session", "activity_set", "activity_cardio",
              "activity_climb", "fitness_revision", "food_saved", "food_log",
              "plan_goal", "plan_routine", "plan_program", "plan_change",
-             "memory_note", "memory_revision", "memory_choice"}
+             "memory_note", "memory_revision", "memory_choice",
+             "import_batch", "import_item", "import_stage", "import_mapping", "import_choice", "import_shape_seen",
+             "import_undo", "exercise", "exercise_alias"}  # Stage 9's nine: tests/test_rebirth_erasure.py names who fills them
     assert later <= erased and all(before[t] > 0 for t in (erased - later) | {"lift_set", "call_log"}), before
     # The seven tables of 0027 and 0028 are named in the answer only once their store has switched; still erased.
     unswitched = {"plan_goal", "plan_routine", "plan_program", "plan_change", "memory_note", "memory_revision",
-                  "memory_choice"}
+                  "memory_choice", "import_batch", "import_item", "import_stage", "import_mapping",
+                  "import_choice", "import_shape_seen", "import_undo", "exercise", "exercise_alias"}  # Stage 9's nine: named on the folded surface only
     kept = columns(user_row(me.id))
     with db.session_scope() as s:
         calls = s.scalar(select(func.count()).select_from(CallLog))
@@ -252,7 +255,8 @@ def test_the_purge_list_is_every_owned_table_and_the_three_erased(two_people):
 def test_a_purge_of_an_empty_account_or_none(make_user):
     user = make_user()
     unswitched = {"plan_goal", "plan_routine", "plan_program", "plan_change", "memory_note", "memory_revision",
-                  "memory_choice"}  # named once their store has switched
+                  "memory_choice", "import_batch", "import_item", "import_stage", "import_mapping",
+                  "import_choice", "import_shape_seen", "import_undo", "exercise", "exercise_alias"}  # named once their store has switched; Stage 9's on the folded surface
     assert account.purge(user.id) == {"purged": True, "rows": {t: 0 for t in (
         set(user_tables()) - {"call_log", "consent_event"} - unswitched) | {"lift_set"}}, "cleared": []}
     assert user_row(user.id).updated_at == user.updated_at  # nothing to clear: the row is not edited

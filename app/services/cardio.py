@@ -82,6 +82,8 @@ FIELDS = ("exercise", "date", "notes", "allow_repeat", *NUMBER_FIELDS)
 MILE_FIELDS = (("distance_km", "distance_mi", "km", None), ("speed_kmh", "speed_mph", "speed", "mph"))
 ACCEPTED = (*FIELDS, *(m for _, m, _, _ in MILE_FIELDS))  # what a call may send; the refusal still lists FIELDS
 MILES = formatting.Units("kg", "mi")
+# A person's own activity (Stage 9) has no MET, and never borrows one: no estimate, said so.
+OWN_NO_ESTIMATE = "No calorie estimate: an estimate needs an activity on Spotter's list."
 NO_WEIGH_IN = ("No weigh-in yet, so no calorie estimate: the estimate needs body weight. Log a weigh-in and "
                "the next cardio entry gets one.")
 
@@ -131,10 +133,10 @@ def week_minutes(s, user, today: date) -> dict:
     return {"minutes": round(total, 1), "target_minutes": user.target_cardio_minutes_per_week}
 
 
-def match_cardio(s, name) -> tuple[object | None, dict | None]:
-    """A cardio activity from the exercise list. A lift's name, or any other, is unknown_exercise
-    with the cardio names."""
-    by_name = {e.name: e for e in exercises(s, "cardio")}
+def match_cardio(s, name, user_id: int | None = None) -> tuple[object | None, dict | None]:
+    """A cardio activity from the exercise list, and with an account on the folded surface the person's own and their
+    own names (common.exercises). A lift's name, or any other, is unknown_exercise with the cardio names."""
+    by_name = {e.name: e for e in exercises(s, "cardio", user_id)}
     if name in (None, ""):
         return None, rules.error("missing_field", "exercise is missing.",
                                  f"Give the activity, one of: {', '.join(by_name)}.")
@@ -247,15 +249,17 @@ def _joined(items: list[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def sibling_note(s, exercise, est: dict | None, minutes: float) -> str | None:
+def sibling_note(s, exercise, est: dict | None, minutes: float, user_id: int | None = None) -> str | None:
     """When other cardio activities share this one's first word (Treadmill Walk and Treadmill Run),
     say which was logged and what the others would give, so a guess is visible and fixable. With an
     estimate: each sibling's own estimate, from the same weight and minutes. Without one: each
     sibling's MET against this one's, and whether its estimate would be higher or lower. Derived from
     the names; None for an activity with no sibling."""
     first = exercise.name.split()[0].casefold()
-    others = [e for e in exercises(s, "cardio") if e.id != exercise.id and e.name.split()[0].casefold() == first
-              and e.met and exercise.met]
+    if not exercise.met:  # a person's own activity has no MET: no estimate to set beside another's
+        return None
+    others = [e for e in exercises(s, "cardio", user_id) if e.id != exercise.id
+              and e.name.split()[0].casefold() == first and e.met and exercise.met]
     if not others:
         return None
     word = exercise.name.split()[0].lower()
@@ -344,7 +348,7 @@ def log_cardio(user_id: int, data: dict | None, by: str) -> dict:
         named, accepted = (FIELDS, ACCEPTED) if not switched else ((*FIELDS, "occurred_at"), (*ACCEPTED, "occurred_at"))
         errors = [rules.error("invalid_field", f"'{rules.quote(k)}' is not a field of a cardio entry.",
                               f"Use: {', '.join(named)}.") for k in data if k not in accepted]
-        exercise, err = match_cardio(s, data.get("exercise"))
+        exercise, err = match_cardio(s, data.get("exercise"), user.id)
         errors += [err] if err else []
         raw = data
         data, sent_miles, errs = check_pairs(data)
@@ -387,8 +391,8 @@ def log_cardio(user_id: int, data: dict | None, by: str) -> dict:
             s.flush()
             week = trends.first_workout_line(s, user.id, on, today) if first_of_week else ""
             if est is None:
-                note = NO_WEIGH_IN
-            sibling = sibling_note(s, exercise, est, values["minutes"])
+                note = NO_WEIGH_IN if exercise.met is not None else OWN_NO_ESTIMATE
+            sibling = sibling_note(s, exercise, est, values["minutes"], user.id)
             if sibling:
                 note = f"{note} {sibling}" if note else sibling
         shown = cardio_dict(row)
@@ -523,7 +527,7 @@ def get_cardio(user_id: int, exercise: str | None = None) -> dict:
         today = users.today_for(user)
         if exercise in (None, ""):
             return _activities(s, user, today)
-        activity, err = match_cardio(s, exercise)
+        activity, err = match_cardio(s, exercise, user.id)
         if err:
             return err
         rows = sessions_of(s, user, activity, today)

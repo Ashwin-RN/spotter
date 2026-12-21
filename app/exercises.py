@@ -133,8 +133,9 @@ def sync(session: Session) -> int:
     they differ, so a rename or a corrected Compendium value reaches a live database; its id and kind stay. A row
     whose key is not listed is retired, and one listed again is brought back. No row is deleted. A listed row whose
     name another row holds stops the sync with SyncStopped, before any change. Running it twice changes nothing.
-    The caller commits."""
-    held = {e.key: e for e in session.scalars(select(Exercise))}
+    Only shared rows are read or touched: a person's own exercise (0031, an owner on the row) is never matched,
+    renamed, retired or brought back, and its name never stops the sync. The caller commits."""
+    held = {e.key: e for e in session.scalars(select(Exercise).where(Exercise.user_id.is_(None)))}
     key_holding = {e.name: e.key for e in held.values()}
     listed = rows()
     for row in listed:
@@ -168,7 +169,7 @@ def main() -> None:
     try:
         with session_scope() as session:
             added = sync(session)
-            total = len(session.scalars(select(Exercise.id)).all())
+            total = len(session.scalars(select(Exercise.id).where(Exercise.user_id.is_(None))).all())
     except DatabaseNotConfigured as problem:
         sys.exit(f"FAILED: {problem}")  # one line on stderr, exit status 1
     except SyncStopped as problem:

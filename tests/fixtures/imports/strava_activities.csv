@@ -1,0 +1,3 @@
+Activity ID,Activity Date,Activity Name,Activity Type,Activity Description,Elapsed Time,Distance,Max Heart Rate,Relative Effort,Commute,Activity Private Note,Activity Gear,Filename,Athlete Weight,Bike Weight,Elapsed Time,Moving Time,Distance,Max Speed,Average Speed,Elevation Gain,Average Heart Rate
+9000000001,"Dec 14, 2026, 6:12:45 AM",Morning Run,Run,,1830,5.02,171,40,false,Private note text,,,,,1830.0,1790.0,5020.0,4.1,2.8,35.0,152.0
+9000000002,"Dec 15, 2026, 5:40:00 PM",Evening Ride,Ride,,3600,20.4,160,55,false,,,,,,3600.0,3500.0,20400.0,9.0,5.8,120.0,140.0

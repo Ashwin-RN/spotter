@@ -2372,7 +2372,7 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                  ("" if stored[f] is None else formatting.field(stored[f], TARGET_QUANTITIES[f])))
              for f in TARGET_FIELDS}
     return page(request, "settings.html", status_code=status_code, user=user, cards=SETTINGS_CARDS,
-                rebuild_enabled=get_settings().rebuild_enabled,
+                rebuild_enabled=get_settings().rebuild_enabled, own_enabled=own_exercises_on(),
                 card_field=ZONE_CARD_FIELD,
                 saved_card=saved_card, saved_words=SETTINGS_SAVED.get(saved) if saved_card else None,
                 zone_error=zone_error, zone_groups=groups, selected_zone=selected,
@@ -2390,6 +2390,12 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                 restricted=not logging_on(request), consent_href=page_path("consent"),
                 stop_health_href="/settings/stop-health", health_held=health_held, choices_error=choices_error,
                 logging_off=LOGGING_OFF)
+
+
+def own_exercises_on() -> bool:
+    """Whether Settings links Your exercises: on the folded surface only (Stage 9, import_store.folded)."""
+    from app import import_store
+    return import_store.folded()
 
 
 async def delete_in_chat_page(request: Request) -> Response:
@@ -4497,17 +4503,24 @@ def rate_note(trends: dict) -> str:
     return note or "No weekly rate yet: it needs more weigh-ins."
 
 
-async def lift_names() -> dict[str, str]:
-    """Every lift's page slug, a retired lift's too (exercise-list.md R8): a lift that left the list keeps its page."""
+async def lift_names(user_id: int | None = None) -> dict[str, str]:
+    """Every lift's page slug, a retired lift's too (exercise-list.md R8): a lift that left the list keeps its page.
+    With an account, on the folded surface (Stage 9, package PX-B), that person's own lifts too, hidden ones as well,
+    each at its own slug: one Spotter's list already holds keeps Spotter's lift. Never another person's."""
     result = await _db(services.all_exercises, "lift", True)
-    return {links.slug(e["name"]): e["name"] for e in result.get("exercises", [])}
+    names = {links.slug(e["name"]): e["name"] for e in result.get("exercises", [])}
+    if user_id is not None:
+        from app.services import exercises_own
+        for name in await _db(exercises_own.own_lift_names, user_id):
+            names.setdefault(links.slug(name), name)
+    return names
 
 
 async def progress_lift_page(request: Request) -> Response:
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
-    name = (await lift_names()).get(request.path_params["lift"])
+    name = (await lift_names(user.id)).get(request.path_params["lift"])
     if name is None:
         return not_found_page(request)
     units = users.units_for(user)
@@ -5277,9 +5290,16 @@ async def owner_accounts_page(request: Request) -> Response:
         return stale
     one = address_id(request, "account")
     found, mark = await _db(services.owner_accounts, one), request.query_params.get("saved", "")
+    from app import import_store
+    from app.services import import_shapes
+
+    # Stage 9, P5: the file shapes the import page did not recognise, brought by 3 accounts or more, on the folded
+    # surface only. Anywhere else None, and the page is as before.
+    shapes = await _db(import_shapes.listing) if import_store.folded() and one is None else None
     return page(request, "owner_accounts.html", **found, one=one, zone=user.time_zone, owner_id=user.id,
                 done=OWNER_DONE.get(mark), done_ok=mark in OWNER_DONE_OK, reason_max=owner_service.REASON_MAX,
-                actions=OWNER_ACTION_WORDS, owner_links=OWNER_LINKS, owner_here=OWNER_LINKS[0][1])
+                actions=OWNER_ACTION_WORDS, owner_links=OWNER_LINKS, owner_here=OWNER_LINKS[0][1], shapes=shapes,
+                shape_accounts=import_shapes.THRESHOLD)
 
 
 # A record row's action, in the page's words: models.OWNER_RECORDS (security part 2, D35 adds the last two).
@@ -5601,10 +5621,11 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
     reason = problem(settings)
     pages = PAGES
     if settings.rebuild_enabled:
-        from app.context_web import climbing_page, context_page, import_page, weight_page
+        from app.context_web import climbing_page, context_page, import_page, own_exercises_page, weight_page
         pages = [*pages, ("/settings/context", context_page, ["GET", "POST"]),
                  ("/settings/climbing", climbing_page, ["GET", "POST"]),
                  ("/settings/import", import_page, ["GET", "POST"]),
+                 ("/settings/exercises", own_exercises_page, ["GET", "POST"]),  # Stage 9: 404 but folded
                  ("/settings/weigh-in-confirm", weight_page, ["GET", "POST"])]
     stack = [Middleware(SecurityHeaders, headers=headers_for(settings)), Middleware(PageErrors)]
     # The three policy pages, straight after /hi, in both arms, never behind the page limit (the route table).

@@ -297,10 +297,13 @@ MEASURE_COMMANDS = ("mode", "unit", "occurred_at")
 # passes a lift's session_id and a part's set_number on whatever the flag: the kind's argument model refuses them
 # until activities have switched.
 ACTIVITY_COMMANDS = {"lifts": ("session_id",), "cardio": ("occurred_at",)}
+# On the folded surface only (Stage 9, package PX-B): lifts and cardio take details.own, the names the person said to
+# keep as their own exercises. mcp_server.log_work takes it out before the kind's own model reads the rest.
+OWN_COMMANDS = {"lifts": ("own",), "cardio": ("own",)}
 
 
 def _detail_problem(kind: str, key: Any, weight_commands=False, measure_commands=False,
-                    activity_commands=False) -> dict | None:
+                    activity_commands=False, own_commands=False) -> dict | None:
     """A details key the kind does not take, or None. notes goes to the top only for a kind that takes notes."""
     at = f"details.{key_shown(key)}"
     if weight_commands and kind == "bodyweight" and key in ("mode", "action", "proposal", "occurred_at"):
@@ -308,6 +311,8 @@ def _detail_problem(kind: str, key: Any, weight_commands=False, measure_commands
     if measure_commands and kind == "measurement" and key in MEASURE_COMMANDS:
         return None
     if activity_commands and key in ACTIVITY_COMMANDS.get(kind, ()):
+        return None
+    if own_commands and key in OWN_COMMANDS.get(kind, ()):
         return None
     if key in DETAIL_FIELDS[kind] or (kind, key) in {("lifts", "session_id"), ("bodyweight", "intent")}:
         return None
@@ -414,7 +419,8 @@ def _read(value: Any, shape: type) -> Any:
     return value
 
 
-def route(arguments: Any, *, weight_commands=False, measure_commands=False, activity_commands=False) -> Routed:
+def route(arguments: Any, *, weight_commands=False, measure_commands=False, activity_commands=False,
+          own_commands=False) -> Routed:
     """A log call as sent, routed to its kind's function (Routed). Every problem the shape makes is refused at once,
     with the kind when one resolved. A lift part is a set and the one cardio part the session, movement as exercise,
     each time and distance in the kind's own column; details are the kind's own fields; date, notes, allow_repeat and
@@ -497,7 +503,7 @@ def route(arguments: Any, *, weight_commands=False, measure_commands=False, acti
         # details.kind takes a measurement's own word as the kind does: sleep is sleep_hours either way.
         details["kind"] = MEASURE_WORDS.get(fold(details["kind"]), details["kind"])
     for key in details:
-        problem = _detail_problem(kind, key, weight_commands, measure_commands, activity_commands)
+        problem = _detail_problem(kind, key, weight_commands, measure_commands, activity_commands, own_commands)
         if problem:
             problems.append(problem)
     same = isinstance(details.get("kind"), str) and MEASURE_WORDS.get(fold(details["kind"])) == measure

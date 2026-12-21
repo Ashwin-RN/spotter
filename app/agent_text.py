@@ -90,9 +90,11 @@ IMPORT_DESCRIPTION = (
     "Brings history over from another app's export: lift sessions, weigh-ins, measurements, food and cardio. Each "
     "row is dated, and takes kind, date and the named fields of its kind. "
     "A preview first. With dry_run true or left out, nothing is written: the result says what would be written, "
-    "what is already there, what falls on a day Spotter already holds, which weigh-ins need the person's review, "
-    "and what was refused and why. Show the person that, and the units the preview names, and send the same rows "
-    "with dry_run false only when they say yes. "
+    "what is already there, what falls on a day Spotter already holds, what changed, which weigh-ins need the "
+    "person's review, and what was refused and why, and gives a token that lasts 5 minutes. Show the person that, "
+    "and the units the preview names. Only when they say yes, send the same rows with dry_run false and that token: "
+    "exactly what the preview showed is written, or nothing when anything it rests on has changed. With no token "
+    "nothing is written: the answer is a fresh preview with its token. A token is spent once. "
     "Units. Send weights, distances, speeds and body sizes as the export writes them: never convert them "
     "yourself. Send the unit of every weight, distance and body size the rows hold, in weight_unit, "
     "distance_unit and length_unit. Spotter converts them and never assumes a unit: a call whose rows hold a "
@@ -101,22 +103,28 @@ IMPORT_DESCRIPTION = (
     "another unit go in a separate call. When one day's sessions, or one session, mix units, ask the person. A "
     "row's speed is in the call's distance unit an hour. "
     "Size. Up to 200 rows and up to 1,000 sets and food entries a call, oldest first, with one day's rows of a "
-    "kind in the same call, every weigh-in of a day among them. Send the rest in the next call. At most 10,000 "
+    "kind in the same call, every weigh-in of a day among them. Send the rest in the next call. At most 50,000 "
     "imported rows in any 24 hours. "
-    "Dates. Send each row's timestamp with its offset when the export gives one, or its date. Weigh-ins may go "
-    "back any number of years. Leave out other rows more than 2 years old, and say how many were left out. "
+    "Dates. Send each row's timestamp with its offset when the export gives one, or its date. A row of any kind "
+    "may go back any number of years: send every row the export holds. A date after today is refused. "
     "Weigh-ins to review. A weigh-in more than 3% from the average of its 7 days, or more than 2 years old, needs "
-    "the person's review: the preview lists them under weight_review. A real call that holds one writes nothing "
-    "and answers ask_first with a proposal: show the person, then send log, kind bodyweight, with only "
-    "details.action confirm or cancel and details.proposal, and a new key. A review covers only that batch. "
+    "the person's review: the preview lists them under weight_review. Show them. The person's yes to the preview "
+    "covers those exact rows, and only them. "
+    "Source. When the export gives each record an id, send it on its row as source, with the app's name as "
+    "namespace, such as hevy, or send source on the call as the namespace of every row. A row whose id was "
+    "imported before is already there, or, with other content, listed under changed and never written: show those "
+    "to the person. "
     "Names. Search list_exercises for each lift and activity the export names, and send the name it gives, "
-    "exactly. When a name reaches nothing, ask the person once per name which listed name it is, or whether to "
-    "leave it out. The closest names the result gives can be wrong. Never pick one on a guess, and never leave a "
-    "lift out without saying so. A hold, a carry or a sled is refused: an import takes sets of reps. "
+    "exactly. When a name reaches nothing, ask the person once per name which listed name it is, whether to keep "
+    "it as their own exercise, or whether to leave it out. The closest names the result gives can be wrong. Never "
+    "pick one on a guess, and never leave a lift out without saying so. Only when the person says to keep a name as "
+    "their own, send it in own: Spotter makes it as the rows write it, even on a preview, and its bests stay its "
+    "own. A set takes reps, a time or a distance, as its lift records. "
     "Health stores and food. From a phone's health store, send one value a day: the day's total steps, the "
     "night's total sleep, the day's resting heart rate as the app gives it, and the day's first weigh-in. Send "
-    "each food entry's meal as the export names it. Send a food entry's calories only as the export gives them: "
-    "never estimate one for an import. A food entry with no calories is left out: tell the person how many. "
+    "each food entry's meal as the export names it. Send a food entry's calories, protein, carbs, fat and portion "
+    "only as the export gives them: never estimate one for an import. A food entry with no calories is left out: "
+    "tell the person how many. "
     "When the export gives only a meal's or a day's total, send it as one entry described as that total, such as "
     "Breakfast from the old app. For an import only, when the export gives only a day's total, ask the person "
     "once which meal such totals go under, and use it for every such row: logging food still never asks. "
@@ -125,6 +133,125 @@ IMPORT_DESCRIPTION = (
     "already there. Two cases are the exception, both named in the can-and-cant resource: one food case, and "
     "rows stamped in UTC after the person's time zone changed."
 )
+
+# import_entries' new inputs and answers on this surface (Stage 9, package P1): the fields' words, for
+# mcp_schemas.folded_import and the token's argument, and the service's refusals and summary line
+# (app/services/imports.py reads them here). Each refusal of a token is (code, message, fix), each of a source
+# (message, fix).
+IMPORT_TOKEN_WORDS = ("The token of the preview the person said yes to, as it came. Only with dry_run false: the "
+                      "write is exactly that preview's rows.")
+IMPORT_SOURCE_WORDS = ("The namespace of every row's source that names none: the app the export came from, such as "
+                       "hevy, in lowercase letters, digits, dots, dashes or underscores, at most 32.")
+IMPORT_ROW_SOURCE_WORDS = ("The record this row came from, when the export gives it an id: id, as the export writes "
+                           "it, and namespace, the app, or the call's source when left out.")
+IMPORT_ROW_DATE_WORDS = ("The day it happened: YYYY-MM-DD, or the export's timestamp with its offset, such as "
+                         "2026-03-01T07:12:00+05:30. A timestamp with a non-zero offset keeps its own date. One in UTC, "
+                         "ending Z or +00:00, is moved to the person's own date in their time zone. Any number of years "
+                         "back, never after today.")
+# A set's and a food's fields on this surface (fix job F): what log keeps, as the page sends it.
+IMPORT_SET_WORDS = {
+    "reps": "Reps done in this set, 1 to 100, for a lift that records reps.",
+    "time_s": "The set's time in whole seconds, for a lift that records time.",
+    "distance": "The set's distance, in the call's distance_unit, for a lift that records distance.",
+}
+IMPORT_FOOD_WORDS = {
+    "protein_g": "Its protein in grams, as the export gives it. Left out when it gives none.",
+    "carbs_g": "Its carbs in grams, as the export gives them. Left out when it gives none.",
+    "fat_g": "Its fat in grams, as the export gives it. Left out when it gives none.",
+    "portion": "How much was eaten, as the export writes it, 1 to 64 characters.",
+}
+IMPORT_RESULT_WORDS = {
+    "outcome_changed": "Rows whose source id was imported before with other content: shown, never written.",
+    "changed": "The rows whose source id was imported before with other content, the first 50: never written.",
+    "more_changed": "Changed rows beyond the 50 listed.",
+    "token": "A preview's token, to send with dry_run false once the person says yes. Absent on a write.",
+    "expires_at": "When the token ends, after 5 minutes.",
+    "batch": ("This import's record: its id, its status (staged for a preview, published once written) and its six "
+              "counts in rows: ready, duplicate, changed, ambiguous (a day already held), excluded and invalid."),
+    "changed_source": "The row's source as sent: namespace and id.",
+    "changed_entry": "The entry the earlier import of that id wrote.",
+    "source_id": "The export's own id for the record, 1 to 128 characters.",
+    "batch_id": "The import's id.",
+    "batch_status": "staged, published, undone, expired or cancelled.",
+    "batch_counts": "In rows: ready, duplicate, changed, ambiguous, excluded and invalid.",
+    "import_limit": "The most imported rows in any 24 hours: 50,000.",
+}
+IMPORT_TOKEN_ASKED = ("missing_field", "token is missing: a write needs the token of the preview the person said yes to.",
+                      "Nothing was written. This answer is a fresh preview with its token: show it, and on the "
+                      "person's yes send the same rows with dry_run false and this token.")
+IMPORT_TOKEN_EXPIRED = ("proposal_expired", "This token no longer holds: it ran out, it was spent, or something the preview rested on "
+                        "changed. Nothing was written.",
+                        "Preview the rows again, show the person, and send the new token on their yes.")
+IMPORT_TOKEN_OTHER_ROWS = ("proposal_expired", "These rows are not the rows this token's preview showed. Nothing was written.",
+                           "Send the rows the preview showed with its token, or preview these rows for a new token.")
+IMPORT_TOKEN_OTHER_OWN = ("proposal_expired", "own names an exercise this token's preview did not keep. Nothing was "
+                                              "written and nothing was made.",
+                          "Send own only as the preview sent it, or preview the rows again with own for a new token.")
+IMPORT_DONE = ("already_done", "This token's rows were written already. Nothing was written again.",
+               "Read them with get_log. batch is the import as it was written.")
+IMPORT_UNDONE = ("already_done", "This token's import was undone: its rows unchanged since were deleted, and any "
+                 "changed since were kept. Nothing was written again.",
+                 "Read them with get_log. restore_entry brings a deleted one back, by its kind and id.")
+IMPORT_CANCELLED = "Cancelled. Nothing was saved."
+IMPORT_SOURCE_NAMESPACE = ("A source needs a namespace: the app's name, in lowercase letters, digits, dots, dashes or "
+                           "underscores, at most 32.",
+                           "Send namespace on the row's source, or source on the call, such as hevy.")
+IMPORT_SOURCE_SHAPE = ("source must be an object of namespace and id.",
+                       "Send source as the export's record id and the app's name, or leave it out.")
+IMPORT_SOURCE_ID = ("source needs an id of 1 to 128 characters.",
+                    "Send the export's own id for the record, or leave source out.")
+IMPORT_SOURCE_TWICE = ("this source id is row {row}'s too.",
+                       "Send each record of the export once.")
+IMPORT_CHANGED_LINE = "{rows} carry a source id imported before with other content: listed under changed, not written."
+
+# A person's own exercises in chat (Stage 9, package PX-B). A name Spotter does not know, on a log of lifts or cardio
+# or an import, is refused as before, with one more choice: to keep it as the person's own exercise, taken only on
+# their say (rules.unknown_exercise, with OFFER set). log takes it as details.own, import_entries as own: a field on
+# two functions that were there, over a new function, as fewer words are read that way (log's details take any key,
+# so log's schema is unchanged). OWN_OFFER is the refusal's fix; {field} is OWN_LOG_FIELD or OWN_IMPORT_FIELD.
+OWN_OFFER = ("{hint} Ask the person which listed name it is, or whether to keep '{name}' as one of their own "
+             "exercises. Never pick one on a guess. Only when they say to keep it, send the same call again with {field}: "
+             "Spotter makes it, and its bests stay its own.")
+OWN_LOG_FIELD = "details.own '{name}'"
+OWN_IMPORT_FIELD = "'{name}' in own"
+IMPORT_WEIGHT_UNIT_WORDS = ("kg, lb, st or st_lb: the unit of every weight in these rows, a weigh-in's or a set's, as "
+                            "the export writes it. st_lb is stones and pounds as one value, such as 12 st 4 lb. Needed "
+                            "when a row holds a weight: a call without it is refused.")
+IMPORT_STONE_WORDS = {
+    "set": ("The weight lifted, in the call's weight_unit, as the export writes it. 0 for bodyweight work. With st_lb, "
+            "stones and pounds as one value, such as 12 st 4 lb."),
+    "row": ("A bodyweight row: the body weight, in the call's weight_unit. With st_lb, stones and pounds as one "
+            "value, such as 12 st 4 lb."),
+}
+IMPORT_OWN_WORDS = ("Names the rows hold that the person said to keep as their own exercises, each as the rows write "
+                    "it. Only on their say. Each is made at once, a preview too, then the rows are read.")
+# The refusals of an own field as sent: (message, fix), {field} details.own or own, {name} as sent, {where} parts or
+# rows, {most} OWN_NAMES_MOST.
+OWN_SHAPE = ("{field} must be a name or a list of names, 1 to {most}.",
+             "Send in {field} each name the person said to keep, as the call writes it.")
+OWN_UNUSED = ("{field}: no {where} names '{name}'.",
+              "Send in {field} only names the call's {where} hold, as they write them.")
+# import_entries with own past the cap of the person's own exercises (Stage 9, job U): the preview is kept with its
+# token, nothing is made, and the rows of those names are refused in it. (code, message, fix); {adds} {room} {most}
+# {held} counts, {names} the names in quotes, {page} the Your exercises page.
+OWN_CAP = ("too_many_exercises",
+           "own would add {adds} exercises of the person's own, and there is room for {room} more: Spotter keeps "
+           "{most} of a person's own exercises, hidden ones too, and they have {held}. Nothing was made. The names: "
+           "{names}. This answer is a preview of the rest, with its token: the rows of those names are refused in it.",
+           "Ask the person, for each name, which of three ways to take. Name an exercise they already have: send the "
+           "rows with that name in place of the file's. Leave its rows out: send the rows without them. Or make room: "
+           "on the Your exercises page, {page}, hiding one of their own they never logged deletes it and frees its "
+           "place. Then send the call again, own "
+           "holding the names they still keep: no more new ones than there is room for.")
+# import_entries' unknown_names on this surface: the choice to keep a name as the person's own is said where the names
+# are given (mcp_schemas.folded_import).
+IMPORT_UNKNOWN_WORDS = {
+    "unknown_names": ("Every name not on the exercise list, once each. Ask the person once per name which listed "
+                      "name it is, whether to keep it as their own exercise, or whether to leave it out."),
+    "name": "A name from the export that is not on the exercise list, once.",
+    "closest": ("The closest listed names Spotter found, possibly none. They can be wrong: ask the person which "
+                "listed name it is, whether to keep it as their own exercise, or whether to leave it out."),
+}
 
 DESCRIPTIONS = {
     "whoami": (
@@ -137,7 +264,8 @@ DESCRIPTIONS = {
     "list_exercises": (
         "Exercise names, with each lift's equipment and how its weight is logged. Left bare: the person's own, the "
         "usual lifts and every cardio activity, and how many Spotter knows. search finds the rest. log also takes "
-        "the person's own words for a lift; every other function takes a name as written here."
+        "the person's own words for a lift; every other function takes a name as written here. A name not here is "
+        "refused, and its fix says how to keep it as the person's own when they say so."
     ),
     "log": (
         "Records one entry of a kind: lifts, bodyweight, measurement, food or cardio, or with kind context a note "
@@ -310,11 +438,12 @@ def descriptions() -> dict:
         cap=feedback.n_notes(feedback.NOTES_PER_DAY), hours=feedback.WINDOW_HOURS)}
 
 
-# Each input the switched surface added (packages A and B), by function: its description names every one.
+# Each input the switched surface added (packages A and B, and Stage 9's token and source), by function: its
+# description names every one.
 NEW_INPUTS = {"get_data": ("queries",), "get_progress": ("plan", "recovery_gap", "from_date", "to_date", "scale",
                                                         "context"),
               "get_trends": ("context",), "get_goals": ("context",), "find_food": ("repeat", "food_id", "servings"),
-              "get_log": ("before",)}
+              "get_log": ("before",), "import_entries": ("token", "source", "own")}
 
 # ---------------------------------------------------------------- guide, once every store has switched
 

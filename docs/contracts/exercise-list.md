@@ -832,3 +832,13 @@ hand and a false pass is not seen):
 ## Note, 2026-11-22: log and guide (`docs/contracts/log-and-guide.md`)
 
 `log_lifts` leaves every list. Its set fields reach a new chat as a lift part of `log`: `movement` in place of `exercise`, then `weight_kg`, `weight_lb`, `reps`, `time_s`, `distance_m` and `exact`. A part also takes a time as `minutes` and a distance as `distance_km` or `distance_mi`, and Spotter converts each to `time_s` or `distance_m`. The matcher, `pick_lift` and the per-hand check are the lift service's, unchanged.
+
+## Note, 2026-12-20: a person's own exercises (Stage 9, packages PX-A and PX-B)
+
+On the folded surface only (the rebuild on and every store switched), the list is no longer closed for one person:
+beside the shared list, each person may keep exercises of their own and their own names for any exercise. Their
+own are matched for them alone, never for anyone else, and keep their own bests. A name not on the list is still
+refused (R5), and the refusal adds one choice: to keep the name as the person's own, taken only on their say
+(`details.own` on `log`, `own` on `import_entries`). The import page's default for a name not on the list is to keep
+it as the person's own. A plain word is still picked, or asked about, as this contract says. Everywhere else the
+list is as this contract built it. `docs/rebirth.md`, Stage 9, says what each package added.

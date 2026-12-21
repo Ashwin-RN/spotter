@@ -526,7 +526,10 @@ def routed(calls: list[dict]) -> list[dict]:
             continue
         arguments = c.get("arguments") if isinstance(c.get("arguments"), dict) else {}
         if c.get("name") == "log":
-            found = log_shape.route(arguments)
+            # details.own read as the folded surface reads it (mcp_server routes with own_commands there): a log that
+            # keeps the person's own exercise is routed, not refused. Any other surface refuses it itself, and that
+            # refusal is in the record's is_error, which stays.
+            found = log_shape.route(arguments, own_commands=True)
             if found.kind is None:  # no kind resolved: log alone
                 out.append({**c, "routed": True})
                 continue

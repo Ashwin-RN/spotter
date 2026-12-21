@@ -1,0 +1,9 @@
+"title","start_time","end_time","description","exercise_title","superset_id","exercise_notes","set_index","set_type","weight_kg","reps","distance_km","duration_seconds","rpe"
+"Leg Day","12 Dec 2026, 18:30","12 Dec 2026, 19:40","Felt strong","Squat (Machine)",,"",0,"warmup",95,10,,,
+"Leg Day","12 Dec 2026, 18:30","12 Dec 2026, 19:40","Felt strong","Squat (Machine)",,"",1,"normal",210,8,,,
+"Leg Day","12 Dec 2026, 18:30","12 Dec 2026, 19:40","Felt strong","Squat (Machine)",,"",2,"normal",210,8,,,
+"Leg Day","12 Dec 2026, 18:30","12 Dec 2026, 19:40","Felt strong","Cycling",,"",0,"normal",,,3.5,900,
+"Push Day","10 Dec 2026, 07:05","10 Dec 2026, 08:00","","Bench Press (Barbell)",,"",0,"normal",135,5,,,
+"Push Day","10 Dec 2026, 07:05","10 Dec 2026, 08:00","","Bench Press (Barbell)",,"",1,"normal",137.5,5,,,
+"Push Day","10 Dec 2026, 07:05","10 Dec 2026, 08:00","","Pull Up",,"",0,"normal",,10,,,
+"Spin","8 Dec 2026, 06:00","8 Dec 2026, 06:30","","Cycling",,"",0,"normal",,,10.2,1800,

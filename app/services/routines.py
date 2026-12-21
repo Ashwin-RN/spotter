@@ -100,7 +100,7 @@ from app.exercises import BY_NAME as LISTED
 from app.models import CardioEntry, Exercise, LiftSession, LiftSet, Routine, User
 from app.services import cardio, lifts, programs
 from app.services.common import (
-    check_by, check_data, check_write_limit, exercises, keep_version, lock_user, no_account, plan_not_allowed,
+    check_by, check_data, check_write_limit, exercises, keep_version, lock_user, no_account, own, plan_not_allowed,
     revision_of, sent, with_units_note,
 )
 
@@ -158,6 +158,10 @@ def _a_number(value) -> bool:
 def item_kind(name) -> str | None:
     """What an item of this name is (decision 4), by its list row: "lift" (a lift of reps, a band's too, or a name off
     the list, which reads as reps), "hold", "carry" (a carry or a sled) or "cardio"; None for a row of no such kind."""
+    own = rules.own_row(name)  # the person's own (rules.OWN): cardio, or by what a set of it records
+    if own is not None:
+        return "cardio" if own.kind == "cardio" else {"time": "hold", "distance and time": "carry"}.get(own.records,
+                                                                                                        "lift")
     row = LISTED.get(name) if isinstance(name, str) else None
     if row is None:
         return "lift"
@@ -581,8 +585,8 @@ def save_routine(user_id: int, data: dict | None, by: str) -> dict:
         if fitness_store.active("plan"):  # checked, never stored; the old store refuses it as a field, as before
             data = dict(data)
             revision = data.pop("revision", None)
-        name, checked, errors = _checked(data, [e.name for e in exercises(s, "lift")],
-                                         [e.name for e in exercises(s, "cardio")])
+        name, checked, errors = _checked(data, [e.name for e in exercises(s, "lift", user.id)],
+                                         [e.name for e in exercises(s, "cardio", user.id)])
         if errors:
             return rules.combine(errors)
         name_key = " ".join(name.split()).casefold()
@@ -727,6 +731,7 @@ def _read(user_id: int) -> tuple[dict, dict[int, list[str]], dict[int, list[str]
         user = s.get(User, user_id)
         if user is None:
             return no_account(), {}, {}
+        own(s, user.id)  # the person's own exercises: what each item of theirs is (item_kind)
         rows = list(s.scalars(select(Routine).where(Routine.user_id == user.id, Routine.deleted_at.is_(None))
                               .order_by(Routine.name_key, Routine.id)))
         stored = {row.id: _stored(row) for row in rows}

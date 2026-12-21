@@ -31,7 +31,11 @@ LATER = ("measurement_event", "measurement_revision", "activity_session", "activ
          # 0027's four (plans): tests/test_rebirth_plan_surfaces.py deletes and purges each for two people.
          "plan_goal", "plan_routine", "plan_program", "plan_change",
          # 0028's three (notes): tests/test_rebirth_memory_surfaces.py purges and deletes each for two people.
-         "memory_note", "memory_revision", "memory_choice")
+         "memory_note", "memory_revision", "memory_choice",
+         # 0029 to 0032's nine with an owner (Stage 9): tests/test_rebirth_import_batch.py, test_rebirth_import_page.py
+         # and test_rebirth_own_exercises.py fill and purge them.
+         "import_batch", "import_item", "import_stage", "import_mapping", "import_choice", "import_shape_seen",
+         "import_undo", "exercise", "exercise_alias")
 
 
 def fill(uid: int, kg: float = 80) -> None:

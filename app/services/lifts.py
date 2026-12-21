@@ -73,8 +73,8 @@ from app import fitness_store
 from app.models import IMPORTED, Exercise, LiftSession, LiftSet
 from app.services import trends
 from app.services.common import (
-    check_by, check_data, check_write_limit, dedupe_key, exercises, keep_version, lock_user, no_account, row_dict,
-    sent, truthy, with_units_note,
+    check_by, check_data, check_write_limit, dedupe_key, exercises, keep_version, lock_user, no_account, own,
+    row_dict, sent, truthy, with_units_note,
 )
 
 KIND = "lift_session"
@@ -422,6 +422,7 @@ def history(s: Session, user_id: int, today: date, last_day: date | None = None)
                point per session with such a set
     """
     LiftSession, LiftSet = fitness_store.lifts()
+    own(s, user_id)  # the person's own lifts, for best_kind: each is its own line
     query = select(LiftSession).where(LiftSession.user_id == user_id, LiftSession.deleted_at.is_(None))
     if last_day is not None and last_day < today:
         query = query.where(LiftSession.date <= last_day)
@@ -815,7 +816,7 @@ def log_lifts(user_id: int, data: dict | None, by: str) -> dict:
             if not weight._allowed(s, user, by):
                 return weight._refused()
         today = users.today_for(user)
-        by_name = {e.name: e for e in exercises(s, "lift")}
+        by_name = {e.name: e for e in exercises(s, "lift", user.id)}
         referenced = data.get("session_id") is not None
         on, sets, err = rules.check_session(data.get("date"), data.get("sets"), list(by_name), today,
                                             logging=not referenced,

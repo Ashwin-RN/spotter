@@ -21,6 +21,7 @@
   Manage athlete context{%- endif %}</a></p>
   <p><a href="/settings/climbing">Log a climb</a></p>
   <p><a href="/settings/import">Import a CSV</a></p>
+  {% if own_enabled %}<p><a href="/settings/exercises">Your exercises</a></p>{% endif %}
 </section>
 {% endif %}
 {% if not restricted %}

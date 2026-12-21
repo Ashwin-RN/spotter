@@ -100,7 +100,7 @@ import hashlib
 import json
 from datetime import timezone
 
-from sqlalchemy import Index, select
+from sqlalchemy import Index, or_, select
 
 from app import fitness_store, measure_store
 from app import weight_store as store
@@ -340,16 +340,23 @@ def delete_entry(user_id: int, kind: str, entry_id, by: str | None = None, confi
                 return _with_summary({"kind": kind, "id": row.id, "deleted": False, "dry_run": True,
                                       "entry": entry_dict(row), "confirm": code,
                                       "note": PREVIEW_NOTE if confirm is None else MISMATCH_NOTE}, row, user)
-        if model is store.Weight:
-            weight.keep(s, row, by, "delete")
-        if model is measure_store.Event:
-            measure.keep(s, row, by, "delete")
-        fitness_store.turn(row)
-        row.deleted_at = db.utcnow()
-        s.flush()
+        remove(s, row, by)
         out = {"kind": kind, "id": row.id, "deleted": True, "entry": entry_dict(row),
                "note": "Deleted. restore_entry with the same kind and id brings it back."}
         return _with_summary({**out, "dry_run": False} if by == "claude" else out, row, user)
+
+
+def remove(s, row, by) -> None:
+    """The soft delete itself, under the caller's lock and after its checks: a weigh-in or a measurement keeps the row
+    as it stood as a version, a switched entry moves to its next revision, and deleted_at is set. delete_entry's, and
+    a batch undo's (import_undo), so an undone import leaves each entry as a delete would."""
+    if isinstance(row, store.Weight):
+        weight.keep(s, row, by, "delete")
+    if isinstance(row, measure_store.Event):
+        measure.keep(s, row, by, "delete")
+    fitness_store.turn(row)
+    row.deleted_at = db.utcnow()
+    s.flush()
 
 
 def entry_lines(row, today, units=None) -> list[str] | None:
@@ -603,7 +610,7 @@ def _checked(field: str, value, row, s, today, kind: str) -> tuple[object, dict 
     if field == "notes":
         return rules.text(value, "notes")
     if field == "sets":
-        by_name = {e.name: e for e in exercises(s, "lift")}
+        by_name = {e.name: e for e in exercises(s, "lift", row.user_id)}
         _, checked, err = rules.check_session(None, value, list(by_name), today)
         return (None, err) if err else (lifts.number_sets(checked, by_name), None)
     if field == "kg":
@@ -617,7 +624,7 @@ def _checked(field: str, value, row, s, today, kind: str) -> tuple[object, dict 
     if field == "kcal":
         return rules.bounded("kcal", value)
     if field == "exercise":
-        return cardio.match_cardio(s, value)
+        return cardio.match_cardio(s, value, row.user_id)
     if field == "portion":  # as a log reads it (logic-audit.md, R6): no portion, invisible characters too, clears it
         return rules.portion(value)
     if field in CLEARABLE and (value is None or (isinstance(value, str) and not value.strip())):
@@ -877,7 +884,8 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
         parts = []
         for field in changed:
             if field == "sets":
-                name_of = dict(s.execute(select(Exercise.id, Exercise.name)).all())  # a retired lift too
+                name_of = dict(s.execute(select(Exercise.id, Exercise.name).where(  # a retired lift too
+                    or_(Exercise.user_id.is_(None), Exercise.user_id == row.user_id))).all())
 
                 def written(rows):  # "Back Squat 3 × 5 @ 60 kg", cut to a sane length
                     return quote(lifts.sets_text([(name_of.get(e, "?"), w, r, t, d) for e, _, w, r, t, d in rows],

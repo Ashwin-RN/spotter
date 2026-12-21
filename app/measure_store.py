@@ -68,6 +68,7 @@ def activate(engine, *, writer, historical_max):
         if c.scalar(select(state.c.generation).where(state.c.kind == DOMAIN)) is not None:
             raise weight_store.WrongWriter("Measurement storage has already switched.")
         c.execute(state.insert().values(kind=DOMAIN, generation=1, writer=writer, last_id=historical_max))
+        weight_store.seed(c, DOMAIN, historical_max)
         weight_store.scrub_kept(c)  # no answer kept before the switch, with an id of the old table, is replayed
         if c.dialect.name == "sqlite":
             for operation in ("INSERT", "UPDATE"):

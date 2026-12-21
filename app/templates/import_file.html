@@ -1,0 +1,316 @@
+{% extends "base.html" %}
+{% block title %}Import · Spotter{% endblock %}
+{% block head %}{% if not view %}<script src="/static/import.js" defer></script>{% endif %}{% endblock %}
+{% block main %}
+{# The import page on the folded surface (Stage 9, app/services/import_file.py). With no batch: the file is read on the
+   person's device by /static/import.js, which shows the drop zone (hidden until it runs), the mapping and the send.
+   With scripts off, only the paste form works, and the server reads the pasted text. With a batch: its preview,
+   its held days side by side (review), or its status. #}
+<div class="page-head">
+  <h1>Import</h1>
+  <p><a href="/settings">Back to Settings</a></p>
+</div>
+{% if error %}<section class="card"><p class="error" role="alert">{{ error }}</p></section>{% endif %}
+
+{% if view %}
+{% set batch_link = "/settings/import?batch=" ~ view.batch %}
+{% if view.status == "staged" %}
+<section class="card import-preview" aria-labelledby="preview-title">
+  <h2 id="preview-title">Check before you import</h2>
+  {# A send of only the person's own exercises and names (an archive with no entries) writes no entry: its yes keeps
+     what the preview made, view.keeps of them, so the line says that and not only that nothing would be written. #}
+  {% set keeps_only = not view.writes and view.keeps %}
+  {% if keeps_only %}
+  <p>Nothing is saved yet. No entry would be written. Your yes keeps the {{ view.keeps|show("count") }} listed under Your exercises
+    below for good.</p>
+  {% else %}
+  <p>Nothing is saved yet. {{ view.summary }}</p>
+  {% endif %}
+  {% if view.many %}
+  <p class="warn-line"><strong>{{ view.clash_days|show("count") }} of the file's {{ view.file_days|show("count") }} days already have entries in
+    Spotter: more than a third.</strong> Spotter's entries were kept on those days. Review them before you say yes.</p>
+  {% endif %}
+  {% if view.clash_days %}
+  <p>{{ view.clash_days|show("count") }} {{ "day" if view.clash_days == 1 else "days" }} already had entries in Spotter, and yours
+    were kept.{% if view.chosen.file or view.chosen.both %} By your choice, {{ view.chosen.file|show("count") }} of the file's rows
+    take the place of yours and {{ view.chosen.both|show("count") }} go in beside them.{% endif %}
+    <a href="{{ batch_link }}&amp;review=1#review">Review these days</a></p>
+  {% endif %}
+  <p class="small">{{ view.units }}</p>
+  {% if view.own %}
+  <h3>Your exercises</h3>
+  <ul class="examples import-own">{% for line in view.own %}<li>{{ line }}</li>{% endfor %}</ul>
+  <p class="small">These were made when you asked for this preview. If you cancel, or this preview ends, the ones made
+    for it are taken away again. Once you import, rename, link or hide them on
+    <a href="/settings/exercises">Your exercises</a>.</p>
+  {% endif %}
+  {% if view.notes_cut %}<p class="warn-line">{{ view.notes_cut }}</p>{% endif %}
+  {% if view.names_cut %}<p class="small">{{ view.names_cut }}</p>{% endif %}
+  <div class="table-wrap">
+  <table class="import-counts">
+    <thead><tr><th scope="col">Rows</th><th scope="col" class="num">Count</th><th scope="col">Why, and some of them</th></tr></thead>
+    <tbody>
+    {% for group in view.groups %}
+    <tr>
+      <th scope="row" class="name">{{ group.name }}</th>
+      <td class="num">{{ group.rows|show("count") }}</td>
+      <td class="remark">{{ group.why }}{% if group.examples %}<ul class="examples">{% for example in group.examples %}<li>{{ example }}</li>{% endfor %}</ul>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if view.unknown %}
+  <h3>Names Spotter does not know</h3>
+  <ul class="examples">{% for name in view.unknown %}<li>{{ name.name }}: {{ name.rows|show("count") }} {{ "row" if name.rows == 1 else "rows" }}.{% if name.closest %} Closest: {{ name.closest | join(", ") }}.{% endif %}</li>{% endfor %}</ul>
+  <p class="small">Those rows are refused. <a href="/settings/import">Pick the file again</a>: before anything is
+    sent, the page lists each name Spotter does not know, with the closest names, for you to keep as your own
+    exercise, choose one of them, or leave its rows out.</p>
+  {% endif %}
+  {% if view.weigh_ins %}
+  <h3>Weigh-ins</h3>
+  {% set w = view.weigh_ins %}
+  {% if w.lowest %}<p>The file's weigh-ins run from {{ w.lowest }} to {{ w.highest }}.{% if w.latest %} Your latest in Spotter: {{ w.latest }}.{% endif %}</p>{% endif %}
+  {% if w.unusual %}<p class="warn-line">Check these: each is more than 3% from the average of the 7 days before it.</p>
+  <ul class="examples">{% for line in w.unusual %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
+  {% if w.older %}<p>{{ w.older }} Your yes covers them.</p>{% endif %}
+  {% endif %}
+  {% if view.lifts %}
+  <h3>Heaviest set of each lift</h3>
+  <div class="table-wrap">
+  <table class="import-lifts">
+    <thead><tr><th scope="col">Lift</th><th scope="col" class="num">In the file</th><th scope="col" class="num">Yours, last year</th></tr></thead>
+    <tbody>{% for lift in view.lifts %}
+    <tr{% if lift.flag %} class="flagged"{% endif %}><th scope="row" class="name">{{ lift.name }}{% if lift.flag %} <span class="tag tag-behind">Check</span>{% endif %}</th>
+      <td class="num">{{ lift.file }}</td><td class="num">{{ lift.spotter or "None" }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  </div>
+  <p class="small">Check marks a lift more than 1.5 times, or less than half, your heaviest. A file's pounds read as
+    kilograms look like that: <a href="/settings/import">pick the file again</a> and choose the unit. The mapping you
+    sent, names included, is filled in for you.</p>
+  {% endif %}
+  {% if not view.quota.within %}
+  <p class="warn-line">{{ view.quota.imported|show("count") }} rows were imported in the last 24 hours, and the most is
+    {{ view.quota.limit|show("count") }}. This import would be refused now.</p>
+  {% endif %}
+  <form method="post" action="/settings/import" class="form-actions">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="batch" value="{{ view.batch }}">
+    <input type="hidden" name="version" value="{{ view.version }}">
+    {% if view.writes %}<button class="primary" name="action" value="confirm">Yes, import {{ view.writes|show("count") }} {{ "entry" if view.writes == 1 else "entries" }}</button>
+    {% elif keeps_only %}<button class="primary" name="action" value="confirm">Yes, keep {{ "it" if view.keeps == 1 else "these " ~ view.keeps|show("count") }}</button>{% endif %}
+    <button class="secondary" name="action" value="cancel">Cancel</button>
+    <input type="hidden" name="key" value="{{ form_key() }}">
+  </form>
+  <p class="small">This preview lasts 30 minutes. Your yes writes exactly what it shows, or nothing if anything in
+    Spotter changed since.</p>
+</section>
+{% if review and view.review and view.review.days %}
+<section class="card import-review" id="review" aria-labelledby="review-title">
+  <h2 id="review-title">Days Spotter already holds</h2>
+  <p>On each of these days Spotter's entries were kept. You may take the file's in their place, or, for weigh-ins,
+    lift sessions and cardio, keep both. Food and measurements are totals: Spotter never adds two sources' totals.</p>
+  {% if view.review.more %}{% set listed = view.review.days | length %}
+  <p class="warn-line">{{ listed }} {{ "day is" if listed == 1 else "days are" }} listed below, each with its own choice.
+    {{ view.review.more }} more {{ "day is" if view.review.more == 1 else "days are" }} not listed: only the choice for
+    every day covers {{ "it" if view.review.more == 1 else "them" }}.</p>
+  {% endif %}
+  <form method="post" action="/settings/import" class="form-actions">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="action" value="choose">
+    <input type="hidden" name="batch" value="{{ view.batch }}">
+    <input type="hidden" name="version" value="{{ view.version }}">
+    <input type="hidden" name="scope" value="all">
+    <input type="hidden" name="back" value="review">
+    <span class="small">Every day:</span>
+    <button class="secondary" name="choice" value="spotter">Keep Spotter's</button>
+    <button class="secondary" name="choice" value="file">Take the file's</button>
+    {% if view.review.days | selectattr("both") | list %}<button class="secondary" name="choice" value="both">Keep both</button>{% endif %}
+    <input type="hidden" name="key" value="{{ form_key() }}">
+  </form>
+  <ul class="held-days">
+  {% for day in view.review.days %}
+  <li>
+    <h3>{{ day.day }}: {{ day.kind_words }}</h3>
+    <div class="side-by-side">
+      <div><p class="small">In Spotter</p><ul class="examples">{% for line in day.spotter %}<li>{{ line }}</li>{% else %}<li>Nothing left</li>{% endfor %}</ul></div>
+      <div><p class="small">In the file</p><ul class="examples">{% for line in day.file %}<li>{{ line }}</li>{% endfor %}</ul></div>
+    </div>
+    <p class="small">Now: {{ {"spotter": "Spotter's kept", "file": "the file's in their place", "both": "both kept"}[day.choice] }}.</p>
+    <form method="post" action="/settings/import" class="form-actions">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="action" value="choose">
+      <input type="hidden" name="batch" value="{{ view.batch }}">
+      <input type="hidden" name="version" value="{{ view.version }}">
+      <input type="hidden" name="scope" value="day">
+      <input type="hidden" name="on" value="{{ day.date }}">
+      <input type="hidden" name="kind" value="{{ day.kind }}">
+      {% if day.part %}<input type="hidden" name="part" value="{{ day.part }}">{% endif %}
+      <input type="hidden" name="back" value="review">
+      {% if day.choice != "spotter" %}<button class="secondary" name="choice" value="spotter">Keep Spotter's</button>{% endif %}
+      {% if day.choice != "file" %}<button class="secondary" name="choice" value="file">Take the file's</button>{% endif %}
+      {% if day.both and day.choice != "both" %}<button class="secondary" name="choice" value="both">Keep both</button>{% endif %}
+      <input type="hidden" name="key" value="{{ form_key() }}">
+    </form>
+  </li>
+  {% endfor %}
+  </ul>
+  {% if view.review.more %}<p class="small">And {{ view.review.more }} more {{ "day" if view.review.more == 1 else "days" }}. A choice for every day covers {{ "it" if view.review.more == 1 else "them" }} too.</p>{% endif %}
+  <p><a href="{{ batch_link }}">Back to the preview</a></p>
+</section>
+{% endif %}
+{% else %}
+<section class="card" aria-labelledby="status-title">
+  {% if view.status == "published" %}
+  <h2 id="status-title">Imported</h2>
+  <p>{{ view.counts.ready|show("count") }} {{ "row was" if view.counts.ready == 1 else "rows were" }} written{% if record and record.written != view.counts.ready %},
+    as {{ record.written|show("count") }} entries{% endif %}.
+    {{ view.counts.duplicate|show("count") }} already there, {{ view.counts.held|show("count") }} held on days Spotter already had,
+    {{ view.counts.changed|show("count") }} changed, {{ view.counts.invalid|show("count") }} refused, {{ view.counts.left_out|show("count") }} left out.</p>
+  {% if record %}
+  <p>{{ record.when }}{% if record.app %}, from {{ record.app }}{% endif %}: {{ record.kinds }}.{% if record.replaced %} By your choice it took
+    the place of {{ record.replaced }} of your {{ "entry" if record.replaced == 1 else "entries" }} on days Spotter
+    already had.{% endif %}</p>
+  {% if not undo %}<p><a href="{{ batch_link }}&amp;undo=1#undo">Undo this import</a></p>
+  <p class="small">You see what an undo would do before anything changes.</p>{% endif %}
+  {% endif %}
+  {% elif view.status == "undone" %}
+  <h2 id="status-title">{{ record.state if record else "Undone" }}</h2>
+  {% if record and record.undo %}{% set u = record.undo %}
+  <p>{{ u.when }}: {{ u.reverted|show("count") }} {{ "entry was" if u.reverted == 1 else "entries were" }} taken back.
+    {{ u.kept|show("count") }} kept as {{ "it was" if u.kept == 1 else "they were" }}, {{ u.expired|show("count") }} past what an undo can reach,
+    {{ u.gone|show("count") }} already gone.</p>
+  {# The undo's sentences in the past, kept with the batch (import_history.RECORD_SAID): the same after a reload. #}
+  {% for line in record.said %}<p class="small">{{ line }}</p>{% endfor %}
+  {% if u.kept or u.expired %}<p class="small">An undo never takes back a change you made after the import, and
+    never reaches an import older than 90 days. Those entries stay. Change or delete them on their own pages.</p>{% endif %}
+  {% else %}
+  <p>This import was undone.</p>
+  {% endif %}
+  {% if record %}<p class="small">The import: {{ record.when }}{% if record.app %}, from {{ record.app }}{% endif %}: {{ record.kinds }}. An
+    import is undone once.</p>{% endif %}
+  {% elif view.status == "cancelled" %}
+  <h2 id="status-title">Cancelled</h2>
+  <p>Nothing was saved.</p>
+  {% else %}
+  <h2 id="status-title">This preview ended</h2>
+  <p>Nothing was saved. Pick the file again to see a new preview.</p>
+  {% endif %}
+  <p><a href="/settings/import">Import another file</a></p>
+</section>
+{% if undo %}
+<section class="card import-undo" id="undo" aria-labelledby="undo-title">
+  <h2 id="undo-title">Undo this import</h2>
+  <p>Nothing changes until you say yes.</p>
+  <div class="table-wrap">
+  <table class="import-counts">
+    <thead><tr><th scope="col">What happens</th><th scope="col" class="num">Count</th><th scope="col">Which</th></tr></thead>
+    <tbody>
+    {% for key, name, why in [
+      ("goes", "Goes", "Entries the import wrote, each food its own entry. Each is deleted as a delete deletes it."),
+      ("back", "Comes back", "Your entries the import took the place of, on days you chose the file's."),
+      ("changed", "Stays", "Changed since the import. An undo never takes back a change you made after it."),
+      ("replaced", "Not brought back", "Your entries the import took the place of, where what took their place was changed or deleted since. These stay deleted: an undo never brings one back beside an entry that stands, or where that entry was deleted since."),
+      ("held", "Stays", "Taking it out would leave its day's value outside what Spotter takes."),
+      ("expired", "Stays", "Past what an undo can reach: older than 90 days, or changed again since.")] %}
+    {% set g = undo[key] %}
+    {% if g.count or key == "goes" %}
+    <tr>
+      <th scope="row" class="name">{{ name }}</th>
+      <td class="num">{{ g.count|show("count") }}</td>
+      <td class="remark">{{ why }}{% if g.count %} {{ g.kinds|capitalize }}.{% endif %}{% if g.examples %}<ul class="examples">{% for line in g.examples %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}</td>
+    </tr>
+    {% endif %}
+    {% endfor %}
+    {% if undo.gone %}<tr><th scope="row" class="name">Already gone</th><td class="num">{{ undo.gone|show("count") }}</td><td class="remark">Deleted for good since: nothing to do.</td></tr>{% endif %}
+    </tbody>
+  </table>
+  </div>
+  {# The server's plain sentence for each entry an undo leaves deleted in the import's place (import_undo.REPLACED_SAID):
+     said here, before the yes, so the person knows it will not come back. #}
+  {% for line in undo.said %}<p class="warn-line">{{ line }}</p>{% endfor %}
+  {% if undo.any %}
+  <form method="post" action="/settings/import" class="form-actions">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="batch" value="{{ undo.batch }}">
+    <input type="hidden" name="code" value="{{ undo.code }}">
+    <button class="danger" name="action" value="undo">Yes, undo this import</button>
+    <a class="button secondary" href="{{ batch_link }}">Keep it</a>
+    <input type="hidden" name="key" value="{{ form_key() }}">
+  </form>
+  <p class="small">A deleted entry can be brought back on its own, as any delete can. An import is undone once.</p>
+  {% else %}
+  <p>Nothing here can be undone now. <a href="{{ batch_link }}">Back to the import</a></p>
+  {% endif %}
+</section>
+{% endif %}
+{% endif %}
+
+{% else %}
+<section class="card" aria-labelledby="intro-title">
+  <h2 id="intro-title">Bring your history over</h2>
+  <p>Your file is read on this device, by this page. Spotter never receives the file: only the rows you approve are
+    sent, and you see what they would do before anything is saved.</p>
+  <p class="small">Recognised: Hevy, MyFitnessPal, Cronometer and Spotter's own export. Strava is recognised too: check
+    its columns. Any other CSV file, JSON file or zip of CSV files: you say what each column is.</p>
+</section>
+<section class="card" id="import-file" aria-labelledby="file-title" hidden>
+  <h2 id="file-title">Choose a file</h2>
+  <input class="sr" type="file" id="import-pick" accept=".csv,.tsv,.txt,.json,.zip,text/csv,application/json,application/zip">
+  <label class="drop-zone" id="import-drop" for="import-pick">
+    <span class="drop-title">Drop a file here, or tap to pick one</span>
+    <span class="small">CSV, JSON, or a zip of CSV files</span>
+  </label>
+  <p class="small" id="import-status" role="status" aria-live="polite"></p>
+  <p class="error" id="import-problem" role="alert" hidden></p>
+</section>
+<section class="card" id="import-map" aria-labelledby="map-title" hidden></section>
+<form method="post" action="/settings/import" enctype="multipart/form-data" id="import-send" hidden>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="action" value="stage">
+  <input type="hidden" name="rows" id="import-rows" value="">
+  <input type="hidden" name="key" value="{{ form_key() }}">
+</form>
+<form method="post" action="/settings/import" class="card stack" id="import-paste" aria-labelledby="paste-title">
+  <h2 id="paste-title">Or paste rows</h2>
+  <div class="field">
+    <label for="pasted">Rows, as CSV or tab separated text</label>
+    <textarea id="pasted" name="pasted" rows="6" spellcheck="false"></textarea>
+    <p class="hint" id="paste-plain">The first line names the columns: kind and date, then each kind's own. A weigh-in:
+      weight. A measurement: measurement_kind and value. A lift set: exercise, weight and reps. Food: description,
+      kcal and meal. Cardio: exercise, minutes and distance. With scripts off, the pasted text is sent to Spotter and
+      read there. Nothing is saved until you say yes to its preview.</p>
+  </div>
+  <div class="field-row" id="paste-units">
+    <div class="field"><label for="paste-weight">Weight unit</label>
+      <select id="paste-weight" name="weight_unit"><option value="">No weights</option><option>kg</option><option>lb</option><option value="st">stones</option><option value="st_lb">st and lb</option></select></div>
+    <div class="field"><label for="paste-distance">Distance unit</label>
+      <select id="paste-distance" name="distance_unit"><option value="">No distances</option><option>km</option><option>mi</option></select></div>
+    <div class="field"><label for="paste-length">Body size unit</label>
+      <select id="paste-length" name="length_unit"><option value="">No body sizes</option><option>cm</option><option>in</option></select></div>
+  </div>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="form-actions"><button class="primary" name="action" value="paste">Preview</button></div>
+  <input type="hidden" name="key" value="{{ form_key() }}">
+</form>
+{% if history %}
+<section class="card" aria-labelledby="history-title">
+  <h2 id="history-title">Your imports</h2>
+  <div class="table-wrap">
+  <table class="import-counts import-history">
+    <thead><tr><th scope="col">When</th><th scope="col">From</th><th scope="col">What it wrote</th><th scope="col">State</th></tr></thead>
+    <tbody>
+    {% for b in history %}
+    <tr><th scope="row" class="name"><a class="nowrap" href="/settings/import?batch={{ b.id }}">{{ b.when }}</a></th><td>{{ b.source }}</td><td class="remark">{{ b.kinds|capitalize }}</td><td>{{ b.state }}{% for line in b.said %}<p class="small">{{ line }}</p>{% endfor %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="small">Open one to see what it wrote, or to undo it.</p>
+</section>
+{% endif %}
+<script type="application/json" id="import-saved">{{ data.saved | tojson }}</script>
+<script type="application/json" id="import-names">{{ {"lift": data.names.lift, "cardio": data.names.cardio, "lists": {"lift": data.lifts, "cardio": data.cardio}, "zone": data.zone} | tojson }}</script>
+{% endif %}
+{% endblock %}

@@ -527,7 +527,8 @@ def test_0009_turns_every_account_to_log_delete_moves_no_updated_at_and_comes_do
     finally:
         engine.dispose()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_revision("0009").down_revision == "0008" and script.get_current_head() == "0028"  # consent and policy; 0020, delete by link (2026-12-15); 0023, weight storage (2026-12-18); 0026, measurements, activities and food (2026-12-19); 0027, plans, and 0028, notes (2026-12-19)
+    assert script.get_revision("0009").down_revision == "0008" and "0009" in {r.revision for r in script.iterate_revisions(
+        script.get_current_head(), "base")}  # one head, and 0009 on its line
 
 
 def test_0009_s_statement_is_built_so_postgres_gets_user_quoted(monkeypatch):

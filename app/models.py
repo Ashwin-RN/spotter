@@ -47,6 +47,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
 
 from app import db
+from migrations.exercise_v2 import UNIQUES as EXERCISE_UNIQUES, UQ_SCOPE, alias_table as exercise_alias_table
 
 # ---------------------------------------------------------------- allowed values
 
@@ -218,19 +219,41 @@ class OwnerAction(Base):
 
 
 class Exercise(Base):
-    """The shared exercise list. Synced by key from app/exercises.py. A row is never deleted: one whose key is no
-    longer listed is retired, and keeps its sets."""
+    """The shared exercise list, and since 0031 a person's own exercises (migrations/exercise_v2.py). A shared row
+    (user_id null) is synced by key from app/exercises.py and never deleted: one whose key is no longer listed is
+    retired, and keeps its sets. An owned row is its person's only (app/services/exercises_own.py): retired is the
+    person's hide, records what a set of it records, linked_id the shared exercise it is a kind of."""
 
     __tablename__ = "exercise"
+    __table_args__ = (
+        UniqueConstraint("id", "scope", name=UQ_SCOPE),
+        *(Index(name, *cols, unique=True, sqlite_where=text(where), postgresql_where=text(where))
+          for name, cols, where in EXERCISE_UNIQUES),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    key: Mapped[str] = mapped_column(String(64), unique=True)  # lower snake, from the name by the rule (0013)
-    name: Mapped[str] = mapped_column(String(64), unique=True)
+    key: Mapped[str] = mapped_column(String(64))  # lower snake, from the name by the rule (0013)
+    name: Mapped[str] = mapped_column(String(64))
     kind: Mapped[str] = mapped_column(String(8))  # one of EXERCISE_KINDS
     category: Mapped[str] = mapped_column(String(16))
     met: Mapped[float | None] = mapped_column(Float, nullable=True)
     compendium_code: Mapped[str | None] = mapped_column(String(8), nullable=True)
     retired: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # no longer on the list
+    # 0031: the owner (null: shared), the owner's id again or 0 (an alias's key holds it), and an owned row's own.
+    user_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("user.id", ondelete="CASCADE"), nullable=True)
+    scope: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    records: Mapped[str | None] = mapped_column(String(24), nullable=True)  # an owned lift's: exercise_v2.RECORDS
+    linked_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("exercise.id"), nullable=True)
+    revision: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+
+
+class ExerciseAlias(Base):
+    """A person's own words for an exercise, shared or their own (0031, migrations/exercise_v2.py)."""
+
+    __table__ = exercise_alias_table(Base.metadata, UtcDateTime())
+    __tablename__ = __table__.name
 
 
 class LiftSession(EntryColumns, Base):

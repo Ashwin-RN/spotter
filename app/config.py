@@ -89,6 +89,10 @@ class Settings:
     # Stage 8: allowlisted labels on a call's row (guide=, ctx=asked, q=, cursor=), on the surface with every store
     # switched only. Off until their wording and retention are reviewed: SPOTTER_DIAGNOSTICS=1 turns them on.
     diagnostic_labels: bool = False
+    # Stage 9: the import page's model slot for files it does not recognise (app/services/import_guess.py). Off, and
+    # read from no variable: nothing turns it on, and on it would change nothing yet. docs/rebirth.md says what
+    # switching it on needs (the owner's word, credits and a daily cap, a privacy sentence, an eval).
+    import_model: bool = False
 
     @property
     def policy_problem(self) -> str | None:

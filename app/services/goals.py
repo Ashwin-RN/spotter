@@ -599,10 +599,10 @@ def _measurement_kind(value) -> tuple[str | None, dict | None]:
     return hit, None
 
 
-def _wrong_kind(s, name, other: str) -> dict | None:
+def _wrong_kind(s, name, other: str, user_id: int | None = None) -> dict | None:
     """invalid_field when `name` is on the exercise list as the other kind (other: "cardio" or "lift"):
     a cardio activity sent for a lift goal, or a lift for a cardio_best goal. None when it is not."""
-    hit, _ = rules.match_exercise(name, [e.name for e in exercises(s, other)])
+    hit, _ = rules.match_exercise(name, [e.name for e in exercises(s, other, user_id)])
     if hit is None:
         return None
     if other == "cardio":
@@ -620,7 +620,7 @@ def _identity(s, user_id: int, kind: str, data: dict, errors: list, warnings: li
     exercise = measurement_kind = distance = None
     present = lambda k: data.get(k) not in (None, "")  # noqa: E731
     if kind == "lift":
-        by_name = {e.name: e for e in exercises(s, "lift")}
+        by_name = {e.name: e for e in exercises(s, "lift", user_id)}
         if not present("exercise"):
             errors.append(rules.error("missing_field", "A lift goal needs an exercise.",
                                       "Give the exercise name as list_exercises gives it.", field="exercise"))
@@ -635,7 +635,7 @@ def _identity(s, user_id: int, kind: str, data: dict, errors: list, warnings: li
             if asked:
                 errors.append(asked)
             elif hit is None:
-                errors.append(_wrong_kind(s, data["exercise"], "cardio")
+                errors.append(_wrong_kind(s, data["exercise"], "cardio", user_id)
                               or _at(rules.unknown_exercise(data["exercise"], list(by_name)), "exercise"))
             elif "reps" not in rules.measures_of(hit):  # a hold, a carry or a sled has no estimated max (R10)
                 errors.append(rules.error("invalid_field", f"{hit} records {rules.records(hit)}: a lift goal needs a "
@@ -651,11 +651,11 @@ def _identity(s, user_id: int, kind: str, data: dict, errors: list, warnings: li
             else:
                 exercise = by_name[hit]
     elif kind == "cardio_best":
-        exercise, err = cardio.match_cardio(s, data.get("exercise"))
+        exercise, err = cardio.match_cardio(s, data.get("exercise"), user_id)
         if err and err["error"] == "missing_field":
             err = {**err, "message": "A cardio_best goal needs an activity: " + err["message"], "field": "exercise"}
         elif err:
-            err = _wrong_kind(s, data["exercise"], "lift") or _at(err, "exercise")
+            err = _wrong_kind(s, data["exercise"], "lift", user_id) or _at(err, "exercise")
         errors += [err] if err else []
         sent_in, value, err = rules.one_of(data, "distance_km", "distance_mi")
         if err:

@@ -29,7 +29,7 @@ from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - 
 # hashes the list with the flag off. Stage 8, package C: agent_text's words.
 SWITCHED_TOOLS = {
     "whoami": "29b4093171b80732522fe6bc04b29b78669afcc397bb8ed1fcd2cec1b7027b25",
-    "list_exercises": "e30788163e4a42af7347560a6ca3aba5e8f8513a4c747139210bf068cc4a3e1f",
+    "list_exercises": "5cfffa930daff976c94175c8856878bd19232b4d7c8432709cf10db49d3e80f7",
     "log": "b2b8bf938d51824d734f52d5574aa3994e55c58995307f5245af99077f558176",
     "guide": "7942c3acd64b7a21cfd2da44add1f248ee67c4f54dcd455d77155459054f54ff",
     "set_goal": "9dc9c2cad677224b8387ab38426756520448c8f094db6517738cda3262962615",
@@ -43,7 +43,7 @@ SWITCHED_TOOLS = {
     "save_food": "92612147826d76a7419f84228eb695a2dd2329e26b57e8b6bebbcbdf6824b50e",
     "get_trends": "ded513419aa8ebde4a68766568a1e47e02d9939036cefdbcd5af8db745a78987",
     "get_goals": "0b6debb88eeb06c559f71602785d8304317f18e411888250a8375af7d96b59e9",
-    "import_entries": "19716ea050b4001ec6ac9955c9b35a57e1683a45023f883af17e64e623e66664",
+    "import_entries": "cea5adb3fdb94108277e7d0c112ca21dad815bba8f476148eb2ef7a1950989f3",
     "send_feedback": "ceaeacaae86fc242c87338516efaff01cba2e32a1fc7062131c39c6f67584430",
     "save_routine": "7c6b01e34f8a455f7347489dad521027bf6457fc6b168e271d29df0dea40e3f3",
     "save_program": "0de7461cead87d80164349ecf167a34d7520bc0a509d84d132adb1322f814298",

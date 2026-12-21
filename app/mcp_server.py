@@ -85,6 +85,7 @@ publishes no output schema: each answer is still held to its kind's result model
 GuideResult, and its row notes topic=.
 """
 
+import dataclasses
 import difflib
 import functools
 import json
@@ -114,9 +115,10 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.applications import Starlette
 from starlette.routing import Route
 
-from app import calllog, db, fitness_store, links, log_shape, measure_store, rules, services, users, weight_store
+from app import calllog, db, fitness_store, import_store, links, log_shape, measure_store, rules, services, users
+from app import weight_store
 from app.services import weight
-from app.mcp_schemas import RESULTS, WeightCommand, WeightLogResult, WeightImportResult, WeightImportRow
+from app.mcp_schemas import RESULTS, WeightCommand, WeightLogResult, WeightImportResult, WeightImportRow, folded_import
 from app.mcp_schemas import (MeasureCommand, MeasureEditResult, MeasureGetLogResult, MeasureLogResult,
                              MeasureRestoreResult)
 from app.mcp_schemas import (ActivityLogCardioResult, ActivityLogLiftsResult, CardioCommand, LiftsCommand,
@@ -160,6 +162,9 @@ IMPORT_RULE = (
     "export writes them and name the unit of each: never convert one, never assume one. Use names only from "
     "list_exercises. Ask the person about any other name: never guess."
 )
+
+IMPORT_WEIGHT_UNIT_WORDS = ("kg or lb: the unit of every weight in these rows, a weigh-in's or a set's, as the export "
+                            "writes it. Needed when a row holds a weight: a call without it is refused.")
 
 # import_entries' description: what the long import rule said before, beside what the function does. Its promises
 # are the service as built (app.services.imports), and the known limit is in can-and-cant.
@@ -1283,12 +1288,66 @@ ACTIVITY_COMMANDS = {"lifts": LiftsCommand, "cardio": CardioCommand}
 CLIMB_FIELDS = ("scale", "grade", "attempts", "completed")
 
 
+def _records_of(parts: list[dict]) -> str:
+    """What an own lift records, read from the sets that name it: reps, else a distance with its time, else a time."""
+    if any(p.get("reps") is not None for p in parts):
+        return "reps"
+    if any(p.get("distance_m") is not None for p in parts):
+        return "distance and time"
+    return "time" if any(p.get("time_s") is not None for p in parts) else "reps"
+
+
+def keep_own(account: int, kind: str, arguments: dict, value) -> dict:
+    """details.own on the folded surface (Stage 9, package PX-B): each name the person said to keep as their own
+    exercise, made before the kind's own step, a lift recording what its sets hold. A name no part holds is refused."""
+    from app.services import exercises_own
+    names, err = exercises_own.sent_names(value, "details.own")
+    if err:
+        return err
+    sent = arguments.get("sets") if kind == "lifts" else [arguments]
+    sent = [p for p in sent if isinstance(p, dict)] if isinstance(sent, list) else []
+    wanted = []
+    for name in names:
+        parts = [p for p in sent if isinstance(p.get("exercise"), str)
+                 and rules.name_key(p["exercise"]) == rules.name_key(name)]
+        if not parts or not rules.name_key(name):
+            return exercises_own.unused("details.own", name, "parts")
+        wanted.append((name, "lift", _records_of(parts), None) if kind == "lifts" else (name, "cardio", None, None))
+    return exercises_own.keep_named(account, wanted)
+
+
 def log_work(routed: log_shape.Routed, account: int) -> dict:
     """One log call's work, in the wrapper (the module notes): its notes, then route's refusal, or the kind's own
-    argument model's refusal, or the kind's own step. A refusal names each field as log was sent it."""
+    argument model's refusal, or the kind's own step. A refusal names each field as log was sent it. On the folded
+    surface a lift or cardio call first makes the names in details.own (keep_own), and a name it then misses is
+    offered to keep as the person's own (rules.OFFER)."""
     log_notes(routed)
     if routed.refusal is not None:
         return routed.refusal
+    if routed.kind in log_shape.OWN_COMMANDS and import_store.folded():
+        from app import agent_text
+        if "own" not in routed.arguments:
+            with rules.offering(agent_text.OWN_LOG_FIELD):
+                return _log_step(routed, account)
+        from app.services import exercises_own
+
+        def work():
+            arguments = dict(routed.arguments)
+            kept = keep_own(account, routed.kind, arguments, arguments.pop("own"))
+            if "error" in kept:
+                return kept
+            with rules.offering(agent_text.OWN_LOG_FIELD):
+                out = _log_step(dataclasses.replace(routed, arguments=arguments), account)
+            if kept["said"] and isinstance(out.get("summary"), str):
+                out = {**out, "summary": " ".join([*kept["said"], out["summary"]])}
+            return out
+        # The names and the log are one transaction under the account lock: a log refused for any reason (a second
+        # unknown lift, a future date) leaves none of the names it asked to keep made, as an import's own does.
+        return exercises_own.all_or_none(account, work, refused=lambda out: "error" in out or "errors" in out)
+    return _log_step(routed, account)
+
+
+def _log_step(routed: log_shape.Routed, account: int) -> dict:
     model = (WeightCommand if routed.kind == "bodyweight" and weight_store.active() else
              MeasureCommand if routed.kind == "measurement" and measure_store.active() else
              ACTIVITY_COMMANDS.get(routed.kind, routed.model) if fitness_store.active("activity") else routed.model)
@@ -1367,7 +1426,9 @@ def folded_data_work(data: dict, queries, account: int) -> dict:
 # get_data. Their words are below; the functions' own descriptions on that surface are agent_text's.
 FOLDED_FIELDS = {"get_progress": ("plan", "recovery_gap", "from_date", "to_date", "scale", "context"),
                  "get_log": ("before",), "find_food": ("repeat", "food_id", "servings"), "get_trends": ("context",),
-                 "get_goals": ("context",)}
+                 "get_goals": ("context",), "import_entries": ("token", "source", "own")}
+# Stage 9, package P1: import_entries' token and source, published and taken only there too (agent_text's words).
+# Package PX-B: its own, the names the person said to keep as their own exercises, likewise.
 # The reads that take context true (Stage 8, package B): the notes that fit ride on the answer (memory.fitting). Each
 # read's notes: get_progress the lift asked about (training without one), get_trends every subject, get_goals aims.
 CONTEXT_READS = ("get_progress", "get_trends", "get_goals")
@@ -1516,11 +1577,20 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     exercise_words, exercise_default = (MEMORY_EXERCISE_WORDS, not_sent()) if memory_enabled else ("", None)
     import_result = WeightImportResult if weight_enabled else ImportEntriesResult
     import_row = WeightImportRow if weight_enabled else ImportRowIn
+    if folded:  # a bound import (Stage 9): a row's source, and the token, the batch and the changed rows
+        from app import agent_text
+        import_row, import_result = folded_import(agent_text)
     # Every store switched: the words an assistant reads are agent_text's, written as one whole (Stage 8): the
     # instructions, every description but the pilot three's (set below, after every function is registered), guide's
     # answers and the can-and-cant file. Every other surface keeps the words above, byte for byte.
     if folded:
         from app import agent_text
+    # import_entries' two inputs on that surface; popped everywhere else (FOLDED_FIELDS), so their words are none there.
+    token_words, source_words = ((agent_text.IMPORT_TOKEN_WORDS, agent_text.IMPORT_SOURCE_WORDS) if folded
+                                 else (None, None))
+    own_words = agent_text.IMPORT_OWN_WORDS if folded else None
+    # import_entries' weight_unit: stone too on that surface (imports.STONE_UNITS); every other surface as before.
+    weight_unit_words = agent_text.IMPORT_WEIGHT_UNIT_WORDS if folded else IMPORT_WEIGHT_UNIT_WORDS
     server = SpotterServer(
         name="Spotter",
         version="0.1",
@@ -1614,7 +1684,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             return await wrapper.call("log", ContextSaveResult,
                                       functools.partial(context_log_work, dict(_SENT.get() or {})))
         routed = log_shape.route(_SENT.get() or {}, weight_commands=weight_enabled, measure_commands=measure_enabled,
-                                 activity_commands=activity_enabled)
+                                 activity_commands=activity_enabled, own_commands=folded)
         result = (MeasureLogResult if measure_enabled and routed.kind == "measurement" else
                   lifts_result if routed.kind == "lifts" else cardio_result if routed.kind == "cardio" else
                   RevisedLogFoodResult if food_enabled and routed.kind == "food" else routed.result)
@@ -2097,9 +2167,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="true, or left out, checks every row and writes nothing. false writes them. Send false only "
                         "after the person has seen a preview and said yes.")] = not_sent(),
         # No unit has a default: one a row needs and the call left out is the service's missing_unit refusal.
-        weight_unit: Annotated[str | None, Field(
-            description="kg or lb: the unit of every weight in these rows, a weigh-in's or a set's, as the export "
-                        "writes it. Needed when a row holds a weight: a call without it is refused.")] = None,
+        weight_unit: Annotated[str | None, Field(description=weight_unit_words)] = None,
         distance_unit: Annotated[str | None, Field(
             description="km or mi: the unit of every distance in these rows, as the export writes it, and of every "
                         "speed an hour. Needed when a row holds a distance or a speed: a call without it is "
@@ -2108,10 +2176,15 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="cm or in: the unit of every body size (waist, hips, chest, arm, thigh) in these rows. "
                         "Needed when a row holds a body size: a call without it is refused.")] = None,
         key: Key = None,
+        token: Annotated[str | None, Field(description=token_words)] = None,  # FOLDED_FIELDS
+        source: Annotated[str | None, Field(description=source_words)] = None,  # FOLDED_FIELDS
+        own: Annotated[list[str] | None, Field(description=own_words)] = None,  # FOLDED_FIELDS
     ) -> Annotated[CallToolResult, one(import_result, True)]:
-        # The five fields the service takes and nothing else: it refuses any other. A row's fields go as sent.
+        # The five fields the service takes and nothing else: it refuses any other. A row's fields go as sent. With
+        # every store switched, token, source and own too (FOLDED_FIELDS: published, and taken, only there).
         data = _sent(rows=[r.model_dump(exclude_none=True) for r in rows], dry_run=dry_run, weight_unit=weight_unit,
-                     distance_unit=distance_unit, length_unit=length_unit)
+                     distance_unit=distance_unit, length_unit=length_unit,
+                     **({"token": token, "source": source, "own": own} if folded else {}))
         return await wrapper.call("import_entries", import_result,
                                   lambda account: services.import_entries(account, data, "claude"))
 

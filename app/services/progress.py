@@ -51,7 +51,7 @@ bodyweight_frame(user_id, today=None, days=None)
 from contextlib import nullcontext
 from datetime import date, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
 from app import fitness_store
@@ -327,9 +327,13 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
         units = users.units_for(user)
         only, several = None, None
         if exercise not in (None, ""):
-            listed = exercises(s) + (_retired(s) if for_page else [])
+            listed = exercises(s, None, user.id) + (_retired(s, user.id) if for_page else [])
             names = [e.name for e in listed]
             only, word, candidates = rules.find_exercise(exercise, names)
+            if only is None and word is None and for_page:  # a lift the person hid keeps its page, as a retired one
+                key = rules.name_key(exercise) if isinstance(exercise, str) else None
+                only = next((r.name for r in rules.OWN.get().rows.values() if r.hidden and rules.name_key(r.name) == key),
+                            None)
             if only is None and word is None:
                 return rules.unknown_exercise(exercise, names)
             activity = next((e for e in listed if e.name == only), None)
@@ -382,9 +386,11 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
         return _with_note(_for_page(out, history, records, units) if for_page else out, note)
 
 
-def _retired(s) -> list[Exercise]:
-    """The retired lifts, for a page's read alone (get_progress' for_page)."""
-    return list(s.scalars(select(Exercise).where(Exercise.retired.is_(True), Exercise.kind == "lift")
+def _retired(s, user_id: int) -> list[Exercise]:
+    """The retired lifts, and the lifts this person hid of their own, for a page's read alone (get_progress'
+    for_page). Never another person's."""
+    return list(s.scalars(select(Exercise).where(Exercise.retired.is_(True), Exercise.kind == "lift",
+                                                 or_(Exercise.user_id.is_(None), Exercise.user_id == user_id))
                           .order_by(Exercise.id)))
 
 

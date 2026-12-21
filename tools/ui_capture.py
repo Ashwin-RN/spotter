@@ -13,8 +13,13 @@ Targets:
   --switched     app only: every area switched to the rebuild's stores (plans and private notes too), as a switched
                  process runs them. The four weeks are seeded before the switch, so the switched pages show none of
                  them; the full account gets private notes (active, ended, replaced and deleted) and the pages are
-                 SWITCHED_PAGES: Settings, goals, routines, the notes page, a note's delete page, and the new
-                 account's notes page with both choices off.
+                 SWITCHED_PAGES: Settings, goals, routines, the notes page, a note's delete page, the new
+                 account's notes page with both choices off, and the import page: empty, a file picked into its
+                 mapping step (an unrecognised file, and a Hevy file with exercise names to choose), a staged
+                 file's preview and its held days; then a published import, its undo's first step, an import
+                 partly undone, and a third account, the owner, on the owner's Accounts page with the shape of an
+                 unrecognised file all 3 accounts brought. A picked file is picked after the page loads, in each
+                 view with scripts on; with scripts off the page is captured as it loads.
   --self-test    Runs the checks on a page with one planted fault per check and on a clean page, and says whether
                  each check goes red on its fault and stays green on the clean page.
   --copy <words> file and url: also clicks every copy button ([data-copy-for] or [data-copy]) on a phone, twice:
@@ -138,8 +143,29 @@ SWITCHED_PAGES = (
     ("full-notes", "full", "/settings/context", 200),
     ("full-delete-note", "full", "/entries/context/{note}/delete", 200),
     ("new-notes", "new", "/settings/context", 200),
+    # The import page (Stage 9): empty, then a staged file's preview and its held days. {batch}: switched_import's.
+    ("full-import", "full", "/settings/import", 200),
+    # A fifth element is a file picked into the page's file input once it loads (PICKS): the mapping step.
+    ("full-import-map", "full", "/settings/import", 200, "tests/fixtures/imports/weights.json"),
+    ("full-import-names", "full", "/settings/import", 200, "tests/fixtures/imports/hevy_workouts.csv"),
+    ("full-import-preview", "full", "/settings/import?batch={batch}", 200),
+    ("full-import-review", "full", "/settings/import?batch={batch}&review=1", 200),
+    # Stage 9, P5: a published import, its undo's first step, and an import undone with one entry kept. The empty
+    # import page above lists them. The owner's Accounts page with the shapes 3 accounts brought.
+    ("full-import-published", "full", "/settings/import?batch={published}", 200),
+    ("full-import-undo", "full", "/settings/import?batch={published}&undo=1", 200),
+    ("full-import-undone", "full", "/settings/import?batch={undone}", 200),
+    ("owner-accounts", "owner", "/owner/accounts", 200),
+    # A person's own exercises (Stage 9, PX-B): the page with one of each kind, a hidden one and a name, then empty;
+    # an own lift's page at its own slug.
+    ("full-exercises", "full", "/settings/exercises", 200),
+    ("new-exercises", "new", "/settings/exercises", 200),
+    ("full-own-lift", "full", "/progress/zorbo-sled-drive", 200),
 )
+# A picked file goes into this input; the page is captured once this part shows.
+PICKS = ("#import-pick", "#import-map:not([hidden])")
 SWITCHED_WRITER = "ui-capture"
+SWITCHED_OWNER = "user_ui_owner"  # with --switched, a third account, the owner, for the owner's Accounts page
 SWITCHED_FLOOR = 100_000  # above every id the four weeks give out, far under the stores' limit
 
 
@@ -366,8 +392,9 @@ def local(url: str) -> bool:
 
 
 def capture(browser, address: str, page_name: str, view: str, out: Path, expected: int = 200,
-            cookies: list | None = None) -> Capture:
-    """One page in one view. A page given cookies is a signed-in page, held to not ending signed out."""
+            cookies: list | None = None, picked: str | None = None) -> Capture:
+    """One page in one view. A page given cookies is a signed-in page, held to not ending signed out. picked: a file
+    (from the repo root) put into PICKS' input once the page loads, with scripts on, and waited on as PICKS says."""
     width, height, night, scripts = VIEWS[view]
     phone = width < 600
     context = browser.new_context(viewport={"width": width, "height": height}, color_scheme="dark" if night else "light",
@@ -418,6 +445,9 @@ def capture(browser, address: str, page_name: str, view: str, out: Path, expecte
             page.wait_for_load_state("networkidle", timeout=5_000)
         except Exception:  # noqa: BLE001 - a page still busy after 5 s is captured as it stands
             pass
+        if picked and scripts:
+            page.set_input_files(PICKS[0], str(ROOT / picked))
+            page.wait_for_selector(PICKS[1], timeout=PAGE_TIMEOUT_MS)
         page.evaluate(LOAD_FONTS_JS)
         found = page.evaluate(CHECKS_JS)
         csp = page.evaluate("() => window.__spotterCsp || []") if scripts else []
@@ -583,17 +613,18 @@ def copy_check(browser, address: str, page_name: str, words: dict[str, str]) -> 
     return result
 
 
-def capture_all(targets: list[tuple[str, str, int, list | None]], views: list[str], out: Path,
+def capture_all(targets: list[tuple], views: list[str], out: Path,
                 words: dict[str, str] | None = None) -> list[Capture]:
+    """Each target is (name, address, expected status, cookies or None[, a file to pick, as capture's picked])."""
     from playwright.sync_api import sync_playwright
 
     results = []
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:
-            for page_name, address, expected, cookies in targets:
+            for page_name, address, expected, cookies, *picked in targets:
                 for view in views:
-                    one = capture(browser, address, page_name, view, out, expected, cookies)
+                    one = capture(browser, address, page_name, view, out, expected, cookies, *picked)
                     print(f"{'RED  ' if one.red else 'green'}  {page_name} {view}", flush=True)
                     results.append(one)
                 if words is not None:
@@ -761,7 +792,16 @@ def run_app(page_filter: list[str] | None, views: list[str], out: Path, switched
         switch_all(database_url)
         settings = dataclasses.replace(settings, **switched_settings())
         app = create_app(settings, fetch=_no_fetch)
-        ids = switched_notes(accounts["full"])
+        with db.session_scope() as session:
+            user = User(provider=settings.auth_provider, subject=SWITCHED_OWNER, email="owner@example.com",
+                        name="Owner Example", time_zone="UTC", created_at=now, updated_at=now, last_seen_at=now)
+            session.add(user)
+            session.flush()
+            if "error" in consent.agree(user.id, consent.BOXES, session):
+                raise RuntimeError("the owner's choices failed")
+            accounts["owner"] = user.id
+        ids = {**switched_notes(accounts["full"]), **switched_import(accounts["full"]),
+               **switched_history(accounts["full"]), **switched_shapes(list(accounts.values()))}
     else:
         ids = entry_ids(accounts["full"])
 
@@ -770,8 +810,8 @@ def run_app(page_filter: list[str] | None, views: list[str], out: Path, switched
         value = itsdangerous.TimestampSigner(secret).sign(base64.b64encode(json.dumps(data).encode())).decode()
         return [{"name": web.LOCAL_SESSION_COOKIE, "value": value, "url": base_url}]
 
-    targets = [(name, base_url + address.format(**ids), expected, cookie_for(account) if account else None)
-               for name, account, address, expected in (SWITCHED_PAGES if switched else APP_PAGES)
+    targets = [(name, base_url + address.format(**ids), expected, cookie_for(account) if account else None, *picked)
+               for name, account, address, expected, *picked in (SWITCHED_PAGES if switched else APP_PAGES)
                if not page_filter or any(f in name for f in page_filter)]
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False, lifespan="on"))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
@@ -791,7 +831,7 @@ def switched_settings() -> dict:
     from app.fitness_store import DOMAINS
 
     return dict(rebuild_enabled=True, weight_writer=SWITCHED_WRITER, measure_writer=SWITCHED_WRITER,
-                **{setting: SWITCHED_WRITER for setting, _, _ in DOMAINS.values()})
+                owner_user_id=SWITCHED_OWNER, **{setting: SWITCHED_WRITER for setting, _, _ in DOMAINS.values()})
 
 
 def switch_all(database_url: str) -> None:
@@ -831,6 +871,108 @@ def switched_notes(user_id: int) -> dict[str, int]:
     done(memory.delete(user_id, gone, "web", revision=1))
     note = done(save({"text": "Deload next week.", "kind": "intention", "subject": "training"}))["id"]
     return {"note": note}
+
+
+def switched_import(user_id: int) -> dict[str, int]:
+    """A staged import for --switched, as the page's script would send it: weigh-ins on days the four weeks hold and
+    on new days, two from 3 years back, a session with a weight far above the person's own, a run and a day's food,
+    and rows left out on the device. {batch}: its id. It lasts the page's 30 minutes, longer than a capture."""
+    from datetime import timedelta
+
+    from app import db, services
+    from app.services import import_file
+
+    from app.services import exercises_own
+
+    today = db.utcnow().date()
+    on = [(today - timedelta(days=d)).isoformat() for d in range(40)]
+    for result in (exercises_own.create(user_id, "Zorbo Sled Drive", "reps", "Sled Push", "web"),
+                   exercises_own.create(user_id, "Zorbo Rower Sprint", None, "Rowing Machine", "web", kind="cardio"),
+                   exercises_own.create(user_id, "Old Wall Hold", "time", None, "web"),
+                   exercises_own.alias(user_id, "big squat", "Back Squat", "web"),
+                   services.log_lifts(user_id, {"date": on[4], "new_session": True, "sets": [
+                       {"exercise": "Zorbo Sled Drive", "exact": True, "weight_kg": w, "reps": 6}
+                       for w in (80, 85, 90)]}, "web"),
+                   services.log_lifts(user_id, {"date": on[6], "new_session": True, "sets": [
+                       {"exercise": "Old Wall Hold", "exact": True, "weight_kg": 0, "time_s": 40}]}, "web"),
+                   exercises_own.hide(user_id, "Old Wall Hold", "web"),
+                   services.log_bodyweight(user_id, {"kg": "80.4", "date": on[2]}, "web"),
+                   services.log_bodyweight(user_id, {"kg": "80.6", "date": on[3]}, "web"),
+                   services.log_lifts(user_id, {"date": on[5], "new_session": True, "sets": [
+                       {"exercise": "Back Squat", "exact": True, "weight_kg": 120, "reps": 5}]}, "web")):
+        if "error" in result:
+            raise RuntimeError(f"the import's own entries failed: {result['error']}")
+    old = (today - timedelta(days=3 * 365)).isoformat()
+    rows = [*({"kind": "bodyweight", "date": on[d], "weight": 80 + d / 10} for d in (1, 2, 3, 30, 31, 32)),
+            {"kind": "bodyweight", "date": old, "weight": 92}, {"kind": "bodyweight", "date": old, "weight": 92.4},
+            {"kind": "lift_session", "date": on[1], "sets": [{"exercise": "Back Squat", "weight": 250, "reps": 5},
+                                                              {"exercise": "Bench Press", "weight": 60, "reps": 8}]},
+            {"kind": "cardio_entry", "date": on[33], "exercise": "Outdoor Run", "minutes": 32, "distance": 5.1},
+            {"kind": "food_entry", "date": on[2], "entries": [{"description": "Oats", "kcal": 380, "meal": "breakfast"}]},
+            {"kind": "lift_session", "date": on[34], "notes": "rpe, Moon Press: set 1 8",
+             "sets": [{"exercise": "Moon Press", "weight": 40, "reps": 5}]}]
+    data, why = import_file.posted(json.dumps({
+        "rows": rows, "units": {"weight_unit": "kg", "distance_unit": "km", "length_unit": "cm"}, "source": "hevy",
+        "left_out": [{"reason": "Warm-up sets", "rows": 6}, {"reason": "A date that does not read in the format chosen",
+                                                              "rows": 1}],
+        "own": [{"name": "Moon Press", "kind": "lift", "records": "reps", "linked_to": "Bench Press"}],
+        "aliases": [{"words": "Bench Press (Smith)", "exercise": "Smith Bench Press"}],
+        "notes_cut": {"entries": 1, "characters": 140}}))
+    if why:
+        raise RuntimeError(f"the import send failed: {why}")
+    staged = import_file.stage(user_id, data)
+    if "error" in staged:
+        raise RuntimeError(f"the import send failed: {staged['error']}")
+    return {"batch": staged["batch"]}
+
+
+def switched_history(user_id: int) -> dict[str, int]:
+    """Two imports for --switched, as the page would publish them: one left published, one undone after one of its
+    weigh-ins was changed, so part of it stays. {published} and {undone}: their ids."""
+    from datetime import timedelta
+
+    from app import db, services
+    from app.services import import_file, import_undo
+
+    def done(result: dict) -> dict:
+        if "error" in result:
+            raise RuntimeError(f"an import failed: {result['error']}")
+        return result
+
+    def published(rows: list, source: str | None) -> int:
+        data, why = import_file.posted(json.dumps({"rows": rows, "source": source, "units": {
+            "weight_unit": "kg", "distance_unit": "km", "length_unit": "cm"}}))
+        if why:
+            raise RuntimeError(f"an import send failed: {why}")
+        batch = done(import_file.stage(user_id, data))["batch"]
+        done(import_file.confirm(user_id, batch, import_file.view(user_id, batch, False)["version"]))
+        return batch
+
+    today = db.utcnow().date()
+    on = [(today - timedelta(days=d)).isoformat() for d in range(60)]
+    kept = published([*({"kind": "bodyweight", "date": on[d], "weight": 81 + d / 10} for d in (45, 46, 47)),
+                      {"kind": "cardio_entry", "date": on[46], "exercise": "Outdoor Run", "minutes": 28,
+                       "distance": 4.8},
+                      {"kind": "measurement", "date": on[47], "measurement_kind": "waist", "value": 84}], "hevy")
+    gone = published([{"kind": "bodyweight", "date": on[d], "weight": 82 + d / 10} for d in (50, 51)], None)
+    edited = done(import_undo.preview(user_id, gone))["revert"][0]["id"]
+    done(services.edit_entry(user_id, "bodyweight", edited, {"kg": 86.8, "revision": 1}, "web"))
+    done(import_undo.confirm(user_id, gone, done(import_undo.preview(user_id, gone))["code"], "web"))
+    return {"published": kept, "undone": gone}
+
+
+def switched_shapes(user_ids: list[int]) -> dict:
+    """The same unrecognised file's shape from each account, so 3 accounts make its names readable on the owner's
+    page, as each preview would record it."""
+    from app import db
+    from app.services import import_file, import_shapes
+
+    shape = import_file._shape({"file_kind": "csv", "headers": ["Day", "Body Weight (kg)", "Mood"], "kind": "body",
+                                "fields": ["date", "weight", "skip"], "date_format": "iso"})
+    with db.session_scope() as session:
+        for user_id in user_ids:
+            import_shapes.record(session, user_id, [shape], db.utcnow())
+    return {}
 
 
 def entry_ids(user_id: int) -> dict[str, int]:

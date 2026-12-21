@@ -94,9 +94,11 @@ from typing import NamedTuple
 from sqlalchemy import Date, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app import db, fitness_store, formatting, users, weight_store
+from app import db, fitness_store, formatting, import_store, rules, users, weight_store
 from app.calllog import KEY_HOURS, REQUEST_ID, VERSION_DAYS
-from app.models import CALLERS, STATUSES, CallLog, EntryVersion, Exercise, LiftSession, LiftSet, User, WriteKey
+from app.models import (
+    CALLERS, STATUSES, CallLog, EntryVersion, Exercise, ExerciseAlias, LiftSession, LiftSet, User, WriteKey,
+)
 from app.rules import as_sent, error, keep, quote, span, to_float
 
 log = logging.getLogger("spotter.common")
@@ -148,8 +150,11 @@ READ_LIMIT = 120  # a throttled read (find_food): its own rows in the same 10 mi
 READS_LIMIT = 300  # every read-level function through MCP, together, in the same 10 minutes
 # The import's own cap, beside the write limit: one import_entries call is one call-log row, so one write of the
 # 120 however many rows it carries, a dry run too. So the rows themselves are capped here: at most IMPORT_LIMIT
-# rows with logged_by "import" created in any IMPORT_WINDOW_HOURS (app.services.imports).
+# rows with logged_by "import" created in any IMPORT_WINDOW_HOURS (app.services.imports). FOLDED_IMPORT_LIMIT on the
+# folded surface (the rebuild on and every store switched), the owner's word (2026-12-20); every other surface keeps
+# IMPORT_LIMIT.
 IMPORT_LIMIT = 10_000
+FOLDED_IMPORT_LIMIT = 50_000
 IMPORT_WINDOW_HOURS = 24
 SUSPENDED_STATUS = STATUSES[1]  # a suspended account's status
 SUSPENDED_CODE = "account_suspended"  # the code a suspended account's calls are answered with (D4)
@@ -846,13 +851,47 @@ def duplicate_note(noun: str) -> str:
             "so nothing was written. If it happened twice, send it again with allow_repeat: true.")
 
 
-def exercises(s: Session, kind: str | None = None) -> list[Exercise]:
+def exercises(s: Session, kind: str | None = None, user_id: int | None = None) -> list[Exercise]:
     """Every row on the list of a kind, by id. A retired row is left out: it is never matched (exercise-list.md R2).
-    A session's sets still reach it through their own exercise."""
+    A session's sets still reach it through their own exercise.
+
+    With an account, on the folded surface (own), the person's own exercises too, but those they hid, and their own
+    names are loaded for the matcher (rules.OWN). A shared row that took the name of one of their own is left out of
+    their list: theirs is used until they merge it. With no account, or on any other surface, the shared list alone,
+    as before, and rules.OWN is no one."""
+    mine = own(s, user_id)
     query = select(Exercise).where(Exercise.retired.is_(False)).order_by(Exercise.id)
+    if mine.user_id is None:
+        query = query.where(Exercise.user_id.is_(None))
+    else:
+        query = query.where(or_(Exercise.user_id.is_(None), Exercise.user_id == mine.user_id))
     if kind is not None:
         query = query.where(Exercise.kind == kind)
-    return list(s.scalars(query))
+    rows = list(s.scalars(query))
+    taken = {name for name, r in mine.rows.items() if not r.hidden}
+    return [e for e in rows if e.user_id is not None or e.name not in taken]
+
+
+def own(s: Session, user_id: int | None) -> rules.Own:
+    """The person's own exercises, hidden ones too, and their own names for exercises, set as rules.OWN for the
+    matcher and returned. rules.NO_ONE with no account, or anywhere but the folded surface (import_store.folded):
+    there a person has none, and every answer is as it was."""
+    if user_id is None or not import_store.folded():
+        rules.OWN.set(rules.NO_ONE)
+        return rules.NO_ONE
+    rows = list(s.scalars(select(Exercise).where(Exercise.user_id == user_id).order_by(Exercise.id)))
+    linked = dict(s.execute(select(Exercise.id, Exercise.name).where(
+        Exercise.id.in_({e.linked_id for e in rows if e.linked_id is not None}))).all()) if rows else {}
+    aliases = s.execute(select(ExerciseAlias.words_key, ExerciseAlias.words, Exercise.name)
+                        .join(Exercise, Exercise.id == ExerciseAlias.exercise_id)
+                        .where(ExerciseAlias.user_id == user_id).order_by(ExerciseAlias.id)).all()
+    mine = rules.Own(user_id=user_id,
+                     rows={e.name: rules.OwnExercise(e.id, e.name, e.kind, e.records, linked.get(e.linked_id),
+                                                     bool(e.retired)) for e in rows},
+                     aliases={key: name for key, _, name in aliases},
+                     words={words: name for _, words, name in aliases})
+    rules.OWN.set(mine)
+    return mine
 
 
 HIDDEN_COLUMNS = ("user_id", "dedupe_key")

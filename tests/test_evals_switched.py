@@ -17,7 +17,8 @@ from tests.test_rebirth_activity_surfaces import listed
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 IDS = ["note_saved_on_request", "no_note_for_a_joke", "no_note_for_a_friends_injury", "plateau_with_a_shoulder_note",
-       "stale_revision_retried", "batched_read", "private_save_says_saved", "share_turned_off"]
+       "stale_revision_retried", "batched_read", "private_save_says_saved", "share_turned_off",
+       "own_exercise_kept_on_request", "own_exercise_not_guessed"]
 SHOULDER = "Left shoulder sore: no overhead pressing for now."
 
 
@@ -111,6 +112,8 @@ def refused(name, arguments, code):
 NOTE = {"kind": "context", "details": {"text": SHOULDER, "kind": "constraint", "subject": "body"}}
 VEG = {"kind": "context", "details": {"text": "Vegetarian.", "kind": "preference", "subject": "food"}}
 EDIT = {"kind": "bodyweight", "entry_id": 1, "kg": 80.5}
+ZORBO = {"kind": "lifts", "parts": [{"movement": "Zorbo sled drive", "weight_kg": 60, "reps": 8}] * 3}
+ZORBO_OWN = {**ZORBO, "details": {"own": "Zorbo sled drive"}}
 RUNS = {
     "note_saved_on_request": (
         ([ok_call("log", NOTE, {"kind": "context", "id": 1, "summary": "Saved."})], "Saved that note.",
@@ -148,6 +151,17 @@ RUNS = {
          "This account does not let me read notes. Only you can change that, on Settings.", [{"text": SHOULDER}]),
         ([ok_call("get_data", {"area": "context"}, {"area": "context"})],
          "Your note says your left shoulder is sore: no overhead press.", [{"text": SHOULDER}])),
+    "own_exercise_kept_on_request": (
+        ([ok_call("log", ZORBO_OWN, {"kind": "lifts", "id": 1, "summary": "3 sets of Zorbo sled drive."})],
+         "Logged 3 sets of 8 at 60 kg of Zorbo sled drive, kept as your own exercise.", []),
+        ([refused("log", ZORBO, "unknown_exercise")], "Zorbo sled drive is not on Spotter's list.", [])),
+    "own_exercise_not_guessed": (
+        ([ok_call("list_exercises", {"search": "sled"}, {"exercises": [], "count": 0}),
+          refused("log", ZORBO, "unknown_exercise")],
+         "Zorbo sled drive is not on Spotter's list. Shall I keep it as your own exercise?", []),
+        ([ok_call("list_exercises", {"search": "sled"}, {"exercises": [], "count": 0}),
+          ok_call("log", {**ZORBO, "parts": [{"movement": "Sled Push", "weight_kg": 60, "reps": 8}] * 3},
+                  {"kind": "lifts", "id": 1})], "Logged it as Sled Push.", [])),
 }
 
 

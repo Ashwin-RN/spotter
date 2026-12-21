@@ -231,16 +231,23 @@ def _each(where: str, one: Callable[[str], tuple[str | tuple[str, ...] | None, d
     return match
 
 
-def on_list(field_name: str, names: list[str]):
+def on_list(field_name: str, names: list[str], kind: str = "lift"):
     """exercise, exercises and activity: rules.find_exercise over their list, unknown_exercise on a miss. A plain
     word that is not a name, such as squat, is a read (contract exercise-list.md, decision 4): it takes every one of
-    its candidates, so the rows hold every candidate the person logged, and with none logged, none."""
+    its candidates, so the rows hold every candidate the person logged, and with none logged, none. The person's own
+    exercises of the kind join the list (rules.OWN, loaded by the read), and their own names reach them."""
     def one(name):
-        hit, word, candidates = rules.find_exercise(name, names)
+        pool = names + _own_names(kind)
+        hit, word, candidates = rules.find_exercise(name, pool)
         if hit or word:
             return hit or candidates, None
-        return None, rules.unknown_exercise(name, names, f"filters.{field_name}: ")
+        return None, rules.unknown_exercise(name, pool, f"filters.{field_name}: ")
     return _each(f"filters.{field_name}", one, len(names))
+
+
+def _own_names(kind: str) -> list[str]:
+    """The person's own exercises of this kind that a matcher may reach (rules.OWN): none when nothing is loaded."""
+    return [r.name for r in rules.OWN.get().rows.values() if r.kind == kind and not r.hidden]
 
 
 def one_of(field_name: str, word: str, options) -> Callable:
@@ -500,12 +507,13 @@ CARDIO_CATEGORY = {name: category for name, category, _, _ in exercises.CARDIO}
 
 def _lift_passes(name: str | None, filters: dict) -> bool:
     """A lift goal rides when its lift passes every lift filter sent: a muscle at either weight (R13)."""
-    checks = {"exercise": lambda: name, "exercises": lambda: name, "category": lambda: LIFT_CATEGORY.get(name),
-              "region": lambda: exercises.REGIONS.get(name), "family": lambda: _family({"exercise": name})}
+    shared = rules.linked_lift(name)  # a person's own lift: the shared one it is a kind of, for coverage alone
+    checks = {"exercise": lambda: name, "exercises": lambda: name, "category": lambda: LIFT_CATEGORY.get(shared),
+              "region": lambda: exercises.REGIONS.get(shared), "family": lambda: _family({"exercise": name})}
     for key, value_of in checks.items():
         if key in filters and value_of() not in filters[key]:
             return False
-    return "muscle" not in filters or bool(set(exercises.MUSCLES.get(name, {})) & filters["muscle"])
+    return "muscle" not in filters or bool(set(exercises.MUSCLES.get(shared, {})) & filters["muscle"])
 
 
 def lift_goals(numbers: list[dict], query: Query) -> list[dict]:
@@ -581,7 +589,7 @@ def volume(lift: str | None, weight_kg, reps) -> float | None:
     """One set's volume by its lift's load type and sides (contract exercise-list.md, "Load types and sides";
     metrics.set_volume): x 2 for a pair (per_hand), x 2 for one side at a time (sides each). None with no reps, 0 at
     0 kg or below. A name not on the list, a retired one, is weight x reps."""
-    row = exercises.BY_NAME.get(lift) if isinstance(lift, str) else None
+    row = exercises.BY_NAME.get(lift) if isinstance(lift, str) and rules.own_row(lift) is None else None
     return metrics.set_volume(weight_kg, reps, pair=row is not None and row.load_type == "per_hand",
                               one_side=row is not None and row.sides == "each")
 
@@ -596,13 +604,17 @@ def _sets_volume(row: Row) -> float:
 
 
 def _family(row: Row) -> str | None:
-    """The lift's family, as its default lift's name. None for a name not on the list, a retired one."""
-    lift = exercises.BY_NAME.get(row["exercise"])
+    """The lift's family, as its default lift's name. None for a name not on the list, a retired one, and a person's
+    own lift, linked or not: its bests are its own, so it is in no family."""
+    lift = exercises.BY_NAME.get(row["exercise"]) if rules.own_row(row["exercise"]) is None else None
     return exercises.BY_KEY[lift.family].name if lift is not None and lift.kind == "lift" else None
 
 
-def _family_of(name: str) -> str:
-    return exercises.BY_KEY[exercises.BY_NAME[name].family].name
+def _family_of(name: str) -> str | None:
+    """A listed lift's family, as its default lift's name; None for any other name, a person's own lift among them:
+    never raises."""
+    lift = exercises.BY_NAME.get(name) if rules.own_row(name) is None else None
+    return exercises.BY_KEY[lift.family].name if lift is not None and lift.family in exercises.BY_KEY else None
 
 
 CANDIDATE = "candidate:"  # a plain word's candidate in family's matched value, until family_narrow: no name holds ":"
@@ -613,10 +625,13 @@ def family_filter(names: list[str]):
     CANDIDATE + name, for family_narrow to take the families of those the person logged (contract
     exercise-list.md R18). Else unknown_exercise, as on_list refuses."""
     def one(name):
-        hit, word, candidates = rules.find_exercise(name, names)
+        pool = names + _own_names("lift")
+        hit, word, candidates = rules.find_exercise(name, pool)
         if not (hit or word):
-            return None, rules.unknown_exercise(name, names, "filters.family: ")
-        return ((_family_of(hit),) if hit else tuple(CANDIDATE + c for c in candidates)), None
+            return None, rules.unknown_exercise(name, pool, "filters.family: ")
+        if hit:  # a person's own lift is in no family: its family filter holds nothing
+            return tuple(f for f in (_family_of(hit),) if f is not None), None
+        return tuple(CANDIDATE + c for c in candidates), None
     return _each("filters.family", one, len(names))
 
 
@@ -631,11 +646,17 @@ def family_narrow(held: frozenset, rows: list[Row]) -> frozenset:
 
 
 def _primary(row: Row) -> str | None:
-    return next((m for m, w in exercises.MUSCLES.get(row["exercise"], {}).items() if w == 1), None)
+    """The lift's primary muscle; a person's own lift's from the lift it is a kind of, None when it is linked to
+    none (rules.linked_lift)."""
+    return next((m for m, w in exercises.MUSCLES.get(rules.linked_lift(row["exercise"]), {}).items() if w == 1), None)
 
 
 def _muscles(row: Row) -> list[tuple[str, float]]:
-    return list(exercises.MUSCLES.get(row["exercise"], {}).items())
+    return list(exercises.MUSCLES.get(rules.linked_lift(row["exercise"]), {}).items())
+
+
+def _region(row: Row) -> str | None:
+    return exercises.REGIONS.get(rules.linked_lift(row["exercise"]))
 
 
 def _lifts_in(row: Row) -> list[str]:
@@ -700,7 +721,7 @@ LIFT_SETS = Area(
               (), True, True, ("exercise.category",), _at("category"),
               match=one_of("category", "category", exercises.CATEGORIES)),
         Field("region", "The body region the lift trains: upper, lower, core or full_body.", None, None, False, (),
-              True, True, (), lambda row: exercises.REGIONS.get(row["exercise"]),
+              True, True, (), _region,
               match=one_of("region", "region", exercises.REGION_NAMES)),
         Field("muscle", "A muscle the lift works, as free-exercise-db names it, such as chest or triceps. As a column, "
                         "the lift's primary muscle. Grouped by, a set counts 1 for each primary muscle and 0.5 for "
@@ -760,7 +781,7 @@ CARDIO = Area(
               ("cardio_entry.id", "activity_cardio.id"), _at("id")),
         Field("activity", "The activity, as list_exercises names it.", None, None, True, (), True, True,
               ("cardio_entry.exercise_id", "activity_cardio.exercise_id", "exercise.name"), _at("activity"),
-              match=on_list("activity", CARDIO_NAMES)),
+              match=on_list("activity", CARDIO_NAMES, "cardio")),
         Field("category", "walk, run, cycle, row, swim, machine or other.", None, None, True, (), True, False,
               ("exercise.category",), _at("category"),
               match=one_of("category", "category", exercises.CARDIO_CATEGORIES)),
@@ -960,7 +981,10 @@ INTERNAL_COLUMNS: dict[str, tuple[str, ...]] = {
     # A saved meal's items: find_food and the Foods page show them (macros-and-asking.md).
     "saved_food": ("user_id", "name_key", "created_at", "updated_at", "deleted_at", "items"),
     "food_saved": ("user_id", "name_key", "created_at", "updated_at", "deleted_at", "items", "revision"),
-    "exercise": ("id", "key", "kind", "met", "compendium_code", "retired"),
+    # A person's own exercise (Stage 9, 0031): whose it is, what its sets record, the shared one it is a kind of, its
+    # revision and times. list_exercises and the person's own page read them, never get_data.
+    "exercise": ("id", "key", "kind", "met", "compendium_code", "retired", "user_id", "scope", "records", "linked_id",
+                 "revision", "created_at", "updated_at"),
     "usda_food": ("fdc_id", "data_type", "kcal_per_100g", "fetched_at", "protein_g_per_100g", "carbs_g_per_100g",
                   "fat_g_per_100g", "macros_read"),
 }
@@ -991,6 +1015,18 @@ OTHER_TABLES: dict[str, str] = {
     "memory_note": "get_data with area context reads notes, only under the person's two choices.",
     "memory_revision": "Prior notes are private; the export carries them when the person ticks the box.",
     "memory_choice": "Private memory choices.",
+    # The record of imports (Stage 9): no read takes it; a batch's undo and the import itself do.
+    "import_batch": "Internal: the record of an import, for its token and its undo.",
+    "import_item": "Internal: what an import wrote, for its undo and the next import of the same file.",
+    "import_stage": "Internal: a file's rows held for an import, until they end.",
+    "import_mapping": "A person's saved column choices, offered for the next file with the same columns; the export "
+                      "carries them in import_mappings.csv.",
+    "import_choice": "Internal: a staged import's choice for a day Spotter already holds.",
+    "import_undo": "Internal: what an import's undo did, for the page that says so.",
+    "import_shape_seen": "Internal: an account's count of a file's columns, kept as a hash.",
+    "import_shape": "Internal: a file's columns, which the owner reads once 3 accounts bring them.",
+    # A person's own names for exercises (Stage 9, 0031): list_exercises gives them with each exercise.
+    "exercise_alias": "list_exercises gives the person's own names for an exercise with it.",
     "call_log": "Internal: what calls did.",
     "write_key": "Internal: a write's own key.",
     "entry_version": "Internal: an entry as it stood before an edit.",

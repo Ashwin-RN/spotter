@@ -439,9 +439,11 @@ async def weight_page(request: Request):
 
 
 async def import_page(request: Request):
-    from app import web
+    from app import import_store, web
     from app.services import context_import
 
+    if import_store.folded():  # every store switched: the page where the browser reads the file (Stage 9)
+        return await import_file_page(request)
     user = await web.current_user(request)
     if user is None:
         return web.redirect(web.links.page("sign_in"))
@@ -471,3 +473,244 @@ async def import_page(request: Request):
                                                weight_unit=option("weight_unit"), length_unit=option("length_unit")))
     return web.page(request, "athlete_import.html", user=user, result=result,
                     status_code=400 if result and "error" in result else 200)
+
+
+def _text(form, name: str) -> str | None:
+    value = form.get(name)
+    return value if isinstance(value, str) else None
+
+
+async def import_file_page(request: Request):
+    """/settings/import on the folded surface: the file is read in the browser (app/static/import.js), only the
+    mapped rows are posted, staged and previewed, and one yes publishes them (app/services/import_file.py). Every post
+    that changes a batch answers with a redirect to the batch's own address, so a reload shows its status and never
+    sends it again. Stage 9, package P5: the empty page lists the person's imports; a published batch's address says
+    what it wrote and offers its undo, two steps (?undo=1 draws what an undo would do and its yes, bound by the
+    service's code), and an undone one says what the undo did (app/services/import_history.py)."""
+    from app import web
+    from app.services import import_file, import_history
+
+    user = await web.current_user(request)
+    if user is None:
+        return web.redirect(web.links.page("sign_in"))
+    error, batch_id = None, request.query_params.get("batch")
+    review = request.query_params.get("review") == "1"
+    if request.method == "POST":
+        form = await request.form()
+        action, batch = _text(form, "action"), _text(form, "batch")
+        result, back = None, _text(form, "back") == "review"
+        review = review or back
+        if action == "undo":
+            # A second click of the page's own undo form (it carries the form's key): done once, said so. A send with
+            # no form key is no click of that form, and is refused as before (nothing to undo).
+            if common.is_key(web._FORM_KEY.get()) and await web._db(import_file.undone_already, user.id, batch):
+                return web.redirect(f"/settings/import?batch={common_id(batch)}&done=undo")
+            done = await web.write(user, IMPORT_FUNCTION, import_history.undo, user.id, batch, _text(form, "code"))
+            if "too_many_writes" in web.codes(done):
+                return web.too_many(request, done)
+            if "error" not in done:
+                return web.redirect(f"/settings/import?batch={done['batch']['id']}")
+            if done["error"] == "not_found":
+                return _no_import(web, request)
+            error, batch_id = done.get("message") or "Spotter could not undo that import. Reload the page.", batch
+        elif action in ("stage", "paste"):
+            # Up to 1 MB of rows read in a worker thread, as the database calls are: never on the event loop
+            if action == "stage":
+                data, error = await web._db(import_file.posted, _text(form, "rows"))
+            else:
+                data, error = await web._db(import_file.pasted, _text(form, "pasted"),
+                                            {f: _text(form, f) for f in import_file.UNIT_FIELDS})
+            if data is not None:
+                # No form key: the same rows sent again answer their one batch (import_file._stage), and another file
+                # picked on the same page is a new send, never a key used twice
+                held = web._FORM_KEY.set(None)
+                try:
+                    result = await web.write(user, IMPORT_FUNCTION, import_file.stage, user.id, data)
+                finally:
+                    web._FORM_KEY.reset(held)
+        elif action == "choose":
+            sent = (user.id, batch, _text(form, "version"), _text(form, "scope"), _text(form, "on"),
+                    _text(form, "kind"), _text(form, "choice"), _text(form, "part"))
+            if common.is_key(web._FORM_KEY.get()) and await web._db(partial(import_file.chosen_already, *sent)):
+                # a second click of the page's own form: done once, said so
+                return web.redirect(f"/settings/import?batch={common_id(batch)}" + ("&review=1" if back else "")
+                                    + "&done=choose")
+            result = await web.write(user, IMPORT_FUNCTION, import_file.choose, *sent)
+        elif action == "confirm":
+            result = await web.write(user, IMPORT_FUNCTION, import_file.confirm, user.id, batch,
+                                     _text(form, "version"))
+        elif action == "own":  # a preview waiting for room for the person's own exercises: their choice for each
+            result = await web.write(user, IMPORT_FUNCTION, import_file.resolve, user.id, batch,
+                                     _text(form, "version"), _picks(form))
+        elif action == "cancel":
+            result = await web.write(user, IMPORT_FUNCTION, import_file.cancel, user.id, batch)
+        elif action != "undo":
+            error = "Spotter could not tell what that button was for. Reload the page."
+        if result is not None and "too_many_writes" in web.codes(result):
+            return web.too_many(request, result)
+        if result is not None and "error" not in result:
+            # A yes refused because Spotter changed: the batch is bound afresh, and its address says why (CHANGED)
+            return web.redirect(f"/settings/import?batch={result['batch']}" + ("&review=1" if back else "")
+                                + ("&changed=1" if result.get("changed") else ""))
+        if result is not None:
+            error = result.get("message") or "Spotter could not do that. Reload the page."
+            # A refusal of a choice, a yes or a cancel keeps the person on their batch: its preview drawn again
+            batch_id = result.get("batch", batch if action in ("choose", "confirm", "cancel", "own") else None)
+    view = record = undo = None
+    refused = error is not None
+    if batch_id is not None:
+        view = await web._db(import_file.view, user.id, batch_id, review)
+        if view is None and error is None:
+            return _no_import(web, request)
+        if error is None and view["status"] == "staged" and request.query_params.get("changed") == "1":
+            error = IMPORT_CHANGED
+        if error is None and view is not None and request.query_params.get("done") in IMPORT_DONE:
+            error = IMPORT_DONE[request.query_params["done"]]
+        if view is not None and view["status"] in import_history.LISTED:
+            record = await web._db(import_history.record, user.id, batch_id)
+            if view["status"] == "published" and request.query_params.get("undo") == "1":
+                undo = await web._db(import_history.undo_view, user.id, batch_id)
+    data = history = None
+    if view is None:
+        data = await web._db(import_file.page_data, user.id)
+        history = await web._db(import_history.listing, user.id)
+    elif view["status"] == "staged" and view.get("waiting"):  # the preview waits for room: its own page (resolve)
+        return web.page(request, "import_cap.html", user=user, view=view, waiting=view["waiting"], error=error,
+                        current_tab="settings", status_code=400 if refused else 200)
+    return web.page(request, "import_file.html", user=user, view=view, data=data, error=error,
+                    review=review, record=record, undo=undo, history=history,
+                    current_tab="settings", status_code=400 if refused else 200)
+
+
+# Said on the page a refused yes lands on: something it rested on changed in Spotter, so nothing was written
+IMPORT_CHANGED = ("Nothing was imported: your entries in Spotter changed since that preview was drawn. This is the "
+                  "preview as it stands now. Check it, then say yes again.")
+# Said on the page a second click of the same form lands on: the first did it, and nothing was done twice
+IMPORT_DONE = {"choose": "That choice was already made. Nothing was done a second time. This is the preview with it.",
+               "undo": "This import was already undone. Nothing was done a second time."}
+# The call-log name the import page's changes are written under: import_entries, the function that imports from the
+# chat. So each staging, choice, yes, cancel and undo counts toward the one write limit, as every other web write does.
+IMPORT_FUNCTION = "import_entries"
+
+
+def _picks(form) -> dict:
+    """A waiting preview's choices as posted (import_cap.html): {place: [pick, the exercise named for use]}, one
+    pick_<place> and use_<place> a name, at most import_file.OWN_SENT of them. Anything else is left out."""
+    from app.services import import_file
+    picks = {}
+    for field in form.keys():
+        if not field.startswith("pick_") or not field[5:].isdigit() or len(picks) >= import_file.OWN_SENT:
+            continue
+        at, pick = int(field[5:]), _text(form, field)
+        if pick in import_file.PICKS:
+            picks[str(at)] = [pick, _text(form, f"use_{at}")]  # text keys: web.write fingerprints its arguments
+    return picks
+
+
+def common_id(value) -> str:
+    """A batch id as sent, for an address: its digits, or nothing."""
+    from app.services import common
+    found = common.entry_id(value)
+    return str(found) if found is not None else ""
+
+
+def _no_import(web, request):
+    """The one answer for an import that is not the person's: another's, a missing one and a malformed id alike."""
+    return web.message(request, "Not found", "That import is not there.", "Start again from the file.",
+                       status_code=404)
+
+
+# ---------------------------------------------------------------- Your exercises (Stage 9, package PX-B)
+# /settings/exercises on the folded surface: the person's own exercises, made, renamed, linked, hidden and shown
+# again, and their own names for exercises, each taken off (app/services/exercises_own.py, by web). Anywhere else, 404.
+# A change answers with a redirect to the page and its line (OWN_SAID), so a reload never sends it again; a refusal
+# draws the page again with the service's words, said to the person.
+OWN_PAGE = "/settings/exercises"
+OWN_SAID = {"made": "Made. It is one of your own exercises now.", "renamed": "Renamed. Your routines follow it.",
+            "linked": "The link is saved.", "unlinked": "It is linked to nothing on Spotter's list now.",
+            "hidden": "Hidden. Its entries and bests stay as they are.",
+            "deleted": "Deleted: nothing was logged with it.", "shown": "Shown again.",
+            "unnamed": "That name is taken off."}
+OWN_RECORDS = ("reps", "time", "distance and time")
+ID_MAX = 2**31 - 1
+
+
+def _own_words(message: str) -> str:
+    """A service's refusal said to the person on their own page."""
+    return message.replace("The person has", "You have").replace("the person's", "your")
+
+
+OWN_FIELDS = ("action", "kind", "records", "name", "linked_to", "words", "exercise")
+# The call-log name a change on the page is written under: log, the function that makes a person's own exercise from
+# the chat (details.own). So the page's changes count toward the one write limit, as every other web write does.
+OWN_FUNCTION = "log"
+
+
+def _own_change(user_id: int, form: dict) -> dict:
+    """One change on the page, by web: {said: a key of OWN_SAID} or a refusal. form: OWN_FIELDS as posted, each text
+    or None."""
+    from app.services import exercises_own
+
+    action = form.get("action")
+    if action == "make":
+        kind = form.get("kind") if form.get("kind") in exercises_own.KINDS else "lift"
+        records = form.get("records") if kind == "lift" and form.get("records") in OWN_RECORDS else None
+        out = exercises_own.create(user_id, form.get("name") or "", records, form.get("linked_to") or None, "web",
+                                   kind=kind)
+        return out if "error" in out else {"said": "shown" if out.get("brought_back") else "made"}
+    if action == "unname":
+        out = exercises_own.alias(user_id, form.get("words") or "", None, "web")
+        return out if "error" in out else {"said": "unnamed"}
+    try:
+        exercise = whole(form.get("exercise"), 1, ID_MAX)
+    except ValueError:
+        return {"error": "invalid_field", "message": "Choose one of your exercises first."}
+    if action == "rename":
+        out = exercises_own.rename(user_id, exercise, form.get("name") or "", "web")
+        return out if "error" in out else {"said": "renamed"}
+    if action == "link":
+        out = exercises_own.link(user_id, exercise, form.get("linked_to") or None, "web")
+        return out if "error" in out else {"said": "linked" if form.get("linked_to") else "unlinked"}
+    if action == "hide":
+        out = exercises_own.hide(user_id, exercise, "web")
+        return out if "error" in out else {"said": "deleted" if out["exercise"].get("deleted") else "hidden"}
+    if action == "show":
+        held = next((e for e in exercises_own.listing(user_id)["exercises"] if e["id"] == exercise and e["hidden"]),
+                    None)
+        if held is None:
+            return {"error": "not_found", "message": "That is not one of your hidden exercises."}
+        out = exercises_own.create(user_id, held["name"], held["records"], None, "web", kind=held["kind"])
+        return out if "error" in out else {"said": "shown"}
+    return {"error": "invalid_field", "message": "Spotter could not tell what that button was for. Reload the page."}
+
+
+async def own_exercises_page(request: Request):
+    from app import import_store, web
+    from app.services import exercises_own
+
+    if not import_store.folded():  # no route before Stage 9: not found to everyone, signed in or out
+        return web.not_found_page(request)
+    user = await web.current_user(request)
+    if user is None:
+        return web.redirect(web.links.page("sign_in"))
+    error = None
+    if request.method == "POST":
+        form = await request.form()
+        out = await web.write(user, OWN_FUNCTION, _own_change, user.id, {f: _text(form, f) for f in OWN_FIELDS})
+        if "too_many_writes" in web.codes(out):
+            return web.too_many(request, out)
+        if "error" not in out:
+            return web.redirect(f"{OWN_PAGE}?saved={out['said']}")
+        error = _own_words(out.get("message") or "Spotter could not do that. Reload the page.")
+    listing = await web._db(exercises_own.listing, user.id)
+    from app.services import import_file
+    waiting = await web._db(import_file.waiting_imports, user.id)  # an import waiting for room: back to it from here
+    pages = await web.lift_names(user.id)
+    for item in listing["exercises"]:  # a lift shown on Spotter has its page, at its slug
+        slug = web.links.slug(item["name"])
+        item["page"] = f"/progress/{slug}" if item["kind"] == "lift" and not item["hidden"] \
+            and pages.get(slug) == item["name"] else None
+    return web.page(request, "own_exercises.html", user=user, listing=listing, error=error, waiting=waiting,
+                    saved=OWN_SAID.get(request.query_params.get("saved", "")),
+                    own_choices=[(e["id"], e["name"] + (" (hidden)" if e["hidden"] else "")) for e in listing["exercises"]],
+                    current_tab="settings", status_code=400 if error else 200)

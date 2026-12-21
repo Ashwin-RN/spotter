@@ -1565,3 +1565,62 @@ dl.facts-list dd { padding-left: 16px; color: var(--text-2); }
   body:not(.calm) .hero .big .roll > :nth-child(5) .strip { animation-delay: .39s; }
 }
 @keyframes roll { from { translate: 0 0; } }
+
+/* ---------------------------------------------------------------- the import page (Stage 9)
+   The drop zone shows only once its script runs; with scripts off the page offers the paste box alone. The mapping's
+   tables (a file's columns, its exercise names) stack below 720 px, one column or name a block: its name, its
+   examples or what Spotter reads, then the control. */
+
+.drop-zone {
+  display: grid;
+  gap: 4px;
+  place-items: center;
+  min-height: 120px;
+  padding: var(--pad);
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--r-box);
+  background: var(--raised);
+  text-align: center;
+  cursor: pointer;
+}
+.drop-zone:hover, .drop-zone.is-over { border-style: solid; }
+#import-pick:focus-visible + .drop-zone { outline: 2px solid var(--text); outline-offset: 2px; }
+.drop-title { font-weight: 600; }
+.map-file, .map-units, .map-names, .map-meals, .map-notes { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+.map-file h3, .map-units h3, .map-names h3, .map-meals h3, .import-preview h3, .import-review h3 { font-size: 17px; font-weight: 600; }
+.map-file h3 .tag { margin-left: 6px; vertical-align: middle; }
+ul.examples { display: grid; gap: 2px; margin-top: 4px; color: var(--text-2); font-size: 14px; overflow-wrap: anywhere; }
+.warn-line { color: var(--warn); }
+ul.import-ranges { display: grid; gap: 8px; }
+ul.import-ranges li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+ul.held-days { display: grid; gap: 16px; }
+ul.held-days > li { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.side-by-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+tr.flagged th, tr.flagged td { color: var(--warn); }
+.import-counts th, .import-counts td, .import-lifts th, .import-lifts td, .map-columns th, .map-columns td,
+.map-pairs th, .map-pairs td { vertical-align: top; }
+.map-pairs th { padding-top: 14px; }
+.map-columns select { min-width: 10.5rem; } /* a field's name stays readable */
+.map-pairs select { min-width: 12rem; max-width: 100%; }
+.map-pairs th .count { display: block; margin-top: 2px; color: var(--text-2); font-weight: 400; }
+td.remark.warn-line { color: var(--warn); }
+table.map-stack tr[hidden] { display: none; } /* a wide file's columns left out, hidden behind their button */
+@media (max-width: 719.98px) {
+  table.map-stack, table.map-stack tbody, table.map-stack tr, table.map-stack th, table.map-stack td { display: block; }
+  table.map-stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); }
+  table.map-stack tr { display: grid; gap: 6px; padding: 12px 0; border-top: 1px solid var(--line); }
+  table.map-stack tbody tr:first-child { padding-top: 2px; border-top: 0; }
+  table.map-stack th, table.map-stack td { padding: 0; border: 0; }
+  table.map-stack select { width: 100%; min-width: 0; }
+  .map-pairs th { padding-top: 0; }
+}
+
+/* Your exercises (Stage 9): each change a small form of its own, a rule between them; a name's own words under it. */
+.own-form { display: grid; gap: 12px; }
+.own-form + .own-form { padding-top: 16px; border-top: 1px solid var(--line); }
+.own-aliases { display: block; margin-top: 2px; color: var(--text-2); font-weight: 400; }
+ul.import-own { display: grid; gap: 4px; }
+.map-names .own-controls { display: grid; gap: 6px; margin-top: 6px; }
+@media (max-width: 719.98px) {
+  .own-form .field-row { grid-template-columns: minmax(0, 1fr); } /* an exercise's name stays readable */
+}

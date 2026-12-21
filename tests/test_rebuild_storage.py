@@ -2,6 +2,7 @@ from alembic import command
 from sqlalchemy import create_engine, inspect, text
 
 from tests.conftest import alembic_config
+from tests.test_hardening_schema import tables_after_0028
 
 
 def test_additive_extension_round_trip_preserves_old_data(tmp_path):
@@ -19,7 +20,7 @@ def test_additive_extension_round_trip_preserves_old_data(tmp_path):
         original = set(inspect(engine).get_table_names())
         command.upgrade(cfg, "head")
         added = set(inspect(engine).get_table_names()) - original
-        assert added == {"athlete_context_permission", "athlete_context_record", "athlete_context_version",
+        assert added - tables_after_0028() == {"athlete_context_permission", "athlete_context_record", "athlete_context_version",
                          "athlete_context_receipt", "context_climb", "fitness_writer", "weight_reading",
                          "weight_revision", "fitness_receipt", "weight_proposal",
                          # 0024 to 0026 (2026-12-19): measurements, activities and food

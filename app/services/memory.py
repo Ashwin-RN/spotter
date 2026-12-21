@@ -225,6 +225,7 @@ def _open(s, user_id: int, operation: str, by: str):
     user = common.lock_user(s, user_id)
     if user is None:
         return None, common.no_account()
+    common.own(s, user_id)  # the person's own exercises, which a note may be on (rules.OWN)
     if not weight._allowed(s, user, by):
         return None, weight._refused()
     refused = gate(s, user_id, operation, by)
@@ -240,15 +241,48 @@ def _iso(value):
 
 
 def view(note) -> dict:
-    """A note as an answer shows it. exercise and family by the list's names."""
+    """A note as an answer shows it. exercise and family by the list's names; a note on one of the person's own
+    exercises (its key own:<id>) by that exercise's name, read from the note's own session."""
     move = exercises.BY_KEY.get(note.exercise) if note.exercise else None
     family = exercises.FAMILIES.get(note.family) if note.family else None
+    name = move.name if move else _own_name(note)
     return {"id": note.id, "revision": note.revision, "kind": note.kind, "subject": note.subject, "text": note.text,
-            "exercise": move.name if move else None, "family": family[0].name if family else None,
+            "exercise": name, "family": family[0].name if family else None,
             "body_region": note.body_region, "effective_on": _iso(note.effective_on), "for_date": _iso(note.for_date),
             "until": _iso(note.until), "state": note.state, "ended_on": _iso(note.ended_on),
             "superseded_by": note.superseded_by, "created_at": _iso(note.created_at),
             "updated_at": _iso(note.updated_at)}
+
+
+def _own_name(note) -> str | None:
+    """The name of the person's own exercise a note is keyed to (own:<id>), never another person's; None for any
+    other key, or one whose exercise is gone."""
+    from sqlalchemy.orm import object_session
+    from app.models import Exercise
+    from app.services import exercises_own
+    own_id = exercises_own.note_id(note.exercise)
+    s = object_session(note)
+    if own_id is None or s is None:
+        return None
+    row = s.get(Exercise, own_id)
+    return row.name if row is not None and row.user_id == note.user_id else None
+
+
+class _OwnMove:
+    """One of the person's own exercises as a note's read takes it: key own:<id>, no family, and the muscles of the
+    lift on Spotter's list it is a kind of (none when it is linked to none), for a body region's match."""
+
+    def __init__(self, own):
+        from app.services import exercises_own
+        self.key, self.family, self.name = exercises_own.note_key(own.id), None, own.name
+        linked = exercises.BY_NAME.get(own.linked) if own.linked else None
+        self.primary_muscles = linked.primary_muscles if linked else ()
+        self.secondary_muscles = linked.secondary_muscles if linked else ()
+
+
+def _names() -> list[str]:
+    """The names a note's exercise is matched on: Spotter's list, then the person's own (rules.OWN, loaded)."""
+    return [m.name for m in exercises.MOVEMENTS] + list(rules.OWN.get().names().values())
 
 
 STORED = ("kind", "subject", "text", "exercise", "family", "body_region", "effective_on", "for_date", "until", "state",
@@ -327,8 +361,10 @@ def _movement(name, errors: list):
     share one family."""
     if name is None:
         return None, None
-    names = [m.name for m in exercises.MOVEMENTS]
-    hit, word, candidates = rules.find_exercise(name, names)
+    hit, word, candidates = rules.find_exercise(name, _names())
+    own = rules.own_row(hit) if hit else None
+    if own is not None:  # one of the person's own: its own key, in no family
+        return _OwnMove(own).key, None
     if hit:
         move = exercises.BY_NAME[hit]
         return move.key, move.family
@@ -653,7 +689,10 @@ def _movements(name):
     """The movements a read names: one for a name or an alias, the candidates of a plain word; (moves, refusal)."""
     if name is None:
         return (), None
-    hit, word, candidates = rules.find_exercise(name, [m.name for m in exercises.MOVEMENTS])
+    hit, word, candidates = rules.find_exercise(name, _names())
+    own = rules.own_row(hit) if hit else None
+    if own is not None:
+        return (_OwnMove(own),), None
     if hit:
         return (exercises.BY_NAME[hit],), None
     if word:
@@ -731,6 +770,7 @@ def relevant(user_id: int, *, exercise=None, subject=None, on=None, history=Fals
         refused = gate(s, user_id, "read", by)
         if refused is not None:
             return refused
+        common.own(s, user_id)  # the person's own exercises, which a note may be on (rules.OWN)
         moves, error = _movements(exercise)
         if error:
             return error
@@ -785,6 +825,9 @@ def fitting(user_id: int, *, exercise=None, subject=None) -> dict:
     which carries the choices), as for a get_data read of area context."""
     if not active():
         return {}
+    if exercise is not None:
+        with db.new_session() as s:
+            common.own(s, user_id)  # the person's own exercises, which a note may be on (rules.OWN)
     if exercise is not None and _movements(exercise)[1] is not None:
         exercise, subject = None, subject or "training"
     found = relevant(user_id, exercise=exercise, subject=subject)

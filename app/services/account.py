@@ -127,17 +127,19 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select, update
 
-from app import fitness_store, measure_store, memory_store
+from app import fitness_store, import_store, measure_store, memory_store
 from app import weight_store as store
 from app.context_models import ContextClimb, ContextPermission, ContextReceipt, ContextRecord, ContextVersion
 from app import calllog, db, exercises as exercise_list, formatting, links, rules, users, web_auth
 from app.models import (
-    CLAUDE_CAN, EXERCISE_KINDS, IMPORTED, Bodyweight, CallLog, CardioEntry, EntryVersion, Exercise, Feedback, FoodEntry,
-    Goal, LiftSession, LiftSet, Measurement, OwnerAction, Program, Routine, SavedFood, User, WriteKey, entry_models,
+    CLAUDE_CAN, EXERCISE_KINDS, IMPORTED, Bodyweight, CallLog, CardioEntry, EntryVersion, Exercise, ExerciseAlias,
+    Feedback, FoodEntry, Goal, LiftSession, LiftSet, Measurement, OwnerAction, Program, Routine, SavedFood, User,
+    WriteKey, entry_models,
 )
 from app.rules import error, quote
 from app.services import common
 from app.services.common import check_by, check_data, check_write_limit, lock_user, no_account, truthy
+from app.services.common import exercises as common_exercises
 
 TIME_ZONE_NOTE = ("No time zone is set, so today is the UTC date. Set it now with update_settings: use the "
                   "person's time zone if you know it, otherwise ask once which city they are in. Set it "
@@ -529,9 +531,11 @@ def _delete_account(user_id: int, admission, remembered: list) -> dict:
         # Food entries go first, by name. Left to the cascade, a saved food's delete sets its entries' link to null:
         # an update, which the retired food_entry table refuses once food is on the switched store.
         s.execute(delete(FoodEntry).where(FoodEntry.user_id == user.id).execution_options(synchronize_session=False))
+        marks = _shape_marks(s, user.id)  # read before the cascade takes them: their locks come last (_forget_shapes)
         subject = user.subject
         s.expunge(user)
         s.execute(delete(User).where(User.id == user_id).execution_options(synchronize_session=False))
+        _forget_shapes(s, user_id, marks)  # a shape under 3 accounts loses its names (Stage 9), last and briefly
         if admission is not None:  # D16: before the commit, so a sign-in held before it cannot make it again
             remembered.extend((subject, admission.remember_delete(subject, common.DELETES_REMEMBERED)))
         return {"deleted": True, "rows": rows}
@@ -722,16 +726,25 @@ FITNESS = (fitness_store.Revision, fitness_store.ActivitySet, fitness_store.Acti
            fitness_store.ActivityCardio, fitness_store.ActivityClimb, fitness_store.FoodLog, fitness_store.FoodSaved,
            fitness_store.PlanGoal, fitness_store.PlanRoutine, fitness_store.PlanProgram, fitness_store.PlanChange)
 MEMORY = (memory_store.MemoryRevision, memory_store.MemoryNote, memory_store.MemoryChoice)
+# The record of imports (Stage 9): a batch's items, staged rows, held-day choices and undo record (0032) before the
+# batch, the import page's saved mappings (0030), and the account's counts of unrecognised file shapes (0032), whose
+# readable names go too when the accounts left fall under 3 (_forget_shapes, called last). Erasure wins over
+# undo: once they are gone, no batch of this person's can be undone, and a token of theirs finds nothing.
+IMPORTS = (import_store.Item, import_store.Stage, import_store.Choice, import_store.Undo, import_store.Batch,
+           import_store.Mapping, import_store.ShapeSeen)
+# The person's own exercises and their own names for exercises (0031), last: after every set, entry, goal and version
+# that points at one. Shared rows have no owner, so the delete by owner never reaches them.
+OWN_EXERCISES = (ExerciseAlias, Exercise)
 ERASED = (EntryVersion, WriteKey, Feedback, ContextVersion, ContextRecord, ContextPermission, ContextReceipt,
           ContextClimb, store.PriorWeight, store.Proposal, store.Weight, measure_store.PriorEvent,
-          measure_store.Event, *FITNESS, *MEMORY)
+          measure_store.Event, *FITNESS, *MEMORY, *IMPORTS, *OWN_EXERCISES)
 # What purge empties and keeps: a weight receipt loses its answer and what binds it, and its key answers
 # "already done" until it expires (weight.invalidate; the sweep in calllog deletes it then).
 SCRUBBED = (store.Receipt,)
 # The tables added after 0020, as the delete page counts them.
 ADDED = (ContextClimb, ContextPermission, ContextRecord, ContextVersion, ContextReceipt, store.Weight,
          store.PriorWeight, store.Proposal, store.Receipt, measure_store.Event, measure_store.PriorEvent, *FITNESS,
-         *MEMORY)
+         *MEMORY)  # not IMPORTS: the record of an import holds no entry, and goes with the account by its key
 # Rows that are no health data by themselves: a key, a receipt, the choice to keep notes (either generation's).
 NOT_HEALTH = (WriteKey, ContextReceipt, ContextPermission, memory_store.MemoryChoice)
 # The tables of 0027 and 0028, which purge's answer names only once their store has switched, so with the switches
@@ -757,7 +770,8 @@ def purge(user_id: int) -> dict:
     two note choices are turned off, their row kept with its next revision (memory_choice is counted, not deleted).
 
     Returns {purged: true, rows: {table: rows erased}, cleared: [the targets cleared]}, the tables of 0027 and 0028
-    named in rows only once their store has switched (COUNTED_WHEN), or {error, message, fix}. A write: lock_user
+    named in rows only once their store has switched (COUNTED_WHEN), and those of 0029 only on the folded surface
+    (_named), or {error, message, fix}. A write: lock_user
     first; never the write limit, as delete_account. The call's own call-log row is unlinked with the others, so
     calllog.finish still records how it ended, and its own write key goes with the person's keys.
 
@@ -778,6 +792,15 @@ def purge(user_id: int) -> dict:
         for kind, times in carried:  # D5: the commit failed, so nothing was erased: the carried times go again
             admission.uncarry(kind, user_id, times)
         raise
+
+
+def _named(model) -> bool:
+    """Whether purge's answer names this table: the tables of 0027 and 0028 once their store has switched
+    (COUNTED_WHEN), the record of imports (0029) only on the folded surface, every other table always. Each is
+    erased either way. The person's own exercises (0031) as the record of imports."""
+    if model in IMPORTS or model in OWN_EXERCISES:
+        return import_store.folded()
+    return model not in COUNTED_WHEN or fitness_store.active(COUNTED_WHEN[model])
 
 
 def _extra_counts(s, user_id, *, closure=False):
@@ -804,14 +827,14 @@ def _purge(s, user_id: int, admission, carried: list) -> dict:
 
     erased = _counted_times(s, user.id) if admission is not None else {}
     rows = {model.__table__.name: s.scalar(select(func.count()).select_from(model).where(model.user_id == user.id))
-            for model in (*OWNED, *ERASED)
-            if model not in COUNTED_WHEN or fitness_store.active(COUNTED_WHEN[model])}
+            for model in (*OWNED, *ERASED) if _named(model)}
     # Count the reply payloads we actually erase, never count a marker twice.
     rows[store.receipts.name] = s.scalar(select(func.count()).select_from(store.receipts).where(
         store.receipts.c.user_id == user_id, store.receipts.c.answer.is_not(None)))
     weight.invalidate(s, user_id)  # SCRUBBED, and the proposals with it
     rows["lift_set"] = s.scalar(select(func.count()).select_from(LiftSet).join(LiftSession)
                                 .where(LiftSession.user_id == user.id))
+    marks = _shape_marks(s, user.id)  # the account's file shapes: their locks are taken last (_forget_shapes)
     # A food entry goes before its saved food; a session's sets go with it (ON DELETE CASCADE).
     for model in (FoodEntry, *(m for m in OWNED if m is not FoodEntry), *ERASED):
         if model is memory_store.MemoryChoice:  # both off and the next revision: a row is kept, never deleted
@@ -830,7 +853,36 @@ def _purge(s, user_id: int, admission, carried: list) -> dict:
     for kind, (since, times) in erased.items():  # D5: before the commit, what the erase removes still counts
         admission.carry(kind, user.id, times, since)
         carried.append((kind, times))
+    _forget_shapes(s, user.id, marks)  # a shape's readable names go when the accounts left fall under 3 (Stage 9)
     return {"purged": True, "rows": rows, "cleared": cleared}
+
+
+def _shape_marks(s, user_id: int) -> list[str]:
+    """The fingerprints of the file shapes this account brought (import_shape_seen), read without a lock. Under the
+    account's lock, which the erasure holds, no import of this account can add one before the erasure commits."""
+    seen = import_store.ShapeSeen
+    return sorted(set(s.scalars(select(seen.fingerprint).where(seen.user_id == user_id))))
+
+
+def _forget_shapes(s, user_id: int, marks: list[str]) -> None:
+    """Erasure's part of the file shapes (import_shapes.forget's rule), as late and as briefly as the counts allow:
+    called last in the erasure's transaction, after every row of the account is deleted, so the shapes' locks
+    (import_store.hold on import_shape:<fingerprint>) are held only from here to the commit, and another account
+    importing a file of the same shape waits that long and no longer. Under them: the account's rows of each shape
+    gone (the delete before took them already; this one is for any left), then each shape held by fewer than
+    THRESHOLD accounts loses its readable names. Every count is made under the shape's lock, so whatever the timing
+    of another account's import, once this commits no shape under THRESHOLD accounts keeps its names."""
+    if not marks:
+        return
+    from app.services import import_shapes  # here: it imports import_store, as this module does, and nothing of it
+
+    seen = import_store.ShapeSeen
+    import_shapes._hold(s, user_id, marks)
+    s.execute(delete(seen).where(seen.user_id == user_id).execution_options(synchronize_session=False))
+    for mark in marks:
+        if import_shapes._accounts(s, mark) < import_shapes.THRESHOLD:
+            s.execute(delete(import_store.Shape).where(import_store.Shape.fingerprint == mark)
+                      .execution_options(synchronize_session=False))
 
 
 def _counted_times(s, user_id: int) -> dict:
@@ -886,25 +938,36 @@ DEFAULTS = frozenset(w["default"] for w in exercise_list.WORDS.values())  # the 
 
 
 def _listed(rows: list[Exercise]) -> list[Exercise]:
-    """The rows in the list's order; a row the list no longer holds (retired) after them, by id."""
-    return sorted(rows, key=lambda e: (_ORDER.get(e.key, len(_ORDER)), e.id))
+    """The rows in the list's order; a row the list no longer holds (retired), or a person's own, after them, by id."""
+    return sorted(rows, key=lambda e: (_ORDER.get(e.key, len(_ORDER)) if e.user_id is None else len(_ORDER), e.id))
 
 
-def _item(e: Exercise) -> dict:
+def _item(e: Exercise, mine: rules.Own = rules.NO_ONE) -> dict:
     """One row as list_exercises gives it. A lift's equipment, weight words and what a set records come from the
-    list's own row; a cardio row, or a retired lift the list no longer holds, has none of them."""
-    m = exercise_list.BY_KEY.get(e.key)
+    list's own row; a cardio row, or a retired lift the list no longer holds, has none of them. On the folded surface
+    (mine: the person's own, loaded): one of the person's own is marked own, with what a set of it records and the
+    shared one it is a kind of (linked_to, null for none); a row the person has their own names for carries them as
+    aliases. Every other row, and every row anywhere else, is as it was."""
+    m = exercise_list.BY_KEY.get(e.key) if e.user_id is None else None
     lift = m if m is not None and e.kind == "lift" else None
     weight = None
     if lift is not None:
         weight = HELP_WORDS if lift.key in rules.HELP_LIFTS else WEIGHT_WORDS.get(lift.load_type)
-    return {"name": e.name, "kind": e.kind, "category": e.category, "met": e.met, "compendium_code": e.compendium_code,
-            "equipment": EQUIPMENT_WORDS.get(lift.equipment) if lift else None, "weight": weight,
-            "records": rules.records_listed(lift) if lift else None}
+    out = {"name": e.name, "kind": e.kind, "category": e.category, "met": e.met, "compendium_code": e.compendium_code,
+           "equipment": EQUIPMENT_WORDS.get(lift.equipment) if lift else None, "weight": weight,
+           "records": rules.records_listed(lift) if lift else None}
+    if e.user_id is not None:
+        row = mine.rows.get(e.name)
+        out.update(records=e.records, own=True, linked_to=row.linked if row is not None else None)
+    words = sorted(w for w, name in mine.words.items() if name == e.name)
+    if words:
+        out["aliases"] = words
+    return out
 
 
 def _rows(s, kind: str | None = None, retired: bool = False) -> list[Exercise]:
-    query = select(Exercise)
+    """Spotter's own rows, never a person's: those come through common.exercises, with the account."""
+    query = select(Exercise).where(Exercise.user_id.is_(None))
     if not retired:
         query = query.where(Exercise.retired.is_(False))
     if kind is not None:
@@ -919,13 +982,14 @@ def all_exercises(kind: str | None = None, retired: bool = False) -> dict:
         return {"exercises": [_item(e) for e in _rows(s, kind or None, retired)]}
 
 
-def _search(rows: list[Exercise], search: str, key: str) -> list[Exercise]:
+def _search(rows: list[Exercise], search: str, key: str, mine: rules.Own = rules.NO_ONE) -> list[Exercise]:
     """First the one row the matcher reaches by the text as sent (rules.find_exercise, as a name is taken outside
     log_lifts: a name, an alias, a plural, a "Name (Equipment)" form), if any; a plain word reaches no one row. Then
     every row whose name's key holds key, then those whose aliases' keys do, then the candidates of each plain word
     whose key holds it. In the name group and the alias group a row where key begins one of the text's own words
     comes before one where it begins mid-word, so "run" finds Treadmill Run before Crunch. Each row once; ties in
-    the list's order. No closest-name search."""
+    the list's order. No closest-name search. On the folded surface the person's own exercises are searched by
+    name as any row, and a row the person's own name for it holds key comes with the alias group (mine)."""
     hit, _, _ = rules.find_exercise(search, [e.name for e in rows])
     first = [e for e in rows if e.name == hit]
 
@@ -934,8 +998,9 @@ def _search(rows: list[Exercise], search: str, key: str) -> list[Exercise]:
 
     by_name = word_starts_first([e for e in rows if key in (_NAME_KEYS.get(e.name) or rules.name_key(e.name))],
                                 lambda e: _NAME_STARTS.get(e.name) or _starts(e.name))
-    by_alias = word_starts_first([e for e in rows if any(key in a for a in _ALIAS_KEYS.get(e.key, ()))],
-                                 lambda e: _ALIAS_STARTS.get(e.key, ()))
+    named = {name for words, name in mine.aliases.items() if key in words}  # the person's own names
+    by_alias = word_starts_first([e for e in rows if (e.user_id is None and any(key in a for a in _ALIAS_KEYS.get(
+        e.key, ()))) or e.name in named], lambda e: _ALIAS_STARTS.get(e.key, ()) if e.user_id is None else ())
     names = {name for word, candidates in _WORD_KEYS if key in word for name in candidates}
     by_word = [e for e in rows if e.name in names]
     return list({e.id: e for e in first + by_name + by_alias + by_word}.values())
@@ -950,6 +1015,36 @@ def _logged(s, user_id: int) -> set[int]:
     cardio = s.scalars(select(CardioEntry.exercise_id)
                        .where(CardioEntry.user_id == user_id, CardioEntry.deleted_at.is_(None)).distinct())
     return set(lifts) | set(cardio)
+
+
+OWN_LISTED = 50  # the most of the person's own exercises a list gives, past which the rest are counted (_own_listed)
+OWN_MORE = ("{more} more of the person's own exercises are not listed: these are the {shown} they used most recently. "
+            "Send search with a word of the name to find one of the others.")
+
+
+def _own_listed(s, user_id: int, rows: list[Exercise]) -> tuple[list[Exercise], int]:
+    """(the person's own rows a list gives, the most recently used first; how many more there are). Up to OWN_LISTED
+    of them, by their last live set or cardio entry's date, then the newest made: a person with hundreds of their own
+    gets a list that fits an answer, and search finds any other by name."""
+    mine = [e for e in rows if e.user_id is not None]
+    CardioEntry = fitness_store.cardio_model()
+    LiftSession, LiftSet = fitness_store.lifts()
+    ids = [e.id for e in mine]
+    last: dict[int, object] = {}
+    if ids:
+        for exercise_id, on in [*s.execute(
+                select(LiftSet.exercise_id, func.max(LiftSession.date)).join(
+                    LiftSession, LiftSet.session_id == LiftSession.id)
+                .where(LiftSession.user_id == user_id, LiftSession.deleted_at.is_(None), LiftSet.exercise_id.in_(ids))
+                .group_by(LiftSet.exercise_id)).all(), *s.execute(
+                select(CardioEntry.exercise_id, func.max(CardioEntry.date))
+                .where(CardioEntry.user_id == user_id, CardioEntry.deleted_at.is_(None),
+                       CardioEntry.exercise_id.in_(ids)).group_by(CardioEntry.exercise_id)).all()]:
+            if on is not None and (exercise_id not in last or on > last[exercise_id]):
+                last[exercise_id] = on
+    ordered = sorted(mine, key=lambda e: (e.id not in last, -(last[e.id].toordinal()) if e.id in last else 0,
+                                          -(e.created_at.timestamp() if e.created_at else 0), -e.id))
+    return ordered[:OWN_LISTED], max(0, len(mine) - OWN_LISTED)
 
 
 def list_exercises(user_id: int, kind: str | None = None, category: str | None = None, search=None) -> dict:
@@ -973,14 +1068,29 @@ def list_exercises(user_id: int, kind: str | None = None, category: str | None =
     with db.new_session() as s:
         if s.get(User, user_id) is None:
             return no_account()
-        rows = [e for e in _rows(s, kind or None) if not category or e.category == category]
+        # Spotter's list and, on the folded surface, the person's own (not hidden) with their own names.
+        rows = [e for e in _listed(common_exercises(s, kind or None, user_id)) if not category or e.category == category]
+        mine = rules.OWN.get()
         if key:
-            found = _search(rows, search, key)
-            return {"exercises": [_item(e) for e in found[:SEARCH_SHOWN]], "count": len(found)}
+            found = _search(rows, search, key, mine)
+            return {"exercises": [_item(e, mine) for e in found[:SEARCH_SHOWN]], "count": len(found)}
+        # Past OWN_LISTED of the person's own (only on the folded surface), the list gives the most recently used and
+        # says how many more: never every one of hundreds. At or below it, the list is as it was.
+        own_shown, more = _own_listed(s, user_id, rows) if sum(e.user_id is not None for e in rows) > OWN_LISTED \
+            else (None, 0)
         if kind or category:
-            return {"exercises": [_item(e) for e in rows], "count": len(rows)}
+            if not more:
+                return {"exercises": [_item(e, mine) for e in rows], "count": len(rows)}
+            shown = own_shown + [e for e in rows if e.user_id is None]
+            return {"exercises": [_item(e, mine) for e in shown], "count": len(rows),
+                    "note": OWN_MORE.format(more=formatting.show(more, "count"), shown=len(own_shown))}
         logged = _logged(s, user_id)
-        tiers = ([e for e in rows if e.id in logged], [e for e in rows if e.kind == "lift" and e.name in DEFAULTS],
-                 [e for e in rows if e.kind == "cardio"])
+        tiers = ([e for e in rows if e.id in logged], [e for e in rows if e.user_id is not None],
+                 [e for e in rows if e.kind == "lift" and e.name in DEFAULTS], [e for e in rows if e.kind == "cardio"])
+        if more:  # the person's own first, the most recently used, then Spotter's logged, usual and cardio
+            tiers = (own_shown, [e for e in tiers[0] if e.user_id is None], *tiers[2:])
         shown = list({e.id: e for tier in tiers for e in tier}.values())
-    return {"exercises": [_item(e) for e in shown], "count": len(rows), "note": BARE_NOTE.format(count=len(rows))}
+    note = BARE_NOTE.format(count=len(rows))
+    if more:
+        note += " " + OWN_MORE.format(more=formatting.show(more, "count"), shown=len(own_shown))
+    return {"exercises": [_item(e, mine) for e in shown], "count": len(rows), "note": note}

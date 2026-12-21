@@ -25,6 +25,7 @@ from tests.conftest import alembic_config, claims, rpc, settings, sign
 from tests.test_rebirth_activity_surfaces import call, listed
 from tests.test_rebirth_plans import WRITERS as PLAN_WRITERS, _migrated, _switch
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
+from tests.test_hardening_schema import _entry, after_0028
 
 NOW = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
 DAY = date(2026, 12, 17)
@@ -167,7 +168,7 @@ def test_a_process_set_for_memory_on_a_database_not_switched_for_it_is_refused(t
             weight_store.verify(c, settings(database_url=url, rebuild_enabled=True, **PLAN_WRITERS))
     finally:
         engine.dispose()
-    assert weight_store.heads_for() == ("0028",)
+    assert weight_store.heads_for() == ("0033",)
 
 
 def test_activation_retires_the_four_pilot_tables_and_takes_ids_from_the_writer(person):
@@ -194,7 +195,8 @@ def _differences(address: str) -> set:
     engine = db.make_engine(address)
     try:
         with engine.connect() as c:
-            found = compare_metadata(MigrationContext.configure(c), Base.metadata)
+            found = [d for d in compare_metadata(MigrationContext.configure(c), Base.metadata)
+                     if _entry(d) not in after_0028()]  # what 0029 on adds: not 0028's
     finally:
         engine.dispose()
     assert not any(isinstance(d, list) for d in found), found  # no column of an older table changed

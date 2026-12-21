@@ -18,6 +18,7 @@ from app import db
 from app.models import Base
 
 from .conftest import alembic_config
+from .test_hardening_schema import _entry, after_0028
 
 ADDS = {
     "0021": {("add_table", "athlete_context_permission"), ("add_table", "athlete_context_record"),
@@ -58,7 +59,8 @@ def _differences(address: str) -> set:
     engine = db.make_engine(address)
     try:
         with engine.connect() as c:
-            found = compare_metadata(MigrationContext.configure(c), Base.metadata)
+            found = [d for d in compare_metadata(MigrationContext.configure(c), Base.metadata)
+                     if _entry(d) not in after_0028()]  # what 0029 on adds: not these migrations'
     finally:
         engine.dispose()
     assert not any(isinstance(d, list) for d in found), found  # no column of an older table changed

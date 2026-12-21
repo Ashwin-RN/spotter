@@ -78,5 +78,25 @@
   {% else %}
   <p class="empty-line">No action recorded yet.</p>
   {% endif %}
-</section>
+</section>{% if shapes is not none %}
+{# Stage 9, P5: the shapes of files the import page did not recognise, kept readable once shape_accounts accounts
+   brought the same one (import_shapes.listing). Names and fields only: never a value. #}
+<section class="card" aria-labelledby="shapes-title">
+  <h2 id="shapes-title">Files the import page did not recognise</h2>
+  {% if shapes %}
+  <div class="table-wrap">
+    <table class="rows" aria-labelledby="shapes-title">
+      <thead><tr><th scope="col">Columns</th><th scope="col">Kind</th><th scope="col">Mapped as</th><th scope="col" class="num">Accounts</th><th scope="col" class="num">Previews</th><th scope="col">Last seen</th></tr></thead>
+      <tbody>
+        {% for x in shapes %}
+        <tr><td class="lead wide-cell">{{ x.columns|join(", ") }}</td><td data-label="Kind">{{ x.file_kind|upper }}</td><td class="wide-cell" data-label="Mapped as">{{ x.mapping.kind }}: {% for name, field in x.mapping.fields if field != "skip" %}{{ name }} as {{ field }}{{ ", " if not loop.last }}{% else %}nothing mapped{% endfor %}</td><td class="num" data-label="Accounts">{{ x.accounts|show("count") }}</td><td class="num" data-label="Previews">{{ x.times|show("count") }}</td><td data-label="Last seen">{{ x.last_seen|day_utc(zone, today) }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty-line">None yet.</p>
+  {% endif %}
+  <p class="small">Each is a set of column names that {{ shape_accounts }} accounts or more brought in a file the page did not know, with the mapping last confirmed for it. Fewer accounts than that: only a hash and counts are kept, never a name.</p>
+</section>{% endif %}
 {% endblock %}

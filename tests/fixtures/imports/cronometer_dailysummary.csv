@@ -1,0 +1,6 @@
+Date,Group,Energy (kcal),Alcohol (g),Caffeine (mg),Water (g),Protein (g),Carbs (g),Fiber (g),Fat (g),Completed
+2026-12-14,"Breakfast",350.0,0.0,80.0,300.0,18.0,40.0,5.0,12.0,false
+2026-12-14,"Uncategorized",210.0,0.0,0.0,150.0,4.0,30.0,2.0,8.0,false
+2026-12-14,"Total",560.0,0.0,80.0,450.0,22.0,70.0,7.0,20.0,false
+2026-12-15,"Dinner",690.0,0.0,0.0,400.0,40.0,60.0,6.0,25.0,true
+2026-12-15,"Total",690.0,0.0,0.0,400.0,40.0,60.0,6.0,25.0,true
