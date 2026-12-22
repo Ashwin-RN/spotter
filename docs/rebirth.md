@@ -14,7 +14,11 @@ old tables left in place until the end. This note says where that stands. Writte
 | 6 | Goals, routines, the program | 0027 | plan_goal, plan_routine, plan_program, plan_change | SPOTTER_PLAN_WRITER |
 | 7 | Private notes | 0028 | memory_note, memory_revision, memory_choice | SPOTTER_MEMORY_WRITER |
 | 9 | The record of imports | 0029 | import_batch, import_item, import_stage | none: used once every store has switched |
+| 9 | The import page's saved mappings and held-day choices | 0030 | import_mapping, import_choice | none: used once every store has switched |
+| 9 | A person's own exercises | 0031 | exercise_alias, and new columns on exercise | none: used once every store has switched |
 | 9 | Unknown file shapes, the undo record | 0032 | import_shape_seen, import_shape, import_undo | none: used once every store has switched |
+| 9 | One id sequence per switched kind, on PostgreSQL only | 0033 | none | none: a switched process on PostgreSQL needs it |
+| 9 | An import written in parts | 0034 | import_run, import_rows, import_part, import_run_exercise, and new columns on import_batch and import_item | none: used once every store has switched |
 
 ## How an area switches
 
@@ -29,7 +33,7 @@ old tables left in place until the end. This note says where that stands. Writte
   before it can still read the old tables over a connection it already holds; its writes to them are refused. A
   weigh-in held for a yes when any store switches has to be sent again.
 - Nothing is copied. Rows from before a switch are read only by the legacy export.
-- A switched process starts only at migration 0032, the last.
+- A switched process starts only at migration 0034, the last.
 - No area is switched on the live site.
 
 ## What a switched entry has
