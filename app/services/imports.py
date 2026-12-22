@@ -3044,8 +3044,8 @@ def _note(dry: bool, to_write: list[dict], cardio_estimated, within: bool, impor
                      f"{_count(out['more_day_taken'])} more {'was' if out['more_day_taken'] == 1 else 'were'} left out.")
     if dry and not within and bound and import_store.folded():
         # P6: a yes past the window is accepted, and Spotter writes the rest itself as the window allows
-        notes.append(f"Spotter imports at most {_count(_limit())} entries in any {IMPORT_HOURS} hours, and "
-                     f"{_count(imported)} were imported in the last {IMPORT_HOURS} hours: on a yes, Spotter "
+        notes.append(f"Spotter imports at most {_n(_limit(), 'entry', 'entries')} in any {IMPORT_HOURS} hours, and "
+                     f"{_n(imported, 'was', 'were')} imported in the last {IMPORT_HOURS} hours: on a yes, Spotter "
                      "writes what fits now and the rest by itself later.")
     elif dry and not within:
         notes.append(f"Sent to be written, this call would be refused: {_count(imported)} rows were imported in the "

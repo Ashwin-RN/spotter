@@ -1537,10 +1537,10 @@ def _window_line(s, user, writes: int, window: dict | None) -> str | None:
     next_at = datetime.fromisoformat(next_at) if isinstance(next_at, str) else next_at
     if not later or next_at is None:
         return None
-    return (f"Spotter imports up to {formatting.show(limit, 'count')} entries in any {imports.IMPORT_HOURS} hours. "
-            f"{formatting.show(fit, 'count')} are written in the next few minutes, the other "
-            f"{formatting.show(later, 'count')} by themselves from about {_at(next_at, user)}. You do not need to "
-            "come back.")
+    return (f"Spotter imports up to {imports._n(limit, 'entry', 'entries')} in any {imports.IMPORT_HOURS} hours. "
+            f"{imports._n(fit, 'is', 'are')} written in the next few minutes, the other "
+            f"{formatting.show(later, 'count')} by {'itself' if later == 1 else 'themselves'} from about "
+            f"{_at(next_at, user)}. You do not need to come back.")
 
 
 def _run_view(s, user, batch, run, review: bool) -> dict:
@@ -1620,7 +1620,7 @@ def _progress_view(s, user, batch, run) -> dict | None:
         lines.append(f"{show(p.entries_written, 'count')} of {show(p.entries_total, 'count')} written. The other "
                      f"{show(later, 'count')} {'is' if later == 1 else 'are'} written by "
                      f"{'itself' if later == 1 else 'themselves'}{when}: Spotter imports up to "
-                     f"{show(limit, 'count')} entries in any {imports.IMPORT_HOURS} hours.")
+                     f"{imports._n(limit, 'entry', 'entries')} in any {imports.IMPORT_HOURS} hours.")
     elif state == "paused" and p.reason == "stuck":
         lines.append(f"Spotter could not write the rest of this import and stopped trying. "
                      f"{show(p.entries_written, 'count')} {'entry is' if p.entries_written == 1 else 'entries are'} "
@@ -2038,11 +2038,11 @@ def _line(r: dict, today) -> str:
         return f"{on}: {words} {value}"
     if kind == "lift_session":
         heaviest = metrics.max_weight([(x["weight_kg"], x["reps"]) for x in r["sets"]])
-        return (f"{on}: lift session, {formatting.show(len(r['sets']), 'count')} sets, " + (
+        return (f"{on}: lift session, {imports._n(len(r['sets']), 'set', 'sets')}, " + (
             f"heaviest {formatting.show(heaviest, 'weight_kg')}" if heaviest is not None else "no weighted set"))
     if kind == "food_entry":
         kcal = sum(e["kcal"] for e in r["entries"])
-        return f"{on}: {formatting.show(len(r['entries']), 'count')} food entries, {formatting.show(kcal, 'kcal')}"
+        return f"{on}: {imports._n(len(r['entries']), 'food entry', 'food entries')}, {formatting.show(kcal, 'kcal')}"
     values = r["values"]
     km = "" if values["distance_km"] is None else f", {formatting.show(values['distance_km'], 'km')}"
     return f"{on}: {r['exercise'].name}, {formatting.show(values['minutes'], 'session_time')} long{km}"

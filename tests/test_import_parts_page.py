@@ -612,8 +612,8 @@ def test_a_small_yes_past_the_window_is_accepted_and_written_in_parts(site, engi
     batch = batch_of(post(client, action="stage", rows=sent(weigh("2026-12-14", 80), weigh("2026-12-15", 81))))
     view = import_file.view(uid, batch)
     assert view["promise"] == import_file.PROMISE and view["window_line"].startswith(
-        "Spotter imports up to 1 entries in any 24 hours. 1 are written in the next few minutes, the other 1 by "
-        "themselves from about 18 Dec, 12:00 pm.")
+        "Spotter imports up to 1 entry in any 24 hours. 1 is written in the next few minutes, the other 1 by "
+        "itself from about 18 Dec, 12:00 pm.")
     page = client.get(f"{PAGE}?batch={batch}").text
     assert "This import would be refused now" not in page and import_file.PROMISE in page
     r = post(client, action="confirm", batch=str(batch), version=view["version"])
@@ -705,8 +705,8 @@ GOLDEN = {'choose': [303, '/settings/import?batch=2&review=1'],
          '      <th scope="row" class="name">Ready</th>\n'
          '      <td class="num">5</td>\n'
          '      <td class="remark">New to Spotter: written when you say yes.<ul class="examples"><li>Tue 15 Dec: '
-         'weigh-in 81 kg</li><li>Tue 15 Dec: lift session, 1 sets, heaviest 100 kg</li><li>Tue 15 Dec: 1 food '
-         'entries, 500 kcal</li></ul></td>\n'
+         'weigh-in 81 kg</li><li>Tue 15 Dec: lift session, 1 set, heaviest 100 kg</li><li>Tue 15 Dec: 1 food '
+         'entry, 500 kcal</li></ul></td>\n'
          '    </tr>\n'
          '    \n'
          '    <tr>\n'
@@ -869,8 +869,8 @@ GOLDEN = {'choose': [303, '/settings/import?batch=2&review=1'],
                 '      <th scope="row" class="name">Ready</th>\n'
                 '      <td class="num">5</td>\n'
                 '      <td class="remark">New to Spotter: written when you say yes.<ul class="examples"><li>Tue 15 '
-                'Dec: weigh-in 81 kg</li><li>Tue 15 Dec: lift session, 1 sets, heaviest 100 kg</li><li>Tue 15 Dec: '
-                '1 food entries, 500 kcal</li></ul></td>\n'
+                'Dec: weigh-in 81 kg</li><li>Tue 15 Dec: lift session, 1 set, heaviest 100 kg</li><li>Tue 15 Dec: '
+                '1 food entry, 500 kcal</li></ul></td>\n'
                 '    </tr>\n'
                 '    \n'
                 '    <tr>\n'
@@ -1041,8 +1041,8 @@ GOLDEN = {'choose': [303, '/settings/import?batch=2&review=1'],
           'file_days': 2,
           'from': '2026-12-14',
           'groups': [{'examples': ['Tue 15 Dec: weigh-in 81 kg',
-                                   'Tue 15 Dec: lift session, 1 sets, heaviest 100 kg',
-                                   'Tue 15 Dec: 1 food entries, 500 kcal'],
+                                   'Tue 15 Dec: lift session, 1 set, heaviest 100 kg',
+                                   'Tue 15 Dec: 1 food entry, 500 kcal'],
                       'key': 'ready',
                       'name': 'Ready',
                       'rows': 5,
@@ -1105,7 +1105,7 @@ GOLDEN = {'choose': [303, '/settings/import?batch=2&review=1'],
                  'from': '2026-12-14',
                  'groups': [{'examples': ['Mon 14 Dec: weigh-in 82 kg',
                                           'Tue 15 Dec: weigh-in 81 kg',
-                                          'Tue 15 Dec: lift session, 1 sets, heaviest 100 kg'],
+                                          'Tue 15 Dec: lift session, 1 set, heaviest 100 kg'],
                              'key': 'ready',
                              'name': 'Ready',
                              'rows': 6,
@@ -1170,8 +1170,8 @@ GOLDEN = {'choose': [303, '/settings/import?batch=2&review=1'],
                  'file_days': 2,
                  'from': '2026-12-14',
                  'groups': [{'examples': ['Tue 15 Dec: weigh-in 81 kg',
-                                          'Tue 15 Dec: lift session, 1 sets, heaviest 100 kg',
-                                          'Tue 15 Dec: 1 food entries, 500 kcal'],
+                                          'Tue 15 Dec: lift session, 1 set, heaviest 100 kg',
+                                          'Tue 15 Dec: 1 food entry, 500 kcal'],
                              'key': 'ready',
                              'name': 'Ready',
                              'rows': 5,

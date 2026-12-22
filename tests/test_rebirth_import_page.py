@@ -541,7 +541,7 @@ def test_a_set_at_0_kg_is_bodyweight_and_never_a_heaviest_set_on_either_side(per
     view = shown(person, batch)
     assert view["lifts"] == [{"name": "Pull-Up", "file": "10 kg", "spotter": None, "flag": False}]
     examples = group(view, "ready")["examples"]
-    assert any("1 sets, no weighted set" in e for e in examples) and any("heaviest 10 kg" in e for e in examples)
+    assert any("1 set, no weighted set" in e for e in examples) and any("heaviest 10 kg" in e for e in examples)
     with db.new_session() as s:
         Set = fitness_store.lifts()[1]
         assert 0.0 in s.scalars(select(Set.weight_kg)).all()  # stored as Spotter stores bodyweight
