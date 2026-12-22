@@ -1,0 +1,83 @@
+# Every form of a page link Spotter has ever handed out, one a line, from /view on. tests/test_pieces_list.py opens each.
+# A line is never taken out or changed: a link in an old chat has to open for good. A new piece, ready page or form
+# adds its line. A name that is renamed or dropped keeps its line here and gains a row in pieces.OLD.
+# After a tab: what it opens, as pieces.query writes it now, only where that is another text.
+
+# The days
+/view
+/view?on=2026-12-20
+/view?on=2026-12-16,2026-12-22
+
+# The ready pages
+/view?show=body
+/view?show=body&over=1y
+/view?show=progress
+/view?show=goals
+/view?show=goals&closed=1
+/view?show=trends
+/view?show=trends&over=12w
+/view?show=measurements	/view?show=body
+
+# One thing
+/view?show=food
+/view?show=protein
+/view?show=carbs
+/view?show=fat
+/view?show=workouts
+/view?show=sets
+/view?show=volume
+/view?show=cardio
+/view?show=climbs
+/view?show=climbs&on=2026-11-25,2026-12-22&scale=V
+/view?show=weight
+/view?show=waist
+/view?show=hips
+/view?show=chest
+/view?show=arm
+/view?show=thigh
+/view?show=steps
+/view?show=sleep
+/view?show=resting-heart-rate
+/view?show=water
+/view?show=muscles
+/view?show=notes
+/view?show=lift:bench-press
+/view?show=lift:own:41&over=16w
+/view?show=activity:run
+/view?show=activity:outdoor-run
+/view?show=activity:own:12
+/view?show=goal:12
+/view?show=area:thighs
+/view?show=area:legs
+
+# Several, a day of its own, one left out, what Spotter does not keep
+/view?show=waist,weight&over=2026-10-01
+/view?show=waist,weight&over=all
+/view?show=lift:bench-press,lift:smith-bench-press
+/view?show=day,-food&on=2026-12-20
+/view?show=day,-goal
+/view?show=food:2026-12-22,lift:back-squat
+/view?show=workouts&less=soreness
+/view?less=pain,blood-pressure
+
+# Comparisons
+/view?show=lift:bench-press~sleep
+/view?show=food~weekday
+/view?show=food~weekend
+/view?show=food~sunday
+/view?show=food~food
+/view?show=food~meal
+/view?show=food~bests
+/view?show=lift:bench-press~calories
+/view?show=volume~muscle
+/view?show=sets~exercise
+/view?show=cardio~activity
+/view?show=sleep~activity:run
+/view?show=sleep~lift:own:41
+/view?show=water~workouts&over=4w
+
+# A question of the assistant's own
+/view?q=food,by:meal,total:kcal:sum:share
+/view?q=lift_sets,by:week,total:volume_kg:sum,only:exercise:back-squat,only:muscle:lower-back:quadriceps
+/view?q=lift_sets,fields:date:reps,only:exercise:own-41,from:2026-10-01,to:2026-12-22,order:-date,limit:20
+/view?show=body&q=food,only:estimated:true

@@ -154,15 +154,15 @@ def test_times_and_distances_with_units_in_the_cells_are_read(page, served):
     assert got == [(45.0, "5", "km"), (62.5, "10", "km")], got
 
 
-@pytest.mark.parametrize("csv", [
-    b"Date,Weight\n2026-12-10,12 st 4 lb\n2026-12-11,12st 4\n",
-    b"Date,Weight (st)\n2026-12-10,12.4\n2026-12-11,12.5\n",
+@pytest.mark.parametrize("csv, sent", [
+    (b"Date,Weight\n2026-12-10,12 st 4 lb\n2026-12-11,12st 4\n", [("12 st 4 lb", "st_lb"), ("12st 4", "st_lb")]),
+    (b"Date,Weight (st)\n2026-12-10,12.4\n2026-12-11,12.5\n", [("12.4", "st"), ("12.5", "st")]),
 ])
-def test_stone_is_refused_with_a_message_that_names_it_never_read_as_kg_or_lb(page, served, csv):
+def test_stone_is_sent_in_stones_never_read_as_kg_or_lb(page, served, csv, sent):
     pick(page, "w.csv", csv)
-    assert "stone" in shown(page).lower()
-    assert go(page) is None and bodies(page) == []
-    assert "stone" in said(page).lower()
+    assert page.page.input_value("#unit-weight_unit") == "st"
+    assert go(page) is not None
+    assert [(v, u) for _, v, u in weigh_ins(page)] == sent
 
 
 # ---------------------------------------------------------------- 4. a bare weight column that jumps

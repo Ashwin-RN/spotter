@@ -59,10 +59,10 @@ program_metadata.csv each row's revision; plan_changes.csv the dated changes of 
 (fitness_store.PlanChange), which no sweep takes; README.txt names them. legacy True reads the old tables.
 
 On the folded surface (import_store.folded: every store switched, Stage 9), and legacy False: own_exercises.csv (the
-person's own exercises and names), import_batches.csv (each import batch: its id, times, source, state and the six
-counts, then each item: which entry, of which kind, came from which batch, written or updated; never a token, a code
-or a staged row), import_mappings.csv (each column mapping the person saved on the import page, in id order: its
-fingerprint, shape, the stored JSON text and when it was saved and last used; an import does not read it back), and
+person's own exercises and names), import_batches.csv (each import batch: its id, times, source, state, the six
+counts and what they count (counted_in), then each item: which entry, of which kind, came from which batch, written
+or updated; never a token, a code or a staged row), import_mappings.csv (each column mapping the person saved on the
+import page, in id order: its fingerprint, shape, the stored JSON text and when it was saved and last used; an import does not read it back), and
 manifest.csv, written last: the format version (FORMAT_VERSION, 2: the pilot's export, with no manifest, counts as 1)
 and each other file of the archive with its rows (blank for README.txt and a JSON file). README.txt names the four.
 Each entry's note (migration 0035) is there too, on every such export, blank with none: notes is the last column of
@@ -299,16 +299,20 @@ OWN_FILE = """  own_exercises.csv   your own exercises and your own names for ex
 # On the folded surface (Stage 9, P5): the record of imports, and the archive's own list of its files.
 BATCHES_FILE_NAME = "import_batches.csv"
 BATCH_COLUMNS = ("row", "batch_id", "created_at", "published_at", "source", "state", "ready", "duplicate", "changed",
-                 "held", "left_out", "invalid", "kind", "entry_id", "outcome")
+                 "held", "left_out", "invalid", "kind", "entry_id", "outcome", "counted_in")
 MANIFEST_NAME = "manifest.csv"
 MANIFEST_COLUMNS = ("format_version", "file", "rows")
 FORMAT_VERSION = 2  # the pilot's export, which has no manifest, is 1. app/static/import.js reads up to this one
 BATCHES_FILE = """  import_batches.csv  each import: a batch row has its batch_id, when it was created and published,
                       the app it came from (source), its state (published, undone, partly_undone
                       when an undo left some entries as they were, staged, cancelled or expired)
-                      and its counts: ready, duplicate, changed, held, left_out and invalid. An
-                      item row names one entry the batch wrote (outcome written) or replaced
-                      (outcome updated): its kind and entry_id, the id in that kind's file
+                      and its counts: ready, duplicate, changed, held, left_out and invalid.
+                      counted_in says what they count: rows of the file (marked not exact where
+                      Spotter cannot be sure), or rows as sent where the file's rows were not kept.
+                      An import from chat has no file: its rows are the ones your assistant sent.
+                      left_out always counts the rows the import page left out. An item row names
+                      one entry the batch wrote (outcome written) or replaced (outcome updated):
+                      its kind and entry_id, the id in that kind's file
 """
 # On the folded surface (Stage 9): the column choices the person saved on the import page.
 MAPPINGS_FILE_NAME = "import_mappings.csv"
@@ -337,9 +341,12 @@ BATCHES_FILE_RUNS = """  import_batches.csv  each import: a batch row has its ba
                       when an undo left some entries as they were, staged, cancelled or expired,
                       or, for an import Spotter writes in parts, checking, ready, queued,
                       writing, waiting, paused or undoing) and its counts: ready, duplicate,
-                      changed, held, left_out and invalid. An item row names one entry the batch
-                      wrote (outcome written) or replaced (outcome updated): its kind and
-                      entry_id, the id in that kind's file
+                      changed, held, left_out and invalid. counted_in says what they count: rows of
+                      the file (marked not exact where Spotter cannot be sure), or rows as sent where
+                      the file's rows were not kept. An import from chat has no file: its rows are the
+                      ones your assistant sent. left_out always counts the rows the import page left
+                      out. An item row names one entry the batch wrote (outcome written) or replaced
+                      (outcome updated): its kind and entry_id, the id in that kind's file
 """
 UNWRITTEN_FILE_NAME = "import_unwritten.csv"
 UNWRITTEN_COLUMNS = ("batch_id", "part", "state", "kind", "date", "values")
@@ -625,7 +632,9 @@ def _mapping_rows(s, user_id: int):
 def _batch_rows(s, user_id: int, seen: set | None = None):
     """import_batches.csv's rows: each batch in id order, then each item in its batch's order. A batch undone with
     any member kept or expired (import_undo's record) is partly_undone. A batch whose run is in RUN_SHOWN gives the
-    run's state, and adds "runs" to seen."""
+    run's state, and adds "runs" to seen. Its counts, and what they count (counted_in, blank on an item), are the
+    import page's own (import_file.counts_said)."""
+    from app.services import import_file  # here, not above: at load time it would import imports, a writer
     b, i, u, r = import_store.Batch, import_store.Item, import_store.Undo, import_store.Run
     partly = {batch_id for batch_id, kept, expired in s.execute(
         select(u.batch_id, u.kept, u.expired).where(u.user_id == user_id)) if kept or expired}
@@ -636,11 +645,13 @@ def _batch_rows(s, user_id: int, seen: set | None = None):
             state = runs[batch.id]
             if seen is not None:
                 seen.add("runs")
-        yield ["batch", batch.id, batch.created_at, batch.published_at, batch.namespace, state, batch.ready,
-               batch.duplicate, batch.changed, batch.ambiguous, batch.excluded, batch.invalid, None, None, None]
+        counts, counted_in = import_file.counts_said(batch)
+        yield ["batch", batch.id, batch.created_at, batch.published_at, batch.namespace, state,
+               *(counts[name] for name in ("ready", "duplicate", "changed", "held", "left_out", "invalid")),
+               None, None, None, counted_in]
     for (item,) in _batched(s, select(i).where(i.user_id == user_id).order_by(i.batch_id, i.id)):
         yield ["item", item.batch_id, None, None, None, None, None, None, None, None, None, None, item.kind,
-               item.entry_id, item.outcome]
+               item.entry_id, item.outcome, None]
 
 
 def _manifest(names: list[str], rows: dict) -> list[list]:

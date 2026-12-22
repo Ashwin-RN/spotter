@@ -231,7 +231,8 @@ def _rows_written(s, user_id: int, batch, written: Counter, food_rows: int) -> d
         item = import_store.Item
         at = s.scalars(select(item.position).where(item.user_id == user_id, item.batch_id == batch.id,
                                                    item.outcome == "written", item.position.is_not(None)).distinct())
-        rows, kept = import_file.file_rows(lines, list(at)), import_file.file_rows(lines, [u["k"] for u in units])
+        size = import_file._size(page)
+        rows, kept = size(list(at)), size([u["k"] for u in units])
         ready = in_file.get("ready") or 0
     else:
         rows, kept = sum(n for kind, n in written.items() if kind != "food_entry") + food_rows, len(units)

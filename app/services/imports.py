@@ -254,6 +254,9 @@ def row_head(n: int, item: tuple[str, int] | None = None) -> str:
 # A refused row's place and its words after it ({"item": ["set", 2] or None, "rest": text}), kept beside its message
 # for the import page (import_file._at_line). Never in an answer: _result leaves it out, as it leaves out entries and on.
 AT_KEY = "at"
+# A name Spotter does not know, in _check_rows' groups: the numbers of the sent rows that hold it, for the import page,
+# which counts it in the file's rows (import_file.name_rows). Never in an answer: _result leaves it out.
+SENT_KEY = "sent"
 
 
 def _renamed(err: dict, old: str, new: str, fix: bool = True) -> dict:
@@ -267,15 +270,37 @@ def _renamed(err: dict, old: str, new: str, fix: bool = True) -> dict:
 _converted, _inward, _call_unit = rules.converted, rules.inward, rules.call_unit
 
 # Stone, on the folded surface only (Stage 9, job U): st, a weight in stones (14 lb, 6.35029318 kg, exactly), and
-# st_lb, a weight in stones and pounds as one value, such as "12 st 4 lb", read as its pounds first (_stones). Every
-# other surface takes kg and lb alone, as before. A weigh-in sent in either keeps its original in pounds, exactly
+# st_lb, a weight in stones and pounds as one value, such as "12 st 4 lb", read as its pounds first (read_stones).
+# Every other surface takes kg and lb alone, as before. A weigh-in sent in either keeps its original in pounds, exactly
 # (weight_reading's original_unit holds kg or lb).
 STONE = 6.35029318
 STONE_UNITS = {"st": STONE, "st_lb": formatting.LB}
 STONE_FIX = ("Use kg, lb, st or st_lb for weight_unit (st_lb: stones and pounds as one value, such as 12 st 4 lb), km "
              "or mi for distance_unit, cm or in for length_unit.")
-STONES_AND_POUNDS = re.compile(r"\s*(\d{1,3})\s*(?:st(?:ones?)?\b\s*)?(?:(\d{1,2}(?:\.\d+)?)\s*(?:lbs?|pounds?)?)?\s*",
-                               re.IGNORECASE)
+# Stones, then the pounds beside them: "st" or a space between the two, never one number split at a digit.
+STONES_AND_POUNDS = re.compile(r"\s*([0-9]{1,3})(?:\s*st(?:ones?)?(?:\s*([0-9]{1,2}(?:\.[0-9]+)?)\s*(?:lbs?|pounds?)?)?"
+                               r"|\s+([0-9]{1,2}(?:\.[0-9]+)?)\s*(?:lbs?|pounds?)?)\s*", re.IGNORECASE)
+WHOLE_STONES = re.compile(r"\s*([0-9]{1,3})(?:\.0*)?\s*")  # a whole number alone: its stones, with no pounds
+
+
+def read_stones(value, where: str = "") -> tuple:
+    """The one reader of a weight in stones and pounds (st_lb): (its pounds, a number, exactly; None) when it reads,
+    (the value as it came, the refusal) when it does not. A whole number, as a number or as text, is stones. Any other
+    number is refused: 12.4 could be 12.4 stones or 12 stones 4 pounds, and 172 lb is no stones. Text holds the stones,
+    then st or a space, then pounds under 14 ("12 st 4 lb", "12st4", "12 4"), or stones alone ("12 st"). A blank goes
+    back with no refusal, for the field's own check. where names the place, such as "Set 2"."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return value, None
+    text = value if isinstance(value, str) else "" if isinstance(value, bool) else rules.as_sent(value)
+    whole, both = WHOLE_STONES.fullmatch(text), STONES_AND_POUNDS.fullmatch(text)
+    stones, pounds = (whole.group(1), "0") if whole else (both.group(1), both.group(2) or both.group(3) or "0") \
+        if both else (None, "0")
+    if stones is None or Decimal(pounds) >= 14:
+        return value, rules.error("invalid_field", f"{where + ': ' if where else ''}weight '{rules.as_sent(value)}' does "
+                                  "not read as stones and pounds.",
+                                  "Write it as 12 st 4 lb, or send weight_unit st for stones with a decimal.")
+    total = Decimal(stones) * 14 + Decimal(pounds)
+    return (int(total) if total == total.to_integral_value() else float(total)), None
 
 
 def _table(field: str) -> dict:
@@ -288,36 +313,38 @@ def _unit_fix() -> str:
 
 
 def _pounds(value):
-    """A weight in stones and pounds ("12 st 4 lb", "12st 4", "12 st") as its pounds, a number, exactly; anything
-    else as it came, for the weight's own check to refuse in its words. Pounds 14 or more are refused that way too."""
-    if not isinstance(value, str):
-        return value
-    found = STONES_AND_POUNDS.fullmatch(value)
-    if found is None or (found.group(2) is not None and Decimal(found.group(2)) >= 14):
-        return value
-    total = Decimal(found.group(1)) * 14 + Decimal(found.group(2) or 0)
-    return int(total) if total == total.to_integral_value() else float(total)
+    """read_stones' first part: the pounds of a weight in stones and pounds, or what does not read as it came."""
+    return read_stones(value)[0]
 
 
-def _from_stones(raw: dict, unit: str | None, page: bool) -> dict:
-    """The row with each weight sent in st_lb read as its pounds (_pounds), so lb's factor converts it: a weigh-in's
-    under the row's unit, and a set's under its own unit on the import page, else the row's. Any other row as it came.
-    Only the folded surface names st_lb (_table): anywhere else the row goes on as it came."""
+def _from_stones(raw: dict, unit: str | None, page: bool) -> tuple[dict, list[dict]]:
+    """(the row with each weight sent in st_lb read as its pounds (read_stones), so lb's factor converts it; the
+    refusals of those that do not read): a weigh-in's under the row's unit, and a set's under its own unit on the
+    import page, else the row's. A refused weight is never checked as pounds: a refused weigh-in goes back with its
+    weight as sent, and its row's weight check is skipped (_check_rows); a refused set goes on at 0, so its weight is
+    refused once and its other faults are still said. Any other row as it came. Only the folded surface names st_lb
+    (_table): anywhere else the row goes on as it came."""
     if not import_store.folded():
-        return raw
+        return raw, []
     if raw.get("kind") == "bodyweight":
-        return {**raw, "weight": _pounds(raw.get("weight"))} if unit == "st_lb" and "weight" in raw else raw
+        if unit != "st_lb" or "weight" not in raw:
+            return raw, []
+        pounds, refused = read_stones(raw.get("weight"))
+        return {**raw, "weight": pounds}, [refused] if refused else []
     if raw.get("kind") != "lift_session" or not isinstance(raw.get("sets"), list):
-        return raw
-    sets = []
-    for item in raw["sets"]:
+        return raw, []
+    sets, errors = [], []
+    for k, item in enumerate(raw["sets"], start=1):
         named = unit
         if page and isinstance(item, dict) and item.get("units") is not None:
             own, err = row_units(item.get("units"))
             named = own.get("weight_unit", unit) if err is None else unit
-        stones = named == "st_lb" and isinstance(item, dict) and "weight" in item
-        sets.append({**item, "weight": _pounds(item.get("weight"))} if stones else item)
-    return {**raw, "sets": sets}
+        if named == "st_lb" and isinstance(item, dict) and "weight" in item:
+            pounds, refused = read_stones(item.get("weight"), f"Set {k}")
+            errors += [refused] if refused else []
+            item = {**item, "weight": 0 if refused else pounds}
+        sets.append(item)
+    return {**raw, "sets": sets}, errors
 
 
 def _stone_source(value) -> str | None:
@@ -1795,13 +1822,16 @@ def _check_rows(s, user, rows: list, units: dict, today: date,
             own, err = row_units(raw.get("units"))
             errors += [err] if err else []
             mine = {**factors, **{f: _table(f)[u] for f, u in own.items()}}
-        raw = _from_stones(raw, own.get("weight_unit") or units.get("weight_unit"), bool(page))
+        raw, stones_errors = _from_stones(raw, own.get("weight_unit") or units.get("weight_unit"), bool(page))
+        errors += stones_errors
         if kind == "lift_session":
             # The folded surface, page and chat alike: a set of reps, a time or a distance, as log takes it (fix job F)
             timed = mine["distance_unit"] if bound is not None else None
             row, errs, missed = _check_lift(raw, on, today, lift_names, mine["weight_unit"], bound is not None,
                                             timed, own_units=bool(page))
             missed = [(name, "lift") for name in missed]
+        elif kind == "bodyweight" and stones_errors:
+            row, errs = None, []  # its weight is refused already (read_stones)
         elif kind == "bodyweight":
             row, errs = _check_bodyweight(raw, mine["weight_unit"])
         elif kind == "measurement":
@@ -1820,8 +1850,9 @@ def _check_rows(s, user, rows: list, units: dict, today: date,
         once = {(_name_key(name), where): name for name, where in missed}
         for (key, where), name in once.items():
             group = missed_names.setdefault((key, where), {"name": rules.quote(name), "kind": where,
-                                                                        "rows": 0, "closest": None})
+                                                                        "rows": 0, "closest": None, SENT_KEY: []})
             group["rows"] += 1
+            group[SENT_KEY].append(n)
             if group["closest"] is None:
                 pool = list(lift_names) if where == "lift" else [e.name for e in exercises(s, "cardio", user.id)]
                 group["closest"] = rules.match_exercise(name, pool)[1]
@@ -2768,7 +2799,7 @@ def _run(s, user, rows: list, dry: bool, units: dict, *, asking: list | None = N
                                        c.get("part")]
                                       for c in bound["choices"]], replaced=bound.get("replaced", []))
             evidence.append(extra)
-            bound.update(evidence=evidence, decided=decided, failed=failed)
+            bound.update(evidence=evidence, decided=decided, failed=failed, missed=missed)
         if approved is not None:
             if common.fingerprint("baseline", {"rows": evidence}) != approved:
                 return weight._expired()
@@ -2874,7 +2905,7 @@ def _result(user, rows, dry, units, decided, failed, day_taken, missed, to_write
         "counts": counts, "row_outcomes": outcomes, "repeated_rows": repeated, "ranges": ranges,
         "day_taken": taken[:LISTED],
         "failed": [{k: v for k, v in f.items() if k not in ("entries", "on", AT_KEY)} for f in failed[:LISTED]],
-        "unknown_names": list(missed.values()),
+        "unknown_names": [{k: v for k, v in group.items() if k != SENT_KEY} for group in missed.values()],
         "more_failed": max(0, len(failed) - LISTED), "more_day_taken": max(0, len(taken) - LISTED),
         "imported_last_24h": imported, "import_limit": _limit(), "within_import_limit": within,
         "summary": summary_of(dry, len(rows), decided, failed, today, bound),

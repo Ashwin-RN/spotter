@@ -267,8 +267,8 @@ NO_IMPORTS = (
     ('goal_metadata.csv', 'eabef43840ea67f8'), ('routine_metadata.csv', 'eabef43840ea67f8'),
     ('program_metadata.csv', 'eabef43840ea67f8'), ('fitness_revisions.csv', '619b5f0a95a8be86'),
     ('plan_changes.csv', '6334cd071f8de54c'), ('own_exercises.csv', '4df9f97a6d75eba3'),
-    ('import_batches.csv', '7f2c652c8830e87b'), ('import_mappings.csv', '1a54862051f6d11d'),
-    ('README.txt', '313a789d77020799'), ('manifest.csv', '8329fe0824e0dda4'),
+    ('import_batches.csv', 'b6643c6ea86195d5'), ('import_mappings.csv', '1a54862051f6d11d'),
+    ('README.txt', '65a5782d3f26d099'), ('manifest.csv', '8329fe0824e0dda4'),
 )
 WITHOUT_RUNS = (
     ('account.csv', '5775ae1ce3eb04f5'), ('lift_sessions.csv', '5fb97e54eaaa4669'),
@@ -285,8 +285,8 @@ WITHOUT_RUNS = (
     ('goal_metadata.csv', 'eabef43840ea67f8'), ('routine_metadata.csv', 'eabef43840ea67f8'),
     ('program_metadata.csv', 'eabef43840ea67f8'), ('fitness_revisions.csv', '619b5f0a95a8be86'),
     ('plan_changes.csv', '6334cd071f8de54c'), ('own_exercises.csv', '4df9f97a6d75eba3'),
-    ('import_batches.csv', 'dce267e488fdc96a'), ('import_mappings.csv', '1a54862051f6d11d'),
-    ('README.txt', '313a789d77020799'), ('manifest.csv', 'b714cba5eac9f1f4'),
+    ('import_batches.csv', '8dcb151ba9e39e8c'), ('import_mappings.csv', '1a54862051f6d11d'),
+    ('README.txt', '65a5782d3f26d099'), ('manifest.csv', 'b714cba5eac9f1f4'),
 )
 
 

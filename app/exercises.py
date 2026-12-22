@@ -52,6 +52,16 @@ REGION_OF = {**dict.fromkeys(("quadriceps", "hamstrings", "glutes", "calves", "a
              "abdominals": "core"}
 FULL_BODY_CATEGORY = "carry"  # a carry or a sled is grip, legs and trunk at once
 
+# The places on the body a page groups a person's sets, tape and lifts by, in the order it lists them, each with its
+# muscles: each of MUSCLE_NAMES is in exactly one. Code only, as the muscles are.
+AREAS: dict[str, tuple[str, ...]] = {
+    "chest": ("chest",), "shoulders": ("shoulders",), "back": ("lats", "middle back", "lower back", "traps"),
+    "arms": ("biceps", "triceps", "forearms"), "waist": ("abdominals",), "hips": ("glutes", "abductors"),
+    "thighs": ("quadriceps", "hamstrings", "adductors"), "calves": ("calves",), "neck": ("neck",)}
+# The five measurements taken with a tape round a place on the body, each with its area.
+TAPE: dict[str, str] = {"waist": "waist", "hips": "hips", "chest": "chest", "arm": "arms", "thigh": "thighs"}
+WIDER: dict[str, tuple[str, ...]] = {"legs": ("hips", "thighs", "calves")}  # a word people say for several areas at once
+
 
 @dataclass(frozen=True)
 class Movement:

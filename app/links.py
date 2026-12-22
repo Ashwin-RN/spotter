@@ -17,6 +17,11 @@ is behind sign-in and shows only the signed-in person's own entry. It is not one
 
 notes_page() is the Private notes page. It is there only once every store has switched, so it is not one of NAMES
 either.
+
+view(query) is the page that draws what was asked, there only once every store has switched, too. Its query is
+pieces.query's: Spotter's own names, days and ids, never a word the person made up.
+
+    view("show=body&over=1y")  ->  https://<site>/view?show=body&over=1y
 """
 
 import re
@@ -107,3 +112,18 @@ def notes_page() -> str:
     if origin is None:
         raise RuntimeError("Links need MCP_RESOURCE_URL to be set: it gives the site's address.")
     return origin + NOTES_PATH
+
+
+VIEW_PATH = "/view"
+VIEW_QUERY = re.compile(r"[A-Za-z0-9._=&,:~-]*", re.ASCII)  # what pieces.query writes: nothing that needs quoting
+
+
+def view(query: str = "") -> str:
+    """The full address of the page that draws what query asks, as pieces.query wrote it; with none, today's. Any other
+    text raises: no space, quote, slash, percent sign or letter of another script is ever in a link Spotter gives."""
+    if not isinstance(query, str) or not VIEW_QUERY.fullmatch(query):
+        raise ValueError("A view link takes a query that pieces.query wrote.")
+    origin = get_settings().site_origin
+    if origin is None:
+        raise RuntimeError("Links need MCP_RESOURCE_URL to be set: it gives the site's address.")
+    return origin + VIEW_PATH + (f"?{query}" if query else "")

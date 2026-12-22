@@ -330,6 +330,27 @@ as before, byte for byte. An account with no import written in parts is as befor
   and says when Spotter starts, and Spotter writes the rows itself, in parts, after it. `within_import_limit` false
   in a preview means exactly that, no longer a refusal.
 
+## Stage 10, the import's leftovers: counts of the file's own rows, and stones on the page (2026-12-22)
+
+Live only on the folded surface. Anywhere else nothing below is read or said. No migration.
+
+- Beside `row_lines` the import page sends `row_files`, the file each sent row came from, when its rows come from
+  several (two files share line numbers), and `line_sets`, how many sets each line of a session made, where that is not
+  one a line or the session is on more than 50 separate runs of lines. Any other shape of either refuses the send.
+- `import_file.file_rows` counts the file's rows from the three, each line of each file once. The preview, a published
+  import's page, an import written in parts and the export all read that one count (`import_file.counts_said`).
+- A count that cannot be known is never guessed. Where the page did not say what each line made (a page still open
+  from before this, a row with no lines), or a day of food was decided in parts, the page says "These counts are not
+  exact: some rows of the file may be counted twice or missed." An import from before this says so too.
+- A name Spotter does not know is counted by the lines whose sets hold it. Where nothing says which lines those are,
+  the page says "in entries made from" the rows of its entries.
+- `import_batches.csv` has a last column, `counted_in`: rows of the file, rows of the file, not exact, or rows as sent.
+  `FORMAT_VERSION` stays 2: a column is added and none moves.
+- The page takes weights in stones: a column in stones, a cell such as 12 st 4 lb, or a column of stones with the
+  pounds in a column beside it, sent as one weight. It sends each as written, in `st` or `st_lb`, and never converts
+  one: `imports.read_stones` is the one reader. It refuses a number with a part (12.4) sent as `st_lb`, a weight with
+  no stones, and 14 pounds or more. A decimal in a column of stones is stones, and the page says so.
+
 ## Working rule
 
 Function first. Plain code that does the job. No machinery for a case nobody has seen.

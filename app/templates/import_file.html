@@ -14,6 +14,8 @@
 
 {% if view %}
 {% set batch_link = "/settings/import?batch=" ~ view.batch %}
+{#- Under the counts of the file's rows, on the preview and once published (import_file.counts_said). #}
+{%- set not_exact = "These counts are not exact: some rows of the file may be counted twice or missed." %}
 {% if view.status == "staged" %}
 <section class="card import-preview" aria-labelledby="preview-title">
   <h2 id="preview-title">Check before you import</h2>
@@ -60,9 +62,12 @@
     </tbody>
   </table>
   </div>
+  {%- if view.not_exact %}
+  <p class="warn-line">{{ not_exact }}</p>
+  {%- endif %}
   {% if view.unknown %}
   <h3>Names Spotter does not know</h3>
-  <ul class="examples">{% for name in view.unknown %}<li>{{ name.name }}: {{ name.rows|show("count") }} {{ "row" if name.rows == 1 else "rows" }}.{% if name.closest %} Closest: {{ name.closest | join(", ") }}.{% endif %}</li>{% endfor %}</ul>
+  <ul class="examples">{% for name in view.unknown %}<li>{{ name.name }}: {% if name.whole %}in entries made from {% endif %}{{ name.rows|show("count") }} {{ "row" if name.rows == 1 else "rows" }}{% if name.whole %} of the file{% endif %}.{% if name.closest %} Closest: {{ name.closest | join(", ") }}.{% endif %}</li>{% endfor %}</ul>
   <p class="small">Those rows are refused. <a href="/settings/import">Pick the file again</a>: before anything is
     sent, the page lists each name Spotter does not know, with the closest names, for you to keep as your own
     exercise, choose one of them, or leave its rows out.</p>
@@ -207,6 +212,9 @@
     {{ view.counts.duplicate|show("count") }} already there, {{ view.counts.held|show("count") }} held on days Spotter already had,
     {{ view.counts.changed|show("count") }} changed, {{ view.counts.invalid|show("count") }} refused, {{ view.counts.left_out|show("count") }} left out.{% if record and record.unwritten %}
     {{ record.unwritten }}{% endif %}</p>
+  {%- if view.not_exact %}
+  <p class="warn-line">{{ not_exact }}</p>
+  {%- endif %}
   {% if record %}
   <p>{{ record.when }}{% if record.app %}, from {{ record.app }}{% endif %}: {{ record.kinds }}.{% if record.replaced %} By your choice it took
     the place of {{ record.replaced }} of your {{ "entry" if record.replaced == 1 else "entries" }} on days Spotter

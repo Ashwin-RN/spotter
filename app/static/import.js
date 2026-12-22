@@ -2,7 +2,7 @@
 // The file's bytes never leave the browser: the one request this script causes is the page's own form post, whose
 // "rows" field holds the rows as import_entries takes them (kind, date and each kind's fields), the units chosen,
 // the reasons rows were left out, the file lines of those rows and of the rows each sent row is made of (left_lines,
-// row_lines), and the mappings to save (headers and choices, never a value). No fetch, no XHR,
+// row_lines, row_files, line_sets), and the mappings to save (headers and choices, never a value). No fetch, no XHR,
 // no inline script. Every bound below is said to the person when it is hit.
 (function () {
   "use strict";
@@ -461,8 +461,8 @@
   var FIELDS = {
     // Notes is not a choice of a weigh-in's or a food's column but in Spotter's own files (spotterNoted): any other
     // file's comment column starts on Leave out, and is kept as a note only when the person picks it.
-    body: BODY.concat(["metric", "amount", "unit", "keep_note"]),
-    lift: ["exercise", "weight", "reps", "sets", "workout", "set_type", "warmup", "distance", "distance_m", "seconds", "minutes", "clock", "notes", "keep_note"],
+    body: ["weight", "weight_lb"].concat(BODY.slice(1), ["metric", "amount", "unit", "keep_note"]),
+    lift: ["exercise", "weight", "weight_lb", "reps", "sets", "workout", "set_type", "warmup", "distance", "distance_m", "seconds", "minutes", "clock", "notes", "keep_note"],
     // What log keeps of a food (imports.BOUND_FOOD_FIELDS), each sent as the file writes it; a portion's unit is
     // written after its amount, as one portion.
     food: ["description", "kcal", "meal", "protein_g", "carbs_g", "fat_g", "portion", "portion_unit", "keep_note"],
@@ -471,7 +471,7 @@
   };
   var FIELD_WORDS = {
     skip: "Leave out", date: "Date", time: "Time of day, read with the date", source_id: "Its id in the app", deleted: "Deleted mark",
-    weight: "Weight", waist: "Waist", hips: "Hips", chest: "Chest", arm: "Arm", thigh: "Thigh", steps: "Steps",
+    weight: "Weight", weight_lb: "Pounds beside stones (the 4 in 12 st 4 lb)", waist: "Waist", hips: "Hips", chest: "Chest", arm: "Arm", thigh: "Thigh", steps: "Steps",
     sleep_hours: "Sleep hours", resting_hr: "Resting heart rate", water_ml: "Water (ml)",
     metric: "What is measured (a name per row)", amount: "Amount (with the name)", unit: "Unit (per row)",
     exercise: "Exercise", reps: "Reps", sets: "Sets: each row is that many sets", workout: "Workout (sets with the same go together)",
@@ -707,17 +707,17 @@
   function groupOf(field) { // the choice a field's column takes its unit from
     return field === "speed" ? "speed" : unitField(field);
   }
-  var GROUP_UNITS = { weight_unit: ["kg", "lb"], distance_unit: ["km", "mi", "m"], speed: ["km", "mi"], length_unit: ["cm", "in"] };
+  var GROUP_UNITS = { weight_unit: ["kg", "lb", "st"], distance_unit: ["km", "mi", "m"], speed: ["km", "mi"], length_unit: ["cm", "in"] };
   var GROUP_WORDS = { weight_unit: "weights", distance_unit: "distances", speed: "speeds", length_unit: "body sizes" };
-  var UNIT_TEXT = { km: { speed: "km/h" }, mi: { speed: "mph" } };
+  var UNIT_TEXT = { km: { speed: "km/h" }, mi: { speed: "mph" }, st: { weight_unit: "stones" } };
   function unitText(group, v) { return (UNIT_TEXT[v] && UNIT_TEXT[v][group]) || v; }
   // What each field takes of a unit named in its column: a choice (TAKES, the token to the unit chosen), or one unit
   // only (FIXED). A column whose name names any other unit is never read as that field unsaid (unitTrouble).
-  var TAKES = { weight: { kg: "kg", lb: "lb" }, distance: { km: "km", mi: "mi", m: "m" }, speed: { "km/h": "km", km: "km", mph: "mi", mi: "mi" } };
+  var TAKES = { weight: { kg: "kg", lb: "lb", st: "st" }, distance: { km: "km", mi: "mi", m: "m" }, speed: { "km/h": "km", km: "km", mph: "mi", mi: "mi" } };
   LENGTHS.forEach(function (f) { TAKES[f] = { cm: "cm", "in": "in" }; });
   var FIXED = { kcal: "kcal", machine_kcal: "kcal", estimated_kcal: "kcal", seconds: "s", minutes: "min", distance_m: "m",
     protein_g: "g", carbs_g: "g", fat_g: "g", water_ml: "ml", avg_hr: "bpm", resting_hr: "bpm", incline_pct: "pct",
-    sleep_hours: "h", estimate_weight_kg: "kg" };
+    sleep_hours: "h", estimate_weight_kg: "kg", weight_lb: "lb" };
   var TOKEN_WORDS = { kj: "kilojoules", kcal: "calories (kcal)", mm: "millimetres", st: "stones", "m/s": "metres a second",
     ft: "feet", yd: "yards", mg: "milligrams", g: "grams", l: "litres", ml: "millilitres", s: "seconds", min: "minutes",
     h: "hours", kg: "kilograms", lb: "pounds", km: "kilometres", mi: "miles", m: "metres", cm: "centimetres", "in": "inches",
@@ -733,7 +733,6 @@
     var token = headerParts(header).unit;
     if (!token) return null;
     var label = String(header).trim(), words = TOKEN_WORDS[token] || token;
-    if (token === "st" && (field === "weight" || field === "amount")) return { kind: "refuse", text: stoneWords(label) };
     if (TAKES[field]) {
       if (own(TAKES[field], token)) return null;
       return { kind: "ask", text: label + " names " + words + ", which Spotter does not take for " + GROUP_WORDS[groupOf(field)] +
@@ -750,13 +749,11 @@
     return null;
   }
 
-  // Stone is not a unit Spotter takes (rules.UNITS): a weight column in stones, by its name (Weight (st), Stone) or by
-  // its cells (12 st 4 lb, 12st 4), is refused with the reason, never read as kg or lb.
-  var STONE_CELL = /^\d+(?:[.,]\d+)?\s*(?:st|stones?)\b/i;
-  function stoneWords(label, example) {
-    return label + " is in stones" + (example ? ", such as " + example : "") +
-      ". Spotter does not take stones yet: export the weights in kg or lb, or leave the column out.";
-  }
+  // Stones (st) are sent as written, never converted here: a number in stones in the unit st, and a cell of stones and
+  // pounds (12 st 4 lb, 12st 4, 12st4lb) whole, as its text, in the unit st_lb, which Spotter's one reader turns into
+  // pounds (imports.read_stones reads every cell this pattern takes).
+  var STONES_CELL = /^\d{1,3}\s*st(?:ones?)?\s*(\d{1,2}(?:\.\d+)?)\s*(?:lbs?|pounds?)?$/i;
+  var STONES_UNREAD = "A row whose stones and pounds do not read as one weight";
 
   // ------------------------------------------------------------ column names in other languages
   // The common German, Spanish, French and Portuguese words for what Spotter keeps, each read as the English word it
@@ -794,7 +791,7 @@
   // ways is refused with the reason. The number is sent plain (1250, 82.5): the page never converts it.
   var NUMERIC = ["weight", "reps", "sets", "distance", "distance_m", "seconds", "minutes", "speed", "incline_pct", "avg_hr", "machine_kcal",
     "kcal", "protein_g", "carbs_g", "fat_g", "waist", "hips", "chest", "arm", "thigh", "steps", "sleep_hours", "resting_hr", "water_ml",
-    "amount", "estimated_kcal", "estimate_weight_kg", "servings", "grams"];
+    "amount", "estimated_kcal", "estimate_weight_kg", "servings", "grams", "weight_lb"];
   var WHOLE = { steps: true, reps: true, sets: true };
   function numberPart(v) { return /^([-+]?)(\d[\d.,]*)(.*)$/.exec(String(v == null ? "" : v).trim()); }
   function marksOf(token) { // plain, english (1,250.5 or 82.5), euro (82,5 or 1.250,5), comma (1,250), dot (1.250), or bad
@@ -869,8 +866,8 @@
 
   // Units: the ones a send names (UNIT_CHOICES), Spotter's own (BASE), and the factor of each other one to it: the
   // factors of rules.UNITS, so a number the page converts is the very number Spotter would make of it. A distance in
-  // metres is a file's own unit only: it is sent in km or mi.
-  var UNIT_CHOICES = { weight_unit: ["kg", "lb"], distance_unit: ["km", "mi", "m"], length_unit: ["cm", "in"] };
+  // metres is a file's own unit only: it is sent in km or mi. Stones have no factor here: the page never converts them.
+  var UNIT_CHOICES = { weight_unit: ["kg", "lb", "st"], distance_unit: ["km", "mi", "m"], length_unit: ["cm", "in"] };
   var BASE = { weight_unit: "kg", distance_unit: "km", length_unit: "cm" };
   var FACTOR = { lb: 0.45359237, mi: 1.609344, m: 0.001, "in": 2.54 };
   function converted(n, from, to) {
@@ -880,7 +877,8 @@
   }
   // A unit word as a file writes it, beside a number or in a column's name, for one kind of unit.
   var UNIT_WORDS = {
-    weight_unit: { kg: "kg", kgs: "kg", kilo: "kg", kilos: "kg", kilogram: "kg", kilograms: "kg", lb: "lb", lbs: "lb", pound: "lb", pounds: "lb" },
+    weight_unit: { kg: "kg", kgs: "kg", kilo: "kg", kilos: "kg", kilogram: "kg", kilograms: "kg", lb: "lb", lbs: "lb", pound: "lb", pounds: "lb",
+      st: "st", stone: "st", stones: "st" },
     distance_unit: { km: "km", kms: "km", kilometer: "km", kilometers: "km", kilometre: "km", kilometres: "km", mi: "mi", mile: "mi", miles: "mi",
       m: "m", meter: "m", meters: "m", metre: "m", metres: "m" },
     length_unit: { cm: "cm", "in": "in", inch: "in", inches: "in" }
@@ -899,7 +897,7 @@
     yd: "yd", yards: "yd", cm: "cm", "in": "in", "in.": "in", inch: "in", inches: "in",
     "km/h": "km/h", kmh: "km/h", kph: "km/h", kmph: "km/h", mph: "mph", "mi/h": "mph", "m/s": "m/s",
     kcal: "kcal", cal: "kcal", kj: "kj", kilojoules: "kj", ml: "ml", l: "l", bpm: "bpm", "%": "pct", pct: "pct", percent: "pct" };
-  var LOOSE_UNITS = /^(sec|secs|seconds|min|mins|minutes|kg|kgs|lb|lbs|km|kms|mi|miles|m|meters|metres|cm|mm|kcal|kj|ml|bpm|pct|percent|g|kmh|kph|mph)$/;
+  var LOOSE_UNITS = /^(sec|secs|seconds|min|mins|minutes|kg|kgs|lb|lbs|st|stones?|km|kms|mi|miles|m|meters|metres|cm|mm|kcal|kj|ml|bpm|pct|percent|g|kmh|kph|mph)$/;
   function headerParts(header) {
     var h = norm(header).replace(/\s+/g, " "), m;
     if (own(NAME_UNITS, h) && h.length > 1) return { base: h, unit: NAME_UNITS[h] }; // a column named by its unit alone: kg
@@ -1307,9 +1305,8 @@
     if (/^(reps?|repetitions|rep count|no of reps)$/.test(h)) fit("reps", 10);
     else if (/^reps?\b/.test(h)) fit("reps", 7);
     if (/^(sets|set count|number of sets|no of sets|num sets)$/.test(h)) fit("sets", 10);
-    if (/^(weight|wt|load|kg|kgs|lb|lbs|weight lifted|body weight|bodyweight)$/.test(h)) fit("weight", 10);
+    if (/^(weight|wt|load|kg|kgs|lb|lbs|st|stones?|weight lifted|body weight|bodyweight)$/.test(h)) fit("weight", 10);
     else if (/weight/.test(h) && !/goal|target/.test(h)) fit("weight", 6);
-    if (unit === "st") fit("weight", 10); // a column in stones (Stone, Weight (st)): a weight, refused below with why
     if (/^(distance|dist|km|miles?)$/.test(h)) fit(unit === "m" ? "distance_m" : "distance", 10);
     else if (/distance/.test(h)) fit(unit === "m" ? "distance_m" : "distance", 6);
     if (unit === "m" && /distance|dist/.test(h)) fit("distance", 5);
@@ -1402,14 +1399,40 @@
     return "none";
   }
 
+  // Two columns of one weight, {stones, pounds}, the pounds beside a column of stones (Weight (st) and Weight (lb),
+  // Stone and Pounds, in either order), or null. The stones are a weight column in stones by its name or, where its name
+  // says no unit, by most of its cells (12 st). The pounds are a column in pounds, by its name, of a weight or of the stones column's own name, whose numbers
+  // are all under 14, beside stones that are mostly whole. A column of whole weights in pounds (172) is the same weight
+  // again, not its pounds: one of the two is read, as for any two weight columns.
+  function poundsBeside(table, all) {
+    if (table.headerless) return null;
+    var stones = all.map(function (c, col) {
+      var named = headerParts(table.headers[col]).unit;
+      return c.fits.weight && (named ? named === "st" : share(valuesOf(table, col), function (v) { return quantity(v, "weight_unit").unit === "st"; }) > 0.5) ? col : -1;
+    }).filter(function (c) { return c >= 0; })[0];
+    if (stones === undefined) return null;
+    var whole = share(valuesOf(table, stones), function (v) { return /^\d{1,3}(\.0*)?(\s*st(ones?)?)?$/i.test(v); });
+    if (whole <= 0.5) return null;
+    var name = headerParts(table.headers[stones]).base;
+    for (var col = 0; col < all.length; col++) {
+      var full = norm(table.headers[col]), parts = headerParts(full), said = /^(.*?)[\s_]*\bpounds?$/.exec(full);
+      var base = parts.unit === "lb" ? parts.base : said && !parts.unit ? said[1].trim() : null;
+      if (col === stones || base === null || !(base === "" || base === name || /^(lbs?|pounds?|weight|wt|load|body ?weight)$/.test(base))) continue;
+      var values = valuesOf(table, col, 5000);
+      if (values.length && values.every(function (v) { var q = quantity(v, "weight_unit"); return q.kind === "number" && (!q.unit || q.unit === "lb") && q.n >= 0 && q.n < 14; })) return { stones: stones, pounds: col };
+    }
+    return null;
+  }
+
   // {kind, fields, asks}: each field to the column that fits it best (a higher score, then the earlier column), once.
   function guessFields(table, kind) {
     var all = table.headers.map(function (_, col) { return columnFits(table, col); });
     if (!kind) kind = guessKind(table, all);
     var allowed = ["date", "time", "source_id"].concat(FIELDS[kind] || []);
     if (kind === "cardio" && allowed.indexOf("distance_m") < 0) allowed.push("distance_m");
-    var offers = [];
+    var offers = [], beside = allowed.indexOf("weight_lb") >= 0 ? poundsBeside(table, all) : null;
     all.forEach(function (c, col) {
+      if (beside && col === beside.pounds) return; // never a weight of its own: given with its stones, below
       // 07:30 in a weigh-in or food file is the time of day: neither has a time taken
       if (c.timeOfDay && (kind === "body" || kind === "food")) offers.push({ col: col, field: "time", score: 8 });
       Object.keys(c.fits).forEach(function (f) {
@@ -1426,6 +1449,7 @@
       fields[o.col] = o.field;
       taken[o.field] = true;
     });
+    if (beside && fields[beside.stones] === "weight") fields[beside.pounds] = "weight_lb"; // else the weight is another column's
     var asks = [], timed = taken.seconds || taken.minutes || taken.clock;
     var moving = kind !== "body" && kind !== "food" && kind !== "none";
     all.forEach(function (c, col) {
@@ -1495,8 +1519,9 @@
     table.rows.slice(0, 5000).forEach(function (r) {
       var q = quantity(r[col], group);
       if ((q.kind === "number" || q.kind === "range") && q.unit) {
-        if (!seen[q.unit]) { seen[q.unit] = 0; order.push(q.unit); }
-        seen[q.unit]++;
+        var u = q.unit === "st_lb" ? "st" : q.unit; // 12 st 4 lb is in stones, as 12 st is
+        if (!seen[u]) { seen[u] = 0; order.push(u); }
+        seen[u]++;
       }
     });
     return order.map(function (u) { return [u, seen[u]]; });
@@ -1543,18 +1568,13 @@
       if (counts.length > 1) entry.mixed.push({ col: s.col, counts: counts });
     });
     numberReadings(entry);
-    // a weight column whose cells are in stones (12 st 4 lb): refused with the reason (mappingTroubles)
-    entry.stones = Object.create(null);
-    entry.fields.forEach(function (f, col) {
-      if (f !== "weight" || leftOutFile(entry)) return;
-      var hit = valuesOf(entry.table, col, 5000).filter(function (v) { return STONE_CELL.test(v); })[0];
-      if (hit) entry.stones[col] = hit;
-    });
     entry.jumps = Object.create(null);
     if (entry.kind === "body" && !leftOutFile(entry)) entry.fields.forEach(function (f, col) {
-      var jump = f === "weight" && !entry.stones[col] ? jumpsOf(entry, col) : null;
+      var jump = f === "weight" ? jumpsOf(entry, col) : null;
       if (jump) entry.jumps[col] = jump;
       else delete entry.jumpChoice[col];
+      // the other unit chosen while the column was in kg or lb: stones have no other, so it is asked again
+      if (entry.jumpChoice[col] === "other" && noOther(unitAt(entry, "weight_unit", col))) delete entry.jumpChoice[col];
     });
   }
 
@@ -1600,6 +1620,21 @@
     return words.length > 1 ? words.slice(0, -1).join(", ") + " and " + words[words.length - 1] : words[0];
   }
   function otherUnit(u) { return u === "kg" ? "lb" : u === "lb" ? "kg" : ""; }
+  function noOther(u) { return !!u && !otherUnit(u); } // stones: about 2.2 apart is kg and lb, never stones and either
+
+  // A weight in stones written with a decimal and nothing beside it: said as it is read, since 12.4 is also how some
+  // people write 12 stones 4 pounds. A cell whose row has pounds of its own (weight_lb) is not one. "" with none.
+  function stonesDecimal(entry, col) {
+    if (entry.fields[col] !== "weight" || unitAt(entry, "weight_unit", col) !== "st") return "";
+    var beside = entry.fields.indexOf("weight_lb"), said = "";
+    entry.table.rows.some(function (r) {
+      var m = /^(\d+)\.(\d+)$/.exec(plainCell(entry, r, col));
+      if (!m || !+m[2] || (beside >= 0 && String(r[beside] == null ? "" : r[beside]).trim())) return false;
+      said = labelOf(entry.table, col) + ": " + m[0] + " is read as " + m[0] + " stones, not " + count(+m[1], "stone", "stones") + " " + count(+m[2], "pound", "pounds") + ".";
+      return true;
+    });
+    return said;
+  }
 
   // ---------------------------------------------------------------- a file whose rows are wider than its names (G1)
   // Column alignment is judged for the whole file, never a row at a time: when rows hold more cells than the column
@@ -1902,7 +1937,11 @@
     (entry.mixed || []).forEach(function (m) {
       if (!groupOf(entry.fields[m.col])) return;
       box.appendChild(el("p", { class: "warn-line", text: labelOf(table, m.col) + " holds numbers in more than one unit: " +
-        m.counts.map(function (c) { return count(c[1], "row", "rows") + " in " + c[0]; }).join(", ") + ". Each is read in the unit written beside it. Check them." }));
+        m.counts.map(function (c) { return count(c[1], "row", "rows") + " in " + unitText(groupOf(entry.fields[m.col]), c[0]); }).join(", ") + ". Each is read in the unit written beside it. Check them." }));
+    });
+    entry.fields.forEach(function (f, col) {
+      var said = stonesDecimal(entry, col);
+      if (said) box.appendChild(el("p", { class: "warn-line", text: said }));
     });
     // the file's one question about a comma or a dot inside its numbers, with a number from the file (rule 1)
     var asked = numberAsk(entry);
@@ -1920,10 +1959,10 @@
       var col = +key, jump = entry.jumps[col], u = unitAt(entry, "weight_unit", col), other = otherUnit(u), id = "jump-" + index + "-" + col;
       var rowsSaid = rowWords(table, jump.rows), shownTexts = jump.texts.slice(0, 10).join(", ") + (jump.texts.length > 10 ? " and " + count(jump.texts.length - 10, "more", "more") : "");
       box.appendChild(el("p", { class: "warn-line", text: labelOf(table, col) + ": " + (jump.rows.length === 1 ? "row " : "rows ") + rowsSaid + " look like another unit: " +
-        shownTexts + ". The other rows run from " + jump.from + " to " + jump.to + "." + (u ? " If those are in " + u + ", these may be in " + other + "." : "") }));
+        shownTexts + ". The other rows run from " + jump.from + " to " + jump.to + "." + (other ? " If those are in " + u + ", these may be in " + other + "." : "") }));
       var pickJump = el("select", { id: id }, [el("option", { value: "", text: "Choose", selected: !entry.jumpChoice[col] }),
-        el("option", { value: "same", text: u ? u + ", as the other rows" : "The same unit as the other rows", selected: entry.jumpChoice[col] === "same" }),
-        el("option", { value: "other", text: other ? other + ", the other unit" : "The other unit", selected: entry.jumpChoice[col] === "other" }),
+        el("option", { value: "same", text: u ? unitText("weight_unit", u) + ", as the other rows" : "The same unit as the other rows", selected: entry.jumpChoice[col] === "same" }),
+        noOther(u) ? null : el("option", { value: "other", text: other ? other + ", the other unit" : "The other unit", selected: entry.jumpChoice[col] === "other" }),
         el("option", { value: "out", text: "Leave them out", selected: entry.jumpChoice[col] === "out" })]);
       pickJump.addEventListener("change", function () { entry.jumpChoice[col] = pickJump.value; rerender(); });
       box.appendChild(el("div", { class: "field" }, [el("label", { for: id, text: (jump.rows.length === 1 ? "Row " : "Rows ") + rowsSaid + " are in" }), pickJump]));
@@ -2009,9 +2048,9 @@
       out.push(FIELD_WORDS[f] + " is given to " + cols[f].length + " columns of " + table.name + ": " +
         cols[f].map(function (c) { return labelOf(table, c); }).join(" and ") + ". Give it to one, and leave the others out.");
     });
-    Object.keys(entry.stones || {}).forEach(function (col) {
-      if (entry.fields[col] === "weight") out.push(stoneWords(labelOf(table, +col), entry.stones[col]));
-    });
+    if (cols.weight_lb && (!cols.weight || unitAt(entry, "weight_unit", cols.weight[0]) !== "st")) {
+      out.push("Pounds beside stones needs a weight column in stones. Choose stones for the weight, or leave the pounds out.");
+    }
     Object.keys(entry.readings || {}).forEach(function (col) {
       var r = entry.readings[col];
       if (r.how === "mixed" && entry.fields[col] !== "skip") {
@@ -2359,7 +2398,7 @@
     var mappingMade = ranked.some(function (r) { return MAPPING_REASONS.test(r); });
     return mappingMade ? lead + " Check the mapping: give the date column and at least one number a Spotter field." : lead;
   }
-  var MAPPING_REASONS = /^(A row with no date|A row with no number|An empty set|A set with no exercise|A cardio row with no (exercise|time)|A food row with no (calories|meal)|A row whose .+ is not a number Spotter can read)$/;
+  var MAPPING_REASONS = /^(A row with no date|A row with no number|An empty set|A set with no exercise|A cardio row with no (exercise|time)|A food row with no (calories|meal)|A row whose .+ is not a number Spotter can read|A row whose stones and pounds do not read as one weight)$/;
   var REASONS_SENT = 20, REASON_CHARACTERS = 120; // import_file.LEFT_OUT and REASON_CHARACTERS
   Left.prototype.list = function () {
     var self = this;
@@ -2394,6 +2433,25 @@
     return out;
   }
 
+  // Two columns that hold one weight, its stones and its pounds: the row's two cells made the one text a single column
+  // would hold, 12 st 4 lb, before anything of the row is read. False when they do not make one weight: pounds with no
+  // stones, stones not whole, a row whose unit column names another unit, or pounds of 14 or more. With the pounds blank the stones go alone, as they are written.
+  // The one special case of a weight in stones: a field of its own (weight_lb), beside weight.
+  function joinStones(cells) {
+    if (cells.weight_lb === undefined) return true;
+    var text = cells.weight_lb, pair = (cells.body || []).filter(function (p) { return p[0] === "weight"; })[0];
+    delete cells.weight_lb;
+    delete cells.colOf.weight_lb;
+    if (!text) return true;
+    if (cells.metric === undefined && cells.unit && unitWord(cells.unit) !== "st") return false;
+    var pounds = quantity(text, "weight_unit"), stones = quantity(pair ? pair[1] : cells.weight, "weight_unit");
+    if (pounds.kind !== "number" || (pounds.unit && pounds.unit !== "lb") || stones.kind !== "number" || (stones.unit && stones.unit !== "st")) return false;
+    var whole = stones.text.replace(/\.0*$/, "") + " st " + pounds.text + " lb";
+    if (quantity(whole, "weight_unit").unit !== "st_lb") return false;
+    if (pair) pair[1] = whole; else cells.weight = whole;
+    return true;
+  }
+
   // A plain number as a file writes it: a sign in front is read (+120 is 120), nothing else beside it.
   function number(text) {
     var v = String(text).trim();
@@ -2419,6 +2477,7 @@
     var u = norm(text);
     if (/^(kg|kgs|kilograms?)$/.test(u)) return "kg";
     if (/^(lb|lbs|pounds?)$/.test(u)) return "lb";
+    if (/^(st|stones?)$/.test(u)) return "st";
     if (/^cm$/.test(u)) return "cm";
     if (/^(in|inch|inches)$/.test(u)) return "in";
     return u;
@@ -2430,7 +2489,7 @@
     // [field, value, unit named, column]. A unit column with no metric beside it names the unit of the row's weight
     // or body sizes, each where it is a unit of that kind (rule 2): a row in a unit Spotter does not take is left out.
     var rowUnit = cells.metric === undefined && cells.unit ? unitWord(cells.unit) : "";
-    var known = ["kg", "lb", "cm", "in"].indexOf(rowUnit) >= 0;
+    var known = ["kg", "lb", "st", "cm", "in"].indexOf(rowUnit) >= 0;
     if (rowUnit && !known && (cells.body || []).some(function (p) { return unitField(p[0]); })) { left.add("A measure in a unit Spotter does not take for it"); return; }
     (cells.body || []).forEach(function (p) {
       var g = unitField(p[0]), named = p[2] || (known && g && UNIT_CHOICES[g].indexOf(rowUnit) >= 0 ? rowUnit : null);
@@ -2494,11 +2553,15 @@
   }
 
   // A number cell: {kind: empty}, {kind: number, n, text, unit}, {kind: range, lo, hi, unit} or {kind: bad}. u: the
-  // kind of unit a number may carry beside it (60kg, 135 lb, 5.2 km), or null when none may.
+  // kind of unit a number may carry beside it (60kg, 135 lb, 5.2 km), or null when none may. A weight in stones and
+  // pounds is a number in st_lb, its text as written; with 14 pounds or more it is bad, stones true.
   function quantity(text, u) {
     var v = String(text == null ? "" : text).trim(), m;
     function unitIn(word) { return word && u ? own(UNIT_WORDS[u], word.toLowerCase()) : null; }
     if (!v) return { kind: "empty" };
+    if (u === "weight_unit" && (m = STONES_CELL.exec(v))) {
+      return parseFloat(m[1]) < 14 ? { kind: "number", n: parseFloat(v), text: v, unit: "st_lb" } : { kind: "bad", stones: true };
+    }
     if ((m = /^([-+]?\d+(?:\.\d+)?)\s*([a-z]+)?$/i.exec(v))) {
       if (m[2] && !unitIn(m[2])) return { kind: "bad" };
       return { kind: "number", n: parseFloat(m[1]), text: m[1].replace(/^\+/, ""), unit: unitIn(m[2]) };
@@ -2547,6 +2610,7 @@
       pairs.push([f, cells[f], cells.colOf[f]]);
     });
     for (var k = 0; k < pairs.length; k++) {
+      if (unitField(pairs[k][3] || pairs[k][0]) === "weight_unit" && quantity(pairs[k][1], "weight_unit").stones) return STONES_UNREAD;
       if (!readsAsNumber(pairs[k][0], pairs[k][1], pairs[k][3])) return "A row whose " + label(pairs[k][2]) + " is not a number Spotter can read";
     }
     return null;
@@ -2765,7 +2829,8 @@
       });
       // sessions and days of food, each with the file lines of the rows it is made of (sessionLines, foodLines: G3)
       var sessions = Object.create(null), sessionOrder = [], foods = Object.create(null), foodOrder = [], keepers = Object.create(null);
-      var sessionLines = Object.create(null), foodLines = Object.create(null);
+      // and how many sets each line of a session made, beside its lines (sessionSets)
+      var sessionLines = Object.create(null), sessionSets = Object.create(null), foodLines = Object.create(null);
       // the column names repeated inside the file: left out when it was read, and counted here (parseDelimited)
       if (table.repeats) left.state("The column names repeated inside the file", table.repeats, table.repeatLines || []);
       // rows of a weigh-in column that look like another unit, by row: the person's choice for them (jumpsOf)
@@ -2815,6 +2880,7 @@
           return;
         }
         left.dated(dayOf(date));
+        if (!joinStones(cells)) { left.add(STONES_UNREAD); return; }
         // a mapped number Spotter cannot read: this file row alone is left out, before any grouping (G3)
         var unreadable = unreadableIn(entry, cells);
         if (unreadable && kind !== "food") { left.add(unreadable); return; }
@@ -2955,8 +3021,10 @@
           sessionOrder.push(key);
           keepers[key] = noteKeeper();
           sessionLines[key] = [];
+          sessionSets[key] = [];
         }
         sessionLines[key].push(line);
+        sessionSets[key].push(times);
         var keptHere = (cells.keep || []).slice(); // a set type other than normal is kept too, never dropped unsaid
         if (cells.set_type && norm(cells.set_type) !== "normal") keptHere.unshift([cells.typeLabel || "set_type", cells.set_type]);
         keepSet(keepers[key], cells.exercise, keptHere);
@@ -2987,6 +3055,7 @@
         rows.push(s);
         rowFile.set(s, entry);
         rowLines.set(s, sessionLines[key]);
+        rowSets.set(s, sessionSets[key]);
       });
       foodOrder.forEach(function (day) {
         for (var k = 0; k < foods[day].length; k += 30) {
@@ -3013,14 +3082,33 @@
   // Each row made, to the file lines of the rows it is made of (G3): a session's sets, a day's food, one weigh-in or
   // one cardio entry. Sent beside rows as row_lines, so Spotter names a file line and counts file rows.
   var rowLines = new WeakMap();
+  var rowSets = new WeakMap(); // each session made, to the sets each of its lines made, in the lines' order
   var RUNS_KEPT = 50; // runs one sent row's lines are sent in, at most (the frozen send)
-  function runsOf(lines) { // [2, 3, 4, 7] as [[2, 4], [7, 7]], the first 50 runs: a run never names a line not in it
+  function runsOf(lines) { // [2, 3, 4, 7] as [[2, 4], [7, 7]], every run: a run never names a line not in it
     var sorted = lines.slice().sort(function (a, b) { return a - b; }), runs = [];
     sorted.forEach(function (n) {
       var last = runs[runs.length - 1];
       if (last && n <= last[1] + 1) last[1] = Math.max(last[1], n); else runs.push([n, n]);
     });
-    return runs.slice(0, RUNS_KEPT);
+    return runs;
+  }
+  // The file lines of the rows a send holds, for its body: row_lines, each row's runs, the first 50; row_files, the
+  // file each row came from, when they come from several (two files share line numbers); line_sets, the sets each line
+  // of a session made, where that is not one a line or the session's lines pass 50 runs, so its count is the true one.
+  function linesOf(rows) {
+    var place = new Map(), sets = [], files = rows.map(function (r) {
+      var e = rowFile.get(r);
+      if (!place.has(e)) place.set(e, state.entries.indexOf(e));
+      return place.get(e);
+    });
+    var out = { row_lines: rows.map(function (r, k) {
+      var runs = runsOf(rowLines.get(r) || []), made = rowSets.get(r);
+      if (made && (runs.length > RUNS_KEPT || made.some(function (n) { return n !== 1; }))) sets.push([k + 1, made]);
+      return runs.slice(0, RUNS_KEPT);
+    }) };
+    if (place.size > 1) out.row_files = files;
+    out.line_sets = sets;
+    return out;
   }
   // A row's day as Spotter places it: a date, or a time with its zone moved to the person's zone (imports._date).
   function dayOf(date) {
@@ -3140,7 +3228,7 @@
     // where the rows were (G2, G3): the lines of each reason's rows left out, and of the rows each sent row is made of
     var where = left.lines();
     if (where.length) body.left_lines = where;
-    if (rows.length) body.row_lines = rows.map(function (r) { return runsOf(rowLines.get(r) || []); });
+    if (rows.length) Object.assign(body, linesOf(rows));
     var unknown = shapesOf(room ? null : rows);
     if (unknown.length) body.shapes = unknown;
     if (kept && kept.own.length) body.own = kept.own;
