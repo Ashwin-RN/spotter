@@ -388,7 +388,7 @@ class GeminiHost:
 
 async def _attempt(server, case: dict, zone: str, host: GeminiHost, connect, timeout: float) -> dict:
     """One attempt with a fresh person. A stop or fault it raises carries no copy of that person's token."""
-    user_id, token, seeded = server.new_person(zone, case.get("seed") or [], case.get("switch"))
+    user_id, token, seeded = server.person_for(case, zone)
     try:
         return await _attempt_as(server, case, zone, host, connect, timeout, user_id, token, seeded)
     except (SetupFault, QuotaStop, ConfigStop) as e:
@@ -397,7 +397,7 @@ async def _attempt(server, case: dict, zone: str, host: GeminiHost, connect, tim
 
 async def _attempt_as(server, case: dict, zone: str, host: GeminiHost, connect, timeout: float, user_id: int,
                       token: str, seeded: dict) -> dict:
-    from evals.run import blank_outcome, dates_for, person_rows
+    from evals.run import blank_outcome, dates_for
 
     resolved = judge.resolve(case, {**dates_for(zone), **{f"seed.{k}": v for k, v in seeded.items()}})
     state = new_state()
@@ -434,7 +434,7 @@ async def _attempt_as(server, case: dict, zone: str, host: GeminiHost, connect, 
     outcome["instructions"] = server.recorder.got_instructions(token)
     outcome.update(_kept(state, host.api))
     reasons = [f"timed out after {timeout:g} s"] if outcome["timed_out"] else []
-    reasons += judge.judge(resolved, outcome["calls"], state["reply"], person_rows(user_id))
+    reasons += server.verdict(resolved, outcome["calls"], state["reply"], user_id)
     outcome["reasons"] = [host.api.redact(judge.masked(r, token)) for r in reasons]
     outcome["reply"] = host.api.redact(judge.masked(state["reply"], token))
     outcome["transcript"] = json.loads(host.api.redact(judge.masked(json.dumps(state["transcript"],

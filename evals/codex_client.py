@@ -15,6 +15,11 @@ Built from the trial of 2026-11-17 on codex-cli 0.169.0 (contract function-list.
 - -m pinned, since --ignore-user-config drops the config's model line, and -c model_reasoning_effort pinned, the
   config key Codex 0.169.0 reads (its own config struct names it; the owner's config.toml sets it).
 
+A case with a second message (then) is two processes of one conversation: the first leaves --ephemeral out, so Codex
+saves the session; the second is `codex exec resume <its id>`, in the same folder; then `codex delete --force <its id>`
+removes that session and no other. Tried on codex-cli 0.179.0, 2026-12-22. resume takes no -s and no -C: the sandbox
+goes by -c, the folder is the process's own.
+
 What Codex does not say: which model ran (no event names one), and what a run costs (signed in with ChatGPT, it is
 plan usage, not a bill). So a Codex outcome carries the model asked for, no models, and cost_usd None.
 """
@@ -25,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 from evals import judge
@@ -50,10 +56,16 @@ def find_codex(environ: dict[str, str] | None = None) -> str | None:
     return shutil.which("codex")
 
 
-def codex_command(codex: str, say: str, port: int, cwd: Path, model: str | None, effort: str | None) -> list[str]:
-    """The command for one run. The token is never in it: Codex reads it from TOKEN_VARIABLE."""
-    command = [codex, "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config",
-               "-s", "read-only", "-C", str(cwd)]
+def codex_command(codex: str, say: str, port: int, cwd: Path, model: str | None, effort: str | None,
+                  saved: bool = False, session: str | None = None) -> list[str]:
+    """The command for one message. The token is never in it: Codex reads it from TOKEN_VARIABLE. saved: keep the
+    session, so a second message can follow. session: this is that second message."""
+    if session is None:
+        command = [codex, "exec", "--json", *([] if saved else ["--ephemeral"]), "--skip-git-repo-check",
+                   "--ignore-user-config", "-s", "read-only", "-C", str(cwd)]
+    else:
+        command = [codex, "exec", "resume", "--json", "--skip-git-repo-check", "--ignore-user-config",
+                   "-c", 'sandbox_mode="read-only"', "-c", 'approval_policy="never"']  # as exec's first turn has them
     if model:
         command += ["-m", model]
     for feature in DISABLED_FEATURES:
@@ -64,14 +76,27 @@ def codex_command(codex: str, say: str, port: int, cwd: Path, model: str | None,
     command += ["-c", f'mcp_servers.spotter.url="http://127.0.0.1:{port}/mcp"',
                 "-c", f'mcp_servers.spotter.bearer_token_env_var="{TOKEN_VARIABLE}"',
                 "-c", f'mcp_servers.spotter.default_tools_approval_mode="{APPROVAL}"']
-    return command + [say]
+    return command + ([say] if session is None else [session, say])
+
+
+def forget_codex_session(codex: str, session: str, env: dict[str, str]) -> list[str]:
+    """Deletes the one session a two-message run saved, by its id, with Codex's own command. session must be a UUID as
+    written: a name could match another. Returns [] when it is gone, else why it is not."""
+    if str(uuid.UUID(session)) != session:
+        raise ValueError(f"not a session id as Codex writes one: {session!r}")
+    try:
+        done = subprocess.run([codex, "delete", "--force", session], env=env, stdin=subprocess.DEVNULL,
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=60, shell=False)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return [f"codex delete: {type(e).__name__}"]
+    return [] if done.returncode == 0 else [f"codex delete ended with {done.returncode}"]
 
 
 def parse_codex_jsonl(stdout: str) -> dict:
     """The parts of `codex exec --json` the report uses: the last agent message as the reply, the usage of every
     turn.completed summed field by field, the MCP call items as Codex saw them, and any error events.
 
-    Returns {reply, num_turns, usage, tokens, input_tokens, cached_tokens, output_tokens, reasoning_tokens,
+    Returns {session, reply, num_turns, usage, tokens, input_tokens, cached_tokens, output_tokens, reasoning_tokens,
     item_types, tool_items, errors, completed}. num_turns counts turn.completed events: one an exec prompt, not
     Claude's count of model steps. tokens is input_tokens + output_tokens: the cached part is inside input_tokens,
     OpenAI's convention, so it is not added again (judge.token_split). Raises judge.CliOutputError when there is no
@@ -105,6 +130,7 @@ def parse_codex_jsonl(stdout: str) -> dict:
                   for i in items if i.get("type") == "mcp_tool_call"]
     errors = [e for e in events if e.get("type") in ("error", "turn.failed")]
     return {
+        "session": next((e.get("thread_id") for e in events if e.get("type") == "thread.started"), None),
         "reply": messages[-1] if messages else "",
         "num_turns": turns,
         "usage": usage,
@@ -126,59 +152,106 @@ def _stop_tree(process: subprocess.Popen) -> None:
         process.kill()
 
 
+def _one_message(process: subprocess.Popen) -> tuple[str, str, bool]:
+    """(stdout, stderr, timed out) of one Codex process, stopped with its whole tree at RUN_TIMEOUT."""
+    from evals.run import RUN_TIMEOUT
+    try:
+        stdout, stderr = process.communicate(timeout=RUN_TIMEOUT)
+        return stdout or "", stderr or "", False
+    except subprocess.TimeoutExpired:
+        _stop_tree(process)
+        stdout, stderr = process.communicate()
+        return stdout or "", (stderr or "") + f"\ntimed out after {RUN_TIMEOUT} s", True
+
+
+def _joined(turns: list[dict]) -> dict:
+    """The turns' fields as one run's: numbers added, lists put together, the last turn's reply."""
+    if len(turns) == 1:
+        return turns[0]
+    out = {**turns[-1]}
+    for key in ("num_turns", "tokens", "input_tokens", "cached_tokens", "output_tokens", "reasoning_tokens"):
+        out[key] = sum(t[key] for t in turns)
+    for key in ("item_types", "tool_items"):
+        out[key] = [x for t in turns for x in t[key]]
+    out["usage"] = {k: sum(t["usage"].get(k, 0) for t in turns) for k in dict.fromkeys(k for t in turns for k in t["usage"])}
+    return out
+
+
 def run_once_codex(server, case: dict, zone: str, codex: str, model: str | None, effort: str | None,
                    env: dict[str, str], workdir: Path, label: str, keep: bool, popen=subprocess.Popen) -> dict:
-    """One Codex run of a case: the same outcome as evals/run.py's run_once, with the client's own fields beside it.
-    popen is the seam the tests replace: nothing here starts Codex in a test."""
-    from evals.run import RUN_TIMEOUT, blank_outcome, dates_for, person_rows
+    """One Codex run of a case, of one message or two (then): the same outcome as evals/run.py's run_once, with the
+    client's own fields beside it. popen is the seam the tests replace: nothing here starts Codex in a test
+    (forget_codex_session, which a run of two messages calls, is replaced beside it)."""
+    from evals.run import RUN_TIMEOUT, blank_outcome, dates_for
 
-    user_id, token, seeded = server.new_person(zone, case.get("seed") or [], case.get("switch"))
+    user_id, token, seeded = server.person_for(case, zone)
     resolved = judge.resolve(case, {**dates_for(zone), **{f"seed.{k}": v for k, v in seeded.items()}})
     cwd = workdir / f"cwd-{label}"
     cwd.mkdir()
-    child = {**env, TOKEN_VARIABLE: token}  # this one process only
+    child = {**env, TOKEN_VARIABLE: token}  # this run's own processes only
     outcome = blank_outcome("codex", model, effort)
-    started = time.monotonic()
+    says = [case["say"]] + ([case["then"]] if case.get("then") else [])
+    two = len(says) > 1
+    turns: list[dict] = []
+    failed: list[str] = []  # why the run ended before its last message was answered
+    session = None
+    first_turn = 0  # how many calls the recorder held when the first message's turn ended
     timed_out = False
-    process = popen(codex_command(codex, case["say"], server.port, cwd, model, effort), cwd=cwd, env=child,
-                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
-                    errors="replace", shell=False)
-    try:
-        stdout, stderr = process.communicate(timeout=RUN_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        _stop_tree(process)
-        stdout, stderr = process.communicate()
-        stderr = (stderr or "") + f"\ntimed out after {RUN_TIMEOUT} s"
-    finally:
-        del child
+    started = time.monotonic()
+    for i, say in enumerate(says):
+        at = f"turn {i + 1}: " if i else ""
+        process = popen(codex_command(codex, say, server.port, cwd, model, effort, saved=two, session=session), cwd=cwd,
+                        env=child, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                        encoding="utf-8", errors="replace", shell=False)
+        stdout, stderr, timed_out = _one_message(process)
+        outcome["exit_code"] = process.returncode
+        if i == 0:
+            first_turn = len(server.recorder.calls(token))
+        if keep:  # the JSONL holds every answer in full: the throwaway person's data, masked for the token
+            name = label if i == 0 else f"{label}-turn{i + 1}"
+            (workdir / f"out-{name}.jsonl").write_text(judge.masked(stdout, token), encoding="utf-8")
+            if stderr:
+                (workdir / f"err-{name}.txt").write_text(judge.masked(stderr, token), encoding="utf-8")
+        try:
+            turn = parse_codex_jsonl(stdout)
+        except judge.CliOutputError as e:
+            failed = [f"{at}codex: {e}; stderr: {judge.masked(stderr.strip()[-500:], token) or 'none'}"]
+            break
+        turns.append(turn)
+        session = session or turn["session"]
+        if two and i == 0 and (not turn["completed"] or turn["errors"] or timed_out or not turn["session"]):
+            failed = ["the first turn did not finish, so the second was not sent"]
+            break
+    del child
     outcome["seconds"] = round(time.monotonic() - started, 1)
-    outcome["exit_code"] = process.returncode
     outcome["timed_out"] = timed_out
-    if keep:  # the JSONL holds every answer in full: the throwaway person's data, masked for the token
-        (workdir / f"out-{label}.jsonl").write_text(judge.masked(stdout or "", token), encoding="utf-8")
-        if stderr:
-            (workdir / f"err-{label}.txt").write_text(judge.masked(stderr, token), encoding="utf-8")
     shutil.rmtree(cwd, ignore_errors=True)
+    if two and session is not None:
+        left = forget_codex_session(codex, session, env)
+        if left:  # a delete failed: the summary names the session, so it can be removed by hand
+            outcome["session_id"], outcome["session_left"] = session, left
 
     outcome["calls"] = server.recorder.calls(token)
+    if two:  # each call's turn, so judge_turns can tell a write made before the second line
+        for n, c in enumerate(outcome["calls"]):
+            c["turn"] = 1 if n < first_turn else 2
     outcome["methods"] = server.recorder.methods(token)
     outcome["instructions"] = server.recorder.got_instructions(token)
-    try:
-        parsed = parse_codex_jsonl(stdout)
-    except judge.CliOutputError as e:
-        outcome["reasons"] = [f"codex: {e}; stderr: {judge.masked((stderr or '').strip()[-500:], token) or 'none'}"]
-        if timed_out:
-            outcome["reasons"].append(f"timed out after {RUN_TIMEOUT} s")
-        return outcome
-    outcome.update({k: parsed[k] for k in ("reply", "num_turns", "usage", "tokens", "input_tokens", "cached_tokens",
-                                           "output_tokens", "reasoning_tokens", "item_types", "tool_items")})
-    reasons = []
-    if not parsed["completed"] or parsed["errors"]:
-        reasons.append(f"codex did not complete the turn: {json.dumps(parsed['errors'])[:300]}")
+    reasons = list(failed)
+    if turns:
+        parsed = _joined(turns)
+        outcome.update({k: parsed[k] for k in ("reply", "num_turns", "usage", "tokens", "input_tokens", "cached_tokens",
+                                               "output_tokens", "reasoning_tokens", "item_types", "tool_items")})
+        for i, turn in enumerate(turns):
+            if not turn["completed"] or turn["errors"]:
+                reasons.append(f"{f'turn {i + 1}: ' if i else ''}codex did not complete the turn: "
+                               f"{json.dumps(turn['errors'])[:300]}")
     if timed_out:
         reasons.append(f"timed out after {RUN_TIMEOUT} s")
-    reasons += judge.judge(resolved, outcome["calls"], parsed["reply"], person_rows(user_id))
+    if not failed:
+        reasons += server.verdict(resolved, outcome["calls"], outcome["reply"], user_id, turns[0]["reply"] if two else None)
+    if two:
+        outcome["replies"] = [judge.masked(t["reply"], token) for t in turns]
     outcome["reasons"] = [judge.masked(r, token) for r in reasons]
     outcome["reply"] = judge.masked(outcome["reply"], token)
     outcome["passed"] = not outcome["reasons"]

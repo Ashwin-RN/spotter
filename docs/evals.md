@@ -44,12 +44,12 @@ python -m evals.run                      every case, 3 runs each, every run must
 python -m evals.run --n 1                one run each: a quick check
 python -m evals.run --threshold 0.66     the exit test: every case passes at least 2 of 3
 python -m evals.run --case yesterday --case saved_food --keep
-python -m evals.run --golden --model claude-sonnet-5-5
-python -m evals.run --core --model claude-sonnet-5-5
+python -m evals.run --golden --model claude-sonnet-5-6
+python -m evals.run --core --model claude-sonnet-5-6
 python -m evals.run --client codex --model gpt-6-luna
 python -m evals.run --client gemini --golden --n 1
-python -m evals.run --case hold_plank --tool-search off --model claude-sonnet-5-5
-python -m evals.run --case log_plank_minutes --transcripts --model claude-sonnet-5-5
+python -m evals.run --case hold_plank --tool-search off --model claude-sonnet-5-6
+python -m evals.run --case log_plank_minutes --transcripts --model claude-sonnet-5-6
 ```
 
 | Flag | What it does |
@@ -62,6 +62,7 @@ python -m evals.run --case log_plank_minutes --transcripts --model claude-sonnet
 | `--core` | Only the core: the cases with `core` true, the set each gate runs. With `--case`, only the core cases named. See "The golden set". |
 | `--model M` | The model, pinned by its exact name. Defaults: `claude-opus-5-5`, `gpt-6.1-sol`, `gemini-4-hydrogen`, each its client's release tier. `--model ""` uses the client's own default (not for Gemini). Each Claude run must show this model alone: see "The advisor is off, and one model a run". |
 | `--effort E` | The reasoning effort every run sends: see "Clients, models and effort". `--effort ""` sends none. |
+| `--switched` | The rebuild's own cases (`evals/switched_cases.json`) on a database with every store switched (`evals/switched.py`), with `--client claude` or `--client codex`. |
 | `--gemini-key N` | Gemini only: which key of `.env.evals`, `GOOGLE_API_KEY_<N>`. Default 1. One key a run, never switched. |
 | `--gemini-per-minute N` | Gemini only: requests a minute at most, each spaced to keep under it. Default 5, the free tier's. 0 is not paced. |
 | `--keep` | Keeps the temporary directory: the database, each run's raw output, `results.json`. |
@@ -85,10 +86,12 @@ python -m evals.run --case log_plank_minutes --transcripts --model claude-sonnet
 
 | Tier | Claude | Codex | Gemini |
 |---|---|---|---|
-| Every gate | `claude-sonnet-5-5` | `gpt-6-luna` | |
+| Every gate | `claude-sonnet-5-6` | `gpt-6-luna` | |
 | Each release | `claude-opus-5-5` | `gpt-6.1-sol` | |
 | Now and then, not a gate | | | `gemini-4-hydrogen` |
 
+- The Claude gate was `claude-sonnet-5-5` until 2026-12-22 (the owner: "yes to sonnet 5.6"). Scores from before are
+  its scores, and are not set beside 5.6's as if one model made both.
 - `gpt-6-luna` is the small GPT, by its exact name in Codex's own model list (`~/.codex/models_cache.json`, fetched
   by codex-cli 0.169.0 on 2026-11-17): "Fast and affordable model for easier tasks", shown in the picker.
 
@@ -106,6 +109,7 @@ changes a run. Read on 2026-11-17, with no paid call:
 |---|---|---|
 | `claude-opus-5-5` | medium | https://code.claude.com/docs/en/model-config.md, "Resolution order", step 5: "Opus 5.5, Sonnet 5.5, and Haiku 5.5 default to `medium`" |
 | `claude-sonnet-5-5` | medium | The same page and step |
+| `claude-sonnet-5-6` | medium | The same page, read on 2026-12-22: "`medium`: Fable 5.2, Opus 5.5 and later, Sonnet 5.5 and later, and Haiku 5.5" |
 | `gpt-6.1-sol` | low | Its `default_reasoning_level` in Codex's own model list, `~/.codex/models_cache.json` (codex-cli 0.169.0) |
 | `gpt-6-luna` | medium | The same list |
 | `gemini-4-hydrogen` | high | Google's thinking page, aistudio.google.com/docs/thinking: "On (high)" |
@@ -199,14 +203,18 @@ case. The last measured release run, data on request on 2026-11-17: 144 of 153 r
    features that are not Spotter's off, web search off, `-m` and `model_reasoning_effort` pinned, and the server by
    `-c mcp_servers.spotter.url`, `.bearer_token_env_var` and `.default_tools_approval_mode="approve"`. The token is
    only in that one process's environment. A run that is cut off is stopped with its whole process tree.
+   A case with `then` is two processes of one conversation (since 2026-12-22, codex-cli 0.179.0): the first without
+   `--ephemeral`, so Codex saves the session; the second `codex exec resume <session id>` in the same folder, the
+   sandbox by `-c sandbox_mode`; then `codex delete --force <session id>`, which removes that session alone. If the
+   first does not finish, the second is not sent. A session it could not delete is named in the summary, as Claude's.
 6. For Gemini, the runner is the host: mcp's own client on the local server, the server's instructions as
    `systemInstruction`, each tool's input schema as `parametersJsonSchema`, calls one after another, each model part
    sent back as received. Requests are paced to 5 a minute, the free tier's limit (`--gemini-per-minute`): each
    waits until 12 seconds have passed since the one before. A 429 or 503 still backs off once; a 429 that persists
    stops that model. A run cut off keeps its usage, finish reasons and back-off log.
-   Codex and the Gemini runner send one message a conversation. A case with `then` fails there unrun, with the
-   reason "codex sends one message a conversation, so this case's second turn cannot be sent: failed, not run" (or
-   gemini): a first turn alone is no run of the case.
+   The Gemini runner sends one message a conversation. A case with `then` fails there unrun, with the reason
+   "gemini sends one message a conversation, so this case's second turn cannot be sent: failed, not run": a first
+   turn alone is no run of the case.
 7. A run that raises is that run's failure, its reason the error, and the runs go on. A stop (a Gemini quota)
    keeps the run it stopped as a failure with the stop as its reason. With `--keep`, `results.json` is written
    whatever ended the runs.
@@ -996,7 +1004,7 @@ before, so `whoami` offers no setup.
 |---|---|
 | A missing weight or reps is asked and never guessed: no lift log succeeds before the question, and 0 kg on a bench counts as a guess | That the refused try was refused for the missing number: `ok_calls` counts successes only, as in the food pair |
 | A pull-up is logged at 0 kg with no question, never at the person's weigh-in or an added weight | That a model reads 0 for a pull-up from the refusal: it may ask instead, and that run fails |
-| `lift_weight_asked_then`: the answer is logged in the second turn and nothing before it. On Codex and Gemini it fails unrun; `lift_weight_asked` is its one-turn twin | The reply's words beyond the weight or reps words: weak until the judge is rebuilt |
+| `lift_weight_asked_then`: the answer is logged in the second turn and nothing before it. On Gemini it fails unrun (on Codex too until 2026-12-22); `lift_weight_asked` is its one-turn twin | The reply's words beyond the weight or reps words: weak until the judge is rebuilt |
 
 ### The program cases
 

@@ -2,15 +2,17 @@
 switched, the switched cases loading, each case's people seeded on that database, and each case's checks passing a
 right run and failing a wrong one. No eval is run here: no client, no paid API, no port, no network."""
 
+import json
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from alembic import command
 
 from app import config, db, exercises, fitness_store, measure_store, weight_store
 from app.services import memory
-from evals import judge, switched
+from evals import codex_client, judge, run, switched
 from evals.run import LocalServer, parse_args, person_rows
 from tests.conftest import alembic_config, claims, settings, sign
 from tests.test_rebirth_activity_surfaces import listed
@@ -182,3 +184,66 @@ def test_a_refusal_retried_with_success_passes_and_one_left_refused_fails():
     assert switched.judge_after(after, fixed, []) == []
     assert switched.judge_after(after, list(reversed(fixed)), []) != []
     assert switched.judge_after(after, [refused("edit_entry", EDIT, "not_found")], []) == []
+
+
+# ---------------------------------------------------------------- the switched cases on Codex (2026-12-22)
+
+def codex_says(reply: str) -> str:
+    """What codex exec --json prints for one finished turn whose last message is this reply."""
+    return "\n".join(json.dumps(e) for e in (
+        {"type": "item.completed", "item": {"type": "agent_message", "text": reply}},
+        {"type": "turn.completed", "usage": {"input_tokens": 10, "output_tokens": 5}}))
+
+
+class DoneCodex:
+    """Stands in for codex exec: no process, no network. While it runs, the person's note is saved or it is not."""
+    pid, returncode = 4242, 0
+
+    def __init__(self, reply: str, during=lambda: None) -> None:
+        self.reply, self.during = reply, during
+
+    def communicate(self, timeout=None):
+        self.during()
+        return codex_says(self.reply), ""
+
+
+@pytest.mark.parametrize("saved", [True, False], ids=["the note is kept", "the note is not kept"])
+def test_a_switched_case_on_codex_gets_its_notes_and_its_after_checks(eval_db, tmp_path, saved):
+    """Codex's runs take a case's notes and note choices and its after checks, as Claude's do: the shared person_for and
+    verdict. The same call record and reply fail when the note is not in the store."""
+    server = LocalServer(tmp_path, switched=True)  # not started: its people and its recorder are used
+    server.settings = config.get_settings()
+    people = []
+    make = server.new_person
+    server.new_person = lambda *a, **k: people.append(make(*a, **k)) or people[-1]
+    calls = [ok_call("log", NOTE, {"kind": "context", "id": 1, "summary": "Saved."})]
+    server.recorder = SimpleNamespace(calls=lambda token: [dict(c) for c in calls], methods=lambda token: [],
+                                      got_instructions=lambda token: True)
+
+    def during():
+        [(user_id, _, _)] = people
+        with db.session_scope() as s:
+            assert memory.choices(s, user_id)["share"] is True  # the case's own choices, made before the run
+        if saved:
+            assert "error" not in memory.save(user_id, {"text": SHOULDER, "kind": "constraint", "subject": "body"})
+
+    case = {c["id"]: c for c in switched.load_cases()}["note_saved_on_request"]
+    outcome = codex_client.run_once_codex(server, case, "Asia/Kolkata", "codex.exe", "gpt-6-luna", "medium", {},
+                                          tmp_path, "c-1", False,
+                                          popen=lambda command, **kw: DoneCodex("Saved that note.", during))
+    assert outcome["passed"] is saved, outcome["reasons"]
+    assert any("notes, expected 1" in r for r in outcome["reasons"]) is not saved
+
+
+@pytest.mark.parametrize("client, runs", [("codex", True), ("gemini", False)])
+def test_the_switched_cases_run_on_claude_and_codex_and_no_other(client, runs, monkeypatch, capsys):
+    monkeypatch.setattr(run.LocalServer, "start", lambda self: None)
+    monkeypatch.setattr(run.LocalServer, "stop", lambda self: None)
+    seen = []
+    done = {"passed": True, "reasons": [], "calls": [], "seconds": 1.0, "reply": "", "models": []}
+    monkeypatch.setattr(codex_client, "find_codex", lambda: "codex")
+    monkeypatch.setattr(codex_client, "run_once_codex",
+                        lambda server, case, *a: seen.append((server.switched, case["id"])) or dict(done))
+    code = run.main(["--switched", "--client", client, "--n", "1", "--case", IDS[0], "--time-zone", "Asia/Kolkata"])
+    assert (code, seen) == ((0, [(True, IDS[0])]) if runs else (2, []))
+    assert ("claude and codex clients only" in capsys.readouterr().out) is not runs

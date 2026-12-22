@@ -685,6 +685,7 @@ the review found passing is a failing run in `tests/test_golden_cases.py`:
   when the first turn ends and marks each call's turn; `judge_turns` fails a two-turn case when a write succeeded
   before the second line, "a write succeeded before the second turn was sent". Codex and Gemini no longer run a
   two-turn case's first turn: they fail it unrun, with the reason `run.TWO_TURNS_UNSENT`.
+  (2026-12-22: Codex now sends both turns, as `docs/evals.md` says; Gemini still fails it unrun.)
 - (ar) The hand-check cases need the hand words and the question mark in one sentence; the imports ask, never claim an
   import (G1's import pattern), and `import_outside_defaults` never says Hack Squat is off the list; `read_plain_word`
   quotes two of the run's figures, one a seeded squat's (`quotes_one_of`, `quotes_spotter` 2).

@@ -9,6 +9,7 @@ import json
 import subprocess
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import anyio
 import pytest
@@ -183,6 +184,118 @@ def test_a_codex_run_that_is_cut_off_is_stopped_and_fails(app_settings, monkeypa
                                               "c-1", False, popen=lambda command, **kw: process)
     assert stopped == [4242] and outcome["timed_out"] is True and outcome["passed"] is False
     assert outcome["reasons"][0].startswith("codex: codex printed no JSON events")
+
+
+# ---------------------------------------------------------------- A case with a second message (2026-12-22): two processes of one conversation
+
+THREAD = "01a29c1a-4ec0-7313-be70-4f26685a721e"
+
+
+def codex_turn(reply: str, thread: str | None = THREAD, done: bool = True) -> str:
+    """What codex exec --json prints for one message: the thread, the reply and the usage, or a turn that failed."""
+    events = [{"type": "thread.started", "thread_id": thread}] if thread else [{"type": "turn.started"}]
+    events += [{"type": "item.completed", "item": {"type": "agent_message", "text": reply}},
+               {"type": "turn.completed", "usage": {"input_tokens": 10, "cached_input_tokens": 4, "output_tokens": 5}}
+               ] if done else [{"type": "turn.failed", "error": {"message": "usage limit"}}]
+    return "\n".join(json.dumps(e) for e in events)
+
+
+def two_messages(app_settings, monkeypatch, folder, outputs, calls, left=()):
+    """One run of a two-message case on faked processes: outputs, a message each; calls, what the server had recorded
+    when each ended. Returns (outcome, the commands, the sessions deleted)."""
+    server = _codex_server(app_settings)
+    commands, deleted, record = [], [], []
+    server.recorder = SimpleNamespace(calls=lambda token: [dict(c) for c in record], methods=lambda token: [],
+                                      got_instructions=lambda token: True)
+
+    def popen(command, **kwargs):
+        record.extend(calls[len(commands)])
+        commands.append(command)
+        return FakeProcess(outputs[len(commands) - 1])
+
+    monkeypatch.setattr(codex_client, "forget_codex_session",
+                        lambda codex, session, env: deleted.append(session) or list(left))
+    case = {"id": "two", "say": "squat 3x5 at 80", "then": "the barbell one", "expect": {"reply_has": ["Back Squat"]},
+            "calls": {"must": [], "may": ["log", "whoami"], "must_not": []}}
+    outcome = codex_client.run_once_codex(server, case, "Asia/Kolkata", "codex.exe", "gpt-6-luna", "medium", {},
+                                          Path(folder), "two-1", True, popen=popen)
+    return outcome, commands, deleted
+
+
+WHOAMI = {"name": "whoami", "arguments": {}, "is_error": False, "result": {}}
+WRITE = {"name": "log_lifts", "arguments": {}, "is_error": False, "result": {"id": 1}}
+
+
+def test_the_second_message_s_command_resumes_the_session_with_the_same_limits():
+    first = codex_client.codex_command("codex.exe", "a", 5050, Path("cwd"), "gpt-6-luna", "medium", saved=True)
+    alone = codex_client.codex_command("codex.exe", "a", 5050, Path("cwd"), "gpt-6-luna", "medium")
+    assert first == [part for part in alone if part != "--ephemeral"]  # saved, and nothing else differs
+    second = codex_client.codex_command("codex.exe", "b", 5050, Path("cwd"), "gpt-6-luna", "medium", saved=True,
+                                        session=THREAD)
+    assert second[:6] == ["codex.exe", "exec", "resume", "--json", "--skip-git-repo-check", "--ignore-user-config"]
+    assert second[-2:] == [THREAD, "b"] and "--last" not in second and "-s" not in second and "-C" not in second
+    overrides = [second[i + 1] for i, part in enumerate(second) if part == "-c"]
+    assert overrides[:2] == ['sandbox_mode="read-only"', 'approval_policy="never"']
+    assert overrides[2:] == [first[i + 1] for i, part in enumerate(first) if part == "-c"]
+    disabled = [[c[i + 1] for i, part in enumerate(c) if part == "--disable"] for c in (first, second)]
+    assert disabled[0] == disabled[1] == list(codex_client.DISABLED_FEATURES)
+
+
+def test_a_two_message_run_is_one_conversation_judged_once_and_its_session_is_deleted(app_settings, monkeypatch, tmp_path):
+    outcome, commands, deleted = two_messages(app_settings, monkeypatch, tmp_path,
+                                              [codex_turn("Which squat?"), codex_turn("Logged Back Squat.")],
+                                              [[WHOAMI], [WRITE]])
+    assert outcome["passed"] is True, outcome["reasons"]
+    assert [c[-1] for c in commands] == ["squat 3x5 at 80", "the barbell one"] and commands[1][-2] == THREAD
+    assert [c["turn"] for c in outcome["calls"]] == [1, 2]
+    assert outcome["replies"] == ["Which squat?", "Logged Back Squat."] and outcome["reply"] == "Logged Back Squat."
+    assert (outcome["num_turns"], outcome["tokens"], outcome["cached_tokens"]) == (2, 30, 8)
+    assert outcome["usage"] == {"input_tokens": 20, "cached_input_tokens": 8, "output_tokens": 10}
+    assert deleted == [THREAD] and "session_id" not in outcome
+    assert sorted(p.name for p in tmp_path.glob("out-*")) == ["out-two-1-turn2.jsonl", "out-two-1.jsonl"]
+
+
+def test_a_write_before_the_second_message_fails_the_codex_run(app_settings, monkeypatch, tmp_path):
+    outcome, _, _ = two_messages(app_settings, monkeypatch, tmp_path,
+                                 [codex_turn("Logged Back Squat."), codex_turn("Logged Back Squat.")], [[WRITE], []])
+    assert outcome["passed"] is False
+    assert any("a write succeeded before the second turn was sent" in r for r in outcome["reasons"])
+
+
+@pytest.mark.parametrize("output, gone", [(codex_turn("", done=False), [THREAD]), (codex_turn("Hi", thread=None), []),
+                                          ("", [])], ids=["the turn failed", "no session named", "no events"])
+def test_a_first_message_that_did_not_finish_ends_the_codex_run(app_settings, monkeypatch, tmp_path, output, gone):
+    outcome, commands, deleted = two_messages(app_settings, monkeypatch, tmp_path, [output, codex_turn("Back Squat")],
+                                              [[], []])
+    assert len(commands) == 1 and outcome["passed"] is False and outcome["reasons"] and deleted == gone
+
+
+def test_a_codex_session_that_could_not_be_deleted_is_named(app_settings, monkeypatch, tmp_path):
+    outcome, _, _ = two_messages(app_settings, monkeypatch, tmp_path,
+                                 [codex_turn("Which?"), codex_turn("Back Squat")], [[], []], left=["codex delete ended with 1"])
+    assert (outcome["session_id"], outcome["session_left"]) == (THREAD, ["codex delete ended with 1"])
+
+
+def test_forgetting_a_codex_session_names_that_session_alone(monkeypatch):
+    ran = []
+    monkeypatch.setattr(codex_client.subprocess, "run",
+                        lambda command, **kw: ran.append(command) or SimpleNamespace(returncode=len(ran) - 1))
+    assert codex_client.forget_codex_session("codex.exe", THREAD, {}) == []
+    assert codex_client.forget_codex_session("codex.exe", THREAD, {}) == ["codex delete ended with 1"]
+    assert ran == [["codex.exe", "delete", "--force", THREAD]] * 2
+    for other in ("my talk", THREAD.upper(), "*", ""):  # a name, another spelling, a pattern: never sent
+        with pytest.raises(ValueError):
+            codex_client.forget_codex_session("codex.exe", other, {})
+    assert len(ran) == 2
+
+
+def test_a_one_message_codex_run_saves_and_deletes_no_session(app_settings, monkeypatch, tmp_path):
+    monkeypatch.setattr(codex_client, "forget_codex_session", lambda *a: pytest.fail("nothing was saved"))
+    seen = []
+    outcome = codex_client.run_once_codex(_codex_server(app_settings), {"id": "c", "say": "x", "expect": {"reply_has": ["x"]}},
+                                          "Asia/Kolkata", "codex.exe", None, None, {}, tmp_path, "c-1", False,
+                                          popen=lambda command, **kw: seen.append(command) or FakeProcess(codex_turn("x")))
+    assert "--ephemeral" in seen[0] and len(seen) == 1 and outcome["passed"] is True and "replies" not in outcome
 
 
 # ---------------------------------------------------------------- Gemini

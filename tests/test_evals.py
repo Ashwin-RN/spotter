@@ -2605,7 +2605,7 @@ def test_a_second_turn_the_cli_cannot_resume_fails_the_run_and_says_which_turn(a
     assert "turn 2: CLI ended with error_during_execution" in errored["reasons"]
 
 
-@pytest.mark.parametrize("client", ["codex", "gemini"])
+@pytest.mark.parametrize("client", ["gemini"])  # Codex runs both turns since 2026-12-22: tests/test_eval_clients.py
 def test_codex_and_gemini_fail_a_two_turn_case_unrun_with_its_reason(client, monkeypatch, capsys):
     from evals import codex_client, gemini_client, run
     monkeypatch.setattr(run.LocalServer, "start", lambda self: None)

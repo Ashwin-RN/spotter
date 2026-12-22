@@ -5,7 +5,7 @@ One local server for the whole run, with a temporary SQLite file. For each case,
 client asked for, each with a new throwaway person: the Claude CLI (here), Codex (evals/codex_client.py) or a
 Gemini model with this process as the MCP host (evals/gemini_client.py). Each run is judged by what the server
 received (evals/recorder.py) and by that person's rows afterwards (evals/judge.py). See docs/evals.md.
-With --switched (the Claude CLI only), the cases are switched_cases.json and the server's database has every store
+With --switched (the Claude CLI or Codex), the cases are switched_cases.json and the server's database has every store
 switched, with the settings that make them active (evals/switched.py); without it nothing is switched.
 
 The sign-in token is never printed, never kept: every line that is printed or saved goes through
@@ -111,7 +111,7 @@ def tool_search_line(client: str, mode: str) -> str:
 DEFAULT_MODEL = "claude-opus-5-5"
 CLIENTS = ("claude", "codex", "gemini")
 # Each client's model when --model is left out: each is its release tier (contract function-list.md, D11). The gate
-# tier is passed by name: --model claude-sonnet-5-5, --model gpt-6-luna (SMALL_GPT), as docs/evals.md says.
+# tier is passed by name: --model claude-sonnet-5-6, --model gpt-6-luna (SMALL_GPT), as docs/evals.md says.
 DEFAULT_MODELS = {"claude": DEFAULT_MODEL, "codex": "gpt-6.1-sol", "gemini": "gemini-4-hydrogen"}
 # The small GPT, by its exact name in Codex's own model list (~/.codex/models_cache.json, fetched by codex-cli
 # 0.169.0 on 2026-11-17 08:48 UTC): "Fast and affordable model for easier tasks", shown in the picker.
@@ -123,12 +123,14 @@ SMALL_GPT = "gpt-6-luna"
 # thinkingLevel. The sources, read on 2026-11-17, no paid call:
 #   claude-opus-5-5, claude-sonnet-5-5  medium: https://code.claude.com/docs/en/model-config.md, "Resolution order",
 #                                       step 5: "Opus 5.5, Sonnet 5.5, and Haiku 5.5 default to medium"
+#   claude-sonnet-5-6 medium            the same page, read on 2026-12-22: "medium: Fable 5.2, Opus 5.5 and later,
+#                                       Sonnet 5.5 and later, and Haiku 5.5"
 #   gpt-6.1-sol low, gpt-6-luna medium  each model's default_reasoning_level in Codex's own model list
 #                                       (~/.codex/models_cache.json, codex-cli 0.169.0)
 #   gemini-4-hydrogen high              Google's thinking page (aistudio.google.com/docs/thinking): "On (high)"
 # A model not here sends no effort: its client's own default, unpinned, and the run says so.
-DEFAULT_EFFORTS = {"claude-opus-5-5": "medium", "claude-sonnet-5-5": "medium", "gpt-6.1-sol": "low",
-                   "gpt-6-luna": "medium", "gemini-4-hydrogen": "high"}
+DEFAULT_EFFORTS = {"claude-opus-5-5": "medium", "claude-sonnet-5-5": "medium", "claude-sonnet-5-6": "medium",
+                   "gpt-6.1-sol": "low", "gpt-6-luna": "medium", "gemini-4-hydrogen": "high"}
 # The levels each client takes: claude --help (2.1.326); Codex's model list (gpt-6.1-sol takes ultra too,
 # gpt-6-luna stops at max); Google's thinking page (minimal is not taken by Gemini 4 or gemini-3.8-flash).
 EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"),
@@ -372,6 +374,18 @@ class LocalServer:
 
     # ------------------------------------------------------------ people
 
+    def person_for(self, case: dict, zone: str) -> tuple[int, str, dict[str, int]]:
+        """The fresh person a case asks for, whichever client runs it: its seeds, its switch and its notes."""
+        return self.new_person(zone, case.get("seed") or [], case.get("switch"), case.get("notes"))
+
+    def verdict(self, case: dict, calls: list[dict], reply: str, user_id: int, first: str | None = None) -> list[str]:
+        """Why a run of this already-resolved case fails, or [], whichever client ran it: judge.py's verdict, with a
+        switched case's own after checks on a switched server."""
+        if self.switched:
+            return switched_mode.judge_run(case, calls, reply, person_rows(user_id), switched_mode.note_rows(user_id),
+                                           first)
+        return judge.judge(case, calls, reply, person_rows(user_id), first)
+
     def new_person(self, zone: str, seeds: list[dict], switch: str | None = None,
                    notes: dict | None = None) -> tuple[int, str, dict[str, int]]:
         """A fresh person with this time zone, this switch (None: the model's default, log_delete) and these
@@ -530,7 +544,7 @@ def run_once(server: LocalServer, case: dict, zone: str, claude: str, model: str
     """One Claude CLI run of a case. keep writes each turn's output to out-<label>.json (out-<label>-turn2.json for a
     second turn), and its error output beside it; transcripts makes that output the turn's whole transcript (the CLI's
     --verbose) and is kept with it. Every kept text is masked: the run's token, and anything shaped like a token."""
-    user_id, token, seeded = server.new_person(zone, case.get("seed") or [], case.get("switch"), case.get("notes"))
+    user_id, token, seeded = server.person_for(case, zone)
     variables = {**dates_for(zone), **{f"seed.{k}": v for k, v in seeded.items()}}
     resolved = judge.resolve(case, variables)
     config_path = workdir / f"mcp-{label}.json"
@@ -601,11 +615,7 @@ def run_once(server: LocalServer, case: dict, zone: str, claude: str, model: str
     outcome["other_models"] = other_models(parsed["models"], model)  # the one-model rule: see CHILD_SETS
     reasons += model_reasons(parsed["models"], model)
     first = turns[0]["reply"] if len(turns) > 1 else None
-    if server.switched:  # a switched case: judge.py's verdict, then its own after checks
-        reasons += switched_mode.judge_run(resolved, calls, parsed["reply"], person_rows(user_id),
-                                           switched_mode.note_rows(user_id), first)
-    else:
-        reasons += judge.judge(resolved, calls, parsed["reply"], person_rows(user_id), first)
+    reasons += server.verdict(resolved, calls, parsed["reply"], user_id, first)
     outcome["reasons"] = [judge.masked(r, token) for r in reasons]
     outcome["reply"] = judge.masked(outcome["reply"], token)
     outcome["passed"] = not outcome["reasons"]
@@ -704,8 +714,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     if hasattr(sys.stdout, "reconfigure"):  # a reply's character the console cannot show is replaced, not fatal
         sys.stdout.reconfigure(errors="replace")
-    if args.switched and args.client != "claude":
-        print("--switched runs with the claude client only")
+    if args.switched and args.client == "gemini":
+        print("--switched runs with the claude and codex clients only")
         return 2
     try:
         cases = switched_mode.load_cases() if args.switched else judge.load_cases()
@@ -761,7 +771,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.client == "claude":
             return run_once(server, case, zone, claude, args.model, env, workdir, label, args.keep,
                             effort=args.effort, transcripts=args.transcripts)
-        if case.get("then"):  # contract exercise-list.md, C4g: no way to go on with a conversation is built here
+        if case.get("then") and args.client == "gemini":  # contract exercise-list.md, C4g: no way to go on is built there
             return {**blank_outcome(args.client, args.model, args.effort),
                     "reasons": [TWO_TURNS_UNSENT.format(client=args.client)]}
         if args.client == "codex":
@@ -821,7 +831,7 @@ def main(argv: list[str] | None = None) -> int:
           f"{len(handshakes)} runs (whether the client shows them to the model is what the cases measure)")
     kept = [r["session_id"] for res in results for r in res["runs"] if r.get("session_id")]
     if kept:  # a two-turn run's saved conversation that forget_session could not delete (docs/evals.md)
-        print(f"sessions of two-turn runs the Claude CLI still keeps, a delete failed: {', '.join(kept)}")
+        print(f"sessions of two-turn runs the {'Claude CLI' if args.client == 'claude' else 'Codex CLI'} still keeps, a delete failed: {', '.join(kept)}")
     failures =[(res["id"], i, r) for res in results for i, r in enumerate(res["runs"], 1) if not r["passed"]]
     if failures:
         print("\nFailed runs:")
