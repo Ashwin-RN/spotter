@@ -276,10 +276,8 @@ def sweep() -> None:
                 # batch goes. Only then the other expired proposals below.
                 weight_done = import_file.end_expired()
                 with db.session_scope() as session:
-                    receipts = weight_store.receipts
-                    session.execute(receipts.update().where(receipts.c.held_until <= now,
-                                                            receipts.c.proposal.is_not(None))
-                                    .values(answer=None, proposal=None))
+                    from app.services import weight
+                    weight.close(session, weight_store.receipts.c.held_until <= now)
                     for table, column, cutoff in (
                         (weight_store.pending, weight_store.pending.c.expires_at, now),
                         (weight_store.receipts, weight_store.receipts.c.expires_at, now),

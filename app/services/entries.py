@@ -408,7 +408,11 @@ def _with_summary(out: dict, row, user) -> dict:
     return {**out, "summary": words} if words is not None else out
 
 
-def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo_edit: bool = False, revision=None) -> dict:
+def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo_edit: bool = False, revision=None,
+                  take_place: bool = True) -> dict:
+    """See the module notes. take_place false: a one-a-day entry whose day holds another live one is refused with
+    day_taken, as on the web, in place of setting that one aside. A restore that is one item of several is sent so: it
+    never replaces an entry the call did not name."""
     if (note := _note(kind)) is not None:
         return note.restore(user_id, entry_id, by or "web", undo_edit, revision)
     kind = table_word(kind)
@@ -433,7 +437,7 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
                 return not_found(kind)
             if conflict := measure.stale(row, revision):
                 return conflict
-            return measure.undo(s, row, by) if truthy(undo_edit) else measure.restore(s, row, by)
+            return measure.undo(s, row, by) if truthy(undo_edit) else measure.restore(s, row, by, take_place=take_place)
         if model is store.Weight:
             if not weight._allowed(s, user, by):
                 return weight._refused()
@@ -468,7 +472,7 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
                          "undo_edit true.")
         if kind == "routine" and routines.live_count(s, user_id) >= rules.ROUTINES_MAX:
             return routines.too_many()  # a restore makes a routine live, so the cap counts it (decision 4)
-        if by == "web" and kind in ONE_A_DAY:
+        if (by == "web" or not take_place) and kind in ONE_A_DAY:
             # No page brings a set-aside entry back, so the web's restore never replaces another entry.
             taken = _day_taken(s, model, row, row.date, user_id, "then restore this one again")
             if taken:
@@ -708,6 +712,30 @@ def revision_asked(user_id: int, function: str, kind, entry_id, *, undo_edit=Fal
         return found
     return {**error(*REVISION_ASKED, field="revision"), "kind": found["kind"], "id": found["id"],
             "entry": found["entry"], "revision": found["entry"]["revision"]}
+
+
+# A change sent with an old revision, folded: what it answers beside the entry as it stands (as_it_stands). An undo is
+# never told to try again: with the new revision it would take back the later change.
+CHANGED_SINCE = ("It changed since. This is how it stands now.",
+                 "If the change still fits, send it again with this revision.")
+CHANGED_SINCE_UNDO = ("It changed since, so an undo now would take back that later change. This is how it stands now.",
+                      "Change what the person names with edit_entry.")
+
+
+def as_it_stands(refused: dict, user_id: int, function: str, kind, entry_id, *, undo_edit=False,
+                 may_delete=None) -> dict:
+    """A stale_revision answer to an assistant's change, with the entry as it stands (kind, id, entry, revision), so
+    the next call needs no read between. The entry is read through every check of the call itself (revision_asked):
+    when that answers anything but the entry, the refusal stays as it was. Any other answer is given back as it came."""
+    if refused.get("error") != "stale_revision":
+        return refused
+    found = revision_asked(user_id, function, kind, entry_id, undo_edit=undo_edit, may_delete=may_delete)
+    if found.get("field") != "revision" or "entry" not in found:
+        return refused
+    undo = function == "restore_entry" and truthy(undo_edit)
+    message, fix = CHANGED_SINCE_UNDO if undo else CHANGED_SINCE
+    return {**refused, "message": message, "fix": fix,
+            **{k: found[k] for k in ("kind", "id", "entry", "revision")}}
 
 
 def _as_it_stands(user_id: int, function: str, kind, entry_id, undo: bool, may_delete=None) -> dict:

@@ -417,9 +417,16 @@ def _summary(on, today, rows: list[FoodEntry], day: dict) -> str:
     """'Tue 10 Nov. Lunch: Roti, 240 kcal, saved food. Day total 2,430 kcal, 980 kcal of it estimated.
     430 kcal over the 2,000 kcal target.' One sentence an entry, its tag in its own slot."""
     kcal = lambda n: formatting.show(n, "kcal")  # noqa: E731
-    text = f"{formatting.day(on, today)}." + "".join(
-        f" {e.meal.capitalize()}: {e.description}, {kcal(e.kcal)}, {SOURCES_SHOWN[e.source]}." for e in rows)
-    text += f" Day total {kcal(day['total_kcal'])}"
+    return f"{formatting.day(on, today)}." + "".join(
+        f" {e.meal.capitalize()}: {e.description}, {kcal(e.kcal)}, {SOURCES_SHOWN[e.source]}." for e in rows
+    ) + day_text(day)
+
+
+def day_text(day: dict) -> str:
+    """The day's own sentences of a food log's summary, each with a space before it: ' Day total 2,430 kcal, 980 kcal
+    of it estimated. 430 kcal over the 2,000 kcal target.', then the macros'."""
+    kcal = lambda n: formatting.show(n, "kcal")  # noqa: E731
+    text = f" Day total {kcal(day['total_kcal'])}"
     if day["estimated_kcal"]:
         text += f", {kcal(day['estimated_kcal'])} of it estimated"
     text += "."
@@ -470,13 +477,33 @@ def note_atwater(items: list[str]) -> None:
         calllog.note(ATWATER, "ran")
 
 
-def log_food(user_id: int, data: dict | None, by: str) -> dict:
+class Foods(dict):
+    """The USDA foods a call names, looked up before its lock: {fdc_id: (the food, None) or (None, its refusal)}. again:
+    whether a food that has left the cache since raises usda.FoodGone, so the call is taken back and looked up again:
+    once, so not on its second run, which goes on with what it was given (D32)."""
+    again = True
+
+
+def unlooked(user_id: int, data: dict, by: str, foods: dict | None = None) -> dict | None:
+    """The refusal of a food log by every check that needs no lookup and no lock, or None (D9). With foods, looked up
+    since: by those of the foods themselves too."""
+    return _refused_unlooked(user_id, data, _usda_ids(data.get("entries"))[:ENTRIES[1]], lambda s, user, resolved:
+                             _entries(s, user, data, resolved if foods is None else foods)[2], by)
+
+
+def log_food(user_id: int, data: dict | None, by: str, foods: dict | None = None) -> dict:
     """Log one or more food entries. Returns {kind: "food_entry", ids, duplicate, entries, day, summary,
-    links {day, foods}[, note]} or {error, message, fix}. See the module notes."""
+    links {day, foods}[, note]} or {error, message, fix}. See the module notes.
+
+    foods: the USDA foods the entries name, looked up already (items.looked_up). Nothing is fetched then, and the
+    checks that come before a lookup are left to the ones under the lock: the way in for a caller that holds the
+    person's lock, where a lookup would hold it for as long as USDA takes."""
     data, err = check_data(data)
     err = err or check_by(by)
     if err:
         return err
+    if foods is not None:
+        return _log_food_locked(user_id, data, by, foods, getattr(foods, "again", True))
     # USDA first, outside any transaction: a lookup is a network call and may write the cache,
     # and neither may happen while this person's row is locked. A caller already at the write limit
     # is refused before any lookup (an unlocked count; the locked check below is the real one), so a
@@ -488,8 +515,7 @@ def log_food(user_id: int, data: dict | None, by: str) -> dict:
         if limited:
             return limited
         # D9: every check that needs no lookup first; with one failing, USDA is asked nothing.
-        refused = _refused_unlooked(user_id, data, wanted,
-                                    lambda s, user, resolved: _entries(s, user, data, resolved)[2], by)
+        refused = unlooked(user_id, data, by)
         if refused:
             return refused
     try:
@@ -499,10 +525,10 @@ def log_food(user_id: int, data: dict | None, by: str) -> dict:
     return _log_food_locked(user_id, data, by, _looked_up(wanted), False)
 
 
-def _looked_up(wanted: list) -> dict:
+def _looked_up(wanted: list) -> Foods:
     """{fdc_id: usda.food's answer} for the wanted ids, outside any lock. The first that fails ends them: the call is
     refused on it; an id left out is unavailable."""
-    resolved = {}
+    resolved = Foods()
     for fdc_id in wanted:
         resolved[fdc_id] = usda.food(fdc_id)
         if resolved[fdc_id][1] is not None:

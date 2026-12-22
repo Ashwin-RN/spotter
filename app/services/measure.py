@@ -351,9 +351,9 @@ def removable(s, row):
         return _past_range(row.kind, _same_day(s, row.user_id, row.kind, row.date, apart=row))
 
 
-def restore(s, row, by):
+def restore(s, row, by, *, take_place=True):
     """A deleted event comes back to its own place. For a one-a-day kind the web's restore never replaces another
-    entry; an assistant's swaps them, as before."""
+    entry; an assistant's swaps them, as before, but with take_place false (a restore that is one item of several)."""
     if row.deleted_at is None:
         return rules.error("not_deleted", "This measurement is already live.", "Read it on its day.")
     others = _same_day(s, row.user_id, row.kind, row.date, apart=row)
@@ -362,7 +362,7 @@ def restore(s, row, by):
         error = _past_range(row.kind, [*others, row])
         if error:
             return error
-    elif others and by == "web":
+    elif others and (by == "web" or not take_place):
         return rules.error("day_taken", f"{row.date.isoformat()} already has a measurement of this kind "
                            f"(id {others[0].id}).",
                            f"Edit or delete {others[0].id} first, then restore this one again. Nothing was changed.",

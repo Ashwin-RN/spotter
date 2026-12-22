@@ -15,6 +15,12 @@ from app.services import common, consent
 
 HOLD = timedelta(minutes=5)
 KIND = "bodyweight"
+# What an assistant is told of a weigh-in that waits, folded: one alone, and several in one question (hold_all). It
+# names the person: told to "confirm the proposed change", an assistant confirmed it without asking.
+HELD = ("Nothing is written yet. Tell the person the weight and its date, and ask if it is right. After their answer, "
+        "send log with kind bodyweight, details.action confirm or cancel, and details.proposal as given.")
+# What an answer that asked something beside its results says once the question has ended, however it did.
+CLOSED = "The question about the weigh-ins is closed: read the day with get_log."
 
 
 def _json(value):
@@ -49,7 +55,27 @@ def _refused():
                        "Check access in Settings.")
 
 
+def closed(answer: dict) -> dict:
+    """An answer that has results, without the question it asked: what it wrote, and what undoes it, are still so."""
+    return {**{k: v for k, v in answer.items() if k not in ("proposal", "expires_at")}, "note": CLOSED}
+
+
+def close(s, *where) -> None:
+    """End the question of every receipt these rules pick, the one place that does. An answer that has results is kept
+    without its question (closed) and is from then on a receipt like any other, with no held_until. Any other answer
+    was nothing but the question, so it is emptied. No token is left either way. A receipt that asks nothing is never
+    touched, whatever the rules pick."""
+    asks = receipts.c.proposal.is_not(None)
+    for row in s.execute(select(receipts.c.user_id, receipts.c.key, receipts.c.answer).where(asks, *where)).all():
+        answer = json.loads(row.answer) if row.answer is not None else {}
+        kept = dict(answer=_json(closed(answer)), held_until=None) if "results" in answer else dict(answer=None)
+        # asks again: the sweep holds no account's lock, and a consent taken back in between has emptied the answer
+        s.execute(update(receipts).where(receipts.c.user_id == row.user_id, receipts.c.key == row.key, asks)
+                  .values(proposal=None, **kept))
+
+
 def invalidate(s, user_id):
+    close(s, receipts.c.user_id == user_id)  # so a call that wrote something then answers already_done, never "again"
     s.execute(delete(pending).where(pending.c.user_id == user_id))
     s.execute(update(receipts).where(receipts.c.user_id == user_id)
               .values(answer=None, fingerprint=None, authority=None, proposal=None))
@@ -102,22 +128,22 @@ def atomic(user_id, operation, key, sent, work, *, validate=None, by="claude", l
             elif held:
                 if held.operation != operation or held.fingerprint not in (None, fingerprint):
                     return common.key_reused()
-                if held.held_until is not None and (held.authority != authority or held.held_until <= now or
-                                                       held.proposal is None):
+                result = json.loads(held.answer) if held.answer is not None else {}
+                wrote = "results" in result  # it asked beside what it wrote: a question that ended ends nothing else
+                if held.held_until is not None and not wrote and (
+                        held.authority != authority or held.held_until <= now or held.proposal is None):
                     return _expired()
                 if held.authority != authority or held.answer is None:
                     return common.already_done(operation)
-                result = json.loads(held.answer)
                 if result.get("proposal") and not s.scalar(select(pending.c.token).where(
                         pending.c.user_id == user_id, pending.c.token == result["proposal"], pending.c.expires_at > now)):
-                    return _expired()
+                    return closed(result) if wrote else _expired()
                 return result
         if lookup_only:
             return None
         s.execute(delete(receipts).where(receipts.c.user_id == user_id, receipts.c.expires_at <= now))
         s.execute(delete(pending).where(pending.c.user_id == user_id, pending.c.expires_at <= now))
-        s.execute(update(receipts).where(receipts.c.user_id == user_id, receipts.c.held_until <= now,
-                                         receipts.c.proposal.is_not(None)).values(answer=None, proposal=None))
+        close(s, receipts.c.user_id == user_id, receipts.c.held_until <= now)
         s.info["locked_account"] = user
         scope = db.transaction.set(s)
         try:
@@ -126,7 +152,7 @@ def atomic(user_id, operation, key, sent, work, *, validate=None, by="claude", l
                 validate(result)
             text = _json(result)
             size = len(text.encode("utf-8"))
-            held = result.get("error") == "ask_first" and "proposal" in result
+            held = "proposal" in result and (result.get("error") == "ask_first" or "results" in result)
             done = not ("error" in result or "errors" in result or result.get("dry_run"))
             if key is not None and (done or held):
                 s.execute(receipts.insert().values(user_id=user_id, key=key, operation=operation,
@@ -189,10 +215,30 @@ def pend(s, user, by, payload, evidence, *, duration=HOLD):
 
 def hold(s, user, by, payload, evidence, *, duration=HOLD):
     token, ends = pend(s, user, by, payload, evidence, duration=duration)
-    result = rules.error("ask_first", "The weight differs from the recent daily average by more than 3%.",
-                         "Confirm the exact proposed change or cancel it.")
+    from app import import_store
+    fix = HELD if by == "claude" and import_store.folded() else "Confirm the exact proposed change or cancel it."
+    result = rules.error("ask_first", "The weight differs from the recent daily average by more than 3%.", fix)
     result.update(proposal=token, change=payload, expires_at=ends.isoformat())
     return result
+
+
+def hold_all(s, user, by, waiting: list[dict]) -> tuple[str, datetime]:
+    """One question for every weigh-in of a call that waits: (its token, when it ends). waiting: {item, date, new} for
+    a new reading (record's data but its date) or {item, date, entry_id, changes} for an edit. Called once everything
+    else in the call is written: what it is judged against (_grounds) is read here, and read again at the yes."""
+    return pend(s, user, by, {"weigh_ins": waiting}, _grounds(s, user.id, waiting))
+
+
+def _grounds(s, user_id, waiting: list[dict]) -> list:
+    """What each weigh-in that waits rests on, as it stands: the readings of the 7 days up to its date, and for an edit
+    the entry itself, which may be on another day."""
+    out = []
+    for one in waiting:
+        out.append([one["date"], baseline(s, user_id, date.fromisoformat(one["date"]))])
+        if one.get("entry_id"):
+            row = common.owned(s, Weight, user_id, one["entry_id"])
+            out.append([one["entry_id"], row.revision if row is not None else None])
+    return out
 
 
 def take(s, user, token, by):
@@ -205,8 +251,7 @@ def take(s, user, token, by):
     if not item:
         return None
     s.execute(delete(pending).where(*mine))
-    s.execute(update(receipts).where(receipts.c.user_id == user.id, receipts.c.proposal == token)
-              .values(answer=None, proposal=None))
+    close(s, receipts.c.user_id == user.id, receipts.c.proposal == token)
     if item.expires_at <= db.utcnow() or item.authority != _authority(s, user):
         return None
     return item
@@ -229,7 +274,9 @@ def resolve(user_id, token, action, by):
         user = common.lock_user(s, user_id)
         if not _allowed(s, user, by):
             return _refused()
-        limited = common.check_write_limit(s, user_id)
+        from app import import_store
+        limited = (common.check_write_limit(s, user_id, common.YES_ROOM) if import_store.folded()
+                   else common.check_write_limit(s, user_id))
         if limited:
             return limited
         if _bound_import(s, user_id, token):  # an import's token is import_entries' alone: left as it is
@@ -243,6 +290,8 @@ def resolve(user_id, token, action, by):
         if data.get("operation") == "import":
             from app.services import imports
             return imports.confirm_weight(s, user, data, item.evidence)
+        if "weigh_ins" in data:
+            return _write_all(s, user, data["weigh_ins"], item.evidence, by)
         on = date.fromisoformat(data["date"])
         rows = baseline(s, user.id, on)
         if item.evidence != common.fingerprint("baseline", {"rows": rows}):
@@ -250,6 +299,26 @@ def resolve(user_id, token, action, by):
         if data.get("entry_id"):
             return edit(s, user, data["entry_id"], data["changes"], by, approved=True)
         return record(s, user, data, by, approved=True)
+
+
+def _write_all(s, user, waiting: list[dict], evidence, by) -> dict:
+    """The yes to hold_all's question: every weigh-in it holds, each new one as a reading, so none takes the place of
+    an entry; or, when what they rest on has moved or one is refused, none."""
+    from app import items
+    if evidence != common.fingerprint("baseline", {"rows": _grounds(s, user.id, waiting)}):
+        return _expired()
+    point, done = s.begin_nested(), []
+    for one in waiting:
+        if one.get("entry_id"):
+            out = edit(s, user, one["entry_id"], one["changes"], by, approved=True)
+        else:
+            out = record(s, user, {**one["new"], "date": one["date"], "mode": "reading"}, by, approved=True)
+        if "error" in out or "errors" in out:
+            point.rollback()
+            return _expired()
+        done.append(items.Done(one["item"], KIND, out))
+    point.commit()
+    return items.answer(s, user, done)
 
 
 def new(s, user, on, kg, by, dedupe, *, source=None, instant=None, notes=""):

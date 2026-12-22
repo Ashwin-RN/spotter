@@ -24,6 +24,10 @@ always be able to leave, and to turn Claude down. A call that reaches the servic
 direct service call, as in the tests) therefore gets one more allowed write than a call through MCP
 or the web.
 
+A call of several entries counts each of them once every store has switched (counted, COUNTED), in memory and on its
+row, but its limit is asked once (app/items.py). Refused by the rows for that limit it counts as 1 in both. A yes or a
+no to a weigh-in that waits has YES_ROOM writes more, so the call that asked never shuts out its answer (room_for).
+
 An import call (import_entries) is one write, whatever it carries. Its rows have their own cap, IMPORT_LIMIT
 imported rows created in any IMPORT_WINDOW_HOURS, which app.services.imports checks.
 
@@ -161,6 +165,14 @@ SUSPENDED_STATUS = STATUSES[1]  # a suspended account's status
 SUSPENDED_CODE = "account_suspended"  # the code a suspended account's calls are answered with (D4)
 # D3: the two limit refusals, whose sparse rows (calllog.refused_row: no caller) the database count leaves out
 LIMIT_CODES = ("too_many_writes", "too_many_reads")
+# A call that holds several things in a list of its own counts each of them against its limit, in memory and on the
+# call's row: the list, by function, and the most of it a call may hold. One list a call. A list that is one thing
+# written, such as save_food's items (a meal's parts), is not here. Folded only (counted).
+COUNTED: dict[str, dict[str, int]] = {
+    "get_data": {"queries": 5}, "query_context": {"queries": 5}, "get_figures": {"show": 10},
+    "log": {"items": 20}, "edit_entry": {"items": 20}, "restore_entry": {"items": 20}}
+YES_ROOM = 10  # writes over WRITE_LIMIT that only a yes or a no to a weigh-in that waits may use (room_for)
+LIMIT_ASKED = "write_limit_asked"  # in a session's info: the limit was asked once for the whole call (app/items.py)
 
 def not_found(kind: str) -> dict:
     """The one "not found" for a kind. It never repeats the id and never says why, so it reads the
@@ -415,6 +427,15 @@ class Admission:
             self._sweep(now)
             return None
 
+    def give_back(self, kind: str, key, n: int) -> None:
+        """The newest n times of the (kind, key) window taken out again: a call memory let in as n and the rows then
+        refused counts as one. The window holds times and no names, so with two calls at one moment the times that go
+        may be the other's, which differ by milliseconds at most."""
+        with self._lock:
+            q = self._times.get((kind, key), ())
+            for _ in range(min(n, len(q))):
+                q.pop()
+
     def _sweep(self, now: float) -> None:
         """Under the lock: once more than WINDOWS_SWEEP_AT windows are held, the ones whose newest time has left them
         go."""
@@ -593,6 +614,14 @@ def invalid_key() -> dict:
                  "Send 8 to 64 letters, digits, - or _, or leave the key out.")
 
 
+def key_missing() -> dict:
+    """invalid_key for a yes or a no that came with no key: folded, its fix says to send one, not to leave it out."""
+    refused = invalid_key()
+    if not import_store.folded():
+        return refused
+    return {**refused, "fix": "Send the same call with a key of 8 to 64 letters, digits, - or _."}
+
+
 def key_reused() -> dict:
     return error("key_reused", "This key was used for another call.", "Send a new key for a new write.")
 
@@ -731,17 +760,66 @@ def settle(user_id: int, claim: dict, result: dict, text: str | None) -> None:
         log.warning("A write's key could not be settled: %s", type(exc).__name__)
 
 
-def check_write_limit(s: Session, user_id: int) -> dict | None:
+def listed(value):
+    """A list as a call runs it: sent as JSON text, parsed first, as the library's own pre_parse_json parses it (text
+    that is not JSON, or JSON of a string or a number, stays as sent); anything else as sent. Never raises."""
+    if not isinstance(value, str):
+        return value
+    try:
+        parsed = json.loads(value)
+    except (ValueError, RecursionError):
+        return value
+    return value if isinstance(parsed, str | int | float) else parsed
+
+
+def counted(function: str, sent) -> int:
+    """What a call counts as against its limit: as many as its list (COUNTED) holds, at most the most it may hold and
+    never less than 1; 1 for any other call, and for every call off the folded surface."""
+    lists = COUNTED.get(function)
+    if lists is None or not isinstance(sent, dict) or not import_store.folded():
+        return 1
+    held = ((listed(sent.get(name)), most) for name, most in lists.items())
+    return max([1, *(min(len(value), most) for value, most in held if isinstance(value, list))])
+
+
+def room_for(function: str, sent) -> int:
+    """The writes over WRITE_LIMIT this call may use at the door: YES_ROOM for a yes or a no to a weigh-in that waits,
+    else 0. The question ends after 5 minutes and the limit's wait can be 10, so without it the call that asked could
+    shut out its own answer. weight.resolve asks the rows with the same room. Folded only."""
+    if function != "log" or not isinstance(sent, dict) or not import_store.folded():
+        return 0
+    from app.log_shape import resolve_kind  # here: it reads the argument models, which most of this module's users do not
+    details = listed(sent.get("details"))
+    a_weigh_in = resolve_kind(sent.get("kind")) == ("bodyweight", None)
+    answers = isinstance(details, dict) and details.get("action") in ("confirm", "cancel") and details.get("proposal")
+    return YES_ROOM if a_weigh_in and answers else 0
+
+
+def check_write_limit(s: Session, user_id: int, room: int = 0) -> dict | None:
     """too_many_writes when this person has more than WRITE_LIMIT write rows started in the last
     WRITE_WINDOW_MINUTES, this call's own row among them (the MCP wrapper and the web write it,
     as "in_progress", before the service runs); else None. wait_minutes: until the oldest counted
     row leaves the window, at least 1. A direct service call has no own row, so it gets one more
-    allowed write than a call through MCP or the web. Call it right after lock_user."""
-    extra = ("record_precision",) if weight_store.active() else ()
-    count, wait = _counted(s, user_id, WRITE_FUNCTIONS + extra)
-    if count <= WRITE_LIMIT:
+    allowed write than a call through MCP or the web. Call it right after lock_user.
+
+    Folded, each item of a call counts (write_count), and room is what a yes or a no may use over the limit
+    (YES_ROOM). A call of several items asks once: with LIMIT_ASKED on the session every later ask in it passes."""
+    if s.info.get(LIMIT_ASKED):
+        return None
+    count, wait = write_count(s, user_id)
+    if count <= WRITE_LIMIT + room:
         return None
     return too_many_writes(count, wait)
+
+
+def write_count(s: Session, user_id: int) -> tuple[int, int]:
+    """(this person's writes in the window from the rows, minutes to wait), as _counted gives them; folded, each item
+    of a call that held several is a write (_batched)."""
+    functions = WRITE_FUNCTIONS + (("record_precision",) if weight_store.active() else ())
+    count, wait = _counted(s, user_id, functions)
+    if count and import_store.folded():
+        count += _batched(s, user_id, functions)
+    return count, wait
 
 
 def too_many_writes(count: int, wait: int) -> dict:
@@ -779,21 +857,23 @@ def _in_window(user_id: int, functions, now) -> tuple:
             CallLog.started_at >= now - timedelta(minutes=WRITE_WINDOW_MINUTES), not_suspended, not_sparse)
 
 
-# A batched get_data's queries, as its row's tried writes them (mcp_server.Wrapper._tried): queries[n], first when the
-# value was cut, so a cut never loses it (calllog.tried, counted).
-_BATCH = re.compile(r"(?:^| )queries\[(\d+)\]")
+# The things a call held in its list, as its row's tried writes them (calllog.tried): name[n], first when the value was
+# cut, so a cut never loses it (its counted).
+_BATCH = re.compile(r"(?:^| )(\w+)\[(\d+)\]")
 
 
 def _batched(s: Session, user_id: int, functions) -> int:
-    """The reads _counted's get_data rows hold beyond their one each: a batch of n queries (its tried, queries[n])
-    is min(n, MAX_QUERIES) reads, as Admission.count counted it in memory."""
-    if "get_data" not in functions:
+    """What _counted's rows of these functions hold beyond their one each: a call that held n things in its list
+    (COUNTED) counts as min(n, the most it may hold), as counted counted it in memory. A write its limit refused counts
+    as 1: nothing of it ran, and memory took the others back (Admission.give_back)."""
+    lists = {f: COUNTED[f] for f in functions if f in COUNTED}
+    if not lists:
         return 0
-    from app.services.context_queries import MAX_QUERIES
-    tried = s.scalars(select(CallLog.tried).where(
-        *_in_window(user_id, ("get_data",), db.utcnow()), CallLog.tried.like("%queries[%"))).all()
-    found = (_BATCH.search(text or "") for text in tried)
-    return sum(max(1, min(int(hit.group(1)), MAX_QUERIES)) - 1 for hit in found if hit)
+    ran = or_(CallLog.error_code.is_(None), CallLog.error_code != "too_many_writes")
+    rows = s.execute(select(CallLog.function, CallLog.tried).where(
+        *_in_window(user_id, tuple(lists), db.utcnow()), ran, CallLog.tried.like("%[%"))).all()
+    held = ((lists[function].get(name), int(n)) for function, tried in rows for name, n in _BATCH.findall(tried))
+    return sum(max(1, min(n, most)) - 1 for most, n in held if most is not None)
 
 
 def check_read_limit(s: Session, user_id: int, function: str, limit: int = READ_LIMIT) -> dict | None:
