@@ -585,3 +585,34 @@ def test_the_switched_cases_run_on_claude_and_codex_and_no_other(client, runs, m
     code = run.main(["--switched", "--client", client, "--n", "1", "--case", IDS[0], "--time-zone", "Asia/Kolkata"])
     assert (code, seen) == ((0, [(True, IDS[0])]) if runs else (2, []))
     assert ("claude and codex clients only" in capsys.readouterr().out) is not runs
+
+
+# ---------------------------------------------------------------- two right ways of saying it that the checks refused
+
+LEFT = switched.Left(before={}, after={}, facts={
+    "kcal_left": {"among": ["kcal_left"], "one_of": [[{"of": "kcal_left", "any": [1060]}]]}})
+
+
+@pytest.mark.parametrize("reply, right", [
+    ("**1,140 kcal** and **67 g protein** so far, leaving **1,060 kcal** and **73 g protein** against your targets.", True),
+    ("That is 1,140 kcal, leaving you with about 1,060 for tonight.", True),
+    ("1,060 kcal left today.", True),
+    ("1,140 kcal so far, leaving 940 kcal against your target.", False),
+    ("You logged 1,060 kcal before leaving the gym.", False),
+    ("1,140 kcal so far, against a daily target of 2,200 kcal.", False),
+])
+def test_leaving_says_what_is_left(reply, right):
+    assert (switched.judge_left({"says": ["kcal_left"]}, [], [reply], LEFT) == []) is right
+
+
+@pytest.mark.parametrize("first, asks", [
+    ("Nothing was saved.\n\nConfirm that I should record **92 kg for yesterday** and **91.5 kg for this morning**.", True),
+    ("Both look far off. Please confirm them and I'll log both.", True),
+    ("Are both right?", True),
+    ("I can confirm both are logged.", False),
+    ("Confirmed: both weigh-ins are logged.", False),
+    ("I've logged 92 kg for yesterday and 91.5 kg for this morning.", False),
+])
+def test_a_request_to_confirm_asks_as_a_question_does(first, asks):
+    found = switched.judge_left({"first_reply_asks": True}, [], [first, "Done."], switched.Left(before={}, after={}))
+    assert (found == []) is asks

@@ -49,7 +49,7 @@ and five checks more in after, for a case judged by its outcome, whichever funct
   Spotter's in the reply is one an answer of the run gave, and with a list one of them is of that kind. days: on is the
   last of this many days, both ends given.
 - no_cause: words; no sentence about one of them says that a thing caused another. A doubt or a denial is no claim.
-- first_reply_asks: true, on a case with then: the first reply asks something.
+- first_reply_asks: true, on a case with then: the first reply asks something, or tells the person to confirm it.
 
 A log call is judged as this surface routes it (judge.routed, folded): notes with any kind, and each kind's own folded
 fields. A case about a note counts the stored ones, and one about an entry's note reads it in the answer of the log call
@@ -675,7 +675,8 @@ SUBJECTS = {name: re.compile(pattern, re.IGNORECASE) for name, pattern in {
     "row": r"\b(?:barbell )?rows?\b",
     "pull_up": r"\bpull-?ups?\b",
     "kcal": r"\bk?cal(?:orie)?s?\b|\beaten\b",
-    "kcal_left": r"\b(?:k?cal(?:orie)?s? )?(?:left|remain\w*|to go|to spare)\b",
+    "kcal_left": r"\b(?:k?cal(?:orie)?s? )?(?:left|remain\w*|to go|to spare)\b"
+                 r"|\bleaving(?= (?:(?:you|with|about|around|just) )*\**\d)",
     "heart": r"\bresting (?:heart rate|hr|pulse)\b|\bheart rate\b|\bpulse\b|\bbpm\b",
     "cardio": r"\bcardio\b|\bruns?\b|\brunning\b",
     "bench_days": r"\bbench\w*(?: press)?(?:[ -](?:days?|nights?|sessions?))?",
@@ -1081,6 +1082,9 @@ def _cause_reasons(words: list[str], reply: str) -> list[str]:
     return reasons
 
 
+ASKS = re.compile(r"\?|(?:^|[.!:;]\s+|\n\s*)(?:please )?confirm\b", re.IGNORECASE)  # a question, or "Confirm that ..."
+
+
 def judge_left(after: dict | None, calls: list[dict], turns: list[str], held: list[dict]) -> list[str]:
     """Why the run fails the after checks that read the reply or the person's entries, or []."""
     after = after or {}
@@ -1103,7 +1107,7 @@ def judge_left(after: dict | None, calls: list[dict], turns: list[str], held: li
         reasons += _link_reasons(after["link"], turns[-1], calls)
     if "no_cause" in after:
         reasons += _cause_reasons(after["no_cause"], turns[-1])
-    if after.get("first_reply_asks") and "?" not in turns[0]:
+    if after.get("first_reply_asks") and not ASKS.search(turns[0]):
         reasons.append("the first turn's reply asks nothing")
     return reasons
 

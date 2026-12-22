@@ -447,7 +447,7 @@ after it. Its `after` says what must hold:
 | `says` | The reply gives these facts with their figures, each beside what it is about and the way it went. Spotter's own services work the figures out on the person's record after the run: none is typed into a case. |
 | `link` | Every link of Spotter's in the reply is one that an answer of the run gave, and with a list one of them goes to that page. |
 | `no_cause` | No sentence about these words says that one thing caused another. A doubt or a denial passes. |
-| `first_reply_asks` | The first reply asks the person something. |
+| `first_reply_asks` | The first reply asks the person something, or tells them to confirm it. |
 
 Each of these is a reading of plain text, so a right reply in words the reader does not know can fail. Read the reply of
 a failed run before the case is called red. No figure or word of a case depends on the weekday, the month or the hour, and a
