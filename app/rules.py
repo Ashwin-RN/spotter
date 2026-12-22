@@ -19,7 +19,8 @@ The fix says what to send instead, so Claude can correct the call and retry.
   entry_date(value, today, noun) -> (date | None, error | None)
         Blank means today. Never after today (an entry records what has happened), never more
         than two years back.
-  check_session(date_value, rows, names, today, pounds=True, reps_only=None, logging=False, last_logged=None)
+  check_session(date_value, rows, names, today, pounds=True, reps_only=None, logging=False, last_logged=None,
+                no_load=False)
         -> (session_date, sets, error | None)
         A lift session: a valid date; 1 to 60 sets; each set's exercise on the list, and what its lift records
         (contract exercise-list.md R6, measures_of): reps 1 to 100 whole, or time_s 1 to 3,600 whole, or
@@ -29,7 +30,11 @@ The fix says what to send instead, so Claude can correct the call and retry.
         only, in its words of before units. A range is checked on the number unrounded, then kept at its step.
         reps_only: the import's refusal of a lift that records no reps (R11). logging: log_lifts' plain words and
         their history step over the candidates that fit the set, pick_lift when two or more of those are logged (R3
-        to R5, note (i)).
+        to R5, note (i)). no_load: a bodyweight or band lift sent with no weight is 0 kg.
+  said_date(value, today), local_instant(text, zone)
+        a day said in words (today, yesterday, 3 days ago, a weekday), and a time on the person's clock; else None.
+  read_stones(value) -> (pounds, error | None)
+        a weight in stones and pounds, such as 12 st 4 lb.
   goal_lift(raw, candidates, last) -> (lift | None, pick_lift | None)
         set_goal's history step for a plain word, over the candidates a lift goal takes (note (bp)).
 
@@ -190,6 +195,15 @@ OTHER_FIELDS = {"weight_lb": ("weight_kg", formatting.LB, "weight"), "lb": ("kg"
                 "distance_mi": ("distance_km", formatting.MI, "distance"),
                 "speed_mph": ("speed_kmh", formatting.MI, "speed")}
 
+# Stones: 14 lb each, 6.35029318 kg. st is a weight in stones; st_lb one in stones and pounds as one value, read as its
+# pounds first (read_stones). The import takes both as units; what an assistant says is read by app/reading.py.
+STONE = 6.35029318
+STONE_UNITS = {"st": STONE, "st_lb": formatting.LB}
+# Stones, then the pounds beside them: "st" or a space between the two, never one number split at a digit.
+STONES_AND_POUNDS = re.compile(r"\s*([0-9]{1,3})(?:\s*st(?:ones?)?(?:\s*([0-9]{1,2}(?:\.[0-9]+)?)\s*(?:lbs?|pounds?)?)?"
+                               r"|\s+([0-9]{1,2}(?:\.[0-9]+)?)\s*(?:lbs?|pounds?)?)\s*", re.IGNORECASE)
+WHOLE_STONES = re.compile(r"\s*([0-9]{1,3})(?:\.0*)?\s*")  # a whole number alone: its stones, with no pounds
+
 
 def converted(value, factor: float):
     """A number in the call's unit, turned into the stored unit. Anything that is not a number, or a
@@ -198,6 +212,26 @@ def converted(value, factor: float):
     if number is None or factor == 1.0:
         return value
     return number * factor
+
+
+def read_stones(value, where: str = "") -> tuple:
+    """The one reader of a weight in stones and pounds (st_lb): (its pounds, a number, exactly; None) when it reads,
+    (the value as it came, the refusal) when it does not. A whole number, as a number or as text, is stones. Any other
+    number is refused: 12.4 could be 12.4 stones or 12 stones 4 pounds, and 172 lb is no stones. Text holds the stones,
+    then st or a space, then pounds under 14 ("12 st 4 lb", "12st4", "12 4"), or stones alone ("12 st"). A blank goes
+    back with no refusal, for the field's own check. where names the place, such as "Set 2"."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return value, None
+    text = value if isinstance(value, str) else "" if isinstance(value, bool) else as_sent(value)
+    whole, both = WHOLE_STONES.fullmatch(text), STONES_AND_POUNDS.fullmatch(text)
+    stones, pounds = (whole.group(1), "0") if whole else (both.group(1), both.group(2) or both.group(3) or "0") \
+        if both else (None, "0")
+    if stones is None or Decimal(pounds) >= 14:
+        return value, error("invalid_field", f"{where + ': ' if where else ''}weight '{as_sent(value)}' does "
+                            "not read as stones and pounds.",
+                            "Write it as 12 st 4 lb, or send weight_unit st for stones with a decimal.")
+    total = Decimal(stones) * 14 + Decimal(pounds)
+    return (int(total) if total == total.to_integral_value() else float(total)), None
 
 
 def inward(limits, factor: float, quantity: str) -> tuple[str, str]:
@@ -360,6 +394,48 @@ def to_date(value) -> date | None:
     try:
         return date.fromisoformat(text)
     except ValueError:
+        return None
+
+
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_DAYS_AGO = re.compile(r"([0-9]{1,4}) days? ago")
+_CLOCK = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}.*")
+
+
+def said_date(value, today: date) -> date | None:
+    """The day a word names, by the person's today: today, yesterday, "3 days ago", or a weekday, the last one before
+    today. Case and spaces forgiven, spelling not. None for anything else: today's own weekday, which could be today or
+    a week ago, "last Monday", a day to come, and a written date, which to_date reads."""
+    if not isinstance(value, str):
+        return None
+    word = " ".join(value.split()).casefold()
+    ago = _DAYS_AGO.fullmatch(word)
+    if word in ("today", "yesterday"):
+        back = 0 if word == "today" else 1
+    elif ago:
+        back = int(ago.group(1))
+    elif word in WEEKDAYS and WEEKDAYS.index(word) != today.weekday():
+        back = (today.weekday() - WEEKDAYS.index(word)) % 7
+    else:
+        return None
+    try:
+        return today - timedelta(days=back)
+    except OverflowError:
+        return None
+
+
+def local_instant(text: str, zone) -> datetime | None:
+    """A date and a time as text, on the clock of zone: its own offset kept when it has one, else the zone's that day.
+    None when it is no date and time, or when the zone's clock shows that time twice or never (a clock change)."""
+    if not isinstance(text, str) or not _CLOCK.fullmatch(text.strip()):
+        return None
+    try:
+        at = datetime.fromisoformat(text.strip())
+        if at.tzinfo is not None:
+            return at
+        first, second = at.replace(tzinfo=zone, fold=0), at.replace(tzinfo=zone, fold=1)
+        return first if first.utcoffset() == second.utcoffset() else None
+    except (ValueError, OverflowError):
         return None
 
 
@@ -864,14 +940,30 @@ def weight_range(name) -> tuple[float, float]:
     return HARD_RULES["help_kg"] if takes_help(name) else HARD_RULES["weight_kg"]
 
 
-def _set_weight(row: dict, n: int, where: str, name, band: bool, pounds: bool) -> tuple[float | None, list[dict]]:
+# A lift whose own body or band is the load (exercises.LOAD_TYPES), and a name that says a weight was added.
+NO_LOAD_TYPES = ("bodyweight", "band")
+_ADDED = re.compile(r"\b(?:weighted|loaded)\b", re.IGNORECASE)
+
+
+def needs_no_load(name, raw="") -> bool:
+    """Whether a set of this lift with no weight sent was done with none added: a bodyweight or a band lift, an own
+    exercise by the lift it is a kind of (linked_lift). Never an assisted lift, whose number is the help, nor a lift
+    sent as weighted (raw, the name as sent): there a weight was left out."""
+    row = exercises.BY_NAME.get(linked_lift(name))
+    return (row is not None and row.load_type in NO_LOAD_TYPES and row.key not in HELP_LIFTS
+            and not _ADDED.search(str(raw)))
+
+
+def _set_weight(row: dict, n: int, where: str, name, band: bool, pounds: bool,
+                free: bool = False) -> tuple[float | None, list[dict]]:
     """A set's weight, checked by its lift (R6): (weight in kg, errors). A band set takes none above 0, and none sent
-    stores 0. A minus weight is help on the two assisted lifts only. Every other lift takes 0 to 500 kg."""
-    sent_in, value, err = (one_of(row, "weight_kg", "weight_lb", where, needed=not band) if pounds
+    stores 0; free: so does this one's none (needs_no_load). A minus weight is help on the two assisted lifts only.
+    Every other lift takes 0 to 500 kg."""
+    sent_in, value, err = (one_of(row, "weight_kg", "weight_lb", where, needed=not (band or free)) if pounds
                            else ("weight_kg", row.get("weight_kg"), None))
     if err:
         return None, [err]
-    if sent_in is None:  # a band set with no weight sent
+    if sent_in is None:  # a band set with no weight sent, or a free one
         return 0.0, []
     weight, err = number(value, float, "weight_kg", where)
     kg = to_float(value) if err is None else None  # unrounded: -0.01 lb is refused, never 0 kg
@@ -1011,7 +1103,7 @@ def _pick(word: str, candidates: tuple[str, ...], last: dict, row: dict) -> tupl
 
 def check_session(date_value, rows, names: list[str], today: date, pounds: bool = True,
                   reps_only: tuple[str, str] | None = None, logging: bool = False,
-                  last_logged=None) -> tuple[date | None, list[dict], dict | None]:
+                  last_logged=None, no_load: bool = False) -> tuple[date | None, list[dict], dict | None]:
     """A lift session, checked. Every failure combined (see combine).
 
     Returns (session date, sets [{exercise, weight_kg, reps, time_s, distance_m}] with canonical names, None) or
@@ -1030,6 +1122,9 @@ def check_session(date_value, rows, names: list[str], today: date, pounds: bool 
     for which two or more fitting candidates are logged is refused as pick_lift, one refusal a word, at the first
     such set, with candidates [{name, last}], and that set's weight and numbers are not checked further (R4). Another
     set of the same word that fits only one logged lift, or none, is picked and checked as usual.
+
+    no_load, asked for by the folded log alone: a lift that needs no added weight, sent with none, is 0 kg
+    (needs_no_load). Left out, only a band's is, and every other set needs its weight.
     """
     errors = []
     session_date, err = entry_date(date_value, today, "sessions")
@@ -1072,7 +1167,8 @@ def check_session(date_value, rows, names: list[str], today: date, pounds: bool 
                 refused.add(name)
                 errors.append(error("invalid_field", f"{name} records {records(name)}: {reps_only[0]}", reps_only[1]))
             continue
-        weight, found = _set_weight(row, n, where, name, measures_of(name) == ("reps",) if name else False, pounds)
+        weight, found = _set_weight(row, n, where, name, measures_of(name) == ("reps",) if name else False, pounds,
+                                    no_load and name is not None and needs_no_load(name, raw_name))
         errors += found
         numbers, found = _set_numbers(row, n, where, name)
         errors += found

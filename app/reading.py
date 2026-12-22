@@ -1,0 +1,815 @@
+"""The one reader of what an assistant sent (contract stage-10-fewer-calls, section 4): other names of a field, a known
+field in the wrong place, a list's words, a unit said beside a number, stones, and days said in words.
+
+  tidy(function, sent) -> Tidied        names, numbers with their units, places, then list words. It needs no account.
+        For log, edit_entry, restore_entry and delete_entry (the last two: the kind alone) and each of their items; a
+        call of any other function comes back as it was.
+  fill(function, arguments, person) -> (arguments, refusal | None)
+        what needs the account: the unit of a bare weight or distance, days said in words, a time with no offset. For a
+        note, and for a function that reads, the days alone.
+  word(kind, field, value) -> str | None        one word of a closed list, or None when it is not one.
+
+A value is read only when all four hold; if one fails, reading it would be a guess:
+  R1 one meaning: exactly one thing Spotter takes can be meant, never by how close the spelling is.
+  R2 nothing is lost: what a reading leaves out is also in a text that is kept.
+  R3 no number is made up: a unit comes from the field's name, from beside the number, or, for weight and distance
+     alone, from the person's setting (fill).
+  R4 the places agree: one thing sent in two places with two values is refused.
+What fails R2 or R4 is in Tidied.problems, and so is a field that could belong to one of several parts, and a weight
+that does not read. Anything else that is not read passes on as it was sent, and the service refuses it in its own
+words. A call with problems is not run: its arguments are there for the checks that follow, so one answer can hold
+every problem.
+
+A new kind or field is read by being in the tables: LOG and EDIT (where each field goes), NAMES (its other names), UNITS
+(the unit in its name), LISTS (a closed list's words) or NO_LIST, DAYS or OTHER_DAYS. tests/test_calls_reading.py
+compares each with what is published and fails for one that is missing.
+
+Pure: no database, no account, no service. It imports rules, the exercise list and log_shape, where log's kind words
+and fields are written once.
+"""
+
+import copy
+import difflib
+import json
+import re
+from dataclasses import dataclass
+from datetime import date, datetime, tzinfo
+from decimal import Decimal
+
+from app import exercises, log_shape, rules
+
+
+@dataclass(frozen=True)
+class Tidied:
+    """A call as tidy left it. arguments: canonical names, places and list words. problems: rules.error dicts, each
+    with field, and with item when it is in items."""
+    arguments: dict
+    problems: tuple = ()
+
+
+@dataclass(frozen=True)
+class Person:
+    """What fill needs of the account: today and zone are the person's own, the units their settings."""
+    today: date
+    zone: tzinfo
+    weight_unit: str
+    distance_unit: str
+
+
+def key(text) -> str:
+    """The one folding of a name or a word: case, _ and -, brackets and spaces. Never the spelling."""
+    return " ".join(re.sub(r"[_\-()\[\]{}]", " ", str(text)).casefold().split())
+
+
+# ---------------------------------------------------------------- where each field goes
+
+@dataclass(frozen=True)
+class Shape:
+    """Where a kind's fields go in one function: at the top, in details, or in each row of its list, which stands at
+    rows (a path), None for a kind with no list. made: whether a list may be started from loose fields."""
+    top: tuple
+    details: tuple = ()
+    row: tuple = ()
+    rows: str | None = None
+    made: bool = False
+
+
+BARE = {"weight": "weight_unit", "distance": "distance_unit"}  # no unit in the name: the person's setting gives it
+_TOP = ("kind", *log_shape.TOP_FIELDS)
+LOG = {
+    **{kind: Shape((*_TOP, "parts"), log_shape.folded_details(kind), log_shape.folded_row(kind), "parts", True)
+       for kind in log_shape.PART_MAP},
+    "food": Shape(_TOP, log_shape.folded_details("food"), log_shape.folded_row("food"), "details.entries", True),
+    **{kind: Shape(_TOP, log_shape.folded_details(kind)) for kind in ("bodyweight", "measurement")},
+    "context": Shape(("kind", "date", "allow_repeat", "key"),
+                     ("text", "kind", "subject", "exercise", "body_region", "for_date", "until", "supersedes")),
+}
+_ENTRY = ("kind", "entry_id", "revision", "key")
+# edit_entry's sets take the place of every set there is, so none is ever made of a loose field.
+EDIT = {
+    "lifts": Shape((*_ENTRY, "date", "notes", "sets"), (),
+                   ("exercise", "weight_kg", "weight_lb", "reps", "time_s", "distance_m", "weight"), "sets"),
+    "bodyweight": Shape((*_ENTRY, "date", "kg", "lb", "weight", "notes")),
+    "measurement": Shape((*_ENTRY, "date", "value", "notes")),
+    "food": Shape((*_ENTRY, "date", "meal", "description", "kcal", "protein_g", "carbs_g", "fat_g", "portion",
+                   "notes")),
+    "cardio": Shape((*_ENTRY, "date", "exercise", "minutes", "distance_km", "distance_mi", "distance", "incline_pct",
+                     "speed_kmh", "speed_mph", "avg_hr", "machine_kcal", "notes")),
+    "climb": Shape((*_ENTRY, "date", "scale", "grade", "attempts", "completed", "notes")),
+    "context": Shape((*_ENTRY, "text", "note_kind", "subject", "exercise", "body_region", "date", "for_date", "until",
+                      "state")),
+}
+# What the rows of a list may share, so that said once beside the list it is each row's: {field: the field that must be
+# one and the same in every row for that to hold, or None}. A set must have a lift, and a meal is eaten together. exact
+# is about the lift's name, so it goes with one name alone. Never a field that counts or measures one row: reps, kcal.
+SHARED = {"lifts": {"movement": None, "exercise": None, "exact": ("movement", "exercise")}, "food": {"meal": None}}
+LISTED_AS = ("parts", "sets", "entries")  # a kind's list, by any of Spotter's own names for one
+
+# ---------------------------------------------------------------- the kind
+
+NOTE_WORDS = ("context", "note", "notes")
+# The kinds edit_entry, delete_entry and restore_entry take: log's five words, and the words an answer gives in kind.
+ENTRY_WORDS = {key(w): w for w in (*log_shape.KINDS, *log_shape.TABLE_WORDS.values(), "climb", "saved_food", "routine",
+                                   "program", "goal")}
+_EDITED = {**{table: kind for kind, table in log_shape.TABLE_WORDS.items()}, **{k: k for k in EDIT}}
+
+# ---------------------------------------------------------------- other names of a field
+
+_EVERY = (("notes", "note"), ("entry_id", "id"))
+# For each kind, the names that mean one field: Spotter's own two names for it, the name an answer gives it among them,
+# or a word with that one meaning. Which of them a function takes is in its Shape. A unit in a name (weight_lbs, lbs) is
+# UNITS' to read. A weigh-in has one number, so a measurement's word for its number, value, is its weight.
+NAMES = {
+    "lifts": (("movement", "exercise"), *_EVERY),
+    "cardio": (("movement", "exercise", "activity"), *_EVERY),
+    "bodyweight": (("weight", "value"), *_EVERY),
+    "measurement": (("kind", "measurement_kind"), *_EVERY),
+    "food": (("kcal", "kcals", "calories"), *_EVERY),
+    "climb": _EVERY,
+    "context": (("kind", "note_kind"), ("exercise", "movement"), ("text", "notes", "note"), ("date", "effective_on"),
+                ("entry_id", "id")),
+}
+# The names an answer gives an entry's fields that no call takes, each with why it is not read as another. kind.name is
+# one that another kind takes.
+ANSWERS_ONLY = {
+    "Spotter's own record of the entry": (
+        "logged_by", "created_at", "updated_at", "deleted_at", "ended_on", "superseded_by", "zone", "source",
+        "new_bests", "exercise_id"),
+    "worked out by Spotter, never sent": (
+        "pace", "pace_per_km", "estimate", "estimated_kcal", "estimate_weight_kg", "estimated_max_kg", "volume_kg",
+        "category", "region", "muscle"),
+    "a count, not a field": ("exercises",),
+    "the same thing as value, kg or occurred_at beside it, as first said": (
+        "original_value", "original_unit", "original_time"),
+    "a time of day no call sends for this kind": ("lifts.occurred_at", "climb.occurred_at"),
+    "a family of lifts, named by one of them: read as exercise it would be that one lift": ("family",),
+    "a saved food's or a USDA food's own name, or what the person ate: its id says which food it is": (
+        "food", "saved_food_name", "serving_label"),
+}
+
+# ---------------------------------------------------------------- numbers and units
+
+# The unit in a field's own name: field -> (what it measures, the unit).
+UNITS = {"weight_kg": ("weight", "kg"), "kg": ("weight", "kg"), "weight_lb": ("weight", "lb"), "lb": ("weight", "lb"),
+         "time_s": ("time", "s"), "minutes": ("time", "min"), "distance_m": ("distance", "m"),
+         "distance_km": ("distance", "km"), "distance_mi": ("distance", "mi"), "speed_kmh": ("speed", "kmh"),
+         "speed_mph": ("speed", "mph"), "incline_pct": ("incline", "%"), "avg_hr": ("average heart rate", "bpm"),
+         "machine_kcal": ("machine kcal", "kcal"), "kcal": ("kcal", "kcal"), "grams": ("grams", "g"),
+         "protein_g": ("protein", "g"), "carbs_g": ("carbs", "g"), "fat_g": ("fat", "g")}
+_G, _KCAL = {"g": ("g", "gram", "grams")}, {"kcal": ("kcal", "kcals", "calories")}
+# How each unit is said, for what is measured: m is metres of a distance, and no unit of a time.
+UNIT_WORDS = {
+    "weight": {"kg": ("kg", "kgs", "kilo", "kilos", "kilogram", "kilograms"), "lb": ("lb", "lbs", "pound", "pounds"),
+               "st": ("st", "stone", "stones"), "st_lb": ("st lb", "stones and pounds")},
+    "time": {"s": ("s", "sec", "secs", "second", "seconds"), "min": ("min", "mins", "minute", "minutes"),
+             "h": ("h", "hr", "hrs", "hour", "hours")},
+    "distance": {"m": ("m", "metre", "metres", "meter", "meters"), "km": ("km", "kms", "kilometre", "kilometres",
+                                                                         "kilometer", "kilometers"),
+                 "mi": ("mi", "mile", "miles")},
+    "speed": {"kmh": ("kmh", "km/h", "kph"), "mph": ("mph", "mi/h")},
+    "incline": {"%": ("%", "pct", "percent")}, "average heart rate": {"bpm": ("bpm",)},
+    "machine kcal": _KCAL, "kcal": _KCAL, "grams": _G, "protein": _G, "carbs": _G, "fat": _G,
+}
+_UNIT_OF = {what: {said: unit for unit, words in units.items() for said in words} for what, units in UNIT_WORDS.items()}
+# Units that turn into one another exactly, each in the smallest. A kg and a lb never do: each has its own field.
+_MILE = Decimal(repr(rules.OTHER_FIELDS["distance_mi"][1])) * 1000  # in metres
+_EXACT = {"lb": ("weight", Decimal(1)), "st": ("weight", Decimal(14)), "s": ("time", Decimal(1)),
+          "min": ("time", Decimal(60)), "h": ("time", Decimal(3600)), "m": ("distance", Decimal(1)),
+          "km": ("distance", Decimal(1000)), "mi": ("distance", _MILE)}
+_ALONE = ("weight", "time", "distance")  # what a unit's word alone, as a field's name, can only be
+_NOT_ALONE = ("hr", "min")  # but these: a heart rate, a least
+
+
+def _number_names() -> dict:
+    """{a folded name: (what it measures, its unit or None)}: weight, weight lbs and lbs; duration and duration min."""
+    names = {}
+    for what, units in _UNIT_OF.items():
+        for said in (what, "duration") if what == "time" else (what,):
+            names[said] = (what, None)
+            names.update({f"{said} {unit_said}": (what, unit) for unit_said, unit in units.items()})
+        if what in _ALONE:  # one letter alone could be anything
+            names.update({unit_said: (what, unit) for unit_said, unit in units.items()
+                          if len(unit_said) > 1 and unit_said not in _NOT_ALONE})
+    return names
+
+
+_NUMBER_NAMES = _number_names()
+_WITH_UNIT = re.compile(r"\s*([+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))\s*([^0-9\s.][^0-9]*?)\s*")
+_STONES_SAID = re.compile(r"[0-9]\s*st(?:ones?)?(?![a-z])", re.IGNORECASE)
+WEIGHT_FIX = "Send it as weight, such as 12 st 4 lb, 60 kg or 135 lb."
+
+# ---------------------------------------------------------------- the closed lists
+
+# A body region's other words, as memory.REGION_WORDS has them. back is a guess by R1, and kept as it is there.
+_REGION_WORDS = {"shoulder": "shoulders", "bicep": "biceps", "tricep": "triceps", "calf": "calves",
+                 "quad": "quadriceps", "quads": "quadriceps", "hamstring": "hamstrings", "glute": "glutes",
+                 "lat": "lats", "trap": "traps", "knees": "knee", "abs": "abdominals", "back": "lower back"}
+_NOTE_KINDS = ("fact", "constraint", "preference", "intention")
+
+
+def _list(words, others=None) -> dict:
+    """{a folded word: the word Spotter takes}: each word, its other words, and each with a plural s more or less."""
+    table = {**{key(w): w for w in words}, **{key(said): w for said, w in (others or {}).items()}}
+    for said, w in list(table.items()):
+        if len(said) > 3 and not said.endswith("ss"):
+            table.setdefault(said[:-1] if said.endswith("s") else said + "s", w)
+    return table
+
+
+LISTS = {
+    "context": {"kind": _list(_NOTE_KINDS), "note_kind": _list(_NOTE_KINDS),
+                "subject": _list(("aims", "body", "food", "training", "life", "gaps")),
+                "body_region": _list((*exercises.MUSCLE_NAMES, "knee"), _REGION_WORDS),
+                "state": _list(("active", "resolved", "done", "cancelled"))},
+    "food": {"meal": _list(rules.MEALS)},
+    "measurement": {"kind": _list(rules.MEASUREMENTS, log_shape.MEASURE_WORDS), "mode": _list(("total", "increment")),
+                    "unit": _list(("in", *dict.fromkeys(unit for unit, *_ in rules.MEASUREMENTS.values())),
+                                  {"inch": "in", "inches": "in", "centimetre": "cm", "centimeter": "cm", "hour": "h",
+                                   "hr": "h", "hrs": "h", "step": "steps", "millilitre": "ml", "milliliter": "ml"})},
+    "bodyweight": {"mode": _list(("reading",)), "action": _list(("confirm", "cancel")),
+                   "intent": _list(("unclear", "bodyweight"))},
+}
+# Every field that is no closed list. kind at the top is read by its own words, above.
+NO_LIST = frozenset((
+    "date", "notes", "allow_repeat", "key", "parts", "entry_id", "revision", "sets", "new_session", "session_id", "own",
+    "movement", "exercise", "weight_kg", "weight_lb", "weight", "reps", "time_s", "minutes", "distance_m",
+    "distance_km", "distance_mi", "distance", "exact", "set_number", "incline_pct", "speed_kmh", "speed_mph", "avg_hr",
+    "machine_kcal", "occurred_at", "kg", "lb", "proposal", "entries", "value", "description", "kcal", "estimated",
+    "portion", "protein_g", "carbs_g", "fat_g", "macros_estimated", "saved_food_id", "servings", "usda_fdc_id", "grams",
+    "text", "for_date", "until", "supersedes", "scale", "grade", "attempts", "completed"))
+
+
+def word(kind: str, field: str, value) -> str | None:
+    """The word of a closed list a value is, or None: no such list, or no word of it as spelled."""
+    return LISTS.get(kind, {}).get(field, {}).get(key(value)) if isinstance(value, str) else None
+
+
+# ---------------------------------------------------------------- the days
+
+# Each function's fields that hold a day already past: these take today, yesterday, 3 days ago or a weekday. name[].x is
+# x in each of the list name.
+DAYS = {
+    "log": ("date",), "edit_entry": ("date",), "get_log": ("date", "before"),
+    "get_progress": ("from_date", "to_date"), "get_figures": ("from_date", "to_date"),
+    "get_data": ("from_date", "to_date", "queries[].from_date", "queries[].to_date"),
+}
+# Every other published day, passed on as sent: a day to come, a file's own date, and the pilot's reads.
+OTHER_DAYS = {
+    "edit_entry": ("until", "for_date"), "set_goal": ("target_date",), "save_program": ("start_on",),
+    "import_entries": ("rows[].date",), "review_context": ("start", "end"), "record_precision": ("on",),
+}
+_CURSOR = ("get_log", "before")  # a day or the last answer's cursor: what is no day goes on as it is
+
+
+# ---------------------------------------------------------------- one call, taken apart
+
+class _Unread(Exception):
+    """A details or a list that is not one: nothing in the call is moved, and the service refuses it."""
+
+
+def _json(value, shape):
+    """An object or a list sent as JSON text, read; anything else as sent."""
+    if isinstance(value, str):
+        try:
+            read = json.loads(value)
+        except (ValueError, RecursionError):
+            return value
+        return read if isinstance(read, shape) else value
+    return value
+
+
+def _blank(value) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _plain(number: Decimal):
+    return int(number) if number == number.to_integral_value() else float(number)
+
+
+class _Call:
+    """One call of one kind, held as its places: "top", "details" and each row's index, with a path for each field as
+    the person's assistant sent it."""
+
+    def __init__(self, function: str, kind: str, sent: dict):
+        self.kind, self.shape = kind, (LOG if function == "log" else EDIT)[kind]
+        self.edits = function != "log"
+        self.problems: list[dict] = []
+        self.sent = sent
+        shape = self.shape
+        # An edit's kind is the entry's, never a field; a note's own kind and a measurement's are fields of details.
+        self.fields = (set(shape.top) | set(shape.details) | set(shape.row)) - (set() if "kind" in shape.details
+                                                                              else {"kind"})
+        self.names = {key(f): f for f in self.fields}
+        for group in NAMES[kind]:
+            for field in self.fields & set(group):
+                self.names.update({key(name): field for name in group if key(name) not in self.names})
+        self.measured = {UNITS[f] for f in self.fields if f in UNITS}
+        self._take_apart()
+
+    # ---- apart and together
+
+    def _take_apart(self):
+        self.top = dict(self.sent)
+        details = _json(self.sent.get("details"), dict)
+        if details is not None and not isinstance(details, dict):
+            raise _Unread
+        self.details = dict(details or {})
+        if self.details:
+            self.top.pop("details")
+        self.rows, self.at = [], self.shape.rows or "parts"
+        found = []
+        for place, held in (("top", self.top), ("details", self.details)):
+            for name in LISTED_AS:
+                if name not in held:
+                    continue
+                rows = _json(held[name], list)
+                path = name if place == "top" else f"details.{name}"
+                if isinstance(rows, list) and rows and all(isinstance(r, dict) for r in rows):
+                    found.append((path, held, name, rows))
+                elif path == self.shape.rows and not _blank(rows) and rows != []:
+                    raise _Unread
+        if not found:
+            return
+        if not self.shape.rows and len(found[0][3]) > 1:
+            raise _Unread  # several of a kind that has no list
+        self.at, rows = found[0][0], found[0][3]
+        for path, held, name, more in found:
+            if more == rows:
+                held.pop(name)
+            else:
+                self.refuse(path, f"{self.at} and {path} hold two different lists.",
+                            f"Send one list, as {self.shape.rows or self.at}.")
+        self.rows = [dict(r) for r in rows]
+
+    def together(self) -> dict:
+        """The call again, each thing in its one place, and a container that nothing changed as it was sent."""
+        out = dict(self.top)
+        rows = [r for r in self.rows if r or self.shape.rows]
+        if rows:
+            path = self.shape.rows or self.at
+            if path.startswith("details."):
+                self.details[path.partition(".")[2]] = rows
+            else:
+                out[path] = rows
+        if self.details:
+            out["details"] = self.details
+        for name, shape in (("details", dict), *((n, list) for n in LISTED_AS)):
+            if name in out and isinstance(self.sent.get(name), str) and _json(self.sent[name], shape) == out[name]:
+                out[name] = self.sent[name]
+        return out
+
+    # ---- places
+
+    def places(self):
+        yield "top", self.top
+        yield "details", self.details
+        yield from enumerate(self.rows)
+
+    def path(self, place, name) -> str:
+        return name if place == "top" else f"details.{name}" if place == "details" else f"{self.at}[{place}].{name}"
+
+    def homes(self, field) -> list[str]:
+        shape = self.shape
+        return [home for home, takes in (("top", shape.top), ("details", shape.details), ("row", shape.row))
+                if field in takes and not (home == "top" and field == "kind")]
+
+    def refuse(self, path, message, fix, code="invalid_field"):
+        self.problems.append(rules.error(code, message, fix, field=path))
+
+    def same(self, field, one, other) -> bool:
+        if isinstance(one, str) and isinstance(other, str) and one.strip() == other.strip():
+            return True
+        listed = word(self.kind, field, one)
+        if listed is not None:
+            return listed == word(self.kind, field, other)
+        number = rules.to_float(one)
+        return one == other if number is None else number == rules.to_float(other)
+
+    def put(self, place, held: dict, field, value, path):
+        """A value into its one place. Another value there already is R4's refusal, and the one there stays."""
+        if field not in held or (held[field] is None and not self.edits):
+            held[field] = value
+        elif not (value is None and not self.edits) and not self.same(field, held[field], value):
+            here = self.said.get((place, field), self.path(place, field))
+            self.refuse(path, f"{path} and {here} are one thing, sent with two values.",
+                        f"Send it once, as {self.path(place, field)}.")
+        self.said.setdefault((place, field), path)
+
+    # ---- the four steps
+
+    def read(self) -> dict:
+        self.said = {}  # (place, field) -> the path it was sent at
+        for place, held in self.places():
+            self._names(place, held)
+        for place, held in self.places():
+            self._numbers(place, held)
+        self._units_done()
+        self._places()
+        for place, held in self.places():
+            for field in held.keys() & LISTS.get(self.kind, {}).keys():
+                if not (place == "top" and field == "kind"):
+                    held[field] = word(self.kind, field, held[field]) or held[field]
+        if self.kind == "context":
+            self._region()
+        return self.together()
+
+    def _names(self, place, held):
+        for name in list(held):
+            field = self.names.get(key(name))
+            if field is None or field == name or name == "key" or (place == "top" and key(name) == "kind"):
+                continue
+            if field == "entry_id" and isinstance(place, int) and self.shape.row:
+                continue  # an id in a row is the row's own
+            if held[name] is None:
+                continue  # nothing was sent: an edit's null under another name must not clear a field
+            value, path = held.pop(name), self.path(place, name)
+            if place == "top" and field == "kind":  # the call's own kind is there: this one is a field of details
+                self.put("details", self.details, field, value, path)
+            else:
+                self.put(place, held, field, value, path)
+
+    # ---- numbers
+
+    def is_unit(self, name, what) -> bool:
+        """Whether a name holds the unit of what is measured, and is no field of the kind's own."""
+        return name not in self.fields and key(name) in ("unit", "units", f"{what} unit")
+
+    def _hint(self, place, held, what):
+        """((place, name) of a unit sent beside a number, the unit) for what it measures: the number's own place first,
+        then, for a row, the call's."""
+        near = [(place, held)] + [p for p in (("details", self.details), ("top", self.top)) if p[0] != place]
+        for at, there in near:
+            for name, value in there.items():
+                if self.is_unit(name, what) and isinstance(value, str):
+                    unit = _UNIT_OF[what].get(key(value))
+                    if unit:
+                        return (at, name), unit
+        return None, None
+
+    def _numbers(self, place, held):
+        self.used = getattr(self, "used", set())
+        for name in list(held):
+            if name in self.fields:
+                what, named = UNITS.get(name) or ((name, None) if name in BARE else (None, None))
+            else:
+                what, named = _NUMBER_NAMES.get(key(name), (None, None))
+            if self.kind == "measurement" and name == "value":
+                self._measured_value(place, held)
+            if what is None or what not in {w for w, _ in self.measured}:
+                continue
+            hint, beside = self._hint(place, held, what)
+            value = held[name]
+            number, said, wrong = self._said(what, value, beside)
+            units = {u for u in (named, said, beside) if u}
+            if {"st", "st_lb"} & units:  # 12 st 4 lb says stones and pounds, so the unit beside it may be either
+                agree = {"st", "st_lb", "lb"} if said == "st_lb" else {"st", "st_lb"}
+                wrong = wrong or named not in (None, "st") or not units <= agree
+                units = {"lb" if said == "st_lb" else "st"}
+            if what == "weight" and named is None and number is None and isinstance(value, (str, bool)):
+                wrong = wrong or not _blank(value)  # a weight in words, or 12 4: which unit is not said
+            if wrong or len(units) > 1:
+                self._number_refused(what, self.path(place, name), value)
+                continue
+            if not units or (number is None and value is not None):
+                continue
+            field, factor = self._field(what, units.pop())
+            if field is None:
+                continue
+            if value is not None and (factor != 1 or rules.to_float(value) is None):  # else the number stays as sent
+                kept = _plain(number * factor)
+                if rules.to_float(kept) is None:
+                    continue
+                value = kept
+            if hint:
+                self.used.add(hint)
+            path = self.path(place, name)
+            if field == name:
+                held[name] = value
+            else:
+                held.pop(name)
+                self.put(place, held, field, value, path)
+
+    def _said(self, what, value, beside):
+        """(the number, the unit in its text or None, whether it is refused here). number None: not one, left as sent.
+        Stones and pounds in one text come back as their pounds, with st_lb as the unit."""
+        if value is None:
+            return None, None, False
+        if isinstance(value, str) and what == "weight" and not _blank(value):
+            one = _WITH_UNIT.fullmatch(value)  # one number and one unit, such as 12 st or 12.5 stone
+            one_unit = one is not None and key(one.group(2)) in _UNIT_OF[what]
+            if beside == "st_lb" or (_STONES_SAID.search(value) and not one_unit):
+                pounds, refused = rules.read_stones(value)
+                return (None, None, True) if refused else (Decimal(str(pounds)), "st_lb", False)
+        if isinstance(value, str) and (found := _WITH_UNIT.fullmatch(value)):
+            unit = _UNIT_OF[what].get(key(found.group(2)))
+            if unit and rules.to_float(found.group(1)) is not None:
+                return Decimal(found.group(1)), unit, False
+        if rules.to_float(value) is None:
+            return None, None, False
+        if beside == "st_lb" and what == "weight":  # a number alone is whole stones there
+            pounds, refused = rules.read_stones(value)
+            return (None, None, True) if refused else (Decimal(str(pounds)), "st_lb", False)
+        return Decimal(str(value).strip()), None, False
+
+    def _field(self, what, unit):
+        """(the field of this shape for a unit, the factor to it): its own, else the first it turns into exactly."""
+        fields = {UNITS[f][1]: f for f in (*self.shape.top, *self.shape.details, *self.shape.row)
+                  if f in UNITS and UNITS[f][0] == what}
+        if unit in fields:
+            return fields[unit], Decimal(1)
+        if unit in _EXACT:
+            for other, field in fields.items():
+                if other in _EXACT:
+                    return field, _EXACT[unit][1] / _EXACT[other][1]
+        return None, None
+
+    def _number_refused(self, what, path, value):
+        shown = rules.as_sent(value)
+        if what == "weight":
+            self.refuse(path, f"{path} '{shown}' does not read as one weight in one unit.", WEIGHT_FIX)
+        else:
+            self.refuse(path, f"{path} '{shown}' has two units.", f"Send the {what} once, in the unit the person said.")
+
+    def _measured_value(self, place, held):
+        """A measurement's value with its unit in the text: the unit goes in unit, which details has beside value."""
+        found = _WITH_UNIT.fullmatch(held["value"]) if isinstance(held["value"], str) else None
+        unit = word("measurement", "unit", found.group(2)) if found and "unit" in self.fields else None
+        if unit and rules.to_float(found.group(1)) is not None:
+            path = self.path(place, "value")
+            held["value"] = _plain(Decimal(found.group(1)))
+            self.put(place, held, "unit", unit, path)
+
+    def _units_done(self):
+        """Each unit that gave a number its unit is read, and goes; one that did not stays, to be refused."""
+        for place, held in self.places():
+            for at, name in self.used:
+                if at == place:
+                    held.pop(name, None)
+
+    # ---- a field in the wrong place
+
+    def _places(self):
+        for place, held in (("top", self.top), ("details", self.details)):
+            shared = SHARED.get(self.kind, {})
+            for field in sorted((f for f in held if f in self.fields), key=lambda f: bool(shared.get(f))):
+                homes = self.homes(field)
+                # key: the wrapper reads it from the call as sent, so a moved one would look kept and hold nothing.
+                if place in homes or len(homes) != 1 or field == "key" or (place == "top" and field == "kind"):
+                    continue
+                if held[field] is None:
+                    continue
+                path = self.said.get((place, field), self.path(place, field))
+                if homes[0] != "row":
+                    self.put(homes[0], getattr(self, homes[0]), field, held.pop(field), path)
+                elif len(self.rows) > 1 and self._shares(field, shared):
+                    self._share(field, held, path)
+                elif len(self.rows) > 1:
+                    self.refuse(path, f"{path} could be for any of the {len(self.rows)} in {self.at}.",
+                                f"Send {field} in each one of {self.shape.rows} it is for.")
+                elif self.rows or self.shape.made:
+                    self.at = self.at if self.rows else self.shape.rows
+                    self.rows = self.rows or [{}]
+                    self.put(0, self.rows[0], field, held.pop(field), path)
+        for field in {f: None for row in self.rows for f in row if f in self.fields and f not in self.shape.row}:
+            homes = self.homes(field)
+            holding = [i for i, row in enumerate(self.rows) if row.get(field) is not None]
+            if len(homes) != 1 or field == "key" or not holding:
+                continue
+            path = self.said.get((holding[0], field), self.path(holding[0], field))
+            first = self.rows[holding[0]][field]
+            if len(holding) < len(self.rows) or not all(self.same(field, row[field], first) for row in self.rows):
+                self.refuse(path, f"{field} is for the whole call, and {self.at} do not all carry the same one.",
+                            f"Send {self.path(homes[0], field)} once, and what differs in a call of its own.")
+                continue
+            for row in self.rows:
+                row.pop(field)
+            self.put(homes[0], getattr(self, homes[0]), field, first, path)
+
+    def _shares(self, field, shared) -> bool:
+        """Whether a field said once beside the rows is every row's (SHARED)."""
+        if field not in shared:
+            return False
+        first = self.rows[0]
+        return all(name not in self.shape.row or first.get(name) is not None and all(
+            self.same(name, row.get(name), first[name]) for row in self.rows) for name in shared[field] or ())
+
+    def _share(self, field, held, path):
+        """A shared field into each row. A row with another of its own is R4's refusal, and then no row is given it."""
+        for i, row in enumerate(self.rows):
+            if row.get(field) is not None and not self.same(field, row[field], held[field]):
+                own = self.said.get((i, field), self.path(i, field))
+                self.refuse(path, f"{path} is said for all of {self.shape.rows}, and {own} is another.",
+                            f"Send {field} in each one of {self.shape.rows}, or once if it is the same for all.")
+                return
+        value = held.pop(field)
+        for row in self.rows:
+            if row.get(field) is None:
+                row[field] = value
+
+    # ---- a note's body region
+
+    def _region(self):
+        """A body region with its side, and one that is no region of the list. The side must be in the note's text, for
+        Spotter stores none (R2). What is refused here is left out or read, so nothing refuses it a second time."""
+        place, held = ("top", self.top) if self.edits else ("details", self.details)
+        said, table = held.get("body_region"), LISTS["context"]["body_region"]
+        if not isinstance(said, str) or _blank(said) or key(said) in table:
+            return
+        path = self.said.get((place, "body_region"), self.path(place, "body_region"))
+        words = key(said).split()
+        sides = _sides(words)
+        dropped = {"left", "right", "both", "side", "sides"} | ({"and"} if {"left", "right"} <= set(words) else set())
+        region = table.get(" ".join(w for w in words if w not in dropped)) if sides else None
+        if region is None:
+            near = difflib.get_close_matches(key(said), list(table), n=1, cutoff=0.85)
+            hint = f"If {table[near[0]]} is meant, send body_region {table[near[0]]}. Else l" if near else "L"
+            self.refuse(path, f"{path} '{rules.quote(said)}' is not one region Spotter keeps.",
+                        f"{hint}eave body_region out, keep the place in text, and send subject body.")
+            held.pop("body_region")
+            if _blank(held.get("subject")):
+                held["subject"] = "body"
+            return
+        held["body_region"] = region
+        text = held.get("text")
+        if not isinstance(text, str) or not sides <= _sides(_spoken(text)):
+            self.refuse(path, f"{path} '{rules.quote(said)}' has a side that text does not say.",
+                        f"Put the side in text, and send body_region {region}.")
+
+
+# right and left as other words: "right now", "I left the gym". Read as no side, so the most that goes wrong is a
+# refusal that asks for the side in text.
+_NO_SIDE = {"right": frozenset(("now", "away", "after", "before", "when", "then", "as", "at", "from", "in", "on", "up",
+                                "through", "down", "here", "there", "back", "off", "out", "until", "about")),
+            "left": frozenset(("the", "a", "an", "my", "it", "them", "for", "off", "out", "over", "work", "home",
+                               "early", "to", "at", "with", "him", "her"))}
+
+
+def _spoken(text: str) -> list[str]:
+    """A text's words, less each left or right that is no side."""
+    words = re.findall(r"[a-z]+", text.casefold())
+    return [w for w, after in zip(words, [*words[1:], ""]) if after not in _NO_SIDE.get(w, ())]
+
+
+def _sides(words) -> set:
+    found = {"left", "right"} & set(words)
+    return {"left", "right"} if "both" in words else found
+
+
+# ---------------------------------------------------------------- tidy
+
+def _kind_of(function: str, said) -> tuple:
+    """(the kind word to pass on, the shape it is read by or None). log's own words go on as they were sent: its answer
+    and its call row say them."""
+    if not isinstance(said, str):
+        return said, None
+    if key(said) in NOTE_WORDS:
+        return "context", "context"
+    if function == "log":
+        found = log_shape.resolve_kind(said)
+        return said, found and found[0]
+    kept = ENTRY_WORDS.get(key(said), said)
+    return kept, _EDITED.get(kept)
+
+
+def _tidy_one(function: str, sent: dict) -> tuple[dict, list[dict]]:
+    if "kind" not in sent:
+        return sent, []
+    said, kind = _kind_of(function, sent["kind"])
+    sent = {**sent, "kind": said}
+    if kind is None or function not in ("log", "edit_entry"):
+        return sent, []
+    try:
+        call = _Call(function, kind, sent)
+        return call.read(), call.problems
+    except _Unread:
+        return sent, []
+
+
+def _each(arguments: dict, one) -> tuple[dict, list[dict]]:
+    """one(item) -> (the item, its problems) for each of a call's items, or for the call itself when it has none. A
+    problem in an item says which."""
+    items = _json(arguments.get("items"), list)
+    if not isinstance(items, list):
+        return one(arguments)
+    out, problems = [], []
+    for i, item in enumerate(items):
+        found = []
+        if isinstance(item, dict):
+            item, found = one(item)
+        out.append(item)
+        problems += [{**p, "message": f"items[{i}]: {p['message']}", "field": f"items[{i}].{p['field']}", "item": i}
+                     for p in found]
+    return ({**arguments, "items": out} if out != items else arguments), problems
+
+
+READ_BY = ("log", "edit_entry", "restore_entry", "delete_entry")
+
+
+def tidy(function: str, sent: dict) -> Tidied:
+    """A call as sent, in Spotter's own names, places and words. See the module notes. sent is never changed."""
+    if function not in READ_BY or not isinstance(sent, dict):
+        return Tidied(sent)
+    arguments, problems = _each(copy.deepcopy(sent), lambda one: _tidy_one(function, one))
+    return Tidied(arguments, tuple(problems))
+
+
+# ---------------------------------------------------------------- fill
+
+def _day(function: str, field: str, held: dict, path: str, person: Person) -> list[dict]:
+    value = held.get(field)
+    if not isinstance(value, str) or _blank(value) or rules.to_date(value) is not None:
+        return []
+    day = rules.said_date(value, person.today)
+    if day is not None:
+        held[field] = day.isoformat()
+        return []
+    if (function, field) == _CURSOR:
+        return []
+    weekday = rules.WEEKDAYS[person.today.weekday()].title()
+    return [rules.error("invalid_date", f"{path} '{rules.quote(value)}' does not say one day.",
+                        f"Today is {weekday} {person.today.isoformat()} for the person. Send the day as YYYY-MM-DD, or "
+                        "say today, yesterday, 3 days ago, or a weekday other than today's.", field=path)]
+
+
+def _fill_days(function: str, arguments: dict, person: Person) -> list[dict]:
+    problems = []
+    for path in DAYS.get(function, ()):
+        outer, _, inner = path.partition("[].")
+        if not inner:
+            problems += _day(function, outer, arguments, outer, person)
+            continue
+        rows = _json(arguments.get(outer), list)
+        if isinstance(rows, list):
+            rows = [dict(r) if isinstance(r, dict) else r for r in rows]
+            for i, row in enumerate(rows):
+                if isinstance(row, dict):
+                    problems += _day(function, inner, row, f"{outer}[{i}].{inner}", person)
+            if rows != _json(arguments[outer], list):
+                arguments[outer] = rows
+    return problems
+
+
+def _fill_units(call: _Call, person: Person):
+    """A bare weight or distance in the unit the person set. Beside another of the same thing the two must agree."""
+    for place, held in call.places():
+        for bare, setting in BARE.items():
+            takes = call.shape.row if isinstance(place, int) else getattr(call.shape, place)
+            value = held.get(bare)
+            if bare not in held or bare not in takes or (value is not None and rules.to_float(value) is None):
+                continue
+            near = {**call.top, **call.details, **held}
+            if any(call.is_unit(name, bare) for name in near):
+                continue  # a unit is there that Spotter does not know: the person's own would be a guess
+            field = next(f for f in takes if UNITS.get(f) == (bare, getattr(person, setting)))
+            others = [f for f in held if f != bare and UNITS.get(f, ("",))[0] == bare and held[f] is not None]
+            if any(f != field or not call.same(f, held[f], value) for f in others):
+                path = call.path(place, bare)
+                call.refuse(path, f"{path} and {call.path(place, others[0])} are one thing, sent twice.",
+                            f"Send the {bare} once, in the unit the person said.")
+                continue
+            held.pop(bare)
+            held[field] = held.get(field) if others else value
+
+
+def _fill_instant(call: _Call, person: Person):
+    for place, held in call.places():
+        said = held.get("occurred_at")
+        if "occurred_at" not in call.fields or not isinstance(said, str):
+            continue
+        try:
+            naive = datetime.fromisoformat(said.strip()).tzinfo is None and len(said.strip()) > 10
+        except ValueError:
+            continue
+        if not naive:
+            continue
+        at = rules.local_instant(said, person.zone)
+        if at is not None:
+            held["occurred_at"] = at.isoformat()
+            continue
+        path = call.path(place, "occurred_at")
+        call.refuse(path, f"{path} '{rules.quote(said)}' is not one moment on the person's clock: the clock "
+                    "changed then.",
+                    "Send the time with its offset, such as 2026-10-25T01:30:00+01:00.")
+
+
+def _fill_one(function: str, arguments: dict, person: Person) -> tuple[dict, list[dict]]:
+    arguments = dict(arguments)
+    problems = _fill_days(function, arguments, person)
+    kind = _kind_of(function, arguments.get("kind"))[1] if function in ("log", "edit_entry") else None
+    if kind is None or kind == "context":
+        return arguments, problems
+    try:
+        call = _Call(function, kind, arguments)
+    except _Unread:
+        return arguments, problems
+    _fill_units(call, person)
+    _fill_instant(call, person)
+    return call.together(), problems + call.problems
+
+
+def fill(function: str, arguments: dict, person: Person) -> tuple[dict, dict | None]:
+    """A tidied call with what the account gives it, and one refusal of everything that does not read, or None."""
+    if not isinstance(arguments, dict) or function not in DAYS:
+        return arguments, None
+    out, problems = _each(copy.deepcopy(arguments), lambda one: _fill_one(function, one, person))
+    return out, rules.combine(problems)

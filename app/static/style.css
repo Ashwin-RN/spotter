@@ -1630,3 +1630,70 @@ ul.import-own { display: grid; gap: 4px; }
 @media (max-width: 719.98px) {
   .own-form .field-row { grid-template-columns: minmax(0, 1fr); } /* an exercise's name stays readable */
 }
+
+/* ---------------------------------------------------------------- the drawings of a link's page (Stage 10)
+   Three drawings from app/charts.py that stand in the page's own flow: no card, fill, border or shadow, and nothing
+   between one and the next. Their text is HTML at a set size, or SVG drawn at its own size, so it is never scaled. A
+   strip and a bar stretch to their column with strokes that keep their thickness. */
+
+/* One row of dates: the keys at the left in one column as wide as the widest, the lines at the right over one another. */
+.strips { display: grid; grid-template-columns: max-content minmax(0, 1fr); }
+.strip-says, .strip-name { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.strip-says + .strip-says { margin-top: 2px; }
+.strip-name { display: flex; justify-content: space-between; gap: 2px 12px; color: var(--text-2); font-size: 14px; line-height: 1.4; }
+.strip-name > span { min-width: 0; }
+.strip-name b { flex: none; max-width: 60%; color: var(--text); font-weight: 600; }
+.strip-line ~ .strip-says { margin-top: 12px; }
+.strip-line ~ .strip-name { margin-top: 4px; }
+.strip-keys { max-width: none; }
+.strip-keys text { fill: var(--text-3); font-family: var(--font); font-size: 12px; font-variant-numeric: tabular-nums; text-anchor: end; }
+/* A dot keeps its size where the strip is narrow, so one at an end may pass the strip's edge by a px: it is not cut. */
+.strip-line { grid-column: 2; width: 100%; height: 64px; overflow: visible; }
+.strip-line path { fill: none; vector-effect: non-scaling-stroke; }
+.strip-line .strip-grid { stroke: var(--text-3); stroke-opacity: .28; stroke-width: 1; }
+.strip-run { stroke: var(--fill); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.strip-plan { fill: none; stroke: var(--fill); stroke-width: 1.5; stroke-dasharray: 6 5; }
+/* A dot is a stroke with round ends and no length: it stays round when its strip is stretched. In ink, as on every chart
+   but the two framed ones, which alone have the red point. */
+.strip-line .strip-dot { stroke: var(--text); stroke-width: 6; stroke-linecap: round; }
+.strip-line .strip-dot.is-fine { stroke-width: 4; }
+.strip-line .strip-dot.is-latest { stroke-width: 9; }
+.strip-key { grid-column: 2; display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 12px; }
+.plan-key { flex: none; width: 20px; height: 4px; }
+.strip-dates { grid-column: 2; display: flex; justify-content: space-between; gap: 12px; margin-top: 2px; color: var(--text-3); font-size: 12px; }
+
+/* The body: today's blue at four strengths over one ground, lighter to darker by day and darker to lighter at night. The
+   ranges are printed under it. Its text is 12 px in a 288 px column and under 14 px at its cap, at both widths. */
+.body-figure { width: 100%; max-width: 336px; height: auto; margin-inline: auto; }
+.body-figure text { fill: var(--text-3); font-family: var(--font); font-size: 17px; text-anchor: middle; }
+.body-figure .outline, .shades .outline { fill: var(--surface); stroke: var(--text-3); stroke-width: 1; }
+.body-figure .detail { fill: none; stroke: var(--text-3); stroke-opacity: .5; stroke-width: 1; pointer-events: none; }
+.muscle { stroke: var(--text-3); stroke-opacity: .5; stroke-width: 1; }
+.shade-0 { fill: var(--fill); fill-opacity: .08; }
+.shade-1 { fill: var(--fill); fill-opacity: .42; }
+.shade-2 { fill: var(--fill); fill-opacity: .7; }
+.shade-3 { fill: var(--fill); fill-opacity: 1; }
+.muscle.is-picked { stroke: var(--text); stroke-opacity: 1; stroke-width: 3; stroke-linejoin: round; }
+.shades { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin-top: 8px; color: var(--text-2); font-size: 13px; }
+.shades li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.shade-key { flex: none; width: 14px; height: 14px; }
+/* The list under it, the way to an area: each name is a line of its own to tap, its sentences under it. */
+.areas { overflow-wrap: anywhere; }
+.areas a { display: flex; align-items: center; min-height: 44px; font-weight: 600; text-underline-offset: 3px; }
+
+/* A comparison: a name, its figure, and its bar from nought. */
+.bar-rows { display: grid; gap: 10px; }
+p + .bar-rows { margin-top: 8px; }
+.bar-rows + p { margin-top: 12px; }
+.bar-rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px 12px; }
+.bar-name { overflow-wrap: anywhere; }
+.bar-figure { text-align: right; }
+.bar-figure b { font-weight: 600; }
+.bar-figure span { color: var(--text-2); font-size: 13px; }
+.bar-line { grid-column: 1 / -1; width: 100%; height: 10px; }
+.bar-line path { fill: none; stroke: var(--fill); stroke-width: 10; }
+
+@media (min-width: 960px) {
+  .body-figure { max-width: 460px; }
+  .body-figure text { font-size: 12.4px; }
+}

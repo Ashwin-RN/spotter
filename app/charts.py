@@ -10,6 +10,12 @@ asked of the service that sets it (goals.goal_quantity).
   goal_svg(goal, today)               Goals: the plan line, the actual line, the projection, today
   pace_svg(sessions, activity, today) an activity's page: a dot per session with its pace
 
+and, for the page a link opens, three that take what app/pieces.py's Reads hold (see "the page of a link" below):
+
+  strips_svg(strips, first, last)     one row of dates, a strip over it for each thing
+  bars_svg(groups)                    a bar for each side or group of a comparison
+  body_figure(groups, title)          the words and the shades of the body in _figure.html
+
 The two framed charts (chart_svg, bodyweight_svg) also draw graph paper under the plot and the slider at rest
 (contract drawn-chart-card.md): a thin line at the latest point and its read-out above the plot, the goal's
 words ending short of that line.
@@ -39,12 +45,14 @@ way, the latest keeping its own.
 """
 
 import math
+import re
 from datetime import date, timedelta
+from fractions import Fraction
 
 from markupsafe import Markup, escape
 
-from app import formatting
-from app.services import goals
+from app import exercises, formatting, pieces
+from app.services import fields, goals
 
 SVG_NS = "http://www.w3.org/2000/svg"
 
@@ -107,6 +115,25 @@ def text_width(text: str, size: float = AXIS, bold: bool = False) -> float:
 
 def _count(n: int, one: str, many: str) -> str:
     return f"{formatting.show(n, 'count')} {one if n == 1 else many}"
+
+
+# What a figure counts, many to one. A unit is one of two things. A thing counted has a word for one of it: get_data's
+# areas name theirs, and the rest are here. Any other unit is a symbol (kg, s, ms, bpm, m/s): it is the same after every
+# number. A new counted thing goes here; until it does, it is written as it was handed over, and no symbol is ever cut.
+COUNTED = {many.split(" ")[-1]: one.split(" ")[-1] for one, many in (area.noun for area in fields.AREAS.values())} | {
+    **formatting.ONE_OF, "reps": "rep", "climbs": "climb", "workouts": "workout", "lifts": "lift", "exercises": "exercise",
+    "bests": "best", "goals": "goal", "servings": "serving", "values": "value", "times": "time", "floors": "floor",
+    "rounds": "round", "watts": "watt", "minutes": "minute", "hours": "hour", "weeks": "week"}
+
+
+def _figure(shown: str, unit: str | None) -> str:
+    """A number as it is shown, and its unit: "0.5 sets", "1 set", "1 entry", "1 set a week", "1 s", "41%". The one place
+    here that joins the two when formatting.show has not. It goes by the number as written, so 1.004 is "1 set"."""
+    if not unit:
+        return shown
+    if unit == "%":
+        return f"{shown}%"
+    return f"{shown} {formatting.counted(shown, unit, COUNTED)}"
 
 
 def _svg_open(element_id: str, title: str, desc: str, width: int, height: int, small: bool = False) -> list[str]:
@@ -182,7 +209,7 @@ def _tick_labels(ticks: list[float], quantity: str, unit: str | None) -> list[st
     """Each tick's label at the quantity's shown step. The unit is named once, on the top tick."""
     labels = [formatting.show(v, quantity, unit=False) for v in ticks]
     if unit:
-        labels[-1] = f"{labels[-1]} {unit}"
+        labels[-1] = _figure(labels[-1], unit)
     return labels
 
 
@@ -310,7 +337,7 @@ def _goal_words(out: list[str], words: str, y_line: float, above: float, at_x: f
 
 def _goal_weight(value, units=None) -> str:
     """A goal's target weight, as entered, in the person's unit: "100 kg", "220.45 lb"."""
-    return f"{formatting.show(value, 'weight_target', units=units)} {formatting.unit_word('weight', units)}"
+    return _figure(formatting.show(value, "weight_target", units=units), formatting.unit_word("weight", units))
 
 
 # ---------------------------------------------------------------- a lift: estimated max over time
@@ -683,7 +710,7 @@ def _goal_target(goal: dict, units=None) -> str:
         return formatting.show(goal["target_value"], "goal_time")
     if _weighed(goal):
         return _goal_weight(goal["target_value"], units)
-    return f"{formatting.show(goal['target_value'], 'goal_target')} {goal.get('unit')}"
+    return _figure(formatting.show(goal["target_value"], "goal_target"), goal.get("unit"))
 
 
 def _goal_rate(value, goal: dict, units=None) -> str:
@@ -691,8 +718,9 @@ def _goal_rate(value, goal: dict, units=None) -> str:
     if goal_quantity(goal) == "goal_time":
         return formatting.show(value, "time_pace")
     if _weighed(goal):
-        return f"{formatting.show(value, 'weight_rate', units=units)} {formatting.unit_word('weight', units)} a week"
-    return f"{formatting.show(value, 'rate')} {goal.get('unit')} a week"
+        weight = formatting.unit_word("weight", units)
+        return f"{_figure(formatting.show(value, 'weight_rate', units=units), weight)} a week"
+    return f"{_figure(formatting.show(value, 'rate'), goal.get('unit'))} a week"
 
 
 def _goal_desc(goal: dict, today: date, units=None) -> str:
@@ -893,3 +921,316 @@ def pace_svg(sessions: list | None, activity: str, today: date, element_id: str 
         if n in shown:
             _label(out, "axis value", paces[n], pace_boxes[n], y(v) - 10)
     return _close(out)
+
+
+# ---------------------------------------------------------------- the page of a link: strips, bars and the body
+# These three draw what a pieces.Read holds and read no record. A figure is written as it was handed over, in words
+# beside its number, so a drawing never says another figure than the sentence above it:
+#
+#   a point of a line   (day, number) or (day, number, words such as "84 cm"). A number of None is a gap: the line stops
+#                       there and starts again at the next number. A day that is simply not there is no gap.
+#   a group             a mapping: key (a muscle, a weekday, a food), said (its name as read; else key), its number under
+#                       value, average or total (the first that is not None), and words ("83.5 kg"), or unit alone.
+#                       days, when given, is how many days an average rests on.
+#
+# Text is HTML at a fixed size and never scaled. A line and a bar stretch to the width they are given
+# (preserveAspectRatio="none") with strokes that keep their thickness, so nothing is wider than its column at any width.
+
+STRIP_W, STRIP_H = 1000, 64  # the width is stretched; the height is px on screen, as style.css sets it
+STRIP_IN = 18                # room at each end for a dot, in stretched units: 4 px on a phone
+STRIP_TOP, STRIP_BOTTOM = 12, 52
+KEY_SIZE, KEY_LINE = 12, 14  # a key's text and the least from one line of it to the next, px on screen
+KEY_MAX = 96                 # a key wider than this goes on to a second line
+FINE = 30                    # past this many dots they are drawn smaller, so they do not run together
+
+
+def together(text) -> str:
+    """The text with each number held to the word after it, so "84 cm" and "2 Oct" never break at the end of a line."""
+    return re.sub(r"(?<=\d) (?=\S)", "\u00a0", str(text))
+
+
+def _plain(number) -> str:
+    """A number alone, to 2 decimals at most."""
+    return formatting.show(float(number) if isinstance(number, Fraction) else number, "goal_target")
+
+
+def _with_unit(number, unit: str | None) -> str:
+    """A number that came with no words of its own, and its unit."""
+    return _figure(_plain(number), unit)
+
+
+def _first_up(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def _in_id(text: str) -> str:
+    return re.sub(r"[:~\s]+", "-", text)
+
+
+def _strip_points(points, first: date, last: date) -> list[tuple[date, float | None, str]]:
+    """A line's points inside the dates, oldest first, each with its words."""
+    out = []
+    for day, number, *more in points:
+        if first <= _date(day) <= last:
+            out.append((_date(day), None if number is None else float(number),
+                        "" if number is None else str(more[0]) if more and more[0] else _plain(number)))
+    return sorted(out, key=lambda p: p[0])
+
+
+def _strip_plan(points, first: date, last: date) -> list[tuple[date, float, str]]:
+    """A plan's points with the part outside the dates cut off on its own slope. An end that was cut has no words."""
+    pts = sorted(((_date(d), float(v), str(more[0]) if more and more[0] else _plain(v))
+                  for d, v, *more in points if v is not None), key=lambda p: p[0])
+    out = [p for p in pts if first <= p[0] <= last]
+    for (d1, v1, _), (d2, v2, _) in zip(pts, pts[1:]):
+        for edge in (first, last):
+            if d1 < edge < d2:
+                out.append((edge, v1 + (v2 - v1) * (edge - d1).days / (d2 - d1).days, ""))
+    return sorted(out, key=lambda p: p[0])
+
+
+def _runs(points: list) -> list[list]:
+    """The stretches of a line between its gaps."""
+    out: list[list] = [[]]
+    for p in points:
+        if p[1] is None:
+            out.append([])
+        else:
+            out[-1].append(p)
+    return [run for run in out if run]
+
+
+def _key_lines(words: str) -> list[str]:
+    """A key's words on as many lines as they need at KEY_MAX, broken only where a number keeps its unit."""
+    out: list[str] = []
+    for word in together(words).split(" "):
+        if out and text_width(f"{out[-1]} {word}", KEY_SIZE) <= KEY_MAX:
+            out[-1] = f"{out[-1]} {word}"
+        else:
+            out.append(word)
+    return out
+
+
+def _strip_keys(keys: list[tuple[float, list[str]]]) -> list[tuple[float, str]]:
+    """(the middle of a line of text, the text) for each key, centred on its own height where there is room, else moved
+    just enough for the two to stand apart inside the strip."""
+    half = KEY_LINE / 2
+    blocks = [[y - half * len(said), said] for y, said in sorted(keys)]
+    for at, (_, said) in enumerate(blocks):
+        blocks[at][0] = max(blocks[at][0], blocks[at - 1][0] + KEY_LINE * len(blocks[at - 1][1]) if at else 0)
+    floor = STRIP_H
+    for block in reversed(blocks):
+        block[0] = max(0, min(block[0], floor - KEY_LINE * len(block[1])))
+        floor = block[0]
+    return [(top + KEY_LINE * n + half, text) for top, said in blocks for n, text in enumerate(said)]
+
+
+def _strip(element_id: str, title: str, row: dict, first: date, last: date, today: date) -> tuple[list, str]:
+    """One strip: its keys, not yet set in their column, and its picture."""
+    known = [p for p in row["points"] if p[1] is not None]
+    drawn = known + [p for plan in row["plans"] for p in plan]
+    said = [p for p in drawn if p[2]] or drawn
+    high, low = max(said, key=lambda p: p[1]), min(said, key=lambda p: p[1])
+    top, bottom = max(p[1] for p in drawn), min(p[1] for p in drawn)
+    flat = top == bottom or (len(said) == len(drawn) and len({p[2] for p in drawn}) == 1)  # alike as they are shown
+    scale = _scale(bottom, top, STRIP_TOP, STRIP_BOTTOM)
+
+    def y(v: float) -> float:
+        return STRIP_H / 2 if flat else scale(v)
+
+    across = _dates(first, last, STRIP_IN, STRIP_W - STRIP_IN)
+
+    def x(d: date) -> float:
+        return STRIP_W / 2 if first == last else across(d)
+
+    def path(points) -> str:
+        return " ".join(f"{'L' if n else 'M'}{_c(x(d))} {_c(y(v))}" for n, (d, v, _) in enumerate(points))
+
+    runs = _runs(row["points"])
+    desc = []
+    if len(known) == 1:
+        desc.append(f"1 figure, {known[0][2]} on {formatting.day(known[0][0], today)}.")
+    elif known:
+        ends = (formatting.day(d, today) for d in (known[0][0], known[-1][0]))
+        desc.append(f"{_count(len(known), 'figure', 'figures')} from {' to '.join(ends)}.")
+        most, least = max(known, key=lambda p: p[1]), min(known, key=lambda p: p[1])
+        if most[2] == least[2]:
+            desc.append(f"Always {most[2]}.")
+        else:
+            desc += [f"{word} {p[2]} on {formatting.day(p[0], today)}."
+                     for word, p in (("Highest", most), ("Lowest", least), ("Latest", known[-1]))]
+    if len(runs) > 1:
+        desc.append(f"{_count(len(runs) - 1, 'gap', 'gaps')} with no figure.")
+    for whole in row["whole"]:
+        desc.append(f"The dashed line goes from {whole[0][2]} on {formatting.day(whole[0][0], today)} to {whole[-1][2]} "
+                    f"on {formatting.day(whole[-1][0], today)}.")
+    eid = escape(element_id)
+    out = [f'<svg class="strip-line" id="{eid}" viewBox="0 0 {STRIP_W} {STRIP_H}" preserveAspectRatio="none" role="img" '
+           f'aria-labelledby="{eid}-title {eid}-desc" xmlns="{SVG_NS}">',
+           f'<title id="{eid}-title">{escape(title)}</title>', f'<desc id="{eid}-desc">{escape(" ".join(desc))}</desc>']
+    marked = [high] if flat else [high, low]
+    out += [f'<path class="strip-grid" d="M0 {_c(y(v))}H{STRIP_W}" />' for _, v, _ in marked]
+    out += [f'<path class="strip-plan" d="{path(plan)}" />' for plan in row["plans"]]
+    out += [f'<path class="strip-run" d="{path(run)}" />' for run in runs if len(run) > 1]
+    # Up to MARKS, each figure is a dot. Past it the line alone shows them, with a dot for one that no line reaches.
+    alone = [run[0] for run in runs if len(run) == 1]
+    dots = known if len(known) <= pieces.MARKS else [*alone, *(known[-1:] if known[-1] not in alone else [])]
+    for p in dots:
+        kind = " is-latest" if p is known[-1] else " is-fine" if len(dots) > FINE else ""
+        out.append(f'<path class="strip-dot{kind}" d="M{_c(x(p[0]))} {_c(y(p[1]))}h.01"><title>'
+                   f"{escape(formatting.day(p[0], today))}: {escape(p[2])}</title></path>")
+    return [(y(v), _key_lines(words or _plain(v))) for _, v, words in marked], str(_close(out))
+
+
+def _strip_rows(reads: list, first: date, last: date) -> list[dict]:
+    """What one strip_of draws: a row for the thing's own line, with a goal's plan on it, and one for each other line,
+    such as a grade of climb. A row with no figure in the dates is not there."""
+    rows: dict[str, dict] = {}
+    for read in reads:
+        for label, points in read.series or ():
+            plan = bool(label) and read.piece.about == "goal"
+            row = rows.setdefault("" if plan else label, {"points": [], "plans": [], "whole": [], "keys": []})
+            if not plan:
+                row["points"] = sorted([*row["points"], *_strip_points(points, first, last)], key=lambda p: p[0])
+            elif len(cut := _strip_plan(points, first, last)) > 1:
+                row["plans"].append(cut)
+                row["whole"].append(_strip_plan(points, date.min, date.max))
+                row["keys"].append(label)
+    return [{"label": label, **row} for label, row in rows.items()
+            if row["plans"] or any(p[1] is not None for p in row["points"])]
+
+
+def strips_svg(strips, first, last, today=None) -> Markup:
+    """One row of dates, first to last, with a strip over it for each thing: its sentences, else its name with its latest
+    figure, then its line. strips: a Drawing's data, the Reads in the page's order; Reads with one pieces.strip_of share a
+    strip, so a goal's plan is a dashed line on the strip of its lift. Every strip has a scale of its own, its highest and
+    lowest figure written beside it, and the same dates.
+
+    A Read with no line gives its sentences alone. With nothing to draw and nothing to say it is empty. today is for the
+    dates' year alone, last when it is left out."""
+    first, last = _date(first), _date(last)
+    today = _date(today) if today else last
+    held: dict[str, list] = {}
+    for read in strips:
+        held.setdefault(pieces.strip_of(read), []).append(read)
+    laid: list = []  # markup, or a strip's keys, set once the widest is known
+    for name, reads in held.items():
+        says = [s for read in reads for s in read.says]
+        laid += [f'<p class="strip-says">{escape(together(s))}</p>' for s in says]
+        for row in _strip_rows(reads, first, last):
+            label, own = row["label"], reads[0].said
+            title = f"{own}, {label}" if label else own
+            known = [p for p in row["points"] if p[1] is not None]
+            if label or not says:
+                latest = f" <b>{escape(together(known[-1][2]))}</b>" if known else ""
+                laid.append(f'<p class="strip-name"><span>{escape(label if label and says else title)}</span>{latest}</p>')
+            ident = f"strip-{_in_id(name)}" + (f"-{_in_id(label)}" if label else "")
+            keys, picture = _strip(ident, f"{title}, {formatting.days(first, last, today)}", row, first, last, today)
+            laid += [keys, picture]
+            laid += [f'<p class="strip-key"><svg class="plan-key" viewBox="0 0 20 4" aria-hidden="true">'
+                     f'<path class="strip-plan" d="M0 2H20" /></svg> {escape(_first_up(label))}</p>'
+                     for label in dict.fromkeys(row["keys"])]
+    if not laid:
+        return Markup("")
+    keyed = [_strip_keys(part) for part in laid if isinstance(part, list)]
+    if keyed:
+        ends = [first] if first == last else [first, last]
+        laid.append('<p class="strip-dates">' + " ".join(
+            f"<span>{escape(together(formatting.day(d, today)))}</span>" for d in ends) + "</p>")
+    wide = math.ceil(max((text_width(text, KEY_SIZE) for lines in keyed for _, text in lines), default=0)) + GAP
+    column = iter(keyed)
+    out = []
+    for part in laid:
+        if isinstance(part, list):
+            texts = "".join(f'<text x="{wide - GAP}" y="{_c(at + KEY_SIZE / 3)}">{escape(text)}</text>'
+                            for at, text in next(column))
+            part = (f'<svg class="strip-keys" width="{wide}" height="{STRIP_H}" viewBox="0 0 {wide} {STRIP_H}" '
+                    f'aria-hidden="true" xmlns="{SVG_NS}">{texts}</svg>')
+        out.append(part)
+    return Markup('<div class="strips">\n' + "\n".join(out) + "\n</div>")
+
+
+def _group(item) -> tuple[str, Fraction | None, str]:
+    """A group's name, its number and its words."""
+    name = str(item.get("said") or _first_up(str(item.get("key") or "")))
+    number = next((item[k] for k in ("value", "average", "total") if item.get(k) is not None), None)
+    if number is None:
+        return name, None, str(item.get("words") or "none")
+    number = Fraction(str(number))
+    return name, number, str(item.get("words") or _with_unit(number, item.get("unit")))
+
+
+BAR_W, BAR_H = 1000, 10
+BAR_LEAST = 4  # a figure above nought is never too small to see: about 1 px on a phone
+
+
+def bars_svg(groups, title: str = "Figures by group") -> Markup:
+    """A comparison's two sides, or a bar for each group, in the order given: the name, the figure with the days it rests
+    on, and a bar from nought, the longest across the whole width. A group with no figure says so and has no bar. title
+    names the list. Empty for no group."""
+    rows = [(*_group(item), item.get("days")) for item in groups or ()]
+    if not rows:
+        return Markup("")
+    longest = max((number for _, number, _, _ in rows if number is not None), default=0)
+    out = [f'<ul class="bar-rows" aria-label="{escape(title)}">']
+    for name, number, words, days in rows:
+        rests = f" <span>{together(_count(days, 'day', 'days'))}</span>" if days is not None else ""
+        out.append(f'<li><span class="bar-name">{escape(together(name))}</span> <span class="bar-figure">'
+                   f"<b>{escape(together(words))}</b>{rests}</span>")
+        out.append(f'<svg class="bar-line" viewBox="0 0 {BAR_W} {BAR_H}" preserveAspectRatio="none" aria-hidden="true" '
+                   f'xmlns="{SVG_NS}"><title>{escape(name)}: {escape(words)}</title>')
+        if number is not None and number > 0:
+            out.append(f'<path d="M0 {_c(BAR_H / 2)}H{_c(max(BAR_LEAST, number / longest * BAR_W))}" />')
+        out.append("</svg></li>")
+    out.append("</ul>")
+    return Markup("\n".join(out))
+
+
+AREA_OF = {muscle: area for area, muscles in exercises.AREAS.items() for muscle in muscles}
+SHADES = 3  # the steps above none
+FIGURE_STEPS = (Fraction(1, 2), Fraction(1, 10), Fraction(1, 100))  # the least one figure can be over another
+
+
+def _shades(numbers: list[Fraction], unit: str | None) -> tuple[list[tuple[int, str]], Fraction]:
+    """The steps that a figure can fall in, each with its range in words, and the most there is. A step is a third of the
+    most. Its range starts one least step of these figures past the one before: 0.5 for sets, which are counted in
+    halves."""
+    most = max(numbers, default=Fraction(0))
+    if most <= 0:
+        return [], most
+    least = next((s for s in FIGURE_STEPS if all((n / s).denominator == 1 for n in numbers)), FIGURE_STEPS[-1])
+    out, at = [], Fraction(0)
+    for shade in range(1, SHADES + 1):
+        low, high = at + least, math.floor(most * shade / SHADES / least) * least
+        if low <= high:
+            out.append((shade, ("" if low == high else f"{_plain(low)} to ") + _with_unit(high, unit)))
+        at = max(at, high)
+    return out, most
+
+
+def body_figure(groups, title: str) -> dict:
+    """What _figure.html draws the body with: {title, desc, muscles: {each of the 17: {said, area, shade}}, ranges:
+    [(shade, words)]}. groups: one a muscle, by its key; one that is not there, or has no figure, has none. shade is 0 for
+    none, then 1 to 3, a third of the most each, so it compares a person's muscles with each other alone."""
+    held = {}
+    unit = None
+    for item in groups or ():
+        if item.get("key") in AREA_OF:
+            _, number, words = _group(item)
+            unit = unit or item.get("unit")
+            number = Fraction(math.floor((number or 0) * 100 + Fraction(1, 2)), 100)  # 2 decimals, as it is shown
+            if number > 0:
+                held[item["key"]] = (number, words)
+    ranges, most = _shades([n for n, _ in held.values()], unit)
+    muscles, none = {}, []
+    for name in exercises.MUSCLE_NAMES:
+        number, words = held.get(name, (0, "none"))
+        muscles[name] = {"said": f"{_first_up(name)}: {words}", "area": AREA_OF[name],
+                         "shade": math.ceil(number * SHADES / most) if number else 0}
+        if not number:
+            none.append(name)
+    some = sorted((n for n in held), key=lambda n: -held[n][0])
+    desc = "The body, front and back." + "".join(f" {muscles[n]['said']}." for n in some)
+    if none:
+        desc += f" None for {', '.join(none)}."
+    return {"title": title, "desc": desc, "muscles": muscles, "ranges": [(0, "none"), *ranges]}

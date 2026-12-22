@@ -39,7 +39,7 @@ from app import rules
 from app.mcp_schemas import (
     KEY_DESCRIPTION, LOG_ARGUMENTS, NEAR_CUTOFF, NEAR_MISSES, PART_DISTANCE_KM_DESCRIPTION, PART_DISTANCE_M_DESCRIPTION,
     PART_DISTANCE_MI_DESCRIPTION, PART_MINUTES_DESCRIPTION, PART_MOVEMENT_DESCRIPTION, PART_TIME_S_DESCRIPTION, RESULTS,
-    LogPartIn,
+    FoodEntryIn, LogPartIn,
 )
 
 # ---------------------------------------------------------------- the kinds and their words
@@ -291,6 +291,10 @@ def _part_problem(kind: str, i: int, key: Any) -> dict | None:
                   f"A {kind} part takes: {_words(kind)}." + _near(kind, row, key, PART_TAKES[kind]), at)
 
 
+# The details a weigh-in takes once weigh-ins have switched (mcp_schemas.WeightCommand), beyond kg and lb.
+WEIGHT_COMMANDS = ("mode", "action", "proposal", "occurred_at")
+# The details a kind takes on every surface that DETAIL_FIELDS does not offer.
+UNOFFERED = {"lifts": ("session_id",), "bodyweight": ("intent",)}
 # The details a measurement takes once measurements have switched (mcp_schemas.MeasureCommand), beyond kind and value.
 MEASURE_COMMANDS = ("mode", "unit", "occurred_at")
 # The details lifts and cardio take once activities have switched (mcp_schemas.LiftsCommand, CardioCommand). route
@@ -300,6 +304,21 @@ ACTIVITY_COMMANDS = {"lifts": ("session_id",), "cardio": ("occurred_at",)}
 # On the folded surface only (Stage 9, package PX-B): lifts and cardio take details.own, the names the person said to
 # keep as their own exercises. mcp_server.log_work takes it out before the kind's own model reads the rest.
 OWN_COMMANDS = {"lifts": ("own",), "cardio": ("own",)}
+
+
+def folded_details(kind: str) -> tuple:
+    """Every field of a kind's details with every store switched, for app/reading.py: route's own, and the weight of a
+    weigh-in with no unit in its name, which reading turns into kg or lb before route."""
+    switched = {"bodyweight": ("weight", *WEIGHT_COMMANDS), "measurement": MEASURE_COMMANDS}
+    return tuple(dict.fromkeys((*DETAIL_FIELDS[kind], *UNOFFERED.get(kind, ()), *switched.get(kind, ()),
+                                *ACTIVITY_COMMANDS.get(kind, ()), *OWN_COMMANDS.get(kind, ()))))
+
+
+def folded_row(kind: str) -> tuple:
+    """The same for one of the kind's list: a set, the one cardio session or a food entry; () for a kind with none.
+    weight and distance have no unit in their name, and reading gives them one."""
+    return {"lifts": (*PART_TAKES["lifts"], "set_number", "weight"), "cardio": (*PART_TAKES["cardio"], "distance"),
+            "food": (*FoodEntryIn.model_fields, "notes")}.get(kind, ())
 
 
 def _noted(kind: str, every_kind_notes: bool) -> bool:
@@ -312,7 +331,7 @@ def _detail_problem(kind: str, key: Any, weight_commands=False, measure_commands
                     activity_commands=False, own_commands=False, every_kind_notes=False) -> dict | None:
     """A details key the kind does not take, or None. notes goes to the top only for a kind that takes notes."""
     at = f"details.{key_shown(key)}"
-    if weight_commands and kind == "bodyweight" and key in ("mode", "action", "proposal", "occurred_at"):
+    if weight_commands and kind == "bodyweight" and key in WEIGHT_COMMANDS:
         return None
     if measure_commands and kind == "measurement" and key in MEASURE_COMMANDS:
         return None
@@ -320,7 +339,7 @@ def _detail_problem(kind: str, key: Any, weight_commands=False, measure_commands
         return None
     if own_commands and key in OWN_COMMANDS.get(kind, ()):
         return None
-    if key in DETAIL_FIELDS[kind] or (kind, key) in {("lifts", "session_id"), ("bodyweight", "intent")}:
+    if key in DETAIL_FIELDS[kind] or key in UNOFFERED.get(kind, ()):
         return None
     takes = PART_TAKES.get(kind, ())
     if takes and (key in takes or key in ("exercise", "sets")):

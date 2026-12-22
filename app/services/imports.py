@@ -273,34 +273,11 @@ _converted, _inward, _call_unit = rules.converted, rules.inward, rules.call_unit
 # st_lb, a weight in stones and pounds as one value, such as "12 st 4 lb", read as its pounds first (read_stones).
 # Every other surface takes kg and lb alone, as before. A weigh-in sent in either keeps its original in pounds, exactly
 # (weight_reading's original_unit holds kg or lb).
-STONE = 6.35029318
-STONE_UNITS = {"st": STONE, "st_lb": formatting.LB}
+# rules' reader of stones and its names, as this module has always used them.
+STONE, STONE_UNITS, STONES_AND_POUNDS = rules.STONE, rules.STONE_UNITS, rules.STONES_AND_POUNDS
+WHOLE_STONES, read_stones = rules.WHOLE_STONES, rules.read_stones
 STONE_FIX = ("Use kg, lb, st or st_lb for weight_unit (st_lb: stones and pounds as one value, such as 12 st 4 lb), km "
              "or mi for distance_unit, cm or in for length_unit.")
-# Stones, then the pounds beside them: "st" or a space between the two, never one number split at a digit.
-STONES_AND_POUNDS = re.compile(r"\s*([0-9]{1,3})(?:\s*st(?:ones?)?(?:\s*([0-9]{1,2}(?:\.[0-9]+)?)\s*(?:lbs?|pounds?)?)?"
-                               r"|\s+([0-9]{1,2}(?:\.[0-9]+)?)\s*(?:lbs?|pounds?)?)\s*", re.IGNORECASE)
-WHOLE_STONES = re.compile(r"\s*([0-9]{1,3})(?:\.0*)?\s*")  # a whole number alone: its stones, with no pounds
-
-
-def read_stones(value, where: str = "") -> tuple:
-    """The one reader of a weight in stones and pounds (st_lb): (its pounds, a number, exactly; None) when it reads,
-    (the value as it came, the refusal) when it does not. A whole number, as a number or as text, is stones. Any other
-    number is refused: 12.4 could be 12.4 stones or 12 stones 4 pounds, and 172 lb is no stones. Text holds the stones,
-    then st or a space, then pounds under 14 ("12 st 4 lb", "12st4", "12 4"), or stones alone ("12 st"). A blank goes
-    back with no refusal, for the field's own check. where names the place, such as "Set 2"."""
-    if value is None or (isinstance(value, str) and not value.strip()):
-        return value, None
-    text = value if isinstance(value, str) else "" if isinstance(value, bool) else rules.as_sent(value)
-    whole, both = WHOLE_STONES.fullmatch(text), STONES_AND_POUNDS.fullmatch(text)
-    stones, pounds = (whole.group(1), "0") if whole else (both.group(1), both.group(2) or both.group(3) or "0") \
-        if both else (None, "0")
-    if stones is None or Decimal(pounds) >= 14:
-        return value, rules.error("invalid_field", f"{where + ': ' if where else ''}weight '{rules.as_sent(value)}' does "
-                                  "not read as stones and pounds.",
-                                  "Write it as 12 st 4 lb, or send weight_unit st for stones with a decimal.")
-    total = Decimal(stones) * 14 + Decimal(pounds)
-    return (int(total) if total == total.to_integral_value() else float(total)), None
 
 
 def _table(field: str) -> dict:

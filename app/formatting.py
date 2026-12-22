@@ -15,6 +15,7 @@ Numbers
       is real
   show(value, quantity, page=False, widened=False, *, unit=True, units=None) gives a str: the number and its unit
       unit=False gives the number alone, for a cell under a header that names the unit
+  counted(number, unit, words) gives a str: the unit after a number as written, "step" after 1 and "steps" after 2
   clock(minutes, widened=False) gives a str: the one m:ss function, "75:00" past 59 minutes
   field(value, quantity, *, units=None) gives a str: a form input's value, at the stored decimals
   convert(value, quantity, units) gives a float: the stored value in the shown unit, unrounded (the charts)
@@ -133,6 +134,10 @@ _MINUTES = {"session_time", "pace", "goal_time", "time_pace", "time_gap"}  # kep
 _CLOCK = {"session_time", "pace", "goal_time"}                             # shown as m:ss
 _SIGNED = {"rate", "weight_change", "time_pace", "weight_rate"}                           # a change: + or -
 _NO_SPACE = {"percent", "incline"}                                         # "41%", "2.5%"
+
+# A unit is a symbol (kg, h, bpm), the same after every number, or a word for a thing counted, which has a word of its
+# own for exactly one. A unit that is a word goes here.
+ONE_OF = MappingProxyType({"steps": "step", "seconds": "second"})
 
 # Read-only: show never reads it, so a caller must not be able to change it.
 STEP = MappingProxyType({q: (1 / 60 if q in _MINUTES else float(Decimal(step)))
@@ -309,6 +314,18 @@ def shown_number(value, quantity: str, *, units=None) -> int | float:
     return int(number) if number == number.to_integral_value() else float(number) + 0.0
 
 
+def counted(number: str, unit: str, words=ONE_OF) -> str:
+    """The unit as it stands after a number as written: "1" and "seconds a week" give "second a week", "1" and "kg" give
+    "kg". words: each counted word to its word for one."""
+    if number.lstrip("+-") != "1":
+        return unit
+    parts = unit.split(" ")
+    at = next((n for n, word in enumerate(parts) if word in words), None)
+    if at is not None:
+        parts[at] = words[parts[at]]
+    return " ".join(parts)
+
+
 def show(value, quantity: str, page: bool = False, widened: bool = False, *, unit: bool = True,
          units=None) -> str:
     """The number and its unit, rounded by the quantity's rule. page=True puts a no-break space
@@ -322,16 +339,16 @@ def show(value, quantity: str, page: bool = False, widened: bool = False, *, uni
         return _time(units if widened else units * 10, quantity == "session_time", widened)
     digits = _digits(units, step, widened)
     if quantity == "time_gap":
-        number, written = digits, ("second" if digits == "1" else "seconds")
+        number, written = digits, "seconds"
     elif quantity == "time_pace":
-        number, written = _sign(units, True) + digits, ("second a week" if digits == "1" else "seconds a week")
+        number, written = _sign(units, True) + digits, "seconds a week"
     elif quantity == "kcal_left":
         number, written = digits, ("kcal over" if units < 0 else "kcal left")
     else:
         number = _sign(units, quantity in _SIGNED) + digits
     if not unit or written is None:
         return number
-    return number + ("" if quantity in _NO_SPACE else (_NBSP if page else " ")) + written
+    return number + ("" if quantity in _NO_SPACE else (_NBSP if page else " ")) + counted(number, written)
 
 
 def field(value, quantity: str, *, units=None) -> str:

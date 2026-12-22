@@ -731,3 +731,28 @@ def test_day_utc_takes_an_aware_time_in_another_zone():
 def test_day_utc_plain_date_is_midnight_utc():
     assert f.day_utc(date(2026, 11, 10), "America/New_York", TODAY) == "Mon 9 Nov"
     assert f.day_utc("2026-11-10", "Asia/Kolkata", TODAY) == "Tue 10 Nov"
+
+
+# ---------------------------------------------------------------- exactly one of a unit that is a word
+
+@pytest.mark.parametrize("quantity, value, shown", [
+    ("steps", 1, "1 step"), ("steps", 0.6, "1 step"), ("steps", 1.4, "1 step"), ("steps", 0, "0 steps"),
+    ("steps", 0.4, "0 steps"), ("steps", 1.5, "2 steps"), ("steps", 2, "2 steps"), ("steps", 1001, "1,001 steps"),
+    ("time_gap", 1 / 60, "1 second"), ("time_gap", 2 / 60, "2 seconds"),
+    ("time_pace", 1 / 60, "+1 second a week"), ("time_pace", -1 / 60, "-1 second a week"),
+    ("time_pace", 2 / 60, "+2 seconds a week"),
+])
+def test_a_unit_that_is_a_word_says_one_of_it(quantity, value, shown):
+    assert f.show(value, quantity) == shown
+    assert f.show(value, quantity, page=True).replace("\u00a0", " ") == shown
+
+
+def test_every_unit_is_a_symbol_the_same_after_every_number_or_a_word_with_its_own_for_one():
+    """A row added to a table with a word for its unit goes in ONE_OF, or is written the same after 1 as after 2."""
+    symbols = {"kg", "lb", "kcal", "g", "%", "min", "km", "mi", "km/h", "mph", "bpm", "cm", "h", "ml", "s", "m"}
+    units = {row[1] for table in (f._TABLE, *f._SHOWN_IN.values()) for row in table.values()} - {None}
+    assert units <= symbols | set(f.ONE_OF)
+    assert not symbols & set(f.ONE_OF)
+    for quantity, (_, unit, _) in f._TABLE.items():
+        if unit in symbols and quantity != "kcal_left":
+            assert f.show(60 if quantity == "maintenance" else 1, quantity, unit=True).endswith(unit), quantity
