@@ -154,13 +154,13 @@
       {% set served = serving_words(f) %}
       {% set note = food_note(f) %}
       {% set macros = macro_line(f, day_holds_macros) %}
-      <li class="entry-line">
+      <li class="entry-line{% if folded and f.notes %} noted{% endif %}">
         {# Whitespace between the lines, so text read without the stylesheet keeps the name apart from its kcal. #}
         <div class="entry-main">
           <span class="entry-name">{{ food_name(f) }}</span>
           <span class="entry-figures">{{ f.kcal|show("kcal") }}{% if served %}, {{ served }}{% endif %}{% if f.portion %}, {{ f.portion }}{% endif %}</span>
           {% if macros %}<span class="entry-macros">{{ macros }}</span>{% endif %}
-          {% if note %}<span class="entry-note">{{ note }}</span>{% endif %}
+          {% if note %}<span class="entry-note">{{ note }}</span>{% endif %}{{ parts.entry_note(f.notes) }}
         </div>
         <span class="entry-tags"><span class="tag tag-{{ f.source }}">{{ source_words.get(f.source, f.source) }}</span></span>
         {{ parts.entry_actions("food_entry", f.id, csrf_token, confirm=confirmable(f), revision=f.revision|default(none)) }}
@@ -243,7 +243,7 @@
       {% for b in session.new_bests %}<li>New best: {{ b.text if b.text else b.exercise ~ " " ~ b.value|show("estimated_max" if b.kind == "estimated_max" else "weight_kg") }}</li>{% endfor %}
     </ul>
     {% endif %}
-    {% if session.notes %}<p class="entry-note"><b>Notes</b> {{ session.notes }}</p>{% endif %}
+    {{ parts.entry_note(session.notes) }}
   </div>
   {% endfor %}
   <p class="small">Lifts are logged through your assistant.</p>
@@ -260,7 +260,7 @@
   <ul class="entries">
     {% for c in cardio %}
     {% set time = c.minutes|show("session_time") %}
-    <li class="entry-line">
+    <li class="entry-line{% if folded and c.notes %} noted{% endif %}">
       <div class="entry-main">
         <span class="entry-name">{{ c.exercise }}</span>
         <dl class="figures">
@@ -270,7 +270,7 @@
           <div><dt>Calories (kcal)</dt><dd>{% if c.estimate %}{{ c.estimate.kcal|show("kcal", unit=False) }}{% else %}No estimate{% endif %}</dd></div>
           {% if c.machine_kcal is not none %}<div><dt>Machine (kcal)</dt><dd>{{ c.machine_kcal|show("kcal", unit=False) }}</dd></div>{% endif %}
         </dl>
-        {% if c.notes %}<p class="entry-note"><b>Notes</b> {{ c.notes }}</p>{% endif %}
+        {{ parts.entry_note(c.notes) }}
       </div>
       {% if c.estimate %}<span class="entry-tags"><span class="tag tag-estimate">estimate</span></span>{% endif %}
       {{ parts.entry_actions("cardio_entry", c.id, csrf_token, revision=c.revision|default(none)) }}
@@ -313,7 +313,7 @@
   {% endif %}
   {% for reading in day.readings|default([day.weigh_in]) %}
   <div class="entry-line">
-    <div class="entry-main"><span class="entry-big">{{ reading.kg|show("weigh_in", unit=False) }}&nbsp;<span class="unit">{{ unit_word("weight", units) }}</span></span></div>
+    <div class="entry-main"><span class="entry-big">{{ reading.kg|show("weigh_in", unit=False) }}&nbsp;<span class="unit">{{ unit_word("weight", units) }}</span></span>{{ parts.entry_note(reading.notes) }}</div>
     {{ parts.entry_actions("bodyweight", reading.id, csrf_token, revision=reading.revision|default(none)) }}
   </div>
   {% endfor %}
@@ -352,13 +352,13 @@
     {% for e in m.events %}
     <li class="entry-line">
       <div class="entry-main"><span class="entry-name">{{ "Added" if e.mode == "increment" else "Set the day's total" }}</span>
-        <span class="entry-figures">{{ e.value|show(measurement_quantity(m.kind)) }}</span></div>
+        <span class="entry-figures">{{ e.value|show(measurement_quantity(m.kind)) }}</span>{{ parts.entry_note(e.notes) }}</div>
       {{ parts.entry_actions("measurement", e.id, csrf_token, revision=e.revision) }}
     </li>
     {% endfor %}{% else %}
     <li class="entry-line">
       <div class="entry-main"><span class="entry-name">{{ kind_word(m.kind) }}</span>
-        <span class="entry-figures">{{ m.value|show(measurement_quantity(m.kind)) }}</span></div>
+        <span class="entry-figures">{{ m.value|show(measurement_quantity(m.kind)) }}</span>{{ parts.entry_note(m.notes) }}</div>
       {{ parts.entry_actions("measurement", m.id, csrf_token, revision=m.revision|default(none)) }}
     </li>{% endif %}
     {% endfor %}

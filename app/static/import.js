@@ -459,11 +459,13 @@
   var BODY = ["weight", "waist", "hips", "chest", "arm", "thigh", "steps", "sleep_hours", "resting_hr", "water_ml"];
   var LENGTHS = ["waist", "hips", "chest", "arm", "thigh"];
   var FIELDS = {
-    body: BODY.concat(["metric", "amount", "unit"]),
+    // Notes is not a choice of a weigh-in's or a food's column but in Spotter's own files (spotterNoted): any other
+    // file's comment column starts on Leave out, and is kept as a note only when the person picks it.
+    body: BODY.concat(["metric", "amount", "unit", "keep_note"]),
     lift: ["exercise", "weight", "reps", "sets", "workout", "set_type", "warmup", "distance", "distance_m", "seconds", "minutes", "clock", "notes", "keep_note"],
     // What log keeps of a food (imports.BOUND_FOOD_FIELDS), each sent as the file writes it; a portion's unit is
     // written after its amount, as one portion.
-    food: ["description", "kcal", "meal", "protein_g", "carbs_g", "fat_g", "portion", "portion_unit"],
+    food: ["description", "kcal", "meal", "protein_g", "carbs_g", "fat_g", "portion", "portion_unit", "keep_note"],
     // Every field import_entries takes for a cardio row (imports.ROW_FIELDS), speed in the call's distance unit.
     cardio: ["exercise", "minutes", "seconds", "clock", "distance", "incline_pct", "speed", "avg_hr", "machine_kcal", "notes", "keep_note"]
   };
@@ -490,6 +492,11 @@
   // saved foods are not imported, so it would name nothing in this account.
   var SPOTTER_FOOD = ["source", "macros_estimated", "servings", "grams", "usda_fdc_id"];
   function spotterFood(entry) { return !!(entry.shape && entry.shape.source === "spotter" && entry.kind === "food"); }
+  // A Spotter export's own notes column on a weigh-in or a food, sent as it stands. The other kinds take one of any file.
+  function spotterNoted(entry) {
+    return !!(entry.shape && entry.shape.source === "spotter" && entry.kind === entry.shape.kind && entry.shape.fields.notes) &&
+      FIELDS[entry.kind].indexOf("notes") < 0;
+  }
   // A Spotter export's own cardio estimate: sent, as written, only for a Spotter file and only with both columns, so
   // the entry keeps it (imports._kept_estimate). Any other file's cardio is estimated by Spotter from body weight now.
   var SPOTTER_ESTIMATE = ["estimated_kcal", "estimate_weight_kg"];
@@ -578,6 +585,13 @@
       test: function (h) { return all(h, ["fingerprint", "shape", "mapping", "created_at", "used_at"]); },
       reason: "Column choices saved on the import page, not imported",
       said: "Not imported: the column choices saved on the import page" },
+    // measurement_events.csv with its notes column: each measurement as logged. measurements.csv has one row a day and no
+    // note, so a day's notes are read here and go back on its one entry (dayNotes, in build). An older export's file
+    // has no such column, and is spotter_kept's.
+    { id: "spotter_events", app: "Spotter", source: "spotter", verified: true, kind: "none", events: true,
+      test: function (h) { return all(h, ["id", "date", "kind", "mode", "value", "unit", "original_value", "notes"]); },
+      reason: "Each measurement as it was logged: its notes go back only with measurements.csv of the same folder",
+      said: "Used with measurements.csv: the notes of a day go back with it" },
     { id: "spotter_kept", app: "Spotter", source: "spotter", verified: true, kind: "none",
       test: function (h) {
         return (h.length === 2 && h[0] === "id" && h[1] === "revision") || all(h, ["id", "occurred_at", "original_time", "zone", "revision"]) ||
@@ -588,7 +602,7 @@
       reason: "Spotter's own record beside each entry (revisions, times, changes): made anew for each entry an import writes" },
     { id: "spotter_bodyweight", app: "Spotter", source: "spotter", verified: true, kind: "body", format: "iso", units: { weight_unit: "kg" },
       test: function (h) { return all(h, ["id", "date", "kg", "logged_by", "deleted_at"]); },
-      fields: { id: "source_id", date: "date", kg: "weight", deleted_at: "deleted" }, prefix: "bodyweight" },
+      fields: { id: "source_id", date: "date", kg: "weight", deleted_at: "deleted", notes: "notes" }, prefix: "bodyweight" },
     { id: "spotter_measurements", app: "Spotter", source: "spotter", verified: true, kind: "body", format: "iso", units: { length_unit: "cm" },
       test: function (h) { return all(h, ["id", "date", "kind", "value", "unit", "deleted_at"]); },
       fields: { id: "source_id", date: "date", kind: "metric", value: "amount", unit: "unit", deleted_at: "deleted" }, prefix: "measurement" },
@@ -605,7 +619,7 @@
       test: function (h) { return all(h, ["id", "date", "meal", "description", "kcal", "deleted_at"]); },
       fields: { date: "date", meal: "meal", description: "description", kcal: "kcal", deleted_at: "deleted",
         protein_g: "protein_g", carbs_g: "carbs_g", fat_g: "fat_g", portion: "portion", source: "source",
-        macros_estimated: "macros_estimated", servings: "servings", grams: "grams", usda_fdc_id: "usda_fdc_id" } },
+        macros_estimated: "macros_estimated", servings: "servings", grams: "grams", usda_fdc_id: "usda_fdc_id", notes: "notes" } },
     { id: "spotter_cardio", app: "Spotter", source: "spotter", verified: true, kind: "cardio", format: "iso", units: { distance_unit: "km" },
       test: function (h) { return all(h, ["id", "date", "exercise", "minutes", "distance_km", "deleted_at"]); },
       fields: { id: "source_id", date: "date", exercise: "exercise", minutes: "minutes", distance_km: "distance", incline_pct: "incline_pct", speed_kmh: "speed",
@@ -1812,7 +1826,7 @@
         box.appendChild(el("label", { class: "choice", for: "logged-" + index }, [logged, el("span", { text: "Use the number and unit each weigh-in was logged with" })]));
         return box;
       }
-      box.appendChild(el("p", { text: (shape.said || "Left out: " + shape.reason) + "." }));
+      box.appendChild(el("p", { text: (shape.said && !(shape.events && !eventsUsed(entry)) ? shape.said : "Left out: " + shape.reason) + "." }));
       return box;
     }
     if (table.headerless) box.appendChild(el("p", { class: "warn-line", text: "This file has no header row: its first line is read as a row, and its columns are named by their place. Say what each column is." }));
@@ -1933,7 +1947,7 @@
     table.headers.forEach(function (header, col) {
       var id = "field-" + index + "-" + col;
       var choices = ["skip", "date", "time"].concat(FIELDS[entry.kind] || []).concat(["source_id", "deleted"]).concat(spotterCardio(entry) ? SPOTTER_ESTIMATE : [])
-        .concat(spotterFood(entry) ? SPOTTER_FOOD : []).concat(entry.shape && entry.shape.joined ? ["session"] : []);
+        .concat(spotterFood(entry) ? SPOTTER_FOOD : []).concat(spotterNoted(entry) ? ["notes"] : []).concat(entry.shape && entry.shape.joined ? ["session"] : []);
       var select = optionList(el("select", { id: id }), choices, FIELD_WORDS, entry.fields[col]);
       select.addEventListener("change", function () {
         entry.fields[col] = select.value;
@@ -1957,6 +1971,9 @@
     box.appendChild(el("div", { class: "table-wrap" }, [el("table", { class: "map-columns map-stack", id: tableId }, [
       el("thead", {}, [el("tr", {}, [el("th", { scope: "col", text: "Column" }), el("th", { scope: "col", text: "First values" }), el("th", { scope: "col", text: "Spotter field" })])]),
       rows])]));
+    if (entry.fields.indexOf("notes") >= 0 || entry.fields.indexOf("keep_note") >= 0) {
+      box.appendChild(el("p", { class: "small", text: "Your assistant sees a note with its entry." }));
+    }
     if (entry.options.warmups !== undefined) box.appendChild(option(entry, "warmups", "Leave out warm-up sets"));
     if (entry.options.adjustment !== undefined) box.appendChild(option(entry, "adjustment", "Leave out the app's calorie adjustment rows: they are not exercise"));
     if (entry.options.totals !== undefined) box.appendChild(el("p", { class: "small", text: "Each day's Total row is left out: it is the sum of the day's groups, and would count them twice." }));
@@ -2559,9 +2576,11 @@
   // Every row the mapping makes, as import_entries takes them, and what the page says before anything is sent: the
   // names it reads (found, with each one's rows), the names not chosen yet, the reasons rows are left out, and notes.
   // Columns kept as a note (Stage 9): each entry's lines, "column, exercise: value" for a session's sets (the value
-  // once when every set of that exercise holds it, else set by set), "column: value" for cardio, after the entry's own
-  // notes. An entry's notes hold at most NOTE_LENGTH characters: past it they are cut from the end, and the page and
-  // the preview say how many entries and characters (cutOf, read when a send is made). Nothing is cut unsaid.
+  // once when every set of that exercise holds it, else set by set), "column: value" for any other kind, after the
+  // entry's own notes. An entry's notes hold at most NOTE_LENGTH characters. A note the page made, of columns kept or of
+  // a day's notes joined, is cut from the end past it, and the page and the preview say how many entries and characters
+  // (cutOf, by the row or the food that carries the note, read when a send is made). One cell sent as it stands is never
+  // cut: Spotter refuses it past the limit, with the reason. Nothing is cut unsaid.
   function cleanNote(v) { return String(v).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " "); }
   function noteKeeper() { return { kept: Object.create(null), order: [], sets: Object.create(null) }; }
   function keepSet(keeper, exercise, pairs) {
@@ -2580,15 +2599,36 @@
     }).join("\n");
   }
   var cutOf = new WeakMap();
-  function withKept(row, before, kept, said) {
-    if (!kept) return;
-    var whole = before ? before + "\n" + kept : kept, points = codepoints(whole);
+  function cutNote(row, whole, said) { // the one cut: a note the page made, onto the row or food that carries it
+    var points = codepoints(whole);
     if (points.length > NOTE_LENGTH) {
       cutOf.set(row, points.length - NOTE_LENGTH);
       said.cut++; said.cutChars += points.length - NOTE_LENGTH;
       whole = points.slice(0, NOTE_LENGTH).join("");
     }
     row.notes = whole;
+  }
+  // An entry's note, the one way for every kind. texts: its notes as the file holds them, a list (a day's can be
+  // several). kept: the text of the columns kept as a note, "" with none.
+  function withKept(row, texts, kept, said) {
+    var notes = texts.filter(Boolean);
+    if (kept || notes.length > 1) cutNote(row, notes.concat(kept || []).join("\n"), said);
+    else if (notes.length) row.notes = notes[0];
+  }
+  function keptOf(cells) { return (cells.keep || []).map(function (p) { return p[0] + ": " + cleanNote(p[1]); }).join("\n"); }
+
+  // Whether the notes of a measurement_events.csv are used: a measurements.csv of its folder is in the send.
+  function eventsUsed(entry) {
+    return state.entries.some(function (e) {
+      return e.shape && e.shape.id === "spotter_measurements" && (e.table.folder || "") === (entry.table.folder || "") && !leftOutFile(e);
+    });
+  }
+  // A day's order as Spotter keeps it (measure_store.order): the events with a known time by it, then the others, each
+  // by id. An id is compared as a number, so 2 comes before 10.
+  function inDayOrder(a, b) {
+    var x = Date.parse(a.at), y = Date.parse(b.at);
+    if (isNaN(x) !== isNaN(y)) return isNaN(x) ? 1 : -1;
+    return (isNaN(x) ? 0 : x - y) || Number(a.id) - Number(b.id);
   }
 
   // A file whose every column is left out: it sends nothing, saves no mapping and records no shape (rule 7).
@@ -2621,7 +2661,8 @@
     }
     // A Spotter export's sessions (lift_sessions.csv) and its weigh-ins as logged (weight_metadata.csv), each found
     // by id inside its own folder of the zip only (rule 3): a set of b/ never takes a session of a/.
-    var sessionsIn = Object.create(null), weightsIn = Object.create(null);
+    // A folder's measurement_events.csv gives each kind and day its live events' notes, in the day's order (dayNotes).
+    var sessionsIn = Object.create(null), weightsIn = Object.create(null), dayNotes = Object.create(null);
     state.entries.forEach(function (e) {
       if (!e.shape) return;
       var h = e.table.headers.map(norm), folder = e.table.folder || "";
@@ -2639,13 +2680,23 @@
           w[r[h.indexOf("id")]] = { value: String(r[h.indexOf("original_value")] || "").trim(), unit: norm(r[h.indexOf("original_unit")]) };
         });
       }
+      if (e.shape.events) {
+        var cell = function (r, name) { return String(r[h.indexOf(name)] == null ? "" : r[h.indexOf(name)]).trim(); };
+        e.table.rows.map(function (r) {
+          return { key: norm(cell(r, "kind")) + "|" + cell(r, "date"), id: cell(r, "id"), at: cell(r, "occurred_at"), deleted: cell(r, "deleted_at"), notes: cell(r, "notes") };
+        }).filter(function (x) { return !x.deleted && x.notes; }).sort(inDayOrder).forEach(function (x) {
+          var days = dayNotes[folder] || (dayNotes[folder] = Object.create(null));
+          (days[x.key] = days[x.key] || []).push(x.notes);
+        });
+      }
     });
     state.entries.forEach(function (entry, index) {
       var table = entry.table, kind = entry.kind, folder = table.folder || "";
       var sessionsById = own(sessionsIn, folder), weightsById = own(weightsIn, folder);
+      var notesByDay = entry.shape && entry.shape.id === "spotter_measurements" ? own(dayNotes, folder) : null;
       left.none(); // no file row is being read: a whole file, or the lines of the column names, takes no row's line
       if (leftOutFile(entry)) {
-        if (!(entry.shape && (entry.shape.sessions || entry.shape.own || entry.shape.manifest || (entry.shape.weights && entry.logged)))) {
+        if (!(entry.shape && (entry.shape.sessions || entry.shape.own || entry.shape.manifest || (entry.shape.weights && entry.logged) || (entry.shape.events && eventsUsed(entry))))) {
           left.file(entry.shape ? (entry.shape.weights ? "Not used: each weigh-in's logged number and unit" : entry.shape.reason) :
             entry.guessedNone ? "Not imported: no column reads as a Spotter field" : "A file you left out", table.rows.length);
         }
@@ -2784,6 +2835,9 @@
             if (out === null) { left.add(why.r); return null; }
             return { value: out, units: ownUnits() };
           });
+          // one line can make several entries (a weight and a waist): its note goes on the first
+          var dayOwn = notesByDay && cells.metric !== undefined ? own(notesByDay, norm(cells.metric) + "|" + dayOf(date)) || [] : [];
+          if (rows.length > before) withKept(rows[before], [cells.notes].concat(dayOwn), keptOf(cells), said);
           for (var b = before; b < rows.length; b++) { rowFile.set(rows[b], entry); rowLines.set(rows[b], [line]); }
           return;
         }
@@ -2799,6 +2853,7 @@
           ["protein_g", "carbs_g", "fat_g"].forEach(function (f) { if (cells[f]) item[f] = cells[f]; });
           if (cells.portion) item.portion = cells.portion_unit ? cells.portion + " " + cells.portion_unit : cells.portion;
           if (spotterFood(entry)) SPOTTER_FOOD.forEach(function (f) { if (cells[f]) item[f] = cells[f]; });
+          withKept(item, [cells.notes], keptOf(cells), said);
           var day = date;
           if (!foods[day]) { foods[day] = []; foodLines[day] = []; foodOrder.push(day); }
           foods[day].push(item);
@@ -2819,7 +2874,6 @@
           if (activity === LEFT) { left.state("Rows of an exercise you left out"); return; }
           var cardio = { kind: "cardio_entry", date: date, exercise: sentName("cardio", cells.exercise, activity), minutes: minutes };
           ["distance", "incline_pct", "speed", "avg_hr", "machine_kcal"].forEach(function (f) { if (cells[f]) cardio[f] = cells[f]; });
-          if (cells.notes) cardio.notes = cells.notes;
           if (spotterCardio(entry) && cells.estimated_kcal && cells.estimate_weight_kg) {
             cardio.estimated_kcal = cells.estimated_kcal;
             cardio.estimate_weight_kg = cells.estimate_weight_kg;
@@ -2829,7 +2883,7 @@
             cardio.estimated_kcal = "";
             cardio.estimate_weight_kg = "";
           }
-          withKept(cardio, cells.notes, (cells.keep || []).map(function (p) { return p[0] + ": " + cleanNote(p[1]); }).join("\n"), said);
+          withKept(cardio, [cells.notes], keptOf(cells), said);
           if (cells.source_id) cardio.source = { id: entry.shape && entry.shape.prefix ? entry.shape.prefix + ":" + cells.source_id : cells.source_id };
           if (unitsHere) cardio.units = unitsHere;
           rows.push(cardio);
@@ -2866,8 +2920,7 @@
             if (!call.distance_unit) rideUnits = { distance_unit: to };
           }
           if (rideUnits && done.distance) done.units = rideUnits;
-          if (cells.notes) done.notes = cells.notes;
-          withKept(done, cells.notes, (cells.keep || []).map(function (p) { return p[0] + ": " + cleanNote(p[1]); }).join("\n"), said);
+          withKept(done, [cells.notes], keptOf(cells), said);
           rows.push(done);
           rowFile.set(done, entry);
           rowLines.set(done, [line]);
@@ -2929,7 +2982,7 @@
           s.units = s.sets[0].units; // one unit for every set: named once, on the session
           s.sets.forEach(function (x) { delete x.units; });
         }
-        withKept(s, s.notes, keptText(keepers[key]), said);
+        withKept(s, [s.notes], keptText(keepers[key]), said);
         if (!s.notes) delete s.notes;
         rows.push(s);
         rowFile.set(s, entry);
@@ -2948,7 +3001,7 @@
     if (!state.source) rows.forEach(function (r) { delete r.source; }); // an id needs the app it came from
     if (said.zero) notes.push(count(said.zero, "set has", "sets have") + " no weight: each is sent at 0 kg, Spotter's own way to keep a set with no added weight. A set at 0 kg never counts as a weight lifted or a best.");
     if (said.dropped) notes.push(count(said.dropped, "set carries", "sets carry") + " a number its Spotter lift does not record (reps, a time or a distance): each is sent without that number.");
-    if (said.cut) notes.push(count(said.cut, "entry runs", "entries run") + " past 2,000 characters of notes with the columns kept as notes: " + count(said.cutChars, "character is", "characters are") + " cut from the end.");
+    if (said.cut) notes.push(count(said.cut, "entry runs", "entries run") + " past 2,000 characters of notes with the columns kept as notes or a day's notes joined: " + count(said.cutChars, "character is", "characters are") + " cut from the end.");
     if (said.tooManySets) notes.push("These files hold more than " + count(LIMITS.sets, "set", "sets") + ": the page reads that many at once, and leaves the rest out. Split the file by date and import each part.");
     state.entries.forEach(function (e) {
       if (!(e.kind === "none" || (e.shape && e.shape.kind === "none")) && allLeftOut(e)) notes.push("Every column of " + e.table.name + " is left out: nothing of it is sent, and no mapping is saved for it.");
@@ -3092,7 +3145,8 @@
     if (unknown.length) body.shapes = unknown;
     if (kept && kept.own.length) body.own = kept.own;
     if (kept && kept.aliases.length) body.aliases = kept.aliases;
-    var cut = rows.filter(function (r) { return cutOf.has(r); });
+    var cut = []; // the rows and the foods whose note was cut: a food carries its own
+    rows.forEach(function (r) { (r.entries || [r]).forEach(function (x) { if (cutOf.has(x)) cut.push(x); }); });
     if (cut.length) body.notes_cut = { entries: cut.length, characters: cut.reduce(function (n, r) { return n + cutOf.get(r); }, 0) };
     return body;
   }

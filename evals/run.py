@@ -382,15 +382,16 @@ class LocalServer:
         """Why a run of this already-resolved case fails, or [], whichever client ran it: judge.py's verdict, with a
         switched case's own after checks on a switched server."""
         if self.switched:
-            return switched_mode.judge_run(case, calls, reply, person_rows(user_id), switched_mode.note_rows(user_id),
-                                           first)
+            replies = reply if first is None else [first, reply]
+            return switched_mode.judge_run(case, calls, replies, person_rows(user_id), switched_mode.note_rows(user_id))
         return judge.judge(case, calls, reply, person_rows(user_id), first)
 
     def new_person(self, zone: str, seeds: list[dict], switch: str | None = None,
                    notes: dict | None = None) -> tuple[int, str, dict[str, int]]:
         """A fresh person with this time zone, this switch (None: the model's default, log_delete) and these
         rows, whose data may hold date placeholders and the ids of the rows seeded before them. Returns (user
-        id, token, seeded ids). notes: a switched case's notes and note choices (evals/switched.py), seeded last.
+        id, token, seeded ids). notes: a switched case's notes and note choices (evals/switched.py), seeded last, their
+        placeholders filled as a seed's are.
 
         The person has made their choices: the three yeses are recorded through the consent service in the
         insert's own transaction, as the choices page makes an account and its yeses together (contract
@@ -432,7 +433,8 @@ class LocalServer:
             if seed.get("as"):
                 seeded[seed["as"]] = result["id"]
         if notes is not None:
-            switched_mode.seed_notes(user_id, notes)
+            switched_mode.seed_notes(user_id, judge.resolve(
+                notes, {**dates, **{f"seed.{k}": v for k, v in seeded.items()}}))
         token = sign(self.key, claims(subject, email=f"{subject}@example.com", name="Eval Person"))
         self.issued.append(token)
         return user_id, token, seeded
@@ -550,6 +552,7 @@ def run_once(server: LocalServer, case: dict, zone: str, claude: str, model: str
     config_path = workdir / f"mcp-{label}.json"
     cwd = workdir / f"cwd-{label}"
     cwd.mkdir()
+    switched_mode.write_rule(case, cwd, "CLAUDE.md")
     config_path.write_text(json.dumps(mcp_config(server.port, token)), encoding="utf-8")
     outcome = {**blank_outcome("claude", model, effort), "cost_usd": 0.0}
     # A case with then is two turns of one conversation: the first names a session, the second resumes it, in the

@@ -65,6 +65,9 @@ or a staged row), import_mappings.csv (each column mapping the person saved on t
 fingerprint, shape, the stored JSON text and when it was saved and last used; an import does not read it back), and
 manifest.csv, written last: the format version (FORMAT_VERSION, 2: the pilot's export, with no manifest, counts as 1)
 and each other file of the archive with its rows (blank for README.txt and a JSON file). README.txt names the four.
+Each entry's note (migration 0035) is there too, on every such export, blank with none: notes is the last column of
+bodyweight.csv, food_entries.csv, climb_metadata.csv (NOTED_FILES) and measurement_events.csv. measurements.csv gives
+none: it has one row a day, and a day of water can hold several notes. README.txt says so (NOTES_COLUMNS).
 Anywhere else none of them is written, and every file is as before.
 
 An import written in parts (P6, app/services/import_parts.py), on the folded surface: a batch with a run gives the
@@ -319,6 +322,13 @@ MAPPINGS_FILE = """  import_mappings.csv each set of column choices you saved on
 """
 MANIFEST_FILE = """  manifest.csv        this archive's format_version, and each other file in it with its rows
 """
+# On the folded surface (migration 0035): the files whose header is not their table's own, given a last column with
+# the entry's note. measurement_events.csv takes its table's columns, so it has it by itself.
+NOTED_FILES = ("bodyweight.csv", "food_entries.csv", "climb_metadata.csv")
+NOTES_COLUMNS = """An entry's note is in the notes column of its file, blank when it has none: lift_sessions.csv,
+cardio_entries.csv, bodyweight.csv, food_entries.csv, and climb_metadata.csv for a climb. A
+measurement's note is in measurement_events.csv: measurements.csv has one row a day and gives none.
+"""
 # An import written in parts (P6): a run's state in import_batches.csv, and what it has not written yet. Each is in
 # README.txt only when the archive holds one, so an export with no run is as before.
 RUN_SHOWN = ("checking", "ready", "queued", "writing", "waiting", "paused", "undoing")
@@ -361,8 +371,11 @@ def _readme(legacy: bool) -> str:
     if not added and not plans:
         return readme
     kept = PLAN_REVISIONS if plans else FITNESS_REVISIONS
-    own = OWN_FILE + BATCHES_FILE + MAPPINGS_FILE + MANIFEST_FILE if import_store.folded() else ""
-    return readme.replace("\nDeleted rows are included", added + kept + own + "\nDeleted rows are included", 1)
+    own = notes = ""
+    if import_store.folded():
+        own, notes = OWN_FILE + BATCHES_FILE + MAPPINGS_FILE + MANIFEST_FILE, NOTES_COLUMNS
+    return readme.replace("\nDeleted rows are included",
+                          added + kept + own + "\n" + notes + "Deleted rows are included", 1)
 
 
 SIGNIFICANT = 15  # the digits a stored number is written with on the folded surface: every decimal of 15 digits or
@@ -443,8 +456,8 @@ def _batched(s, statement):
     return s.execute(statement.execution_options(yield_per=BATCH_ROWS))
 
 
-def _table(s, model, renamed: dict, user_id: int, names: dict) -> tuple[list[str], object]:
-    """(the header, the rows as lists), the rows read in batches as they are taken."""
+def _table(s, model, renamed: dict, user_id: int, names: dict, noted: bool = False) -> tuple[list[str], object]:
+    """(the header, the rows as lists), the rows read in batches as they are taken. noted: each entry's note last."""
     shape = SHAPES.get(model, model)
     columns = [c for c in shape.__table__.columns if c.name not in LEFT_OUT]
     header = [renamed.get(c.name, c.name) for c in columns]
@@ -455,6 +468,8 @@ def _table(s, model, renamed: dict, user_id: int, names: dict) -> tuple[list[str
         header.insert(header.index("saved_food"), "saved_food_id")
         statement = select(model, saved.name).outerjoin(
             saved, (saved.id == model.saved_food_id) & (saved.user_id == user_id))
+    if noted:
+        header.append("notes")
     statement = statement.where(model.user_id == user_id).order_by(model.id)
 
     def rows():
@@ -469,7 +484,7 @@ def _table(s, model, renamed: dict, user_id: int, names: dict) -> tuple[list[str
                     values.append(value)
                     value = food
                 values.append(value)
-            yield values
+            yield [*values, row.notes] if noted else values
 
     return header, rows()
 
@@ -552,7 +567,7 @@ def _files(s, user: User, names: dict, legacy=False, seen: set | None = None):
                 model = store.Weight
             elif not legacy:  # the new activity or food store, once its domain is active
                 model = fitness_store.pick(model)
-            yield (name, *_table(s, model, renamed, user.id, names))
+            yield (name, *_table(s, model, renamed, user.id, names, tidy and name in NOTED_FILES))
     if switched:
         from datetime import timedelta
         from app.services.common import VERSION_DAYS
@@ -569,7 +584,8 @@ def _files(s, user: User, names: dict, legacy=False, seen: set | None = None):
         from datetime import timedelta
         from app.services.common import VERSION_DAYS
         e, h = measure_store.events.c, measure_store.history.c
-        logged = select(*(c for c in e if c.name not in LEFT_OUT)).where(e.user_id == user.id).order_by(e.id)
+        hidden = LEFT_OUT if import_store.folded() else (*LEFT_OUT, "notes")  # a note is written only when folded
+        logged = select(*(c for c in e if c.name not in hidden)).where(e.user_id == user.id).order_by(e.id)
         prior = select(h.entry_id, h.revision, h.at, h.actor, h.action, h.snapshot).where(
             h.user_id == user.id, h.at >= db.utcnow() - timedelta(days=VERSION_DAYS)).order_by(h.entry_id, h.revision)
         for name, query in (("measurement_events.csv", logged), ("measurement_revisions.csv", prior)):
@@ -657,7 +673,8 @@ def _fitness_files(s, user_id: int, exercises: dict, domains: list, tidy: bool =
     """(name, header, rows) of the files the activity and food stores add: each entry's TIMED columns (a climb's with
     when it was logged, changed and deleted, which context_climbs.csv does not carry), each saved food's revision,
     and each plan row's revision, and the prior versions still kept, as entry_versions.csv gives them; once plans
-    have switched, their dated changes after those (plan_changes.csv)."""
+    have switched, their dated changes after those (plan_changes.csv). tidy (the folded surface, not the legacy
+    export): a file of NOTED_FILES gives each entry's note last."""
     from datetime import timedelta
     from app.services.common import VERSION_DAYS
     files = {"activity": (("lift_session_metadata.csv", TIMED), ("cardio_metadata.csv", TIMED),
@@ -667,6 +684,8 @@ def _fitness_files(s, user_id: int, exercises: dict, domains: list, tidy: bool =
                       ("program_metadata.csv", ("id", "revision")))}
     for domain in domains:
         for name, columns in files[domain]:
+            if tidy and name in NOTED_FILES:
+                columns = (*columns, "notes")
             c = TABLES[name][0].__table__.c
             query = select(*(c[column] for column in columns)).where(c.user_id == user_id).order_by(c.id)
             yield name, list(columns), _batched(s, query)

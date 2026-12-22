@@ -26,6 +26,9 @@
   </form>
 </div>{% endmacro %}
 
+{# An entry's note, when it has one: its line breaks kept (p.entry-note). #}
+{% macro entry_note(text=none) %}{% if text %}<p class="entry-note"><b>Notes</b> {{ text }}</p>{% endif %}{% endmacro %}
+
 {# An entry's actions in one slot: Confirm when asked (an estimate), then Edit, then the one-button Delete form. #}
 {% macro entry_actions(kind, id, csrf_token, confirm=false, revision=none) %}<span class="entry-actions">
   {% if confirm %}<form method="post" action="/entries/{{ kind }}/{{ id }}/confirm" class="inline">

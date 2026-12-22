@@ -11,8 +11,10 @@ from app import weight_store
 from app.config import get_settings
 from app.models import Base, Measurement, UtcDateTime
 from migrations.measure_v1 import ADDING, tables
+from migrations.notes_v1 import extend
 
 events, history = tables(Base.metadata, UtcDateTime())
+extend(events)  # their notes (0035)
 DOMAIN = "measurement"
 REVISION = "0024"
 MODES = ("total", "increment")
@@ -113,12 +115,19 @@ class Day:
         self.updated_at = max(e.updated_at for e in self.events)
         self.value = fold(self.events)
 
+    @property
+    def notes(self) -> str:
+        """The live events' notes in the day's order, a line each; "" with none."""
+        return "\n".join(event.notes for event in self.events if event.notes)
+
     def as_dict(self, *, with_events=None):
         out = dict(id=self.id, date=self.date.isoformat(), kind=self.kind, value=self.value, unit=self.unit,
                    logged_by=self.logged_by, revision=self.revision, created_at=self.created_at.isoformat(),
                    updated_at=self.updated_at.isoformat(), deleted_at=None)
         if with_events if with_events is not None else self.kind in ADDING:
             out["events"] = [event_dict(e) for e in self.events]
+        if self.kind not in ADDING and self.notes:  # water and steps: each event under events carries its own
+            out["notes"] = self.notes
         return out
 
 

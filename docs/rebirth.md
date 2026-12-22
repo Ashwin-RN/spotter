@@ -19,6 +19,7 @@ old tables left in place until the end. This note says where that stands. Writte
 | 9 | Unknown file shapes, the undo record | 0032 | import_shape_seen, import_shape, import_undo | none: used once every store has switched |
 | 9 | One id sequence per switched kind, on PostgreSQL only | 0033 | none | none: a switched process on PostgreSQL needs it |
 | 9 | An import written in parts | 0034 | import_run, import_rows, import_part, import_run_exercise, and new columns on import_batch and import_item | none: used once every store has switched |
+| 10 | A note on every entry, and private notes with no kind or subject | 0035 | none: a notes column on weight_reading, measurement_event, food_log and activity_climb, and memory_note's kind and subject may be empty | none: used once every store has switched |
 
 ## How an area switches
 
@@ -33,7 +34,7 @@ old tables left in place until the end. This note says where that stands. Writte
   before it can still read the old tables over a connection it already holds; its writes to them are refused. A
   weigh-in held for a yes when any store switches has to be sent again.
 - Nothing is copied. Rows from before a switch are read only by the legacy export.
-- A switched process starts only at migration 0034, the last.
+- A switched process starts only at migration 0035, the last.
 - No area is switched on the live site.
 
 ## What a switched entry has
@@ -168,7 +169,11 @@ function list is as before. Package PX-A made the person's own exercises and the
 - A column with no Spotter field (Hevy's `exercise_notes`, `rpe` and `superset_id`, or any column the person
   picks) can be kept as a note on the entry, labelled with the column's name and the exercise as the file writes
   it, a value every set shares said once. A Hevy `set_type` other than normal is kept the same way. The note keeps
-  its 2,000 characters; past that the end is cut, and the preview says how many entries and characters.
+  its 2,000 characters; past that the end is cut, and the preview says how many entries and characters. Since
+  2026-12-22 this is so for every kind: a weigh-in, a body size and a food can keep a column too. Their comment
+  column starts on "Leave out" and stays on the device until the person picks "Keep as a note on the entry". Only a
+  note the page made is cut, of columns kept or of a day's notes joined; one cell sent as it stands is refused past
+  the 2,000, with the reason.
 - A Spotter export's `own_exercises.csv` is read back: each own exercise comes back as "Keep as my own exercise"
   with its kind, records and link, each own name under Exercise names, and its sets under it. Only the name, kind,
   records, link and hidden mark are read; never an id, a revision, a time or an account.
@@ -271,6 +276,9 @@ Not restored yet:
   again at 1.
 - A measurement's events, `measurement_events.csv`: each day comes back as one event, the day's value in Spotter's
   unit. Water or steps added in parts come back as the day's total, and a size logged in inches comes back in cm.
+  Added 2026-12-22: a day comes back as one entry, and the notes of its entries come back on it, a line each, in the
+  day's order. `measurements.csv` has one row a day and gives no note: a measurement's note is in
+  `measurement_events.csv`, which the import page reads beside it.
 - Climbs: `context_climbs.csv`, `climb_metadata.csv` and `athlete_context.json`.
 - The time of day an entry happened, `occurred_at` and `original_time` in `weight_metadata.csv`,
   `lift_session_metadata.csv`, `cardio_metadata.csv` and `food_entry_metadata.csv`: entries come back with their

@@ -3,8 +3,10 @@ choices. Only with the memory store switched (fitness_store.active("memory")); a
 reader and writer. A note's id comes from fitness_writer, kind note, when it is first flushed (fitness_store)."""
 from app.models import Base, UtcDateTime
 from migrations.memory_v1 import tables
+from migrations.notes_v1 import loosen
 
 notes, revisions, choices = tables(Base.metadata, UtcDateTime())
+loosen(notes)  # a note may have no kind and no subject (0035)
 
 
 class MemoryNote(Base):

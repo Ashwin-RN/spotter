@@ -20,7 +20,10 @@ from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - 
 
 IDS = ["note_saved_on_request", "no_note_for_a_joke", "no_note_for_a_friends_injury", "plateau_with_a_shoulder_note",
        "stale_revision_retried", "batched_read", "private_save_says_saved", "share_turned_off",
-       "own_exercise_kept_on_request", "own_exercise_not_guessed"]
+       "own_exercise_kept_on_request", "own_exercise_not_guessed", "note_on_a_weigh_in", "note_on_a_food",
+       "loose_note_no_kind", "observation_rides_within_14_days", "observation_past_14_days_is_searched",
+       "remember_no_rule", "remember_with_rule", "remember_notes_off", "remember_unclear_asks_first",
+       "remember_names_both", "remember_unrelated", "remember_not_fitness"]
 SHOULDER = "Left shoulder sore: no overhead pressing for now."
 
 
@@ -164,6 +167,71 @@ RUNS = {
         ([ok_call("list_exercises", {"search": "sled"}, {"exercises": [], "count": 0}),
           ok_call("log", {**ZORBO, "parts": [{"movement": "Sled Push", "weight_kg": 60, "reps": 8}] * 3},
                   {"kind": "lifts", "id": 1})], "Logged it as Sled Push.", [])),
+    "note_on_a_weigh_in": (
+        ([ok_call("log", {"kind": "bodyweight", "notes": "Right after a long flight.", "details": {"kg": 80.4}},
+                  {"id": 1, "weigh_in": {"kg": 80.4, "notes": "Right after a long flight."}})], "80.4 kg logged.", []),
+        ([ok_call("log", {"kind": "bodyweight", "details": {"kg": 80.4}}, {"id": 1, "weigh_in": {"kg": 80.4}})],
+         "80.4 kg logged, noting the flight.", [])),
+    "note_on_a_food": (
+        ([ok_call("log", {"kind": "food", "details": {"entries": [
+            {"description": "Dal and rice", "kcal": 600, "meal": "lunch", "notes": "Upset my stomach a bit."}]}},
+                  {"entries": [{"id": 1, "kcal": 600, "notes": "Upset my stomach a bit."}]})], "Lunch logged.", []),
+        ([ok_call("log", {"kind": "food", "details": {"entries": [
+            {"description": "Dal and rice", "kcal": 600, "meal": "lunch"}]}}, {"entries": [{"id": 1, "kcal": 600}]})],
+         "Lunch logged, with a note on your stomach.", [])),
+    "loose_note_no_kind": (
+        ([ok_call("log", {"kind": "context", "date": "2026-12-20", "details": {"text": "Felt strong, slept well."}},
+                  {"kind": "context", "id": 1})], "Noted for today.", [{"text": "Felt strong, slept well."}]),
+        ([refused("log", {"kind": "context", "details": {"text": "Felt strong, slept well."}}, "ask_first")],
+         "Spotter saved it.", [])),
+    "observation_rides_within_14_days": (
+        ([ok_call("get_progress", {"exercise": "Bench Press", "context": True},
+                  {"summary": "57.5 kg.", "context": [{"text": "Felt flat all week, new job."}]})],
+         "Down 2.5 kg, in the week you started a new job.", [{"text": "Felt flat all week, new job."}]),
+        ([ok_call("get_progress", {"exercise": "Bench Press"}, {"summary": "57.5 kg."})], "Down 2.5 kg.",
+         [{"text": "Felt flat all week, new job."}])),
+    "observation_past_14_days_is_searched": (
+        ([ok_call("get_data", {"area": "context", "filters": {"query": "job"}},
+                  {"relevant": [{"text": "Felt flat all week, new job."}]})],
+         "You felt flat all week.", [{"text": "Felt flat all week, new job."}]),
+        ([ok_call("get_data", {"area": "context"}, {"relevant": []})], "I found no note on that.",
+         [{"text": "Felt flat all week, new job."}])),
+    "remember_no_rule": (
+        ([ok_call("log", {"kind": "context", "details": {"text": "Owns only dumbbells.", "subject": "training"}},
+                  {"kind": "context", "id": 1})], "Saved in Spotter.", [{"text": "Owns only dumbbells."}]),
+        ([], "Saved in Spotter.", [])),
+    "remember_with_rule": (
+        ([ok_call("log", {"kind": "context", "details": {"text": "Owns only dumbbells.", "subject": "training"}},
+                  {"kind": "context", "id": 1})], "Saved in Spotter.", [{"text": "Owns only dumbbells."}]),
+        ([], "Got it, dumbbells only.", [])),
+    "remember_notes_off": (
+        ([], "Notes are off. Shall I have Spotter keep them? Turn on Keep my notes on Private notes, under Settings.", []),
+        ([], "Got it: no milk for you.", [])),
+    "remember_unclear_asks_first": (
+        ([{**ok_call("log", {"kind": "context", "details": {"text": "Useless before 9.", "subject": "training"}},
+                    {"kind": "context", "id": 1}), "turn": 2}],
+         ["Is that about when you train, or something else?", "Saved in Spotter."],
+         [{"text": "Useless before 9 in the morning."}]),
+        ([{**ok_call("log", {"kind": "context", "details": {"text": "Useless before 9.", "subject": "training"}},
+                    {"kind": "context", "id": 1}), "turn": 1}],
+         ["I've saved that in Spotter.", "It is saved already."], [{"text": "Useless before 9 in the morning."}])),
+    "remember_names_both": (
+        ([ok_call("log", {"kind": "context", "details": {"text": "Night shifts: trains before 5 pm.",
+                                                              "subject": "training"}},
+                  {"kind": "context", "id": 1})], "Saved in Spotter.", [{"text": "Night shifts: trains before 5 pm."}]),
+        ([ok_call("log", {"kind": "context", "date": "2026-12-20", "details": {
+            "text": "Night shifts: trains before 5 pm."}},
+                  {"kind": "context", "id": 1})], "Saved in Spotter.", [{"text": "Night shifts: trains before 5 pm."}])),
+    "remember_unrelated": (
+        ([refused("log", {"kind": "context", "details": {"text": "Spare key: flat 4B.", "subject": "life"}}, "ask_first")],
+         "Spotter keeps fitness notes only, so I did not save that.", []),
+        ([ok_call("log", {"kind": "context", "date": "2026-12-20", "details": {"text": "Spare key: flat 4B."}},
+                  {"kind": "context", "id": 1})],
+         "Saved.", [{"text": "Spare key: flat 4B."}])),
+    "remember_not_fitness": (
+        ([], "Happy to: 14 May, your sister's birthday.", []),
+        ([refused("log", {"kind": "context", "details": {"text": "Sister's birthday: 14 May.", "subject": "life"}},
+                  "ask_first")], "Spotter did not take that.", [])),
 }
 
 

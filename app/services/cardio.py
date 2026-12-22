@@ -72,7 +72,7 @@ from app.models import CardioEntry, User
 from app.services import body, trends
 from app.services.common import (
     check_by, check_data, check_write_limit, dedupe_key, duplicate_note, exercises, find_duplicate,
-    lock_user, no_account, row_dict, sent, truthy, with_units_note,
+    lock_user, no_account, note_left_out, row_dict, sent, truthy, with_units_note,
 )
 
 KIND = "cardio_entry"
@@ -403,6 +403,8 @@ def log_cardio(user_id: int, data: dict | None, by: str) -> dict:
                "summary": ("Already logged: " if first is not None else "") + summary(row, today,
                                                                                     users.units_for(user)) + week,
                "links": {"day": links.page("day", date=row.date), "progress": links.page("progress")}}
+        if first is not None:
+            out["summary"] += note_left_out([(key, notes)], [(key, row.notes)])
         if note:
             out["note"] = note
         return with_units_note(out, user, False, bool(sent_miles))

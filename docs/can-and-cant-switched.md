@@ -1,11 +1,11 @@
 # What Spotter can and cannot tell you
 
-Spotter is one person's own record of their training. It stores what they log, and the notes they ask
-it to keep, and works out numbers from what they log. It knows nothing else.
+Spotter is one person's own record of their training. It stores what they log, with what they say about
+it, and the notes they ask it to keep, and works out numbers from what they log. It knows nothing else.
 
 ## What it records today
 
-- **Lift sessions:** the date, optional notes, and the sets: exercise, weight, and reps, or a time, or a
+- **Lift sessions:** the date and the sets: exercise, weight, and reps, or a time, or a
   distance and time. For a pair of dumbbells, one hand's weight. Sets logged for a date go into that date's session, call by
   call. A second workout that day is a second
   session when the person says so. A set can carry its number in the session, so the same set sent twice
@@ -29,10 +29,13 @@ it to keep, and works out numbers from what they log. It knows nothing else.
 - **Targets:** calories a day, protein, carbs and fat in grams a day, lift sessions a week and cardio
   minutes a week. A daily or weekly amount is a target set with `update_settings`, not a goal: it has no
   start and no date.
-- **Notes:** what the person asked Spotter to keep about themselves because it changes what good advice
-  is for them, such as a sore shoulder or training at home: a fact, a constraint, a preference or an
-  intention, in their words. A note is never a number. Notes are kept only when the person turns them on
-  (below).
+- **Notes on an entry:** what the person says about a lift session, a weigh-in, a measurement, a food
+  entry, a cardio entry or a climb, in their words, up to 2,000 characters. Kept with the entry, with no
+  choice to turn on.
+- **Notes about the person:** what they asked Spotter to keep about themselves because it changes what
+  good advice is for them, such as a sore shoulder or training at home, or a remark on how a day or a
+  week felt, in their words. It can say its kind, a fact, a constraint, a preference or an intention, and
+  its subject. A note is never a number. These are kept only when the person turns them on (below).
 
 Exercise and cardio activity names come from one shared list. A lift can be logged in the person's own
 words: Spotter takes the usual lift, or the one the person has logged that fits the set, and asks when two
@@ -241,7 +244,7 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
 - **Edits.** `edit_entry` changes an entry in place and keeps its id: a session's date, notes or whole
   set list, a weigh-in's weight or date, a measurement's value or date, a food entry's date, meal,
   description, kcal, macros or portion, a cardio entry's fields, a climb's date, scale, grade, attempts
-  or completed, and a note (below). Bests are worked out again from the whole history; a cardio
+  or completed, the notes of each of these, and a note about the person (below). Bests are worked out again from the whole history; a cardio
   estimate is worked out again; a food entry given a kcal becomes `you_said`. A weigh-in can move onto a
   day that has others. Moving a measurement of a kind kept once a day onto a day that already has one
   is refused, never silently replaced. An edit keeps the values from before it: `restore_entry` with `undo_edit`
@@ -512,9 +515,12 @@ Each answer holds with the same time zone set at both runs. The last row is the 
 - **Several at once.** `queries` takes 1 to 5 queries in one `get_data` call, each with the fields of a
   single call, read at one moment. `results` gives each query's answer or its own error, in the order
   sent, 30,000 bytes in all. Each query counts as one read.
-- **Notes.** Area `context` reads the person's notes that fit, by `filters` exercise, subject, on and
-  history, constraints first, a page at a time, each note whole. `view` markdown gives them as Markdown.
-  It is not among the areas `what_is_logged` names.
+- **Notes about the person.** Area `context` reads those that fit, by `filters` exercise, subject, on,
+  history and query, words in the note, constraints first, a page at a time, each note whole. `from_date`
+  and `to_date` keep to notes dated in those days. `view` markdown gives them as Markdown. It is not among
+  the areas `what_is_logged` names.
+- **Notes on an entry.** The areas of lifts and cardio give theirs. A weigh-in's, a measurement's, a food
+  entry's and a climb's are read with `get_log`.
 - **Not offered:** joins across areas in one query, deleted entries, raw queries.
 
 ## More from the reads
@@ -532,22 +538,39 @@ Each answer holds with the same time zone set at both runs. The last row is the 
   person logged it in the last 366 days, the serving it was logged on, and the question to ask. With the
   `food_id` the person confirms and `servings`, it gives the kcal at that serving.
 
-## Notes
+## Notes on an entry
 
-- **Two choices, keep and share,** are the person's own, on Settings. Both start off.
+- `log` takes `notes` with every kind, beside `date`. For food they go on the first entry, and each of
+  `details.entries` can carry its own. A climb's note is added with `edit_entry`.
+- `get_log` gives each entry's notes, and a day's climbs. `edit_entry` changes them, and null clears them.
+- A note changes no number. An entry with none carries no notes field, but for a session and cardio.
+
+## Notes about the person
+
+- **Two choices, keep and share,** are the person's own, on Private notes, under Settings. Both start off.
+  `whoami` gives that page as `links.notes`, and `notes_note`, what Claude does when the person asks for
+  something to be remembered.
 - **Keep off:** every note call through Claude answers `not_allowed`. Turning keep off erases every note
   and its versions, and turns share off.
 - **Keep on, share off:** a note Claude saves answers only that it was saved, privately; every other note
   call answers `not_allowed`. The person sees their notes on their own notes page.
 - **Keep and share on:** a save answers the note with its id and revision, and Claude reads the notes that
   fit.
-- **Saving.** `log` with kind `context` saves one, when the person asks Spotter to remember something
-  about themselves that will matter later: its text, up to 1,024 characters, its kind (fact, constraint,
-  preference or intention) and its subject (aims, body, food, training, life or gaps). `guide` with topic
-  context gives each field. A note is never a number.
+- **Saving.** `log` with kind `context` saves one, when the person asks for something about their
+  training, food or body to be remembered: its text, up to 1,024 characters, and, when the person's words
+  give them, its kind (fact, constraint, preference or intention) and its subject (aims, body, food,
+  training or gaps). `guide` with topic context gives each field.
+- **What a new note is about.** One Claude saves says it: a subject, or with none a lift, a body part or a
+  day. Without any, or under subject life, it is refused with `ask_first`, nothing is kept, and Claude asks
+  the person what it changes about their training, food or body. On their own page the person can save a
+  note under any subject, or none.
+- **A loose note** has no subject, lift or body part, such as "felt strong, slept well". It comes with
+  advice for 14 days, the day it is dated and the 13 after. Then only a search finds it: `filters.query`,
+  or `from_date` and `to_date`. A subject sent with `edit_entry` keeps it with advice.
 - **Reading.** With `context` true, `get_progress`, `get_trends` and `get_goals` add the notes that fit
   their answer, whole, when the person shares them. Otherwise the answer is the same as without it, with
-  no count and no sign of whether notes exist. `get_data` with area `context` reads all of them.
+  no count and no sign of whether notes exist. `get_data` with area `context` reads them by themselves, and
+  says when an older loose note was left out.
 - **Changing.** A wrong note is edited with `edit_entry`, kind `context`, with its revision. When
   something in the person's life changed, a new note with `supersedes` replaces the old one, which goes to
   history. `until` is set only when the person states a last day: after it, the note leaves the default
@@ -558,9 +581,10 @@ Each answer holds with the same time zone set at both runs. The last row is the 
 
 ## Export and delete: the person's own clicks
 
-- Exporting the data (a zip of CSV files), deleting the account and turning notes on or off are the
-  person's own clicks on Settings. No function does any of them. Claude never offers to do them, and says
-  they are on Settings.
+- Exporting the data (a zip of CSV files) and deleting the account are the person's own clicks on
+  Settings. No function does either. Claude never offers to do them, and says they are on Settings.
+- Only the person turns notes about themselves on or off, on Private notes, under Settings. Claude may ask
+  if they want that, and gives them the link.
 - Deleting the account removes the sign-in and every row of the person's. It cannot be undone. The
   call log keeps its rows, with no person on them.
 - An old sign-in then finds no account, and no account is made from it.
@@ -619,8 +643,10 @@ confusing, an idea.
 
 ## Setting up
 
-- While a setup step other than the import is not done, `whoami` carries `setup`: `missing`, the steps not done yet in order, and `how`.
+- While a setup step other than notes and the import is not done, `whoami` carries `setup`: `missing`, the steps not done yet in order, and `how`.
 - A step is done when the account holds it: a time zone, a live weigh-in, a live lift session, an open goal, each target set, a live saved food, a live routine, a live imported row.
+- While notes are off, notes are one of the steps, right before the import, only while another step is
+  missing. Claude asks if the person wants them, and gives them the link and a rule to save in their own AI.
 - Claude walks the steps only when the person asks to set up, or once on a new account. One question at a time. Any step can be skipped, and comes back the next time the person asks.
 
 ## What Claude may do

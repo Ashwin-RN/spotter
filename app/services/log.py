@@ -1,6 +1,6 @@
 """The log: what a person did, day by day.
 
-get_log(user_id, date=None, days=1)
+get_log(user_id, date=None, days=1, climbs=False)
     days: 1 to 14. date: the last day shown (YYYY-MM-DD); default the person's today; a date after
     today is date_in_future, and one before the oldest day the account can hold (oldest_day) is date_too_old,
     but with any_date, the day page's: it draws any day.
@@ -27,6 +27,12 @@ get_log(user_id, date=None, days=1)
 
     With the new activity and food stores active (app.fitness_store), sessions, food and cardio are read there, never
     from the old tables, and each entry carries its revision.
+
+    A note on an entry goes with it: a weigh-in's, a food entry's and a climb's on the row, a measurement's on its line,
+    or on each event of a day of water or steps; no key when there is none.
+
+    climbs true (the folded function's): a day with climbs carries climbs, each as its row, and says how many in its
+    summary; the answer's summary counts them when there is any. A day with none, and totals, are as without it.
 
     On the folded surface, while an import is still being written for a day the answer covers
     (import_history.span_note), it
@@ -79,13 +85,16 @@ def oldest_day(user: User, s=None):
     return floor
 
 
-def _day_summary(day_sessions: list, weigh_in, cardio_rows: list, today, units) -> str:
-    """A day's lift sessions, weigh-in and cardio in words (R14), in the person's units; "" for a day with none."""
+def _day_summary(day_sessions: list, weigh_in, cardio_rows: list, today, units, climbed: int = 0) -> str:
+    """A day's lift sessions, weigh-in, cardio and number of climbs in words (R14), in the person's units; "" for a
+    day with none."""
     parts = [lifts.sets_text([(x.exercise.name, x.weight_kg, x.reps, x.time_s, x.distance_m)
                               for x in sorted(t.sets, key=lambda x: x.id)], units) + "." for t in day_sessions if t.sets]
     if weigh_in is not None:
         parts.append(f"Weigh-in {formatting.show(weigh_in.kg, 'weigh_in', units=units)}.")
     parts += [cardio.summary(c, today, units) for c in cardio_rows]
+    if climbed:
+        parts.append(f"{_plural(climbed, 'climb')}.")
     return " ".join(parts)
 
 
@@ -112,9 +121,9 @@ def _days(value) -> tuple[int | None, dict | None]:
     return int(number), None
 
 
-def get_log(user_id: int, date=None, days=1, any_date: bool = False) -> dict:
+def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: bool = False) -> dict:
     """See the module notes. any_date: the day page's read, which shows any day it can draw (oldest_day is
-    get_log's floor through MCP alone)."""
+    get_log's floor through MCP alone). climbs: the days' climbs too, read from the switched activity store."""
     _, FoodEntry = fitness_store.foods()
     CardioEntry = fitness_store.cardio_model()
     count, err = _days(days)
@@ -183,8 +192,15 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False) -> dict:
             *(CardioEntry.date <= d for d in until))
             .order_by(CardioEntry.id).options(selectinload(CardioEntry.exercise))) if shown(c.date)]
 
+        climbed = []
+        if climbs and fitness_store.active("activity"):
+            Climb = fitness_store.ActivityClimb
+            climbed = [c for c in s.scalars(select(Climb).where(
+                Climb.user_id == user.id, Climb.deleted_at.is_(None), Climb.date >= start,
+                *(Climb.date <= d for d in until)).order_by(Climb.id)) if shown(c.date)]
+
         dates = [end - timedelta(days=n) for n in range(count)]
-        later = sorted({e.date for e in (*sessions, *weigh_ins, *measured, *eaten, *moved) if e.date > end},
+        later = sorted({e.date for e in (*sessions, *weigh_ins, *measured, *eaten, *moved, *climbed) if e.date > end},
                        reverse=True)
         out_days = []
         for day in later + dates:
@@ -199,6 +215,7 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False) -> dict:
             meals = {meal: [{**food.entry_dict(f), **food.saved_parts(f), **_revision(f)} for f in food_rows
                             if f.meal == meal] for meal in MEALS}
             day_sessions = [t for t in sessions if t.date == day]
+            day_climbs = [row_dict(c) for c in climbed if c.date == day]
             out_days.append({
                 "date": day.isoformat(),
                 "sessions": [{**lifts.session_dict(t), "new_bests": bests.get(t.id, [])} for t in day_sessions],
@@ -208,14 +225,17 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False) -> dict:
                                  for m in measured if m.date == day],
                 "food": {"meals": meals, **food.day_numbers(user, food_rows, cardio_rows)},
                 "cardio": [cardio.cardio_dict(c) for c in cardio_rows],
-                "summary": _day_summary(day_sessions, weighed[-1] if weighed else None, cardio_rows, today, units),
+                **({"climbs": day_climbs} if day_climbs else {}),
+                "summary": _day_summary(day_sessions, weighed[-1] if weighed else None, cardio_rows, today, units,
+                                        len(day_climbs)),
             })
         totals = {"sessions": len(sessions), "weigh_ins": len(weigh_ins), "measurements": measured_events,
                   "food_entries": len(eaten), "cardio_entries": len(moved)}
         summary = (f"{_plural(len(out_days), 'day')}, {_plural(totals['sessions'], 'session')}, "
                    f"{_plural(totals['weigh_ins'], 'weigh-in')}, {_plural(totals['measurements'], 'measurement')}, "
                    f"{_plural(totals['food_entries'], 'food entry', 'food entries')}, "
-                   f"{_plural(totals['cardio_entries'], 'cardio session')}.")
+                   f"{_plural(totals['cardio_entries'], 'cardio session')}"
+                   + (f", {_plural(len(climbed), 'climb')}." if climbed else "."))
         out = {"from": start.isoformat(), "to": end.isoformat(), "days": out_days, "totals": totals,
                "summary": summary,
                "links": {"day": links.page("day", date=end), "progress": links.page("progress")}}
@@ -259,10 +279,10 @@ def invalid_cursor() -> dict:
                        "Call get_log again without before.", field="before")
 
 
-def get_log_page(user_id: int, date=None, days=None, before=None) -> dict:
+def get_log_page(user_id: int, date=None, days=None, before=None, climbs: bool = False) -> dict:
     """get_log's answer with before: the cursor of the next older page, or None when no older day can hold an entry
     (oldest_day), and complete, true then. before sent: the page ending on the day its cursor holds, with days as
-    sent."""
+    sent. climbs as get_log's."""
     sent = {} if days is None else {"days": days}
     if before is not None:
         if date is not None:
@@ -276,7 +296,7 @@ def get_log_page(user_id: int, date=None, days=None, before=None) -> dict:
         if end is None:
             return invalid_cursor()
         date = end.isoformat()
-    out = get_log(user_id, date=date, **sent)
+    out = get_log(user_id, date=date, climbs=climbs, **sent)
     if "error" in out:
         return out
     with db.new_session() as s:

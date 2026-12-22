@@ -36,7 +36,7 @@ from .test_web import client, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 NOW = datetime(2026, 11, 10, 8, 30, tzinfo=timezone.utc)
 HARDENING = "0012"  # the revision this file's migration tests run to
-HEAD = "0034"  # 2026-12-19, measurements (0024), activities (0025), food (0026), plans (0027) and notes (0028); 2026-12-20, Stage 9 (0029 to 0033); 0034, import parts (2026-12-21).
+HEAD = "0035"  # 2026-12-19, measurements (0024), activities (0025), food (0026), plans (0027) and notes (0028); 2026-12-20, Stage 9 (0029 to 0033); 0034, import parts (2026-12-21); 0035, notes (2026-12-22).
 # /ready checks this head.
 
 # ---------------------------------------------------------------- the rules of D12, as the contract lists them

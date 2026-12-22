@@ -130,7 +130,7 @@ CONVERTED = {"lifts": {"minutes": "time_s", "distance_km": "distance_m", "distan
 PART_TAKES = {kind: tuple(f for f in PART_FIELDS if f in PART_MAP[kind] or f in CONVERTED[kind]) for kind in PART_MAP}
 FORMS = (("time_s", "minutes"), ("distance_m", "distance_km", "distance_mi"))  # the forms of one number
 TOP_FIELDS = ("date", "notes", "allow_repeat", "key")
-NOTES_KINDS = ("lifts", "cardio")  # the kinds whose function takes notes
+NOTES_KINDS = ("lifts", "cardio")  # the kinds whose function takes notes on every surface
 LOG_FIELDS = ("kind", "parts", "details", *TOP_FIELDS)
 DETAIL_FIELDS = {"lifts": ("new_session",),
                  "cardio": ("incline_pct", "speed_kmh", "speed_mph", "avg_hr", "machine_kcal"),
@@ -302,8 +302,14 @@ ACTIVITY_COMMANDS = {"lifts": ("session_id",), "cardio": ("occurred_at",)}
 OWN_COMMANDS = {"lifts": ("own",), "cardio": ("own",)}
 
 
+def _noted(kind: str, every_kind_notes: bool) -> bool:
+    """Whether this kind takes notes at the top of log. every_kind_notes (the folded surface): every kind does, as
+    common.takes_notes says there; this module reads no service, so it is told."""
+    return every_kind_notes or kind in NOTES_KINDS
+
+
 def _detail_problem(kind: str, key: Any, weight_commands=False, measure_commands=False,
-                    activity_commands=False, own_commands=False) -> dict | None:
+                    activity_commands=False, own_commands=False, every_kind_notes=False) -> dict | None:
     """A details key the kind does not take, or None. notes goes to the top only for a kind that takes notes."""
     at = f"details.{key_shown(key)}"
     if weight_commands and kind == "bodyweight" and key in ("mode", "action", "proposal", "occurred_at"):
@@ -323,7 +329,7 @@ def _detail_problem(kind: str, key: Any, weight_commands=False, measure_commands
         else:
             fix = f"Send it as parts[0].{'movement' if key == 'exercise' else key}."
         return _error("invalid_field", f"{at}: {'sets go' if key == 'sets' else key + ' goes'} in a part.", fix, at)
-    if key in TOP_FIELDS and (key != "notes" or kind in NOTES_KINDS):
+    if key in TOP_FIELDS and (key != "notes" or _noted(kind, every_kind_notes)):
         return _error("invalid_field", f"{at}: {key} goes at the top of log, beside kind.",
                       f"Send {key} at the top of log, not in details.", at)
     return _error("invalid_field", f"'{at}' is not a field {kind} takes in details.",
@@ -420,14 +426,15 @@ def _read(value: Any, shape: type) -> Any:
 
 
 def route(arguments: Any, *, weight_commands=False, measure_commands=False, activity_commands=False,
-          own_commands=False) -> Routed:
+          own_commands=False, every_kind_notes=False) -> Routed:
     """A log call as sent, routed to its kind's function (Routed). Every problem the shape makes is refused at once,
     with the kind when one resolved. A lift part is a set and the one cardio part the session, movement as exercise,
     each time and distance in the kind's own column; details are the kind's own fields; date, notes, allow_repeat and
     key go on as sent, null included, but for a null notes on a kind that takes none. A null on a part field or a
     detail field the kind does not take there is left out, as a null notes is; any other name is refused, null or
     not. A measurement's own word as the kind fills in details.kind, a null details.kind included; under kind
-    measurement, details.kind takes the same words. Never raises."""
+    measurement, details.kind takes the same words. every_kind_notes: notes at the top for every kind, not for lifts
+    and cardio alone. Never raises."""
     arguments = arguments if isinstance(arguments, dict) else {}
     word = arguments.get("kind")
     problems = []
@@ -503,7 +510,8 @@ def route(arguments: Any, *, weight_commands=False, measure_commands=False, acti
         # details.kind takes a measurement's own word as the kind does: sleep is sleep_hours either way.
         details["kind"] = MEASURE_WORDS.get(fold(details["kind"]), details["kind"])
     for key in details:
-        problem = _detail_problem(kind, key, weight_commands, measure_commands, activity_commands, own_commands)
+        problem = _detail_problem(kind, key, weight_commands, measure_commands, activity_commands, own_commands,
+                                  every_kind_notes)
         if problem:
             problems.append(problem)
     same = isinstance(details.get("kind"), str) and MEASURE_WORDS.get(fold(details["kind"])) == measure
@@ -512,7 +520,7 @@ def route(arguments: Any, *, weight_commands=False, measure_commands=False, acti
         problems.append(_error("invalid_field", f"kind {rules.quote(word)} and details.kind {rules.quote(inner)} differ.",
                                "Send one measurement's kind: as the kind, or in details.kind with kind measurement.",
                                "details.kind"))
-    if kind not in NOTES_KINDS and arguments.get("notes") is not None:
+    if not _noted(kind, every_kind_notes) and arguments.get("notes") is not None:
         problems.append(_error("invalid_field", f"{kind} takes no notes.",
                                "Leave notes out: only lifts and cardio take notes.", "notes"))
     if problems:
@@ -522,7 +530,7 @@ def route(arguments: Any, *, weight_commands=False, measure_commands=False, acti
     # As sent, null included: the kind's own model takes or refuses a null as its function does. Not a null notes on
     # a kind that takes none: log offers notes to every kind, and those functions take none.
     top = {k: arguments[k] for k in TOP_FIELDS if k in arguments
-           and not (k == "notes" and arguments[k] is None and kind not in NOTES_KINDS)}
+           and not (k == "notes" and arguments[k] is None and not _noted(kind, every_kind_notes))}
     if kind == "lifts":
         routed = {"sets": rows, **details, **top}
     elif kind == "cardio":

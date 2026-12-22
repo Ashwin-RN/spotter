@@ -824,6 +824,10 @@ ul.entries { display: block; }
 .entry-macros { display: block; margin-top: 2px; color: var(--text-2); font-size: 14px; overflow-wrap: anywhere; }
 .entry-note { display: block; margin-top: 4px; color: var(--text-2); font-size: 14px; overflow-wrap: anywhere; }
 .entry-note b { color: var(--text-3); font-weight: 500; }
+/* An entry's own note, as the person wrote it: its line breaks kept. */
+p.entry-note { white-space: pre-line; }
+/* However long it is, Edit and Delete stay right under the entry's tag. */
+.entry-line.noted { grid-template-rows: auto 1fr; }
 .entry-tags { grid-column: 2; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; padding-top: 3px; }
 .entry-actions { grid-column: 2; display: flex; justify-content: flex-end; margin-right: -10px; }
 .entry-big { font-size: 24px; font-weight: 700; letter-spacing: -.02em; white-space: nowrap; }
@@ -1307,6 +1311,8 @@ code.link-box {
   -webkit-user-select: all;
   user-select: all;
 }
+/* The same box for sentences: they wrap. */
+code.link-box.wraps { white-space: normal; }
 
 ul.say { display: grid; gap: 8px; }
 ul.say li { padding: 12px 14px; border-radius: var(--r-box); background: var(--raised); }

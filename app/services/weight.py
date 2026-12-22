@@ -252,11 +252,11 @@ def resolve(user_id, token, action, by):
         return record(s, user, data, by, approved=True)
 
 
-def new(s, user, on, kg, by, dedupe, *, source=None, instant=None):
-    return Weight(**values(user, on, kg, by, dedupe, allocate(s), source=source, instant=instant))
+def new(s, user, on, kg, by, dedupe, *, source=None, instant=None, notes=""):
+    return Weight(**values(user, on, kg, by, dedupe, allocate(s), source=source, instant=instant, notes=notes))
 
 
-def values(user, on, kg, by, dedupe, entry_id, *, source=None, instant=None) -> dict:
+def values(user, on, kg, by, dedupe, entry_id, *, source=None, instant=None, notes="") -> dict:
     """Every column of a new weigh-in, given its id: what new builds, and what an import writes many at a time."""
     now = db.utcnow()
     unit = "lb" if source and common.sent(source.get("lb")) else "kg"
@@ -266,7 +266,7 @@ def values(user, on, kg, by, dedupe, entry_id, *, source=None, instant=None) -> 
     original_time = instant.isoformat() if instant else None
     return dict(original_time=original_time, id=entry_id, user_id=user.id, date=on, zone=user.time_zone,
                 occurred_at=instant, kg=kg, original_unit=unit, original_value=raw, logged_by=by, dedupe_key=dedupe,
-                created_at=now, updated_at=now, revision=1, deleted_at=None)
+                notes=notes, created_at=now, updated_at=now, revision=1, deleted_at=None)
 
 
 def keep(s, row, by, action, table=None):
@@ -308,6 +308,11 @@ def record(s, user, data, by, *, approved=False):
                 raise ValueError
         except (TypeError, ValueError, OverflowError):
             return rules.error("invalid_date", "The time does not match this local day.", "Give its UTC offset.")
+    notes = ""
+    if common.takes_notes(KIND):
+        notes, error = common.entry_notes(data)
+        if error:
+            return error
     rows = baseline(s, user.id, on)
     existing = [r for r in rows if r[0] == on]
     key = body.weigh_in_key(on, kg)
@@ -321,13 +326,15 @@ def record(s, user, data, by, *, approved=False):
                                "Use mode reading for a new one or edit the exact ID.")
         if not approved and unusual(rows, kg):
             payload = {k: v for k, v in data.items() if k in ("kg", "lb", "mode", "occurred_at", "allow_repeat")}
+            if notes:  # the yes writes it, and the person sees it in the change they are asked about
+                payload["notes"] = notes
             return hold(s, user, by, {**payload, "date": on.isoformat()}, rows)
         if mode == "legacy" and existing:
             prior = s.get(Weight, existing[0][2])
             keep(s, prior, by, "replace")
             prior.deleted_at = db.utcnow()
             replaced = common.row_dict(prior)
-        row = new(s, user, on, kg, by, key, source=data, instant=instant)
+        row = new(s, user, on, kg, by, key, source=data, instant=instant, notes=notes)
         s.add(row)
         s.flush()
     points = [(r.date, r.kg) for r in body.weigh_ins(s, user.id, today)]
@@ -335,6 +342,8 @@ def record(s, user, data, by, *, approved=False):
     summary = body._summary(row, bool(first), None, points, today, users.units_for(user))
     if replaced:
         summary += " Replaced the previous reading. It can be restored."
+    if first:
+        summary += common.note_left_out([(key, notes)], [(key, row.notes)])
     result = dict(kind=KIND, id=row.id, duplicate=bool(first), weigh_in=common.row_dict(row), replaced=replaced,
         recent=[dict(date=d.isoformat(), kg=w) for d,w in reversed(points[-body.RECENT_WEIGH_INS:])],
         trend=trend, how="Trends average daily means over logged days. Latest is the last reading.",
@@ -352,7 +361,11 @@ def edit(s, user, entry_id, changes, by, *, drawn_at=None, approved=False):
     error = stale(row, changes.get("revision")) or entries.entry_changed(row, drawn_at)
     if error:
         return error
-    if set(changes) - {"kg", "lb", "date", "revision"} or not set(changes).intersection({"kg", "lb", "date"}):
+    noted = common.takes_notes(KIND)
+    fields = {"kg", "lb", "date"} | ({"notes"} if noted else set())
+    if set(changes) - fields - {"revision"} or not fields.intersection(changes):
+        if noted:
+            return rules.error("invalid_field", "A weight edit needs a date, weight or notes.", "Use kg, lb or notes.")
         return rules.error("invalid_field", "A weight edit needs a date or weight.", "Use kg or lb.")
     on = row.date
     if "date" in changes and changes["date"] != on.isoformat():
@@ -364,11 +377,17 @@ def edit(s, user, entry_id, changes, by, *, drawn_at=None, approved=False):
         kg, error = body.check_weight(changes)
         if error:
             return error
+    notes = row.notes
+    if "notes" in changes:  # null or blank clears it
+        notes, error = common.entry_notes(changes)
+        if error:
+            return error
     before = common.row_dict(row)
-    changed = [name for name, new_value in (("date", on), ("kg", kg)) if getattr(row, name) != new_value]
+    changed = [name for name, new_value in (("date", on), ("kg", kg), ("notes", notes))
+               if getattr(row, name) != new_value]
     if changed:
         rows = baseline(s, user.id, on)
-        if not approved and unusual(rows, kg):
+        if changed != ["notes"] and not approved and unusual(rows, kg):  # a note alone changes no weight
             payload = dict(date=on.isoformat(), entry_id=row.id, kg=kg, before=before, changes={**changes, "revision": row.revision})
             return hold(s, user, by, payload, rows)
         keep(s, row, by, "edit")
@@ -379,12 +398,13 @@ def edit(s, user, entry_id, changes, by, *, drawn_at=None, approved=False):
             row.original_unit = "lb" if common.sent(changes.get("lb")) else "kg"
             raw = str(changes[row.original_unit])
             row.original_value = raw if len(raw) <= 48 else str(rules.to_float(raw))
-        row.date, row.kg = on, kg
+        row.date, row.kg, row.notes = on, kg, notes
         if row.logged_by != "import":
             row.dedupe_key = body.weigh_in_key(on, kg)
         s.flush()
     return dict(kind=KIND, id=row.id, changed=changed, before=before, after=common.row_dict(row),
-                summary="Weigh-in updated." if changed else "Nothing changed.", links={"day": links.page("day", date=on)})
+                summary=("Nothing changed." if not changed else "Weigh-in updated: notes changed." if "notes" in changed
+                         else "Weigh-in updated."), links={"day": links.page("day", date=on)})
 
 
 def undo(s, row, by):
@@ -402,6 +422,7 @@ def undo(s, row, by):
         row.original_time = prior["original_time"]
         row.occurred_at = datetime.fromisoformat(prior["occurred_at"]) if prior["occurred_at"] else None
         row.kg, row.original_unit, row.original_value = prior["kg"], prior["original_unit"], prior["original_value"]
+        row.notes = prior.get("notes", "")  # a version leaves out a note that was not there
         if row.logged_by != "import":
             from app.services.body import weigh_in_key
             row.dedupe_key = weigh_in_key(row.date, row.kg)

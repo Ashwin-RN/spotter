@@ -3,13 +3,17 @@ a server whose eval database has every store switched, the six of them (weight, 
 and private notes), with the settings that make them active (SETTINGS). Every other run, and evals/need.py, builds
 the settings with nothing switched, as before.
 
-A switched case is a case of cases.json (evals/judge.py's module notes) with two keys of its own, read here and
+A switched case is a case of cases.json (evals/judge.py's module notes) with three keys of its own, read here and
 taken off before judge.py checks and judges the rest:
 
 - notes: the person's notes before the run. {"keep": bool, "share": bool, "saved": [note, ...]}: the two choices,
   set as the Settings page sets them, then each note saved as the person's own page saves one (memory.save, by web),
-  each {text, kind, subject[, body_region, exercise]}. Notes are saved with keep and share both on and the choices
-  set after, so a case of share off still holds notes.
+  each {text, kind, subject[, body_region, exercise, date]}. kind and subject may be null: a loose note. date is the
+  day it became true, a placeholder such as {{days_ago:7}} among them; left out, today. Notes are saved with keep and
+  share both on and the choices set after, so a case of share off still holds notes.
+- rule: true, the person's own AI holds the rule the Private notes page gives them (agent_text.REMEMBER_RULE), as the
+  instruction file of the run's own folder, the one the client reads there: CLAUDE.md for the Claude CLI, AGENTS.md for
+  Codex (write_rule). Left out, the folder is empty.
 - after: what the run must leave, checked once it ends. {"notes": {"count": N or [N, ...], "has": [words], "lacks":
   [words]}}: the person's live notes, how many, words one of them holds (case folded) and words none holds;
   {"retried": {function: [code, ...]}}: each call of that function refused with one of those codes is followed by a
@@ -23,6 +27,10 @@ taken off before judge.py checks and judges the rest:
   {"edits": {function: {"entry": {kind, entry_id}, "last_has": {...}}}}: every call of that function answered
   without error was sent for that entry (kind as its table word) with a revision, and the last one's answer holds
   last_has (judge.matches), so a right edit passes whether or not a refusal was met first.
+
+A log call is judged as this surface routes it (judge.routed, folded): notes with any kind, and each kind's own folded
+fields. A case about a note counts the stored ones, and one about an entry's note reads it in the answer of the log call
+that succeeded: never the reply alone, which can say a note was saved when no call was made.
 
 judge.py's db checks read the old tables, which a switched store no longer writes: a switched case checks what was
 written through answer_has, after and the reply. The mode is offline until a run is asked for: nothing here calls a
@@ -39,9 +47,9 @@ WRITER = "eval"  # the one writer every store is switched to in the eval databas
 SETTINGS = {"rebuild_enabled": True, "weight_writer": WRITER, "measure_writer": WRITER, "activity_writer": WRITER,
             "food_writer": WRITER, "plan_writer": WRITER, "memory_writer": WRITER}
 DOMAINS = ("activity", "food", "plan", "memory")  # after the weight and measurement stores, in this order
-OWN_KEYS = {"notes", "after"}
+OWN_KEYS = {"notes", "after", "rule"}
 NOTES_KEYS = {"keep", "share", "saved"}
-NOTE_KEYS = {"text", "kind", "subject", "body_region", "exercise"}
+NOTE_KEYS = {"text", "kind", "subject", "body_region", "exercise", "date"}
 AFTER_KEYS = {"notes", "retried", "answers_lack", "fixed_answers", "edits"}
 FIXED_ANSWERS = ("save", "read")  # the note calls whose every answer is a fixed one (module notes)
 RIDES_CONTEXT = ("get_progress", "get_trends", "get_goals")  # the reads a note rides on, sent context
@@ -93,9 +101,12 @@ def case_problems(case: Any) -> list[str]:
         else:
             for i, note in enumerate(notes.get("saved") or []):
                 if not isinstance(note, dict) or set(note) - NOTE_KEYS or not {"text", "kind", "subject"} <= set(note):
-                    problems.append(f"notes.saved[{i}] needs text, kind and subject, and takes body_region, exercise")
+                    problems.append(f"notes.saved[{i}] needs text, kind and subject, and takes body_region, exercise, "
+                                    "date")
             if notes.get("saved") and not notes["keep"]:
                 problems.append("notes.saved needs keep: with keep off a person has no notes")
+    if "rule" in own and own["rule"] is not True:
+        problems.append("rule must be true")
     after = own.get("after")
     if after is not None:
         if not isinstance(after, dict) or not after or set(after) - AFTER_KEYS:
@@ -143,7 +154,15 @@ def load_cases(path: Path = CASES_FILE) -> list[dict]:
     return cases
 
 
-# ---------------------------------------------------------------- the person's notes
+# ---------------------------------------------------------------- the person's own AI, and their notes
+
+def write_rule(case: dict, folder: Path, name: str) -> None:
+    """The rule in the run's own folder, as the instruction file name the client reads there, for a case that asks for
+    it. Called with a folder just made for this one run, which the run deletes."""
+    if case.get("rule") is True:
+        from app import agent_text
+        (folder / name).write_text(agent_text.REMEMBER_RULE + "\n", encoding="utf-8")
+
 
 def seed_notes(user_id: int, notes: dict) -> None:
     """The case's notes for this person: both choices on, each note saved as the person's page saves it, then the
@@ -196,7 +215,7 @@ def judge_after(after: dict | None, calls: list[dict], notes: list[dict]) -> lis
         for word in check.get("lacks") or []:
             if any(word.casefold() in t for t in texts):
                 reasons.append(f"a note holds {word!r}")
-    routed = judge.routed(calls)
+    routed = judge.routed(calls, folded=True)
     for function, codes in ((after or {}).get("retried") or {}).items():
         mine = [c for c in routed if judge._is(c, function)]
         for i, c in enumerate(mine):
@@ -304,10 +323,15 @@ def _answer_text(call: dict) -> str:
     return json.dumps(call.get("result"), ensure_ascii=False, default=str).casefold()
 
 
-def judge_run(case: dict, calls: list[dict], reply: str, rows: dict[str, list[dict]], notes: list[dict],
-              first_reply: str | None = None) -> list[str]:
+def judge_run(case: dict, calls: list[dict], reply: str | list[str], rows: dict[str, list[dict]],
+              notes: list[dict]) -> list[str]:
     """The whole verdict for one run of an already-resolved switched case: [] is a pass. judge.py's verdict on the
-    rest of the case, then its after checks."""
+    rest of the case, then its after checks, each on the calls as this surface routes them. reply: the run's reply, or
+    for a case with then each turn's, in order: the last is the reply judged, the first is what
+    first_reply_lacks_pattern reads."""
     rest, own = split(case)
-    reasons = judge.judge(rest, calls, reply, rows, first_reply) + judge_after(own.get("after"), calls, notes)
+    turns = [reply] if isinstance(reply, str) else list(reply)
+    first = turns[0] if len(turns) > 1 else None
+    reasons = (judge.judge(rest, judge.routed(calls, folded=True), turns[-1], rows, first)
+               + judge_after(own.get("after"), calls, notes))
     return list(dict.fromkeys(reasons))

@@ -109,8 +109,8 @@ def test_an_exhausted_range_takes_no_id(person):
 
 
 def test_the_code_runs_at_0033_and_a_switched_process_starts_only_there():
-    assert ScriptDirectory.from_config(alembic_config("sqlite://")).get_current_head() == "0034"
-    assert store.SEQUENCES == "0033" and store.REVISIONS[-1] == "0034" and store.heads_for() == ("0034",)
+    assert ScriptDirectory.from_config(alembic_config("sqlite://")).get_current_head() == "0035"
+    assert store.SEQUENCES == "0033" and store.REVISIONS[-1] == "0035" and store.heads_for() == ("0035",)
     assert set(store.TABLES) == {kind for kind, _, _ in store.DOMAINS}
 
 
@@ -120,7 +120,7 @@ def test_0033_names_one_sequence_per_kind_and_nothing_on_sqlite(switched):
         assert f'("{kind}", "{table}")' in source, kind
     assert "AS integer MINVALUE 1 MAXVALUE {LIMIT} NO CYCLE" in source and "ACCESS EXCLUSIVE" in source
     with db.new_session() as s:
-        assert s.scalar(text("SELECT version_num FROM alembic_version")) == "0034"
+        assert s.scalar(text("SELECT version_num FROM alembic_version")) == "0035"
 
 
 def test_one_flush_takes_each_kinds_ids_at_once_and_reads_the_zone_once(person):

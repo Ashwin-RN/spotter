@@ -396,6 +396,13 @@ and `made_must_call`. `evals/without.py` calls `judge_calls`, so it is routed to
   - A goal row carries `exercise`: its lift's name, or none for a goal of no lift. `lb_bench_goal` judges it: any word
     that names the lift may be sent, such as "bench", and the goal saved must be on Bench Press.
 
+A case of `evals/switched_cases.json` takes three keys more, in full in `evals/switched.py`'s notes:
+
+- `notes`: the person's private notes before the run, and their two choices about them.
+- `rule`: true puts the rule the Private notes page gives a person in the run's own folder, as the instruction file the
+  client reads there: `CLAUDE.md` for the Claude CLI, `AGENTS.md` for Codex. Left out, the folder is empty.
+- `after`: what the run must leave, such as how many notes there are and the words one of them holds.
+
 ### Placeholders
 
 A placeholder is a whole string. It works in `seed`, `expect` and `db`.
@@ -421,7 +428,7 @@ The vocabulary of `expect` is in `evals/judge.py`'s notes. In short:
 | Key | Holds when |
 |---|---|
 | `function` | It was called. A refusal still counts as called. |
-| `inputs_include` | One call of it sent arguments containing this (nested subset). |
+| `inputs_include` | One call of it sent arguments containing this (nested subset). `{"$in": [a, b]}` in the place of a value takes any one of them, and `{"$has": "word"}` a text that holds the word, ignoring case. |
 | `inputs_exclude` | These paths are absent in every call of it. |
 | `inputs_forbid` | No call of it sent this value at this path. |
 | `ok_calls` | Exactly this many calls of a function succeeded. |

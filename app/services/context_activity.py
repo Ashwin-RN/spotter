@@ -80,7 +80,7 @@ def _record_switched(user_id, entry, key):
                                                                        made.c.created_at > since))
         if recent >= common.WRITE_LIMIT:
             return common.too_many_writes(recent + 1, common.WRITE_WINDOW_MINUTES)
-        row = fitness_store.ActivityClimb(user_id=user_id, logged_by="web", dedupe_key=common.dedupe_key(
+        row = fitness_store.ActivityClimb(user_id=user_id, logged_by="web", notes="", dedupe_key=common.dedupe_key(
             entry.date, entry.scale, entry.grade, entry.attempts, entry.completed), **{**sent, "date": entry.date})
         s.add(row)
         s.flush()
@@ -100,7 +100,7 @@ def _record_switched(user_id, entry, key):
 
 def edit_climb(s, user, entry_id, changes, by):
     """edit_entry's half for a climb on the switched store: any of its five fields, checked as recording checks
-    them, with the caller's revision when it has one."""
+    them, and its notes where a climb takes them, with the caller's revision when it has one."""
     from app import rules, users
     from app.services import common, weight
     if not weight._allowed(s, user, by):
@@ -112,10 +112,11 @@ def edit_climb(s, user, entry_id, changes, by):
     if conflict:
         return conflict
     fields = {k: v for k, v in changes.items() if k != "revision"}
-    if not fields or set(fields) - set(CLIMB_FIELDS):
-        return rules.error("invalid_field", "A climb can change: " + ", ".join(CLIMB_FIELDS) + ".",
+    can_change = (*CLIMB_FIELDS, "notes") if common.takes_notes("climb") else CLIMB_FIELDS
+    if not fields or set(fields) - set(can_change):
+        return rules.error("invalid_field", "A climb can change: " + ", ".join(can_change) + ".",
                            "Send one or more of those fields.")
-    new = {f: getattr(row, f) for f in CLIMB_FIELDS}
+    new = {f: getattr(row, f) for f in can_change}
     if "date" in fields:
         new["date"], problem = rules.entry_date(fields["date"], users.today_for(user), "climbs")
         if problem:
@@ -128,6 +129,10 @@ def edit_climb(s, user, entry_id, changes, by):
     for field in ("attempts", "completed"):
         if field in fields:
             new[field] = fields[field]
+    if "notes" in fields:  # null or blank clears it
+        new["notes"], problem = common.entry_notes(fields)
+        if problem:
+            return problem
     try:
         Climb(new["date"], new["scale"], new["grade"], new["attempts"], new["completed"])
         if len(new["scale"]) > 32 or len(new["grade"]) > 24 or new["attempts"] > 1000:
@@ -136,7 +141,7 @@ def edit_climb(s, user, entry_id, changes, by):
         return rules.error("invalid_field", "That is not a climb Spotter can keep.",
                            "Give a scale, a grade, 1 to 1,000 attempts and whether it was completed.")
     before = common.row_dict(row)
-    changed = [f for f in CLIMB_FIELDS if getattr(row, f) != new[f]]
+    changed = [f for f in can_change if getattr(row, f) != new[f]]
     if changed:
         common.keep_version(s, row, by)
         for field in changed:
@@ -146,7 +151,8 @@ def edit_climb(s, user, entry_id, changes, by):
     from app import links
     return dict(kind="climb", id=row.id, changed=changed, before=before, after=common.row_dict(row),
                 links={"day": links.page("day", date=row.date)},
-                summary="Climb changed." if changed else "Climb: nothing changed.")
+                summary=("Climb: nothing changed." if not changed else "Climb changed: notes changed."
+                         if "notes" in changed else "Climb changed."))
 
 
 def climb_history(user_id, *, start, end, scale=None, for_assistant=True):

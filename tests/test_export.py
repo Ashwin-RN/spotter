@@ -260,9 +260,11 @@ def test_a_notes_column_wherever_a_table_has_notes(make_user):
     files = services.export_data(user.id)["files"]
     with_notes = [name for name, (model, _) in TABLES.items() if "notes" in model.__table__.c]
     # The two metadata files are in the archive only on the switched activity store:
-    # tests/test_rebirth_activity_readers.py reads them there.
-    assert sorted(with_notes) == ["cardio_entries.csv", "cardio_metadata.csv", "lift_session_metadata.csv",
-                                  "lift_sessions.csv"]
+    # tests/test_rebirth_activity_readers.py reads them there. The four of 0035 are read on the folded surface by
+    # tests/test_notes_export.py.
+    assert sorted(with_notes) == ["cardio_entries.csv", "cardio_metadata.csv", "climb_metadata.csv",
+                                  "food_entry_metadata.csv", "lift_session_metadata.csv", "lift_sessions.csv",
+                                  "measurement_events.csv", "weight_metadata.csv"]
     for name in ("cardio_entries.csv", "lift_sessions.csv"):
         assert "notes" in next(csv.reader(io.StringIO(files[name].removeprefix(BOM)))), name
 

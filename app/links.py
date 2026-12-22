@@ -14,6 +14,9 @@ through the assistant hands out (BACKLOG DELETE-LINK). It carries the entry's ki
 is behind sign-in and shows only the signed-in person's own entry. It is not one of NAMES, which name pages alone.
 
     delete_page("bodyweight", 12)  ->  https://<site>/entries/bodyweight/12/delete
+
+notes_page() is the Private notes page. It is there only once every store has switched, so it is not one of NAMES
+either.
 """
 
 import re
@@ -93,3 +96,14 @@ def delete_page(kind: str, entry_id: int) -> str:
     if origin is None:
         raise RuntimeError("Links need MCP_RESOURCE_URL to be set: it gives the site's address.")
     return origin + DELETE_PATH.format(kind=kind, entry_id=entry_id)
+
+
+NOTES_PATH = "/settings/context"
+
+
+def notes_page() -> str:
+    """The full address of the Private notes page, where the person turns notes on and off."""
+    origin = get_settings().site_origin
+    if origin is None:
+        raise RuntimeError("Links need MCP_RESOURCE_URL to be set: it gives the site's address.")
+    return origin + NOTES_PATH

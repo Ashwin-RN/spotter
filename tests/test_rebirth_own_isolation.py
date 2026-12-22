@@ -405,7 +405,7 @@ def test_the_own_page_lists_and_changes_as_alone(world):
     assert b_rows(world.b) == held
     assert own_ex.own_lift_names(world.b) == [B_LIFT] and own_ex.own_lift_names(world.a) == [B_LIFT]
     page = world.client.get("/progress/qxsecret-sled-7q")
-    assert page.status_code == 200 and "77" not in page.text  # A's own lift's page: none of B's sets
+    assert page.status_code == 200 and "77" not in clean(page.text)  # A's own lift's page: none of B's sets
 
 
 def test_the_chat_keeps_bs_names_as_as_own_never_bs(world):

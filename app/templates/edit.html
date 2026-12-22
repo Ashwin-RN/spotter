@@ -44,10 +44,11 @@
     {{ parts.field("edit-" ~ speed, speed, "Speed (" ~ unit_word("speed", units) ~ ")", errors.get(speed), values[speed], inputmode="decimal") }}
     {{ parts.field("edit-avg_hr", "avg_hr", "Average heart rate (bpm)", errors.get("avg_hr"), values.avg_hr, inputmode="numeric") }}
     {{ parts.field("edit-machine_kcal", "machine_kcal", "Machine's calories (kcal)", errors.get("machine_kcal"), values.machine_kcal, inputmode="numeric") }}
-    {{ parts.field("edit-notes", "notes", "Notes", errors.get("notes"), values.notes, rows=2) }}
+    {{ parts.field("edit-notes", "notes", "Notes", errors.get("notes"), values.notes, rows=2, maxlength=notes_box.most, hint=notes_box.hint) }}
     {% else %}
-    {{ parts.field("edit-notes", "notes", "Notes", errors.get("notes"), values.notes, rows=3) }}
-    {% endif %}
+    {{ parts.field("edit-notes", "notes", "Notes", errors.get("notes"), values.notes, rows=3, maxlength=notes_box.most, hint=notes_box.hint) }}
+    {% endif %}{% if kind in ("bodyweight", "measurement", "food_entry") and values.notes is defined %}
+    {{ parts.field("edit-notes", "notes", "Notes", errors.get("notes"), values.notes, rows=2, maxlength=notes_box.most, hint=notes_box.hint) }}{% endif %}
     {{ parts.field("edit-date", "date", "Date", errors.get("date"), values.date, type="date", required=true) }}
     {% if updated_at %}<input type="hidden" name="updated_at" value="{{ updated_at }}">{% endif %}{% if revision %}<input type="hidden" name="revision" value="{{ revision }}">{% endif %}
     <div class="form-actions">

@@ -6,7 +6,7 @@ from sqlalchemy import select
 from starlette.datastructures import UploadFile
 from starlette.requests import Request
 
-from app import db, fitness_store, rules
+from app import db, fitness_store, import_store, rules
 from app.services import athlete_context, common, context_activity, memory
 from app.services.athlete_context import ContextError
 
@@ -119,7 +119,8 @@ NOTE_SAVED = {"choices": "Choices saved.", "note": "Note saved.", "edited": "Not
 NOTE_EDIT = {"text": ("text", "text"), "kind": ("note_kind", "kind"), "subject": ("subject", "subject"),
              "exercise": ("exercise", "exercise"), "body_region": ("body_region", "body_region"),
              "date": ("date", "effective_on"), "for_date": ("for_date", "for_date"), "until": ("until", "until")}
-NOTE_KEPT = ("kind", "subject", "date")  # a note always has one: left empty, it stays as it is
+NOTE_KEPT = ("date",)  # a note always has one: left empty, it stays as it is
+NOTE_KEPT_MIXED = ("kind", "subject", "date")  # the same with a store not switched, where a note has a kind and a subject
 NOTE_DELETED = "Note deleted. Restore, under Deleted, brings it back."
 NOTE_REFUSED = "That note was not saved. Check each field and try again."
 NOTE_WHERE = "your notes"
@@ -148,14 +149,14 @@ def _edited(form, current: dict | None) -> dict:
     field the form shows another way (a note about a family of lifts shows no lift) is never changed by being sent
     back. An empty optional field clears it. current: the note as own_note gives it, or None (then every field the
     form holds is sent, and memory.edit answers as it does for any note it cannot change)."""
-    out = {}
+    out, always = {}, NOTE_KEPT if import_store.folded() else NOTE_KEPT_MIXED
     for name, (field, shown) in NOTE_EDIT.items():
         if name not in form:
             continue
         value = str(form.get(name))
         if name != "text":
             value = value.strip() or None
-            if value is None and name in NOTE_KEPT:
+            if value is None and name in always:
                 continue
         if current is not None and current.get(shown) == value:
             continue
@@ -260,7 +261,7 @@ async def notes_page(request: Request, user):
 
 
 async def notes_view(request: Request, user, error: str | None = None, status_code: int = 200):
-    from app import web
+    from app import agent_text, web
 
     found = await web._db(_choices_of, user.id)
     listed = await web._db(memory.own_notes, user.id)
@@ -270,7 +271,7 @@ async def notes_view(request: Request, user, error: str | None = None, status_co
                     saved=saved, deleted=NOTE_DELETED if params.get("deleted") == "1" and not error else None,
                     keep_warning=KEEP_WARNING, kinds=KIND_WORDS, subjects=SUBJECT_WORDS,
                     regions=tuple((r, r) for r in memory.REGIONS), ends=memory.ENDS, current_tab="settings",
-                    status_code=status_code)
+                    folded=import_store.folded(), remember_rule=agent_text.REMEMBER_RULE, status_code=status_code)
 
 
 def _choices_of(user_id: int) -> dict:
@@ -304,6 +305,7 @@ async def delete_note(request: Request, user, entry_id: str):
 
 RECENT_CLIMBS = 20  # the climbs the page lists, newest first, once activities have switched
 CLIMB_ACTIONS = ("edit", "delete")
+CLIMB_REFUSED = "Spotter could not save that climb. Check the fields and try again."
 
 
 def recent_climbs(user_id: int) -> list[dict]:
@@ -318,7 +320,7 @@ def recent_climbs(user_id: int) -> list[dict]:
 
 def climb_fields(row) -> dict:
     return {"id": row.id, "revision": row.revision, "date": row.date.isoformat(), "scale": row.scale,
-            "grade": row.grade, "attempts": row.attempts, "completed": bool(row.completed)}
+            "grade": row.grade, "attempts": row.attempts, "completed": bool(row.completed), "notes": row.notes}
 
 
 def own_climb(user_id: int, ident: int) -> dict | None:
@@ -331,7 +333,8 @@ def own_climb(user_id: int, ident: int) -> dict | None:
 
 async def change_climb(request: Request, user, form, today):
     """A listed climb's edit or delete (Stage 4), through edit_entry and delete_entry with its revision, as the page
-    drew it. A Response, or the page's error words for a refusal: nothing is written then."""
+    drew it. A Response, or for a refusal the page's error words, or, for its note alone, the climb as typed with the
+    words beside the note (words, and the fields its form draws, its revision among them): nothing is written then."""
     from app import web
 
     action = form.get("action")
@@ -353,6 +356,11 @@ async def change_climb(request: Request, user, form, today):
             if current is None:
                 return web.not_found_page(request)
             changes = {name: value for name, value in sent.items() if value != current[name]}
+            if common.takes_notes("climb"):
+                noted = web.changed_fields(web.posted_fields(("notes",), form), current, form)
+                if common.entry_notes(noted)[1]:
+                    return {**sent, **noted, "id": ident, "revision": revision, "words": web.NOTES_HELP}
+                changes.update(noted)
             if not changes:  # nothing differs: marked, but never as saved
                 return web.redirect("/settings/climbing?unchanged=1")
             result = await web.write(user, "edit_entry", web.services.edit_entry, user.id, "climb", ident,
@@ -367,7 +375,7 @@ async def change_climb(request: Request, user, form, today):
     if "stale_revision" in codes:
         return web.changed_page(request, "climb", "the climbing page")
     if web.failed(result):
-        return "Spotter could not save that climb. Check the fields and try again."
+        return CLIMB_REFUSED
     return web.redirect("/settings/climbing?" + ("deleted=1" if action == "delete" else "saved=1"))
 
 
@@ -378,15 +386,17 @@ async def climbing_page(request: Request):
     if user is None:
         return web.redirect(web.links.page("sign_in"))
     today = web.users.today_for(user)
-    error = None
+    error = refused = None
     switched = fitness_store.active("activity")
-    if request.method == "POST" and switched and (await request.form()).get("action") in CLIMB_ACTIONS:
-        answer = await change_climb(request, user, await request.form(), today)
+    form = await web.posted_form(request) if request.method == "POST" else None  # a line break read as LF
+    if form is not None and switched and form.get("action") in CLIMB_ACTIONS:
+        answer = await change_climb(request, user, form, today)
+        if isinstance(answer, dict):
+            refused, answer = answer, CLIMB_REFUSED
         if not isinstance(answer, str):
             return answer
         error = answer
-    elif request.method == "POST":
-        form = await request.form()
+    elif form is not None:
         try:
             if form.get("confirmed") != "yes":
                 raise ValueError
@@ -401,7 +411,7 @@ async def climbing_page(request: Request):
                         key=form_key(form), approved=True)
             outcome = await web._db(partial(context_activity.record_climb, user.id, **args))
             if outcome.get("status") != "recorded":
-                error = "Spotter could not save that climb. Check the fields and try again."
+                error = CLIMB_REFUSED
             else:
                 return web.redirect("/settings/climbing?saved=1")
         except (ValueError, OverflowError):
@@ -411,7 +421,8 @@ async def climbing_page(request: Request):
                     saved=request.query_params.get("saved") == "1", climbs=climbs,
                     deleted=switched and request.query_params.get("deleted") == "1",
                     unchanged=switched and request.query_params.get("unchanged") == "1",
-                    climb_words=web.climb_words, today_date=today, status_code=400 if error else 200)
+                    climb_words=web.climb_words, today_date=today, refused=refused,
+                    notes_on=common.takes_notes("climb"), notes_box=web.notes_box(), status_code=400 if error else 200)
 
 
 async def weight_page(request: Request):

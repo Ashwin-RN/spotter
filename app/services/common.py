@@ -86,7 +86,7 @@ import math
 import re
 import threading
 import time
-from collections import deque
+from collections import Counter, deque
 from contextvars import ContextVar
 from datetime import date, datetime, timedelta
 from typing import NamedTuple
@@ -100,6 +100,7 @@ from app.models import (
     CALLERS, STATUSES, CallLog, EntryVersion, Exercise, ExerciseAlias, LiftSession, LiftSet, User, WriteKey,
 )
 from app.rules import as_sent, error, keep, quote, span, to_float
+from migrations.notes_v1 import TABLES as GAINED_NOTES
 
 log = logging.getLogger("spotter.common")
 
@@ -919,15 +920,46 @@ HIDDEN_COLUMNS = ("user_id", "dedupe_key")
 
 
 def row_dict(row, hidden=HIDDEN_COLUMNS) -> dict:
-    """Every column of a row as JSON-ready values, except the owner and the duplicate key.
-    Works for any table, so a new entry kind needs no new code here."""
+    """Every column of a row as JSON-ready values, except the owner and the duplicate key. The notes of a table that
+    gained them with 0035 are there only when there is text, so an entry with none answers, and is kept as a version,
+    as before. Works for any table, so a new entry kind needs no new code here."""
     out = {}
     for column in row.__table__.columns:
         if column.name in hidden:
             continue
         value = getattr(row, column.key)
+        if column.name == "notes" and not value and row.__table__.name in GAINED_NOTES:
+            continue
         out[column.name] = value.isoformat() if isinstance(value, (date, datetime)) else value
     return out
+
+
+# ---------------------------------------------------------------- an entry's note
+
+ALWAYS_NOTED = ("lift_session", "cardio_entry")  # the kinds with a note on every surface
+NOTED_FOLDED = ("bodyweight", "measurement", "food_entry", "climb")  # and those only with every store switched
+NOTE_LEFT_OUT = " The note sent with it was not added: add it with edit_entry."
+
+
+def takes_notes(kind: str) -> bool:
+    """Whether an entry of this kind takes a note on this surface. The one place that says so for the services; the
+    shape of log is told by a flag (log_shape.route), as it reads no service."""
+    return kind in ALWAYS_NOTED or (kind in NOTED_FOLDED and import_store.folded())
+
+
+def entry_notes(data: dict) -> tuple[str, dict | None]:
+    """(the note sent with an entry, an error): "" for none, a null or a blank. One limit for every kind."""
+    return rules.text(data.get("notes"), "notes")
+
+
+def note_left_out(sent: list[tuple], stored: list[tuple]) -> str:
+    """The sentence that ends a repeat's summary when a note it came with is on no stored row, for the kinds whose
+    duplicate key leaves notes out; "" when each is there, when none was sent, and on a surface not folded. sent and
+    stored: (what the row is, its note) each, in any order."""
+    if not import_store.folded():
+        return ""
+    missing = Counter(pair for pair in sent if pair[1]) - Counter(stored)
+    return NOTE_LEFT_OUT if missing else ""
 
 
 # ---------------------------------------------------------------- an entry's versions
@@ -1007,8 +1039,11 @@ def put_back(s: Session, row, values: dict) -> None:
     """The row takes a version's values back (read_version): every column the version holds, and a lift session
     its sets, which are left as they are when the version's are the row's own. A version's set of four items, from
     before time and distance, reads as six (version_sets). updated_at is now. Never deleted_at: a version does not
-    hold it. A 0015 column a version does not hold (ADDED_IN_0015: one kept before it) is put back as null."""
+    hold it. A 0015 column a version does not hold (ADDED_IN_0015: one kept before it) is put back as null, and the
+    notes 0035 added as "": a version leaves out a note that was not there (row_dict)."""
     values = {**dict.fromkeys(ADDED_IN_0015.get(fitness_store.kind_of(row), ())), **values}
+    if row.__table__.name in GAINED_NOTES:
+        values.setdefault("notes", "")
     for column in row.__table__.columns:
         if column.name in values and column.name not in ("updated_at", "revision"):
             setattr(row, column.key, values[column.name])

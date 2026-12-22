@@ -183,11 +183,13 @@ def run_once_codex(server, case: dict, zone: str, codex: str, model: str | None,
     client's own fields beside it. popen is the seam the tests replace: nothing here starts Codex in a test
     (forget_codex_session, which a run of two messages calls, is replaced beside it)."""
     from evals.run import RUN_TIMEOUT, blank_outcome, dates_for
+    from evals.switched import write_rule
 
     user_id, token, seeded = server.person_for(case, zone)
     resolved = judge.resolve(case, {**dates_for(zone), **{f"seed.{k}": v for k, v in seeded.items()}})
     cwd = workdir / f"cwd-{label}"
     cwd.mkdir()
+    write_rule(case, cwd, "AGENTS.md")  # read there with --ignore-user-config too
     child = {**env, TOKEN_VARIABLE: token}  # this run's own processes only
     outcome = blank_outcome("codex", model, effort)
     says = [case["say"]] + ([case["then"]] if case.get("then") else [])

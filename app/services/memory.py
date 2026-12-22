@@ -25,19 +25,27 @@ relevant() is the assistant's read: the lift named is resolved first (a name, an
 union of its candidates), then notes match by the lift, its family and the body region its muscles cover, then the
 general notes of the subject asked. Constraints first, then intentions, facts and preferences; newest effective_on
 first; ties by id. Pages go by BUDGET bytes, never by count, and a note is whole or not sent. The cursor is bound to
-the account, the filters, the authority and every note's revision."""
+the account, the filters, the authority and every note's revision.
+
+With every store switched (import_store.folded()), a note may have no kind and no subject. A loose note, one on nothing
+(_loose), fits every question for LOOSE_DAYS days, its own day the first (_rides); after that only a read that names
+words (filters.query) or days (from_date, to_date) finds it, and a read that leaves one out says so. The person's own
+page and download always show it. A new note from an assistant says what it is about, or it is not kept (says_about,
+asked in from_log alone). With another store not switched, every answer and refusal is as it was: kind fact when left
+out, subject needed, and none of the three filters."""
 
 import base64
 import hashlib
 import hmac
 import json
+import unicodedata
 from contextlib import nullcontext
 from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete as erase, select
 
-from app import db, exercises, fitness_store, links, rules, users
+from app import db, exercises, fitness_store, import_store, links, rules, users
 from app.context_models import ContextPermission, ContextReceipt, ContextRecord, ContextVersion
 from app.memory_store import MemoryChoice, MemoryNote, revisions
 from app.models import User
@@ -46,9 +54,13 @@ from migrations.memory_v1 import KINDS, STATES, SUBJECTS
 
 TEXT_MAX = 1024
 BUDGET = 30_000  # bytes of notes one read sends, the pilot's batch budget
-ORDER = {"constraint": 0, "intention": 1, "fact": 2, "preference": 3}
+LOOSE_DAYS = 14  # the owner's starting cap, to be set from a trial with a real assistant
+QUERY_MAX = 200
+ORDER = {"constraint": 0, "intention": 1, "fact": 2, "preference": 3}  # read by _order: a note with no kind is last
 LIFT_SUBJECTS = ("training", "body", "aims")  # the general notes a read about one lift takes, with no subject named
-ENDS = {"resolved": ("fact", "constraint", "preference"), "done": ("intention",), "cancelled": ("intention",)}
+ENDS = {"resolved": ("fact", "constraint", "preference", None), "done": ("intention",), "cancelled": ("intention",)}
+ABOUT = tuple(word for word in SUBJECTS if word != "life")  # what an assistant may file a new note under
+SAYS_IT = ("exercise", "body_region", "date", "for_date")  # with no subject, any one of these says what it is about
 # A body region: a muscle name of the exercise list, or knee, read as the muscles around it.
 REGIONS = {**{m: (m,) for m in exercises.MUSCLE_NAMES}, "knee": ("quadriceps", "hamstrings", "calves")}
 REGION_WORDS = {"shoulder": "shoulders", "bicep": "biceps", "tricep": "triceps", "calf": "calves", "quad": "quadriceps",
@@ -58,6 +70,7 @@ SAVE_FIELDS = ("text", "kind", "subject", "exercise", "body_region", "date", "fo
                "allow_repeat")
 EDIT_FIELDS = ("text", "note_kind", "subject", "exercise", "body_region", "date", "for_date", "until", "state")
 FILTERS = ("exercise", "subject", "on", "history")
+FOLDED_FILTERS = (*FILTERS, "query")  # with every store switched
 LOG_TOP = ("kind", "details", "date", "allow_repeat", "key", "parts", "notes")
 
 
@@ -343,6 +356,27 @@ def _text(value, errors: list):
     return kept
 
 
+def _blank(value) -> bool:
+    """Nothing sent: null, or text of spaces alone."""
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _optional(value, field: str, allowed, errors: list):
+    """A note's kind or subject with every store switched: none when it is left out, null or blank."""
+    return None if _blank(value) else _choice(value, field, allowed, errors)
+
+
+def says_about(sent: dict) -> bool:
+    """Whether a new note's fields say what it is about (N9). False for subject life, whatever is beside it, and for no
+    subject with none of SAYS_IT. Null and blank are not sent. Any other word, one Spotter does not take among them, is
+    left to _choice. The note's text is never judged."""
+    subject = sent.get("subject")
+    if _blank(subject):
+        return any(not _blank(sent.get(name)) for name in SAYS_IT)
+    word = subject.strip().lower() if isinstance(subject, str) else None
+    return word in ABOUT or word not in SUBJECTS
+
+
 def _choice(value, field: str, allowed, errors: list, default=None):
     if value is None:
         if default is None:
@@ -395,8 +429,12 @@ def _values(data: dict, today: date, errors: list) -> dict:
         errors.append(rules.error("invalid_field", f"'{rules.quote(name)}' is not a field of a note.",
                                   f"A note takes: {', '.join(SAVE_FIELDS)}.", field=rules.quote(name)))
     text = _text(data.get("text"), errors)
-    kind = _choice(data.get("kind"), "kind", KINDS, errors, default="fact")
-    subject = _choice(data.get("subject"), "subject", SUBJECTS, errors)
+    if import_store.folded():
+        kind = _optional(data.get("kind"), "kind", KINDS, errors)
+        subject = _optional(data.get("subject"), "subject", SUBJECTS, errors)
+    else:
+        kind = _choice(data.get("kind"), "kind", KINDS, errors, default="fact")
+        subject = _choice(data.get("subject"), "subject", SUBJECTS, errors)
     exercise, family = _movement(data.get("exercise"), errors)
     region = _region(data.get("body_region"), errors)
     effective = _day(data.get("date"), "date", errors) or today
@@ -425,11 +463,44 @@ def _zone_problem(user) -> dict | None:
     return None
 
 
+# ---------------------------------------------------------------- a note on nothing, and its days
+
+def _loose(note) -> bool:
+    """A note on no exercise, family, body region or subject. Its kind does not count."""
+    return note.exercise is None and note.family is None and note.body_region is None and note.subject is None
+
+
+def _rides(note, today: date) -> bool:
+    """Whether a loose note still comes with advice: LOOSE_DAYS days, its own day the first. today: the person's day
+    now, whatever day a read asks about. A note dated after it (a flight west) rides."""
+    return (today - note.effective_on).days < LOOSE_DAYS
+
+
+def _end(note):
+    """The last day a note is in the default read, or None: its until, else an intention's own day."""
+    return note.until if note.until is not None else note.for_date if note.kind == "intention" else None
+
+
+def _loose_line(note, today: date, by: str) -> str:
+    """What a save's or an edit's summary says to the assistant of how long a loose note comes with advice; nothing for
+    a note on something, for one that does not come with advice at all, and for the person's own page."""
+    end = _end(note)
+    if by == "web" or not _loose(note) or note.state != "active" or (end is not None and end < today):
+        return ""
+    from app import agent_text
+    if not _rides(note, today):
+        return " " + agent_text.LOOSE_PAST
+    last = note.effective_on + timedelta(days=LOOSE_DAYS - 1)
+    return " " + agent_text.LOOSE_RIDES.format(day=(last if end is None else min(last, end)).isoformat())
+
+
 # ---------------------------------------------------------------- save, edit, delete, restore
 
 def from_log(user_id: int, sent: dict) -> dict:
     """log with kind context: details are the note's fields; date is the day it became true. parts and notes are
-    refused, after the gate, so a refusal never says more than the choices let it."""
+    refused, after the gate, so a refusal never says more than the choices let it. Every new note from an assistant
+    comes through here and nothing else does, so here alone, with every store switched, it must say what it is about
+    (says_about)."""
     problems = []
     for name in sent:
         if name not in LOG_TOP:
@@ -452,6 +523,11 @@ def from_log(user_id: int, sent: dict) -> dict:
     for name in ("date", "allow_repeat"):
         if sent.get(name) is not None:
             data[name] = sent[name]
+    if import_store.folded():
+        data = {k: v for k, v in data.items() if k not in SAYS_IT or not _blank(v)}  # null and blank are not sent
+        if not says_about(data):
+            from app import agent_text
+            problems.append(rules.error("ask_first", *agent_text.NOTE_ABOUT, field="subject"))
     return save(user_id, data, "claude", problems=problems)
 
 
@@ -496,6 +572,7 @@ def save(user_id: int, data, by: str = "claude", problems=()) -> dict:
         if private:
             return saved_privately()
         summary = "Note saved." + (" The note it replaces is kept as history." if old is not None else "")
+        summary += _loose_line(note, today, by)
         return {"kind": "context", "id": note.id, "duplicate": False, "note": view(note), "summary": summary}
 
 
@@ -519,7 +596,8 @@ def _revision(changes: dict, note) -> dict | None:
 def edit(user_id: int, note_id, changes, by: str = "claude") -> dict:
     """A correction of a note, with its revision: its text, kind (sent as note_kind), subject, exercise (its family
     follows it), body_region, date (the day it became true), an intention's for_date, until, or state. exercise,
-    body_region, for_date and until sent as null clear them. state: resolved for a fact, constraint or preference no
+    body_region, for_date and until sent as null clear them, and with every store switched so do note_kind and subject.
+    A field left out stays; the note's day never moves with another field. state: resolved for a fact, constraint or preference no
     longer true, done or cancelled for an intention, active to open it again; an end dates it today (ended_on). The
     note as it would stand is checked as a save checks it: for_date only on an intention, until not before the date,
     an end that fits the kind. A replaced note's fields can be corrected, but it is never opened again. The note as
@@ -542,12 +620,13 @@ def edit(user_id: int, note_id, changes, by: str = "claude") -> dict:
         if conflict:
             return conflict
         today, errors, new = users.today_for(user), [], {}
+        word = _optional if import_store.folded() else _choice
         if "text" in changes:
             new["text"] = _text(changes["text"], errors)
         if "note_kind" in changes:
-            new["kind"] = _choice(changes["note_kind"], "note_kind", KINDS, errors)
+            new["kind"] = word(changes["note_kind"], "note_kind", KINDS, errors)
         if "subject" in changes:
-            new["subject"] = _choice(changes["subject"], "subject", SUBJECTS, errors)
+            new["subject"] = word(changes["subject"], "subject", SUBJECTS, errors)
         if "exercise" in changes:
             new["exercise"], new["family"] = _movement(changes["exercise"], errors)
         if "body_region" in changes:
@@ -571,9 +650,11 @@ def edit(user_id: int, note_id, changes, by: str = "claude") -> dict:
         merged = {name: new.get(name, getattr(note, name)) for name in ("kind", "state", "for_date", "until",
                                                                        "effective_on")}
         if merged["state"] in ENDS and merged["kind"] not in ENDS[merged["state"]]:
-            errors.append(rules.error("invalid_field", f"state {merged['state']} is not for a note of kind "
-                                                       f"{merged['kind']}.",
-                                      "resolved ends a fact, constraint or preference; done or cancelled an "
+            kindless = merged["kind"] is None
+            errors.append(rules.error("invalid_field", f"state {merged['state']} is not for a note " +
+                                      ("with no kind." if kindless else f"of kind {merged['kind']}."),
+                                      f"resolved ends a fact, constraint{', ' if kindless else ' or '}preference"
+                                      f"{' or a note with no kind' if kindless else ''}; done or cancelled an "
                                       "intention.", field="state" if "state" in changes else "note_kind"))
         if merged["for_date"] is not None and merged["kind"] != "intention":
             errors.append(rules.error("invalid_field", "for_date is for an intention.",
@@ -595,7 +676,7 @@ def edit(user_id: int, note_id, changes, by: str = "claude") -> dict:
             s.flush()
         names = list(dict.fromkeys(SENT_AS.get(k, k) for k in changed))
         return {"kind": "context", "id": note.id, "changed": names, "before": before, "after": view(note),
-                "summary": "Note updated." if changed else "Nothing changed."}
+                "summary": ("Note updated." if changed else "Nothing changed.") + _loose_line(note, today, by)}
 
 
 SENT_AS = {"effective_on": "date", "kind": "note_kind", "family": "exercise"}  # a column by the field an edit sends
@@ -707,13 +788,17 @@ def _shown(note, day: date, history: bool) -> bool:
         return True
     if note.state != "active":
         return False
-    end = note.until if note.until is not None else note.for_date if note.kind == "intention" else None
+    end = _end(note)
     return end is None or end >= day
 
 
-def _matches(note, moves, subject) -> bool:
-    if not moves:
-        return subject is None or note.subject == subject
+def _matches(note, moves, subject, found: bool) -> bool:
+    """Whether a note fits the lifts or the subject asked. A loose note is on nothing, so it fits every question, but
+    only when found: while it rides, or in a read by words or days."""
+    if _loose(note):
+        return found
+    if not moves:  # a note on a lift or a body part that names no subject is never ruled out by the one asked
+        return subject is None or note.subject in (None, subject)
     keys = {m.key for m in moves}
     families = {m.family for m in moves if m.family}
     muscles = {x for m in moves for x in (*m.primary_muscles, *m.secondary_muscles)}
@@ -725,8 +810,25 @@ def _matches(note, moves, subject) -> bool:
     return general and note.subject in ((subject,) if subject else LIFT_SUBJECTS)
 
 
+def _order(kind) -> int:
+    """A kind's place in every order of notes: a note with none comes last."""
+    return ORDER.get(kind, len(ORDER))
+
+
 def _rank(note):
-    return (note.state != "active", ORDER[note.kind], -note.effective_on.toordinal(), note.id)
+    return (note.state != "active", _order(note.kind), -note.effective_on.toordinal(), note.id)
+
+
+def _fold(text: str) -> str:
+    """Text as a search compares it: its case folded, an accent one character however it was typed."""
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", text).casefold())
+
+
+def _found(note, words, first, last) -> bool:
+    """Every word of the search in the note's text, and its day within first and last, both included."""
+    text = _fold(note.text)
+    return (all(word in text for word in words) and (first is None or note.effective_on >= first)
+            and (last is None or note.effective_on <= last))
 
 
 def _digest(s, user, filters: dict, notes) -> str:
@@ -756,10 +858,12 @@ def _offset(cursor, digest: str) -> int | None:
     return number if number >= 0 and hmac.compare_digest(held.encode(), digest.encode()) else None
 
 
-def relevant(user_id: int, *, exercise=None, subject=None, on=None, history=False, cursor=None, session=None,
-             by="claude", budget: int | None = None) -> dict:
-    """The notes that fit a question, a page at a time. See the module notes. Returns {area, relevant, returned,
-    unread_constraints, complete, cursor (when more), exercises (the lifts a named one was read as), summary}."""
+def relevant(user_id: int, *, exercise=None, subject=None, on=None, history=False, query=None, from_date=None,
+             to_date=None, cursor=None, session=None, by="claude", budget: int | None = None) -> dict:
+    """The notes that fit a question, a page at a time. See the module notes. query: words the note's text must hold,
+    each of them; from_date, to_date: dates its effective_on must be within. Any of the three also finds a loose note
+    whose days are past. Returns {area, relevant, returned, unread_constraints, complete, cursor (when more), exercises
+    (the lifts a named one was read as), summary}."""
     with (db.new_session() if session is None else nullcontext(session)) as s:
         from app.services import weight
         user = s.get(User, user_id)
@@ -777,15 +881,21 @@ def relevant(user_id: int, *, exercise=None, subject=None, on=None, history=Fals
         if subject is not None and subject not in SUBJECTS:
             return rules.error("invalid_field", "subject is not one Spotter takes.",
                                f"Send subject: {', '.join(SUBJECTS)}.", field="filters.subject")
-        day = on or users.today_for(user)
+        today = users.today_for(user)
+        day = on or today
+        words = _fold(query or "").split()
+        searched = bool(words) or from_date is not None or to_date is not None
         # One read of every note of the person's, deleted ones too: the page is picked from the live ones and the
         # cursor's digest worked out from the same rows (_digest).
         rows = s.scalars(select(MemoryNote).where(MemoryNote.user_id == user_id)
                          .execution_options(populate_existing=True)).all()
-        picked = sorted((n for n in rows if n.deleted_at is None and _shown(n, day, history)
-                         and _matches(n, moves, subject)), key=_rank)
-        digest = _digest(s, user, {"exercise": [m.key for m in moves], "subject": subject, "on": day.isoformat(),
-                                   "history": history}, rows)
+        live = [n for n in rows if n.deleted_at is None and _shown(n, day, history)]
+        picked = sorted((n for n in live if _matches(n, moves, subject, searched or _rides(n, today))
+                         and _found(n, words, from_date, to_date)), key=_rank)
+        asked = {"exercise": [m.key for m in moves], "subject": subject, "on": day.isoformat(), "history": history}
+        if import_store.folded():  # today too: past midnight the same question may draw from other notes
+            asked.update(query=words, from_date=_iso(from_date), to_date=_iso(to_date), today=today.isoformat())
+        digest = _digest(s, user, asked, rows)
         offset = 0
         if cursor is not None:
             offset = _offset(cursor, digest)
@@ -810,6 +920,9 @@ def relevant(user_id: int, *, exercise=None, subject=None, on=None, history=Fals
         out["summary"] = (f"{len(page)} note{'s' if len(page) != 1 else ''} on this page." +
                           ("" if not rest else f" More remain, {unread} of them constraints: read on with cursor "
                                                "before advising." if unread else " More remain: send cursor."))
+        if not searched and any(_loose(n) and not _rides(n, today) for n in live):
+            from app import agent_text
+            out["summary"] += " " + agent_text.OLDER_LOOSE
         return out
 
 
@@ -843,13 +956,14 @@ def fitting(user_id: int, *, exercise=None, subject=None) -> dict:
     return out
 
 
-HEADINGS = {"constraint": "Constraints", "intention": "Intentions", "fact": "Facts", "preference": "Preferences"}
+HEADINGS = {"constraint": "Constraints", "intention": "Intentions", "fact": "Facts", "preference": "Preferences",
+            None: "Other notes"}
 
 
 def markdown(answer: dict) -> str:
     """The notes of one read as Markdown, built for this request and never stored: a heading a kind, a line a note,
     its text whole, a line after its first indented."""
-    lines, heading = ["# Notes"], None
+    lines, heading = ["# Notes"], ""  # no kind's own word, and not the None of a note with no kind
     for note in answer["relevant"]:
         if note["kind"] != heading:
             heading = note["kind"]
@@ -858,13 +972,14 @@ def markdown(answer: dict) -> str:
         dated = f"since {note['effective_on']}" + (f", until {note['until']}" if note["until"] else "") + (
             f", {note['state']} {note['ended_on']}" if note["state"] != "active" else "")
         text = note["text"].replace("\n", "\n  ")
-        lines.append(f"- {text} ({about}; {dated}; id {note['id']}, revision {note['revision']})")
+        about = f"{about}; " if about else ""
+        lines.append(f"- {text} ({about}{dated}; id {note['id']}, revision {note['revision']})")
     return "\n".join(lines) + "\n"
 
 
 def _page_order(note):
     """The page's and the download's order: by kind, as a read ranks them, then newest effective_on, then id."""
-    return ORDER[note.kind], -note.effective_on.toordinal(), note.id
+    return _order(note.kind), -note.effective_on.toordinal(), note.id
 
 
 def own_notes(user_id: int) -> dict | None:
@@ -905,7 +1020,7 @@ def own_markdown(user_id: int) -> str | None:
     if found is None:
         return None
     kept = sorted(found["active"] + found["history"],
-                  key=lambda n: (ORDER[n["kind"]], -date.fromisoformat(n["effective_on"]).toordinal(), n["id"]))
+                  key=lambda n: (_order(n["kind"]), -date.fromisoformat(n["effective_on"]).toordinal(), n["id"]))
     return markdown({"relevant": kept})
 
 
@@ -928,8 +1043,9 @@ def export(s, user_id: int) -> dict:
 
 
 def read(user_id: int, data: dict, session=None, budget: int | None = None) -> dict:
-    """get_data with area context: filters exercise, subject, on and history, cursor, and view markdown. The gate
-    first, so a refusal never says more than the choices let it. session: a batched get_data's snapshot (its queries'
+    """get_data with area context: filters exercise, subject, on and history, cursor, and view markdown; with every
+    store switched, the filter query too, and get_data's own from_date and to_date, the days a note is dated within.
+    The gate first, so a refusal never says more than the choices let it. session: a batched get_data's snapshot (its queries'
     one moment); budget: the bytes of notes this read may send, less than BUDGET when other queries share the answer."""
     with (db.new_session() if session is None else nullcontext(session)) as s:
         from app.services import weight
@@ -941,21 +1057,22 @@ def read(user_id: int, data: dict, session=None, budget: int | None = None) -> d
         refused = gate(s, user_id, "read")
         if refused is not None:
             return refused
-        errors = []
+        errors, folded = [], import_store.folded()
+        known, days = (FOLDED_FILTERS, ("from_date", "to_date")) if folded else (FILTERS, ())
         for name in data:
-            if name not in ("area", "filters", "cursor", "view"):
+            if name not in ("area", "filters", "cursor", "view", *days):
                 errors.append(rules.error("invalid_field", f"area context does not take {rules.quote(name)}.",
-                                          "Send filters (exercise, subject, on, history), cursor and view.",
-                                          field=rules.quote(name)))
+                                          f"Send filters ({', '.join(known)}), {''.join(f'{d}, ' for d in days)}"
+                                          "cursor and view.", field=rules.quote(name)))
         filters = data.get("filters") or {}
         if not isinstance(filters, dict):
             errors.append(rules.error("invalid_field", "filters must be an object.",
                                       "Send filters such as {\"exercise\": \"Bench Press\"}.", field="filters"))
             filters = {}
         for name in filters:
-            if name not in FILTERS:
+            if name not in known:
                 errors.append(rules.error("invalid_field", f"{rules.quote(name)} is not a filter of area context.",
-                                          f"Filter by {', '.join(FILTERS)}.", field=f"filters.{rules.quote(name)}"))
+                                          f"Filter by {', '.join(known)}.", field=f"filters.{rules.quote(name)}"))
         view_sent = data.get("view")
         if view_sent not in (None, "markdown"):
             errors.append(rules.error("invalid_field", "view is markdown or left out.", "Send view markdown.",
@@ -965,6 +1082,15 @@ def read(user_id: int, data: dict, session=None, budget: int | None = None) -> d
             errors.append(rules.error("invalid_field", "filters.history is true or false.", "Send true or false.",
                                       field="filters.history"))
         on = _day(filters.get("on"), "filters.on", errors)
+        query = filters.get("query") if folded else None
+        if query is not None and not (isinstance(query, str) and 1 <= len(query.strip()) <= QUERY_MAX):
+            errors.append(rules.error("invalid_field", f"filters.query is words to find, 1 to {QUERY_MAX} characters.",
+                                      "Send a word or two the note's text holds, or leave query out.",
+                                      field="filters.query"))
+        first, last = (_day(data.get(name) if folded else None, name, errors) for name in ("from_date", "to_date"))
+        if first is not None and last is not None and first > last:
+            errors.append(rules.error("invalid_date", "from_date is after to_date.",
+                                      "Send from_date on or before to_date.", field="from_date"))
         exercise, subject = filters.get("exercise"), filters.get("subject")
         if exercise is not None and not isinstance(exercise, str):
             errors.append(rules.error("invalid_field", "filters.exercise is a name.", "Send one name.",
@@ -975,8 +1101,8 @@ def read(user_id: int, data: dict, session=None, budget: int | None = None) -> d
             return _stale_cursor()
         if errors:
             return rules.combine(errors)
-        answer = relevant(user_id, exercise=exercise, subject=subject, on=on, history=history, cursor=cursor,
-                          session=s, budget=budget)
+        answer = relevant(user_id, exercise=exercise, subject=subject, on=on, history=history, query=query,
+                          from_date=first, to_date=last, cursor=cursor, session=s, budget=budget)
         if "error" in answer or view_sent is None:
             return answer
         text = markdown(answer)

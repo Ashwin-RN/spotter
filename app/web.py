@@ -380,9 +380,9 @@ FIELD_QUANTITIES = {"kg": "weigh_in", "kcal": "kcal", "minutes": "session_time",
                     "incline_pct": "incline", "speed_kmh": "speed", "avg_hr": "bpm", "machine_kcal": "kcal",
                     "kcal_per_serving": "kcal_per_serving", "grams_per_serving": "grams",
                     **dict.fromkeys(rules.MACROS, "grams")}
-# The fields a form gained with the macros (contract macros-and-asking.md). A post that does not carry one, from a page
-# drawn before it, leaves it as stored: only a field a form drew and sent back empty clears it.
-NEWER_FIELDS = frozenset({*rules.MACROS, "portion", "protein_target_g", "carbs_target_g", "fat_target_g"})
+# The fields a form gained later: the macros (contract macros-and-asking.md) and an entry's notes. A post that does not
+# carry one, from a page drawn before it, leaves it as stored: only a field a form drew and sent back empty clears it.
+NEWER_FIELDS = frozenset({*rules.MACROS, "portion", "protein_target_g", "carbs_target_g", "fat_target_g", "notes"})
 # A food entry's macros on its page, each (its field, its word), in this order; Spotter's macros key for the day.
 MACRO_WORDS = (("protein_g", "Protein"), ("carbs_g", "Carbs"), ("fat_g", "Fat"))
 DAY_MACRO_KEYS = {"protein_g": "protein", "carbs_g": "carbs", "fat_g": "fat"}
@@ -400,6 +400,10 @@ TARGET_QUANTITIES = {"calorie_target_kcal": "kcal", "target_sessions_per_week": 
                      **dict.fromkeys(("protein_target_g", "carbs_target_g", "fat_target_g"), "grams"),
                      "target_cardio_minutes_per_week": "week_minutes"}
 FOOD_FIELDS = ("name", "serving_label", "kcal_per_serving", "grams_per_serving")
+
+# An entry's note, on its edit form: the words beside a refused one, and the line under every such field.
+NOTES_HELP = "Keep the notes to 2,000 characters or fewer."
+NOTES_LABEL = "Your assistant sees this note with the entry."
 
 # What a page says beside a field the service refused, in its own words: (kind, field) -> text.
 FIELD_HELP = {
@@ -420,7 +424,7 @@ FIELD_HELP = {
     ("cardio_entry", "speed_kmh"): "Give the speed in km/h, from 0.1 to 60, or leave it empty.",
     ("cardio_entry", "avg_hr"): "Give the average heart rate, 30 to 240, as a whole number, or leave it empty.",
     ("cardio_entry", "machine_kcal"): "Give the machine's number, 1 to 5,000, as a whole number, or leave it empty.",
-    ("cardio_entry", "notes"): "Keep the notes to 2,000 characters or fewer.",
+    **{(kind, "notes"): NOTES_HELP for kind in ("bodyweight", "measurement", "food_entry", "cardio_entry")},
     # Foods' two forms: the limits are save_food's own (rules.TEXT_LIMITS, rules.NUMBERS). The kcal and grams lines
     # answer a typed comma or unit ("1,000", "58,5", "40g") as well as the range: save_food takes a plain number only.
     ("saved_food", "name"): f"Give the food a name, up to {rules.TEXT_LIMITS['name']} characters.",
@@ -446,6 +450,21 @@ FIELD_HELP_IN_UNITS = {
 FIRST_FIELD = {"bodyweight": "kg", "measurement": "value", "lift_session": "notes", "food_entry": "description",
                "cardio_entry": "minutes", "saved_food": "name"}
 FIELDS_OF = {**EDIT_FIELDS, "saved_food": FOOD_FIELDS}
+
+
+def edit_fields(kind: str) -> tuple[str, ...]:
+    """The fields the kind's edit form offers on this surface: FIELDS_OF's, and notes where an entry of the kind takes
+    them (common.takes_notes). What draws, reads or answers an edit form asks this; the tables stay as they are."""
+    fields = FIELDS_OF.get(kind, ())
+    return (*fields, "notes") if fields and "notes" not in fields and common.takes_notes(kind) else fields
+
+
+def notes_box() -> dict:
+    """What an entry's note field is drawn with on this surface: its line under it and its most characters. With a
+    store not switched, neither: a lift's and cardio's field is as it was."""
+    from app import import_store
+    folded = import_store.folded()
+    return {"hint": NOTES_LABEL if folded else None, "most": rules.TEXT_MAX if folded else None}
 
 
 # The switch's words, the person's only (section L, Settings): its label, then what each of the two settings lets the
@@ -3042,7 +3061,9 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     cardio = day.get("cardio") or []
     food = day.get("food")
     state = await _db(services.account_empty, user.id)
+    from app import import_store
     return page(request, "day.html", status_code=status_code, day=day, on=on, today=today, import_note=import_note,
+                folded=import_store.folded(),
                 # The glance block, on today's page only: "now" figures, which would mislead on a past day.
                 glance=await glance_of(user.id, users.units_for(user)) if on == today else None,
                 cardio_pace=cardio_pace,
@@ -3442,7 +3463,7 @@ def error_field(kind: str, err: dict) -> str:
     words = re.sub(r"^[A-Z][a-z]+ \d+: ", "", str(err.get("message") or "")).split()
     first = words[0].strip("':,.").casefold() if words else ""
     first = STORED_NAME.get(first, first)  # a refusal of lb, distance_mi or speed_mph is about its stored field
-    if first in FIELDS_OF.get(kind, ()):
+    if first in edit_fields(kind):
         return first
     return FIRST_FIELD[kind]
 
@@ -3639,8 +3660,9 @@ async def edit_page(request: Request) -> Response:
             mark = UNCHANGED if failed(result) else ("saved", saved)
             return redirect(marked(links.page("day", date=after["date"]), *mark))
         errors, status = field_errors(kind, result, entry.get("kind") if kind == "measurement" else None, units), 400
-        drawn = [form_field(f, units) for f in EDIT_FIELDS[kind]]
-        values = {f: str(form.get(f) or "") for f in drawn}  # what they typed, as typed
+        drawn = [form_field(f, units) for f in edit_fields(kind)]
+        # What they typed, as typed. A form that drew no notes field shows the stored note, so the next save keeps it.
+        values = {f: values[f] if f == "notes" and f not in form else str(form.get(f) or "") for f in drawn}
     activities = await cardio_names() if kind == "cardio_entry" else []
     # The day the entry is on, as stored: the back link and Cancel go there, whatever date was typed.
     on, today = date.fromisoformat(entry["date"]), users.today_for(user)
@@ -3650,7 +3672,7 @@ async def edit_page(request: Request) -> Response:
                 entry_id=found["id"], entry=entry, values=values, errors=errors, updated_at=drawn_at,
                 # A refusal about a field the form does not draw goes at the top of the form.
                 loose=[words for field, words in errors.items()
-                       if field not in [form_field(f, units) for f in EDIT_FIELDS[kind]]],
+                       if field not in [form_field(f, units) for f in edit_fields(kind)]],
                 day_href=f"/day/{on.isoformat()}",
                 day_words="Today" if on == today else formatting.day(on, today),
                 # A measurement's line above its Value, and a whole-number kind's numeric keyboard.
@@ -3661,7 +3683,8 @@ async def edit_page(request: Request) -> Response:
                 meal_choices=MEAL_CHOICES,
                 activity_choices=[(name, name) for name in activities],
                 source_words=SOURCE_WORDS, estimate_kcal=estimate["kcal"] if estimate else None,
-                shows_estimate=estimate is not None, portion_limit=rules.TEXT_LIMITS["portion"])
+                shows_estimate=estimate is not None, portion_limit=rules.TEXT_LIMITS["portion"],
+                notes_box=notes_box())
 
 
 # The fields a page draws as a textarea: the edit pages' notes, the Goals form's text. A browser sends a textarea's
@@ -3687,7 +3710,7 @@ def edit_values(kind: str, entry: dict, units=None) -> dict:
     formatting.field, other words as they are, nothing for a field with no value. A weight, distance or speed shown
     in lb or mi is keyed by its name in that unit (form_field) and filled at the shown step (decision 16)."""
     out = {}
-    for field in EDIT_FIELDS[kind]:
+    for field in edit_fields(kind):
         value, name = entry.get(field), form_field(field, units)
         if value is None:
             out[name] = ""
@@ -3701,7 +3724,7 @@ def edit_values(kind: str, entry: dict, units=None) -> dict:
 
 def posted_fields(fields, form) -> tuple[str, ...]:
     """The fields a post is read for: each of NEWER_FIELDS only when the form carries it, so a page drawn before the
-    macros, or a post that leaves one out, never clears a stored one. Every other field as before."""
+    field, or a post that leaves one out, never clears a stored one. Every other field as before."""
     return tuple(f for f in fields if f not in NEWER_FIELDS or f in form)
 
 
@@ -3738,7 +3761,7 @@ def edit_changes(kind: str, entry: dict, form, units=None) -> dict:
     estimate sends every macro it holds once one of them changed, so the three become the person's own."""
     filled = edit_values(kind, entry, formatting.Units("lb", "mi"))  # each field keyed by its name in lb or mi
     changes = {}
-    for field in posted_fields(EDIT_FIELDS[kind], form):
+    for field in posted_fields(edit_fields(kind), form):
         names = posted_names(field, form, units)
         if len(names) > 1:
             changes.update({name: str(form.get(name) or "") for name in names})

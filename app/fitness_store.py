@@ -26,10 +26,12 @@ from app.models import (
 )
 from migrations.activity_v1 import tables as activity_tables
 from migrations.food_v1 import tables as food_tables
+from migrations.notes_v1 import extend
 from migrations.plan_v1 import tables as plan_tables
 
 sessions, parts, cardio, climbs, revisions = activity_tables(Base.metadata, UtcDateTime())
 saved, eaten = food_tables(Base.metadata, UtcDateTime())
+extend(climbs, eaten)  # their notes (0035); sessions and cardio have had one from the start
 goals, routines, programs, changes = plan_tables(Base.metadata, UtcDateTime())
 
 

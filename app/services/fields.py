@@ -966,17 +966,20 @@ AREAS: dict[str, Area] = {a.name: a for a in (LIFT_SETS, LIFT_SESSIONS, CARDIO, 
                                                SAVED_FOODS, DAYS)}
 
 _ENTRY = ("user_id", "dedupe_key", "logged_by", "created_at", "updated_at", "deleted_at")
+# notes on the three that gained them with 0035: get_log gives an entry's note with the entry, and get_data has no field
+# for it; a lift session's and a cardio entry's have been fields from the start.
 INTERNAL_COLUMNS: dict[str, tuple[str, ...]] = {
-    "weight_reading": (*_ENTRY, "revision", "original_unit", "original_value", "original_time", "zone", "occurred_at"),
+    "weight_reading": (*_ENTRY, "revision", "original_unit", "original_value", "original_time", "zone", "occurred_at",
+                       "notes"),
     "measurement_event": (*_ENTRY, "revision", "mode", "original_unit", "original_value", "original_time", "zone",
-                          "occurred_at"),
+                          "occurred_at", "notes"),
     "lift_session": _ENTRY, "bodyweight": _ENTRY, "measurement": _ENTRY, "food_entry": _ENTRY, "cardio_entry": _ENTRY,
     "lift_set": ("id",),
     # The activity and food stores (app.fitness_store): the old tables' columns, read by the same fields, and a
     # revision, the zone and the time beside them.
     "activity_session": (*_ENTRY, "revision", "zone", "occurred_at", "original_time"),
     "activity_cardio": (*_ENTRY, "revision", "zone", "occurred_at", "original_time"),
-    "food_log": (*_ENTRY, "revision", "zone", "occurred_at", "original_time"),
+    "food_log": (*_ENTRY, "revision", "zone", "occurred_at", "original_time", "notes"),
     "activity_set": ("id", "user_id"),
     # A saved meal's items: find_food and the Foods page show them (macros-and-asking.md).
     "saved_food": ("user_id", "name_key", "created_at", "updated_at", "deleted_at", "items"),

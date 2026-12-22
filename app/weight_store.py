@@ -7,9 +7,11 @@ from sqlalchemy.exc import DBAPIError
 from app import db
 from app.config import get_settings
 from app.models import Base, Bodyweight, UtcDateTime, WriteKey
+from migrations.notes_v1 import extend
 from migrations.weight_v1 import tables
 
 writer, readings, history, receipts, pending = tables(Base.metadata, UtcDateTime())
+extend(readings)  # its notes (0035)
 LIMIT = 2_147_483_647
 # Each switched domain: its row in fitness_writer, the revision that adds its tables, and the setting that selects it.
 # One writer serves them all. Weight switches first; a later domain is added here and nowhere else.
@@ -20,12 +22,12 @@ DOMAINS = (("bodyweight", "0023", "weight_writer"), ("measurement", "0024", "mea
            ("goal", "0027", "plan_writer"), ("routine", "0027", "plan_writer"), ("program", "0027", "plan_writer"),
            ("note", "0028", "memory_writer"))
 # The heads a switched process can run at: each domain's, 0029, the record of imports (Stage 9), 0030, the import
-# page's mappings and choices, 0031, a person's own exercises, 0032, unknown file shapes and the undo record, and
-# 0033, one id sequence per kind on PostgreSQL, and 0034, an import written in parts, which switch nothing of their
-# own.
+# page's mappings and choices, 0031, a person's own exercises, 0032, unknown file shapes and the undo record,
+# 0033, one id sequence per kind on PostgreSQL, 0034, an import written in parts, and 0035, a note on every entry,
+# which switch nothing of their own.
 SEQUENCES = "0033"
 REVISIONS = tuple(sorted({revision for _, revision, _ in DOMAINS} | {"0029", "0030", "0031", "0032", SEQUENCES,
-                                                                     "0034"}))
+                                                                     "0034", "0035"}))
 # Each kind's table, whose ids the kind's counter gives out. Frozen in migrations/versions/0033 too.
 TABLES = {"bodyweight": "weight_reading", "measurement": "measurement_event", "lift_session": "activity_session",
           "cardio_entry": "activity_cardio", "climb": "activity_climb", "saved_food": "food_saved",

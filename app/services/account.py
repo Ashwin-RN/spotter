@@ -169,8 +169,13 @@ def setup_steps(offered=()) -> tuple[str, ...]:
 
 
 def whoami(user_id: int, offered=()) -> dict:
-    """Returns {account_id, user_id, email, name, time_zone, today, targets, units, claude_can, links[,
-    time_zone_note][, new_account_note][, setup]} or {error, message, fix}. See the module notes."""
+    """Returns {account_id, user_id, email, name, time_zone, today, targets, units, claude_can, links[, notes_note][,
+    time_zone_note][, new_account_note][, setup]} or {error, message, fix}. See the module notes.
+
+    With every store switched: links.notes, the Private notes page; notes_note, what to do when the person asks for
+    something to be remembered, by their Keep choice alone and never by what is stored; and while a core step is
+    missing and Keep is off, the setup step notes, before import. It is no step of SETUP_STEPS: the hi there page lists
+    those. Its words, the rule for the person's own AI among them, end setup.how."""
     with db.new_session() as s:
         user = s.get(User, user_id)
         if user is None:
@@ -193,6 +198,13 @@ def whoami(user_id: int, offered=()) -> dict:
             "links": {"settings": links.page("settings"), "home": links.page("home"),
                       "hi_there": links.page("hi_there")},
         }
+        folded = import_store.folded()
+        if folded:
+            from app import agent_text
+            from app.services import memory
+            keep = memory.choices(s, user.id)["keep"]
+            out["links"]["notes"] = links.notes_page()
+            out["notes_note"] = agent_text.NOTES_NOTES[keep]
         zoned = isinstance(users.zone_for(user.time_zone), ZoneInfo)
         if not zoned:
             out["time_zone_note"] = TIME_ZONE_NOTE
@@ -207,10 +219,14 @@ def whoami(user_id: int, offered=()) -> dict:
                 "saved_food": held["saved_food"], "routine": s.scalar(select(routine.id).where(
                     routine.user_id == user.id, routine.deleted_at.is_(None)).limit(1)) is not None}
         missing = [step for step in setup_steps(offered) if step != "import" and not done[step]]
-        if missing:  # import alone never keeps setup alive, so it is asked only now
+        if missing:  # notes and import alone never keep setup alive, so they are asked only now
+            how = SETUP_HOW
+            if folded and not keep:
+                missing.append("notes")
+                how += agent_text.SETUP_NOTES
             if "import" in setup_steps(offered) and not _imported(s, user.id, held):
                 missing.append("import")
-            out["setup"] = {"missing": missing, "how": SETUP_HOW}
+            out["setup"] = {"missing": missing, "how": how}
         return out
 
 

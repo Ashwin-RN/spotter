@@ -4,7 +4,8 @@ record   one event. mode: total (the default, and what a call with no mode means
          only). A kind outside ADDING keeps one live value a day: another value that day replaces it, and the old one
          is named under replaced and can be restored. Water and steps keep every event: the day's value is
          measure_store.fold over them. unit "in" is taken for the lengths and kept as sent beside the value in cm.
-edit     value, date or both, with the current revision when the caller has it. undo puts the last edit back.
+edit     value, date or both, with the current revision when the caller has it, and its note once every store has
+         switched. undo puts the last edit back.
 remove and restore are entries.delete_entry's and restore_entry's halves for an event.
 
 Every change keeps the prior version (weight.keep, in measurement_revision) and runs inside the caller's locked
@@ -129,6 +130,11 @@ def record(s, user, data, by):
     on, error = rules.entry_date(data.get("date"), today, "measurements")
     if error:
         errors.append(error)
+    notes = ""
+    if common.takes_notes(KIND):
+        notes, error = common.entry_notes(data)
+        if error:
+            errors.append(error)
     if errors:
         return rules.combine(errors)
     instant, error = _instant(data, user, on)
@@ -147,7 +153,7 @@ def record(s, user, data, by):
         row = Event(id=None, user_id=user.id, date=on, kind=kind, mode=mode, value=value, unit=unit,
                     original_value=sent, original_unit=sent_in, occurred_at=instant,
                     original_time=instant.isoformat() if instant else None, zone=user.time_zone, logged_by=by,
-                    dedupe_key=dedupe, revision=1, created_at=now, updated_at=now)
+                    dedupe_key=dedupe, notes=notes, revision=1, created_at=now, updated_at=now)
         if kind in ADDING:
             row.id = 0  # a place in the order for the range check: last among the untimed
             error = _past_range(kind, [*existing, _Placed(row, existing)])
@@ -167,9 +173,10 @@ def record(s, user, data, by):
         s.add(row)
         s.flush()
     day = day_of(s, user.id, kind, on)
+    left_out = "" if first is None else common.note_left_out([(dedupe, notes)], [(dedupe, row.notes)])
     out = dict(kind=KIND, id=row.id, duplicate=first is not None, measurement=common.row_dict(row), replaced=replaced,
                recent=recent(s, user.id, kind), day=day,
-               summary=_summary(row, day, before, first is not None, replaced, today),
+               summary=_summary(row, day, before, first is not None, replaced, today) + left_out,
                links={"day": links.page("day", date=on)})
     if note:
         out["note"] = note
@@ -221,7 +228,12 @@ def edit(s, user, entry_id, changes, by, *, drawn_at=None):
     error = stale(row, changes.get("revision")) or entries.entry_changed(row, drawn_at)
     if error:
         return error
-    if set(changes) - {"value", "unit", "date", "revision"} or not set(changes).intersection({"value", "date"}):
+    noted = common.takes_notes(KIND)
+    fields = {"value", "date"} | ({"notes"} if noted else set())
+    if set(changes) - fields - {"unit", "revision"} or not fields.intersection(changes):
+        if noted:
+            return rules.error("invalid_field", "A measurement edit needs a date, a value or notes.",
+                               "A measurement can change: date, value, notes.")
         return rules.error("invalid_field", "A measurement edit needs a date or a value.",
                            "A measurement can change: date, value.")
     today = users.today_for(user)
@@ -237,9 +249,18 @@ def edit(s, user, entry_id, changes, by, *, drawn_at=None):
             return error
         if row.mode == "increment" and value <= 0:
             return rules.error("invalid_field", "An amount to add must be more than 0.", MODE_FIX)
+    notes = row.notes
+    if "notes" in changes:  # null or blank clears it
+        notes, error = common.entry_notes(changes)
+        if error:
+            return error
     before = common.row_dict(row)
-    changed = [name for name, new in (("date", on), ("value", value)) if getattr(row, name) != new]
-    if changed:
+    changed = [name for name, new in (("date", on), ("value", value), ("notes", notes)) if getattr(row, name) != new]
+    if changed == ["notes"]:  # no day and no value moves: neither the day's one place nor its range is asked about
+        keep(s, row, by, "edit")
+        row.notes = notes
+        s.flush()
+    elif changed:
         others = _same_day(s, user.id, row.kind, on, apart=row)
         if row.kind not in ADDING and others:
             what = f"a {measurements.kind_word(row.kind).lower()} measurement"
@@ -258,6 +279,7 @@ def edit(s, user, entry_id, changes, by, *, drawn_at=None):
             row.zone = user.time_zone
             row.original_time = row.occurred_at = None
         row.date, row.value, row.original_value, row.original_unit = on, value, sent, sent_in
+        row.notes = notes
         if row.logged_by != "import":
             row.dedupe_key = key(on, row.kind, value, row.mode, row.occurred_at)
         s.flush()
@@ -282,6 +304,8 @@ def _edit_summary(row, before, changed, today):
         parts.append(f"{measurements.kind_word(row.kind).lower()} {was} to {now}")
     if "date" in changed:
         parts.append(f"date {before['date']} to {row.date.isoformat()}")
+    if "notes" in changed:
+        parts.append("notes changed")
     return f"Measurement changed: {'. '.join(parts)}."
 
 
@@ -311,6 +335,7 @@ def undo(s, row, by):
         keep(s, row, by, "undo")
         row.date, row.zone, row.original_time, row.occurred_at = on, prior["zone"], prior["original_time"], when
         row.value, row.original_value, row.original_unit = prior["value"], prior["original_value"], prior["original_unit"]
+        row.notes = prior.get("notes", "")  # a version leaves out a note that was not there
         if row.logged_by != "import":
             row.dedupe_key = key(row.date, row.kind, row.value, row.mode, row.occurred_at)
         s.flush()

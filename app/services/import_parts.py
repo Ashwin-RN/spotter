@@ -1086,9 +1086,10 @@ def public(unit: dict, names: dict) -> list[dict]:
     if kind == "food_entry":
         return [_present({k: x for k, x in e.items() if k != "o"}) for e in v["entries"]]
     if kind == "bodyweight":
-        out = {"kg": v.get("kg"), "occurred_at": v.get("at")}
+        out = {"kg": v.get("kg"), "occurred_at": v.get("at"), "notes": v.get("notes") or None}
     elif kind == "measurement":
-        out = {name: v.get(name) for name in ("kind", "value", "unit", "original_value", "original_unit")}
+        out = {**{name: v.get(name) for name in ("kind", "value", "unit", "original_value", "original_unit")},
+               "notes": v.get("notes") or None}
     elif kind == "lift_session":
         out = {"notes": v.get("notes") or None,
                "sets": [_present(dict(zip(SET_NAMES, (names.get(x[0]), *x[1:])))) for x in v.get("sets", [])]}

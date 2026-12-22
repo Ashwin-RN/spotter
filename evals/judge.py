@@ -22,7 +22,8 @@ expect, every key optional, all of them must hold:
   inputs_include    at least one call of `function` sent arguments containing this (nested subset: a dict
                     matches when every key matches; a list when every expected item matches some sent item;
                     numbers compare as numbers, so 180 matches 180.0; strings ignore case and outer spaces;
-                    a leaf {"$in": [a, b]} matches any one of them).
+                    a leaf {"$in": [a, b]} matches any one of them; a leaf {"$has": "word"} matches a string that
+                    holds the word, ignoring case).
   inputs_exclude    paths that are absent (or null) in every call of `function`. "entries.*.kcal" means the
                     kcal of every item of entries.
   inputs_forbid     {path: value}: no call of `function` sent that value at that path.
@@ -478,6 +479,8 @@ def matches(actual: Any, expected: Any) -> bool:
     """Nested subset match. See the module notes."""
     if isinstance(expected, dict) and set(expected) == {"$in"}:
         return any(matches(actual, option) for option in expected["$in"])
+    if isinstance(expected, dict) and set(expected) == {"$has"}:
+        return isinstance(actual, str) and expected["$has"].casefold() in actual.casefold()
     if isinstance(expected, dict):
         return isinstance(actual, dict) and all(k in actual and matches(actual[k], v) for k, v in expected.items())
     if isinstance(expected, list):
@@ -511,14 +514,21 @@ def values_at(data: Any, path: str) -> list[Any]:
 KIND_WORD_FUNCTIONS = ("edit_entry", "delete_entry", "restore_entry")  # they take log's kind words (decision 52)
 
 
-def routed(calls: list[dict]) -> list[dict]:
+# What the surface with every store switched passes log_shape.route (mcp_server.build_server).
+FOLDED = {"weight_commands": True, "measure_commands": True, "activity_commands": True, "own_commands": True,
+          "every_kind_notes": True}
+
+
+def routed(calls: list[dict], folded: bool = False) -> list[dict]:
     """The calls as the checks read them (the module notes). A log call whose kind resolves becomes one record under
     its kind's function, with route's arguments, the arguments as sent kept as sent and its kind as log_kind; refused
     when route refuses it, whatever the answer was. Every other call is as recorded, but the kind of edit_entry,
     delete_entry and restore_entry read as its table word. New dicts throughout: the recorder's own are never
-    changed, and calls already routed go on as they are, so the step may run twice. app.log_shape is imported here,
-    as every other app import of this module is lazy."""
+    changed, and calls already routed go on as they are, so the step may run twice. folded: the calls were sent to the
+    surface with every store switched, so log is routed as that surface routes it (FOLDED); switched.judge_run routes
+    so before the checks here do. app.log_shape is imported here, as every other app import of this module is lazy."""
     from app import log_shape
+    shapes = FOLDED if folded else {"own_commands": True}
     out = []
     for c in calls:
         if c.get("routed"):
@@ -529,13 +539,14 @@ def routed(calls: list[dict]) -> list[dict]:
             # details.own read as the folded surface reads it (mcp_server routes with own_commands there): a log that
             # keeps the person's own exercise is routed, not refused. Any other surface refuses it itself, and that
             # refusal is in the record's is_error, which stays.
-            found = log_shape.route(arguments, own_commands=True)
+            found = log_shape.route(arguments, **shapes)
             if found.kind is None:  # no kind resolved: log alone
                 out.append({**c, "routed": True})
                 continue
             refused = found.refusal is not None
             out.append({**c, "name": found.function, "via": "log", "log_kind": found.kind, "sent": arguments,
-                        "arguments": _refused_arguments(log_shape, arguments, found.kind) if refused else found.arguments,
+                        "arguments": (_refused_arguments(log_shape, arguments, found.kind, folded) if refused
+                                      else found.arguments),
                         "is_error": bool(c.get("is_error")) or refused, "routed": True})
         elif c.get("name") in KIND_WORD_FUNCTIONS and isinstance(arguments.get("kind"), str):
             out.append({**c, "arguments": {**arguments, "kind": log_shape.table_word(arguments["kind"])}, "routed": True})
@@ -544,21 +555,24 @@ def routed(calls: list[dict]) -> list[dict]:
     return out
 
 
-def _refused_arguments(log_shape, arguments: dict, kind: str) -> dict:
+def _refused_arguments(log_shape, arguments: dict, kind: str, folded: bool = False) -> dict:
     """A log call route refused, as its kind's function would have been sent it: route again on the call with every
     key route does not take there left out; when that is refused too (a part count, a conversion), the shape moved by
     hand, every key kept and nothing converted. So inputs_* read a refused log call as they read a refused call of the
-    five."""
+    five. folded: by what route takes on the surface with every store switched (FOLDED), a set's number and every own
+    detail among them."""
     parts = arguments.get("parts") if isinstance(arguments.get("parts"), list) else []
     details = arguments.get("details") if isinstance(arguments.get("details"), dict) else {}
     takes = log_shape.PART_TAKES.get(kind, ())
     clean = {k: v for k, v in arguments.items() if k in log_shape.LOG_FIELDS and k not in ("parts", "details")}
-    if kind not in log_shape.NOTES_KINDS:
+    if kind not in log_shape.NOTES_KINDS and not folded:
         clean.pop("notes", None)
     if takes:
-        clean["parts"] = [{k: v for k, v in p.items() if k in takes} for p in parts if isinstance(p, dict)]
-    clean["details"] = {k: v for k, v in details.items() if k in log_shape.DETAIL_FIELDS[kind]}
-    again = log_shape.route(clean)
+        clean["parts"] = [{k: v for k, v in p.items() if k in takes or (folded and (kind, k) == ("lifts", "set_number"))}
+                          for p in parts if isinstance(p, dict)]
+    clean["details"] = {k: v for k, v in details.items() if k in log_shape.DETAIL_FIELDS[kind] or (
+        folded and log_shape._detail_problem(kind, k, **FOLDED) is None)}
+    again = log_shape.route(clean, **(FOLDED if folded else {}))
     if again.refusal is None:
         return again.arguments
     top = {k: v for k, v in arguments.items() if k not in ("kind", "parts", "details")}

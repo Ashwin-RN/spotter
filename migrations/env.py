@@ -2,14 +2,14 @@
 
 The address comes from app.config, never from alembic.ini. On a public https site with no DATABASE_URL
 it stops with an error rather than migrating a local file. A caller can pass its own address in
-config.attributes["database_url"] (the tests do), or an open connection in config.attributes["connection"].
+config.attributes["database_url"] (the tests do).
 
 On SQLite, a migration runs with foreign keys off (contract hardening.md, decision 16). A table rebuild drops the old
 table, and with foreign keys on, that fires ON DELETE on every row that points at it: 0012's rebuild of lift_session
 would take every lift set with it. The pragma does nothing inside a transaction, and SQLAlchemy begins one on the pragma
 itself, so the connection commits straight after it: without that commit alembic never commits the run, and the run
 is lost with no error. After the migrations, PRAGMA foreign_key_check must find no row, or the run fails. The app's
-own connections keep foreign keys on (app/db.py). An open connection passed in is used as it is.
+own connections keep foreign keys on (app/db.py).
 """
 
 import sys
@@ -74,12 +74,6 @@ def run_offline() -> None:
 
 
 def run_online() -> None:
-    connection = config.attributes.get("connection")
-    if connection is not None:
-        context.configure(connection=connection, **OPTIONS)
-        with context.begin_transaction():
-            context.run_migrations()
-        return
     engine = make_engine(_address())
     try:
         with engine.connect() as connection:

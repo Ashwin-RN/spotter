@@ -55,7 +55,7 @@ def _rebuilt() -> Iterator[list[str]]:
 
 def test_0018_follows_0017_and_is_the_head():
     script = ScriptDirectory.from_config(alembic_config("sqlite://"))
-    assert script.get_revision(UP).down_revision == DOWN and script.get_current_head() == "0034"  # 0020, delete by link (2026-12-15); 0023, weight storage (2026-12-18); 0026, measurements, activities and food (2026-12-19); 0027, plans, and 0028, notes (2026-12-19); 0034, import parts (2026-12-21)
+    assert script.get_revision(UP).down_revision == DOWN and script.get_current_head() == "0035"  # 0020, delete by link (2026-12-15); 0023, weight storage (2026-12-18); 0026, measurements, activities and food (2026-12-19); 0027, plans, and 0028, notes (2026-12-19); 0034, import parts (2026-12-21); 0035, notes (2026-12-22)
 
 
 def test_the_rules_hold_the_models_lists():
@@ -161,7 +161,7 @@ def test_the_record_goes_with_the_account(make_user):
 
 def test_the_test_database_at_the_head_matches_the_models():
     assert _agree(db.get_engine()) == []
-    assert _version(db.get_engine()) == "0034"  # 2026-12-15, delete by link; 0023, weight storage (2026-12-18); 0026, measurements, activities and food (2026-12-19); 0027, plans, and 0028, notes (2026-12-19); 0034, import parts (2026-12-21)
+    assert _version(db.get_engine()) == "0035"  # 2026-12-15, delete by link; 0023, weight storage (2026-12-18); 0026, measurements, activities and food (2026-12-19); 0027, plans, and 0028, notes (2026-12-19); 0034, import parts (2026-12-21); 0035, notes (2026-12-22)
 
 
 def test_the_offline_postgres_sql_adds_the_table_and_the_columns_and_its_down_drops_them():

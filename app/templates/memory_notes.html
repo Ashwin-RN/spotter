@@ -5,16 +5,18 @@
 {# One note in its card: what it says, every field it has, then its buttons. One form, posting to the notes page
    (context_web.notes_page) with the note's id, the revision it was drawn with and the hidden key. A live or ended
    note's fields can be corrected (a replaced one's too); a live one can be ended (resolved; an intention done or
-   cancelled) or deleted; an ended one reopened (a replaced one stays history) or deleted; a deleted one restored. #}
-{% macro note_card(n, part, csrf_token, today, ends, kinds, subjects, regions) %}<li class="card">
+   cancelled) or deleted; an ended one reopened (a replaced one stays history) or deleted; a deleted one restored.
+   no_kind and no_subject: the words for a note with none, and the first choice of its two selects; none where every
+   note has both. A note with no kind ends as resolved, as a fact does. #}
+{% macro note_card(n, part, csrf_token, today, ends, kinds, subjects, regions, no_kind, no_subject) %}<li class="card">
   <form method="post" action="/settings/context" class="stack">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="id" value="{{ n.id }}">
     <input type="hidden" name="revision" value="{{ n.revision }}">
     <p><strong>{{ n.text }}</strong></p>
     <dl class="facts-list">
-      <dt>Kind</dt><dd>{{ n.kind }}</dd>
-      <dt>Subject</dt><dd>{{ n.subject }}</dd>
+      <dt>Kind</dt><dd>{{ n.kind or no_kind }}</dd>
+      <dt>Subject</dt><dd>{{ n.subject or no_subject }}</dd>
       <dt>Exercise</dt><dd>{{ n.exercise or n.family or "None" }}</dd>
       <dt>Body region</dt><dd>{{ n.body_region or "None" }}</dd>
       <dt>Since</dt><dd>{{ n.effective_on|day(today) }}</dd>
@@ -29,8 +31,8 @@
     {% if part != "deleted" %}
     {% set at = "note-" ~ n.id %}
     {{ parts.field(at ~ "-text", "text", "Note", value=n.text, rows=3, maxlength=1024) }}
-    {{ parts.field(at ~ "-kind", "kind", "Kind", choices=kinds, value=n.kind) }}
-    {{ parts.field(at ~ "-subject", "subject", "About", choices=subjects, value=n.subject) }}
+    {{ parts.field(at ~ "-kind", "kind", "Kind", choices=kinds, empty=no_kind, value=n.kind) }}
+    {{ parts.field(at ~ "-subject", "subject", "About", choices=subjects, empty=no_subject, value=n.subject) }}
     {{ parts.field(at ~ "-exercise", "exercise", "Lift or activity, if it is about one", value=n.exercise or "",
                    maxlength=64) }}
     {{ parts.field(at ~ "-region", "body_region", "Part of the body, if it is about one", choices=regions,
@@ -42,7 +44,7 @@
     <div class="form-actions">
       {% if part != "deleted" %}<button class="primary" name="action" value="edit">Save changes</button>
       {% endif %}{% if part == "active" %}
-      {% for state, fits in ends.items() if n.kind in fits %}
+      {% for state, fits in ends.items() if (n.kind or "fact") in fits %}
       <button class="secondary" name="action" value="{{ state }}" formnovalidate>{{ state|capitalize }}</button>
       {% endfor %}
       {% elif part == "history" and n.state not in ("superseded", "active") %}
@@ -57,7 +59,8 @@
 {# Private notes (Stage 7, once memory has switched): the page head, the two choices, then with keep on a new note,
    the person's notes (active first), their history and the deleted ones, each part apart, and the Markdown download.
    Every form posts to /settings/context with its action and the revision it was drawn with; a stale one changes
-   nothing. The words are context_web's. #}
+   nothing. The words are context_web's. With every store switched (folded): what an entry's note is, beside the two
+   choices, and the rule to save in the assistant, with keep on or off. #}{% set no_kind, no_subject = ("No kind", "No subject") if folded else (none, none) %}
 <div class="page-head">
   <h1>Private notes</h1>
   <p><a href="/settings">Back to Settings</a></p>
@@ -85,10 +88,17 @@
       <span><strong>Share them with my assistant<br></strong> Your assistant reads the notes that fit what you
         ask. Off, it can still save a note you ask for, and reads none.</span>
     </label>
-    <div class="form-actions"><button class="primary">Save choices</button></div>
+    {% if folded %}<p class="muted">Notes on an entry are part of the entry. Your assistant sees them with it, whatever
+      you choose here.</p>
+    {% endif %}<div class="form-actions"><button class="primary">Save choices</button></div>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
-</section>
+</section>{% if folded %}
+<section class="card" aria-labelledby="rule-title">
+  <h2 id="rule-title">A rule for your assistant</h2>
+  <p class="muted">Save this in your AI app's own instructions.</p>
+  <code class="link-box wraps">{{ remember_rule }}</code>
+</section>{% endif %}
 {% if notes is not none %}
 <section class="card" aria-labelledby="add-title">
   <h2 id="add-title">Add a note</h2>
@@ -97,8 +107,8 @@
     <input type="hidden" name="action" value="add">
     {{ parts.field("new-text", "text", "Note", rows=3, maxlength=1024,
                    hint="In your own words, up to 1,024 characters.") }}
-    {{ parts.field("new-kind", "kind", "Kind", choices=kinds, value="fact") }}
-    {{ parts.field("new-subject", "subject", "About", choices=subjects, empty="Choose one") }}
+    {{ parts.field("new-kind", "kind", "Kind", choices=kinds, empty=no_kind, value="" if folded else "fact") }}
+    {{ parts.field("new-subject", "subject", "About", choices=subjects, empty=no_subject or "Choose one") }}
     {{ parts.field("new-exercise", "exercise", "Lift or activity, if it is about one", maxlength=64) }}
     {{ parts.field("new-region", "body_region", "Part of the body, if it is about one", choices=regions,
                    empty="None") }}
@@ -119,7 +129,7 @@
   {% endif %}
   {% if notes[part] %}
   <ul class="goals">
-    {% for n in notes[part] %}{{ note_card(n, part, csrf_token, today, ends, kinds, subjects, regions) }}
+    {% for n in notes[part] %}{{ note_card(n, part, csrf_token, today, ends, kinds, subjects, regions, no_kind, no_subject) }}
     {% endfor %}
   </ul>
   {% else %}<p class="muted">{{ empty }}</p>{% endif %}

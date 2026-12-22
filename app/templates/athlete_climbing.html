@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Log a climb | Spotter{% endblock %}
-{% block main %}
+{% block main %}{% import "_parts.html" as parts %}
 <div class="page-head"><h1>Log a climb</h1><p><a href="/settings">Back to Settings</a></p></div>
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 {% if saved %}<p role="status">Climb saved.</p>{% endif %}
@@ -19,17 +19,18 @@
 <h2 id="climbs-title">Recent climbs</h2>
 {% if deleted %}<p role="status">Climb deleted.</p>{% endif %}
 {% if unchanged %}<p role="status">Nothing changed.</p>{% endif %}
-{% for c in climbs %}
+{% for c in climbs %}{# A climb whose note was refused comes back as typed (refused), the reason beside the note. #}{% set typed = refused and refused.id == c.id %}{% set v = refused if typed else c %}
 <form method="post" action="/settings/climbing" class="stack climb">
 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 <input type="hidden" name="id" value="{{ c.id }}">
-<input type="hidden" name="revision" value="{{ c.revision }}">
-<p>{{ climb_words(c, today_date) }}</p>
-<label>Date <input type="date" name="date" value="{{ c.date }}" max="{{ today }}" required></label>
-<label>Grading system <input name="scale" value="{{ c.scale }}" required maxlength="32"></label>
-<label>Grade <input name="grade" value="{{ c.grade }}" required maxlength="24"></label>
-<label>Attempts <input type="number" name="attempts" value="{{ c.attempts }}" required min="1" max="1000" step="1"></label>
-<label><input type="checkbox" name="completed" value="yes"{% if c.completed %} checked{% endif %}> Completed</label>
+<input type="hidden" name="revision" value="{{ v.revision }}">
+<p>{{ climb_words(c, today_date) }}</p>{% if notes_on %}{{ parts.entry_note(c.notes) }}{% endif %}
+<label>Date <input type="date" name="date" value="{{ v.date }}" max="{{ today }}" required></label>
+<label>Grading system <input name="scale" value="{{ v.scale }}" required maxlength="32"></label>
+<label>Grade <input name="grade" value="{{ v.grade }}" required maxlength="24"></label>
+<label>Attempts <input type="number" name="attempts" value="{{ v.attempts }}" required min="1" max="1000" step="1"></label>
+<label><input type="checkbox" name="completed" value="yes"{% if v.completed %} checked{% endif %}> Completed</label>{% if notes_on %}
+{{ parts.field("climb-" ~ c.id ~ "-notes", "notes", "Notes", refused.words if typed else none, v.notes, rows=2, maxlength=notes_box.most, hint=notes_box.hint) }}{% endif %}
 <button name="action" value="edit">Save changes</button>
 <button name="action" value="delete" class="link" formnovalidate>Delete</button>
 <input type="hidden" name="key" value="{{ form_key() }}">

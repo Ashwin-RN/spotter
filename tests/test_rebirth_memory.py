@@ -168,7 +168,7 @@ def test_a_process_set_for_memory_on_a_database_not_switched_for_it_is_refused(t
             weight_store.verify(c, settings(database_url=url, rebuild_enabled=True, **PLAN_WRITERS))
     finally:
         engine.dispose()
-    assert weight_store.heads_for() == ("0034",)
+    assert weight_store.heads_for() == ("0035",)
 
 
 def test_activation_retires_the_four_pilot_tables_and_takes_ids_from_the_writer(person):
@@ -467,7 +467,7 @@ def test_11_a_planted_instruction_is_kept_and_returned_only_as_text(site):
     services.log_lifts(uid, {"date": "2026-12-16", "sets": [{"exercise": "Bench Press", "weight_kg": 60, "reps": 8}]},
                        "claude")
     choose(uid, True, True)
-    saved = call(client, token, "log", kind="context", details={**DETAILS, "text": PLANTED, "subject": "life"})
+    saved = call(client, token, "log", kind="context", details={**DETAILS, "text": PLANTED, "subject": "training"})
     got = call(client, token, "get_data", area="context")
     assert texts(got) == [PLANTED]
     without = {k: v for k, v in got.items() if k != "relevant"}

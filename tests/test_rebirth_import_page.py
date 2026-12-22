@@ -368,6 +368,17 @@ def test_on_a_mixed_surface_the_page_is_the_old_upload(mixed):
 OLD_FLOW = Path(__file__).resolve().parent / "fixtures" / "imports" / "old_flow_d4013f0.json"
 
 
+NOTES_0035 = ("weight_reading", "measurement_event", "food_log", "activity_climb")  # 0035 gave each a notes column
+
+
+def before_0035(table, rows):
+    """The rows without 0035's notes column, which must be empty on a mixed surface."""
+    if table not in NOTES_0035:
+        return rows
+    assert all(row["notes"] == "" for row in rows), table
+    return [{k: v for k, v in row.items() if k != "notes"} for row in rows]
+
+
 @pytest.mark.parametrize("mixed", list(MIXED), indirect=True)
 def test_on_a_mixed_surface_get_and_post_answer_and_store_as_at_d4013f0(mixed, request):
     """With the rebuild on and a store not switched, every answer of GET and POST /settings/import, and every row
@@ -380,7 +391,7 @@ def test_on_a_mixed_surface_get_and_post_answer_and_store_as_at_d4013f0(mixed, r
     now = json.loads(json.dumps(old_import_flow.record(client, uid), sort_keys=True))
     for step in then:
         if step.startswith("stored"):
-            assert {t: now[step][t] for t in then[step]} == then[step], step
+            assert {t: before_0035(t, now[step][t]) for t in then[step]} == then[step], step
             assert all(rows == [] for t, rows in now[step].items() if t not in then[step]), step
         else:
             assert now[step] == then[step], step

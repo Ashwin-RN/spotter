@@ -1800,12 +1800,13 @@ def _keeps(batch) -> int:
 
 
 def _cut_line(cut: dict | None) -> str | None:
-    """The preview's line for notes the page cut to an entry's 2,000 characters, or None when it cut none."""
+    """The preview's line for notes the page cut to an entry's 2,000 characters, or None when it cut none: the page
+    cuts only a note it made itself, of the columns kept as notes or of a day's notes joined."""
     if not cut or not cut.get("entries"):
         return None
     entries, characters = cut["entries"], cut["characters"]
     return (f"{formatting.show(entries, 'count')} {'entry' if entries == 1 else 'entries'} ran past 2,000 characters "
-            f"of notes with the columns kept as notes: {formatting.show(characters, 'count')} "
+            f"of notes with the columns kept as notes or a day's notes joined: {formatting.show(characters, 'count')} "
             f"{'character was' if characters == 1 else 'characters were'} cut from the end.")
 
 

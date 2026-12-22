@@ -102,7 +102,7 @@ from datetime import timezone
 
 from sqlalchemy import Index, or_, select
 
-from app import fitness_store, measure_store
+from app import fitness_store, import_store, measure_store
 from app import weight_store as store
 from app.services import measure, weight
 from app import db, formatting, links, metrics, rules, users
@@ -115,8 +115,8 @@ from app.rules import error, quote
 from app.services import body, cardio, food, goals, lifts, measurements, programs, routines, usda
 from app.services.common import (
     KIND_LABELS, check_by, check_data, check_write_limit, entry_changed, exercises, keep_version, lock_user,
-    newest_version, no_account, not_found, owned, pair, put_back, read_version, row_dict, sent, truthy,
-    with_units_note,
+    newest_version, no_account, not_found, owned, pair, put_back, read_version, row_dict, sent, takes_notes,
+    truthy, with_units_note,
 )
 from app.services.goals import goal_dict
 from app.services.lifts import session_dict
@@ -130,6 +130,14 @@ EDITABLE = {
     "cardio_entry": ("date", "exercise", "minutes", "distance_km", "incline_pct", "speed_kmh", "avg_hr",
                      "machine_kcal", "notes"),
 }
+
+
+def editable(kind: str) -> tuple:
+    """EDITABLE's fields for a kind, and its notes on a surface where that kind takes them (common.takes_notes)."""
+    fields = EDITABLE[kind]
+    return fields if "notes" in fields or not takes_notes(kind) else (*fields, "notes")
+
+
 LABELS = {"lift_session": "Lift session", "bodyweight": "Weigh-in", "measurement": "Measurement",
           "food_entry": "Food entry", "cardio_entry": "Cardio entry"}
 NOUNS = {"lift_session": "sessions", "bodyweight": "weigh-ins", "measurement": "measurements",
@@ -747,7 +755,8 @@ def _as_it_stands(user_id: int, function: str, kind, entry_id, undo: bool, may_d
 
 def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str, drawn_at=None) -> dict:
     """Change one entry in place. changes holds only the fields to change:
-    lift_session {date?, notes?, sets?}, bodyweight {date?, kg?}, measurement {date?, value?}.
+    lift_session {date?, notes?, sets?}, bodyweight {date?, kg?}, measurement {date?, value?}, and notes for every
+    kind once every store has switched (editable): null or a blank clears a note, a call without it leaves it.
     sets, when given, replace the whole set list, numbered per exercise in the order given.
 
     Returns {kind, id, changed [fields whose stored value differs], before, after, summary,
@@ -795,14 +804,15 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
     changes, sent_in, errors = _stored_units(kind, changes)
     if errors:
         return rules.combine(errors)
+    fields = editable(kind)
     if not changes:
         return error("nothing_to_change", "No field to change was given.",
-                     f"Give one or more of: {', '.join(EDITABLE[kind])}.")
-    unknown = [f for f in changes if f not in EDITABLE[kind]]
+                     f"Give one or more of: {', '.join(fields)}.")
+    unknown = [f for f in changes if f not in fields]
     if unknown:
         noun = LABELS[kind].lower()
         return rules.combine([error("invalid_field", f"'{quote(f)}' cannot be edited on a {noun}.",
-                                    f"A {noun} can change: {', '.join(EDITABLE[kind])}.") for f in unknown])
+                                    f"A {noun} can change: {', '.join(fields)}.") for f in unknown])
     model = entry_kinds()[kind]
     with db.session_scope() as s:
         user = lock_user(s, user_id)
@@ -837,7 +847,7 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
         pounds = sent(sent_changes.get("lb")) or (isinstance(sent_changes.get("sets"), list) and any(
             isinstance(x, dict) and sent(x.get("weight_lb")) for x in sent_changes["sets"]))
 
-        current = {f: getattr(row, f, None) for f in EDITABLE[kind] if f not in ("sets", "exercise")}
+        current = {f: getattr(row, f, None) for f in fields if f not in ("sets", "exercise")}
         if kind == "lift_session":
             current["sets"] = _set_rows(row)
         if kind == "cardio_entry":
@@ -854,7 +864,7 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
         held_after = [m for m in rules.MACROS if kind == "food_entry" and new.get(m, getattr(row, m)) is not None]
         stated = bool(held_after) and all(m in new for m in held_after)
         confirmed = stated and row.macros_estimated is True
-        changed = [f for f in EDITABLE[kind] if f in new and (new[f] != current[f] or (f == "kcal" and restated)
+        changed = [f for f in fields if f in new and (new[f] != current[f] or (f == "kcal" and restated)
                                                                or (f in rules.MACROS and confirmed
                                                                    and new[f] is not None))]
         if not changed:
@@ -932,6 +942,7 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
                 else:
                     old, now = _change(field, current[field], new[field], row, today)
                     parts.append(f"{field} from {old} to {now}{how}")
+        eaten = food.entry_tuple(row) if kind == "food_entry" else None  # what the food is, before the change
         keep_version(s, row, by)  # every check has passed and something changes: the row as it stands is kept
         if "sets" in changed:  # old first (hardening D9): no moment holds two sets with one session, lift and number
             row.sets = []
@@ -969,7 +980,10 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
         elif isinstance(row, (Bodyweight, store.Weight)):
             row.dedupe_key = body.weigh_in_key(row.date, row.kg)
         elif isinstance(row, fitness_store.FOOD_ENTRIES):
-            row.dedupe_key = food.entry_key(row.date, [food.entry_tuple(row)])
+            # The key a food is logged under is its whole set's. Folded, an edit that leaves what the food is, such as
+            # its notes or portion, leaves the key too, so the same set sent again is still found
+            if not import_store.folded() or "date" in changed or food.entry_tuple(row) != eaten:
+                row.dedupe_key = food.entry_key(row.date, [food.entry_tuple(row)])
         elif isinstance(row, fitness_store.CARDIO):
             # The numbers as a log keys them (logic-audit.md, R5): a speed that equals distance over minutes, on the
             # row as it now stands, is taken as worked out and left out of the key.

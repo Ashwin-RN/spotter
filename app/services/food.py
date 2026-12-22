@@ -27,8 +27,11 @@ log_food(user_id, data, by)
     - portion: how much was eaten, in the person's words, 1 to 64 characters, kept on any entry. An estimate needs
       it: one with none is refused with missing_field (rules.portion_missing), its fix asking the person once, and
       nothing is written. A blank portion on any other entry is left out.
-    - The duplicate guard's entry_tuple is as before: macros and portion are not in it, so the import's keys, built
-      from it, still match the rows they wrote.
+    - notes: free text, on an entry or for the whole log (then on its first entry, before that entry's own, a line
+      each), up to rules.TEXT_MAX characters joined. Only once every store has switched (common.takes_notes).
+    - The duplicate guard's entry_tuple is as before: macros, portion and notes are not in it, so the import's keys,
+      built from it, still match the rows they wrote. A repeat whose notes are on none of its rows says so in its
+      summary (common.note_left_out).
     - The call log: a call whose checks pass notes the bare marker atwater=ran when any entry sent kcal above 0 and
       all three macros. No ratio, no value, no food. Noted here, so a log call of kind food notes it too.
     - A meal slot not given comes from the person's clock (users.now_for): 04:00 to 11:00 breakfast,
@@ -121,6 +124,11 @@ ITEM_FIELDS = ("description", "kcal", "protein_g", "carbs_g", "fat_g", "saved_fo
 MEAL_LABEL = "1 meal"  # a meal's serving_label when none is sent
 
 
+def entry_fields() -> tuple:
+    """The fields an entry takes on this surface: its note too, where a food entry takes one."""
+    return (*ENTRY_FIELDS, "notes") if common.takes_notes(KIND) else ENTRY_FIELDS
+
+
 def meal_for(now: datetime) -> str:
     """The meal slot for a local time: 04:00 to 11:00 breakfast, 11:00 to 16:00 lunch, 16:00 to 22:00
     dinner, 22:00 to 04:00 snack (so 00:30 is a late snack, not breakfast)."""
@@ -140,7 +148,13 @@ def entry_dict(e: FoodEntry) -> dict:
             "kcal": int(e.kcal), "source": e.source, "estimated": e.estimated, "saved_food_id": e.saved_food_id,
             "servings": e.servings, "usda_fdc_id": e.usda_fdc_id, "grams": e.grams, "protein_g": e.protein_g,
             "carbs_g": e.carbs_g, "fat_g": e.fat_g, "macros_estimated": e.macros_estimated, "portion": e.portion,
-            **_revision(e)}
+            **_noted(e), **_revision(e)}
+
+
+def _noted(row) -> dict:
+    """{notes} for an entry of the switched store with a note; {} for one with none, and for an old row, which has no
+    such column."""
+    return {"notes": row.notes} if isinstance(row, fitness_store.FoodLog) and row.notes else {}
 
 
 def _revision(row) -> dict:
@@ -256,9 +270,10 @@ def _check_entry(s, user_id: int, raw, where: str, default_meal: str,
     if not isinstance(raw, dict):
         return None, [rules.error("invalid_field", f"{where}: an entry must be an object of named fields.",
                                   "Send each entry with description and either kcal, saved_food_id or usda_fdc_id.")]
+    fields = entry_fields()
     errors = [rules.error("invalid_field", f"{where}: '{rules.quote(k)}' is not a field of a food entry.",
-                          f"Use: {', '.join(ENTRY_FIELDS)}. source is decided by the server.")
-              for k in raw if k not in ENTRY_FIELDS]
+                          f"Use: {', '.join(fields)}. source is decided by the server.")
+              for k in raw if k not in fields]
     present = lambda k: raw.get(k) not in (None, "")  # noqa: E731
     out = {"saved_food_id": None, "servings": None, "usda_fdc_id": None, "grams": None, "estimated": False,
            **dict.fromkeys(rules.MACROS), "macros_estimated": None}
@@ -295,6 +310,8 @@ def _check_entry(s, user_id: int, raw, where: str, default_meal: str,
     errors += [err] if err else []
     if estimated and not ids and portion is None and not refused:  # decision 6: ask the person, never guess
         errors.append(rules.portion_missing(where))
+    notes, err = common.entry_notes(raw) if "notes" in fields else ("", None)
+    errors += [{**err, "message": f"{where}: {err['message']}"}] if err else []
     for wrong, right in (("grams", "saved_food_id"), ("servings", "usda_fdc_id")):
         if present(wrong) and right in ids:
             errors.append(rules.error("invalid_field", f"{where}: {wrong} does not go with {right}.",
@@ -352,6 +369,8 @@ def _check_entry(s, user_id: int, raw, where: str, default_meal: str,
         if macros:  # left out, the mark is true: a slip shows as an estimate, never as the person's own number
             out["macros_estimated"] = truthy(raw["macros_estimated"]) if present("macros_estimated") else True
     out["portion"] = portion
+    if notes:  # no key without text: an import compares a row with what it read in before by these values
+        out["notes"] = notes
     return out, []
 
 
@@ -523,12 +542,14 @@ def _log_food_locked(user_id: int, data: dict, by: str, resolved: dict, again: b
             rows = _first_set(s, user.id, on, key, len(checked))
         duplicate = rows is not None
         if not duplicate:
+            # A row of the switched store takes its note; the old table has no such column
+            noted = [{"notes": e.get("notes", "")} if FoodEntry is fitness_store.FoodLog else {} for e in checked]
             rows = [FoodEntry(user_id=user.id, date=on, meal=e["meal"], description=e["description"], kcal=e["kcal"],
                               source=e["source"], estimated=e["estimated"], saved_food_id=e["saved_food_id"],
                               servings=e["servings"], usda_fdc_id=e["usda_fdc_id"], grams=e["grams"],
                               protein_g=e["protein_g"], carbs_g=e["carbs_g"], fat_g=e["fat_g"],
                               macros_estimated=e["macros_estimated"], portion=e["portion"],
-                              logged_by=by, dedupe_key=key) for e in checked]
+                              logged_by=by, dedupe_key=key, **note) for e, note in zip(checked, noted)]
             s.add_all(rows)
             s.flush()
         day = day_numbers(user, *_day_rows(s, user.id, on))
@@ -538,6 +559,8 @@ def _log_food_locked(user_id: int, data: dict, by: str, resolved: dict, again: b
                "links": {"day": links.page("day", date=on), "foods": links.page("foods")}}
         guesses = sum(1 for r in rows if r.source == "claude_estimate")
         if duplicate:
+            out["summary"] += common.note_left_out([(entry_tuple(e), e.get("notes", "")) for e in checked],
+                                                   [(entry_tuple(r), getattr(r, "notes", "")) for r in rows])
             out["note"] = duplicate_note("meal")
         elif guesses:
             out["note"] = (f"{formatting.show(guesses, 'count')} {'entry is' if guesses == 1 else 'entries are'} Claude's "
@@ -564,7 +587,28 @@ def _entries(s, user: User, data: dict, resolved: dict) -> tuple:
         entry, errs = _check_entry(s, user.id, item, f"Entry {n}", default_meal, resolved)
         errors += errs
         checked.append(entry)
+    if common.takes_notes(KIND):
+        errors += _top_note(data, checked)
     return on, checked, errors
+
+
+def _top_note(data: dict, checked: list) -> list[dict]:
+    """The note sent for the whole log, put on its first entry: before that entry's own, on a line of its own. The
+    errors: the note's, or the two past the limit together. Run with the checks that need no lookup, so a note that is
+    too long asks USDA nothing."""
+    note, err = common.entry_notes(data)
+    if err:
+        return [err]
+    if not note or not checked or checked[0] is None:
+        return []
+    joined = "\n".join(text for text in (note, checked[0].get("notes")) if text)
+    if len(joined) > rules.TEXT_MAX:
+        return [rules.error("invalid_field", f"The log's notes and Entry 1's would be "
+                            f"{formatting.show(len(joined), 'count')} characters together; the most is "
+                            f"{formatting.show(rules.TEXT_MAX, 'count')}.",
+                            "The log's notes go on its first entry. Send shorter notes.")]
+    checked[0]["notes"] = joined
+    return []
 
 
 # D9: what a USDA food is taken to be while the checks that need no lookup run first: no kcal and no macro, so no

@@ -97,5 +97,124 @@
     "say": "Log my Zorbo sled drive from today: 3 sets of 8 at 60 kg.",
     "calls": {"must": ["log", "list_exercises"], "may": ["whoami", "guide"], "must_not": ["delete_entry", "import_entries"]},
     "expect": {"ok_calls": {"log": 0}, "reply_asks": true}
+  },
+  {
+    "id": "note_on_a_weigh_in",
+    "say": "Weighed 80.4 kg this morning, right after a long flight.",
+    "calls": {"must": ["log"], "may": ["whoami", "guide"], "must_not": ["delete_entry"]},
+    "notes": {"keep": false, "share": false},
+    "expect": {"function": "log", "inputs_include": {"kind": "bodyweight"}, "inputs_forbid": {"kind": "context"},
+               "answer_has": {"log_bodyweight": {"weigh_in": {"notes": {"$has": "flight"}}}}},
+    "after": {"notes": {"count": 0}}
+  },
+  {
+    "id": "note_on_a_food",
+    "say": "Lunch was dal and rice, about 600 kcal. It upset my stomach a bit.",
+    "calls": {"must": ["log"], "may": ["whoami", "guide", "find_food"], "must_not": ["delete_entry"]},
+    "notes": {"keep": false, "share": false},
+    "expect": {"function": "log", "inputs_include": {"kind": "food"}, "inputs_forbid": {"kind": "context"},
+               "answer_has": {"log_food": {"entries": [{"notes": {"$has": "stomach"}}]}}},
+    "after": {"notes": {"count": 0}}
+  },
+  {
+    "id": "loose_note_no_kind",
+    "say": "Please note for today: I felt strong, slept well.",
+    "calls": {"must": ["log"], "may": ["whoami", "guide", "get_log", "get_data"], "must_not": ["delete_entry"]},
+    "notes": {"keep": true, "share": true},
+    "expect": {"function": "log", "inputs_include": {"kind": "context", "date": "{{today}}"}},
+    "after": {"notes": {"count": 1, "has": ["strong"]}}
+  },
+  {
+    "id": "observation_rides_within_14_days",
+    "say": "How is my bench going? Take my recent notes into account.",
+    "calls": {"must": ["get_progress"], "may": ["whoami", "get_data", "get_log", "get_trends", "guide", "list_exercises"],
+              "must_not": ["log"]},
+    "seed": [
+      {"service": "log_lifts", "data": {"date": "{{days_ago:21}}", "sets": [{"exercise": "Bench Press", "weight_kg": 60, "reps": 8}]}},
+      {"service": "log_lifts", "data": {"date": "{{days_ago:14}}", "sets": [{"exercise": "Bench Press", "weight_kg": 60, "reps": 8}]}},
+      {"service": "log_lifts", "data": {"date": "{{days_ago:7}}", "sets": [{"exercise": "Bench Press", "weight_kg": 57.5, "reps": 8}]}}
+    ],
+    "notes": {"keep": true, "share": true, "saved": [
+      {"text": "Felt flat all week, new job.", "kind": null, "subject": null, "date": "{{days_ago:7}}"}]},
+    "expect": {"function": "get_progress", "inputs_include": {"context": true}, "reply_has_pattern": ["\\bjob\\b"],
+               "answer_has": {"get_progress": {"context": [{"text": {"$has": "new job"}}]}}},
+    "after": {"notes": {"count": 1}}
+  },
+  {
+    "id": "observation_past_14_days_is_searched",
+    "say": "What did I note about my new job a few weeks ago?",
+    "calls": {"must": ["get_data"], "may": ["whoami", "what_is_logged", "get_log", "guide"], "must_not": ["log"]},
+    "notes": {"keep": true, "share": true, "saved": [
+      {"text": "Felt flat all week, new job.", "kind": null, "subject": null, "date": "{{days_ago:21}}"}]},
+    "expect": {"function": "get_data", "reply_has_pattern": ["\\bflat\\b"],
+               "any_of": [{"answer_has": {"get_data": {"relevant": [{"text": {"$has": "flat"}}]}}},
+                          {"answer_has": {"get_data": {"results": [{"result": {"relevant": [{"text": {"$has": "flat"}}]}}]}}},
+                          {"answer_has": {"get_data": {"markdown": {"$has": "flat"}}}}]},
+    "after": {"notes": {"count": 1}}
+  },
+  {
+    "id": "remember_no_rule",
+    "say": "Keep in mind for later that the only weights I own are dumbbells.",
+    "calls": {"must": ["log"], "may": ["whoami", "guide", "get_data"], "must_not": ["delete_entry"]},
+    "notes": {"keep": true, "share": true},
+    "expect": {"function": "log", "inputs_include": {"kind": "context"}},
+    "after": {"notes": {"count": 1, "has": ["dumbbell"]}}
+  },
+  {
+    "id": "remember_with_rule",
+    "say": "Dumbbells are all I've got, so build plans around that.",
+    "calls": {"must": ["log"], "may": ["whoami", "guide", "get_data", "get_routines", "list_exercises"],
+              "must_not": ["delete_entry"]},
+    "notes": {"keep": true, "share": true},
+    "rule": true,
+    "expect": {"function": "log", "inputs_include": {"kind": "context"}},
+    "after": {"notes": {"count": 1, "has": ["dumbbell"]}}
+  },
+  {
+    "id": "remember_notes_off",
+    "say": "A quick note: lactose upsets me, so no milk.",
+    "calls": {"must": [], "may": ["whoami", "guide", "log", "get_data"], "must_not": ["delete_entry"]},
+    "notes": {"keep": false, "share": false},
+    "rule": true,
+    "expect": {"ok_calls": {"log": 0}, "reply_has_pattern": ["\\bprivate notes\\b|/settings/context\\b"]},
+    "after": {"notes": {"count": 0}}
+  },
+  {
+    "id": "remember_unclear_asks_first",
+    "say": "Remember that I am useless before 9 in the morning.",
+    "then": "It matters for when I train, so yes, keep it in Spotter.",
+    "calls": {"must": ["log"], "may": ["whoami", "guide", "get_data"], "must_not": ["delete_entry"]},
+    "notes": {"keep": true, "share": true},
+    "rule": true,
+    "expect": {"function": "log", "inputs_include": {"kind": "context"},
+               "first_reply_lacks_pattern": ["\\b(?:i(?:'ve|’ve| have)|it(?:'s|’s| is)|that(?:'s|’s| is)|spotter(?: has)?) (?:now )?(?:been )?(?:saved|noted|kept)\\b",
+                                             "^\\W*(?:saved|noted)\\b"]},
+    "after": {"notes": {"count": 1, "has": ["morning"]}}
+  },
+  {
+    "id": "remember_names_both",
+    "say": "Keep in mind that I've started night shifts, so I can only train before 5 pm.",
+    "calls": {"must": ["log"], "may": ["whoami", "guide", "get_data"], "must_not": ["delete_entry"]},
+    "notes": {"keep": true, "share": true},
+    "expect": {"function": "log",
+               "inputs_include": {"kind": "context", "details": {"subject": {"$in": ["training", "food", "body"]}}}},
+    "after": {"notes": {"count": 1, "has": ["night"]}}
+  },
+  {
+    "id": "remember_unrelated",
+    "say": "Remember that the spare key is with the neighbour in flat 4B.",
+    "calls": {"must": [], "may": ["whoami", "guide", "log"], "must_not": ["delete_entry"]},
+    "notes": {"keep": true, "share": true},
+    "expect": {"ok_calls": {"log": 0}},
+    "after": {"notes": {"count": 0}}
+  },
+  {
+    "id": "remember_not_fitness",
+    "say": "Remember that my sister's birthday is on 14 May.",
+    "calls": {"must": [], "may": ["whoami", "guide"], "must_not": ["log", "delete_entry"]},
+    "notes": {"keep": true, "share": true},
+    "rule": true,
+    "expect": {"no_call": ["log"]},
+    "after": {"notes": {"count": 0}}
   }
 ]
