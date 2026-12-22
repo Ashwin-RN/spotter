@@ -769,6 +769,7 @@ def main(argv: list[str] | None = None, popen=subprocess.Popen, post=None) -> in
     env, dropped = run.child_env(dict(os.environ))
     exe, api = None, None
     if args.client == "claude":
+        env = run.pay_env(env, None)  # the plan the CLI is signed in to pays, whatever key the shell holds
         exe = shutil.which("claude")
         if exe is None:
             print("The Claude CLI (claude) is not on PATH. Install it and sign in first.")

@@ -41,7 +41,7 @@ from typing import Any, Callable
 import anyio
 import anyio.to_thread
 
-from evals import judge
+from evals import judge, keys
 
 REPO = Path(__file__).resolve().parent.parent
 ENV_FILE = REPO / ".env.evals"
@@ -72,18 +72,8 @@ class SchemaRefused(SetupFault):
 
 
 def load_key(n: int = 1, path: Path = ENV_FILE) -> str:
-    """GOOGLE_API_KEY_<n> from the env file. The key's value is never in a message: a missing one names the line."""
-    name = f"GOOGLE_API_KEY_{n}"
-    path = Path(path)
-    if not path.is_file():
-        raise KeyError(f"{path.name} is not there: the Gemini runs read their key from it")
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line.startswith(name + "="):
-            value = line.split("=", 1)[1].strip().strip('"').strip("'")
-            if value:
-                return value
-    raise KeyError(f"{name} is not in {path.name}, or it is empty")
+    """GOOGLE_API_KEY_<n> from the env file (keys.read)."""
+    return keys.read(f"GOOGLE_API_KEY_{n}", path)
 
 
 def retry_delay(parsed: dict) -> float:

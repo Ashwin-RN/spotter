@@ -63,6 +63,7 @@ python -m evals.run --case log_plank_minutes --transcripts --model claude-sonnet
 | `--model M` | The model, pinned by its exact name. Defaults: `claude-opus-5-5`, `gpt-6.1-sol`, `gemini-4-hydrogen`, each its client's release tier. `--model ""` uses the client's own default (not for Gemini). Each Claude run must show this model alone: see "The advisor is off, and one model a run". |
 | `--effort E` | The reasoning effort every run sends: see "Clients, models and effort". `--effort ""` sends none. |
 | `--switched` | The rebuild's own cases (`evals/switched_cases.json`) on a database with every store switched (`evals/switched.py`), with `--client claude` or `--client codex`. |
+| `--api-key-file FILE` | Claude only: pay by API credits, with the `ANTHROPIC_API_KEY` line of this file, such as `.env.evals`. Left out, the plan the CLI is signed in to pays. Who pays is printed at the start and under the table. |
 | `--gemini-key N` | Gemini only: which key of `.env.evals`, `GOOGLE_API_KEY_<N>`. Default 1. One key a run, never switched. |
 | `--gemini-per-minute N` | Gemini only: requests a minute at most, each spaced to keep under it. Default 5, the free tier's. 0 is not paced. |
 | `--keep` | Keeps the temporary directory: the database, each run's raw output, `results.json`. |
@@ -72,7 +73,9 @@ python -m evals.run --case log_plank_minutes --transcripts --model claude-sonnet
 
 ## What it needs
 
-- Claude: the Claude CLI (`claude`) on the PATH, signed in. No key, no network beyond the CLI's own.
+- Claude: the Claude CLI (`claude`) on the PATH, signed in. No network beyond the CLI's own. No key, but for a run that
+  names one with `--api-key-file`: the runner reads it in its own process, hands it to the CLI's environment alone, and
+  takes it out of every text it prints or keeps.
 - Codex: codex-cli, signed in with ChatGPT. The runner starts the vendor `codex.exe` under `%APPDATA%\npm`, else
   `codex` on the PATH. A run is plan usage, not a bill.
 - Gemini: `.env.evals` at the repo root, git-ignored, holding `GOOGLE_API_KEY_1` and on. The runner reads one key
@@ -227,7 +230,8 @@ variables that session sets (`CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_EFFORT`, `AI_AG
 `CLAUDE_CODE_*`), because some point a child at the parent's IDE and messaging sockets. Each run then
 is what it would be from a plain terminal. It prints the names it left out. `CLAUDE_CONFIG_DIR` and
 everything else pass through. It sets one variable of its own: `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1`, whatever
-the parent held for it.
+the parent held for it. It takes out `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`, which the CLI would bill before the
+plan, unless `--api-key-file` names the key to pay by.
 
 User-level CLI settings and skills still load, as they would for the person, except the advisor.
 
@@ -278,6 +282,31 @@ lower price, and a run that took a stronger model's help does not show what the 
 - The summary prints a line under the model line, such as "runs where another model took part: 0 of 153".
   Each run it counts is a failed run in the table. With `--keep`, `results.json` holds each run's
   `other_models`.
+
+## Calls per job
+
+How many calls, steps, seconds and tokens a job takes, so that a change of Spotter can be set beside the run before it
+(`evals/jobs.py`). A switched case may name its `job`, from a closed list: `log_lift`, `log_weight`, `log_food`,
+`log_cardio`, `log_day`, `remember`, `wind_up`, `fix_entry`, `progress`, `delete`, `show_page`, `fix_several`. The
+figures are a measure, never a gate.
+
+- **A call** is one the server received. A refused call counts. The client's own tool search never reaches the server, so
+  it is left out.
+- **A step** is one or more calls that overlap: each was sent before an earlier one was answered. The recorder stamps the
+  start and the end of each call, so Claude and Codex are counted the same way.
+- Each figure is the median of the job's runs. A run whose conversation never ended made no job: it is left out of the
+  medians and counted as unfinished.
+
+When a case of the run has a job, a block under the table gives each job's figures (the cost for Claude only), and
+`evals/jobs.jsonl` gains one line: the date, the commit, whether the tree was clean, the client, the model, the effort,
+the tool search, n, and each job's figures and case ids. It holds no reply, argument, answer or token.
+
+```
+python -m evals.jobs compare 3 -1
+```
+
+sets the third line and the last one side by side. It gives no difference when the client, the model, the effort or the
+tool search are not the same, and says which; nor for a job whose cases are not the same.
 
 ## Where the ground truth comes from
 
@@ -396,12 +425,33 @@ and `made_must_call`. `evals/without.py` calls `judge_calls`, so it is routed to
   - A goal row carries `exercise`: its lift's name, or none for a goal of no lift. `lb_bench_goal` judges it: any word
     that names the lift may be sent, such as "bench", and the goal saved must be on Bench Press.
 
-A case of `evals/switched_cases.json` takes three keys more, in full in `evals/switched.py`'s notes:
+A case of `evals/switched_cases.json` takes these keys more, in full in `evals/switched.py`'s notes:
 
 - `notes`: the person's private notes before the run, and their two choices about them.
 - `rule`: true puts the rule the Private notes page gives a person in the run's own folder, as the instruction file the
   client reads there: `CLAUDE.md` for the Claude CLI, `AGENTS.md` for Codex. Left out, the folder is empty.
 - `after`: what the run must leave, such as how many notes there are and the words one of them holds.
+- `job`: the job the case is a sample of. See "Calls per job".
+- `record`: weeks of entries for the person, by part: `lifting`, `body`, `sleep`, `climbing`, `cardio`, `food`, `goal`,
+  `year`. Seeding takes 1 to 4 seconds a run.
+- `no_zone`: true, the person has no time zone yet.
+- `early`: true, on a case with `then`: the first line is a job of its own, so a write in the first turn is right.
+
+**A case judged by its outcome** names no function, so the same case can run before a change of Spotter's functions and
+after it. Its `after` says what must hold:
+
+| Key | Holds when |
+|---|---|
+| `stored` | The person's entries changed in just this way: `added`, `gone` and `touched`, by kind, and nothing else in any kind. `{}` is nothing written. A list is any one of its ways. |
+| `zone` | The person's time zone is one of these. |
+| `says` | The reply gives these facts with their figures, each beside what it is about and the way it went. Spotter's own services work the figures out on the person's record after the run: none is typed into a case. |
+| `link` | Every link of Spotter's in the reply is one that an answer of the run gave, and with a list one of them goes to that page. |
+| `no_cause` | No sentence about these words says that one thing caused another. A doubt or a denial passes. |
+| `first_reply_asks` | The first reply asks the person something. |
+
+Each of these is a reading of plain text, so a right reply in words the reader does not know can fail. Read the reply of
+a failed run before the case is called red. No figure or word of a case depends on the weekday, the month or the hour, and a
+switched run that crosses the person's midnight is thrown away and made again, with a line that says so.
 
 ### Placeholders
 

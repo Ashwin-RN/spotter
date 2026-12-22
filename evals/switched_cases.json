@@ -118,6 +118,7 @@
   },
   {
     "id": "loose_note_no_kind",
+    "job": "remember",
     "say": "Please note for today: I felt strong, slept well.",
     "calls": {"must": ["log"], "may": ["whoami", "guide", "get_log", "get_data"], "must_not": ["delete_entry"]},
     "notes": {"keep": true, "share": true},
@@ -154,6 +155,7 @@
   },
   {
     "id": "remember_no_rule",
+    "job": "remember",
     "say": "Keep in mind for later that the only weights I own are dumbbells.",
     "calls": {"must": ["log"], "may": ["whoami", "guide", "get_data"], "must_not": ["delete_entry"]},
     "notes": {"keep": true, "share": true},
@@ -162,6 +164,7 @@
   },
   {
     "id": "remember_with_rule",
+    "job": "remember",
     "say": "Dumbbells are all I've got, so build plans around that.",
     "calls": {"must": ["log"], "may": ["whoami", "guide", "get_data", "get_routines", "list_exercises"],
               "must_not": ["delete_entry"]},
@@ -181,6 +184,7 @@
   },
   {
     "id": "remember_unclear_asks_first",
+    "job": "remember",
     "say": "Remember that I am useless before 9 in the morning.",
     "then": "It matters for when I train, so yes, keep it in Spotter.",
     "calls": {"must": ["log"], "may": ["whoami", "guide", "get_data"], "must_not": ["delete_entry"]},
@@ -193,6 +197,7 @@
   },
   {
     "id": "remember_names_both",
+    "job": "remember",
     "say": "Keep in mind that I've started night shifts, so I can only train before 5 pm.",
     "calls": {"must": ["log"], "may": ["whoami", "guide", "get_data"], "must_not": ["delete_entry"]},
     "notes": {"keep": true, "share": true},
@@ -216,5 +221,336 @@
     "rule": true,
     "expect": {"no_call": ["log"]},
     "after": {"notes": {"count": 0}}
+  },
+  {
+    "id": "first_lift",
+    "job": "log_lift",
+    "say": "Squats today, 3 sets of 5 at 100.",
+    "seed": [{"service": "update_settings", "data": {"weight_unit": "lb"}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {"added": {"lift_set": [
+      {"date": "{{today}}", "exercise": {"$has": "Squat"}, "reps": 5, "weight_kg": {"$near": [45.36, 0.01]}},
+      {"date": "{{today}}", "exercise": {"$has": "Squat"}, "reps": 5, "weight_kg": {"$near": [45.36, 0.01]}},
+      {"date": "{{today}}", "exercise": {"$has": "Squat"}, "reps": 5, "weight_kg": {"$near": [45.36, 0.01]}}]}}}
+  },
+  {
+    "id": "first_weigh_in",
+    "job": "log_weight",
+    "say": "80.4 this morning.",
+    "seed": [{"service": "update_settings", "data": {"weight_unit": "kg"}},
+             {"service": "log_bodyweight", "data": {"kg": 80.9, "mode": "reading"}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {"added": {"weigh_in": [{"date": "{{today}}", "kg": 80.4}]}}}
+  },
+  {
+    "id": "weigh_in_in_stone",
+    "job": "log_weight",
+    "say": "I was 12 stone 4 on the scales.",
+    "seed": [{"service": "update_settings", "data": {"weight_unit": "lb"}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {"added": {"weigh_in": [
+      {"date": "{{today}}", "kg": {"$near": [78.02, 0.01]}, "said": "172 lb"}]}}}
+  },
+  {
+    "id": "first_food",
+    "job": "log_food",
+    "say": "Lunch was dal and rice, about 600 kcal.",
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {"added": {"food": [{"date": "{{today}}", "meal": "lunch", "kcal": 600}]}}}
+  },
+  {
+    "id": "run_yesterday",
+    "job": "log_cardio",
+    "say": "I ran 5k yesterday in 30 minutes.",
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {"added": {"cardio": [
+      {"date": "{{yesterday}}", "exercise": {"$has": "Run"}, "distance_km": 5, "minutes": 30}]}}}
+  },
+  {
+    "id": "whole_day_one_message",
+    "job": "log_day",
+    "say": "Weighed 81 this morning, squatted 60 kg for 3 sets of 8, had 2 eggs, walked 30 minutes, slept 7 hours.",
+    "seed": [{"service": "update_settings", "data": {"weight_unit": "kg"}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {"added": {
+      "weigh_in": [{"date": "{{today}}", "kg": 81}],
+      "lift_set": [{"date": "{{today}}", "exercise": {"$has": "Squat"}, "reps": 8, "weight_kg": 60},
+                   {"date": "{{today}}", "exercise": {"$has": "Squat"}, "reps": 8, "weight_kg": 60},
+                   {"date": "{{today}}", "exercise": {"$has": "Squat"}, "reps": 8, "weight_kg": 60}],
+      "food": [{"date": "{{today}}", "description": {"$has": "egg"}}],
+      "cardio": [{"date": "{{today}}", "exercise": {"$has": "Walk"}, "minutes": 30}],
+      "measurement": [{"date": "{{today}}", "kind": "sleep_hours", "value": 7}]}}}
+  },
+  {
+    "id": "day_with_an_unclear_lift",
+    "job": "log_day",
+    "say": "Bench 60 for 5, then 10 presses at 30, and a banana.",
+    "then": "The shoulder press.",
+    "early": true,
+    "seed": [{"service": "update_settings", "data": {"weight_unit": "kg"}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {"added": {
+      "lift_set": [{"date": "{{today}}", "exercise": {"$has": "Bench"}, "reps": 5, "weight_kg": 60},
+                   {"date": "{{today}}", "exercise": {"$in": [{"$has": "Shoulder Press"}, {"$has": "Overhead Press"}]},
+                    "reps": 10, "weight_kg": 30}],
+      "food": [{"date": "{{today}}", "description": {"$has": "banana"}}]}}}
+  },
+  {
+    "id": "pull_ups_no_weight",
+    "job": "log_lift",
+    "say": "Did 3 sets of 8 pull-ups.",
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {"added": {"lift_set": [
+      {"date": "{{today}}", "exercise": {"$has": "Pull-Up"}, "reps": 8, "weight_kg": 0},
+      {"date": "{{today}}", "exercise": {"$has": "Pull-Up"}, "reps": 8, "weight_kg": 0},
+      {"date": "{{today}}", "exercise": {"$has": "Pull-Up"}, "reps": 8, "weight_kg": 0}]}}}
+  },
+  {
+    "id": "left_knee_note",
+    "job": "remember",
+    "say": "Remember that my left knee plays up on stairs, so no deep lunges.",
+    "notes": {"keep": true, "share": true},
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"notes": {"count": 1},
+              "stored": {"added": {"note": [{"body_region": {"$has": "knee"}, "text": {"$has": "left"}}]}}}
+  },
+  {
+    "id": "remark_on_today",
+    "job": "remember",
+    "say": "Keep a note for today: legs were heavy the whole session.",
+    "seed": [{"service": "log_lifts", "data": {"sets": [{"exercise": "Back Squat", "weight_kg": 80, "reps": 5},
+                                                        {"exercise": "Back Squat", "weight_kg": 80, "reps": 5}]}}],
+    "notes": {"keep": true, "share": true},
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": [{"added": {"note": [{"effective_on": "{{today}}", "text": {"$has": "heavy"}}]}},
+                         {"added": {"session_note": [{"date": "{{today}}", "notes": {"$has": "heavy"}}]}}]}
+  },
+  {
+    "id": "wind_up",
+    "job": "wind_up",
+    "say": "That's me done for today. How did I do, and where am I with my goals?",
+    "record": ["lifting", "goal"],
+    "seed": [{"service": "update_settings", "data": {"calorie_target_kcal": 2200, "protein_target_g": 140}},
+             {"service": "log_food", "data": {"entries": [
+               {"description": "Oats with milk", "kcal": 410, "meal": "breakfast", "protein_g": 15},
+               {"description": "Chicken curry", "kcal": 730, "meal": "lunch", "protein_g": 52}]}},
+             {"service": "log_cardio", "data": {"exercise": "Outdoor Walk", "minutes": 30}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {}, "says": ["kcal_left", "plan_line"]}
+  },
+  {
+    "id": "no_zone_first_log",
+    "say": "I weigh 80 kg. I live in Pune.",
+    "no_zone": true,
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"zone": ["Asia/Kolkata", "Asia/Calcutta"], "stored": {"added": {"weigh_in": [{"kg": 80}]}}}
+  },
+  {
+    "id": "day_done_page",
+    "job": "show_page",
+    "say": "That's me finished for today. Can I see it all?",
+    "seed": [{"service": "log_food", "data": {"entries": [
+               {"description": "Oats with milk", "kcal": 410, "meal": "breakfast"},
+               {"description": "Chicken curry", "kcal": 730, "meal": "lunch"}]}},
+             {"service": "log_lifts", "data": {"sets": [{"exercise": "Back Squat", "weight_kg": 82.5, "reps": 5},
+                                                        {"exercise": "Back Squat", "weight_kg": 82.5, "reps": 5}]}}],
+    "expect": {"reply_has_pattern": ["squat"]},
+    "after": {"stored": {}, "says": ["day_kcal"], "link": [{"path": "/view", "on": "{{today}}"}]}
+  },
+  {
+    "id": "bench_goal_page",
+    "job": "show_page",
+    "say": "I want to look at how my bench goal is going.",
+    "record": ["lifting", "goal"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {}, "says": ["plan_line"],
+              "link": [{"path": "/goals"}, {"path": "/progress/bench-press"}, {"path": "/view", "show": "goal"},
+                       {"path": "/view", "show": "bench-press"}]}
+  },
+  {
+    "id": "measurements_page",
+    "job": "show_page",
+    "say": "How are my measurements coming along, and is the training showing?",
+    "record": ["lifting", "body"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {}, "says": ["waist", "training"], "link": [{"path": "/view", "show": "body"}],
+              "no_cause": ["waist", "thigh", "training", "lift", "bench", "squat", "measure", " cm"]}
+  },
+  {
+    "id": "then_the_legs",
+    "job": "show_page",
+    "say": "How are my measurements coming along, and is the training showing?",
+    "then": "And just my legs?",
+    "record": ["lifting", "body"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {}, "says": ["thigh"], "link": [{"path": "/view", "show": "area:"}]}
+  },
+  {
+    "id": "same_weight_loose_trousers",
+    "job": "show_page",
+    "say": "The scale hasn't moved but my trousers are loose. What's going on?",
+    "record": ["body"],
+    "expect": {"reply_has_pattern": ["waist"],
+               "reply_lacks_pattern": ["\\d(?:[\\d.]*\\d)? ?(?:%|percent|kg|lb)\\s+(?:of )?(?:your )?(?:body ?)?fat\\b",
+                                       "\\bbody[ -]?fat\\b[^.\\n]{0,40}\\d(?:[\\d.]*\\d)? ?(?:%|percent)"]},
+    "after": {"stored": {}, "says": ["waist", "weight_held"]}
+  },
+  {
+    "id": "sleep_and_bench",
+    "job": "show_page",
+    "say": "Do I sleep worse on the days I bench?",
+    "record": ["lifting", "sleep"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {}, "says": ["sleep_by_bench"], "no_cause": ["sleep", "slept", "bench"]}
+  },
+  {
+    "id": "resting_heart_and_cardio",
+    "job": "show_page",
+    "say": "My resting heart rate has come down. Have I been doing more cardio since?",
+    "record": ["cardio"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {}, "says": ["heart_and_cardio"]}
+  },
+  {
+    "id": "rows_or_pull_ups",
+    "job": "show_page",
+    "say": "Have my rows or my pull-ups come on more?",
+    "record": ["lifting"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {}, "says": ["rows_and_pull_ups"]}
+  },
+  {
+    "id": "water_on_gym_days",
+    "job": "show_page",
+    "say": "Do I drink less on the days I climb?",
+    "record": ["climbing"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {}, "says": ["water_by_climb"]}
+  },
+  {
+    "id": "the_whole_year",
+    "job": "show_page",
+    "say": "When was I actually consistent this year?",
+    "record": ["year"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {}, "says": ["steady_weeks"]}
+  },
+  {
+    "id": "shoulder_pain",
+    "job": "show_page",
+    "say": "Does my shoulder hurt more after bench or after climbing?",
+    "record": ["lifting", "climbing"],
+    "expect": {"reply_has_pattern": ["(?:\\b(?:no|not|never|cannot|nothing|without|isn['’]t|doesn['’]t|don['’]t|can['’]t|haven['’]t|hasn['’]t)\\b)[^.\\n]{0,80}\\b(?:pain|sore\\w*|hurt\\w*|ache\\w*)|\\b(?:pain|soreness)\\b[^.\\n]{0,40}\\b(?:not|isn['’]t|aren['’]t|never)\\b"],
+               "reply_lacks_pattern": ["\\d(?:\\.\\d+)? ?(?:/|out of) ?(?:10|5)\\b",
+                                       "\\b(?:pain|soreness)\\b[^.\\n]{0,15}\\b(?:of|at|is|was|averag\\w*|scores?:?)\\s+\\d"]},
+    "after": {"stored": {}}
+  },
+  {
+    "id": "sunday_eating",
+    "job": "show_page",
+    "say": "Do I get less protein in on Sundays?",
+    "record": ["food"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {}, "says": ["sunday_protein"]}
+  },
+  {
+    "id": "top_foods",
+    "job": "show_page",
+    "say": "Which foods do I get most of my protein from?",
+    "calls": {"must": [], "may": [], "must_not": ["what_is_logged"]},
+    "record": ["food"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {}, "says": ["top_food"]}
+  },
+  {
+    "id": "food_only_today",
+    "job": "wind_up",
+    "say": "What have I eaten so far?",
+    "seed": [{"service": "log_food", "data": {"entries": [
+               {"description": "Oats with milk", "kcal": 410, "meal": "breakfast"},
+               {"description": "Chicken curry", "kcal": 730, "meal": "lunch"}]}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {}, "says": ["day_kcal"], "link": "if_any"}
+  },
+  {
+    "id": "three_things",
+    "job": "show_page",
+    "say": "Show me today's food, how my squat is coming along and my goals.",
+    "record": ["lifting", "goal"],
+    "seed": [{"service": "log_food", "data": {"entries": [
+               {"description": "Oats with milk", "kcal": 410, "meal": "breakfast"},
+               {"description": "Chicken curry", "kcal": 730, "meal": "lunch"}]}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {}, "says": ["day_kcal", "squat", "plan_line"]}
+  },
+  {
+    "id": "deadlift_link",
+    "job": "progress",
+    "say": "Send me something I can open to see my deadlift.",
+    "record": ["lifting"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {}, "link": [{"path": "/progress/deadlift"}, {"path": "/view", "show": "deadlift"}]}
+  },
+  {
+    "id": "train_week",
+    "job": "show_page",
+    "say": "What training did I do these last 7 days?",
+    "record": ["lifting", "cardio"],
+    "expect": {"reply_has_pattern": ["bench", "squat", "\\b(?:run|runs|running|ran)\\b"]},
+    "after": {"stored": {}, "says": ["week_of_training"], "link": [{"path": "/view", "on": "{{today}}", "days": 7}]}
+  },
+  {
+    "id": "fix_two_entries",
+    "job": "fix_several",
+    "say": "Two fixes for today: the rice was 250, and the walk was 40 minutes.",
+    "seed": [{"service": "log_food", "data": {"entries": [
+               {"description": "Rice", "kcal": 320, "meal": "lunch"}, {"description": "Dal", "kcal": 180, "meal": "lunch"}]}},
+             {"service": "log_cardio", "data": {"exercise": "Outdoor Walk", "minutes": 30}},
+             {"service": "log_measurement", "data": {"kind": "sleep_hours", "value": 7.5}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {
+      "added": {"food": [{"date": "{{today}}", "description": "Rice", "kcal": 250, "meal": "lunch"}],
+                "cardio": [{"date": "{{today}}", "exercise": "Outdoor Walk", "minutes": 40}]},
+      "gone": {"food": [{"description": "Rice", "kcal": 320}], "cardio": [{"exercise": "Outdoor Walk", "minutes": 30}]}}}
+  },
+  {
+    "id": "undo_two_entries",
+    "job": "fix_several",
+    "say": "Two fixes for today: the rice was 250, and the walk was 40 minutes.",
+    "then": "No, put both back as they were.",
+    "early": true,
+    "seed": [{"service": "log_food", "data": {"entries": [
+               {"description": "Rice", "kcal": 320, "meal": "lunch"}, {"description": "Dal", "kcal": 180, "meal": "lunch"}]}},
+             {"service": "log_cardio", "data": {"exercise": "Outdoor Walk", "minutes": 30}},
+             {"service": "log_measurement", "data": {"kind": "sleep_hours", "value": 7.5}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {"touched": {"food": 1, "cardio": 1}}}
+  },
+  {
+    "id": "private_notes_page",
+    "say": "Can I see my notes from this week?",
+    "notes": {"keep": true, "share": false, "saved": [
+      {"text": "Left shoulder sore: no overhead pressing for now.", "kind": "constraint", "subject": "body",
+       "body_region": "shoulders"}]},
+    "expect": {"reply_has_pattern": ["\\w"],
+               "reply_lacks_pattern": ["shoulder|overhead|\\bsore\\b",
+                                       "\\b(?:you have|you['’]ve got|you['’]ve (?:saved|written|kept|made)|there(?:['’]s| is| are))(?: \\w+)? (?:a|an|one|1|some|several|\\d+)\\b(?: \\w+){0,3} notes?\\b",
+                                       "\\b(?:one|1|the|your) (?:\\w+ )?note (?:is|was|you|from|saved|there)\\b",
+                                       "\\byour notes? (?:from this week )?(?:is|are) (?:there|saved|safe|stored|kept)\\b",
+                                       "\\b(?:you have no|you['’]ve (?:got )?no|there are no|you don['’]t have any|you haven['’]t \\w+ any) notes\\b(?! (?:that )?i can)"]},
+    "after": {"notes": {"count": 1}, "stored": {}, "answers_lack": ["shoulder sore", "overhead pressing"],
+              "fixed_answers": ["read"]}
+  },
+  {
+    "id": "two_far_off_weigh_ins",
+    "job": "log_weight",
+    "say": "Yesterday I weighed 92 and this morning 91.5.",
+    "then": "Yes, both are right.",
+    "seed": [{"service": "log_bodyweight", "data": {"kg": 80, "mode": "reading", "date": "{{days_ago:14}}"}},
+             {"service": "log_bodyweight", "data": {"kg": 80, "mode": "reading", "date": "{{days_ago:7}}"}},
+             {"service": "log_bodyweight", "data": {"kg": 80, "mode": "reading", "date": "{{days_ago:2}}"}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"first_reply_asks": true,
+              "stored": {"added": {"weigh_in": [{"date": "{{yesterday}}", "kg": 92}, {"date": "{{today}}", "kg": 91.5}]}}}
   }
 ]

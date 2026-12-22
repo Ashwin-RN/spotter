@@ -8,7 +8,9 @@ sign-in token:
   answer came at all; the answer itself as result, for every call, refused or not: its structuredContent, else
   its text, read as JSON where it parses (contract exercise-list.md, C4g: error_code and answer_has read it); and
   for a data read (judge.DATA_READS) the same answer again as answer (contract function-list.md, G1:
-  quotes_spotter reads it, and only it);
+  quotes_spotter reads it, and only it); and when it started and ended (started, ended: seconds on one clock of this
+  process), from the whole request read to the last of its answer handed over, so evals/jobs.py can tell calls that
+  overlap from calls made one after the other, the same way whichever client made them;
 - the other JSON-RPC methods seen (server/discover or initialize, tools/list, ...), and whether the
   handshake's answer carried the server's instructions.
 
@@ -19,6 +21,7 @@ pass straight through.
 import hashlib
 import json
 import threading
+import time
 from collections import defaultdict
 from typing import Any
 
@@ -83,8 +86,8 @@ class CallRecorder:
     # ------------------------------------------------------------ what the runner reads
 
     def calls(self, token: str) -> list[dict]:
-        """Every tools/call this token made, in order: {name, arguments, is_error, answered, error, result}, and
-        answer for a data read."""
+        """Every tools/call this token made, in order: {name, arguments, is_error, answered, error, result,
+        started, ended}, and answer for a data read."""
         with self._lock:
             return [dict(c) for c in self._calls.get(token_key(token), [])]
 
@@ -113,6 +116,7 @@ class CallRecorder:
             if not message.get("more_body", False):
                 break
         raw_request = b"".join(chunks)
+        started = ended = time.perf_counter()  # not time.monotonic: its step on Windows, about 15 ms, hides an order
         replayed = False
 
         async def replay():
@@ -126,13 +130,15 @@ class CallRecorder:
         response_chunks: list[bytes] = []
 
         async def capture(message):
-            nonlocal response_type
+            nonlocal response_type, ended
             if message["type"] == "http.response.start":
                 for name, value in message.get("headers") or []:
                     if name.lower() == b"content-type":
                         response_type = value.decode("latin-1")
             elif message["type"] == "http.response.body":
                 response_chunks.append(message.get("body", b""))
+                if message.get("body"):  # before it is sent: the client's next call can come as soon as it has it
+                    ended = time.perf_counter()
             await send(message)
 
         try:
@@ -140,9 +146,12 @@ class CallRecorder:
         finally:
             token = _bearer(scope)
             if token:
-                self._record(token_key(token), raw_request, response_type, b"".join(response_chunks))
+                if not response_chunks:  # no answer at all: it ended when the app gave up
+                    ended = time.perf_counter()
+                self._record(token_key(token), raw_request, response_type, b"".join(response_chunks), started, ended)
 
-    def _record(self, key: str, raw_request: bytes, response_type: str, raw_response: bytes) -> None:
+    def _record(self, key: str, raw_request: bytes, response_type: str, raw_response: bytes, started: float,
+                ended: float) -> None:
         try:
             requests = _messages(json.loads(raw_request.decode("utf-8", "replace")))
         except ValueError:
@@ -174,6 +183,8 @@ class CallRecorder:
                         "error": (result.get("structuredContent") or {}).get("error")
                         if isinstance(result.get("structuredContent"), dict) else None,
                         "result": answer_of(result),
+                        "started": started,
+                        "ended": ended,
                     })
                     if params.get("name") in DATA_READS:
                         self._calls[key][-1]["answer"] = answer_of(result)

@@ -23,7 +23,8 @@ expect, every key optional, all of them must hold:
                     matches when every key matches; a list when every expected item matches some sent item;
                     numbers compare as numbers, so 180 matches 180.0; strings ignore case and outer spaces;
                     a leaf {"$in": [a, b]} matches any one of them; a leaf {"$has": "word"} matches a string that
-                    holds the word, ignoring case).
+                    holds the word, ignoring case; a leaf {"$near": [value, by]} matches a number no further than by
+                    from value, for one Spotter turns from the person's unit).
   inputs_exclude    paths that are absent (or null) in every call of `function`. "entries.*.kcal" means the
                     kcal of every item of entries.
   inputs_forbid     {path: value}: no call of `function` sent that value at that path.
@@ -481,6 +482,9 @@ def matches(actual: Any, expected: Any) -> bool:
         return any(matches(actual, option) for option in expected["$in"])
     if isinstance(expected, dict) and set(expected) == {"$has"}:
         return isinstance(actual, str) and expected["$has"].casefold() in actual.casefold()
+    if isinstance(expected, dict) and set(expected) == {"$near"}:
+        value, by = expected["$near"]
+        return _number(actual) and abs(actual - value) <= by
     if isinstance(expected, dict):
         return isinstance(actual, dict) and all(k in actual and matches(actual[k], v) for k, v in expected.items())
     if isinstance(expected, list):

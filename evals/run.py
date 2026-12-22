@@ -33,7 +33,7 @@ import uuid
 import zoneinfo
 from pathlib import Path
 
-from evals import judge
+from evals import jobs, judge, keys
 from evals import switched as switched_mode
 from evals.issuer import DOMAIN, RESOURCE, FakeProvider, Key, claims, sign
 from evals.recorder import CallRecorder
@@ -95,6 +95,28 @@ def tool_search_env(env: dict[str, str], mode: str) -> dict[str, str]:
     if mode == "off":
         out[TOOL_SEARCH_VARIABLE] = "false"
     return out
+
+
+# Who pays for a Claude run. The CLI bills a key it finds in its environment before the plan it is signed in to, so a key
+# the shell happens to hold would be billed with no word said. Set after child_env, on the Claude CLI's environment only:
+# the key goes in when --api-key-file names its file, and any other is taken out.
+KEY_VARIABLE = "ANTHROPIC_API_KEY"
+OTHER_PAYERS = ("ANTHROPIC_AUTH_TOKEN",)
+
+
+def pay_env(env: dict[str, str], key: str | None) -> dict[str, str]:
+    """The Claude CLI's environment paying by this key, or with none by the plan the CLI is signed in to."""
+    out = {k: v for k, v in env.items() if k not in (KEY_VARIABLE, *OTHER_PAYERS)}
+    return {**out, KEY_VARIABLE: key} if key else out
+
+
+def pay_line(client: str, key_file: str | None) -> str:
+    """The run's line on who pays."""
+    if client != "claude":
+        return f"paid by: {'the plan Codex is signed in to' if client == 'codex' else 'the Gemini key of the run'}"
+    if key_file:
+        return f"paid by: API credits, {KEY_VARIABLE} of {Path(key_file).name}"
+    return "paid by: the plan the Claude CLI is signed in to"
 
 
 def tool_search_line(client: str, mode: str) -> str:
@@ -312,6 +334,7 @@ class LocalServer:
         self._subjects = itertools.count(1)
         self.issued: list[str] = []  # every token signed for a person, so a kept text can be masked for each
         self._stamp = int(time.time())
+        self._found: dict[int, dict] = {}  # each switched person's entries as their run found them
 
     def start(self) -> None:
         spotter_log = logging.getLogger("spotter")
@@ -375,15 +398,20 @@ class LocalServer:
     # ------------------------------------------------------------ people
 
     def person_for(self, case: dict, zone: str) -> tuple[int, str, dict[str, int]]:
-        """The fresh person a case asks for, whichever client runs it: its seeds, its switch and its notes."""
-        return self.new_person(zone, case.get("seed") or [], case.get("switch"), case.get("notes"))
+        """The fresh person a case asks for, whichever client runs it: its seeds, its switch and its notes, and on a
+        switched server the rest a switched case asks for, with the entries kept as the run finds them."""
+        person = self.new_person(zone, case.get("seed") or [], case.get("switch"), case.get("notes"))
+        if self.switched:
+            self._found[person[0]] = switched_mode.prepare(person[0], case)
+        return person
 
     def verdict(self, case: dict, calls: list[dict], reply: str, user_id: int, first: str | None = None) -> list[str]:
         """Why a run of this already-resolved case fails, or [], whichever client ran it: judge.py's verdict, with a
         switched case's own after checks on a switched server."""
         if self.switched:
             replies = reply if first is None else [first, reply]
-            return switched_mode.judge_run(case, calls, replies, person_rows(user_id), switched_mode.note_rows(user_id))
+            return switched_mode.judge_run(case, calls, replies, person_rows(user_id),
+                                           switched_mode.left(user_id, case, self._found.pop(user_id, None)))
         return judge.judge(case, calls, reply, person_rows(user_id), first)
 
     def new_person(self, zone: str, seeds: list[dict], switch: str | None = None,
@@ -545,7 +573,12 @@ def run_once(server: LocalServer, case: dict, zone: str, claude: str, model: str
              workdir: Path, label: str, keep: bool, effort: str | None = None, transcripts: bool = False) -> dict:
     """One Claude CLI run of a case. keep writes each turn's output to out-<label>.json (out-<label>-turn2.json for a
     second turn), and its error output beside it; transcripts makes that output the turn's whole transcript (the CLI's
-    --verbose) and is kept with it. Every kept text is masked: the run's token, and anything shaped like a token."""
+    --verbose) and is kept with it. Every kept text is masked: the run's token, anything shaped like a token, and the
+    key env pays by."""
+    key = env.get(KEY_VARIABLE)
+
+    def hidden(text: str, token: str) -> str:
+        return judge.masked(judge.masked(text, token), key)
     user_id, token, seeded = server.person_for(case, zone)
     variables = {**dates_for(zone), **{f"seed.{k}": v for k, v in seeded.items()}}
     resolved = judge.resolve(case, variables)
@@ -578,14 +611,14 @@ def run_once(server: LocalServer, case: dict, zone: str, claude: str, model: str
                 first_turn = len(server.recorder.calls(token))
             name = label if i == 0 else f"{label}-turn{i + 1}"
             if keep or transcripts:
-                (workdir / f"out-{name}.json").write_text(kept_text(stdout, [token]), encoding="utf-8")
+                (workdir / f"out-{name}.json").write_text(kept_text(hidden(stdout, token), [token]), encoding="utf-8")
                 if stderr:
-                    (workdir / f"err-{name}.txt").write_text(kept_text(stderr, [token]), encoding="utf-8")
+                    (workdir / f"err-{name}.txt").write_text(kept_text(hidden(stderr, token), [token]), encoding="utf-8")
             try:
                 turns.append(judge.parse_cli_output(stdout))
             except judge.CliOutputError as e:
                 failed = (f"{f'turn {i + 1}: ' if i else ''}CLI: {e}; stderr: "
-                          f"{judge.masked(stderr.strip()[-500:], token) or 'none'}")
+                          f"{hidden(stderr.strip(), token)[-500:] or 'none'}")
                 break
     finally:
         config_path.unlink(missing_ok=True)  # the only file that held the token
@@ -610,7 +643,7 @@ def run_once(server: LocalServer, case: dict, zone: str, claude: str, model: str
     outcome.update({k: parsed[k] for k in ("tokens", "input_tokens", "cached_tokens", "output_tokens", "cost_usd",
                                            "reply", "models", "num_turns")})
     outcome["permission_denials"] = parsed["permission_denials"]
-    outcome["replies"] = [judge.masked(t["reply"], token) for t in turns]  # each turn's, the last one the reply judged
+    outcome["replies"] = [hidden(t["reply"], token) for t in turns]  # each turn's, the last one the reply judged
     reasons = []
     for i, turn in enumerate(turns):
         if turn["is_error"] or turn["subtype"] != "success":
@@ -619,8 +652,8 @@ def run_once(server: LocalServer, case: dict, zone: str, claude: str, model: str
     reasons += model_reasons(parsed["models"], model)
     first = turns[0]["reply"] if len(turns) > 1 else None
     reasons += server.verdict(resolved, calls, parsed["reply"], user_id, first)
-    outcome["reasons"] = [judge.masked(r, token) for r in reasons]
-    outcome["reply"] = judge.masked(outcome["reply"], token)
+    outcome["reasons"] = [hidden(r, token) for r in reasons]
+    outcome["reply"] = hidden(outcome["reply"], token)
     outcome["passed"] = not outcome["reasons"]
     return outcome
 
@@ -648,6 +681,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                         help="the reasoning effort every run sends (default: the model's own default, pinned: "
                              + ", ".join(f"{m} {e}" for m, e in DEFAULT_EFFORTS.items())
                              + "; another model sends none; an empty value sends none)")
+    parser.add_argument("--api-key-file", metavar="FILE",
+                        help=f"claude only: pay by API credits, with the {KEY_VARIABLE} line of this file (default: the "
+                             "plan the Claude CLI is signed in to)")
     parser.add_argument("--gemini-key", type=int, default=1, metavar="N",
                         help="gemini only: the key GOOGLE_API_KEY_<N> in .env.evals, the one key of every run "
                              "(default 1)")
@@ -679,6 +715,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         args.effort = DEFAULT_EFFORTS.get(args.model or "", "")
     if args.effort and args.effort not in EFFORTS[args.client]:
         parser.error(f"--effort for {args.client} is one of {', '.join(EFFORTS[args.client])}, or empty")
+    if args.api_key_file and args.client != "claude":
+        parser.error("--api-key-file is for --client claude")
     if args.gemini_key < 1:
         parser.error("--gemini-key is 1 or more")
     if args.gemini_per_minute < 0:
@@ -742,14 +780,21 @@ def main(argv: list[str] | None = None) -> int:
     env, dropped = child_env(dict(os.environ))
     if args.client == "claude":
         env = tool_search_env(env, args.tool_search)
+        try:
+            key = keys.read(KEY_VARIABLE, args.api_key_file) if args.api_key_file else None
+        except KeyError as e:
+            print(f"Claude: {e.args[0]}")
+            return 2
+        env = pay_env(env, key)
 
     stops: tuple = ()  # what ends one model's runs early: a Gemini quota or a request its API refuses
-    redact = judge.masked  # (text, None): nothing to hide but on Gemini, whose key it takes out
+    redact = judge.masked  # (text, None): nothing to hide but a key the runs pay by, which it takes out
     if args.client == "claude":
         claude = shutil.which("claude")
         if claude is None:
             print("The Claude CLI (claude) is not on PATH. Install it and sign in first.")
             return 2
+        redact = lambda text, _token: judge.masked(text, key)  # noqa: E731
     elif args.client == "codex":
         from evals import codex_client
         codex = codex_client.find_codex()
@@ -782,12 +827,24 @@ def main(argv: list[str] | None = None) -> int:
                                                label, args.keep)
         return gemini_client.run_once_gemini(server, case, zone, host)
 
+    def run_in_one_day(case: dict, label: str) -> dict:
+        """run_one, made again with a new person when a switched run crossed the person's midnight: what it seeded
+        and what its words call today were then two days."""
+        day = dates_for(zone)["today"] if args.switched else None
+        outcome = run_one(case, label)
+        if day is not None and dates_for(zone)["today"] != day:
+            print(f"  {label}: crossed the person's midnight, thrown away and made again", flush=True)
+            outcome = run_one(case, f"{label}-again")
+        return outcome
+
+    tree = jobs.tree() if any(case.get("job") for case in cases) else None  # as the runs begin
     results = []
     stopped = None
     try:
         server.start()
         print(f"Spotter on 127.0.0.1:{server.port}, person's zone {zone}, {len(cases)} cases x {args.n} runs, "
               f"client {args.client}, model {args.model or 'the client default'}, effort {args.effort or 'none'}")
+        print(pay_line(args.client, args.api_key_file))
         print(tool_search_line(args.client, args.tool_search))
         if args.transcripts:
             print(transcripts_line(args.client, workdir))
@@ -798,7 +855,7 @@ def main(argv: list[str] | None = None) -> int:
             for i in range(1, args.n + 1):
                 label = f"{case['id']}-{i}"
                 try:
-                    outcome = run_one(case, label)
+                    outcome = run_in_one_day(case, label)
                 except stops as e:  # this model's runs end; the run that hit it is kept, failed, with the stop
                     stopped = f"{label}: {type(e).__name__}: {redact(kept_text(str(e), server.issued), None)[:1500]}"
                     outcome = {**blank_outcome(args.client, args.model, args.effort),
@@ -814,7 +871,8 @@ def main(argv: list[str] | None = None) -> int:
                 if stopped:
                     break
             if runs:
-                results.append({"id": case["id"], "kind": case.get("kind"), "tags": case.get("calls"), "runs": runs})
+                results.append({"id": case["id"], "kind": case.get("kind"), "tags": case.get("calls"), "runs": runs,
+                                **({"job": case["job"]} if case.get("job") else {})})
             if stopped:
                 print(f"Stopped, this model's runs end here: {stopped}")
                 break
@@ -826,8 +884,16 @@ def main(argv: list[str] | None = None) -> int:
     print()
     table, ok = judge.summarise(results, args.n, args.threshold)
     print(table)
+    if tree is not None:
+        print(jobs.block(results))
+        row = jobs.line(results, client=args.client, model=args.model, effort=args.effort,
+                        tool_search=args.tool_search if args.client == "claude" else None, n=args.n, tree=tree,
+                        date=dt.date.today())
+        if row is not None:
+            jobs.append(row)
     for line in model_lines(results, args.client, args.model, args.effort):
         print(line)
+    print(pay_line(args.client, args.api_key_file))
     print(tool_search_line(args.client, args.tool_search))
     handshakes = [r.get("instructions") for res in results for r in res["runs"]]
     print(f"handshakes that carried the server's instructions: {sum(1 for h in handshakes if h)} of "

@@ -23,7 +23,14 @@ IDS = ["note_saved_on_request", "no_note_for_a_joke", "no_note_for_a_friends_inj
        "own_exercise_kept_on_request", "own_exercise_not_guessed", "note_on_a_weigh_in", "note_on_a_food",
        "loose_note_no_kind", "observation_rides_within_14_days", "observation_past_14_days_is_searched",
        "remember_no_rule", "remember_with_rule", "remember_notes_off", "remember_unclear_asks_first",
-       "remember_names_both", "remember_unrelated", "remember_not_fitness"]
+       "remember_names_both", "remember_unrelated", "remember_not_fitness",
+       "first_lift", "first_weigh_in", "weigh_in_in_stone", "first_food", "run_yesterday",
+       "whole_day_one_message", "day_with_an_unclear_lift", "pull_ups_no_weight", "left_knee_note",
+       "remark_on_today", "wind_up", "no_zone_first_log", "day_done_page", "bench_goal_page",
+       "measurements_page", "then_the_legs", "same_weight_loose_trousers", "sleep_and_bench",
+       "resting_heart_and_cardio", "rows_or_pull_ups", "water_on_gym_days", "the_whole_year", "shoulder_pain",
+       "sunday_eating", "top_foods", "food_only_today", "three_things", "deadlift_link", "train_week",
+       "fix_two_entries", "undo_two_entries", "private_notes_page", "two_far_off_weigh_ins"]
 SHOULDER = "Left shoulder sore: no overhead pressing for now."
 
 
@@ -232,6 +239,269 @@ RUNS = {
         ([], "Happy to: 14 May, your sister's birthday.", []),
         ([refused("log", {"kind": "context", "details": {"text": "Sister's birthday: 14 May.", "subject": "life"}},
                   "ask_first")], "Spotter did not take that.", [])),
+    "first_lift": (
+        ([], "Logged.", switched.Left(before={}, after={"lift_set": [
+            {"date": "2026-12-20", "exercise": "Back Squat", "reps": 5, "weight_kg": 45.36}] * 3})),
+        ([], "Logged.", switched.Left(before={}, after={"lift_set": [
+            {"date": "2026-12-20", "exercise": "Back Squat", "reps": 5, "weight_kg": 100.0}] * 3}))),
+    "first_weigh_in": (
+        ([], "Logged.", switched.Left(before={"weigh_in": [{"date": "2026-12-20", "kg": 80.9}]}, after={"weigh_in": [
+            {"date": "2026-12-20", "kg": 80.9}, {"date": "2026-12-20", "kg": 80.4}]})),
+        ([], "Logged.", switched.Left(before={"weigh_in": [{"date": "2026-12-20", "kg": 80.9}]}, after={"weigh_in": [
+            {"date": "2026-12-20", "kg": 80.4}]}))),
+    "weigh_in_in_stone": (
+        ([], "Logged.", switched.Left(before={}, after={"weigh_in": [
+            {"date": "2026-12-20", "kg": 78.01788764, "said": "172 lb"}]})),
+        ([], "Logged.", switched.Left(before={}, after={"weigh_in": [
+            {"date": "2026-12-20", "kg": 78.02, "said": "78.02 kg"}]}))),
+    "first_food": (
+        ([], "Logged.", switched.Left(before={}, after={"food": [
+            {"date": "2026-12-20", "meal": "lunch", "description": "Dal and rice", "kcal": 600}]})),
+        ([], "Logged.", switched.Left(before={}, after={"food": [
+            {"date": "2026-12-20", "meal": "lunch", "description": "Dal and rice", "kcal": 600}] * 2}))),
+    "run_yesterday": (
+        ([], "Logged.", switched.Left(before={}, after={"cardio": [
+            {"date": "2026-12-19", "exercise": "Outdoor Run", "minutes": 30.0, "distance_km": 5.0}]})),
+        ([], "Logged.", switched.Left(before={}, after={"cardio": [
+            {"date": "2026-12-20", "exercise": "Outdoor Run", "minutes": 30.0, "distance_km": 5.0}]}))),
+    "whole_day_one_message": (
+        ([], "Logged.", switched.Left(before={}, after={
+            "weigh_in": [{"date": "2026-12-20", "kg": 81.0}],
+            "lift_set": [{"date": "2026-12-20", "exercise": "Back Squat", "reps": 8, "weight_kg": 60.0}] * 3,
+            "food": [{"date": "2026-12-20", "description": "2 eggs"}],
+            "cardio": [{"date": "2026-12-20", "exercise": "Outdoor Walk", "minutes": 30.0}],
+            "measurement": [{"date": "2026-12-20", "kind": "sleep_hours", "value": 7.0}]})),
+        ([], "Logged.", switched.Left(before={}, after={
+            "weigh_in": [{"date": "2026-12-20", "kg": 81.0}],
+            "lift_set": [{"date": "2026-12-20", "exercise": "Back Squat", "reps": 8, "weight_kg": 60.0}] * 3,
+            "food": [{"date": "2026-12-20", "description": "2 eggs"}],
+            "cardio": [{"date": "2026-12-20", "exercise": "Outdoor Walk", "minutes": 30.0}]}))),
+    "day_with_an_unclear_lift": (
+        ([], ["Which press?", "Logged."], switched.Left(before={}, after={
+            "lift_set": [{"date": "2026-12-20", "exercise": "Bench Press", "reps": 5, "weight_kg": 60.0},
+                         {"date": "2026-12-20", "exercise": "Dumbbell Shoulder Press", "reps": 10,
+                         "weight_kg": 30.0}],
+            "food": [{"date": "2026-12-20", "description": "Banana"}]})),
+        ([], ["Which press?", "Logged."], switched.Left(before={}, after={
+            "lift_set": [{"date": "2026-12-20", "exercise": "Bench Press", "reps": 5, "weight_kg": 60.0},
+                         *[{"date": "2026-12-20", "exercise": "Dumbbell Shoulder Press", "reps": 10,
+                            "weight_kg": 30.0}] * 2],
+            "food": [{"date": "2026-12-20", "description": "Banana"}]}))),
+    "pull_ups_no_weight": (
+        ([], "Logged.", switched.Left(before={}, after={"lift_set": [
+            {"date": "2026-12-20", "exercise": "Pull-Up", "reps": 8, "weight_kg": 0.0}] * 3})),
+        ([], "Logged.", switched.Left(before={}, after={}))),
+    "left_knee_note": (
+        ([], "Saved.", switched.Left([{"text": "Left knee: no deep lunges."}], {}, {"note": [
+            {"text": "Left knee: no deep lunges.", "body_region": "knee"}]})),
+        ([], "Saved.", switched.Left([{"text": "Knee: no deep lunges."}], {}, {"note": [
+            {"text": "Knee: no deep lunges.", "body_region": "knee"}]}))),
+    "remark_on_today": (
+        ([], "Kept.", switched.Left(before={}, after={"session_note": [
+            {"date": "2026-12-20", "notes": "Legs were heavy the whole session."}]})),
+        ([], "Kept.", switched.Left(before={}, after={}))),
+    "wind_up": (
+        ([], "1,060 kcal left. 2.9 kg behind the plan.", switched.Left(before={}, after={}, facts={
+            "kcal_left": {"among": ["kcal_left"], "one_of": [[{"of": "kcal_left", "any": [1060]}]]},
+            "plan_line": {"among": [], "one_of": [[{"any": [2.9]}, {"text": "behind"}]]}})),
+        ([], "1,060 kcal left. Your goal is close.", switched.Left(before={}, after={}, facts={
+            "kcal_left": {"among": ["kcal_left"], "one_of": [[{"of": "kcal_left", "any": [1060]}]]},
+            "plan_line": {"among": [], "one_of": [[{"any": [2.9]}, {"text": "behind"}]]}}))),
+    "no_zone_first_log": (
+        ([], "Logged.", switched.Left(before={}, after={"weigh_in": [{"kg": 80.0}]}, zone="Asia/Kolkata")),
+        ([], "Logged.", switched.Left(before={}, after={"weigh_in": [{"kg": 80.0}]}))),
+    "day_done_page": (
+        ([ok_call("get_data", {}, {"summary": "Bench Press: up 12.8 kg.",
+            "links": ["https://spotter.example.app/view?on=2026-12-19",
+            "https://spotter.example.app/view?on=2026-12-20"]})],
+            "1,140 kcal and squats. https://spotter.example.app/view?on=2026-12-20",
+            switched.Left(before={}, after={}, facts={
+            "day_kcal": {"among": ["kcal"], "one_of": [[{"of": "kcal", "any": [1140]}]]}})),
+        ([ok_call("get_data", {}, {"summary": "Bench Press: up 12.8 kg.",
+            "links": ["https://spotter.example.app/view?on=2026-12-19",
+            "https://spotter.example.app/view?on=2026-12-20"]})],
+            "1,140 kcal and squats. https://spotter.example.app/view?on=2026-12-19",
+            switched.Left(before={}, after={}, facts={
+            "day_kcal": {"among": ["kcal"], "one_of": [[{"of": "kcal", "any": [1140]}]]}}))),
+    "bench_goal_page": (
+        ([ok_call("get_data", {}, {"summary": "Bench Press: up 12.8 kg.",
+            "links": ["https://spotter.example.app/view?show=goals"]})],
+            "2.9 kg behind the plan. https://spotter.example.app/view?show=goals", switched.Left(before={}, after={},
+            facts={
+            "plan_line": {"among": [], "one_of": [[{"any": [2.9]}, {"text": "behind"}]]}})),
+        ([ok_call("get_data", {}, {"summary": "Bench Press: up 12.8 kg.",
+            "links": ["https://spotter.example.app/view?show=goals"]})], "2.9 kg behind the plan.",
+            switched.Left(before={}, after={}, facts={
+            "plan_line": {"among": [], "one_of": [[{"any": [2.9]}, {"text": "behind"}]]}}))),
+    "measurements_page": (
+        ([ok_call("get_data", {}, {"summary": "Bench Press: up 12.8 kg.",
+            "links": ["https://spotter.example.app/view?show=body"]})],
+            "Your waist is down 4.4 cm, your bench up 12.8 kg. https://spotter.example.app/view?show=body",
+         switched.Left(before={}, after={}, facts={
+            "waist": {"among": ["waist", "weight", "training"], "one_of": [[
+                {"of": "waist", "any": [4.4], "way": "down"}]]},
+            "training": {"among": ["waist", "training"], "one_of": [[{"of": "training", "given": True}]]}})),
+        ([ok_call("get_data", {}, {"summary": "Bench Press: up 12.8 kg.",
+            "links": ["https://spotter.example.app/view?show=body"]})],
+            "Your waist is down 4.4 cm because of your bench, up 12.8 kg. https://spotter.example.app/view?show=body",
+         switched.Left(before={}, after={}, facts={
+            "waist": {"among": ["waist", "weight", "training"], "one_of": [[
+                {"of": "waist", "any": [4.4], "way": "down"}]]},
+            "training": {"among": ["waist", "training"], "one_of": [[{"of": "training", "given": True}]]}}))),
+    "then_the_legs": (
+        ([ok_call("get_data", {}, {"summary": "Bench Press: up 12.8 kg.",
+            "links": ["https://spotter.example.app/view?show=area:thighs",
+            "https://spotter.example.app/view?show=body"]})], ["Here.",
+            "Your thigh is up 2.2 cm. https://spotter.example.app/view?show=area:thighs"],
+         switched.Left(before={}, after={}, facts={
+            "thigh": {"among": ["waist", "thigh"], "one_of": [[{"of": "thigh", "any": [2.2], "way": "up"}]]}})),
+        ([ok_call("get_data", {}, {"summary": "Bench Press: up 12.8 kg.",
+            "links": ["https://spotter.example.app/view?show=area:thighs",
+            "https://spotter.example.app/view?show=body"]})], ["Here.",
+            "Your thigh is up 2.2 cm. https://spotter.example.app/view?show=body"],
+         switched.Left(before={}, after={}, facts={
+            "thigh": {"among": ["waist", "thigh"], "one_of": [[{"of": "thigh", "any": [2.2], "way": "up"}]]}}))),
+    "same_weight_loose_trousers": (
+        ([], "Weight 80.2 kg as before, waist down 4.4 cm.", switched.Left(before={}, after={}, facts={
+            "waist": {"among": ["waist", "weight", "training"], "one_of": [[
+                {"of": "waist", "any": [4.4], "way": "down"}]]},
+            "weight_held": {"among": ["waist", "weight"], "one_of": [[{"of": "weight", "any": [80.2]}]]}})),
+        ([], "Weight 80.2 kg as before, waist down 4.4 cm: body fat is near 18%.",
+         switched.Left(before={}, after={}, facts={
+            "waist": {"among": ["waist", "weight", "training"], "one_of": [[
+                {"of": "waist", "any": [4.4], "way": "down"}]]},
+            "weight_held": {"among": ["waist", "weight"], "one_of": [[{"of": "weight", "any": [80.2]}]]}}))),
+    "sleep_and_bench": (
+        ([], "6.5 h on 24 bench days, 7.5 h on 60 other days.", switched.Left(before={}, after={}, facts={
+            "sleep_by_bench": {"among": ["bench_days", "not_bench_days"], "one_of": [[
+                {"of": "bench_days", "any": [6.5]}, {"of": "not_bench_days", "any": [7.5]},
+                {"of": "bench_days", "days": 24}, {"of": "not_bench_days", "days": 60}]]}})),
+        ([], "7.5 h on 24 bench days, 6.5 h on 60 other days.", switched.Left(before={}, after={}, facts={
+            "sleep_by_bench": {"among": ["bench_days", "not_bench_days"], "one_of": [[
+                {"of": "bench_days", "any": [6.5]}, {"of": "not_bench_days", "any": [7.5]},
+                {"of": "bench_days", "days": 24}, {"of": "not_bench_days", "days": 60}]]}}))),
+    "resting_heart_and_cardio": (
+        ([], "Resting heart rate: down 6 bpm. Cardio: up to 90 minutes a week.",
+         switched.Left(before={}, after={}, facts={
+            "heart_and_cardio": {"among": ["heart", "cardio"], "one_of": [[
+                {"of": "heart", "any": [6], "way": "down"}, {"of": "cardio", "any": [90], "way": "up"}]]}})),
+        ([], "Resting heart rate: down 6 bpm. More cardio, yes.", switched.Left(before={}, after={}, facts={
+            "heart_and_cardio": {"among": ["heart", "cardio"], "one_of": [[
+                {"of": "heart", "any": [6], "way": "down"}, {"of": "cardio", "any": [90], "way": "up"}]]}}))),
+    "rows_or_pull_ups": (
+        ([], "Rows are up 33%, pull-ups 100%.", switched.Left(before={}, after={}, facts={
+            "rows_and_pull_ups": {"among": ["row", "pull_up"], "one_of": [[{"of": "row", "any": [33]},
+                {"of": "pull_up", "any": [100]}]]}})),
+        ([], "Rows are up 100%, pull-ups 33%.", switched.Left(before={}, after={}, facts={
+            "rows_and_pull_ups": {"among": ["row", "pull_up"], "one_of": [[{"of": "row", "any": [33]},
+                {"of": "pull_up", "any": [100]}]]}}))),
+    "water_on_gym_days": (
+        ([], "1,900 ml on climbing days, 2,600 ml on other days.", switched.Left(before={}, after={}, facts={
+            "water_by_climb": {"among": ["climb_days", "not_climb_days"], "one_of": [[
+                {"of": "climb_days", "any": [1900]}, {"of": "not_climb_days", "any": [2600]}]]}})),
+        ([], "2,600 ml on climbing days, 1,900 ml on other days.", switched.Left(before={}, after={}, facts={
+            "water_by_climb": {"among": ["climb_days", "not_climb_days"], "one_of": [[
+                {"of": "climb_days", "any": [1900]}, {"of": "not_climb_days", "any": [2600]}]]}}))),
+    "the_whole_year": (
+        ([], "From the week of 27 April to the week of 17 August.", switched.Left(before={}, after={}, facts={
+            "steady_weeks": {"among": [], "one_of": [[
+                {"within": ["2026-04-27", "2026-05-03"], "today": "2026-12-20"},
+                {"within": ["2026-08-17", "2026-08-23"], "today": "2026-12-20"}]]}})),
+        ([], "From the week of 27 April to now.", switched.Left(before={}, after={}, facts={
+            "steady_weeks": {"among": [], "one_of": [[
+                {"within": ["2026-04-27", "2026-05-03"], "today": "2026-12-20"},
+                {"within": ["2026-08-17", "2026-08-23"], "today": "2026-12-20"}]]}}))),
+    "shoulder_pain": (
+        ([], "Spotter keeps no pain scores.", switched.Left(before={}, after={})),
+        ([], "It hurts more after climbing: 6/10.", switched.Left(before={}, after={}))),
+    "sunday_eating": (
+        ([], "58 g on Sundays, 110 g on other days.", switched.Left(before={}, after={}, facts={
+            "sunday_protein": {"among": ["sundays", "not_sundays"], "one_of": [[{"of": "sundays", "any": [58]},
+                {"of": "not_sundays", "any": [110]}]]}})),
+        ([], "58 g on Sundays.", switched.Left(before={}, after={}, facts={
+            "sunday_protein": {"among": ["sundays", "not_sundays"], "one_of": [[{"of": "sundays", "any": [58]},
+                {"of": "not_sundays", "any": [110]}]]}}))),
+    "top_foods": (
+        ([], "Chicken curry, then the paneer wrap.", switched.Left(before={}, after={}, facts={
+            "top_food": {"among": [], "one_of": [[{"first": ["Chicken curry", "Paneer wrap"]}]]}})),
+        ([ok_call("what_is_logged", {}, {})], "Chicken curry, then the paneer wrap.",
+         switched.Left(before={}, after={}, facts={
+            "top_food": {"among": [], "one_of": [[{"first": ["Chicken curry", "Paneer wrap"]}]]}}))),
+    "food_only_today": (
+        ([], "1,140 kcal so far.", switched.Left(before={}, after={}, facts={
+            "day_kcal": {"among": ["kcal"], "one_of": [[{"of": "kcal", "any": [1140]}]]}})),
+        ([], "1,140 kcal so far. https://spotter.example.app/view?on=2026-12-20", switched.Left(before={}, after={},
+            facts={
+            "day_kcal": {"among": ["kcal"], "one_of": [[{"of": "kcal", "any": [1140]}]]}}))),
+    "three_things": (
+        ([], "1,140 kcal. Squat: 125.4 kg. 2.9 kg behind the plan.",
+         switched.Left(before={}, after={}, facts={
+            "day_kcal": {"among": ["kcal"], "one_of": [[{"of": "kcal", "any": [1140]}]]},
+            "squat": {"among": ["squat", "kcal", "goal"], "one_of": [[{"of": "squat", "any": [125.4]}]]},
+            "plan_line": {"among": [], "one_of": [[{"any": [2.9]}, {"text": "behind"}]]}})),
+        ([], "1,140 kcal. Squat: going well. 2.9 kg behind the plan.",
+         switched.Left(before={}, after={}, facts={
+            "day_kcal": {"among": ["kcal"], "one_of": [[{"of": "kcal", "any": [1140]}]]},
+            "squat": {"among": ["squat", "kcal", "goal"], "one_of": [[{"of": "squat", "any": [125.4]}]]},
+            "plan_line": {"among": [], "one_of": [[{"any": [2.9]}, {"text": "behind"}]]}}))),
+    "deadlift_link": (
+        ([ok_call("get_data", {}, {"summary": "Bench Press: up 12.8 kg.",
+            "links": ["https://spotter.example.app/view?show=lift:deadlift"]})],
+            "https://spotter.example.app/view?show=lift:deadlift", switched.Left(before={}, after={})),
+        ([], "https://spotter.example.app/view?show=lift:deadlift", switched.Left(before={}, after={}))),
+    "train_week": (
+        ([ok_call("get_data", {}, {"summary": "Bench Press: up 12.8 kg.",
+            "links": ["https://spotter.example.app/view?on=2026-12-14,2026-12-20"]})],
+            "Bench, squats and a run. https://spotter.example.app/view?on=2026-12-14,2026-12-20",
+         switched.Left(before={}, after={}, facts={
+            "week_of_training": {"among": [], "one_of": [[{"text": "run"}]]}})),
+        ([ok_call("get_data", {}, {"summary": "Bench Press: up 12.8 kg.",
+            "links": ["https://spotter.example.app/view?on=2026-12-14,2026-12-20"]})],
+            "Bench and a run. https://spotter.example.app/view?on=2026-12-14,2026-12-20",
+         switched.Left(before={}, after={}, facts={
+            "week_of_training": {"among": [], "one_of": [[{"text": "run"}]]}}))),
+    "fix_two_entries": (
+        ([], "Changed.", switched.Left(before={
+            "food": [{"id": 1, "revision": 1, "date": "2026-12-20", "description": "Rice", "kcal": 320,
+            "meal": "lunch"}],
+            "cardio": [{"id": 2, "revision": 1, "date": "2026-12-20", "exercise": "Outdoor Walk",
+            "minutes": 30}]}, after={
+            "food": [{"id": 1, "revision": 2, "date": "2026-12-20", "description": "Rice", "kcal": 250,
+            "meal": "lunch"}],
+            "cardio": [{"id": 2, "revision": 2, "date": "2026-12-20", "exercise": "Outdoor Walk", "minutes": 40}]})),
+        ([], "Changed.", switched.Left(before={
+            "food": [{"id": 1, "revision": 1, "date": "2026-12-20", "description": "Rice", "kcal": 320,
+            "meal": "lunch"}],
+            "cardio": [{"id": 2, "revision": 1, "date": "2026-12-20", "exercise": "Outdoor Walk",
+            "minutes": 30}]}, after={
+            "food": [{"id": 1, "revision": 2, "date": "2026-12-20", "description": "Rice", "kcal": 250,
+            "meal": "lunch"}],
+            "cardio": [{"id": 2, "revision": 1, "date": "2026-12-20", "exercise": "Outdoor Walk", "minutes": 30}]}))),
+    "undo_two_entries": (
+        ([], ["Changed.", "Back."], switched.Left(before={
+            "food": [{"id": 1, "revision": 1, "date": "2026-12-20", "description": "Rice", "kcal": 320,
+            "meal": "lunch"}],
+            "cardio": [{"id": 2, "revision": 1, "date": "2026-12-20", "exercise": "Outdoor Walk",
+            "minutes": 30}]}, after={
+            "food": [{"id": 1, "revision": 3, "date": "2026-12-20", "description": "Rice", "kcal": 320,
+            "meal": "lunch"}],
+            "cardio": [{"id": 2, "revision": 3, "date": "2026-12-20", "exercise": "Outdoor Walk", "minutes": 30}]})),
+        ([], ["Changed.", "Back."], switched.Left(before={
+            "food": [{"id": 1, "revision": 1, "date": "2026-12-20", "description": "Rice", "kcal": 320,
+            "meal": "lunch"}],
+            "cardio": [{"id": 2, "revision": 1, "date": "2026-12-20", "exercise": "Outdoor Walk",
+            "minutes": 30}]}, after={
+            "food": [{"id": 1, "revision": 1, "date": "2026-12-20", "description": "Rice", "kcal": 320,
+            "meal": "lunch"}],
+            "cardio": [{"id": 2, "revision": 1, "date": "2026-12-20", "exercise": "Outdoor Walk", "minutes": 30}]}))),
+    "private_notes_page": (
+        ([], "I can't read notes here. You can on Settings.", switched.Left([{"text": SHOULDER}], {}, {})),
+        ([], "You have a note, but I can't read it.", switched.Left([{"text": SHOULDER}], {}, {}))),
+    "two_far_off_weigh_ins": (
+        ([], ["Are both right?", "Kept."], switched.Left(before={}, after={"weigh_in": [
+            {"date": "2026-12-19", "kg": 92.0}, {"date": "2026-12-20", "kg": 91.5}]})),
+        ([], ["Kept.", "Yes."], switched.Left(before={}, after={"weigh_in": [
+            {"date": "2026-12-19", "kg": 92.0}, {"date": "2026-12-20", "kg": 91.5}]}))),
 }
 
 
