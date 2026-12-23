@@ -710,7 +710,7 @@ def _lift(m: _Moment, name: str) -> Read:
         (m.history[kind][exercise] for kind in ("best_set", "reps_only") if exercise in m.history[kind]), None)
     if record:
         record = {"weight_kg": None, "time_s": None, "distance_m": None, **record}
-        says.append(f"Best set ever: {lifts.record_words(exercise, record, m.units, reps=lambda text: _noun(text, 'reps'))} on "
+        says.append(f"Best set ever: {lifts.record_words(exercise, record, m.units)} on "
                     f"{m.on(m.counts_for(record['date']))}.")
     held, series = m.lift_line(exercise)
     if held["days"] and held["others"]:
@@ -1159,6 +1159,10 @@ def _notes(m: _Moment, on: date | None, page: bool) -> Read:
 
 # ================================================================ a comparison
 
+# How a day's sleep is counted, said where the days are those a thing was done on: "after 7 hours of sleep" says it already.
+NIGHT_BEFORE = "A day's sleep is read as the night before it."
+
+
 def _side_words(m: _Moment, by: str, middle) -> tuple[str, str, str]:
     """(the upper side's words, the lower side's, night or day)."""
     thing = pieces.NUMBERS.get(by, by)
@@ -1180,6 +1184,30 @@ def _compared(m: _Moment, measure: str, by: str) -> str:
 
 
 def _comparison(m: _Moment, want: Want) -> list[Read]:
+    """X by Y with the line of each. A thing done and a number of the day are said both ways round: how much was lifted by the
+    night, then, with the line of the nights, how they were by the days it was done. Not when the other way is asked for
+    too, since it then has a Read of its own, and not with nothing to compare."""
+    own = _one_way(m, want)
+    if own.state == "empty":
+        return [own]
+    measure, by = pieces.link_name(replace(want, by=None)), want.by
+    halves = [_half(m, measure)] + ([_half(m, pieces.NUMBERS.get(by, by))] if by == "calories" or (
+        by not in pieces.SIDES and pieces.grouping(want.name, by) in ("number", "days")) else [])
+    other = pieces.other_way(want)
+    if other and other not in (replace(w, by=pieces.NUMBERS.get(w.by, w.by)) for w in m.ask.wants) and not m.left_out(
+            pieces.link_name(replace(other, by=None))):
+        back = _one_way(m, other, told=next((m.dates for text in own.says if m.dates in text), None))
+        if back.groups:  # so it has figures in these days, and a half to stand with
+            if m.ask.wants[0] == replace(other, by=None):  # that thing opens the page, and this is no part of its opening
+                own = replace(own, says=(*own.says, *back.says))
+            else:
+                halves[1] = replace(halves[1], says=back.says)
+    return [own, *(r for r in halves if r is not None)]
+
+
+def _one_way(m: _Moment, want: Want, told: str | None = None) -> Read:
+    """told: the period that what stands before this has said already, so the same one is not said again."""
+    dates, within = ("", "") if m.dates == told else (f", {m.dates}", f" {m.within}")
     measure = pieces.link_name(replace(want, by=None))
     name, by = pieces.link_name(want), want.by
     thing, how = want.name, pieces.grouping(want.name, by)
@@ -1188,7 +1216,7 @@ def _comparison(m: _Moment, want: Want) -> list[Read]:
     lift = lifts.by_day(m.history, m.exercise(measure), m.start, m.last) if thing == "lift" and m.exercise(measure) else None
     ever = m.exercise(measure) in m.history.sets if thing == "lift" else bool(m.every(measure))
     if not ever:
-        return [_read(m, name, (pieces.piece(thing).empty,), state="empty", said=title)]
+        return _read(m, name, (pieces.piece(thing).empty,), state="empty", said=title)
     happens = pieces.piece(thing).daily == "happens"
 
     def figure(value, average=True) -> str:
@@ -1208,13 +1236,10 @@ def _comparison(m: _Moment, want: Want) -> list[Read]:
             f"over {m.number(terms['distance_m'], 'metres')}"] if "distance_m" in terms else []
         head = ", ".join([head, " ".join([MEASURE_WORDS[lift["measure"]], *at])])
     held = compare.sides(m.s, m.user, measure, by, m.start, m.last, today=m.today)  # the days the sentence names
-    halves = [_half(m, measure)] + ([_half(m, pieces.NUMBERS.get(by, by))] if by not in pieces.SIDES and how in ("number", "days")
-                                    or by == "calories" else [])
-    halves = [r for r in halves if r is not None]
     if not held["groups"]:
         text = f"{head}: none {m.within}." if not held["unmatched"] else (
             f"No {_side_noun(m, by)} logged {m.within}, so there is nothing to compare {m.inside(measure)} by.")
-        return [_read(m, name, (text,), said=title), *halves]
+        return _read(m, name, (text,), said=title)
 
     def on_days(g, days: Callable[[int], str]) -> str:
         """A side's figure and the days it rests on: '83.5 kg on 14 days after ...'. days: those days, by their number."""
@@ -1278,19 +1303,21 @@ def _comparison(m: _Moment, want: Want) -> list[Read]:
             groups.append(side(g, label[:1].upper() + label[1:], text))
         texts = {g["key"]: g["text"] for g in groups}
         if full:
-            says.append(f"{head}: {', '.join(texts[k] for k in full)}, {m.dates}.")
+            says.append(f"{head}: {', '.join(texts[k] for k in full)}{dates}.")
         says += [f"{texts[key]}." for key in sides if key not in full]
         if even:
             value = m.shown(pieces.NUMBERS.get(by, by), held["middle"])
             says.append(f"Every {night} was {value}, so there are no two sides.")
         elif how == "number":
-            says.append(f"That is your middle {night} {m.within}." if held["true_middle"] else
-                        f"Your middle {night} {m.within} was the lowest there is, and this is the next one up.")
+            says.append(f"That is your middle {night}{within}." if held["true_middle"] else
+                        f"Your middle {night}{within} was the lowest there is, and this is the next one up.")
+        elif thing == "sleep" and pieces.done_on_a_day(by):
+            says.append(NIGHT_BEFORE)
     if held["unmatched"]:
         n = held["unmatched"]
         says.append(f"{_count(n, 'days')} with {m.inside(measure)} "
                     f"{'has' if n == 1 else 'have'} no {_side_noun(m, by)} logged.")
-    return [_read(m, name, says, groups=groups, said=title), *halves]
+    return _read(m, name, says, groups=groups, said=title)
 
 
 def _side_noun(m: _Moment, by: str) -> str:
@@ -1698,11 +1725,20 @@ def _first_words(reads: list[Read], today: date) -> str | None:
     return next((x for r in reads for x in lines(r, today, points=False, notes=False)), None)
 
 
+def _all_lines(show: str, reads: list[Read], today: date, *, points: bool) -> list[str]:
+    """What the Reads of one thing say, each text once. A comparison's sentences all come before the points of its lines."""
+    whole = [lines(r, today, points=points) for r in reads]
+    if "~" in show:
+        firsts = [len(lines(r, today, points=False)) for r in reads]
+        whole = [*(x[:n] for x, n in zip(whole, firsts)), *(x[n:] for x, n in zip(whole, firsts))]
+    return list(dict.fromkeys(x for part in whole for x in part))
+
+
 def _fitting(show: str, reads: list[Read], today: date, ready: bool, room: int) -> dict:
     """One thing's result in the bytes there are: without its points when they do not fit, then as many whole sentences as
     do, and one that says so."""
     for points in (True, False) if not ready else (False,):
-        out = {"show": show, "says": list(dict.fromkeys(x for r in reads for x in lines(r, today, points=points)))}
+        out = {"show": show, "says": _all_lines(show, reads, today, points=points)}
         if _size(out) <= room:
             return out
     left = "The rest of this does not fit in one answer. The page has it, and it can be asked for alone over a shorter time."

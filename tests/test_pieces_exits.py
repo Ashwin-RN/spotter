@@ -145,7 +145,7 @@ def test_landing_builds_the_address_from_what_the_list_read(site):
     ("/view?show=waist&over=all", ([0, 5000], [])), ("/view?show=goals", ([0, 5000], [])),
     ("/view?show=day,waist", ([0, 83], [84])), ("/view?show=food:2026-12-10", ([7], [0, 6])),
     ("/view?show=food:2026-12-10,sleep&over=1w", ([7, 0, 6], [8])), ("/view?show=body,-waist&over=1w", ([0], [7])),
-    ("/view?q=food,by:day,from:2026-12-01,to:2026-12-10", ([7, 16], [6, 17])), ("/view?q=food,by:day", ([0, 5000], [])),
+    ("/view?q=food,by:day,from:2026-12-01,to:2026-12-10", ([7, 16], [6, 17])), ("/view?q=food,by:day", ([0, 83], [84])),
     ("/view?q=food,by:day,from:2026-12-01", ([0, 16], [17])),
 ])
 def test_a_day_the_link_does_not_show_goes_to_that_day_s_own_page(site, link, days):

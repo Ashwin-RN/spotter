@@ -67,7 +67,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app import db, fitness_store, formatting, links, metrics, rules, users
-from app.exercises import COMPENDIUM
+from app.exercises import ACTIVITY_WORDS, COMPENDIUM
 from app.models import CardioEntry, User
 from app.services import body, trends
 from app.services.common import (
@@ -86,6 +86,10 @@ MILES = formatting.Units("kg", "mi")
 OWN_NO_ESTIMATE = "No calorie estimate: an estimate needs an activity on Spotter's list."
 NO_WEIGH_IN = ("No weigh-in yet, so no calorie estimate: the estimate needs body weight. Log a weigh-in and "
                "the next cardio entry gets one.")
+
+
+# A plain word, by its key: the activity it means (exercises.ACTIVITY_WORDS).
+PLAIN = {rules.name_key(word): activity for word, activity in ACTIVITY_WORDS.items()}
 
 
 def source(code: str) -> str:
@@ -133,14 +137,17 @@ def week_minutes(s, user, today: date) -> dict:
     return {"minutes": round(total, 1), "target_minutes": user.target_cardio_minutes_per_week}
 
 
-def match_cardio(s, name, user_id: int | None = None) -> tuple[object | None, dict | None]:
+def match_cardio(s, name, user_id: int | None = None, plain: bool = False) -> tuple[object | None, dict | None]:
     """A cardio activity from the exercise list, and with an account on the folded surface the person's own and their
-    own names (common.exercises). A lift's name, or any other, is unknown_exercise with the cardio names."""
+    own names (common.exercises). A lift's name, or any other, is unknown_exercise with the cardio names. plain: a word
+    that is no name of either is read as the activity it plainly means (PLAIN)."""
     by_name = {e.name: e for e in exercises(s, "cardio", user_id)}
     if name in (None, ""):
         return None, rules.error("missing_field", "exercise is missing.",
                                  f"Give the activity, one of: {', '.join(by_name)}.")
     hit, _ = rules.match_exercise(name, list(by_name))
+    if hit is None and plain and isinstance(name, str) and PLAIN.get(rules.name_key(name)) in by_name:
+        hit = PLAIN[rules.name_key(name)]
     if hit is None:
         err = rules.unknown_exercise(name, list(by_name))
         return None, {**err, "fix": f"{err['fix']} Cardio activities: {', '.join(by_name)}."}
@@ -324,9 +331,9 @@ def known_time(user, value, on: date) -> tuple[datetime | None, dict | None]:
     return instant, None
 
 
-def log_cardio(user_id: int, data: dict | None, by: str) -> dict:
+def log_cardio(user_id: int, data: dict | None, by: str, plain: bool = False) -> dict:
     """Returns {kind: "cardio_entry", id, duplicate, entry, pace, estimate, machine_kcal, week, summary,
-    links {day, progress}[, note][, units_note]} or {error, message, fix}."""
+    links {day, progress}[, note][, units_note]} or {error, message, fix}. plain: match_cardio's."""
     CardioEntry = fitness_store.cardio_model()
     data, err = check_data(data)
     err = err or check_by(by)
@@ -348,7 +355,7 @@ def log_cardio(user_id: int, data: dict | None, by: str) -> dict:
         named, accepted = (FIELDS, ACCEPTED) if not switched else ((*FIELDS, "occurred_at"), (*ACCEPTED, "occurred_at"))
         errors = [rules.error("invalid_field", f"'{rules.quote(k)}' is not a field of a cardio entry.",
                               f"Use: {', '.join(named)}.") for k in data if k not in accepted]
-        exercise, err = match_cardio(s, data.get("exercise"), user.id)
+        exercise, err = match_cardio(s, data.get("exercise"), user.id, plain)
         errors += [err] if err else []
         raw = data
         data, sent_miles, errs = check_pairs(data)

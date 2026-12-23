@@ -121,7 +121,7 @@ def _count(n: int, one: str, many: str) -> str:
 # areas name theirs, and the rest are here. Any other unit is a symbol (kg, s, ms, bpm, m/s): it is the same after every
 # number. A new counted thing goes here; until it does, it is written as it was handed over, and no symbol is ever cut.
 COUNTED = {many.split(" ")[-1]: one.split(" ")[-1] for one, many in (area.noun for area in fields.AREAS.values())} | {
-    **formatting.ONE_OF, "reps": "rep", "climbs": "climb", "workouts": "workout", "lifts": "lift", "exercises": "exercise",
+    **formatting.ONE_OF, "climbs": "climb", "workouts": "workout", "lifts": "lift", "exercises": "exercise",
     "bests": "best", "goals": "goal", "servings": "serving", "values": "value", "times": "time", "floors": "floor",
     "rounds": "round", "watts": "watt", "minutes": "minute", "hours": "hour", "weeks": "week"}
 

@@ -2558,3 +2558,50 @@ With no setting, every area runs on the old tables and answers as before. That w
 - No assistant host but the Claude CLI has used the folded surface. The whole eval set has not been run on it.
 - The app process peaks at about 762 MB in the PostgreSQL rig. That has not been held against the live host's memory.
 - The owner's own check of 10 numbers from his imported files against the apps they came from.
+
+## The rebuild, stage 10: notes, fewer calls, and the page a link opens
+
+**Dates:** 2026-12-22 and 2026-12-23. **Branch:** `rebuild/spotter-rebirth`, not merged. **The note that says what is built:** `docs/rebirth.md`, the Stage 10 sections.
+
+**Result: on the folded surface a log takes one call, several entries go in one call, any entry keeps a note, and an assistant's answer about the record comes with one link to a page that shows the same figures. Nothing is switched on the live site, and `main` is untouched.**
+
+### What was built
+
+| Commit | What |
+|---|---|
+| `2759816` | The eval runner on `claude-sonnet-5-6`; the rebuild's cases, and a case with a second message, on Codex |
+| `d624115` | A note on every kind of entry, a private note with no kind or subject, "remember this" sent to Spotter. Migration 0035 |
+| `0b6ccf7`, `46f1923` | The calls a job takes are counted from the server's own record; 33 cases judged by what the record holds afterwards; the run before the build kept in `evals/jobs.jsonl` |
+| `624db41`, `df5dc4a` | The import page reads stones, counts the file's own rows, and says when a count is not exact |
+| `9ff85e9` | One reader for what an assistant sends (`app/reading.py`), and the drawings of the page |
+| `80e262d` | Several entries in one call, all of them written or none (`app/items.py`) |
+| `5c0c928` | `get_figures` and `/view`, one page put together from what was asked for (`app/pieces.py`, `app/services/page_reads.py`); a log with no `whoami` or `guide` before it |
+| the commit that carries this entry | What the first chats on that build showed, fixed by its cause; the sentence on notes; "1 rep" on today's pages as well |
+
+### What the stage found out
+
+| Found | Where | What was done |
+|---|---|---|
+| Codex drops every word of a function whose schema is over 5,000 bytes, and says nothing | The chats, then Codex's own source | The names and types of each function stay under it, and a test holds that. The words are a help, never the only place a rule is said |
+| An assistant did not save a note when it was told that another function's answer says how | 7 cases on Codex: 4 of 14 passed | The sentence names the function to call: 20 of 28 |
+| The same for a correction: it searched for the entry in the wrong place | 2 cases on Codex: 4 of 8 passed | "read it with get_log, then send edit_entry": 8 of 8 |
+| Most refused calls were a right value in a place Spotter did not read: a day beside the items, `run` as an activity, a name under another field | The refusals of 72 chats, read one by one | Four rules for when a value can be read, in `app/reading.py`, and one table per field, held to what is published by a test |
+| A check failed right replies: it read "20 kcal left." and "leaving" as nothing | Reading each failed chat's reply | The judge fixed, on the owner's yes, with the replies that must still fail |
+| Migration 0035's way down failed over written rows on PostgreSQL alone | The PostgreSQL run | Its rows are read with no cursor set on the connection |
+| Four test processes at once ran the PC out of memory | The last run of the stage | One process at a time |
+
+### Checks
+
+| Check | Result |
+|---|---|
+| Chats on Codex, `gpt-6-luna` at medium, 36 cases: before the build, 3 runs each | 41 of 108 passed |
+| The same cases on this build but its last fixes, 2 runs each | 45 of 72 passed |
+| `5c0c928` on a throwaway PostgreSQL 17: edits and logs at the same moment; 165 asks beside SQLite, answers and pages | 7 of 7; no difference |
+| Pictures of the pages at `5c0c928` | 172, nothing red |
+
+### Not checked
+
+- The commit that carries this entry, on PostgreSQL. It changes how a call is read and what is said, and no table.
+- Claude on this surface since the build. No other assistant than the Codex and Claude command lines has used it.
+- Notes are still missed: 8 of 28 with the new sentence, on Codex's small model, and 2 of those replies said a note was kept when it was not.
+- The two chats' figures above come before the last fixes; the full set has not been run again after them.

@@ -62,6 +62,7 @@ client or the network."""
 
 import contextlib
 import datetime as dt
+import functools
 import json
 import re
 import uuid
@@ -555,9 +556,9 @@ def prepare(user_id: int, case: dict) -> dict[str, list[dict]]:
 # ---------------------------------------------------------------- what a run left
 
 class Known:
-    """The person as the server knew them, for reading their calls again (judge.routed): what fill needs, and what show
-    names in their own record. Read once, after the run: a call made before the run changed the time zone or a unit is
-    read by the later one."""
+    """The person as the server knew them, for reading their calls again (judge.routed): what fill needs, what show
+    names in their own record, and the functions as they were published. Read once, after the run: a call made before the
+    run changed the time zone or a unit is read by the later one."""
     def __init__(self, user_id: int) -> None:
         from app import db, reading, users
         from app.models import User
@@ -565,6 +566,15 @@ class Known:
         with db.new_session() as s:
             user = s.get(User, user_id)
             self.person = reading.Person(users.today_for(user), users.zone_for(user.time_zone), *users.units_for(user))
+
+    @functools.cached_property
+    def functions(self) -> dict:
+        """The published functions by name, from a server built as the app builds its own."""
+        from app import config, mcp_server
+        from app.auth import JwksTokenVerifier, UserinfoClient
+        settings = config.get_settings()
+        server = mcp_server.build_server(settings, JwksTokenVerifier(settings), UserinfoClient(settings))
+        return {tool.name: tool for tool in server._tool_manager.list_tools()}
 
     def named(self, show: Any) -> tuple:
         from app.services import page_reads
@@ -696,7 +706,7 @@ SUBJECTS = {name: re.compile(pattern, re.IGNORECASE) for name, pattern in {
     "pull_up": r"\bpull-?ups?\b",
     "kcal": r"\bk?cal(?:orie)?s?\b|\beaten\b",
     "kcal_left": r"\b(?:k?cal(?:orie)?s? )?(?:left|remain\w*|to go|to spare)\b"
-                 r"|\bleaving(?= (?:(?:you|with|about|around|just) )*\**\d)",
+                 r"|\bleav(?:ing|es)(?= (?:(?:you|with|about|around|just) )*\**\d)",
     "heart": r"\bresting (?:heart rate|hr|pulse)\b|\bheart rate\b|\bpulse\b|\bbpm\b",
     "cardio": r"\bcardio\b|\bruns?\b|\brunning\b",
     "bench_days": r"\bbench\w*(?: press)?(?:[ -](?:days?|nights?|sessions?))?",
@@ -744,7 +754,9 @@ def _flat(reply: str) -> str:
 
 
 def _blank(match: re.Match) -> str:
-    return " " * len(match.group(0))
+    """Blanks in place of what matched, a full stop at its end kept: the one of "7 Oct." can end the sentence too."""
+    said = match.group(0)
+    return " " * (len(said) - 1) + "." if said.endswith(".") else " " * len(said)
 
 
 def _mentions(text: str, among: list[str]) -> list[tuple[int, int, str]]:

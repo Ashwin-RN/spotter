@@ -8,12 +8,13 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import text
 
-from app import db, measure_store, pieces, reading, rules
+from app import db, exercises, measure_store, pieces, reading, rules
 from app.mcp_schemas import Figures
 from app.models import User
 from app.services import (areas, body, common, compare, context_activity, data, goals, imports, lifts, log, page_reads,
                           trends)
 from tests.test_pieces_areas import Diary, ago, diary, switched  # noqa: F401 - fixtures
+from tests.test_pieces_list import Person
 from tests.test_pieces_page import main_of, no_outside, opened  # noqa: F401 - a fixture
 from tests.test_pieces_reads import ASKS, QUESTIONS, ask, full, said
 from tests.test_rebirth_activity_surfaces import call
@@ -386,3 +387,238 @@ def test_a_note_is_in_what_is_said_and_on_the_page_and_never_in_the_summary(figu
 def test_the_published_words_of_says_say_whose_words_a_note_and_a_name_are():
     words = Figures.model_json_schema()["$defs"]["FiguresOf"]["properties"]["says"]["description"]
     assert "the person" in words and "in their words" in words and "note" in words.casefold() and "name" in words
+
+
+# ================================================================ words that only ask how a thing is going
+
+NOW = date(2026, 12, 22)
+
+
+def read_as(*show, find=None):
+    """(the link names an ask reads as, what of it was not read)."""
+    got, missed = pieces.named(list(show), None, None, find or Person(), today=NOW)
+    return [pieces.link_name(w) for w in got.wants], [m["name"] for m in missed]
+
+
+@pytest.mark.parametrize("said_, means", [
+    ("leg measurements", "area:legs"), ("leg training progress", "area:legs"), ("Leg progress", "area:legs"),
+    ("bench progress", "lift:bench-press"), ("bench press training history", "lift:bench-press"), ("sleep trend", "sleep"),
+    ("sleep trends", "sleep"), ("food data", "food"), ("water intake progress", "water"), ("run training", "activity:run"),
+    ("weight progress", "weight"), ("weights progress", "workouts"), ("workout stats", "workouts"),
+    ("chest measurements", "chest"), ("chest training", "area:chest"), ("chest training progress", "area:chest"),
+    ("training progress", "workouts"), ("bench progress by sleep trend", "lift:bench-press~sleep"),
+    ("sleep trend by leg press training days", "sleep~lift:leg-press"), ("sleep history today", "sleep:2026-12-22")])
+def test_a_word_that_only_asks_how_it_is_going_is_left_out_after_a_name(said_, means):
+    assert read_as(said_) == ([means], [])
+
+
+def test_each_of_several_names_may_have_such_a_word():
+    assert read_as("bench and squat progress") == (["lift:bench-press", "lift:back-squat"], [])
+    assert read_as("leg measurements, sleep trend", "waist") == (["area:legs", "sleep", "waist"], [])
+
+
+@pytest.mark.parametrize("text_", ["weight training", "sleep training", "food training progress", "zzgleb progress", "my leg progress",
+                                   "progress leg", "training zzgleb", "sleep trend zzgleb", "lift:bench-press progress",
+                                   "monday progress", "food by meal progress", "leg progress by sleep"])
+def test_what_is_left_must_be_a_whole_name_and_a_thing_that_is_trained(text_):
+    assert read_as("waist", text_) == (["waist"], [text_])
+
+
+def test_no_name_there_is_reads_otherwise_for_such_a_word(monkeypatch):
+    """Every name of every list, read alone, compared, and with the rule taken away."""
+    every = {*exercises.BY_NAME, *exercises.ALIASES, *exercises.WORDS, *exercises.AREAS, *exercises.WIDER, *exercises.MUSCLE_NAMES,
+             *exercises.TAPE, *pieces.PLACES, *pieces.READY, *pieces.OLD, *(p.name for p in pieces.PIECES),
+             *(w for words in (*pieces.ALSO.values(), *pieces.CATEGORIES.values(), *pieces.SIDES.values()) for w in words),
+             *pieces.NOT_KEPT, *pieces.NOT_KEPT_ALSO, *pieces.SEVERAL, *pieces.AS_WRITTEN, *rules.MEASUREMENTS, "Leg Training"}
+    every |= {f"{place} area" for place in (*exercises.AREAS, *exercises.WIDER, *exercises.MUSCLE_NAMES, *exercises.TAPE)}
+    asks = [text_ for name in sorted(every) for text_ in (name, f"{name} by weekday")]
+    own = Person(own={"Leg Training": (41, "lift")})
+    with_it = [read_as(text_, find=own) for text_ in asks]
+    monkeypatch.setattr(pieces._Reader, "going", lambda self, text: [])
+    assert len(every) > 1000 and with_it == [read_as(text_, find=own) for text_ in asks]
+
+
+def test_a_whole_name_wins_over_the_words_in_it():
+    own = Person(own={"Leg Training": (41, "lift")})
+    assert read_as("leg training", find=own) == read_as("Leg Training progress", find=own) == (["lift:own:41"], [])
+    for name, means in (("progress", "progress"), ("measurements", "body"), ("body measurements", "body"), ("trends", "trends"),
+                        ("training", "workouts")):
+        assert read_as(name) == ([means], [])
+
+
+def test_a_goal_by_its_label_comes_before_the_thing_its_words_name():
+    labelled = Person(goals={7: ("lift:bench-press", "Bench 100 kg"), 8: (None, "bench progress")})
+    assert read_as("goal bench progress", find=labelled) == (["goal:8"], [])
+    assert read_as("goal bench history", find=labelled) == (["goal:7"], [])
+
+
+# ================================================================ a thing done and a number of the day, both ways round
+
+DONE = ("bench", "Sandbag Walk", "workouts", "cardio", "running", "climbs")
+NUMBERED = ("sleep", "food", "weight", "water", "resting heart rate", "steps", "protein")
+
+
+def says_of(uid, *show, **more) -> list[list[str]]:
+    """The sentences of each result, but those of its points."""
+    return [[x for x in r["says"] if ", from the day given: " not in x] for r in answered(uid, *show, **more)["results"]]
+
+
+def undated(sentences) -> list[str]:
+    """Without the period, which the second of two that share one leaves out."""
+    return sorted(x.replace(", 25 Sep to 17 Dec", "").replace(" in these 12 weeks", "") for x in sentences)
+
+
+def mixed(diary):
+    """Days with one of each, days without, and days where the other was not logged."""
+    diary.mine("Sandbag Walk", "distance and time")
+    for n in range(0, 40):
+        if n % 3 == 0:
+            diary.lift(ago(n), ("Bench Press", 60 + n, 5), ("Sandbag Walk", 20, None, 60, 50))
+        if n % 4 == 0:
+            diary.cardio(ago(n), "Outdoor Run", 20 + n)
+        if n % 5 == 0:
+            diary.climb(ago(n), "V4")
+        if n % 7:
+            diary.measure(ago(n), "sleep_hours", 6 + (n % 5) / 2)
+            diary.measure(ago(n), "water_ml", 1500 + 10 * n)
+            diary.measure(ago(n), "resting_hr", 55 + n % 6)
+            diary.measure(ago(n), "steps", 5000 + 90 * n)
+            diary.weigh(ago(n), 80 + n / 10)
+            diary.eat(ago(n), 1800 + 9 * n, protein=30 + n)
+    diary.save()
+
+
+@pytest.mark.parametrize("number", NUMBERED)
+def test_either_order_says_both_with_the_days_of_each_side(diary, number):
+    mixed(diary)
+    for done in DONE:
+        [one], [other] = says_of(diary.uid, f"{done} by {number}"), says_of(diary.uid, f"{number} by {done}")
+        assert undated(one) == undated(other) and len(one) == len(set(one)), (done, one, other)
+        assert one[0] != other[0]  # what was asked comes first
+        first = other[0]
+        with db.new_session() as s:
+            user = s.get(User, diary.uid)
+            measure, by = (page_reads.asked(diary.uid, [x])[0].wants[0] for x in (number, done))
+            sides = compare.sides(s, user, pieces.link_name(measure), pieces.link_name(by), ago(83), DAY, today=DAY)["groups"]
+        assert [g["key"] for g in sides] == ["with", "without"]
+        counted = [int(n) for n in re.findall(r" on ([0-9]+) days? with", first)]
+        assert counted == [g["days_with"] for g in sides], (done, first)
+        assert ("the night before it" in " ".join(one)) is (number == "sleep")
+
+
+def test_a_night_is_counted_on_the_day_it_is_logged_for(diary):
+    """5 hours for each day with the bench, 8 for the others, one day of the bench with no night."""
+    for n in range(1, 9):
+        if n % 2:
+            diary.lift(ago(n), ("Bench Press", 80, 1))
+        if n != 7:
+            diary.measure(ago(n), "sleep_hours", 5 if n % 2 else 8)
+    diary.save()
+    [one] = says_of(diary.uid, "bench by sleep")
+    assert "Sleep: 5 hours on 3 days with Bench Press, 8 hours on 4 days without." in one
+    assert one[-1] == page_reads.NIGHT_BEFORE and "1 day with Bench Press has no sleep logged." in one
+
+
+def test_asking_for_both_orders_says_nothing_twice(diary):
+    mixed(diary)
+    for show in (["sleep", "bench by sleep"], ["bench by sleep", "sleep by bench"], ["sleep by bench", "bench by sleep", "sleep", "bench"],
+                 ["bench by calories", "food by bench"], ["food by bench", "bench by food"], ["bench by sleep", "running by sleep"]):
+        wanted = ask(diary.uid, *show)
+        results = says_of(diary.uid, *show)
+        both = [x for result in results for x in result]
+        about_another = {page_reads.NIGHT_BEFORE, "That is your middle night in these 12 weeks."}  # each of its own comparison
+        assert all(len(x) == len(set(x)) for x in results)
+        assert not {x for x in both if both.count(x) > 1} - about_another, show
+        _, lead, drawings = page_reads.read(diary.uid, wanted, page=True)
+        page = " ".join([lead, *(x for d in drawings for x in (*d.says, *(y for r in d.data for y in r.says)))])
+        for sentence in set(both):
+            if " days with " in sentence and ": " in sentence:
+                assert page.count(sentence) == 1, (show, sentence)
+
+
+def test_the_page_prints_both_sentences(figures):
+    mixed(Diary(figures.uid))
+    for show, query in (("bench by sleep", "lift:bench-press~sleep"), ("sleep by bench", "sleep~lift:bench-press")):
+        page = " ".join(figures.page(f"show={query}").split())
+        for sentence in says_of(figures.uid, show)[0]:
+            assert re.sub("^(Sleep|Bench Press)[:,] ", "", " ".join(sentence.split())).casefold() in page.casefold(), (show, sentence)
+
+
+def test_a_side_with_no_days_is_said_and_with_nothing_logged_there_is_no_second_sentence(diary):
+    for n in range(1, 5):
+        diary.lift(ago(n), ("Bench Press", 80 + n, 1))
+    diary.save()
+    [no_sleep] = says_of(diary.uid, "bench by sleep")
+    assert no_sleep == ["No sleep logged in these 12 weeks, so there is nothing to compare Bench Press by."]
+    for n in range(1, 5):
+        diary.measure(ago(n), "sleep_hours", 6 + n / 2)
+    diary.save()
+    [one] = says_of(diary.uid, "bench by sleep")
+    assert "Sleep: 7 hours 15 minutes on 4 days with Bench Press." in one
+    assert "80 days without: none with sleep." in one
+    [never] = says_of(diary.uid, "running by sleep")
+    assert never == ["Running: None of it logged yet."]
+
+
+@pytest.mark.parametrize("show", ["bench by running", "cardio by workouts", "sleep by weekday", "sleep by weekend", "food by bests",
+                                  "water by sleep", "volume by muscle", "sleep by food", "workouts by sunday", "climbs by bests"])
+def test_every_other_pair_keeps_its_one_way(diary, monkeypatch, show):
+    mixed(diary)
+    held = says_of(diary.uid, show)
+    monkeypatch.setattr(pieces, "other_way", lambda want: None)
+    assert held == says_of(diary.uid, show) and "the night before it" not in " ".join(held[0])
+
+
+@pytest.mark.parametrize("more", [{}, {"over": "all"}, {"over": "1w"}, {"on": (ago(30), ago(3))}])
+@pytest.mark.parametrize("done", DONE)
+@pytest.mark.parametrize("number", ["sleep", "food", "weight"])
+def test_a_page_opens_on_what_was_asked_and_the_other_way_is_with_its_own_line(diary, done, number, more):
+    mixed(diary)
+    for one, other in ((done, number), (number, done)):
+        wanted = ask(diary.uid, f"{one} by {other}", **more)
+        opening = page_reads.answer(diary.uid, wanted)["summary"]
+        _, lead, drawings = page_reads.read(diary.uid, wanted, page=True)
+        reads = {pieces.read_name(r): r for d in drawings for r in d.data}
+        second = reads[pieces.link_name(ask(diary.uid, other).wants[0])]
+        assert lead.startswith(opening) and second.says and second.says[0].startswith(second.said), (one, other, more)
+        assert not any(text_ in lead for text_ in second.says)
+        period = opening.rpartition(", ")[2].rstrip(".")
+        assert " to " in period and lead.count(period) <= 2 and not any(period in text_ for text_ in second.says)
+        assert not re.search(r"in these [0-9]+ (weeks|days)", " ".join(second.says))
+
+
+def test_an_answer_says_both_ways_before_any_point(diary):
+    mixed(diary)
+    for show in ("bench by sleep", "sleep by bench", "food by climbs", "cardio by weight"):
+        says = answered(diary.uid, show)["results"][0]["says"]
+        points = [", from the day given: " in x for x in says]
+        assert points == sorted(points) and sum(points) >= 2
+        assert sum(" days with " in x or " days after " in x for x in says[:4]) >= 2, says[:4]
+
+
+def test_the_period_is_said_where_nothing_before_it_said_the_same(diary):
+    """No climb on a day with a pulse, so the first sentences name no period."""
+    for n in (2, 4):
+        diary.climb(ago(n), "V4")
+        diary.measure(ago(n + 1), "resting_hr", 55 + n)
+    diary.save()
+    [one] = says_of(diary.uid, "climbs by resting heart rate")
+    assert "25 Sep to 17 Dec" not in " ".join(one[:3])
+    assert "Resting heart rate: 58 bpm on 2 days without, 25 Sep to 17 Dec." in one
+
+
+def test_a_thing_asked_for_first_opens_with_its_own_sentences_alone(diary):
+    mixed(diary)
+    _, alone, _ = page_reads.read(diary.uid, ask(diary.uid, "sleep"), page=True)
+    _, lead, drawings = page_reads.read(diary.uid, ask(diary.uid, "sleep", "bench by sleep"), page=True)
+    [bars] = [r for d in drawings for r in d.data if pieces.read_name(r) == "lift:bench-press~sleep"]
+    assert lead == alone and any(x.startswith("Sleep: ") and "with Bench Press" in x for x in bars.says)
+
+
+def test_with_one_day_and_so_no_line_the_other_way_is_a_sentence_of_its_own(figures):
+    d = Diary(figures.uid)
+    d.lift(ago(2), ("Bench Press", 80, 1))
+    d.measure(ago(2), "sleep_hours", 7)
+    d.save()
+    page = " ".join(figures.page("show=lift:bench-press~sleep").split())
+    assert "7 hours on 1 day with Bench Press." in page and page_reads.NIGHT_BEFORE in page

@@ -89,7 +89,14 @@ def test_a_foods_own_note_and_the_logs_note_both_come_back(talk):
     assert {r["description"]: r["notes"] for r in rows} == {"Rice": NOTE, "Oats": OTHER}
 
 
-@pytest.mark.parametrize("kind", LOGS)
+@pytest.mark.parametrize("kind", [kind for kind in LOGS if kind != "food"])
+def test_log_reads_a_note_inside_details_as_the_entrys(talk, kind):
+    out = ok(talk("log", kind=kind, **{**LOGS[kind], "details": {**LOGS[kind].get("details", {}), "notes": NOTE}}))
+    [row] = day_rows(ok(talk("get_log")))[kind]
+    assert row["id"] == made(kind, out) and row["notes"] == NOTE
+
+
+@pytest.mark.parametrize("kind", ["food"])
 def test_log_refuses_a_note_inside_details(talk, kind):
     sent = {**LOGS[kind], "details": {**LOGS[kind].get("details", {}), "notes": NOTE}}
     empty = ok(talk("get_log"))["totals"]

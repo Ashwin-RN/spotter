@@ -630,3 +630,11 @@ def test_get_progress_and_get_log_over_every_kind_pass_their_published_models_th
     logged = ok(http, token, "log", {"kind": "lifts", "date": day(9), "parts": [
         {"movement": "Plank", "exact": True, "weight_kg": 0, "time_s": 120}]})
     assert logged["new_bests"][0]["text"] == "Plank longest hold 120 s, up from 90 s"
+
+
+def test_one_rep_is_said_as_one():
+    rec = {"weight_kg": None, "reps": 1, "time_s": None, "distance_m": None}
+    assert lifts.record_words("Pull-Up", rec) == "1 rep" and lifts.record_words("Pull-Up", {**rec, "reps": 11}) == "11 reps"
+    assert lifts.record_words("Pull-Up", rec, page=True) == f"1{NB}rep"
+    assert lifts._mixed("1", "with 20 kg help", None, True) == "1 rep with 20 kg help"
+    assert lifts._mixed("1 a side", None, None, True) == "1 rep a side" and lifts._mixed("8 a side", None, None, True) == "8 reps a side"

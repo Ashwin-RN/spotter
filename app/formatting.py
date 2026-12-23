@@ -137,7 +137,7 @@ _NO_SPACE = {"percent", "incline"}                                         # "41
 
 # A unit is a symbol (kg, h, bpm), the same after every number, or a word for a thing counted, which has a word of its
 # own for exactly one. A unit that is a word goes here.
-ONE_OF = MappingProxyType({"steps": "step", "seconds": "second"})
+ONE_OF = MappingProxyType({"steps": "step", "seconds": "second", "reps": "rep"})
 
 # Read-only: show never reads it, so a caller must not be able to change it.
 STEP = MappingProxyType({q: (1 / 60 if q in _MINUTES else float(Decimal(step)))

@@ -15,9 +15,9 @@ sides(s, user, measure, by, first, last, *, today) -> {middle, true_middle, grou
     weekday     monday to sunday
     group       what measure itself holds in a day, by its name, most first
     days: how many days of the period are in the group, worked out from its two ends and never listed: a link can ask for
-    more than a century of them. first None is the first day of measure or by. days_with: those with a figure of measure. average: over days_with, None for
-    a group. total and share, a whole percent: for a group alone. The figures are exact fractions, for the one rounding
-    where they are shown.
+    more than a century of them. first None is the first day of measure or by. days_with: those with a figure of measure.
+    average: over days_with, None for a group. total and share, a whole percent: for a group alone. The figures are exact
+    fractions, for the one rounding where they are shown.
     middle: by's own figure on the middle day, over every day of the period that has one: the middle one, or with an even
     number the higher of the two; a day on it goes to the upper side, and when none is under it, it is the next higher
     figure a day had. Days are compared as their figures are shown (seen). When every day shows the same there is one

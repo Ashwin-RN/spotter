@@ -24,6 +24,26 @@ from sqlalchemy.orm import Session
 from app.exercise_rows import ROWS, WORDS  # WORDS is read here as exercises.WORDS
 from app.models import Exercise
 
+# A plain word for a cardio session: the activity it means when nothing else is said, by name. log alone reads them, with
+# every store switched (services/cardio.match_cardio), after every name, alias and exercise of the person's own. A word
+# is here when the list has one plain meaning for it. Not here: bike, cycling and ride (a stationary bike, a road and a
+# class each cost a different number of calories), and treadmill (a walk or a run).
+ACTIVITY_WORDS: dict[str, str] = {
+    "walk": "Outdoor Walk",
+    "walked": "Outdoor Walk",
+    "walking": "Outdoor Walk",
+    "run": "Outdoor Run",
+    "ran": "Outdoor Run",
+    "running": "Outdoor Run",
+    "jog": "Outdoor Run",
+    "jogged": "Outdoor Run",
+    "jogging": "Outdoor Run",
+    "swim": "Swimming",
+    "swam": "Swimming",
+    "row": "Rowing Machine",
+    "rowed": "Rowing Machine",
+}
+
 # The closed lists, one a field.
 KINDS = ("lift", "cardio")
 CATEGORIES = ["squat", "hinge", "push", "pull", "carry", "core", "accessory"]

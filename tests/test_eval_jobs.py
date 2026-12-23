@@ -777,7 +777,7 @@ def test_with_one_item_refused_none_was_written_and_each_keeps_its_own_refusal(c
 
 
 @pytest.mark.parametrize("sent", [
-    {"items": [SQUAT] * 21}, {"items": [SQUAT, WEIGHED], "date": "2026-01-01"},
+    {"items": [SQUAT] * 21}, {"items": [SQUAT, WEIGHED], "notes": "all of it"},
 ], ids=["too many", "a field beside them"])
 def test_a_refusal_of_the_list_itself_is_every_items(chat, sent):
     out = chat("log", **sent)
@@ -889,6 +889,25 @@ def test_show_finds_the_persons_own_things_and_a_case_that_names_nothing_is_an_e
     assert chat.reasons(wanted) == []
     with pytest.raises(ValueError, match="names something Spotter does not show"):
         chat.reasons({"function": "get_figures", "inputs_include": {"show": "the price of tea"}})
+
+
+def test_a_call_is_judged_by_what_the_server_took_it_to_mean(chat):
+    """The one field a read needs, under a name it does not have; a field that holds nothing; a kind said once."""
+    BENCH(chat.user_id)
+    wanted = {"function": "get_figures", "inputs_include": {"show": "bench press"}, "ok_calls": {"get_figures": 1}}
+    for sent in ({"area": ["bench"]}, {"question": "bench"}, {"show": ["bench"], "by": []}):
+        before = len(chat.calls())
+        assert "error" not in chat("get_figures", **sent), sent
+        assert chat.reasons(wanted, kept=chat.calls()[before:]) == [], sent
+    before = len(chat.calls())
+    assert "error" in chat("get_figures", area=["bench"], metrics=["sets"])  # two of them: refused, so judged so
+    assert len(chat.reasons(wanted, kept=chat.calls()[before:])) > 0
+    before = len(chat.calls())
+    out = chat("log", kind="cardio", items=[{"parts": [{"movement": "walk", "minutes": 30}]},
+                                            {"parts": [{"movement": "run", "minutes": 10}], "date": "yesterday"}])
+    assert "error" not in out, out
+    kept = chat.calls()[before:]
+    assert chat.reasons({"ok_calls": {"log_cardio": 2}}, kept=kept) == [] and counted(kept) == (1, 0)
 
 
 # ---------------------------------------------------------------- whose figures

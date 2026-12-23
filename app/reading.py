@@ -114,6 +114,11 @@ NOTE_WORDS = ("context", "note", "notes")
 ENTRY_WORDS = {key(w): w for w in (*log_shape.KINDS, *log_shape.TABLE_WORDS.values(), "climb", "saved_food", "routine",
                                    "program", "goal")}
 SAVED_TOO = ("lifts", "food")
+_CARDIO_ALONE = (key("cardio"), key(log_shape.TABLE_WORDS["cardio"]))  # the kind's own names, which say no activity
+# Every name of a lift or an activity on Spotter's list, by its key: its own, its aliases and the plain words for it.
+_NAMED = {kind: frozenset(rules.name_key(name) for name in (*words, *(name for row in exercises.MOVEMENTS if row.kind == of
+                                                                      for name in (row.name, *row.aliases))))
+          for kind, of, words in (("lifts", "lift", exercises.WORDS), ("cardio", "cardio", exercises.ACTIVITY_WORDS))}
 _EDITED = {**{table: kind for kind, table in log_shape.TABLE_WORDS.items()}, **{k: k for k in EDIT}}
 
 # ---------------------------------------------------------------- other names of a field
@@ -126,7 +131,7 @@ NAMES = {
     "lifts": (("movement", "exercise"), *_EVERY),
     "cardio": (("movement", "exercise", "activity"), *_EVERY),
     "bodyweight": (("weight", "value"), *_EVERY),
-    "measurement": (("kind", "measurement_kind"), *_EVERY),
+    "measurement": (("kind", "measurement_kind", "measurement"), *_EVERY),
     "food": (("kcal", "kcals", "calories"), *_EVERY),
     "climb": _EVERY,
     "context": (("kind", "note_kind"), ("exercise", "movement"), ("text", "notes", "note"), ("date", "effective_on"),
@@ -159,6 +164,8 @@ UNITS = {"weight_kg": ("weight", "kg"), "kg": ("weight", "kg"), "weight_lb": ("w
          "speed_mph": ("speed", "mph"), "incline_pct": ("incline", "%"), "avg_hr": ("average heart rate", "bpm"),
          "machine_kcal": ("machine kcal", "kcal"), "kcal": ("kcal", "kcal"), "grams": ("grams", "g"),
          "protein_g": ("protein", "g"), "carbs_g": ("carbs", "g"), "fat_g": ("fat", "g")}
+# Every field whose number is also read from a text that says its unit, such as "80 kg": value is _measured_value's.
+AS_TEXT = frozenset((*UNITS, *BARE, "value"))
 _G, _KCAL = {"g": ("g", "gram", "grams")}, {"kcal": ("kcal", "kcals", "calories")}
 # How each unit is said, for what is measured: m is metres of a distance, and no unit of a time.
 UNIT_WORDS = {
@@ -250,15 +257,16 @@ def word(kind: str, field: str, value) -> str | None:
 # ---------------------------------------------------------------- the days
 
 # Each function's fields that hold a day already past: these take today, yesterday, 3 days ago or a weekday. name[].x is
-# x in each of the list name.
+# x in each of the list name. An item's is read as its own call's date is (_each).
 DAYS = {
-    "log": ("date",), "edit_entry": ("date",), "get_log": ("date", "before"),
+    "log": ("date", "items[].date"), "edit_entry": ("date", "items[].date"), "get_log": ("date", "before"),
     "get_progress": ("from_date", "to_date"), "get_figures": ("from_date", "to_date"),
     "get_data": ("from_date", "to_date", "queries[].from_date", "queries[].to_date"),
 }
 # Every other published day, passed on as sent: a day to come, a file's own date, and the pilot's reads.
 OTHER_DAYS = {
-    "edit_entry": ("until", "for_date"), "set_goal": ("target_date",), "save_program": ("start_on",),
+    "log": ("details.until", "details.for_date"), "edit_entry": ("until", "for_date"),
+    "set_goal": ("target_date",), "save_program": ("start_on",),
     "import_entries": ("rows[].date",), "review_context": ("start", "end"), "record_precision": ("on",),
     "get_figures": ("over",),
 }
@@ -408,7 +416,12 @@ class _Call:
         for place, held in self.places():
             self._numbers(place, held)
         self._units_done()
+        if not self.edits:
+            self._named_elsewhere()
         self._places()
+        if not self.edits:
+            self._named_by_the_kind()
+            self._counted()
         for place, held in self.places():
             for field in held.keys() & LISTS.get(self.kind, {}).keys():
                 if not (place == "top" and field == "kind"):
@@ -610,6 +623,41 @@ class _Call:
             if row.get(field) is None:
                 row[field] = value
 
+    # ---- what a session's kind and its numbers say
+
+    def _named_elsewhere(self):
+        """No place names the lift or the activity, and of all the fields this kind does not take exactly one holds the
+        name of one, such as mode run on cardio: that is its name, whatever it was sent as. Never action or proposal,
+        which are a yes or a no to a weigh-in that waits."""
+        plain = self.kind == "lifts" or self.kind == "cardio" and key(self.sent["kind"]) in _CARDIO_ALONE
+        if not plain or any(not _blank(held.get("movement")) for _, held in self.places()):
+            return
+        found = [(place, held, name) for place, held in self.places() for name, value in held.items()
+                 if name not in (*self.fields, "action", "proposal") and isinstance(value, str) and rules.name_key(value) in _NAMED[self.kind]]
+        if len(found) == 1:
+            [(place, held, name)] = found
+            self.put(place, held, "movement", held.pop(name), self.path(place, name))
+
+    def _named_by_the_kind(self):
+        """A cardio session with no activity named takes the kind's own word for it, as sent: run, with 5 km, is a run.
+        The kind's plain name says none. Whether the word is an activity is the exercise list's to say."""
+        if self.kind == "cardio" and len(self.rows) == 1 and self.rows[0] and key(self.sent["kind"]) not in _CARDIO_ALONE:
+            if _blank(self.rows[0].get("movement")):
+                self.rows[0]["movement"] = self.sent["kind"]
+
+    def _counted(self):
+        """With no session named, a lift's set numbers that run 1, 2, 3 in the order sent say only that order: left out.
+        Any others could name sets that are already there, and stay to be refused."""
+        if self.kind != "lifts" or self.details.get("session_id") is not None:
+            return
+        lifts = {}
+        for row in self.rows:
+            lifts.setdefault(rules.name_key(str(row.get("movement"))), []).append(row)
+        for sets in lifts.values():
+            if [rules.to_float(row.get("set_number")) for row in sets] == list(range(1, len(sets) + 1)):
+                for row in sets:
+                    row.pop("set_number")
+
     # ---- a note's body region
 
     def _region(self):
@@ -727,14 +775,70 @@ def _each(arguments: dict, one) -> tuple[dict, list[dict]]:
     return ({**arguments, "items": out} if out != items else arguments), problems
 
 
+def details_of(kind) -> tuple | None:
+    """The fields of details that log takes for a kind as sent, or None when it names none."""
+    found = _kind_of("log", kind)[1]
+    return LOG[found].details if found in LOG else None
+
+
+def named_otherwise(function: str, call: dict, name) -> bool:
+    """Whether a name is another name of a field the call's kind takes, so a null under it can mean that field."""
+    kind = _kind_of(function, call.get("kind"))[1] if function in ("log", "edit_entry") else None
+    if kind is None:
+        return False
+    read = _Call(function, kind, {})
+    return key(name) in read.names or _NUMBER_NAMES.get(key(name), (None,))[0] in {what for what, _ in read.measured}
+
+
 READ_BY = ("log", "edit_entry", "restore_entry", "delete_entry")
+# What may be said once beside items for all of them. Never notes: what the person said of one entry is not every one's.
+BESIDE = {"log": ("kind", "date"), "edit_entry": ("kind", "date"), "restore_entry": ("kind",)}
+
+
+def _agrees(function: str, field: str, own, beside) -> bool:
+    """Whether an item says nothing else than what is said beside the items: the same day as written, the same kind, or
+    a word that says more of it (waist under measurement)."""
+    if _blank(own) or own == beside:
+        return True
+    if not isinstance(own, str) or not isinstance(beside, str):
+        return False
+    if key(own) == key(beside):
+        return True
+    if field != "kind":
+        return False
+    if function != "log":
+        return _kind_of(function, own)[0] == _kind_of(function, beside)[0]
+    one, all_of = log_shape.resolve_kind(own), log_shape.resolve_kind(beside)
+    if one is None or all_of is None or one[0] != all_of[0]:
+        return False
+    plain = (key(all_of[0]), key(log_shape.TABLE_WORDS[all_of[0]]))  # says the kind and no more
+    return key(beside) in plain or (one == all_of and one[0] != "cardio")  # run and walk are one kind, and differ
+
+
+def _share_out(function: str, arguments: dict) -> dict:
+    """A call of items with what is said once beside them put in each (BESIDE). Where an item says another, it stays
+    beside them, and the call is refused. A note takes a call of its own, so nothing is shared under its kind."""
+    items = _items(arguments) if several(arguments) else None
+    if not isinstance(items, list) or key(arguments.get("kind")) in NOTE_WORDS:
+        return arguments
+    out, inside = dict(arguments), [item for item in items if isinstance(item, dict)]
+    for field in BESIDE.get(function, ()):
+        said = out.get(field)
+        if nothing(said) or _blank(said) or not inside or not all(_agrees(function, field, item.get(field), said) for item in inside):
+            continue
+        out.pop(field)
+        for item in inside:
+            if _blank(item.get(field)):
+                item[field] = said
+        out["items"] = items
+    return out
 
 
 def tidy(function: str, sent: dict) -> Tidied:
     """A call as sent, in Spotter's own names, places and words. See the module notes. sent is never changed."""
     if function not in READ_BY or not isinstance(sent, dict):
         return Tidied(sent)
-    arguments, problems = _each(copy.deepcopy(sent), lambda one: _tidy_one(function, one))
+    arguments, problems = _each(_share_out(function, copy.deepcopy(sent)), lambda one: _tidy_one(function, one))
     return Tidied(arguments, tuple(problems))
 
 

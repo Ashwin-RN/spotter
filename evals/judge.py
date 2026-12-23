@@ -575,7 +575,7 @@ def _route(log_shape, c: dict, folded: bool) -> dict:
 
 def _as_read(c: dict, known: Any) -> list[dict]:
     """A call to the surface with every store switched as that surface read it, in its own order (mcp_server's
-    _spotter_call_tool, then filled, then several): the call, or one record for each of its items. What it could not
+    _spotter_call_tool, as_meant among it, then filled, then several): the call, or one record for each of its items. What it could not
     read stays as it was sent, refused. known: as routed says."""
     from app import mcp_server, reading
     from app.services import common, memory
@@ -587,11 +587,13 @@ def _as_read(c: dict, known: Any) -> list[dict]:
     if known is not None or not refused:  # a refusal alone does not say that its server had the reader
         tidied = reading.tidy(name, sent)
         read, unread = tidied.arguments, tidied.problems
+        if known is not None and name in known.functions:
+            read = mcp_server.as_meant(known.functions[name], read)
         if known is not None and not unread:
             filled, problem = reading.fill(name, read, known.person)
             read = read if problem else filled  # a day or a unit that did not read: the server's own answer refused it
     if name == "get_figures":
-        c = {**c, "shown": shown_names(sent.get("show"), known)[0]}
+        c = {**c, "shown": shown_names(read.get("show"), known)[0]}
     refused = refused or bool(unread)
     if name not in mcp_server.WITH_ITEMS or memory.is_context(read.get("kind")) or not reading.several(read):
         return [{**c, "arguments": sent if unread or read == sent else read, "is_error": refused}]

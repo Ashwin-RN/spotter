@@ -304,6 +304,7 @@ ACTIVITY_COMMANDS = {"lifts": ("session_id",), "cardio": ("occurred_at",)}
 # On the folded surface only (Stage 9, package PX-B): lifts and cardio take details.own, the names the person said to
 # keep as their own exercises. mcp_server.log_work takes it out before the kind's own model reads the rest.
 OWN_COMMANDS = {"lifts": ("own",), "cardio": ("own",)}
+OWN_TYPES = [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]  # as exercises_own.sent_names reads it
 
 
 def folded_details(kind: str) -> tuple:

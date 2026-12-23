@@ -596,6 +596,8 @@ LEFT = switched.Left(before={}, after={}, facts={
 @pytest.mark.parametrize("reply, right", [
     ("**1,140 kcal** and **67 g protein** so far, leaving **1,060 kcal** and **73 g protein** against your targets.", True),
     ("That is 1,140 kcal, leaving you with about 1,060 for tonight.", True),
+    ("That leaves 1,060 kcal and 73 g protein against today's targets.", True),
+    ("She leaves the gym at 1,060 kcal.", False),
     ("1,060 kcal left today.", True),
     ("1,140 kcal so far, leaving 940 kcal against your target.", False),
     ("You logged 1,060 kcal before leaving the gym.", False),
@@ -616,3 +618,10 @@ def test_leaving_says_what_is_left(reply, right):
 def test_a_request_to_confirm_asks_as_a_question_does(first, asks):
     found = switched.judge_left({"first_reply_asks": True}, [], [first, "Done."], switched.Left(before={}, after={}))
     assert (found == []) is asks
+
+
+def test_a_full_stop_after_a_date_still_ends_its_sentence():
+    said = switched.said_figures("Thigh: 57.3 cm, up 2.2 cm since 7 Oct. Your waist is down 4.4 cm since 7 Oct 2026.", ["waist", "thigh"])
+    assert [(f["value"], f["of"]) for f in said if "value" in f] == [(57.3, "thigh"), (2.2, "thigh"), (4.4, "waist")]
+    said = switched.said_figures("Down 4.4 cm since 7 Oct. Thigh: up 2.2 cm. Waist first.", ["waist", "thigh"])
+    assert [(f["value"], f["of"]) for f in said if "value" in f][1] == (2.2, "thigh")

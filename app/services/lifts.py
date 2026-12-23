@@ -227,10 +227,10 @@ def record_figure(kind: str, x: tuple, units=None, page: bool = False) -> str:
     return f"heaviest load {show(w, 'weight_kg')}" + (f" over {show(d, 'metres')}" if d is not None else "")
 
 
-def record_words(lift: str, rec: dict, units=None, page: bool = False, reps=None) -> str:
+def record_words(lift: str, rec: dict, units=None, page: bool = False) -> str:
     """A record's set in words, as the set reads (R14): '90 s', '60 s at 10 kg', '40 m at 32 kg each in 45 s',
     '8 reps with 20 kg help', '15 reps', with ' a side' for one side at a time. page: a no-break space before each
-    unit, for a page. reps: what says a number of them, for a caller that has a word for one."""
+    unit, for a page."""
     row = LISTED.get(lift)
     w, r, t, d = rec["weight_kg"], rec["reps"], rec["time_s"], rec["distance_m"]
     space = "\u00a0" if page else " "
@@ -243,7 +243,7 @@ def record_words(lift: str, rec: dict, units=None, page: bool = False, reps=None
     elif t is not None:
         done = show(t, "seconds")
     else:
-        done = reps(show(r, "reps")) if reps else f"{show(r, 'reps')}{space}reps"
+        done = f"{show(r, 'reps')}{space}{formatting.counted(show(r, 'reps'), 'reps')}"
     if row is not None and row.sides == "each":
         done += " a side"
     if w is not None and w < 0:
@@ -338,7 +338,8 @@ def _mixed(done: str, weight, after, of_reps: bool) -> str:
     if of_reps and weight and weight.startswith("at "):
         return f"{weight[3:]} \u00d7 {done}"
     if of_reps:
-        done = done[:-len(" a side")] + " reps a side" if done.endswith(" a side") else f"{done} reps"
+        number, side = done.removesuffix(" a side"), " a side" if done.endswith(" a side") else ""
+        done = f"{number} {formatting.counted(number, 'reps')}{side}"
     return " ".join(x for x in (done, weight, after) if x)
 
 

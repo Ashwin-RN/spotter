@@ -96,7 +96,7 @@ from decimal import Decimal
 
 from sqlalchemy import func, select
 
-from app import calllog, db, fitness_store, formatting, links, rules, users
+from app import calllog, db, fitness_store, formatting, import_store, links, rules, users
 from app.models import IMPORTED, CardioEntry, FoodEntry, SavedFood, User
 from app.services import common, usda
 from app.services.common import (
@@ -264,8 +264,9 @@ def _not_allowed(s, user: User, by: str) -> dict | None:
 
 
 def _check_entry(s, user_id: int, raw, where: str, default_meal: str,
-                 resolved: dict) -> tuple[dict | None, list[dict]]:
-    """One entry, checked: its stored values, or the errors. The tag is decided here."""
+                 resolved: dict, estimates: bool = False) -> tuple[dict | None, list[dict]]:
+    """One entry, checked: its stored values, or the errors. The tag is decided here. estimates: whoever sends it may
+    send an estimate of their own, and the refusal of an entry with no kcal says so."""
     SavedFood, FoodEntry = fitness_store.foods()
     if not isinstance(raw, dict):
         return None, [rules.error("invalid_field", f"{where}: an entry must be an object of named fields.",
@@ -362,6 +363,9 @@ def _check_entry(s, user_id: int, raw, where: str, default_meal: str,
                    description=description or found["description"][:rules.TEXT_LIMITS["description"]], **worked)
     else:
         kcal, err = rules.bounded("kcal", raw.get("kcal"), where)
+        if err and estimates and err["error"] == "missing_field":
+            from app import agent_text
+            err = {**err, "fix": f"{agent_text.NO_KCAL} {err['fix']}"}
         if err:
             return None, [err]
         out.update(source="claude_estimate" if estimated else "you_said", estimated=estimated, kcal=kcal,
@@ -488,7 +492,7 @@ def unlooked(user_id: int, data: dict, by: str, foods: dict | None = None) -> di
     """The refusal of a food log by every check that needs no lookup and no lock, or None (D9). With foods, looked up
     since: by those of the foods themselves too."""
     return _refused_unlooked(user_id, data, _usda_ids(data.get("entries"))[:ENTRIES[1]], lambda s, user, resolved:
-                             _entries(s, user, data, resolved if foods is None else foods)[2], by)
+                             _entries(s, user, data, resolved if foods is None else foods, by)[2], by)
 
 
 def log_food(user_id: int, data: dict | None, by: str, foods: dict | None = None) -> dict:
@@ -556,7 +560,7 @@ def _log_food_locked(user_id: int, data: dict, by: str, resolved: dict, again: b
         if limited:
             return limited
         today = users.today_for(user)
-        on, checked, errors = _entries(s, user, data, resolved)
+        on, checked, errors = _entries(s, user, data, resolved, by)
         if errors:
             return rules.combine(errors)
         usda.hold_foods(s, resolved, again)  # D32: the cached foods this write names stay until it commits
@@ -595,9 +599,10 @@ def _log_food_locked(user_id: int, data: dict, by: str, resolved: dict, again: b
         return out
 
 
-def _entries(s, user: User, data: dict, resolved: dict) -> tuple:
-    """log_food's checks of the date and every entry: (the date, the checked entries, every error)."""
-    errors = []
+def _entries(s, user: User, data: dict, resolved: dict, by: str) -> tuple:
+    """log_food's checks of the date and every entry: (the date, the checked entries, every error). An assistant, with
+    every store switched, is told once that it may estimate."""
+    errors, estimates = [], by == "claude" and import_store.folded()
     on, err = rules.entry_date(data.get("date"), users.today_for(user), "meals")
     errors += [err] if err else []
     raw = data.get("entries")
@@ -610,7 +615,8 @@ def _entries(s, user: User, data: dict, resolved: dict) -> tuple:
     default_meal = meal_for(users.now_for(user))
     checked = []
     for n, item in enumerate(raw, start=1):
-        entry, errs = _check_entry(s, user.id, item, f"Entry {n}", default_meal, resolved)
+        entry, errs = _check_entry(s, user.id, item, f"Entry {n}", default_meal, resolved, estimates)
+        estimates = estimates and not any(e["error"] == "missing_field" and "kcal" in e["message"] for e in errs)
         errors += errs
         checked.append(entry)
     if common.takes_notes(KIND):

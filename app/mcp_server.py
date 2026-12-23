@@ -761,6 +761,45 @@ def misfit_model(model: type[BaseModel], arguments: dict) -> tuple[list, Validat
     return (unknown, failure) if unknown or failure is not None else None
 
 
+def _less_nothing(function: str, schema: dict, node: dict | None, value, call: dict, takes: tuple | None = None):
+    """A value of a call without the fields that are not taken there and that hold nothing (reading.nothing), through every
+    list and object its published schema names fields of. takes: the fields that are, when the schema names more."""
+    node = _node(schema, node) or {}
+    named = node.get("properties")
+    if isinstance(value, list) and "items" in node:
+        return [_less_nothing(function, schema, node["items"], one, one if isinstance(one, dict) else {}) for one in value]
+    if not isinstance(value, dict) or named is None:
+        return value
+
+    def kept(name, one) -> bool:
+        if name in (named if takes is None else takes) or not reading.nothing(one):
+            return True
+        # An edit's null clears a field: under another name of one it may be meant to, so it stays, and is refused.
+        return function == "edit_entry" and reading.named_otherwise(function, call, name)
+
+    own = reading.details_of(call.get("kind")) if function == "log" else None  # details lists every kind's fields
+    return {name: _less_nothing(function, schema, named.get(name), one, call, own if name == "details" else None)
+            for name, one in value.items() if kept(name, one)}
+
+
+def as_meant(tool, read: dict) -> dict:
+    """A call, as tidy left it, by what the function publishes, with every store switched: a field it does not take that
+    holds nothing is left out; and a read that needs one field, sent without it and with one field it does not take, a
+    text or a list of texts, has that one as the field it needs. Any other call goes on as it was."""
+    schema = tool.parameters
+    out = _less_nothing(tool.name, schema, schema, read, read)
+    needs = schema.get("required", [])
+    unknown = [name for name in out if name not in schema.get("properties", {})]
+    if tool.name not in ALL_READS or len(needs) != 1 or len(unknown) != 1 or not reading.nothing(out.get(needs[0])):
+        return out
+    said = out[unknown[0]]
+    texts = said if isinstance(said, list) else [said]
+    if not texts or not all(isinstance(text, str) and text.strip() for text in texts):
+        return out
+    meant = {**{name: one for name, one in out.items() if name != unknown[0]}, needs[0]: said}
+    return meant if misfit(tool, meant) is None else out
+
+
 class SpotterServer(MCPServer):
     """MCPServer whose metadata advertises SCOPES while tokens need only REQUIRED_SCOPES.
 
@@ -836,7 +875,7 @@ class SpotterServer(MCPServer):
             read, unread = arguments, ()
             if tool is not None and self.wrapper is not None and self.wrapper.one_shape:  # every store switched
                 tidied = await anyio.to_thread.run_sync(reading.tidy, name, arguments)
-                read, unread = tidied.arguments, tidied.problems
+                read, unread = await anyio.to_thread.run_sync(as_meant, tool, tidied.arguments), tidied.problems
                 _READ.set(read)
                 _UNREAD.set(unread)
             # D8: the schema check runs in a worker thread, so a very long list never holds the event loop.
@@ -963,7 +1002,7 @@ class Wrapper:
                     self.admission.count("w", account_id, limit, window, n))
             return None if over is None else common.too_many_writes(*over)
         if function in ALL_READS:
-            n = self.counts(function, sent)
+            n = self.counts(function, read or sent)  # as read: the names may have come under another field's name
             over = (self.admission.count("r", account_id, common.READS_LIMIT, window) if n == 1 else
                     self.admission.count("r", account_id, common.READS_LIMIT, window, n))
             if over is not None:
@@ -1106,7 +1145,7 @@ class Wrapper:
             refused = {**ACCOUNT_SUSPENDED} if suspended else note_refused or not_allowed(function, user.claude_can)
             if refused is None and function in ALL_READS:  # the read limit, before the read's work
                 if self.batched:  # each query of a batch, this call's own and earlier ones, from their rows' tried
-                    extra = 0 if row_id is not None else self.counts(function, sent) - 1  # no row: this call's
+                    extra = 0 if row_id is not None else self.counts(function, read) - 1  # no row: this call's
                     refused = await anyio.to_thread.run_sync(functools.partial(
                         check_reads, account_id, ALL_READS, common.READS_LIMIT, extra, batches=True))
                 else:
@@ -1432,12 +1471,12 @@ def log_cardio_step(account: int, *, exercise: str, minutes: float, date: str | 
                     distance_km: float | None = None, distance_mi: float | None = None,
                     incline_pct: float | None = None, speed_kmh: float | None = None, speed_mph: float | None = None,
                     avg_hr: int | None = None, machine_kcal: int | None = None, notes: str | None = None,
-                    allow_repeat: bool = False, key: str | None = None, occurred_at=None) -> dict:
-    """occurred_at comes only once activities have switched (CardioCommand)."""
+                    allow_repeat: bool = False, key: str | None = None, occurred_at=None, plain: bool = False) -> dict:
+    """occurred_at comes only once activities have switched (CardioCommand). plain: cardio.match_cardio's."""
     data = _sent(exercise=exercise, minutes=minutes, date=date, distance_km=distance_km, distance_mi=distance_mi,
                  incline_pct=incline_pct, speed_kmh=speed_kmh, speed_mph=speed_mph, avg_hr=avg_hr,
                  machine_kcal=machine_kcal, notes=notes, allow_repeat=allow_repeat or None, occurred_at=occurred_at)
-    return services.log_cardio(account, data, "claude")
+    return services.log_cardio(account, data, "claude", **({"plain": True} if plain else {}))
 
 
 # Each of the five's step, by the function's name, in the order mcp_schemas.LOG_ARGUMENTS holds their models.
@@ -1564,6 +1603,8 @@ def _log_step(routed: log_shape.Routed, account: int, foods: dict | None = None)
     if import_store.folded():
         if routed.kind == "lifts":
             arguments["no_load"] = True
+        elif routed.kind == "cardio":
+            arguments["plain"] = True
         elif routed.kind == "food":
             arguments["foods"] = foods
         elif routed.kind == "bodyweight" and all(arguments.get(f) is None for f in ("mode", "action", "proposal")):
@@ -1688,7 +1729,9 @@ def several_refused(function: str, read: dict) -> dict | None:
     beside = [name for name, value in read.items() if name not in ("items", "key") and not reading.nothing(value)]
     problems = [] if not beside else [rules.error(
         "invalid_field", f"{', '.join(beside)} {'does' if len(beside) == 1 else 'do'} not go beside items.",
-        "Put each entry's own fields in its item, its kind too. Only key goes beside items.", field=beside[0])]
+        "Put each entry's own fields in its item, its kind too. Only key, and a kind or a day they all share, go "
+        "beside items.",
+        field=beside[0])]
     wrong = items.shape(function, read["items"])
     return wrong if not problems else rules.combine([*problems, *(wrong.get("errors", [wrong]) if wrong else [])])
 
@@ -1786,8 +1829,8 @@ def several_work(function: str, step: Callable[[dict | None, int, dict], dict], 
                      functools.partial(step, foods, account), foods)
 
 
-# The items of a call as its schema shows them: a list of objects. What is wrong with one is items.shape's to say, every
-# fault at once, so the model takes any value.
+# The items of a call as its schema shows them: a list of objects, whose fields agent_text.show_items adds. What is wrong
+# with one is items.shape's to say, every fault at once, so the model takes any value.
 ItemList = Annotated[Any, WithJsonSchema({"anyOf": [
     {"type": "array", "items": {"type": "object", "additionalProperties": True}, "minItems": 1,
      "maxItems": items.ITEMS_MAX}, {"type": "null"}]})]
@@ -2175,7 +2218,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     log_tool(log_entry if not folded else retaken(
         log_entry, log_read_entry, kind=(str | None, agent_text.LOG_KIND_WORDS), after="kind",
         items=(ItemList, agent_text.LOG_ITEMS_WORDS), parts=(None, agent_text.LOG_PARTS_WORDS),
-        details=(Annotated[dict[str, Any] | None, Field(json_schema_extra=listing(agent_text.log_details()))],
+        details=(Annotated[dict[str, Any] | None, Field(json_schema_extra=listing(agent_text.log_details(memory_enabled)))],
                  agent_text.LOG_DETAILS_WORDS)))
 
     @server.tool(
@@ -2189,7 +2232,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             MEMORY_TOPIC_LINE if memory_enabled else ""))] = None,
         kind: Annotated[str | None, Field(description=GUIDE_KIND_DESCRIPTION)] = None,
     ) -> Annotated[CallToolResult, one(guide_result)]:
-        return await wrapper.call("guide", guide_result, functools.partial(guide_work, dict(_SENT.get() or {}),
+        return await wrapper.call("guide", guide_result, functools.partial(guide_work, dict(_READ.get() or {}),
                                                                            folded=folded))
 
     @server.tool(
@@ -3024,6 +3067,10 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         words = agent_text.descriptions()
         for tool in server._tool_manager.list_tools():
             tool.description = words.get(tool.name, tool.description)
+        parts = server._tool_manager.get_tool("log").parameters["$defs"][part_model.__name__]
+        parts["properties"]["movement"]["description"] = agent_text.MOVEMENT_WORDS
+        for name in ("log", "edit_entry", "restore_entry"):
+            agent_text.show_items(server._tool_manager.get_tool(name).parameters)
         shown = server._tool_manager.get_tool("get_data").parameters["properties"]
         for name in ("fields", "group_by", "totals"):  # area's own words name what what_is_logged did
             shown[name]["description"] = agent_text.by_area(shown[name]["description"])

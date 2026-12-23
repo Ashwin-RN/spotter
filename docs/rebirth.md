@@ -78,7 +78,7 @@ nothing switched or some areas only, keeps the old one byte for byte.
   whether notes were asked for, the number of queries, a cursor). Off until their wording and how long they are kept
   are reviewed.
 - `python -m evals.run --switched` runs the switched cases (`evals/switched_cases.json`) on a database with every
-  store switched. Not run yet.
+  store switched, on Claude or on Codex. What it has measured: "Stage 10, fewer calls" below.
 
 ## Stage 9, package P1: the bound import (2026-12-20)
 
@@ -350,6 +350,51 @@ Live only on the folded surface. Anywhere else nothing below is read or said. No
   pounds in a column beside it, sent as one weight. It sends each as written, in `st` or `st_lb`, and never converts
   one: `imports.read_stones` is the one reader. It refuses a number with a part (12.4) sent as `st_lb`, a weight with
   no stones, and 14 pounds or more. A decimal in a column of stones is stones, and the page says so.
+
+## Stage 10, notes (2026-12-22)
+
+Live only on the folded surface. Migration 0035.
+
+- A note on an entry is the entry's own text, up to 2,000 characters, on every kind: a session, a cardio entry, a
+  weigh-in, a measurement, a food and a climb. It is edited, deleted, restored, imported and exported with the entry,
+  and goes to the assistant with it, private notes on or off.
+- A private note may have no kind or subject. Such a note rides with advice for 14 days, then a word or a date finds
+  it. A new note from an assistant says what it is about, or is refused with words that say to ask the person.
+- `whoami`'s `notes_note` says what to do when the person asks for something to be remembered, by whether they keep
+  notes. The Private notes page gives the rule to save in an AI app's own instructions.
+
+## Stage 10, fewer calls (2026-12-22 and 2026-12-23)
+
+Live only on the folded surface.
+
+- `log` works on the first call: no `whoami` and no `guide` before it. Its schema names every field of every kind, a
+  note's too. With no time zone set, a log is refused until it is set.
+- `app/reading.py` is the one reader of what an assistant sent: other names of a field, a field in the wrong place,
+  a unit beside a number, stones, "yesterday" or a weekday. A value is read only when it can mean one thing, nothing
+  said is lost, no number is made up and the places agree. A number with no unit is in the person's own unit. A plain
+  word for an activity is read when it can be one alone (walk, run, swim, row); bike and treadmill are asked about.
+- `app/items.py`: `log`, `edit_entry` and `restore_entry` take `items`, 1 to 20 entries, all of them written or none.
+  A kind or a day said once beside them is every item's; an item that says another is refused.
+- `get_log` with today in it says where targets and goals stand. A change sent with an old revision changes
+  nothing and is answered with the entry as it stands.
+- A client may cut a function's schema that is too long: Codex drops the words of one over 5,000 bytes. So names and
+  types alone say enough, and a test keeps each function's under that size without its words.
+- `evals/jobs.py` counts the calls a job takes. The judge reads a call as the server read it.
+
+## Stage 10, the page a link opens (2026-12-23)
+
+Live only on the folded surface.
+
+- `get_figures` takes `show`, a few words for one thing or several, and a period. It answers in sentences to quote and
+  gives one link. `/view` draws the same reads: one page, with no fixed sections. Neither holds a figure of its own:
+  both are `app/services/page_reads.py`, over the services that own the numbers.
+- What can be asked for is one list, `app/pieces.py`. A row in it adds a thing: its name is then read, linked, compared
+  and joined with nothing else changed. A link holds Spotter's own names, days and ids, never a word the person made
+  up and never a figure, so it shows the record as it stands whenever it is opened.
+- "X by Y" compares two things over the same days, with the number of days on each side.
+- A link opened while signed out comes back to its page after the sign-in. An edit or a delete made from the page goes
+  back to it. Nothing is logged there.
+- `/view` with nothing named is the day: food, lifts, cardio and what else was logged, and the open goal nearest to being reached.
 
 ## Working rule
 

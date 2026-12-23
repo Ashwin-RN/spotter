@@ -39,10 +39,12 @@ it, and the notes they ask it to keep, and works out numbers from what they log.
 
 Exercise and cardio activity names come from one shared list. A lift can be logged in the person's own
 words: Spotter takes the usual lift, or the one the person has logged that fits the set, and asks when two
-fit. Every other function takes names as `list_exercises` gives them. The list also holds the person's own
-exercises. A name Spotter does not know is refused with the closest names. Only when the person says so,
-Claude keeps it as their own exercise: `details.own` on `log`, or `own` on `import_entries`. Its bests
-stay its own.
+fit. `log` also takes a plain word for an activity: walk is Outdoor Walk, run and jog are Outdoor Run, swim is
+Swimming, row is Rowing Machine. The answer names the activity taken, and `edit_entry` changes it. A word that
+fits activities with different calories, such as bike or treadmill, is refused with the names. Every other
+function takes names as `list_exercises` gives them. The list also holds the person's own exercises. A name
+Spotter does not know is refused with the closest names. Only when the person says so, Claude keeps it as
+their own exercise: `details.own` on `log`, or `own` on `import_entries`. Its bests stay its own.
 
 ## What its numbers are
 
@@ -215,10 +217,11 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
 ## Duplicates, replacements, edits and deletes
 
 - **Several at once.** `log`, `edit_entry` and `restore_entry` take `items`, 1 to 20 entries in one call,
-  each with its own fields. All of them are written, or none: one refused item refuses the call, and the
-  answer names it. `results` gives each entry's id and revision, and the answer to edits gives `undo`,
-  what `restore_entry` takes to put them all back. A note, a goal, a saved food, a routine and a delete
-  each take a call of their own.
+  each with its own fields. A `kind` said once beside `items` is every item's, and so is a `date` of
+  `log` and `edit_entry`; an item that says another is refused. All of them are written, or none: one refused item
+  refuses the call, and the answer names it. `results` gives each entry's id and revision, and the answer to
+  edits gives `undo`, what `restore_entry` takes to put them all back. A note, a goal, a saved food, a
+  routine and a delete each take a call of their own.
 - **Duplicates.** The same weight on the same day, the same measurement on the same day, the same
   set of foods or the same cardio session, logged again within 10 minutes comes back with
   `duplicate` true. Nothing new is written.

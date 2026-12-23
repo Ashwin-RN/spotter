@@ -323,6 +323,38 @@ def _daily(name: str) -> str | None:
     return piece(name).daily if name in _words().pieces else None
 
 
+@lru_cache(maxsize=1)
+def _tape_areas() -> dict[str, str]:
+    """The piece of each tape measurement, with the area it is of."""
+    return {rules.KIND_WORDS[kind].lower().replace(" ", "-"): area for kind, area in exercises.TAPE.items()}
+
+
+def _trained(name: str) -> bool:
+    """Whether a thing is trained: a lift, an activity, a place on the body, or what happens on a day of it."""
+    if name in READY:
+        return False
+    held = piece(name)
+    return held.about in ("lift", "activity", "area") or held.along == "body" or held.daily == "happens"
+
+
+def done_on_a_day(name: str) -> bool:
+    """Whether a thing, by its link name, is something the person does on some days and not on others: a lift, an activity,
+    workouts, cardio or climbs."""
+    held = _words().pieces.get(name.partition(":")[0])
+    return held is not None and held.daily is not None and (held.about in ("lift", "activity") or held.daily == "happens")
+
+
+def other_way(want: Want) -> Want | None:
+    """A comparison of a thing done and a number of the day, the other way round, or None for any other: bench by sleep
+    says how much was lifted by the night, and sleep by bench how the nights were by the days with it."""
+    if want.by is None or want.by in GROUPS.get(want.name, {}) or want.by in SIDES and want.by not in NUMBERS:
+        return None
+    measure, by = link_name(replace(want, by=None)), NUMBERS.get(want.by, want.by)
+    if done_on_a_day(measure) == done_on_a_day(by):
+        return None
+    return _want(f"{by}~{measure}")
+
+
 def _by(thing: str, by: str) -> str | None:
     """A side as it is now, or None when the thing cannot be compared by it: one of the two has no number a day, or the side
     is the very number that is measured, which would only cut that number in two at its own middle. The foods or meals
@@ -395,8 +427,7 @@ def grouping(name: str, by: str) -> str:
         return "number"
     if by == "bests":
         return "days"
-    side = piece(by.partition(":")[0])
-    return "days" if side.about in ("lift", "activity") or side.daily == "happens" else "number"
+    return "days" if done_on_a_day(by) else "number"
 
 
 # ---------------------------------------------------------------- the time
@@ -708,6 +739,10 @@ _GOAL = re.compile(r"goals? (?:for |of |on )?(.+)|(.+?) goals?")
 _OUT = re.compile(r"(?:no|without) (.+)")
 # Words that add nothing after a thing that is measured: "water intake" is water.
 ADDS_NOTHING = ("intake", "amount", "level")
+# Words that only ask how a thing is going, after its name: "leg measurements" is legs, "bench progress" is bench. The list
+# is closed, and none of them names a thing. Each is left out only when the rest is a whole name.
+GOING = ("progress", "progression", "trend", "history", "stats", "data", "performance", "measurement")
+TRAINING = "training"  # one more, after a thing that is trained: "weight training" is not body weight
 # How people say that two things go together. Only "by" is read; the others say what kind of near name to offer.
 _SAYS_BY = re.compile(r"\bby\b")
 _AGAINST = re.compile(r"\b(?:by|versus|vs|compared?|against)\b")
@@ -760,8 +795,23 @@ class _Reader:
         return list(self.asked[word])
 
     def plain(self, text: str) -> list:
-        """One thing said on its own, read as it is said, then without a word that adds nothing."""
-        return self.whole(text) or self.bare(text)
+        """One thing said on its own, read as it is said, then without a word that adds nothing, then without those that only
+        ask how it is going. A whole name always wins."""
+        return self.whole(text) or self.bare(text) or self.going(text)
+
+    def going(self, text: str) -> list:
+        """A thing with words of GOING or TRAINING after its name, as the name alone reads. A place with a tape is its area
+        when it is trained: a tape has no training. A name as a link writes it takes no word after it."""
+        rest, _, last = text.rpartition(" ")
+        key = _key(last)
+        if not rest or ":" in text or "~" in text or key not in {*map(_key, GOING), TRAINING}:
+            return []
+        out = self.plain(rest)
+        if key != TRAINING:
+            return out
+        out = [replace(t, name="area", which=_tape_areas()[t.name]) if isinstance(t, Want) and t.name in _tape_areas() else t
+               for t in out]
+        return out if all(isinstance(t, Want) and _trained(t.name) for t in out) else []
 
     def bare(self, text: str) -> list:
         """A thing that is measured, or a score that is not kept, with a word of ADDS_NOTHING after it."""
@@ -795,8 +845,9 @@ class _Reader:
             return [Want("goal", text, None, None, False)]
         if _GOAL.fullmatch(text):  # a goal is about no goal: only a label holds the word again
             return self.found(f"goal:{text}")
-        out = [g for thing in self.plain(text) if isinstance(thing, Want) for g in self.found(f"goal:{link_name(thing)}")]
-        return out or self.found(f"goal:{text}")
+        def about(things: list) -> list[Want]:
+            return [g for t in things if isinstance(t, Want) for g in self.found(f"goal:{link_name(t)}")]
+        return about(self.whole(text) or self.bare(text)) or self.found(f"goal:{text}") or about(self.going(text))
 
     def side(self, measure: Want, text: str) -> list[str]:
         """What a measure is compared by: a group it holds itself, a side's own word, then anything with a number a day.
