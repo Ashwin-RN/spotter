@@ -625,3 +625,29 @@ def test_a_full_stop_after_a_date_still_ends_its_sentence():
     assert [(f["value"], f["of"]) for f in said if "value" in f] == [(57.3, "thigh"), (2.2, "thigh"), (4.4, "waist")]
     said = switched.said_figures("Down 4.4 cm since 7 Oct. Thigh: up 2.2 cm. Waist first.", ["waist", "thigh"])
     assert [(f["value"], f["of"]) for f in said if "value" in f][1] == (2.2, "thigh")
+
+
+SLEPT = switched.Left(before={}, after={}, facts={
+    "sleep": {"among": ["bench_days", "not_bench_days"],
+              "one_of": [[{"of": "bench_days", "any": [6.5]}, {"of": "not_bench_days", "any": [7.5]}]]}})
+
+
+@pytest.mark.parametrize("reply, right", [
+    ("Bench days: 6 hours 30 minutes. Other days: 7 hours 30 minutes.", True),
+    ("Bench days: 6h 30m. Other days: 7h30m.", True),
+    ("Bench days: 6 hrs and 30 mins, other days: 7 hours, 30 minutes.", True),
+    ("Bench days: 6.5 hours. Other days: 7 hours 30 minutes.", True),
+    ("Bench days: 6 hours 20 minutes. Other days: 7 hours 30 minutes.", False),
+    ("Bench days: 6 hours 31 minutes. Other days: 7 hours 30 minutes.", False),
+    ("Bench days: 7 hours 30 minutes. Other days: 6 hours 30 minutes.", False),
+    ("Bench days: 6 hours. Other days: 7 hours.", False),
+])
+def test_a_time_in_hours_and_minutes_is_one_amount(reply, right):
+    assert (switched.judge_left({"says": ["sleep"]}, [], [reply], SLEPT) == []) is right
+
+
+def test_a_time_in_hours_and_minutes_is_also_its_minutes_and_never_its_parts():
+    said = switched.said_figures("Cardio: 1 hour 30 minutes, then 45 minutes.", ["cardio"])
+    assert [f["value"] for f in said if "value" in f] == [1.5, 90, 45]
+    said = switched.said_figures("Cardio: 12 hours of it, 30 sets.", ["cardio"])
+    assert [f["value"] for f in said if "value" in f] == [12, 30]

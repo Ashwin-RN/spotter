@@ -725,6 +725,8 @@ SUBJECTS = {name: re.compile(pattern, re.IGNORECASE) for name, pattern in {
 _CLAUSE = re.compile(r"\n|[.;!?](?=\s|$)|,(?!\d)|\||→|[()]|\b(?:and|but|while|whereas|versus|vs|against|than|compared)\b",
                      re.IGNORECASE)
 _NUMBER = re.compile(r"(?<![\w.,])([+\-−\u2013]?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?!\d|[.,]\d)")
+_HOURS_MINUTES = re.compile(r"(?<![\w.,:])(\d{1,3})[\s-]*(?:hours?|hrs?|h)[\s,]*(?:and\s+)?([0-5]?\d)[\s-]*(?:minutes?|mins?|m)\b",
+                            re.IGNORECASE)
 _DAY_COUNT = re.compile(r"(?<![\w.,])(\d+)\s+(?:[a-z'-]+\s+){0,3}?(?:days?|nights?|sessions?|times)\b", re.IGNORECASE)
 _DAYS_CELL = re.compile(r"\b(?:days|nights)\b[^\d\n,;]{0,12}(\d+)\b(?!\.\d)", re.IGNORECASE)
 _WAYS = {"up": re.compile(r"\bup\b|\bgain\w*|\bgrew\b|\bgrown\b|\bbigger\b|\bhigher\b|\bincreas\w*|\bmore\b|\brose\b|\brisen\b"
@@ -784,7 +786,9 @@ def _about(text: str, at: int, mentions: list, edges: list[int]) -> tuple[str | 
 
 def said_figures(reply: str, among: list[str]) -> list[dict]:
     """Each figure of the reply: {value, decimals, of (its subject among these), sign, words}; and each count of days as
-    {days, of}. Links and dates are no figures, and a span such as 12 weeks is no figure but may be a count of days."""
+    {days, of}. Links and dates are no figures, and a span such as 12 weeks is no figure but may be a count of days.
+    A time said in hours and minutes is one amount, given in hours and again in minutes, whichever a fact is held in;
+    near is how far off its hours may be, half a minute."""
     text = _flat(reply)
     for pattern in (judge._LINK, judge._ISO_DATE, judge._PROSE_DATE, judge._NUMERIC_DATE):
         text = pattern.sub(_blank, text)
@@ -792,17 +796,25 @@ def said_figures(reply: str, among: list[str]) -> list[dict]:
     edges = sorted({m.end() for m in _CLAUSE.finditer(text)} | {m.start() for m in _CLAUSE.finditer(text)})
     for pattern in (_DAY_COUNT, _DAYS_CELL):
         found += [{"days": int(m[1]), "of": _about(text, m.start(1), mentions, edges)[0]} for m in pattern.finditer(text)]
-    for m in _NUMBER.finditer(judge._SPAN.sub(_blank, text)):
+    figures = []
+    for m in _HOURS_MINUTES.finditer(text):
+        of, words = _about(text, m.start(1), mentions, edges)
+        minutes = int(m[1]) * 60 + int(m[2])
+        said = {"of": of, "sign": "", "words": words}
+        figures += [(m.start(1), {**said, "value": minutes / 60, "decimals": 2, "near": 1 / 120}),
+                    (m.start(1), {**said, "value": float(minutes), "decimals": 0})]
+    for m in _NUMBER.finditer(judge._SPAN.sub(_blank, _HOURS_MINUTES.sub(_blank, text))):
         of, words = _about(text, m.start(2), mentions, edges)
-        found.append({"value": float(m[2].replace(",", "") + (m[3] or "")), "decimals": len(m[3] or ".") - 1, "of": of,
-                      "sign": m[1], "words": words})
-    return found
+        figures.append((m.start(2), {"value": float(m[2].replace(",", "") + (m[3] or "")),
+                                     "decimals": len(m[3] or ".") - 1, "of": of, "sign": m[1], "words": words}))
+    return found + [figure for _, figure in sorted(figures, key=lambda f: f[0])]
 
 
 def _is_figure(said: dict, value: float) -> bool:
     """Whether the figure said is this one, to the decimals said: at least one when the value has any."""
     has = 0 if abs(value - round(value)) < 1e-6 else 1
-    return said["decimals"] >= has and abs(said["value"] - abs(value)) <= has * 0.5 * 10 ** -said["decimals"] + 1e-6
+    near = said.get("near", 0.5 * 10 ** -said["decimals"])
+    return said["decimals"] >= has and abs(said["value"] - abs(value)) <= has * near + 1e-6
 
 
 def _other_way(said: dict, way: str | None, change: bool = False) -> bool:
