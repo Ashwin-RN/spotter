@@ -45,6 +45,10 @@ LABELS = {**entries.LABELS, "climb": "Climb"}
 ALONE = "Send it in a call of its own, without items."
 AGAIN = "Nothing was written: send every item again, the right ones too."
 ONE_PLACE = "Send one of the two."
+ONE_TOTAL = ("Send the day's total alone, or each amount to add with mode increment, and allow_repeat true in the second of "
+             "two that are the same.")
+BESIDE_TOTAL = ("Leave out an amount that the day's total holds already. One that came after it goes in a call of its own, "
+                "after this one.")
 
 
 @dataclasses.dataclass
@@ -282,6 +286,8 @@ def run(s, user, function: str, items: list, step: Callable[[dict], dict], foods
     try:
         done, refused, waiting = _passes(s, user.id, function, items, step)
         problems = _named(function, items, done, refused) + _displaced(s, user.id, done)
+        if function == "log":
+            problems += _beside_a_total(s, user, done)
         if problems:
             whole.rollback()
             return _refusal(_as_they_stand(user.id, function, items, problems))
@@ -368,6 +374,32 @@ def _displaced(s, user_id: int, done: list[Done]) -> list[dict]:
         other = "another item" if by is None else f"items[{by}]"
         problems.append(_problem(d.item, rules.error(
             "day_taken", f"{other} takes the place of what this one writes: a day holds one.", ONE_PLACE)))
+    return problems
+
+
+def _beside_a_total(s, user, done: list[Done]) -> list[dict]:
+    """A problem for each item of a kind that adds up (measure.ADDING) beside one that is that day's total: two totals
+    cannot both be the day, and an amount beside a total counts or not by which of them was written first. Read from the
+    rows, so the kind, the day and the mode are what was written, however each was sent."""
+    rows = _stored(s, user.id, ((d.kind, entry) for d in done if d.kind == measure.KIND for entry in d.ids))
+    days: dict[tuple, list] = {}
+    for d in sorted(done, key=lambda d: d.item):
+        row = rows.get((d.kind, d.ids[0]))
+        if row is not None and row.kind in measure.ADDING:
+            days.setdefault((row.kind, row.date), []).append((d.item, row.mode == "total"))
+    problems = []
+    for (kind, on), held in days.items():
+        first = next((i for i, total in held if total), None)
+        if first is None:
+            continue
+        said = (f"items[{first}] is the day's total of {measurements.kind_word(kind).lower()} for "
+                f"{formatting.day(on, users.today_for(user))}")
+        for i, total in held:
+            if i != first:
+                problems.append(_problem(i, rules.error(
+                    "day_taken", f"{said}, and so is this one: a value with no mode is the whole day so far.", ONE_TOTAL)
+                    if total else rules.error(
+                    "day_taken", f"{said}. Whether that holds this amount too is not said.", BESIDE_TOTAL)))
     return problems
 
 

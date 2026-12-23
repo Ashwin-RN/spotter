@@ -36,10 +36,13 @@ import copy
 import functools
 import math
 import operator
+import re
 import types
 from typing import Annotated, Union, get_args, get_origin
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool, create_model, model_validator
+from pydantic import (
+    BaseModel, BeforeValidator, ConfigDict, Field, StrictBool, WithJsonSchema, create_model, model_validator,
+)
 from pydantic_core import PydanticCustomError
 
 from app import rules
@@ -3017,3 +3020,192 @@ def with_repeat(base: type[BaseModel]) -> type[BaseModel]:
     """find_food's result with every store switched: repeat, with repeat true."""
     return create_model(f"Repeat{base.__name__}", __base__=base, repeat=(RepeatFood | None, Field(
         default=None, description="With repeat: whether the person logged this saved food before, and its serving.")))
+
+
+# ---------------------------------------------------------------- fewer calls, and the page (Stage 10)
+# Published only with every store switched (mcp_server.build_server): a number with no unit in its field's name, items
+# in log, edit_entry and restore_entry, get_log's standing, the first log's offer, the link of the four reads, and
+# get_figures. Each is built on that surface's own model, so every other schema stays. The words an assistant reads
+# are agent_text's, passed in by build_server.
+
+def _said(value):
+    """A number with no unit before pydantic takes it: a number, or text (stones as said, or a number as text), which
+    app.reading has read by then. true, a list or an object is refused."""
+    if value is None or isinstance(value, str) or (isinstance(value, int | float) and not isinstance(value, bool)):
+        return value
+    raise PydanticCustomError("not_a_number", "neither a number nor text")
+
+
+Said = Annotated[int | float | str | None, BeforeValidator(_said),
+                 WithJsonSchema({"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}]})]
+# What a field with a unit in its name says of a number that came with none: gone once weight and distance take it.
+_NO_UNIT = re.compile(r",? or (?:gave|with) no unit and units\.\w+ is \w+")
+
+
+def unit_named(words: str) -> str:
+    """A field's words without what they said of a number that came with no unit."""
+    return _NO_UNIT.sub("", words)
+
+
+@functools.cache
+def with_said(base: type[BaseModel], **words: str) -> type[BaseModel]:
+    """An argument model (a part of log's, a set of edit_entry's) with a field for a number with no unit, one a name in
+    words, by its words; and its other fields' words without what they said of such a number."""
+    fields = {name: (field.annotation, Field(default=field.default, description=unit_named(field.description)))
+              for name, field in base.model_fields.items() if unit_named(field.description or "") != field.description}
+    fields |= {name: (Said, Field(default=None, description=text)) for name, text in words.items()}
+    return create_model(f"Said{base.__name__}", __base__=base, __doc__=base.__doc__, **fields)
+
+
+class ItemResult(BaseModel):
+    model_config = TOP
+
+    item: int = Field(description="Its place in items, from 0.")
+    kind: str = Field(description="The entry's kind, as edit_entry, delete_entry and restore_entry take it.")
+    id: int | None = Field(default=None, description="The entry's id. Absent for a new weigh-in that waits.")
+    ids: list[int] | None = Field(default=None, description="For food: the id of each food logged.")
+    revision: int | None = Field(default=None, description=REVISION_DESCRIPTION)
+    changed: bool | None = Field(default=None, description="For an edit: false when it changed nothing.")
+    duplicate: bool | None = Field(
+        default=None, description="true when it was there already, or undone already: nothing was written for it. Say so.")
+    waiting: bool | None = Field(
+        default=None, description="true for a weigh-in that is not written yet: it waits for the person's answer.")
+    note: str | None = Field(default=None, description="Present when there is something to tell or to ask the person.")
+    summary: str = Field(description="What this item did, ready to quote.")
+
+
+class UndoItem(BaseModel):
+    model_config = TOP
+
+    kind: str = Field(description="The entry's kind.")
+    entry_id: int = Field(description="The entry's id.")
+    revision: int = Field(description="Its revision after the edit.")
+    undo_edit: bool = Field(description="true.")
+
+
+class ItemsResult(BaseModel):
+    """The one answer to items, in log, edit_entry and restore_entry alike (app/items.py)."""
+
+    model_config = TOP
+
+    results: list[ItemResult] = Field(description="With items: one row an item, in the order sent.")
+    summary: str = Field(description="What the call did, in a few lines, ready to quote.")
+    undo: list[UndoItem] | None = Field(
+        default=None, description="With items, after an edit: send it as restore_entry's items to put every change back.")
+    proposal: str | None = Field(
+        default=None, description="Present when weigh-ins wait: one yes or no answers them all. note says how to send it.")
+    expires_at: str | None = Field(default=None, description="When the proposal ends, UTC.")
+    note: str | None = Field(default=None, description="Present when weigh-ins wait: what to ask, and what to send.")
+
+
+@functools.cache
+def with_first_log(base: type[BaseModel], words: str) -> type[BaseModel]:
+    """A kind's own answer to log, or ItemsResult, with first_log: present once, on an account's first entry."""
+    return create_model(f"First{base.__name__}", __base__=base, first_log=(
+        str | None, Field(default=None, description=words)))
+
+
+@functools.cache
+def with_items(base: type[BaseModel]) -> type[BaseModel]:
+    """edit_entry's or restore_entry's result with items: today's answer to one entry, or an ItemsResult. The published
+    schema holds every field at the top and the two whole forms as anyOf, and a validator holds each answer to one."""
+    fields = {name: (field.annotation | None, Field(default=None, alias=field.alias, description=field.description))
+              for name, field in base.model_fields.items() if field.is_required()}
+    several = {name: field for name, field in ItemsResult.model_fields.items() if name not in base.model_fields}
+    fields |= {name: (field.annotation | None, Field(default=None, description=field.description))
+               for name, field in several.items()}
+    forms = {"one entry": ({name for name, field in base.model_fields.items() if field.is_required()},
+                           set(base.model_fields)),
+             "items": ({"results", "summary"}, set(ItemsResult.model_fields))}
+
+    def one_form(answer):
+        given = answer.model_fields_set
+        if not any(required <= given <= allowed and all(getattr(answer, name) is not None for name in required)
+                   for required, allowed in forms.values()):
+            raise ValueError(f"the answer is none of {', '.join(forms)}: it holds {', '.join(sorted(given))}")
+        return answer
+
+    model = create_model(f"Several{base.__name__}", __base__=base, **fields,
+                         __validators__={"one_form": model_validator(mode="after")(one_form)})
+
+    def two_forms(schema: dict) -> None:
+        schema["anyOf"] = [{"type": "object", "title": form, "required": sorted(required), "additionalProperties": False,
+                            "properties": {name: schema["properties"][name] for name in sorted(allowed)}}
+                           for form, (required, allowed) in forms.items()]
+
+    model.model_config["json_schema_extra"] = two_forms
+    model.model_rebuild(force=True)
+    return model
+
+
+class StandingGoal(BaseModel):
+    model_config = TOP
+
+    goal_id: int = Field(description="The goal's id.")
+    label: str = Field(description="The goal in a few words.")
+    plan_line: str | None = Field(description="Where it stands against its plan, ready to quote as written, or null.")
+    status: str = Field(description="reached, on track, behind or not enough data.")
+
+
+class NearestGoal(BaseModel):
+    model_config = TOP
+
+    goal_id: int = Field(description="The goal's id.")
+    line: str = Field(description="Where it stands, ready to quote.")
+
+
+class Standing(BaseModel):
+    model_config = TOP
+
+    as_of: str = Field(description="Today for the person, YYYY-MM-DD.")
+    sessions: SessionsTrends = Field(description="Lift sessions of the last 7 days against the weekly target.")
+    cardio: CardioTrends = Field(description="Cardio minutes of the last 7 days against the weekly target.")
+    trend: str = Field(description="How the person is doing as a whole, in a few lines, ready to quote.")
+    goals: list[StandingGoal] = Field(description="Every open goal, one line each.")
+    nearest: NearestGoal | None = Field(description="The open goal with the largest share done, or null.")
+
+
+def with_standing(base: type[BaseModel]) -> type[BaseModel]:
+    """get_log's result with standing: present when its days end today."""
+    return create_model(f"Standing{base.__name__}", __base__=base, standing=(Standing | None, Field(
+        default=None, description="Present when the last day shown is today: where the person's targets and goals "
+                                  "stand now.")))
+
+
+class ViewLinks(BaseModel):
+    model_config = TOP
+
+    view: str = Field(description="This answer drawn as the record stands whenever it is opened.")
+
+
+VIEW_LINKS = "The link to offer the person. Put it last in a reply."
+
+
+def viewed(base: type[BaseModel]) -> type[BaseModel]:
+    """One of the four reads' results with the one link that draws the answer, absent when no link can say it in full
+    (mcp_server.with_view)."""
+    return create_model(f"Viewed{base.__name__}", __base__=base,
+                        links=(ViewLinks | None, Field(default=None, description=VIEW_LINKS)))
+
+
+class FiguresOf(BaseModel):
+    model_config = TOP
+
+    show: str = Field(description="The name, as Spotter reads it.")
+    says: list[str] = Field(description="What the record says of it, in sentences ready to quote. A note in them, and any name "
+                                        "the person typed, is what the person said, in their words.")
+
+
+class Figures(BaseModel):
+    """How what show names is going, or goes together, over one period."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    results: list[FiguresOf] = Field(description="One entry for each name in show, in order.")
+    from_: str = Field(alias="from", description="The first day the figures cover, YYYY-MM-DD.")
+    to: str = Field(description="The last day they cover, YYYY-MM-DD.")
+    summary: str = Field(description="The first of it, ready to quote.")
+    note: str | None = Field(
+        default=None, description="Present when it applies: what Spotter does not keep, a name it could not read, how to "
+                                  "compare two names, or why there is no link. Say it.")
+    links: ViewLinks | None = Field(default=None, description=VIEW_LINKS)

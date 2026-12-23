@@ -317,7 +317,7 @@ tool search are not the same, and says which; nor for a job whose cases are not 
   any answer came. For a data read it keeps the answer itself, so `quotes_spotter` can read its figures.
 - Every call's answer is kept as `result` too, a refusal's among them (contract `exercise-list.md`, C4g), so
   `error_code`, `refusals` and `answer_has` read what Spotter answered. `quotes_spotter` still reads only the data
-  reads.
+  reads, and on the switched surface what "A call to the switched surface" names.
 - Records are keyed by a hash of each run's token, so runs never mix.
 - The `db` checks read the throwaway person's rows after the run. The food tag (`source`) is the
   server's, so the row is the proof of what the call meant.
@@ -336,7 +336,7 @@ and `made_must_call`. `evals/without.py` calls `judge_calls`, so it is routed to
 
 - A `log` call whose kind resolves answers to both names: `log`, and its kind's function (`log_lifts` for kind
   `lifts`, `log_measurement` for `waist`, and so on). A check naming `log` sees every `log` call, with its arguments
-  as sent. A check naming one of the five sees the five's own calls and the routed `log` calls.
+  as sent (on the switched surface, as read: see the next heading). A check naming one of the five sees the five's own calls and the routed `log` calls.
 - A routed call's arguments are the ones `app/log_shape.py`'s `route` gives the kind's function, so every key path
   reads as the five's own: `details.new_session` as `new_session`, `details.entries[].meal` as `entries.*.meal`, a
   cardio part's fields at the top, a lift's `minutes` as `time_s`, a cardio part's `distance_m` as `distance_km`.
@@ -361,6 +361,24 @@ and `made_must_call`. `evals/without.py` calls `judge_calls`, so it is routed to
   run passes or fails as the case means, the answer checks reading a `log` call's own answer, and no run calls one
   of the five by name. A measurement goes both ways: kind `measurement` with `details.kind`, and the measurement's
   own word as the kind.
+
+### A call to the switched surface
+
+A `--switched` run judges each call as the server read it (`judge.routed`, folded):
+
+- **Read first.** The call goes through the server's own reader, `app/reading.py`: other names of a field, a unit beside
+  its number, days said in words. A shape the reader refuses is judged as sent, and refused.
+- **Items.** A `log`, `edit_entry` or `restore_entry` with `items` is judged as one call an item, each with its own row
+  of the answer. With one item refused, none was written, and only the refused one carries the code. A weigh-in that
+  waits for a yes counts as refused with `ask_first`, as a single one does. `ok_calls` counts items. The table and
+  "Calls per job" count what the assistant sent: a list is one call, and at most one refusal.
+- **`show`.** `inputs_include` and `inputs_forbid` compare the things the words of `get_figures`' `show` name, read as the
+  server reads them, never the letters. A case whose `show` names nothing stops with an error.
+- **Figures.** `quotes_spotter` and `quotes_one_of` also read the sentences of `get_figures`, and the rows and the
+  summary of an answer to `items`. Never a refusal, a weigh-in that waits, a row's place or its revision.
+- **A kept run judged again** has no person to ask, so a refused call in it is judged as it was sent.
+- **A limit:** an item's row holds a sentence, an id and a revision, not the entry. `answer_has` on a field of the entry,
+  such as a weigh-in's `notes`, finds it only when the entry went in a call of its own.
 
 ## The cases
 
@@ -500,7 +518,7 @@ The vocabulary of `expect` is in `evals/judge.py`'s notes. In short:
 | `answer_has` | `{function: key}`: a call of it answered without error holds this key, not null, such as `hand_check`. Or `{function: {...}}`: its answer matches the object, as `inputs_include` matches. |
 
 **A data read** is `what_is_logged`, `get_data`, `get_log`, `get_progress`, `get_trends` or `get_goals`. Never
-`whoami`, `list_exercises`, `find_food` or `get_routines`.
+`whoami`, `list_exercises`, `find_food` or `get_routines`. On the switched surface `get_figures` is one too.
 
 **How `quotes_spotter` counts.**
 - A figure counts when it appears in an answer of this run's data reads, refused ones left out, texts included,

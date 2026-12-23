@@ -47,6 +47,7 @@ import base64
 import hashlib
 import hmac
 import json
+from contextlib import nullcontext
 from datetime import date as calendar_day, timedelta
 
 from sqlalchemy import select
@@ -55,9 +56,9 @@ from sqlalchemy.orm import selectinload
 from app import fitness_store, import_store, measure_store
 from app import weight_store as store
 from app.services import body, weight
-from app import db, formatting, links, rules, users
+from app import db, formatting, links, metrics, rules, users
 from app.models import MEALS, MEASUREMENT_KINDS, CardioEntry, FoodEntry, Measurement, User
-from app.services import cardio, food, lifts
+from app.services import cardio, food, goals, lifts, trends
 from app.services.common import no_account, row_dict
 
 DAYS = (1, 14)
@@ -121,19 +122,24 @@ def _days(value) -> tuple[int | None, dict | None]:
     return int(number), None
 
 
-def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: bool = False) -> dict:
+def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: bool = False, *,
+            today: calendar_day | None = None, session=None, one_today: bool = False) -> dict:
     """See the module notes. any_date: the day page's read, which shows any day it can draw (oldest_day is
-    get_log's floor through MCP alone). climbs: the days' climbs too, read from the switched activity store."""
+    get_log's floor through MCP alone). climbs: the days' climbs too, read from the switched activity store. today and
+    session: an answer's own one day and one open session, when several sources make it. one_today: an entry dated after
+    today is in today's block, with its totals worked out over all of them, as every figure of the page counts it
+    (metrics.on_or_before); otherwise its day keeps a block of its own."""
     _, FoodEntry = fitness_store.foods()
     CardioEntry = fitness_store.cardio_model()
     count, err = _days(days)
     if err:
         return err
-    with db.new_session() as s:
+    with (db.new_session() if session is None else nullcontext(session)) as s:
         user = s.get(User, user_id)
         if user is None:
             return no_account()
-        today = users.today_for(user)
+        history_of = lifts.history if today is None else lifts.once
+        today = today or users.today_for(user)
         units = users.units_for(user)
         if date is None or (isinstance(date, str) and not date.strip()):
             end, later_too = today, True
@@ -152,20 +158,25 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
                                    f"Give a date from {floor.isoformat()} to today, or leave it out for today.")
         start = end - timedelta(days=count - 1)
 
+        def on(row):
+            return metrics.on_or_before(row.date, today) if one_today else row.date
+
         def shown(d) -> bool:
             return start <= d <= end or (later_too and d > end)
 
         # Bounded in SQL (hardening D3): a date sent ends every read there, the lift history too when that day is before
         # today. Undated, a row dated after today keeps its own block, so there is no upper bound.
         bounded = not later_too and end < today
-        history = lifts.history(s, user.id, today, last_day=end) if bounded else lifts.history(s, user.id, today)
+        history = lifts.history(s, user.id, today, last_day=end) if bounded else history_of(s, user.id, today)
         until = [] if later_too else [end]
-        bests: dict[int, list[dict]] = {}
+        sessions = [t for t in history["sessions"] if shown(t.date)]
+        there, bests = {t.id for t in sessions}, {}
         for per_lift in history["bests"].values():
             for b in per_lift:
+                if b["session_id"] not in there:  # only a shown day's bests are put into words
+                    continue
                 raw = {k: b[k] for k in ("exercise", "kind", "value", "previous", *lifts.BEST_PLACES) if k in b}
                 bests.setdefault(b["session_id"], []).append(lifts.shown_best(raw, units))  # where it stands too
-        sessions = [t for t in history["sessions"] if shown(t.date)]
         model = store.model()
         weigh_ins = [b for b in s.scalars(select(model).where(
             model.user_id == user.id, model.deleted_at.is_(None), model.date >= start,
@@ -173,7 +184,8 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
             .order_by(model.id)) if shown(b.date)]
         kinds = {k: n for n, k in enumerate(MEASUREMENT_KINDS)}
         if measure_store.active():  # one line a kind a day: the day's value, with its events for water and steps
-            found = measure_store.days(s, user.id, start=start, end=until[0] if until else None)
+            found = measure_store.days(s, user.id, start=start, end=until[0] if until else None,
+                                       today=today if one_today else None)
             measured_events = sum(len(m.events) for m in found if shown(m.date))
         else:
             found = s.scalars(select(Measurement).where(
@@ -200,29 +212,29 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
                 *(Climb.date <= d for d in until)).order_by(Climb.id)) if shown(c.date)]
 
         dates = [end - timedelta(days=n) for n in range(count)]
-        later = sorted({e.date for e in (*sessions, *weigh_ins, *measured, *eaten, *moved, *climbed) if e.date > end},
+        later = sorted({on(e) for e in (*sessions, *weigh_ins, *measured, *eaten, *moved, *climbed) if on(e) > end},
                        reverse=True)
         out_days = []
         for day in later + dates:
-            weighed = [b for b in weigh_ins if b.date == day]
+            weighed = [b for b in weigh_ins if on(b) == day]
             daily = {}
             if store.active():
                 weighed.sort(key=lambda row: body.reading_order(row, today))
                 daily["readings"] = [row_dict(row) for row in weighed]
                 daily["mean_kg"] = weight.daily([(day, row.kg) for row in weighed])[0][1] if weighed else None
-            food_rows = [f for f in eaten if f.date == day]
-            cardio_rows = [c for c in moved if c.date == day]
+            food_rows = [f for f in eaten if on(f) == day]
+            cardio_rows = [c for c in moved if on(c) == day]
             meals = {meal: [{**food.entry_dict(f), **food.saved_parts(f), **_revision(f)} for f in food_rows
                             if f.meal == meal] for meal in MEALS}
-            day_sessions = [t for t in sessions if t.date == day]
-            day_climbs = [row_dict(c) for c in climbed if c.date == day]
+            day_sessions = [t for t in sessions if on(t) == day]
+            day_climbs = [row_dict(c) for c in climbed if on(c) == day]
             out_days.append({
                 "date": day.isoformat(),
                 "sessions": [{**lifts.session_dict(t), "new_bests": bests.get(t.id, [])} for t in day_sessions],
                 **daily,
                 "weigh_in": row_dict(weighed[-1]) if weighed else None,
                 "measurements": [m.as_dict() if measure_store.active() else row_dict(m)
-                                 for m in measured if m.date == day],
+                                 for m in measured if on(m) == day],
                 "food": {"meals": meals, **food.day_numbers(user, food_rows, cardio_rows)},
                 "cardio": [cardio.cardio_dict(c) for c in cardio_rows],
                 **({"climbs": day_climbs} if day_climbs else {}),
@@ -279,31 +291,45 @@ def invalid_cursor() -> dict:
                        "Call get_log again without before.", field="before")
 
 
+def standing(s, user: User, today: calendar_day) -> dict:
+    """Where the person stands today, for the end of a day's log: {as_of, sessions, cardio, trend, goals [{goal_id,
+    label, plan_line, status}], nearest {goal_id, line} or None}. sessions, cardio and trend (its summary) are
+    trends.get_trends' own, the goals get_goals' own, by id, and nearest goals.nearest's. No note, no series. A read, in
+    the caller's session."""
+    now = trends.get_trends(user.id, today=today, session=s)
+    numbers = goals.open_numbers(s, user, today)
+    return {"as_of": today.isoformat(), "sessions": now["sessions"], "cardio": now["cardio"], "trend": now["summary"],
+            "goals": [{k: g[k] for k in ("goal_id", "label", "plan_line", "status")} for g in numbers],
+            "nearest": goals.nearest(numbers)}
+
+
 def get_log_page(user_id: int, date=None, days=None, before=None, climbs: bool = False) -> dict:
     """get_log's answer with before: the cursor of the next older page, or None when no older day can hold an entry
     (oldest_day), and complete, true then. before sent: the page ending on the day its cursor holds, with days as
-    sent. climbs as get_log's."""
+    sent. climbs as get_log's. A page that ends today carries standing too, on the folded surface: absent on any
+    other. One today and one transaction for all of it."""
+    from app.services.context_queries import _snapshot  # here, not above: it imports this module
     sent = {} if days is None else {"days": days}
-    if before is not None:
-        if date is not None:
-            return rules.error("invalid_field", "Send date or before, not both.",
-                               "Send before alone, with days if you want them.", field="before")
-        with db.new_session() as s:
-            user = s.get(User, user_id)
-            if user is None:
-                return no_account()
-            end = _cursor_end(s, user, before) if isinstance(before, str) and len(before) <= 200 else None
-        if end is None:
-            return invalid_cursor()
-        date = end.isoformat()
-    out = get_log(user_id, date=date, climbs=climbs, **sent)
-    if "error" in out:
-        return out
+    if before is not None and date is not None:
+        return rules.error("invalid_field", "Send date or before, not both.",
+                           "Send before alone, with days if you want them.", field="before")
     with db.new_session() as s:
+        _snapshot(s)
         user = s.get(User, user_id)
         if user is None:
             return no_account()
+        today = users.today_for(user)
+        if before is not None:
+            end = _cursor_end(s, user, before) if isinstance(before, str) and len(before) <= 200 else None
+            if end is None:
+                return invalid_cursor()
+            date = end.isoformat()
+        out = get_log(user_id, date=date, climbs=climbs, **sent, today=today, session=s)
+        if "error" in out:
+            return out
         older = rules.to_date(out["from"]) - timedelta(days=1)
         out["before"] = None if older < oldest_day(user, s) else _cursor(s, user, older)
-    out["complete"] = out["before"] is None  # the one answer shape: a read that pages says when it is done
+        out["complete"] = out["before"] is None  # the one answer shape: a read that pages says when it is done
+        if out["to"] == today.isoformat() and import_store.folded():
+            out["standing"] = standing(s, user, today)
     return out

@@ -170,7 +170,7 @@ IMPORT_HOURS = common.IMPORT_WINDOW_HOURS
 LISTED = 50                # the most rows failed and day_taken each list
 TIMES = (1, 20)
 PROBLEMS_SHOWN = 3         # the most problems one row's message repeats
-EARLIEST = date(1900, 1, 1)  # a reviewed weigh-in may be this old: before it, the year is a mistake
+EARLIEST = rules.EARLIEST  # a reviewed weigh-in may be this old: before it, the year is a mistake
 NO_TIME = datetime.min.replace(tzinfo=timezone.utc)  # sorts rows with no time; never compared with a real one
 PROPOSED = ("rows", "from", "to", "units", "counts", "row_outcomes", "ranges", "weight_review", "summary")
 BOTH_KINDS = ("bodyweight", "lift_session", "cardio_entry")  # "keep both": never for a total (food, a measurement)

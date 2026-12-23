@@ -289,7 +289,7 @@ def _today_words(name: str, history: dict, today: date, units, whole: bool,
 
 
 def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = False, for_page: bool = False,
-                 session=None) -> dict:
+                 today: date | None = None, session=None) -> dict:
     """One lift over time, or a summary of every lift logged.
 
     exact: each lift's estimated maxes, bests and trend unrounded, the figures the summary says in lb. For the
@@ -301,6 +301,9 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
     records (lifts.records) when a lift of another kind than standard is logged. A retired lift's name is read too
     (contract exercise-list.md R2: the pages read a retired lift's history); without for_page it is refused as any
     name not on the list, since every matcher leaves retired rows out. No MCP function passes it either.
+
+    today and session: an answer's own one day and one open session, when several sources make it; the lift history is
+    then read once for them all (lifts.once).
 
     With exercise: {today, lift {exercise, sessions, last_trained, estimated_max_over_time [{date,
     estimated_max_kg}], current_estimated_max_kg, best_set, bests [{date, kind, value, previous, text}], trend
@@ -323,7 +326,8 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
         user = s.get(User, user_id)
         if user is None:
             return no_account()
-        today = users.today_for(user)
+        history_of = lifts.history if today is None else lifts.once
+        today = today or users.today_for(user)
         units = users.units_for(user)
         only, several = None, None
         if exercise not in (None, ""):
@@ -339,7 +343,7 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
             activity = next((e for e in listed if e.name == only), None)
             if activity is not None and activity.kind == "cardio":
                 return _cardio(s, user, activity, today, units)
-        history = lifts.history(s, user.id, today)
+        history = history_of(s, user.id, today)
         records = lifts.records(history["sessions"])
         if exercise not in (None, "") and only is None:  # a plain word: the candidates the person logged (R19)
             logged = [c for c in candidates if history["logged"].get(c)]

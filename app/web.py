@@ -63,6 +63,8 @@ and Settings.
     /settings/delete               GET: what goes; POST: the sign-in at the provider, then every row here,
                                    then the session, then a plain "deleted" page
     PLACEHOLDERS                   every other page links.py names, until its real page is built
+    /view                          FOLDED_PAGES: the page that draws what a link asks for, there only once every store has
+                                   switched (view_page). Signed out, its link is kept through the sign-in
     /owner/accounts                every account, with what each has logged, its status, a Suspend or Lift form
                                    (POST to /owner/accounts/status), and the record of the last 20 of those: the
                                    owner's alone, anyone else gets the 404 (contract owner-accounts.md). Not in
@@ -98,6 +100,11 @@ signed out, counted from the last visit (from the sign-in before the first renew
 person's last sign-out. A signed-in visit renews it at most once a RENEW_SECONDS (current_user). The cookie carries
 Max-Age only when Keep me signed in was ticked (SessionCookie); otherwise it ends with the browser. Every non-GET
 route checks the CSRF token first.
+
+A link to /view opened signed out goes through the sign-in beside its state (VIEW_KEPT): the callback takes it out with
+the state and lands on it once, for an account may_land names. An entry's forms opened from such a page carry its link
+as back, and landing gives the address of every exit. Both are read by read_view and built again from what it read:
+nothing that was sent is ever an address.
 
 A path no route answers gets the designed 404 page (fallback, mounted last by main.create_app), and a crash
 in a page route the designed 500 page (PageErrors), both with the page header. Every web write's redirect
@@ -172,7 +179,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from sqlalchemy import func, select
 
 from app import calllog, charts, csrf, db, exercises as exercise_list, formatting, links, mcp_server, rules, services
-from app import fitness_store, measure_store, metrics, users, web_auth, weight_store
+from app import fitness_store, measure_store, metrics, pieces, users, web_auth, weight_store
 from app.services import weight as weight_service
 from app.config import LOCAL_HOSTS, ROOT, Settings, get_settings
 from app.models import (
@@ -292,6 +299,9 @@ def _environment() -> Environment:
     env.globals["form_key"] = form_key
     env.globals["unit_word"] = formatting.unit_word  # "Weight ({{ unit_word('weight', units) }})"
     env.globals["form_field"] = form_field  # the name a form field is drawn and posted under, in units
+    # The drawings of a link's page, and the filter that holds each number to its unit there.
+    env.filters["together"] = charts.together
+    env.globals.update(strips_svg=charts.strips_svg, bars_svg=charts.bars_svg, body_figure=charts.body_figure)
     return env
 
 
@@ -322,6 +332,12 @@ STATE = "sign_in_state"
 PKCE_VERIFIER = "sign_in_verifier"  # D26: the PKCE verifier beside the state while SIGN_IN_PKCE is on, gone with it
 STATE_STARTED = "sign_in_started"  # D17: a signed-in start's own start time, beside the state, gone with it
 STATE_ASKER = "sign_in_asker"  # D31: the account a fresh sign-in was asked for, beside the state, gone with it
+# The link to a page of the record that was opened signed out, beside the state, gone with it: the whole path, /view or
+# /view?..., as links.view writes it, never empty. The sign-in page's address and form carry it under the same name.
+VIEW_KEPT = "view"
+# What a browser keeps of one cookie, in bytes; it drops a longer one whole. COOKIE_REST: the most that the signature, its
+# time and the cookie's attributes take of it.
+COOKIE_MAX, COOKIE_REST = 4096, 128
 # D31: export, delete account and every owner route need a sign-in no older than this, by SIGNED_IN_AT. A cap:
 # revisited from the "Fresh sign-in asked for" line.
 FRESH_SIGN_IN_SECONDS = 15 * 60
@@ -1075,12 +1091,13 @@ def page(request: Request, name: str, status_code: int = 200, **context) -> Resp
 
 
 def message(request: Request, title: str, text: str, fix: str | None = None, status_code: int = 200,
-            home_only: bool = False, sign_out: bool = False) -> Response:
+            home_only: bool = False, sign_out: bool = False, back_href: str | None = None) -> Response:
     """Every message the web sends, in one template: the title, the message, the fix, and the links (Today
     signed in; Home, and Sign in when web sign-in is set up, signed out; Home alone with home_only). sign_out: the
-    card's own Sign out form too, drawn only to a person signed in."""
+    card's own Sign out form too, drawn only to a person signed in. back_href: the page the person came from (Exits),
+    its link in the place of Today's."""
     return page(request, "message.html", status_code=status_code, title=title, message=text, fix=fix,
-                home_only=home_only, sign_out=sign_out)
+                home_only=home_only, sign_out=sign_out, back_href=back_href)
 
 
 def redirect(address: str) -> Response:
@@ -1182,12 +1199,12 @@ def fallback(settings: Settings, mcp_app: ASGIApp) -> ASGIApp:
     return app
 
 
-def too_many(request: Request, result: dict) -> Response:
+def too_many(request: Request, result: dict, back_href: str | None = None) -> Response:
     wait = result.get("wait_minutes")
     when = (f"in {formatting.show(wait, 'count')} minute{'s' if wait != 1 else ''}"
             if isinstance(wait, int) and wait > 0 else "in a few minutes")
     return message(request, "Too many changes", "There have been too many changes to this account in the last "
-                   "10 minutes, so nothing was saved.", f"Try again {when}.", status_code=429)
+                   "10 minutes, so nothing was saved.", f"Try again {when}.", status_code=429, back_href=back_href)
 
 
 # ---------------------------------------------------------------- the page limit
@@ -1874,6 +1891,120 @@ def local_path(value: object) -> str | None:
     return value if not parts.scheme and not parts.netloc else None
 
 
+# ---------------------------------------------------------------- the way back to a page of the record
+
+def folded() -> bool:
+    """Whether every store has switched (import_store.folded): only then is there a /view, and a way back to it."""
+    from app import import_store
+    return import_store.folded()
+
+
+def read_view(value: object, today: date | None = None) -> pieces.Ask | None:
+    """What a link to /view asks for, from its whole path as anyone may have sent it, or None. The one reader of a kept
+    link and of back. today None: nobody is signed in yet, so a day still to come is not known as one."""
+    if not isinstance(value, str) or not folded():
+        return None
+    path, _, query = value.partition("?")
+    return pieces.read_link(query, today) if path == links.VIEW_PATH else None
+
+
+def on_page(address: str) -> str:
+    """One of Spotter's own addresses for a link or a field on a page: without the site's origin."""
+    return urlunsplit(urlsplit(address)._replace(scheme="", netloc=""))
+
+
+def view_path(ask: pieces.Ask) -> str:
+    """The one path of what a link asks for, /view or /view?..., built from what was read and never from what was sent."""
+    return on_page(links.view(pieces.query(ask)))
+
+
+def kept_view(value: object, today: date | None = None) -> str | None:
+    """A link to /view as a field, the session or an address carries it: its one path (view_path), or None when it cannot
+    be read."""
+    ask = read_view(value, today)
+    return None if ask is None else view_path(ask)
+
+
+def days_shown(ask: pieces.Ask, today: date | None) -> list[tuple[date | None, date | None]]:
+    """The first and the last day of each thing the page of this ask draws; None where it has no such end."""
+    asked = [want for want in ask.wants if not want.out]
+    over = pieces.period(ask)
+    if over is None and asked and asked[0].name == pieces.ONE_DAY:
+        over = pieces.SPAN  # what else is on a day's page (pieces.period)
+    if isinstance(over, str):
+        days = pieces.PERIODS[over] if over in pieces.PERIODS else int(over.removesuffix("w")) * 7
+        over = None if days is None or today is None else today - timedelta(days=days - 1)
+    out = []
+    for want in asked:
+        if want.day is not None:
+            out.append((want.day, want.day))
+        elif ask.on is not None:
+            out.append(ask.on)
+        else:
+            out.append((today if want.name == pieces.ONE_DAY else over, today))
+    for question in ask.questions:
+        page = ask.on or (over, today)  # a question with no day of its own takes the page's
+        out.append(tuple(date.fromisoformat(question[end]) if end in question else other
+                         for end, other in zip(("from_date", "to_date"), page)))
+    return out
+
+
+def shows_day(ask: pieces.Ask, on: date, today: date | None) -> bool:
+    return any((first is None or first <= on) and (last is None or on <= last)
+               for first, last in days_shown(ask, today))
+
+
+def landing(back: str | None, on: date | None, mark: tuple[str, str] | None, *, today: date | None = None,
+            place: str | None = None, other: str | None = None) -> str:
+    """Where a person goes next: the one function that decides it, for every exit of an entry's pages and for the sign-in.
+
+    back: the link to /view they came from, as it was sent. on: the day of the entry a write left. mark: what the page
+    after it says (marked). today: the person's own. place: the entry's id on the page (entry_place).
+
+    Back that can be read: that link again, at the entry, unless the page does not show the day the entry is on now: then
+    that day's page. With no back, or one that cannot be read: other, an address of the caller's own with its marks on it
+    already, else the day's page, else Today."""
+    ask = read_view(back, today)
+    if ask is not None and (on is None or shows_day(ask, on, today)):
+        address = links.view(pieces.query(ask)) + (f"#{place}" if place else "")
+    elif ask is None and other is not None:
+        return other
+    else:
+        address = links.page("today") if on is None else links.page("day", date=on)
+    return address if mark is None else marked(address, *mark)
+
+
+def entry_place(kind: str, entry_id: object) -> str | None:
+    """The id an entry has on a page of the record, such as food-entry-12. None for an id that is no entry's."""
+    return f"{kind.replace('_', '-')}-{entry_id}" if plain_id(str(entry_id)) else None
+
+
+class Exits:
+    """The exits of the pages one entry goes through, each by landing. sent: the back the page was opened or posted with.
+    back: the link the page's form carries on, None when there is none to carry. href: the same link, at the entry, for a
+    page that says why nothing was done. where: that page's name for the place to go back to."""
+
+    def __init__(self, user: User, kind: str, entry_id: object, sent: object):
+        self.today = users.today_for(user)
+        self.back = kept_view(sent, self.today) if kind in page_kinds() else None
+        self.place = entry_place(kind, entry_id)
+        self.href = on_page(self.address(None, None)) if self.back is not None else None
+        self.where = "the day" if self.back is None else "the page"
+
+    def address(self, on: date | str | None, mark: tuple[str, str] | None, other: str | None = None) -> str:
+        on = date.fromisoformat(on) if isinstance(on, str) else on
+        return landing(self.back, on, mark, today=self.today, place=self.place, other=other)
+
+    def go(self, on: date | str | None, mark: tuple[str, str] | None, other: str | None = None) -> Response:
+        return redirect(self.address(on, mark, other))
+
+
+async def exits_of(request: Request, user: User, kind: str, entry_id: object) -> Exits:
+    """The exits of a page as it was opened (its address holds back) or posted (its form does)."""
+    sent = request.query_params if request.method in csrf.SAFE_METHODS else await request.form()
+    return Exits(user, kind, entry_id, sent.get("back"))
+
+
 def parse_day(text: str) -> date | None:
     """A date in a page address: exactly YYYY-MM-DD and a real day after the first one there is (that
     one has no day before it to link to), else None."""
@@ -2162,15 +2293,31 @@ async def sign_in(request: Request) -> Response:
     """The sign-in page (decision 3): the unticked Keep me signed in box and the button, a GET form to /sign-in/go.
     It sets no cookie. Signed in: on to Today, unless ?to= names an action of FRESH_TARGETS (D31): then the same page
     as Sign in again, its form carrying the action on. Anyone else gets the plain page whatever ?to= says. An owner
-    page's action is the owner's alone: for anyone else it is no action (owner_target)."""
+    page's action is the owner's alone: for anyone else it is no action (owner_target). ?view= is a link to /view opened
+    signed out: its form carries it on, in its one form; someone signed in goes to it (landing). An action comes first."""
     user = await current_user(request)
     signed_in = user is not None
     to = owner_target(fresh_target(request.query_params.get("to")), user)
     if signed_in and to is not None:
         return page(request, "sign_in.html", keep_words=KEEP_WORDS, privacy_line=PRIVACY_LINE, again=to)
+    view = request.query_params.get(VIEW_KEPT)
     if signed_in:
-        return redirect(links.page("today"))
-    return page(request, "sign_in.html", keep_words=KEEP_WORDS, privacy_line=PRIVACY_LINE)
+        return redirect(landing(view, None, None))
+    return page(request, "sign_in.html", keep_words=KEEP_WORDS, privacy_line=PRIVACY_LINE, view=kept_view(view))
+
+
+def cookie_holds(session: dict) -> bool:
+    """Whether a browser keeps the cookie of a session that holds this: SessionMiddleware writes its JSON in base64."""
+    size = -(-len(json.dumps(session)) // 3) * 4
+    return len(f"{SESSION_COOKIE}=") + size + COOKIE_REST <= COOKIE_MAX
+
+
+def may_land(user: User | None, given: dict) -> bool:
+    """The one place that decides whether a sign-in may use the link kept for it: a known account whose status is active,
+    not marked for delete, with boxes 1 and 2 given. Each is asked by its name, so a line added to the callback, or a
+    status added later, never lets a link through."""
+    return (user is not None and user.status == owner_service.ACTIVE and user.delete_started_at is None
+            and given["terms"] is not None and given["health"] is not None)
 
 
 async def sign_in_go(request: Request) -> Response:
@@ -2182,7 +2329,9 @@ async def sign_in_go(request: Request) -> Response:
     so a link cannot replace a sign-in under way. Then the address count (D19). With SIGN_IN_PKCE on (D26), a verifier
     is kept in the session beside the state and its S256 challenge is sent. An owner page's action is the owner's
     alone (owner_target). The provider's address (and the verifier) is built first, and the session written only once
-    it is built: a start that fails there leaves the session as it was."""
+    it is built: a start that fails there leaves the session as it was. A link to /view sent along is kept beside the
+    state (VIEW_KEPT), never in it, so the provider is told nothing of it. A start with none, or with an action, takes an
+    earlier one's out. Signed in with no action: on to the link."""
     if request.headers.get("sec-fetch-site") in ("cross-site", "same-site") or request.method == "HEAD":
         return redirect(links.page("sign_in"))
     asker = await current_user(request)
@@ -2191,7 +2340,7 @@ async def sign_in_go(request: Request) -> Response:
     if asker is None:
         to = None  # D31: only a signed-in person is asked again; anyone else signs in as usual
     elif to is None:
-        return redirect(links.page("today"))
+        return redirect(landing(request.query_params.get(VIEW_KEPT), None, None))
     refused = gates_of(request).address(request)
     if refused is not None:
         return refused
@@ -2218,6 +2367,11 @@ async def sign_in_go(request: Request) -> Response:
     request.session.pop(PKCE_VERIFIER, None)  # an earlier start's verifier goes with its state
     if verifier is not None:
         request.session[PKCE_VERIFIER] = verifier
+    request.session.pop(VIEW_KEPT, None)  # and so does its link
+    view = kept_view(request.query_params.get(VIEW_KEPT)) if to is None else None
+    # A cookie too long is dropped whole, the state with it: the link is never the reason a sign-in fails.
+    if view is not None and cookie_holds({**request.session, VIEW_KEPT: view}):
+        request.session[VIEW_KEPT] = view
     return redirect(address)
 
 
@@ -2228,7 +2382,8 @@ async def callback(request: Request) -> Response:
     start time a signed-in start kept beside it, else from when its cookie was signed. An exchange past either of
     D18's caps is never started. D31: a fresh sign-in that comes back for the account that asked lands back on its
     action, whatever that account's boxes or status; back for another account, for a new person, or with no asking
-    account kept, it is an ordinary sign-in and the action is dropped."""
+    account kept, it is an ordinary sign-in and the action is dropped. The link kept beside the state goes with it,
+    whatever happens next, and is where the sign-in lands in the place of Today, for an account may_land names."""
     gates = gates_of(request)
     dest = request.headers.get("sec-fetch-dest")
     if dest is not None and dest != "document":  # an image, a frame, a fetch: not a page load
@@ -2242,6 +2397,7 @@ async def callback(request: Request) -> Response:
     started_at = request.session.pop(STATE_STARTED, None)  # D17: goes when the state goes
     asker = request.session.pop(STATE_ASKER, None)  # D31: goes when the state goes
     verifier = request.session.pop(PKCE_VERIFIER, None)  # D26: goes when the state goes
+    view = request.session.pop(VIEW_KEPT, None)  # goes when the state goes, before any session is filled
     params = request.query_params
     code = params.get("code")
     if "error" in params or not code or not csrf.same(params.get("state"), expected):
@@ -2301,7 +2457,8 @@ async def callback(request: Request) -> Response:
         given = await _db(consent.state, user.id)
         if user.status != owner_service.SUSPENDED and (given["terms"] is None or given["health"] is None):
             return redirect(links.page("consent"))  # the boxes first (decision 7)
-        return redirect(links.page("today"))  # decision 1: a person starts on Today, not Settings
+        # Decision 1: a person starts on Today, not Settings; or on the link they opened.
+        return redirect(landing(view if may_land(user, given) else None, None, None))
 
     closed = await _db(users.signups_closed, None, gates.signups.today())  # decision 21, D20: before anything is held
     if closed is not None:
@@ -3266,12 +3423,27 @@ async def cardio_names() -> list[str]:
     return [e["name"] for e in result.get("exercises", [])]
 
 
+def written_strips(words: dict) -> dict:
+    """The plain strip of each kind in words after a save, and after a restore."""
+    return {(mark, kind): f"{word} {mark}." for mark in ("saved", "restored") for kind, word in words.items()}
+
+
 # The day page's strips after a write, by mark and value (section L, the strips table). A mark with no row
 # here shows no strip: saved=unchanged and saved=time_zone only make the page calm, and so does any value
 # the table does not name. deleted={kind}:{id} is the Undo strip, read by undo_target.
-DAY_STRIPS = {("saved", "confirmed"): "Estimate confirmed.",
-              **{("saved", kind): f"{words} saved." for kind, words in ENTRY_WORDS.items()},
-              **{("restored", kind): f"{words} restored." for kind, words in ENTRY_WORDS.items()}}
+DAY_STRIPS = {("saved", "confirmed"): "Estimate confirmed.", **written_strips(ENTRY_WORDS)}
+
+
+def page_kinds() -> tuple[str, ...]:
+    """The kinds of entry a page changes, deletes and brings back: those of EDIT_FIELDS, and a climb once every store has
+    switched. Delete, restore, the Undo line and back all ask it."""
+    return (*EDIT_FIELDS, CLIMB) if folded() else tuple(EDIT_FIELDS)
+
+
+def page_words() -> dict[str, str]:
+    """Each kind of page_kinds in the words its strip starts with."""
+    words = {**ENTRY_WORDS, CLIMB: CLIMB.capitalize()}
+    return {kind: words[kind] for kind in page_kinds()}
 
 
 def revision_of(result: dict):
@@ -3289,6 +3461,12 @@ def entry_mark(kind: str, result: dict) -> str:
     strip's Undo sends it back and an entry changed since then is left alone."""
     revision = revision_of(result)
     return f"{kind}:{result['id']}" + (f":{revision}" if revision is not None else "")
+
+
+def saved_mark(kind: str, result: dict) -> tuple[str, str]:
+    """The mark after an edit: one that changed the entry names it, so the strip offers Undo (edit_strip). An answer that
+    names no one entry gives the kind alone."""
+    return "saved", entry_mark(kind, result) if result.get("changed") and "id" in result else kind
 
 
 def read_mark(value: object) -> tuple[str, str, str | None] | None:
@@ -3367,12 +3545,12 @@ DAY_TAKEN_WORDS = {
 
 # The kinds the switched activity and food stores keep (Stages 4 and 5), by the domain that switches them. Each such
 # entry carries its revision, which its page's forms send back.
-FITNESS_KINDS = {"lift_session": "activity", "cardio_entry": "activity", "food_entry": "food"}
+FITNESS_KINDS = {"lift_session": "activity", "cardio_entry": "activity", "climb": "activity", "food_entry": "food"}
 
 
 def revised_kind(kind: str) -> bool:
     """Whether this kind's entries carry a revision the page sends back: a measurement once measurements have
-    switched, a session, cardio or food entry once its store has."""
+    switched, a session, cardio entry, climb or food entry once its store has."""
     if kind == "measurement":
         return measure_store.active()
     return kind in FITNESS_KINDS and fitness_store.active(FITNESS_KINDS[kind])
@@ -3385,25 +3563,28 @@ def event_words(entry: dict) -> str | None:
     return "This entry adds to the day." if entry.get("mode") == "increment" else "This entry sets the day's total."
 
 
-def changed_page(request: Request, what: str = "entry", where: str = "the day") -> Response:
+def changed_page(request: Request, what: str = "entry", where: str = "the day",
+                 back_href: str | None = None) -> Response:
     """An edit form older than the entry's last change (entry_changed): nothing was saved."""
     return message(request, "Not saved", f"This {what} changed since this page was drawn, so nothing was saved.",
-                   f"Go back to {where} and open it again.", status_code=409)
+                   f"Go back to {where} and open it again.", status_code=409, back_href=back_href)
 
 
 def day_strip(params) -> dict | None:
     """The one strip a day page shows after a write: {"words", "undo"}, where undo is the (kind, id) its Undo
     form restores, or None. The Undo strip first, then an edit's (edit_strip), then deleted, saved and restored.
     The words come from the tables, never from the address."""
+    named = page_words()
     undo = undo_target(params.get("deleted"))
     if undo is not None:
-        return {"words": f"{ENTRY_WORDS[undo[0]]} deleted.", "undo": undo,
+        return {"words": f"{named[undo[0]]} deleted.", "undo": undo,
                 **carried(read_mark(params.get("deleted"))[2])}
-    edited = edit_strip(params, ENTRY_WORDS)
+    edited = edit_strip(params, named)
     if edited is not None:
         return edited
+    strips = {**DAY_STRIPS, **written_strips(named)}
     for mark in ("deleted", "saved", "restored"):
-        words = DAY_STRIPS.get((mark, params.get(mark)))
+        words = strips.get((mark, params.get(mark)))
         if words is not None:
             return {"words": words, "undo": None}
     return None
@@ -3415,7 +3596,7 @@ def undo_target(value: object) -> tuple[str, str] | None:
     if not isinstance(value, str) or read_mark(value) is None:
         return None
     kind, entry_id, _ = read_mark(value)
-    if kind not in EDIT_FIELDS or not plain_id(entry_id):
+    if kind not in page_kinds() or not plain_id(entry_id):
         return None
     return kind, entry_id
 
@@ -3560,12 +3741,13 @@ async def log_on_day(request: Request, kind: str) -> Response:
     return redirect(marked(links.page("day", date=on), *mark) + POST_LANDS)
 
 
-def show_weight_change(request, user, result):
+def show_weight_change(request, user, result, back=None):
+    """The page that asks about a far-off weigh-in. back: the link its entry's edit was opened from (Exits.back)."""
     change = result["change"]
     values = change.get("changes", change)
     proposal = dict(key=result["proposal"], date=change["date"], entry_id=change.get("entry_id"),
                     kg=values.get("kg", None if values.get("lb") else change.get("kg")), lb=values.get("lb"))
-    return page(request, "athlete_weight_confirm.html", user=user, proposal=proposal, error=None, saved=False)
+    return page(request, "athlete_weight_confirm.html", user=user, proposal=proposal, error=None, saved=False, back=back)
 
 
 async def log_weigh_in(request: Request) -> Response:
@@ -3627,6 +3809,7 @@ async def edit_page(request: Request) -> Response:
     if failed(found):
         return not_found_page(request)
     entry, errors, status = found["entry"], {}, 200
+    exits = await exits_of(request, user, kind, found["id"])
     units = users.units_for(user)
     values, drawn_at = edit_values(kind, entry, units), found["updated_at"]
     # Once measurements have switched (Stage 3) the page edits one event and sends its revision with it; so does an
@@ -3637,34 +3820,32 @@ async def edit_page(request: Request) -> Response:
         drawn_at = str(form.get("updated_at") or "")  # as the page that sent this form drew it
         changes = edit_changes(kind, entry, form, units)
         if not changes:  # nothing differs: nothing to write
-            return redirect(marked(links.page("day", date=entry["date"]), *UNCHANGED))
+            return exits.go(entry["date"], UNCHANGED)
         if revised_kind(kind):
             sent = str(form.get("revision") or "")
             if not plain_id(sent):  # a form with no revision of its own: drawn before this one
-                return changed_page(request)
+                return changed_page(request, where=exits.where, back_href=exits.href)
             changes["revision"] = int(sent)
         result = await write(user, "edit_entry", services.edit_entry, user.id, kind, entry_id, changes, "web",
                              drawn_at)
         if "too_many_writes" in codes(result):
-            return too_many(request, result)
+            return too_many(request, result, exits.href)
         if "not_found" in codes(result):
             return not_found_page(request)
         if "entry_changed" in codes(result) or "stale_revision" in codes(result):
-            return changed_page(request)
+            return changed_page(request, where=exits.where, back_href=exits.href)
         if result.get("proposal") and kind == "bodyweight":
-            return show_weight_change(request, user, result)
+            return show_weight_change(request, user, result, exits.back)
         if not failed(result) or codes(result) == {"nothing_to_change"}:
             after = result.get("after") or entry
-            # An edit that changed the entry names it, so the strip offers Undo (edit_strip).
-            saved = entry_mark(kind, result) if result.get("changed") else kind
-            mark = UNCHANGED if failed(result) else ("saved", saved)
-            return redirect(marked(links.page("day", date=after["date"]), *mark))
+            return exits.go(after["date"], UNCHANGED if failed(result) else saved_mark(kind, result))
         errors, status = field_errors(kind, result, entry.get("kind") if kind == "measurement" else None, units), 400
         drawn = [form_field(f, units) for f in edit_fields(kind)]
         # What they typed, as typed. A form that drew no notes field shows the stored note, so the next save keeps it.
         values = {f: values[f] if f == "notes" and f not in form else str(form.get(f) or "") for f in drawn}
     activities = await cardio_names() if kind == "cardio_entry" else []
-    # The day the entry is on, as stored: the back link and Cancel go there, whatever date was typed.
+    # The day the entry is on, as stored: the back link and Cancel go there, whatever date was typed, or to the page the
+    # person came from.
     on, today = date.fromisoformat(entry["date"]), users.today_for(user)
     estimate = entry.get("estimate") if kind == "cardio_entry" else None
     _, _, _, whole = rules.MEASUREMENTS[entry["kind"]] if kind == "measurement" else (None, None, None, False)
@@ -3673,8 +3854,8 @@ async def edit_page(request: Request) -> Response:
                 # A refusal about a field the form does not draw goes at the top of the form.
                 loose=[words for field, words in errors.items()
                        if field not in [form_field(f, units) for f in edit_fields(kind)]],
-                day_href=f"/day/{on.isoformat()}",
-                day_words="Today" if on == today else formatting.day(on, today),
+                back=exits.back, day_href=exits.href or f"/day/{on.isoformat()}",
+                day_words="Back" if exits.href else "Today" if on == today else formatting.day(on, today),
                 # A measurement's line above its Value, and a whole-number kind's numeric keyboard.
                 kind_with_unit=kind_with_unit,
                 value_inputmode="numeric" if whole else "decimal",
@@ -3805,25 +3986,27 @@ async def confirm_page(request: Request) -> Response:
     if failed(found):
         return not_found_page(request)
     entry = found["entry"]
+    exits = await exits_of(request, user, "food_entry", found["id"])
     if not confirmable(entry):  # nothing to confirm: already the person's or the app's numbers
-        return redirect(marked(links.page("day", date=entry["date"]), *UNCHANGED))
+        return exits.go(entry["date"], UNCHANGED)
     changes = confirmed_changes(entry)
     revision, missing = sent_revision(await request.form(), revised_kind("food_entry"))
     if missing:
-        return changed_page(request)
+        return changed_page(request, where=exits.where, back_href=exits.href)
     if revision is not None:
         changes["revision"] = revision
     result = await write(user, "edit_entry", services.edit_entry, user.id, "food_entry", entry_id, changes, "web")
     if "stale_revision" in codes(result):
-        return changed_page(request)
+        return changed_page(request, where=exits.where, back_href=exits.href)
     if "too_many_writes" in codes(result):
-        return too_many(request, result)
+        return too_many(request, result, exits.href)
     if "not_found" in codes(result):
         return not_found_page(request)
     if failed(result):
         return message(request, "Not confirmed", "That estimate could not be confirmed, so nothing was changed.",
-                       "Go back to the day and try again, or edit the entry.", status_code=400)
-    return redirect(marked(links.page("day", date=(result.get("after") or entry)["date"]), "saved", "confirmed"))
+                       f"Go back to {exits.where} and try again, or edit the entry.", status_code=400,
+                       back_href=exits.href)
+    return exits.go((result.get("after") or entry)["date"], ("saved", "confirmed"))
 
 
 async def delete_page(request: Request) -> Response:
@@ -3835,31 +4018,32 @@ async def delete_page(request: Request) -> Response:
         from app.context_web import delete_note
         return await delete_note(request, user, entry_id)
     climb = kind == CLIMB and fitness_store.active("activity")  # a climb's link page posts here too (Stage 4)
-    if kind not in EDIT_FIELDS and not climb:
+    if kind not in page_kinds() and not climb:
         return not_found_page(request)
+    exits = await exits_of(request, user, kind, entry_id)
     extra = ()
     if weight_store.active() and kind == "bodyweight":
         revision = (await request.form()).get("revision")
         if revision is None or not plain_id(revision):
-            return changed_page(request)
+            return changed_page(request, where=exits.where, back_href=exits.href)
         extra = ("web", None, None, int(revision))
-    if revised_kind(kind) or climb:
+    if revised_kind(kind):
         revision = (await request.form()).get("revision")
         if revision is None or not plain_id(revision):
             # A form drawn before the switch: nothing is deleted. Another person's id is still not found.
             found = await _db(services.get_entry, user.id, kind, entry_id)
-            return not_found_page(request) if failed(found) else changed_page(request)
+            return (not_found_page(request) if failed(found)
+                    else changed_page(request, where=exits.where, back_href=exits.href))
         extra = ("web", None, None, int(revision))
     result = await write(user, "delete_entry", services.delete_entry, user.id, kind, entry_id, *extra)
     if "stale_revision" in codes(result):
-        return changed_page(request)
+        return changed_page(request, where=exits.where, back_href=exits.href)
     if "too_many_writes" in codes(result):
-        return too_many(request, result)
+        return too_many(request, result, exits.href)
     if failed(result):
         return not_found_page(request)
-    if climb:
-        return redirect(CLIMBING_PAGE + "?deleted=1")
-    return redirect(links.page("day", date=result["entry"]["date"]) + f"?deleted={entry_mark(kind, result)}")
+    return exits.go(result["entry"]["date"], ("deleted", entry_mark(kind, result)),
+                    marked(CLIMBING_PAGE, "deleted", "1") if climb else None)
 
 
 async def restore_page(request: Request) -> Response:
@@ -3867,34 +4051,37 @@ async def restore_page(request: Request) -> Response:
     if user is None:
         return redirect(links.page("sign_in"))
     kind, entry_id = request.path_params["kind"], request.path_params["entry_id"]
-    if kind not in EDIT_FIELDS:
+    if kind not in page_kinds():
         return not_found_page(request)
+    exits = await exits_of(request, user, kind, entry_id)
     form = await request.form()
     undo = undo_sent(form)
     # An entry of a switched store comes back, or loses its last edit, only as the strip that offered it saw it.
     revision, missing = sent_revision(form, revised_kind(kind) or (kind == "bodyweight" and weight_store.active()))
     if missing:  # a strip drawn before the switch: nothing is written; another person's id is still not found
         mine = await _db(holds_entry, user.id, kind, entry_id)
-        return changed_page(request) if mine else not_found_page(request)
+        return (changed_page(request, where=exits.where, back_href=exits.href) if mine
+                else not_found_page(request))
     result = await write(user, "restore_entry", services.restore_entry, user.id, kind, entry_id, "web",
                          *restore_arguments(undo, revision))
     if "stale_revision" in codes(result):
-        return changed_page(request)
+        return changed_page(request, where=exits.where, back_href=exits.href)
     if "too_many_writes" in codes(result):
-        return too_many(request, result)
+        return too_many(request, result, exits.href)
     if "not_deleted" in codes(result):
         return message(request, "Already back", "That entry is not deleted, so there was nothing to undo.",
-                       "Go back to the day to see it.", status_code=409)
+                       f"Go back to {exits.where} to see it.", status_code=409, back_href=exits.href)
     if "nothing_to_undo" in codes(result):
         return message(request, "Nothing to undo", "That entry has no earlier values kept, so nothing was changed.",
-                       "Go back to the day to see it.", status_code=409)
+                       f"Go back to {exits.where} to see it.", status_code=409, back_href=exits.href)
     if "day_taken" in codes(result):  # neither an undo nor the web's restore ever replaces another entry
         how, then = DAY_TAKEN_WORDS[bool(undo)]
         return message(request, "Nothing changed", f"That would {how} onto a day that has another one, so nothing "
-                       "was changed.", then, status_code=409)
+                       "was changed.", then, status_code=409, back_href=exits.href)
     if failed(result):
         return not_found_page(request)
-    return redirect(marked(links.page("day", date=result["entry"]["date"]), *undo_mark(kind, result, undo)))
+    mark = undo_mark(kind, result, undo)
+    return exits.go(result["entry"]["date"], mark, marked(CLIMBING_PAGE, *mark) if kind == CLIMB else None)
 
 
 # ---------------------------------------------------------------- Foods
@@ -4435,12 +4622,13 @@ async def delete_entry_page(request: Request) -> Response:
     name, back = kinds[kind]
     today = users.today_for(user)
     line, items = delete_line(kind, found, today, users.units_for(user))
-    back_href = (back if back == CLIMBING_PAGE else page_path(back) if back != "day"
-                 else f"/day/{found['entry']['date']}")
+    exits = await exits_of(request, user, kind, found["id"])
+    back_href = exits.href or (back if back == CLIMBING_PAGE else page_path(back) if back != "day"
+                               else f"/day/{found['entry']['date']}")
     return page(request, "delete_entry.html", kind=kind, entry_id=found["id"], kind_name=name,
                 line=line, items=items, note=CLIMB_DELETE_NOTE if kind == CLIMB else DELETE_PAGE_NOTE,
                 revision=found["entry"].get("revision"),
-                back_href=back_href, current_tab="today" if back == "day" else "settings")
+                back=exits.back, back_href=back_href, current_tab="today" if back == "day" else "settings")
 
 
 # ---------------------------------------------------------------- the targets on Settings
@@ -5568,6 +5756,47 @@ def to_card(kind: str):
     return back
 
 
+# ---------------------------------------------------------------- the page a link draws
+
+async def draw_view(request: Request, user: User, ask: pieces.Ask, today: date) -> Response:
+    """The page of what a link asks for, view_web's: a person every gate has let through, and a link that was read. today is
+    the person's own as the link was read on it; the page says the day its record was read. next_path: the zone form brings
+    a person with no zone back to the whole link."""
+    from app import view_web
+
+    shown = await _db(view_web.view, user.id, ask)
+    if "error" in shown:  # the account went between the two
+        return message(request, "Nothing to show", shown["message"], shown["fix"], status_code=404)
+    return page(request, "view.html", page_class="view", strip=day_strip(request.query_params), next_path=view_path(ask),
+                **shown)
+
+
+async def view_page(request: Request) -> Response:
+    """/view: the person's own record, as the link asks. Signed out: to the sign-in page, which carries the link on. The
+    link is read again here with the person's own today, which nobody knew before the sign-in. One that cannot be read
+    says so, 404, and never draws today in its place."""
+    user = await current_user(request)
+    sent = f"{links.VIEW_PATH}?{request.scope['query_string'].decode('latin-1')}"
+    if user is None:
+        kept = kept_view(sent)
+        return redirect(links.page("sign_in") + ("" if kept is None else f"?{urlencode({VIEW_KEPT: kept})}"))
+    today = users.today_for(user)
+    ask = read_view(sent, today)
+    if ask is None:
+        return message(request, "This link cannot be read", "It names nothing Spotter can show.",
+                       "Go to Today and start from there.", status_code=404)
+    return await draw_view(request, user, ask, today)
+
+
+# The signed-in pages that are there only once every store has switched, as PAGES' rows: routes() and closed_paths() both
+# read them through folded_pages, so such a page and its robots.txt line come and go together.
+FOLDED_PAGES = [(links.VIEW_PATH, view_page, ["GET"])]
+
+
+def folded_pages() -> list[tuple]:
+    return FOLDED_PAGES if folded() else []
+
+
 # Every signed-in page: (path, endpoint, methods). Each one redirects a signed-out visitor to sign-in.
 PAGES = [
     ("/settings", settings_page, ["GET", "POST"]),
@@ -5726,7 +5955,7 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
                  ("/settings/climbing", climbing_page, ["GET", "POST"]),
                  ("/settings/import", import_page, ["GET", "POST"]),
                  ("/settings/exercises", own_exercises_page, ["GET", "POST"]),  # Stage 9: 404 but folded
-                 ("/settings/weigh-in-confirm", weight_page, ["GET", "POST"])]
+                 ("/settings/weigh-in-confirm", weight_page, ["GET", "POST"]), *folded_pages()]
     stack = [Middleware(SecurityHeaders, headers=headers_for(settings)), Middleware(PageErrors)]
     # The three policy pages, straight after /hi, in both arms, never behind the page limit (the route table).
     policies = [("/privacy", privacy_page, ["GET"]), ("/health-data", health_data_page, ["GET"]),
@@ -5829,10 +6058,10 @@ def first_part(path: str) -> str:
 
 def closed_paths() -> tuple[str, ...]:
     """What robots.txt disallows, in this order: MCP_PATHS, the sign-in steps, then the first part of every row of
-    PAGES, OWNER_PAGES, CARD_ADDRESSES and PLACEHOLDERS, each once. Read off those lists, so a new signed-in page is
-    closed with no edit here."""
+    PAGES, OWNER_PAGES, CARD_ADDRESSES, PLACEHOLDERS and folded_pages, each once. Read off those lists, so a new
+    signed-in page is closed with no edit here."""
     paths = (*MCP_PATHS, *SIGN_IN_PATHS, *(path for path, _, _ in PAGES), *(path for path, _, _ in OWNER_PAGES),
-             *(path for path, _ in CARD_ADDRESSES), *PLACEHOLDERS.values())
+             *(path for path, _ in CARD_ADDRESSES), *PLACEHOLDERS.values(), *(path for path, _, _ in folded_pages()))
     return tuple(dict.fromkeys(first_part(path) for path in paths))
 
 

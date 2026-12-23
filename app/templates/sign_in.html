@@ -5,7 +5,7 @@
    a signed-out visitor holds no form token, and /sign-in/go only sets the sign-in state and goes on to the provider.
    Drawing this page sets no cookie. The box's words are web.KEEP_WORDS, with no number since 2026-12-15. again
    (security-part-2.md, D31): a signed-in person sent here for a fresh sign-in; the form carries the action's index on
-   to /sign-in/go. #}
+   to /sign-in/go. view: a link to a page of the record opened signed out, carried on the same way. #}
 <div class="page-head">
   <h1>{% if again is defined %}Sign in again{% else %}Sign in{% endif %}</h1>
 </div>
@@ -14,7 +14,7 @@
   <p>Tick Keep me signed in again if you want it on this device.</p>{% endif %}
   <form class="stack" method="get" action="/sign-in/go">
     {% if again is defined %}<input type="hidden" name="again" value="1">
-    <input type="hidden" name="to" value="{{ again }}">{% endif %}
+    <input type="hidden" name="to" value="{{ again }}">{% endif %}{% if view %}<input type="hidden" name="view" value="{{ view }}">{% endif %}
     <label class="choice">
       <input type="checkbox" name="keep" value="on">
       <span>{{ keep_words }}</span>

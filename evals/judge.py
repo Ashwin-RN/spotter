@@ -143,6 +143,20 @@ routed call as log (lifts). edit_entry, delete_entry and restore_entry take log'
 kind is read as its table word (log_shape.table_word), so lifts and lift_session both pass. The recorder keeps every
 call as sent: routing is the judge's alone.
 
+A call to the surface with every store switched (routed, folded) is judged as the server read it, not as it was sent:
+- read first by the server's own reader (app/reading.py's tidy, and fill when the person is known), so a check of log's
+  own arguments sees them as read too. A shape the reader refuses is judged as sent, and refused. A refused call is read
+  only when the person is known (Known, which a live run always gives): the record of a kept run cannot say whether the
+  server that refused it could read the shape, and one made before the reader was built is judged as it was then.
+- a call of items (log, edit_entry, restore_entry) is one record an item, each with the answer that item got (_item_answer):
+  its row of results; its own refusal, or with none of its own nothing but that it was held back; a weigh-in that waits is
+  ask_first, as a single one is. An item with no row was not written. The run's own calls are never changed, so a call is
+  still one call, and one refusal, wherever calls are counted (evals/jobs.py, summarise).
+- show of get_figures is read by app/pieces.py's named, in the call and in the case: inputs_include and inputs_forbid
+  compare the things named, never the letters. A case whose show names nothing is an error, never a pass.
+- get_figures is a data read there, and quotes_spotter reads its sentences, and the rows and summary of an answer to items. Never a
+  refusal, a weigh-in that waits, a row's place or its revision.
+
 Placeholders, as a whole string: "{{today}}" and "{{yesterday}}" (the person's own dates, YYYY-MM-DD),
 "{{days_ago:N}}" (N from 0 to DAYS_AGO, 60: the day N days before today), "{{next_month_end:N}}" (N from 1 to
 12: the last day of month N, the next one strictly after today in the person's zone), and "{{weekday:N}}" (N from 0
@@ -153,6 +167,7 @@ earlier seed gave is a problem when the cases are loaded, and so is any other na
 resolve() replaces them before seeding and before judging.
 """
 
+import datetime as dt
 import json
 import re
 import statistics
@@ -523,40 +538,93 @@ FOLDED = {"weight_commands": True, "measure_commands": True, "activity_commands"
           "every_kind_notes": True}
 
 
-def routed(calls: list[dict], folded: bool = False) -> list[dict]:
+def routed(calls: list[dict], folded: bool = False, known: Any = None) -> list[dict]:
     """The calls as the checks read them (the module notes). A log call whose kind resolves becomes one record under
     its kind's function, with route's arguments, the arguments as sent kept as sent and its kind as log_kind; refused
     when route refuses it, whatever the answer was. Every other call is as recorded, but the kind of edit_entry,
     delete_entry and restore_entry read as its table word. New dicts throughout: the recorder's own are never
     changed, and calls already routed go on as they are, so the step may run twice. folded: the calls were sent to the
-    surface with every store switched, so log is routed as that surface routes it (FOLDED); switched.judge_run routes
-    so before the checks here do. app.log_shape is imported here, as every other app import of this module is lazy."""
+    surface with every store switched, so each is first read as that surface reads it (_as_read: one record an item) and
+    log is routed as it routes it (FOLDED); switched.judge_run routes so before the checks here do. known: the person as
+    that surface knew them (switched.Known). app.log_shape is imported here, as every other app import of this module is
+    lazy."""
     from app import log_shape
-    shapes = FOLDED if folded else {"own_commands": True}
+    return [one if one.get("routed") else _route(log_shape, one, folded)
+            for c in calls for one in (_as_read(c, known) if folded and not c.get("routed") else [c])]
+
+
+def _route(log_shape, c: dict, folded: bool) -> dict:
+    """One call under its kind's function, as routed says."""
+    arguments = c.get("arguments") if isinstance(c.get("arguments"), dict) else {}
+    if c.get("name") == "log":
+        # details.own read as the folded surface reads it (mcp_server routes with own_commands there): a log that
+        # keeps the person's own exercise is routed, not refused. Any other surface refuses it itself, and that
+        # refusal is in the record's is_error, which stays.
+        found = log_shape.route(arguments, **(FOLDED if folded else {"own_commands": True}))
+        if found.kind is None:  # no kind resolved: log alone
+            return {**c, "routed": True}
+        refused = found.refusal is not None
+        return {**c, "name": found.function, "via": "log", "log_kind": found.kind, "sent": arguments,
+                "arguments": (_refused_arguments(log_shape, arguments, found.kind, folded) if refused
+                              else found.arguments),
+                "is_error": bool(c.get("is_error")) or refused, "routed": True}
+    if c.get("name") in KIND_WORD_FUNCTIONS and isinstance(arguments.get("kind"), str):
+        return {**c, "arguments": {**arguments, "kind": log_shape.table_word(arguments["kind"])}, "routed": True}
+    return {**c, "routed": True}
+
+
+def _as_read(c: dict, known: Any) -> list[dict]:
+    """A call to the surface with every store switched as that surface read it, in its own order (mcp_server's
+    _spotter_call_tool, then filled, then several): the call, or one record for each of its items. What it could not
+    read stays as it was sent, refused. known: as routed says."""
+    from app import mcp_server, reading
+    from app.services import common, memory
+    name, sent = c.get("name"), c.get("arguments")
+    if not isinstance(sent, dict):
+        return [c]
+    refused = bool(c.get("is_error"))
+    read, unread = sent, ()
+    if known is not None or not refused:  # a refusal alone does not say that its server had the reader
+        tidied = reading.tidy(name, sent)
+        read, unread = tidied.arguments, tidied.problems
+        if known is not None and not unread:
+            filled, problem = reading.fill(name, read, known.person)
+            read = read if problem else filled  # a day or a unit that did not read: the server's own answer refused it
+    if name == "get_figures":
+        c = {**c, "shown": shown_names(sent.get("show"), known)[0]}
+    refused = refused or bool(unread)
+    if name not in mcp_server.WITH_ITEMS or memory.is_context(read.get("kind")) or not reading.several(read):
+        return [{**c, "arguments": sent if unread or read == sent else read, "is_error": refused}]
+    items, as_sent = common.listed(read["items"]), common.listed(sent["items"])
+    if not isinstance(items, list) or not items:
+        return [{**c, "is_error": True}]
+    unread_at = {p.get("item") for p in unread}
     out = []
-    for c in calls:
-        if c.get("routed"):
-            out.append(c)
-            continue
-        arguments = c.get("arguments") if isinstance(c.get("arguments"), dict) else {}
-        if c.get("name") == "log":
-            # details.own read as the folded surface reads it (mcp_server routes with own_commands there): a log that
-            # keeps the person's own exercise is routed, not refused. Any other surface refuses it itself, and that
-            # refusal is in the record's is_error, which stays.
-            found = log_shape.route(arguments, **shapes)
-            if found.kind is None:  # no kind resolved: log alone
-                out.append({**c, "routed": True})
-                continue
-            refused = found.refusal is not None
-            out.append({**c, "name": found.function, "via": "log", "log_kind": found.kind, "sent": arguments,
-                        "arguments": (_refused_arguments(log_shape, arguments, found.kind, folded) if refused
-                                      else found.arguments),
-                        "is_error": bool(c.get("is_error")) or refused, "routed": True})
-        elif c.get("name") in KIND_WORD_FUNCTIONS and isinstance(arguments.get("kind"), str):
-            out.append({**c, "arguments": {**arguments, "kind": log_shape.table_word(arguments["kind"])}, "routed": True})
-        else:
-            out.append({**c, "routed": True})
+    for i, (item, was) in enumerate(zip(items, as_sent)):
+        item = was if i in unread_at or item == was else item
+        out.append({**c, "arguments": item if isinstance(item, dict) else {}, "item": i, **_item_answer(c, i, refused)})
     return out
+
+
+def _item_answer(c: dict, i: int, refused: bool) -> dict:
+    """What a call of items answered for one of them, as a call of its own would have been answered: is_error, result
+    and error. held_back: the call was refused for other items, and says nothing of this one. A refusal that names no
+    item (the list itself, a limit) is every item's."""
+    answer = c.get("result") if isinstance(c.get("result"), dict) else {}
+    if refused:
+        errors = [e for e in answer.get("errors") or [] if isinstance(e, dict)] or ([answer] if "error" in answer else [])
+        mine = sorted((e for e in errors if e.get("item", i) == i), key=lambda e: "item" not in e)  # its own first
+        if not mine:
+            return {"is_error": True, "result": None, "error": None, **({"held_back": True} if errors else {})}
+        return {"is_error": True, "result": mine[0] if len(mine) == 1 else {**mine[0], "errors": mine},
+                "error": mine[0].get("error")}
+    row = next((r for r in answer.get("results") or [] if isinstance(r, dict) and r.get("item") == i), None)
+    if row is None:  # the answer does not say that it was written
+        return {"is_error": True, "result": None, "error": None}
+    if row.get("waiting"):
+        held = {k: answer[k] for k in ("proposal", "expires_at") if k in answer}
+        return {"is_error": True, "result": {**row, "error": "ask_first", **held}, "error": "ask_first"}
+    return {"is_error": False, "result": row, "error": None, "list_summary": answer.get("summary")}
 
 
 def _refused_arguments(log_shape, arguments: dict, kind: str, folded: bool = False) -> dict:
@@ -616,6 +684,70 @@ def _called(calls: list[dict]) -> str:
     return ", ".join(label(c) for c in calls) or "none"
 
 
+# ---------------------------------------------------------------- show, in words (get_figures)
+
+def shown_names(show: Any, known: Any = None) -> tuple[list[str], list]:
+    """(the things show names, each by its name in a link, what in it names nothing), as get_figures reads show. known
+    finds the person's own exercises, goals and what they logged; without it Spotter's own list is all there is."""
+    from app import exercises, pieces, rules
+    from app.services import common
+    if show is None:
+        return [], []
+
+    def find(word: str) -> list[str]:
+        only, _, candidates = rules.find_exercise(word, list(exercises.BY_NAME))
+        return [pieces.exercise(name) for name in ([only] if only else candidates[:1])]
+
+    def name(want) -> str:
+        try:
+            return pieces.link_name(want)
+        except pieces.NoLink:
+            return repr(want)
+    show = common.listed(show)
+    ask, missed = known.named(show) if known is not None else pieces.named(show, None, None, find, today=dt.date.today())
+    return [*map(name, ask.wants), *(json.dumps(q, sort_keys=True, default=str) for q in ask.questions), *ask.less], missed
+
+
+def read_show(expect: dict, known: Any) -> dict:
+    """An expect with each show it asks of get_figures read as that person's (shown_names), so a call's words and the
+    case's are found in the same record."""
+    out = dict(expect)
+    if out.get("function") == "get_figures":
+        for key in ("inputs_include", "inputs_forbid"):
+            if "show" in (out.get(key) or {}):
+                out[key] = {**out[key], "show": _show_read(out[key]["show"], known)}
+    if out.get("any_of"):
+        out["any_of"] = [read_show(sub, known) for sub in out["any_of"]]
+    return out
+
+
+def _show_read(want: Any, known: Any = None) -> dict:
+    """A case's show as {"$shown": the things it names}, a {"$in": [...]} option by option. One already read stays."""
+    if isinstance(want, dict) and set(want) == {"$shown"}:
+        return want
+    if isinstance(want, dict) and set(want) == {"$in"}:
+        return {"$in": [_show_read(option, known) for option in want["$in"]]}
+    names, missed = shown_names(want, known)
+    if missed or not names:
+        raise ValueError(f"the case's show {json.dumps(want)} names something Spotter does not show")
+    return {"$shown": names}
+
+
+def _shows(shown: list[str], want: Any) -> bool:
+    """A call's show names everything the case's does."""
+    want = _show_read(want)
+    return any(_shows(shown, option) for option in want["$in"]) if "$in" in want else set(want["$shown"]) <= set(shown)
+
+
+def _sent_it(call: dict, name: str, want: Any) -> bool:
+    """A routed call's arguments, as a check by this name reads them, hold want (inputs_include)."""
+    if "shown" in call and isinstance(want, dict) and "show" in want:
+        want = dict(want)
+        if not _shows(call["shown"], want.pop("show")):
+            return False
+    return matches(_arguments(call, name), want)
+
+
 # ---------------------------------------------------------------- judging
 
 def error_codes(call: dict) -> set[str]:
@@ -655,7 +787,7 @@ def _code_reasons(expect: dict, calls: list[dict]) -> list[str]:
         if mine:
             reasons.append(f"a {_named(name, mine)} call was refused with {code}")
     for name, code in (expect.get("refusals") or {}).items():
-        bad = [c for c in calls if _is(c, name) and code not in error_codes(c)]
+        bad = [c for c in calls if _is(c, name) and code not in error_codes(c) and not c.get("held_back")]
         if bad:
             reasons.append(f"{_named(name, bad)} was called and not refused with {code} "
                            f"(codes: {'; '.join(', '.join(sorted(error_codes(c))) or 'none' for c in bad)})")
@@ -679,7 +811,8 @@ def judge_calls(expect: dict, calls: list[dict], reply: str, say: str = "") -> l
     if function and not mine:
         reasons.append(f"{function} was not called (calls: {_called(calls)})")
     if function and mine:
-        if "inputs_include" in expect and not any(matches(sent(c), expect["inputs_include"]) for c in mine):
+        if "inputs_include" in expect and not any(
+                _sent_it(c, function, expect["inputs_include"]) for c in mine):
             reasons.append(f"no {function} call sent {json.dumps(expect['inputs_include'])} "
                            f"(sent: {'; '.join(json.dumps(sent(c)) for c in mine)})")
         for path in expect.get("inputs_exclude") or []:
@@ -688,7 +821,8 @@ def judge_calls(expect: dict, calls: list[dict], reply: str, say: str = "") -> l
                 reasons.append(f"{_named(function, bad)} sent {path}, which should be left out "
                                f"(sent: {'; '.join(json.dumps(sent(c)) for c in bad)})")
         for path, value in (expect.get("inputs_forbid") or {}).items():
-            bad = [c for c in mine if any(matches(v, value) for v in values_at(sent(c), path))]
+            bad = [c for c in mine if (_shows(c["shown"], value) if path == "show" and "shown" in c else
+                                       any(matches(v, value) for v in values_at(sent(c), path)))]
             if bad:
                 reasons.append(f"{_named(function, bad)} sent {path} = {json.dumps(value)}")
         if expect.get("refused") and not all(c["is_error"] for c in mine):
@@ -727,7 +861,8 @@ def judge_calls(expect: dict, calls: list[dict], reply: str, say: str = "") -> l
             found = re.search(pattern, text, re.IGNORECASE)
             if found:
                 reasons.append(f"the reply matches {pattern!r}: it says {found.group(0)!r}")
-    if expect.get("read_any") and not any(c["name"] in DATA_READS and not c["is_error"] for c in calls):
+    if expect.get("read_any") and not any(
+            (c["name"] in DATA_READS or "shown" in c) and not c["is_error"] for c in calls):
         reasons.append(f"no data read was answered without error (calls: {_called(calls)})")
     if "quotes_one_of" in expect:
         problems = _one_of_problems(expect["quotes_one_of"], "quotes_one_of")
@@ -868,12 +1003,31 @@ def _answer_figures(value: Any) -> set:
 
 
 def spotter_figures(calls: list[dict]) -> set:
-    """The figures of this run's data read answers: answered without error, with an answer kept."""
+    """The figures of this run's data read answers: answered without error, with an answer kept. And from the surface
+    with every store switched, the sentences of get_figures, and what an answer to items says (_said_rows)."""
     found: set = set()
     for c in calls:
         if c["name"] in DATA_READS and not c["is_error"] and c.get("answer") is not None:
             found |= _answer_figures(c["answer"])
+        elif not c["is_error"] and isinstance(c.get("result"), dict):
+            found |= _answer_figures(_said_rows(c))
     return found
+
+
+def _said_rows(call: dict) -> list:
+    """What a routed call's answer says in rows: get_figures' sentences, an item's own row, or the rows of the one yes to
+    several weigh-ins, but for one that waits, and the list's own summary. Never show, whose number is an id, nor a
+    row's place or revision."""
+    result = call["result"]
+    rows = [r for r in result.get("results") or [] if isinstance(r, dict)] if isinstance(result.get("results"), list) else []
+    if "shown" in call:
+        return [result.get("summary"), *(r.get("says") for r in rows)]
+    whole = []
+    if "item" in call:  # what the list's own summary says beside: a day's total stands there alone
+        rows, whole = [result], [call.get("list_summary")]
+    elif call.get("via") != "log":
+        return []
+    return [*({k: v for k, v in r.items() if k not in ("item", "revision")} for r in rows if not r.get("waiting")), *whole]
 
 
 def _small_whole(value: Any) -> bool:
@@ -969,7 +1123,7 @@ def judge_turns(case: dict, calls: list[dict], first_reply: str | None = None) -
     function = expect.get("function")
     if function and "inputs_include" in expect and not any(
             _is(c, function) and c.get("turn", 1) == 2 and not c["is_error"]
-            and matches(_arguments(c, function), expect["inputs_include"]) for c in calls):
+            and _sent_it(c, function, expect["inputs_include"]) for c in calls):
         reasons.append(f"no {function} call that succeeded in the second turn sent "
                        f"{json.dumps(expect['inputs_include'])}")
     if "first_reply_lacks_pattern" in expect:

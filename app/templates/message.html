@@ -3,11 +3,11 @@
 {% block main %}
 <div class="card">
   <h1 class="title">{{ title }}</h1>
-  <p>{{ message }}</p>
+  {% if message is not none %}<p>{{ message }}</p>{% endif %}
   {% if fix %}<p class="muted">{{ fix }}</p>{% endif %}
   <div class="form-actions">
     {% if signed_in and not home_only %}
-    <a class="button primary" href="/today">Today</a>
+    <a class="button primary" href="{{ back_href or "/today" }}">{{ "Back" if back_href else "Today" }}</a>
     {% else %}
     <a class="button primary" href="/">Home</a>
     {% if web_ready and not home_only %}<a class="button secondary" href="/sign-in">Sign in</a>{% endif %}

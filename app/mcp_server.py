@@ -88,6 +88,7 @@ GuideResult, and its row notes topic=.
 import dataclasses
 import difflib
 import functools
+import inspect
 import json
 import logging
 import time
@@ -95,6 +96,7 @@ import unicodedata
 from collections import OrderedDict
 from collections.abc import Callable
 from contextvars import ContextVar
+from datetime import timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import urlparse
@@ -109,13 +111,14 @@ from mcp.server.mcpserver.exceptions import ResourceError, ToolError, Unexpected
 from mcp.server.mcpserver.utilities.func_metadata import FuncMetadata
 from mcp.shared.exceptions import MCPError
 from mcp.types import CallToolResult, Icon, TextContent, ToolAnnotations
-from pydantic import BaseModel, Field, StrictBool, StrictInt, ValidationError
+from pydantic import BaseModel, BeforeValidator, Field, StrictBool, StrictInt, ValidationError, WithJsonSchema
 from sqlalchemy.exc import InterfaceError, InternalError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.applications import Starlette
 from starlette.routing import Route
 
-from app import calllog, db, fitness_store, import_store, links, log_shape, measure_store, rules, services, users
+from app import calllog, db, fitness_store, formatting, import_store, items, links, log_shape, measure_store, pieces, reading
+from app import rules, services, users
 from app import weight_store
 from app.services import weight
 from app.mcp_schemas import RESULTS, WeightCommand, WeightLogResult, WeightImportResult, WeightImportRow, folded_import
@@ -129,6 +132,7 @@ from app.mcp_schemas import LooseNote, MemoryGuideResult, Note, context_save, no
 from app.mcp_schemas import folded_whoami, showing_notes, with_climbs, with_entry_notes
 from app.mcp_schemas import with_import_note, with_older, with_queries, with_repeat, with_review
 from app.mcp_schemas import SHAPED, shaped, with_context
+from app.mcp_schemas import Figures, ItemsResult, Said, with_first_log, with_items, with_said, with_standing, viewed
 from app import answer_shape
 from app.services import memory
 from app import guide as guides
@@ -145,7 +149,7 @@ from app.mcp_schemas import (
 )
 from app.models import CLAUDE_CAN, STATUSES, User
 from app.services import common, consent, feedback, food, imports, routines
-from app.services import log as log_service, progress
+from app.services import account as account_service, log as log_service, page_reads, progress
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -319,7 +323,11 @@ READ_FUNCTIONS = tuple(name for name, level in NEEDS.items() if level == "read")
 REBUILD_READS = ("review_context", "query_context")
 REBUILD_WRITES = ("record_precision",)
 ALL_WRITES = (*common.WRITE_FUNCTIONS, *REBUILD_WRITES)
-ALL_READS = READ_FUNCTIONS + REBUILD_READS
+# get_figures (Stage 10): registered with every store switched alone, so not among NEEDS, which every surface registers.
+FIGURES_READS = ("get_figures",)
+ALL_READS = READ_FUNCTIONS + REBUILD_READS + FIGURES_READS
+# The writes that take several entries in one call, as items, with every store switched (app/items.py).
+WITH_ITEMS = ("log", "edit_entry", "restore_entry")
 
 
 class ContextReviewResult(BaseModel):
@@ -341,6 +349,12 @@ ACCOUNT_SUSPENDED = {"error": "account_suspended", "message": "This account is s
                             "export or delete their data on Spotter's Settings page."}
 # The arguments of the call running, as the client sent them (SpotterServer.call_tool): what tried describes.
 _SENT: ContextVar[dict | None] = ContextVar("spotter_sent_arguments", default=None)
+# The same call as it was read (app/reading.py), with every store switched: names, places and words in Spotter's own
+# (tidy), and, once the account is known, its days as dates and its bare numbers in the person's units (fill). The schema
+# check, the note gate, the route and the work run on it. What was sent keeps the key's fingerprint and the call's row.
+# On every other surface it is what was sent.
+_READ: ContextVar[dict | None] = ContextVar("spotter_read_arguments", default=None)
+_UNREAD: ContextVar[tuple] = ContextVar("spotter_unread_arguments", default=())  # what could not be read: refusals
 
 # A write's own key (mcp_schemas.Key, KEY_DESCRIPTION): each write function takes key, and the wrapper reads it from
 # the arguments as sent (_SENT), so a function declares it and never passes it on.
@@ -411,11 +425,18 @@ class CancelledWeight(BaseModel):
 def _validate_write(function, model, result):
     if function == "log":
         special = (CancelledWeight if "cancelled" in result else EditEntryResult if "after" in result else
-                   RESULTS["import_entries"] if "row_outcomes" in result else None)
+                   RESULTS["import_entries"] if "row_outcomes" in result else
+                   several_logged() if "results" in result else None)
         if special is not None:  # once every store has switched, in the one answer shape (Wrapper.one_shape)
             model = shaped(special, True) if model in SHAPED else special
     model.model_validate(result)
     _json_text(result)
+
+
+def several_logged() -> type[BaseModel]:
+    """log's answer to items, and to the one yes for several weigh-ins."""
+    from app import agent_text
+    return with_first_log(ItemsResult, agent_text.FIRST_LOG_WORDS)
 
 
 def _json_text(result: dict) -> tuple[str, int]:
@@ -435,7 +456,7 @@ def not_allowed(function: str, claude_can) -> dict | None:
     """None when the switch allows this function; else the not_allowed answer. A function missing
     from NEEDS counts as needing the most: log refuses it. The server does not start with one (build_server)."""
     have = level_of(claude_can)
-    need = "read" if function in REBUILD_READS else "log" if function in REBUILD_WRITES else NEEDS.get(function, LEVELS[-1])
+    need = "read" if function in REBUILD_READS + FIGURES_READS else "log" if function in REBUILD_WRITES else NEEDS.get(function, LEVELS[-1])
     if LEVELS.index(have) >= LEVELS.index(need):
         return None
     return {**_error("not_allowed", NOT_ALLOWED_MESSAGES[have], NOT_ALLOWED_FIX),
@@ -496,9 +517,31 @@ ITEM_FIELDS = {
 }
 
 
+# With every store switched a set and a part take a number with no unit, and a part the number of its set too.
+SAID_FIELDS = {
+    ("edit_entry", "sets"): ("a set", lambda: f"Use: {', '.join(set_said().model_fields)}.", "set"),
+    ("log", "parts"): ("a part", lambda: f"Use: {', '.join(part_said().model_fields)}.", "part"),
+}
+
+
+def part_said() -> type[BaseModel]:
+    """A part of log's with every store switched."""
+    from app import agent_text
+    return with_said(NumberedPartIn, weight=agent_text.WEIGHT_WORDS, distance=agent_text.DISTANCE_WORDS)
+
+
+def set_said() -> type[BaseModel]:
+    """A set of edit_entry's with every store switched."""
+    from app import agent_text
+    return with_said(SetIn, weight=agent_text.SET_WEIGHT_WORDS)
+
+
 def item_fields(function: str, inner) -> tuple[str, str, str] | None:
     """ITEM_FIELDS' row for an item of the list inner, or None. A food entry's is written when it is asked for: whether
     one takes notes is the stores' to say (food.entry_fields)."""
+    if import_store.folded() and (function, inner) in SAID_FIELDS:
+        what, fix, row = SAID_FIELDS[function, inner]
+        return what, fix(), row
     if inner == "entries":
         return ("a food entry", f"Use: {', '.join(food.entry_fields())}. source is decided by the server.", "entry")
     return ITEM_FIELDS.get((function, inner)) or ITEM_FIELDS.get(inner)
@@ -787,21 +830,42 @@ class SpotterServer(MCPServer):
 
     async def _spotter_call_tool(self, name: str, arguments: dict[str, Any], context=None):
         held = _SENT.set(arguments)
+        was_read, was_unread = _READ.set(arguments), _UNREAD.set(())
         try:
             tool = self._tool_manager.get_tool(name)
+            read, unread = arguments, ()
+            if tool is not None and self.wrapper is not None and self.wrapper.one_shape:  # every store switched
+                tidied = await anyio.to_thread.run_sync(reading.tidy, name, arguments)
+                read, unread = tidied.arguments, tidied.problems
+                _READ.set(read)
+                _UNREAD.set(unread)
             # D8: the schema check runs in a worker thread, so a very long list never holds the event loop.
-            found = (await anyio.to_thread.run_sync(misfit_hiding, tool, arguments, self.hidden.get(name, ()))
+            found = (await anyio.to_thread.run_sync(misfit_hiding, tool, read, self.hidden.get(name, ()))
                      if tool is not None and self.wrapper is not None else None)
+            if unread and not (name == "log" and found is None and memory.is_context(read.get("kind"))):
+                # What could not be read, and every name the function does not take. What is left of an unread value
+                # would fail its type too: said once.
+                unknown = found[0] if found is not None else []
+
+                def refusal(_account):
+                    misfit_notes(name, read)
+                    taken = list(tool.parameters.get("properties", {}))
+                    return rules.combine([*unread, *(unknown_key(name, key, taken) for key in unknown)][
+                        :imports.PROBLEMS_SHOWN])
+
+                return await self.wrapper.call(name, BaseModel, refusal, refusal=True)
             if found is not None:
                 unknown, failure = found
 
                 def refusal(_account):
-                    misfit_notes(name, arguments)
-                    return schema_refusal(name, tool.parameters, arguments, unknown, failure)
+                    misfit_notes(name, read)
+                    return schema_refusal(name, tool.parameters, read, unknown, failure)
 
-                return await self.wrapper.call(name, BaseModel, refusal)
-            return await super().call_tool(name, arguments, context)
+                return await self.wrapper.call(name, BaseModel, refusal, refusal=True)
+            return await super().call_tool(name, read, context)
         finally:
+            _UNREAD.reset(was_unread)
+            _READ.reset(was_read)
             _SENT.reset(held)
 
 
@@ -888,15 +952,18 @@ class Wrapper:
             await anyio.to_thread.run_sync(calllog.refused_row, function, started_at, result["error"], account_id)
         return _plain(result)
 
-    def _over(self, function: str, account_id: int, sent: dict | None = None) -> dict | None:
+    def _over(self, function: str, account_id: int, sent: dict | None = None, read: dict | None = None) -> dict | None:
         """D3: the account's windows in memory, counted before the call's row: writes, reads, and find_food's own
-        limit. The refusal, or None. A batched read counts each of its queries (reads_of)."""
+        limit. The refusal, or None. A call that holds a list counts as many as it holds (counts), and a yes or a no
+        to a weigh-in that waits has room of its own (common.room_for)."""
         window = common.WRITE_WINDOW_MINUTES * 60
         if function in ALL_WRITES:
-            over = self.admission.count("w", account_id, common.WRITE_LIMIT, window)
+            n, limit = self.counts(function, sent), common.WRITE_LIMIT + common.room_for(function, read)
+            over = (self.admission.count("w", account_id, limit, window) if n == 1 else
+                    self.admission.count("w", account_id, limit, window, n))
             return None if over is None else common.too_many_writes(*over)
         if function in ALL_READS:
-            n = self.reads_of(function, sent)
+            n = self.counts(function, sent)
             over = (self.admission.count("r", account_id, common.READS_LIMIT, window) if n == 1 else
                     self.admission.count("r", account_id, common.READS_LIMIT, window, n))
             if over is not None:
@@ -910,29 +977,25 @@ class Wrapper:
     one_shape = False  # build_server sets it with every store switched: each answer in the one shape (answer_shape)
     diagnostics = False  # and with Settings.diagnostic_labels on: the labels of _label on the call's row
 
-    def reads_of(self, function: str, sent) -> int:
-        """The reads a call counts against the read limit: on the surface where get_data publishes queries, each query
-        of get_data and of query_context, 1 to MAX_QUERIES, counted as the call runs them (queries_sent: a list sent
-        as JSON text is parsed first); 1 for any other call, and for query_context on every other surface, as
-        before Stage 8."""
-        from app.services.context_queries import MAX_QUERIES
-        if not self.batched or function not in ("get_data", "query_context"):
-            return 1
-        queries = queries_sent(sent)
-        return min(len(queries), MAX_QUERIES) if isinstance(queries, list) and queries else 1
+    def counts(self, function: str, sent) -> int:
+        """What a call counts as against its limit (common.counted): each query of a batch, each name of get_figures,
+        each item. 1 on every other surface, as before Stage 8."""
+        return common.counted(function, sent) if self.batched else 1
 
     def _tried(self, function: str, sent: dict) -> str:
         """The call's tried (calllog.tried). Where get_data publishes queries, a batch's queries as it runs them
         (queries_sent), written queries[n]: the row then carries the batch's count, which the database's read count
         adds up after a restart (common.check_reads, batches). The count is never cut: past the column's length it is
-        written first, as a word of its own, and only the field names are cut (calllog.tried, counted). Every other
-        call's, and every other surface's, as before."""
-        if self.batched and function == "get_data" and isinstance(sent, dict) and "queries" in sent:
-            return calllog.tried(function, {**sent, "queries": queries_sent(sent)}, also=("queries",),
-                                 counted=("queries",))
-        return calllog.tried(function, sent)
+        written first, as a word of its own, and only the field names are cut (calllog.tried, counted). The list of
+        every other call that holds one (common.COUNTED) likewise. Every other call's, and every other surface's, as
+        before."""
+        lists = tuple(name for name in common.COUNTED.get(function, ()) if name in sent) if self.batched else ()
+        if function in REBUILD_READS or not lists:
+            return calllog.tried(function, sent, also=("over",) if function in FIGURES_READS else ())
+        return calllog.tried(function, {**sent, **{name: common.listed(sent[name]) for name in lists}},
+                             also=(*lists, "over") if function in FIGURES_READS else lists, counted=lists)
 
-    async def _kept_over(self, function: str, account_id: int, sent: dict, over: dict):
+    async def _kept_over(self, function: str, account_id: int, sent: dict, over: dict, read: dict | None = None):
         """D3: a keyed write over a limit is looked up, read only, for its kept answer: (the kept text or None, the
         refusal to send when there is none: key_reused or already_done for that key, else over)."""
         key = sent.get("key") if function in ALL_WRITES else None
@@ -941,7 +1004,7 @@ class Wrapper:
         claim = common.new_claim(function, key, common.fingerprint(function, sent))
         if weight_store.active():
             answer = await anyio.to_thread.run_sync(lambda: weight.atomic(
-                account_id, function, key, sent, None, lookup_only=True, gate=memory.gate_for(function, sent)))
+                account_id, function, key, sent, None, lookup_only=True, gate=memory.gate_for(function, read)))
             return (_json_text(answer)[0], over) if answer is not None else (None, over)
         looked = await anyio.to_thread.run_sync(lambda: common._answer(claim, common._kept(account_id, key)))
         if looked is None:
@@ -949,11 +1012,13 @@ class Wrapper:
         refusal, kept = looked
         return kept, refusal or over
 
-    async def call(self, function: str, model: type[BaseModel], work: Callable[[int], dict],
-                   add: Callable[[dict, AccessToken], dict] | None = None) -> CallToolResult:
+    async def call(self, function: str, model: type[BaseModel], work: Callable[..., dict],
+                   add: Callable[[dict, AccessToken], dict] | None = None, *, refusal: bool = False) -> CallToolResult:
         """Run `work(account_id)` in a worker thread and return its dict as the call's result. The app's Admission
         is held in the context for the services (common.ADMISSION) while it runs; the slot and the call context
-        (common.CALL) the call takes are given back here however it ends."""
+        (common.CALL) the call takes are given back here however it ends. With every store switched, log's,
+        edit_entry's and restore_entry's work also takes the USDA foods looked up before the lock (items.write), and
+        refusal says that this work only refuses: nothing more of the call is read or looked up for it."""
         if self.admission is None:
             raise LookupError(function)  # built with no Admission: a wiring fault, never a fresh one
         if self.one_shape and function not in REBUILD_READS:  # the one answer shape (answer_shape)
@@ -968,7 +1033,7 @@ class Wrapper:
             slot.append(key)
         held = common.ADMISSION.set(self.admission)
         try:
-            return await self._call(function, model, work, add, called)
+            return await self._call(function, model, work, add, called, refusal)
         finally:
             for token in called:
                 common.CALL.reset(token)
@@ -976,8 +1041,8 @@ class Wrapper:
                 self.admission.free(key)
             common.ADMISSION.reset(held)
 
-    async def _call(self, function: str, model: type[BaseModel], work: Callable[[int], dict],
-                    add: Callable[[dict, AccessToken], dict] | None, called: list) -> CallToolResult:
+    async def _call(self, function: str, model: type[BaseModel], work: Callable[..., dict],
+                    add: Callable[[dict, AccessToken], dict] | None, called: list, refusal: bool) -> CallToolResult:
         started_at = db.utcnow()
         start = time.monotonic()
         authority = None
@@ -985,6 +1050,7 @@ class Wrapper:
         claim = kept = None  # a keyed write's claim, and the first answer's text when this call is a repeat
         started = reply = False
         sent = _SENT.get() or {}
+        read = _READ.get() or sent
         tried = None  # built once the gate lets the call through: a refused call's row holds none (decision 19)
         notes = calllog.new_notes()  # in the context before the worker thread starts: its notes reach the row
         try:
@@ -1009,14 +1075,14 @@ class Wrapper:
                     return await self._refuse(function, started_at, subject)
             # A note call's choices first: its refusal comes before a limit, a bad key or a delete the account does
             # not allow, so it is the same bytes whatever else holds. A write runs the gate again under its lock.
-            note_gate = memory.gate_for(function, sent)
+            note_gate = memory.gate_for(function, read)
             note_refused = None if note_gate is None else await anyio.to_thread.run_sync(
                 memory.check, found.id, note_gate)
-            over = self._over(function, found.id, sent)
+            over = self._over(function, found.id, sent, read)
             if over is not None:
                 if note_refused is not None:
                     return await self._sparse(function, started_at, found.id, note_refused)
-                kept, over = await self._kept_over(function, found.id, sent, over)
+                kept, over = await self._kept_over(function, found.id, sent, over, read)
                 if kept is not None:  # the kept answer, word for word, as a repeat gets it
                     # Through the same check as a fresh reply: the authority it was looked up under still holds.
                     if authority is not None and authority != await anyio.to_thread.run_sync(
@@ -1040,7 +1106,7 @@ class Wrapper:
             refused = {**ACCOUNT_SUSPENDED} if suspended else note_refused or not_allowed(function, user.claude_can)
             if refused is None and function in ALL_READS:  # the read limit, before the read's work
                 if self.batched:  # each query of a batch, this call's own and earlier ones, from their rows' tried
-                    extra = 0 if row_id is not None else self.reads_of(function, sent) - 1  # no row: this call's
+                    extra = 0 if row_id is not None else self.counts(function, sent) - 1  # no row: this call's
                     refused = await anyio.to_thread.run_sync(functools.partial(
                         check_reads, account_id, ALL_READS, common.READS_LIMIT, extra, batches=True))
                 else:
@@ -1053,12 +1119,25 @@ class Wrapper:
                     claim = common.new_claim(function, key, common.fingerprint(function, sent))
                 else:
                     refused = common.invalid_key()
+            if self.one_shape and refused is None and not refusal:
+                read, unread = await anyio.to_thread.run_sync(filled, function, read, user)
+                _READ.set(read)
+                if unread is not None and function == "log" and memory.is_context(read.get("kind")):
+                    _UNREAD.set((*_UNREAD.get(), *unread.get("errors", [unread])))  # said with the note's own problems
+                elif unread is not None:  # the work's answer, so a call sent again meets its kept answer first
+                    work, refusal = (lambda *_: unread), True
             atomic = weight_store.active() and function in ALL_WRITES and refused is None
             if atomic:
                 claim = None
-                result = await anyio.to_thread.run_sync(lambda: weight.atomic(
-                    account_id, function, key, sent, functools.partial(work, account_id),
-                    validate=functools.partial(_validate_write, function, model), gate=memory.gate_for(function, sent)))
+                check = dict(validate=functools.partial(_validate_write, function, model),
+                             gate=memory.gate_for(function, read))
+                if self.one_shape and not refusal and function in WITH_ITEMS and not memory.is_context(read.get("kind")):
+                    held = common.listed(read["items"]) if reading.several(read) else [read]
+                    result = await anyio.to_thread.run_sync(lambda: items.write(
+                        account_id, function, key, sent, held, functools.partial(work, account_id), **check))
+                else:
+                    result = await anyio.to_thread.run_sync(lambda: weight.atomic(
+                        account_id, function, key, sent, functools.partial(work, account_id), **check))
             elif claim is None:
                 result = refused or await anyio.to_thread.run_sync(work, account_id)
             else:
@@ -1067,6 +1146,8 @@ class Wrapper:
                 result = json.loads(kept) if kept is not None else result
             if add is not None and "error" not in result:
                 result = add(result, token)
+            if self.one_shape and "error" in result:
+                result = says_today(result, user)
             done, reply = result, True
             is_error = "error" in result
             if kept is not None:  # the same key and the same call again: the first answer, word for word
@@ -1122,23 +1203,113 @@ class Wrapper:
                               is_error=is_error)
 
 
-def _shaped_work(function: str, work: Callable[[int], dict], write: bool, account: int) -> dict:
+def _shaped_work(function: str, work: Callable[..., dict], write: bool, account: int, *foods) -> dict:
     """A call's work, its answer in the one answer shape (answer_shape.shape): every store switched."""
-    return answer_shape.shape(function, work(account), write)
+    return answer_shape.shape(function, work(account, *foods), write)
+
+
+# ---------------------------------------------------------------- with every store switched: what the account gives a call
+
+def filled(function: str, read: dict, user) -> tuple[dict, dict | None]:
+    """The call with what the account gives it (reading.fill): its days as dates, a bare number in the person's unit.
+    And the refusal of what does not read, or None. An entry on an account with no time zone is refused here for every
+    kind: today would be a guess. A note's own check comes after its gate (memory.save)."""
+    if function == "log" and not memory.is_context(read.get("kind")):
+        refused = memory.zone_problem(user)
+        if refused is not None:
+            return read, refused
+    if function not in reading.DAYS:
+        return read, None
+    return reading.fill(function, read, reading.Person(
+        users.today_for(user), users.zone_for(user.time_zone), *users.units_for(user)))
+
+
+DATE_REFUSALS = ("invalid_date", "date_in_future", "date_too_old")
+
+
+def says_today(result: dict, user) -> dict:
+    """A refusal of a day with today for the person, its weekday and its date, once where it says neither: in the
+    answer's own fix, and in the fix of each refusal inside."""
+    errors = result.get("errors")
+    if not {result["error"], *(e.get("error") for e in errors or ())} & set(DATE_REFUSALS):
+        return result
+    today = users.today_for(user)
+    weekday = rules.WEEKDAYS[today.weekday()].title()
+
+    def one(e: dict) -> dict:
+        if f"{weekday} {today.isoformat()}" in f"{e.get('message')} {e.get('fix')}":
+            return e
+        return {**e, "fix": f"{e.get('fix', '')} Today is {weekday} {today.isoformat()} for the person.".strip()}
+
+    out = one(result)
+    if errors:
+        out["errors"] = [one(e) if e.get("error") in DATE_REFUSALS else e for e in errors]
+    return out
+
+
+def as_read(**given) -> dict:
+    """These arguments of the call running, each as fill left it: a day said in words is a date by now. For a read, whose
+    function took its arguments before the account was known. On every other surface, as given."""
+    read = (_READ.get() or {}) if import_store.folded() else {}
+    return {name: value if value is None or value is NOT_SENT or name not in read else read[name]
+            for name, value in given.items()}
+
+
+def with_view(function: str, sent: dict, answer: dict) -> dict:
+    """One of the four reads' answers with the one link that draws it, in place of its own links. What the link names
+    comes from the answer, never from the words sent. An answer that no link can say in full has no links."""
+    if "error" in answer or "errors" in answer:
+        return answer
+    out = {name: value for name, value in answer.items() if name != "links"}
+    try:
+        ask = _drawn(function, sent, answer)
+        out["links"] = {"view": links.view(pieces.query(ask))}
+    except pieces.NoLink:
+        pass
+    return out
+
+
+def _drawn(function: str, sent: dict, answer: dict) -> pieces.Ask:
+    """The ask whose page shows this answer."""
+    def ask(*wants, on=None, closed=False, scale=None) -> pieces.Ask:
+        return pieces.Ask(tuple(wants), (), on, None, (), closed, scale, False)
+
+    def ready(name: str) -> pieces.Want:
+        return pieces.Want(name, None, None, None, False)
+
+    def thing(exercise: str) -> pieces.Want:
+        own = rules.own_row(exercise)
+        name = (pieces.exercise(exercise) if own is None else
+                f"{'activity' if own.kind == 'cardio' else 'lift'}:own:{own.id}")
+        if name is None:
+            raise pieces.NoLink("A name no link holds.")
+        name, _, which = name.partition(":")
+        return pieces.Want(name, which, None, None, False)
+
+    if function == "get_log":
+        return ask(ready(pieces.ONE_DAY), on=(rules.to_date(answer["from"]), rules.to_date(answer["to"])))
+    if function == "get_trends":
+        return ask(ready("trends"))
+    if function == "get_goals":
+        return ask(ready("goals"), closed=bool(sent.get("include_closed")))
+    if "climbing" in answer:
+        found = answer["climbing"]
+        return ask(ready("climbs"), on=(rules.to_date(found["start"]), rules.to_date(found["end"])),
+                   scale=found.get("scale"))
+    if "lift" in answer or "cardio" in answer:
+        return ask(thing(answer["lift" if "lift" in answer else "cardio"]["exercise"]))
+    if sent.get("exercise") in (None, ""):
+        return ask(ready("progress"))
+    if len(answer["lifts"]) > pieces.NAMES_MAX:
+        raise pieces.NoLink("More lifts than a link holds.")
+    return ask(*(thing(lift["exercise"]) for lift in answer["lifts"]))
 
 
 def queries_sent(sent) -> Any:
     """get_data's or query_context's queries as the call runs them: sent as JSON text, parsed first as the library's
     own pre_parse_json parses it (text that is not JSON, or JSON of a string or a number, stays as sent); anything
     else as sent. None when none were sent. Never raises."""
-    value = sent.get("queries") if isinstance(sent, dict) else None
-    if not isinstance(value, str):
-        return value
-    try:
-        parsed = json.loads(value)
-    except (ValueError, RecursionError):
-        return value
-    return value if isinstance(parsed, str | int | float) else parsed
+    return common.listed(sent.get("queries")) if isinstance(sent, dict) else None
 
 
 def _label(function: str, sent, result) -> None:
@@ -1219,12 +1390,12 @@ def not_sent():
 
 def log_lifts_step(account: int, *, sets: list[LogSetIn], date: str | None = None, notes: str | None = None,
                    allow_repeat: bool = False, new_session: bool = False, key: str | None = None,
-                   session_id=None) -> dict:
+                   session_id=None, no_load: bool = False) -> dict:
     """allow_repeat is taken and read by nothing, so it is not passed on: every call adds its sets. session_id and a
-    set's set_number come only once activities have switched (LiftsCommand)."""
+    set's set_number come only once activities have switched (LiftsCommand). no_load: lifts.log_lifts'."""
     data = _sent(sets=[s.model_dump(exclude_none=True) for s in sets], date=date, notes=notes,
                  new_session=new_session or None, session_id=session_id)
-    return services.log_lifts(account, data, "claude")
+    return services.log_lifts(account, data, "claude", **({"no_load": True} if no_load else {}))
 
 
 def log_bodyweight_step(account: int, *, kg: float | None = None, lb: float | None = None, date: str | None = None,
@@ -1232,7 +1403,7 @@ def log_bodyweight_step(account: int, *, kg: float | None = None, lb: float | No
                         action=None, proposal=None, occurred_at=None, notes=None) -> dict:
     """notes come only with every store switched (with_entry_notes)."""
     if action and not key:
-        return common.invalid_key()
+        return common.key_missing()
     data = _sent(kg=kg, lb=lb, date=date, allow_repeat=allow_repeat or None, intent=intent,
                  mode=mode, action=action, proposal=proposal, occurred_at=occurred_at, notes=notes)
     return services.log_bodyweight(account, data, "claude")
@@ -1249,11 +1420,12 @@ def log_measurement_step(account: int, *, kind: str, value: float, date: str | N
 
 
 def log_food_step(account: int, *, entries: list[FoodEntryIn], date: str | None = None, allow_repeat: bool = False,
-                  key: str | None = None, notes=None) -> dict:
-    """notes, the call's and an entry's own, come only with every store switched (with_entry_notes)."""
+                  key: str | None = None, notes=None, foods: dict | None = None) -> dict:
+    """notes, the call's and an entry's own, come only with every store switched (with_entry_notes), and foods, the USDA
+    foods looked up before the account's lock (items.write)."""
     data = _sent(entries=[x.model_dump(exclude_none=True) for x in entries], date=date,
                  allow_repeat=allow_repeat or None, notes=notes)
-    return services.log_food(account, data, "claude")
+    return services.log_food(account, data, "claude", **({} if foods is None else {"foods": foods}))
 
 
 def log_cardio_step(account: int, *, exercise: str, minutes: float, date: str | None = None,
@@ -1329,7 +1501,7 @@ def keep_own(account: int, kind: str, arguments: dict, value) -> dict:
     return exercises_own.keep_named(account, wanted)
 
 
-def log_work(routed: log_shape.Routed, account: int) -> dict:
+def log_work(routed: log_shape.Routed, account: int, foods: dict | None = None) -> dict:
     """One log call's work, in the wrapper (the module notes): its notes, then route's refusal, or the kind's own
     argument model's refusal, or the kind's own step. A refusal names each field as log was sent it. On the folded
     surface a lift or cardio call first makes the names in details.own (keep_own), and a name it then misses is
@@ -1337,30 +1509,46 @@ def log_work(routed: log_shape.Routed, account: int) -> dict:
     log_notes(routed)
     if routed.refusal is not None:
         return routed.refusal
-    if routed.kind in log_shape.OWN_COMMANDS and import_store.folded():
-        from app import agent_text
-        if "own" not in routed.arguments:
-            with rules.offering(agent_text.OWN_LOG_FIELD):
-                return _log_step(routed, account)
-        from app.services import exercises_own
+    if routed.kind not in log_shape.OWN_COMMANDS or not import_store.folded() or "own" not in routed.arguments:
+        return _log_offering(routed, account, foods)
+    from app.services import exercises_own
 
-        def work():
-            arguments = dict(routed.arguments)
-            kept = keep_own(account, routed.kind, arguments, arguments.pop("own"))
-            if "error" in kept:
-                return kept
-            with rules.offering(agent_text.OWN_LOG_FIELD):
-                out = _log_step(dataclasses.replace(routed, arguments=arguments), account)
-            if kept["said"] and isinstance(out.get("summary"), str):
-                out = {**out, "summary": " ".join([*kept["said"], out["summary"]])}
-            return out
-        # The names and the log are one transaction under the account lock: a log refused for any reason (a second
-        # unknown lift, a future date) leaves none of the names it asked to keep made, as an import's own does.
-        return exercises_own.all_or_none(account, work, refused=lambda out: "error" in out or "errors" in out)
-    return _log_step(routed, account)
+    def work():
+        out = log_entry_work(routed, account)
+        said = out.pop("said", [])
+        return {**out, "summary": " ".join([*said, out["summary"]])} if said and isinstance(out.get("summary"), str) else out
+    # The names and the log are one transaction under the account lock: a log refused for any reason (a second
+    # unknown lift, a future date) leaves none of the names it asked to keep made, as an import's own does.
+    return exercises_own.all_or_none(account, work, refused=lambda out: "error" in out or "errors" in out)
 
 
-def _log_step(routed: log_shape.Routed, account: int) -> dict:
+def log_entry_work(routed: log_shape.Routed, account: int, foods: dict | None = None) -> dict:
+    """An entry logged, the names in its details.own made first, with every store switched: the kind's own answer, and
+    said, the sentence of each name made. It undoes nothing by itself: a single call runs it in all_or_none (log_work),
+    and one of several in its savepoint (items.run)."""
+    if routed.refusal is not None:
+        return routed.refusal
+    if routed.kind not in log_shape.OWN_COMMANDS or "own" not in routed.arguments:
+        return _log_offering(routed, account, foods)
+    arguments = dict(routed.arguments)
+    kept = keep_own(account, routed.kind, arguments, arguments.pop("own"))
+    if "error" in kept:
+        return kept
+    out = _log_offering(dataclasses.replace(routed, arguments=arguments), account, foods)
+    return out if "error" in out or "errors" in out else {**out, "said": kept["said"]}
+
+
+def _log_offering(routed: log_shape.Routed, account: int, foods: dict | None = None) -> dict:
+    """_log_step; with every store switched, a lift or an activity it does not know is offered to keep as the
+    person's own (rules.OFFER)."""
+    if routed.kind not in log_shape.OWN_COMMANDS or not import_store.folded():
+        return _log_step(routed, account, foods)
+    from app import agent_text
+    with rules.offering(agent_text.OWN_LOG_FIELD):
+        return _log_step(routed, account, foods)
+
+
+def _log_step(routed: log_shape.Routed, account: int, foods: dict | None = None) -> dict:
     model = (WeightCommand if routed.kind == "bodyweight" and weight_store.active() else
              MeasureCommand if routed.kind == "measurement" and measure_store.active() else
              ACTIVITY_COMMANDS.get(routed.kind, routed.model) if fitness_store.active("activity") else routed.model)
@@ -1373,6 +1561,13 @@ def _log_step(routed: log_shape.Routed, account: int) -> dict:
     arguments = dict(read_arguments(model, routed.arguments))
     if issubclass(model, MeasureCommand):  # the number as it was sent, which the event keeps beside its value (original_value)
         arguments["value"] = routed.arguments["value"]
+    if import_store.folded():
+        if routed.kind == "lifts":
+            arguments["no_load"] = True
+        elif routed.kind == "food":
+            arguments["foods"] = foods
+        elif routed.kind == "bodyweight" and all(arguments.get(f) is None for f in ("mode", "action", "proposal")):
+            arguments["mode"] = "reading"  # each weigh-in is one of its own: none takes another's place
     out = LOG_STEPS[routed.function](account, **arguments)
     return log_shape.said_as_sent(out, routed.kind, routed.converted) if "error" in out or "errors" in out else out
 
@@ -1426,7 +1621,7 @@ def folded_data_work(data: dict, queries, account: int) -> dict:
     (context_queries.get_data_batch, with notes): never both."""
     if queries is None:
         return services.get_data(account, data) if "area" in data else rules.error(
-            "missing_field", "area is missing.", "Name an area, as what_is_logged gives it, or send queries.",
+            "missing_field", "area is missing.", "Name an area, as its own words give them, or send queries.",
             field="area")
     if data:
         return rules.error("invalid_field", "Send area and its fields, or queries, not both.",
@@ -1485,6 +1680,225 @@ def with_fitting(answer: dict, account: int, asked: bool, *, exercise=None, subj
     return {**answer, **memory.fitting(account, exercise=exercise, subject=subject)}
 
 
+# ---------------------------------------------------------------- log, edit_entry and restore_entry with items
+
+def several_refused(function: str, read: dict) -> dict | None:
+    """What is wrong with a call of items before anything is read of the account: another field beside them, then the
+    list itself (items.shape). Every fault in one refusal, or None."""
+    beside = [name for name, value in read.items() if name not in ("items", "key") and not reading.nothing(value)]
+    problems = [] if not beside else [rules.error(
+        "invalid_field", f"{', '.join(beside)} {'does' if len(beside) == 1 else 'do'} not go beside items.",
+        "Put each entry's own fields in its item, its kind too. Only key goes beside items.", field=beside[0])]
+    wrong = items.shape(function, read["items"])
+    return wrong if not problems else rules.combine([*problems, *(wrong.get("errors", [wrong]) if wrong else [])])
+
+
+def log_read(foods: dict | None, account: int, item: dict) -> dict:
+    """One of several entries of log's, as read."""
+    return log_entry_work(items._routed(item), account, foods)
+
+
+def typed(tool, item: dict) -> tuple[dict | None, dict | None]:
+    """An edit_entry or restore_entry call, or one item of one, as the function's own argument model reads it: (its
+    arguments, None) or (None, the refusal). kind and entry_id are the function's to miss: with items they are left
+    out, so its schema asks for neither."""
+    problems = [rules.error("missing_field", f"{name} is missing.", f"Give {name}.") for name in ("kind", "entry_id")
+                if item.get(name) is None]
+    found = misfit(tool, item)
+    if found is not None:
+        refused = schema_refusal(tool.name, tool.parameters, item, *found)
+        problems += refused.get("errors", [refused])
+    if problems:
+        return None, rules.combine(problems)
+    return dict(read_arguments(tool.fn_metadata.arg_model, item)), None
+
+
+# edit_entry's fields as its service takes them: those a null leaves as not sent, and those a null clears.
+EDIT_SENT = ("revision", "date", "sets", "kg", "lb", "value", "meal", "description", "kcal", "minutes", "scale", "grade",
+             "attempts", "completed", "text", "state")
+EDIT_CLEARED = ("notes", "distance_km", "distance_mi", "incline_pct", "speed_kmh", "speed_mph", "avg_hr",
+                "machine_kcal", "protein_g", "carbs_g", "fat_g", "portion")
+NOTE_CLEARED = ("exercise", "note_kind", "subject", "until", "body_region", "for_date")
+
+
+def edit_changes(given: dict) -> dict:
+    """What one edit changes, from its typed arguments, with every store switched: a null is not sent, but where it
+    clears a field (EDIT_CLEARED, and NOTE_CLEARED for a note)."""
+    note = memory.is_context(given["kind"])
+    cleared = EDIT_CLEARED + (NOTE_CLEARED if note else ())
+    plain = {name: given[name] for name in (*EDIT_SENT, *(() if note else ("exercise", "until")))}
+    if plain["sets"] is not None:
+        plain["sets"] = [x.model_dump(exclude_none=True) for x in plain["sets"]]
+    return {**_sent(**plain), **_nullable(**{name: given[name] for name in cleared})}
+
+
+def unit_missing(given: dict) -> dict | None:
+    """The refusal of a number with no unit that the reader left as it came: it is no field of this kind, or another
+    unit beside it leaves in doubt what it is in."""
+    bare = [name for name in ("weight", "distance") if given.get(name) is not None]
+    bare += [f"sets[{i}].weight" for i, x in enumerate(given.get("sets") or ()) if x.weight is not None]
+    return rules.combine([rules.error(
+        "invalid_field", f"{name} cannot be read here.",
+        "Send a weigh-in's weight as kg or lb, a set's as weight_kg or weight_lb, and a distance as distance_km or "
+        "distance_mi.", field=name) for name in bare]) if bare else None
+
+
+def edit_read(tool, account: int, item: dict) -> dict:
+    """One edit as read, a call's own or one of several, with every store switched. Sent without its revision it
+    changes nothing and answers the entry as it stands (revision_needed), and with an old one likewise."""
+    given, refused = typed(tool, item)
+    refused = refused or unit_missing(given)
+    if refused is not None:
+        return refused
+    kind, entry_id = given["kind"], given["entry_id"]
+    if given["revision"] is None:
+        return revision_needed(account, "edit_entry", kind, entry_id)
+    out = services.edit_entry(account, kind, entry_id, edit_changes(given), "claude")
+    return as_it_stands(out, account, "edit_entry", kind, entry_id)
+
+
+def restore_read(tool, alone: bool, account: int, item: dict) -> dict:
+    """One restore or undo as read, as edit_read. alone false: one of several, which never takes the place of an entry
+    the call did not name."""
+    given, refused = typed(tool, item)
+    if refused is not None:
+        return refused
+    kind, entry_id, undo = given["kind"], given["entry_id"], given["undo_edit"]
+    if given["revision"] is None:
+        return revision_needed(account, "restore_entry", kind, entry_id, undo_edit=undo)
+    out = services.restore_entry(account, kind, entry_id, "claude", **_sent(undo_edit=undo or None,
+                                 revision=given["revision"]), **({} if alone else {"take_place": False}))
+    return as_it_stands(out, account, "restore_entry", kind, entry_id, undo_edit=undo)
+
+
+def as_it_stands(refused: dict, account: int, function: str, kind, entry_id, **options) -> dict:
+    """A change of an old revision answered with the entry as it stands (entries.as_it_stands). Not for a note: its
+    text is the person's own words, which only a read of notes gives, never a refusal, whose words are followed."""
+    if memory.is_context(kind):
+        return refused
+    return services.entries.as_it_stands(refused, account, function, kind, entry_id, **options)
+
+
+def several_work(function: str, step: Callable[[dict | None, int, dict], dict], account: int, foods: dict) -> dict:
+    """The work of a call of items, inside weight.atomic: every item by step(foods, account, item), all or none."""
+    s = db.transaction.get()
+    return items.run(s, s.info["locked_account"], function, common.listed(_READ.get()["items"]),
+                     functools.partial(step, foods, account), foods)
+
+
+# The items of a call as its schema shows them: a list of objects. What is wrong with one is items.shape's to say, every
+# fault at once, so the model takes any value.
+ItemList = Annotated[Any, WithJsonSchema({"anyOf": [
+    {"type": "array", "items": {"type": "object", "additionalProperties": True}, "minItems": 1,
+     "maxItems": items.ITEMS_MAX}, {"type": "null"}]})]
+
+
+def listing(fields: dict) -> Callable[[dict], None]:
+    """A json_schema_extra that lists an open object's fields in its schema: any other still goes in, and is refused by
+    the work, in its words."""
+    def extra(schema: dict) -> None:
+        shown = next(option for option in schema["anyOf"] if option.get("type") == "object")
+        shown["properties"] = fields
+    return extra
+
+
+def retaken(function, run, *, after: str, **fields):
+    """run published with function's own fields, but for these: name=(its type, its words), each None for the field's
+    own. The new ones come after the field named after. Every one of them may be left out. run takes them all and reads
+    none: the call as read is in _READ. So a field's words are written once for every surface."""
+    old = inspect.signature(function).parameters
+    params = {}
+
+    def field(name):
+        kind, words = fields[name]
+        base, info = (old[name].annotation.__args__[0], old[name].annotation.__metadata__[0]) if name in old else (None, None)
+        default = old[name].default if name in old and old[name].default is not inspect.Parameter.empty else None
+        params[name] = inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY, default=default, annotation=Annotated[
+            base if kind is None else kind, Field(description=info.description if words is None else words)])
+
+    for name, param in old.items():
+        if name in fields:
+            field(name)
+        else:
+            params[name] = param.replace(kind=inspect.Parameter.KEYWORD_ONLY)
+        if name == after:
+            for new in fields:
+                if new not in old:
+                    field(new)
+    run.__signature__ = inspect.Signature(list(params.values()),
+                                          return_annotation=inspect.signature(function).return_annotation)
+    run.__annotations__ = {name: param.annotation for name, param in params.items()} | {
+        "return": run.__signature__.return_annotation}
+    run.__name__ = function.__name__
+    return run
+
+
+def with_first_offer(work: Callable[..., dict], account: int, *foods) -> dict:
+    """log's work with first_log on its answer when it wrote the first entry this account ever held: whoami is no
+    longer called first, so what a new person can set up is offered here, once. The look and the write are one
+    transaction, so a call sent again gets the same answer. Never on a note, whose private answer is fixed bytes."""
+    s = db.transaction.get()
+    first = s is not None and account_service.never_logged(s, account)
+    out = work(account, *foods)
+    if not first or "error" in out or "errors" in out or "cancelled" in out or "row_outcomes" in out:
+        return out
+    wrote = (any(not (r.get("duplicate") or r.get("waiting")) for r in out["results"]) if "results" in out
+             else not out.get("duplicate"))
+    from app import agent_text
+    return {**out, "first_log": agent_text.FIRST_LOG} if wrote else out
+
+
+def before_page(date, before) -> dict:
+    """get_log's date and before: a before that says a day asks for the days before it, which is a page ending the
+    day before. Any other before is the last answer's cursor, as it came. A day before the first an entry can have goes on
+    as it is, for get_log to refuse by its name."""
+    day = rules.to_date(before) if date is None and isinstance(before, str) else None
+    if day is None:
+        return dict(date=date, before=before)
+    return dict(date=(day if day < rules.EARLIEST else day - timedelta(days=1)).isoformat(), before=None)
+
+
+# ---------------------------------------------------------------- get_figures
+
+def one_name(value):
+    """show sent as one name in place of a list of one."""
+    return [value] if isinstance(value, str | dict) else value
+
+
+Show = Annotated[list[str | dict[str, Any]], BeforeValidator(one_name)]
+
+
+def figures_work(show, over, account: int, from_date=None, to_date=None) -> dict:
+    """get_figures: the figures of what show names over one period, and the one link that draws them
+    (page_reads.answer). A name that cannot be read is said beside the others, and refused when it is all there was."""
+    days = as_read(from_date=from_date, to_date=to_date)
+    start, end = (rules.to_date(days[name]) for name in ("from_date", "to_date"))
+    if start is None and end is not None:
+        return rules.error("missing_field", "to_date needs from_date, the first of the days.",
+                           "Send from_date too, or over for how far back up to today.", field="from_date")
+    on = None
+    if start is not None and end is None and over is None:
+        over = start.isoformat()  # one first day alone is a period up to today
+    elif start is not None:
+        on = (start, end or max(start, _today(account)))
+    asked = page_reads.asked(account, show, over, on)
+    if isinstance(asked, dict):
+        return asked
+    ask, missed = asked
+    if not (ask.wants or ask.questions or ask.less):
+        near = list(dict.fromkeys(name for miss in missed for name in miss["nearest"]))
+        return rules.error(
+            "invalid_field", page_reads.missed_note(missed) or "show names nothing.",
+            f"Send show again with {'one of ' if len(near) > 1 else ''}{', '.join(near or pieces.FALLBACK)}, or tell the "
+            "person Spotter does not keep it.", field="show")
+    return page_reads.answer(account, ask, missed)
+
+
+def _today(account: int):
+    with db.new_session() as s:
+        return users.today_for(s.get(User, account))
+
+
 def _guide_file(name: str) -> bytes:
     """A guide's bytes for guide's topics: plateau, the file the plateau review reads; guides, CONTEXT.md. Read as
     every guide file is (context_pilot.guide_bytes): its line endings LF whatever the checkout gave it."""
@@ -1492,11 +1906,11 @@ def _guide_file(name: str) -> bytes:
     return context_pilot.guide_bytes(context_pilot._CONTRACT if name == "plateau" else GUIDES_FILE)
 
 
-def context_log_work(sent: dict, account: int) -> dict:
-    """log with kind context, once notes have switched: memory.py saves the note. kind=context on the row, never the
-    text sent."""
+def context_log_work(account: int) -> dict:
+    """log with kind context, once notes have switched: memory.py saves the note, from the call as read, with what of
+    it could not be. kind=context on the row, never the text sent."""
     calllog.note("kind", "context")
-    return memory.from_log(account, sent)
+    return memory.from_log(account, dict(_READ.get() or {}), _UNREAD.get())
 
 
 def guide_work(sent: dict, _account: int, folded: bool = False) -> dict:
@@ -1555,6 +1969,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                                  agent_text.ENTRY_NOTES_WORDS)
         # P6: import_note, while an import is still being written for the days read (import_history.span_note)
         log_result = with_import_note(with_older(log_result), agent_text.IMPORT_NOTE_WORDS)
+        log_result = viewed(with_standing(log_result))  # where today stands, and the link that draws the days
     progress_result = with_review(plan_results["get_progress"]) if folded else plan_results["get_progress"]
     edit_result = MeasureEditResult if measure_enabled else EditEntryResult
     restore_result = MeasureRestoreResult if measure_enabled else RestoreEntryResult
@@ -1583,14 +1998,19 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     if folded:  # each entry with its notes
         weight_result, measure_result, food_result = (
             showing_notes(x, agent_text.ENTRY_NOTES_WORDS) for x in (weight_result, measure_result, food_result))
+        lifts_result, cardio_result, weight_result, measure_result, food_result = (
+            with_first_log(x, agent_text.FIRST_LOG_WORDS)
+            for x in (lifts_result, cardio_result, weight_result, measure_result, food_result))
     log_results = {"lifts": lifts_result, "cardio": cardio_result, "bodyweight": weight_result,
                    "measurement": measure_result, "food": food_result}
-    part_model = NumberedPartIn if activity_enabled else LogPartIn
+    part_model = part_said() if folded else NumberedPartIn if activity_enabled else LogPartIn
     find_result, save_result = ((RevisedFindFoodResult, RevisedSaveFoodResult) if food_enabled
                                 else (FindFoodResult, SaveFoodResult))
     if memory_enabled:
         edit_result = note_edit(edit_result, note_model)
         delete_result, restore_result = note_entry(delete_result, note_model), note_entry(restore_result, note_model)
+    if folded:  # one entry's answer, or the answer to items
+        edit_result, restore_result = (with_items(shaped(x, True)) for x in (edit_result, restore_result))
     data_result, guide_result = (with_notes(GetDataResult), MemoryGuideResult) if memory_enabled else (
         GetDataResult, GuideResult)
     if folded:
@@ -1602,10 +2022,12 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
 
     whoami_result = folded_whoami(agent_text) if folded else WhoamiResult
     save_note_result = context_save(note_model)  # log with kind context: log publishes no output schema
-    progress_out = with_context(one(progress_result), note_model) if folded else progress_result
-    trends_out = (with_import_note(with_context(one(GetTrendsResult), note_model), agent_text.IMPORT_NOTE_WORDS) if folded
-                  else GetTrendsResult)
-    goals_out = with_context(one(plan_results["get_goals"]), note_model) if folded else plan_results["get_goals"]
+    progress_out = viewed(with_context(one(progress_result), note_model)) if folded else progress_result
+    trends_out = (viewed(with_import_note(with_context(one(GetTrendsResult), note_model),
+                                             agent_text.IMPORT_NOTE_WORDS)) if folded else GetTrendsResult)
+    goals_out = (viewed(with_context(one(plan_results["get_goals"]), note_model)) if folded
+                 else plan_results["get_goals"])
+    linked = with_view if folded else lambda _function, _sent, answer: answer
     note_line = MEMORY_CHANGE_LINE if memory_enabled else ""
     # edit_entry's exercise: once notes have switched, a note's too, where a null clears it. Unchanged otherwise.
     exercise_words, exercise_default = (MEMORY_EXERCISE_WORDS, not_sent()) if memory_enabled else ("", None)
@@ -1701,7 +2123,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     # log and guide (contract log-and-guide.md), right after list_exercises: where log_lifts stood in the list. log
     # publishes no output schema (N6): its answer is the kind's own, held to that kind's result model by the wrapper.
     # Both read the arguments as sent (_SENT), so a null or a list sent as text reaches route and guide as it came.
-    @server.tool(
+    log_tool = server.tool(
         name="log",
         title="Log an entry",
         description=log_shape.LOG_DESCRIPTION + (
@@ -1725,11 +2147,36 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         key: Key = None,
     ) -> CallToolResult:
         if memory_enabled and memory.is_context(kind):  # a note: memory.py's own, before any kind is resolved
-            return await wrapper.call("log", save_note_result,
-                                      functools.partial(context_log_work, dict(_SENT.get() or {})))
+            return await wrapper.call("log", save_note_result, context_log_work)
         routed = log_shape.route(_SENT.get() or {}, weight_commands=weight_enabled, measure_commands=measure_enabled,
-                                 activity_commands=activity_enabled, own_commands=folded, every_kind_notes=folded)
+                                 activity_commands=activity_enabled)
         return await wrapper.call("log", log_results.get(routed.kind, BaseModel), functools.partial(log_work, routed))
+
+    async def log_read_entry(**_) -> CallToolResult:
+        """log with every store switched: a note, items, or one entry, from the arguments as read (_READ)."""
+        read = _READ.get()
+        if memory.is_context(read.get("kind")):
+            return await wrapper.call("log", save_note_result, context_log_work)
+        if reading.several(read):
+            return await call_several("log", several_logged(), log_read, with_first_offer)
+        # The kind alone says which answer to hold it to. The work routes the call again, once fill has read its days.
+        kind = await anyio.to_thread.run_sync(lambda: items._routed(read).kind)
+        return await wrapper.call("log", log_results.get(kind, BaseModel), functools.partial(
+            with_first_offer, lambda account, foods=None: log_work(items._routed(_READ.get()), account, foods)))
+
+    async def call_several(function: str, model: type[BaseModel], step, around=lambda work, *given: work(*given)):
+        """A call of items: what is wrong with the list refuses it before anything is read of the account."""
+        refused = await anyio.to_thread.run_sync(several_refused, function, _READ.get())
+        if refused is not None:
+            return await wrapper.call(function, model, lambda _account: refused, refusal=True)
+        return await wrapper.call(function, model, functools.partial(around, functools.partial(
+            several_work, function, step)))
+
+    log_tool(log_entry if not folded else retaken(
+        log_entry, log_read_entry, kind=(str | None, agent_text.LOG_KIND_WORDS), after="kind",
+        items=(ItemList, agent_text.LOG_ITEMS_WORDS), parts=(None, agent_text.LOG_PARTS_WORDS),
+        details=(Annotated[dict[str, Any] | None, Field(json_schema_extra=listing(agent_text.log_details()))],
+                 agent_text.LOG_DETAILS_WORDS)))
 
     @server.tool(
         name="guide",
@@ -1829,10 +2276,14 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     ) -> Annotated[CallToolResult, progress_out]:
         if folded:  # the new fields are published, and taken, only here (FOLDED_FIELDS)
             climbing = isinstance(exercise, str) and " ".join(exercise.casefold().split()) in progress.CLIMB_WORDS
-            return await wrapper.call("get_progress", progress_out, lambda account: with_fitting(progress.review(
-                account, exercise, plan=plan, recovery_gap=recovery_gap, from_date=from_date, to_date=to_date,
-                scale=scale), account, context, exercise=None if climbing else exercise,
-                subject="training" if climbing or exercise is None else None))
+
+            def work(account: int) -> dict:
+                answer = progress.review(account, exercise, plan=plan, recovery_gap=recovery_gap, scale=scale,
+                                         **as_read(from_date=from_date, to_date=to_date))
+                return with_fitting(with_view("get_progress", {"exercise": exercise}, answer), account, context,
+                                    exercise=None if climbing else exercise,
+                                    subject="training" if climbing or exercise is None else None)
+            return await wrapper.call("get_progress", progress_out, work)
         return await wrapper.call("get_progress", plan_results["get_progress"],
                                   lambda account: services.get_progress(account, exercise))
 
@@ -1907,12 +2358,14 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     ) -> Annotated[CallToolResult, log_result]:
         sent = _sent(date=date, days=days)
         if folded:  # before is published, and taken, only here (FOLDED_FIELDS)
-            return await wrapper.call("get_log", log_result,
-                                      lambda account: log_service.get_log_page(account, before=before, climbs=True,
-                                                                               **sent))
+            def work(account: int) -> dict:
+                asked = before_page(**as_read(date=date, before=before))
+                return with_view("get_log", sent, log_service.get_log_page(
+                    account, climbs=True, **_sent(days=days), **asked))
+            return await wrapper.call("get_log", log_result, work)
         return await wrapper.call("get_log", log_result, lambda account: services.get_log(account, **sent))
 
-    @server.tool(
+    edit_tool = server.tool(
         name="edit_entry",
         title="Edit an entry",
         description=(
@@ -2006,16 +2459,29 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                                protein_g=protein_g, carbs_g=carbs_g, fat_g=fat_g, portion=portion),
                    **_sent(scale=scale, grade=grade, attempts=attempts, completed=completed),
                    **_sent(text=text, state=state),
-                   **(_nullable if note and folded else _sent)(note_kind=note_kind, subject=subject),
+                   **_sent(note_kind=note_kind, subject=subject),
                    **(_nullable(until=until, body_region=body_region, for_date=for_date) if note else
                       _sent(until=None if until is NOT_SENT else until))}
-        if folded and revision is None:  # revision_needed
-            return await wrapper.call("edit_entry", edit_result,
-                                      lambda account: revision_needed(account, "edit_entry", kind, entry_id))
         return await wrapper.call("edit_entry", edit_result,
                                   lambda account: services.edit_entry(account, kind, entry_id, changes, "claude"))
 
-    @server.tool(
+    async def edit_read_entry(**_) -> CallToolResult:
+        """edit_entry with every store switched, from the arguments as read (_READ): one entry, or items."""
+        tool = server._tool_manager.get_tool("edit_entry")
+        if reading.several(_READ.get()):
+            return await call_several("edit_entry", edit_result,
+                                      lambda _foods, account, item: edit_read(tool, account, item))
+        return await wrapper.call("edit_entry", edit_result,
+                                  lambda account, _foods=None: edit_read(tool, account, _READ.get()))
+
+    edit_tool(edit_entry if not folded else retaken(
+        edit_entry, edit_read_entry, kind=(str | None, KIND_DESCRIPTION + climb_kind + agent_text.WITH_ITEMS),
+        entry_id=(Whole | None, ENTRY_ID_DESCRIPTION + agent_text.WITH_ITEMS), after="entry_id",
+        items=(ItemList, agent_text.EDIT_ITEMS_WORDS), weight=(Said, agent_text.EDIT_WEIGHT_WORDS),
+        distance=(Said, agent_text.EDIT_DISTANCE_WORDS),
+        sets=(list[set_said()] | None, None)))
+
+    restore_tool = server.tool(
         name="restore_entry",
         title="Restore an entry",
         description=(
@@ -2037,11 +2503,23 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         key: Key = None,
     ) -> Annotated[CallToolResult, one(restore_result, True)]:
         sent = _sent(undo_edit=undo_edit or None, revision=revision)
-        if folded and revision is None:  # revision_needed
-            return await wrapper.call("restore_entry", restore_result, lambda account: revision_needed(
-                account, "restore_entry", kind, entry_id, undo_edit=undo_edit))
         return await wrapper.call("restore_entry", restore_result,
                                   lambda account: services.restore_entry(account, kind, entry_id, "claude", **sent))
+
+    async def restore_read_entry(**_) -> CallToolResult:
+        """restore_entry with every store switched, from the arguments as read (_READ): one entry, or items."""
+        tool = server._tool_manager.get_tool("restore_entry")
+        if reading.several(_READ.get()):
+            return await call_several("restore_entry", restore_result,
+                                      lambda _foods, account, item: restore_read(tool, False, account, item))
+        return await wrapper.call("restore_entry", restore_result,
+                                  lambda account, _foods=None: restore_read(tool, True, account, _READ.get()))
+
+    restore_tool(restore_entry if not folded else retaken(
+        restore_entry, restore_read_entry,
+        kind=(str | None, RESTORE_KIND_DESCRIPTION + climb_kind + goal_kind + agent_text.WITH_ITEMS),
+        entry_id=(Whole | None, RESTORE_ID_DESCRIPTION + agent_text.WITH_ITEMS), after="entry_id",
+        items=(ItemList, agent_text.RESTORE_ITEMS_WORDS)))
 
     @server.tool(
         name="delete_entry",
@@ -2071,9 +2549,12 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         if folded and revision is None:  # revision_needed
             return await wrapper.call("delete_entry", delete_result, lambda account: revision_needed(
                 account, "delete_entry", kind, entry_id, may_delete=DELETE_CHECK))
-        return await wrapper.call("delete_entry", delete_result,
-                                  lambda account: services.delete_entry(account, kind, entry_id, "claude", **sent,
-                                                                        may_delete=DELETE_CHECK))
+
+        def work(account: int) -> dict:
+            out = services.delete_entry(account, kind, entry_id, "claude", **sent, may_delete=DELETE_CHECK)
+            return as_it_stands(out, account, "delete_entry", kind, entry_id,
+                                may_delete=DELETE_CHECK) if folded else out
+        return await wrapper.call("delete_entry", delete_result, work)
 
     @server.tool(
         name="find_food",
@@ -2160,7 +2641,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         context: Annotated[StrictBool, Field(description=CONTEXT_WORDS)] = False,  # FOLDED_FIELDS
     ) -> Annotated[CallToolResult, trends_out]:
         return await wrapper.call("get_trends", trends_out, lambda account: with_fitting(
-            services.get_trends(account), account, folded and context))
+            linked("get_trends", {}, services.get_trends(account)), account, folded and context))
 
     @server.tool(
         name="get_goals",
@@ -2179,7 +2660,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     ) -> Annotated[CallToolResult, goals_out]:
         sent = _sent(include_closed=include_closed or None)
         return await wrapper.call("get_goals", goals_out, lambda account: with_fitting(
-            services.get_goals(account, **sent), account, folded and context, subject="aims"))
+            linked("get_goals", sent, services.get_goals(account, **sent)), account, folded and context, subject="aims"))
 
     @server.tool(
         name="import_entries",
@@ -2380,7 +2861,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     else:  # every store switched: the same fields, area now left out with queries (query_context folded in)
         @server.tool(name="get_data", title="Get data", description=data_description, annotations=READ_ONLY)
         async def get_data(
-            area: Annotated[str | None, Field(description=DATA_AREA_WORDS + AREA_OR_QUERIES)] = None,
+            area: Annotated[str | None, Field(description=agent_text.area_words() + AREA_OR_QUERIES)] = None,
             fields: DataFields = None,
             filters: Annotated[dict[str, Any] | None, Field(description=agent_text.DATA_FILTERS_WORDS)] = None,
             from_date: Annotated[str | None, Field(description=agent_text.DATA_FROM_WORDS)] = None,
@@ -2396,7 +2877,22 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         ) -> Annotated[CallToolResult, data_result]:
             data = _sent(area=area, fields=fields, filters=filters, from_date=from_date, to_date=to_date,
                          group_by=group_by, totals=totals, order=order, limit=limit, cursor=cursor, view=view)
-            return await wrapper.call("get_data", data_result, functools.partial(folded_data_work, data, queries))
+
+            def work(account: int) -> dict:
+                asked = as_read(queries=queries)["queries"]
+                return folded_data_work(as_read(**data), common.listed(asked), account)
+            return await wrapper.call("get_data", data_result, work)
+
+        @server.tool(name="get_figures", title="Get figures", description=agent_text.FIGURES_DESCRIPTION,
+                     annotations=READ_ONLY)
+        async def get_figures(
+            show: Annotated[Show, Field(description=agent_text.SHOW_WORDS, min_length=1, max_length=pieces.NAMES_MAX)],
+            over: Annotated[str | None, Field(description=agent_text.OVER_WORDS)] = None,
+            from_date: Annotated[str | None, Field(description=agent_text.FIGURES_FROM_WORDS)] = None,
+            to_date: Annotated[str | None, Field(description=agent_text.FIGURES_TO_WORDS)] = None,
+        ) -> Annotated[CallToolResult, Figures]:
+            return await wrapper.call("get_figures", Figures, functools.partial(
+                figures_work, show, over, from_date=from_date, to_date=to_date))
 
     if settings.rebuild_enabled:
         from app import context_api, context_precision
@@ -2499,7 +2995,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
 
     registered = {tool.name for tool in server._tool_manager.list_tools()}
     # This check is the guard: the switch alone would let a function without a level through at log_delete.
-    expected = set(NEEDS) | (set(REBUILD_READS + REBUILD_WRITES) if settings.rebuild_enabled else set())
+    expected = set(NEEDS) | (set(REBUILD_READS + REBUILD_WRITES) if settings.rebuild_enabled else set()) | (
+        set(FIGURES_READS) if folded else set())
     if registered != expected:
         raise RuntimeError(f"NEEDS does not match the functions: {sorted(registered ^ expected)}")
     for tool in server._tool_manager.list_tools():  # every function takes only the fields it lists (decision 1)
@@ -2523,10 +3020,13 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                 server.hidden = {**server.hidden, tool.name: FOLDED_FIELDS[tool.name]}
     for tool in server._tool_manager.list_tools():  # the title in the annotations too; a copy, as the hints are shared
         tool.annotations = tool.annotations.model_copy(update={"title": tool.title})
-    if folded:  # agent_text's description for each of the 22; the pilot three keep their own
+    if folded:  # agent_text's description for each of the 22; the pilot three and get_figures keep their own
         words = agent_text.descriptions()
         for tool in server._tool_manager.list_tools():
             tool.description = words.get(tool.name, tool.description)
+        shown = server._tool_manager.get_tool("get_data").parameters["properties"]
+        for name in ("fields", "group_by", "totals"):  # area's own words name what what_is_logged did
+            shown[name]["description"] = agent_text.by_area(shown[name]["description"])
     return server
 
 

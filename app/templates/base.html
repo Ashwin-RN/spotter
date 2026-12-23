@@ -17,12 +17,12 @@
 <body{% if calm %} class="calm"{% endif %}{% if time_zone_missing %} data-time-zone="missing"{% endif %} id="top">
   {% if signed_in %}
   <header class="top">
-    <a class="brand" href="/">Spotter</a>
-    <nav class="tabs" aria-label="Main">
+    {% block brand %}<a class="brand" href="/">Spotter</a>{% endblock %}
+    {% block tab_bar %}<nav class="tabs" aria-label="Main">
       {% for tab, path, label in tabs %}
       <a class="tab tab-{{ tab }}" href="{{ path }}"{% if tab == current_tab %} aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
-    </nav>
+    </nav>{% endblock %}
     <form class="sign-out" method="post" action="/sign-out">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <button class="link">Sign out</button>

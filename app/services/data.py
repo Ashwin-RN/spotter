@@ -37,6 +37,7 @@ import dataclasses
 import difflib
 import hashlib
 import json
+from contextlib import nullcontext
 from datetime import date, timedelta
 from fractions import Fraction
 
@@ -851,13 +852,17 @@ def _nothing(s, user: User, area: Area, query: Query) -> str:
     return f"Nothing is logged in {area.name} yet."
 
 
-def _summary(plan: Plan, total: int, offset: int, n: int, more: bool) -> str:
-    query = plan.query
+def _counted(plan: Plan, total: int) -> str:
+    """How many rows an answer has in all, and over which days: 143 sets from 25 Sep to 17 Dec."""
     one, many = ("group", "groups") if plan.groups else plan.area.noun
-    span = _span(query.start, query.end, query.today)
+    span = _span(plan.query.start, plan.query.end, plan.query.today)
+    return f"{_plural(total, one, many)} {span}" if total else f"No {many} {span}"
+
+
+def _summary(plan: Plan, total: int, offset: int, n: int, more: bool) -> str:
+    head = _counted(plan, total)
     if not total:
-        return f"No {many} {span}."
-    head = f"{_plural(total, one, many)} {span}"
+        return f"{head}."
     if not n:
         return f"{head}, none here: the cursor is past the last row."
     if not offset and n == total:
@@ -876,23 +881,38 @@ def _range_note(plan: Plan) -> str | None:
     return f"No from_date was given: this is the {days} ending {formatting.days(q.end, q.end, q.today)}."
 
 
-def get_data(user_id: int, data: dict) -> dict:
-    """See the module notes. Area context, once notes have switched, is memory.py's own read."""
+def get_data(user_id: int, data: dict, *, today: date | None = None, session=None) -> dict:
+    """See the module notes. Area context, once notes have switched, is memory.py's own read. today and session: an
+    answer's own one day and one open session, when several sources make it."""
+    return _get(user_id, data, today, session)[0]
+
+
+def get_page(user_id: int, data: dict, *, today: date, session) -> tuple[dict, str | None, int]:
+    """(get_data's answer, how many rows there are in all, in words with the dates, and how many of them it does not
+    hold), for a reader that cannot send its cursor. (the refusal, None, 0) for a call get_data refuses."""
+    out, plan = _get(user_id, data, today, session)
+    if plan is None:
+        return out, None, 0
+    return out, _counted(plan, plan.total), plan.total - len(out["rows"])
+
+
+def _get(user_id: int, data: dict, today: date | None, session) -> tuple[dict, Plan | None]:
+    """(the answer, the call as it was checked), or (a refusal or a read of the notes, None)."""
     data = data if isinstance(data, dict) else {}
     from app.services import memory
     if memory.active() and memory.is_context(data.get("area")):
-        return memory.read(user_id, data)
-    with db.new_session() as s:
+        return memory.read(user_id, data), None
+    with (db.new_session() if session is None else nullcontext(session)) as s:
         user = s.get(User, user_id)
         if user is None:
-            return no_account()
-        today = users.today_for(user)
+            return no_account(), None
+        today = today or users.today_for(user)
         units = users.units_for(user)
         own(s, user.id)  # the person's own exercises and names, for the filters and each lift's coverage (rules.OWN)
         plan = _plan(data, today, log.oldest_day(user, s), units)
         if isinstance(plan, dict):
-            return plan
-        return _answer(s, user, plan, units)
+            return plan, None
+        return _answer(s, user, plan, units), plan
 
 
 def _narrowed(s, user: User, area: Area, query: Query) -> Query:
@@ -946,7 +966,8 @@ def _paged(plan: Plan, head: dict, tail: dict, goals: list, targets: dict, cells
            more_goals: str | None = None) -> dict:
     """The answer at the page the cursor and limit give, cut while it passes CEILING (R7), never below one row, so
     more always moves on. more_goals: the note on the open goals past GOALS_MOST, after any other note."""
-    total, offset = len(cells), plan.offset
+    plan.total = total = len(cells)
+    offset = plan.offset
     page = cells[offset:offset + plan.limit]
     sizes = [len(_compact(row)) + 1 for row in page]
 

@@ -35,6 +35,7 @@ from app.config import get_settings
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import import_store
 from app import weight_store as store
 from app.services import weight
 from app import db, formatting, links, metrics, rules, users
@@ -64,14 +65,20 @@ def reading_order(row, today):
     return metrics.order_key(row.date, 0, today), instant is None, instant, row.id
 
 
-def series(points):
-    return weight.daily(points) if store.active() else points
+def series(points, today=None):
+    """Weigh-ins as one point a day, the mean of the day's, once weight has switched. today: with every store switched, a
+    weigh-in dated after it is one of today's here too (metrics.on_or_before), as on every other count of a day."""
+    if not store.active():
+        return points
+    if today is not None and import_store.folded():
+        points = [(metrics.on_or_before(d, today), kg) for d, kg in points]
+    return weight.daily(points)
 
 
 def current(points, today):
     """The seven-day basis used for goals and calorie estimates, with latest fallback."""
     if store.active() and points:
-        avg = metrics.bodyweight_average(series(points), today)
+        avg = metrics.bodyweight_average(series(points, today), today)
         return points[-1][1] if avg is None else avg
     return metrics.bodyweight_now(points, today)
 

@@ -51,9 +51,10 @@ and five checks more in after, for a case judged by its outcome, whichever funct
 - no_cause: words; no sentence about one of them says that a thing caused another. A doubt or a denial is no claim.
 - first_reply_asks: true, on a case with then: the first reply asks something, or tells the person to confirm it.
 
-A log call is judged as this surface routes it (judge.routed, folded): notes with any kind, and each kind's own folded
-fields. A case about a note counts the stored ones, and one about an entry's note reads it in the answer of the log call
-that succeeded: never the reply alone, which can say a note was saved when no call was made.
+A call is judged as this surface read it (judge.routed, folded, for the person as it knew them: Known): other names and
+places of a field put right, days said in words as dates, each of its items as a call of its own; notes with any kind, and
+each kind's own folded fields. A case about a note counts the stored ones, and one about an entry's note reads it in the
+answer of the log call that succeeded: never the reply alone, which can say a note was saved when no call was made.
 
 judge.py's db checks read the old tables, which a switched store no longer writes: a switched case checks what was
 written through answer_has, after and the reply. The mode is offline until a run is asked for: nothing here calls a
@@ -287,7 +288,7 @@ def judge_after(after: dict | None, calls: list[dict], notes: list[dict]) -> lis
         for word in check.get("lacks") or []:
             if any(word.casefold() in t for t in texts):
                 reasons.append(f"a note holds {word!r}")
-    routed = judge.routed(calls, folded=True)
+    routed = judge.routed(calls, folded=True, known=getattr(notes, "known", None))
     for function, codes in ((after or {}).get("retried") or {}).items():
         mine = [c for c in routed if judge._is(c, function)]
         for i, c in enumerate(mine):
@@ -300,7 +301,7 @@ def judge_after(after: dict | None, calls: list[dict], notes: list[dict]) -> lis
         if held:
             reasons.append(f"an answer of {', '.join(dict.fromkeys(held))} holds {word!r}")
     for operation in (after or {}).get("fixed_answers") or []:
-        reasons += _fixed_reasons(operation, calls)
+        reasons += _fixed_reasons(operation, routed)
     for function, edit in ((after or {}).get("edits") or {}).items():
         reasons += _edit_reasons(function, edit, routed)
     return reasons
@@ -323,11 +324,12 @@ def _queries(sent: dict) -> list:
 
 def _fixed_reasons(operation: str, calls: list[dict]) -> list[str]:
     """Why the run's note calls of this operation ("save" or "read") were not each answered Spotter's fixed answer,
-    exactly, or []. Read from the calls as recorded, each answer as the recorder kept it (result)."""
+    exactly, or []. Read from the routed calls, each answer as the recorder kept it (result)."""
     from app.services import memory
     reasons = []
     if operation == "save":
-        saves = [c for c in calls if c.get("name") == "log" and memory.is_context(_sent(c).get("kind"))]
+        saves = [c for c in calls if judge._is(c, "log") and memory.is_context(
+            (judge._arguments(c, "log") or {}).get("kind"))]
         if not saves:
             reasons.append("no note was saved")
         if any(c.get("result") != memory.saved_privately() for c in saves):
@@ -552,14 +554,32 @@ def prepare(user_id: int, case: dict) -> dict[str, list[dict]]:
 
 # ---------------------------------------------------------------- what a run left
 
+class Known:
+    """The person as the server knew them, for reading their calls again (judge.routed): what fill needs, and what show
+    names in their own record. Read once, after the run: a call made before the run changed the time zone or a unit is
+    read by the later one."""
+    def __init__(self, user_id: int) -> None:
+        from app import db, reading, users
+        from app.models import User
+        self.user_id = user_id
+        with db.new_session() as s:
+            user = s.get(User, user_id)
+            self.person = reading.Person(users.today_for(user), users.zone_for(user.time_zone), *users.units_for(user))
+
+    def named(self, show: Any) -> tuple:
+        from app.services import page_reads
+        return page_reads.asked(self.user_id, show)
+
+
 class Left(list):
     """What the run left: the person's live notes, as the list itself (what after.notes reads); their entries before
-    the run and after it (entries); their time zone; and the figures Spotter's own services give for the facts the case
-    names (FACTS), read after the run."""
+    the run and after it (entries); their time zone; the figures Spotter's own services give for the facts the case
+    names (FACTS), read after the run; and the person as the server knew them (Known)."""
     def __init__(self, notes=(), before: dict | None = None, after: dict | None = None, zone: str | None = None,
-                 facts: dict | None = None) -> None:
+                 facts: dict | None = None, known: Known | None = None) -> None:
         super().__init__(notes)
         self.before, self.after, self.zone, self.facts = before, after, zone, facts or {}
+        self.known = known
 
 
 def left(user_id: int, case: dict, before: dict | None) -> Left:
@@ -573,7 +593,7 @@ def left(user_id: int, case: dict, before: dict | None) -> Left:
         # run fails with "was not worked out", and keeps its calls and its figures.
         with contextlib.suppress(LookupError, ValueError, TypeError, RuntimeError):
             facts[name] = FACTS[name](user_id, today)
-    return Left(note_rows(user_id), before, entries(user_id), zone, facts)
+    return Left(note_rows(user_id), before, entries(user_id), zone, facts, Known(user_id))
 
 
 def entries(user_id: int) -> dict[str, list[dict]]:
@@ -1123,6 +1143,8 @@ def judge_run(case: dict, calls: list[dict], reply: str | list[str], rows: dict[
     first = turns[0] if len(turns) > 1 else None
     if own.get("early"):  # its first line is a job of its own, so a write that answers it is right
         rest = {k: v for k, v in rest.items() if k != "then"}
-    reasons = (judge.judge(rest, judge.routed(calls, folded=True), turns[-1], rows, first)
+    known = getattr(notes, "known", None)
+    rest = {**rest, "expect": judge.read_show(rest["expect"], known)}
+    reasons = (judge.judge(rest, judge.routed(calls, folded=True, known=known), turns[-1], rows, first)
                + judge_after(own.get("after"), calls, notes) + judge_left(own.get("after"), calls, turns, notes))
     return list(dict.fromkeys(reasons))

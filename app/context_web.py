@@ -432,21 +432,25 @@ async def weight_page(request: Request):
     if user is None:
         return web.redirect(web.links.page("sign_in"))
     error = None
+    exits = await web.exits_of(request, user, "bodyweight", None)
     if request.method == "POST":
         form = await request.form()
         if web.weight_store.active():
             data = {"action": str(form.get("action") or ""), "proposal": reference(form.get("proposal"))}
             result = await web.write(user, "log_bodyweight", web.services.log_bodyweight, user.id, data, "web")
             if result.get("cancelled"):
-                return web.redirect("/today")
+                return exits.go(None, None, "/today")
         else:
             result = await web._db(context_precision.confirm, user.id, reference(form.get("proposal")))
         if "error" not in result:
-            return web.redirect("/settings/weigh-in-confirm?saved=1")
+            kept = result.get("after") or result.get("weigh_in") or {}
+            exits = await web.exits_of(request, user, "bodyweight", result.get("id"))
+            return exits.go(kept.get("date"), web.saved_mark("bodyweight", result), "/settings/weigh-in-confirm?saved=1")
         error = result.get("message") or "Spotter could not save that weigh-in. Reload the page and try again."
     pending = None if web.weight_store.active() else await web._db(context_precision.pending, user.id)
     return web.page(request, "athlete_weight_confirm.html", user=user, proposal=pending,
-                    error=error, saved=request.query_params.get("saved") == "1", status_code=400 if error else 200)
+                    error=error, saved=request.query_params.get("saved") == "1", back=exits.back,
+                    status_code=400 if error else 200)
 
 
 async def import_page(request: Request):

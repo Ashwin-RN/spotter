@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from sqlalchemy import func, select, text
 
-from app import weight_store
+from app import metrics, weight_store
 from app.config import get_settings
 from app.models import Base, Measurement, UtcDateTime
 from migrations.measure_v1 import ADDING, tables
@@ -107,10 +107,11 @@ class Day:
     revision are those of the event that last set or added to the value."""
     deleted_at = None
 
-    def __init__(self, day_events):
+    def __init__(self, day_events, on=None):
+        """on: the day they count for, when it is not the date of each."""
         self.events = sorted(day_events, key=order)
         last = self.events[-1]
-        self.id, self.user_id, self.date, self.kind, self.unit = last.id, last.user_id, last.date, last.kind, last.unit
+        self.id, self.user_id, self.date, self.kind, self.unit = last.id, last.user_id, on or last.date, last.kind, last.unit
         self.logged_by, self.revision, self.created_at = last.logged_by, last.revision, last.created_at
         self.updated_at = max(e.updated_at for e in self.events)
         self.value = fold(self.events)
@@ -148,9 +149,11 @@ def live(s, user_id, *, kinds=None, start=None, end=None):
     return list(s.scalars(query.order_by(Event.id)))
 
 
-def days(s, user_id, *, kinds=None, start=None, end=None):
-    """One Day per kind and local day that has a live event, oldest day first, then by the deciding event's id."""
+def days(s, user_id, *, kinds=None, start=None, end=None, today=None):
+    """One Day per kind and local day that has a live event, oldest day first, then by the deciding event's id. today: an
+    event dated after it is one of today's (metrics.on_or_before), so the two make one value by the one fold."""
     groups = {}
     for event in live(s, user_id, kinds=kinds, start=start, end=end):
-        groups.setdefault((event.date, event.kind), []).append(event)
-    return sorted((Day(group) for group in groups.values()), key=lambda d: (d.date, d.id))
+        on = event.date if today is None else metrics.on_or_before(event.date, today)
+        groups.setdefault((on, event.kind), []).append(event)
+    return sorted((Day(group, on) for (on, _), group in groups.items()), key=lambda d: (d.date, d.id))

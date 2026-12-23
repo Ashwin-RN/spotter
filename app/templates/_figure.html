@@ -3,12 +3,13 @@
    charts.body_figure's, so no muscle's name is written here as text. The page puts its wrapper and its heading round it.
 
    figure(drawing, hrefs, area): each Read's sentences, then its groups on the body with the printed ranges. hrefs: each of
-   exercises.AREAS to the address its muscles open, with the page's own period. area: the one the page is about, outlined.
+   exercises.AREAS to the address its muscles open, with the page's own period. area: the areas the page is about, outlined:
+   one, or each that a wider word holds.
    A muscle is smaller than a finger and is no stop for the keyboard: the list under the figure is the way to an area.
    areas(rows): that list. A row is (its id, its name, its address, its sentences). #}
-{% macro zone(muscle, hrefs, area) %}<a class="muscle shade-{{ muscle.shade }}{% if muscle.area == area %} is-picked{% endif %}" href="{{ hrefs[muscle.area] }}" tabindex="-1"><title>{{ muscle.said|together }}</title>{{ caller() }}</a>{% endmacro %}
+{% macro zone(muscle, hrefs, area) %}<a class="muscle shade-{{ muscle.shade }}{% if muscle.area in area %} is-picked{% endif %}" href="{{ hrefs[muscle.area] }}" tabindex="-1"><title>{{ muscle.said|together }}</title>{{ caller() }}</a>{% endmacro %}
 
-{% macro figure(drawing, hrefs, area=none) %}{% for sentence in drawing.says %}<p>{{ sentence|together }}</p>
+{% macro figure(drawing, hrefs, area=()) %}{% for sentence in drawing.says %}<p>{{ sentence|together }}</p>
 {% endfor %}{% for read in drawing.data %}{% for sentence in read.says %}<p>{{ sentence|together }}</p>
 {% endfor %}{% if read.groups %}{% set body, id = body_figure(read.groups, read.said), drawing.id ~ "-figure" ~ ("" if loop.first else loop.index) %}
 <svg class="body-figure" id="{{ id }}" viewBox="-2 0 415 436" role="img" aria-labelledby="{{ id }}-title {{ id }}-desc" xmlns="http://www.w3.org/2000/svg">

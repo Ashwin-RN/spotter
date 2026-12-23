@@ -56,7 +56,7 @@ set_goal(user_id, data, by)
     Open goals (security part 2, D37): with GOALS_OPEN open already, a new goal and a reopen are refused with
     too_many_goals, and nothing is set. The same goal again within DUPLICATE_MINUTES is not a new goal.
 
-get_goals(user_id, include_closed=False)
+get_goals(user_id, include_closed=False, today=None, session=None)
     A read. Every open goal's numbers (goal_numbers), by id; with include_closed, the closed goals in
     a short form too.
 
@@ -110,13 +110,15 @@ and get_goals' closed goals carry revision. restore_entry with undo_edit undoes 
 revision; an undo that would reopen a goal past GOALS_OPEN is too_many_goals. On the old store all of this is as before.
 """
 
+from contextlib import nullcontext
 from datetime import date, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from fractions import Fraction
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
-from app import calllog, db, fitness_store, formatting, links, measure_store, metrics, rules, users
+from app import calllog, db, fitness_store, formatting, import_store, links, measure_store, metrics, rules, users
 from app.models import GOAL_STATUSES, CardioEntry, Goal, Measurement, User
 from app.services import body, cardio, lifts, measurements
 from app.services.common import (
@@ -314,7 +316,7 @@ def load_numbers(s, user_id: int, today: date, goals: list, lift_history: dict |
     wanted = {g.measurement_kind for g in goals if g.kind == "measurement" and g.measurement_kind}
     if wanted:
         if measure_store.active():  # one value a kind a day, from the one fold
-            rows = measure_store.days(s, user_id, kinds=wanted)
+            rows = measure_store.days(s, user_id, kinds=wanted, today=today if import_store.folded() else None)
         else:
             rows = s.scalars(select(Measurement).where(Measurement.user_id == user_id,
                                                        Measurement.deleted_at.is_(None), Measurement.kind.in_(wanted)))
@@ -335,7 +337,7 @@ def _points(g, loaded: dict, today: date) -> list[tuple[date, float]]:
     if g.kind == "lift":
         return loaded["lifts"]["points"].get(g.exercise.name, [])
     if g.kind == "bodyweight":
-        return body.series([(b.date, b.kg) for b in loaded["weigh_ins"]])
+        return body.series([(b.date, b.kg) for b in loaded["weigh_ins"]], today)
     if g.kind == "measurement":
         return [(m.date, m.value) for m in loaded["measurements"].get(g.measurement_kind, [])]
     # cardio.cardio_times, the one rule for a time at a distance (bests use it too): date and minutes.
@@ -1017,18 +1019,59 @@ def _summary(numbers: list[dict], closed: list[dict], today: date) -> str:
     return text
 
 
-def get_goals(user_id: int, include_closed=False) -> dict:
+def _share(g: dict) -> Fraction | None:
+    """How much of the way from its start to its target a goal has come, unrounded; None without a figure of each, or
+    with nothing between them. The way a goal points is in the signs, so one that counts down, or a time, is the same."""
+    start, now, target = (None if g[k] is None else Fraction(str(g[k])) for k in ("start_value", "latest", "target_value"))
+    if None in (start, now, target) or target == start:
+        return None
+    return (now - start) / (target - start)
+
+
+def by_nearness(numbers: list[dict]) -> list[dict]:
+    """Open goals, the one nearest to being reached first (K13): the largest share, and on a tie the earlier target
+    date, then the lower id; then those with no share; then those reached. numbers: goal_numbers', unrounded. The
+    share is for the order alone and is never shown."""
+    def place(g):
+        share = _share(g)
+        return g["status"] == "reached", share is None, -(share or 0), g["target_date"] or "9999", g["goal_id"]
+    return sorted(numbers, key=place)
+
+
+def nearest(numbers: list[dict]) -> dict | None:
+    """{goal_id, line} of the open goal nearest to being reached, or None with no goal. line: said_line's."""
+    first = next(iter(by_nearness(numbers)), None)
+    return None if first is None else {"goal_id": first["goal_id"], "line": said_line(first)}
+
+
+def said_line(g: dict) -> str:
+    """A goal's own line: its plan_line, or with none, its label and status."""
+    return g["plan_line"] or f"{g['label']}: {g['status']}."
+
+
+def open_numbers(s, user, today: date, *, charts: bool = False) -> list[dict]:
+    """Every open goal's numbers, unrounded, by id, for an answer that several sources make: goal_numbers', with the
+    lift history read once for them all (lifts.once). rounded_numbers of these is get_goals' goals."""
+    Goal, _, _ = fitness_store.plans()
+    rows = list(s.scalars(select(Goal).where(Goal.user_id == user.id, Goal.status == "open").order_by(Goal.id)
+                          .options(selectinload(Goal.exercise))))
+    history = lifts.once(s, user.id, today) if any(g.kind == "lift" for g in rows) else None
+    return goal_numbers(rows, load_numbers(s, user.id, today, rows, history), today, charts, users.units_for(user))
+
+
+def get_goals(user_id: int, include_closed=False, *, today: date | None = None, session=None) -> dict:
     """Every open goal and where it stands; the closed ones too with include_closed.
 
     Returns {today, goals [goal numbers, by id], closed [{goal_id, label, kind, status, closed_at,
     target_value, target_date}] (empty unless include_closed), how, summary,
-    links {goals}} or {error, message, fix}. A read: no lock, no write limit."""
+    links {goals}} or {error, message, fix}. A read: no lock, no write limit. today and session: an answer's own one
+    day and one open session, when several sources make it."""
     Goal, Routine, Program = fitness_store.plans()
-    with db.new_session() as s:
+    with (db.new_session() if session is None else nullcontext(session)) as s:
         user = s.get(User, user_id)
         if user is None:
             return no_account()
-        today = users.today_for(user)
+        today = today or users.today_for(user)
         units = users.units_for(user)
         wanted = truthy(include_closed)
         query = select(Goal).where(Goal.user_id == user.id).order_by(Goal.id).options(selectinload(Goal.exercise))

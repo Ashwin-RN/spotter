@@ -108,9 +108,12 @@ LISTED_AS = ("parts", "sets", "entries")  # a kind's list, by any of Spotter's o
 # ---------------------------------------------------------------- the kind
 
 NOTE_WORDS = ("context", "note", "notes")
-# The kinds edit_entry, delete_entry and restore_entry take: log's five words, and the words an answer gives in kind.
+# The kinds edit_entry, delete_entry and restore_entry take: log's five words, and the words an answer gives in kind. And
+# log's everyday words, but for a kind with something saved beside its entries, which such a word could mean as well: a
+# workout may be a routine, and a meal a saved food.
 ENTRY_WORDS = {key(w): w for w in (*log_shape.KINDS, *log_shape.TABLE_WORDS.values(), "climb", "saved_food", "routine",
                                    "program", "goal")}
+SAVED_TOO = ("lifts", "food")
 _EDITED = {**{table: kind for kind, table in log_shape.TABLE_WORDS.items()}, **{k: k for k in EDIT}}
 
 # ---------------------------------------------------------------- other names of a field
@@ -257,6 +260,7 @@ DAYS = {
 OTHER_DAYS = {
     "edit_entry": ("until", "for_date"), "set_goal": ("target_date",), "save_program": ("start_on",),
     "import_entries": ("rows[].date",), "review_context": ("start", "end"), "record_precision": ("on",),
+    "get_figures": ("over",),
 }
 _CURSOR = ("get_log", "before")  # a day or the last answer's cursor: what is no day goes on as it is
 
@@ -664,10 +668,11 @@ def _kind_of(function: str, said) -> tuple:
         return said, None
     if key(said) in NOTE_WORDS:
         return "context", "context"
+    found = log_shape.resolve_kind(said)
     if function == "log":
-        found = log_shape.resolve_kind(said)
         return said, found and found[0]
-    kept = ENTRY_WORDS.get(key(said), said)
+    everyday = log_shape.TABLE_WORDS[found[0]] if found and found[0] not in SAVED_TOO else said
+    kept = ENTRY_WORDS.get(key(said), everyday)
     return kept, _EDITED.get(kept)
 
 
@@ -685,12 +690,32 @@ def _tidy_one(function: str, sent: dict) -> tuple[dict, list[dict]]:
         return sent, []
 
 
+def nothing(value) -> bool:
+    """A value that says nothing: null, false, or an empty text, list or object."""
+    return value is None or value is False or (isinstance(value, str | list | dict) and not value)
+
+
+def _items(arguments: dict):
+    """items as a call runs it: a list, an object or a null sent as JSON text is read."""
+    return _json(arguments.get("items"), list | dict | None)
+
+
+def several(arguments) -> bool:
+    """Whether a call is one of items: it holds a list of them, or nothing but items. An empty list or a null beside a
+    call's own fields is a field left out, as some clients send one. The one rule: whatever reads or runs a call asks here."""
+    if not isinstance(arguments, dict) or "items" not in arguments:
+        return False
+    return not nothing(_items(arguments)) or not any(name not in ("items", "key") for name in arguments)
+
+
 def _each(arguments: dict, one) -> tuple[dict, list[dict]]:
-    """one(item) -> (the item, its problems) for each of a call's items, or for the call itself when it has none. A
-    problem in an item says which."""
-    items = _json(arguments.get("items"), list)
-    if not isinstance(items, list):
-        return one(arguments)
+    """one(item) -> (the item, its problems) for each of a call's items, or for the call itself when it is one entry, with
+    no items then. A problem in an item says which."""
+    if not several(arguments):
+        return one({name: value for name, value in arguments.items() if name != "items"})
+    items = _items(arguments)
+    if not isinstance(items, list):  # no list of items: what runs the call refuses it
+        return arguments, []
     out, problems = [], []
     for i, item in enumerate(items):
         found = []

@@ -5,7 +5,8 @@
 {# An edit page: the head with its link back to the day, then one card holding the form, its fields stacked with
    each label naming its unit. Each value is the stored one through formatting.field, or what was typed when the
    form comes back with an error. A lift session adds a read-only Sets card. The hidden updated_at is the entry's,
-   as this page drew it: a form older than the entry's last change is refused. #}
+   as this page drew it: a form older than the entry's last change is refused. back: the link of the page the person came
+   from (web.Exits), where the back link, Cancel and Save then go. #}
 <div class="page-head">
   <h1>Edit {{ kind_name }}</h1>
   <nav class="day-nav" aria-label="Back">
@@ -15,7 +16,7 @@
 <div class="card">
   {% if kind == "food_entry" %}
   <p class="small">This number is <span class="tag tag-{{ entry.source }}">{{ source_words.get(entry.source, entry.source) }}</span>. If you change the kcal, it becomes a number you said.</p>
-  {% if entry.source == "usda" %}<p class="small">Food data: USDA FoodData Central.</p>{% endif %}
+  {% if entry.source == "usda" %}{{ parts.usda_line() }}{% endif %}
   {% if entry.macros_estimated %}<p class="small">The protein, carbs and fat are an estimate. If you change one, all become numbers you said.</p>{% endif %}
   {% endif %}
   <form class="stack" method="post" action="/entries/{{ kind }}/{{ entry_id }}/edit">
@@ -55,7 +56,7 @@
       <button class="primary">Save</button>
       <a class="action" href="{{ day_href }}">Cancel</a>
     </div>
-    <input type="hidden" name="key" value="{{ form_key() }}">
+    {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}<input type="hidden" name="key" value="{{ form_key() }}">
   </form>
   {% if estimate_kcal is not none %}
   <p class="small">Calorie estimate now: {{ estimate_kcal|show("kcal") }}. It is worked out again when you save.</p>

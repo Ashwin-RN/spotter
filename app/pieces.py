@@ -297,14 +297,22 @@ def _now(name: str) -> str | None:
     return name
 
 
+def _held_day(day: date, today: date | None) -> bool:
+    """Whether an entry can have this day, and so whether it can be asked for: from the oldest an import may carry to the
+    person's today. today None: not known yet."""
+    return rules.EARLIEST <= day and (today is None or day <= today)
+
+
 def _iso(text: str) -> date | None:
-    """A date written YYYY-MM-DD and in no other way, or None."""
+    """A date written YYYY-MM-DD and in no other way, and one an entry can have, or None: the one reader of a date in a
+    link or a name."""
     if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", text, re.ASCII):
         return None
     try:
-        return date.fromisoformat(text)
+        day = date.fromisoformat(text)
     except ValueError:
         return None
+    return day if _held_day(day, None) else None
 
 
 def _has_day(name: str) -> bool:
@@ -396,7 +404,7 @@ def grouping(name: str, by: str) -> str:
 def _over(value, today: date | None) -> tuple[str | date | None, bool]:
     """(the period as a link has it, whether it could be read)."""
     if isinstance(value, date):
-        return (value, True) if today is None or value <= today else (None, False)
+        return (value, True) if _held_day(value, today) else (None, False)
     if not isinstance(value, str):
         return None, False
     text = " ".join(value.casefold().split())
@@ -608,14 +616,14 @@ def read_link(query: str, today: date | None) -> Ask | None:
     if not {"show", "less"} & set(sent) and not questions:
         wants = [Want(ONE_DAY, None, None, None, False)]
     asked = [name for name in sent.get("show", "").split(",") if name]
-    dropped |= len(asked) + len(questions) > NAMES_MAX
-    asked = asked[:NAMES_MAX]
     less = []
     for word in filter(None, sent.get("less", "").split(",")):
         if word in NOT_KEPT:
             less.append(word)
         else:
             asked.append(word)  # Spotter may have learned to keep it since
+    dropped |= len(asked) + len(questions) > NAMES_MAX
+    asked = asked[:NAMES_MAX]  # the one cut, before anything is asked of the names
     for name in asked:
         want = _want(name, today)
         if want is None:
@@ -640,7 +648,7 @@ def read_link(query: str, today: date | None) -> Ask | None:
         on = (days[0], days[-1])
     scale = next((s for s in SCALES if s.lower() == sent.get("scale")), None)
     dropped |= "scale" in sent and scale is None and any(w.name == "climbs" for w in wants)
-    ask = _settled(Ask(tuple(wants[:NAMES_MAX]), tuple(found), on, _over(sent.get("over"), today)[0], tuple(dict.fromkeys(less)),
+    ask = _settled(Ask(tuple(wants), tuple(found), on, _over(sent.get("over"), today)[0], tuple(dict.fromkeys(less)),
                        sent.get("closed") == "1", scale, dropped))
     return ask if _fits(_text(ask)) else None
 
@@ -655,6 +663,8 @@ def _text(ask: Ask) -> str:
         raise NoLink("Nothing was asked for.")
     if not set(ask.less) <= set(NOT_KEPT) or ask.scale not in (None, *SCALES):
         raise NoLink("A link holds Spotter's own names, days and ids alone.")
+    if not all(_held_day(day, None) for day in (*(ask.on or ()), ask.over) if isinstance(day, date)):
+        raise NoLink("A link holds no day before the first an entry can have.")
     out = []
     if names and (names != [ONE_DAY] or ask.questions or ask.less):
         out.append("show=" + ",".join(names))
@@ -685,6 +695,12 @@ def query(ask: Ask) -> str:
 # ================================================================ the reader of an ask
 
 Find = Callable[[str], Iterable[str]]
+
+
+class FindFailed(Exception):
+    """What find raises when the record could not be read, so whether the word names anything is not known."""
+
+
 _COMMA = re.compile(r"\s*,\s*")
 _AND = re.compile(r"\s*(?:,|&|\+|\band\b)\s*")
 _SAID_DAY = re.compile(r"(.+?) (?:on )?(today|yesterday|[0-9]{4}-[0-9]{2}-[0-9]{2})", re.ASCII)
@@ -718,12 +734,26 @@ class _Reader:
     def __init__(self, find: Find, today: date):
         self.find, self.today = find, today
         self.asked: dict[str, tuple[Want, ...]] = {}  # each word is looked up once
+        self.broken: dict[str, FindFailed] = {}  # the words that could not be
+        self.failed: FindFailed | None = None  # set by any of them, until it is cleared
+
+    def looked(self, word: str) -> Iterable[str]:
+        """find's names for a word. When it fails: none, and failed says so."""
+        if word not in self.broken:
+            try:
+                return self.find(word)
+            except FindFailed as error:
+                self.broken[word] = error
+        self.failed = self.broken[word]
+        return ()
 
     def found(self, word: str) -> list[Want]:
         if len(word) > rules.NAME_MAX and not word.startswith("goal:"):  # longer than any exercise's name
             return []
         if word not in self.asked:
-            out = [_want(name) for name in self.find(word)]
+            out = [_want(name) for name in self.looked(word)]
+            if word in self.broken:
+                return []
             if None in out:
                 raise ValueError("find gives names as a link writes them.")
             self.asked[word] = tuple(out[:NAMES_MAX])
@@ -1034,17 +1064,18 @@ def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date) 
 
     Each miss is {field: "show", "over" or "on", name: what was sent, cut to 80 characters, nearest: names that can be sent
     as they are}. The first NEAR_MISSES names not read have a nearest, the rest an empty one; a period not read has the
-    words of PERIODS. A miss is never silent and never read as something else. With no wants, questions or less in the ask
-    there is nothing to answer: refuse, with the nearest. A miss of "over" or "on" leaves the subject's own time, which is
-    not what was asked: say so or refuse."""
+    words of PERIODS. A name that find could not look up is a miss with failed True and no nearest; when it was all there
+    was, FindFailed is raised again. A miss is never silent and never read as something else. With no wants, questions or
+    less in the ask there is nothing to answer: refuse, with the nearest. A miss of "over" or "on" leaves the subject's own
+    time, which is not what was asked: say so or refuse."""
     reader = _Reader(find, today)
     missed: list[dict] = []
     wants: list[Want] = []
     questions: list[dict] = []
     less: list[str] = []
 
-    def miss(field: str, sent, nearest=()) -> None:
-        missed.append({"field": field, "name": rules.as_sent(sent), "nearest": list(nearest)})
+    def miss(field: str, sent, nearest=(), **more) -> None:
+        missed.append({"field": field, "name": rules.as_sent(sent), "nearest": list(nearest), **more})
 
     def unread(sent, near: Callable[[], Iterable[str]]) -> None:
         given = sum(bool(m["nearest"]) for m in missed)
@@ -1053,9 +1084,15 @@ def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date) 
     sent_all = _joined(show if isinstance(show, (list, tuple)) else [show], reader)
     if len(sent_all) > READ_MAX:  # never dropped in silence, and never 1,000 searches for a near name
         miss("show", f"{len(sent_all) - READ_MAX} more names")
+    broken = None
     for sent in sent_all[:READ_MAX]:
+        reader.failed = None
         if isinstance(sent, dict):
-            question, found = _asked(sent, find), []
+            question, found = _asked(sent, reader.looked), []
+            if reader.failed:
+                broken = reader.failed
+                miss("show", sent, failed=True)
+                continue
             if question == NOTES_ASKED:
                 question, found = None, [Want("notes", None, None, None, False)]
             elif question is None:
@@ -1064,6 +1101,10 @@ def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date) 
         else:
             text = _folded(sent)
             question, found = None, reader.each(text, reader.one) if text else []
+            if reader.failed:
+                broken = reader.failed
+                miss("show", sent, failed=True)
+                continue
             if not found:
                 unread(sent, partial(reader.nearest, text or ""))
                 continue
@@ -1081,13 +1122,15 @@ def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date) 
         for want in wants:
             unread("no " + (want.which or want.name).replace("-", " "), lambda: (ONE_DAY,))
         wants = []
+    if broken and not (wants or questions or less):
+        raise broken
 
     kept_over = None
     if over is not None:
         kept_over, read = _over(over, today)
         if not read or on is not None:
             miss("over", over, PERIODS)
-    if on is not None and not on[0] <= on[1] <= today:
+    if on is not None and not (on[0] <= on[1] and all(_held_day(day, today) for day in on)):
         miss("on", " to ".join(day.isoformat() for day in on))
         on = None
     return _settled(Ask(tuple(wants), tuple(questions), on, kept_over, tuple(less), False, None, False)), missed
@@ -1152,7 +1195,7 @@ def _by_id(value, find: Find):
 
 # ================================================================ the joining
 
-FAILED = "This could not be read. Reload the page."
+FAILED = "This could not be read."
 NOTHING = "Nothing logged about this yet. Tell your assistant and it shows here."
 NOT_SHOWN = "Something else was asked for that Spotter does not show."
 STATES = ("ready", "empty", "failed")
@@ -1178,7 +1221,8 @@ class Read:
         thing on a day: as without the day. A comparison: both, "Bench Press by sleep". A ready page: its word. A
         question: what it asks in a few words (Food by meal).
     of: the link name of the thing it is about when that is another: a goal's lift, activity, tape or weight, always; on
-        the page of an area or the body, a tape's, a lift's or a sets line's area. None: itself."""
+        the page of an area or the body, a tape's, a lift's or a sets line's area. None: itself.
+    muscles: its groups are muscles, drawn on the body, though its name does not say so: a question's can be."""
     piece: Piece
     which: str | None
     says: tuple[str, ...]
@@ -1188,6 +1232,7 @@ class Read:
     state: str
     said: str
     of: str | None = None
+    muscles: bool = False
 
 
 @dataclass(frozen=True)
@@ -1238,7 +1283,7 @@ def _runs(read: Read) -> bool:
 
 def _picture(read: Read) -> str | None:
     if read.groups:
-        return "figure" if read.piece.along == "body" or (read.which or "").endswith("~muscle") else "bars"
+        return "figure" if read.piece.along == "body" or (read.which or "").endswith("~muscle") or read.muscles else "bars"
     return "strips" if _runs(read) else "entries" if read.entries else None
 
 
@@ -1269,7 +1314,8 @@ def _checked_read(read: Read) -> Read:
 
 
 def _title(ask: Ask, reads: list[Read]) -> str:
-    """The first name, with the others after it: "Food, with Back Squat and sleep". Past three others, how many more."""
+    """The first name, with the others after it: "Food, with Back Squat and sleep". Past three others, how many more. Each is
+    looked for by its link name, so a Read has the name of what was asked, whatever picture it is drawn as."""
     said = {read_name(r): r for r in reads}
     names: list[str] = []
 

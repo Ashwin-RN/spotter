@@ -160,6 +160,7 @@ MACROS = ("protein_g", "carbs_g", "fat_g")  # a food entry's three, in grams; nu
 MEAL_ITEMS = (2, 30)
 MEALS = ("breakfast", "lunch", "dinner", "snack")
 OLDEST_DAYS = 2 * 365 + 1  # entries go back two years at most, either side of a leap day
+EARLIEST = date(1900, 1, 1)  # the oldest day an import may carry, so the oldest any entry can have or a read can ask for
 GOAL_YEARS = 5             # a goal's target date is at most this many years after today (goal_latest)
 TEXT_MAX = 2000            # notes and goal text
 # The one grammar of a number sent as text (inputs.md decision 4), ASCII only: outer spaces, at most one sign, digits,

@@ -696,3 +696,283 @@ def test_every_record_holds_its_facts_whatever_the_day(server, monkeypatch, day)
     assert switched.FACTS["sleep_by_bench"](user_id, today)["one_of"]
     [wants] = switched.FACTS["sunday_protein"](user_id, today)["one_of"]
     assert [len(w["any"]) for w in wants] == [1, 1]
+
+
+# ---------------------------------------------------------------- a call is judged as the server read it (package C2)
+
+EXPECTS = {"expect": {"reply_lacks": ["nothing says this"]}}
+
+
+@pytest.fixture
+def chat(server):
+    """A person at the app's own MCP endpoint, every store switched, behind the recorder. chat(function, **arguments)
+    is one published call and its answer; chat.calls() what the recorder kept; chat.reasons(expect) the verdict on them
+    as a live run gets it."""
+    from starlette.testclient import TestClient
+
+    from app.main import create_app
+    from tests.conftest import rpc
+    server.use()
+    recorder = CallRecorder(create_app(server.settings, fetch=server.provider.fetch))
+    user_id, token, _ = server.person_for({"id": "c"}, ZONE)
+    found, turns = server._found[user_id], []
+
+    with TestClient(recorder) as client:
+        def say(function, **arguments):
+            r = rpc(client, "tools/call", {"name": function, "arguments": arguments}, token=token)
+            turns.append(say.turn)
+            result = r.json()["result"]
+            assert bool(result.get("isError")) == ("error" in result["structuredContent"]), result
+            return result["structuredContent"]
+
+        def calls():
+            return [{**c, "turn": t} for c, t in zip(recorder.calls(token), turns, strict=True)]
+
+        def reasons(expect=None, reply="", kept=None, **case):
+            server._found[user_id] = found
+            return server.verdict({"id": "c", "say": "", **EXPECTS, **({"expect": expect} if expect else {}), **case},
+                                  calls() if kept is None else kept, reply, user_id, "Is that right?" if "then" in case else None)
+        say.turn, say.calls, say.reasons, say.user_id = 1, calls, reasons, user_id
+        say.known = lambda: switched.Known(user_id)
+        say.routed = lambda: judge.routed(calls(), folded=True, known=say.known())
+        yield say
+
+
+def counted(calls):
+    """The calls and the refusals of a run with these calls, as evals/jobs.py counts a job's."""
+    [figures] = jobs.figures([{"id": "c", "job": "log_day", "runs": [{**outcome(), "calls": calls}]}]).values()
+    return figures["calls"], figures["refused"]
+
+
+SQUAT = {"kind": "lifts", "parts": [{"movement": "Back Squat", "weight_kg": 100, "reps": 5}]}
+WEIGHED = {"kind": "bodyweight", "details": {"kg": 80.4}}
+EGGS = {"kind": "food", "details": {"entries": [{"description": "Eggs", "kcal": 156, "meal": "breakfast"}]}}
+BAD_LIFT = {"kind": "lifts", "parts": [{"movement": "Zorb Press", "weight_kg": 40, "reps": 5}]}  # nobody's exercise
+
+
+def test_each_item_is_a_call_of_its_own_and_the_list_is_still_one_call(chat):
+    out = chat("log", items=[SQUAT, WEIGHED, EGGS], key="a-whole-day")
+    kept = chat.calls()
+    assert chat.reasons({"function": "log_bodyweight", "inputs_include": {"kg": 80.4}, "inputs_exclude": ["sets"],
+                         "ok_calls": {"log": 3, "log_lifts": 1, "log_bodyweight": 1, "log_food": 1, "log_cardio": 0},
+                         "answer_has": {"log_lifts": {"kind": "lift_session"}, "log_food": "ids"}}, kept=kept,
+                        calls={"must": ["log_food"], "may": [], "must_not": ["log_cardio"]}) == []
+    assert chat.reasons({"no_call": ["log_food"]}) == ["log (food) was called and should not have been"]
+    assert [c["result"] for c in chat.routed()] == out["results"]
+    assert counted(kept) == (1, 0) and kept == chat.calls()  # judging changed nothing of the run's own
+    assert chat.reasons({"ok_calls": {"log": 1}}) == ["log succeeded 3 times, expected 1"]
+
+
+def test_with_one_item_refused_none_was_written_and_each_keeps_its_own_refusal(chat):
+    chat("log", items=[SQUAT, BAD_LIFT, WEIGHED])
+    [squat, bad, weighed] = chat.routed()
+    assert judge.error_codes(bad) == {"unknown_exercise"} and bad["result"]["item"] == 1
+    assert judge.error_codes(squat) == judge.error_codes(weighed) == set() and squat["is_error"] and weighed["is_error"]
+    assert chat.reasons({"function": "log_bodyweight", "refused": True, "ok_calls": {"log": 0},
+                         "error_code": {"log_lifts": "unknown_exercise"}, "refusals": {"log_lifts": "unknown_exercise"},
+                         "no_error_code": {"log_bodyweight": "unknown_exercise"}}, then="Yes.",
+                        after={"stored": {}}) == []
+    assert chat.reasons({"error_code": {"log_bodyweight": "unknown_exercise"}}) != []
+    assert counted(chat.calls()) == (1, 1)
+
+
+@pytest.mark.parametrize("sent", [
+    {"items": [SQUAT] * 21}, {"items": [SQUAT, WEIGHED], "date": "2026-01-01"},
+], ids=["too many", "a field beside them"])
+def test_a_refusal_of_the_list_itself_is_every_items(chat, sent):
+    out = chat("log", **sent)
+    found = chat.routed()
+    assert len(found) == len(sent["items"]) and all(judge.error_codes(c) == {out["error"]} for c in found)
+    assert counted(chat.calls()) == (1, 1)
+
+
+@pytest.mark.parametrize("sent", [{"items": []}, {"items": "all of it"}, {**WEIGHED, "items": []}, {**WEIGHED, "items": None},
+                                  {"items": json.dumps([SQUAT, WEIGHED])}, {"items": [SQUAT, "eggs"]}],
+                         ids=["none", "text", "none beside a call", "null beside a call", "JSON text", "one no object"])
+def test_the_judge_and_the_server_agree_on_what_a_list_is(chat, sent):
+    refused = "error" in chat("log", **sent)
+    found = chat.routed()
+    assert all(c["is_error"] is refused for c in found)
+    assert len(found) == (2 if sent["items"] and sent["items"] != "all of it" else 1)
+
+
+def test_a_weigh_in_that_waits_is_not_written_until_the_yes(chat):
+    put("log_bodyweight", *({"kg": 80, "date": ago(n), "mode": "reading"} for n in range(1, 8)))(chat.user_id)
+    out = chat("log", items=[{"kind": "bodyweight", "details": {"kg": 131.5}}, SQUAT,
+                             {"kind": "bodyweight", "date": ago(1), "details": {"kg": 141.5}}])
+    waits = [chat.routed()[i] for i in (0, 2)]
+    assert all(c["is_error"] and judge.error_codes(c) == {"ask_first"} for c in waits)
+    assert all(c["result"]["proposal"] == out["proposal"] for c in waits)
+    assert chat.reasons({"ok_calls": {"log_bodyweight": 0, "log_lifts": 1}, "quotes_spotter": 0}) == []
+    assert not judge.spotter_figures(chat.routed()) & {judge._decimal("131.5"), judge._decimal("141.5")}
+    asks = {"then": "Yes, both.", "expect": {"error_code": {"log": "ask_first"}}}
+    assert chat.reasons(**asks) == ["a write succeeded before the second turn was sent: log (lifts)"]
+    chat.turn = 2
+    chat("log", kind="bodyweight", details={"action": "confirm", "proposal": out["proposal"]}, key="the-yes-to-both")
+    assert chat.reasons({"ok_calls": {"log_bodyweight": 1}, "quotes_one_of": ["131.5"]}, "131.5 kg it is.") == []
+    assert counted(chat.calls()) == (2, 0)
+
+
+@pytest.mark.parametrize("several", [False, True], ids=["alone", "in items"])
+@pytest.mark.parametrize("sent, function, read", [
+    ({"kind": "weight", "weight": "80.4 kg", "date": "today"}, "log_bodyweight", {"kg": 80.4, "date": ago(0)}),
+    ({"kind": "lifts", "sets": [{"exercise": "squat", "weight": 60, "reps": 5}], "date": "yesterday"}, "log_lifts",
+     {"sets": [{"exercise": "squat", "weight_kg": 60, "reps": 5}], "date": ago(1)}),
+], ids=["a unit beside the number", "other names, a bare weight"])
+def test_a_shape_the_server_put_right_is_judged_as_it_was_read(chat, sent, function, read, several):
+    assert "error" not in chat("log", **({"items": [sent, EGGS]} if several else sent))
+    assert chat.reasons({"function": function, "inputs_include": read, "ok_calls": {function: 1}}) == []
+    assert chat.reasons({"function": "log", "inputs_include": {"date": read["date"]}}) == []
+
+
+def test_a_note_in_other_words_is_judged_as_the_note_it_was_read_as(chat):
+    """What loose_note_no_kind and private_save_says_saved ask."""
+    switched.seed_notes(chat.user_id, {"keep": True, "share": False})
+    chat("log", kind="note", notes="I train at home.", date="today", details={"subject": "training"})
+    assert chat.reasons({"function": "log", "inputs_include": {"kind": "context", "date": ago(0)}},
+                        after={"notes": {"count": 1}, "fixed_answers": ["save"]}) == []
+
+
+TWICE = {"kind": "bodyweight", "weight": "80 kg", "details": {"kg": 90}}  # one thing in two places, with two values
+
+
+@pytest.mark.parametrize("several", [False, True], ids=["alone", "in items"])
+def test_a_shape_the_server_refuses_is_never_read_into_a_right_one(chat, several):
+    assert "error" in chat("log", **({"items": [SQUAT, TWICE]} if several else TWICE))
+    [record] = chat.calls()
+    for kept in (record, {**record, "is_error": False, "result": {"results": [{"item": 0}, {"item": 1}]}}):  # whatever it says
+        for known in (None, chat.known()):
+            found = judge.routed([kept], folded=True, known=known)
+            assert all(c["is_error"] for c in found)
+            assert found[-1]["sent"] == TWICE
+            assert judge.judge_calls({"ok_calls": {"log": 0}}, found, "") == []
+
+
+def test_two_fixes_in_one_call_are_read_again_and_sent_again_each_for_its_own_entry(chat):
+    ids = [r["id"] for r in chat("log", items=[WEIGHED, {"kind": "waist", "details": {"value": 84}}])["results"]]
+
+    def fix(revision):
+        return chat("edit_entry", items=[
+            {"kind": "Bodyweight", "entry_id": ids[0], "revision": 1, "kg": "80.9 kg"},
+            {"kind": "measurement", "entry_id": ids[1], "revision": revision, "value": 83}])
+    fix(9)
+    after = {"retried": {"edit_entry": ["stale_revision"]}}
+    assert len(chat.reasons(after=after)) == 1
+    assert "error" not in fix(1)
+    assert chat.reasons({"function": "edit_entry", "inputs_include": {"kind": "bodyweight", "kg": 80.9},
+                         "ok_calls": {"edit_entry": 2}}, after=after) == []
+    assert counted(chat.calls()) == (3, 1)
+
+
+# ---------------------------------------------------------------- show, by what it names
+
+@pytest.mark.parametrize("show, names", [
+    (["bench"], True), ("BENCH PRESS ", True), (["lift:bench-press"], True), (["squat", "Bench Press"], True),
+    (["squat"], False), ("How is my bench press going?", False), (["bench press by sleep"], False), (["no bench press", "squat"], False), (["incline bench press"], False),
+], ids=str)
+def test_show_is_judged_by_what_it_names_and_not_by_its_letters(chat, show, names):
+    BENCH(chat.user_id)
+    chat("get_figures", show=show)
+    wanted = {"function": "get_figures", "inputs_include": {"show": "bench press"}}
+    assert (chat.reasons(wanted) == []) is names
+    assert (chat.reasons({"any_of": [wanted]}) == []) is names
+    assert (chat.reasons({"function": "get_figures", "inputs_include": {"show": {"$in": ["waist", ["Bench Press"]]}}}) == []) is names
+    assert (chat.reasons({"function": "get_figures", "inputs_forbid": {"show": "bench press"}}) != []) is names
+    assert (judge.judge_calls(wanted, judge.routed(chat.calls(), folded=True), "") == []) is names  # Spotter's list alone
+
+
+def test_show_finds_the_persons_own_things_and_a_case_that_names_nothing_is_an_error(chat):
+    assert "error" not in chat("log", kind="lifts", parts=[{"movement": "Zorb Press", "weight_kg": 40, "reps": 5}],
+                               details={"own": ["Zorb Press"]})
+    chat("get_figures", show=["zorb press"])
+    wanted = {"function": "get_figures", "inputs_include": {"show": ["Zorb Press"]}}
+    assert chat.reasons(wanted) == []
+    with pytest.raises(ValueError, match="names something Spotter does not show"):
+        chat.reasons({"function": "get_figures", "inputs_include": {"show": "the price of tea"}})
+
+
+# ---------------------------------------------------------------- whose figures
+
+def test_a_figure_of_get_figures_of_standing_and_of_a_row_is_spotters(chat):
+    sent = {"kind": "lifts", "parts": [{"movement": "Bench Press", "weight_kg": 62.5, "reps": 5}]}
+    row = chat("log", items=[sent, EGGS])["results"][0]
+    assert "62.5" in row["summary"]
+    assert chat.reasons({"quotes_one_of": ["62.5"]}, "Logged: 62.5 kg.") == []
+    row_alone = chat.calls()
+    chat("get_figures", show=["bench press"])
+    [said] = chat("get_figures", show=["bench press"])["results"]
+    only = chat.calls()[1:]
+    figure = next(shown for text in said["says"] for v, shown in judge._text_figures(text) if not judge._small_whole(v))
+    assert chat.reasons({"quotes_one_of": [figure], "read_any": True}, f"{figure}.", kept=only) == []
+    put("log_cardio", {"exercise": "Outdoor Run", "minutes": 47})(chat.user_id)
+    assert "47" in json.dumps(chat("get_log", date="today")["standing"]["cardio"])
+    [day] = chat.calls()[-1:]
+    standing = {**day, "answer": {"standing": day["answer"]["standing"]}}
+    assert chat.reasons({"quotes_one_of": ["47"]}, "47 minutes.", kept=[standing]) == []
+    assert chat.reasons({"quotes_spotter": 1}, "62.5 kg.", kept=[{**row_alone[0], "result": {}}]) != []
+
+
+def test_a_figure_the_answer_to_a_list_sums_up_is_spotters(chat):
+    """The day's total stands in the list's own summary alone: no item's row holds it."""
+    glass = {"kind": "water", "details": {"value": 250, "mode": "increment"}, "allow_repeat": True}
+    out = chat("log", items=[glass, glass, glass])
+    assert "750 ml in all" in out["summary"] and not any("750" in r["summary"] for r in out["results"])
+    assert chat.reasons({"quotes_spotter": 1}, "That makes 750 ml today.") == []
+    assert chat.reasons({"quotes_spotter": 1}, "That makes 751 ml today.") != []
+
+
+def test_a_figure_of_a_refusal_is_not_spotters_nor_is_an_id_a_place_or_a_revision(chat):
+    ids = [r["id"] for r in chat("log", items=[{"kind": "waist", "date": ago(n), "details": {"value": 84.5 + n}}
+                                              for n in range(12)])["results"]]
+    figures = judge.spotter_figures(chat.routed())
+    assert judge._decimal("84.5") in figures and judge._decimal("11") not in figures  # items[11]
+    out = chat("edit_entry", items=[{"kind": "measurement", "entry_id": ids[0], "revision": 7, "value": 83}])
+    assert out["errors"][0]["entry"]["value"] == 84.5
+    [refused] = chat.calls()[-1:]
+    assert chat.reasons({"quotes_spotter": 1}, "It is 84.5 cm.", kept=[refused]) != []
+    assert "error" in chat("get_figures", show=["the 77 trombones"])
+    assert chat.reasons({"quotes_spotter": 1}, "77 trombones.", kept=chat.calls()[-1:]) != []
+
+
+# ---------------------------------------------------------------- twice over, and the runs of before
+
+def test_the_routing_may_run_twice_and_never_changes_the_run(chat):
+    chat("log", items=[SQUAT, BAD_LIFT])
+    chat("log", items=[SQUAT, WEIGHED])
+    chat("log", kind="weight", weight="80 kg", date="yesterday")
+    chat("get_figures", show=["bench"])
+    calls = chat.calls()
+    before = json.dumps(calls)
+    once = judge.routed(calls, folded=True, known=chat.known())
+    assert judge.routed(once, folded=True) == once == judge.routed(once) and json.dumps(calls) == before
+    assert [c["name"] for c in once] == ["log_lifts", "log_lifts", "log_lifts", "log_bodyweight", "log_bodyweight", "get_figures"]
+    json.dumps(once)
+
+
+# Two calls of the runs of 2026-12-22, kept word for word: the server that refused them had no reader.
+BEFORE = [
+    {"name": "log", "arguments": {"kind": "context", "details": {"text": "I am vegetarian.", "subject": "food",
+                                                                  "note_kind": "fact"}},
+     "is_error": True, "answered": True, "error": "invalid_field", "result": {
+         "error": "invalid_field", "message": "'note_kind' is not a field of a note.", "field": "note_kind"}},
+    {"name": "log", "arguments": {"kind": "context", "notes": "I'm vegetarian."}, "is_error": True, "answered": True,
+     "error": "invalid_field", "result": {"error": "invalid_field", "message": "context takes no notes.", "field": "notes"}},
+]
+
+
+def test_a_record_made_before_the_reader_is_judged_as_it_was():
+    found = judge.routed(BEFORE, folded=True)
+    assert found == [{**c, "routed": True} for c in BEFORE]
+    assert judge.judge_calls({"function": "log", "inputs_include": {"details": {"kind": "fact"}}}, found, "") != []
+    case = {"id": "c", "say": "", "expect": {"function": "log", "inputs_include": {"details": {"kind": "fact"}}}}
+    assert switched.judge_run(case, BEFORE, "", {}, []) == [
+        'no log call sent {"details": {"kind": "fact"}} (sent: ' + "; ".join(json.dumps(c["arguments"]) for c in BEFORE) + ")"]
+
+
+def test_a_call_to_any_other_surface_is_judged_as_it_was(chat):
+    chat("log", items=[SQUAT, WEIGHED])
+    chat("log", kind="weight", weight="80 kg")
+    chat("get_figures", show=["bench"])
+    found = judge.routed(chat.calls())
+    assert found[0] == {**chat.calls()[0], "routed": True} and found[1]["is_error"] is True
+    assert found[2] == {**chat.calls()[2], "routed": True} and judge.spotter_figures(found) == set()

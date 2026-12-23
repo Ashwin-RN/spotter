@@ -1,7 +1,7 @@
 from datetime import date, timedelta
 from decimal import Decimal
 
-from sqlalchemy import and_, func, insert, select
+from sqlalchemy import and_, case, func, insert, select
 
 from app import db, fitness_store
 from app.context_examples import Climb, FoodLog, climbing_progress, repeat_food
@@ -173,6 +173,23 @@ def climb_history(user_id, *, start, end, scale=None, for_assistant=True):
                 query = query.where(climbs.c.scale == scale)
         entries = [Climb(r.on_date, r.scale, r.grade, r.attempts, r.completed) for r in _rows(s, query)]
     return climbing_progress(entries, start=start, end=end, scale=scale)
+
+
+def climbs_over_time(s, user_id, first, last, scale=None) -> list[tuple]:
+    """Every climb from first to last, either end None for open, counted in the query: (date, scale, grade, climbs,
+    completed) for each scale and grade of each day, oldest first. So no limit on days or rows is needed. scale: that
+    scale alone, by the person's own text. Grades have no order Spotter knows. The switched store alone; the caller has
+    checked who reads."""
+    c = fitness_store.climbs.c
+    query = select(c.date, c.scale, c.grade, func.count(), func.sum(case((c.completed.is_(True), 1), else_=0))).where(
+        c.user_id == user_id, c.deleted_at.is_(None))
+    if first is not None:
+        query = query.where(c.date >= first)
+    if last is not None:
+        query = query.where(c.date <= last)
+    if scale is not None:
+        query = query.where(c.scale == scale)
+    return [tuple(row) for row in s.execute(query.group_by(c.date, c.scale, c.grade).order_by(c.date, c.scale, c.grade))]
 
 
 def repeat_food_history(user_id, *, name, start, end, confirmed_food_id=None, amount=None,

@@ -20,6 +20,10 @@ Targets:
                  partly undone, and a third account, the owner, on the owner's Accounts page with the shape of an
                  unrecognised file all 3 accounts brought. A picked file is picked after the page loads, in each
                  view with scripts on; with scripts off the page is captured as it loads.
+                 The pages of a link (/view) are the view- ones, on a fourth account, "record", with 60 weeks of
+                 everything written straight to the switched stores and ending today (switched_record), and on the
+                 new account. Take them at 320 and 390 px too: --pages view- --views narrow-day,narrow-night,
+                 wide-phone-day,wide-phone-night,laptop-day.
   --self-test    Runs the checks on a page with one planted fault per check and on a clean page, and says whether
                  each check goes red on its fault and stays green on the clean page.
   --copy <words> file and url: also clicks every copy button ([data-copy-for] or [data-copy]) on a phone, twice:
@@ -30,7 +34,8 @@ Targets:
                  The words file holds each copy line as a "#### copy:<name>" heading over a ```text block.
 
 Each page is taken in each view (default: phone-day, phone-night, laptop-day, laptop-night, phone-day-noscript;
-phone is 375 x 812, laptop 1280 x 800, night is prefers-color-scheme: dark, noscript is JavaScript off). For each
+phone is 375 x 812, narrow 320 x 640, wide-phone 390 x 844, laptop 1280 x 800, night is prefers-color-scheme: dark,
+noscript is JavaScript off). For each
 it saves the full page as full.png, and the screens a person scrolls through as 01.png, 02.png, ...: the page
 scrolled one screen at a time, each overlapping the last by OVERLAP px, so a fixed bar hides no strip of the page.
 Read the slices: a very tall picture loses detail when read, and full.png shows a fixed bar only once. Animations are stopped and reduced motion is asked for, so two runs of
@@ -106,6 +111,10 @@ VIEWS = {
     "phone-day-noscript": (375, 812, False, False),
     "phone-night-noscript": (375, 812, True, False),
     "laptop-day-noscript": (1280, 800, False, False),
+    "narrow-day": (320, 640, False, True),
+    "narrow-night": (320, 640, True, True),
+    "wide-phone-day": (390, 844, False, True),
+    "wide-phone-night": (390, 844, True, True),
 }
 DEFAULT_VIEWS = ("phone-day", "phone-night", "laptop-day", "laptop-night", "phone-day-noscript")
 FAULTS = ("overflow", "contrast", "console", "csp", "requests", "fonts", "status", "copy")
@@ -161,6 +170,26 @@ SWITCHED_PAGES = (
     ("full-exercises", "full", "/settings/exercises", 200),
     ("new-exercises", "new", "/settings/exercises", 200),
     ("full-own-lift", "full", "/progress/zorbo-sled-drive", 200),
+    # The page of a link (Stage 10), on the record account. {past}, {goal} and {own} are switched_record's.
+    ("view-body", "record", "/view?show=body", 200),
+    ("view-body-year", "record", "/view?show=body&over=1y", 200),
+    ("view-area", "record", "/view?show=area:thighs", 200),
+    ("view-today", "record", "/view", 200),
+    ("view-past-day", "record", "/view?on={past}", 200),
+    ("view-week", "record", "/view?on={past_week},{past}", 200),
+    ("view-lift", "record", "/view?show=lift:bench-press", 200),
+    ("view-goal", "record", "/view?show=goal:{goal}", 200),
+    ("view-goals", "record", "/view?show=goals", 200),
+    ("view-lifts", "record", "/view?show=progress", 200),
+    ("view-tape", "record", "/view?show=waist", 200),
+    ("view-by-number", "record", "/view?show=lift:bench-press~sleep", 200),
+    ("view-by-weekday", "record", "/view?show=food~weekday", 200),
+    ("view-two", "record", "/view?show=waist,weight&over=1y", 200),
+    ("view-ten", "record", "/view?show=weight,waist,sleep,food,protein,lift:back-squat,lift:own:{own},steps,"
+                           "activity:run,resting-heart-rate", 200),
+    ("view-unread", "record", "/view?show=no-such-name", 404),
+    ("view-new-body", "new", "/view?show=body", 200),
+    ("view-new-today", "new", "/view", 200),
 )
 # A picked file goes into this input; the page is captured once this part shows.
 PICKS = ("#import-pick", "#import-map:not([hidden])")
@@ -800,8 +829,18 @@ def run_app(page_filter: list[str] | None, views: list[str], out: Path, switched
             if "error" in consent.agree(user.id, consent.BOXES, session):
                 raise RuntimeError("the owner's choices failed")
             accounts["owner"] = user.id
+        shaped = list(accounts.values())
+        with db.session_scope() as session:
+            user = User(provider=settings.auth_provider, subject="user_ui_record", email="record@example.com",
+                        name="Jo Example", time_zone="UTC", created_at=now, updated_at=now, last_seen_at=now,
+                        calorie_target_kcal=2300, target_sessions_per_week=3)
+            session.add(user)
+            session.flush()
+            if "error" in consent.agree(user.id, consent.BOXES, session):
+                raise RuntimeError("the record's choices failed")
+            accounts["record"] = user.id
         ids = {**switched_notes(accounts["full"]), **switched_import(accounts["full"]),
-               **switched_history(accounts["full"]), **switched_shapes(list(accounts.values()))}
+               **switched_history(accounts["full"]), **switched_shapes(shaped), **switched_record(accounts["record"])}
     else:
         ids = entry_ids(accounts["full"])
 
@@ -973,6 +1012,119 @@ def switched_shapes(user_ids: list[int]) -> dict:
         for user_id in user_ids:
             import_shapes.record(session, user_id, [shape], db.utcnow())
     return {}
+
+
+RECORD_WEEKS = 60
+
+
+def switched_record(user_id: int, weeks: int = RECORD_WEEKS) -> dict:
+    """A long record for the page of a link, written straight to the switched stores and ending today: lifts 3 times a
+    week, runs and rides, climbs, food, weigh-ins, sleep, steps and tape measurements, 4 goals and an exercise of the
+    person's own with no muscle listed. Every value is worked out from its day, so 2 runs of one day are the same.
+    {past}: the last day with a workout before today; {past_week}: 6 days before it; {goal}: the lift's goal; {own}: the
+    own exercise's id."""
+    from datetime import timedelta
+
+    from sqlalchemy import select
+
+    from app import db, fitness_store, measure_store, rules, weight_store
+    from app.models import Exercise
+    from app.services import exercises_own, goals
+
+    def done(result: dict) -> dict:
+        if "error" in result or "errors" in result:
+            raise RuntimeError(f"the long record failed: {result}")
+        return result
+
+    own = done(exercises_own.create(user_id, "Sandbag Walk", "distance and time", None, "web"))["exercise"]["id"]
+    now = db.utcnow()
+    today, days = now.date(), weeks * 7
+    by = dict(user_id=user_id, notes="", logged_by="web", dedupe_key="ui capture")
+    fresh = dict(revision=1, created_at=now, updated_at=now)
+    with db.session_scope() as session:
+        ids = {e.name: e.id for e in session.scalars(select(Exercise).where(Exercise.user_id.is_(None)))}
+    ids["Sandbag Walk"] = own
+    # Each of the week's 3 workouts: (lift, kg now, kg gained over the whole record, reps, sets).
+    workouts = {0: (("Bench Press", 85, 25, 5, 4), ("Incline Bench Press", 62.5, 15, 8, 3), ("Overhead Press", 47.5, 10, 6, 3),
+                    ("Triceps Pushdown", 30, 7.5, 12, 3)),
+                2: (("Back Squat", 115, 35, 5, 4), ("Leg Press", 160, 40, 10, 3), ("Romanian Deadlift", 90, 25, 8, 3),
+                    ("Plank", 0, 0, None, 2)),
+                4: (("Barbell Row", 72.5, 17.5, 8, 4), ("Pull-Up", 0, 0, 9, 3), ("Dumbbell Curl", 16, 4, 10, 3),
+                    ("Lateral Raise", 10, 2.5, 15, 3))}
+    meals = {"breakfast": (("Oats with milk and a banana", 420, 16, 68, 9), ("2 eggs on toast", 340, 21, 28, 15)),
+             "lunch": (("Dal, rice and curd", 640, 24, 104, 13), ("Chicken wrap", 560, 36, 54, 20)),
+             "dinner": (("Paneer curry with 2 rotis", 720, 31, 66, 36), ("Salmon, potatoes and beans", 650, 42, 52, 28)),
+             "snack": (("Whey shake", 180, 27, 9, 3), ("Apple and peanut butter", 260, 7, 30, 14))}
+    weights, measured, rows = [], [], []
+    for ago in range(days):
+        day, far = today - timedelta(days=ago), ago / days
+        plan = workouts.get(ago % 7)
+        if plan:
+            workout = fitness_store.ActivitySession(**by, date=day)
+            workout.notes = "Slept badly, kept the rests long." if ago == 9 else ""
+            for lift, kg, gained, reps, sets in plan:
+                for at in range(sets):
+                    load = kg and 2.5 * round((kg - gained * far - (2.5 if at == sets - 1 else 0)) / 2.5)
+                    workout.sets.append(fitness_store.ActivitySet(
+                        user_id=user_id, exercise_id=ids[lift], set_number=at + 1, weight_kg=load,
+                        reps=None if reps is None else max(1, reps - (ago // 7) % 2), distance_m=None,
+                        time_s=75 - ago // 28 if reps is None else None))
+            if ago in (2, 16, 30):
+                for at in range(4):
+                    workout.sets.append(fitness_store.ActivitySet(user_id=user_id, exercise_id=own, set_number=at + 1,
+                                                                  weight_kg=40, reps=None, time_s=45, distance_m=30))
+            rows.append(workout)
+        if ago % 7 in (1, 5):
+            run = ago % 7 == 1
+            km = 5 if run else 18
+            rows.append(fitness_store.ActivityCardio(
+                **by, date=day, exercise_id=ids["Outdoor Run" if run else "Outdoor Cycling"], distance_km=km,
+                minutes=round(km * (5.4 + 0.9 * far) if run else km * 2.6, 1)))
+        if ago % 14 == 6:
+            for grade, tries, sent in (("V3", 1, True), ("V4", 3, ago < 100), ("V5", 4, False)):
+                rows.append(fitness_store.ActivityClimb(**by, date=day, scale="V", grade=grade, attempts=tries,
+                                                        completed=sent))
+        for at, (meal, choices) in enumerate(meals.items()):
+            if (ago == 0 and meal in ("dinner", "snack")) or ago % 11 == 10:
+                continue  # today is not over yet, and a day with no food now and then
+            food, kcal, protein, carbs, fat = choices[(ago + at) % 2]
+            rows.append(fitness_store.FoodLog(
+                **by, date=day, meal=meal, description=food, kcal=kcal + 10 * (ago % 5), source="typed",
+                estimated=False, protein_g=protein, carbs_g=carbs, fat_g=fat))
+        if ago % 2 == 0:
+            kg = round(79.6 + 5 * far + ((ago * 7) % 9 - 4) / 10, 1)
+            weights.append(weight_store.Weight(**by, **fresh, date=day, kg=kg, zone="UTC", original_value=str(kg),
+                                               original_unit="kg"))
+        found = {"sleep_hours": 6.25 + ((ago * 5) % 8) / 4, "steps": 5200 + (ago * 617) % 6400}
+        if ago % 14 == 1:
+            found |= {"waist": round(83.5 + 6 * far, 1), "chest": round(102.5 - 3 * far, 1), "arm": round(36.5 - 2 * far, 1),
+                      "thigh": 58, "resting_hr": 56 + round(8 * far)}
+        if ago == 58:
+            found["hips"] = 97
+        for kind, value in found.items():
+            unit = rules.MEASUREMENTS[kind][0]
+            measured.append(measure_store.Event(**by, **fresh, date=day, kind=kind, mode="total", value=value, unit=unit,
+                                                original_value=str(value), original_unit=unit, zone="UTC"))
+    with db.session_scope() as session:
+        for held, kind in ((weights, "bodyweight"), (measured, measure_store.DOMAIN)):
+            for row, new_id in zip(held, weight_store.allocate_many(session, kind, len(held))):
+                row.id = new_id
+        session.add_all([*weights, *measured, *rows])
+
+    def goal(days_on: int, **wanted) -> int:
+        """A goal as it stands 10 weeks after it was set: start_value is what the record said then."""
+        end = (today + timedelta(days=days_on)).isoformat()
+        made = done(goals.set_goal(user_id, {**wanted, "target_date": end}, "web"))["goal"]["id"]
+        with db.session_scope() as session:
+            session.get(fitness_store.PlanGoal, made).start_date = today - timedelta(days=70)
+        return made
+
+    lift = goal(90, kind="lift", exercise="Bench Press", target_value=110, start_value=93)
+    goal(60, kind="bodyweight", target_value=77, start_value=80.6)
+    goal(120, kind="measurement", measurement_kind="waist", target_value=80, start_value=84.5)
+    goal(45, kind="cardio_best", exercise="Outdoor Run", distance_km=5, target_value=25, start_value=27.8)
+    past = today - timedelta(days=2)
+    return {"past": past.isoformat(), "past_week": (past - timedelta(days=6)).isoformat(), "goal": lift, "own": own}
 
 
 def entry_ids(user_id: int) -> dict[str, int]:

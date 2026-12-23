@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Confirm a weigh-in | Spotter{% endblock %}
 {% block main %}
-<div class="page-head"><h1>Confirm a weigh-in</h1><p><a href="/settings">Back to Settings</a></p></div>
+<div class="page-head"><h1>Confirm a weigh-in</h1><p><a href="{{ back or "/settings" }}">{{ "Back" if back else "Back to Settings" }}</a></p></div>
 {% if saved %}<p role="status">Weigh-in saved.</p>{% endif %}
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 {% if proposal %}
@@ -15,8 +15,9 @@
 <button name="action" value="confirm">Confirm this weigh-in</button>
 <button name="action" value="cancel">Cancel</button>
 {% else %}<button>Confirm this weigh-in</button>{% endif %}
-<input type="hidden" name="key" value="{{ form_key() }}">
+{% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}<input type="hidden" name="key" value="{{ form_key() }}">
 </form>
 </section>
+{% elif back %}<p><a href="{{ back }}">Go back to the page</a></p>
 {% elif not saved %}<p>No weigh-in is waiting for confirmation.</p>{% endif %}
 {% endblock %}

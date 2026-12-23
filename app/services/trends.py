@@ -42,7 +42,8 @@ workout_dates(s, user_id), week_had_workout(s, user_id, today), first_workout_li
     held none does first_workout_line read every date for the run. A log dated in an earlier week reads neither.
 """
 
-from datetime import timedelta
+from contextlib import nullcontext
+from datetime import date, timedelta
 
 from sqlalchemy import exists, or_, select, union_all
 
@@ -139,7 +140,7 @@ def _bodyweight(weighed: list, today, start) -> tuple[dict | None, str | None, d
     if not pts:
         return None, None, None
     raw_points = pts
-    pts = body.series(pts)
+    pts = body.series(pts, today)
     smoothed = metrics.ewma(pts, today)
     rate = metrics.trend_rate(smoothed, today)
     series = [{"date": d.isoformat(), "kg": kg, "smoothed": _derived(sm)}
@@ -238,12 +239,14 @@ def _summary(weight, calories, sessions, moved, maintenance, maintenance_note, r
     return " ".join(parts)
 
 
-def get_trends(user_id: int, *, exact: bool = False) -> dict:
+def get_trends(user_id: int, *, exact: bool = False, today: date | None = None, session=None) -> dict:
     """How the person is doing, from their own logs. See the module notes.
 
     exact: bodyweight's now, smoothed, rate_per_week and each point's smoothed unrounded, the figures the summary
     says in lb. For the pages of a person who keeps weights in lb, so a page never reads a step off the summary
     (contract units.md, the U2 review's note). No MCP function passes it; the summary is the same either way.
+    today and session: an answer's own one day and one open session, when several sources make it. Left out, each is
+    this read's own.
 
     Returns {today, bodyweight {now, smoothed, rate_per_week, rate_window {from, to, days} | null,
     weigh_ins_28d, series [{date, kg, smoothed}]} | null, calories {avg_7d, days_logged_7d, avg_28d,
@@ -256,11 +259,11 @@ def get_trends(user_id: int, *, exact: bool = False) -> dict:
     _, FoodEntry = fitness_store.foods()
     LiftSession, _ = fitness_store.lifts()
     CardioEntry = fitness_store.cardio_model()
-    with db.new_session() as s:
+    with (db.new_session() if session is None else nullcontext(session)) as s:
         user = s.get(User, user_id)
         if user is None:
             return no_account()
-        today = users.today_for(user)
+        today = today or users.today_for(user)
         start = today - timedelta(days=WINDOW_DAYS - 1)
         week = today - timedelta(days=WEEK_DAYS - 1)
         weighed = body.weigh_ins(s, user.id, today)
@@ -279,7 +282,7 @@ def get_trends(user_id: int, *, exact: bool = False) -> dict:
         minutes_week = sum(c.minutes for c in moved if metrics.on_or_before(c.date, today) >= week)
         cardio = {"minutes_this_week": round(minutes_week, 1), "target_minutes": user.target_cardio_minutes_per_week,
                   "minutes_per_week_4w": round(sum(c.minutes for c in moved) / 4, 1)}
-        points = body.series([(b.date, b.kg) for b in weighed])
+        points = body.series([(b.date, b.kg) for b in weighed], today)
         maintenance = metrics.maintenance(intake, points, today)
         maintenance_note = None if maintenance else metrics.maintenance_gap(intake, points, today)
         out = {"today": today.isoformat(), "bodyweight": _unrounded(weight, raw) if exact else weight,

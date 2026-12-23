@@ -1,0 +1,13 @@
+{# Entries on a link's page: a day's, a lift's last sessions, a question's rows. Import with
+   {% import "_day_entries.html" as lines %}. sections are view_web's: a heading with the lines under it, each with its place
+   on the page and, where a page changes it, its change. Edit and Delete are _parts.html's own, behind one word a line, so a
+   day of 30 foods reads as a day. An entry with no page to edit it on has Delete alone, the way to its delete page: no form
+   is drawn here. #}
+{% import "_parts.html" as parts %}
+{% macro actions(change, csrf_token, back) %}{% if change.edit %}{{ parts.entry_actions(change.kind, change.id, csrf_token, revision=change.revision, back=back) }}{% else %}<span class="entry-actions"><a class="action" href="/entries/{{ change.kind }}/{{ change.id }}/delete?back={{ back|urlencode }}">Delete</a></span>{% endif %}{% endmacro %}
+
+{% macro entries(sections, csrf_token, back, level=2) %}{% for section in sections %}{% if section.heading %}<h{{ level }} class="entry-head">{% if section.href %}<a href="{{ section.href }}">{{ section.heading|together }}</a>{% else %}{{ section.heading|together }}{% endif %}</h{{ level }}>
+{% endif %}<ul class="entry-rows">{% for line in section.lines %}
+  <li{% if line.place %} id="{{ line.place }}"{% endif %}>{% if line.change %}<details><summary><span class="entry-text">{{ line.text|together }}</span> <span class="change">Change</span></summary>{{ actions(line.change, csrf_token, back) }}</details>{% else %}<p class="entry-text">{{ line.text|together }}</p>{% endif %}</li>{% endfor %}
+</ul>
+{% endfor %}{% endmacro %}

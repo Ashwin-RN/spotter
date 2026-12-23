@@ -82,15 +82,17 @@ Quote these numbers. Do not work out your own.
   figures and never converts a number field.
 - **Sent as said.** A weight in pounds goes in `weight_lb` (a set) or `lb` (a weigh-in), a distance in
   miles in `distance_mi`, a speed in `speed_mph`, a goal's target with `weight_unit`. Spotter converts:
-  lb x 0.45359237, mi x 1.609344, kept at 2 decimal places. A number said with no unit is in the
-  person's units. A routine's weights from `get_routines` go in `weight_kg` as given.
+  lb x 0.45359237, mi x 1.609344, kept at 2 decimal places. A number said with no unit goes in `weight` or
+  `distance`, and Spotter reads it in the person's units. A routine's weights from `get_routines` go in
+  `weight_kg` as given.
 - **Shown steps:** a set, a weigh-in and a goal's target to 0.05 lb; body weight now, the trend and an
   estimated max to 0.1 lb; a rate to 0.01 lb a week; miles to 0.01, mph to 0.1, a pace per mile as m:ss.
 - **Asked once.** A weight in lb or a distance in miles, before the person has chosen, comes back with
   `units_note`: Claude asks once, and saves either answer.
 - **A body size in inches** goes with `details.unit` in, and Spotter converts it to cm, keeping the
   number as it was sent beside it.
-- **Not offered:** stones, a best mile (best times stay at 1, 5 and 10 km).
+- **Stones** are read in `weight`, as said: 12 st 4 lb is 172 lb. They are kept and shown in lb or kg.
+- **Not offered:** showing weights in stones, a best mile (best times stay at 1, 5 and 10 km).
 
 ## Goals: four kinds
 
@@ -212,10 +214,18 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
 
 ## Duplicates, replacements, edits and deletes
 
+- **Several at once.** `log`, `edit_entry` and `restore_entry` take `items`, 1 to 20 entries in one call,
+  each with its own fields. All of them are written, or none: one refused item refuses the call, and the
+  answer names it. `results` gives each entry's id and revision, and the answer to edits gives `undo`,
+  what `restore_entry` takes to put them all back. A note, a goal, a saved food, a routine and a delete
+  each take a call of their own.
 - **Duplicates.** The same weight on the same day, the same measurement on the same day, the same
   set of foods or the same cardio session, logged again within 10 minutes comes back with
   `duplicate` true. Nothing new is written.
-  Send `allow_repeat` true only when the person confirms it happened twice. Lifts are the exception:
+  Send `allow_repeat` true only when the person confirms it happened twice. In `items` it goes in the
+  second of two that are the same. Two glasses of water said in one message are two items with `mode`
+  increment, the second with `allow_repeat` true. A value of water or steps with no `mode` is the whole day
+  so far: one a day in a call, and with no amount to add beside it. Lifts are the exception:
   every call that logs sets adds them to that day's session, so a set said twice is logged twice, unless
   it carries the session's `details.session_id` and its `set_number`: a numbered set sent again is
   written once. `restore_entry` with `undo_edit` takes back the last sets added.
@@ -226,21 +236,24 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   answers `already_done`: read the entry back before sending anything new. Keys are kept for a day.
   A new write takes a new key. With no key, the 10-minute rule above is the only guard, and lifts
   have none.
-- **Several weigh-ins a day.** A weigh-in sent with `details.mode` reading is kept beside any others
-  that day. One sent with no mode replaces the day's one weigh-in, and is refused on a day with several.
+- **Several weigh-ins a day.** Each weigh-in is kept beside any others that day: none replaces another.
+  One that was wrong is corrected with `edit_entry`.
 - **Unusual weights.** A weigh-in, or an edit of one, more than 3% from the recent daily average is held,
   not written: the answer is `ask_first`, with the change and a proposal that lasts 5 minutes. Claude
   shows the person the change and sends their answer with `log`, kind bodyweight: `details.action`
-  confirm or cancel, `details.proposal`, and a new key.
-- **Replacements.** A second value of a measurement kind kept once a day replaces the first, and so does
-  a weigh-in sent with no mode. The first is kept, not erased, and `restore_entry` brings it back. Water
+  confirm or cancel, `details.proposal`, and a new key. In `items` the rest is written, and all the
+  weigh-ins held make one question with one answer.
+- **Replacements.** A second value of a measurement kind kept once a day replaces the first. The first
+  is kept, not erased, and `restore_entry` brings it back. Water
   and steps keep each event: a total sets the day's figure, an amount adds to it.
 - **Revisions.** Every entry, saved food, goal, routine, the program and every note carries a revision,
   and each change moves it on. `edit_entry`, `delete_entry` and `restore_entry` take the revision the
   last answer or read gave for it. Sent with none, nothing changes: the answer is `missing_field`, with
   the entry as it stands and its revision, and Claude sends the call again with that revision. Sent with
-  an old one, `stale_revision`, and nothing changes: Claude reads the entry again and sends the current
-  one. The answer to a change carries the new revision.
+  an old one, `stale_revision`, and nothing changes: the answer holds the entry as it stands, and Claude
+  sends the change again with its revision if it still fits. An undo is not sent again: it would take
+  back the later change. A note is not shown in the refusal: Claude reads it again. The answer to a
+  change carries the new revision.
 - **Edits.** `edit_entry` changes an entry in place and keeps its id: a session's date, notes or whole
   set list, a weigh-in's weight or date, a measurement's value or date, a food entry's date, meal,
   description, kcal, macros or portion, a cardio entry's fields, a climb's date, scale, grade, attempts
@@ -268,7 +281,8 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   deleting can be turned off there.
 - **The write limit.** An account takes at most 120 writes in any 10 minutes, from the web and Claude
   together. Every write call counts, a refused one too (`not_allowed`, `too_many_writes` or any other
-  error). Past the limit, a write is refused with `too_many_writes` and the minutes to wait. The
+  error), and one with `items` counts as many as it holds. The person's yes or no to a held weigh-in has
+  room for 10 more. Past the limit, a write is refused with `too_many_writes` and the minutes to wait. The
   person's own permission switch is not limited.
 - **The lookup limit.** `find_food` takes at most 120 lookups in any 10 minutes. Past it, a lookup is
   refused with `too_many_reads` and the minutes to wait.
@@ -493,6 +507,18 @@ Each answer holds with the same time zone set at both runs. The last row is the 
 - The import does not bring routines or the program over, and the export holds them in `routines.csv`
   and `programs.csv`.
 
+## How one thing or several are going
+
+- **`get_figures`** answers for what the person names, in their words: a lift, measurements, sleep, food,
+  one part of the body, or one thing by another, such as bench by sleep. `show` takes 1 to 10 names and
+  `over` how far back. Spotter picks the figures and answers in sentences, with one link that draws them.
+- A name it cannot read is refused with the nearest ones, or named in `note` when others could be read.
+  `note` also says what Spotter does not keep, such as soreness. A comparison says how two things went
+  together, never that one caused the other.
+- **`links.view`** in `get_figures`, `get_log`, `get_progress`, `get_trends` and `get_goals` is a page that
+  shows the answer, for the person signed in. It shows the record as it stands when it is opened. An
+  answer that no link can show in full has none.
+
 ## Data on request
 
 - **Two reads.** `what_is_logged` names every area, its fields, what each means and the totals each
@@ -527,6 +553,8 @@ Each answer holds with the same time zone set at both runs. The last row is the 
 
 - **Older days.** `get_log` gives `before` with each answer: sent back as `before`, with the same days
   and no date, it gives the days before. `complete` true means no older day can hold an entry.
+- **Where today stands.** `get_log` whose days end today carries `standing`: sessions and cardio minutes
+  against their targets, the trend, every open goal and the nearest one.
 - **A lift that has stopped going up.** `get_progress` with one lift and `plan` true adds `review`: the
   current program's coverage of the lift, the plateau guide's version, the one question to ask before
   advising, and what the figures cannot show. With fewer than 2 sessions the question asks for another
@@ -594,12 +622,13 @@ Each answer holds with the same time zone set at both runs. The last row is the 
 ## What "today" means
 
 - Today is the person's own date, in their time zone. Leave the date out to log something done today.
-- Until a time zone is set, today is the UTC date. For someone far from UTC, that can be the wrong day
-  in their morning or evening.
-- Claude sets the time zone with `update_settings`, the first time `whoami` carries `time_zone_note`,
-  before logging anything. It uses the person's zone if it knows it, and otherwise asks once which city
+- Until a time zone is set, `log` is refused, since today would be a guess. Reads take the UTC date.
+- Claude then sets it with `update_settings` and logs again. It uses the person's zone if it knows it,
+  and otherwise asks once which city
   they are in. The zone is an IANA name such as Asia/Kolkata; an abbreviation or an offset is refused.
-- A date is sent as YYYY-MM-DD. No entry can be dated after today, or more than 2 years back. A goal's
+- A past day is sent as YYYY-MM-DD, or as today, yesterday, 3 days ago or a weekday before today. A day
+  to come, such as a goal's, is sent as YYYY-MM-DD. A refused date says what today is. No entry can be
+  dated after today, or more than 2 years back. A goal's
   target date is after today, and at most 5 years on.
 - Changing the time zone changes no entry: each keeps the date it was logged with. One that is then
   dated after today still shows, and counts as today's in every number above.
@@ -609,7 +638,8 @@ Each answer holds with the same time zone set at both runs. The last row is the 
 - **Only the fields a function lists.** Any other field is refused with `invalid_field`, and nothing is
   written. Its fix lists the fields the function takes, and names the nearest one when there is one.
 - **Numbers as numbers.** true and false are never a number. Text that holds a plain number, such as
-  "80", is read as that number. Other text, such as 1_0, 8e1 or digits of another script, is refused.
+  "80", is read as that number, and so is one with its unit, such as "80 kg", where it leaves no doubt.
+  Other text, such as 1_0, 8e1 or digits of another script, is refused.
 - **A refused call writes nothing.** Its fix says what to send instead.
 
 ## Feedback
@@ -635,6 +665,8 @@ confusing, an idea.
 
 ## A new person
 
+- The answer to the first entry ever logged carries `first_log`, once: Spotter can also hold targets, a
+  goal and past history. Claude offers it once.
 - While nothing is logged, `whoami` carries `new_account_note`: no live entry, no saved food and no open goal.
 - Claude then gives the person `links.hi_there` once, last in the reply.
 - The link is a short read: what to say, what Spotter keeps and how to bring history over. It has nothing to fill in.
@@ -655,16 +687,16 @@ Claude may call these functions, and nothing else:
 
 | Function | What it does |
 |---|---|
-| `whoami` | Says whose account this is, today's date for them, and what Claude may do. Call it first. |
+| `whoami` | Says whose account this is, today's date for them, and what Claude may do. |
 | `list_exercises` | The exercise names, and a search. |
-| `log` | Records one entry of a kind: lifts, bodyweight, measurement, food or cardio, or a note with kind context. |
+| `log` | Records one entry of a kind: lifts, bodyweight, measurement, food or cardio, or up to 20 of them with `items`. Or a note, with kind context. |
 | `guide` | Says how to log a kind: what its parts take, and its fields with their units and rules. How a note is kept, and where each thing the person says belongs. The longer guides, such as plateau. |
 | `set_goal` | Sets a goal of any of the four kinds, or changes or closes one. |
 | `get_progress` | Reads progress back: one lift over time, or every lift, a lift's plateau review, or the climbs. The notes that fit, with `context` true. |
 | `update_settings` | Sets the person's time zone, units and targets. |
-| `get_log` | What the person logged, day by day, for 1 to 14 days, and the days before with `before`. |
-| `edit_entry` | Changes a session, a weigh-in, a measurement, a food entry, a cardio entry, a climb or a note in place, with its revision. |
-| `restore_entry` | Brings back a deleted or replaced entry, or undoes an entry's last edit, with its revision. |
+| `get_log` | What the person logged, day by day, for 1 to 14 days, and the days before with `before`. With today in it, where targets and goals stand. |
+| `edit_entry` | Changes a session, a weigh-in, a measurement, a food entry, a cardio entry, a climb or a note in place, with its revision. Several with `items`. |
+| `restore_entry` | Brings back a deleted or replaced entry, or undoes an entry's last edit, with its revision. Several with `items`. |
 | `delete_entry` | Deletes an entry, with its revision: a preview with a link to the page where the person deletes it, or, if they chose the chat on Settings, a preview, then the delete once they say yes. |
 | `find_food` | Looks a food up: saved foods and recent entries first, then USDA when it is on. With `repeat`, whether a saved food was logged before, and on what serving. |
 | `save_food` | Saves a food with its serving and calories, or a meal of several foods, or updates one. |
@@ -676,6 +708,7 @@ Claude may call these functions, and nothing else:
 | `save_program` | Saves the person's program: a saved routine for each training day of the week, in blocks of weeks. |
 | `get_routines` | The saved routines, each item with its plan, the weight to log and last time, and the program. |
 | `what_is_logged` | What Spotter can hold and what the person has logged, area by area, with the open goals. |
+| `get_figures` | How one thing or several are going, or go together, in sentences, with one link that draws them. |
 | `get_data` | One query over the person's entries: an area, its fields, filters, groups and totals, all worked out by Spotter. Up to 5 at once with `queries`. The person's notes, with area `context`. |
 
 Three older functions stay for clients that still use them: `review_context`, `query_context` and

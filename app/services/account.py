@@ -271,6 +271,13 @@ def _empty(s, user_id: int) -> bool:
     return not any(_has(s, ask) for ask in _questions(user_id).values())
 
 
+def never_logged(s, user_id: int) -> bool:
+    """Whether the account never held an entry: no row, live or deleted, of any kind that log writes, or a climb. So
+    what is said once to a new person is not said again after they delete their first entry."""
+    models = [live_model(m) for m in entry_models()] + [fitness_store.climb_model()]
+    return not any(_has(s, select(m.id).where(m.user_id == user_id)) for m in models)
+
+
 def account_empty(user_id: int) -> dict:
     """Returns {empty} or {error, message, fix}. See the module notes."""
     with db.new_session() as s:

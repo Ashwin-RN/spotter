@@ -5,7 +5,7 @@
    at most 480 px wide and centred on a laptop (main.notice-page), as Delete my account. The entry in one line
    (web.delete_line), a session's lifts or a cardio entry's parts listed under it, what Delete does, then Delete and Keep it. Delete posts to the kind's own delete, the one the day
    page, Foods and Routines draw, so the page after it says what was deleted and offers Undo. Keep it goes back to the
-   entry's day, Foods or Routines. This page only reads. #}
+   entry's day, Foods or Routines, or to the page the person came from (back, web.Exits). This page only reads. #}
 <div class="page-head">
   <h1>Delete this {{ kind_name }}?</h1>
 </div>
@@ -32,7 +32,7 @@
       <button class="danger">Delete</button>
       <a class="action" href="{{ back_href }}">Keep it</a>
     </div>
-    <input type="hidden" name="key" value="{{ form_key() }}">
+    {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}<input type="hidden" name="key" value="{{ form_key() }}">
   </form>
 </div>
 {% endblock %}

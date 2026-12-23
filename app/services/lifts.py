@@ -53,6 +53,10 @@ records(sessions)
     From history's sessions, no read of its own: each lift of another kind than standard with its best set by its
     kind, for get_progress' summary and the pages. record_figure and record_words say one in words.
 
+moved(history, name, first, last)
+    How one lift moved over a period, for every answer and page that says so: its best in the period's last days
+    against its best in the days before the period began (metrics.windows), by the lift's own measure (best_kind).
+
 rounded_best(best) and best_text(best, units=None)
     A new best for a result: an estimated max and the one it beat at 1 dp together, or both at 2 dp
     when they would read the same at 1 dp (D5). best_text says the pair the same way, in the person's
@@ -63,6 +67,7 @@ Every write here locks the user row first (common.lock_user), then checks the wr
 """
 
 from datetime import date
+from functools import cached_property
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, selectinload
@@ -222,10 +227,10 @@ def record_figure(kind: str, x: tuple, units=None, page: bool = False) -> str:
     return f"heaviest load {show(w, 'weight_kg')}" + (f" over {show(d, 'metres')}" if d is not None else "")
 
 
-def record_words(lift: str, rec: dict, units=None, page: bool = False) -> str:
+def record_words(lift: str, rec: dict, units=None, page: bool = False, reps=None) -> str:
     """A record's set in words, as the set reads (R14): '90 s', '60 s at 10 kg', '40 m at 32 kg each in 45 s',
     '8 reps with 20 kg help', '15 reps', with ' a side' for one side at a time. page: a no-break space before each
-    unit, for a page."""
+    unit, for a page. reps: what says a number of them, for a caller that has a word for one."""
     row = LISTED.get(lift)
     w, r, t, d = rec["weight_kg"], rec["reps"], rec["time_s"], rec["distance_m"]
     space = "\u00a0" if page else " "
@@ -238,7 +243,7 @@ def record_words(lift: str, rec: dict, units=None, page: bool = False) -> str:
     elif t is not None:
         done = show(t, "seconds")
     else:
-        done = f"{show(r, 'reps')}{space}reps"
+        done = reps(show(r, "reps")) if reps else f"{show(r, 'reps')}{space}reps"
     if row is not None and row.sides == "each":
         done += " a side"
     if w is not None and w < 0:
@@ -389,6 +394,34 @@ def _links(on: date, lifts: list[str]) -> dict:
             "progress": {lift: links.page("progress_lift", lift=lift) for lift in lifts}}
 
 
+class History(dict):
+    """history's answer, with the today it was read on and every set by its lift, sorted out once when first asked for:
+    {lift: [(effective date, date, [(weight, reps, time_s, distance_m)])]}, a row a session, in the one order."""
+
+    def __init__(self, held: dict, today: date):
+        super().__init__(held)
+        self.today = today
+
+    @cached_property
+    def sets(self) -> dict[str, list[tuple]]:
+        out: dict[str, list[tuple]] = {}
+        for t in self["sessions"]:
+            by_lift: dict[str, list[tuple]] = {}
+            for x in sorted(t.sets, key=lambda x: x.id):
+                by_lift.setdefault(x.exercise.name, []).append((x.weight_kg, x.reps, x.time_s, x.distance_m))
+            for lift, rows in by_lift.items():
+                out.setdefault(lift, []).append((metrics.on_or_before(t.date, self.today), t.date, rows))
+        return out
+
+
+def once(s: Session, user_id: int, today: date) -> History:
+    """history, read once in a session that only reads and kept on it: for an answer that several sources make."""
+    kept = s.info.setdefault("lift_history", {})
+    if (user_id, today) not in kept:
+        kept[user_id, today] = history(s, user_id, today)
+    return kept[user_id, today]
+
+
 def history(s: Session, user_id: int, today: date, last_day: date | None = None) -> dict:
     """Per lift, from the person's live sessions, in the one order: (effective date, id). Every
     value from metrics. No session is left out for its date: one after today (after a change of
@@ -420,6 +453,7 @@ def history(s: Session, user_id: int, today: date, last_day: date | None = None)
                not on the list, has none
     time_points: {lift: [(date, longest time_s)]}  a hold (best_kind hold): the longest time of one set at 0 kg, one
                point per session with such a set
+    The answer is a History: these keys, and every set by its lift for moved and by_day.
     """
     LiftSession, LiftSet = fitness_store.lifts()
     own(s, user_id)  # the person's own lifts, for best_kind: each is its own line
@@ -491,9 +525,102 @@ def history(s: Session, user_id: int, today: date, last_day: date | None = None)
                 for lift, b in best_set.items()}
     # A lift of another kind than standard has its own record (records), never "needs added weight".
     reps_only = {lift: most for lift, most in most_reps.items() if lift not in weighted and kinds[lift] == "standard"}
-    return {"sessions": sessions, "points": points, "logged": logged, "last": last,
-            "best_set": best_set, "reps_only": reps_only, "bests": bests,
-            "rep_points": rep_points, "time_points": time_points}
+    return History({"sessions": sessions, "points": points, "logged": logged, "last": last,
+                    "best_set": best_set, "reps_only": reps_only, "bests": bests,
+                    "rep_points": rep_points, "time_points": time_points}, today)
+
+
+# What a lift is measured by, over any sets of it: measure -> (unit, better). Each kind of best_kind has its own, tried in
+# order (MEASURED): the first that any of the sets has.
+MOVES = {"estimated_max": ("kg", "up"), "heaviest_weight": ("kg", "up"), "most_reps": ("reps", "up"),
+         "least_help": ("kg", "down"), "longest_hold": ("s", "up"), "heaviest_load": ("kg", "up"),
+         "longest_distance": ("m", "up")}
+MEASURED = {
+    "standard": (("estimated_max", lambda w, r, t, d: metrics.epley(w, r)),
+                 ("heaviest_weight", lambda w, r, t, d: w if w and w > 0 and r else None),
+                 ("most_reps", lambda w, r, t, d: r)),
+    "help": (("least_help", lambda w, r, t, d: w),),  # a minus weight: the highest is the least help
+    "band": (("most_reps", lambda w, r, t, d: r),),
+    "hold": (("longest_hold", lambda w, r, t, d: t if not w else None), ("longest_hold", lambda w, r, t, d: t)),
+    "carry": (("heaviest_load", lambda w, r, t, d: w if w and w > 0 else None),
+              ("longest_distance", lambda w, r, t, d: d)),
+}
+# The terms a measure holds under: two figures are compared only at the same ones. Among sets that tie, the most of it.
+TERMS = {"longest_hold": ("weight_kg", 0), "heaviest_load": ("distance_m", 3)}
+
+
+def _top(kind: str, sets: list[tuple]) -> dict | None:
+    """The best of some sets (weight, reps, time_s, distance_m) of one lift, by its kind's own measure:
+    {measure, value, terms: {weight_kg | distance_m} | None}. None when no set counts."""
+    for measure, figure in MEASURED[kind]:
+        held = [(value, x) for x in sets if (value := figure(*x)) is not None]
+        if not held:
+            continue
+        name, at = TERMS.get(measure, (None, 0))
+        value, best = max(held, key=lambda h: (h[0], h[1][at] or 0))
+        return {"measure": measure, "value": abs(value) if measure == "least_help" else value,
+                "terms": {name: best[at]} if name and best[at] else None}
+    return None
+
+
+def by_day(history: History, name: str, first: date | None, last: date) -> dict:
+    """One lift's figure for each day it was done from first (None: the first there is) to last, for its line and for a
+    comparison: {measure, unit, better, estimated, terms, days: {effective date: value}, others}.
+
+    One measure under the same terms throughout, so that the days can be compared: the first of its kind's own (MEASURED)
+    that any day has, and of its terms those that most days hold, the better figure on a tie. others: the days it was done
+    with no figure in that. A help is a plain number of kg. days is empty for a lift not done."""
+    rows = [row for row in history.sets.get(name, ()) if (first is None or row[0] >= first) and row[0] <= last]
+    kind = best_kind(name)
+    measure, terms, days = MEASURED[kind][0][0], None, {}
+    for measure, figure in MEASURED[kind]:
+        term, at = TERMS.get(measure, (None, 0))
+        found: dict = {}
+        for on, _, sets in rows:
+            for x in sets:
+                value = figure(*x)
+                if value is not None:
+                    held = found.setdefault(x[at] or None if term else None, {})
+                    held[on] = max(held.get(on, value), value)
+        if found:
+            holds, days = max(found.items(), key=lambda f: (len(f[1]), max(f[1].values())))
+            terms = {term: holds} if holds else None
+            break
+    unit, better = MOVES[measure]
+    return {"measure": measure, "unit": unit, "better": better, "estimated": measure == "estimated_max", "terms": terms,
+            "days": {on: abs(v) if measure == "least_help" else v for on, v in sorted(days.items())},
+            "others": len({on for on, _, _ in rows} - set(days))}
+
+
+def moved(history: History, name: str, first: date | None, last: date) -> dict:
+    """How one lift moved over the period from first to last, first None for the whole record. history: history's, read
+    up to last or later.
+
+    {measure, unit, better: "up" | "down", estimated, now, then, last, change, last_done, first_logged}
+    now, then: the best of the last and the earlier window (metrics.windows), last: of its latest session in or before
+        the period, each {measure, value, terms: {weight_kg | distance_m} | None}, or None with no set there. A help is a
+        plain number of kg. Full precision.
+    measure, unit, better, estimated: what now is in, or then or last where there is no now.
+    change: now less then at 2 dp, only when both are the same measure under the same terms. Two measures, two holds at
+        two weights and two loads over two distances are two facts.
+    last_done, first_logged: real dates, None for a lift not logged by last."""
+    rows = [row for row in history.sets.get(name, ()) if row[0] <= last]
+    out = dict.fromkeys(("now", "then", "last", "change", "last_done", "first_logged"))
+    kind = best_kind(name)
+    if rows:
+        earlier, recent = metrics.windows(first, last, rows[0][0]) or (None, (last, last))  # a record of one day
+
+        def best(span) -> dict | None:
+            return span and _top(kind, [x for on, _, sets in rows if span[0] <= on <= span[1] for x in sets])
+
+        out |= {"now": best(recent), "then": best(earlier), "last": _top(kind, rows[-1][2]), "last_done": rows[-1][1],
+                "first_logged": rows[0][1]}
+        now, then = out["now"], out["then"]
+        if now and then and (now["measure"], now["terms"]) == (then["measure"], then["terms"]):
+            out["change"] = round(now["value"] - then["value"], 2) + 0.0
+    measure = next((end["measure"] for end in (out["now"], out["then"], out["last"]) if end), MEASURED[kind][0][0])
+    unit, better = MOVES[measure]
+    return {"measure": measure, "unit": unit, "better": better, "estimated": measure == "estimated_max", **out}
 
 
 def _most_at_zero(sets: list[tuple], figure: int) -> int | None:
@@ -795,10 +922,11 @@ def _set_replay(session: LiftSession) -> dict:
             "new_bests": [], "summary": "Those sets are already logged.", "links": _links(session.date, lifts)}
 
 
-def log_lifts(user_id: int, data: dict | None, by: str) -> dict:
+def log_lifts(user_id: int, data: dict | None, by: str, no_load: bool = False) -> dict:
     """Log sets of lifting: into the date's session, or a new one. Returns {kind, id, duplicate (true for a numbered replay),
     session, new_bests, summary, links[, hand_check][, units_note]} or {error, message, fix}. See the module notes for
-    the rules."""
+    the rules.
+    no_load: a bodyweight or band lift sent with no weight is 0 (rules.check_session), asked for by log alone, folded."""
     LiftSession, LiftSet = fitness_store.lifts()
     data, err = check_data(data)
     err = err or check_by(by)
@@ -820,7 +948,8 @@ def log_lifts(user_id: int, data: dict | None, by: str) -> dict:
         referenced = data.get("session_id") is not None
         on, sets, err = rules.check_session(data.get("date"), data.get("sets"), list(by_name), today,
                                             logging=not referenced,
-                                            last_logged=lambda names: last_logged(s, user.id, names))
+                                            last_logged=lambda names: last_logged(s, user.id, names),
+                                            no_load=no_load)
         notes, notes_err = rules.text(data.get("notes"), "notes")
         if err or notes_err:
             return rules.combine((err["errors"] if err else []) + ([notes_err] if notes_err else []))

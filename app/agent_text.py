@@ -4,7 +4,8 @@ takes them only on that surface (mcp_server.build_server's folded); every other 
 byte, until Stage 11 takes the old path out. The three pilot functions keep their own descriptions.
 
 One style for every description: what the function does, when it is the right one, and what to send back next (the
-revision, a cursor, a link). A kind's own fields live in guide, never in a description.
+revision, a cursor, a link). A kind's own fields are listed in log's schema, built from the kinds' own lists
+(log_details), and explained in guide; never in a description.
 
 The notes pointer is silent for an account with notes off: the instructions name context true on three reads, which
 adds the notes that fit when the person shares them and nothing otherwise (memory.fitting), the same bytes as a read
@@ -22,13 +23,15 @@ import copy
 from pathlib import Path
 
 from app import guide as guides
-from app.log_shape import KIND_FUNCTIONS, NOTES_KINDS, TOP_FIELDS
+from app import rules
+from app.log_shape import (
+    KIND_FUNCTIONS, KINDS, LOG_KIND_DESCRIPTION, NOTES_KINDS, PART_MAP, TOP_FIELDS, folded_details, folded_row,
+)
 from app.mcp_schemas import (
-    CARDIO_RULE, FOOD_ITEM_NOTES_DESCRIPTION, FOOD_NAME_RULE, FOOD_RULE, LOG_ARGUMENTS, WeightCommand, with_entry_notes,
+    CARDIO_RULE, FOOD_ITEM_NOTES_DESCRIPTION, FOOD_NAME_RULE, FOOD_RULE, LOG_ARGUMENTS, WeightCommand, unit_named,
+    with_entry_notes,
 )
-from app.mcp_server import (
-    DATA_RULE, DELETE_RULE, GOALS_MONTH_END, GOALS_RULE, MONTH_END_RULE, REPLY_RULE, TRENDS_RULE,
-)
+from app.mcp_server import DELETE_RULE, GOALS_MONTH_END, GOALS_RULE, MONTH_END_RULE, REPLY_RULE
 
 ROOT = Path(__file__).resolve().parent.parent
 CAN_AND_CANT = ROOT / "docs" / "can-and-cant-switched.md"  # the live docs/can-and-cant.md is every other surface's
@@ -87,22 +90,25 @@ LOOSE_RIDES = ("It comes with advice through {day}, then only a search finds it.
 LOOSE_PAST = ("It is past its 14 days, so only a search finds it. To bring it with advice, send subject with "
               "edit_entry.")
 OLDER_LOOSE = "Older loose notes: send filters.query, or from_date and to_date."
+# How the person is doing, and one thing or several: this surface's own, in place of TRENDS_RULE and DATA_RULE.
+OVERALL_RULE = "To answer how the person is doing as a whole, call get_trends."
+FIGURES_RULE = ("For one thing or several, such as a lift, measurements, sleep or food, or how two go together, call "
+                "get_figures.")
 INSTRUCTIONS = (
     "Spotter is the person's own record of lifts, body weight, measurements, food, cardio and goals. "
-    "Call whoami first: it says whose account this is and what today's date is for them. "
-    "If whoami carries time_zone_note, set the time zone with update_settings before logging anything: use the "
-    "person's time zone if you already know it, otherwise ask once which city they are in. Never send the person "
-    "to a page for it. "
+    "whoami says whose account this is and how a new person sets up. An entry needs no call before it. "
     "Log a lift in the person's own words, such as squat or bench: Spotter picks the lift. Use other names as "
     "list_exercises gives them. "
-    "Record an entry with log. Call guide with its kind before any details. "
-    "Leave the date out for something done today: today is the person's own date. "
+    "Record entries with log: what one message holds goes in one call, as items. A number with no unit goes in weight "
+    "or distance. "
+    "Leave an entry's date out for today, or send yesterday or a weekday. "
     "Quote Spotter's numbers; never estimate your own, except a food's kcal, as the food rule says. "
     "If a call returns an error, read its fix and retry. "
     "duplicate: true means nothing was written: say so, and send allow_repeat: true only when the person "
     "confirms it was a separate entry. "
-    "To answer what the person did on a day or in a week, use get_log. "
-    + TRENDS_RULE + " " + GOALS_RULE + " " + DATA_RULE + " "
+    "To answer what the person did on a day or in a week, how today went or what is left, use get_log: with today in "
+    "it, it also says where targets and goals stand. "
+    + OVERALL_RULE + " " + FIGURES_RULE + " " + GOALS_RULE + " "
     + NOTES_RULE + " " + REVISION_RULE + " "
     + GOALS_MONTH_END + " "
     "Food: " + FOOD_RULE + " " + FOOD_NAME_RULE + " "
@@ -123,9 +129,9 @@ INSTRUCTIONS = (
 CONTEXT_LINE = (" context true adds context, the person's notes that fit this answer, whole, when they share notes, "
                 "and nothing when they do not. With context_complete false, read the rest with get_data, area "
                 "context, sending context_filters as filters and context_cursor as cursor.")
-CHANGE_LINE = ("Send the kind and id as a read or an answer gave them, with the revision it gave. With none, nothing "
-               "changes: the answer is the entry as it stands and its revision, to send again. With an old one, "
-               "nothing changes and the answer says to read it again.")
+CHANGE_LINE = ("Send the kind and id as a read or an answer gave them, with the revision it gave. With none, or an old "
+               "one, nothing changes and the answer is the entry as it stands: send the change again with its revision "
+               "if it still fits. Never send an undo again.")
 
 IMPORT_DESCRIPTION = (
     "Brings history over from another app's export: lift sessions, weigh-ins, measurements, food and cardio. Each "
@@ -323,10 +329,8 @@ IMPORT_UNKNOWN_WORDS = {
 DESCRIPTIONS = {
     "whoami": (
         "Says whose Spotter account this is: the account id, the sign-in id, email, name, time zone, today's date "
-        "for the person, their targets, their units, what Claude may do, and the sign-in itself. Call it first. If "
-        "it carries time_zone_note, set the time zone with update_settings before logging anything: use the "
-        "person's zone if you know it, otherwise ask once which city they are in. Send each number in the field of "
-        "the unit the person said, and say weights and distances as Spotter's summaries give them."
+        "for the person, their targets, their units, what Claude may do, and the sign-in itself. Send each number in "
+        "the field of the unit the person said, and say weights and distances as Spotter's summaries give them."
     ),
     "list_exercises": (
         "Exercise names, with each lift's equipment and how its weight is logged. Left bare: the person's own, the "
@@ -335,14 +339,17 @@ DESCRIPTIONS = {
         "refused, and its fix says how to keep it as the person's own when they say so."
     ),
     "log": (
-        "Records one entry of a kind: lifts, bodyweight, measurement, food or cardio, or with kind context a note: a "
-        "lasting fact about the person's training, food or body that they asked to be remembered. A remark on a day "
-        "that the person asks to keep is a note too: send its date, today's as well. What the person says about an "
-        "entry goes in that entry's notes. Lifts and cardio send their numbers in parts. Every other field of a kind "
-        "goes in details, as guide gives it for that kind: call guide with the kind before sending any. A message "
-        "about several kinds takes one call for each, and each measurement its own call. The answer is the kind's "
-        "own, with the entry's id and revision: send that revision with any later change. ask_first means nothing "
-        "was written yet: show the person the change, and send their answer as guide, topic bodyweight, says."
+        "Records what the person did or measured: one entry of a kind (lifts, bodyweight, measurement, food or "
+        "cardio), or with items up to 20 entries of any of these kinds in one call. With kind context it records a "
+        "note: a lasting fact about the person's training, food or body that they asked to be remembered. A remark on "
+        "a day that the person asks to keep is a note too, with its date, today included. A note takes its own call. "
+        "What the person says about an entry goes in that entry's notes. Lifts and cardio take their numbers in parts; "
+        "every other field goes in details, whose schema lists each kind's fields. Spotter works out an entry's date, "
+        "the unit of a number sent as weight or distance, and the meal when none is named. One refused item means "
+        "nothing was written, and the answer names it. The answer gives each entry's id and revision, which "
+        "edit_entry, delete_entry and restore_entry take. ask_first, or a proposal beside results, means those "
+        "weigh-ins wait for the person's yes: ask once, then send kind bodyweight with only details.action and "
+        "details.proposal, and a new key. guide gives a kind's ranges and rules."
     ),
     "guide": (
         "How to log one kind of entry: what its parts take, and the fields log takes in details for that kind, with "
@@ -392,7 +399,8 @@ DESCRIPTIONS = {
         "grams when every one held is sent. A cardio estimate is worked out again. Several weigh-ins can share a "
         "day, and water and steps keep each event: change one by its own id. A wrong note is edited here; when "
         "something in the person's life changed, save a new note with supersedes instead. restore_entry with "
-        "undo_edit undoes the last edit."
+        "undo_edit undoes the last edit. undo in the answer to items holds what restore_entry takes to put them all "
+        "back."
     ),
     "restore_entry": (
         "Brings back a deleted or replaced entry, saved food, routine, program or note. If that would put two of a "
@@ -426,11 +434,11 @@ DESCRIPTIONS = {
         "Spotter adds up the meal's numbers, and it is logged by its id as one food."
     ),
     "get_trends": (
-        "How the person is doing, from their own logs: the smoothed body weight trend and its rate per week, "
+        "How the person is doing as a whole, from their own logs: the smoothed body weight trend and its rate per week, "
         "calories a day over the last 7 and 28 days, lift sessions and cardio minutes this week against their "
         "targets, the Monday-to-Sunday weeks in a row with a workout and how many of the last 12 had one, and an "
         "estimate of their maintenance calories once enough food and weigh-ins are logged, else what it still "
-        "needs. " + TRENDS_RULE + " Quote these numbers." + CONTEXT_LINE
+        "needs. " + OVERALL_RULE + " Quote these numbers." + CONTEXT_LINE
     ),
     "get_goals": (
         "Every open goal of the person's: where it started, where it is now, the target and its date, the pace it "
@@ -479,12 +487,12 @@ DESCRIPTIONS = {
     "what_is_logged": (
         "What Spotter can hold and what this person has logged: each area get_data reads, with its fields, what "
         "each means, its unit, and the totals, filters and groups it takes, how many entries it holds and when, the "
-        "names logged, and every open goal with its plan line. Call it before get_data, for a question the other "
-        "reads do not answer. Quote these numbers. The person's notes are not among its areas."
+        "names logged, and every open goal with its plan line. For what Spotter has on the person, or a name "
+        "get_data's own words do not hold. Quote these numbers. The person's notes are not among its areas."
     ),
     "get_data": (
         "One query over the person's own entries, for a question the other reads do not answer. Name an area, "
-        "fields, filters, group_by and totals by the names what_is_logged gives. Spotter works out every total: "
+        "fields, filters, group_by and totals by the names area's words give. Spotter works out every total: "
         "quote them, never work out your own. Left out, the range is the last 28 days. Rows are lists under "
         "columns. Unlike the other functions, its numbers are in the person's units, and each column's name says "
         "which. When more is given, send it as cursor with the same query for the next rows. For several questions "
@@ -516,8 +524,8 @@ NEW_INPUTS = {"get_data": ("queries",), "get_progress": ("plan", "recovery_gap",
 
 # ---------------------------------------------------------------- the fields' words on this surface (Stage 10)
 
-LOG_DATE_WORDS = ("The day it happened, YYYY-MM-DD, at most 2 years back. Leave out for today. With kind context, send it "
-                  "for a remark on a day, today's too.")
+LOG_DATE_WORDS = ("An entry: leave out for today. Or YYYY-MM-DD, today, yesterday, 3 days ago, or a weekday before "
+                  "today. A note with a remark on a day always takes its day: today is written as today.")
 LOG_NOTES_WORDS = (
     "What the person says about this entry, in their words, up to 2,000 characters. For lifts, on a later call for the "
     "same date, they are added to the session's notes. For food, they go on the first entry: an entry of "
@@ -550,29 +558,176 @@ WHOAMI_WORDS = {
               "cardio_target, saved_food, routine, notes, import. how: when and how to ask."),
 }
 
+# ---------------------------------------------------------------- fewer calls (Stage 10): a first log, and items
+
+WITH_ITEMS = " Leave out with items."
+LOG_ITEMS_WORDS = (
+    "Several entries in one call, 1 to 20, in place of kind and its fields: each an object with its own kind, parts, "
+    "details, date and notes, such as {\"kind\": \"bodyweight\", \"details\": {\"weight\": 80.4}}. If one is refused, "
+    "none is written. Two of the same thing: send allow_repeat true in the second item, beside its kind. Two glasses of "
+    "water are {\"kind\": \"water\", \"details\": {\"value\": 250, \"mode\": \"increment\"}} twice, the second with "
+    "allow_repeat.")
+LOG_KIND_WORDS = LOG_KIND_DESCRIPTION + WITH_ITEMS
+LOG_PARTS_WORDS = (
+    "Lifts: one part a set, in order, 1 to 60, each with movement and what the lift records: a weight and reps, a "
+    "hold's time_s, or a carry's distance_m and time_s. Only sets not yet logged: earlier sets of that date are "
+    "already in its session. Cardio: exactly one part, the session, with movement and minutes, and a distance when the "
+    "person gave one. Bodyweight, measurement and food take no parts: leave it out."
+)
+LOG_DETAILS_WORDS = ("The kind's own fields, as an object: each one here says which kind it is for. Leave details out when "
+                     "the entry needs none of them. guide gives a kind's ranges and rules.")
+WEIGHT_WORDS = "A number with no unit, in the person's own unit. Or stones as said, such as 12 st 4 lb."
+SET_WEIGHT_WORDS = DISTANCE_WORDS = "A number with no unit, in the person's own unit."
+FIRST_LOG = ("This is the first entry on this account. Spotter can also hold targets, a goal and past history from another "
+             "app: whoami says how to set them up. Offer it once.")
+FIRST_LOG_WORDS = "Present once, on the account's first entry: what to offer the person."
+# The way out of a log on an account with no time zone (memory.zone_problem), for a note too.
+NO_ZONE = ("Set the person's time zone first: call update_settings with time_zone as an IANA name, such as Asia/Kolkata, "
+           "from the city they live in. If you do not know the city, ask once. Then send this log again.")
+EDIT_ITEMS_WORDS = (
+    "Several changes in one call, 1 to 20, in place of the other fields: each an object of this function's fields with "
+    "its kind, entry_id and revision, such as {\"kind\": \"food_entry\", \"entry_id\": 12, \"revision\": 1, \"kcal\": 250}. "
+    "If one is refused, none is changed.")
+EDIT_WEIGHT_WORDS = ("A weigh-in's new weight with no unit, in the person's own unit. Or stones as said, such as "
+                     "12 st 4 lb.")
+EDIT_DISTANCE_WORDS = "A cardio entry's distance with no unit, in the person's own unit. null clears it."
+RESTORE_ITEMS_WORDS = (
+    "Several in one call, 1 to 20, in place of the other fields: undo as edit_entry gave it, or each with its kind, "
+    "entry_id and revision. If one is refused, none is done.")
+
+# Each field of details, in a short line for each kind that takes it: log's schema lists them (log_details). A kind's own
+# line where the field means something else in it; else one line for all its kinds.
+_WHEN = ("When it was, on the same local day, such as 2026-12-20T07:30. Leave out when not known.")
+DETAIL_WORDS = {
+    "new_session": "true only when the person says this is a separate workout.",
+    "session_id": "today's session, by its id, to add numbered sets to. Each part then needs set_number.",
+    "own": "the names the person said to keep as their own exercises, as the parts write them. Only on their say.",
+    "incline_pct": "the incline in percent.",
+    "speed_kmh": "the speed in km/h.",
+    "speed_mph": "the speed in miles an hour. Send one speed.",
+    "avg_hr": "the average heart rate in bpm.",
+    "machine_kcal": "the calories the machine or watch showed.",
+    "occurred_at": _WHEN[0].lower() + _WHEN[1:],
+    "weight": WEIGHT_WORDS[0].lower() + WEIGHT_WORDS[1:],
+    "kg": "the weight, when the person said kg.",
+    "lb": "the weight, when the person said pounds.",
+    ("bodyweight", "mode"): "leave out.",
+    ("measurement", "mode"): "for water and steps alone. increment: an amount to add, such as each drink. total, or "
+                             "left out: the whole day so far, one a day in a call.",
+    "action": "the person's answer to a weigh-in that waits, confirm or cancel. Only with proposal.",
+    "proposal": "the proposal that came with the question, as it came. Only with action.",
+    "intent": "unclear, when the number could be a lift or the body weight: nothing is written.",
+    "kind": f"which one: {', '.join(rules.MEASUREMENTS)}. Leave out when the call's kind is its word.",
+    "value": "the number, in cm, steps, hours of sleep, bpm or ml.",
+    "unit": "in, for a body size in inches.",
+    "entries": "the foods, 1 to 30, each an object.",
+}
+FOOD_WORDS = {
+    "description": "What was eaten, such as dal. Leave out with an id.",
+    "meal": "breakfast, lunch, dinner or snack, when the person named it.",
+    "kcal": "0 to 5,000: the person's number, or yours with estimated true. Never with an id.",
+    "estimated": "true when you worked the kcal out.",
+    "portion": "How much was eaten, in their words. Needed with estimated true: ask once when they did not say.",
+    "protein_g": "Grams of protein. Never with an id.",
+    "carbs_g": "Grams of carbs. Never with an id.",
+    "fat_g": "Grams of fat. Never with an id.",
+    "macros_estimated": "false only when the person stated these grams.",
+    "saved_food_id": "A saved food's id from find_food, with servings.",
+    "servings": "Servings of the saved food, 0.1 to 50.",
+    "usda_fdc_id": "A USDA food's id from find_food, with grams.",
+    "grams": "Grams of the USDA food, 1 to 5,000.",
+    "notes": "What the person says about this food.",
+}
+
+
+def _kinds_said(kinds: list[str]) -> str:
+    text = kinds[0] if len(kinds) == 1 else f"{', '.join(kinds[:-1])} and {kinds[-1]}"
+    return text[0].upper() + text[1:]
+
+
+def log_details() -> dict:
+    """The fields of log's details as its schema lists them, {field: {description}}: every field of every kind with
+    every store switched (log_shape.folded_details), each with the kinds that take it, and a food's own under entries
+    (folded_row). No type: the server reads a value's shape itself, and its refusal says what to send. A field with no
+    words here raises, so a new one cannot be published without."""
+    shown = {}
+    for field in dict.fromkeys(f for kind in KINDS for f in folded_details(kind)):
+        lines: dict[str, list[str]] = {}
+        for kind in KINDS:
+            if field in folded_details(kind):
+                words = DETAIL_WORDS[kind, field] if (kind, field) in DETAIL_WORDS else DETAIL_WORDS[field]
+                lines.setdefault(words, []).append(kind)
+        shown[field] = {"description": " ".join(f"{_kinds_said(kinds)}: {words}" for words, kinds in lines.items())}
+    shown["entries"]["items"] = {"properties": {f: {"description": FOOD_WORDS[f]} for f in folded_row("food")}}
+    return shown
+
+
+# ---------------------------------------------------------------- the page (Stage 10): get_figures, and get_data's names
+
+# get_figures stands outside DESCRIPTIONS, as the pilot three do: mcp_server registers it with these.
+FIGURES_DESCRIPTION = (
+    "Answers how one thing or several are going, or go together, and gives one link that draws them. show says what, in "
+    "a few words. Spotter picks the figures, works them out over one period and answers in sentences to quote. No other "
+    "call comes first. note says what Spotter does not keep. For what was done on a day, use get_log; for how the person "
+    "is doing as a whole, get_trends.")
+SHOW_WORDS = (
+    "What the question is about, 1 to 10 names, the main one first: a lift or activity, such as lunge; measurements (the "
+    "whole body: tape, sets by muscle, how lifts moved); one area, such as chest area or legs; progress (every lift); "
+    "goals, or one, such as goal bench; trends; day; or one thing: weight, waist, food, protein, workouts, sets, volume, "
+    "cardio, climbs, sleep, steps, water, resting heart rate. by compares: bench by sleep, food by bests, water by "
+    "workouts, food by weekday, food by food, volume by muscle. food today is the day's own; no food leaves it out. For "
+    "any other question, an object of get_data's fields.")
+OVER_WORDS = ("With show, how far back, up to today: 1w, 4w, 12w, 1y, all, weeks such as 16w, or the first day as "
+              "YYYY-MM-DD. Certain days go in from_date and to_date.")
+FIGURES_FROM_WORDS = "In place of over: the first of certain days, YYYY-MM-DD."
+FIGURES_TO_WORDS = "The last of them, YYYY-MM-DD. Leave out for today."
+
+
+def area_words() -> str:
+    """get_data's area on this surface: every area by name, with the groups it takes beside the time groups and what it
+    totals, from app/services/fields.py, so no look-up comes before it."""
+    from app.services import fields
+    listed = []
+    for area in fields.AREAS.values():
+        groups = [f.name for f in area.fields if f.group]
+        by = f" by {', '.join(groups)}" if groups else ""
+        listed.append(f"{area.name}{by}: {', '.join(f.name for f in area.fields if f.totals)}")
+    return ("An area, by one of these names, each with the groups it takes beside day, week and month, and the fields it "
+            "totals. " + "; ".join(listed) + ". Every area takes count.")
+
+
+def by_area(words: str) -> str:
+    """A field's words of get_data's, naming area's words where they named what_is_logged."""
+    return (words.replace("as what_is_logged names them", "as area's words name them")
+            .replace("a field what_is_logged marks as a group", "a group area's words name")
+            .replace("as what_is_logged allows", "as area's words name them"))
+
+
 # ---------------------------------------------------------------- guide, once every store has switched
 
 BODYWEIGHT_HOW = (
-    "Records one weigh-in and returns the latest weigh-ins and the trend. Send details.mode reading for each new "
-    "weigh-in: every reading is kept, several a day. Sent with no mode, a weigh-in replaces the day's one "
-    "weigh-in, which is kept, not erased, and on a day with several it is refused. A weight more than 3% from the "
-    "recent daily average is held, not written: the answer is ask_first, with the change and a proposal that lasts "
-    "5 minutes. Show the person the change. With their decision, send log, kind bodyweight, with only "
+    "Records one weigh-in and returns the latest weigh-ins and the trend. A weigh-in with no mode is a reading: every "
+    "reading is kept, several a day, and none takes another's place. A weight more than 3% from the recent daily average "
+    "is held, not written: the answer is ask_first, with the change and a proposal that lasts 5 minutes. Tell the person "
+    "the weight and its date, and ask if it is right. After their answer, send log, kind bodyweight, with only "
     "details.action confirm or cancel and details.proposal, and a new key: no weight, date or mode. When a number "
     "could be a lift or the body weight, send details.intent unclear: nothing is written, and the answer says to "
     "ask. A weigh-in that was wrong is corrected with edit_entry, by its id and revision. The same weight again "
     "within 10 minutes is a duplicate: nothing is written."
 )
 BODYWEIGHT_FIELDS = {
-    "mode": "reading: a new weigh-in, kept beside any others that day. Send it with each new weigh-in.",
-    "occurred_at": "When it was taken, with its UTC offset, on the same local day, such as 2026-12-20T07:30:00+05:30. "
-                   "Leave out when not known.",
+    "weight": WEIGHT_WORDS,
+    "mode": "reading: a new weigh-in, kept beside any others that day. Left out, it is one too.",
+    "occurred_at": "When it was taken, on the same local day, such as 2026-12-20T07:30. With no UTC offset it is read in "
+                   "the person's own time zone. Leave out when not known.",
     "intent": "unclear, when the number could be a lift or the body weight: nothing is written, and the answer says "
               "to ask the person. Leave out otherwise.",
-    "action": "With an ask_first answer: confirm writes the held change, cancel drops it. Only with proposal.",
-    "proposal": "The proposal an ask_first answer gave, as it came. Only with action.",
+    "action": "The person's answer to a weigh-in that waits: confirm writes it, cancel drops it. Only with proposal.",
+    "proposal": "The proposal that came with the question, as it came, sent with the person's answer. Only with action.",
 }
 WEIGHT_DETAILS = ("kg", "lb", *BODYWEIGHT_FIELDS)
+# The fields for a number with no unit, among what a kind's parts take.
+PARTS_SAID = {"lifts": {"weight": WEIGHT_WORDS}, "cardio": {"distance": DISTANCE_WORDS}}
 
 WHERE_LINE = (
     "Where each thing the person says belongs. A number to reach by a date, such as bench 100 kg by June: a goal, "
@@ -639,7 +794,9 @@ def _with_notes(answer: dict, kind: str) -> dict:
 def _bodyweight(answer: dict) -> dict:
     """guide's bodyweight answer as it stands once weigh-ins have switched: BODYWEIGHT_HOW, and details with
     WeightCommand's fields in BODYWEIGHT_FIELDS' words."""
-    properties = WeightCommand.model_json_schema()["properties"]
+    properties = {**WeightCommand.model_json_schema()["properties"],
+                  "weight": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}], "default": None,
+                             "title": "Weight"}}
     out = copy.deepcopy(answer)
     out["how"] = BODYWEIGHT_HOW
     shown = out["details"]["properties"]
@@ -648,17 +805,31 @@ def _bodyweight(answer: dict) -> dict:
     return out
 
 
+def _unit_named(value):
+    """A guide answer without what a field with a unit in its name says of a number that came with none."""
+    if isinstance(value, dict):
+        return {k: _unit_named(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_unit_named(v) for v in value]
+    return unit_named(value) if isinstance(value, str) else value
+
+
 def guide_answer(sent, measures: bool, activities: bool, memory, weights: bool) -> dict:
     """guide's answer on the surface with every store switched: guides.answer's for the stores as they stand
     (measures, activities, memory: as guides.answer takes them), with topic context as _context gives it, notes on
-    every kind that takes none elsewhere (_with_notes), and, with weigh-ins switched (weights), topic bodyweight as
-    _bodyweight gives it and topic log's bodyweight line with WEIGHT_DETAILS. A refusal is guides.answer's own."""
+    every kind that takes none elsewhere (_with_notes), weight and distance where a number with no unit goes
+    (PARTS_SAID), and, with weigh-ins switched (weights), topic bodyweight as _bodyweight gives it and topic log's
+    bodyweight line with WEIGHT_DETAILS. A refusal is guides.answer's own."""
     answer = guides.answer(sent, measures, activities=activities, memory=memory)
     topic = answer.get("topic")
     if topic == "context":
         return _context(answer)
     if topic in KIND_FUNCTIONS and topic not in NOTES_KINDS:
         answer = _with_notes(answer, topic)
+    if topic in KIND_FUNCTIONS:  # a number with no unit has a field of its own here
+        answer = _unit_named(answer)
+    if topic in PART_MAP:
+        answer["parts"]["fields"] |= PARTS_SAID[topic]
     if not weights:
         return answer
     if topic == "bodyweight":

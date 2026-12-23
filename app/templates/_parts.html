@@ -15,36 +15,40 @@
 
 {# The Undo strip after a delete: its words, then the one-button form that brings the entry back. After an edit,
    the same strip, with each of fields as a hidden field of the form. #}
-{% macro undo_strip(words, action, csrf_token, fields=(), revision=none) %}<div class="ok undo">
+{% macro undo_strip(words, action, csrf_token, fields=(), revision=none, back=none) %}<div class="ok undo">
   {{ words }}
   <form method="post" action="{{ action }}" class="inline">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% for name in fields %}<input type="hidden" name="{{ name }}" value="1">
     {% endfor %}{% if revision %}<input type="hidden" name="revision" value="{{ revision }}">
     {% endif %}<button class="link">Undo</button>
-    <input type="hidden" name="key" value="{{ form_key() }}">
+    {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}<input type="hidden" name="key" value="{{ form_key() }}">
   </form>
 </div>{% endmacro %}
 
 {# An entry's note, when it has one: its line breaks kept (p.entry-note). #}
 {% macro entry_note(text=none) %}{% if text %}<p class="entry-note"><b>Notes</b> {{ text }}</p>{% endif %}{% endmacro %}
 
-{# An entry's actions in one slot: Confirm when asked (an estimate), then Edit, then the one-button Delete form. #}
-{% macro entry_actions(kind, id, csrf_token, confirm=false, revision=none) %}<span class="entry-actions">
+{# An entry's actions in one slot: Confirm when asked (an estimate), then Edit, then the one-button Delete form. back, here
+   and on the Undo strip: the link of the page that draws it (web.view_path), which every exit lands on again. #}
+{% macro entry_actions(kind, id, csrf_token, confirm=false, revision=none, back=none) %}<span class="entry-actions">
   {% if confirm %}<form method="post" action="/entries/{{ kind }}/{{ id }}/confirm" class="inline">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% if revision %}<input type="hidden" name="revision" value="{{ revision }}">{% endif %}
     <button class="link" title="Keep this number as yours">Confirm</button>
-    <input type="hidden" name="key" value="{{ form_key() }}">
+    {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}<input type="hidden" name="key" value="{{ form_key() }}">
   </form>
-  {% endif %}<a class="action" href="/entries/{{ kind }}/{{ id }}/edit">Edit</a>
+  {% endif %}<a class="action" href="/entries/{{ kind }}/{{ id }}/edit{% if back %}?back={{ back|urlencode }}{% endif %}">Edit</a>
   <form method="post" action="/entries/{{ kind }}/{{ id }}/delete" class="inline">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% if revision %}<input type="hidden" name="revision" value="{{ revision }}">{% endif %}
     <button class="link">Delete</button>
-    <input type="hidden" name="key" value="{{ form_key() }}">
+    {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}<input type="hidden" name="key" value="{{ form_key() }}">
   </form>
 </span>{% endmacro %}
+
+{# The source of a food's figures, on each page that shows a food looked up there. #}
+{% macro usda_line() %}<p class="small">Food data: USDA FoodData Central.</p>{% endmacro %}
 
 {# A fold-out: details.add with its id and the summary naming the action, open only when asked, the caller's form inside. #}
 {% macro foldout(id, summary, open=false) %}<details class="add" id="{{ id }}"{% if open %} open{% endif %}>

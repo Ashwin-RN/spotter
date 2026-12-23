@@ -45,7 +45,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete as erase, select
 
-from app import db, exercises, fitness_store, import_store, links, rules, users
+from app import db, exercises, fitness_store, import_store, links, reading, rules, users
 from app.context_models import ContextPermission, ContextReceipt, ContextRecord, ContextVersion
 from app.memory_store import MemoryChoice, MemoryNote, revisions
 from app.models import User
@@ -63,9 +63,7 @@ ABOUT = tuple(word for word in SUBJECTS if word != "life")  # what an assistant 
 SAYS_IT = ("exercise", "body_region", "date", "for_date")  # with no subject, any one of these says what it is about
 # A body region: a muscle name of the exercise list, or knee, read as the muscles around it.
 REGIONS = {**{m: (m,) for m in exercises.MUSCLE_NAMES}, "knee": ("quadriceps", "hamstrings", "calves")}
-REGION_WORDS = {"shoulder": "shoulders", "bicep": "biceps", "tricep": "triceps", "calf": "calves", "quad": "quadriceps",
-                "quads": "quadriceps", "hamstring": "hamstrings", "glute": "glutes", "lat": "lats", "trap": "traps",
-                "knees": "knee", "abs": "abdominals", "back": "lower back"}
+REGION_WORDS = reading._REGION_WORDS  # a region's other words: one list, the reader's
 SAVE_FIELDS = ("text", "kind", "subject", "exercise", "body_region", "date", "for_date", "until", "supersedes",
                "allow_repeat")
 EDIT_FIELDS = ("text", "note_kind", "subject", "exercise", "body_region", "date", "for_date", "until", "state")
@@ -457,10 +455,16 @@ def _values(data: dict, today: date, errors: list) -> dict:
                 effective_on=effective, for_date=for_date, until=until)
 
 
-def _zone_problem(user) -> dict | None:
-    if not isinstance(users.zone_for(user.time_zone), ZoneInfo):
-        return rules.error("time_zone_not_set", "A local time zone is needed.", "Set it with update_settings.")
-    return None
+def zone_problem(user, by: str = "claude") -> dict | None:
+    """The refusal of a log on an account with no time zone, or None. An assistant is told the whole way out of it with
+    every store switched (agent_text.NO_ZONE)."""
+    if isinstance(users.zone_for(user.time_zone), ZoneInfo):
+        return None
+    fix = "Set it with update_settings."
+    if by == "claude" and import_store.folded():
+        from app import agent_text
+        fix = agent_text.NO_ZONE
+    return rules.error("time_zone_not_set", "A local time zone is needed.", fix)
 
 
 # ---------------------------------------------------------------- a note on nothing, and its days
@@ -496,12 +500,13 @@ def _loose_line(note, today: date, by: str) -> str:
 
 # ---------------------------------------------------------------- save, edit, delete, restore
 
-def from_log(user_id: int, sent: dict) -> dict:
+def from_log(user_id: int, sent: dict, problems=()) -> dict:
     """log with kind context: details are the note's fields; date is the day it became true. parts and notes are
     refused, after the gate, so a refusal never says more than the choices let it. Every new note from an assistant
     comes through here and nothing else does, so here alone, with every store switched, it must say what it is about
-    (says_about)."""
-    problems = []
+    (says_about). problems: what the reader refused in the call (reading.Tidied.problems, reading.fill), answered with
+    the rest and, as the rest is, after the gate."""
+    problems = list(problems)
     for name in sent:
         if name not in LOG_TOP:
             problems.append(rules.error("invalid_field", f"'{rules.quote(name)}' is not a field of log.",
@@ -549,7 +554,7 @@ def save(user_id: int, data, by: str = "claude", problems=()) -> dict:
                                       field="supersedes"))
         if errors:
             return rules.combine(errors)
-        zone = _zone_problem(user)
+        zone = zone_problem(user, by)
         if zone:
             return zone
         old = None
@@ -982,17 +987,18 @@ def _page_order(note):
     return _order(note.kind), -note.effective_on.toordinal(), note.id
 
 
-def own_notes(user_id: int) -> dict | None:
+def own_notes(user_id: int, today: date | None = None, session=None) -> dict | None:
     """The person's own page (Settings), which needs keep only: every note of theirs, each as view() gives it with
     source and deleted_at, in three parts: active (in the default read today), history (ended, replaced, or past
-    its until or its day) and deleted. None with keep off, or with memory not switched. A read: no lock, no write."""
+    its until or its day) and deleted. None with keep off, or with memory not switched. A read: no lock, no write.
+    today and session: the day and the open session of a caller that reads several things at one moment."""
     if not active():
         return None
-    with db.new_session() as s:
+    with nullcontext(session) if session is not None else db.new_session() as s:
         user = s.get(User, user_id)
         if user is None or not choices(s, user_id)["keep"]:
             return None
-        day = users.today_for(user)
+        day = today or users.today_for(user)
         rows = sorted(s.scalars(select(MemoryNote).where(MemoryNote.user_id == user_id)), key=_page_order)
         out = {"active": [], "history": [], "deleted": []}
         for note in rows:

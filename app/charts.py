@@ -1100,14 +1100,16 @@ def _strip_rows(reads: list, first: date, last: date) -> list[dict]:
             if row["plans"] or any(p[1] is not None for p in row["points"])]
 
 
-def strips_svg(strips, first, last, today=None) -> Markup:
+def strips_svg(strips, first, last, today=None, words=None) -> Markup:
     """One row of dates, first to last, with a strip over it for each thing: its sentences, else its name with its latest
     figure, then its line. strips: a Drawing's data, the Reads in the page's order; Reads with one pieces.strip_of share a
     strip, so a goal's plan is a dashed line on the strip of its lift. Every strip has a scale of its own, its highest and
     lowest figure written beside it, and the same dates.
 
     A Read with no line gives its sentences alone. With nothing to draw and nothing to say it is empty. today is for the
-    dates' year alone, last when it is left out."""
+    dates' year alone, last when it is left out. words: {strip_of: (over, under)}, the page's own markup for a strip: over
+    stands in place of its sentences and its name, under follows its line, and the dates too on the last strip. What is no
+    Markup is escaped."""
     first, last = _date(first), _date(last)
     today = _date(today) if today else last
     held: dict[str, list] = {}
@@ -1115,21 +1117,25 @@ def strips_svg(strips, first, last, today=None) -> Markup:
         held.setdefault(pieces.strip_of(read), []).append(read)
     laid: list = []  # markup, or a strip's keys, set once the widest is known
     for name, reads in held.items():
+        over, under = (words or {}).get(name, (None, None))
         says = [s for read in reads for s in read.says]
-        laid += [f'<p class="strip-says">{escape(together(s))}</p>' for s in says]
+        laid += [escape(over)] if over else [f'<p class="strip-says">{escape(together(s))}</p>' for s in says]
+        told = bool(says or over)
         for row in _strip_rows(reads, first, last):
             label, own = row["label"], reads[0].said
             title = f"{own}, {label}" if label else own
             known = [p for p in row["points"] if p[1] is not None]
-            if label or not says:
+            if label or not told:
                 latest = f" <b>{escape(together(known[-1][2]))}</b>" if known else ""
-                laid.append(f'<p class="strip-name"><span>{escape(label if label and says else title)}</span>{latest}</p>')
+                laid.append(f'<p class="strip-name"><span>{escape(label if label and told else title)}</span>{latest}</p>')
             ident = f"strip-{_in_id(name)}" + (f"-{_in_id(label)}" if label else "")
             keys, picture = _strip(ident, f"{title}, {formatting.days(first, last, today)}", row, first, last, today)
             laid += [keys, picture]
             laid += [f'<p class="strip-key"><svg class="plan-key" viewBox="0 0 20 4" aria-hidden="true">'
                      f'<path class="strip-plan" d="M0 2H20" /></svg> {escape(_first_up(label))}</p>'
                      for label in dict.fromkeys(row["keys"])]
+        if under and name != next(reversed(held)):
+            laid.append(escape(under))
     if not laid:
         return Markup("")
     keyed = [_strip_keys(part) for part in laid if isinstance(part, list)]
@@ -1137,6 +1143,7 @@ def strips_svg(strips, first, last, today=None) -> Markup:
         ends = [first] if first == last else [first, last]
         laid.append('<p class="strip-dates">' + " ".join(
             f"<span>{escape(together(formatting.day(d, today)))}</span>" for d in ends) + "</p>")
+    laid += [escape(under)] if under else []  # the last strip's
     wide = math.ceil(max((text_width(text, KEY_SIZE) for lines in keyed for _, text in lines), default=0)) + GAP
     column = iter(keyed)
     out = []

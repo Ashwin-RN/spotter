@@ -1,0 +1,9 @@
+{# Words alone on a link's page. Import with {% import "_says.html" as words %}.
+   heading(name, href, of_day): a drawing's heading, the thing's own name, and the way to its page when it has one. of_day:
+   it is a day, with that day's things under it.
+   says(drawing): its sentences, then those of each of its Reads. For a drawing with no picture. #}
+{% macro heading(name, href=none, of_day=false) %}<h2{% if of_day %} class="day-head"{% endif %}>{% if href %}<a href="{{ href }}">{{ name|together }}</a>{% else %}{{ name|together }}{% endif %}</h2>{% endmacro %}
+
+{% macro says(drawing) %}{% for sentence in drawing.says %}<p>{{ sentence|together }}</p>
+{% endfor %}{% for read in drawing.data %}{% for sentence in read.says %}<p>{{ sentence|together }}</p>
+{% endfor %}{% endfor %}{% endmacro %}

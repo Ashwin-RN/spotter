@@ -1697,3 +1697,66 @@ p + .bar-rows { margin-top: 8px; }
   .body-figure { max-width: 460px; }
   .body-figure text { font-size: 12.4px; }
 }
+
+/* ---------------------------------------------------------------- the page of a link, /view (Stage 10)
+   One flow about one subject, at one reading width. White space alone keeps two things apart: 20 px between two, and more
+   where the next is about something else, which is where a heading stands. */
+.view { gap: var(--pad); }
+.view > * { width: 100%; max-width: 720px; }
+.view > div:empty { display: none; }
+.brand.to-today { display: flex; width: max-content; margin: 4px var(--gutter) 0; }
+.view-head .when { margin-top: 4px; color: var(--text-2); font-size: 15px; }
+.view > .lead { font-size: 18px; line-height: 1.45; overflow-wrap: anywhere; }
+
+/* Words that lead somewhere, side by side: how far back, other days, the wider pages, the foot. The one in use is bold,
+   in ink and with no line under it. */
+.ways { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; font-size: 15px; }
+.ways a, .ways b { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+.ways a { color: var(--link); font-weight: 500; text-underline-offset: 4px; }
+.ways b { font-weight: 700; }
+.ways span { color: var(--text-2); }
+.ways.periods { justify-content: space-between; gap: 0 6px; max-width: 336px; } /* the five on one line at 320 px */
+
+/* What a drawing says about itself is quieter than the page's own lead. The sentences of one strip stand together, and
+   away from the strip before them. */
+.view > div > p, .view .strip-says { color: var(--text-2); font-size: 15px; }
+.view > div > p + p { margin-top: 4px; }
+.view .strip-line ~ .strip-says { margin-top: 20px; }
+.view .strips .strip-says + .strip-says { margin-top: 2px; }
+.view .strip-line ~ .strip-name { margin-top: 12px; }
+
+/* A strip that starts with its thing's name reads as a line of the list of areas does: the name bold, in ink, a link. */
+.view .named { color: var(--text); font-size: 16px; }
+.view .strip-says a, .view .strip-name a { display: inline-flex; align-items: flex-end; min-height: 44px; margin-right: 2px; font-weight: 600; text-underline-offset: 4px; }
+.view .strip-line ~ .strip-says.named { margin-top: 4px; }
+.view .strip-dates + .strip-says { margin-top: 8px; }
+.view .strip-line ~ .strip-name.named { margin-top: 0; }
+.view .strip-name.named { align-items: flex-end; }
+.view .body-figure { margin-top: 16px; }
+
+/* A heading sits at the foot of its own 44 px, so the room above it is what parts it from the last thing. */
+.view h2, .view h3 { display: flex; align-items: flex-end; min-height: 44px; font-size: 17px; line-height: 1.3; font-weight: 600; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.view h2.day-head { font-size: 20px; } /* a day, over its own things: those of one page are one size */
+.view h2 a, .view h3 a, .view .areas a { display: inline-flex; align-items: flex-end; min-width: 44px; min-height: 44px; text-underline-offset: 4px; }
+.view > div > h2 + p { margin-top: 4px; }
+/* An area's name runs into its own sentences: one thing, said once. */
+.view .areas a { min-width: 0; margin-right: 2px; }
+
+/* Entries: a line each, and the way to change it at its end. */
+.entry-text { min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.entry-rows p.entry-text { padding: 6px 0; }
+.entry-rows summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px 0; list-style: none; cursor: pointer; }
+.entry-rows summary::-webkit-details-marker { display: none; }
+.entry-rows .change, .behind > summary { color: var(--link); font-size: 14px; font-weight: 500; text-decoration: underline; text-underline-offset: 4px; }
+
+/* Every point of the lines, one fold-out at the end. */
+.behind > summary { min-height: 44px; padding: 10px 0; font-size: 15px; cursor: pointer; }
+.behind table { margin-top: 12px; }
+.behind caption { padding-bottom: 4px; font-weight: 600; text-align: left; }
+.behind td { padding: 6px 0; }
+.page.view + .site-foot { padding-bottom: 40px; }
+
+@media (min-width: 960px) {
+  .brand.to-today { margin: 0; }
+  .view > * { justify-self: center; }
+}

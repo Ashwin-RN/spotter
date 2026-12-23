@@ -23,6 +23,8 @@ Strength
       lower_is_better: the lowest instead (a cardio time for a distance).
   window_best(points, end, today, days=28) -> float | None
       The best value in the 28 days ending `end`; None with none, no fallback.
+  windows(first, last, logged_first) -> ((date, date), (date, date)) | None
+      The two stretches a period compares, (earlier, last): never overlapping. first None: the whole record.
   best_held(points, today) -> {"date", "value", "sessions_since", "days_since"} | None
       The session holding the best: the first to reach the highest value; a tie does not take it.
   how_moved(points, today) -> dict | None
@@ -187,6 +189,31 @@ def window_best(points: list[tuple[date, float]], end: date, today: date,
     start = end - timedelta(days=days - 1)
     held = [v for d, v in in_order(points, today) if start <= on_or_before(d, today) <= end]
     return max(held) if held else None
+
+
+def windows(first: date | None, last: date,
+            logged_first: date) -> tuple[tuple[date, date], tuple[date, date]] | None:
+    """The two stretches of days a period from first to last compares, (earlier, last), each its first and last day.
+    They never share a day.
+
+    last: the RECENT_BEST_DAYS days up to the period's last day. earlier: as many that end the day before the period
+    begins. A shorter period takes windows of its own length. So for TWELVE_WEEKS_DAYS and A_YEAR_DAYS they are the
+    windows how_moved reads.
+
+    first None is the whole record, from logged_first: nothing comes before it, so its own first days are compared with
+    its last. A record too short for two whole windows is cut in half, the odd day to the later half. None when it is
+    one day."""
+    if first is None:
+        days = (last - logged_first).days + 1
+        if days < 2:
+            return None
+        early = min(RECENT_BEST_DAYS, days // 2)
+        late = min(RECENT_BEST_DAYS, days - early)
+        return ((logged_first, logged_first + timedelta(days=early - 1)), (last - timedelta(days=late - 1), last))
+    days = min(RECENT_BEST_DAYS, (last - first).days + 1)
+    if days < 1:
+        raise ValueError("A period ends on or after its first day.")
+    return ((first - timedelta(days=days), first - timedelta(days=1)), (last - timedelta(days=days - 1), last))
 
 
 def best_held(points: list[tuple[date, float]], today: date) -> dict | None:

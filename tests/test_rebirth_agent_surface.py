@@ -224,7 +224,7 @@ def test_no_description_names_a_field_its_function_lacks(site):
 def test_the_bodyweight_guide_gives_the_fields_only_logs_description_gave(site):
     client, token, _, _ = site
     answer = call(client, token, "guide", topic="bodyweight")
-    assert {"kg", "lb", "mode", "action", "proposal", "occurred_at", "intent"} == set(
+    assert {"kg", "lb", "weight", "mode", "action", "proposal", "occurred_at", "intent"} == set(
         answer["details"]["properties"])
     assert answer["how"] == agent_text.BODYWEIGHT_HOW
     overview = call(client, token, "guide", topic="log")
