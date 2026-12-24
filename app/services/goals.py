@@ -67,9 +67,12 @@ load_numbers(s, user_id, today, goals, lift_history=None) -> dict
 
 goal_numbers(goals, loaded, today, charts=False, units=None)
     For each open goal with a target and a date: where it stands, in one shape for every kind.
-    latest is the measure above, and status, needed_per_week, the projection and projected_date all
-    read that same value: "reached" once latest is at or past the target, else "on track" or "behind"
-    from the line, else "not enough data". Every figure is unrounded: the working precision.
+    latest is the measure above, and needed_per_week and "reached" read that same value. When the target may be
+    reached is worked out once (_ahead, from app.finish): the pace so far (actual_per_week), the range
+    (projected_range, null without a first day; its to null without a last), its middle (projected_date), the sentence
+    (projected_note), the status, the projection and the chart's dashed line are all of that one working. A lift or
+    cardio time goal that is reached has the session that reached it and its day in projected_note. Every figure is
+    unrounded: the working precision.
     The plan line (metrics.goal_path, once per goal), five fields on every goal:
       should_be_today  the straight line from the start to the target, today
       ahead_by         latest against it, positive ahead, whichever way the goal points
@@ -78,8 +81,9 @@ goal_numbers(goals, loaded, today, charts=False, units=None)
       plan_line        one sentence, built here from the unrounded figures through formatting.show
     charts=True adds path {plan, actual}, now_basis and line_ended, for goal_charts only: no MCP result
     carries them. The actual series (metrics.goal_now_series) is built only then. With charts and units in lb, a
-    lift goal's actual_per_week is the slope before its 2 dp (metrics.slope_per_week), so the Goals page's So far
-    reads get_progress' Trend: the same fit of the same lifts.history points, converted once.
+    lift goal's actual_per_week is the pace before its 2 dp, converted once. It is the goal's own pace, since the goal
+    was set: get_progress' trend is the last 6 weeks. projected_note says the goal's weeks where they are more than 6,
+    and what the last 6 weeks did where that is another story (finish.lately).
 
 rounded_numbers(numbers)
     The copy set_goal, get_goals and get_progress return: a body weight or lift goal's start_value,
@@ -95,7 +99,7 @@ goal_charts(user_id, units=None)
     average_7d, latest_weigh_in, best_28d or latest; null with nothing logged. line_ended is
     metrics.goal_path's ended: the plan figure is the target, so the page says "the target" as
     plan_line does. units: the person's, for label and plan_line, as get_goals words them; None is kg and km. In lb,
-    a lift goal's actual_per_week is the slope before its 2 dp, as get_progress' Trend says it.
+    a lift goal's actual_per_week is the pace before its 2 dp, converted once.
 
 Every write here locks the user row first (common.lock_user), then checks the write limit
 (common.check_write_limit: 120 writes in 10 minutes), before any other read or work.
@@ -118,7 +122,7 @@ from fractions import Fraction
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
-from app import calllog, db, fitness_store, formatting, import_store, links, measure_store, metrics, rules, users
+from app import calllog, db, finish, fitness_store, formatting, import_store, links, measure_store, metrics, rules, users
 from app.models import GOAL_STATUSES, CardioEntry, Goal, Measurement, User
 from app.services import body, cardio, lifts, measurements
 from app.services.common import (
@@ -141,6 +145,11 @@ UNIT = "kg"
 WITH_EXERCISE = ("lift", "cardio_best")
 # The quantity a kg goal's start, now and projection are rounded and shown at (section D of stage 6).
 ROUNDED = {"bodyweight": "bodyweight_derived", "lift": "estimated_max"}
+# The smallest change of each kind of goal that means something (contract figures-phase-1.md, 1c), for a goal too far off
+# to date: a share of the plan line's figure, or an amount. A time over a distance is a best effort, as an estimated max
+# is.
+SMALL_SHARE = {"lift": 0.04, "bodyweight": 0.005, "cardio_best": 0.04}
+SMALL_AMOUNT = {"cm": 1.0, "bpm": 3.0}
 TIME_STEP = 0.01  # a cardio time goal's should_be_today and ahead_by: minutes at 2 dp, as its latest
 
 GOALS_HOW = (
@@ -149,11 +158,19 @@ GOALS_HOW = (
     "average, else the latest weigh-in; a measurement, its latest value; a cardio best, the best (lowest) time "
     f"in the last {metrics.RECENT_BEST_DAYS} days, else the latest, from sessions at or over the goal's distance, "
     "each one's pace x the goal distance. needed_per_week is the steady change from latest that reaches the "
-    f"target by its date; actual_per_week is the slope of a straight line through the last "
-    f"{metrics.PROJECTION_DAYS // 7} weeks ({metrics.PROJECTION_MIN_POINTS} points needed); both are in the goal's "
-    "unit, signed. projected_date is the day that line reaches the target: null when it points away, is flat, or "
-    "gets there more than 2 years out. status: reached, on track (the line gets there by the date), behind, or "
-    "not enough data. Quote these numbers; do not work out your own.")
+    "target by its date; actual_per_week is the pace so far, a straight line through the entries since the goal was "
+    f"set, or since the last long break, over {finish.LEAST_DAYS // 7} to {finish.MOST_DAYS // 7} weeks "
+    f"({metrics.PROJECTION_MIN_POINTS} points needed); both are in the goal's unit, signed. A lift's trend in "
+    f"get_progress is the last {finish.LEAST_DAYS // 7} weeks only, so the two can differ: say the weeks with each. "
+    "projected_note says when "
+    "that pace reaches the target, as a range: say it as written, and never one day alone. projected_range holds its "
+    "first and last day, meant to hold the true day 8 times in 10; to is null when no last day can be given. "
+    "projected_date is the middle. Both are null when no day can be given, and projected_note then says why: entries "
+    f"on under {finish.ENTRY_DAYS} days or over under {finish.OVER_DAYS // 7} weeks, a long silence, a pace that is flat or "
+    "points away, or a day further off than twice the history. status: reached; on track (the target can still be "
+    "reached by the date); behind (even the first possible day is after it, or the pace does not lead there); or not "
+    f"enough data, which a goal in its first {finish.YOUNG_DAYS // 7} weeks says in place of behind. Quote these "
+    "numbers; do not work out your own.")
 
 
 # ---------------------------------------------------------------- the kinds, in one place
@@ -486,27 +503,75 @@ def _counts(g) -> bool:
     return g.kind != "cardio_best" or bool(g.distance_km)
 
 
-def _so_far(g, p: dict | None, points: list, today: date, charts: bool, units) -> float | None:
-    """actual_per_week: the projection's 2 dp slope, or, for a lift goal drawn on the Goals page in lb, the same
-    slope before its 2 dp, as get_progress' Trend is said in lb. Every MCP result keeps the 2 dp kg figure."""
-    if p is None:
+def _so_far(g, found, charts: bool, units) -> float | None:
+    """actual_per_week: the pace so far at 2 dp, or, for a lift goal drawn on the Goals page in lb, the same pace before
+    its 2 dp, converted once. Every MCP result keeps the 2 dp kg figure."""
+    if found.per_day is None:
         return None
     if charts and g.kind == "lift" and units is not None and units.weight == "lb":
-        return metrics.slope_per_week(points, today)
-    return p["slope_per_week"]
+        return found.per_day * 7
+    return round(found.per_day * 7, 2) + 0.0
+
+
+def _small(g, at: float) -> float:
+    """The goal's small change, for a figure of this size."""
+    return SMALL_AMOUNT[g.unit] if g.kind == "measurement" else SMALL_SHARE[g.kind] * abs(at)
+
+
+def _reached_by(g, points: list, now: float, today: date, units) -> str | None:
+    """The one session that reached a lift or cardio time goal, and its day: the one latest is taken from. None for a
+    goal no single session reaches."""
+    if g.kind not in WITH_EXERCISE:
+        return None
+    ordered = metrics.in_order(points, today)
+    start = today - timedelta(days=metrics.RECENT_BEST_DAYS - 1)
+    on = next((d for d, v in ordered if v == now and metrics.on_or_before(d, today) >= start), ordered[-1][0])
+    figure = formatting.show(now, goal_quantity(g.kind, g.unit), units=units)
+    return (f"Reached on {formatting.day(on, today)}, in one session: "
+            f"{'an estimated max of' if g.kind == 'lift' else 'a time of'} {figure}.")
+
+
+def _ahead(g, points: list, now: float | None, should: float, today: date, units) -> dict:
+    """When a goal may be reached, from one working (finish.ahead), and every figure and word that says so: found (the
+    working), status, needed, projected_date, projected_range, projected_note, projection, note and fit. The card's
+    sentence, its chart's dashed line, the pace and the status all read this. should: the plan line today."""
+    lower, best = g.direction == "down", g.kind in WITH_EXERCISE
+    found = finish.ahead(points, today, g.target_value, lower, best=best, since=g.start_date)
+    needed = None if now is None else metrics.needed_per_week(now, g.target_value, g.target_date, today, lower)
+    first = middle = last = None
+    projected = None if found.per_day is None else found.now + found.per_day * (g.target_date - today).days
+    if metrics.reached(now, g.target_value, lower):
+        status, said = "reached", _reached_by(g, points, now, today, units)
+    else:
+        short = None if found.now is None else found.now - should if lower else should - found.now
+        status = finish.status(found, today, g.target_date, g.start_date, short, _small(g, should),
+                               arrives=metrics.reached(projected, g.target_value, lower), best=best)
+        said = " ".join(s for s in (finish.said(found, today, status),
+                                    finish.lately(points, today, found, lower, _small(g, should))) if s)
+        first, middle, last = (None if d is None else d.isoformat() for d in (found.first, found.middle, found.last))
+    projection = None
+    if found.per_day is not None:
+        projection = {"slope_per_week": round(found.per_day * 7, 2) + 0.0,
+                      "projected": round(projected, 2),
+                      "projected_date": middle, "status": status, "points_used": found.points, "latest": now,
+                      "weeks_left": metrics.weeks_left(g.target_date, today), "needed_per_week": needed}
+    return {"found": found, "status": status, "needed": needed, "projected_date": middle, "projected_note": said,
+            "projected_range": first and {"from": first, "to": last, "days_of_history": found.history},
+            "projection": projection,
+            "note": (metrics.projection_gap(points, today) or said) if status == "not enough data" else None,
+            "fit": None if found.per_day is None else {"today": found.now, "per_day": found.per_day}}
 
 
 def goal_numbers(goals: list, loaded: dict, today: date, charts: bool = False, units=None) -> list[dict]:
     """Where each open goal stands, one shape for every kind. The stored direction says which way is
     better. loaded: load_numbers for these goals. charts: add the path, now_basis, line_ended and fit.
-    units: the person's, for label and plan_line; every number stays in kg and km."""
+    units: the person's, for label, plan_line and projected_note; every number stays in kg and km."""
     out = []
     for g in goals:
         if not _counts(g):
             continue
         points = _points(g, loaded, today)
-        # One meaning of "where the person is now" for latest, status, the pace, the projection and the
-        # plan line.
+        # One meaning of "where the person is now" for latest, reached, the needed pace and the plan line.
         lower = g.direction == "down"
         now = _current(g.kind, points, loaded, today)
         quantity = goal_quantity(g.kind, g.unit)
@@ -515,13 +580,7 @@ def goal_numbers(goals: list, loaded: dict, today: date, charts: bool = False, u
         series = metrics.goal_now_series(g.kind, points, today, g.start_date) if charts else []
         path = metrics.goal_path(g.start_date, g.start_value, g.target_date, g.target_value, series, today, lower,
                                  quantity, now=now)
-        p = metrics.projection(points, today, g.target_value, g.target_date, lower, current=now)
-        if p is not None:
-            status, needed = p["status"], p["needed_per_week"]
-        else:  # too few points for a line: the target can still be reached, and the pace still worked out
-            status = "reached" if metrics.reached(now, g.target_value, lower) else "not enough data"
-            needed = (None if now is None else
-                      metrics.needed_per_week(now, g.target_value, g.target_date, today, lower))
+        to = _ahead(g, points, now, path["should_be_today"], today, units)
         numbers = {
             "goal_id": g.id, "label": label(g, units), "kind": g.kind,
             "exercise": g.exercise.name if g.kind in WITH_EXERCISE else None,
@@ -531,12 +590,10 @@ def goal_numbers(goals: list, loaded: dict, today: date, charts: bool = False, u
             "start_value": g.start_value, "start_date": g.start_date.isoformat(), "direction": g.direction,
             "target_value": g.target_value, "target_date": g.target_date.isoformat(),
             "latest": now,
-            "status": status,
-            "needed_per_week": needed,
-            "actual_per_week": _so_far(g, p, points, today, charts, units),
-            "projected_date": p["projected_date"] if p else None,
-            "projection": p,
-            "note": None if p or status == "reached" else metrics.projection_gap(points, today),
+            "status": to["status"],
+            "needed_per_week": to["needed"],
+            "actual_per_week": _so_far(g, to["found"], charts, units),
+            **{key: to[key] for key in ("projected_date", "projected_range", "projected_note", "projection", "note")},
             "should_be_today": path["should_be_today"], "ahead_by": path["ahead_by"],
             "days_ahead": path["days_ahead"], "vs_plan": path["vs_plan"],
             "plan_line": plan_line(now, path["should_be_today"], path["ahead_by"], path["vs_plan"], quantity,
@@ -547,8 +604,7 @@ def goal_numbers(goals: list, loaded: dict, today: date, charts: bool = False, u
             numbers["path"] = {"plan": path["plan"], "actual": path["actual"]}
             numbers["now_basis"] = now_basis(g.kind, points, today)
             numbers["line_ended"] = path["ended"]
-            fit = metrics.fit_today(points, today)
-            numbers["fit"] = {"today": fit[0], "per_day": fit[1]} if fit is not None else None
+            numbers["fit"] = to["fit"]
         out.append(numbers)
     return out
 
@@ -1096,7 +1152,7 @@ def goal_charts(user_id: int, units=None) -> dict:
     the Goals page's one read (hardening D6), so the page works a lift history out once. Read through
     load_numbers and goal_numbers, as get_goals is, so the two never disagree: rounded_numbers of these
     goals, without path, now_basis and line_ended, is get_goals' goals, but for a lift goal's actual_per_week in
-    lb, which is the slope before its 2 dp (goal_numbers). A read: no lock, no write limit."""
+    lb, which is the pace before its 2 dp (goal_numbers). A read: no lock, no write limit."""
     Goal, Routine, Program = fitness_store.plans()
     with db.new_session() as s:
         user = s.get(User, user_id)

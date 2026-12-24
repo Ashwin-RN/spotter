@@ -441,7 +441,7 @@ DESCRIPTIONS = {
     ),
     "get_goals": (
         "Every open goal of the person's: where it started, where it is now, the target and its date, the pace it "
-        "needs per week against the pace so far, the date it is reached at that pace, and its status (reached, on "
+        "needs per week against the pace so far, when it may be reached at that pace, and its status (reached, on "
         "track, behind or not enough data). " + GOALS_RULE + " Quote these numbers." + CONTEXT_LINE
     ),
     "import_entries": IMPORT_DESCRIPTION,

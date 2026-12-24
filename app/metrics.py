@@ -43,7 +43,7 @@ Trends
           "needed_per_week"} | None
       status: "reached", "on track" or "behind". current replaces the last point as "where the person is now".
       projected_date: the day the line reaches the target (ISO), or None.
-  slope_per_week(points, today) -> float | None   projection's slope_per_week before its 2 dp, from the same fit
+  line(points) -> (x0, slope per day, intercept, values) | None   the least-squares line; app.finish draws its pace with it
   projected_date(...) -> date | None              the day a fitted line reaches a target
   projection_gap(points, today) -> str | None     why there is no line, in words
   reached(value, target, lower_is_better), weeks_left(goal_date, today),
@@ -525,6 +525,12 @@ def _fit(points: list[tuple[date, float]], today: date) -> tuple[date, float, fl
     start = today - timedelta(days=PROJECTION_DAYS)
     # In the one order (in_order), each placed on the line at its effective date.
     pts = [(on_or_before(d, today), v) for d, v in in_order(points, today) if on_or_before(d, today) >= start]
+    return line(pts)
+
+
+def line(pts: list[tuple[date, float]]) -> tuple[date, float, float, list[float]] | None:
+    """The least-squares line through these points, each on its effective date and in order: (x0, slope per day,
+    intercept, the values), or None with fewer than 4 points or 1 date."""
     if len(pts) < PROJECTION_MIN_POINTS or len({d for d, _ in pts}) < 2:
         return None
     x0 = pts[0][0]
@@ -534,22 +540,6 @@ def _fit(points: list[tuple[date, float]], today: date) -> tuple[date, float, fl
     mx, my = sum(xs) / n, sum(ys) / n
     slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
     return x0, slope, my - slope * mx, ys
-
-
-def slope_per_week(points: list[tuple[date, float]], today: date) -> float | None:
-    """projection's slope_per_week before its 2 dp: the same fit of the same points, so a figure shown in another
-    unit is converted once, from the unrounded slope. None where projection draws no line."""
-    fit = _fit(points, today)
-    return None if fit is None else fit[1] * 7
-
-
-def fit_today(points: list[tuple[date, float]], today: date) -> tuple[float, float] | None:
-    """The fitted value at today and the slope per day, both unrounded."""
-    fit = _fit(points, today)
-    if fit is None:
-        return None
-    x0, slope, intercept, _ = fit
-    return intercept + slope * (today - x0).days, slope
 
 
 def projected_date(slope_per_day: float, intercept: float, x0: date, target: float, today: date,

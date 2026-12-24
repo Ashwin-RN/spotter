@@ -2,8 +2,8 @@
 
 get_progress(user_id, exercise=None)
     With an exercise: its estimated max per session, the best set, every new best with its date,
-    the trend over the last 6 weeks, and its open goals with the pace each needs against the pace so far; how it has
-    moved (moved) and the same 12 weeks' body weight and calories (same_weeks).
+    the trend over the last 6 weeks (finish.pace), and its open goals with the pace each needs against the
+    goal's own pace so far; how it has moved (moved) and the same 12 weeks' body weight and calories (same_weeks).
     Without: one line per lift the person has logged, and every open goal of every kind.
     A plain word that is not a name, such as squat (contract exercise-list.md R19), never asks: with one of its
     candidates logged, that lift in full; with two or more, the every-lift form with only those lifts and their
@@ -57,7 +57,7 @@ from sqlalchemy.orm import selectinload
 
 from app import fitness_store
 from app import weight_store as store
-from app import db, formatting, links, metrics, rules, users
+from app import db, finish, formatting, links, metrics, rules, users
 from app.models import Exercise, FoodEntry, Goal, User
 from app.services import body, cardio, lifts, trends
 from app.services.common import exercises, no_account
@@ -74,10 +74,13 @@ HOW = ("estimated max = Epley, from sets of 1 to 10 reps; one point per session 
        "session's when none is that recent; best_estimated_max_kg is the best ever. A new best "
        "beats every earlier set of that lift: a higher estimated max or a heavier weight; on a band, more reps; on "
        "an assisted lift, less help, then more reps at it. A hold's longer time counts at its weight, and a carry's "
-       "heavier load at its distance. Trend and goal projection = a "
-       f"straight line through the last {metrics.PROJECTION_DAYS // 7} weeks, needing "
+       "heavier load at its distance. Trend = a straight line "
+       f"through the last {finish.LEAST_DAYS // 7} weeks, from the sessions since the last long break, needing "
        f"{metrics.PROJECTION_MIN_POINTS} points. needed_per_week is the steady change that reaches the target by "
-       "its date; actual_per_week is the trend so far. " + MOVED_HOW + "Quote these numbers; do not work out your own.")
+       "its date. actual_per_week is the goal's own pace: the same line since the goal was set, over "
+       f"{finish.LEAST_DAYS // 7} to {finish.MOST_DAYS // 7} weeks, so it can differ from the trend: say the weeks "
+       "with each. When the target may be reached is in projected_note: say it as written. " + MOVED_HOW +
+       "Quote these numbers; do not work out your own.")
 
 
 # The most characters an answer to an assistant holds, as compact JSON. Measured on made-up records, trained 3 times a
@@ -107,7 +110,7 @@ def _one(name: str, history: dict, numbers: list[dict], today: date, exact: bool
     lifts.best_text of the unrounded best in the person's units, the words log_lifts' new best and get_log carry:
     a hold's weight and a carry's distance are in the text alone (exercise-list.md, note of 2026-11-20)."""
     pts = history["points"].get(name, [])
-    trend = metrics.projection(pts, today)
+    trend = finish.pace(pts, today)
     goals = [g for g in numbers if g["exercise"] == name]
     most = (lambda v: v) if exact else _max  # noqa: E731
     best = dict if exact else lifts.rounded_best
@@ -122,8 +125,8 @@ def _one(name: str, history: dict, numbers: list[dict], today: date, exact: bool
                    "text": lifts.best_text({k: p[k] for k in ("exercise", "kind", "value", "previous",
                                                               *lifts.BEST_PLACES) if k in p}, units)}
                   for p in history["bests"].get(name, [])],
-        "trend": {"slope_per_week": _slope_per_week(pts, today) if exact else trend["slope_per_week"],
-                  "points_used": trend["points_used"]} if trend else None,
+        "trend": {"slope_per_week": trend.per_week if exact else round(trend.per_week, 2) + 0.0,
+                  "points_used": trend.points} if trend else None,
         "goal": goals[0] if goals else None,
         "goals": goals,
         "moved": _moved(name, history, today, exact),
@@ -241,9 +244,10 @@ def _sessions(n: int) -> str:
     return f"{formatting.show(n, 'count')} session{'' if n == 1 else 's'}"
 
 
-# metrics.projection's slope_per_week before its 2 dp, so a lb trend is converted once: the one fit the Goals page's
-# So far reads too (goals.goal_numbers). This name stays for the tests that hold it to the projection.
-_slope_per_week = metrics.slope_per_week
+def _slope_per_week(points: list, today: date) -> float | None:
+    """The trend a week before its 2 dp, so a lb trend is converted once."""
+    trend = finish.pace(points, today)
+    return None if trend is None else trend.per_week
 
 
 def _lift_words(name: str, history: dict, today: date, units, whole: bool, records: dict | None = None,
@@ -289,9 +293,9 @@ def _today_words(name: str, history: dict, today: date, units, whole: bool,
         text += (f" Best set {formatting.show(best['weight_kg'], 'weight_kg', units=units)} \u00d7 "
                  f"{formatting.show(best['reps'], 'reps')} on {formatting.day(best['date'], today)}.")
     text += f" {sessions}."
-    trend = metrics.projection(pts, today)
+    trend = finish.pace(pts, today)
     if trend is not None:
-        per_week = trend["slope_per_week"]  # kg: the result's own 2 dp figure
+        per_week = round(trend.per_week, 2) + 0.0  # kg: the result's own 2 dp figure
         if units is not None and units.weight == "lb":
             per_week = _slope_per_week(pts, today)
         text += (f" Trend {formatting.show(per_week, 'weight_rate', units=units)} "
@@ -552,6 +556,8 @@ def lift_chart(lift_history: dict, numbers: list[dict], lift: str | None = None,
         if not pts:
             return None
     projected = goal["projection"]["projected"] if goal is not None and goal["projection"] else None
+    if goal is not None and goal["status"] == "not enough data":  # no line ahead where the goal's own chart draws none
+        projected = None
     if since is not None and goal is not None and goal["target_date"] is not None \
             and (date.fromisoformat(str(goal["target_date"])[:10]) - today).days > (today - since).days + 1:
         projected = None
