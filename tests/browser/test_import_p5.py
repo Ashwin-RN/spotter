@@ -69,6 +69,26 @@ def test_format_2_is_read_and_the_manifest_and_the_record_of_imports_are_never_i
     assert "shapes" not in sent  # every file was recognised
 
 
+def test_a_file_the_manifest_names_is_spotters_whatever_it_holds_and_one_it_does_not_name_is_asked_about(page):
+    """An export of a later day may hold a file this page has no words for: it is Spotter's, and nobody is asked what
+    its columns are. A file someone put beside them is theirs, and is asked about."""
+    new = "moon,tide\r\nfull,3\r\n"
+    files = {"manifest.csv": manifest("2") + "2,tides.csv,1\r\n", "tides.csv": new, "mine.csv": new.replace("moon", "sun"),
+             "bodyweight.csv": (FIXTURES / "spotter" / "bodyweight.csv").read_bytes()}
+    pick(page, "spotter-export.zip", zip_of(files), "application/zip")
+    shown = {n: page.page.inner_text(f"section.map-file:has-text('{n}')") for n in ("tides.csv", "mine.csv")}
+    assert "Spotter: recognised" in shown["tides.csv"] and "Not imported: another file of the export." in shown["tides.csv"]
+    assert "Not recognised: say what each column is" in shown["mine.csv"]
+
+
+def test_what_was_said_of_a_day_and_the_targets_had_are_named_as_not_imported(page, make_user):
+    files = ok(export.export_data(make_user(time_zone="UTC").id))["files"]
+    pick(page, "spotter-export.zip", zip_of(files), "application/zip")
+    shown = page.page.inner_text("#import-map")
+    assert "Not imported: what you said of a day, such as a rest day or a missed workout." in shown
+    assert "Not imported: the daily targets you had, with their dates." in shown and "another file" not in shown
+
+
 # ---------------------------------------------------------------- the round trip
 
 def rich_account(make_user) -> int:

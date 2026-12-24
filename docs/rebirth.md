@@ -303,6 +303,9 @@ Not brought back, by design:
   account saves its own as the import page reads each file.
 - `import_unwritten.csv` (added 2026-12-21): the parts of an import not yet written are a record and are never
   replayed.
+- What a person said of a day and the targets they had, `day_facts.csv` and `target_changes.csv`, and what Spotter
+  asked them, `questions_asked.csv` (added 2026-12-25): the import page names the first two and says they are not
+  imported. Any other file the export's `manifest.csv` names is shown as Spotter's own, never as one to map.
 - In every file, `id`, `created_at`, `updated_at`, `logged_by` (every imported entry is logged by `import`) and
   deleted entries, `deleted_at`: a deleted entry is never imported.
 - `session_id` in `lift_sets.csv`: an id, so each set is compared beside its session.

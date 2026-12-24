@@ -617,6 +617,14 @@
       test: function (h) { return all(h, ["fingerprint", "shape", "mapping", "created_at", "used_at"]); },
       reason: "Column choices saved on the import page, not imported",
       said: "Not imported: the column choices saved on the import page" },
+    // day_facts.csv and target_changes.csv (migration 0036): what the person said of a day, and the targets they had.
+    { id: "spotter_days", app: "Spotter", source: "spotter", verified: true, kind: "none",
+      test: function (h) { return all(h, ["id", "kind", "about", "date", "state", "revision"]); },
+      reason: "What you said of a day, not imported",
+      said: "Not imported: what you said of a day, such as a rest day or a missed workout" },
+    { id: "spotter_targets", app: "Spotter", source: "spotter", verified: true, kind: "none",
+      test: function (h) { return all(h, ["id", "target", "value", "from_date"]); },
+      reason: "The daily targets you had, not imported", said: "Not imported: the daily targets you had, with their dates" },
     // measurement_events.csv with its notes column: each measurement as logged. measurements.csv has one row a day and no
     // note, so a day's notes are read here and go back on its one entry (dayNotes, in build). An older export's file
     // has no such column, and is spotter_kept's.
@@ -669,6 +677,10 @@
   // manifest.csv, is 1. A newer one is refused before anything is mapped: its files may mean something else now.
   var EXPORT_FORMAT = 2;
   var MANIFEST = SHAPES.filter(function (s) { return s.manifest; })[0];
+  // A file the export's manifest.csv names and no row of SHAPES knows: Spotter wrote it, so the person is never asked
+  // what its columns are, whatever file a later export adds.
+  var LISTED = { id: "spotter_listed", app: "Spotter", source: "spotter", verified: true, kind: "none",
+    reason: "Another file of the export, not imported", said: "Not imported: another file of the export" };
   // Each table's shape, read once. In a Spotter archive (a file of it is recognised as Spotter's, or its manifest.csv
   // names a format_version), manifest.csv is the manifest by its name, whatever its columns: a newer format may
   // rename them, and its version must still be read before anything else is.
@@ -681,7 +693,15 @@
     var manifests = found.tables.filter(function (t) { return found.zip && norm(t.short) === "manifest.csv" && t.format === "csv" && !t.headerless; });
     found.spotter = found.tables.some(function (t) { return t.shape && t.shape.source === "spotter"; }) ||
       manifests.some(function (t) { return t.headers.map(norm).indexOf("format_version") >= 0; });
-    if (found.spotter) manifests.forEach(function (t) { t.shape = MANIFEST; });
+    if (!found.spotter) return;
+    manifests.forEach(function (t) { t.shape = MANIFEST; });
+    manifests.forEach(function (m) {
+      var col = m.headers.map(norm).indexOf("file");
+      var named = col < 0 ? [] : m.rows.map(function (r) { return norm(String(r[col] == null ? "" : r[col])); });
+      found.tables.forEach(function (t) {
+        if (!t.shape && !t.headerless && (t.folder || "") === (m.folder || "") && named.indexOf(norm(t.short)) >= 0) t.shape = LISTED;
+      });
+    });
   }
   function formatProblem(found) {
     // A manifest.csv that is there but cannot be read hides the export's format: the archive is not opened at all.
