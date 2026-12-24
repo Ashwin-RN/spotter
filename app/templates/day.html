@@ -306,6 +306,35 @@
   {% endcall %}
 </section>
 
+{# The card of the sets that wait for the person's yes (services/slips.py): drawn on a day that has one. They are in no
+   figure of this page or any other until the yes. #}
+{% if day.held %}
+<section class="card" aria-labelledby="held-title">
+  <h2 id="held-title">Is this right?</h2>
+  <ul class="entries">
+    {% for held in day.held %}
+    <li class="entry-line noted">
+      <div class="entry-main">
+        <span class="entry-name">{{ held.what }}</span>
+        <span class="entry-figures">Not saved</span>
+        <p class="small">{{ held.why }}</p>
+      </div>
+      <span class="entry-actions">
+        {% for action, word in (("confirm", "Yes, save it"), ("cancel", "No, leave it out")) %}
+        <form method="post" action="/day/{{ on.isoformat() }}/sets" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="proposal" value="{{ held.log_if_yes.details.proposal }}">
+          <button class="link" name="action" value="{{ action }}">{{ word }}</button>
+          <input type="hidden" name="key" value="{{ form_key() }}">
+        </form>
+        {% endfor %}
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 {# The Kind of day card: drawn on a day the person said something of, once every store has switched (app/shapes.py). It
    is said to the assistant, so the card has no form; Delete goes to the entry's own page. #}
 {% if day.kind_of_day %}

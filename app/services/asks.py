@@ -1,0 +1,153 @@
+"""One question at a time (contract figures-phase-1.md, 1j): what Spotter offers an assistant to ask, and what became of it.
+
+Two questions, QUESTIONS below: is that all the food of today, and was a usual training day with nothing logged rest or
+missed. What a person says of a day decides which days count (app/day_rules.py), and few say it unasked. The question
+goes in ask, a field of its own in the answer to a log that is about something else. It is an offer: nothing waits for
+it, and nothing is written for a question that is not answered.
+
+When one is offered
+    At most one a day in all, by the person's own date, and never within APART of the last, so midnight or a new time zone
+    brings no second. Of two that fit, the one asked longest ago. Never beside an answer that already asks or offers
+    something, in the answer to a log of an earlier day (both mcp_server.with_ask), or on an account with no time zone, whose day would be a guess.
+    food      from EVENING by the person's own clock, once food is logged today: earlier, the day's main meal is often still
+              to come and the true answer is no.
+    training  about the latest of the days before today, BACK days back, whose weekday they usually train on (_usual) and
+              that has nothing logged or said. Once a day of the calendar; no usual weekday, no question.
+What becomes of it
+    Said unasked or asked, what the person says of a day answers the last question of its kind (said, from day_facts). A
+    workout logged since for the day asked about answers it too. More food does not: they may never have been asked.
+    One not answered by the time that question would next be asked is a skip. After SKIPS in a row it is not asked again,
+    until the person says such a thing unasked.
+
+Two logs at once offer one question: each runs under the account's lock, and the second sees the first one's row.
+Rows older than KEPT_DAYS are swept, but for the last SKIPS of each question: they are what keeps a stopped one stopped."""
+from dataclasses import dataclass
+from datetime import date, timedelta
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import func, select
+
+from app import db, fitness_store, rules, shape_store, shapes, users
+from app.services import day_facts
+
+Asked = shape_store.QuestionAsked
+FOOD, TRAINING = "food", "training"
+EVENING = 20                      # the hour, by the person's clock
+APART = timedelta(hours=8)
+SKIPS = 2
+BACK, WEEKS, FEWEST, OFTEN = 6, 8, 4, 0.6  # days back; weeks looked at, the fewest of them, and the share trained on
+KEPT_DAYS = 400
+HOW = ("An offer, not a step. If it fits the talk, ask it once at the end of your reply. If not, leave it out. Send "
+       "log only with what the person answers. No answer needs nothing.")
+
+
+@dataclass(frozen=True)
+class Question:
+    """name: the kind of day it is about (app/shapes.py), whose states are its answers. asks: the question, of a day.
+    finds(s, user, now): the day it would be about now, or None."""
+    name: str
+    asks: str
+    finds: object
+
+
+def _live_days(s, user_id: int, part: str, first: date, last: date) -> set[date]:
+    """The days between two that hold something of a part of the record (day_facts.RECORDS)."""
+    return {day for model in day_facts.RECORDS[part] for day in s.scalars(select(model.date).where(
+        model.user_id == user_id, model.deleted_at.is_(None), model.date.between(first, last)).distinct())}
+
+
+def _food(s, user, now) -> date | None:
+    today = now.date()
+    if now.hour < EVENING or today in day_facts.said(s, user.id, today, today)[FOOD]:
+        return None
+    return today if _live_days(s, user.id, FOOD, today, today) else None
+
+
+def _usual(trained: set[date], today: date) -> set[int]:
+    """The weekdays they usually train on: at least OFTEN of the last WEEKS weeks, or of the weeks since their first
+    workout when that is FEWEST or more."""
+    if not trained:
+        return set()
+    weeks = min(WEEKS, (today - min(trained)).days // 7)
+    first = today - timedelta(days=7 * weeks)
+    return {day for day in range(7) if sum(t.weekday() == day and first <= t < today for t in trained) >= OFTEN * weeks
+            } if weeks >= FEWEST else set()
+
+
+def _training(s, user, now) -> date | None:
+    today = now.date()
+    first = today - timedelta(days=7 * WEEKS + 6)  # to see that the record began a whole WEEKS ago
+    said = day_facts.said(s, user.id, first, today)[TRAINING]
+    trained = _live_days(s, user.id, TRAINING, first, today) | {day for day, state in said.items() if state == "trained"}
+    usual = _usual(trained, today)
+    for day in (today - timedelta(days=n) for n in range(1, BACK + 1)):
+        if day.weekday() in usual and day not in trained and day not in said:
+            asked = s.scalar(select(func.count()).select_from(Asked).where(
+                Asked.user_id == user.id, Asked.name == TRAINING, Asked.about_date == day))
+            return None if asked else day
+    return None
+
+
+QUESTIONS = (Question(TRAINING, "Was {weekday} rest, or missed?", _training),
+             Question(FOOD, "Is that everything you ate today?", _food))
+
+
+def _last(s, user_id: int, name: str) -> list:
+    """The last SKIPS times a question was asked, the newest first."""
+    return list(s.scalars(select(Asked).where(Asked.user_id == user_id, Asked.name == name)
+                          .order_by(Asked.id.desc()).limit(SKIPS)))
+
+
+def _answered(s, user_id: int, row) -> bool:
+    """Whether the record has answered it since: a workout logged for the day it was about."""
+    return row.name == TRAINING and bool(_live_days(s, user_id, TRAINING, row.about_date, row.about_date))
+
+
+def offer(s, user) -> dict | None:
+    """The question to offer now, kept as asked, or None. Called under the account's lock, in the transaction of the log
+    whose answer carries it."""
+    if not shape_store.active() or not isinstance(users.zone_for(user.time_zone), ZoneInfo):
+        return None
+    now, at = users.now_for(user), db.utcnow()
+    held = {question.name: _last(s, user.id, question.name) for question in QUESTIONS}
+    latest = max((rows[0] for rows in held.values() if rows), key=lambda row: row.id, default=None)
+    if latest is not None and (latest.asked_on >= now.date() or at - latest.created_at < APART):
+        return None
+    for question in sorted(QUESTIONS, key=lambda q: held[q.name][0].id if held[q.name] else 0):
+        rows = held[question.name]
+        if len(rows) == SKIPS and all(row.answered is False for row in rows):
+            continue
+        about = question.finds(s, user, now)
+        if about is None:
+            continue
+        if rows and rows[0].answered is None:
+            rows[0].answered = _answered(s, user.id, rows[0])
+            if len(rows) == SKIPS and all(row.answered is False for row in rows):
+                continue
+        s.add(Asked(user_id=user.id, name=question.name, about_date=about, asked_on=now.date(), created_at=at))
+        s.flush()
+        return _shown(question, about)
+    return None
+
+
+def _shown(question: Question, about: date) -> dict:
+    """The question as an assistant reads it: its words, its day, and the call of log for each answer."""
+    logged = question.name == FOOD  # asked only of a day with food, or with no training: no answer the record denies
+    return {"question": question.asks.format(weekday=rules.WEEKDAYS[about.weekday()].title()), "date": about.isoformat(),
+            "how": HOW, "answers": [{"when": f"{state.shown}, such as '{state.when}'", "log": {
+                "kind": shapes.DAY, "date": about.isoformat(), "details": {"about": question.name, "state": state.word}}}
+                for state in shapes.named(question.name).states if state.logged in (None, logged)]}
+
+
+def said(s, user_id: int, name: str) -> None:
+    """The person said something of a day, of this kind, asked or not: the last question of it is answered."""
+    for row in _last(s, user_id, name)[:1]:
+        row.answered = True
+
+
+def over(cutoff):
+    """The rules that pick what the clean-up takes: rows asked before cutoff, but the last SKIPS of each question."""
+    newer = Asked.__table__.alias()
+    since = select(func.count()).select_from(newer).where(
+        newer.c.user_id == Asked.user_id, newer.c.name == Asked.name, newer.c.id > Asked.id).correlate(Asked.__table__)
+    return (Asked.created_at <= cutoff) & (since.scalar_subquery() >= SKIPS)

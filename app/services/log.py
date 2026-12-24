@@ -35,7 +35,8 @@ get_log(user_id, date=None, days=1, climbs=False)
     summary; the answer's summary counts them when there is any. A day with none, and totals, are as without it.
 
     With every store switched, a day the person spoke of carries kind_of_day, each thing they said of it (day_facts), and
-    its summary says it. A day is judged by the targets it had (targets.held), and today by the targets of now.
+    its summary says it. A set of the day that waits for the person's yes is in the day's held (slips), with what to ask
+    and to send, and nowhere else. A day is judged by the targets it had (targets.held), and today by the targets of now.
 
     On the folded surface, while an import is still being written for a day the answer covers
     (import_history.span_note), it
@@ -61,7 +62,7 @@ from app import weight_store as store
 from app.services import body, weight
 from app import db, formatting, links, metrics, rules, users
 from app.models import MEALS, MEASUREMENT_KINDS, CardioEntry, FoodEntry, Measurement, User
-from app.services import cardio, day_facts, food, goals, lifts, targets, trends
+from app.services import cardio, day_facts, food, goals, lifts, slips, targets, trends
 from app.services.common import no_account, row_dict
 
 DAYS = (1, 14)
@@ -216,9 +217,10 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
 
         said = [(row, clash) for row, clash in day_facts.of_days(s, user.id, start, *until) if shown(row.date)]
         held = targets.held(s, user, today)  # each day is judged by the targets it had
+        waits = [(metrics.on_or_before(day, today) if one_today else day, row) for day, row in slips.held(s, user) if shown(day)]
         dates = [end - timedelta(days=n) for n in range(count)]
         later = sorted({on(e) for e in (*sessions, *weigh_ins, *measured, *eaten, *moved, *climbed, *(r for r, _ in said))
-                        if on(e) > end}, reverse=True)
+                        if on(e) > end} | {day for day, _ in waits if day > end}, reverse=True)
         out_days = []
         for day in later + dates:
             weighed = [b for b in weigh_ins if on(b) == day]
@@ -233,6 +235,7 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
                             if f.meal == meal] for meal in MEALS}
             day_sessions = [t for t in sessions if on(t) == day]
             day_climbs = [row_dict(c) for c in climbed if on(c) == day]
+            day_waits = [row for of, row in waits if of == day]
             day_said = [(row, clash) for row, clash in said if on(row) == day]
             out_days.append({
                 "date": day.isoformat(),
@@ -245,9 +248,11 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
                 "cardio": [cardio.cardio_dict(c) for c in cardio_rows],
                 **({"climbs": day_climbs} if day_climbs else {}),
                 **({"kind_of_day": [day_facts.shown_of(*pair) for pair in day_said]} if day_said else {}),
+                **({"held": day_waits} if day_waits else {}),
                 "summary": " ".join(filter(None, (
                     _day_summary(day_sessions, weighed[-1] if weighed else None, cardio_rows, today, units, len(day_climbs)),
-                    *(day_facts.sentence(*pair) for pair in day_said)))),
+                    *(day_facts.sentence(*pair) for pair in day_said),
+                    slips.said(day_waits).strip() if day_waits else ""))),
             })
         totals = {"sessions": len(sessions), "weigh_ins": len(weigh_ins), "measurements": measured_events,
                   "food_entries": len(eaten), "cardio_entries": len(moved)}

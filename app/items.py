@@ -15,7 +15,8 @@ way, whichever was sent first, so the refused ones are tried again for as long a
 
 Weigh-ins run first: a cardio session's calories read the body weight. One far from the recent average is a question,
 not a fault: it goes back to its savepoint, the rest is written, and all that wait make one question for the person
-(weight.hold_all), judged against the final rows.
+(weight.hold_all), judged against the final rows. A set far above everything lifted waits too, each lift with a question
+of its own (slips): its item writes the rest of its sets, or nothing when no set is left, and held has the questions.
 
 An item is an object of the function's own fields, already read: canonical names, a date as a date. step(item) runs one
 as the single call would, and gives that kind's own answer; run reads from it what was written and nothing else. It may
@@ -31,7 +32,8 @@ from sqlalchemy import func, select
 
 from app import db, fitness_store, formatting, log_shape, rules, shapes, users
 from app.models import User
-from app.services import body, cardio, common, day_facts, entries, food, lifts, measure, measurements, memory, targets, trends
+from app.services import body, cardio, common, day_facts, entries, food, lifts, measure, measurements, memory, slips, targets
+from app.services import trends
 from app.services import usda, weight
 
 ITEMS_MAX = common.COUNTED["log"]["items"]  # items in one call
@@ -285,7 +287,7 @@ def run(s, user, function: str, items: list, step: Callable[[dict], dict], foods
     s.info[common.LIMIT_ASKED] = True
     whole = s.begin_nested()
     try:
-        done, refused, waiting = _passes(s, user.id, function, items, step)
+        done, refused, waiting, asked = _passes(s, user.id, function, items, step)
         problems = _named(function, items, done, refused) + _displaced(s, user.id, done)
         if function == "log":
             problems += _beside_a_total(s, user, done)
@@ -293,17 +295,18 @@ def run(s, user, function: str, items: list, step: Callable[[dict], dict], foods
             whole.rollback()
             return _refusal(_as_they_stand(user.id, function, items, problems))
         whole.commit()
-        return answer(s, user, done, waiting, first_of_week=first_of_week)
+        return answer(s, user, done, waiting, asked, first_of_week=first_of_week)
     finally:
         s.info.pop(common.LIMIT_ASKED, None)
 
 
-def _passes(s, user_id: int, function: str, items: list, step) -> tuple[list[Done], dict, dict]:
-    """(what ran, in the order it ran; {item: its last refusal}; {item: the change of a weigh-in that waits})."""
+def _passes(s, user_id: int, function: str, items: list, step) -> tuple[list[Done], dict, dict, dict]:
+    """(what ran, in the order it ran; {item: its last refusal}; {item: the change of a weigh-in that waits}; {item: its
+    kind and the questions of a session whose sets all wait})."""
     kinds = [_kind(function, item) for item in items]
     left = sorted(range(len(items)), key=lambda i: kinds[i] != WEIGH_IN)  # stable: else in the order sent
     Set = fitness_store.lifts()[1]
-    done, refused, waiting = [], {}, {}
+    done, refused, waiting, asked = [], {}, {}, {}
     while left:
         wrote, again = False, []
         for i in left:
@@ -317,6 +320,10 @@ def _passes(s, user_id: int, function: str, items: list, step) -> tuple[list[Don
             if out.get("error") == "ask_first" and "proposal" in out:
                 point.rollback()
                 waiting[i] = out["change"]
+            elif out.get("error") == "ask_first" and "held" in out:  # nothing written but its questions, which stay
+                point.commit()
+                refused.pop(i, None)
+                asked[i] = kinds[i], out["held"]
             elif "error" in out or "errors" in out:
                 point.rollback()
                 refused[i] = out
@@ -332,7 +339,7 @@ def _passes(s, user_id: int, function: str, items: list, step) -> tuple[list[Don
         if not wrote:
             break
         left = again
-    return done, refused, waiting
+    return done, refused, waiting, asked
 
 
 def _named(function: str, items: list, done: list[Done], refused: dict) -> list[dict]:
@@ -447,19 +454,25 @@ def _n(count: int, noun: str, many: str | None = None) -> str:
     return f"{formatting.show(count, 'count')} {noun if count == 1 else many or noun + 's'}"
 
 
-def answer(s, user, done: list[Done], waiting: dict | None = None, *, first_of_week=False) -> dict:
-    """{results, summary[, undo][, proposal, expires_at, note]}, from the entries as they stand: a row an item, in the
+def answer(s, user, done: list[Done], waiting: dict | None = None, asked: dict | None = None, *, first_of_week=False) -> dict:
+    """{results, summary[, undo][, proposal, expires_at, note][, held]}, from the entries as they stand: a row an item, in the
     order sent; undo, what restore_entry takes to put back each edit that changed something, the last one first; and
-    with weigh-ins that wait ({item: the change weight.hold would ask about}), their one question. No entry, no text of
+    with weigh-ins that wait ({item: the change weight.hold would ask about}), their one question; held, the question
+    of each lift whose sets wait (slips). No entry, no text of
     a note and no link, so it is always small enough to be kept for a retry. done: in the order they ran."""
-    waiting = waiting or {}
+    waiting, asked = waiting or {}, asked or {}
     today, units = users.today_for(user), users.units_for(user)
+    held = {slips.token_of(row): row for i, rows in sorted([*((d.item, d.out.get("held", ())) for d in done),
+                                                            *((i, rows) for i, (_, rows) in asked.items())],
+                                                           key=lambda one: one[0]) for row in rows}
     rows = _stored(s, user.id, ((d.kind, entry) for d in done for entry in d.ids))
     results = {d.item: _row(d, [rows[d.kind, entry] for entry in d.ids], today, units) for d in done}
     results.update({i: _waits(i, change, today, units) for i, change in waiting.items()})
+    results.update({i: {"item": i, "kind": kind, "waiting": True, "summary": _or(
+        slips.said(rows).strip(), "Its sets are not saved yet: held has the question.")} for i, (kind, rows) in asked.items()})
     results = [results[i] for i in sorted(results)]
     _units_notes(done, results)
-    out = {"results": results, "summary": _summary(s, user, done, rows, len(waiting), first_of_week, today, units)}
+    out = {"results": results, "summary": _summary(s, user, done, rows, len(waiting), len(held), first_of_week, today, units)}
     undo = [{"kind": d.kind, "entry_id": d.ids[0], "revision": rows[d.kind, d.ids[0]].revision, "undo_edit": True}
             for d in reversed(done) if d.edited and d.wrote]
     if undo:
@@ -471,7 +484,7 @@ def answer(s, user, done: list[Done], waiting: dict | None = None, *, first_of_w
             for i, c in sorted(waiting.items())])
         out |= {"proposal": token, "expires_at": ends.isoformat(),
                 "note": weight.HELD_BESIDE if any(d.wrote for d in done) else weight.HELD}
-    return out
+    return {**out, "held": list(held.values())} if held else out
 
 
 def _row(d: Done, held: list, today, units) -> dict:
@@ -601,7 +614,7 @@ def _units_notes(done: list[Done], results: list[dict]) -> None:
             free[0]["note"] = text
 
 
-def _summary(s, user, done: list[Done], rows: dict, waiting: int, first_of_week: bool, today, units) -> str:
+def _summary(s, user, done: list[Done], rows: dict, waiting: int, held: int, first_of_week: bool, today, units) -> str:
     """The call in a line, then each sentence about a whole day or session once, however many items it is about."""
     logged = [d for d in done if not d.edited and not d.restored]
     fresh = {(d.kind, entry) for d in logged if d.wrote for entry in d.ids}
@@ -612,7 +625,7 @@ def _summary(s, user, done: list[Done], rows: dict, waiting: int, first_of_week:
     did = [f"{_n(n, noun, many)} {verb}" for n, noun, many, verb in (
         (len(fresh), "entry", "entries", "written"), (len(changed), "entry", "entries", "changed"),
         (len(restored) - len(undone), "entry", "entries", "restored"), (len(undone), "edit", None, "undone")) if n]
-    lines = [f"{' and '.join(did)}{when}."] if did else ["Nothing is written yet." if waiting else "Nothing changed."]
+    lines = [f"{' and '.join(did)}{when}."] if did else ["Nothing is written yet." if waiting or held else "Nothing changed."]
     there = sum(d.again for d in logged)
     if there:
         lines.append(f"{_n(there, 'item')} {'was' if there == 1 else 'were'} there already.")
@@ -621,6 +634,8 @@ def _summary(s, user, done: list[Done], rows: dict, waiting: int, first_of_week:
         lines.append(f"{_n(as_sent, 'item')} changed nothing.")
     if waiting:
         lines.append(f"{_n(waiting, 'weigh-in')} {'waits' if waiting == 1 else 'wait'} for the person's answer.")
+    if held:
+        lines.append(slips.several(held))
     return _joined([*lines, *_wholes(s, user, [d for d in logged if d.wrote], rows, first_of_week, today, units)])
 
 

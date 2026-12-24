@@ -3472,7 +3472,8 @@ def written_strips(words: dict) -> dict:
 # The day page's strips after a write, by mark and value (section L, the strips table). A mark with no row
 # here shows no strip: saved=unchanged and saved=time_zone only make the page calm, and so does any value
 # the table does not name. deleted={kind}:{id} is the Undo strip, read by undo_target.
-DAY_STRIPS = {("saved", "confirmed"): "Estimate confirmed.", **written_strips(ENTRY_WORDS)}
+DAY_STRIPS = {("saved", "confirmed"): "Estimate confirmed.", ("saved", "sets"): "Sets saved.",
+              ("deleted", "sets"): "Those sets are not saved.", **written_strips(ENTRY_WORDS)}
 
 
 def page_kinds() -> tuple[str, ...]:
@@ -3801,6 +3802,28 @@ def show_weight_change(request, user, result, back=None):
 
 async def log_weigh_in(request: Request) -> Response:
     return await log_on_day(request, "bodyweight")
+
+
+async def answer_sets(request: Request) -> Response:
+    """POST from the day page's card of the sets that wait: the person's yes or no (services/slips.py)."""
+    user = await current_user(request)
+    if user is None:
+        return redirect(links.page("sign_in"))
+    on = parse_day(request.path_params["date"])
+    if on is None:
+        return not_found_page(request)
+    form = await request.form()
+    action = str(form.get("action") or "")
+    result = await write(user, "log_lifts", weight_service.resolve, user.id, str(form.get("proposal") or ""), action, "web",
+                         "lifts")
+    if "too_many_writes" in codes(result):
+        return too_many(request, result)
+    if "proposal_expired" in codes(result):
+        return message(request, "Already answered", "Those sets were answered already, or can no longer be saved.",
+                       "The day shows what is logged.", status_code=409)
+    if failed(result):
+        return message(request, "Not saved", result["message"], "The question still waits on the day's page.", status_code=400)
+    return redirect(marked(links.page("day", date=on), "deleted" if result.get("cancelled") else "saved", "sets"))
 
 
 # The Add food fold-out's fields, kept as typed after its error.
@@ -5910,7 +5933,7 @@ async def view_page(request: Request) -> Response:
 
 # The signed-in pages that are there only once every store has switched, as PAGES' rows: routes() and closed_paths() both
 # read them through folded_pages, so such a page and its robots.txt line come and go together.
-FOLDED_PAGES = [(links.VIEW_PATH, view_page, ["GET"])]
+FOLDED_PAGES = [(links.VIEW_PATH, view_page, ["GET"]), ("/day/{date}/sets", answer_sets, ["POST"])]
 
 
 def folded_pages() -> list[tuple]:

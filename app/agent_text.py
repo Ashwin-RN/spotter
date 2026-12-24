@@ -29,10 +29,11 @@ from app.log_shape import (
     folded_row, shape_of,
 )
 from app.mcp_schemas import (
-    CARDIO_RULE, FOOD_ITEM_NOTES_DESCRIPTION, FOOD_NAME_RULE, FOOD_RULE, LOG_ARGUMENTS, CardioCommand, LiftsCommand, LogFoodIn,
+    CARDIO_RULE, FOOD_ITEM_NOTES_DESCRIPTION, FOOD_NAME_RULE, FOOD_RULE, LOG_ARGUMENTS, CardioCommand, LiftsAnswered, LogFoodIn,
     SHAPE_ARGUMENTS, MeasureCommand, WeightCommand, unit_named, with_entry_notes,
 )
 from app.mcp_server import DELETE_RULE, GOALS_MONTH_END, GOALS_RULE, MONTH_END_RULE, NOTE_FIELDS, REPLY_RULE
+from app.services import slips
 
 ROOT = Path(__file__).resolve().parent.parent
 CAN_AND_CANT = ROOT / "docs" / "can-and-cant-switched.md"  # the live docs/can-and-cant.md is every other surface's
@@ -348,9 +349,10 @@ DESCRIPTIONS = {
         "number sent as weight or distance, and the meal when none is named. An item has the fields of a call of one, "
         "its kind too. One refused item means "
         "nothing was written, and the answer names it. The answer gives each entry's id and revision, which "
-        "edit_entry, delete_entry and restore_entry take. ask_first, or a proposal beside results, means those "
-        "weigh-ins wait for the person's yes: ask once, then send kind bodyweight with only details.action and "
-        "details.proposal, and a new key. guide gives a kind's ranges and rules."
+        "edit_entry, delete_entry and restore_entry take. ask_first, a proposal beside results, or held, means "
+        "that much waits for the person's yes: ask once, then send what the answer says. For weigh-ins that is kind "
+        "bodyweight with only details.action and details.proposal, and a new key. For a set, held has the whole call. "
+        "guide gives a kind's ranges and rules."
     ),
     "guide": (
         "How to log one kind of entry: what its parts take, and the fields log takes in details for that kind, with "
@@ -551,6 +553,10 @@ IMPORT_FOOD_NOTES_WORDS = "What the export says about this food in words: its no
 # The answers' new fields (mcp_schemas).
 ENTRY_NOTES_WORDS = "What the person said about it, in their words. Absent when there is nothing."
 CLIMBS_WORDS = "The day's climbs, each with its id and revision. Absent on a day with none."
+HELD_WORDS = ("Sets that are not saved: each is far above everything lifted before and waits for the person's yes. Each says "
+              "what to ask, and the whole call of log for a yes and for a no. Absent when none waits.")
+ASK_WORDS = ("Present at most once a day: one question Spotter offers you to ask the person, with what to send for each "
+             "answer. An offer, not a step.")
 KIND_OF_DAY_WORDS = ("What the person said of the day, each with its id and revision. Absent on a day they said nothing "
                      "of: then it is not known, and is never read as rest, or as all the food logged.")
 EARLIER_TARGETS_WORDS = ("The days of the range that had other targets, from the first to the last of each stretch, with "
@@ -634,7 +640,7 @@ DETAIL_WORDS = {
     ("bodyweight", "mode"): "leave out.",
     ("measurement", "mode"): "for water and steps alone. increment: an amount to add, such as each drink. total, or "
                              "left out: the whole day so far, one a day in a call.",
-    "action": "the person's answer to a weigh-in that waits, confirm or cancel. Only with proposal.",
+    "action": "the person's answer to an entry that waits, confirm or cancel. Only with proposal.",
     "proposal": "the proposal that came with the question, as it came. Only with action.",
     "intent": "unclear, when the number could be a lift or the body weight: nothing is written.",
     "kind": f"which one: {', '.join(rules.MEASUREMENTS)}. Leave out when the call's kind is its word.",
@@ -663,7 +669,7 @@ FOOD_WORDS = {
 
 
 # Each kind's argument model with every store switched, as the kind's own step reads it (mcp_server._log_step).
-COMMANDS = {"lifts": LiftsCommand, "cardio": CardioCommand, "bodyweight": WeightCommand, "measurement": MeasureCommand,
+COMMANDS = {"lifts": LiftsAnswered, "cardio": CardioCommand, "bodyweight": WeightCommand, "measurement": MeasureCommand,
             "food": with_entry_notes(LogFoodIn), **SHAPE_ARGUMENTS}
 
 
@@ -907,6 +913,12 @@ def _bodyweight(answer: dict) -> dict:
     return out
 
 
+# What a lift's guide says of a set that waits (app/services/slips.py).
+SET_WAITS = (f" A set over {slips.TIMES} times the heaviest of its lift in the last {slips.DAYS} days, and more than "
+             f"{slips.SMALL_KG} kg above it, is not saved with the rest: held says what to ask the person, and what to send "
+             "for their yes and for their no.")
+
+
 def _unit_named(value):
     """A guide answer without what a field with a unit in its name says of a number that came with none."""
     if isinstance(value, dict):
@@ -971,6 +983,8 @@ def guide_answer(sent, measures: bool, activities: bool, memory, weights: bool) 
         answer = _unit_named(answer)
     if topic in PART_MAP:
         answer["parts"]["fields"] |= PARTS_SAID[topic]
+    if topic == "lifts":
+        answer["how"] += SET_WAITS
     if topic == "log":
         answer["kinds"] += [{"kind": shape, "words": [shape], "records": f"What the person says of a day itself. {DAY_KINDS}",
                              "parts": NO_PARTS, "details": list(folded_details(shape))} for shape in shapes.in_use()]

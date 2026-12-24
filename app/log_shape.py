@@ -314,6 +314,8 @@ ACTIVITY_COMMANDS = {"lifts": ("session_id",), "cardio": ("occurred_at",)}
 # On the folded surface only (Stage 9, package PX-B): lifts and cardio take details.own, the names the person said to
 # keep as their own exercises. mcp_server.log_work takes it out before the kind's own model reads the rest.
 OWN_COMMANDS = {"lifts": ("own",), "cardio": ("own",)}
+# The person's answer to a set that waits (services/slips.py), on that surface too: sent alone, with no parts.
+LIFT_ANSWER = ("action", "proposal")
 OWN_TYPES = [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]  # as exercises_own.sent_names reads it
 
 
@@ -324,7 +326,8 @@ def folded_details(kind: str) -> tuple:
         return SHAPE_DETAILS[kind]
     switched = {"bodyweight": ("weight", *WEIGHT_COMMANDS), "measurement": MEASURE_COMMANDS}
     return tuple(dict.fromkeys((*DETAIL_FIELDS[kind], *UNOFFERED.get(kind, ()), *switched.get(kind, ()),
-                                *ACTIVITY_COMMANDS.get(kind, ()), *OWN_COMMANDS.get(kind, ()))))
+                                *ACTIVITY_COMMANDS.get(kind, ()), *OWN_COMMANDS.get(kind, ()),
+                                *(LIFT_ANSWER if kind == "lifts" else ()))))
 
 
 def folded_row(kind: str) -> tuple:
@@ -350,7 +353,7 @@ def _detail_problem(kind: str, key: Any, weight_commands=False, measure_commands
         return None
     if activity_commands and key in ACTIVITY_COMMANDS.get(kind, ()):
         return None
-    if own_commands and key in OWN_COMMANDS.get(kind, ()):
+    if own_commands and (key in OWN_COMMANDS.get(kind, ()) or kind == "lifts" and key in LIFT_ANSWER):
         return None
     if key in DETAIL_FIELDS[kind] or key in UNOFFERED.get(kind, ()):
         return None
@@ -530,11 +533,18 @@ def route(arguments: Any, *, weight_commands=False, measure_commands=False, acti
         problems.append(_error("invalid_field", "parts must be a list of parts.", fix, "parts"))
     details = dict(details) if isinstance(details, dict) else {}
     parts = parts if isinstance(parts, list) else ([] if parts is None else None)
+    answers = own_commands and kind == "lifts" and any(details.get(name) is not None for name in LIFT_ANSWER)
+    if kind == "lifts" and not answers:
+        details = {k: v for k, v in details.items() if v is not None or k not in LIFT_ANSWER}
+    if answers and (parts or any(v not in (None, False) and k not in LIFT_ANSWER for k, v in details.items())
+                    or any(arguments.get(k) is not None for k in ("date", "notes"))):
+        problems.append(_error("invalid_confirmation", "A yes or a no to a set that waits cannot change it.",
+                               "Send kind lifts with only details.action, details.proposal and a key.", "details"))
     if parts is not None and kind not in PART_MAP and parts:
         problems.append(_error("invalid_field", f"{kind} takes no parts.",
                                f"Leave parts out and send the fields of {kind} in details: {_own(kind)}. guide with "
                                f"topic {kind} gives them.", "parts"))
-    elif parts is not None and kind == "lifts" and not parts:
+    elif parts is not None and kind == "lifts" and not parts and not answers:
         problems.append(_error("missing_field", "lifts needs parts: one part a set.",
                                f"Send each set as a part, in order: {_words(kind)}.", "parts"))
     elif parts is not None and kind == "cardio" and len(parts) != 1:
@@ -592,7 +602,7 @@ def route(arguments: Any, *, weight_commands=False, measure_commands=False, acti
     top = {k: arguments[k] for k in TOP_FIELDS if k in arguments
            and not (k == "notes" and arguments[k] is None and not _noted(kind, every_kind_notes))}
     if kind == "lifts":
-        routed = {"sets": rows, **details, **top}
+        routed = {**({} if answers else {"sets": rows}), **details, **top}
     elif kind == "cardio":
         routed = {**rows[0], **details, **top}
     else:

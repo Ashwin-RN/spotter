@@ -242,6 +242,7 @@ LISTS = {
                                    "hr": "h", "hrs": "h", "step": "steps", "millilitre": "ml", "milliliter": "ml"})},
     "bodyweight": {"mode": _list(("reading",)), "action": _list(("confirm", "cancel")),
                    "intent": _list(("unclear", "bodyweight"))},
+    "lifts": {"action": _list(("confirm", "cancel"))},
     # A word that says two things of two kinds of day passes on, and is read once the kind is known (shapes.state).
     "day": {"about": shapes.abouts(), "state": shapes.states()},
 }
@@ -634,7 +635,7 @@ class _Call:
     def _named_elsewhere(self):
         """No place names the lift or the activity, and of all the fields this kind does not take exactly one holds the
         name of one, such as mode run on cardio: that is its name, whatever it was sent as. Never action or proposal,
-        which are a yes or a no to a weigh-in that waits."""
+        which are a yes or a no to a weigh-in or a set that waits."""
         plain = self.kind == "lifts" or self.kind == "cardio" and key(self.sent["kind"]) in _CARDIO_ALONE
         if not plain or any(not _blank(held.get("movement")) for _, held in self.places()):
             return

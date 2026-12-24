@@ -2431,6 +2431,13 @@ class LiftsCommand(LogLiftsIn):
     session_id: Whole | None = Field(default=None, description=SESSION_ID_DESCRIPTION)
 
 
+# log takes an answer to its question before this model is read (mcp_server._log_step).
+class LiftsAnswered(LiftsCommand):
+    """Every field of a lift's details with every store switched: LiftsCommand's, and the answer to a set that waits."""
+    action: str | None = Field(default=None, description="Confirm or cancel sets that wait.")
+    proposal: str | None = Field(default=None, description="The exact token of the question.")
+
+
 class CardioCommand(LogCardioIn):
     occurred_at: str | None = Field(default=None, description=CARDIO_OCCURRED_AT_DESCRIPTION)
 
@@ -2730,12 +2737,14 @@ def with_left_out(base: type[BaseModel], words: str) -> type[BaseModel]:
 
 
 @functools.cache
-def with_day_facts(base: type[BaseModel], words: str) -> type[BaseModel]:
-    """get_log's result with every store switched: what the person said of a day, on a day they spoke of."""
+def with_day_facts(base: type[BaseModel], words: str, held: str) -> type[BaseModel]:
+    """get_log's result with every store switched: what the person said of a day, on a day they spoke of, and the sets of
+    a day that wait for their yes."""
     days = base.model_fields["days"]
     day = days.annotation.__args__[0]
     said = create_model(f"Said{day.__name__}", __base__=day, kind_of_day=(
-        list[DayFactHeld] | None, Field(default=None, description=words)))
+        list[DayFactHeld] | None, Field(default=None, description=words)), held=(
+        list[HeldSets] | None, Field(default=None, description=held)))
     return create_model(f"Said{base.__name__}", __base__=base, days=(list[said], copy.copy(days)))
 
 
@@ -3189,7 +3198,7 @@ class ItemResult(BaseModel):
     duplicate: bool | None = Field(
         default=None, description="true when it was there already, or undone already: nothing was written for it. Say so.")
     waiting: bool | None = Field(
-        default=None, description="true for a weigh-in that is not written yet: it waits for the person's answer.")
+        default=None, description="true when it is not written yet: it waits for the person's answer.")
     note: str | None = Field(default=None, description="Present when there is something to tell or to ask the person.")
     summary: str = Field(description="What this item did, ready to quote.")
 
@@ -3218,11 +3227,55 @@ class ItemsResult(BaseModel):
     note: str | None = Field(default=None, description="Present when weigh-ins wait: what to ask, and what to send.")
 
 
+class HeldSets(BaseModel):  # built by services/slips.py
+    """One lift's sets that wait for the person's yes."""
+
+    model_config = TOP
+
+    what: str = Field(description="The sets that are not saved, and their day, ready to quote.")
+    why: str = Field(description="Why they wait, ready to quote.")
+    ask: str = Field(description="What to ask the person, and what to send after their answer.")
+    log_if_yes: dict = Field(description="The whole call of log to send when the person says it is right.")
+    log_if_no: dict = Field(description="The whole call of log to send when the person says it is wrong.")
+    note: str | None = Field(default=None, description="Present when the same sets were waiting already.")
+
+
+@functools.cache
+def with_held(base: type[BaseModel], words: str) -> type[BaseModel]:
+    """A result with held: the sets of the call, or of a day of get_log, that wait for the person's yes."""
+    return create_model(f"Held{base.__name__}", __base__=base, held=(
+        list[HeldSets] | None, Field(default=None, description=words)))
+
+
 @functools.cache
 def with_first_log(base: type[BaseModel], words: str) -> type[BaseModel]:
     """A kind's own answer to log, or ItemsResult, with first_log: present once, on an account's first entry."""
     return create_model(f"First{base.__name__}", __base__=base, first_log=(
         str | None, Field(default=None, description=words)))
+
+
+class AskAnswer(BaseModel):
+    model_config = TOP
+
+    when: str = Field(description="What the person says that means it.")
+    log: dict = Field(description="The whole call of log for that answer.")
+
+
+class AskOut(BaseModel):  # built by services/asks.py
+    """A question Spotter offers an assistant to ask the person."""
+
+    model_config = TOP
+
+    question: str = Field(description="The question, in plain words.")
+    date: str = Field(description="The day it is about, YYYY-MM-DD.")
+    how: str = Field(description="How to use it.")
+    answers: list[AskAnswer] = Field(description="What to send for each answer.")
+
+
+@functools.cache
+def with_ask_field(base: type[BaseModel], words: str) -> type[BaseModel]:
+    """A kind's own answer to log, or ItemsResult, with ask: at most once a day, one question to offer the person."""
+    return create_model(f"Asks{base.__name__}", __base__=base, ask=(AskOut | None, Field(default=None, description=words)))
 
 
 @functools.cache
@@ -3236,7 +3289,7 @@ def with_items(base: type[BaseModel]) -> type[BaseModel]:
                for name, field in several.items()}
     forms = {"one entry": ({name for name, field in base.model_fields.items() if field.is_required()},
                            set(base.model_fields)),
-             "items": ({"results", "summary"}, set(ItemsResult.model_fields))}
+             "items": ({"results", "summary"}, {*ItemsResult.model_fields, *({"held"} & set(base.model_fields))})}
 
     def one_form(answer):
         given = answer.model_fields_set

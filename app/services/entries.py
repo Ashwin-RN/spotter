@@ -115,7 +115,7 @@ from app.models import (
     Routine, SavedFood, User, entry_models,
 )
 from app.rules import error, quote
-from app.services import body, cardio, day_facts, food, goals, lifts, measurements, programs, routines, usda
+from app.services import body, cardio, day_facts, food, goals, lifts, measurements, programs, routines, slips, usda
 from app.services.common import (
     KIND_LABELS, check_by, check_data, check_write_limit, entry_changed, exercises, keep_version, lock_user,
     newest_version, no_account, not_found, owned, pair, put_back, read_version, row_dict, sent, takes_notes,
@@ -888,6 +888,13 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
                 errors += err.get("errors", [err])
         if errors:
             return rules.combine(errors)
+        waits = []
+        if "sets" in new:  # a set far above everything lifted waits for the person's yes; the rest of the edit is made
+            waits, new["sets"] = slips.edited(s, user, by, _set_rows(row), new["sets"], new.get("date", row.date))
+
+        def asking(out):
+            return slips.beside(out, slips.hold(s, user, by, waits, on=row.date, session=row.id, edit=True))
+
         miles = any(sent(sent_changes.get(f)) for f in ("distance_mi", "speed_mph"))
         pounds = sent(sent_changes.get("lb")) or (isinstance(sent_changes.get("sets"), list) and any(
             isinstance(x, dict) and sent(x.get("weight_lb")) for x in sent_changes["sets"]))
@@ -912,6 +919,8 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
         changed = [f for f in fields if f in new and (new[f] != current[f] or (f == "kcal" and restated)
                                                                or (f in rules.MACROS and confirmed
                                                                    and new[f] is not None))]
+        if not changed and waits:
+            return slips.asked(slips.hold(s, user, by, waits, on=row.date, session=row.id, edit=True))
         if not changed:
             out = {"kind": kind, "id": row.id, "changed": [], "before": before, "after": before,
                    "summary": f"{LABELS[kind]}: nothing changed. Every value given is already stored.",
@@ -1045,7 +1054,7 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
                "links": {"day": links.page("day", date=row.date)}}
         if note:
             out["note"] = note
-        return with_units_note(out, user, pounds, miles)
+        return with_units_note(asking(out), user, pounds, miles)
 
 
 def _cardio_speed(row: CardioEntry, new: dict, changed: list) -> tuple[dict, dict | None]:

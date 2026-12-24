@@ -132,7 +132,8 @@ from app.mcp_schemas import LooseNote, MemoryGuideResult, Note, context_save, no
 from app.mcp_schemas import folded_whoami, showing_notes, with_climbs, with_entry_notes
 from app.mcp_schemas import with_import_note, with_older, with_queries, with_repeat, with_review
 from app.mcp_schemas import SHAPED, shaped, with_context
-from app.mcp_schemas import SHAPE_ARGUMENTS, SHAPE_RESULTS, with_day_facts, with_earlier_targets, with_left_out
+from app.mcp_schemas import SHAPE_ARGUMENTS, SHAPE_RESULTS, with_ask_field, with_day_facts, with_earlier_targets
+from app.mcp_schemas import with_held, with_left_out
 from app.mcp_schemas import Figures, ItemsResult, Said, with_first_log, with_items, with_said, with_standing, viewed
 from app import answer_shape
 from app.services import memory
@@ -149,7 +150,7 @@ from app.mcp_schemas import (
     WhatIsLoggedResult, Whole, WhoamiResult, whole_in,
 )
 from app.models import CLAUDE_CAN, STATUSES, User
-from app.services import common, consent, day_facts, feedback, food, imports, routines
+from app.services import asks, common, consent, day_facts, feedback, food, imports, routines
 from app.services import account as account_service, log as log_service, page_reads, progress
 from app.services.common import check_reads
 
@@ -438,7 +439,8 @@ def _validate_write(function, model, result):
 def several_logged() -> type[BaseModel]:
     """log's answer to items, and to the one yes for several weigh-ins."""
     from app import agent_text
-    return with_first_log(ItemsResult, agent_text.FIRST_LOG_WORDS)
+    return with_ask_field(with_first_log(with_held(ItemsResult, agent_text.HELD_WORDS), agent_text.FIRST_LOG_WORDS),
+                          agent_text.ASK_WORDS)
 
 
 def _json_text(result: dict) -> tuple[str, int]:
@@ -1726,6 +1728,8 @@ SHAPE_STEPS = {"day": log_day_step}  # log's step for each shape of app/shapes.p
 
 
 def _log_step(routed: log_shape.Routed, account: int, foods: dict | None = None) -> dict:
+    if routed.kind == "lifts" and set(log_shape.LIFT_ANSWER) & set(routed.arguments):  # the answer to a set that waits
+        return weight.resolve(account, routed.arguments.get("proposal"), routed.arguments.get("action"), "claude", "lifts")
     model = SHAPE_ARGUMENTS[routed.kind] if routed.kind in SHAPE_ARGUMENTS else (
         WeightCommand if routed.kind == "bodyweight" and weight_store.active() else
              MeasureCommand if routed.kind == "measurement" and measure_store.active() else
@@ -2023,14 +2027,37 @@ def retaken(function, run, *, after: str, **fields):
 def with_first_offer(work: Callable[..., dict], account: int, *foods) -> dict:
     """log's work with first_log on its answer when it wrote the first entry this account ever held: whoami is no
     longer called first, so what a new person can set up is offered here, once. The look and the write are one
-    transaction, so a call sent again gets the same answer. Never on a note, whose private answer is fixed bytes."""
+    transaction, so a call sent again gets the same answer. Never on a note, whose private answer is fixed bytes. On any
+    other entry, the one question there may be to ask (with_ask)."""
     s = db.transaction.get()
     first = s is not None and account_service.never_logged(s, account)
     out = work(account, *foods)
-    if not first or "cancelled" in out or "row_outcomes" in out or "written" not in calllog.did(out):
+    if "cancelled" in out or "row_outcomes" in out or "written" not in calllog.did(out):
         return out
+    if not first:
+        return with_ask(s, out)
     from app import agent_text
     return {**out, "first_log": agent_text.FIRST_LOG}
+
+
+ASKING = ("held", "proposal", "units_note", "hand_check", "first_log")  # an answer with one asks something already
+
+
+def with_ask(s, out: dict) -> dict:
+    """A log's answer with ask, the one question Spotter offers to ask the person (asks.offer), when there is one now.
+    None beside another question, in the answer to a yes, when what was logged is itself something said of a day, or when it
+    is of an earlier day: a person filling in the days gone by may be about to log the one it would ask of."""
+    if s is None or any(out.get(name) for name in ASKING):
+        return out
+    rows, read, user = out.get("results") or [out], _READ.get() or {}, s.info["locked_account"]
+    answers = common.listed(read.get("details"))
+    sent = common.listed(read.get("items")) if out.get("results") else [read]
+    if (isinstance(answers, dict) and answers.get("action") or any(row.get("kind") in SHAPE_STEPS for row in rows)
+            or any(rules.to_date(one["date"]) != users.today_for(user) for one in sent if common.sent(one.get("date")))
+            or any(row.get("waiting") or row.get("note") for row in out.get("results") or ())):
+        return out
+    ask = asks.offer(s, user)
+    return {**out, "ask": ask} if ask else out
 
 
 def before_page(date, before) -> dict:
@@ -2159,7 +2186,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         log_result = with_climbs(showing_notes(log_result, agent_text.ENTRY_NOTES_WORDS), agent_text.CLIMBS_WORDS,
                                  agent_text.ENTRY_NOTES_WORDS)
         # What the person said of a day, on a day they spoke of (app/shapes.py)
-        log_result = with_day_facts(log_result, agent_text.KIND_OF_DAY_WORDS)
+        log_result = with_day_facts(log_result, agent_text.KIND_OF_DAY_WORDS, agent_text.HELD_WORDS)
         # P6: import_note, while an import is still being written for the days read (import_history.span_note)
         log_result = with_import_note(with_older(log_result), agent_text.IMPORT_NOTE_WORDS)
         log_result = viewed(with_standing(log_result))  # where today stands, and the link that draws the days
@@ -2189,6 +2216,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         RESULTS["log_bodyweight"], MeasureLogResult if measure_enabled else RESULTS["log_measurement"],
         RevisedLogFoodResult if food_enabled else RESULTS["log_food"])
     if folded:  # each entry with its notes
+        lifts_result = with_held(lifts_result, agent_text.HELD_WORDS)
         weight_result, measure_result, food_result = (
             showing_notes(x, agent_text.ENTRY_NOTES_WORDS) for x in (weight_result, measure_result, food_result))
         lifts_result, cardio_result, weight_result, measure_result, food_result = (
@@ -2197,6 +2225,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     log_results = {"lifts": lifts_result, "cardio": cardio_result, "bodyweight": weight_result,
                    "measurement": measure_result, "food": food_result}
     if folded:
+        log_results = {kind: with_ask_field(x, agent_text.ASK_WORDS) for kind, x in log_results.items()}
         log_results |= {shape: with_first_log(x, agent_text.FIRST_LOG_WORDS) for shape, x in SHAPE_RESULTS.items()}
     part_model = part_said() if folded else NumberedPartIn if activity_enabled else LogPartIn
     find_result, save_result = ((RevisedFindFoodResult, RevisedSaveFoodResult) if food_enabled
@@ -2205,6 +2234,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         edit_result = note_edit(edit_result, note_model)
         delete_result, restore_result = note_entry(delete_result, note_model), note_entry(restore_result, note_model)
     if folded:  # one entry's answer, or the answer to items
+        edit_result = with_held(edit_result, agent_text.HELD_WORDS)
         edit_result, restore_result = (with_items(shaped(x, True)) for x in (edit_result, restore_result))
     data_result, guide_result = (with_notes(GetDataResult), MemoryGuideResult) if memory_enabled else (
         GetDataResult, GuideResult)
