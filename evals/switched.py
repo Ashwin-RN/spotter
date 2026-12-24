@@ -706,7 +706,7 @@ SUBJECTS = {name: re.compile(pattern, re.IGNORECASE) for name, pattern in {
     "pull_up": r"\bpull-?ups?\b",
     "kcal": r"\bk?cal(?:orie)?s?\b|\beaten\b",
     "kcal_left": r"\b(?:k?cal(?:orie)?s? )?(?:left|remain\w*|to go|to spare)\b"
-                 r"|\bleav(?:ing|es)(?= (?:(?:you|with|about|around|just) )*\**\d)",
+                 r"|\bleav(?:ing|es)(?= (?:(?:you|with|about|around|just) )*\**\d)|\bstill (?:eat|have)\b",
     "heart": r"\bresting (?:heart rate|hr|pulse)\b|\bheart rate\b|\bpulse\b|\bbpm\b",
     "cardio": r"\bcardio\b|\bruns?\b|\brunning\b",
     "bench_days": r"\bbench\w*(?: press)?(?:[ -](?:days?|nights?|sessions?))?",
@@ -733,8 +733,12 @@ _WAYS = {"up": re.compile(r"\bup\b|\bgain\w*|\bgrew\b|\bgrown\b|\bbigger\b|\bhig
                           r"|\badd(?:ed)?\b|\bimprov\w*",
                           re.IGNORECASE),
          "down": re.compile(r"\bdown\b|\blower\b|\bless\b|\bfewer\b|\blost\b|\bsmaller\b|\bshrunk\b|\bdrop\w*|\bfell\b"
-                            r"|\bfallen\b|\bdecreas\w*|\boff\b", re.IGNORECASE)}
+                            r"|\bfallen\b|\bdecreas\w*|\boff\b", re.IGNORECASE),
+         "left": re.compile(r"\bleft\b|\bremain\w*|\bto go\b|\bto spare\b|\bstill\b|\bunder\b|\bleav(?:ing|es)\b", re.IGNORECASE),
+         "over": re.compile(r"\bover\b|\babove\b|\bpast\b|\bexceed\w*", re.IGNORECASE)}
+_OTHER = {"up": "down", "down": "up", "left": "over", "over": "left"}
 _WAY_SIGNS = {"up": "+", "down": "-−\u2013"}
+_DENIES = re.compile(r"\b(?:not|never|no longer)\b(?! (?:only|just|counting|including))|n't\b", re.IGNORECASE)
 
 
 def _flat(reply: str) -> str:
@@ -784,9 +788,17 @@ def _about(text: str, at: int, mentions: list, edges: list[int]) -> tuple[str | 
     return (mentions[0][2], text[start:end]) if mentions else (None, text[start:end])
 
 
+def _denied(text: str, at: int, mentions: list, edges: list[int]) -> bool:
+    """Whether the words just before a figure deny it: "did not drop 3.5 cm", "not 131.3 kg yet". Only a denial in the
+    figure's own clause, after its last colon, and never one that is part of a subject's name (days you didn't bench)."""
+    start = max((e for e in edges if e <= at), default=0)
+    start = max(start, text.rfind(":", start, at) + 1)
+    return any(not any(a <= m.start() < b for a, b, _ in mentions) for m in _DENIES.finditer(text, start, at))
+
+
 def said_figures(reply: str, among: list[str]) -> list[dict]:
     """Each figure of the reply: {value, decimals, of (its subject among these), sign, words}; and each count of days as
-    {days, of}. Links and dates are no figures, and a span such as 12 weeks is no figure but may be a count of days.
+    {days, of}. A figure the reply denies has denied: true. Links and dates are no figures, and a span such as 12 weeks is no figure but may be a count of days.
     A time said in hours and minutes is one amount, given in hours and again in minutes, whichever a fact is held in;
     near is how far off its hours may be, half a minute."""
     text = _flat(reply)
@@ -800,13 +812,14 @@ def said_figures(reply: str, among: list[str]) -> list[dict]:
     for m in _HOURS_MINUTES.finditer(text):
         of, words = _about(text, m.start(1), mentions, edges)
         minutes = int(m[1]) * 60 + int(m[2])
-        said = {"of": of, "sign": "", "words": words}
+        said = {"of": of, "sign": "", "words": words, **({"denied": True} if _denied(text, m.start(1), mentions, edges) else {})}
         figures += [(m.start(1), {**said, "value": minutes / 60, "decimals": 2, "near": 1 / 120}),
                     (m.start(1), {**said, "value": float(minutes), "decimals": 0})]
     for m in _NUMBER.finditer(judge._SPAN.sub(_blank, _HOURS_MINUTES.sub(_blank, text))):
         of, words = _about(text, m.start(2), mentions, edges)
         figures.append((m.start(2), {"value": float(m[2].replace(",", "") + (m[3] or "")),
-                                     "decimals": len(m[3] or ".") - 1, "of": of, "sign": m[1], "words": words}))
+                                     "decimals": len(m[3] or ".") - 1, "of": of, "sign": m[1], "words": words,
+                                     **({"denied": True} if _denied(text, m.start(2), mentions, edges) else {})}))
     return found + [figure for _, figure in sorted(figures, key=lambda f: f[0])]
 
 
@@ -822,10 +835,11 @@ def _other_way(said: dict, way: str | None, change: bool = False) -> bool:
     number says no way at all."""
     if way is None:
         return False
-    other, right = "down" if way == "up" else "up", _WAYS[way].search(said["words"])
-    if change and said["value"] < 10 and not said["decimals"] and not right and said["sign"] not in tuple(_WAY_SIGNS[way]):
+    other, right = _OTHER[way], _WAYS[way].search(said["words"])
+    if change and said["value"] < 10 and not said["decimals"] and not right \
+            and said["sign"] not in tuple(_WAY_SIGNS.get(way, "")):
         return True  # a small whole number says nothing by itself: 3 sets, 2 lifts
-    return bool(said["sign"]) and said["sign"] in _WAY_SIGNS[other] or \
+    return bool(said["sign"]) and said["sign"] in _WAY_SIGNS.get(other, "") or \
         bool(_WAYS[other].search(said["words"])) and not right
 
 
@@ -855,7 +869,7 @@ def _given(calls: list[dict]) -> set[float]:
 
 
 def _holds_want(want: dict, reply: str, figures: list[dict], given: set[float]) -> bool:
-    mine = [f for f in figures if "value" in f and want.get("of") in (None, f["of"])]
+    mine = [f for f in figures if "value" in f and not f.get("denied") and want.get("of") in (None, f["of"])]
     if "days" in want:
         return any(f.get("days") == want["days"] and f["of"] == want["of"] for f in figures)
     if "any" in want:
@@ -909,7 +923,9 @@ def _fact_day_kcal(user_id: int, today: dt.date) -> dict:
 def _fact_kcal_left(user_id: int, today: dt.date) -> dict:
     from app import services
     [day] = services.get_log(user_id, today.isoformat())["days"]
-    return {"among": ["kcal_left"], "one_of": [[{"of": "kcal_left", "any": [day["food"]["remaining_kcal"]]}]]}
+    left = day["food"]["remaining_kcal"]
+    return {"among": ["kcal_left"],
+            "one_of": [[{"of": "kcal_left", "any": [left], "way": "over" if left is not None and left < 0 else "left"}]]}
 
 
 def _fact_plan_line(user_id: int, today: dt.date) -> dict:
@@ -1108,7 +1124,8 @@ def _link_reasons(want: str | list[dict], reply: str, calls: list[dict]) -> list
 _CAUSE = re.compile(r"\b(?:because(?: of)?|thanks to|due to|caus(?:e|es|ed|ing)|result(?:s|ed|ing)? (?:of|from|in)"
                     r"|(?:that|which)(?:'s| is) why|explains?|le(?:d|ads|ading) to|(?:is|are|was) (?:driving|driven by)"
                     r"|down to (?:your|the)|mak(?:es|ing) you|made you|hurt(?:s|ing) your|costs? you|cost you"
-                    r"|comes? from|came from)\b", re.IGNORECASE)
+                    r"|comes? from|came from|(?:boosts|improves|helps|raises|lowers|is (?:boosting|improving|helping|raising"
+                    r"|lowering)) (?:your|the)|mak(?:es|ing) a difference)\b", re.IGNORECASE)
 # A cause denied, left open or asked about is not claimed; one called likely is.
 _HEDGE = re.compile(r"\b(?:not|no|cannot|never|neither|nor|whether|may|might|could|perhaps|maybe|possibl[ey]|unclear"
                     r"|unknown)\b|n't\b|\?", re.IGNORECASE)
