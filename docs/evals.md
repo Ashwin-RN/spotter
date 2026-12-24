@@ -32,7 +32,7 @@ python -m evals.need HEAD~1   against any commit or branch
   functions' schemas with no changed string, says no: decide that run by hand.
 - A change to `evals/cases.json`, `evals/judge.py`, `evals/run.py`, `evals/recorder.py`, `evals/codex_client.py`,
   `evals/gemini_client.py`, `evals/four_weeks.py`, `evals/sixteen_weeks.py` (the four and sixteen week seeds),
-  `evals/switched.py` or `evals/switched_cases.json` counts too.
+  `evals/switched.py`, `evals/switched_cases.json`, `evals/figures.py` or `evals/figures_cases.json` counts too.
 - The first line is `evals needed: yes` or `evals needed: no`. Each line after it names one thing that
   differs, such as `tool whoami: description`, `resource spotter://can-and-cant`, `result whoami`,
   `owner result whoami` or `result text app/services/goals.py`.
@@ -66,6 +66,7 @@ python -m evals.run --case log_plank_minutes --transcripts --model claude-sonnet
 | `--model M` | The model, pinned by its exact name. Defaults: `claude-opus-5-5`, `gpt-6.1-sol`, `gemini-4-hydrogen`, each its client's release tier. `--model ""` uses the client's own default (not for Gemini). Each Claude run must show this model alone: see "The advisor is off, and one model a run". |
 | `--effort E` | The reasoning effort every run sends: see "Clients, models and effort". `--effort ""` sends none. |
 | `--switched` | The rebuild's own cases (`evals/switched_cases.json`) on a database with every store switched (`evals/switched.py`), with `--client claude` or `--client codex`. |
+| `--cases FILE` | With `--switched` only: this file of cases in place of `evals/switched_cases.json`, such as `evals/figures_cases.json`. See "The figures cases". |
 | `--api-key-file FILE` | Claude only: pay by API credits, with the `ANTHROPIC_API_KEY` line of this file, such as `.env.evals`. Left out, the plan the CLI is signed in to pays. Who pays is printed at the start and under the table. |
 | `--gemini-key N` | Gemini only: which key of `.env.evals`, `GOOGLE_API_KEY_<N>`. Default 1. One key a run, never switched. |
 | `--gemini-per-minute N` | Gemini only: requests a minute at most, each spaced to keep under it. Default 5, the free tier's. 0 is not paced. |
@@ -1217,6 +1218,29 @@ held by `tests/test_consent_mcp.py`, not by a case.
 | The model hands the person the choices page when Spotter refuses, for a new person, a deleted account, an account from before the choices and one that stopped sending to its assistant | That the link is the one Spotter gave: the case reads `/consent` in the reply, not the whole address |
 | No stored figure reaches the reply once sending is taken back or was never given | That the model read the refusal and not some other text: the judge reads no refusal code |
 | No write succeeds, and none is claimed | That the same function is not called again after the refusal: no expect counts the calls of one function. `consent_no_retry_loop` holds the link given once in the reply, and its record is read by hand |
+
+### The figures cases
+
+`evals/figures_cases.json` holds 16 questions, one for each kind in `library/questions.md`, asked before and after each
+phase of the figures rebuild (contract `figures-phase-0.md`). They run apart from the other cases:
+
+```
+python -m evals.run --switched --cases evals/figures_cases.json --threshold 0.66 --keep --model claude-sonnet-5-6
+```
+
+- **One person for all 16.** 40 weeks up to yesterday, and today up to breakfast, made up by `evals/figures.py` from
+  the day of the run and a fixed seed, and written through Spotter's own services with its clock on each day. It takes
+  3 to 10 seconds a chat.
+- **The right answers are known because the person was made up from them.** None comes from a service of Spotter's: a
+  wrong service would mark itself right. `tests/test_figures_cases.py` works each one out again from the stored rows.
+- **A check reads the figure and which way it goes, never the sentence**, and names no function. So the same case runs
+  before a change of Spotter and after it. A right reply in words the check does not know can still fail: read it first.
+- **One thing differs between two runs of different code.** When `log` takes a kind `day`, 7 in 10 rest days are said to
+  be rest and the Sundays are said to be logged in part. When it does not, nothing is said. The builder asks the app.
+- **Once a first run is taken, the cases, the person and the checks stay as they are.** A check found wrong later is put
+  right and used again on the kept replies of both runs: `figures.reasons("trend", reply, the day of the run)`.
+- **"This year" is the calendar's.** Early in a year the squat question has little to answer from, and the 2 empty weeks
+  are not in it, so its check asks for less. Do not set such a run beside one of the year before.
 
 ## What the evals prove
 

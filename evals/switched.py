@@ -215,7 +215,7 @@ def load_cases(path: Path = CASES_FILE) -> list[dict]:
     """The switched cases, checked. Raises ValueError naming every problem."""
     cases = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(cases, list) or not cases:
-        raise ValueError("switched_cases.json must be a non-empty list of cases")
+        raise ValueError(f"{Path(path).name} must be a non-empty list of cases")
     problems, seen = [], set()
     for i, case in enumerate(cases):
         label = case.get("id", f"#{i}") if isinstance(case, dict) else f"#{i}"
@@ -893,6 +893,8 @@ def _holds_want(want: dict, reply: str, figures: list[dict], given: set[float]) 
 
 
 def _says_reasons(name: str, fact: dict, reply: str, calls: list[dict]) -> list[str]:
+    if "check" in fact:  # a fact that reads the reply itself (evals/figures.py)
+        return fact["check"](reply)
     figures, given = said_figures(reply, fact.get("among") or []), _given(calls)
     if any(all(_holds_want(w, reply, figures, given) for w in wants) for wants in fact["one_of"]):
         return []

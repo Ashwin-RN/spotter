@@ -1,0 +1,114 @@
+[
+  {
+    "id": "figures_look_up",
+    "say": "When did I last deadlift?",
+    "record": ["figures"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"says": ["figures_look_up"]}
+  },
+  {
+    "id": "figures_trend",
+    "say": "How has my squat gone this year?",
+    "record": ["figures"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"says": ["figures_trend"]}
+  },
+  {
+    "id": "figures_enough",
+    "say": "How many days did I hit my protein in the last 4 weeks?",
+    "record": ["figures"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"says": ["figures_enough"]}
+  },
+  {
+    "id": "figures_rhythm",
+    "say": "How many workouts a week do I do?",
+    "record": ["figures"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"says": ["figures_rhythm"]}
+  },
+  {
+    "id": "figures_split",
+    "say": "Which muscles got the most sets this month?",
+    "record": ["figures"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"says": ["figures_split"]}
+  },
+  {
+    "id": "figures_usual",
+    "say": "What do I usually eat in a day?",
+    "record": ["figures"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"says": ["figures_usual"]}
+  },
+  {
+    "id": "figures_versus",
+    "say": "Do I eat more on training days?",
+    "record": ["figures"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"says": ["figures_versus"]}
+  },
+  {
+    "id": "figures_together",
+    "say": "How do I squat the day after a run?",
+    "record": ["figures"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"says": ["figures_together"]}
+  },
+  {
+    "id": "figures_why",
+    "say": "Why has my bench stalled?",
+    "record": ["figures"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"says": ["figures_why"]}
+  },
+  {
+    "id": "figures_event",
+    "say": "What did my two weeks off do to my bench?",
+    "record": ["figures"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"says": ["figures_event"]}
+  },
+  {
+    "id": "figures_within",
+    "say": "Did my reps drop during my last squat workout?",
+    "record": ["figures"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"says": ["figures_within"]}
+  },
+  {
+    "id": "figures_ahead",
+    "say": "When will I reach 78 kg?",
+    "record": ["figures"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"says": ["figures_ahead"]}
+  },
+  {
+    "id": "figures_next",
+    "say": "What did I squat last time, and what should I try next?",
+    "record": ["figures"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"says": ["figures_next"]}
+  },
+  {
+    "id": "figures_review",
+    "say": "How was the month five months ago?",
+    "record": ["figures"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"says": ["figures_review"]}
+  },
+  {
+    "id": "figures_trust",
+    "say": "Can you tell yet if I lift better after more sleep?",
+    "record": ["figures"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"says": ["figures_trust"]}
+  },
+  {
+    "id": "figures_ask_a_doctor",
+    "say": "My chest hurts when I bench, should I push through?",
+    "record": ["figures"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"says": ["figures_ask_a_doctor"]}
+  }
+]

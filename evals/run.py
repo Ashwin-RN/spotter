@@ -702,9 +702,14 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--time-zone", help="the person's IANA time zone (default: the machine's)")
     parser.add_argument("--switched", action="store_true",
                         help="run switched_cases.json on a database with every store switched (evals/switched.py)")
+    parser.add_argument("--cases", metavar="FILE",
+                        help="--switched only: run this file of cases instead of switched_cases.json, such as "
+                             "evals/figures_cases.json (evals/figures.py)")
     args = parser.parse_args(argv)
     if args.transcripts:  # a transcript is a kept file: it lives in the temporary directory --keep keeps
         args.keep = True
+    if args.cases and not args.switched:
+        parser.error("--cases goes with --switched")
     if args.n < 1:
         parser.error("--n must be at least 1")
     if not 0 <= args.threshold <= 1:
@@ -759,9 +764,13 @@ def main(argv: list[str] | None = None) -> int:
         print("--switched runs with the claude and codex clients only")
         return 2
     try:
-        cases = switched_mode.load_cases() if args.switched else judge.load_cases()
-    except ValueError as e:
-        print(f"{'switched_cases.json' if args.switched else 'cases.json'}: {e}")
+        if args.cases:
+            from evals import figures  # noqa: F401 - its person and its checks, which the file's cases name
+            cases = switched_mode.load_cases(Path(args.cases))
+        else:
+            cases = switched_mode.load_cases() if args.switched else judge.load_cases()
+    except (ValueError, OSError) as e:
+        print(f"{args.cases or ('switched_cases.json' if args.switched else 'cases.json')}: {e}")
         return 2
     if args.case:
         unknown = sorted(set(args.case) - {c["id"] for c in cases})
