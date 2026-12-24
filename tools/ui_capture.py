@@ -956,7 +956,10 @@ def switched_import(user_id: int) -> dict[str, int]:
                                                               "rows": 1}],
         "own": [{"name": "Moon Press", "kind": "lift", "records": "reps", "linked_to": "Bench Press"}],
         "aliases": [{"words": "Bench Press (Smith)", "exercise": "Smith Bench Press"}],
-        "notes_cut": {"entries": 1, "characters": 140}}))
+        "notes_cut": {"entries": 1, "characters": 140},
+        "read_as": ["Turned into the unit Spotter keeps: 6 numbers in pounds into kilograms.",
+                    "These sets name no workout, so the times of the sets tell them apart: the sets of one day are one "
+                    "workout, and a gap of more than 3 hours starts another."]}))
     if why:
         raise RuntimeError(f"the import send failed: {why}")
     staged = import_file.stage(user_id, data)

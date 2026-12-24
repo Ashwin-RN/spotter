@@ -640,7 +640,8 @@ def _window(times: list, now: datetime, sizes: list[int], limit: int) -> Window:
 
 
 def _in_order(r: dict) -> tuple:
-    return (imports.ORDER.index(r["kind"]), r["date"], r.get("at") is None, r.get("at") or imports.NO_TIME, r["n"])
+    return (imports.ORDER.index(r["kind"]), r["date"], r.get("at") is None, r.get("at") or imports.NO_TIME,
+            imports.adds(r), r["n"])
 
 
 def _days(decision) -> tuple[list, dict, list, dict]:
@@ -1100,7 +1101,8 @@ def public(unit: dict, names: dict) -> list[dict]:
     if kind == "bodyweight":
         out = {"kg": v.get("kg"), "occurred_at": v.get("at"), "notes": v.get("notes") or None}
     elif kind == "measurement":
-        out = {**{name: v.get(name) for name in ("kind", "value", "unit", "original_value", "original_unit")},
+        out = {**{name: v.get(name) for name in ("kind", "mode", "value", "unit", "original_value",
+                                                "original_unit")},
                "notes": v.get("notes") or None}
     elif kind == "lift_session":
         out = {"notes": v.get("notes") or None,

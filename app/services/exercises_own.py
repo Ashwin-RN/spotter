@@ -47,6 +47,7 @@ health data by that channel, refuses at the cap and on a name the list already t
 answer says so), and keeps the row's version in fitness_revision (kind exercise or exercise_alias) before it changes,
 as the plan store's changes are kept. Answers: {exercise | alias, summary} or {error, message, fix}."""
 import json
+import logging
 import re
 
 from sqlalchemy import and_, delete, func, or_, select, update
@@ -59,6 +60,8 @@ from app.services.common import (
     add_version, check_by, check_write_limit, exercises, keep_version, lock_user, no_account, own,
 )
 from migrations.exercise_v2 import NAME_LENGTH, RECORDS, WORDS_LENGTH
+
+log = logging.getLogger(__name__)
 
 KINDS = ("lift", "cardio")
 CAP = 500  # the most own exercises a person holds, hidden ones too: the owner's pick 10 was 200; 500 is the lead's pick
@@ -387,7 +390,8 @@ def _routines(s, user_id: int) -> list:
 def _names_in(routine) -> set:
     try:
         items = json.loads(routine.lifts)
-    except ValueError:
+    except (TypeError, ValueError) as unread:
+        log.warning("A routine's stored lifts could not be read: %s", type(unread).__name__)
         return set()
     return {x.get("exercise") for x in items if isinstance(x, dict)} if isinstance(items, list) else set()
 

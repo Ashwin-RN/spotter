@@ -128,6 +128,10 @@ WHY = {
     "left_out": "Left out on this device before sending.",
     "invalid": "Spotter's checks refused these rows: each says why.",
 }
+# The held group's words for a row that lost its day to another row of the same file (imports.by_row), which Spotter
+# never held: a waist, a night's sleep or a resting heart rate is one value a day.
+ONE_VALUE = "a day keeps one value of this kind, and the first in the file was taken."
+BEATEN = f"Another row of this file has the same day: {ONE_VALUE}"
 NAMES = (("ready", "Ready"), ("duplicate", "Already there"), ("changed", "Changed"), ("held", "Held"),
          ("left_out", "Left out"), ("invalid", "Invalid"))
 
@@ -164,7 +168,11 @@ def posted(text) -> tuple[dict | None, str | None]:
     except (ValueError, RecursionError):
         return None, again
     if not isinstance(data, dict) or set(data) - {"rows", "units", "source", "left_out", "mappings", "own", "aliases",
-                                                  "notes_cut", "shapes", "left_lines", *FILE_LINES}:
+                                                  "notes_cut", "shapes", "left_lines", "read_as", *FILE_LINES}:
+        return None, again
+    read_as = data.get("read_as") or []  # the rules the page read the file by, in its own words
+    if not isinstance(read_as, list) or len(read_as) > READ_AS or not all(
+            _plain(x, READ_AS_CHARACTERS) for x in read_as):
         return None, again
     rows, units = data.get("rows"), data.get("units") or {}
     lo, hi = ROWS
@@ -222,9 +230,11 @@ def posted(text) -> tuple[dict | None, str | None]:
             "left_out": [{"reason": x["reason"], "rows": x["rows"]} for x in left],
             "mappings": [m for m, _ in kept if m is not None], "names_cut": sum(n for _, n in kept),
             "shapes": [x for x in map(_shape, shapes) if x is not None],
-            "own": own, "aliases": aliases, "notes_cut": cut, **lines}, None
+            "own": own, "aliases": aliases, "notes_cut": cut, **({"read_as": list(read_as)} if read_as else {}),
+            **lines}, None
 
 
+READ_AS, READ_AS_CHARACTERS = 10, 400  # the page's lines of how it read the file: what it joined, turned and multiplied
 LINES_SAID = 10  # lines and days a send gives for one reason its rows were left out
 RUNS_A_ROW = 50  # runs of file lines a sent row was made from
 LINE_MOST = 100_000_000  # a file line's number: past any file a send can hold
@@ -706,6 +716,8 @@ def _stage(user_id: int, data: dict, said: list[str] | None = None, made: dict |
             meta = {**meta, "waiting": waiting}
         if data.get("names_cut"):  # names a saved mapping could not hold (_mapping_kept): the preview says how many
             meta = {**meta, "names_cut": data["names_cut"]}
+        if data.get("read_as"):  # how the page read the file: said again beside the preview the yes is given to
+            meta = {**meta, "read_as": data["read_as"]}
         meta = {**meta, **kept_lines, **_placed(data["rows"], kept_lines)}
         _keep_meta(batch, meta)
         if planned:  # stored for the runner's check: no preview, no token, until it binds one (import_parts.bind)
@@ -793,26 +805,37 @@ def _keep_meta(batch, meta: dict) -> None:
 
 
 def counts_in_file(meta: dict, decided: list[dict], failed: list[dict]) -> dict | None:
-    """The preview's counts in the file's rows (file_counts) when the page sent each row's lines, else None; with
-    EXACT, whether they are exact (_exact), for keep_file_counts."""
+    """The preview's counts in the file's rows (file_counts) when the page sent each row's lines, with EXACT, whether
+    they are exact (_exact), and BY_ROW, the held rows left out for another row of the file (imports.by_row), when
+    there are any; None when there is nothing to keep. For keep_file_counts."""
+    beaten = [r["n"] for r in decided if imports.by_row(r)]
+    mine = {BY_ROW: _size(meta)(beaten) if meta.get("row_lines") else len(beaten)} if beaten else {}
     if not meta.get("row_lines"):
-        return None
+        return mine or None
     return {**file_counts(meta["row_lines"], decided, failed, meta.get("row_files"), meta.get("line_sets")),
-            EXACT: _exact(meta, decided, failed)}
+            EXACT: _exact(meta, decided, failed), **mine}
 
 
 def keep_file_counts(batch, counts: dict | None) -> None:
     """counts_in_file's counts kept on the batch's page details beside its counts as sent (imports._six), at each
     binding of either path (_pend; import_parts' check): the published page says the counts its preview said
     (counts_said). counts_exact is kept beside them only when they are: missing reads as not exact, so a batch bound
-    before it was kept never claims it. Nothing when there are none."""
-    if counts is None or batch.page is None:
+    before it was kept never claims it. BY_ROW is kept beside them as itself, with or without the file's lines, and an
+    earlier binding's goes. Nothing when there are none."""
+    if batch.page is None:
         return
-    page = {k: v for k, v in json.loads(batch.page).items() if k != EXACT}
-    batch.page = json.dumps({**page, "file_counts": {k: v for k, v in counts.items() if k != EXACT},
-                             **({EXACT: True} if counts.get(EXACT) else {})}, separators=(",", ":"), sort_keys=True)
+    before = json.loads(batch.page)
+    if counts is None and BY_ROW not in before:
+        return
+    page, counts = {k: v for k, v in before.items() if k not in (EXACT, BY_ROW)}, counts or {}
+    in_file = {k: v for k, v in counts.items() if k not in (EXACT, BY_ROW)}
+    batch.page = json.dumps({**page, **({"file_counts": in_file} if in_file else {}),
+                             **({EXACT: True} if counts.get(EXACT) else {}),
+                             **({BY_ROW: counts[BY_ROW]} if counts.get(BY_ROW) else {})},
+                            separators=(",", ":"), sort_keys=True)
 
 
+BY_ROW = "by_row"  # beside file_counts: of the held rows, those left out for another row of the file
 EXACT = "counts_exact"  # beside file_counts: whether the batch's counts of the file's rows are exact
 PLACED = "sets_placed"  # beside row_lines: every row has its lines, and every session says which line made each set
 
@@ -833,10 +856,11 @@ def _placed(rows: list, lines: dict) -> dict:
 
 def _exact(meta: dict, decided: list[dict], failed: list[dict]) -> bool:
     """Whether the counts of the file's rows (file_counts) are exact: the page said what each line made (_placed), and
-    no day of food was decided in parts (one food refused or already there, the rest not). Such a day is one sent row
-    of many lines: all its lines count in each group it is in, whichever food each made."""
-    foods = {r["n"] for r in decided if r["kind"] == "food_entry"}
-    return bool(meta.get(PLACED)) and not any(f["row"] in foods for f in failed) and not any(
+    no row was decided in parts: a day of food with one food refused or already there and the rest not, or a session
+    with a set refused. Such a row is one sent row of many lines: all its lines count in each group it is in,
+    whichever food or set each made."""
+    taken = {r["n"] for r in decided}
+    return bool(meta.get(PLACED)) and not any(f["row"] in taken for f in failed) and not any(
         r["kind"] == "food_entry" and r.get("matched") and r.get("unmatched") for r in decided)
 
 
@@ -1213,7 +1237,8 @@ def _batch_rows(s, user_id: int, batch) -> list:
     try:
         payload = json.loads(pending.payload) if pending is not None else {}
         return json.loads(payload["sent"])["rows"] if "sent" in payload else []
-    except (TypeError, ValueError, KeyError):
+    except (TypeError, ValueError, KeyError) as unread:
+        log.warning("An import batch's stored rows could not be read: %s", type(unread).__name__)
         return []
 
 
@@ -1367,9 +1392,9 @@ def end_expired() -> bool:
                         import_store.batches.c.status.in_(("staged", "expired", "cancelled"))))
                 # Any staged row left past its end (a published batch's included): its batch is kept
                 s.execute(delete(stages).where(stages.c.user_id == user_id, stages.c.expires_at <= now))
-        except Exception:  # noqa: BLE001 - one account's failure never costs another's; the sweep retries
+        except Exception as exc:  # noqa: BLE001 - one account's failure never costs another's; the sweep retries
             done = False
-            log.warning("Could not end an account's expired imports")
+            log.warning("Could not end an account's expired imports: %s", type(exc).__name__)
     return done
 
 
@@ -1688,13 +1713,14 @@ def counts_said(batch) -> tuple[dict, str]:
     """(the batch's counts, what they count), the one reading of them for the page and the export: in the file's rows
     where its preview counted them so (keep_file_counts), exact or not (missing reads as not: a batch bound before it
     was kept), else the rows as sent (a chat's import, rows pasted with scripts off, a batch from before file counts
-    were kept). left_out is always the file's rows, as the page counted them before sending."""
+    were kept). left_out is always the file's rows, as the page counted them before sending. by_row, only when there
+    are any: of the held rows, those left out for another row of the file (BY_ROW)."""
     page = json.loads(batch.page) if batch.page else {}
-    file = page.get("file_counts")
+    file, mine = page.get("file_counts"), {BY_ROW: page[BY_ROW]} if page.get(BY_ROW) else {}
     if isinstance(file, dict):
-        return {**file, "left_out": batch.excluded}, IN_FILE if page.get(EXACT) is True else NOT_EXACT
+        return {**file, "left_out": batch.excluded, **mine}, IN_FILE if page.get(EXACT) is True else NOT_EXACT
     return {"ready": batch.ready, "duplicate": batch.duplicate, "changed": batch.changed, "held": batch.ambiguous,
-            "left_out": batch.excluded, "invalid": batch.invalid}, AS_SENT
+            "left_out": batch.excluded, "invalid": batch.invalid, **mine}, AS_SENT
 
 
 def _preview(s, user, batch, out: dict, bound: dict, meta: dict, review: bool, sent: list) -> dict:
@@ -1726,11 +1752,15 @@ def _preview(s, user, batch, out: dict, bound: dict, meta: dict, review: bool, s
         else:
             rows, examples = size([r["n"] for r in by[key]]), [_line(r, today) for r in by[key][:EXAMPLES]]
         why = WHY[key]
+        if key == "held" and (beaten := [r["n"] for r in by["held"] if imports.by_row(r)]):
+            why = BEATEN if len(beaten) == len(by["held"]) else (
+                f"{WHY['held']} {_count_rows(size(beaten))} left out for another row of this file: {ONE_VALUE}")
         if key == "ready" and (held := sum(imports._written_count(r) for r in by[key])) != rows:
             why += " " + _entries_line(rows, held, bool(at))
         groups.append({"key": key, "name": name, "rows": rows, "why": why, "examples": examples})
     days = {r["date"] for r in decided}
-    clash = sorted({(r["date"], r["kind"]) for r in decided if r["outcome"] == "day_taken" or r.get("chosen")})
+    clash = sorted({(r["date"], r["kind"]) for r in decided
+                    if (r["outcome"] == "day_taken" and not imports.by_row(r)) or r.get("chosen")})
     clash_days = {on for on, _ in clash}
     chosen = {key: size([r["n"] for r in decided if r.get("chosen") == key]) for key in ("file", "both")}
     review_out = _review(s, user, decided, bound["choices"], today) if review else None
@@ -1750,7 +1780,12 @@ def _preview(s, user, batch, out: dict, bound: dict, meta: dict, review: bool, s
                   "within": out["within_import_limit"]},
         "review": review_out, "own": meta.get("said", []), "notes_cut": _cut_line(meta.get("notes_cut")),
         "keeps": _keeps(batch), "names_cut": _names_cut_line(meta.get("names_cut")),
+        **({"read_as": meta["read_as"]} if meta.get("read_as") else {}),  # how the page read the file, where it said
     }
+
+
+def _count_rows(n: int) -> str:
+    return "1 row is" if n == 1 else f"{formatting.show(n, 'count')} rows are"
 
 
 def _entries_line(rows: int, held: int, in_file: bool) -> str:
@@ -1985,9 +2020,9 @@ def _cut_line(cut: dict | None) -> str | None:
             f"{'character was' if characters == 1 else 'characters were'} cut from the end.")
 
 
-def _own_units(value) -> dict:
+def _own_units(value, kind=None) -> dict:
     """A row's or a set's own units (imports.row_units), or {} when it names none or names one Spotter refuses."""
-    units, err = imports.row_units(value)
+    units, err = imports.row_units(value, kind)
     return {} if err else units
 
 
@@ -2002,7 +2037,7 @@ def _units_used(rows: list, units: dict) -> dict:
     for r in rows:
         if not isinstance(r, dict):
             continue
-        mine = {**units, **_own_units(r.get("units"))}
+        mine = {**units, **_own_units(r.get("units"), r.get("kind"))}
         if r.get("kind") == "lift_session" and isinstance(r.get("sets"), list):
             for x in r["sets"]:
                 if isinstance(x, dict):
@@ -2010,6 +2045,11 @@ def _units_used(rows: list, units: dict) -> dict:
                     for field, value in (("weight_unit", "weight"), ("distance_unit", "distance")):
                         if not imports._blank(x.get(value)):
                             note(field, named.get(field))
+            continue
+        if r.get("kind") == "cardio_entry" and imports.SPEED_UNIT in mine:  # its two numbers, each in its own unit
+            for value, unit in (("distance", "distance_unit"), ("speed", imports.SPEED_UNIT)):
+                if not imports._blank(r.get(value)):
+                    note("distance_unit", mine.get(unit))
             continue
         for field in imports._held_quantity(r):
             note(field, mine.get(field))
@@ -2102,17 +2142,29 @@ def _lifts(s, user, decided: list[dict], today) -> list[dict]:
 def _review(s, user, decided: list[dict], choices: list[dict], today) -> dict:
     """Each held day side by side: Spotter's entries of that day and kind, the file's rows, and the choice in force."""
     groups: dict[tuple, list] = {}
-    for r in sorted(decided, key=lambda r: (r["date"], r["kind"], r["n"])):
-        if r["outcome"] == "day_taken" or r.get("chosen"):
-            groups.setdefault((r["date"], r["kind"], imports.part_of(r)), []).append(r)
+    ordered = sorted(decided, key=lambda r: (r["date"], r["kind"], r["n"]))
+    # A day only another row of the file holds has no choice to make, and is not one Spotter holds
+    days_held = {(r["date"], r["kind"], imports.part_of(r)) for r in ordered
+                 if (r["outcome"] == "day_taken" and not imports.by_row(r)) or r.get("chosen")}
+    for r in ordered:
+        key = (r["date"], r["kind"], imports.part_of(r))
+        if key in days_held and (r["outcome"] == "day_taken" or r.get("chosen")):
+            groups.setdefault(key, []).append(r)
     days = []
     for (on, kind, part), rows in list(groups.items())[:REVIEW_DAYS]:
         mine = [_entry_line(row, today) for row in imports.live_on(s, user.id, kind, on, part)]
         days.append({"date": on.isoformat(), "day": formatting.day(on, today), "kind": kind,
-                     "kind_words": KIND_WORDS[kind], "spotter": mine, "file": [_line(r, today) for r in rows],
+                     "kind_words": KIND_WORDS[kind], "spotter": mine,
+                     "file": [_line(r, today) for r in rows] + _sum_line(decided, on, part),
                      "part": part, "choice": imports.chosen(choices, kind, on, part),
                      "both": kind in imports.BOTH_KINDS})
     return {"days": days, "more": max(0, len(groups) - REVIEW_DAYS)}
+
+
+def _sum_line(decided: list[dict], on, kind) -> list[str]:
+    """What the file's rows of a held day of steps or water come to, when there are several: one line, else none."""
+    rows = [r for r in decided if imports.adding(r) and r["date"] == on and r["measurement_kind"] == kind]
+    return [f"Added together: {measurements.shown(kind, imports.day_sum(rows))}"] if len(rows) > 1 else []
 
 
 def _entry_line(row, today) -> str:

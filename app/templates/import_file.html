@@ -39,6 +39,9 @@
     <a href="{{ batch_link }}&amp;review=1#review">Review these days</a></p>
   {% endif %}
   <p class="small">{{ view.units }}</p>
+  {%- if view.read_as %}
+  <ul class="examples import-read">{% for line in view.read_as %}<li>{{ line }}</li>{% endfor %}</ul>
+  {%- endif %}
   {% if view.own %}
   <h3>Your exercises</h3>
   <ul class="examples import-own">{% for line in view.own %}<li>{{ line }}</li>{% endfor %}</ul>
@@ -209,7 +212,8 @@
   <h2 id="status-title">Imported</h2>
   <p>{% set ready = record.rows if record and record.rows is defined else view.counts.ready %}{{ ready|show("count") }} {{ "row was" if ready == 1 else "rows were" }} written{% if record and record.written != ready %},
     as {{ record.written|show("count") }} {{ "entry" if record.written == 1 else "entries" }}{% endif %}.
-    {{ view.counts.duplicate|show("count") }} already there, {{ view.counts.held|show("count") }} held on days Spotter already had,
+    {{ view.counts.duplicate|show("count") }} already there, {{ (view.counts.held - (view.counts.by_row or 0))|show("count") }} held on days Spotter already had,{% if view.counts.by_row %}
+    {{ view.counts.by_row|show("count") }} left out for another row of the same day,{% endif %}
     {{ view.counts.changed|show("count") }} changed, {{ view.counts.invalid|show("count") }} refused, {{ view.counts.left_out|show("count") }} left out.{% if record and record.unwritten %}
     {{ record.unwritten }}{% endif %}</p>
   {%- if view.not_exact %}

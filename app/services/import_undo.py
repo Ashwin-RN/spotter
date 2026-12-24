@@ -48,6 +48,7 @@ exercise again (exercises_own.show_for).
 """
 
 import json
+import logging
 from datetime import timedelta
 
 from sqlalchemy import func, or_, and_, select
@@ -58,6 +59,8 @@ from app.models import User
 from app.rules import error
 from app.services import common, entries, measure, weight
 from app.services.common import check_write_limit, lock_user, no_account, not_found
+
+log = logging.getLogger(__name__)
 
 KIND = "import"
 NOTHING = ("nothing_to_undo", "This import has nothing to undo: it was undone already, or never written.",
@@ -379,7 +382,8 @@ def said_counts(batch) -> dict:
         return {}
     try:
         counts = json.loads(batch.made).get(SAID_KEY) or {}
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError) as unread:
+        log.warning("An undone import batch's stored counts could not be read: %s", type(unread).__name__)
         return {}
     return {why: n for why, n in counts.items() if why in REPLACED_SAID and isinstance(n, int) and n > 0}
 

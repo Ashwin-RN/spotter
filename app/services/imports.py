@@ -34,7 +34,8 @@ import_entries(user_id, data, by)
 
     Each row is checked by the rules its own log function uses (app.rules, lifts, body, food,
     cardio); a refusal names the row by its number as sent, from 1. A row that fails is left out, and
-    the others go on. A session with one bad set fails whole. A name not on the exercise list is never
+    the others go on. A session with one bad set fails whole (a bound import leaves out that set alone:
+    below). A name not on the exercise list is never
     guessed: the row fails with the closest names, and unknown_names groups each name once.
 
     The date: YYYY-MM-DD is that date. A timestamp with a non-zero offset keeps its own local date.
@@ -48,7 +49,8 @@ import_entries(user_id, data, by)
                      imported row of this person, on any date, live or deleted, holds the key this row
                      would be stored under: an edit keeps an imported row's key (entries.edit_entry),
                      so a row the person edited, moved or deleted is not written again, while the
-                     person's time zone stays as it was (a UTC row can land on another date after a change)
+                     person's time zone stays as it was (a UTC row can land on another date after a change; a
+                     bound import reads it on the date it was stored under: below)
       day taken      no match, and that date holds a live entry of that kind: never added to, never
                      replaced. The result names the entry.
       written        otherwise
@@ -120,7 +122,9 @@ On the folded surface (import_store.folded: the rebuild on and every store switc
     (50,000) on this surface. Its entries and items take their ids by kind at once and go CHUNK rows to a statement
     (_write_many, _ledger), with the same values the one-row path writes.
     A food row with some entries refused keeps the others: they go in, and the row is listed as failed too, its
-    refused entries with their reasons. A deleted entry an undo took back holds no row (_undone): an import after an
+    refused entries with their reasons. So does a session with some sets refused (_check_lift), but for a name Spotter
+    does not know. A row given as an exact moment in UTC is the entry it wrote before, whatever the person's time zone
+    is now (_as_stored). A deleted entry an undo took back holds no row (_undone): an import after an
     undo writes again, and none of the undone entries is already there.
     The import page (app/services/import_file.py) stages a file's rows and binds its preview the same way, with bound
     choices: the person's choice for a held day (day taken), the last that covers it. "file" writes the file's rows of
@@ -144,13 +148,14 @@ On the folded surface (import_store.folded: the rebuild on and every store switc
 import bisect
 import hashlib
 import json
+import logging
 from types import SimpleNamespace
 import math
 import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, null, or_, select, update
 from sqlalchemy.orm import selectinload
 
 from app import db, fitness_store, formatting, import_store, links, measure_store, metrics, rules, users, weight_store
@@ -158,6 +163,8 @@ from app.models import FOOD_SOURCES, IMPORTED, Bodyweight, CardioEntry, FoodEntr
 from app.services import body, cardio, common, food, lifts, measurements, weight
 from app.services.common import check_by, check_data, check_write_limit, exercises, lock_user, no_account
 from app.services.entries import SESSION_NOTE
+
+log = logging.getLogger(__name__)
 
 KIND = "import"
 ROWS = (1, 200)
@@ -347,9 +354,13 @@ _SPEED_SENT = re.compile(r"^(speed_kmh \S+) does not match ")
 _SPEED_RANGE = re.compile(r"^(speed_kmh \S+) is outside (\S+ to \S+)\.$")
 
 
-def _speed_in_call_unit(err: dict, raw: dict, values: dict, factor: float) -> dict:
+def _speed_in_call_unit(err: dict, raw: dict, values: dict, factor: float, own: float | None = None) -> dict:
     """with_speed's two refusals on a mi call, in miles: otherwise they quote the converted distance and speed.
-    On a km call the log function's words, with the speed sent given its unit, as on a mi call."""
+    On a km call the log function's words, with the speed sent given its unit, as on a mi call. own: the speed's own
+    factor where its unit is not the distance's (SPEED_UNIT): each number is then quoted in the unit it was sent in,
+    and the speed worked out in the speed's."""
+    if own is not None and own != factor:
+        return _speed_in_own_unit(err, raw, values, factor, own)
     if factor == 1.0:
         return {**err, "message": _SPEED_SENT.sub(r"\1 km/h does not match ", err["message"], count=1)}
     worked = metrics.speed(values["distance_km"], values["minutes"])
@@ -360,6 +371,20 @@ def _speed_in_call_unit(err: dict, raw: dict, values: dict, factor: float) -> di
                                   f"which is {shown} mi an hour."}
     lo, hi = _inward(rules.NUMBERS["speed_kmh"][:2], factor, "speed")
     return {**err, "message": f"{ran} is {shown} mi an hour, outside {lo} to {hi} mi an hour."}
+
+
+def _speed_in_own_unit(err: dict, raw: dict, values: dict, factor: float, own: float) -> dict:
+    """_speed_in_call_unit for a row whose distance and speed are in two units: one is km and the other mi."""
+    worked = metrics.speed(values["distance_km"], values["minutes"])
+    shown = formatting.show(worked / own, "speed", unit=False)
+    an_hour = "km/h" if own == 1.0 else "mi an hour"
+    ran = (f"{rules.as_sent(raw.get('distance'))} {'km' if factor == 1.0 else 'mi'} in "
+           f"{formatting.field(values['minutes'], 'session_time')} minutes")
+    if values.get("speed_kmh") is not None and "does not match" in err["message"]:
+        return {**err, "message": f"speed {rules.as_sent(raw.get('speed'))} {an_hour} does not match {ran}, "
+                                  f"which is {shown} {an_hour}."}
+    lo, hi = _inward(rules.NUMBERS["speed_kmh"][:2], own, "speed")
+    return {**err, "message": f"{ran} is {shown} {an_hour}, outside {lo} to {hi} {an_hour}."}
 
 
 def _blank(value) -> bool:
@@ -430,16 +455,30 @@ def _held_quantity(row, set_distance: bool = False) -> set[str]:
     return needs
 
 
-def row_units(value) -> tuple[dict, dict | None]:
+SPEED_UNIT = "speed_unit"  # a cardio row's own units only: km or mi (an hour), where its distance is in the other one
+
+
+def row_units(value, kind=None) -> tuple[dict, dict | None]:
     """The import page only (Stage 9, the owner's ruling of 2026-12-20: units are converted on the server): the units a
     row, or a set of a session, names for its own numbers, as the person chose them for its file. ({}, None) when it
-    names none; each field and unit as the call's own (_units)."""
+    names none; each field and unit as the call's own (_units). kind: the row's kind. A cardio row holds two numbers
+    in units of distance, so it may name its speed's by itself (SPEED_UNIT): one unit for both could not carry metres
+    beside miles an hour. With none, its speed is in its distance_unit, as before."""
     if value is None:
         return {}, None
-    if not isinstance(value, dict) or set(value) - set(UNITS):
-        return {}, rules.error("invalid_field", "units must name weight_unit, distance_unit or length_unit.",
-                               _unit_fix())
-    return _units(value)
+    speed = kind == "cardio_entry"
+    if not isinstance(value, dict) or set(value) - set(UNITS) - ({SPEED_UNIT} if speed else set()):
+        return {}, rules.error("invalid_field", "units must name weight_unit, distance_unit or length_unit"
+                               + (", or speed_unit for a cardio entry's speed." if speed else "."), _unit_fix())
+    out, err = _units(value)
+    if err is None and not _blank(value.get(SPEED_UNIT)):
+        raw = value[SPEED_UNIT]
+        key = raw.strip().casefold() if isinstance(raw, str) else None
+        if key not in _table("distance_unit"):
+            return {}, rules.error("invalid_unit", f"{SPEED_UNIT} '{rules.quote(raw)}' is not a unit Spotter takes.",
+                                   "Use km or mi for speed_unit: the distance of the speed, an hour.")
+        out[SPEED_UNIT] = key
+    return out, err
 
 
 def _missing_units(rows: list, units: dict, page: bool = False, set_distance: bool = False) -> dict | None:
@@ -448,7 +487,7 @@ def _missing_units(rows: list, units: dict, page: bool = False, set_distance: bo
     set_distance: see _held_quantity."""
     held = {field: 0 for field in UNITS}
     for row in rows:
-        own = (row_units(row.get("units"))[0] if page and isinstance(row, dict) else {})
+        own = (row_units(row.get("units"), row.get("kind"))[0] if page and isinstance(row, dict) else {})
         for field in _held_quantity(row, set_distance):
             if page and field == "weight_unit" and row.get("kind") == "lift_session":
                 named = {**units, **own}
@@ -457,6 +496,8 @@ def _missing_units(rows: list, units: dict, page: bool = False, set_distance: bo
                     continue
             elif page and field in own:
                 continue
+            elif page and field == "distance_unit" and SPEED_UNIT in own and _blank(row.get("distance")):
+                continue  # a speed alone, in its own unit
             held[field] += 1
     missing = [field for field in UNITS if held[field] and field not in units]
     if not missing:
@@ -515,6 +556,19 @@ def _date(raw, user, today: date, noun: str, lifetime: bool = False) -> tuple[da
     return kept, err
 
 
+def _utc_moment(raw) -> datetime | None:
+    """The moment of a row's date sent in UTC, whose date is therefore the person's time zone's to say (_date); None
+    for a date alone, or a timestamp with an offset of its own, whose date is its own whatever the zone."""
+    text = raw.strip() if isinstance(raw, str) else ""
+    if not rules.ISO_DAY.match(text) or rules.ISO_DAY.fullmatch(text):
+        return None
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return moment if moment.utcoffset() == timedelta(0) else None
+
+
 def _instant(raw: str) -> datetime | None:
     """Keep the source offset even when the person recorded it while travelling."""
     text = raw.strip()
@@ -538,7 +592,12 @@ def _check_lift(raw: dict, on, today, by_name: dict, factor: float,
     log name it) or as distance in the call's distance unit, and every lift is taken, each set checked by what its
     lift records (R6): a hold's time, a carry's distance and time. None, every other caller: sets of reps only (R11).
     Fix job F: timed on the whole folded surface, an assistant's bound import too, so a chat takes what the page takes.
-    own_units: a set may name its own units (the page's row_units); an assistant's set takes the call's units only."""
+    own_units: a set may name its own units (the page's row_units); an assistant's set takes the call's units only.
+    A bound import (lifetime): a refused set is left out and the session's other sets go in, as a food row's other
+    entries do (_check_food), with left_out saying which sets and why. The session is refused whole, as every other
+    call's is, when no set of it is left, when what is wrong is not one set's (its note, its number of sets), and, the
+    one special case, when a set names an exercise Spotter does not know: the answer to that is to choose the name and
+    send the session again, and one already written without those sets would hold its day against it."""
     errors = []
     items = raw.get("sets")
     sent = items if isinstance(items, list) else []
@@ -605,6 +664,15 @@ def _check_lift(raw: dict, on, today, by_name: dict, factor: float,
             if at:
                 missed.append(_sent_name(converted[int(at.group(2)) - 1]["exercise"]))
     notes, err = common.entry_notes(raw)
+    if lifetime and errors and err is None and not missed:
+        rest = _good_sets(errors, times)
+        if rest is not None:
+            keep, out = rest
+            row, errs, _ = _check_lift({**raw, "sets": [sent[k] for k in keep]}, on, today, by_name, factor, lifetime,
+                                       timed, own_units)
+            if row is not None:
+                row["left_out"] = {"errors": errors, "entries": 1, "sets": out}
+                return row, [], missed
     errors += [err] if err else []
     if errors:
         return None, errors, missed
@@ -615,6 +683,23 @@ def _check_lift(raw: dict, on, today, by_name: dict, factor: float,
                                   f"to {hi}.", f"Send at most {hi} sets a session, times counted.")], missed
     keyed = lifts.number_sets(expanded, by_name)
     return {"sets": expanded, "notes": notes, "keyed": keyed, "match": _set_match(keyed)}, [], missed
+
+
+def _good_sets(errors: list[dict], times: list[int]) -> tuple[list[int], int] | None:
+    """(the places of the set items no refusal names, from 0; how many sets the others are, times counted), or None
+    when a refusal is not one set's or no set is left. Each refusal's set is the one its message names (_AT), as
+    everywhere here."""
+    named = [_AT.match(e["message"]) for e in errors]
+    if not all(at and at.group(1) == "Set" for at in named):
+        return None
+    refused = {int(at.group(2)) - 1 for at in named}
+    keep = [k for k in range(len(times)) if k not in refused]
+    return (keep, sum(times[k] for k in refused)) if keep else None
+
+
+def _sets_out_said(out: int) -> str:
+    these = "this set is" if out == 1 else f"these {_count(out)} sets are"
+    return f"Only {these} left out of the session."
 
 
 def _set_match(sets) -> tuple:
@@ -848,11 +933,13 @@ def _kept_estimate(raw: dict, most: int | None = None) -> tuple[dict | None, lis
     return (None if errors else kept), errors
 
 
-def _check_cardio(s, raw: dict, factor: float, activities: dict,
-                  user_id: int | None = None, estimate: bool = False) -> tuple[dict | None, list[dict], list]:
+def _check_cardio(s, raw: dict, factor: float, activities: dict, user_id: int | None = None, estimate: bool = False,
+                  speed: float | None = None) -> tuple[dict | None, list[dict], list]:
     """cardio.match_cardio, check_numbers and with_speed, as log_cardio runs them, distance converted. estimate: a
-    Spotter export on the import page, whose own estimate a row may carry (_kept_estimate)."""
+    Spotter export on the import page, whose own estimate a row may carry (_kept_estimate). speed: the factor of the
+    speed's own unit (SPEED_UNIT); None, the distance's."""
     errors, missed = [], []
+    speed = factor if speed is None else speed
     name = raw.get("exercise")
     key = (type(name).__name__, name if isinstance(name, str) else repr(name))  # as sent: the refusal echoes it
     if key not in activities:
@@ -864,15 +951,15 @@ def _check_cardio(s, raw: dict, factor: float, activities: dict,
             missed.append(_sent_name(name))
     data = {f: raw.get(f) for f in cardio.NUMBER_FIELDS if f not in ("distance_km", "speed_kmh")}
     data["distance_km"] = _converted(raw.get("distance"), factor)
-    data["speed_kmh"] = _converted(raw.get("speed"), factor)
+    data["speed_kmh"] = _converted(raw.get("speed"), speed)
     values, errs = cardio.check_numbers(data)
     for e in errs:
         if e["message"].startswith("distance_km "):
             e = _call_unit(e, "distance", raw.get("distance"), factor, rules.NUMBERS["distance_km"][:2], "km")
-        elif e["message"].startswith("speed_kmh ") and factor == 1.0:  # the log function's words, with the unit
+        elif e["message"].startswith("speed_kmh ") and speed == 1.0:  # the log function's words, with the unit
             e = {**e, "message": _SPEED_RANGE.sub(r"\1 km/h is outside \2 km/h.", e["message"], count=1)}
         elif e["message"].startswith("speed_kmh "):
-            e = _call_unit(e, "speed", raw.get("speed"), factor, rules.NUMBERS["speed_kmh"][:2], "speed",
+            e = _call_unit(e, "speed", raw.get("speed"), speed, rules.NUMBERS["speed_kmh"][:2], "speed",
                            per="an hour")
         errors.append(_renamed(_renamed(e, "distance_km", "distance"), "speed_kmh", "speed"))
     notes, err = common.entry_notes(raw)
@@ -886,7 +973,7 @@ def _check_cardio(s, raw: dict, factor: float, activities: dict,
     if not errors:
         values, err = cardio.with_speed(values)
         if err:
-            errors.append(_renamed(_speed_in_call_unit(err, raw, values, factor), "speed_kmh", "speed"))
+            errors.append(_renamed(_speed_in_call_unit(err, raw, values, factor, speed), "speed_kmh", "speed"))
     if errors:
         return None, errors, missed
     given = {f: values[f] if not _blank(data.get(f)) else None for f in cardio.NUMBER_FIELDS}
@@ -997,9 +1084,11 @@ class _Held:
                 else:
                     index.pop(k, None)
 
-    def find(self, on: date, part, match, consume: bool, origin: tuple | None = None) -> dict | None:
+    def find(self, on: date, part, match, consume: bool, origin: tuple | None = None,
+             gone: bool = False) -> dict | None:
+        """The first entry held on this day (and part) with this value. gone: a deleted one only."""
         for held in self._by_match.get((on, part, match), ()):
-            if not (consume and held["used"]) and not _other(held, origin):
+            if not (consume and held["used"]) and not _other(held, origin) and not (gone and held.get("live")):
                 if consume:
                     held["used"] = True
                 return held
@@ -1375,7 +1464,8 @@ def _offered(user_id: int, data: dict, wanted) -> dict | None:
         return None  # an ended token: the write's own path answers it
     try:
         shown = json.loads(row.payload).get("own") or []
-    except (TypeError, ValueError, AttributeError):
+    except (TypeError, ValueError, AttributeError) as unread:  # the call is refused below, as for other names
+        log.warning("An import preview's stored names could not be read: %s", type(unread).__name__)
         shown = []
     if set(_own_keys(wanted)) <= set(shown):
         return None
@@ -1796,11 +1886,11 @@ def _check_rows(s, user, rows: list, units: dict, today: date,
         errors += [source_err] if source_err else []
         missed, mine, own = [], factors, {}
         if page and raw.get("units") is not None:
-            own, err = row_units(raw.get("units"))
+            own, err = row_units(raw.get("units"), kind)
             errors += [err] if err else []
-            mine = {**factors, **{f: _table(f)[u] for f, u in own.items()}}
+            mine = {**factors, **{f: _table(f)[u] for f, u in own.items() if f != SPEED_UNIT}}
         raw, stones_errors = _from_stones(raw, own.get("weight_unit") or units.get("weight_unit"), bool(page))
-        errors += stones_errors
+        errors += stones_errors  # a session with a stones weight that does not read stays refused whole
         if kind == "lift_session":
             # The folded surface, page and chat alike: a set of reps, a time or a distance, as log takes it (fix job F)
             timed = mine["distance_unit"] if bound is not None else None
@@ -1816,7 +1906,8 @@ def _check_rows(s, user, rows: list, units: dict, today: date,
         elif kind == "food_entry":
             row, errs = _check_food(s, user.id, raw, bound is not None, spotter)
         else:
-            row, errs, missed = _check_cardio(s, raw, mine["distance_unit"], activities, user.id, estimate)
+            speed = _table("distance_unit")[own[SPEED_UNIT]] if SPEED_UNIT in own else mine["distance_unit"]
+            row, errs, missed = _check_cardio(s, raw, mine["distance_unit"], activities, user.id, estimate, speed)
             missed = [(name, "cardio") for name in missed]
         errors += errs
         if kind in noted and kind in ("bodyweight", "measurement"):  # the others' own checks read theirs
@@ -1839,14 +1930,32 @@ def _check_rows(s, user, rows: list, units: dict, today: date,
                            and raw["entries"] else 1})
             continue
         left = row.pop("left_out", None)
-        if left is not None:  # bound food: the entries refused are listed as the row's failure, the rest go on
+        if left is not None:  # bound food and sessions: the entries or sets refused are listed as the row's failure,
+            # the rest go on
             failed.append({**_failure(n, kind, on, raw.get("date"), left["errors"]), "on": on,
                            "entries": left["entries"]})
+            if "sets" in left:
+                said, at = " " + _sets_out_said(left["sets"]), failed[-1][AT_KEY]
+                failed[-1].update({"message": failed[-1]["message"] + said, AT_KEY: {**at, "rest": at["rest"] + said}})
         if reviewed:
             row["at"] = _instant(raw["date"])
+        if bound is not None:
+            row["moment"] = _utc_moment(raw["date"])
         if source is not None:
             row["origin"] = source
         checked.append({**row, "n": n, "kind": kind, "date": on})
+    past = []
+    if bound is not None:
+        for r in checked:
+            r["key"] = _row_key(r)
+        _as_stored(s, user, checked)  # before a day is added up: rows held on two days are never one day's
+        past = _past_a_day(checked)
+    if past:
+        failed += [{**_failure(r["n"], r["kind"], r["date"], None, [err]), "on": r["date"], "entries": 1}
+                   for r, err in past]
+        failed.sort(key=lambda f: f["row"])
+        out = {r["n"] for r, _ in past}
+        checked = [r for r in checked if r["n"] not in out]
     return checked, failed, missed_names
 
 
@@ -2037,6 +2146,58 @@ def _occurrences(checked: list[dict]) -> None:
         r["occurrence"] = seen[same]
 
 
+def _as_stored(s, user, checked: list[dict]) -> None:
+    """The folded surface: a row given as an exact moment (moment) takes the date its own entry was stored under, so
+    the same moment is the same entry after the person changed their time zone. The key, the content a source id is
+    compared by and the day a row falls on all hold the date, and the date of a moment is the time zone's: so the date
+    is settled here, once, before any of them is read, for every kind. A row's own entry is an imported one stored
+    under the row's key with the date the moment has in that entry's own zone (each entry keeps its zone), or, of a
+    weigh-in, which keeps its moment, with that moment. Each entry is one row's (a food row's foods, one each), and an
+    entry an undo took back is nobody's. Every other row stays on its date in the person's zone now."""
+    for kind in ORDER:
+        rows = [r for r in checked if r["kind"] == kind and r.get("moment") is not None]
+        model = import_store.destinations()[kind] if rows else None
+        if model is None or s.scalar(select(model.id).where(
+                model.user_id == user.id, model.logged_by == IMPORTED, model.zone.is_not(None),
+                model.zone != user.time_zone).limit(1)) is None:
+            continue  # nothing imported in another zone: every date stands as it was read
+        keys = {}  # a row's n to {date: the key it is stored under with that date}
+        for r in rows:
+            day = r["moment"].date()
+            near = [day + timedelta(days=k) for k in (-1, 0, 1) if date.min < day < date.max]
+            keys[r["n"]] = {on: _row_key({**r, "date": on}) for on in near}
+        found: dict[str, list] = {}
+        at = getattr(model, "occurred_at", None)
+        for some in chunks({key for mine in keys.values() for key in mine.values()}):
+            for entry_id, key, zone, moment in s.execute(select(
+                    model.id, model.dedupe_key, model.zone, at if at is not None else null()).where(
+                    model.user_id == user.id, model.logged_by == IMPORTED, model.dedupe_key.in_(some)
+                    ).order_by(model.id)):
+                found.setdefault(key, []).append((entry_id, zone, moment))
+        standing = key_entries(s, user.id, kind, set(found))
+        for key, entries in found.items():
+            found[key] = [e for e in entries if (kind, e[0]) in standing.get(key, ())]
+        # each row's date now first, for all of them, so no row takes the entry of another that stands where it reads
+        for stay in (True, False):
+            for r in rows:
+                most = len(r["entries"]) if kind == "food_entry" else 1
+                for on, key in keys[r["n"]].items():
+                    if r.get("settled") or (on == r["date"]) != stay:
+                        continue
+                    mine = [e for e in found.get(key, ()) if _its_moment(r["moment"], on, e[1], e[2])][:most]
+                    if mine:
+                        found[key] = [e for e in found[key] if e not in mine]
+                        r["date"], r["key"], r["settled"] = on, key, True
+
+
+def _its_moment(moment: datetime, on: date, zone: str | None, held: datetime | None) -> bool:
+    """Whether an entry stored under the date on is this moment's: by the moment it keeps, to the second, else by the
+    zone it was stored in. One with neither says nothing, and is not."""
+    if held is not None:
+        return abs(held - moment) < timedelta(seconds=1)
+    return zone is not None and moment.astimezone(users.zone_for(zone)).date() == on
+
+
 def _decide(s, user, checked: list[dict], bound: dict | None = None) -> tuple[list[dict], list[dict], list[dict]]:
     """(rows to write, day_taken rows, every checked row). Each checked row gets "outcome",
     and a food row its "matched" and "unmatched" entries. bound (the folded surface): a row's source id decides it
@@ -2044,7 +2205,7 @@ def _decide(s, user, checked: list[dict], bound: dict | None = None) -> tuple[li
     of one call are two rows."""
     for r in checked:
         r["key"] = _row_key(r)
-    if bound is not None:
+    if bound is not None:  # each row's date is settled already (_as_stored, in _check_rows)
         for r in checked:
             r["content"] = _content(r)
         _occurrences(checked)
@@ -2054,7 +2215,7 @@ def _decide(s, user, checked: list[dict], bound: dict | None = None) -> tuple[li
     held = {kind: _held(s, user.id, kind, dates[kind], keys[kind]) for kind in ORDER}
     pre_live = {kind: dict(h.live_days) for kind, h in held.items()}  # before the call: sessions, food, cardio
     in_order = sorted(checked, key=lambda r: (ORDER.index(r["kind"]), r["date"], r.get("at") is None,
-                                              r.get("at") or NO_TIME, r["n"]))
+                                              r.get("at") or NO_TIME, bound is not None and adds(r), r["n"]))
     if bound is not None:
         _sources(s, user.id, held)
         _undone(s, user.id, held)
@@ -2071,6 +2232,7 @@ def _decide(s, user, checked: list[dict], bound: dict | None = None) -> tuple[li
         to_write, day_taken, checked = _decide_bound(in_order, held, pre_live, checked)
         if bound.get("choices"):
             _choose(s, user, bound, to_write, day_taken, held, in_order)
+        _together(to_write)
         return to_write, day_taken, checked
     # Sessions, food and cardio: every row of the call takes the imported rows that hold its own key first,
     # each holder once, and only then does the value match run for what is left. A holder is the import of a
@@ -2126,6 +2288,90 @@ def _decide(s, user, checked: list[dict], bound: dict | None = None) -> tuple[li
     return to_write, day_taken, checked
 
 
+def adding(r: dict) -> bool:
+    """Whether a row is of a kind that adds up over its day (measure_store.ADDING: steps, water): several rows of one
+    day are then each kept, and the day is their sum."""
+    return r["kind"] == "measurement" and r["measurement_kind"] in measure_store.ADDING
+
+
+def adds(r: dict) -> bool:
+    """An adding row above 0. A day's zeros are written before these: the store holds a 0 as a total only (its mode
+    check), and a total written after another row would take that row's place."""
+    return adding(r) and r["value"] > 0
+
+
+def by_row(r: dict) -> bool:
+    """Whether a row was left out for another row of its own call, never for an entry Spotter held."""
+    return r["outcome"] == "day_taken" and r["taker"]["by_row"] is not None
+
+
+def _day_sums(rows) -> dict:
+    """{(date, kind): [the adding rows of that day, in the order given]}."""
+    days: dict[tuple, list] = {}
+    for r in rows:
+        if adding(r):
+            days.setdefault((r["date"], r["measurement_kind"]), []).append(r)
+    return days
+
+
+def day_sum(rows: list[dict]) -> float:
+    """What a day's adding rows come to, as measure_store.fold adds them: in decimals."""
+    return float(sum(Decimal(str(r["value"])) for r in rows))
+
+
+def _past_a_day(checked: list[dict]) -> list[tuple[dict, dict]]:
+    """(row, refusal) of each adding row whose day adds up past what a day of its kind holds (rules.MEASUREMENTS):
+    each may be a fair number alone, and the store would hold a day no page takes."""
+    out = []
+    for (on, kind), rows in _day_sums(checked).items():
+        most, total = rules.MEASUREMENTS[kind][2], day_sum(rows)
+        if len(rows) > 1 and total > most:
+            out += [(r, rules.error(
+                "invalid_field", f"the {_count(len(rows))} rows of {rules.KIND_WORDS[kind].lower()} on "
+                f"{on.isoformat()} add up to {measurements.shown(kind, total)}, past the "
+                f"{measurements.shown(kind, most)} one day may hold.",
+                "Check the unit, and whether each row is the day so far: Spotter adds a day's rows together."))
+                    for r in rows]
+    return out
+
+
+def _decide_sums(in_order: list[dict], h: _Held, held_days: dict) -> None:
+    """The outcome of each adding row (adding) its source did not decide. A row takes the imported entry stored under
+    its key, each entry once, so a file sent again finds every row it wrote and two same rows find two entries; else a
+    deleted imported entry of its value, which never comes back. What is left is judged as a day: already there when
+    the day's rows come to what Spotter holds for it, day taken when Spotter held it at any other value (never added
+    to: the person chooses), and written, every row of it, on a day Spotter did not hold."""
+    for (on, kind), rows in _day_sums(in_order).items():
+        left = []
+        for r in rows:
+            if r.get("outcome"):
+                continue
+            there = h.find_key(r["key"], consume=True) or h.find(on, kind, r["match"], consume=True, gone=True)
+            if there:
+                r["outcome"], r["met"] = "already_there", [there]
+            else:
+                left.append(r)
+        day = held_days.get((on, kind))
+        same = day is not None and day_sum(rows) == day["match"][1]
+        for r in left:
+            if day is None:
+                r["outcome"] = "written"
+            elif same:
+                r["outcome"], r["met"] = "already_there", [day]
+            else:
+                r["outcome"], r["taker"] = "day_taken", day
+
+
+def _together(to_write: list[dict]) -> None:
+    """The mode each adding row is written with, on r["mode"], left out for a total: a row alone on its day is the
+    day's total, as one always was; several, or one beside an entry a "file" choice left standing (beside), are each an
+    amount added to the day."""
+    for rows in _day_sums(to_write).values():
+        if len(rows) > 1 or rows[0].get("beside"):
+            for r in filter(adds, rows):
+                r["mode"] = "increment"
+
+
 def _match_food(r: dict, h: _Held, on: date) -> None:
     """A food row's entries matched: the first by_key ones by their key, then each of the rest by its value, each held
     entry once (each added to met). matched and unmatched, and beside unmatched the place of each in the row as sent
@@ -2147,7 +2393,8 @@ def _decide_bound(in_order: list[dict], held: dict, pre_live: dict,
                   checked: list[dict]) -> tuple[list[dict], list[dict], list[dict]]:
     """_decide's rules on the folded surface, for the rows their source did not decide: as above, but a weigh-in is
     matched as a session is (its own imported row first, then a held reading of the same day and weight, each held
-    reading once), so two identical readings of one call are two rows. A measurement keeps the day's one value. met: the
+    reading once), so two identical readings of one call are two rows. A measurement keeps the day's one value, but
+    steps and water add up over a day: their rows are judged together (_decide_sums). met: the
     held entries a row matched, whose notes are compared with its own (_notes_left)."""
     for r in in_order:
         if r.get("outcome"):
@@ -2159,9 +2406,15 @@ def _decide_bound(in_order: list[dict], held: dict, pre_live: dict,
         while len(r["met"]) < most and (there := h.find_key(r["key"], consume=True, origin=_origin(r))):
             r["met"].append(there)
         r["by_key"] = len(r["met"])  # of a food row, how many of its entries; of any other, 1 or 0
+    decided = {id(r) for r in in_order if r.get("outcome")}  # by its source
+    _decide_sums(in_order, held["measurement"], pre_live["measurement"])
     to_write, day_taken = [], []
     for r in in_order:
         kind, on, h = r["kind"], r["date"], held[r["kind"]]
+        if id(r) not in decided and adding(r):
+            if r["outcome"] != "already_there":
+                (to_write if r["outcome"] == "written" else day_taken).append(r)
+            continue
         if r.get("outcome"):  # decided by its source
             if kind == "food_entry":
                 r["matched"], r["unmatched"] = (list(r["entries"]) if r["outcome"] == "already_there" else []), []
@@ -2279,26 +2532,43 @@ def _choose(s, user, bound: dict, to_write: list[dict], day_taken: list[dict], h
     matched are named in bound["replaced"], each with its revision, as [kind, date, part, [[id, revision], ...]]. An
     entry a row of the call names is never one of them: one the call already holds, and each one a changed row's
     source id wrote (shown, never written), which "file" would otherwise delete with nothing in its place. A
-    measurement's file total is then the day's one live event of its kind."""
+    measurement's file value is then the day's one live event of its kind: of several rows of one day, the first is
+    written and each later one is left out for it (by_row), as on a day Spotter did not hold. The file's steps and
+    water of a day are written together, beside any entry a row of the call matched, so the day comes to the file's
+    sum; a 0 beside such an entry adds nothing and stays left out. A row left out for another row of the call has no
+    choice to make."""
     used = {kind: {h["id"] for h in held[kind].entries if h["used"] and h["id"] is not None} for kind in held}
     for r in in_order:
         if r.get("outcome") == "changed":
             # wrote: the row's own kind's entries (_by_source); a "was" in another kind is no entry of this one
             used[r["kind"]].update(r["wrote"] if "wrote" in r else ({r["was"]} if r.get("was") is not None else set()))
     replaced: dict[tuple, list] = {}
-    for r in list(day_taken):
+    beside, first, left = {}, {}, []
+    for r in day_taken:
         part = part_of(r)
-        pick = chosen(bound["choices"], r["kind"], r["date"], part)
+        pick = "spotter" if by_row(r) else chosen(bound["choices"], r["kind"], r["date"], part)
         if pick == "spotter":
+            left.append(r)
             continue
-        day_taken.remove(r)
+        key = (r["kind"], r["date"], part)
+        if pick == "file" and key not in replaced:
+            live = live_on(s, user.id, r["kind"], r["date"], part)
+            replaced[key] = [[row.id, row.revision] for row in live if row.id not in used[r["kind"]]]
+            beside[key] = len(live) > len(replaced[key])
+        if r["kind"] == "measurement":
+            one = first.setdefault(key, r)
+            if adding(r):
+                if beside[key] and not adds(r):
+                    left.append(r)
+                    continue
+                r["beside"] = beside[key]
+            elif one is not r:  # a day keeps one value of this kind: the first of the file's
+                r["taker"] = one.setdefault("held", {"id": None, "by_row": one["n"]})
+                left.append(r)
+                continue
         r["outcome"], r["chosen"] = "written", pick
         to_write.append(r)
-        if pick == "file":
-            key = (r["kind"], r["date"], part)
-            if key not in replaced:
-                replaced[key] = [[row.id, row.revision] for row in live_on(s, user.id, r["kind"], r["date"], part)
-                                 if row.id not in used[r["kind"]]]
+    day_taken[:] = left
     order = {id(r): k for k, r in enumerate(in_order)}
     to_write.sort(key=lambda r: order[id(r)])
     bound["replaced"] = [[kind, on.isoformat(), part, ids] for (kind, on, part), ids
@@ -2351,13 +2621,13 @@ def _write(s, user, to_write: list[dict], today: date) -> dict:
             r["row"] = Bodyweight(user_id=user.id, date=r["date"], kg=r["kg"], logged_by=IMPORTED, dedupe_key=key)
     for r in by_kind["measurement"]:
         key = measurements.measurement_key(r["date"], r["measurement_kind"], r["value"])
-        if measure_store.active():  # a total, as a call with no mode is, with what was sent kept beside it
+        if measure_store.active():  # its mode as decided (adding), with what was sent kept beside it
             now = db.utcnow()
             sent, sent_in = r["source"]
             r["row"] = measure_store.Event(
                 id=measure_store.allocate(s), user_id=user.id, date=r["date"], kind=r["measurement_kind"],
-                mode="total", value=r["value"], unit=r["unit"], original_value=sent, original_unit=sent_in,
-                occurred_at=None, original_time=None, zone=user.time_zone, logged_by=IMPORTED, dedupe_key=key,
+                mode=r.get("mode") or "total", value=r["value"], unit=r["unit"], original_value=sent,
+                original_unit=sent_in, occurred_at=None, original_time=None, zone=user.time_zone, logged_by=IMPORTED, dedupe_key=key,
                 revision=1, created_at=now, updated_at=now, **_noted(r))
         else:
             r["row"] = Measurement(user_id=user.id, date=r["date"], kind=r["measurement_kind"], value=r["value"],
@@ -2426,7 +2696,7 @@ def _insert(s, table, rows: list[dict], serial: bool = False) -> None:
 def unit_values(r: dict, estimate: dict | None = None) -> dict:
     """A decided row's frozen values (P6, section 4), in Spotter's units, already converted: what it is written with,
     inline or a part at a time. bodyweight {kg, dedupe_key, source, at}; measurement {kind, value, unit,
-    original_value, original_unit, dedupe_key}; lift_session {notes, dedupe_key, sets}; food_entry {dedupe_key,
+    original_value, original_unit, dedupe_key, and mode when it is not a total}; lift_session {notes, dedupe_key, sets}; food_entry {dedupe_key,
     entries, each with o, its place in the row}; cardio_entry {exercise_id, notes, dedupe_key, estimated_kcal,
     estimate_weight_kg, and cardio.NUMBER_FIELDS}. A weigh-in, a measurement and a food have notes too, only with text
     (_noted). estimate: a cardio row's {kcal, weight_kg}, or None."""
@@ -2437,7 +2707,7 @@ def unit_values(r: dict, estimate: dict | None = None) -> dict:
     if kind == "measurement":
         sent, sent_in = r["source"]
         return {"kind": r["measurement_kind"], "value": r["value"], "unit": r["unit"], "original_value": sent,
-                "original_unit": sent_in,
+                "original_unit": sent_in, **({"mode": r["mode"]} if r.get("mode") else {}),
                 "dedupe_key": measurements.measurement_key(on, r["measurement_kind"], r["value"]), **_noted(r)}
     if kind == "lift_session":
         return {"notes": "" if r["notes"] is None else r["notes"],
@@ -2478,8 +2748,8 @@ def _weigh_in_row(user_id: int, zone, on: date, v: dict, entry_id: int) -> dict:
 
 def _event_row(user_id: int, zone, on: date, v: dict, entry_id: int) -> dict:
     now = db.utcnow()
-    return dict(id=entry_id, user_id=user_id, date=on, kind=v["kind"], mode="total", value=v["value"], unit=v["unit"],
-                original_value=v["original_value"], original_unit=v["original_unit"], occurred_at=None,
+    return dict(id=entry_id, user_id=user_id, date=on, kind=v["kind"], mode=v.get("mode", "total"), value=v["value"],
+                unit=v["unit"], original_value=v["original_value"], original_unit=v["original_unit"], occurred_at=None,
                 original_time=None, zone=zone, logged_by=IMPORTED, dedupe_key=v["dedupe_key"], notes=v.get("notes", ""),
                 revision=1, created_at=now, updated_at=now, deleted_at=None)
 
@@ -2931,8 +3201,10 @@ def summary_of(dry: bool, rows: int, decided: list[dict], failed: list[dict], to
     unit. rows: how many rows were sent."""
     count = size or len
     by = {"written": [], "already_there": [], "day_taken": [], "changed": []}
+    beaten = [r["n"] for r in decided if bound is not None and by_row(r)]
     for r in decided:
-        by[r["outcome"]].append(r["n"])
+        if bound is None or not by_row(r):
+            by[r["outcome"]].append(r["n"])
     outcomes = {name: count(by[name]) for name in ("written", "already_there", "day_taken")}
     outcomes["failed"] = count([f["row"] for f in failed])
     # Matched entries of food rows not already there whole: a written row, or a day-taken one, as counts has them.
@@ -2941,6 +3213,12 @@ def summary_of(dry: bool, rows: int, decided: list[dict], failed: list[dict], to
     start, end = _dated(decided, failed)
     text = _summary(dry, count(list(range(1, rows + 1))), outcomes, _counts(decided, failed), _ranges(decided, bound),
                     start, end, today, count(_repeated(decided)), entries_there)
+    if beaten:
+        n = count(beaten)
+        text += (f" {_n(n, 'row', 'rows')} {'is' if n == 1 else 'are'} left out for an earlier row of the same day: "
+                 "Spotter keeps one such value a day.")
+    if bound is not None:
+        text += _added_words(decided, count, today, dry)
     if bound is not None and by["changed"]:
         text += " " + _words().IMPORT_CHANGED_LINE.format(rows=_n(count(by["changed"]), "row", "rows"))
     left = {r["n"]: r for r in decided if r.get("notes_left")} if bound is not None else {}
@@ -2949,6 +3227,21 @@ def summary_of(dry: bool, rows: int, decided: list[dict], failed: list[dict], to
         rows = count([n for n, r in left.items() if not (size and r["kind"] == "food_entry")]) + sum(foods)
         text += " " + NOTES_LEFT_LINE.format(rows=_n(rows, "row", "rows"))
     return text
+
+
+def _added_words(decided: list[dict], count, today, dry: bool) -> str:
+    """What a bound call says of the days it adds up: how many rows, of which kinds, how many days, and one day's
+    value; "" when no day has more than one row to write."""
+    days = {key: rows for key, rows in _day_sums(r for r in decided if r["outcome"] == "written").items()
+            if len(rows) > 1}
+    if not days:
+        return ""
+    kinds = lifts._joined([rules.KIND_WORDS[k].lower() for k in measure_store.ADDING if any(k == x for _, x in days)])
+    rows = count([r["n"] for some in days.values() for r in some])
+    on, kind = max(days)
+    first = f"{rules.KIND_WORDS[kind].lower()} on {formatting.day(on, today)}: {measurements.shown(kind, day_sum(days[on, kind]))}"
+    return (f" {_n(rows, 'row', 'rows')} of {kinds} {'are' if dry else 'were'} added together by day, into "
+            f"{_n(len(days), 'day', 'days')} ({first}).")
 
 
 def _taker_id(taker: dict) -> int | None:

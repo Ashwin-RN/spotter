@@ -817,3 +817,14 @@ def test_a_switched_process_runs_at_the_migration_head_and_the_head_is_the_newes
             assert c.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() == newest
     finally:
         engine.dispose()
+
+
+def test_a_file_sent_again_from_another_time_zone_adds_up_the_days_its_entries_are_on(person):
+    """Two rows held on two days are one day's in the new zone: together past a day's most, they are still there."""
+    ok(services.update_settings(person, {"time_zone": "Asia/Kolkata"}, "web"))
+    rows = [{"kind": "measurement", "date": f"2026-06-15T{h}:00:00Z", "measurement_kind": "water_ml", "value": 15000}
+            for h in ("10", "20")]
+    assert imported(person, *rows)["counts"]["measurement"]["written"] == 2
+    ok(services.update_settings(person, {"time_zone": "America/New_York"}, "web"))
+    again = imported(person, *rows)["counts"]["measurement"]
+    assert (again["already_there"], again["failed"], again["written"]) == (2, 0, 0)
