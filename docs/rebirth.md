@@ -1,7 +1,7 @@
 # The rebuild
 
-Branch `rebuild/spotter-rebirth`. Spotter's records are being moved onto new tables, with the old tables left in place
-until the end. This note says where that stands. Written 2026-12-19; how a database is moved, 2026-12-24.
+Built on branch `rebuild/spotter-rebirth`, in `main` since 2026-12-24, switched off. Spotter's records move onto new
+tables, with the old tables left in place until the end. This note says where that stands. Written 2026-12-19; how a database is moved, 2026-12-24.
 
 ## What is built
 
@@ -81,7 +81,7 @@ nothing switched or some areas only, keeps the old one byte for byte.
   whether notes were asked for, the number of queries, a cursor). Off until their wording and how long they are kept
   are reviewed.
 - `python -m evals.run --switched` runs the switched cases (`evals/switched_cases.json`) on a database with every
-  store switched, on Claude or on Codex. What it has measured: "Stage 10, fewer calls" below.
+  store switched, on Claude or on Codex. What was measured is in `BUILD_LOG.md`, stages 9 and 10.
 
 ## Stage 9, package P1: the bound import (2026-12-20)
 
@@ -97,16 +97,17 @@ the same answers and the same rows.
   `imports.cancel`, for a later page): `log`'s confirm and cancel answer it as expired and change nothing.
 - A preview records a batch (`import_batch`, staged). Its write publishes it in the same transaction, with one item
   for each entry written (`import_item`): its kind, id and revision, and the row's source id and occurrence.
-  `import_stage` holds a file's rows for the later file flow; nothing writes it yet.
+  `import_stage` holds the rows of a file sent from the import page (package P4a).
 - A row may carry `source`, the export's own id and the app's name, or the call names the app. A source id imported
   before is already there with the same content, and holds the entry it wrote, no other. With other content (a time,
   an unrounded number and notes count too) it is `changed`: listed, never written.
 - Two same rows on one day are two entries, told apart by their occurrence. Sent again, both are already there.
-- A bound import of any kind may carry any past date, never a future one. The person's yes to the preview covers
-  old weigh-ins. Ordinary writes and the web import keep their 2 years. `get_log` and `get_data` reach back to the
+- A bound import of any kind may carry any date from 1 January 1900 to today. The person's yes to the preview covers
+  old weigh-ins. Ordinary writes, and an import off this surface, keep
+  their 2 years. `get_log` and `get_data` reach back to the
   oldest live entry of any store.
 - The import limit counts a batch's rows when it is written, never at the preview.
-- `app/services/import_undo.py` undoes a batch, for a later page: entries unchanged since are deleted through the
+- `app/services/import_undo.py` undoes a batch, from the import page (package P5): entries unchanged since are deleted through the
   delete's own path, and a later edit is kept. A batch older than 90 days is reported as expired and left. Its
   preview gives a code that binds the confirm to that batch; a batch's number is never given again. A confirm that
   reverts nothing leaves the batch published. There is no assistant function for it.
@@ -121,7 +122,7 @@ Live only on the switched surface. With the rebuild off there is no import page,
 - `app/static/import.js` reads a dropped or picked file in the browser: CSV, JSON (a list, or an object holding one
   list) or a zip of CSV files. The zip is opened in the browser: at most 40 files, 50 MB opened in all, no password,
   no zip inside a zip, and a file that opens to more than it says is refused. A file of at most 20 MB, 200 columns,
-  100,000 rows, 4,096 characters a cell and 4,000,000 cells in all. Each bound is said when it is hit. The page has
+  1,000,000 rows, 4,096 characters a cell and 20,000,000 cells in all. Each bound is said when it is hit. The page has
   no `fetch` and no XHR; the file never leaves the device.
 - Columns are kept by name and place, so a repeated header (Strava's) is two columns. Hevy (workouts,
   measurements), MyFitnessPal (nutrition, exercise, measurement), Cronometer (daily summary, servings,
@@ -134,17 +135,18 @@ Live only on the switched surface. With the rebuild off there is no import page,
   MyFitnessPal's calorie adjustment rows are left out unless the person keeps them, and its weight file asks its
   unit. Cronometer's `Total` rows and servings file are left out; food comes from the daily summary. Rows left out
   are counted with their reasons in the preview.
-- Only mapped columns are sent, as the rows `import_entries` takes, in a hidden field of a normal form post, under
-  the site's 1 MiB request limit. A send takes 1 to 2,000 rows and 10,000 sets and food entries; the 200 rows of a
-  call do not apply. Rows that do not fit are offered as date ranges, each previewed and confirmed on its own.
+- Only mapped columns are sent, as the rows `import_entries` takes, in a hidden field of a normal form post. A
+  send takes 1 to 200,000 rows, 500,000 sets and food entries, and 8 MiB of rows, about 150,000 entries; the 200 rows
+  of a call do not apply, and every other page keeps the site's 1 MiB request limit. A send past one of these is refused
+  with its numbers. One past 2,000 rows or entries, or 10,000 sets, is written in parts (P6, below).
   Measured: a 412-workout Hevy file of 412 sets posts 49,266 bytes; one of 3,708 sets posts 279,574 bytes.
 - The server stages the rows (`import_stage`, under a staged `import_batch`) outside the account lock and binds a
   preview for 30 minutes (the assistant's stays 5). The preview counts ready, already there, changed, held, left
   out and invalid rows with reasons and samples, the units, weigh-ins beside the person's own (more than 3% off,
   or more than 2 years old), and each lift's heaviest set beside the person's heaviest of the last 365 days, marked
   past 1.5 times or under half. One yes publishes exactly the staged set, or decides again when anything changed.
-  A second yes or a reload shows the batch's status. Cancel, the end of the 30 minutes and the sweep clear the
-  staged rows. Nothing is held in the process: a restart loses nothing.
+  A second yes or a reload shows the batch's status. The rows are kept for 24 hours, so a
+  preview that ended can be made again; the write, a cancel and the end of the 24 hours clear them. Nothing is held in the process: a restart loses nothing.
 - A day of the same kind that Spotter holds with other content keeps Spotter's. The preview says how many days and
   links to them side by side; the person may take the file's for a day or every day, or, for weigh-ins, sessions
   and cardio, keep both. Food and measurements are totals and are never added. Taking the file's deletes the
@@ -166,7 +168,7 @@ function list is as before. Package PX-A made the person's own exercises and the
   optional "a kind of" link. The other choices are "It is this Spotter exercise", the closest names first and
   never chosen for the person, and "Leave these rows out". A name read for sure, such as Hevy's `Bench Press
   (Barbell)`, is Spotter's as before; `Squat (Machine)` is kept as the person's own. The own exercises are made
-  when the person asks for the preview and stay if they cancel; the preview lists them. A name chosen as a Spotter
+  when the person asks for the preview, which lists them, and are taken away again if they cancel or it ends. A name chosen as a Spotter
   exercise is kept as the person's own name for it, so the next file and the chat read it the same way. A plain
   word log would pick for is not kept.
 - A column with no Spotter field (Hevy's `exercise_notes`, `rpe` and `superset_id`, or any column the person
@@ -184,7 +186,7 @@ function list is as before. Package PX-A made the person's own exercises and the
   the fix adds one choice: keep it as the person's own, only when they say so. `log` takes it as `details.own` (a
   name or a list), `import_entries` as `own`. Spotter makes it first, then writes; a name Spotter's list already
   holds is used as Spotter's, and said. A plain word and a name too long to keep get no such choice. A field on two
-  functions, not a new function: fewer model-read words, and the published log schema is unchanged.
+  functions, not a new function: fewer model-read words.
 - `/settings/exercises`, linked from Settings: the person's own exercises with what each records and its link,
   made, renamed, linked, hidden and shown again; their own names, each taken off. A personal lift has its page at
   its own slug, for its person alone; a slug Spotter's list holds stays Spotter's lift.
@@ -232,7 +234,7 @@ are as before, byte for byte.
 
 | Gap | Stage |
 |---|---|
-| `edit_entry` takes no unit; the switched evals not run | 8 |
+| `edit_entry` takes no unit for a body size: one logged in inches is corrected in cm; the whole eval set not run on the switched surface | 8 |
 | Import: off the switched surface, a confirm can write a row its preview skipped; the model slot is built and off | 9 |
 | Pages: no pictures taken of the stage 3 to 5 changes; no length display setting; cards | 10 |
 | The old path is still in the code beside the new one; the old tables; the legacy export | after the live move |
@@ -331,6 +333,8 @@ as before, byte for byte. An account with no import written in parts is as befor
   import is still being written, is accepted whole: nothing is written in the call, the answer has `accepted` true
   and says when Spotter starts, and Spotter writes the rows itself, in parts, after it. `within_import_limit` false
   in a preview means exactly that, no longer a refusal.
+- A day left for the person settles as the person's own entries after 30 days. `IMPORT_RUNNER=0` keeps a process from
+  writing parts; it is on when the variable is left out.
 
 ## Stage 10, the import's leftovers: counts of the file's own rows, and stones on the page (2026-12-22)
 
@@ -360,7 +364,7 @@ Live only on the folded surface. Migration 0035.
 - A note on an entry is the entry's own text, up to 2,000 characters, on every kind: a session, a cardio entry, a
   weigh-in, a measurement, a food and a climb. It is edited, deleted, restored, imported and exported with the entry,
   and goes to the assistant with it, private notes on or off.
-- A private note may have no kind or subject. Such a note rides with advice for 14 days, then a word or a date finds
+- A private note is up to 1,024 characters, and may have no kind or subject. Such a note rides with advice for 14 days, then a word or a date finds
   it. A new note from an assistant says what it is about, or is refused with words that say to ask the person.
 - `whoami`'s `notes_note` says what to do when the person asks for something to be remembered, by whether they keep
   notes. The Private notes page gives the rule to save in an AI app's own instructions.

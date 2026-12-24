@@ -1,5 +1,7 @@
 # Stage 3 contract: lifts, weight and measurements you can see
 
+Note, 2026-12-24: on the new stores a day keeps every weigh-in, and a second no longer replaces the first (decision 11); an edit, a delete or a restore by an assistant needs the entry's revision; see `docs/rebirth.md`, "What a switched entry has".
+
 **Goal: everything a person logs by talking shows on a web page the same minute, can be fixed or removed from either side, and Claude does only what the person has allowed.**
 
 ## The first-use path, walked first

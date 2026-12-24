@@ -1,5 +1,7 @@
 # Input checks contract: every bad input is refused with a fix, and nothing is written
 
+Note, 2026-12-24: on the new stores a body size in inches and a weight in stones are taken and converted, and a value under another field name or in another place is read when it can mean one thing; see `docs/rebirth.md`, "Stage 10, fewer calls".
+
 **Goal: whatever an assistant or a form sends, Spotter either takes it as meant or refuses it with a code and a fix. No field is dropped without a word, no number is bent into range by rounding, and no input crashes a call.**
 
 Approved by the owner on 2026-11-16, with every pick of its card. The card came from a read-only audit of every input on 2026-11-16, run on a copy of the build: every function's fields through `/mcp`, every form, and the import, 3,786 calls through `/mcp` alone. Built on `194e7f0`, after units U2 and before the release's one eval run. The two picks changed here, D8 (`get_log`'s floor) and D11 (`missing_field` for a missing argument), and the pick of each open question below were approved by the owner on 2026-11-16.

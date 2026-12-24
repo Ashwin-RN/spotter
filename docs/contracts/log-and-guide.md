@@ -1,5 +1,7 @@
 # Log and guide contract: one `log` for every entry, a `guide` for how, and the five logs kept for open chats
 
+Note, 2026-12-24: on the new stores `log` needs no `guide` before it, as its schema names every field of every kind, and one call takes up to 20 entries in `items`; see `docs/rebirth.md`, "Stage 10, fewer calls".
+
 **Goal: a new chat logs every entry through one function, `log`, and learns each kind's fields from `guide`. The five log functions leave every new chat's list but keep answering a chat opened before, by name, until the call log shows nobody calls them. Reads do not change. Every number, check and answer stays the five's own.**
 
 Fixed 2026-11-20 after the owner's answers, and fixed in place on 2026-11-21 after a reading of the app, the evals and the clashes with C3 and C5; not built. Read against `main` at `3b2441e` on 2026-11-21: every line number below is that commit's. The tested shape is the comparison rig's arm D at commit `5783ad7` (`evals/arms.py`, `evals/compare.py`, and `docs/evals.md`'s "The function list comparison" on that branch), whose app code is `982e8da`'s. The builder reads each "What exists" row again on the commit it starts from. Nothing here is approved to build until the owner says so.

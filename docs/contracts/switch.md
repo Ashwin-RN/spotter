@@ -1,5 +1,7 @@
 # Switch contract: two settings, and a delete that asks first
 
+Note, 2026-12-24: on the new stores `delete_entry` and `restore_entry` also need the entry's revision, and with none answer with the entry and its revision; see `docs/rebirth.md`, "The switched surface".
+
 **Goal: the setting for what an assistant may do has two values, not three. Read only goes. Every account, new or old, starts with deleting on, and a person can turn it off. A delete through an assistant takes two calls: the first shows the entry and deletes nothing, and Spotter holds that order itself.**
 
 The owner's words that bind it (2026-11-14): "read only scope is for certain tools within our MCP, not as a fixed setting"; "I think read, log and delete should be the base"; "make sure that delete gets an additional confirmation from the person using it"; "Read and log can be a setting, and read only makes no sense"; "There is no in between, and let delete be default unless somebody wants to turn it off"; on a person who asks why something was deleted: "just tell them to manually turn it off"; "Nobody will ever bother setting it, because the whole point of the system is to read and log." His standing view, said the same day about another feature: confirm before a write, build no undo after it, and keep it simple.

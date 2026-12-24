@@ -1,5 +1,7 @@
 # Spotter worktree rebuild
 
+Note, 2026-12-24: on the new stores the import page reads the file in the browser, keeps its preview in the database and brings macros in, and the notes page is Private notes; see `docs/rebirth.md`, "Stage 9".
+
 This branch intentionally leaves the existing worktree and production alone. The additions to the current database are migrations 0021 and 0022. They add separate context and climb records; they don't drop, replace, or copy the original fitness tables. The new timeline combines these original tables at read time. Do not downgrade a database with new context or climb rows unless you have reviewed and protected those rows: downgrade drops the new tables.
 
 ## Local use

@@ -2501,6 +2501,24 @@ No model-read text, no migration, no new package, no eval run.
 | A POST to `/health` or `/ready` | 404, as on `main` |
 | `python -m evals.need main` | No |
 
+## Small releases, 10 to 16 December 2026
+
+Written 2026-12-24, from the commits.
+
+| What | Commit |
+|---|---|
+| README: the Antigravity CLI in place of Gemini CLI. Not tried with Spotter | `f8f327c` |
+| `tools/ui_capture.py`: pictures and checks of a page at phone and laptop, day and night | `7db34e0` |
+| `robots.txt` and `sitemap.xml`: the public pages open to every crawler, the signed-in pages and `/mcp` closed | `9780a53` |
+| Stay signed in: a session ends 400 days after the last visit when the box is ticked, and with the browser when it is not | `0a63706` |
+| Each function's title in its annotations; two sentences out of `whoami`'s description | `3617388` |
+| Delete by link: an assistant's delete is confirmed on a Spotter page by default. Settings lets the person say yes in the chat instead. Migration 0020 | `329bd2c` |
+| Eval cases: 5 out on the owner's word, 1 in, and the checks that failed right replies | `26e7031`, `f503f7a`, `5d5fed8` |
+
+**Checks:** the whole suite in the work copy before the eval commits, 9,293 passed; the eval tests after them, 669 passed. The push went without the run on a clean export, on the owner's word.
+
+**Known limit:** a signed-out person who opens a delete link lands on Today after the sign-in, not on the delete page.
+
 ## The rebuild, stages 1 to 9
 
 **Dates:** 2026-12-19 to 2026-12-21. **Branch:** `rebuild/spotter-rebirth`, pushed, not merged. **The note that says what is built:** `docs/rebirth.md`.
@@ -2608,7 +2626,7 @@ With no setting, every area runs on the old tables and answers as before. That w
 
 ## The rebuild, stage 11: the rehearsal
 
-**Dates:** 2026-12-23 and 2026-12-24. **Branch:** `rebuild/spotter-rebirth`, not merged. **How a database moves:** `docs/building.md`, "Moving a database to the new stores".
+**Dates:** 2026-12-23 and 2026-12-24. **Branch:** `rebuild/spotter-rebirth`, not merged when this was written; merged to `main` on 2026-12-24 as `2833410`, with nothing switched. **How a database moves:** `docs/building.md`, "Moving a database to the new stores".
 
 **Result: one command moves a database to the new stores, whole or not at all, and the way there, the way back and what can go wrong were each tried on PostgreSQL. Nothing is switched on the live site, and `main` is untouched.**
 
@@ -2663,3 +2681,62 @@ One process under uvicorn and a PostgreSQL 17 on the same PC, 500 made-up accoun
 - Speed on the live host. Nothing was changed for speed.
 - Claude and other assistants on this surface since stage 10. An eval run is owed before a release.
 - `app/context_models.py` and `app/memory_store.py` cannot be the first module a process imports. Nothing does; left for the audit.
+
+## The rebuild: the audit of stages 1 to 11, and its fixes
+
+**Date:** 2026-12-24. **What was read:** `2833410`, the commit that brought the rebuild into `main`. **Where the behaviour is written down:** `docs/rebirth.md`, `docs/can-and-cant-switched.md`, and a dated note in each contract it touches.
+
+**Result: several readers went through the rebuild end to end, none with another's view. No way was found for one person to reach another's record. 7 faults had to go before the move to the new stores, nearly all in imports, edits and links; they and most of the smaller ones are fixed, each at its cause and each with a test that failed before. Nothing is switched on the live site by this.**
+
+### What had to be fixed
+
+| Found, on the new stores | Now |
+|---|---|
+| Of several water or step rows for a day in one file, only the first was kept, and the page said Spotter already had the day | Each row is kept and the day is their sum; a day Spotter already had is still the person's to settle |
+| A workout whose sets carry a time became a workout a set | Sets of one named workout go together. With no name, a gap of more than 3 hours starts another, and the preview says so |
+| A unit in its own column was dropped for water and sleep: 2 litres went in as 2 ml | One rule for a unit beside a number, wherever it stands. One Spotter does not know leaves the row out, with its reason |
+| "Weight now" was an average on one page and the last weigh-in on another | Each says which it is; a count counts weigh-ins, not days |
+| A lift whose name has no Latin letters broke the lists, and two such lifts shared a link | Each lift has its own link; the links given out before still open |
+| Saving a form without touching a number rewrote it from its rounded figure | Only what the person changed is sent |
+| A climb was missing from the day it was on | It is on Today, on the day's page and in the grid of days |
+
+### What changes for the people using the live site today
+
+| What | Before | Now |
+|---|---|---|
+| "Already logged" for a meal | Said when one food of it matched | Said only when the entries still hold the whole meal |
+| Stopping "keep my health data" while a call is under way | The call's line kept the account's number | No line with the number is left |
+| `get_progress` for a very long record | No limit | At most 40,000 characters, the newest kept, with a note that says what was left out and which call gives it |
+| `/ready` and the start-up log when a check fails | Said that it failed | The kind of error is named too |
+
+### What this turned up in the way of working
+
+| Found | What was done |
+|---|---|
+| A guide for the new stores claimed 213 things, and 15 were not so, or half so. The live guide and `docs/rebirth.md`: 95, with 20. The public documents: 59 rows, with 16 | Each held against a run of the code, and put right |
+| Three builders each kept a rule in their own files that a fourth place also needed: rounding a weight, what counts as an activity, a date left blank | Each rule has one home now, and a test across the callers |
+
+### Checks
+
+| Check | Result |
+|---|---|
+| Each fault that had to go, tried again with the run that had proved it | 13 runs, none shows the fault any more |
+| All 17 browser test files on the new import page | 316 passed, 5 skipped for want of a sample folder |
+| The guides' and public documents' claims, run again on the joined fixes | 66 runs. 2 lines of the new stores' guide still told of limits that are gone: put right |
+| Pictures of the pages that changed, day and night | 29. One red, a fault from before: the plain buttons on the climbing page are faint at night. Not changed here |
+| One made-up account driven the same way on the code before and the code after, with nothing switched: 174 calls and pages | The same, but for blank lines |
+| Three outside readings of the joined fixes, each point held against the code | No harm found to the live site. What was right is fixed or stands below |
+| The whole suite on the first join | 4 places where a fix went further than it should, each put back: a private note's answer copied, the older clean-ups taking locks, the repeat rule for meals reaching weigh-ins on the live site, a climb's note on the day's page |
+| The whole suite | On a clean export of the commit, before the push |
+
+### Not checked
+
+- PostgreSQL, for any of these fixes. No table changes, but the clean-ups lock rows in a way SQLite does not have.
+- An assistant on these fixes: `python -m evals.need` says a run is owed.
+- The person's own exports. Every file here was made up.
+
+### Left as it is, and why
+
+- Speed beside pace in one import made in a chat (kilometres with miles an hour) needs a field of its own. The import page reads it.
+- A weight in stones that cannot be read still refuses its whole workout, and a number with "kcal" written in its cell is not read: tests hold both as decided.
+- A file with one unit column for several measures, whose unit fits a column that is empty on that row: the number is read in its own usual unit. Leaving such rows out would also leave out good ones.

@@ -6,7 +6,7 @@ from it. It knows nothing else.
 ## What it records today
 
 - **Lift sessions:** the date, optional notes, and the sets: exercise, weight, and reps, or a time, or a
-  distance and time. For a pair of dumbbells, one hand's weight. Sets logged for a date go into that date's session, call by
+  distance, with its time when given. For a pair of dumbbells, one hand's weight. Sets logged for a date go into that date's session, call by
   call. A second workout that day is a second
   session when the person says so.
 - **Body weight:** one weigh-in a day.
@@ -30,7 +30,8 @@ from it. It knows nothing else.
 
 Exercise and cardio activity names come from one shared list. A lift can be logged in the person's own
 words: Spotter takes the usual lift, or the one the person has logged that fits the set, and asks when two
-fit. Every other function takes names as `list_exercises` gives them.
+fit. `get_progress` and `set_goal` read a lift's plain word the same way. Every other function takes names
+as `list_exercises` gives them. A name on neither list cannot be added.
 
 ## What its numbers are
 
@@ -45,8 +46,8 @@ fit. Every other function takes names as `list_exercises` gives them.
   it sets the mark and is never a new best; the summary says so.
 - **Body weight now** is the 7-day average, or the latest weigh-in when the last 7 days have none.
   Goals and calorie estimates use it.
-- **Trends and projections** are a straight line through the last 6 weeks. They need 4 points. They
-  say where the line goes, not whether that pace is realistic.
+- **Trends and projections** are a straight line through the last 6 weeks. They need 4 points, on at
+  least 2 different days. They say where the line goes, not whether that pace is realistic.
 - **Rounded figures:** the smoothed weight, the 7-day average and the estimated max come back at
   1 decimal place, wherever a result names them. They round whatever they were worked out from, so
   body weight now, the start of a body weight or lift goal and a cardio estimate's body weight round
@@ -62,7 +63,8 @@ Quote these numbers. Do not work out your own.
 ## Units
 
 - **Kept in kg and km.** Every weight is kept in kg and every distance in km, at 2 decimal places. A
-  result's number fields are in kg and km, as their names say.
+  result's number fields are in kg and km, as their names say, save a carry's distance, in metres
+  (`distance_m`), and `get_data`'s, in the person's units.
 - **The person's units** are kg or lb and km or mi, set with `update_settings` (`weight_unit`,
   `distance_unit`) or on Settings: kg and km until then. Switching changes no entry.
 - **Shown in them:** every page, and every summary, text, label, plan_line and note. Claude says those
@@ -104,7 +106,10 @@ Every goal has a start, a target, a date and a direction, and comes back in the 
 - **The plan line** is a straight line from the goal's start to its target, by their dates. Each open
   goal says where that line is today (`should_be_today`), how far ahead or behind it the person is
   (`ahead_by`, and `days_ahead` in days), the word for it (`vs_plan`: ahead, on the line or behind),
-  and one sentence to say as written (`plan_line`).
+  and one sentence to say as written (`plan_line`). With nothing logged for the goal, only
+  `should_be_today` is given.
+- **Closing a goal.** A goal cannot be deleted or undone: `set_goal` marks it hit or dropped, and can open
+  it again. At most 100 are open at once.
 - **The plan line and the status answer different questions.** The status compares the trend's
   projection with the target, so a goal can be behind the plan line and still on track, or the reverse.
 
@@ -127,6 +132,9 @@ Every goal has a start, a target, a date and a direction, and comes back in the 
   weight change at 7,700 kcal a kg spread over the 21 days. Until then a note says what it still
   needs. It is an estimate and it never sets the calorie target: what to do with it is the person's
   call.
+- **One lift, or every lift,** is `get_progress`. Its answer holds at most 40,000 characters. Past that it
+  leaves out the oldest sessions and new bests, the lifts trained longest ago and the goals set last, and
+  its `note` says how many and which call gives them. The other figures still cover the whole history.
 
 ## Food: who supplied each number
 
@@ -192,13 +200,18 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
 - It knows nothing about injury, pain, recovery, form or health.
 - It gives no medical advice. A trend that looks bad is a number, not a diagnosis.
 - It does not know why a session was light, missed or skipped.
+- It keeps no nutrient but protein, carbs and fat, and no note on a weigh-in, a measurement or a food: a
+  lift session and a cardio entry take one.
+- It reads no phone, watch or other app by itself, and sends no reminder.
 
 ## Duplicates, replacements, edits and deletes
 
 - **Duplicates.** The same weight on the same day, the same measurement on the same day, the same
   set of foods or the same cardio session, logged again within 10 minutes comes back with
-  `duplicate` true. Nothing new is written.
-  Send `allow_repeat` true only when the person confirms it happened twice. Lifts are the exception:
+  `duplicate` true. Nothing new is written. A set of foods counts as logged only while every food of it is
+  still there.
+  Send `allow_repeat` true only when the person confirms it happened twice. A weigh-in or
+  a measurement sent so still replaces the day's one. Lifts are the exception:
   every call that logs sets adds them to that day's session, so a set said twice is logged twice.
   `restore_entry` with `undo_edit` takes back the last sets added.
   The same new goal set again within 10 minutes is not set twice: the first comes back with a warning.
@@ -236,8 +249,9 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   together. Every write call counts, a refused one too (`not_allowed`, `too_many_writes` or any other
   error). Past the limit, a write is refused with `too_many_writes` and the minutes to wait. The
   person's own permission switch is not limited.
-- **The lookup limit.** `find_food` takes at most 120 lookups in any 10 minutes. Past it, a lookup is
-  refused with `too_many_reads` and the minutes to wait.
+- **The read limits.** `find_food` takes at most 120 lookups in any 10 minutes, and all of Claude's reads
+  together, lookups included, at most 300. Past either, a read is refused with `too_many_reads` and the
+  minutes to wait.
 
 ## Importing from another app
 
@@ -267,7 +281,8 @@ fields of that kind. Every row it writes is marked `import` in `logged_by`, whoe
 - **Names.** A name not on the exercise list fails its row, and is never guessed. `unknown_names` gives
   each such name once, with the closest listed names Spotter found. They can be wrong.
   "Squat (Barbell)" is read as Back Squat.
-- **Food** comes in as the other app's own numbers: tagged `you_said`, estimated false, and never among
+- **Lifts** come in as sets of reps only: a hold, a carry or a sled is refused.
+- **Food** comes in as the other app's own calories, with no macros and no portion: tagged `you_said`, estimated false, and never among
   the recent entries `find_food` offers. Each entry needs its meal.
 - **Cardio** gets its calorie estimate from body weight now, as every earlier-dated entry's does. With no
   weigh-in, imported cardio has no estimate.

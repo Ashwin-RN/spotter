@@ -1,5 +1,7 @@
 # Safety contract: before strangers arrive
 
+Note, 2026-12-24: on the new stores each entry of a call that holds several counts as one of the 120 writes, and 10 more are kept for a yes or a no to a weigh-in that waits; see `docs/can-and-cant-switched.md`.
+
 **Goal: when people other than the owner start using Spotter, one busy person, one runaway script or one slow query cannot take the site down for everyone, and we know roughly how many people at once it holds.**
 
 What exists before this work, read in the code on `d72602f`:

@@ -25,6 +25,9 @@ it, and the notes they ask it to keep, and works out numbers from what they log.
   repeat the same days, from the day week 1 starts.
 - **Cardio:** the activity, minutes, and distance, incline, speed, heart rate and the machine's
   calories when given.
+- **Climbs:** the date, the scale, the grade, the attempts and whether it was completed. The person logs a
+  climb on Spotter's own pages, under Settings. `log` and the import take none. Claude reads climbs, and
+  changes or deletes one by its id.
 - **Goals:** a target to reach by a date, of four kinds (below).
 - **Targets:** calories a day, protein, carbs and fat in grams a day, lift sessions a week and cardio
   minutes a week. A daily or weekly amount is a target set with `update_settings`, not a goal: it has no
@@ -44,7 +47,8 @@ Swimming, row is Rowing Machine. The answer names the activity taken, and `edit_
 fits activities with different calories, such as bike or treadmill, is refused with the names. Every other
 function takes names as `list_exercises` gives them. The list also holds the person's own exercises. A name
 Spotter does not know is refused with the closest names. Only when the person says so, Claude keeps it as
-their own exercise: `details.own` on `log`, or `own` on `import_entries`. Its bests stay its own.
+their own exercise: `details.own` on `log`, or `own` on `import_entries`. Its bests stay its own. A person
+has at most 500, hidden ones included, and renames or hides them on Your exercises, under Settings.
 
 ## What its numbers are
 
@@ -76,15 +80,17 @@ Quote these numbers. Do not work out your own.
 
 ## Units
 
-- **Kept in kg and km.** Every weight is kept in kg and every distance in km, at 2 decimal places. A
-  result's number fields are in kg and km, as their names say.
+- **Kept in kg and km.** Every weight is kept in kg and a cardio distance in km, at 2 decimal places, but
+  for a weigh-in: it is kept unrounded, with the number and unit it was sent in beside it, and given to
+  0.01 kg in an answer. A carry's or a
+  sled's distance is kept in metres. A result's number fields are in the unit their names say.
 - **The person's units** are kg or lb and km or mi, set with `update_settings` (`weight_unit`,
   `distance_unit`) or on Settings: kg and km until then. Switching changes no entry.
 - **Shown in them:** every page, and every summary, text, label, plan_line and note. Claude says those
   figures and never converts a number field.
 - **Sent as said.** A weight in pounds goes in `weight_lb` (a set) or `lb` (a weigh-in), a distance in
   miles in `distance_mi`, a speed in `speed_mph`, a goal's target with `weight_unit`. Spotter converts:
-  lb x 0.45359237, mi x 1.609344, kept at 2 decimal places. A number said with no unit goes in `weight` or
+  lb x 0.45359237, mi x 1.609344, kept as above. A number said with no unit goes in `weight` or
   `distance`, and Spotter reads it in the person's units. A routine's weights from `get_routines` go in
   `weight_kg` as given.
 - **Shown steps:** a set, a weigh-in and a goal's target to 0.05 lb; body weight now, the trend and an
@@ -124,6 +130,8 @@ Every goal has a start, a target, a date and a direction, and comes back in the 
   goal says where that line is today (`should_be_today`), how far ahead or behind it the person is
   (`ahead_by`, and `days_ahead` in days), the word for it (`vs_plan`: ahead, on the line or behind),
   and one sentence to say as written (`plan_line`).
+- **A goal is closed, not deleted.** `set_goal` with its `goal_id` marks it hit or dropped, or opens it
+  again: `delete_entry` takes no goal. At most 100 goals are open at once.
 - **The plan line and the status answer different questions.** The status compares the trend's
   projection with the target, so a goal can be behind the plan line and still on track, or the reverse.
 
@@ -213,6 +221,11 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   in their words.
 - It gives no medical advice. A trend that looks bad is a number, not a diagnosis.
 - It does not know why a session was light, missed or skipped, unless a note of the person's says so.
+- It keeps no scores for pain, soreness, effort or stress, and no body fat, muscle mass, blood pressure or
+  heart rate variability. It does not keep the rest between sets, or the time of day of a lift session.
+- Of what a food holds it counts calories, protein, carbs and fat alone: not fibre, sugar or salt.
+- It sends no reminders and no email, and does not sync with a phone, a watch or another app: history comes
+  in only through an import.
 
 ## Duplicates, replacements, edits and deletes
 
@@ -232,6 +245,7 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   every call that logs sets adds them to that day's session, so a set said twice is logged twice, unless
   it carries the session's `details.session_id` and its `set_number`: a numbered set sent again is
   written once. `restore_entry` with `undo_edit` takes back the last sets added.
+  One moment written with two UTC offsets is one moment: the second is a duplicate.
   The same new goal set again within 10 minutes is not set twice: the first comes back with a warning.
 - **Sending a write twice.** Any write takes an optional `key` of your own: 8 to 64 letters, digits,
   `-` or `_`. The same key with the same call again writes nothing and returns the first answer. The
@@ -255,15 +269,16 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   the entry as it stands and its revision, and Claude sends the call again with that revision. Sent with
   an old one, `stale_revision`, and nothing changes: the answer holds the entry as it stands, and Claude
   sends the change again with its revision if it still fits. An undo is not sent again: it would take
-  back the later change. A note is not shown in the refusal: Claude reads it again. The answer to a
-  change carries the new revision.
+  back the later change. A note is not shown when its revision is old: Claude reads it again. The answer to a
+  change carries the new revision. `set_goal`, `save_routine` and `save_program` take a revision for a
+  change too: an old one changes nothing, but with none sent the change goes in.
 - **Edits.** `edit_entry` changes an entry in place and keeps its id: a session's date, notes or whole
   set list, a weigh-in's weight or date, a measurement's value or date, a food entry's date, meal,
   description, kcal, macros or portion, a cardio entry's fields, a climb's date, scale, grade, attempts
   or completed, the notes of each of these, and a note about the person (below). Bests are worked out again from the whole history; a cardio
   estimate is worked out again; a food entry given a kcal becomes `you_said`. A weigh-in can move onto a
   day that has others. Moving a measurement of a kind kept once a day onto a day that already has one
-  is refused, never silently replaced. An edit keeps the values from before it: `restore_entry` with `undo_edit`
+  is refused, never silently replaced. An empty date is refused. An edit keeps the values from before it: `restore_entry` with `undo_edit`
   brings them back. The newest 10 are kept per entry, for 90 days. It undoes the last edit, once:
   sent again it changes nothing and comes back with `duplicate` true. To get an edit back, edit the
   entry again. A saved food that `save_food` changed is undone the same way, with kind
@@ -289,6 +304,9 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   person's own permission switch is not limited.
 - **The lookup limit.** `find_food` takes at most 120 lookups in any 10 minutes. Past it, a lookup is
   refused with `too_many_reads` and the minutes to wait.
+- **The read limit.** All the functions that only read, `find_food` and `whoami` among them, take at most 300
+  calls together in any 10 minutes. Each query of `get_data` and each name of `get_figures` counts as one.
+  Past it, a read is refused with `too_many_reads` and the minutes to wait.
 
 ## Importing from another app
 
@@ -318,17 +336,19 @@ fields of that kind. Every row it writes is marked `import` in `logged_by`, whoe
 - **Units.** Weights, distances, speeds and body sizes go as the export writes them, with `weight_unit`
   (kg, lb, st, or st_lb for stones and pounds as one value, such as 12 st 4 lb), `distance_unit` (km or
   mi) and `length_unit` (cm or in). Spotter converts them: lb x 0.45359237, st x 6.35029318 (14 lb), mi
-  x 1.609344, in x 2.54, kept at 2 decimal places. A weigh-in sent in stones keeps its original as
+  x 1.609344, in x 2.54, kept at 2 decimal places, but for a weigh-in, which is kept unrounded. A weigh-in sent in stones keeps its original as
   pounds. A row's `speed` is in the call's distance unit an hour. The preview gives the lowest and
   highest numbers after conversion, so a wrong unit shows before anything is written.
 - **A unit is never assumed.** A call whose rows hold a weight (a weigh-in's or a set's) needs
-  `weight_unit`. A distance or a speed needs `distance_unit`. A body size (waist, hips, chest, arm or
+  `weight_unit`. Every set holds one, 0 for bodyweight work and holds. A distance or a speed needs `distance_unit`. A body size (waist, hips, chest, arm or
   thigh) needs `length_unit`. A call that holds one of them without its unit is refused whole with
   `missing_unit`, a preview too, and nothing is written: the refusal names each missing unit. Rows that
   hold none of a quantity need no unit for it: food alone needs none, and so do resting heart rate,
   steps, sleep and water. A unit sent that no row needs is taken. The result's `units` shows only the
   units the call named.
-- **Refused rows and refused calls.** A row the rules refuse fails alone, and the other rows go in. A
+- **Refused rows and refused calls.** A row the rules refuse fails alone, and the other rows go in. In a
+  workout, one set the rules refuse is left out and named, and its other sets go in. A name not on the list, or
+  a weight in stones that can't be read, refuses the whole workout. A
   call that does not fit the function's shape, such as a set with 2.5 reps, is refused whole before
   Spotter reads it: nothing is written, and it is not counted as a write.
 - **Names.** A name not on the exercise list fails its row, and is never guessed. `unknown_names` gives
@@ -341,23 +361,23 @@ fields of that kind. Every row it writes is marked `import` in `logged_by`, whoe
 - **Food** comes in as the other app's own numbers: tagged `you_said`, estimated false, with its
   protein, carbs, fat and portion as the export gives them, and never among the recent entries
   `find_food` offers. Nothing is estimated for an import: a macro the export leaves out stays unknown.
-  Each entry needs its meal. An entry read back from Spotter's own export keeps who gave its number:
-  `you_said`, `claude_estimate`, `saved_food` or `usda`.
+  Each entry needs its meal. On Spotter's import page, an entry read back from Spotter's own export keeps
+  who gave its number: `you_said`, `claude_estimate`, `saved_food` or `usda`. `import_entries` keeps it too, only in
+  a call whose `source` is `spotter`.
 - **Cardio** gets its calorie estimate from body weight now, as every earlier-dated entry's does. With no
-  weigh-in, imported cardio has no estimate. A cardio entry read back from Spotter's own export keeps
-  the estimate it had.
-- **Spotter's own export read back** brings back entries only, never the account, goals, routines, the
-  program, saved foods or notes. Not yet brought back: an entry's earlier versions, a measurement's
+  weigh-in, imported cardio has no estimate. A cardio entry read back from Spotter's own
+  export keeps the estimate it had, on the import page and in a call whose `source` is `spotter`.
+- **Spotter's own export read back**, on the import page, brings back entries with their notes, and the
+  person's own exercises: never the account, goals, routines, the program, saved foods or notes about the
+  person. Not yet brought back: an entry's earlier versions, a measurement's
   events (a day comes back as its value), climbs, and the time of day and time zone an entry was logged
   at.
 - **Bests** are worked out from the whole history at read time: `get_progress` shows them after an import.
 - **Weigh-ins.** Several readings of one day in one call all go in, the timed ones first. A weigh-in more
   than 3% from the average of its 7 days, or more than 2 years old, needs the person's review: a preview
-  lists them under `weight_review`. A real call that holds one writes nothing of any kind and answers
-  `ask_first` with a proposal. Claude shows the person, and sends their answer with `log`, kind
-  bodyweight: `details.action` confirm or cancel, `details.proposal` and a new key. Confirmed, the same
-  rows are written, or nothing when anything they were judged against has changed. A review covers only
-  that batch.
+  lists them under `weight_review`, and Claude shows them. The person's yes to the preview covers them: the
+  same rows are written with its token, or nothing when anything they were judged against has changed.
+  Nothing more is asked. A review covers only that batch.
 
 ### How Claude sends an export
 
@@ -367,8 +387,8 @@ rest is in `import_entries`' own description:
 
 - Rows go oldest first, with one day's rows of a kind in the same call, every weigh-in of a day among
   them, and the rest in the next call.
-- Each row's timestamp goes with its offset when the export gives one, or its date. Weigh-ins may go
-  back any number of years. Other rows more than 2 years old are left out, and Claude says how many.
+- Each row's timestamp goes with its offset when the export gives one, or its date. Every row the export
+  holds goes, of every kind: none is left out for its age.
 - When a name is not on the exercise list, Claude asks the person once per name which listed name it
   is, whether to keep it as their own exercise, or whether to leave it out. It never leaves a lift out
   without saying so.
@@ -431,13 +451,13 @@ date that an earlier import stored for this same row.
   the day.
 - Two identical sessions, food rows or cardio rows in one call both go in, and both match when the
   rows are sent again. `repeated_rows` counts them.
-- Several weigh-ins on one day in one call all go in. Two measurements of one kind on one day in one
-  call: the first holds the day. A second with the same value is already there, and one with another
-  value is day taken.
+- Several weigh-ins on one day in one call all go in. So do several rows of water or of steps, and the day
+  is their sum. Two measurements of any other kind on one day in one call: the first holds the day. A
+  second with the same value is already there, and one with another value is day taken.
 
 ### Sending the same rows again
 
-Each answer holds with the same time zone set at both runs. The last row is the exception.
+Each answer holds after a change of time zone too.
 
 | Between the runs, the person | The rows sent again |
 |---|---|
@@ -449,22 +469,22 @@ Each answer holds with the same time zone set at both runs. The last row is the 
 | Deleted rows imported in the wrong unit, then sent the file with the right unit | Written: the numbers differ |
 | Logged a new entry by hand on an imported day | Day taken |
 | Edited or deleted a row they logged by hand | Matched by its value on its date only. A deleted one is not held |
-| Changed their time zone, and the rows carry timestamps in UTC | Can be written again, on another date: a known limit, below |
+| Changed their time zone, and the rows carry timestamps in UTC | Already there, on the date they were first written on |
 
 ### Known limits
 
-- Claude cannot undo an import as a whole. An imported row is deleted like any other entry, one at a
-  time, and `restore_entry` brings it back.
+- Claude cannot undo an import as a whole. The person can, on Spotter's import page, for 90 days: what was
+  changed since stays. Claude deletes an imported row like any other entry, one at a time, and
+  `restore_entry` brings it back.
 - A food entry imported beside entries the person had deleted is remembered by its own content and
   date, not by the whole day it came with. If the person moves it to another day and the same file is
   sent again, it comes back on its first day. If they edit it, delete it, and the same file is sent
   again, it comes back too.
-- With the same time zone set, the same file brings back no other imported entry the person moved,
+- The same file brings back no other imported entry the person moved,
   edited or deleted. A food day imported whole is one of these.
 - A row stamped in UTC, ending Z or +00:00, takes the person's own date in the time zone set when it is
-  imported. If the person changes their time zone and the same rows are sent again, such a row can land
-  on another date. It can then be written again there, beside the first copy. If that date already
-  holds an entry of its kind, it is left out instead, day taken. A timestamp with its own
+  imported, and keeps it: sent again after the person changed their time zone, it is known by its moment,
+  and nothing is written twice. A timestamp with its own
   offset, such as +05:30, keeps its own date, and so does a plain date: neither moves.
 - If the person moves an imported food day's entries to another day, and a later export holds fewer
   entries for that first day, the entries it still holds are written again on the first day, unless
@@ -629,9 +649,10 @@ Each answer holds with the same time zone set at both runs. The last row is the 
 - Claude then sets it with `update_settings` and logs again. It uses the person's zone if it knows it,
   and otherwise asks once which city
   they are in. The zone is an IANA name such as Asia/Kolkata; an abbreviation or an offset is refused.
-- A past day is sent as YYYY-MM-DD, or as today, yesterday, 3 days ago or a weekday before today. A day
+- A past day is sent as YYYY-MM-DD, or as today, yesterday, 3 days ago or a weekday before today. The
+  weekday that today is does not say one day, and is refused. A day
   to come, such as a goal's, is sent as YYYY-MM-DD. A refused date says what today is. No entry can be
-  dated after today, or more than 2 years back. A goal's
+  dated after today, or, unless an import brings it, more than 2 years back. A goal's
   target date is after today, and at most 5 years on.
 - Changing the time zone changes no entry: each keeps the date it was logged with. One that is then
   dated after today still shows, and counts as today's in every number above.
@@ -642,7 +663,10 @@ Each answer holds with the same time zone set at both runs. The last row is the 
   written. Its fix lists the fields the function takes, and names the nearest one when there is one.
 - **Numbers as numbers.** true and false are never a number. Text that holds a plain number, such as
   "80", is read as that number, and so is one with its unit, such as "80 kg", where it leaves no doubt.
-  Other text, such as 1_0, 8e1 or digits of another script, is refused.
+  Other text, such as 1_0, 8e1 or digits of another script, is refused. Two fields are read as numbers
+  alone: `revision`, and the `limit` of `get_data`. Sent as text, such as "1", they are refused.
+- **null is nothing sent.** In an edit, null clears a field that can be empty, such as `notes`. A target and
+  a saved food's macro are cleared by null too.
 - **A refused call writes nothing.** Its fix says what to send instead.
 
 ## Feedback

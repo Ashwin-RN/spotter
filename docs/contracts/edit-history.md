@@ -1,5 +1,7 @@
 # Edit history contract: an edit keeps the old value
 
+Note, 2026-12-24: on the new stores an edit, a delete or a restore by an assistant needs the entry's revision, and a goal, a routine and the program can be undone too; see `docs/rebirth.md`, "What a switched entry has".
+
 **Goal: an edit never loses what was there. The values from before each edit are kept, and one call, or one click, puts the last ones back.**
 
 The owner asked for this to be scoped and built once the idempotency work had passed ("scope and build c", 2026-11-14). It follows that work: it takes the next migration number, and an undo is a write like any other, key and all.

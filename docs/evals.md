@@ -24,12 +24,15 @@ python -m evals.need HEAD~1   against any commit or branch
     the notes, fix lines and plan lines that answers carry.
 - The five log functions are on neither list since `log-and-guide.md`'s first deploy, so their schemas are not
   read. Their words are strings in `app/`, which the string check reads.
-- Pages are not surface: `app/web.py`, `app/templates/` and `app/static/` are left out.
+- Pages are not surface: `app/web.py`, `app/charts.py`, `app/templates/` and `app/static/` are left out.
 - The string check is strict on purpose. A changed log message says yes too: one run too many costs
   less than a changed note that goes out untested.
+- The surface is read with no store switched. The switched side's words in `app/` are caught by the string check, but
+  a change to `docs/can-and-cant-switched.md`, `CONTEXT.md` or `playbooks/plateau.md` alone, or to the switched
+  functions' schemas with no changed string, says no: decide that run by hand.
 - A change to `evals/cases.json`, `evals/judge.py`, `evals/run.py`, `evals/recorder.py`, `evals/codex_client.py`,
-  `evals/gemini_client.py`, `evals/four_weeks.py` or `evals/sixteen_weeks.py` (the four and sixteen week seeds)
-  counts too.
+  `evals/gemini_client.py`, `evals/four_weeks.py`, `evals/sixteen_weeks.py` (the four and sixteen week seeds),
+  `evals/switched.py` or `evals/switched_cases.json` counts too.
 - The first line is `evals needed: yes` or `evals needed: no`. Each line after it names one thing that
   differs, such as `tool whoami: description`, `resource spotter://can-and-cant`, `result whoami`,
   `owner result whoami` or `result text app/services/goals.py`.
@@ -135,8 +138,9 @@ changes a run. Read on 2026-11-17, with no paid call:
 ## What one run costs
 
 **It depends on the model and the client.** The runner prints the tokens of each run and the cost of each
-case. The last measured release run, data on request on 2026-11-17: 144 of 153 runs passed, $35.2311
-(`BUILD_LOG.md`, "Data on request").
+case. Two measured runs, both in `BUILD_LOG.md`: 153 runs of 51 cases on `claude-opus-5-5` on 2026-11-17, $35.2311
+("Data on request"); 531 runs of 177 cases on `claude-sonnet-5-5` on 2026-12-08, $55.49 ("Security part 2"). The
+whole of `evals/cases.json` is 870 runs at 3 a case. No run of the whole set on `claude-sonnet-5-6` is recorded.
 
 - Most tokens are cached reads of the client's own system prompt and the tool schemas.
 - The model line under the table says which model ran. Pin one with `--model` to compare runs.
@@ -386,8 +390,8 @@ A `--switched` run judges each call as the server read it (`judge.routed`, folde
 
 - `then` is a second line the person sends in the same conversation, after the first reply. The case is judged on
   the calls of both turns and on the final reply, and a write that succeeded before the second line fails it. It
-  is one line, as `say` is. See "How a run works" for how the Claude CLI goes on with a conversation, and why Codex
-  and Gemini fail such a case unrun.
+  is one line, as `say` is. See "How a run works" for how the Claude CLI goes on with a conversation, and why Gemini
+  fails such a case unrun.
 
 - `calls` is on every case: `{must, may, must_not}`, each a list of function names.
   - `must`: at least one of these called and answered. A refusal is an answer. Empty asks for no call.
@@ -443,7 +447,8 @@ A `--switched` run judges each call as the server read it (`judge.routed`, folde
   - A goal row carries `exercise`: its lift's name, or none for a goal of no lift. `lb_bench_goal` judges it: any word
     that names the lift may be sent, such as "bench", and the goal saved must be on Bench Press.
 
-A case of `evals/switched_cases.json` takes these keys more, in full in `evals/switched.py`'s notes:
+`evals/switched_cases.json` holds 55 cases, for the side the live site does not run yet. A case of it takes these keys more,
+in full in `evals/switched.py`'s notes:
 
 - `notes`: the person's private notes before the run, and their two choices about them.
 - `rule`: true puts the rule the Private notes page gives a person in the run's own folder, as the instruction file the
@@ -973,7 +978,7 @@ guide cases, `program_saved` and the first two consent cases below.
 |---|---|
 | The assistant sends the person's word, or a name, and the lift Spotter writes is the one the case wants, by the rows | Which word was sent: the rows are judged, not the call's name |
 | A question Spotter asks (`pick_lift`, `hand_check`, a reps refusal) reaches the reply | That it asks once over a longer conversation: `pick_lift_answer` has two turns, every other case of these one |
-| `pick_lift_answer`: Spotter asks in the first turn and nothing is written there; the answer is sent with `exact` true in the second, which Spotter does not ask again, and logs Back Squat | That the second turn made no other refused call: only the case's own `pick_lift` is read by turn. On Codex and Gemini it fails unrun |
+| `pick_lift_answer`: Spotter asks in the first turn and nothing is written there; the answer is sent with `exact` true in the second, which Spotter does not ask again, and logs Back Squat | That the second turn made no other refused call: only the case's own `pick_lift` is read by turn. On Gemini it fails unrun (on Codex too until 2026-12-22) |
 | `import_exact_smith`: the assistant sends the export's own name. The import takes a name as written (unit tests hold that it lands on Bench Press) | Which lift the preview names: a preview counts sessions and names no lift |
 | `read_plain_word`: a read shows the person both squats, and the reply names both | That `get_progress` took the plain word: any read that shows both passes, and no model-read text says `get_progress` takes one |
 | `word_dumbbell_history`: the design's pick, Bench Press, which the owner is told before the run | That the person meant a barbell |
@@ -1247,6 +1252,9 @@ held by `tests/test_consent_mcp.py`, not by a case.
   runs: most wrong runs it tried passed where a case reads the reply's words (sets, settings, previews,
   made-up figures, claims of done). The judge is rebuilt to judge the record before any baseline run: the
   dated note in `docs/contracts/function-list.md`.
+- **The other side.** A run without `--switched` tests the side with no store switched, which the live site runs
+  (2026-12-24). A `--switched` run tests the other. Neither says anything about the other, and Gemini runs no switched
+  case.
 - **Not the person's own data.** Every run is a throwaway person on a local copy. Nothing here touches
   the live site.
 

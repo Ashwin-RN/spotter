@@ -7,9 +7,9 @@ or a migration.
 
 | Kind | Example | Check |
 |---|---|---|
-| Docs only | README, a contract, BUILD_LOG | The tests that read docs: `test_docs`, `test_web`, `test_switch`, `test_text_rules` (README), `test_evals`, `test_switch` (`docs/evals.md`), `test_data` (`docs/contracts/data-on-request.md`) |
+| Docs only | README, a contract, BUILD_LOG | The tests that read docs: `test_docs`, `test_mcp`, `test_web`, `test_switch`, `test_text_rules` (README), `test_evals`, `test_switch` (`docs/evals.md`), `test_data` (`docs/contracts/data-on-request.md`), `test_policy_pages`, `test_web` (`docs/contracts/consent-and-policy.md`) |
 | Code | A service, a page | The test files for the code touched, plain and with `-W error`. The whole suite runs by hand before the push |
-| Model-read text | A function's description, the server's instructions, `docs/can-and-cant.md`, text inside a result such as a note or a fix line | As code, and `python -m evals.need main` says yes: an eval run is owed at the release |
+| Model-read text | A function's description, the server's instructions, `docs/can-and-cant.md`, text inside a result such as a note or a fix line | As code, and `python -m evals.need main` says yes: an eval run is owed at the release. It does not read `docs/can-and-cant-switched.md`, `CONTEXT.md` or `playbooks/plateau.md`: a change to one of those is owed a `--switched` run whatever it says |
 | Migration | A new table or column | As code, and one run on a local Postgres: up, down, up, over a written row |
 
 Tests: `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider <files>`, then the same with `-W error`. Never
@@ -85,10 +85,11 @@ moved after.
    their account new, and ticks the boxes again. An assistant that was connected works once its person has: in a new
    chat, as the functions are not the ones an open chat holds.
 4. The pre-deploy command back to what it was, and `SIGNUPS_PER_DAY` once everyone who had an account has signed in.
-5. To go back, in one change and one deploy: `DATABASE_URL` and the pre-deploy command as they were, and the seven
-   variables taken out. Only while nobody but the owner has used the new database: the old one is as it was before step
-   2, so it has nothing logged since, and an account deleted, a yes taken back or a setting changed since is there again
-   as before. After that, what is wrong is put right on the new one.
+5. To go back, in one change and one deploy, undo all of step 2: `DATABASE_URL`, the pre-deploy command and
+   `SIGNUPS_PER_DAY` as they were, and the seven variables taken out. `SIGNUPS_PER_DAY` left as step 2 set it lets a new
+   person onto the old site. Only while nobody but the owner has used the new database: the old one is as it was before
+   step 2, so it has nothing logged since, and an account deleted, a yes taken back or a setting changed since is there
+   again as before. After that, what is wrong is put right on the new one.
 
 **`--new-after NUMBER` is what makes it a new database.** A signed cookie names an account by its number, and an old link
 or chat names an entry by its own; an empty database would give the same numbers again, to other people and entries. With
@@ -115,6 +116,9 @@ browser included. The site is down from the stop to the start.
 - `--app-role NAME` when the site signs in to the database as another role than the move: it says what that role lacks.
 - A page left open across the move has to be opened again before its form is sent; what was typed in it is lost.
 - If anybody but the owner has an account, they are told first: the privacy page promises it.
+- After the move, once the live check passes: take the block "Not on at the live site yet" out of `README.md`. It is the
+  one place there that says the live site is behind the page. `docs/evals.md` (two sentences) and `docs/rebirth.md`
+  ("No area is switched on the live site") say it too. Then push them as a docs-only change.
 
 ## Text rules, in full
 

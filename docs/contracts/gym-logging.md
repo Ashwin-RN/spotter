@@ -1,5 +1,7 @@
 # Gym logging contract: a day's sets go into that day's session
 
+Note, 2026-12-24: on the new stores a set sent with its number in the session is written once however often it is sent (decision 3); a set with no number is still added each time; see `docs/rebirth.md`, "What a switched entry has".
+
 **Goal: a person can say each set at the gym as they do it. Every `log_lifts` call for a date adds its sets to that date's session, so a workout said set by set is one session, and a set said again is never questioned.**
 
 The owner's words that bind it (2026-11-14): "a smooth UX", "Most of the days are going to be quick inputs, right? Log and push, not more than that", "we have to be a one-for-one replacement for them", "Let's not overcomplicate things out of the bag." On undo, the same day: "This undo, redo, edit thing seems overly complicated to me", "undo doesn't make much sense for me unless it's like an immediate undo. That somebody said something and they want to undo it and re-share it." So this work adds no way back for a way back. A confirm card before writes is his own later item, and is not in this work.

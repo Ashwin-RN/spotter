@@ -1,5 +1,7 @@
 # Context pilot (worktree only)
 
+Note, 2026-12-24: on the new stores the plateau read is `get_progress` with `plan`, and private notes are stored, in the person's two choices; see `docs/rebirth.md`, "The switched surface".
+
 Baseline: `services.get_progress` already returns the official lift evidence. This pilot adds evidence selection and a small response contract without changing that service, the MCP interface, or the database schema. It does not ship a new feature.
 
 | Job | Read-only evidence | Check |

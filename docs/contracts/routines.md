@@ -1,5 +1,7 @@
 # Routines contract: a workout saved by name, logged in one sentence
 
+Note, 2026-12-24: on the new stores a routine keeps its earlier versions, so a replace can be undone (decision 6); see `docs/rebirth.md`, "What a switched entry has".
+
 **Goal: a person saves a workout they do often, such as "push day", once, with its lifts, sets and reps. After that, "log my push day" logs it into today's session, with the newest weight Spotter knows for each lift, and "bench was 62.5 today" changes one number on the way.**
 
 Approved by the owner on 2026-11-15, with every pick of its card. It is built after gym logging, on `3fe468b`.

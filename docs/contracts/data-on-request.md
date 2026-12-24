@@ -1,5 +1,7 @@
 # Data on request contract: any question about a person's own data gets Spotter's numbers
 
+Note, 2026-12-24: on the new stores `get_data` takes 1 to 5 queries in one call, in `queries`, and has an area `context` for the person's notes; see `docs/rebirth.md`, "The switched surface".
+
 **Goal: when a question is one the other reads do not answer ("how do I get better at basketball?", "where do I cut calories day to day?"), the assistant calls `what_is_logged` to see what is there, then `get_data` for the rows and totals it needs, and quotes Spotter's figures. Spotter works out every number. Nothing is written.**
 
 Its card was approved by the owner on 2026-11-16, every pick, decisions 1 to 21, with two later words of his the same day: the function list kept small, and decision 15 changed (below). This contract waits for his yes before the build. Not in this build: the card's "Scoped, not in this build" table, its open item 2 (Basketball as an activity) and open item 1 (streaks, a later item). Built on `52b5dd8`.

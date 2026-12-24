@@ -1,5 +1,7 @@
 # Macros and asking first contract: protein, carbs and fat with a daily goal each, a portion asked before an estimate, a saved meal, photos never kept
 
+Note, 2026-12-24: on the new stores an import keeps each food's protein, carbs, fat and portion (decision 18 left them out); see `docs/rebirth.md`, "an import keeps what it reads".
+
 **Goal: a food entry carries protein, carbs and fat in grams beside its kcal, each marked as the person's number or the assistant's estimate, and each day shows them against a daily goal. An estimate is never written without the portion the person ate: Spotter refuses it and the assistant asks. A meal of several foods is saved once and logged again by name. A food photo is read by the assistant and never reaches Spotter. A lift's missing weight or reps is asked, not guessed.**
 
 Scoped 2026-11-21, not built. Read against `main` at `3b2441e`. Nothing here is approved to build until the owner says so. The builder reads each "What exists" row again on the commit it starts from. Routines (C5) is scoped at the same time for a parallel build in its own worktree, in `docs/contracts/routines-and-programs.md`: C3 merges first, C5's migration is `0016` on `0015`, and its cases go after C3's. The files both may touch are in "C5: the shared files".
