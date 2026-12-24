@@ -6,7 +6,7 @@ The other pages say how an answer should be. This page lists where Spotter falls
 
 The live site has no `get_figures`. There, `get_data` gives totals by day, week or month, but it can not sort days by something else, such as a workout, a short night or the weekday. The rows below about goals, tests and food days are true of the live site too.
 
-When one of these is built, delete its row. When no rows are left, delete this file.
+When one of these is built, delete its row. When no rows are left, this page has done its job: say so to the owner.
 
 | The rules ask for | What Spotter does today | Until it is built |
 |---|---|---|
