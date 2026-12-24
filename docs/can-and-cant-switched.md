@@ -268,6 +268,16 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   shows the person the change and sends their answer with `log`, kind bodyweight: `details.action`
   confirm or cancel, `details.proposal`, and a new key. In `items` the rest is written, and all the
   weigh-ins held make one question with one answer.
+- **A lift far above the person's heaviest.** A set Claude sends, new or by an edit, waits when its weight is
+  over 1.5 times the heaviest of that lift in the last 365 days, and more than 10 kg above it. The other sets
+  are saved. `held` in the answer says what waits, what to ask, and what to send for a yes and for a no. It
+  waits until it is answered, here or on the page of its day, and no figure, best, goal, chart or export reads
+  it before a yes. A first session of a lift, help on an assisted lift, reps, times, imports and the person's
+  own pages are not checked.
+- **One question a day.** `ask` in the answer to `log` offers Claude one question about what is missing:
+  whether today's food is all logged, from 20:00 by the person's clock, or whether a usual training day with
+  nothing logged was rest or missed. It is an offer: nothing waits for it. A question left without an answer
+  2 times in a row is not offered again until the person says such a thing by themselves.
 - **Replacements.** A second value of a measurement kind kept once a day replaces the first. The first
   is kept, not erased, and `restore_entry` brings it back. Water
   and steps keep each event: a total sets the day's figure, an amount adds to it.
