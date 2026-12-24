@@ -167,8 +167,12 @@ GOALS_HOW = (
     "first and last day, meant to hold the true day 8 times in 10; to is null when no last day can be given. "
     "projected_date is the middle. Both are null when no day can be given, and projected_note then says why: entries "
     f"on under {finish.ENTRY_DAYS} days or over under {finish.OVER_DAYS // 7} weeks, a long silence, a pace that is flat or "
-    "points away, or a day further off than twice the history. status: reached; on track (the target can still be "
-    "reached by the date); behind (even the first possible day is after it, or the pace does not lead there); or not "
+    "points away, or a day further off than twice the history. So is a first day "
+    "alone that comes too near to tell anything. status: reached; on track (the target can still be "
+    "reached by the date); behind (even the first possible day is after it; the pace does not lead there; for every "
+    "kind but a measurement, the middle day is later than it by over half the time left; or, for a lift or a cardio_best, "
+    "the middle day is later than it at all, or too far off to give, and the last "
+    f"{finish.LEAST_DAYS // 7} weeks were flat or went away from the target); or not "
     f"enough data, which a goal in its first {finish.YOUNG_DAYS // 7} weeks says in place of behind. Quote these "
     "numbers; do not work out your own.")
 
@@ -544,11 +548,12 @@ def _ahead(g, points: list, now: float | None, should: float, today: date, units
         status, said = "reached", _reached_by(g, points, now, today, units)
     else:
         short = None if found.now is None else found.now - should if lower else should - found.now
-        status = finish.status(found, today, g.target_date, g.start_date, short, _small(g, should),
-                               arrives=metrics.reached(projected, g.target_value, lower), best=best)
-        said = " ".join(s for s in (finish.said(found, today, status),
-                                    finish.lately(points, today, found, lower, _small(g, should))) if s)
-        first, middle, last = (None if d is None else d.isoformat() for d in (found.first, found.middle, found.last))
+        lately = finish.lately(points, today, found, lower, _small(g, should))
+        status = finish.status(found, today, g.target_date, g.start_date, short, _small(g, should), kind=g.kind,
+                               arrives=metrics.reached(projected, g.target_value, lower), lately=lately)
+        said = " ".join(s for s in (finish.said(found, today, status), lately) if s)
+        days = (None,) * 3 if finish.tells_nothing(found, today) else (found.first, found.middle, found.last)
+        first, middle, last = (None if d is None else d.isoformat() for d in days)
     projection = None
     if found.per_day is not None:
         projection = {"slope_per_week": round(found.per_day * 7, 2) + 0.0,
