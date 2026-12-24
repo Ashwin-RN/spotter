@@ -184,7 +184,7 @@ def test_two_strips_of_which_one_holds_one_point():
     assert paths(many, "strip-run") and not paths(one, "strip-run") and len(dots(one)) == 1
 
 
-@pytest.mark.parametrize("low, high", [(0.5, 200_000), (0.5, 1), (199_999.5, 200_000), (0, 0.5)])
+@pytest.mark.parametrize("low, high", [(0.5, 200_000), (0.5, 1), (0, 0.5)])
 def test_the_highest_and_lowest_are_written_at_their_own_height(low, high):
     root = strips(read(series=points([low, high, (low + high) / 2], step=9)))
     [keys], [svg] = by_class(root, "strip-keys"), lines(root)

@@ -110,10 +110,12 @@ and get_goals' closed goals carry revision. restore_entry with undo_edit undoes 
 revision; an undo that would reopen a goal past GOALS_OPEN is too_many_goals. On the old store all of this is as before.
 """
 
+import json
 from contextlib import nullcontext
 from datetime import date, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from fractions import Fraction
+from types import SimpleNamespace
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
@@ -1057,6 +1059,90 @@ def open_numbers(s, user, today: date, *, charts: bool = False) -> list[dict]:
                           .options(selectinload(Goal.exercise))))
     history = lifts.once(s, user.id, today) if any(g.kind == "lift" for g in rows) else None
     return goal_numbers(rows, load_numbers(s, user.id, today, rows, history), today, charts, users.units_for(user))
+
+
+# ---------------------------------------------------------------- the goals as they stood on an earlier day
+
+def as_they_stood(s, user, day: date, *, today: date, history: dict) -> tuple[list[dict], list[dict]]:
+    """(open, closed) at the end of day, a day before today: goal_numbers with charts of the goals open then, unrounded,
+    by id, and {goal_id, label, status, closed_on} of those closed by then, closed_on None where no change says the day.
+
+    The rows are cut here, once, and every rule after that is the one of today. A goal set after day is in neither. A
+    target, a date and a status changed since are put back from plan_change, the newest change first. An own exercise
+    renamed since has the name it had, from the versions kept of it (the newest VERSIONS_KEPT of VERSION_DAYS: an older
+    name is not known, and its name now stands). history: lifts.history up to day. Every entry dated after day is left
+    out; one that was corrected since is read as it is now. The switched store alone holds the changes."""
+    Goal, _, _ = fitness_store.plans()
+    rows = list(s.scalars(select(Goal).where(Goal.user_id == user.id, Goal.start_date <= day).order_by(Goal.id)
+                          .options(selectinload(Goal.exercise))))
+    Change = fitness_store.PlanChange
+    since: dict[int, list] = {}
+    for change in s.scalars(select(Change).where(Change.user_id == user.id, Change.kind == "goal").order_by(Change.id.desc())):
+        since.setdefault(change.entry_id, []).append(change)
+    stood, named = [_stood(g, since.get(g.id, []), day, user) for g in rows], _names_on(s, user, rows, day)
+    open_goals = [g for g in stood if g.status == "open"]
+    loaded = load_numbers(s, user.id, today, open_goals, history)
+    loaded["weigh_ins"] = [b for b in loaded["weigh_ins"] if b.date <= day]
+    for held in (loaded["measurements"], loaded["cardio"]):
+        for key in held:
+            held[key] = [row for row in held[key] if row.date <= day]
+    units = users.units_for(user)
+
+    def then(g) -> str:
+        name = named.get(g.exercise_id)
+        return label(g, units) if name is None else label(SimpleNamespace(**{**vars(g), "exercise": SimpleNamespace(name=name)}), units)
+    labels = {g.id: then(g) for g in stood if g.target_value is not None}
+    return ([{**n, "label": labels[n["goal_id"]], "plan_line": _in_the_past(n["plan_line"])}
+             for n in goal_numbers(open_goals, loaded, day, True, units)],
+            [{"goal_id": g.id, "label": labels.get(g.id, g.kind), "status": g.status, "closed_on": g.closed_on}
+             for g in stood if g.status != "open"])
+
+
+def ids(s, user) -> set[str]:
+    """The id of every goal of the person's, open or closed, as a link writes it."""
+    Goal, _, _ = fitness_store.plans()
+    return {str(n) for n in s.scalars(select(Goal.id).where(Goal.user_id == user.id))}
+
+
+def _stood(g, changes: list, day: date, user) -> SimpleNamespace:
+    """A goal's row as it was at the end of day. changes: its own, the newest first."""
+    held = {column.key: getattr(g, column.key) for column in g.__table__.columns}
+    for change in changes:
+        if change.on_date <= day:
+            continue
+        if change.field == "status":
+            held["status"] = change.old
+        elif change.field == "target_value":
+            held["target_value"] = None if change.old is None else float(change.old)
+        elif change.field == "target_date":
+            held["target_date"] = None if change.old is None else date.fromisoformat(change.old)
+    closed = next((c.on_date for c in changes if c.field == "status" and c.on_date <= day), None)
+    if closed is None and held["status"] != "open" and g.status == held["status"] and g.closed_at:
+        closed = _day_of(g.closed_at, user)
+    return SimpleNamespace(**held, exercise=g.exercise, closed_on=closed if held["status"] != "open" else None)
+
+
+def _names_on(s, user, rows: list, day: date) -> dict[int, str]:
+    """{exercise id: its name on day} for the goals' own exercises renamed since."""
+    Kept, ids = fitness_store.Revision, {g.exercise_id for g in rows if g.exercise is not None and g.exercise.user_id}
+    out: dict[int, str] = {}
+    if ids:
+        for kept in s.scalars(select(Kept).where(Kept.user_id == user.id, Kept.kind == "exercise", Kept.entry_id.in_(ids))
+                              .order_by(Kept.id.desc())):
+            if _day_of(kept.created_at, user) > day:
+                out[kept.entry_id] = json.loads(kept.before)["name"]
+    return out
+
+
+def _day_of(moment, user) -> date:
+    """The person's own day of a stored time."""
+    return formatting._moment(moment).astimezone(formatting._zone(user.time_zone)).date()
+
+
+def _in_the_past(line: str | None) -> str | None:
+    """A plan_line said of an earlier day."""
+    return line and line.replace(" now", " then", 1).replace("On the plan line today", "On the plan line that day").replace(
+        "on the plan line today", "on the plan line that day")
 
 
 def get_goals(user_id: int, include_closed=False, *, today: date | None = None, session=None) -> dict:

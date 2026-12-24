@@ -110,11 +110,15 @@ def test_days_with_and_without(diary):
     diary.cardio(ago(4), "Outdoor Run", 30)
     diary.save()
     seven = ago(6)
-    assert told(sides(diary.uid, "water", "workouts", seven)) == {"with": (2, 2, 2500), "without": (5, 2, 1750)}
-    assert told(sides(diary.uid, "water", "climbs", seven)) == {"with": (1, 1, 1000), "without": (6, 3, 2500)}
+    none, unsaid = (0, 0, None), (3, 0, None)  # known to be without, and the days nobody spoke for
+    assert told(sides(diary.uid, "water", "workouts", seven)) == {
+        "with": (2, 2, 2500), "without": none, "other": (2, 2, 1750), "unknown": unsaid}
+    assert told(sides(diary.uid, "water", "climbs", seven)) == {
+        "with": (1, 1, 1000), "without": none, "other": (3, 3, 2500), "unknown": unsaid}
     assert told(sides(diary.uid, "water", "cardio", seven)) == told(sides(diary.uid, "water", "activity:run", seven)) == {
-        "with": (1, 1, 2500), "without": (6, 3, 2000)}
-    assert told(sides(diary.uid, "water", "lift:plank", seven)) == {"with": (1, 1, 3000), "without": (6, 3, Fraction(5500, 3))}
+        "with": (1, 1, 2500), "without": none, "other": (3, 3, 2000), "unknown": unsaid}
+    assert told(sides(diary.uid, "water", "lift:plank", seven)) == {
+        "with": (1, 1, 3000), "without": none, "other": (3, 3, Fraction(5500, 3)), "unknown": unsaid}
     assert told(sides(diary.uid, "water", "activity:swim", seven))["with"] == (0, 0, None)
 
 
@@ -134,7 +138,8 @@ def test_the_days_of_a_new_best(diary):
         diary.lift(ago(n), ("Bench Press", kg, 5))
         diary.eat(ago(n), kcal)
     diary.save()
-    assert told(sides(diary.uid, "food", "bests", ago(9))) == {"with": (2, 2, 2500), "without": (8, 2, 1250)}
+    assert told(sides(diary.uid, "food", "bests", ago(9))) == {
+        "with": (2, 2, 2500), "without": (2, 2, 1250), "other": (0, 0, None), "unknown": (6, 0, None)}
 
 
 # ================================================================ weekdays
@@ -213,7 +218,8 @@ def test_all_there_is_runs_from_the_first_day_of_either(diary):
     diary.eat(ago(890), 1000)
     diary.eat(DAY, 2000)
     diary.save()
-    assert told(sides(diary.uid, "food", "workouts", None)) == {"with": (1, 0, None), "without": (900, 2, 1500)}
+    assert told(sides(diary.uid, "food", "workouts", None)) == {
+        "with": (1, 0, None), "without": (0, 0, None), "other": (0, 0, None), "unknown": (900, 2, 1500)}
 
 
 def test_another_persons_entries_are_never_read(diary, make_user):

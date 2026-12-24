@@ -12,6 +12,7 @@ A link's name for a thing is one text, used everywhere in this module and handed
     waist   lift:bench-press   lift:own:41   activity:run   activity:outdoor-run   area:thighs   goal:12
     food:2026-12-22            that day's own
     lift:bench-press~sleep     one by another
+    food~workouts:day-after    one on the day after another; two-days-after, or next-session for its own next session
     -food                      left out
 
 A lift or an activity goes by its key on Spotter's list, which never changes once it is there, or by its id when it is
@@ -152,8 +153,9 @@ PLACES = {"quads": "thighs", "hams": "thighs", "abs": "waist", "core": "waist", 
 # What a comparison can be by, beside a piece with a number a day. A group: what X itself holds inside a day.
 FOOD_GROUPS = {"meal": ("meal",), "food": ("food",)}
 SET_GROUPS = {"muscle": ("muscle", "muscle group"), "exercise": ("exercise", "lift")}
+FOOD_NAMES = ("food", "protein", "carbs", "fat")
 GROUPS: dict[str, dict[str, tuple[str, ...]]] = {
-    **dict.fromkeys(("food", "protein", "carbs", "fat"), FOOD_GROUPS), **dict.fromkeys(("sets", "volume"), SET_GROUPS),
+    **dict.fromkeys(FOOD_NAMES, FOOD_GROUPS), **dict.fromkeys(("sets", "volume"), SET_GROUPS),
     "cardio": {"activity": ("activity",)}}
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 DAYS_SAID = (*WEEKDAYS, "weekend")  # weekend: Saturday and Sunday
@@ -162,6 +164,23 @@ SIDES: dict[str, tuple[str, ...]] = {
     "bests": ("bests", "new bests", "personal bests", "records", "pr"), "calories": ("calories", "calorie", "kcal")}
 
 NUMBERS = {"calories": "food"}  # a side's word that is a piece's own number of the day
+
+# What a side's name ends with when X is looked at some time after Y: how many days after, None for X's own next session.
+AFTER: dict[str, int | None] = {"day-after": 1, "two-days-after": 2, "next-session": None}
+AFTER_WORDS = {"day-after": "the day after", "two-days-after": "two days after", "next-session": "at the next session after"}
+SESSIONS = ("lift_session", "cardio_entry", "climb")  # the entries a session is
+
+
+def after(by: str) -> tuple[str, str | None]:
+    """A side's name in two: what it is of, and the word of AFTER it ends with, or None for the same day."""
+    held, _, word = by.rpartition(":")
+    return (held, word) if held and word in AFTER else (by, None)
+
+
+def done(thing: Piece) -> bool:
+    """Whether a thing is what is done on some days: lifting, cardio, climbs. A time with none of it is a 0, not a gap,
+    when somebody spoke for that time."""
+    return thing.daily != "level" and bool(thing.edits) and thing.edits[0] in SESSIONS
 
 
 def _key(text: str) -> str:
@@ -347,7 +366,8 @@ def done_on_a_day(name: str) -> bool:
 def other_way(want: Want) -> Want | None:
     """A comparison of a thing done and a number of the day, the other way round, or None for any other: bench by sleep
     says how much was lifted by the night, and sleep by bench how the nights were by the days with it."""
-    if want.by is None or want.by in GROUPS.get(want.name, {}) or want.by in SIDES and want.by not in NUMBERS:
+    if want.by is None or want.by in GROUPS.get(want.name, {}) or want.by in SIDES and want.by not in NUMBERS or (
+            after(want.by)[1]):
         return None
     measure, by = link_name(replace(want, by=None)), NUMBERS.get(want.by, want.by)
     if done_on_a_day(measure) == done_on_a_day(by):
@@ -362,6 +382,12 @@ def _by(thing: str, by: str) -> str | None:
     name = thing.partition(":")[0]
     if _daily(name) is None:
         return None
+    by, then = after(by)
+    if then:  # a weekday and what a thing holds inside a day have no day after
+        held = _by(thing, by)
+        how = grouping(name, held) if held else None
+        fits = how in ("days", "number") if AFTER[then] else how == "days" and piece(name).edits[0] in SESSIONS
+        return f"{held}:{then}" if fits else None
     if by in GROUPS.get(name, {}):
         return by
     by = _now(by) or ""
@@ -416,7 +442,10 @@ def grouping(name: str, by: str) -> str:
     weekday     one group each
     those days  a weekday's name or weekend: those days against every other
     days        it happens on some days (bests, workouts, cardio, an activity, a lift, climbs): with it against without
-    number      two sides, at the person's own middle value. calories is food's number of the day, always"""
+    number      two sides, at the person's own middle value. calories is food's number of the day, always
+
+    A side some time after goes by what it is of."""
+    by, _ = after(by)
     if by in GROUPS.get(name, {}):
         return "group"
     if by == "weekday":
@@ -746,6 +775,10 @@ TRAINING = "training"  # one more, after a thing that is trained: "weight traini
 # How people say that two things go together. Only "by" is read; the others say what kind of near name to offer.
 _SAYS_BY = re.compile(r"\bby\b")
 _AGAINST = re.compile(r"\b(?:by|versus|vs|compared?|against)\b")
+# How people ask for a thing some time after another. "The day after a run" is after running.
+_SAYS_AFTER = re.compile(
+    r",? (?:on |at |in )?(?:the |my )?(?:next )?(day|2 days|two days|session|workout|time) (?:after|following) (?:a |an |the |my )?")
+_THEN = {"day": "day-after", "2 days": "two-days-after", "two days": "two-days-after"}  # any other is the next session
 _BETWEEN = re.compile(rf"{_AGAINST.pattern}|\b(?:with|to|than)\b|[,.]")
 LEFT_OUT = {"goals": "goal", "progress": "workouts"}  # a page's word, as the piece it leaves out of a day
 TEXT_MAX = 200  # longer than any two names there are
@@ -912,6 +945,22 @@ class _Reader:
                 return [w for part in out for w in part]
         return []
 
+    def later(self, text: str) -> list:
+        """X the day after Y, two days after Y, or at the next session after Y."""
+        for at in _SAYS_AFTER.finditer(text):
+            then, out = _THEN.get(at[1], "next-session"), []
+            for measure in self.each(text[:at.start()], self.plain):
+                if not isinstance(measure, Want) or measure.by or measure.day or measure.out or _daily(measure.name) is None:
+                    return []
+                sides = self.each(text[at.end():], lambda t, m=measure: self.side(m, t))
+                kept = [_by(link_name(measure), f"{side}:{then}") for side in sides]
+                if not kept or None in kept:
+                    return []
+                out += [replace(measure, by=by) for by in kept]
+            if out:
+                return out
+        return []
+
     def one(self, text: str) -> list:
         """Everything one name says, read whole before it is read in parts."""
         whole = self.plain(text)
@@ -922,7 +971,7 @@ class _Reader:
             names = [replace(w, name=LEFT_OUT.get(w.name, w.name), out=True) for w in self.each(left[1], self.plain)
                      if isinstance(w, Want) and not (w.by or w.day)]
             return names if all(_want("-" + w.name + (f":{w.which}" if w.which else "")) for w in names) else []
-        compared = self.compared(text)
+        compared = self.compared(text) or self.later(text)
         if compared:
             return compared
         dated = _SAID_DAY.fullmatch(re.sub(r"^(today|yesterday)\W?s (.+)$", r"\2 \1", text))
@@ -1264,7 +1313,7 @@ class Read:
     says: its sentences, each printed once. For an empty or a failed one left out, compose gives the piece's own.
     series: lines, each (label, points): "" for the thing's own, else what the line is, such as a grade or plan. A point is
         (first day of its mark, number) with anything more after it, oldest first. Under 2 days in all: no line is drawn.
-    groups: bars or muscles, one item each. entries: a day's entries, a lift's last sessions, a question's rows.
+    groups: bars or muscles, one item each; one with points, (day, number, words) of each of its days, is a row of dots. entries: a day's entries, a lift's last sessions, a question's rows.
     state: ready, empty (never logged) or failed.
     said: the thing's name as the person reads it, never blank. A lift or an activity: its name (Bench Press; a category's
         is Running). An exercise of the person's own: the name they gave it. A goal: the name of what it is about, as that
@@ -1273,7 +1322,9 @@ class Read:
         question: what it asks in a few words (Food by meal).
     of: the link name of the thing it is about when that is another: a goal's lift, activity, tape or weight, always; on
         the page of an area or the body, a tape's, a lift's or a sets line's area. None: itself.
-    muscles: its groups are muscles, drawn on the body, though its name does not say so: a question's can be."""
+    muscles: its groups are muscles, drawn on the body, though its name does not say so: a question's can be.
+    small: the least change of its figures that matters. None: chance.small's for the thing. 0: it has none.
+    silent: the marks, before the first figure of its line and after the last, whose days nobody spoke for."""
     piece: Piece
     which: str | None
     says: tuple[str, ...]
@@ -1284,6 +1335,8 @@ class Read:
     said: str
     of: str | None = None
     muscles: bool = False
+    small: float | None = None
+    silent: tuple[date, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1413,10 +1466,11 @@ def _said(want: Want) -> str:
         text = {"goal": "A goal", "area": which.capitalize()}.get(want.name) or want.name.replace("-", " ").capitalize()
     if want.by is None:
         return text
-    if want.by in WEEKDAYS:
-        return f"{text} by {want.by.capitalize()}"
-    side = _want(want.by) if ":" in want.by else None
-    return f"{text} by {_said(side) if side else want.by.replace('-', ' ')}"
+    by, then = after(want.by)
+    if by in WEEKDAYS:
+        return f"{text} by {by.capitalize()}"
+    side = _want(by) if ":" in by else None
+    return f"{text} {AFTER_WORDS[then] if then else 'by'} {_said(side) if side else by.replace('-', ' ')}"
 
 
 def compose(ask: Ask, reads: list[Read]) -> tuple[str, str, list[Drawing]]:

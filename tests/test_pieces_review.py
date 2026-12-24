@@ -210,7 +210,12 @@ def test_the_days_a_comparison_counts_are_the_days_it_names(diary, more):
             text_ = " ".join(out["results"][0]["says"])
             sides = r"(?:weekend days|other days|Sundays?|days? with\b|days? without)"
             counted = re.findall(rf"\bon [0-9,]+ of ([0-9,]+) {sides}|\b([0-9,]+) {sides}[^.:]*: none", text_)
-            if len(counted) == 2:
+            four = re.search(r", of ([0-9,]+) days?: ([^.]*)\.", text_)
+            if four:  # with it, known to be without, with other training, and those nobody spoke for
+                tried += 1
+                assert int(four[1].replace(",", "")) == days == sum(
+                    int(n.replace(",", "")) for n in re.findall(r"[0-9][0-9,]*", four[2])), (thing, by, text_)
+            elif len(counted) == 2:
                 tried += 1
                 assert sum(int((a or b).replace(",", "")) for a, b in counted) == days, (thing, by, text_)
     assert tried >= 10
