@@ -9,9 +9,11 @@ summary where it had none.
 
 Outside it, gaining nothing on any path: every refusal (error or errors), the fixed private save
 (memory.saved_privately, which weight.atomic knows a kept private save by, byte for byte) and memory.not_allowed (a
-refusal). Every new summary is Spotter's fixed words: no note text, no id, no count of notes."""
+refusal). Every new summary is Spotter's fixed words: no note text, no id, no count of notes.
 
-from app.services import memory
+One thing is done to every answer, a refusal too: a body weight is given at a weigh-in's step (weighed)."""
+
+from app.services import body, memory
 
 # Where an answer keeps its entry, in the order looked at: the first whose id is the answer's own gives revision.
 ENTRY_KEYS = ("after", "entry", "session", "weigh_in", "measurement", "note", "goal", "food", "routine", "program")
@@ -63,8 +65,28 @@ def exempt(answer) -> bool:
             or answer == memory.saved_privately())
 
 
+WEIGHTS = ("kg", "mean_kg")  # the fields a weigh-in's kg, or a day's mean of them, is given in
+
+
+def weighed(answer):
+    """The answer with each body weight at a weigh-in's step, 0.01 kg (body.sent_kg), wherever it stands: an entry, the
+    entry as it was, a day's mean, the entry a refusal shows. The store keeps a pound's exact kg (150.3 lb is
+    68.17493321100001), and an assistant quotes a number as it is given. Every other kg Spotter keeps is at 2 decimals
+    already, so it stays as it is. An answer with nothing to round is handed back itself, not a copy: atomic knows a
+    private save by its exact bytes."""
+    if isinstance(answer, dict):
+        out = {k: body.sent_kg(v) if k in WEIGHTS and type(v) is float else weighed(v) for k, v in answer.items()}
+        return answer if all(out[k] is v or type(v) is float and out[k] == v for k, v in answer.items()) else out
+    if isinstance(answer, list):
+        out = [weighed(v) for v in answer]
+        return answer if all(new is old for new, old in zip(out, answer)) else out
+    return answer
+
+
 def shape(function: str, answer: dict, write: bool) -> dict:
-    """The answer with the shape's fields it lacks (module notes), or the answer itself when it is exempt."""
+    """The answer with the shape's fields it lacks (module notes), or as it is when it is exempt; its body weights as an
+    assistant is given them either way (weighed)."""
+    answer = weighed(answer)
     if exempt(answer):
         return answer
     out = dict(answer)

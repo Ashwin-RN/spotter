@@ -10,15 +10,16 @@ remove and restore are entries.delete_entry's and restore_entry's halves for an 
 
 Every change keeps the prior version (weight.keep, in measurement_revision) and runs inside the caller's locked
 transaction. The reply carries day {date, value, events}: the day's value as every reader will give it."""
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 import json
 
 from sqlalchemy import select
 
-from app import db, fitness_store, formatting, links, measure_store, rules, users
+from app import db, fitness_store, formatting, import_store, links, measure_store, metrics, rules, users
 from app.measure_store import ADDING, Event, history
+from app.models import User
 from app.services import common, measurements, weight
 
 KIND = "measurement"
@@ -67,16 +68,45 @@ def _mode(kind, data):
 
 def key(on, kind, value, mode, instant=None):
     """What makes two events the same. A total keeps the old table's key, so an import's re-run still finds it. An
-    amount added at a stated time is the same only at that time."""
+    amount added at a stated time is the same only at that time: the moment itself, whatever offset it was sent in."""
     if mode == "total":
         return measurements.measurement_key(on, kind, value)
     if instant is not None:
-        return common.dedupe_key(on, kind, float(value), mode, instant.isoformat())
+        return common.dedupe_key(on, kind, float(value), mode, instant.astimezone(timezone.utc).isoformat())
     return common.dedupe_key(on, kind, float(value), mode)
 
 
 def _same_day(s, user_id, kind, on, apart=None):
+    """The live events dated this day: what a kind with one value a day has one of."""
     return [e for e in measure_store.live(s, user_id, kinds=(kind,), start=on, end=on) if e is not apart]
+
+
+def _today(s, user_id):
+    """The person's today, for a day's value once every store has switched (measure_store.days, today), else None."""
+    return users.today_for(s.get(User, user_id)) if import_store.folded() else None
+
+
+def _counted(s, user_id, kind, on, apart=None):
+    """The live events a day's value is made of, as every reader counts them: today's hold any dated after it, written
+    before the person's time zone changed."""
+    today = _today(s, user_id)
+    if today is None or on < today:
+        return _same_day(s, user_id, kind, on, apart)
+    return [e for e in measure_store.live(s, user_id, kinds=(kind,), start=today) if e is not apart]
+
+
+def _repeat(s, user_id, on, dedupe, event, existing):
+    """The live event of the last common.DUPLICATE_MINUTES that this one repeats, or None. existing: the day's live
+    events of the kind. The same content is a repeat only while the day still holds it. A total is held while saying
+    it again would leave the day's value as it is: 5,000, then 7,500, then 5,000 is a correction. An amount added is
+    held until a later total takes its place."""
+    same = [e for e in common.logged_under(s, Event, user_id, on, dedupe) if common.holds(e, dedupe)]
+    if not same:
+        return None
+    if measure_store.fold([*existing, _Placed(event, existing)]) != measure_store.fold(existing):
+        totals = [measure_store.order(e) for e in existing if e.mode == "total"]
+        same = [e for e in same if event.mode == "increment" and all(t < measure_store.order(e) for t in totals)]
+    return max(same, key=measure_store.order, default=None)
 
 
 def _past_range(kind, day_events):
@@ -91,7 +121,8 @@ def _past_range(kind, day_events):
 
 
 def day_of(s, user_id, kind, on):
-    found = _same_day(s, user_id, kind, on)
+    found, today = _counted(s, user_id, kind, on), _today(s, user_id)
+    on = on if today is None else metrics.on_or_before(on, today)
     return {"date": on.isoformat(), "value": measure_store.fold(found), "events": len(found)}
 
 
@@ -130,20 +161,20 @@ def record(s, user, data, by):
         return error
     unit = rules.MEASUREMENTS[kind][0]
     dedupe = key(on, kind, value, mode, instant)
-    first = None if common.truthy(data.get("allow_repeat")) else common.find_duplicate(s, Event, user.id, on, dedupe)
-    existing = _same_day(s, user.id, kind, on)
+    now = db.utcnow()
+    new = Event(id=None, user_id=user.id, date=on, kind=kind, mode=mode, value=value, unit=unit,
+                original_value=sent, original_unit=sent_in, occurred_at=instant,
+                original_time=instant.isoformat() if instant else None, zone=user.time_zone, logged_by=by,
+                dedupe_key=dedupe, notes=notes, revision=1, created_at=now, updated_at=now)
+    existing = (_counted if kind in ADDING else _same_day)(s, user.id, kind, on)
+    first = None if common.truthy(data.get("allow_repeat")) else _repeat(s, user.id, on, dedupe, new, existing)
     before = measure_store.fold(existing)
     replaced = note = None
     if first is not None:
         row, note = first, common.duplicate_note("measurement")
     else:
-        now = db.utcnow()
-        row = Event(id=None, user_id=user.id, date=on, kind=kind, mode=mode, value=value, unit=unit,
-                    original_value=sent, original_unit=sent_in, occurred_at=instant,
-                    original_time=instant.isoformat() if instant else None, zone=user.time_zone, logged_by=by,
-                    dedupe_key=dedupe, notes=notes, revision=1, created_at=now, updated_at=now)
+        row = new
         if kind in ADDING:
-            row.id = 0  # a place in the order for the range check: last among the untimed
             error = _past_range(kind, [*existing, _Placed(row, existing)])
             if error:
                 return error
@@ -179,7 +210,7 @@ class _Placed:
 
 
 def recent(s, user_id, kind):
-    found = measure_store.days(s, user_id, kinds=(kind,))
+    found = measure_store.days(s, user_id, kinds=(kind,), today=_today(s, user_id))
     return [{"date": d.date.isoformat(), "value": d.value} for d in reversed(found[-measurements.RECENT:])]
 
 
@@ -222,7 +253,7 @@ def edit(s, user, entry_id, changes, by, *, drawn_at=None):
     today = users.today_for(user)
     on = row.date
     if "date" in changes and changes["date"] != on.isoformat():
-        on, error = rules.entry_date(changes["date"], today, "measurements")
+        on, error = rules.changed_date(changes["date"], today, "measurements")
         if error:
             return error
     value, sent, sent_in = row.value, row.original_value, row.original_unit
@@ -244,7 +275,7 @@ def edit(s, user, entry_id, changes, by, *, drawn_at=None):
         row.notes = notes
         s.flush()
     elif changed:
-        others = _same_day(s, user.id, row.kind, on, apart=row)
+        others = (_counted if row.kind in ADDING else _same_day)(s, user.id, row.kind, on, apart=row)
         if row.kind not in ADDING and others:
             what = f"a {measurements.kind_word(row.kind).lower()} measurement"
             return rules.error("day_taken", f"{on.isoformat()} already has {what} (id {others[0].id}).",
@@ -303,7 +334,7 @@ def undo(s, row, by):
         prior = json.loads(item.snapshot)
         from datetime import date
         on = date.fromisoformat(prior["date"])
-        others = _same_day(s, row.user_id, row.kind, on, apart=row)
+        others = (_counted if row.kind in ADDING else _same_day)(s, row.user_id, row.kind, on, apart=row)
         if row.kind not in ADDING and others:
             return rules.error("day_taken", f"{on.isoformat()} already has a measurement of this kind "
                                f"(id {others[0].id}).",
@@ -331,7 +362,7 @@ def removable(s, row):
     """An error when the day's value without this event would leave the kind's range: a total that held later
     amounts back, taken away."""
     if row.kind in ADDING:
-        return _past_range(row.kind, _same_day(s, row.user_id, row.kind, row.date, apart=row))
+        return _past_range(row.kind, _counted(s, row.user_id, row.kind, row.date, apart=row))
 
 
 def restore(s, row, by, *, take_place=True):
@@ -339,7 +370,7 @@ def restore(s, row, by, *, take_place=True):
     entry; an assistant's swaps them, as before, but with take_place false (a restore that is one item of several)."""
     if row.deleted_at is None:
         return rules.error("not_deleted", "This measurement is already live.", "Read it on its day.")
-    others = _same_day(s, row.user_id, row.kind, row.date, apart=row)
+    others = (_counted if row.kind in ADDING else _same_day)(s, row.user_id, row.kind, row.date, apart=row)
     replaced = []
     if row.kind in ADDING:
         error = _past_range(row.kind, [*others, row])

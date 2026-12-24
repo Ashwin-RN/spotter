@@ -28,6 +28,10 @@ agree(user_id, boxes, s=None), take_back(user_id, box, s=None)
 drawn_choices(user_id), newest_event(user_id)
     What a choices form shows and the newest choice it is drawn against, read in one query (D24); the newest alone.
 
+stopped(s, user_id)
+    When the person last took box 2 back, and whether it still is: what decides whether a call's row in the call log
+    may hold the account's number (calllog._account_of).
+
 Nothing here reads an IP address or a browser's name, and nothing is exported.
 """
 
@@ -87,6 +91,14 @@ def drawn_choices(user_id: int, s: Session | None = None) -> tuple[dict[str, dat
             return drawn_choices(user_id, own)
     events = _events(s, user_id)
     return _given(events), (events[-1].id if events else None)
+
+
+def stopped(s: Session, user_id: int) -> tuple[datetime | None, bool]:
+    """(when box 2, keeping health data, was last taken back, or None; whether it still is). A yes that only an older
+    version of the pages holds is no take-back. The caller holds the person's row (calllog._account_of)."""
+    rows = [row for row in _events(s, user_id) if row.box == "health"]
+    back = [row for row in rows if row.action == TAKE_BACK]
+    return (back[-1].at, rows[-1] is back[-1]) if back else (None, False)
 
 
 def newest_event(user_id: int, s: Session | None = None) -> int | None:

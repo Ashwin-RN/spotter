@@ -762,6 +762,30 @@ def misfit_model(model: type[BaseModel], arguments: dict) -> tuple[list, Validat
     return (unknown, failure) if unknown or failure is not None else None
 
 
+def as_sent(tool, arguments: dict) -> dict:
+    """A call without its nulls (reading.without_nulls), with every store switched, before any other rule reads it. Where
+    a null means something is said once a function: edit_entry's fields that one clears (EDIT_CLEARED, NOTE_CLEARED),
+    and any other's nullable argument whose default is NOT_SENT."""
+    schema = tool.parameters
+    named = schema.get("properties", {})
+    shapes = [named, *(shape.get("properties", {}) for shape in schema.get("$defs", {}).values())]  # its own, and its parts'
+    holders = {name for shape in shapes for name, node in shape.items()
+               if (_node(schema, node) or {}).get("type") in ("array", "object")}
+    marked = tuple(name for name, field in tool.fn_metadata.arg_model.model_fields.items()
+                   if field.default_factory is not None and field.default_factory() is NOT_SENT
+                   and {"type": "null"} in named.get(name, {}).get("anyOf", ()))
+
+    def clears(kind) -> tuple:
+        if tool.name != "edit_entry":
+            return marked
+        return EDIT_CLEARED + (NOTE_CLEARED if reading.key(kind) in reading.NOTE_WORDS else ())
+
+    try:
+        return reading.without_nulls(tool.name, arguments, clears, holders | set(reading.LISTED_AS))
+    except RecursionError:  # nested past any field Spotter has: left as sent, for the rules after this to refuse
+        return arguments
+
+
 def _less_nothing(function: str, schema: dict, node: dict | None, value, call: dict, takes: tuple | None = None):
     """A value of a call without the fields that are not taken there and that hold nothing (reading.nothing), through every
     list and object its published schema names fields of. takes: the fields that are, when the schema names more."""
@@ -875,7 +899,8 @@ class SpotterServer(MCPServer):
             tool = self._tool_manager.get_tool(name)
             read, unread = arguments, ()
             if tool is not None and self.wrapper is not None and self.wrapper.one_shape:  # every store switched
-                tidied = await anyio.to_thread.run_sync(reading.tidy, name, arguments)
+                read = await anyio.to_thread.run_sync(as_sent, tool, arguments)
+                tidied = await anyio.to_thread.run_sync(reading.tidy, name, read)
                 read, unread = await anyio.to_thread.run_sync(as_meant, tool, tidied.arguments), tidied.problems
                 _READ.set(read)
                 _UNREAD.set(unread)
@@ -1502,9 +1527,13 @@ def log_lifts_step(account: int, *, sets: list[LogSetIn], date: str | None = Non
 def log_bodyweight_step(account: int, *, kg: float | None = None, lb: float | None = None, date: str | None = None,
                         allow_repeat: bool = False, key: str | None = None, intent=None, mode=None,
                         action=None, proposal=None, occurred_at=None, notes=None) -> dict:
-    """notes come only with every store switched (with_entry_notes)."""
+    """notes come only with every store switched (with_entry_notes). mode: an assistant's weigh-in is a reading of its
+    own, the one mode it may say; the mode that takes the place of the day's reading (weight.record) is Spotter's own
+    pages' and callers'."""
     if action and not key:
         return common.key_missing()
+    if mode and mode != weight.READING:
+        return weight.mode_refused()
     data = _sent(kg=kg, lb=lb, date=date, allow_repeat=allow_repeat or None, intent=intent,
                  mode=mode, action=action, proposal=proposal, occurred_at=occurred_at, notes=notes)
     return services.log_bodyweight(account, data, "claude")
@@ -1669,7 +1698,7 @@ def _log_step(routed: log_shape.Routed, account: int, foods: dict | None = None)
             arguments["plain"] = True
         elif routed.kind == "food":
             arguments["foods"] = foods
-        elif routed.kind == "bodyweight" and all(arguments.get(f) is None for f in ("mode", "action", "proposal")):
+        elif routed.kind == "bodyweight" and not any(arguments.get(f) for f in ("mode", "action", "proposal")):
             arguments["mode"] = "reading"  # each weigh-in is one of its own: none takes another's place
     out = LOG_STEPS[routed.function](account, **arguments)
     return log_shape.said_as_sent(out, routed.kind, routed.converted) if "error" in out or "errors" in out else out

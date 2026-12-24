@@ -609,9 +609,7 @@ def _change(field: str, old, new, row, today) -> tuple[str, str]:
 def _checked(field: str, value, row, s, today, kind: str) -> tuple[object, dict | None]:
     """A new value for one field, through the same check logging uses."""
     if field == "date":
-        if value is None or (isinstance(value, str) and not value.strip()):
-            return None, error("invalid_date", "date is empty.", "Give the date as YYYY-MM-DD.")
-        return rules.entry_date(value, today, NOUNS[kind])
+        return rules.changed_date(value, today, NOUNS[kind])
     if field == "notes":
         return rules.text(value, "notes")
     if field == "sets":

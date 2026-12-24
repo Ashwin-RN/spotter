@@ -70,18 +70,20 @@ def closed(answer: dict) -> dict:
     return {**{k: v for k, v in answer.items() if k not in ("proposal", "expires_at")}, "note": CLOSED}
 
 
-def close(s, *where) -> None:
+def close(s, *where) -> int:
     """End the question of every receipt these rules pick, the one place that does. An answer that has results is kept
     without its question (closed) and is from then on a receipt like any other, with no held_until. Any other answer
     was nothing but the question, so it is emptied. No token is left either way. A receipt that asks nothing is never
-    touched, whatever the rules pick."""
+    touched, whatever the rules pick. Returns how many it picked."""
     asks = receipts.c.proposal.is_not(None)
-    for row in s.execute(select(receipts.c.user_id, receipts.c.key, receipts.c.answer).where(asks, *where)).all():
+    picked = s.execute(select(receipts.c.user_id, receipts.c.key, receipts.c.answer).where(asks, *where)).all()
+    for row in picked:
         answer = json.loads(row.answer) if row.answer is not None else {}
         kept = dict(answer=_json(closed(answer)), held_until=None) if "results" in answer else dict(answer=None)
         # asks again: the sweep holds no account's lock, and a consent taken back in between has emptied the answer
         s.execute(update(receipts).where(receipts.c.user_id == row.user_id, receipts.c.key == row.key, asks)
                   .values(proposal=None, **kept))
+    return len(picked)
 
 
 def invalidate(s, user_id):
@@ -392,6 +394,13 @@ def keep(s, row, by, action, table=None):
         (history.c.at < now - timedelta(days=common.VERSION_DAYS))))
 
 
+READING = "reading"  # a weigh-in that stands beside the day's others, and takes the place of none
+
+
+def mode_refused():
+    return rules.error("invalid_field", "Use reading for a new observation.", "Correct a reading by ID.")
+
+
 def record(s, user, data, by, *, approved=False):
     from app.services import body
     if not _allowed(s, user, by):
@@ -403,8 +412,8 @@ def record(s, user, data, by, *, approved=False):
     if error:
         return error
     mode = data.get("mode") or "legacy"
-    if mode not in ("reading", "legacy"):
-        return rules.error("invalid_field", "Use reading for a new observation.", "Correct a reading by ID.")
+    if mode not in (READING, "legacy"):
+        return mode_refused()
     instant, error = common.stated_time(user, data.get("occurred_at"), on)
     if error:
         return error
@@ -469,7 +478,7 @@ def edit(s, user, entry_id, changes, by, *, drawn_at=None, approved=False):
         return rules.error("invalid_field", "A weight edit needs a date or weight.", "Use kg or lb.")
     on = row.date
     if "date" in changes and changes["date"] != on.isoformat():
-        on, error = rules.entry_date(changes["date"], users.today_for(user), "weigh-ins")
+        on, error = rules.changed_date(changes["date"], users.today_for(user), "weigh-ins")
         if error:
             return error
     kg = row.kg

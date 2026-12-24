@@ -422,10 +422,12 @@ def _new(c, after) -> Condition:
 
 
 def _began_after(c, after) -> Condition:
-    """Whether the move this database had began its numbers after this one: its kinds' floors and, where they can be told
-    where to begin, its accounts. A store that switches later, or a later migration's sequence, has a start of its own."""
-    lines = []
-    if c.scalar(select(func.max(weight_store.writer.c.last_id))) < after:
+    """Whether the move this database had began its numbers after this one: the floor of every kind it moves, since one
+    below it can give a number somebody else's old link names, and, where they can be told where to begin, its accounts.
+    A store that switches later, or a later migration's sequence, has a start of its own."""
+    lines, floor = [], weight_store.writer.c
+    moved = [kind for area in AREAS for kind in area.old]
+    if (c.scalar(select(func.min(floor.last_id)).where(floor.kind.in_(moved))) or 0) < after:
         lines.append(f"the entries' numbers do not begin after {after}")
     if c.dialect.name == "postgresql":
         least = c.scalar(select(func.min(User.id)))

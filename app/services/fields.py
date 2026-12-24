@@ -29,7 +29,7 @@ from datetime import date, timedelta
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import Session
 
-from app import fitness_store, measure_store
+from app import fitness_store, import_store, measure_store
 from app import weight_store as store
 from app.services import body
 from app import exercises, formatting, metrics, rules, users
@@ -376,7 +376,8 @@ def load_measurements(s: Session, user: User, start, end) -> list[Row]:
 
     def read():
         if measure_store.active():  # one row a kind a day, its value the one fold; id is the deciding event's
-            found = measure_store.days(s, user.id, start=start, end=end if end is not None and end < today else None)
+            found = measure_store.days(s, user.id, start=start, end=end if end is not None and end < today else None,
+                                       today=today if import_store.folded() else None)
             return [{"date": d.date, "id": d.id, "kind": d.kind, "value": d.value, "unit": d.unit}
                     for d in sorted(found, key=lambda d: d.id)]
         return [{"date": d, "id": i, "kind": kind, "value": value, "unit": unit}
@@ -950,10 +951,24 @@ DAYS = Area(
     groups=("week", "month"), logged_days=entry_days, order=("-date",), goals=every_goal,
     goal_kinds=KINDS_NOW, entries_are_days=True)
 
+# The measurements area once its store has switched: a row is a day's value of a kind, and one entry's id is beside it.
+MEASURED_DAY = "One kind's value on one day: water and steps can come from several entries."
+MEASURED_FIELDS = {
+    "id": {"meaning": "The id of the day's last entry of this kind. edit_entry with kind measurement changes that entry "
+                      "alone, never the day's total: get_log gives each water and steps entry under events, with its own "
+                      "id and value."},
+    "value": {"meaning": "The day's value, in unit: for water and steps, what the day's entries come to. Its totals need "
+                         "one kind. sum, per_day and share only for steps, sleep_hours and water_ml. Its per_day divides "
+                         "by the days with that kind.", "stored": False}}
+
+
 def describe_area(area: Area) -> Area:
     if store.active():
         if area is WEIGH_INS:
             return replace(area, meaning="Individual readings, including repeats on one day.")
+        if area is MEASUREMENTS and measure_store.active():
+            return replace(area, meaning=MEASURED_DAY, fields=tuple(
+                replace(f, **MEASURED_FIELDS[f.name]) if f.name in MEASURED_FIELDS else f for f in area.fields))
         if area is DAYS:
             return replace(area, fields=tuple(
                 replace(f, meaning="Daily mean of live readings, or null.") if f.name == "weight_kg" else f

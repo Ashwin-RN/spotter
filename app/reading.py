@@ -1,6 +1,8 @@
 """The one reader of what an assistant sent (contract stage-10-fewer-calls, section 4): other names of a field, a known
 field in the wrong place, a list's words, a unit said beside a number, stones, and days said in words.
 
+  without_nulls(function, sent, clears, holders) -> the call
+        for every function, before any other rule: a field sent as null is a field not sent, but where it clears one.
   tidy(function, sent) -> Tidied        names, numbers with their units, places, then list words. It needs no account.
         For log, edit_entry, restore_entry and delete_entry (the last two: the kind alone) and each of their items; a
         call of any other function comes back as it was.
@@ -788,6 +790,66 @@ def named_otherwise(function: str, call: dict, name) -> bool:
         return False
     read = _Call(function, kind, {})
     return key(name) in read.names or _NUMBER_NAMES.get(key(name), (None,))[0] in {what for what, _ in read.measured}
+
+
+def _less_nulls(value, holders):
+    """A value without the nulls of the objects in it. One of holders sent as JSON text is read when it holds a null."""
+    if isinstance(value, dict):
+        return {name: _held(name, one, holders) for name, one in value.items() if one is not None}
+    return [_less_nulls(one, holders) for one in value] if isinstance(value, list) else value
+
+
+def _held(name, value, holders):
+    """A field's value without the nulls in it (_less_nulls). A field that is not one of holders and holds nulls alone is
+    left as sent: Spotter does not know what it says, and emptied it would pass for one that says nothing."""
+    read = _json(value, list | dict) if name in holders else value
+    kept = _less_nulls(read, holders)
+    return value if kept == read or (name not in holders and nothing(kept)) else kept
+
+
+def _things(function: str, said):
+    """thing(name): what a name in an edit of this kind says: its field, or what its number measures, so distance and
+    distance_km are one thing. (thing, the kind's own fields), or the names as they are and None for any other call."""
+    kind = _kind_of(function, said)[1] if function == "edit_entry" else None
+    if kind is None:
+        return (lambda name: name), None
+    read = _Call(function, kind, {})
+
+    def thing(name):
+        field = name if name in read.fields else read.names.get(key(name))
+        if field is not None:
+            return UNITS[field][0] if field in UNITS else field
+        what = _NUMBER_NAMES.get(key(name), (None,))[0]
+        return what if what in {w for w, _ in read.measured} else name
+
+    return thing, read.fields
+
+
+def without_nulls(function: str, sent: dict, clears, holders=()) -> dict:
+    """A call without the fields sent as null: some clients send every field a function publishes, null where the person
+    said nothing, so a null is a field not sent, at the top, in an item and at any depth. One null says something: that
+    of a field that a null clears (clears(kind) names them), under any name of it. It stays, once, and only while the
+    kind has such a field and nothing else in the call gives the same thing a value. holders: the fields that hold a
+    list or an object, which may come as JSON text. sent is never changed."""
+    def one(call):
+        said = sent.get("kind") if _blank(call.get("kind")) else call["kind"]  # an item's may be said once beside them
+        thing, fields = _things(function, said)
+        clearing = {thing(name) for name in clears(said) if fields is None or name in fields}
+        given = {thing(name) for name, value in call.items() if value is not None and name != "kind"}
+        kept = {}
+        for name in sorted((n for n, value in call.items() if value is None), key=lambda n: n not in (fields or ())):
+            if thing(name) in clearing - given:
+                kept.setdefault(thing(name), name)
+        return {name: value if value is None else _held(name, value, holders) for name, value in call.items()
+                if value is not None or name in kept.values()}
+
+    if function not in READ_BY or not several(sent):
+        return one(sent)
+    items = _items(sent)
+    out = _less_nulls(sent, holders)
+    if isinstance(items, list):
+        out["items"] = [one(item) if isinstance(item, dict) else item for item in items]
+    return out
 
 
 READ_BY = ("log", "edit_entry", "restore_entry", "delete_entry")

@@ -298,15 +298,25 @@ NO_RIGHT = "42501"  # PostgreSQL's insufficient_privilege
 _head: list[str] = []  # the code's head revision, once read
 
 
-def _code_head() -> str | None:
-    """The head revision of migrations/, read once and kept. None when it cannot be read."""
+class CodeUnread(Exception):
+    """The code's own migrations could not be read. Its words are the type of the error, never its text."""
+
+
+def _named(exc: BaseException) -> str:
+    """An error by its type, and the driver's own under it when there is one. Never its text, which can hold an address."""
+    under = getattr(exc, "orig", None)
+    return type(exc).__name__ + (f" ({type(under).__name__})" if isinstance(under, BaseException) else "")
+
+
+def _code_head() -> str:
+    """The head revision of migrations/, read once and kept. CodeUnread when it cannot be read."""
     if not _head:
         try:
             head = ScriptDirectory(str(MIGRATIONS)).get_current_head()
-        except Exception:
-            return None
+        except Exception as exc:  # noqa: BLE001 - said by its type
+            raise CodeUnread(_named(exc)) from None
         if head is None:
-            return None
+            raise CodeUnread("no revision is there")
         _head.append(head)
     return _head[0]
 
@@ -326,8 +336,7 @@ def _right_revision(heads: tuple[str, ...]) -> bool:
     """True at the code's head revision, and for a process on the new stores at the one they need as well: a
     migration that weight_store.REVISIONS does not name yet is a migration's fault, not a setting's."""
     chosen = config.get_settings()
-    head = _code_head()
-    return (head is not None and heads == (head,)
+    return (heads == (_code_head(),)
             and (not chosen.weight_writer or heads == weight_store.heads_for(chosen)))
 
 
@@ -374,20 +383,23 @@ def _database_heads() -> tuple[str, ...]:
 
 
 def _readiness() -> tuple[str | None, str | None]:
-    """(None, None) when Spotter can serve, else the word for what is not ready and, for settings and rights, the line
-    for the log. The settings alone come first, then what _database_heads looks at, in its order."""
+    """(None, None) when Spotter can serve, else the word for what is not ready and the line for the log: what is wrong
+    with the settings or the rights, or the type of the error that stopped the check. A database that reads as another
+    revision has no line: the word says it. The settings alone come first, then what _database_heads looks at, in its
+    order."""
     problem = config.get_settings().stores_problem
     if problem:
-        return "settings", problem
+        return "settings", f"{NOT_READY}settings. {problem}"
     try:
-        found = _database_heads()
+        return (None, None) if _right_revision(_database_heads()) else ("migration", None)
     except weight_store.WrongWriter as wrong:
-        return "settings", str(wrong)
+        return "settings", f"{NOT_READY}settings. {wrong}"
     except LacksRights as lacking:
-        return "rights", str(lacking)
-    except Exception:
-        return "database", None
-    return (None, None) if _right_revision(found) else ("migration", None)
+        return "rights", f"{NOT_READY}rights. {lacking}"
+    except CodeUnread as unread:
+        return "migration", f"The ready check could not read the code's migrations: {unread}."
+    except Exception as exc:  # noqa: BLE001 - said by its type
+        return "database", f"The ready check could not read the database: {_named(exc)}."
 
 
 def _stores_fit(chosen: Settings) -> None:
@@ -444,7 +456,7 @@ class ReadyCheck:
         try:
             missing, why = await anyio.to_thread.run_sync(_readiness)
             if why is not None and why != self.why:
-                logging.getLogger("spotter").warning("%s%s. %s", NOT_READY, missing, why)
+                logging.getLogger("spotter").warning("%s", why)
             self.missing, self.why, self.at = missing, why, ready_clock()
         finally:
             self.running = None
@@ -564,6 +576,9 @@ def lifespan_for(server=None, admission: common.Admission | None = None):
             await asyncio.to_thread(_stores_fit, chosen)
         except weight_store.WrongWriter as wrong:
             logging.getLogger("spotter").error("Not starting: %s", wrong)
+            raise
+        except Exception as exc:
+            logging.getLogger("spotter").error("Not starting: the database could not be checked: %s.", _named(exc))
             raise
         web.clear_exports()  # security part 2, D11: an export file left by a process that stopped mid-send
         held = common.ADMISSION.set(admission)  # each task copies the context as it starts

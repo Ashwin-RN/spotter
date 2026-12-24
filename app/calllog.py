@@ -18,6 +18,11 @@ So a write is counted from the moment it starts, and writes queued behind one an
 other. Both are synchronous and use the database: callers run them in a worker thread. A database
 error is logged by type and swallowed: a lost row never costs the person their answer.
 
+The account's number (consent-and-policy.md, K1: "Stop keeping my health data" and the delete leave these rows with
+none). A call that was let in before the person stopped may write its row after the erase took the number off the rest,
+so each row is written under a lock the erase waits for, and holds a number only while the person keeps health data here
+(_account_of). finish() never touches the number.
+
 Retention: a finished call deletes the rows older than CALL_LOG_DAYS, the first time after the process
 starts and then at most once in SWEEP_HOURS (sweep). The same sweep deletes the write keys older than
 KEY_HOURS (contract idempotency.md), at most once in KEY_SWEEP_HOURS, and on the call log's own clock the
@@ -52,7 +57,7 @@ from contextvars import ContextVar
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import delete, exists, select, update
+from sqlalchemy import delete, exists, select, tuple_, update
 
 from app import db
 from app.log_shape import table_word
@@ -60,7 +65,7 @@ from app.mcp_schemas import (
     FoodEntryIn, ImportFoodIn, ImportRowIn, ImportSetIn, LogPartIn, LogSetIn, MealItemIn, ProgramBlockIn,
     ProgramDayIn, RoutineLiftIn, SetIn,
 )
-from app.models import CallLog, EntryVersion, Feedback, FoodEntry, UsdaFood, UsdaSearch, WriteKey
+from app.models import CallLog, EntryVersion, Feedback, FoodEntry, UsdaFood, UsdaSearch, User, WriteKey
 
 log = logging.getLogger("spotter.calllog")
 
@@ -142,14 +147,42 @@ _running = False  # a sweep started by start_sweep runs in this process now
 _sweeping = threading.Lock()
 
 
+def _share_statement(user_id: int):
+    """The lock a foreign key to this person's row takes on Postgres. It waits for lock_user's, and lock_user's for it."""
+    return select(User.id).where(User.id == user_id).with_for_update(read=True, key_share=True)
+
+
+def _account_of(session, user_id: int | None, started_at: datetime) -> int | None:
+    """The account number a call's row may hold: None for no account, for one that is gone, for one whose person has
+    taken back the yes to keeping health data (box 2), and for a call that began before they last did. The first
+    statement of the row's transaction. It holds the person's row, so that "Stop keeping my health data" and the delete,
+    which lock that row first, come wholly before this one or wholly after it: before, and the take-back is read here;
+    after, and they take the number off this row with the others. On Postgres it is the lock the row's foreign key takes
+    as it is written (FOR KEY SHARE), so nothing waits here that did not wait there."""
+    if user_id is None:
+        return None
+    from app.services import common, consent  # here: the services import this module
+
+    dialect = session.get_bind().dialect.name
+    if dialect == "sqlite":
+        held = session.execute(common.lock_statement(dialect, user_id)).rowcount == 1
+    else:
+        held = session.scalar(_share_statement(user_id)) is not None
+    if not held:
+        return None
+    at, still = consent.stopped(session, user_id)
+    return None if still or (at is not None and started_at <= at) else user_id
+
+
 def start(function: str, started_at: datetime, user_id: int | None, caller: str | None = None,
           tried: str | None = None) -> int | None:
     """Store a call's row before it runs, committed at once. Returns its id, or None when the database
     cannot take it (the call still runs)."""
     try:
         with db.session_scope() as session:
+            owner = _account_of(session, user_id, started_at)
             row = CallLog(function=function, started_at=started_at, ms=0, ok=False, error_code=IN_PROGRESS,
-                          result_bytes=0, user_id=user_id, request_id=REQUEST_ID.get(), caller=caller, tried=tried)
+                          result_bytes=0, user_id=owner, request_id=REQUEST_ID.get(), caller=caller, tried=tried)
             session.add(row)
             session.flush()
             return row.id
@@ -167,8 +200,9 @@ def refused_row(function: str, started_at: datetime, code: str, user_id: int | N
     code = code[:ERROR_CODE_MAX]
     try:
         with db.session_scope() as session:
+            owner = _account_of(session, user_id, started_at)
             row = CallLog(function=function, started_at=started_at, ms=0, ok=False, error_code=code, result_bytes=0,
-                          user_id=user_id, request_id=None, caller=None, tried=None, outcome="refused", step=step(code),
+                          user_id=owner, request_id=None, caller=None, tried=None, outcome="refused", step=step(code),
                           frame=None, notes=None)
             session.add(row)
             session.flush()
@@ -266,47 +300,65 @@ def sweep() -> None:
                 _retry = retry
         _finish_deletes()
     if keys:
-        from app import weight_store
-        weight_done = True
-        if weight_store.active():
-            try:
-                from app.services import import_file
-                # Every ended import first, one account at a time in the order cancel takes its locks (the account,
-                # its batches, then their proposals and staged rows): what a preview made is taken back, then its
-                # batch goes. Only then the other expired proposals below.
-                weight_done = import_file.end_expired()
-                with db.session_scope() as session:
-                    from app.services import weight
-                    weight.close(session, weight_store.receipts.c.held_until <= now)
-                    for table, column, cutoff in (
-                        (weight_store.pending, weight_store.pending.c.expires_at, now),
-                        (weight_store.receipts, weight_store.receipts.c.expires_at, now),
-                        (weight_store.history, weight_store.history.c.at, now - timedelta(days=VERSION_DAYS)),
-                    ):
-                        session.execute(table.delete().where(column <= cutoff))
-                    from app import measure_store
-                    if measure_store.active():  # its table is there only from 0024
-                        old = measure_store.history.c.at <= now - timedelta(days=VERSION_DAYS)
-                        session.execute(measure_store.history.delete().where(old))
-                    from app import fitness_store
-                    if any(fitness_store.active(domain) for domain in fitness_store.DOMAINS):  # there from 0025
-                        kept = fitness_store.revisions  # every switched kind's versions; plan_change is never swept
-                        session.execute(kept.delete().where(
-                            kept.c.created_at <= now - timedelta(days=VERSION_DAYS)))
-                    if fitness_store.active("memory"):  # a note's versions, there from 0028; a note itself never
-                        from app import memory_store
-                        session.execute(memory_store.revisions.delete().where(
-                            memory_store.revisions.c.at <= now - timedelta(days=VERSION_DAYS)))
-            except Exception:
-                weight_done = False  # the group is due again at the retry, as a failed delete leaves it
-                log.warning("Could not clear expired weight data")
-        done = all([weight_done, _delete_old("write keys", WriteKey.created_at, now - timedelta(hours=KEY_HOURS)),
+        done = all([*_delete_expired(now),
+                    _delete_old("write keys", WriteKey.created_at, now - timedelta(hours=KEY_HOURS)),
                     *_delete_food_caches(now)])
         with _sweeping:
             if done:
                 _swept_keys, _retry_keys = now, None
             else:
                 _retry_keys = retry
+
+
+def _delete_expired(now: datetime) -> list[bool]:
+    """The switched stores' part of the hourly group: what has ended, and the versions older than VERSION_DAYS. Each
+    clean-up stands alone: one that fails is named in the log by its error's type and costs no other its turn. True for
+    each that finished. The ended imports go first, one account at a time in the order cancel takes its locks (the
+    account, its batches, then their proposals and staged rows): what a preview made is taken back, then its batch goes.
+    Then the questions whose time is over, before the proposals they ask about."""
+    from app import fitness_store, measure_store, memory_store, weight_store
+
+    if not weight_store.active():
+        return []
+    versions = now - timedelta(days=VERSION_DAYS)
+    tables = [("proposals", weight_store.pending, weight_store.pending.c.expires_at <= now),
+              ("receipts", weight_store.receipts, weight_store.receipts.c.expires_at <= now),
+              ("weigh-in versions", weight_store.history, weight_store.history.c.at <= versions)]
+    if measure_store.active():  # its table is there only from 0024
+        tables.append(("measurement versions", measure_store.history, measure_store.history.c.at <= versions))
+    if any(fitness_store.active(domain) for domain in fitness_store.DOMAINS):  # there from 0025
+        kept = fitness_store.revisions  # every switched kind's versions; plan_change is never swept
+        tables.append(("switched entry versions", kept, kept.c.created_at <= versions))
+    if fitness_store.active("memory"):  # a note's versions, there from 0028; a note itself never
+        tables.append(("note versions", memory_store.revisions, memory_store.revisions.c.at <= versions))
+    return [_end_imports(), _close_questions(now), *(_delete_batches(*each) for each in tables)]
+
+
+def _end_imports() -> bool:
+    """The ended imports (import_file.end_expired). False when any account's step failed."""
+    from app.services import import_file  # here: the services import this module
+
+    try:
+        return import_file.end_expired()
+    except Exception as exc:  # noqa: BLE001 - the sweep never fails a call
+        log.warning("The ended imports could not be swept: %s", type(exc).__name__)
+        return False
+
+
+def _close_questions(now: datetime) -> bool:
+    """The receipts whose question's time is over, closed (weight.close) in batches as _delete_batches': a closed one
+    asks nothing, so the next batch picks others."""
+    from app import weight_store
+    from app.services import weight  # here: the services import this module
+
+    c = weight_store.receipts.c
+    over = (c.proposal.is_not(None), c.held_until <= now)
+
+    def close(session) -> int:
+        batch = _batch((c.user_id, c.key), *over)
+        return weight.close(session, *over, tuple_(c.user_id, c.key).in_(batch))
+
+    return _in_batches("ended questions", close)
 
 
 def _finish_deletes() -> None:
@@ -322,16 +374,41 @@ def _finish_deletes() -> None:
 
 
 def _delete_old(what: str, column, before: datetime) -> bool:
-    """One of the sweep's deletes: the rows of the column's table older than `before`, at most SWEEP_BATCH a
-    statement and SWEEP_BATCHES statements, each in its own transaction. True when it finished: a batch came back
-    short. False at the cap, or at the first failure, which is logged by type and stops the table's batches."""
-    model = column.class_
+    """One of the sweep's deletes: the rows of the column's table older than `before` (_delete_batches)."""
+    return _delete_batches(what, column.class_, column < before, lock=False)
+
+
+def _batch(key, *over, lock: bool = True):
+    """The keys of one batch, with lock each row locked as it is picked. A clean-up holds no account's lock, so it
+    passes over a row another transaction holds and never waits for one: it cannot stand in a ring of waits with a
+    person's own write. The next sweep takes what this one passed over. (SQLite has one writer at a time and no such
+    lock.)"""
+    batch = select(*key).where(*over).order_by(*key).limit(SWEEP_BATCH)
+    return batch.with_for_update(skip_locked=True) if lock else batch
+
+
+def _delete_batches(what: str, held, over, lock: bool = True) -> bool:
+    """The rows of a model or a table that `over` picks, by its own key, whatever its columns are. In batches. lock:
+    _batch's; the clean-ups of the call log, the entry versions, the feedback and the write keys take none (_delete_old)."""
+    key = list(getattr(held, "__table__", held).primary_key.columns)
+    row = key[0] if len(key) == 1 else tuple_(*key)
+
+    def drop(session) -> int:
+        batch = _batch(key, over, lock=lock)
+        return session.execute(delete(held).where(row.in_(batch))
+                               .execution_options(synchronize_session=False)).rowcount
+
+    return _in_batches(what, drop)
+
+
+def _in_batches(what: str, work) -> bool:
+    """work(session) -> the rows it took, at most SWEEP_BATCH: run at most SWEEP_BATCHES times, each in its own
+    transaction. True when it finished: a batch came back short. False at the cap, or at the first failure, which is
+    logged by type and stops this clean-up's batches."""
     for _ in range(SWEEP_BATCHES):
         try:
             with db.session_scope() as session:
-                batch = select(model.id).where(column < before).order_by(model.id).limit(SWEEP_BATCH)
-                gone = session.execute(delete(model).where(model.id.in_(batch))
-                                       .execution_options(synchronize_session=False)).rowcount
+                gone = work(session)
         except Exception as exc:  # noqa: BLE001 - the sweep never fails a call
             log.warning("The %s could not be swept: %s", what, type(exc).__name__)
             return False

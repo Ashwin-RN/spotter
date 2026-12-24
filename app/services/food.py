@@ -100,8 +100,8 @@ from app import calllog, db, fitness_store, formatting, import_store, links, rul
 from app.models import IMPORTED, CardioEntry, FoodEntry, SavedFood, User
 from app.services import common, usda
 from app.services.common import (
-    DUPLICATE_MINUTES, check_by, check_data, check_read_limit, check_write_limit, dedupe_key, duplicate_note,
-    entry_changed, entry_id, keep_version, lock_user, no_account, not_found, owned, truthy,
+    check_by, check_data, check_read_limit, check_write_limit, dedupe_key, duplicate_note, entry_changed, entry_id,
+    keep_version, lock_user, logged_under, no_account, not_found, owned, truthy,
 )
 
 KIND = "food_entry"
@@ -569,7 +569,7 @@ def _log_food_locked(user_id: int, data: dict, by: str, resolved: dict, again: b
         key = entry_key(on, [entry_tuple(e) for e in checked])
         rows = None
         if not truthy(data.get("allow_repeat")):
-            rows = _first_set(s, user.id, on, key, len(checked))
+            rows = _first_set(s, user.id, on, key, checked)
         duplicate = rows is not None
         if not duplicate:
             # A row of the switched store takes its note; the old table has no such column
@@ -664,14 +664,21 @@ def _refused_unlooked(user_id: int, data: dict, wanted: list, check, by: str) ->
     return rules.combine(errors) if errors else None
 
 
-def _first_set(s, user_id: int, on, key: str, size: int) -> list | None:
-    """The live entries of the first set logged with this key in the last 10 minutes, or None."""
+def _first_set(s, user_id: int, on, key: str, checked: list[dict]) -> list | None:
+    """A live entry for each food of this meal, among those logged as this same set in the last 10 minutes, each as it
+    stands now and none counted twice; or None when any food has none. The key alone is no proof: several logs can
+    share it, and any of their foods may have been deleted or changed since."""
     SavedFood, FoodEntry = fitness_store.foods()
-    since = db.utcnow() - timedelta(minutes=DUPLICATE_MINUTES)
-    rows = list(s.scalars(select(FoodEntry).where(
-        FoodEntry.user_id == user_id, FoodEntry.date == on, FoodEntry.dedupe_key == key,
-        FoodEntry.deleted_at.is_(None), FoodEntry.created_at >= since).order_by(FoodEntry.id).limit(size)))
-    return rows if len(rows) == size else None
+    held: dict[str, list] = {}
+    for row in logged_under(s, FoodEntry, user_id, on, key):
+        held.setdefault(entry_key(on, [entry_tuple(row)]), []).append(row)
+    rows = []
+    for entry in checked:
+        same = held.get(entry_key(on, [entry_tuple(entry)]))
+        if not same:
+            return None
+        rows.append(same.pop(0))
+    return sorted(rows, key=lambda r: r.id)
 
 
 # ---------------------------------------------------------------- saved foods

@@ -19,6 +19,8 @@ The fix says what to send instead, so Claude can correct the call and retry.
   entry_date(value, today, noun) -> (date | None, error | None)
         Blank means today. Never after today (an entry records what has happened), never more
         than two years back.
+  changed_date(value, today, noun) -> (date | None, error | None)
+        The date an edit gives: entry_date's checks, and a blank is refused.
   check_session(date_value, rows, names, today, pounds=True, reps_only=None, logging=False, last_logged=None,
                 no_load=False)
         -> (session_date, sets, error | None)
@@ -891,6 +893,14 @@ def entry_date(value, today: date, noun: str = "entries") -> tuple[date | None, 
         return None, error("date_too_old", f"date {parsed.isoformat()} is more than 2 years ago.",
                            f"Log {noun} from the last 2 years only; check the year.")
     return parsed, None
+
+
+def changed_date(value, today: date, noun: str = "entries") -> tuple[date | None, dict | None]:
+    """The date an edit moves an entry to, whatever its kind. An edit that names a date has to give one: a log with
+    none means today, but the entry already has its day, so a blank here is refused and never moves it."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None, error("invalid_date", "date is empty.", "Give the date as YYYY-MM-DD.")
+    return entry_date(value, today, noun)
 
 
 def measures_of(name) -> tuple[str, ...]:

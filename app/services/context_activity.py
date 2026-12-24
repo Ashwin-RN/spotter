@@ -118,7 +118,7 @@ def edit_climb(s, user, entry_id, changes, by):
                            "Send one or more of those fields.")
     new = {f: getattr(row, f) for f in can_change}
     if "date" in fields:
-        new["date"], problem = rules.entry_date(fields["date"], users.today_for(user), "climbs")
+        new["date"], problem = rules.changed_date(fields["date"], users.today_for(user), "climbs")
         if problem:
             return problem
     for field in ("scale", "grade"):

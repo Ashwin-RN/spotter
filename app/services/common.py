@@ -55,8 +55,10 @@ suspended account, a delete started or a box taken back since the door raises Ac
 
 The duplicate guard. dedupe_key() is a SHA-256 of an entry's defining values, normalised.
 find_duplicate() looks for a live entry of the same person with the same date and key, created in
-the last DUPLICATE_MINUTES. It reads the entry's own created_at, and runs for the web and for
-Claude alike.
+the last DUPLICATE_MINUTES. A stored key is what an entry was written under: an import's keeps it
+through an edit, and a set of foods can lose some of its foods. So the key finds the candidates, and for
+a food, and for every kind in the new stores, the entry as it stands now decides (holds). It reads the
+entry's own created_at, and runs for the web and for Claude alike.
 
 A write's own key (contract idempotency.md). A caller may send a key with any write. The MCP wrapper and
 the web run such a write through keyed(), which puts the call's claim in the context: the key, the
@@ -101,7 +103,8 @@ from sqlalchemy.orm import Session
 from app import db, fitness_store, formatting, import_store, rules, users, weight_store
 from app.calllog import KEY_HOURS, REQUEST_ID, VERSION_DAYS
 from app.models import (
-    CALLERS, STATUSES, CallLog, EntryVersion, Exercise, ExerciseAlias, LiftSession, LiftSet, User, WriteKey,
+    CALLERS, STATUSES, Bodyweight, CallLog, CardioEntry, EntryVersion, Exercise, ExerciseAlias, LiftSession, LiftSet,
+    Measurement, User, WriteKey,
 )
 from app.rules import as_sent, error, keep, quote, span, to_float
 from migrations.notes_v1 import TABLES as GAINED_NOTES
@@ -938,14 +941,39 @@ def dedupe_key(*values) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def find_duplicate(s: Session, model, user_id: int, on: date, key: str):
-    """The first live entry of this person with the same date and key, created in the last
-    DUPLICATE_MINUTES, or None."""
+def logged_under(s: Session, model, user_id: int, on: date, key: str) -> list:
+    """This person's live entries of the date written under this key in the last DUPLICATE_MINUTES, oldest first:
+    what may be a repeat of the same content. The caller looks at what each holds now before it says so."""
     since = db.utcnow() - timedelta(minutes=DUPLICATE_MINUTES)
-    return s.scalar(select(model).where(
+    return list(s.scalars(select(model).where(
         model.user_id == user_id, model.date == on, model.dedupe_key == key,
         model.deleted_at.is_(None), model.created_at >= since,
-    ).order_by(model.created_at, model.id).limit(1))
+    ).order_by(model.created_at, model.id)))
+
+
+def holds(row, key: str) -> bool:
+    """Whether a weigh-in, a measurement or a cardio entry, as it stands now, is what this key was made from. A cardio
+    speed that equals distance over minutes counts either way: no column says whether it was given or worked out."""
+    from app import measure_store, metrics  # here: the services import this module
+    from app.services import body, cardio, measure
+
+    if isinstance(row, weight_store.Weight):
+        return key == body.weigh_in_key(row.date, row.kg)
+    if isinstance(row, measure_store.Event):
+        return key == measure.key(row.date, row.kind, row.value, row.mode, row.occurred_at)
+    numbers = {f: getattr(row, f) for f in cardio.NUMBER_FIELDS}
+    said = [numbers]
+    if row.speed_kmh is not None and row.speed_kmh == metrics.speed(row.distance_km, row.minutes):
+        said.append({**numbers, "speed_kmh": None})
+    return key in [cardio.cardio_key(row.date, row.exercise_id, values) for values in said]
+
+
+def find_duplicate(s: Session, model, user_id: int, on: date, key: str):
+    """The first live entry of this person with the same date and key, created in the last
+    DUPLICATE_MINUTES, or None. In the new stores it must still hold what the key was made from. In the tables
+    before them an entry changed since is still the same log said twice, as it always was."""
+    before = model in (Bodyweight, CardioEntry, Measurement)
+    return next((row for row in logged_under(s, model, user_id, on, key) if before or holds(row, key)), None)
 
 
 def duplicate_note(noun: str) -> str:
