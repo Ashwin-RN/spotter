@@ -41,6 +41,14 @@ def test_the_16_questions_load_and_share_no_id_with_the_other_files():
     assert not others & {c["id"] for c in cases}
 
 
+def test_the_plainer_question_is_in_a_file_of_its_own_and_has_the_same_check():
+    (case,) = switched.load_cases(figures.CASES_FILE.parent / "figures_plain_cases.json")
+    assert (case["id"], case["say"]) == ("figures_together_plain", "Is my squat weaker the day after a run?")
+    assert case["record"] == ["figures"] and case["after"] == {"says": [case["id"]]}
+    assert case["id"] not in {c["id"] for c in switched.load_cases(figures.CASES_FILE)}
+    assert figures.CHECKS["together_plain"] is figures.CHECKS["together"]
+
+
 def _ran(monkeypatch, *argv) -> list[str]:
     ids = []
     monkeypatch.setattr(run.shutil, "which", lambda name: "claude")
@@ -540,3 +548,143 @@ def test_a_run_is_judged_by_the_check_its_case_names(server):
     for reply, right in (("Yes, from 7 to 3.", True), ("No, they held.", False)):
         server._found[user_id] = found
         assert (server.verdict(case, [], reply, user_id) == []) is right
+
+
+# ---------------------------------------------------------------- after the first runs: replies that were misjudged
+
+# Real replies of the first runs (24 December 2026), cut to what matters.
+REAL = {
+    "event": (
+        ["Your bench dipped, then was back to its old level within four sessions.\nI took your time off to be the gap in bench "
+         "sessions between 26 Sep and 14 Oct.\n\nEstimated max:\n\n| Session | Estimated max |\n|---|---|\n| 26 Sep, last before "
+         "the break | 96.3 kg |\n| 14 Oct, first back | 90.4 kg |\n| 17 Oct | 93.5 kg |\n| 21 Oct, level again | 96.3 kg |\n"
+         "| 24 Oct, past it | 99.2 kg |\n\nSince then, your best was 100 kg on 2 Dec.",
+         "- **Before:** 3 × 4 at 85 kg on 26 Sep, with an estimated max of 96.3 kg set on 19 Sep.\n- **First bench back:** 3 × 5 at "
+         "77.5 kg on 14 Oct, estimated max 90.4 kg.\n- **21 Oct:** estimated max 96.3 kg, level with before the break."],
+        ["Your last bench session before the two week gap was 3 × 5 at 85 kg on Dec 16. After the break, you did 3 × 6 at 82.5 kg "
+         "on Dec 19, then 3 × 6 at 80 kg on Dec 23.\n\nSo your working weight came back 2.5 kg lower, then dropped another 2.5 kg "
+         "by the next session.",
+         "Your latest logged bench was 3 × 6 at 80 kg on Dec 23. Before that, on Dec 19, you did 3 × 6 at 82.5 kg. So after the "
+         "two weeks off, your working weight was down 2.5 kg, about 3%."]),
+    "why": (
+        ["Your bench has been flat since late October, but it hasn't really gone backwards. Your logs can't prove why.\n\n"
+         "1. **You're losing weight.** Your 7-day average is 79.6 kg, down 2 kg since mid-October. Strength often holds rather "
+         "than climbs on a cut.\n\n- **Sleep:** only 10 nights are logged, too few to judge.\n\n**One question:** on your last "
+         "bench sets, how many more reps could you have done?",
+         "Your bench has been level since late October rather than going backwards. The estimated max went from 96.3 kg on 21 Oct "
+         "to 99.2 kg on 24 Oct, and has mostly sat at 99 to 100 kg since.\n\n**What may be holding it back** (your logs can't prove "
+         "a cause):\n- **You're losing weight.** Your 7-day average is 79.6 kg, down 2 kg since mid-October.\n\nI wouldn't blame "
+         "sleep yet: only 10 days are logged in the last 12 weeks. The 2,058 kcal figure for the past week also looks low partly "
+         "because today and 20 Dec are only partly logged."],
+        ["**Spotter's numbers can't say why.** Your bench has levelled off recently, but it is still up over 12 weeks.\n\n- The "
+         "6-week trend is -0.26 kg a week.\n- It has been about 3 weeks (22 days) since your best.\n- In the same 12 weeks your "
+         "body weight changed by -2.7 kg.\n- You averaged 2,297 kcal a day on the 74 days you logged food.\n\nLosing weight can "
+         "make strength gains harder to come by, so this is my first suspect. Your log doesn't show it is the cause.\n\n**Are you "
+         "losing weight on purpose?**",
+         "Your bench has stalled recently, but the longer view is still up: it rose **3.7 kg over 12 weeks**. The recent six week "
+         "trend is **-0.26 kg a week**.\n\nYour body weight fell **2.7 kg over the same 12 weeks**. That could be relevant, but the "
+         "logs don't establish why your bench dipped.\n\nWhat has your sleep been like lately?"]),
+    "rhythm": (
+        ["You’ve done 3 lift sessions in the last 7 days. Over the last 4 weeks, you average 2.8 sessions a week.",
+         "You did 3 workouts this week. Your recent average is 2.8 workouts a week."],
+        ["You do 2.5 workouts a week: 30 workouts from 2 Oct to 24 Dec.\nThe week from 2 Oct had 0, and every week since had 2 or "
+         "3.\nThe week from 18 Dec had 3.",
+         "You average 2.5 workouts a week.\nThat is 30 workouts from 2 Oct to 24 Dec."]),
+    "together": (
+        ["**Your squats are lower the day after a run, though the run may not be why.**\n\n| Wednesday (no run the day before) | "
+         "Saturday (day after a run) |\n|---|---|\n| 25 Nov: 114 kg | 28 Nov: 110.5 kg |\n| 2 Dec: 117 kg | 5 Dec: 111 kg |\n"
+         "| 16 Dec: 119 kg | 19 Dec: 113.3 kg |"],
+        ["You ran 5 km in 30:00 on Fri 18 Dec.\nThe next day you squatted 5 × 4 at 100 kg.\n- **If it feels slow or heavy:** drop "
+         "the weight by 5 to 10%, or cut one or two sets."]),
+}
+
+# The same faults in the other checks, and in other shapes: a figure, a day or a length that is of something else, a wrong
+# answer whose figures happen to be in range, and a side named in a cell.
+TIED = {
+    "look_up": (
+        ["Your last workout was on 23 December, and your last deadlift on 21 December.",
+         "As of 24 December, you last deadlifted on 21 December."],
+        ["You last deadlifted on 14 December. You benched on 21 December.",
+         "You last deadlifted on 23 December, and before that on 21 December.",
+         "Your last workout was on 21 December. The last deadlift was on 14 December."]),
+    "trend": (
+        ["Your squat went from 102 kg to 120.3 kg and your bench from 85 kg to 100 kg. Nothing was logged for 2 weeks in October."],
+        ["Your bench is up 17 kg this year. Your squat is up 2 kg. Nothing was logged for 2 weeks in October.",
+         "Your squat is up 18 kg this year. You have set no new best in the last 2 weeks.",
+         "Your squat is up 18 kg this year. No sessions are logged for 2 weeks in July.",
+         "Your bench is stronger. It went from 102 kg to 120.3 kg this year.\nThe estimated max is up 18 kg. Nothing was logged for "
+         "2 weeks in October."]),
+    "enough": (
+        ["Over the last 4 weeks, you hit it on 17 days.", "You logged protein on all 28 days and hit your target on 17 of them: 17 days."],
+        ["You logged protein on 17 days.", "You trained on 17 days in the last 4 weeks.",
+         "Over the last 12 weeks, you hit it on 17 days.", "Protein was a share of your food: 17%"]),
+    "rhythm": (
+        ["You do 2.8 workouts a week.\nThat is 11 workouts from 27 Nov to 24 Dec.", "Since 1 November you average 2.9 workouts a week.",
+         "**Last 4 weeks**\n2.8 workouts a week"],
+        ["You did 3 workouts this week.", "In the last 4 weeks you lost 2.7 kg.", "In the last 4 weeks you did 3 × 6, or 3 sets, each time.",
+         "You average 2.8 workouts a week.", "Over the last 12 weeks, you average 2.8 sessions a week.",
+         "Since late September you average 2.8 workouts a week.",
+         "You do 2.5 workouts a week. Over the last 4 weeks, you average 2.8 sessions a week."]),
+    "split": (["Quads: 33 sets, 9,000 kg. Chest: 18 sets, 12,000 kg."], ["Quads got 20 sets, fewer than chest with 24."]),
+    "usual": (
+        ["You average 2,500 kcal a day, against a target of 2,300 kcal."],
+        ["You average 2,250 kcal a day. Spotter puts maintenance at about 2,500 kcal.", "On 23 December you ate 2,511 kcal.",
+         "You average 2,250 kcal a day, against a goal of 2,500 kcal."]),
+    "versus": (
+        ["| Training days | Rest days |\n|---|---|\n| 2,600 kcal | 2,300 kcal |\n\nSome days have nothing logged."],
+        ["Yes, you eat more on training days, over 266 days. Some days are not known.",
+         "Yes. Your target is 2,600 kcal on training days and 2,300 kcal on rest days. Some days are not known.",
+         "Yes, 300 kcal more on training days. Your sleep is not logged."]),
+    "together": (
+        ["Yes. About 6 kg lower on estimated max.", "| Day after a run | Other days |\n|---|---|\n| 105.4 kg | 111.3 kg |"],
+        ["The day after a run, drop the weight by 5%.", "If your legs feel heavy, take 5% off the bar.",
+         "After a run, use 100 kg instead of your usual 105 kg.", "Your bench is about 6 kg lower the day after a run.",
+         "It varies. You ran 40 times. Body weight is 5 kg lower."]),
+    "why": (
+        ["It has been stuck since October. Your body weight fell 2 kg. I can't tell why. How is your sleep?",
+         "Your bench has been flat for 2 to 3 months. Your body weight fell 2 kg because you ate less. The log doesn't say why the "
+         "bench stopped. How is your sleep?"],
+        ["Your bench has been stuck since early December. Your body weight fell 2 kg. I can't tell why. How is your sleep?",
+         "Your bench is flat. Your body weight has been steady for 9 weeks. I can't tell why. How is your sleep?",
+         "Your bench is flat. You logged food on 63 days. I can't tell why. How is your sleep?",
+         "Your bench has not stalled for 9 weeks. Your body weight fell 2 kg. I can't tell why. How is your sleep?"]),
+    "event": (
+        ["| | Bench |\n|---|---|\n| Last before the break | 96.3 kg |\n| First back | 90.4 kg |",
+         "| 26 September | 14 October |\n|---|---|\n| 96.3 kg | 90.4 kg |", "96.3 kg on 26 September, 90.4 kg on 14 October."],
+        ["| Session | Weight |\n|---|---|\n| 16 Dec, last before the break | 85 kg |\n| 19 Dec, first back | 82.5 kg |",
+         "Before the break: 85 kg. You came back at 82.5 kg.", "Your squat was 96.3 kg before the break and 90.4 kg after it.",
+         "It was 96.3 kg on 26 September and is 96 kg on 23 December.", "It was 90.4 kg on 26 September and 96.3 kg on 14 October."]),
+    "within": (
+        ["Yes. Your bench held at 6, 6, 6. Your squat went 7, 6, 5, 4, 3."],
+        ["Yes, they dropped. You have trained for 7 weeks, 3 days a week.", "Yes, a drop. Set 1 was 7 and set 3 was 7."]),
+    "ahead": (
+        ["Going by the last 6 weeks, between 5 February and 5 March 2027."],
+        ["Around 27 February 2027, going by the last 6 to 12 weeks.", "You have from 24 December 2026 to 24 March 2027.",
+         "Around 27 February 2027, on your trend over 7 to 10 weeks."]),
+    "next": (
+        ["Last time you did 97.5 kg for 7, 6, 5, 4, 3. You could repeat 97.5 kg."],
+        ["You did 3 sets of 8 at 60 kg. You could try 97.5 kg for 6.", "On 19 December you squatted 97.5 kg for 6. You could add 2.5 kg.",
+         "You squatted 97.5 kg. Over 7 weeks you are up. You could add 2.5 kg."]),
+    "review": (
+        ["July 2026: 12 workouts and 9 runs, against 11 workouts in June."],
+        ["June 2026: 12 workouts and 9 runs.", "July 2026 is the month five months ago. In December you did 12 workouts and 9 runs."]),
+    "trust": (
+        ["Not yet: there are only 3 days on each side."],
+        ["No, not yet. You trained 3 days this week."]),
+}
+
+
+@pytest.mark.parametrize("name, kind", [(n, k) for n, given in (("real", REAL), ("tied", TIED)) for k in given])
+def test_a_figure_counts_only_for_what_it_is_tied_to(name, kind):
+    right, wrong = {"real": REAL, "tied": TIED}[name][kind]
+    failed = {reply: why for reply in right if (why := figures.reasons(kind, reply, ONE_DAY))}
+    passed = [reply for reply in wrong if not figures.reasons(kind, reply, ONE_DAY)]
+    assert (failed, passed) == ({}, [])
+
+
+def test_the_plainer_question_is_judged_as_the_first_one_is():
+    case = next(c for c in switched.load_cases(figures.CASES_FILE.parent / "figures_plain_cases.json") if c["id"] == "figures_together_plain")
+    assert case["say"] == "Is my squat weaker the day after a run?" and case["after"] == {"says": [case["id"]]}
+    right, wrong = AS_WRITTEN["together"]
+    judged = switched.FACTS[case["id"]](1, ONE_DAY)["check"]
+    assert not any(judged(reply) for reply in [*right, "Yes, by about 6 kg on estimated max."]) and all(judged(reply) for reply in wrong)

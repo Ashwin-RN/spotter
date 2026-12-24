@@ -36,7 +36,8 @@ from pathlib import Path
 # module and cases since Stage 8 (evals/switched.py); the surface read here is still the one with nothing switched.
 EVAL_FILES = ("evals/cases.json", "evals/judge.py", "evals/run.py", "evals/recorder.py", "evals/codex_client.py",
               "evals/gemini_client.py", "evals/four_weeks.py", "evals/sixteen_weeks.py", "evals/switched.py",
-              "evals/switched_cases.json", "evals/figures.py", "evals/figures_cases.json")
+              "evals/switched_cases.json", "evals/figures.py", "evals/figures_cases.json",
+              "evals/figures_plain_cases.json")
 OWNER = "user_01OWNER"  # the owner's sign-in id, as tests/test_trace.py has it
 OTHER = "user_01OTHER"  # anyone else, as tests/test_feedback.py has it
 DOMAIN = "example.authkit.app"  # the fake provider of tests/conftest.py

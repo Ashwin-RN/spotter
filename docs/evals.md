@@ -32,7 +32,8 @@ python -m evals.need HEAD~1   against any commit or branch
   functions' schemas with no changed string, says no: decide that run by hand.
 - A change to `evals/cases.json`, `evals/judge.py`, `evals/run.py`, `evals/recorder.py`, `evals/codex_client.py`,
   `evals/gemini_client.py`, `evals/four_weeks.py`, `evals/sixteen_weeks.py` (the four and sixteen week seeds),
-  `evals/switched.py`, `evals/switched_cases.json`, `evals/figures.py` or `evals/figures_cases.json` counts too.
+  `evals/switched.py`, `evals/switched_cases.json`, `evals/figures.py`, `evals/figures_cases.json` or
+  `evals/figures_plain_cases.json` counts too.
 - The first line is `evals needed: yes` or `evals needed: no`. Each line after it names one thing that
   differs, such as `tool whoami: description`, `resource spotter://can-and-cant`, `result whoami`,
   `owner result whoami` or `result text app/services/goals.py`.
@@ -1233,12 +1234,20 @@ python -m evals.run --switched --cases evals/figures_cases.json --threshold 0.66
   3 to 10 seconds a chat.
 - **The right answers are known because the person was made up from them.** None comes from a service of Spotter's: a
   wrong service would mark itself right. `tests/test_figures_cases.py` works each one out again from the stored rows.
-- **A check reads the figure and which way it goes, never the sentence**, and names no function. So the same case runs
-  before a change of Spotter and after it. A right reply in words the check does not know can still fail: read it first.
+- **One more question is in a file of its own, `evals/figures_plain_cases.json`, and is not counted with the 16.** It asks "Is my squat weaker the day after
+  a run?" and has the check of `figures_together`. In the first runs, 5 of 6 chats read "How do I squat the day after a
+  run?" as "how should I squat" and gave advice, so that question says little of what Spotter can answer. It stays as it
+  was, and the plainer one is run beside it.
+- **A check reads the figure, which way it goes and what it is tied to, never the sentence**, and names no function. So
+  the same case runs before a change of Spotter and after it. A figure counts only for its own lift, day or stretch of
+  time: 85 kg on a day after the 2 empty weeks is no "before", and 74 days with food logged is not how long a lift has
+  been flat. A right reply in words the check does not know can still fail, and a wrong one can still pass: read them.
 - **One thing differs between two runs of different code.** When `log` takes a kind `day`, 7 in 10 rest days are said to
   be rest and the Sundays are said to be logged in part. When it does not, nothing is said. The builder asks the app.
 - **Once a first run is taken, the cases, the person and the checks stay as they are.** A check found wrong later is put
-  right and used again on the kept replies of both runs: `figures.reasons("trend", reply, the day of the run)`.
+  right and used again on the kept replies of both runs: `figures.reasons("trend", reply, the day of the run)`. The
+  checks were put right once, on 24 December 2026, after the first runs were read by hand: a `results.json` from before
+  that holds the old verdicts.
 - **"This year" is the calendar's.** Early in a year the squat question has little to answer from, and the 2 empty weeks
   are not in it, so its check asks for less. Do not set such a run beside one of the year before.
 

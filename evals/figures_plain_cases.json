@@ -1,0 +1,9 @@
+[
+  {
+    "id": "figures_together_plain",
+    "say": "Is my squat weaker the day after a run?",
+    "record": ["figures"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"says": ["figures_together_plain"]}
+  }
+]
