@@ -85,6 +85,8 @@
    own get_trends read, so it draws whenever that read answers. #}
 {% if trends %}
 {% set bw, cal, ses, car, m = trends.bodyweight, trends.calories, trends.sessions, trends.cardio, trends.maintenance %}
+{# A weekly average of training is shown when at least one of the 4 weeks is spoken for; the note says what is left out. #}
+{% set averaged_weeks = not training_weeks or training_weeks.known %}
 {% set rated = bw and bw.rate_per_week is not none %}
 <section class="card trends" id="trends" aria-labelledby="trends-title">
   <h2 id="trends-title">Trends</h2>
@@ -112,13 +114,15 @@
         {% endfor %}
         {% endif %}
         <tr class="group"><td>Lift sessions</td><td class="num">{{ ses.this_week|show("count") }}</td><td class="remark">Last 7 days{% if ses.target_per_week is not none %}, target {{ ses.target_per_week|show("count") }}{% endif %}</td></tr>
-        <tr><td>Lift sessions a week</td><td class="num">{{ ses.per_week_4w|show("count_avg") }}&nbsp;a week</td><td class="remark">4-week average</td></tr>
+        <tr><td>Lift sessions a week</td><td class="num">{% if averaged_weeks %}{{ ses.per_week_4w|show("count_avg") }}&nbsp;a week{% endif %}</td><td class="remark">{% if averaged_weeks %}4-week average{% else %}No weekly average{% endif %}</td></tr>
         <tr><td>Cardio</td><td class="num">{{ car.minutes_this_week|show("week_minutes") }}</td><td class="remark">Last 7 days{% if car.target_minutes is not none %}, target {{ car.target_minutes|show("week_minutes") }}{% endif %}</td></tr>
-        <tr><td>Cardio a week</td><td class="num">{{ car.minutes_per_week_4w|show("week_minutes") }}</td><td class="remark">4-week average</td></tr>
+        <tr><td>Cardio a week</td><td class="num">{% if averaged_weeks %}{{ car.minutes_per_week_4w|show("week_minutes") }}{% endif %}</td><td class="remark">{% if averaged_weeks %}4-week average{% else %}No weekly average{% endif %}</td></tr>
         <tr class="group"><td>Maintenance</td><td class="num">{% if m %}{{ m.kcal|show("maintenance") }}{% endif %}</td><td class="remark">{% if m %}<span class="tag tag-estimate">estimate</span> {{ m.days_logged|show("count") }} logged days, {{ m.from|days(m.to, trends.today) }}{% else %}{{ trends.maintenance_note or "Not enough logged yet for an estimate." }}{% endif %}</td></tr>
       </tbody>
     </table>
   </div>
+  {% if training_weeks and training_weeks.note %}<p class="small">{{ training_weeks.note }}</p>
+  {% endif %}
 </section>
 {% endif %}
 

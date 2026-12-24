@@ -215,6 +215,31 @@ def _left_out(weeks: int) -> str | None:
             "said for the whole of it.")
 
 
+def _weeks_known(s, user_id: int, trained: Collection[date], told: Collection[date], start: date, today: date) -> int:
+    """How many of the weeks from start to today are spoken for. trained: the days with a lift session, cardio, or
+    training said; the climbs are read here. told: the days something was said of training."""
+    climbs = fitness_store.ActivityClimb
+    climbed = s.scalars(select(climbs.date).where(
+        climbs.user_id == user_id, climbs.deleted_at.is_(None), climbs.date >= start))
+    return week_blocks({*trained, *(metrics.on_or_before(d, today) for d in climbed)}, told, start, today)[1]
+
+
+def training_weeks(user_id: int, today: date) -> dict | None:
+    """What a page's weekly averages of training rest on, for the pages: {known, note}. known: how many of the last 4
+    weeks are spoken for, get_trends' own count; note: its summary's sentence, None when all 4 are. None off the
+    folded surface, where every week counts."""
+    if not import_store.folded():
+        return None
+    start = today - timedelta(days=WINDOW_DAYS - 1)
+    with db.new_session() as s:
+        told = {metrics.on_or_before(day, today): word
+                for day, word in days.said(s, user_id, start, date.max).get(days.TRAINING, {}).items()}
+        trained = {metrics.on_or_before(day, today) for day in workout_dates(s, user_id) if day >= start}
+        trained |= {day for day, word in told.items() if word == days.TRAINED}
+        known = _weeks_known(s, user_id, trained, told, start, today)
+    return {"known": known, "note": _left_out(known)}
+
+
 def _unrounded(weight: dict | None, raw: dict | None) -> dict | None:
     """The bodyweight part with now, smoothed, the rate and each point's kg and smoothed as the lb summary takes them,
     unrounded, for get_trends' exact."""
@@ -377,11 +402,8 @@ def get_trends(user_id: int, *, exact: bool = False, today: date | None = None, 
         if import_store.folded():
             told = said.get(days.TRAINING, {})
             lifted += [day for day, word in told.items() if word == days.TRAINED and day not in lifted]
-            climbed = s.scalars(select(fitness_store.ActivityClimb.date).where(
-                fitness_store.ActivityClimb.user_id == user.id, fitness_store.ActivityClimb.deleted_at.is_(None),
-                fitness_store.ActivityClimb.date >= start))
-            any_kind = {*lifted, *(metrics.on_or_before(d, today) for d in (*(c.date for c in moved), *climbed))}
-            weeks = week_blocks(any_kind, told, start, today)[1]
+            weeks = _weeks_known(s, user.id, {*lifted, *(metrics.on_or_before(c.date, today) for c in moved)}, told,
+                                 start, today)
         weight, rate_note, raw = _bodyweight(weighed, today, start)
         calories, intake = _calories(user, eaten, today)
         sessions = {"this_week": sum(1 for day in lifted if day >= week),

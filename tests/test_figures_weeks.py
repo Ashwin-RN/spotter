@@ -109,6 +109,26 @@ def test_every_page_goes_by_the_same_count(figures):
     assert "2.5 a week" in progress and "75 min" in progress and "1.3 a week" not in progress
 
 
+def test_a_page_says_which_weeks_its_weekly_averages_leave_out(figures):
+    """1 workout in 4 weeks is "1 a week" only beside the sentence that says 3 weeks are left out, on both pages, the one
+    get_trends says; with all 4 weeks spoken for there is no such sentence, and with none there is no average at all."""
+    d, read = Diary(figures.uid), lambda path: " ".join(main_of(opened(figures.client, path)).text().split())
+    today = f"/day/{DAY.isoformat()}"
+    none = {path: read(path) for path in ("/progress", today)}
+    for path, text in none.items():
+        assert "No weekly average of training: nothing is logged or said of it for any whole week of the last 4." in text, path
+        assert "0 a week" not in text and "a week over" not in text, path
+    d.lift(ago(2), ("Bench Press", 60, 5))
+    d.save()
+    left_out = "The weekly averages of training leave out 3 weeks of the last 4, with nothing logged or said for the whole of it."
+    assert left_out in figures.call("get_trends")["summary"]
+    assert "1 a week over the last 4 weeks." in read(today) and all(left_out in read(path) for path in none)
+    for n in (9, 16, 23):
+        d.lift(ago(n), ("Bench Press", 60, 5))
+    d.save()
+    assert all("leave out" not in read(path) and "1 a week" in read(path) for path in none)
+
+
 def test_with_nothing_logged_there_is_no_weekly_figure(diary):
     diary.lift(ago(50), ("Bench Press", 60, 5))
     diary.save()

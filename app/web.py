@@ -3323,6 +3323,7 @@ async def glance_of(user_id: int, units=None) -> dict | None:
     series = (trends.get("bodyweight") or {}).get("series")
     target = (trends.get("calories") or {}).get("target_kcal")
     return {"trends": trends, "days": days, "basis": weight_now_label(trends), "rate_words": rate_note(trends),
+            "training_weeks": await _db(trend_rules.training_weeks, user_id, today),
             "weight_chart": charts.weight_sheet_svg(series, today, units=units),
             "eaten_chart": charts.eaten_sheet_svg(days["days"], today),
             "weight_small": charts.weight_small_svg(series, today, units=units),
@@ -4833,6 +4834,7 @@ async def progress_page(request: Request) -> Response:
                 time_frame=span, framed=framed,
                 weight_frames=frame_links("/progress", "weight", "body-weight", span, WEIGHT_FRAME),
                 today=today, trends=None if failed(trends) else trends, activities=activities,
+                training_weeks=glance["training_weeks"] if glance else await _db(trend_rules.training_weeks, user.id, today),
                 fastest=fastest_in_miles(activities, units),
                 weight_now_label=weight_now_label, rate_note=rate_note)
 
