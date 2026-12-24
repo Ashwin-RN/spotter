@@ -315,8 +315,9 @@ def _delete_expired(now: datetime) -> list[bool]:
     clean-up stands alone: one that fails is named in the log by its error's type and costs no other its turn. True for
     each that finished. The ended imports go first, one account at a time in the order cancel takes its locks (the
     account, its batches, then their proposals and staged rows): what a preview made is taken back, then its batch goes.
-    Then the questions whose time is over, before the proposals they ask about."""
-    from app import fitness_store, measure_store, memory_store, weight_store
+    Then the questions whose time is over, before the proposals they ask about. A question a person was offered goes at
+    its own age, and the last of each stay (asks.over)."""
+    from app import fitness_store, measure_store, memory_store, shape_store, weight_store
 
     if not weight_store.active():
         return []
@@ -331,6 +332,9 @@ def _delete_expired(now: datetime) -> list[bool]:
         tables.append(("switched entry versions", kept, kept.c.created_at <= versions))
     if fitness_store.active("memory"):  # a note's versions, there from 0028; a note itself never
         tables.append(("note versions", memory_store.revisions, memory_store.revisions.c.at <= versions))
+    if shape_store.active():  # there from 0036
+        from app.services import asks  # here: the services import this module
+        tables.append(("questions asked", asks.Asked, asks.over(now - timedelta(days=asks.KEPT_DAYS))))
     return [_end_imports(), _close_questions(now), *(_delete_batches(*each) for each in tables)]
 
 

@@ -175,6 +175,12 @@ def log_day(user_id: int, data: dict | None, by: str) -> dict:
         return limited or _record(s, user, data, by)
 
 
+def _answers(s, user_id: int, name: str) -> None:
+    """What is said of a day answers the last question about it, asked or not (services/asks.py)."""
+    from app.services import asks  # here: it reads this module
+    asks.said(s, user_id, name)
+
+
 def _record(s, user: User, data: dict, by: str) -> dict:
     if not weight._allowed(s, user, by):
         return weight._refused()
@@ -187,6 +193,7 @@ def _record(s, user: User, data: dict, by: str) -> dict:
     errors = [err for err in (wrong, late, long) if err]
     if errors:
         return rules.combine(errors)
+    _answers(s, user.id, kind.name)
     row = _held(s, user.id, kind.name, on)
     duplicate, prior = row is not None and row.word == state.word, None
     if not duplicate:
@@ -260,6 +267,8 @@ def edit(s, user: User, entry_id, changes: dict, by: str) -> dict:
     before = view(row)
     moved = [name for name, value in new.items() if getattr(row, name) != value]
     if moved:
+        if "word" in moved:
+            _answers(s, user.id, row.name)
         common.keep_version(s, row, by)
         if "on_date" in moved:
             row.zone = user.time_zone

@@ -1,11 +1,11 @@
 """Weight commands and the transaction shared by candidate writes."""
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 import json
 from secrets import token_urlsafe
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, or_, select, update
 
 from app import db, fitness_store, links, metrics, rules, users
 from app.weight_store import Weight, allocate, history, pending, receipts, receipt_key
@@ -14,6 +14,7 @@ _history = history
 from app.services import common, consent
 
 HOLD = timedelta(minutes=5)
+NO_END = datetime(9999, 1, 1, tzinfo=timezone.utc)  # when a question ends that waits until it is answered (services/slips.py)
 KIND = "bodyweight"
 # What an assistant is told of a weigh-in that waits, folded: one alone, and several in one question (hold_all). It
 # names the person: told to "confirm the proposed change", an assistant confirmed it without asking.
@@ -91,7 +92,7 @@ def close(s, *where) -> int:
 
 def invalidate(s, user_id):
     close(s, receipts.c.user_id == user_id)  # so a call that wrote something then answers already_done, never "again"
-    s.execute(delete(pending).where(pending.c.user_id == user_id))
+    s.execute(delete(pending).where(pending.c.user_id == user_id, pending.c.expires_at < NO_END))  # one that waits stays
     s.execute(update(receipts).where(receipts.c.user_id == user_id)
               .values(answer=None, fingerprint=None, authority=None, proposal=None))
 
@@ -162,6 +163,9 @@ def atomic(user_id, operation, key, sent, work, *, validate=None, by="claude", l
                 if result.get("proposal") and not s.scalar(select(pending.c.token).where(
                         pending.c.user_id == user_id, pending.c.token == result["proposal"], pending.c.expires_at > now)):
                     return Kept(closed(result)) if wrote else _expired()
+                if result.get("held"):  # sets that wait: only the questions still open are asked again
+                    from app.services import slips
+                    result = slips.still(s, user_id, result)
                 return Kept(result)
         if lookup_only:
             return None
@@ -249,14 +253,16 @@ def _expired():
 
 def pend(s, user, by, payload, evidence, *, duration=HOLD):
     """One single-use proposal bound to the account, its authority and the evidence it was judged against, held for
-    duration: (its token, when it ends). hold's for a weigh-in, and an import's preview on the folded surface."""
+    duration: (its token, when it ends). hold's for a weigh-in, and an import's preview on the folded surface. duration
+    None: until it is answered (NO_END), as a lift that waits is held (slips.hold)."""
     token = token_urlsafe(24)
     now = db.utcnow()
+    ends = NO_END if duration is None else now + duration
     s.execute(delete(pending).where(pending.c.user_id == user.id, pending.c.expires_at <= now))
     s.execute(pending.insert().values(user_id=user.id, token=token, channel=by, payload=_json(payload),
         evidence=common.fingerprint("baseline", {"rows": evidence}), authority=_authority(s, user),
-        expires_at=now + duration))
-    return token, now + duration
+        expires_at=ends))
+    return token, ends
 
 
 def hold(s, user, by, payload, evidence, *, duration=HOLD):
@@ -289,16 +295,18 @@ def _grounds(s, user, waiting: list[dict]) -> list:
 
 def take(s, user, token, by):
     """The proposal behind this token, taken: deleted, so it is spent once. Its row, or None when it is not this
-    account's by this channel, has ended, or was made under another authority (resolve's own checks)."""
+    account's by this channel, has ended, or was made under another authority (resolve's own checks). One with no end is
+    the person's to answer by either channel, whatever has changed since: what the account allows now is asked by resolve."""
     if not isinstance(token, str):
         return None
-    mine = (pending.c.user_id == user.id, pending.c.channel == by, pending.c.token == token)
+    mine = (pending.c.user_id == user.id, or_(pending.c.channel == by, pending.c.expires_at == NO_END),
+            pending.c.token == token)
     item = s.execute(select(pending).where(*mine)).first()
     if not item:
         return None
     s.execute(delete(pending).where(*mine))
     close(s, receipts.c.user_id == user.id, receipts.c.proposal == token)
-    if item.expires_at <= db.utcnow() or item.authority != _authority(s, user):
+    if item.expires_at < NO_END and (item.expires_at <= db.utcnow() or item.authority != _authority(s, user)):
         return None
     return item
 
@@ -313,7 +321,18 @@ def _bound_import(s, user_id, token) -> bool:
     return isinstance(payload, dict) and payload.get("operation") == "import" and "batch" in payload
 
 
-def resolve(user_id, token, action, by):
+def _operation(s, user_id, token) -> str | None:
+    """What this token asks about, KIND or slips.OPERATION, by its payload; None for one that is not there."""
+    from app.services import slips
+    held = s.scalar(select(pending.c.payload).where(pending.c.user_id == user_id, pending.c.token == token))
+    if held is None:
+        return None
+    return slips.OPERATION if json.loads(held).get("operation") == slips.OPERATION else KIND
+
+
+def resolve(user_id, token, action, by, kind=KIND):
+    """The person's yes or no to one question. kind: what the answer was sent as, a weigh-in's or a lift's. Each kind's
+    yes answers its own alone: one sent as the other changes nothing, and the question waits on."""
     if action not in ("confirm", "cancel") or not isinstance(token, str):
         return _expired()
     with db.session_scope() as s:
@@ -327,6 +346,13 @@ def resolve(user_id, token, action, by):
             return limited
         if _bound_import(s, user_id, token):  # an import's token is import_entries' alone: left as it is
             return _expired()
+        asks = _operation(s, user_id, token)
+        if asks not in (None, kind):
+            return rules.error("invalid_confirmation", f"This proposal is not one of kind {kind}.",
+                               f"Nothing changed. Send the same details with kind {asks}.")
+        if kind != KIND:
+            from app.services import slips
+            return slips.settle(s, user, token, action, by)
         item = take(s, user, token, by)
         if item is None:
             return _expired()

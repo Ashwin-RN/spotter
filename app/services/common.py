@@ -176,7 +176,7 @@ LIMIT_CODES = ("too_many_writes", "too_many_reads")
 COUNTED: dict[str, dict[str, int]] = {
     "get_data": {"queries": 5}, "query_context": {"queries": 5}, "get_figures": {"show": 10},
     "log": {"items": 20}, "edit_entry": {"items": 20}, "restore_entry": {"items": 20}}
-YES_ROOM = 10  # writes over WRITE_LIMIT that only a yes or a no to a weigh-in that waits may use (room_for)
+YES_ROOM = 10  # writes over WRITE_LIMIT that only a yes or a no to an entry that waits may use (room_for)
 LIMIT_ASKED = "write_limit_asked"  # in a session's info: the limit was asked once for the whole call (app/items.py)
 
 def not_found(kind: str) -> dict:
@@ -788,16 +788,16 @@ def counted(function: str, sent) -> int:
 
 
 def room_for(function: str, sent) -> int:
-    """The writes over WRITE_LIMIT this call may use at the door: YES_ROOM for a yes or a no to a weigh-in that waits,
-    else 0. The question ends after 5 minutes and the limit's wait can be 10, so without it the call that asked could
+    """The writes over WRITE_LIMIT this call may use at the door: YES_ROOM for a yes or a no to a weigh-in or a set
+    that waits, else 0. The question ends after 5 minutes and the limit's wait can be 10, so without it the call that asked could
     shut out its own answer. weight.resolve asks the rows with the same room. Folded only."""
     if function != "log" or not isinstance(sent, dict) or not import_store.folded():
         return 0
     from app.log_shape import resolve_kind  # here: it reads the argument models, which most of this module's users do not
     details = listed(sent.get("details"))
-    a_weigh_in = resolve_kind(sent.get("kind")) == ("bodyweight", None)
+    asked = resolve_kind(sent.get("kind")) in (("bodyweight", None), ("lifts", None))
     answers = isinstance(details, dict) and details.get("action") in ("confirm", "cancel") and details.get("proposal")
-    return YES_ROOM if a_weigh_in and answers else 0
+    return YES_ROOM if asked and answers else 0
 
 
 def check_write_limit(s: Session, user_id: int, room: int = 0) -> dict | None:

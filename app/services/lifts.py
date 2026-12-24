@@ -62,6 +62,8 @@ rounded_best(best) and best_text(best, units=None)
     when they would read the same at 1 dp (D5). best_text says the pair the same way, in the person's
     units, from the unrounded best: a pair that reads the same in lb widens to 0.01 lb (decision 10).
 
+A set far above everything the person has lifted waits for their yes, and the rest is written (slips, folded only).
+
 Every write here locks the user row first (common.lock_user), then checks the write limit
 (common.check_write_limit: 120 writes in 10 minutes), before any other read or work.
 """
@@ -818,20 +820,77 @@ def _with_hand_check(out: dict, check: tuple[str | None, list[str]]) -> dict:
     return {**out, "hand_check": text} if text else out
 
 
+def _gained(s: Session, session: LiftSession, held: list[tuple], now: list[tuple], changed, by_name: dict, today: date,
+            units=None) -> tuple[list[str], list[dict], list[str]]:
+    """What a change of a session's sets, from held to now, makes of its lifts: (every lift of it, the bests it did not
+    hold before, the words of each first session). changed: the ids of the lifts whose sets changed, in order."""
+    name_of = {e.id: name for name, e in by_name.items()}
+    prior = _prior(s, session.user_id, set(changed), name_of, session.date, today, before=session.id)
+    new_bests, firsts = [], []
+    for ex_id in changed:
+        lift = name_of[ex_id]
+        was, is_now = ([tuple(x[2:]) for x in rows if x[0] == ex_id] for rows in (held, now))
+        if not prior.get(lift):
+            firsts.append(first_text(lift, is_now, units))
+            continue
+        kind = best_kind(lift)
+        before = {best_key(b): b["value"] for b in metrics.prs(prior[lift], was, kind)}
+        new_bests += [_best(lift, hit, units) for hit in metrics.prs(prior[lift], is_now, kind)
+                      if best_key(hit) not in before or hit["value"] > before[best_key(hit)]]
+    return list(dict.fromkeys(name_of.get(ex_id) for ex_id, *_ in now)), new_bests, firsts
+
+
+def put_sets(s: Session, user, session: LiftSession, lift: int, sets: list[dict], drops: list, by_name: dict, by: str,
+             today: date) -> dict:
+    """The sets of an edit that waited (slips), put into their session as it stands now, as an edit of it: each in the
+    place of the set it was to replace when that one still stands, else after the lift's others; and drops, the sets the
+    edit took out, gone where they still stand."""
+    units = users.units_for(user)
+    held = [set_row(x) for x in sorted(session.sets, key=lambda x: x.id)]
+    gone = {tuple(row) for row in drops}
+    place = {(lift, one["at"], *one["old"]): tuple(one["row"]) for one in sets if one["at"] is not None}
+    put = [(row[0], place.pop(row, row[2:])) for row in held if row in place or row not in gone]
+    put += [(lift, one["row"]) for one in sets if one["at"] is None or (lift, one["at"], *one["old"]) in place]
+    counts: dict[int, int] = {}
+    now = []
+    for ex_id, values in put:
+        counts[ex_id] = counts.get(ex_id, 0) + 1
+        now.append((ex_id, counts[ex_id], *values))
+    if len(now) > rules.SESSION_SETS[1]:
+        return _too_many(session.date, today, len(held), len(now) - len(held))
+    lifts, new_bests, firsts = _gained(s, session, held, now, [lift], by_name, today, units)
+    keep_version(s, session, by)
+    session.sets = []
+    s.flush()  # old first, as an edit does it: no moment holds two sets with one session, lift and number
+    session.sets = [new_set(row) for row in now]
+    if session.logged_by != IMPORTED:
+        session.dedupe_key = session_key(session.date, session.notes, now)
+    session.updated_at = db.utcnow()
+    s.flush()
+    name = next(name for name, e in by_name.items() if e.id == lift)
+    summary = (f"{sets_text([(name, *one['row']) for one in sets], units)} saved in the session on "
+               f"{formatting.day(session.date, today)}.")
+    return {"kind": KIND, "id": session.id, "duplicate": False, "session": session_dict(session),
+            "new_bests": new_bests, "summary": summary + _tail(new_bests, firsts), "links": _links(session.date, lifts)}
+
+
+def _too_many(on: date, today: date, had: int, more: int) -> dict:
+    return rules.error(
+        "sets_count_out_of_range",
+        f"The session on {formatting.day(on, today)} has {_count(had)} set{'' if had == 1 else 's'}; {_count(more)} more "
+        f"would make {_count(had + more)}, and a session holds at most {_count(rules.SESSION_SETS[1])}.",
+        "Send new_session true to start another session that day, or send fewer sets.")
+
+
 def _add(s: Session, session: LiftSession, sets: list[dict], notes: str, by_name: dict, by: str, today: date,
          units=None) -> dict:
     """The call's sets added to the date's session, as an edit of it (see the module notes). Refused past
     rules.SESSION_SETS[1] sets or rules.TEXT_MAX characters of notes, before anything is kept or written."""
     on, had = session.date, sorted(session.sets, key=lambda x: x.id)
     joined = "\n".join(t for t in (session.notes, notes) if t)
-    most, errors = rules.SESSION_SETS[1], []
-    if len(had) + len(sets) > most:
-        errors.append(rules.error(
-            "sets_count_out_of_range",
-            f"The session on {formatting.day(on, today)} has {_count(len(had))} set{'' if len(had) == 1 else 's'}; "
-            f"{_count(len(sets))} more would "
-            f"make {_count(len(had) + len(sets))}, and a session holds at most {_count(most)}.",
-            "Send new_session true to start another session that day, or send fewer sets."))
+    errors = []
+    if len(had) + len(sets) > rules.SESSION_SETS[1]:
+        errors.append(_too_many(on, today, len(had), len(sets)))
     if len(joined) > rules.TEXT_MAX:
         errors.append(rules.error(
             "invalid_field", f"The session's notes would be {_count(len(joined))} characters; the most is "
@@ -840,24 +899,12 @@ def _add(s: Session, session: LiftSession, sets: list[dict], notes: str, by_name
     if errors:
         return rules.combine(errors)
 
-    name_of = {e.id: name for name, e in by_name.items()}
     held = [set_row(x) for x in had]
     top: dict[int, int] = {}
     for ex_id, n, *_ in held:
         top[ex_id] = max(top.get(ex_id, 0), n)
     keyed = number_sets(sets, by_name, top)
-    prior = _prior(s, session.user_id, {k[0] for k in keyed}, name_of, on, today, before=session.id)
-    new_bests, firsts = [], []
-    for lift in dict.fromkeys(x["exercise"] for x in sets):
-        was = [(w, r, t, d) for ex_id, _, w, r, t, d in held if name_of.get(ex_id) == lift]
-        now = was + [_full(x) for x in sets if x["exercise"] == lift]
-        if not prior.get(lift):
-            firsts.append(first_text(lift, now, units))
-            continue
-        kind = best_kind(lift)
-        before = {best_key(b): b["value"] for b in metrics.prs(prior[lift], was, kind)}
-        new_bests += [_best(lift, hit, units) for hit in metrics.prs(prior[lift], now, kind)
-                      if best_key(hit) not in before or hit["value"] > before[best_key(hit)]]
+    lifts, new_bests, firsts = _gained(s, session, held, held + keyed, {k[0]: None for k in keyed}, by_name, today, units)
 
     keep_version(s, session, by)  # every check has passed: the session as it stands is kept
     session.sets.extend(new_set(k) for k in keyed)
@@ -870,7 +917,6 @@ def _add(s: Session, session: LiftSession, sets: list[dict], notes: str, by_name
     summary = (f"Added {sets_text(text_rows(sets), units)} to the "
                "session on "
                f"{formatting.day(on, today)}. It now has {_count(len(held) + len(keyed))} sets.")
-    lifts = list(dict.fromkeys(name_of.get(ex_id) for ex_id, *_ in held + keyed))
     return {"kind": KIND, "id": session.id, "duplicate": False, "session": session_dict(session),
             "new_bests": new_bests, "summary": summary + _tail(new_bests, firsts), "links": _links(on, lifts)}
 
@@ -969,39 +1015,58 @@ def log_lifts(user_id: int, data: dict | None, by: str, no_load: bool = False) -
             return rules.error("invalid_session_reference", "Numbered sets need an existing session id.",
                                "Read today's session id, or leave out set numbers for ordinary logging.")
         else:
-            target = None if truthy(data.get("new_session")) else s.scalar(
-                select(LiftSession).where(LiftSession.user_id == user.id, LiftSession.date == on,
-                                          LiftSession.deleted_at.is_(None)).order_by(LiftSession.id.desc()).limit(1))
+            target = None if truthy(data.get("new_session")) else session_of(s, user.id, on)
         units = users.units_for(user)
+        from app.services import slips
+        waits, places = slips.new(s, user, by, number_sets(sets, by_name), on)
+        apart = truthy(data.get("new_session"))
+        if waits and len(places) == len(sets):  # nothing else to write: the notes wait with the sets
+            return slips.asked(slips.hold(s, user, by, waits, on=on, session=target.id if target else None,
+                                          new_session=apart, notes=notes))
+        sets = [x for i, x in enumerate(sets) if i not in places]
         check = hand_check(s, user.id, sets, by_name, units)  # before any write: the stored sets are earlier ones
-        if target is not None:
-            return with_units_note(_with_hand_check(_add(s, target, sets, notes, by_name, by, today, units), check),
-                                   user, _sent_lb(data.get("sets")), False)
-
-        keyed = number_sets(sets, by_name)
-        key = session_key(on, notes, keyed)
-        lifts = list(dict.fromkeys(x["exercise"] for x in sets))
-        prior = _prior(s, user.id, {k[0] for k in keyed}, {e.id: name for name, e in by_name.items()}, on, today)
-        grouped: dict[str, list[tuple]] = {}
-        for x in sets:
-            grouped.setdefault(x["exercise"], []).append(_full(x))
-        new_bests = [_best(lift, hit, units) for lift, lift_sets in grouped.items()
-                     for hit in metrics.prs(prior.get(lift, []), lift_sets, best_kind(lift))]
-
-        # Before the write (workout-streak.md), and only for a session in the current week: one dated in an earlier
-        # week reads neither the check nor the dates.
-        this_week = metrics.week_start(metrics.on_or_before(on, today)) == metrics.week_start(today)
-        first_of_week = this_week and not trends.week_had_workout(s, user.id, today)
-        session = LiftSession(user_id=user.id, date=on, notes=notes, logged_by=by, dedupe_key=key)
-        session.sets = [new_set(k) for k in keyed]
-        s.add(session)
-        s.flush()
-
-        summary = (f"{sets_text(text_rows(sets), units)} on "
-                   f"{formatting.day(on, today)}.")
-        firsts = [first_text(lift, lift_sets, units) for lift, lift_sets in grouped.items() if not prior.get(lift)]
-        week = trends.first_workout_line(s, user.id, on, today) if first_of_week else ""
-        out = {"kind": KIND, "id": session.id, "duplicate": False, "session": session_dict(session),
-               "new_bests": new_bests, "summary": summary + _tail(new_bests, firsts) + week,
-               "links": _links(on, lifts)}
+        out = write_sets(s, user, target, on, sets, notes, by_name, by, today)
+        if waits and "error" not in out:
+            out = slips.beside(out, slips.hold(s, user, by, waits, on=on, session=out["id"], new_session=apart))
         return with_units_note(_with_hand_check(out, check), user, _sent_lb(data.get("sets")), False)
+
+
+def session_of(s: Session, user_id: int, on: date) -> LiftSession | None:
+    """The person's live session of that date, the last logged of several: the one a log adds to."""
+    LiftSession = fitness_store.lifts()[0]
+    return s.scalar(select(LiftSession).where(LiftSession.user_id == user_id, LiftSession.date == on,
+                                              LiftSession.deleted_at.is_(None)).order_by(LiftSession.id.desc()).limit(1))
+
+
+def write_sets(s: Session, user, target: LiftSession | None, on: date, sets: list[dict], notes: str, by_name: dict, by: str,
+               today: date) -> dict:
+    """Checked sets written: added to target, or as a new session of that day. log_lifts' own, and the yes to sets that
+    waited (slips)."""
+    units = users.units_for(user)
+    if target is not None:
+        return _add(s, target, sets, notes, by_name, by, today, units)
+    LiftSession = fitness_store.lifts()[0]
+    keyed = number_sets(sets, by_name)
+    key = session_key(on, notes, keyed)
+    lifts = list(dict.fromkeys(x["exercise"] for x in sets))
+    prior = _prior(s, user.id, {k[0] for k in keyed}, {e.id: name for name, e in by_name.items()}, on, today)
+    grouped: dict[str, list[tuple]] = {}
+    for x in sets:
+        grouped.setdefault(x["exercise"], []).append(_full(x))
+    new_bests = [_best(lift, hit, units) for lift, lift_sets in grouped.items()
+                 for hit in metrics.prs(prior.get(lift, []), lift_sets, best_kind(lift))]
+
+    # Before the write (workout-streak.md), and only for a session in the current week: one dated in an earlier
+    # week reads neither the check nor the dates.
+    this_week = metrics.week_start(metrics.on_or_before(on, today)) == metrics.week_start(today)
+    first_of_week = this_week and not trends.week_had_workout(s, user.id, today)
+    session = LiftSession(user_id=user.id, date=on, notes=notes, logged_by=by, dedupe_key=key)
+    session.sets = [new_set(k) for k in keyed]
+    s.add(session)
+    s.flush()
+
+    summary = f"{sets_text(text_rows(sets), units)} on {formatting.day(on, today)}."
+    firsts = [first_text(lift, lift_sets, units) for lift, lift_sets in grouped.items() if not prior.get(lift)]
+    week = trends.first_workout_line(s, user.id, on, today) if first_of_week else ""
+    return {"kind": KIND, "id": session.id, "duplicate": False, "session": session_dict(session),
+            "new_bests": new_bests, "summary": summary + _tail(new_bests, firsts) + week, "links": _links(on, lifts)}
