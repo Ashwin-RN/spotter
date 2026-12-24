@@ -2731,7 +2731,7 @@ def policy_view(name: str):
         settings = get_settings()
         if settings.policy_problem is not None:
             return not_set_up(request, settings.policy_problem)
-        from app.services import import_file, import_shapes
+        from app.services import asks, import_file, import_shapes
         imports = {"rows_hours": int(import_file.ROWS_LIFE.total_seconds() // 3600), "people": import_shapes.THRESHOLD,
                    "review_days": import_parts.REVIEW_DAYS}
         day = consent.POLICY_DATE
@@ -2739,7 +2739,8 @@ def policy_view(name: str):
                                              "state": settings.operator_state},
                     contact=settings.contact_email, policy_iso=day.isoformat(),
                     policy_day=f"{formatting.day(day, day)} {day.year}", numbers=POLICY_NUMBERS,
-                    food_search_days=usda.CACHE_DAYS, imports=imports)  # D33: beside POLICY_NUMBERS, not in it
+                    food_search_days=usda.CACHE_DAYS, imports=imports,
+                    asked={"days": asks.KEPT_DAYS, "kept": asks.SKIPS})  # D33: beside POLICY_NUMBERS, not in it
 
     view.__name__ = name.partition(".")[0] + "_page"
     return view
@@ -2756,10 +2757,10 @@ CONSENT_BOXES = (
     {"name": "health",
      "line": (("I agree that Spotter keeps and uses the health data I log for these purposes. It keeps my fitness log, "
                "shows it to me, works out my progress, stops double entries and fixes faults.", None),),
-     "under": "This covers weight, measurements, steps, sleep, water, heart rate, food, lifts, cardio, goals, targets, "
-              "routines and a program. It also covers the results Spotter works out from them, and health details in "
-              "my notes, imports and feedback. Spotter's hosting provider stores it for Spotter. I can take this back "
-              "on Settings, which erases my log.",
+     "under": "This covers weight, measurements, steps, sleep, water, heart rate, food, lifts, cardio, climbs, what I say "
+              "of a day, goals, targets, routines and a program. It also covers the results Spotter works out from "
+              "them, and health details in my notes, imports and feedback. Spotter's hosting provider stores it for "
+              "Spotter. I can take this back on Settings, which erases my log.",
      "link": ("/health-data", "Consumer health data privacy policy")},
     {"name": "assistant",
      "line": (("I agree that Spotter sends my entries, totals, goals, settings and the results it works out to the AI "

@@ -565,6 +565,8 @@ Changed 2026-12-15 (the owner's word that day: "remove the 14 days login thing. 
 
 Changed 2026-12-24 (the owner's yes that day to the words, "yes for all 4"; Stage 11 of `docs/rebirth.md`): appendix A and appendix B name what the new stores keep and who sees it. New in "What Spotter keeps": climbs, notes on an entry, changes to goals and the program, a person's own exercises, private notes and their two choices, and imports. New in "Where it comes from": a file imported on Settings, which the browser reads and does not send. "Who gets your data": an entry's words go with the entry, private notes only while the person lets the assistant read them, and the person who runs Spotter sees the column names of a file Spotter does not know once 3 accounts have brought one. "How long Spotter keeps it": weigh-ins, water and steps are each kept, where a new weigh-in hid the day's earlier one; five new lines. The choices, the export, the account's delete and the two health policies say the same. The 24 hours, the 30 days and the 3 accounts are drawn from import_file.ROWS_LIFE, import_parts.REVIEW_DAYS and import_shapes.THRESHOLD. Private notes and their sharing are off until the person turns them on, a yes of its own: the policy date moves to 24 December 2026 and no one is asked to agree again.
 
+Changed 2026-12-25 (the figures rebuild, phase 1, `docs/contracts/figures-phase-1.md`): appendix A, appendix B and box 2 name what phase 1 keeps: what a person says of a day, the daily and weekly targets they had before, the sets that wait for their yes and the questions Spotter suggested. The 400 days and the last 2 are drawn from asks.KEPT_DAYS and asks.SKIPS. Box 2 also names climbs, which it left out since 2026-12-24. The yes a person gave covers the health data they log, so no one is asked to agree again: they are told by the notice and the email this page promises. The policy date moves on the day of the release.
+
 ## Appendix A. /privacy
 
 ### Privacy
@@ -596,19 +598,22 @@ Spotter has no representative in the EU or the UK.
 - Your account. Your name and email if your sign-in gives them, the id your sign-in gives you, the name and web address of the sign-in service, and Spotter's own number for your account. When the account was made, last changed, and last used by a sign-in or your assistant. When you last signed out.
 - Your account's status: active or suspended. If the person who runs Spotter suspends it, their reason in their own words, and the date.
 - Your choices. The boxes you ticked, when, which version of this page you saw, and any yes you took back.
-- Your settings. Your time zone, your units, your daily targets for kcal, protein, carbs and fat, your weekly targets for sessions and cardio minutes, whether exercise calories are added back, and the switch for what your assistant may do.
+- Your settings. Your time zone, your units, your daily targets for kcal, protein, carbs and fat, your weekly targets for sessions and cardio minutes, the targets you had before and the day each one changed, whether exercise calories are added back, and the switch for what your assistant may do.
 - Lifts. Each session with its sets (weight and reps, or a time, or a distance and time) and your notes.
 - Weigh-ins. Each weight you log, with its day, and its time if you give one.
 - Measurements. Waist, hips, chest, arm, thigh, steps, sleep, resting heart rate and water. With its time if you give one.
 - Food. What you ate, the meal, the portion in your own words, its kcal, protein, carbs and fat, whether a number is an estimate and where it came from. The foods and meals you save, with their servings.
 - Cardio. The activity, time, distance, speed, incline, calories and your notes, heart rate when you give it, and the body weight its calorie estimate used.
 - Climbs. The day, the scale and grade, how many tries, and whether you finished it.
+- What you say of a day. Whether all of your food was logged, only part of it, or you ate nothing. Whether it was a rest day, a missed workout, or a workout you give no details of. Your own words beside it, if you add any.
+- Sets that wait for your yes. A weight far above your best may be a slip, so Spotter keeps it apart until you say if it is right.
 - Notes on an entry. Your own words beside a lift session, a weigh-in, a measurement, a food, cardio or a climb.
 - Goals. Each goal with its start, its target, its date, its state and your own words for it.
 - Routines and a program. Each workout you save by name, with its lifts, holds, carries and cardio. A program: which routine falls on which weekday, over how many weeks, from which date.
 - Changes to your goals and your program: what changed, from what, to what, and on which day.
 - Your own exercises. A name you add to the exercise list, and your own name for one that is already there.
 - Private notes. What you ask Spotter to remember so that advice fits you, such as "left shoulder sore" or "trains at home". Two choices on Settings go with them, both off until you turn them on: whether Spotter keeps such notes, and whether your assistant may read them.
+- Questions. When Spotter suggests that your assistant asks you something, such as whether that was everything you ate: which question, about which day, when, and whether you answered.
 - Imports. For each file or list you bring in: the app it came from, when, how many rows were written or left out, and which entries it made, so that you can undo it. The way you matched a file's columns, for the next time.
 - Each entry also notes when it was made and changed, whether it came from a page, your assistant or an import, and whether you have hidden it.
 - Spotter also keeps the edit history, the answers kept for a day, the log of calls and the feedback described below.
@@ -625,7 +630,7 @@ Spotter has no representative in the EU or the UK.
 
 #### Most of it is health data
 
-Weight, body measurements, steps, sleep, water, heart rate, food, lifts, cardio, climbs, and the goals, targets, routines and notes that go with them are about your health. So are the results Spotter works out from them.
+Weight, body measurements, steps, sleep, water, heart rate, food, lifts, cardio, climbs, what you say of a day, and the goals, targets, routines and notes that go with them are about your health. So are the results Spotter works out from them.
 
 Spotter keeps them only because you said yes at sign-up.
 
@@ -707,7 +712,9 @@ The search words and the foods that came back are removed at the first clean-up 
 - Your account and everything you log: until you delete it or your account.
 - An entry you delete: hidden, and kept until you delete your account, so that Undo can bring it back. A new measurement of the same kind on the same day can take the place of the earlier one, which is then hidden in the same way. Weigh-ins, water and steps are each kept.
 - What an edit replaced: the newest 10 for each entry, each removed at the first clean-up after 90 days.
-- Changes to your goals and your program: as long as your account.
+- Changes to your goals and your program, and the targets you had before: as long as your account.
+- A set that waits for your yes: until you answer, or delete your account.
+- The questions Spotter suggested: each removed at the first clean-up after 400 days, but for the last 2 of each kind.
 - Private notes: until you delete them for good by turning notes off on Settings, or delete your account. A note you delete is hidden, as an entry is.
 - The rows of a file you are importing: until they are written, or removed at the first clean-up after 24 hours if you do not say yes. A day Spotter leaves for you to look at waits up to 30 days, and then your own entries stay.
 - The record of an import, and how you matched a file's columns: as long as your account.
@@ -729,13 +736,13 @@ Clean-up runs by itself while Spotter's server runs. If the server is stopped, o
 #### Your choices
 
 - See it. Your entries are on your pages, and your assistant can read them back.
-- Take it. On Settings, Export my data gives you a zip of files: your settings, your email and name, everything you logged, hidden entries included, your own exercises, the record of your imports, your edit history and your feedback. Your private notes are in it only when you tick the box for them. Not in the zip: your sign-in id and the sign-in service's name and web address, when your account was last changed and last seen, your account's status and a suspension's reason, the record of any action on your account by the person who runs Spotter, your rows in the log of calls and the answers kept for a day. Nor are the record of your choices, when you last signed out, and that you brought a file Spotter does not know. Nor are the rows of a file you are importing until you say yes to them, and a weigh-in that waits for your yes. Write to admin@spottermcp.com for a copy of any of those still kept.
+- Take it. On Settings, Export my data gives you a zip of files: your settings and the targets you had before, your email and name, everything you logged, hidden entries included, what you said of your days, the questions Spotter suggested, your own exercises, the record of your imports, your edit history and your feedback. Your private notes are in it only when you tick the box for them. Not in the zip: your sign-in id and the sign-in service's name and web address, when your account was last changed and last seen, your account's status and a suspension's reason, the record of any action on your account by the person who runs Spotter, your rows in the log of calls and the answers kept for a day. Nor are the record of your choices, when you last signed out, and that you brought a file Spotter does not know. Nor are the rows of a file you are importing until you say yes to them, and a weigh-in or a set that waits for your yes. Write to admin@spottermcp.com for a copy of any of those still kept.
 - Correct it. Edit an entry on its page or through your assistant. Your name and email follow your Google account. Write to admin@spottermcp.com for anything you cannot change yourself.
 - Hide an entry. Delete hides it, and Undo can bring it back.
 - Erase it for good. Write to admin@spottermcp.com to have an entry, a hidden entry or a feedback note erased. It is done within 30 days.
 - Limit your assistant. On Settings you choose whether it may delete. There you also choose whether Spotter keeps private notes and whether your assistant may read them.
 - Stop sending to your assistant. On Settings. Your log stays. The pages still show it and still take weigh-ins, measurements, food and cardio. Lifts are logged through an assistant or brought in from a file.
-- Stop keeping your health data. On Settings. You are offered the export, then your health log is erased: your entries, hidden entries included, goals, targets, saved foods, routines, your program, private notes, your own exercises, the record of your imports, edit history, the answers kept for a day and feedback. The two choices for private notes are turned off. Your sign-in and the record of your choices stay, so you can come back. Your rows in the log of calls lose your account number.
+- Stop keeping your health data. On Settings. You are offered the export, then your health log is erased: your entries, hidden and waiting ones included, what you said of your days, goals, targets, the ones you had before included, the questions Spotter suggested, saved foods, routines, your program, private notes, your own exercises, the record of your imports, edit history, the answers kept for a day and feedback. The two choices for private notes are turned off. Your sign-in and the record of your choices stay, so you can come back. Your rows in the log of calls lose your account number.
 - Limit or object. Write to admin@spottermcp.com to have a use of your data paused, or to object to a use that rests on Spotter's own interest.
 - Delete your account. Delete my account, on Settings.
 - Appeal. If Spotter refuses a request, reply with the word "appeal". It is looked at afresh and you get the reasons in writing within 45 days. If the appeal is refused, the reply says how to reach the attorney general of your state.
@@ -749,7 +756,7 @@ Using a choice costs nothing, and Spotter never treats you worse for using one.
 
 #### Deleting your account
 
-Delete my account removes your sign-in, your account, everything you logged, hidden entries included, your saved foods, routines, program, goals, private notes, own exercises, the record of your imports, edit history, feedback and the answers kept for a day. The record of your choices goes with it. It cannot be undone.
+Delete my account removes your sign-in, your account, everything you logged, hidden and waiting entries included, what you said of your days, the questions Spotter suggested, your targets, saved foods, routines, program, goals, private notes, own exercises, the record of your imports, edit history, feedback and the answers kept for a day. The record of your choices goes with it. It cannot be undone.
 
 If a fault stops it part way, Spotter finishes it at its next try. Until then your account is refused everywhere.
 
@@ -826,7 +833,7 @@ If Spotter moves to a company run by the same person, your data moves with it un
 
 This section is Spotter's consumer health data privacy policy under Nevada law. It is in effect from [DATE].
 
-**The health data Spotter collects.** Body weight. Body measurements: waist, hips, chest, arm and thigh. Steps, sleep and water. Resting heart rate, and heart rate in cardio. Food with its kcal, protein, carbs and fat. Lifts, cardio and climbs. Goals, targets, routines and a program for any of these. Health details you put in private notes, in notes on an entry and in feedback. The results Spotter works out from them: trends, bests, estimated maxes, goal pace, cardio calories, meal totals, how each lift has moved and your weeks in a row with a workout.
+**The health data Spotter collects.** Body weight. Body measurements: waist, hips, chest, arm and thigh. Steps, sleep and water. Resting heart rate, and heart rate in cardio. Food with its kcal, protein, carbs and fat. Lifts, cardio and climbs. What you say of a day: food logged in full or in part, nothing eaten, a rest day, a missed workout. Goals, targets, routines and a program for any of these. Health details you put in private notes, in notes on an entry and in feedback. The results Spotter works out from them: trends, bests, estimated maxes, goal pace, cardio calories, meal totals, how each lift has moved and your weeks in a row with a workout.
 
 **Why, and how it is used.** To keep your log, to show it back to you and to the AI assistant you connect, to work out those results, to stop an entry being saved twice, and to find and fix faults. It is shared with your assistant so that the assistant can log for you and answer you about your own log.
 
@@ -856,7 +863,7 @@ This section is Spotter's consumer health data privacy policy under Nevada law. 
 
 #### The health data Spotter collects, and why
 
-Body weight. Body measurements: waist, hips, chest, arm and thigh. Steps, sleep and water. Resting heart rate, and heart rate in cardio. Food with its kcal, protein, carbs and fat. Lifts, cardio and climbs. Goals, targets, routines and a program for any of these. Health details you put in private notes, in notes on an entry and in feedback.
+Body weight. Body measurements: waist, hips, chest, arm and thigh. Steps, sleep and water. Resting heart rate, and heart rate in cardio. Food with its kcal, protein, carbs and fat. Lifts, cardio and climbs. What you say of a day: food logged in full or in part, nothing eaten, a rest day, a missed workout. Goals, targets, routines and a program for any of these. Health details you put in private notes, in notes on an entry and in feedback.
 
 The results Spotter works out from them: trends, bests, estimated maxes, goal pace, cardio calories, meal totals, how each lift has moved and your weeks in a row with a workout.
 
@@ -1004,7 +1011,7 @@ The words outside the three pages: the boxes, the buttons, the footer. Each is b
 | The choices page, above the boxes, always | "Only the first box is needed for an account. Without the second, logging is off. The third works only with the second." Changed 2026-12-05: added. Changed 2026-12-05: the middle sentence says logging is off, not that no log is kept: an account from before this release keeps its rows with box 1 alone (D7) until the erase on Settings. |
 | The choices page, under the boxes, when a box is drawn already given | "A box you already agreed to stays agreed here. Settings takes back the second and third." Changed 2026-12-05: added. Changed 2026-12-05: the second sentence names the two boxes Settings takes back; box 1 has no take-back there. |
 | The first sign-in, box 1, not ticked | "I am 18 or over and I agree to the Terms." Terms is a link to /terms, beside the box. |
-| Box 2, not ticked | "I agree that Spotter keeps and uses the health data I log for these purposes. It keeps my fitness log, shows it to me, works out my progress, stops double entries and fixes faults." Under it: "This covers weight, measurements, steps, sleep, water, heart rate, food, lifts, cardio, goals, targets, routines and a program. It also covers the results Spotter works out from them, and health details in my notes, imports and feedback. Spotter's hosting provider stores it for Spotter. I can take this back on Settings, which erases my log." A link to /health-data. Changed 2026-12-05: the box line and the first sentence under it each split in two, to meet the 25-word page rule; nothing added or taken out. Changed 2026-12-05: the last sentence under it in the first person, and it says the take-back erases the log. |
+| Box 2, not ticked | "I agree that Spotter keeps and uses the health data I log for these purposes. It keeps my fitness log, shows it to me, works out my progress, stops double entries and fixes faults." Under it: "This covers weight, measurements, steps, sleep, water, heart rate, food, lifts, cardio, climbs, what I say of a day, goals, targets, routines and a program. It also covers the results Spotter works out from them, and health details in my notes, imports and feedback. Spotter's hosting provider stores it for Spotter. I can take this back on Settings, which erases my log." A link to /health-data. Changed 2026-12-05: the box line and the first sentence under it each split in two, to meet the 25-word page rule; nothing added or taken out. Changed 2026-12-05: the last sentence under it in the first person, and it says the take-back erases the log. |
 | Box 3, not ticked | "I agree that Spotter sends my entries, totals, goals, settings and the results it works out to the AI assistant I connect, when it asks. I agree to this so the assistant can log, change and hide entries for me and answer me." Under it: "When it asks who I am, it also gets my name, my email and my account's ids. Its maker handles what it receives under my own terms and settings with it. Some makers use chats to improve their AI unless I turn that off in their settings. I can take this back on Settings. The pages still show my log." A link to /health-data. Changed 2026-12-05: the box line split in two, to meet the 25-word page rule; nothing added or taken out. Changed 2026-12-05: the examples of assistants left out, the page rule that only the landing's list names one. Changed 2026-12-05: the lines under it in the first person throughout. |
 | A no to box 2 | (Behaviour.) The person can still sign in, download and delete. Logging is off. |
 | A no to box 3 | (Behaviour.) The pages work: they show the log and take weigh-ins, measurements, food and cardio. Lifts cannot be logged, since only an assistant logs a lift. Assistant calls return the link below. |
