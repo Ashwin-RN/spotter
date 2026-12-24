@@ -13,6 +13,13 @@ A link's name for a thing is one text, used everywhere in this module and handed
     food:2026-12-22            that day's own
     lift:bench-press~sleep     one by another
     food~workouts:day-after    one on the day after another; two-days-after, or next-session for its own next session
+    food~sleep:under-6         by a limit the person names: under, over, from (6 or more) or upto (6 or less), in the unit
+                               the figure is kept in
+    food~on:2026-11-01.2026-11-30   the page's period against other days; ~before, against as long a time just before it
+    food~break                 since the record last broke off, against before it
+    lift:bench-press~at:120    the days on which it may get to a figure, in the unit it is kept in
+    activity:run~at:25-over-5  the days on which it may take 25 minutes over 5 km
+    weight~to-2027-03-01       the figure it may get to by a day
     -food                      left out
 
 A lift or an activity goes by its key on Spotter's list, which never changes once it is there, or by its id when it is
@@ -110,11 +117,63 @@ NOT_KEPT: dict[str, str] = {
     "rest-between-sets": "Spotter does not keep the rest between sets.",
     "time-of-day": "Spotter does not keep the time of day of a workout.",
     "hold-type": "Spotter keeps no hold type for a climb.", "grip-type": "Spotter keeps no grip type.",
+    "energy": "Spotter keeps no energy scores.", "hunger": "Spotter keeps no hunger scores.",
+    "sleep-quality": "Spotter keeps the hours of sleep and no score of how good it was.",
+    "fibre": "Spotter keeps kcal, protein, carbs and fat of food, and no fibre.",
+    "sugar": "Spotter keeps kcal, protein, carbs and fat of food, and no sugar.",
+    "salt": "Spotter keeps kcal, protein, carbs and fat of food, and no salt.",
+    "alcohol": "Spotter keeps no alcohol figure.", "caffeine": "Spotter keeps no caffeine figure.",
+    "blood-sugar": "Spotter keeps no blood sugar.", "heart-rate-zones": "Spotter keeps no heart rate zones.",
+    "cycling-power": "Spotter keeps no power figure for a ride.", "cadence": "Spotter keeps no cadence.",
+    "elevation": "Spotter keeps no elevation.", "menstrual-cycle": "Spotter keeps no menstrual cycle.",
+    "photos": "Spotter keeps no photos.",
 }
 NOT_KEPT_ALSO = {"hrv": "heart-rate-variability", "rpe": "effort", "rir": "effort", "perceived effort": "effort",
                  "body fat percentage": "body-fat", "bodyfat": "body-fat", "bp": "blood-pressure",
                  "rest time": "rest-between-sets", "rest times": "rest-between-sets", "workout time": "time-of-day",
-                 "time of workouts": "time-of-day"}
+                 "time of workouts": "time-of-day", "energy level": "energy", "appetite": "hunger", "fiber": "fibre",
+                 "sodium": "salt", "glucose": "blood-sugar", "heart rate zone": "heart-rate-zones", "watts": "cycling-power",
+                 "elevation gain": "elevation", "menstruation": "menstrual-cycle", "progress photos": "photos",
+                 "quality of sleep": "sleep-quality"}
+
+# What people ask for in words that name nothing here, each with what to do about it: the function that has it, the name to
+# send, or that Spotter does not keep it. Only said beside a name that was not read, and never a way to read one.
+_ROUTINES = "Routines, the program and what is planned come from get_routines."
+ELSEWHERE: dict[str, tuple[str, ...]] = {
+    _ROUTINES: ("routine", "program", "programme", "plan", "next workout", "schedule", "planned"),
+    "Saved foods and recipes come from find_food.": ("saved food", "recipe", "favourite food", "favorite food"),
+    "The person's targets for a day or a week come from whoami.": (
+        "target", "calorie target", "protein target", "macro target", "calorie goal", "protein goal", "macro goal"),
+    "Maintenance calories come from get_trends.": ("maintenance", "maintenance calories", "tdee", "bmr"),
+    "Weeks in a row with a workout come from get_trends.": ("streak", "weeks in a row", "consistency"),
+    "For how the person is doing as a whole, send trends.": (
+        "how am i doing", "how is it going", "how was my month", "summary", "recap", "overview", "what changed", "everything",
+        "am i on track"),
+    "Whether a lift has stopped going up comes from get_progress, with that lift as exercise.": (
+        "plateau", "plateaued", "stall", "stalled", "stuck"),
+    "Bests come from get_progress. For new bests in a comparison, send food by bests.": (
+        "best", "personal best", "personal record", "record", "pr", "new best"),
+    "Send the lift by name, such as bench: its figure is the estimated max.": (
+        "1rm", "one rep max", "max", "estimated max", "e1rm", "strength", "am i getting stronger"),
+    "Reps are of one lift: send the lift by name, or get_data with area lift_sets.": ("reps", "rep", "rep range"),
+    "Distance, pace and speed are of one activity: send it by name, such as running.": (
+        "distance", "pace", "speed", "mileage", "miles", "kilometres", "kilometers", "km"),
+    "Calories burned in cardio come from get_data, area cardio.": ("calories burned", "burned", "calorie burn"),
+    "Spotter keeps no mood scores.": ("mood",),
+    "Spotter keeps no recovery score. Send what it can be told by, such as bench by sleep.": (
+        "recovery", "readiness", "fatigue"),
+    "Spotter keeps no vo2 max.": ("vo2", "vo2 max", "vo2max"),
+    "Send food by workouts, or sleep by workouts: the days without training stand beside the others.": (
+        "rest day", "off day", "training day", "gym day", "workout day", "non training day"),
+    "Units, the time zone and other settings come from whoami.": ("settings", "unit", "time zone", "timezone"),
+    "The names of exercises come from list_exercises.": ("exercise", "exercise list", "exercise names"),
+    "What is in the record, by kind and from when, comes from what_is_logged.": (
+        "my data", "data", "statistics", "stats", "what is logged", "what have i logged"),
+    "For what is ahead, send bench to 120 kg, running 5 km in 25 minutes or weight in 8 weeks. What is planned comes from "
+    "get_routines, and when a goal may be reached from get_goals.": (
+        "tomorrow", "next week", "next month", "forecast", "prediction"),
+    "Send what the question is about in show, and the time in over, such as 4w.": ("recently", "lately", "so far"),
+}
 
 # A name that was renamed (to its name now) or dropped (None). Every link lives for good, so a row is never taken out, and
 # a name is never used again for something else. A key is a piece's or a ready page's name, or one thing's whole name, such
@@ -133,7 +192,8 @@ ALSO: dict[str, tuple[str, ...]] = {
     "day": ("today",),
     "progress": ("lifts", "every lift", "all lifts"),
     "goals": ("all goals", "every goal"),
-    "food": ("calories", "calorie", "kcal", "meals", "eating", "nutrition", "diet"),
+    "food": ("calories", "calorie", "kcal", "meals", "eating", "nutrition", "diet", "food entries"),
+    "cardio": ("cardio entries", "cardio sessions"), "sets": ("lift sets",),
     "carbs": ("carbohydrates",),
     "workouts": ("gym", "training", "lifting", "lift sessions", "gym sessions", "workout sessions"),
     "climbs": ("climbing",),
@@ -169,6 +229,55 @@ NUMBERS = {"calories": "food"}  # a side's word that is a piece's own number of 
 AFTER: dict[str, int | None] = {"day-after": 1, "two-days-after": 2, "next-session": None}
 AFTER_WORDS = {"day-after": "the day after", "two-days-after": "two days after", "next-session": "at the next session after"}
 SESSIONS = ("lift_session", "cardio_entry", "climb")  # the entries a session is
+
+
+# A side that is a limit: a figure of the day under, over, at or over, and at or under a number, in the unit it is kept in.
+WAYS = ("under", "over", "from", "upto")
+_LIMIT = re.compile(rf"(.+):({'|'.join(WAYS)})-((?:0|[1-9][0-9]{{0,6}})(?:\.[0-9]{{0,3}}[1-9])?)", re.ASCII)
+# A side that is a time: other days, as long a time just before the page's, or before the record last broke off.
+BEFORE, BREAK = "before", "break"
+AGAINST_WORDS = {BEFORE: "against the time before", BREAK: "before and after a break"}
+_ON = re.compile(r"on:([0-9-]{10})\.([0-9-]{10})", re.ASCII)  # never a date after a colon: that is a thing's own day
+
+
+_AHEAD = re.compile(r"at:({0})(?:-over-({0}))?|to-([0-9-]{{10}})".format(r"(?:0|[1-9][0-9]{0,6})(?:\.[0-9]{0,3}[1-9])?"),
+                    re.ASCII)
+
+
+def ahead_to(name: str, by: str) -> tuple[float | None, float | None, date | None] | None:
+    """A side that is yet to come, in three: the figure a thing may get to, the distance it is a time over, and the day it
+    is asked about. Of a lift, body weight and a tape, and a time over a distance of an activity. None for any other."""
+    found = _AHEAD.fullmatch(by)
+    if not found:
+        return None
+    figure, over, day = found[1] and float(found[1]), found[2] and float(found[2]), found[3] and _iso(found[3])
+    if name == "activity":
+        return (figure, over, None) if figure and over else None
+    fits = (name in ("lift", "weight") or name in _tape_areas()) and over is None and (figure or day)
+    return (figure, None, day) if fits else None
+
+
+def limit(by: str) -> tuple[str, str, str] | None:
+    """A side that is a limit, in three: what it is of, a word of WAYS and the number. None for any other."""
+    found = _LIMIT.fullmatch(by)
+    return (found[1], found[2], found[3]) if found else None
+
+
+def days_against(by: str) -> tuple[date, date] | None:
+    """The first and last day of a side that is other days, or None."""
+    found = _ON.fullmatch(by)
+    ends = (_iso(found[1]), _iso(found[2])) if found else (None, None)
+    return ends if None not in ends and ends[0] <= ends[1] else None
+
+
+def unit_of(name: str) -> str | None:
+    """The unit a thing's figure of a day is kept in: kg, g, kcal, min, sets, or a measurement's own. None for a lift,
+    whose measure is the record's to say, and for what only happens."""
+    name = NUMBERS.get(name, name).partition(":")[0]
+    kind = next((k for k, word in rules.KIND_WORDS.items() if word.lower().replace(" ", "-") == name), None)
+    return rules.MEASUREMENTS[kind][0] if kind else {
+        "food": "kcal", "protein": "g", "carbs": "g", "fat": "g", "weight": "kg", "volume": "kg", "cardio": "min",
+        "activity": "min", "sets": "sets"}.get(name)
 
 
 def after(by: str) -> tuple[str, str | None]:
@@ -366,8 +475,9 @@ def done_on_a_day(name: str) -> bool:
 def other_way(want: Want) -> Want | None:
     """A comparison of a thing done and a number of the day, the other way round, or None for any other: bench by sleep
     says how much was lifted by the night, and sleep by bench how the nights were by the days with it."""
-    if want.by is None or want.by in GROUPS.get(want.name, {}) or want.by in SIDES and want.by not in NUMBERS or (
-            after(want.by)[1]):
+    if want.by is None or grouping(want.name, want.by) in ("limit", "times", "break", "ahead") or (
+            want.by in GROUPS.get(want.name, {})) or (
+            want.by in SIDES and want.by not in NUMBERS or after(want.by)[1]):
         return None
     measure, by = link_name(replace(want, by=None)), NUMBERS.get(want.by, want.by)
     if done_on_a_day(measure) == done_on_a_day(by):
@@ -386,10 +496,16 @@ def _by(thing: str, by: str) -> str | None:
     if then:  # a weekday and what a thing holds inside a day have no day after
         held = _by(thing, by)
         how = grouping(name, held) if held else None
-        fits = how in ("days", "number") if AFTER[then] else how == "days" and piece(name).edits[0] in SESSIONS
+        fits = how in ("days", "number", "limit") if AFTER[then] else how == "days" and piece(name).edits[0] in SESSIONS
         return f"{held}:{then}" if fits else None
     if by in GROUPS.get(name, {}):
         return by
+    if by in (BEFORE, BREAK) or days_against(by) or ahead_to(name, by):
+        return by
+    cut = limit(by)
+    if cut:  # of what was eaten, it is the number and never the foods
+        held = _by(thing, "calories" if cut[0] == "food" else cut[0])
+        return f"{held}:{cut[1]}-{cut[2]}" if held and unit_of(held) else None
     by = _now(by) or ""
     if (NUMBERS.get(by) or by) == thing:
         return None
@@ -420,7 +536,7 @@ def _want(text: str, today: date | None = None) -> Want | None:
     if day is not None and (sides or not _has_day(name) or (today is not None and day > today)):
         return None
     by = _by(name + (f":{which}" if which else ""), sides[0]) if sides else None
-    if sides and by is None:
+    if sides and (by is None or today is not None and (days_against(by) or (today, today))[1] > today):
         return None
     return Want(name, which or None, by, day, False)
 
@@ -443,11 +559,23 @@ def grouping(name: str, by: str) -> str:
     those days  a weekday's name or weekend: those days against every other
     days        it happens on some days (bests, workouts, cardio, an activity, a lift, climbs): with it against without
     number      two sides, at the person's own middle value. calories is food's number of the day, always
+    limit       two sides, at a number the person named
+    times       the period against other days: some that are named, or as long a time just before it
+    break       since the record last broke off, against before it
+    ahead       the figure it may get to, or the day it is asked about
 
     A side some time after goes by what it is of."""
     by, _ = after(by)
     if by in GROUPS.get(name, {}):
         return "group"
+    if limit(by):
+        return "limit"
+    if by == BREAK:
+        return "break"
+    if ahead_to(name, by):
+        return "ahead"
+    if by == BEFORE or days_against(by):
+        return "times"
     if by == "weekday":
         return "weekday"
     if by in DAYS_SAID:
@@ -489,6 +617,10 @@ def period(ask: Ask) -> str | date | None:
         return ask.over
     if first is None:
         return SPAN
+    if first.by == BREAK:  # wherever in the record it is
+        return "all"
+    if first.by and ahead_to(first.name, first.by):  # what its pace is worked out from
+        return "26w"
     return None if first.name == "goal" else READY.get(first.name, SPAN)
 
 
@@ -771,6 +903,8 @@ ADDS_NOTHING = ("intake", "amount", "level")
 # Words that only ask how a thing is going, after its name: "leg measurements" is legs, "bench progress" is bench. The list
 # is closed, and none of them names a thing. Each is left out only when the rest is a whole name.
 GOING = ("progress", "progression", "trend", "history", "stats", "data", "performance", "measurement")
+# The same after a lift alone: its figure is its estimated max.
+LIFT_MAX = ("one rep max", "estimated max", "1rm", "e1rm", "max")  # the longer first
 TRAINING = "training"  # one more, after a thing that is trained: "weight training" is not body weight
 # How people say that two things go together. Only "by" is read; the others say what kind of near name to offer.
 _SAYS_BY = re.compile(r"\bby\b")
@@ -779,6 +913,52 @@ _AGAINST = re.compile(r"\b(?:by|versus|vs|compared?|against)\b")
 _SAYS_AFTER = re.compile(
     r",? (?:on |at |in )?(?:the |my )?(?:next )?(day|2 days|two days|session|workout|time) (?:after|following) (?:a |an |the |my )?")
 _THEN = {"day": "day-after", "2 days": "two-days-after", "two days": "two-days-after"}  # any other is the next session
+# However else that time is said, for a name that is offered: "squat and run, compare the day after".
+_LATER_SAID = re.compile(r"\b(?:(two days|2 days) (?:after|later)|(?:day after|next day|following day|day later))\b")
+# How people name a limit: a word and a number, or a number and a word. "10k steps" is 10,000.
+_NUMBERS = {word: n for n, word in enumerate(
+    ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"), 1)}
+_FIGURE = rf"(?P<n>[0-9][0-9,]*(?:\.[0-9]+)?|{'|'.join(_NUMBERS)})(?P<k> ?k\b)?(?: ?(?P<unit>[a-z]+))?"
+_WAY_SAID = {"under": ("under", "below", "less than", "fewer than", "lower than", "<"),
+             "over": ("over", "above", "more than", "higher than", "greater than", "exceeding", ">"),
+             "from": ("at least", "no less than", "minimum of", ">="),
+             "upto": ("at most", "no more than", "up to", "maximum of", "<=")}
+_WAY_OF = {word: way for way, words in _WAY_SAID.items() for word in words}
+_LIMIT_FIRST = re.compile(rf"(?<!\w)(?P<way>{'|'.join(sorted(map(re.escape, _WAY_OF), key=len, reverse=True))}) ?{_FIGURE}")
+_LIMIT_LAST = re.compile(rf"(?<!\w){_FIGURE}(?: ?(?P<more>\+|plus\b|or (?:more|over|above|higher|longer)\b)|"
+                         r" (?P<less>or (?:less|fewer|under|below|lower)\b))")
+_BETWEEN_TWO = re.compile(r"\bbetween [0-9]")
+# A unit as it is said: the unit a figure is kept in, and how many of that one of it is.
+_UNITS = {word: (unit, times) for unit, times, words in (
+    ("h", 1, ("h", "hr", "hrs", "hour", "hours")), ("min", 1, ("min", "mins", "minute", "minutes")),
+    ("kcal", 1, ("kcal", "kcals", "cal", "cals", "calorie", "calories")), ("g", 1, ("g", "gram", "grams")),
+    ("kg", 1, ("kg", "kgs", "kilo", "kilos")), ("kg", formatting.LB, ("lb", "lbs", "pound", "pounds")),
+    ("steps", 1, ("steps", "step")), ("ml", 1, ("ml",)), ("ml", 1000, ("l", "litre", "litres", "liter", "liters")),
+    ("bpm", 1, ("bpm",)), ("cm", 1, ("cm",)), ("cm", 2.54, ("inch", "inches")), ("sets", 1, ("set", "sets"))) for word in words}
+_TIMES = {("min", "h"): 1 / 60, ("h", "min"): 60}
+_UNIT_SAYS = {"h": "sleep", "kcal": "calories", "steps": "steps", "ml": "water", "bpm": "resting-heart-rate", "sets": "sets",
+              "kg": "weight", "min": "cardio"}  # the thing, when the unit alone says it
+_SIDE_FILLS = re.compile(r"\b(?:days?|nights?|with|of|on|when|where|is|are|was|were|in|at|a|an|the|my|i|had|have|got|ate|eat|eaten|"
+                         r"did|do|drank|logged|by|after|it|that|per)\b")
+_SLEPT = re.compile(r"\b(?:slept|sleeping|asleep)\b")
+_ON_DAYS = re.compile(r",? (?:by|after|on|when|if|with|following|for) ")
+# How people ask for one time against another once app.times has read the times, and for before and after a break.
+_TIMES_SAID = re.compile(r"(.+) against (?:the time before|([0-9-]{10}) to ([0-9-]{10}))", re.ASCII)
+BREAK_SAID = re.compile(r"\b(?:break|layoff|lay off|time off|time away|holidays?|vacation|(?:days?|weeks?|months?) off)$")
+_BREAK = re.compile(
+    r"(.+?),? (?:now |since then )?(?:by|since|after|around|before and after|before or after|from before|before|"
+    r"(?:since (?:the|my) \w+ )?(?:vs\.?|versus|against|compared (?:to|with)|than) before) "
+    r"(?:(?:the|my|a|last|latest|most recent) )*(?:\w+ )?" + BREAK_SAID.pattern.removeprefix(r"\b"))
+# How people ask when a thing gets to a figure, and, once app.times has read the day, what it gets to by then.
+_WHEN = re.compile(r"(?:when (?:will|can|do|might) (?:i|my)|how long (?:until|till|before) (?:i|my)|(?:day|date) (?:i|my)) "
+                   r"(?:hit |reach |be |get to )?")
+_WHAT_THEN = re.compile(r"(?:what|how much|how heavy) (?:will|can|could|might) (?:i|my) ")
+_TO_GET_TO = re.compile(r"(.+?) (?:to|hits?|reach(?:es)?|gets? to|be) ([0-9][0-9,]*(?:\.[0-9]+)?) ?([a-z]+)?", re.ASCII)
+_FIGURE_LAST = re.compile(r"(.+?) ([0-9][0-9,]*(?:\.[0-9]+)?) ?([a-z]+)?", re.ASCII)
+_OVER_A_DISTANCE = re.compile(
+    r"(.+?) (?:an? )?([0-9]+(?:\.[0-9]+)?) ?(k|km|kms|kilomet(?:re|er)s?|mi|miles?) (?:in|to|under|in under) "
+    r"(?:([0-9]+):([0-5][0-9])|([0-9]+(?:\.[0-9]+)?) ?(?:m|min|mins|minutes?)?)", re.ASCII)
+_AHEAD_SAID = re.compile(r"(.+) ahead to ([0-9-]{10})", re.ASCII)
 _BETWEEN = re.compile(rf"{_AGAINST.pattern}|\b(?:with|to|than)\b|[,.]")
 LEFT_OUT = {"goals": "goal", "progress": "workouts"}  # a page's word, as the piece it leaves out of a day
 TEXT_MAX = 200  # longer than any two names there are
@@ -799,8 +979,8 @@ class _Reader:
     """Reads the names of one ask. Each method gives what a text means: wants, and words of NOT_KEPT; [] when it cannot be
     read whole."""
 
-    def __init__(self, find: Find, today: date):
-        self.find, self.today = find, today
+    def __init__(self, find: Find, today: date, pounds: bool = False):
+        self.find, self.today, self.pounds = find, today, pounds
         self.asked: dict[str, tuple[Want, ...]] = {}  # each word is looked up once
         self.broken: dict[str, FindFailed] = {}  # the words that could not be
         self.failed: FindFailed | None = None  # set by any of them, until it is cleared
@@ -835,6 +1015,10 @@ class _Reader:
     def going(self, text: str) -> list:
         """A thing with words of GOING or TRAINING after its name, as the name alone reads. A place with a tape is its area
         when it is trained: a tape has no training. A name as a link writes it takes no word after it."""
+        at = next((text.removesuffix(f" {said}") for said in LIFT_MAX if text.endswith(f" {said}")), "")
+        if at and ":" not in at and "~" not in at:
+            out = self.whole(at)
+            return out if all(isinstance(t, Want) and t.name == "lift" for t in out) else []
         rest, _, last = text.rpartition(" ")
         key = _key(last)
         if not rest or ":" in text or "~" in text or key not in {*map(_key, GOING), TRAINING}:
@@ -907,7 +1091,94 @@ class _Reader:
                         out.append(name)
             if out:
                 return out
+        cut = self.limit(text)
+        return [by] if cut and (by := _by(thing, cut)) else []
+
+    def limit(self, text: str) -> str | None:
+        """A limit as a side has it: under 6 hours of sleep is sleep:under-6. What it is of is said, or its unit says it. A
+        weight with no unit is in the person's own; no other figure is taken in a unit that was not said and could be two."""
+        found = _LIMIT_FIRST.search(text) or _LIMIT_LAST.search(text)
+        if not found or _BETWEEN_TWO.search(text):
+            return None
+        said, held = found["unit"] or "", found.groupdict()
+        kept, times = _UNITS.get(said, (None, 1))
+        rest = text[:found.start()] + " " + ("" if kept else said) + " " + text[found.end():]
+        rest = " ".join(_SIDE_FILLS.sub(" ", _SLEPT.sub("sleep", rest)).split())
+        things = self.plain(rest) if rest else [_want(_UNIT_SAYS[kept])] if kept in _UNIT_SAYS and kept != "kcal" else []
+        if not rest and kept == "kcal":
+            thing = "calories"
+        elif len(things) == 1 and isinstance(things[0], Want) and not (things[0].by or things[0].day or things[0].out):
+            thing = link_name(things[0])
+        else:
+            return None
+        unit = unit_of(thing)
+        if unit is None or kept is None and unit == "ml":  # 2 of water: litres or millilitres
+            return None
+        if kept is None:
+            times = formatting.LB if unit == "kg" and self.pounds else 1
+        elif kept != unit:
+            if (kept, unit) not in _TIMES:
+                return None
+            times = _TIMES[kept, unit]
+        number = float(_NUMBERS.get(found["n"]) or found["n"].replace(",", "")) * (1000 if found["k"] else 1) * times
+        way = _WAY_OF[held["way"]] if held.get("way") else "from" if held.get("more") else "upto"
+        cut = f"{thing}:{way}-{_kept(number)}"
+        return cut if limit(cut) else None
+
+    def limited(self, text: str) -> list:
+        """X after nights under 6 hours, on days over 150 g protein, when sleep is under 6 hours."""
+        if not (_LIMIT_FIRST.search(text) or _LIMIT_LAST.search(text)):
+            return []
+        for at in _ON_DAYS.finditer(text):
+            cut = self.limit(text[at.end():])
+            out = [_by(link_name(m), cut) and replace(m, by=_by(link_name(m), cut)) for m in self.measures(text[:at.start()])
+                   ] if cut else []
+            if out and all(out):
+                return out
         return []
+
+    def measures(self, text: str) -> list[Want]:
+        """The things a text names that have a figure a day, or none when any of them has not."""
+        out = self.each(text, self.plain)
+        return out if all(isinstance(m, Want) and not (m.by or m.day or m.out) and _daily(m.name) for m in out) else []
+
+    def against(self, text: str) -> list:
+        """X against other days, against as long a time before, and before and after its last break."""
+        times, off = _TIMES_SAID.fullmatch(text), _BREAK.fullmatch(text)
+        if times:
+            by = f"on:{times[2]}.{times[3]}" if times[2] else BEFORE
+            ok = by == BEFORE or (days_against(by) or (None, date.max))[1] <= self.today
+            return [replace(m, by=by) for m in self.measures(times[1])] if ok else []
+        return [replace(m, by=BREAK) for m in self.measures(off[1])] if off else []
+
+    def to_come(self, text: str) -> list:
+        """Bench to 120 kg, when will I weigh 75 kg, running 5 km in 25 minutes, and weight ahead to a day."""
+        then = _AHEAD_SAID.fullmatch(text)
+        if then:
+            return self.gets_to(_WHAT_THEN.sub("", then[1], count=1), f"to-{then[2]}")
+        when = _WHEN.match(text)
+        text = text[when.end():] if when else text
+        timed = _OVER_A_DISTANCE.fullmatch(text)
+        if timed:
+            km = float(timed[2]) * (formatting.MI if timed[3].startswith("mi") else 1)
+            minutes = int(timed[4]) + int(timed[5]) / 60 if timed[4] else float(timed[6])
+            return self.gets_to(timed[1], f"at:{_kept(minutes)}-over-{_kept(km)}")
+        found = _TO_GET_TO.fullmatch(text) or (_FIGURE_LAST.fullmatch(text) if when else None)
+        if not found:
+            return []
+        kept, times = _UNITS.get(found[3] or "", (None, 1))
+        out = self.gets_to(found[1], "at:1")
+        of = out and ("cm" if out[0].name in _tape_areas() else "kg")
+        if not out or found[3] and kept != of:
+            return []
+        if kept is None and self.pounds and of == "kg":
+            times = formatting.LB
+        return self.gets_to(found[1], f"at:{_kept(float(found[2].replace(',', '')) * times)}")
+
+    def gets_to(self, what: str, by: str) -> list:
+        """The one thing a text names, with what is ahead of it, or none when it can not be given for that thing."""
+        out = [_want("weight")] if what in ("weigh", "be") else self.measures(what)
+        return [replace(out[0], by=by)] if len(out) == 1 and ahead_to(out[0].name, by) else []
 
     def each(self, text: str, read: Callable[[str], list]) -> list:
         """One name, or several joined by a comma, "and" or a plus: whole first, so Clean and Jerk stays one, then by its
@@ -971,7 +1242,7 @@ class _Reader:
             names = [replace(w, name=LEFT_OUT.get(w.name, w.name), out=True) for w in self.each(left[1], self.plain)
                      if isinstance(w, Want) and not (w.by or w.day)]
             return names if all(_want("-" + w.name + (f":{w.which}" if w.which else "")) for w in names) else []
-        compared = self.compared(text) or self.later(text)
+        compared = self.compared(text) or self.later(text) or self.limited(text) or self.against(text) or self.to_come(text)
         if compared:
             return compared
         dated = _SAID_DAY.fullmatch(re.sub(r"^(today|yesterday)\W?s (.+)$", r"\2 \1", text))
@@ -988,6 +1259,31 @@ class _Reader:
             isinstance(w, Want) and not (w.by or w.day or w.out) and _has_day(w.name) for w in wants)
         return [replace(w, day=day) for w in wants] if ok else []
 
+    def why(self, text: str) -> str | None:
+        """What to send, or where to ask, for a text that was not read. None: Spotter does not know the word."""
+        said, by, side = f" {text}".partition(" by ")
+        said = said.strip()
+        if by and not said:
+            return f"It needs what is measured before it, such as bench {text}."
+        if by and said in {*READY, *OLD, *ALSO["progress"], *ALSO["body"]}:
+            return f"A comparison is of one thing with a figure a day: name it in place of {said}, such as bench by {side}."
+        then = _AHEAD_SAID.fullmatch(text)
+        if then and self.to_come(then[1]):
+            return f"Ask for one of the two: {then[1]}, or the same thing by {then[2]} with no figure."
+        if then or _TO_GET_TO.fullmatch(text) or _WHEN.match(text) or _OVER_A_DISTANCE.fullmatch(text):
+            return ("What is ahead is given for one lift, body weight, a tape, or a time over a distance: bench to 120 kg, weight "
+                    "in 8 weeks, running 5 km in 25 minutes.")
+        if _BETWEEN_TWO.search(text):
+            return "A comparison takes one limit, such as bench by sleep under 6 hours."
+        if _LIMIT_FIRST.search(text) or _LIMIT_LAST.search(text):
+            return ("A limit splits the days of one thing by another, with its number and unit, such as bench by sleep under 6 "
+                    "hours or squat by protein over 150 g.")
+        of, _, last = text.rpartition(" ")
+        if last in ("sets", "reps", "volume", "tonnage") and any(
+                isinstance(t, Want) and t.name == "lift" for t in self.whole(of)):
+            return f"The {last} of one lift come from get_data, area lift_sets, with that lift as a filter."
+        return elsewhere(text)
+
     def nearest(self, text: str) -> tuple[str, ...]:
         """Up to 3 names near one that was not read, each of which can be sent as it is. Only ever offered, never read. A
         text that compares is answered with comparisons: one of its things alone would answer another question."""
@@ -1000,7 +1296,12 @@ class _Reader:
             group = next((g for groups in GROUPS.values() for g, words in groups.items() if _key(side) in map(_key, words)), None)
             if group and not (measures and group in GROUPS.get(measures[0].name, {})):
                 return tuple(f"{name} by {group}" for name, groups in GROUPS.items() if group in groups)[:rules.CLOSE_SHOWN]
-        near = self.near_compared(text) if _AGAINST.search(text) else ()
+        then = _LATER_SAID.search(text)
+        near = self.near_compared(text) if then or _AGAINST.search(text) else ()
+        if then:  # squat by running, asked of the day after it
+            when = "two days" if then[1] else "the day"
+            later = [f"{x} {when} after {y}" for x, by, y in (name.partition(" by ") for name in near) if by]
+            near = tuple(name for name in later if self.later(name.casefold())) or near
         return near or _close(text, _near_words(False)) or FALLBACK
 
     def near_compared(self, text: str) -> tuple[str, ...]:
@@ -1050,6 +1351,24 @@ class _Reader:
             sides += [f"{said} by {near}" for near in _close(part, near_sides)]
         out += [name for name in dict.fromkeys(sides) if self.compared(name.casefold())]
         return tuple(out or [f"{said} by weekday"])[:rules.CLOSE_SHOWN]
+
+
+def _kept(number: float) -> str:
+    """A number as a link writes it."""
+    return str(round(float(number), 4)).removesuffix(".0")
+
+
+@lru_cache(maxsize=1)
+def _elsewhere() -> dict[tuple[str, ...], str]:
+    return {tuple(_key(w) for w in words.split()): says for says, several in ELSEWHERE.items() for words in several}
+
+
+def elsewhere(text: str) -> str | None:
+    """What to do about a text that names nothing here, by the longest words of ELSEWHERE that it holds."""
+    words = [_key(w) for w in re.split(r"[\s_-]+", re.sub(r"[?!.,]", " ", text)) if w]
+    held = [(len(said), says) for said, says in _elsewhere().items()
+            if any(tuple(words[n:n + len(said)]) == said for n in range(len(words) - len(said) + 1))]
+    return max(held, key=lambda h: h[0])[1] if held else None
 
 
 def _spoken_as(phrase: str, want: Want | str) -> str:
@@ -1150,7 +1469,7 @@ def _close(text: str, among: dict[str, str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(among[n] for n in near))[:rules.CLOSE_SHOWN]
 
 
-def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date) -> tuple[Ask, list[dict]]:
+def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date, pounds: bool = False) -> tuple[Ask, list[dict]]:
     """The ask in what an assistant sent, in its one form, and what in it could not be read.
 
     show: 1 to 10 names, the main one first, each a text or an object of get_data's fields; one alone may come outside a
@@ -1164,11 +1483,12 @@ def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date) 
 
     Each miss is {field: "show", "over" or "on", name: what was sent, cut to 80 characters, nearest: names that can be sent
     as they are}. The first NEAR_MISSES names not read have a nearest, the rest an empty one; a period not read has the
-    words of PERIODS. A name that find could not look up is a miss with failed True and no nearest; when it was all there
-    was, FindFailed is raised again. A miss is never silent and never read as something else. With no wants, questions or
+    words of PERIODS. why, where there is one, says what to send for it or where to ask. A name that find could not look up
+    is a miss with failed True and no nearest; when it was all there was, FindFailed is raised again. A miss is never silent
+    and never read as something else. With no wants, questions or
     less in the ask there is nothing to answer: refuse, with the nearest. A miss of "over" or "on" leaves the subject's own
     time, which is not what was asked: say so or refuse."""
-    reader = _Reader(find, today)
+    reader = _Reader(find, today, pounds)
     missed: list[dict] = []
     wants: list[Want] = []
     questions: list[dict] = []
@@ -1207,6 +1527,9 @@ def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date) 
                 continue
             if not found:
                 unread(sent, partial(reader.nearest, text or ""))
+                why = reader.why(text[:rules.NAME_MAX]) if text else None
+                if why:
+                    missed[-1]["why"] = why
                 continue
         room = NAMES_MAX - len(wants) - len(questions)
         new = [w for w in dict.fromkeys(found) if isinstance(w, Want) and w not in wants]
@@ -1234,6 +1557,12 @@ def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date) 
         miss("on", " to ".join(day.isoformat() for day in on))
         on = None
     return _settled(Ask(tuple(wants), tuple(questions), on, kept_over, tuple(less), False, None, False)), missed
+
+
+def plain(text: str, find: Find, today: date) -> list:
+    """What a text names as it stands, with nothing taken off it: one thing by its own name, or nothing."""
+    folded = _folded(text)
+    return _Reader(find, today).whole(folded) if folded else []
 
 
 def _folded(sent) -> str | None:
@@ -1392,7 +1721,7 @@ def _picture(read: Read) -> str | None:
 
 
 def _html_id(name: str) -> str:
-    return re.sub(r"[:~]", "-", name.replace("~", "-by-"))
+    return re.sub(r"[.:~]", "-", name.replace("~", "-by-"))
 
 
 def _date_words(first: date, last: date) -> str:
@@ -1467,6 +1796,12 @@ def _said(want: Want) -> str:
     if want.by is None:
         return text
     by, then = after(want.by)
+    if grouping(want.name, by) == "ahead":
+        return f"{text}, what is ahead"
+    if grouping(want.name, by) in ("times", "break"):
+        return f"{text} {AGAINST_WORDS.get(by, 'against other days')}"
+    if limit(by):
+        by = limit(by)[0]
     if by in WEEKDAYS:
         return f"{text} by {by.capitalize()}"
     side = _want(by) if ":" in by else None
