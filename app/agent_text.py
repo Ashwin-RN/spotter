@@ -773,11 +773,14 @@ SHOW_WORDS = (
     "What the question is about, 1 to 10 names, the main one first: a lift or activity, such as lunge; measurements (the "
     "whole body: tape, sets by muscle, how lifts moved); one area, such as chest area or legs; progress (every lift); "
     "goals, or one, such as goal bench; trends; day; or one thing: weight, waist, food, protein, workouts, sets, volume, "
-    "cardio, climbs, sleep, steps, water, resting heart rate. by compares: bench by sleep, food by bests, water by "
-    "workouts, food by weekday, food by food, volume by muscle. food today is the day's own; no food leaves it out. For "
-    "any other question, an object of get_data's fields.")
-OVER_WORDS = ("With show, how far back, up to today: 1w, 4w, 12w, 1y, all, weeks such as 16w, or the first day as "
-              "YYYY-MM-DD. Certain days go in from_date and to_date.")
+    "cardio, climbs, sleep, steps, water, resting heart rate. by sets one thing with a figure a day against another: bench "
+    "by sleep, squat the day after running, food by bests, food by weekday, volume by muscle. Training days against the "
+    "others: food by workouts. A limit: bench by sleep under 6 hours, squat by protein over 150 g. Two times: food this "
+    "month vs last month. After a break: bench since the break. What is ahead: "
+    "bench to 120 kg, weight in 8 weeks. food today is the day's own; no food leaves it out. For any "
+    "other question, an object of get_data's fields.")
+OVER_WORDS = ("With show, the time: 4w, 12w, 1y, all, this month, last week, June 2026, since 1 June, or the first day as "
+              "YYYY-MM-DD. Left out: the last 12 weeks for most. Certain days go in from_date and to_date.")
 FIGURES_FROM_WORDS = "In place of over: the first of certain days, YYYY-MM-DD."
 FIGURES_TO_WORDS = "The last of them, YYYY-MM-DD. Leave out for today."
 

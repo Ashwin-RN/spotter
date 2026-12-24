@@ -19,6 +19,8 @@ spoken(s, user, by, first, last, *, today) -> (with, without, other)
 sides(s, user, measure, by, first, last, *, today) -> {middle, true_middle, groups, unmatched[, left_out]}
     How pieces.grouping tells the days apart decides the groups, each {key, days, days_with, average, total, share, points}:
     number      key upper and lower: the days at or over the middle day's figure of by, and those under it
+    limit       key inside and outside: the days whose figure of by keeps to a limit the person named, and the others that
+                have one
     days        with, without, other and unknown: spoken's three, and the days nobody spoke for
     those days  those and others: that weekday or the weekend, and the rest
     weekday     monday to sunday
@@ -36,6 +38,14 @@ sides(s, user, measure, by, first, last, *, today) -> {middle, true_middle, grou
     figure a day had. Days are compared as their figures are shown (seen). When every day shows the same there is one
     side, upper. true_middle: False when the sides are cut at that next higher figure, as it is then nobody's middle day.
     unmatched: the days with a figure of measure and none of by.
+times(s, user, measure, spans, *, today) -> [{first, last, days, days_with, average, total, weeks, known, left_out}]
+    One stretch of time after another, each by its first and last day, all in one measure. average: over days_with; of a
+    thing that is done, its total a week over the weeks somebody spoke for (trends.week_blocks). known: how many of its
+    weeks those are, the number of all of them in weeks. A stretch that all must be read by its total has 7 days or fewer.
+around_break(s, user, measure, last, *, today) -> {runs, longest, gap}
+    runs: the days of a thing up to last, cut where its record breaks off (day_rules.runs), without any when it has been
+    silent for a break up to last. longest: the longest gap that is no break here. gap: the first and last day either
+    side of its longest gap, None with under two days.
 unlisted(s, user, measure, first, last, *, today) -> [(lift, total)]
     What of sets or volume is in no muscle's group: that of each lift with no muscle listed, the most first.
 seen(name, value, units)
@@ -46,15 +56,17 @@ from bisect import bisect_left
 from datetime import date, timedelta
 from decimal import Decimal
 from fractions import Fraction
+from operator import ge, gt, le, lt
 
 from app import day_rules, exercises, formatting, measure_store, metrics, pieces, rules, users
-from app.services import areas, context_activity, days, fields, lifts
+from app.services import areas, context_activity, days, fields, lifts, trends
 from app.services.data import _exact, _shares
 
 BODY_WEIGHT = "get_data weigh_ins weight_kg"  # its piece names body.current, which is one figure and no series
 MEASURES = "measurements"
 FOODS = tuple(pieces.FOOD_NAMES)
 TRAINING = ("workouts", "cardio", "climbs")
+WITHIN = {"under": lt, "over": gt, "from": ge, "upto": le}  # a limit, by its word of pieces.WAYS
 
 
 def _source(piece: pieces.Piece) -> tuple[fields.Area, str] | None:
@@ -283,7 +295,9 @@ def sides(s, user, measure: str, by: str, first: date | None, last: date, *, tod
     if not figures:
         return out
 
-    if how == "number":
+    if how in ("number", "limit"):
+        cut = pieces.limit(by)
+        by = cut[0] if cut else by
         other, left = amounts(s, user, by, first and first - later, last - later, today=today)
         other = {day + later: value for day, value in other.items()}
         if left:
@@ -291,9 +305,14 @@ def sides(s, user, measure: str, by: str, first: date | None, last: date, *, tod
         out["unmatched"] = len(figures.keys() - other.keys() - parted)
         if not other:
             return out
-        shown = {day: seen(by, value, users.units_for(user)) for day, value in other.items()}
-        at, out["middle"], out["true_middle"] = _middle(other, shown)
-        both = {"upper": {d for d in shown if shown[d] >= at}, "lower": {d for d in shown if shown[d] < at}}
+        units = users.units_for(user)
+        shown = {day: seen(by, value, units) for day, value in other.items()}
+        if cut:
+            keeps, at = WITHIN[cut[1]], seen(by, Decimal(cut[2]), units)
+            both = {"inside": {d for d in shown if keeps(shown[d], at)}, "outside": {d for d in shown if not keeps(shown[d], at)}}
+        else:
+            at, out["middle"], out["true_middle"] = _middle(other, shown)
+            both = {"upper": {d for d in shown if shown[d] >= at}, "lower": {d for d in shown if shown[d] < at}}
         told = {key: (len(days), days & figures.keys()) for key, days in both.items() if days}
     elif then and not later:
         told = {key: (len(held), held & figures.keys()) for key, held in _since(s, user, measure, by, first, last, today).items()}
@@ -317,3 +336,32 @@ def sides(s, user, measure: str, by: str, first: date | None, last: date, *, tod
         out["groups"].append({"key": key, "days": n, "days_with": len(points), "points": points,
                               "average": sum(v for _, v in points) / len(points) if points else None, "total": None, "share": None})
     return out
+
+
+def times(s, user, measure: str, spans: list[tuple[date, date]], *, today: date) -> list[dict]:
+    first, last = min(a for a, _ in spans), max(b for _, b in spans)  # read together, so a lift is in one measure
+    figures, left = amounts(s, user, measure, first, last, today=today)
+    done = pieces.done(pieces.piece(measure.partition(":")[0]))
+    by_week = done and all((b - a).days >= trends.WEEK_DAYS for a, b in spans)
+    held = trained(s, user, first, last, today=today) if done else set()
+    told = _told(s, user, days.TRAINING, first, last) if done else {}
+    out = []
+    for a, b in spans:
+        values = [Fraction(v) for day, v in figures.items() if a <= day <= b]
+        weeks, known, spoken_days = trends.week_blocks(held, told, a, b) if done else (0, 0, 0)
+        total = sum(values, Fraction(0))
+        average = (total * trends.WEEK_DAYS / spoken_days if known else None) if by_week else None if done else (
+            total / len(values) if values else None)
+        out.append({"first": a, "last": b, "days": (b - a).days + 1, "days_with": len(values), "average": average,
+                    "total": total, "weeks": weeks, "known": known, "by_week": by_week,
+                    "points": [(day, Fraction(v)) for day, v in figures.items() if a <= day <= b],
+                    "left_out": sum(a <= day <= b for day in left)})
+    return out
+
+
+def around_break(s, user, measure: str, last: date, *, today: date) -> dict:
+    held = sorted(days_of(s, user, measure, None, last, today=today))
+    gaps = [(b - a, a, b) for a, b in zip(held, held[1:])]
+    return {"runs": day_rules.runs(held) if day_rules.current_run(held, last) else [],
+            "latest": held[-1] if held else None, "longest": day_rules.break_after(held),
+            "gap": max(gaps, key=lambda g: (g[0], g[1]))[1:] if gaps else None}
