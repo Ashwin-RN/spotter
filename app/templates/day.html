@@ -307,17 +307,17 @@
 </section>
 
 {# The Climbs card: drawn on a day that holds one, once activities have switched. A climb is logged and changed on the
-   climbing page, which lists the latest and shows a climb's note; Delete goes to the climb's own page, so an old one
-   can go too. #}
+   climbing page, which lists the latest; Delete goes to the climb's own page, so an old one can go too. #}
 {% if day.climbs %}
 <section class="card" aria-labelledby="climbs-title">
   <h2 id="climbs-title">Climbs</h2>
   <ul class="entries">
     {% for c in day.climbs %}
-    <li class="entry-line">
+    <li class="entry-line{% if folded and c.notes %} noted{% endif %}">
       <div class="entry-main">
         <span class="entry-name">{{ c.grade }} ({{ c.scale }})</span>
         <span class="entry-figures">{{ c.attempts|show("count") }} {{ "attempt" if c.attempts == 1 else "attempts" }}, {{ "completed" if c.completed else "not completed" }}</span>
+        {{ parts.entry_note(c.notes) }}
       </div>
       <span class="entry-actions"><a class="action" href="/entries/climb/{{ c.id }}/delete">Delete</a></span>
     </li>

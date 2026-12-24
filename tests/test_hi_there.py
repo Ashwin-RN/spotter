@@ -130,7 +130,7 @@ SAY_PART = (
     f"Each day's lifts, food, weigh-in, measurements and cardio, up to {count(mcp_server.LOG_DAYS[1])} days at a time.",
     "Fix or undo", f"That was 85{NO_BREAK}kg, not 80.", "The entry is changed where it stands.",
     "Undo that change.", "The entry's last change is put back, once.",
-    "Delete yesterday's lunch.", "Your assistant shows you the entry and asks first.",
+    "Delete yesterday's lunch.", "Your assistant shows you the entry and a link to delete it, or asks first if you chose that on Settings.",
     "Bring back the lunch I deleted.", "A deleted entry is hidden, so Undo brings it back.",
     "Goals", f"I want to bench 100{NO_BREAK}kg by the end of June.", "A lift goal is an estimated one-rep max.",
     "I hit my squat goal.", "The goal is closed as reached.",

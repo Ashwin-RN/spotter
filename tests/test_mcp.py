@@ -2941,7 +2941,7 @@ def test_can_and_cant_states_the_import_as_built():
                   "A unit is never assumed.", "is refused whole with `missing_unit`, a preview too",
                   "food alone needs none", "A unit sent that no row needs is taken.",
                   "A row the rules refuse fails alone, and the other rows go in.",
-                  "refused whole before Spotter reads it: nothing is written, and it is not counted as a write",
+                  "refused whole before Spotter reads it: nothing is written. It still counts toward the write limit.",
                   "What Claude reads does not mark an imported food entry as imported",
                   "The export does: `food_entries.csv` says `import`.",
                   # Fix round 2 on 9052e73: what the long rule said, kept here beside the function's description.

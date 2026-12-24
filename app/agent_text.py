@@ -171,10 +171,9 @@ IMPORT_DESCRIPTION = (
     "with no calories is left out: tell the person how many. When the export gives only a meal's or a day's total, "
     "send it as one entry described as that total, such as Breakfast from the old app. For an import only, ask the "
     "person once which meal a day's totals go under, and use it for every such row: logging food still never asks. "
-    "Sending again. An import never replaces an entry. Sent again with the same time zone set, the same rows "
+    "Sending again. An import never replaces an entry. Sent again, the same rows "
     "write nothing that is already there, and an imported entry the person edited, moved or deleted counts as "
-    "already there. The can-and-cant resource names the two exceptions: one food case, and rows stamped in UTC "
-    "after the person's time zone changed."
+    "already there. The can-and-cant resource names the one exception, a food case."
 )
 
 # import_entries' new inputs and answers on this surface (Stage 9, package P1): the fields' words, for
@@ -394,8 +393,9 @@ DESCRIPTIONS = {
         "Changes one of the person's entries in place, keeping its id: a lift session, a weigh-in, a measurement, a "
         "food entry, a cardio entry, a climb or a note. " + CHANGE_LINE + " Send only the fields that change: each "
         "field's own words name the kind it is for. Returns the entry before and after, and its new revision. A "
-        "food entry given a kcal becomes the person's own number, tagged you_said, and its macros become their own "
-        "grams when every one held is sent. A cardio estimate is worked out again. Several weigh-ins can share a "
+        "food entry given another kcal, or an estimate given its own kcal again, becomes the person's own number, "
+        "tagged you_said, and its macros become their own grams when every one held is sent. A saved or USDA food sent "
+        "the kcal it already has keeps its source. A cardio estimate is worked out again. Several weigh-ins can share a "
         "day, and water and steps keep each event: change one by its own id. A wrong note is edited here. When "
         "something in the person's life changed, save a new note with supersedes instead. restore_entry with "
         "undo_edit undoes the last edit. undo in the answer to items holds what restore_entry takes to put them all "

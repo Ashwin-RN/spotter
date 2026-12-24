@@ -2280,7 +2280,8 @@ SAY_GROUPS = (
               f"{formatting.show(mcp_server.LOG_DAYS[1], 'count')} days at a time."))),
     ("Fix or undo", (("That was 85 kg, not 80.", "The entry is changed where it stands."),
                      ("Undo that change.", "The entry's last change is put back, once."),
-                     ("Delete yesterday's lunch.", "Your assistant shows you the entry and asks first."),
+                     ("Delete yesterday's lunch.", "Your assistant shows you the entry and a link to "
+                                                    "delete it, or asks first if you chose that on Settings."),
                      ("Bring back the lunch I deleted.", "A deleted entry is hidden, so Undo brings it back."))),
     ("Goals", (("I want to bench 100 kg by the end of June.", "A lift goal is an estimated one-rep max."),
                ("I hit my squat goal.", "The goal is closed as reached."))),

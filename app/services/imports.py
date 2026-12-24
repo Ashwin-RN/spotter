@@ -667,11 +667,11 @@ def _check_lift(raw: dict, on, today, by_name: dict, factor: float,
     if lifetime and errors and err is None and not missed:
         rest = _good_sets(errors, times)
         if rest is not None:
-            keep, out = rest
+            keep, places = rest
             row, errs, _ = _check_lift({**raw, "sets": [sent[k] for k in keep]}, on, today, by_name, factor, lifetime,
                                        timed, own_units)
             if row is not None:
-                row["left_out"] = {"errors": errors, "entries": 1, "sets": out}
+                row["left_out"] = {"errors": errors, "entries": 1, "part": (tuple(places), sum(times))}
                 return row, [], missed
     errors += [err] if err else []
     if errors:
@@ -685,20 +685,33 @@ def _check_lift(raw: dict, on, today, by_name: dict, factor: float,
     return {"sets": expanded, "notes": notes, "keyed": keyed, "match": _set_match(keyed)}, [], missed
 
 
-def _good_sets(errors: list[dict], times: list[int]) -> tuple[list[int], int] | None:
-    """(the places of the set items no refusal names, from 0; how many sets the others are, times counted), or None
-    when a refusal is not one set's or no set is left. Each refusal's set is the one its message names (_AT), as
-    everywhere here."""
+def _good_sets(errors: list[dict], times: list[int]) -> tuple[list[int], list[int]] | None:
+    """(the places of the set items no refusal names, from 0; the places of the refused items' sets among the
+    session's, times counted, from 0), or None when a refusal is not one set's or no set is left. Each refusal's set
+    is the one its message names (_AT), as everywhere here."""
     named = [_AT.match(e["message"]) for e in errors]
     if not all(at and at.group(1) == "Set" for at in named):
         return None
     refused = {int(at.group(2)) - 1 for at in named}
     keep = [k for k in range(len(times)) if k not in refused]
-    return (keep, sum(times[k] for k in refused)) if keep else None
+    if not keep:
+        return None
+    starts = [sum(times[:k]) for k in range(len(times))]
+    return keep, [starts[k] + n for k in sorted(refused) for n in range(times[k])]
 
 
-def _sets_out_said(out: int) -> str:
-    these = "this set is" if out == 1 else f"these {_count(out)} sets are"
+def in_part(r: dict, out: bool = False):
+    """A row's number for a count of the file's rows (summary_of's size): its n, or, of a session with some sets
+    refused, (n, the places of the sets counted, how many it was sent with): the refused ones (out), or the rest."""
+    n = r["row"] if out else r["n"]
+    if not r.get("part"):
+        return n
+    places, total = r["part"]
+    return n, places if out else tuple(k for k in range(total) if k not in set(places)), total
+
+
+def _sets_out_said(places: tuple) -> str:
+    these = "this set is" if len(places) == 1 else f"these {_count(len(places))} sets are"
     return f"Only {these} left out of the session."
 
 
@@ -1934,9 +1947,11 @@ def _check_rows(s, user, rows: list, units: dict, today: date,
             # the rest go on
             failed.append({**_failure(n, kind, on, raw.get("date"), left["errors"]), "on": on,
                            "entries": left["entries"]})
-            if "sets" in left:
-                said, at = " " + _sets_out_said(left["sets"]), failed[-1][AT_KEY]
-                failed[-1].update({"message": failed[-1]["message"] + said, AT_KEY: {**at, "rest": at["rest"] + said}})
+            if "part" in left:
+                said, at = " " + _sets_out_said(left["part"][0]), failed[-1][AT_KEY]
+                failed[-1].update(part=left["part"], message=failed[-1]["message"] + said,
+                                  **{AT_KEY: {**at, "rest": at["rest"] + said}})
+                row["part"] = left["part"]
         if reviewed:
             row["at"] = _instant(raw["date"])
         if bound is not None:
@@ -3152,7 +3167,7 @@ def _result(user, rows, dry, units, decided, failed, day_taken, missed, to_write
                                                           ("length", "length_unit")) if field in units},
         "counts": counts, "row_outcomes": outcomes, "repeated_rows": repeated, "ranges": ranges,
         "day_taken": taken[:LISTED],
-        "failed": [{k: v for k, v in f.items() if k not in ("entries", "on", AT_KEY)} for f in failed[:LISTED]],
+        "failed": [{k: v for k, v in f.items() if k not in ("entries", "on", "part", AT_KEY)} for f in failed[:LISTED]],
         "unknown_names": [{k: v for k, v in group.items() if k != SENT_KEY} for group in missed.values()],
         "more_failed": max(0, len(failed) - LISTED), "more_day_taken": max(0, len(taken) - LISTED),
         "imported_last_24h": imported, "import_limit": _limit(), "within_import_limit": within,
@@ -3204,9 +3219,9 @@ def summary_of(dry: bool, rows: int, decided: list[dict], failed: list[dict], to
     beaten = [r["n"] for r in decided if bound is not None and by_row(r)]
     for r in decided:
         if bound is None or not by_row(r):
-            by[r["outcome"]].append(r["n"])
+            by[r["outcome"]].append(in_part(r))
     outcomes = {name: count(by[name]) for name in ("written", "already_there", "day_taken")}
-    outcomes["failed"] = count([f["row"] for f in failed])
+    outcomes["failed"] = count([in_part(f, out=True) for f in failed])
     # Matched entries of food rows not already there whole: a written row, or a day-taken one, as counts has them.
     entries_there = sum(len(r["matched"]) for r in decided
                         if r["kind"] == "food_entry" and r["outcome"] in ("written", "day_taken"))

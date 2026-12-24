@@ -753,7 +753,7 @@ def test_a_far_off_weigh_in_waits_and_the_rest_is_written(person):
     before = weights(person)
     out = ok(log(person, scale(95), run_of(), scale(210 / 2.5, 1), tape(84), key=KEY))
     assert [r.get("waiting") for r in out["results"]] == [True, None, True, None]
-    assert out["note"] == HELD and out["proposal"] and out["expires_at"] and count(pending, person) == 1
+    assert out["note"] == weight.HELD_BESIDE and out["proposal"] and out["expires_at"] and count(pending, person) == 1
     assert out["summary"].startswith("2 entries written for Thu 17 Dec. 2 weigh-ins wait for the person's answer.")
     assert out["results"][0]["summary"].startswith("95 kg on Thu 17 Dec: more than 3%")
     assert weights(person) == before

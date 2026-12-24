@@ -856,11 +856,10 @@ def _placed(rows: list, lines: dict) -> dict:
 
 def _exact(meta: dict, decided: list[dict], failed: list[dict]) -> bool:
     """Whether the counts of the file's rows (file_counts) are exact: the page said what each line made (_placed), and
-    no row was decided in parts: a day of food with one food refused or already there and the rest not, or a session
-    with a set refused. Such a row is one sent row of many lines: all its lines count in each group it is in,
-    whichever food or set each made."""
-    taken = {r["n"] for r in decided}
-    return bool(meta.get(PLACED)) and not any(f["row"] in taken for f in failed) and not any(
+    no day of food was decided in parts (one food refused or already there, the rest not). Such a day is one sent row
+    of many lines: all its lines count in each group it is in, whichever food each made."""
+    foods = {r["n"] for r in decided if r["kind"] == "food_entry"}
+    return bool(meta.get(PLACED)) and not any(f["row"] in foods for f in failed) and not any(
         r["kind"] == "food_entry" and r.get("matched") and r.get("unmatched") for r in decided)
 
 
@@ -1744,13 +1743,13 @@ def _preview(s, user, batch, out: dict, bound: dict, meta: dict, review: bool, s
         if key == "left_out":
             rows, examples = batch.excluded, _left_examples(meta["left_out"], meta.get("left_lines") or [], today)
         elif key == "invalid":
-            rows = size([f["row"] for f in failed])
+            rows = size([imports.in_part(f, out=True) for f in failed])
             # A refusal says the file's line (G3). bound's refusals are the answer's (out["failed"]), in its order,
             # each with its place kept (imports.AT_KEY)
             examples = [f["message"] if at is None else _at_line(f, _runs_of(at, f), sent, made.get(f["row"]))
                         for f in failed[:EXAMPLES]]
         else:
-            rows, examples = size([r["n"] for r in by[key]]), [_line(r, today) for r in by[key][:EXAMPLES]]
+            rows, examples = size([imports.in_part(r) for r in by[key]]), [_line(r, today) for r in by[key][:EXAMPLES]]
         why = WHY[key]
         if key == "held" and (beaten := [r["n"] for r in by["held"] if imports.by_row(r)]):
             why = BEATEN if len(beaten) == len(by["held"]) else (
@@ -1762,7 +1761,7 @@ def _preview(s, user, batch, out: dict, bound: dict, meta: dict, review: bool, s
     clash = sorted({(r["date"], r["kind"]) for r in decided
                     if (r["outcome"] == "day_taken" and not imports.by_row(r)) or r.get("chosen")})
     clash_days = {on for on, _ in clash}
-    chosen = {key: size([r["n"] for r in decided if r.get("chosen") == key]) for key in ("file", "both")}
+    chosen = {key: size([imports.in_part(r) for r in decided if r.get("chosen") == key]) for key in ("file", "both")}
     review_out = _review(s, user, decided, bound["choices"], today) if review else None
     weights = out.get("weight_review")
     summary = out["summary"] if not at else imports.summary_of(True, len(sent), decided, failed, today, bound, size)
@@ -1877,22 +1876,39 @@ def _lines_counted(spans: list[tuple], alone: int) -> int:
 
 
 def file_rows(row_lines: list, ns, files: list | None = None, line_sets: list | None = None) -> int:
-    """How many of the file's rows the sent rows numbered ns were made from (row_lines, as the page sent them): each
-    line of each file (files, row_files: two files share line numbers) once, however many of the rows share it (one
+    """How many of the file's rows the sent rows numbered ns (imports.in_part) were made from (row_lines, as the page
+    sent them): each line of each file (files, row_files: two files share line numbers) once, however many of the rows share it (one
     line can make a weigh-in and a measurement); the lines past the RUNS_A_ROW runs a row keeps, which line_sets
     counts; and a row the page sent no lines for as one. The one count of rows the page shows once the page sent each
     row's lines (G3): the preview's groups and summary (imports.summary_of) and the published page's counts
-    (file_counts)."""
+    (file_counts). Of a session with some sets refused, only the lines that made the sets counted (_lines_of_sets)."""
     spans, alone, made = [], 0, dict(line_sets or ())
     for n in set(ns):
+        n, *part = n if isinstance(n, tuple) else (n,)
         runs = row_lines[n - 1] if isinstance(n, int) and 0 < n <= len(row_lines) else []
         if not runs:
             alone += 1
             continue
         file = files[n - 1] if files else 0
+        lines = _lines_of_sets(runs, made.get(n), *part) if part else None
+        if lines is not None:
+            spans += [(file, line, line) for line in lines if line is not None]
+            alone += lines.count(None)
+            continue
         spans += [(file, first, last) for first, last in runs]
         alone += max(0, len(made.get(n, ())) - _lines_in(runs))
     return _lines_counted(spans, alone)
+
+
+def _lines_of_sets(runs: list, made: list | None, places: tuple, total: int) -> list | None:
+    """The lines that made some of a session's sets, once each, None for one past the runs the page kept: places, the
+    sets' among the total it was sent with. None when nothing says which line made each (set_lines' rule): then all
+    the session's lines count, and the counts are not exact (_exact)."""
+    if made is None:
+        at = list(range(total)) if total == _lines_in(runs) else None
+    else:
+        at = [k for k, count in enumerate(made) for _ in range(count)] if sum(made) == total else None
+    return None if at is None else [_line_at(runs, place) for place in sorted({at[k] for k in places})]
 
 
 def _size(meta: dict):
@@ -1933,9 +1949,9 @@ def file_counts(row_lines: list, decided: list[dict], failed: list[dict], files:
                 line_sets: list | None = None) -> dict:
     """The preview's counts in the file's rows (file_rows): {ready, duplicate, changed, held, invalid}. Kept on the batch's
     page details at each binding (meta["file_counts"]), so the published page says the counts its preview said."""
-    out = {key: file_rows(row_lines, [r["n"] for r in decided if r["outcome"] == outcome], files, line_sets)
+    out = {key: file_rows(row_lines, [imports.in_part(r) for r in decided if r["outcome"] == outcome], files, line_sets)
            for key, outcome in FILE_COUNTED.items()}
-    out["invalid"] = file_rows(row_lines, [f["row"] for f in failed], files, line_sets)
+    out["invalid"] = file_rows(row_lines, [imports.in_part(f, out=True) for f in failed], files, line_sets)
     return out
 
 

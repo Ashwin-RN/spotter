@@ -277,7 +277,7 @@ fields of that kind. Every row it writes is marked `import` in `logged_by`, whoe
   units the call named.
 - **Refused rows and refused calls.** A row the rules refuse fails alone, and the other rows go in. A
   call that does not fit the function's shape, such as a set with 2.5 reps, is refused whole before
-  Spotter reads it: nothing is written, and it is not counted as a write.
+  Spotter reads it: nothing is written. It still counts toward the write limit.
 - **Names.** A name not on the exercise list fails its row, and is never guessed. `unknown_names` gives
   each such name once, with the closest listed names Spotter found. They can be wrong.
   "Squat (Barbell)" is read as Back Squat.

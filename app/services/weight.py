@@ -19,6 +19,9 @@ KIND = "bodyweight"
 # names the person: told to "confirm the proposed change", an assistant confirmed it without asking.
 HELD = ("Nothing is written yet. Tell the person the weight and its date, and ask if it is right. After their answer, "
         "send log with kind bodyweight, details.action confirm or cancel, and details.proposal as given.")
+# The same beside entries of the same call that are written: only the weigh-ins that wait are not.
+HELD_BESIDE = HELD.replace("Nothing is written yet. Tell the person the weight",
+                           "The weigh-ins that wait are not written yet: the rest is. Tell the person each weight")
 # What an answer that asked something beside its results says once the question has ended, however it did.
 CLOSED = "The question about the weigh-ins is closed: read the day with get_log."
 

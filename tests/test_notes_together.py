@@ -73,7 +73,7 @@ def test_a_note_on_every_kind_goes_from_the_chat_to_the_page_the_export_and_a_se
         assert send(client, kind, ids[kind], notes=CHANGED[kind].replace("\n", "\r\n")).status_code == 303, kind
     assert notes_in(call(client, token, "get_log")) == set(CHANGED.values())
     on_the_day = [kind for kind in KINDS if kind != "climb"]
-    assert sorted(day_notes(page_of(client, f"/day/{TODAY}"))) == sorted(CHANGED[kind] for kind in on_the_day)
+    assert sorted(day_notes(page_of(client, f"/day/{TODAY}"))) == sorted(CHANGED.values())
 
     rows = rows_of(files(uid))
     assert len(rows) == len(on_the_day)  # a climb does not come back (docs/rebirth.md)

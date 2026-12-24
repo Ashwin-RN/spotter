@@ -2355,6 +2355,8 @@ class MeasureLogResult(LogMeasurementResult):
 
 
 class MeasureLine(MeasurementOut):
+    id: int = Field(description="The id of the day's last entry of this kind. For water and steps, each entry of "
+                                "the day is in events, with its own id: a change goes to that one.")
     revision: int = Field(description="The revision of the event that last set or added to the value.")
     events: list[MeasureEvent] | None = Field(
         default=None, description="Water and steps: each event of the day in its order, each with its own id and "
@@ -2934,11 +2936,34 @@ def context_on_request(note: type[Note]) -> dict:
     }
 
 
+# get_trends' weight once weigh-ins have switched (trends.now_is_latest, body.series): now is the latest weigh-in, and
+# the line takes one point a day, the mean of that day's weigh-ins. The fields are the same; only their words differ.
+class SwitchedPoint(SmoothedPoint):
+    date: str = Field(description="A day with a weigh-in, YYYY-MM-DD.")
+    kg: float = Field(description="That day's weigh-in, or the average of its weigh-ins, in kg.")
+    smoothed: float = Field(description="The smoothed line at that day, in kg.")
+
+
+class SwitchedBodyweightTrends(BodyweightTrends):
+    now: float = Field(description="The latest weigh-in, in kg, one reading and no average. A goal's latest and a "
+                                   "cardio estimate use the 7-day average instead.")
+    smoothed: float = Field(
+        description="The smoothed trend at the latest day with a weigh-in, in kg: each day's average moves it a tenth "
+                    "of the way (an exponentially weighted average, alpha 0.1).")
+    rate_window: RateWindow | None = Field(description="The two days the rate is worked out between, or null.")
+    series: list[SwitchedPoint] = Field(description="The days of the last 28 with a weigh-in, each with the smoothed "
+                                                    "line.")
+
+
 @functools.cache
 def with_context(base: type[BaseModel], note: type[Note] = Note) -> type[BaseModel]:
     """get_progress', get_trends' or get_goals' result with every store switched: the fitting notes asked for with
-    context true (memory.fitting)."""
-    return create_model(f"Context{base.__name__}", __base__=base, **context_on_request(note))
+    context true (memory.fitting). get_trends' weight says what it is there (SwitchedBodyweightTrends)."""
+    more = context_on_request(note)
+    if issubclass(base, GetTrendsResult):
+        more["bodyweight"] = (SwitchedBodyweightTrends | None, Field(
+            description=base.model_fields["bodyweight"].description))
+    return create_model(f"Context{base.__name__}", __base__=base, **more)
 
 
 class PlanCoverageOut(BaseModel):

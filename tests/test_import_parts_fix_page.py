@@ -340,13 +340,13 @@ def _refused_session(**fields) -> list:
 def test_a_refusal_names_its_file_line_and_is_counted_in_file_rows(person):
     batch = staged(person, _refused_session(), row_lines=[[[10, 12]], [[13, 13]]])
     invalid = next(g for g in import_file.view(person, batch)["groups"] if g["key"] == "invalid")
-    assert invalid["rows"] == 3
+    assert invalid["rows"] == 1
     assert len(invalid["examples"]) == 1 and invalid["examples"][0].startswith("Line 11: "), invalid["examples"]
 
 def test_a_refusal_with_lines_that_do_not_match_its_sets_names_the_rows_lines(person):
     batch = staged(person, _refused_session(), row_lines=[[[10, 11], [14, 14]], [[13, 13]]])
     invalid = next(g for g in import_file.view(person, batch)["groups"] if g["key"] == "invalid")
-    assert invalid["rows"] == 3 and invalid["examples"][0].startswith("Line 11: "), invalid["examples"]
+    assert invalid["rows"] == 1 and invalid["examples"][0].startswith("Line 11: "), invalid["examples"]
     batch = staged(person, _refused_session(), row_lines=[[[10, 11]], [[13, 13]]])
     invalid = next(g for g in import_file.view(person, batch)["groups"] if g["key"] == "invalid")
     assert invalid["rows"] == 2 and invalid["examples"][0].startswith("Lines 10 and 11, set 2: "), invalid["examples"]
@@ -367,7 +367,7 @@ def test_the_lines_survive_a_waiting_preview_that_leaves_a_name_out(person, monk
     at = next(n["at"] for n in view["waiting"]["names"] if n["name"] == "Zorbo Row")
     ok(import_file.resolve(person, batch, view["version"], {str(at): ("leave", None)}))
     invalid = next(g for g in import_file.view(person, batch)["groups"] if g["key"] == "invalid")
-    assert invalid["rows"] == 3 and invalid["examples"][0].startswith("Line 5: "), invalid["examples"]
+    assert invalid["rows"] == 1 and invalid["examples"][0].startswith("Line 5: "), invalid["examples"]
 
 # ---------------------------------------------------------------- G6: two words
 

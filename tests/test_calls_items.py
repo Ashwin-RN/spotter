@@ -8,7 +8,7 @@ from datetime import timedelta
 import pytest
 
 from app import agent_text, db, items, log_shape, measure_store, reading, rules
-from app.services import common, usda
+from app.services import common, usda, weight
 from app.weight_store import writer
 from tests.conftest import claims, sign
 from tests.test_calls_runner import (
@@ -243,7 +243,7 @@ def test_one_answer_settles_every_weigh_in_that_waits(ask, said):
     held = weights(ask.uid)
     sent = [scale(95), tape(84), scale(96, 1)]
     out = ok(ask("log", *sent, key=KEY))
-    assert [r.get("waiting") for r in out["results"]] == [True, None, True] and out["note"] == HELD
+    assert [r.get("waiting") for r in out["results"]] == [True, None, True] and out["note"] == weight.HELD_BESIDE
     assert "2 weigh-ins wait for the person's answer." in out["summary"] and weights(ask.uid) == held
     assert ask("log", *sent, key=KEY) == out  # before the answer: the same question
     done = ok(answer(ask, out, said))

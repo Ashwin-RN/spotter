@@ -70,15 +70,14 @@ def test_a_refused_set_leaves_the_sessions_other_sets_in_and_the_page_names_its_
     lines = {"row_lines": [[[2, 5]]], "line_sets": [[1, [1, 1, 1, 1]]]}
     batch = stage(client, row, **lines)
     view = import_file.view(uid, batch)
-    # one sent row of 4 lines decided in parts: its lines count in both groups, as a day of food's do, and the page says
-    # that the counts are not exact
-    assert counted(view) == {"ready": 4, "invalid": 4} and view["not_exact"] is True and view["writes"] == 1
+    # one sent row of 4 lines decided in parts: each line counts once, by what became of its set
+    assert counted(view) == {"ready": 3, "invalid": 1} and "not_exact" not in view and view["writes"] == 1
     [said] = [x for g in view["groups"] if g["key"] == "invalid" for x in g["examples"]]
     assert said.startswith("Line 4: reps 5000") and said.endswith("Only this set is left out of the session."), said
     yes(client, uid, batch)
     assert sessions(uid) == [[(1, 60, 8), (1, 100, 5), (2, 100, 5)]]
     again = import_file.view(uid, stage(client, row, **lines))
-    assert counted(again) == {"duplicate": 4, "invalid": 4} and again["writes"] == 0
+    assert counted(again) == {"duplicate": 3, "invalid": 1} and again["writes"] == 0
 
 
 def test_a_refused_set_in_a_chat_leaves_the_others_in_and_the_answer_names_it(person):

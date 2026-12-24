@@ -2708,6 +2708,13 @@ One process under uvicorn and a PostgreSQL 17 on the same PC, 500 made-up accoun
 | Stopping "keep my health data" while a call is under way | The call's line kept the account's number | No line with the number is left |
 | `get_progress` for a very long record | No limit | At most 40,000 characters, the newest kept, with a note that says what was left out and which call gives it |
 | `/ready` and the start-up log when a check fails | Said that it failed | The kind of error is named too |
+| `/hi`, on a delete | "shows you the entry and asks first" | It gives a link to delete it, or asks first where the person chose that |
+| The guide, on an import call refused for its shape | "not counted as a write" | It counts toward the write limit, as it always did |
+| The privacy page, on what the export leaves out | Two things missing | The rows of an import that waits for a yes, and a weigh-in that waits for one, are named |
+
+### Tests that held what was no longer so
+
+Existing tests held each of these, and each edit was the owner's word on 2026-12-24, shown first: "Nothing is written yet" beside entries that were written (`test_calls_runner.py`, `test_calls_items.py`); the write limit sentence (`test_mcp.py`); the delete line of `/hi` (`test_hi_there.py`); a workout with one refused set counted as refused whole (`test_import_parts_fix_page.py`, 3 to 1 in 3 places; `test_import_kept_rows.py`, written the same day, 4 and 4 to 3 and 1); the words of `get_log`, `edit_entry`, `get_trends` and `import_entries` on the new stores (`test_rebirth_agent_surface.py`); a climb's note left off its day's page (`test_notes_together.py`).
 
 ### What this turned up in the way of working
 
@@ -2726,7 +2733,7 @@ One process under uvicorn and a PostgreSQL 17 on the same PC, 500 made-up accoun
 | Pictures of the pages that changed, day and night | 29. One red, a fault from before: the plain buttons on the climbing page are faint at night. Not changed here |
 | One made-up account driven the same way on the code before and the code after, with nothing switched: 174 calls and pages | The same, but for blank lines |
 | Three outside readings of the joined fixes, each point held against the code | No harm found to the live site. What was right is fixed or stands below |
-| The whole suite on the first join | 4 places where a fix went further than it should, each put back: a private note's answer copied, the older clean-ups taking locks, the repeat rule for meals reaching weigh-ins on the live site, a climb's note on the day's page |
+| The whole suite on the first join | 3 places where a fix went further than it should, each put back: a private note's answer copied, the older clean-ups taking locks, the repeat rule for meals reaching weigh-ins on the live site |
 | The whole suite | On a clean export of the commit, before the push |
 
 ### Not checked

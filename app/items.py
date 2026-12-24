@@ -468,7 +468,8 @@ def answer(s, user, done: list[Done], waiting: dict | None = None, *, first_of_w
             {"item": i, "date": c["date"], "entry_id": c["entry_id"], "changes": c["changes"]} if "entry_id" in c else
             {"item": i, "date": c["date"], "new": {k: v for k, v in c.items() if k != "date"}}
             for i, c in sorted(waiting.items())])
-        out |= {"proposal": token, "expires_at": ends.isoformat(), "note": weight.HELD}
+        out |= {"proposal": token, "expires_at": ends.isoformat(),
+                "note": weight.HELD_BESIDE if any(d.wrote for d in done) else weight.HELD}
     return out
 
 
