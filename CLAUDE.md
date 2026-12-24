@@ -29,6 +29,7 @@ A fitness record kept by talking to an AI assistant over MCP, plus a small web a
 
 - Running app code from the repo root with no database set leaves a `spotter.db` that fails the schema test.
 - A built contract is a record: a later change adds a dated note.
+- Before a picture, a chart, a goal's page or a figure made of two things: `library/CONTEXT.md` says which file to read.
 - Before any push, a release or a migration: the steps are in `docs/building.md`.
 
 ## Text rules
