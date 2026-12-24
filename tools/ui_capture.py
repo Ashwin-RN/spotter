@@ -190,6 +190,23 @@ SWITCHED_PAGES = (
     ("view-unread", "record", "/view?show=no-such-name", 404),
     ("view-new-body", "new", "/view?show=body", 200),
     ("view-new-today", "new", "/view", 200),
+    # A day or a number still to come, two groups of days, and a week or 4 against the time before.
+    ("view-ahead", "record", "/view?show=weight~to-{ahead}", 200),
+    ("view-when", "record", "/view?show=lift:bench-press~at:120", 200),
+    ("view-by-workouts", "record", "/view?show=food~workouts", 200),
+    ("view-before", "record", "/view?show=food~before&over=4w", 200),
+    # The person's own pages with the long record on them. {waits}: the day of a set that waits for their yes.
+    ("record-today", "record", "/today", 200),
+    ("record-day", "record", "/day/{past}", 200),
+    ("record-day-waits", "record", "/day/{waits}", 200),
+    ("record-progress", "record", "/progress", 200),
+    ("record-lift", "record", "/progress/bench-press", 200),
+    ("record-goals", "record", "/goals", 200),
+    # The public pages, whose words say what the switched stores keep and do.
+    ("switched-home", None, "/", 200),
+    ("switched-hi", None, "/hi", 200),
+    ("switched-privacy", None, "/privacy", 200),
+    ("switched-health-data", None, "/health-data", 200),
 )
 # A picked file goes into this input; the page is captured once this part shows.
 PICKS = ("#import-pick", "#import-map:not([hidden])")
@@ -1023,16 +1040,17 @@ RECORD_WEEKS = 60
 def switched_record(user_id: int, weeks: int = RECORD_WEEKS) -> dict:
     """A long record for the page of a link, written straight to the switched stores and ending today: lifts 3 times a
     week, runs and rides, climbs, food, weigh-ins, sleep, steps and tape measurements, 4 goals and an exercise of the
-    person's own with no muscle listed. Every value is worked out from its day, so 2 runs of one day are the same.
+    person's own with no muscle listed. In the last 12 weeks they said which days they rested, and of a day a week that
+    not all of its food was logged. Every value is worked out from its day, so 2 runs of one day are the same.
     {past}: the last day with a workout before today; {past_week}: 6 days before it; {goal}: the lift's goal; {own}: the
-    own exercise's id."""
+    own exercise's id; {waits}: a day with a set that waits for a yes; {ahead}: a day 8 weeks on."""
     from datetime import timedelta
 
     from sqlalchemy import select
 
     from app import db, fitness_store, measure_store, rules, weight_store
     from app.models import Exercise
-    from app.services import exercises_own, goals
+    from app.services import day_facts, exercises_own, goals, lifts
 
     def done(result: dict) -> dict:
         if "error" in result or "errors" in result:
@@ -1126,8 +1144,18 @@ def switched_record(user_id: int, weeks: int = RECORD_WEEKS) -> dict:
     goal(60, kind="bodyweight", target_value=77, start_value=80.6)
     goal(120, kind="measurement", measurement_kind="waist", target_value=80, start_value=84.5)
     goal(45, kind="cardio_best", exercise="Outdoor Run", distance_km=5, target_value=25, start_value=27.8)
-    past = today - timedelta(days=2)
-    return {"past": past.isoformat(), "past_week": (past - timedelta(days=6)).isoformat(), "goal": lift, "own": own}
+    for ago in range(84):
+        on = (today - timedelta(days=ago)).isoformat()
+        if ago % 7 in (3, 6):
+            done(day_facts.log_day(user_id, {"about": "training", "state": "rest", "date": on}, "web"))
+        if ago % 7 == 3:
+            done(day_facts.log_day(user_id, {"about": "food", "state": "part", "date": on}, "web"))
+    past, waits = today - timedelta(days=2), (today - timedelta(days=9)).isoformat()
+    slip = lifts.log_lifts(user_id, {"date": waits, "sets": [{"exercise": "Back Squat", "weight_kg": 215, "reps": 5}]}, "claude")
+    if slip.get("error") != "ask_first":
+        raise RuntimeError(f"no set waits: {slip}")
+    return {"past": past.isoformat(), "past_week": (past - timedelta(days=6)).isoformat(), "goal": lift, "own": own,
+            "waits": waits, "ahead": (today + timedelta(days=56)).isoformat()}
 
 
 def entry_ids(user_id: int) -> dict[str, int]:
