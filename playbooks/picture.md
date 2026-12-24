@@ -1,67 +1,79 @@
-# record.answer
+# Answer a question about the record
 
-Use when a person asks something about their own record and it is not yet clear what to show them.
-When one figure has to be set against another (Why, Event, Versus, Together), go on to playbooks/together.md after step 1, and take steps 2 to 4 with you.
-For a goal being set, met or talked over as a whole, use playbooks/goal.md. "Will I make it by the date" stays here: it is Ahead.
+Use this page when a person asks something about their own record.
 
-## Inputs
+- **Two things have to be compared or explained** (kinds Why, Event, Versus and Together below): do step 1 here, then go on with `playbooks/together.md`. Come back for steps 2 to 4 once you know which days you are comparing.
+- **A goal is being set, has been met, or is being talked about as a whole:** use `playbooks/goal.md`. "Will I make it by the date?" stays here, as Ahead.
 
-- The person's question, in their words.
-- One read of the record, chosen in step 1. A second only when the first names something missing.
-- Their goal or target for the thing, if the read gives one.
+## What you need
 
-Do not load: library/questions.md, library/evidence.md, library/pictures.md. They are for building.
+- The person's question, in their own words.
+- The figures, from the function named in step 1. Call it again only when the row says so, or when the first answer names something missing.
+- `library/today.md`: what Spotter can not do yet, and what to do instead.
+- Their goal or target for this thing, if the read gives one.
 
-## Process
+Do not load `library/questions.md`, `library/evidence.md` or `library/pictures.md`. They are for people who build Spotter.
 
-1. **Place the question** by the shape of the answer they need, not by its subject or one of its words. Take the first row that fits.
-   - A "since" or "before" that only dates a look-up is still Look up.
-   - Did I log it, take it or write it down is Look up, whatever the thing is, a medicine too.
-   - With two questions in one, the fact leads and the advice follows. Each gets its own sentence, by its own row.
+## Steps
 
-| Kind | Sounds like | Read | Show |
+1. **Find the kind of question.** Judge by the answer they need, not by the subject or one word. Take the first row that fits.
+   - "Since" or "before" that only gives a date, as in "my best since May", is still Look up.
+   - "Did I log it?" and "Did I take it?" are always Look up, for medicine too.
+   - Two questions in one message get one sentence each, each by its own row. Give the fact first and the advice second.
+
+In the last column, a word `like this` is the name of a form in `library/pictures.md`.
+
+| Kind | Sounds like | Function to call | What to show |
 |---|---|---|---|
-| Not ours | what a medicine will do or how much to take; what a pain, a symptom or a reading means; am I cleared to train, hurt or pregnant | none | one line: that is for a doctor or a physio. Then what the record does show |
-| Why | why, what changed, what explains | get_figures: the thing, then what could explain it | together.md |
-| Trust | did I log enough, can I tell from this, which entry is right, are these numbers off | get_data: the days with entries, or the entries in doubt with their units | words, or days. Say what stands out. Which one is right is theirs to say |
-| Next | what should I, what do I do, can I fit it in | get_goals or get_progress | words, a list: what their plan or goal says. With neither: where they stand, then a suggestion, called yours and not the record's |
-| Ahead | when will I reach it, on track, can I reach it by | get_goals | path |
-| Enough | did I hit, am I getting enough | get_figures: the thing | bars with the target |
-| Usual | usually, normal, odd for me | get_data: the thing over 28 days | band, or line |
-| Inside | in the session, from set to set | get_log: that day | inside, or a list |
-| Event | since I started, after, before, around | get_figures, from_date and to_date | together.md |
-| Versus | than last, left and right, this one or that | get_figures, once for each stretch | together.md |
-| Together | does X go with Y, on days when | get_figures: X by Y | together.md |
-| Rhythm | how regular, which days, gaps | get_figures: workouts, or the thing by weekday | days, or bars |
-| Split | which most, what share, neglecting | get_figures: volume by muscle, food by food | ranking, or body for muscles |
-| Trend | going up, stalled, how fast, for real | get_figures: the thing | line |
-| Review | how am I doing, my month, for my doctor | get_trends | one line a subject, the main one drawn |
-| Look up | what, when last, how many, my best | get_log, get_data | words |
+| Ask a doctor | What will this medicine do, how much should I take, what does this pain, symptom or reading mean, may I train while hurt or pregnant | none first. get_log if the record holds something worth showing a doctor | One line: this is for a doctor or physiotherapist. Then offer to gather what the record holds for that visit |
+| Why | Why, what changed, what explains it | get_figures: the thing, then what could explain it | see together.md |
+| Trust | Did I log enough, can I tell from this, which entry is right, do these numbers look wrong | get_data: the days with entries, or the entries in doubt with their units | Words, or `days`: a calendar of logged days. Say what stands out. The person says which entry is right |
+| Next | What should I do, can I fit it in | get_goals, or get_progress for one lift | Words or a `list`: what their plan or goal says. If they have neither, say where they stand, then make a suggestion and call it your own, not the record's |
+| Ahead | When will I reach it, am I on track, can I do it by then | get_goals | `path`: the goal's plan and the progress so far |
+| Enough | Did I hit it, am I getting enough | get_figures: the thing | `bars` with the target line |
+| Usual | Usually, normal, is this odd for me | get_data: the thing over 28 days | `band`: their normal range with today in it. Or a `line` |
+| Within a session | During the workout, from set to set | get_log: that day | `inside`: the session from start to end. Or a `list` |
+| Event | Since I started, before and after, around | get_figures, with from_date and to_date | see together.md |
+| Versus | Compared with last month, left or right, this or that | get_figures, once for each stretch | see together.md |
+| Together | Does one go with the other, on days when | get_figures: one thing by the other | see together.md |
+| Rhythm | How regular, which days, how long are my gaps | get_figures: workouts, or the thing by weekday | `days`: a calendar. Or `bars` |
+| Split | Which most, what share, what am I neglecting | get_figures: volume by muscle, food by food | `ranking`: bars from largest to smallest. Or `body` for muscles |
+| Trend | Going up, stalled, how fast, is it real | get_figures: the thing | `line` |
+| Review | How am I doing, my month, something for my doctor | get_trends | One line of words for each subject, and a picture of the main one |
+| Look up | What, when did I last, how many, my best | get_log or get_data | Words |
 
-2. **Is it kept?** Spotter's answer says when it does not keep a thing, such as pain, effort or the hour of a workout. Then say so in one line, and give the nearest thing it does keep, or the person's own dated notes in their words. A figure is never guessed for it.
+2. **Check that Spotter keeps it.** Spotter's answer says so when it does not keep a thing, such as pain, how hard a set felt, or the time of day of a workout. Tell the person in one line. Then give the nearest thing it does keep, or quote their own dated notes. Never guess a figure for it.
 
-3. **Take the period from the question.** With none said: 12 weeks for a trend or a why, 4 weeks for food and habits, all there is for a best. For any other figure said as "now", the thing's shortest window in library/data.md, up to today. When the question's word covers many things, such as strength, take the 3 they log most, and name them. For "last season" or "my last block", say which dates you took. For "how much did I lift", give the heaviest set, and call it that.
+3. **Choose the dates.** Use the period in the question. If it gives none:
+   - a trend or a "why": the last 12 weeks
+   - food, habits, a split or a review: the last 4 weeks. Anything by weekday: 12 weeks
+   - Ahead: choose none, as get_goals chooses its own
+   - a best: everything there is
+   - any other figure "now": the shortest time for that thing in `library/data.md`, up to today
 
-4. **Ask if there is enough,** from the counts in the answer:
-   - nothing logged: say so in one line, and what one entry would start it
-   - fewer than the thing's shortest window in library/data.md: the figures and their dates, no trend
-   - stopped a while ago: the last figure and its date first
-   - days missing: say how many of how many days the figure rests on
+   For "last season" or "my last block", use the dates the record shows and say which. If it shows none, ask. For a word that covers many things, such as "strength", use the 3 things they log most and name them. For "how much did I lift", give the heaviest set and say that is what it is.
 
-5. **Answer in one or two sentences first.** The figure, its unit, its dates, what it rests on. Quote Spotter's figures as given.
+4. **Check that there is enough data.** The counts are in Spotter's answer.
+   - Nothing logged: say so in one line, and say which one entry would be a start.
+   - Less than the shortest time for that thing in `library/data.md`: give the figures and their dates. Do not call it a trend.
+   - They stopped a while ago: give the last figure and its date first.
+   - Some days missing: say how many days out of how many the figure rests on.
 
-6. **Then the picture, if it adds something:** the course, the spread, the split or the timing. One fact, one date, one total or one instruction needs no picture. Where the picture named in step 1 is not to be had, the sentences are the answer. The link goes last.
+5. **Answer in one or two sentences.** Give the figure, its unit, its dates, and how much data it rests on. Quote Spotter's figures as they are.
 
-7. **One more thing at most:** the single next question the figures raise, if one is plain.
+6. **Add the picture only if it shows something the words do not,** such as how a value moved, how much it varies, or when it happened. One fact, one date, one total or one instruction needs no picture. If the picture in step 1 can not be made, the sentences are the whole answer. The link goes last.
 
-## Output
+7. **Offer at most one next question,** and only if the figures clearly raise it.
 
-Sentences that stand alone, since some apps draw nothing. Then one main picture. Then the link.
+## The answer
 
-- An estimate is called an estimate.
-- Up is good or bad only when the person's goal says so.
-- Weight, food and streaks are not brought up unasked. A why question opens them, once and only if they changed. A person who says a figure upsets them gets words, or another measure.
+Sentences that are complete without a picture, because some apps show none. Then one main picture. Then the link.
 
-## Check
+- Call an estimate an estimate.
+- Say that up is good or bad only when the person's goal says so.
+- Do not bring up weight, food or streaks unasked. The exception is a "why" question: mention each once, and only if it changed.
+- If a person says that a figure upsets them, answer in words or use another measure.
 
-Cover the picture. Do the sentences alone answer the question that was asked, with a figure, a date and what it rests on?
+## Check before you send
+
+Cover the picture. Do the sentences alone answer the question, with a figure, a date and how much data it rests on?

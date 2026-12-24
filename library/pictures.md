@@ -1,110 +1,111 @@
-# Pictures: how each one is drawn
+# The 18 ways to show an answer
 
-Holds: the 18 forms an answer can take, what each needs, and the rules all of them keep.
-Never holds: which question gets which form (playbooks/picture.md), or what a thing in the record is (data.md).
+This file holds each way an answer can be shown (its "form"), how much data it needs, and how to draw it. Which question gets which form is in `playbooks/picture.md`. Words and marks such as P and [S] are explained in `CONTEXT.md`.
 
-Numbers in brackets, such as [3], are rows of evidence.md. [S] is Spotter's own rule.
+## Rules for every picture
 
-## Rules for every form
-
-1. The question picks the form, then the data says whether there is enough for it, then the room sets the size. Colour comes last.
-2. Dates run at their true distance. Two weeks off is two weeks wide [S].
-3. A day with nothing logged is unknown. It is a gap or a hollow mark, never a 0 [6, S].
-4. One scale on a picture. Two units are two strips on the same dates, one above the other [4, S].
-5. Bars start at 0. A line's range is never narrower than 4 times the thing's small change (data.md), so that noise does not fill the picture. The change is also said in its unit [9, 10, S].
-6. Show the days behind an average: faint dots under a trend, dots in place of two average bars [13, 14].
-7. Say how much it rests on: "18 of 28 days logged" [6, S].
-8. An estimate is called an estimate, on the picture too [S].
-9. A title names the thing and the dates. It gives no verdict [11].
-10. Good and bad colours only where the person's own goal says which way is good [S].
-11. Colour is never the only sign: a goal is a dashed line, an estimate a hollow mark, a chosen point a filled one [15].
-12. Text at 4.5 to 1 against its background, marks at 3 to 1. A main figure can be read without a pointer [15].
-13. The answer in words stands alone. The picture is extra: some apps draw nothing [S].
-14. A sentence and its picture read one figure, worked out once: the same value for today, the same first and last day, as many days said as marks drawn. Then and now are stretches of one length. A rate said beside its two ends is worked from those ends [S].
+1. Choose in this order: the question picks the form, the amount of data says whether it can be drawn, the space sets its size, and colour comes last.
+2. Dates keep their true distance. A break of two weeks is drawn two weeks wide [S].
+3. A day with nothing logged is unknown. Draw a gap, a short dash or, in a calendar, an empty outline. Never draw a 0 [6, S].
+4. One picture has one scale. For two units, draw two charts on the same dates, one above the other [4, S].
+5. Bars start at 0. A line chart never zooms in so far that normal wobble fills it: its height covers at least 4 small changes (`data.md`). The words give the change with its unit [9, 10, S].
+6. Show the days behind an average: faint dots under a trend line, and dots instead of two average bars [13, 14].
+7. Say how much data it rests on: "18 of 28 days logged" [6, S].
+8. Call an estimate an estimate, on the picture too [S].
+9. A title gives the thing and the dates. It does not give a verdict [11].
+10. Use colours for good and bad only when the person's own goal says which way is good [S].
+11. Never let colour be the only sign. A goal is a dashed line, an estimate is a hollow mark, a chosen point is a filled mark [15]. A hollow mark can also be a planned day, a day still going on, or the older of two values, so the line under the picture says what it means there.
+12. Text has a contrast of at least 4.5 to 1 against its background, and marks at least 3 to 1. The main figure can be read without pointing at anything [15].
+13. The answer in words is complete without the picture, because some apps show no pictures [S].
+14. The words and the picture use the same figure, worked out once [S]. In practice:
+    - Today's value is the same in both, and so are the first and last day.
+    - The number of days in the sentence is the number of marks on the picture.
+    - "Then" and "now" cover the same length of time.
+    - A rate given beside its start and end is worked out from that start and end.
 
 ## The forms
 
-"Drawn in" says where Spotter draws a form today: page (the page a link opens), card (the chat card's design), or nowhere yet.
+The last column says where Spotter draws the form on 24 December 2026. "Page" is the web page a link opens. "Card" is the design for a card inside the chat, which is not in Spotter yet.
 
-| Form | Use for | Along, up | Least it needs | Drawn in |
+| Form | Use it to show | What it looks like | Data it needs | Drawn in |
 |---|---|---|---|---|
-| sentence | One fact | | 1 entry | page, card |
-| list | Entries found by a filter | Rows, newest first | 1 entry | page, card |
-| line | A level over time | Date, value | 2 dots, a trend from 5 | page, card |
-| bars | An amount a day or a week | Date, amount from 0 | 2 logged days | page, card |
-| days | Done or not, planned or not, logged or not | A week a row, 7 columns | 1 week | card |
-| clock | When in the week or the day | Weekday, or hour of day | 5 of each for a middle, fewer as dots | card, weekday only |
-| ranking | Parts of a whole, most to least | Amount from 0, a row each | 2 parts | page, card |
-| body | Sets by muscle over weeks or months | The figure | 4 weeks | page, card |
-| path | A goal: the plan, the course so far, the likely range | Date, value | A goal, 4 points in 6 weeks | page, card, no range |
-| band | What is usual, and today against it | Date, value, a shaded usual range | 20 days in 28 | nowhere yet |
-| pair | Then and now, left and right | Value, a row an item, 2 dots joined | 1 figure a side | nowhere yet |
-| lineup | Two stretches as one: this block on the last | Week 1, 2, 3, value | 3 weeks each | nowhere yet |
-| sides | Does X go with Y | Value, two rows of dots, the middle marked | 5 days a side | page, as 2 average bars |
-| points | The same, when both are amounts | X, Y, a dot a session | 20 pairs | nowhere yet |
-| strips | Several things on the same dates | Date, a strip each | 2 things | page, card |
-| around | Before and after something | Days from it, value | 7 logged days a side | nowhere yet |
-| inside | One session's course | Km, minute, set or try, value | 3 parts | nowhere yet |
-| board | A goal as a whole: what it is for, what is done for it, what must not get worse | Date, 2 strips and a line of words | A goal with a guard, 4 weeks | nowhere yet |
+| sentence | One fact | Words only | 1 entry | page, card |
+| list | The entries that match a search | Rows, newest first | 1 entry | page, card |
+| line | How a value moved over time | Dates across, value up | 2 entries for dots, 5 for a trend line | page, card |
+| bars | An amount for each day or week | Dates across, bars up from 0 | 2 logged days | page, card |
+| days | Which days something was done, planned or logged | A calendar grid, one mark a day | 1 week | card |
+| clock | Which weekday or hour something happens | A column for each weekday, or a grid of weekday by hour | 5 days in a column to mark its middle, fewer as dots | card, weekday only |
+| ranking | The parts of a whole, largest first | A row and a bar for each part | 2 parts | page, card |
+| body | Which muscles were trained | A front and back figure, shaded | 4 weeks | page, card |
+| path | A goal: the plan, what happened, and what may come | A dashed plan line, the real line, and a widening range ahead | A goal, and 4 entries in 6 weeks | page and card, but with no range |
+| band | What is normal for the person, and today against it | Dots over a shaded normal range | 20 logged days in 28 | nowhere yet |
+| pair | Then and now, or left and right | For each item, two dots joined by a line | 1 figure for each dot | nowhere yet |
+| lineup | Two stretches of time laid over each other | Both start at week 1 | 3 weeks in each | nowhere yet |
+| sides | Whether one thing goes with another, when one of them is yes or no | Two rows of dots, one for each side, with the middle marked | 5 days on each side | page, but as 2 average bars |
+| points | Whether one thing goes with another, when both are amounts | One dot for each day or session, one amount across and the other up | 20 days or sessions with both | nowhere yet |
+| strips | Several things on the same dates | Small charts stacked, sharing one row of dates | 2 things | page, card |
+| around | What came before and after something that happened | Days counted from the event, with the event in the middle | 7 logged days before and 7 after | nowhere yet |
+| inside | What happened during one session | Kilometres, minutes, sets or tries across, value up | 3 parts | nowhere yet |
+| board | A whole goal at a glance | The main measure on top, the guard under it, then this week's actions in words | A goal with a guard, and 4 weeks | nowhere yet |
 
 ## How to draw each
 
-**sentence.** The figure, its unit, its date, and what it rests on. Nothing drawn. A count, a total and a best are sentences.
+**sentence.** Give the figure, its unit, its date and what it rests on. A count, a total and a best are always sentences.
 
-**list.** Date, what, figure. 5 rows in a chat, the rest on the page. The word that matched is shown.
+**list.** Date, thing, figure. Show 5 rows in a chat and the rest on the page. Show the word that matched the search.
 
-**line.** Raw readings are faint dots. The trend is one solid line, 2 px. The last point carries its figure, and so does the first. A gap over 3 times the usual one breaks the line, with the days missing said beside it. With 2 to 4 readings: dots and the change, no line through them. A result, such as an estimated max, is dots joined, never smoothed, with the best marked.
+**line.** Draw each reading as a faint dot and the trend as one solid line, 2 px wide. Print the figure at the first and the last point. When a gap is over 3 times the usual gap, break the line there and say how many days are missing. With 2 to 4 readings, show dots and the change, and no line. A session result, such as an estimated max, is drawn as joined dots with the best one marked. It is never smoothed.
 
-**bars.** A bar a day up to 4 weeks, a bar a week beyond that. A week's bar is the average of its logged days for food, sleep, steps and water, and the sum for minutes, km and sets. A target is a dashed line across. The running day or week is hollow. A bar over the target keeps its colour.
+**bars.** Draw one bar a day for up to 4 weeks, and one bar a week for longer. For food, sleep, steps and water, a week's bar is the average of its logged days. For minutes, kilometres and sets it is the total. The target is a dashed line across. The day or week still going on is hollow. A bar over the target keeps the same colour.
 
-**days.** One row a week, Monday first. Filled is done, a ring is planned and not done, blank is nothing known. For trust: filled is a full day, half is part of one, blank is none. No streak count and no broken chain [16, S].
+**days.** A calendar grid of weeks, Monday first. Filled means done. A ring means planned, with nothing logged. A small dot means nothing planned and nothing logged. When the question is whether enough was logged, filled means something was logged and an empty outline means nothing was. Once Spotter records it, filled means everything was logged and half means part of it. Do not count streaks and do not show a broken chain [16, S].
 
-**clock.** By weekday: a dot a day, seven columns, a short line at the middle of each from 5 days up, bars only from 10. By part of the day as well: a grid. The count stands under each column or in each cell: colour is a poor ruler [3]. With under 10 days a column, say weekends against weekdays and rank nothing [S].
+**clock.** For weekdays, draw one dot for each day in seven columns. From 5 days in a column, mark the middle with a short line. Use bars only from 10 days in each column. For the time of day, draw a grid of weekday by hour. Print the number of days under each column, or in each cell of the grid, because people judge amounts badly from colour [3]. With fewer than 10 days in a column, compare weekends with weekdays and do not rank the seven days [S].
 
-**ranking.** Rows sorted by size, the figure at the end of each. Grades, rep ranges and meals keep their own order. 7 rows, then "and 4 more". With a target or a last period, a small mark on the same row. Bars on one start line are read more exactly than slices or areas, so no pie and no radar [1, 2].
+**ranking.** Sort the rows by size and print the figure at the end of each. Grades, rep ranges and meals keep their natural order. Show 7 rows, then "and 4 more". A target or last period is a small mark on the same row. Do not use pie or radar charts: bars that start on one line are read more exactly than slices or areas [1, 2].
 
-**body.** Front and back, 3 steps of one hue, sets a week in words beside each part. Only for weeks or months, and only when muscles are the question [S].
+**body.** Draw the front and back of a body in 3 steps of one colour, with sets a week in words beside each part. Use it only for weeks or months, and only when the question is about muscles [S].
 
-**path.** The plan is a dashed line from start to target. The course is dots and a trend. What comes next is a fan: a narrow and a wide range, never one line to one date, and it stops where the target does or after twice the length of what it rests on [12, S]. In words: "between 3 and 24 March if it goes on like the last 6 weeks".
+**path.** The plan is a dashed line from start to target. What happened is dots and a trend line. What may come is a widening range, never one line to one date: a narrow range for what is likely, inside a wide one for what is possible [12, S]. Both stop at the target, or after twice the length of time they are based on. In words: "between 3 and 24 March, if it goes on like the last 6 weeks".
 
-**band.** The usual range is the middle 80 in 100 of the person's own last 28 days, shaded. Today is a filled dot. Out of it for 1 day is said without alarm. 3 days running is worth a sentence.
+**band.** Shade the person's normal range: the middle 80 of every 100 values in their own last 28 days. Today is a filled dot. One day outside the range is stated without alarm. Three days in a row is worth a sentence.
 
-**pair.** One row an item, two dots on one scale joined by a line, the older one hollow. The difference stands at the end. Sorted by the difference. For left and right, each side is also set against its own past: two sides can match because both have dropped [31, S].
+**pair.** One row for each item, with two dots on one scale joined by a line. The older dot is hollow. Print the difference at the end and sort by it. For left and right, also compare each side with its own past: the two sides can match because both have got worse [31, S].
 
-**lineup.** Both stretches start at week 1. This one is solid, the older one thin and grey. Three at most. The dates of each are in the key. A race or a meet lines up on its last day, not its first.
+**lineup.** Both stretches start at week 1. The current one is a solid line, the older one is thin and grey. Three at most. Give the dates of each. When both lead up to a race or a competition, line them up on the last day instead of the first.
 
-**sides.** Two rows of dots on one scale, a dot a day, the middle of each marked and its figure and count beside it: "12 nights under 6 hours, 31 others". No bars from 0: two bars of averages get read as cause and effect more than single days do [13].
+**sides.** Two rows of dots on one scale, one dot a day. Mark the middle of each row and print its figure and its number of days: "12 nights under 6 hours, 31 others". Do not use two average bars: people read them as one thing causing the other more often than they do with single days [13].
 
-**points.** A dot a session. The newest are darkest. No trend line under 20 dots. Its equation is never shown.
+**points.** One dot for each day or session, the newest darkest. Draw no trend line with fewer than 20 dots, and never print its equation.
 
-**strips.** The thing asked about is on top and tallest. 4 at most in a chat. Each has its own scale and its own unit. One finger reads the same day on all. Things that happened are upright marks through every strip, with a word on each.
+**strips.** Small charts stacked on the same dates. The thing asked about is on top and is the tallest. Show 4 at most in a chat. Each has its own scale and unit. Touching one day reads that day on all of them. Something that happened, such as an illness, is an upright mark through every strip with a word on it.
 
-**around.** Day 0 is the event. The same number of days either side, both sides drawn alike. When it comes back again and again (a cycle, a weekly dose, a race), each time is a thin line and the middle of them a thick one, and the count is said.
+**around.** Day 0 is the day it happened. Show the same number of days before and after, drawn alike. If it happens again and again (a cycle, a weekly dose, a race), draw each time as a thin line and their middle as a thick one, and say how many there were.
 
-**inside.** The first part is on the left. Sets keep their order and warm-ups are lighter. Two sessions on one picture only when they are the same kind.
+**inside.** The start of the session is on the left. Sets stay in the order they were done, and warm-up sets are lighter. Put two sessions on one picture only when they are the same kind of session.
 
-**board.** On top the main measure as path or band, the tallest. Under it the guard on the same dates, with its line dashed. Under both, this week's drive as done of planned. The guard's word comes first in the answer when it is past its line, else last. Two strips at most: a third thing is a line of words. No total and no score joins them. A chain shows the step now, not the whole plan.
+**board.** At the top, the main measure, drawn as a path or a band, is the tallest part. Under it is the guard on the same dates, with its limit as a dashed line. Under both, in words, are this week's actions: how many done of how many planned. If the guard is past its limit, say so first. If it is not, say so last. Draw two charts at most, and give anything else in words. Never join them into a total or a score. For a goal made of several steps, show the current step and not the whole plan.
 
-**Years.** The form stays the same, the step grows (goals.md, "A record of years"). A stretch of life is a shaded band with its word. Where the way of measuring changed, the line breaks and says so. Years are laid over each other in a lineup, never round a clock face [65, S].
+**Several years.** Use the same forms with a longer step between marks (`goals.md`, "Looking back over years"). A period of life, such as a pregnancy or an injury, is a shaded period with the person's own word on it. Where the way of measuring changed, break the line and say so. Lay years over each other as a lineup, never around a circle [65, S].
 
-## What a drawing is handed
+## What Spotter's code hands to a drawing
 
-Every figure comes from Spotter's code as one record. A drawing works out nothing itself.
+The code works out every figure and hands it over as one record. A drawing never works anything out.
 
-| Field | What it is |
+| Field | What it holds |
 |---|---|
-| thing, unit | The name in data.md, the person's own unit |
-| points | first day, value, value in words. No value for a gap |
+| thing, unit | The thing's name in `data.md`, and the person's own unit |
+| points | For each point: its first day, its value, and the value in words. A gap has no value |
 | from, to | The dates asked for |
-| days, of | Days with an entry, days there were |
-| basis | How it was worked out, in one short sentence |
+| days, of | How many days have an entry, out of how many |
+| basis | One short sentence on how the figure was worked out |
 | estimate | Yes or no |
-| stage | none, first, few, now and then, often, break, back |
-| marks | Things that happened: day or first and last day, word |
-| against | Goal, target, usual range, last period: which, and its value |
+| stage | How much there is to go on: none, first (1 entry), few (2 to 4), now and then, often, break, or back after a break P |
+| marks | Things that happened: a day, or a first and last day, with a word |
+| against | What it is held against (goal, target, normal range or last period), and that value |
 
-A form adds only what it alone needs: two sides, a second stretch, an event's day, a plan.
+A form that needs more, such as two sides, a second stretch, or the day of an event, adds only that.
 
 ## On a phone
 
-One picture, up to 2 one-line extras. At 320 px wide the figures are still 13 px or more, a touch lands within 44 px of the mark it means, and nothing needs a sideways scroll. Panels stack, they do not sit side by side [S]. A picture does not move to make a point. It may slide when the period changes [5].
+Show one main picture and at most 2 extra lines of text. At 320 px wide, figures are still 13 px or larger, a touch counts when it is within 44 px of a mark, and nothing scrolls sideways. Charts stack and never sit side by side [S]. Do not animate a picture to make a point. It may slide when the period changes [5].

@@ -1,48 +1,56 @@
-# record.together
+# Compare or explain two or more things
 
-Use when an answer needs two or more things from the record: this against that, X with Y, before and after, or why.
+Use this page when an answer needs two or more things from the record. You come here from `playbooks/picture.md`, after its step 1. Its steps 2 to 4 (is it kept, which dates, is there enough) still apply, once you know which days you are comparing.
 
-## Inputs
+## What you need
 
-- The question, and which of the four shapes below it is.
-- library/mixes.md: only the table that holds this mix, and the table of how many days let you say what.
-- library/data.md: only the rows of the things being mixed. A thing with no row is not kept: say so, and go on with what is.
+- The person's question, and its kind: Versus, Together, Event or Why.
+- From `library/mixes.md`: the table that holds this pair, and the table "How many days it takes". If no row names the pair, use the rules on that page.
+- `library/today.md`: what Spotter can not do yet, and what to do instead.
+- From `library/data.md`: the row for each thing. If a thing has no row, Spotter does not keep it. Say so, and go on with what it does keep.
 - The figures, from get_figures.
 
-Do not load: library/evidence.md, library/pictures.md.
+Do not load `library/evidence.md` or `library/pictures.md`.
 
-## Process
+## Steps
 
-1. **Name the main thing.** It is the one the person wants to move. It goes on top and first in the sentence.
+1. **Name the main thing.** This is what the person wants to change. It comes first in the sentence and on top in the picture.
 
-2. **Pick the shape.** A why that holds a claim ("why can I lift more on weeks I sleep more") is a Why: the first sentence checks the claim with its own figures, and the rest looks for what else changed.
+2. **Use the row for the kind of question.** The last column names a form in `library/pictures.md`. If Spotter's answer brings no such picture, give the figures in sentences.
 
-| They ask | Shape | Show |
-|---|---|---|
-| This or that, now or then | Versus: the same thing twice, or like things. With one stretch named, the other is the latest of the same length | pair, or lineup for two or three blocks. Until drawn: each figure in one sentence |
-| Does it go with | Together: one thing sorted by the other | sides. Under 5 days a side: words |
-| Before, after, since, around | Event: count from the day it happened, the same length each side. One that comes back is lined up on each first day | around. Until drawn: the two figures and both spans. With one side only: that side, and say so |
-| Why, what changed | Why: the main thing, then up to 3 others on the same dates | strips. Climbs: one grade at a time |
+| Kind | They ask | What to do | Form |
+|---|---|---|---|
+| Versus | This or that, now or then | Put the same thing, or two similar things, side by side. If they name only one stretch of time, compare it with the most recent days, up to today, for the same length of time | pair, or lineup for two or three stretches of weeks |
+| Together | Does one go with the other, also on the day after | Split the days into two sides by the second thing, and compare the first thing on each side | sides. With fewer than 5 days on a side, words only |
+| Event | Before, after, since, around | Count days from the day it happened, with the same number before and after. If they name no length, take 4 weeks on each side, or fewer if it happened less than 4 weeks ago. Each side needs 7 logged days. If it happened several times, line up each time on its first day. If only one side has data, give that side and say so | around |
+| Why | Why, what changed | Show the main thing, then up to 3 others on the same dates. If the question contains a claim, such as "why do I lift more in weeks I sleep more?", check the claim first, with its own figures, and say the result in the first sentence. For climbs, use one grade at a time | strips |
 
-3. **For Event, and for any stretch named by something that happened, get the day first.** The record seldom holds it: a new job, an injury, a new bike. Take it from the question or their own note. A month will do: leave that month out of both sides, and say so. With a year or nothing, ask for the day before counting.
+3. **Find the day something happened,** for Event and for any stretch of time named by something that happened, such as "since my new job". The record seldom has that day. Take it from the question or from the person's own note (get_data, area context, if they share notes).
+   - If you have only a month, that is enough. Leave that month out of both sides and say so.
+   - If you have only a year, or nothing, ask for the date before you count.
+   - For the weeks before a race, take 12 weeks if they name no length.
 
-4. **Match the days before looking.** Sleep is kept on the day the person woke, so it goes with that same date. Yesterday's run goes with today's lift. Food goes with weight over weeks, and only a sudden jump goes with the day before. Asked by the week, match week with week, each with 4 logged days or more. Use the table in mixes.md, once.
+4. **Match the days** before you look at the figures, and choose one way only. `library/mixes.md` has the full table. The most common:
+   - Sleep goes with the same date, because Spotter keeps a night under the day the person woke up.
+   - Yesterday's run goes with today's lift. (Spotter can not match these yet: see `library/today.md`.)
+   - Food goes with weight over weeks. Only a sudden jump in weight goes with the food of the day before.
+   - A question about weeks matches week with week. Each week needs 4 logged days or more.
 
-5. **Make it fair.** Same exercise, same activity, same scale, spans of the same length. If something else changed too (a break, a new program, a cut), say it in the same breath.
+5. **Make the comparison fair.** Use the same exercise, the same activity, the same scale and the same length of time. If something else changed as well, such as a break, a new program or a diet, say it in the same sentence.
 
-6. **Count each side,** for Together only. The table in mixes.md says what the count allows, and weeks count as days do. The other shapes keep the shortest window in data.md. Spotter's own words win where it gives them.
+6. **Check the number of days.** For Together, the table in `library/mixes.md` says what you may say with that many days on each side. Weeks count in the same way as days. Event needs 7 logged days on each side. For Versus and Why, use the shortest time in `library/data.md`. If Spotter's answer already words this, use its words.
 
-7. **For why,** go through what the record holds, in this order: fewer sessions or sets, a break, food and weight falling, short sleep, more of another activity, a plan that changed. Name up to 3 that did change at that time, with dates. Those that did not go in half a sentence. The person's own note on it comes first, as their words.
+7. **For Why, look through the record in this order:** fewer sessions or sets, a break, food and weight falling, short sleep, more of another activity, a changed plan. If the person has a note about that time, give it first, in their words. Name up to 3 things that did change then, with dates. Put those that did not change in half a sentence.
 
-## Output
+## The answer
 
-- One sentence for the main thing: what it did, from when to when.
-- One for the other: what it did then, or both middles with both counts.
-- One on the limit: too few days, no clear difference, or one other thing that would explain it as well.
-- The picture and the link, where there is one.
+- One sentence on the main thing: what it did, from when to when.
+- One sentence on the other thing: what it did in that time. For Together and Event, give the figure and the number of logged days for each side.
+- One sentence on the limit. For Together, use the words that `library/mixes.md` allows for that many days. For every kind, name one other thing that could explain it equally well.
+- The picture and the link, if there is one.
 
-Say "on days with", "in the same weeks", "goes with". The record shows what came together, never what caused it.
+Say "on days with", "in the same weeks" and "goes with". The record shows what happened together. It never shows what caused it.
 
-## Check
+## Check before you send
 
-Swap the two things in your sentence. If it still reads as true, it claims no cause. If it does not, rewrite it.
+Does any sentence say or hint that one thing made the other happen? If so, rewrite it. "On days after a short night, your lifts were lower" is fine. "Short sleep lowered your lifts" is not. "Your sleep was shorter in the 4 weeks after you started the job" is fine. "The job cost you sleep" is not.

@@ -1,130 +1,151 @@
-# Goals: what a goal needs from the record, for weeks or for years
+# Goals: what a goal needs from the record
 
-Holds: the 8 shapes a goal takes, the parts each is split into, what stays in view, how two aims share a page, and what a long record is for.
-Never holds: how to answer one question (playbooks/picture.md), or a person's own goals.
+This file holds the 8 types of goal, what to log for each, what to keep in front of the person, what to do when two aims pull against each other, and how to look back over years. How to answer one question is in `playbooks/picture.md`. A person's own goals never go here.
 
-[n] is a row of evidence.md. [S] is Spotter's own rule. P is a proposal no one has approved yet. "Not kept" means Spotter has no place for it today.
+Words and marks such as "main measure", "action", "guard", P and [S] are explained in `CONTEXT.md`. "Not kept" means Spotter has no place for it on 24 December 2026.
 
-## The rule
+## What a goal is
 
-A goal is a set of questions asked again and again without a person having to ask. They are nearly always one of the 16 kinds (questions.md): of 220 such questions two readers placed 161 on the same kind and 39 more on the other's second choice. 12 they read differently, and 8 fitted none. The goal picks which ones, how often, and what counts as news.
+A goal is a few questions that need answering again and again, without the person having to ask each time. "Bench 100 kg by June" means: how far am I, am I on track, and did I train enough this week?
 
-Two sorters put 220 goal and long-term questions into the 16 kinds without seeing each other's work. They chose the same kind for 161. For another 39, one's first choice was the other's runner-up. For 8, one or both said no kind fits. Three sorts of question need their own place:
+A goal adds two things to an ordinary question: a target to compare with, and often something that must not get worse on the way.
 
-- "Is this going up while that holds?" One figure is not the answer: both are, and the second can undo the first. It is drawn as the board.
-- "Where am I in the plan, and what lets me move on?" The step now and what ends it: Chain, below.
-- "Is this still what I want?" The person's to answer, not the record's: the quarter look, below.
+**How this was checked.** Two AI models sorted 220 questions that come from goals and long records into the 16 kinds of `questions.md`, neither seeing the other's answers. For 161 they chose the same kind. For 39, one's first choice was the other's second. For 12 they disagreed, and for 8 one or both said that no kind fits.
 
-What a goal adds to a plain question is a line to hold the figure against, and a second thing that must not pay for it.
+Three sorts of question come up only with goals:
+
+- **"Is this going up while that holds?"** The answer needs both figures, because the second can undo the first. It is drawn as a board (`pictures.md`).
+- **"Where am I in the plan, and when do I move on?"** Give the current step and what ends it.
+- **"Is this still what I want?"** Only the person can say. Ask them every few months.
 
 ## The parts of a goal
 
-| Part | What it is | How many |
-|---|---|---|
-| Main | The one measure that says it is done | 1 |
-| Drives | What the person does that moves it | 1 to 3 |
-| Guards | What must not get worse on the way | 0 to 2 |
-| Facts of the day | What nobody can work out later: how hard it was, why it stopped, a change of kit, illness | Only when it happens |
+| Part | What it is | Example: lose 10 kg and stay strong | How many |
+|---|---|---|---|
+| Main measure | The one number that says it is reached | Body weight | 1, or 2 when two aims matter equally |
+| Actions | What the person does to get there | 3 workouts a week, food logged on 4 days | 1 to 3 |
+| Guards | What must not get worse on the way | Squat and bench | 0 to 2 |
+| Notes of the day | What nobody can work out later: how hard it felt, why a session stopped early, an illness, new equipment | "Stopped, knee hurt" | Only when it happens |
 
-Watching an action moves the action, and watching a result moves the result [49], so both are kept. How to do the next session goes above the far target [S]: in sport, goals about how to do the task helped more than a personal mark or winning [50].
+Keep both the actions and the main measure. Tracking an action improves the action, and tracking a result improves the result [49]. Put how to do the next session above the far target [S]: in sport, goals about how to do the task helped more than goals about a personal best or about winning [50].
 
-The person's own words for the goal are used as said. Spotter keeps the day of a change with the old and the new figure, not the reason: ask, and quote it.
+Use the person's own words for the goal. When a goal changes, Spotter keeps the date, the old figure and the new one, but not the reason. Ask for the reason and quote it.
 
-## The 8 shapes
+## The 8 types of goal
 
-| Shape | Sounds like | Over when | Spotter keeps it as | In view |
+| Type | Sounds like | It ends when | How Spotter can keep it today | How to show it |
 |---|---|---|---|---|
-| Reach | bench 100 by June | The value is met | A goal: a lift, weight, tape, resting heart rate or a time over a distance | path |
-| Hold | stay at 80, keep my squat | Never | Not kept | band: the range, and how long inside it |
-| Habit | 3 workouts most weeks | Never | A daily or weekly target | days, and "9 of the last 12 weeks" |
-| Both | lose 10 kg and not get weaker | Main met, guard still in line | Two goals with no tie between them | board |
-| Chain | a half, then the marathon, then rest | The last step | One goal at a time | The step now, and what ends it |
-| Season | fit in season, strong out of it, every year | Never | Not kept | lineup against last year's same weeks |
-| Return | back to where I was before the knee | The old level is met | A goal set at the old figure | path, or pair for two sides |
-| Not yet a measure | feel fit again, be well at 80 | The person says | Words in a note, if notes are on | Their words, and the 1 to 3 measures they pick |
+| Reach a number | "Bench 100 by June" | The number is met | As a goal, if it is a lift, body weight, a tape measurement, resting heart rate, or a time over a distance | path |
+| Stay at something | "Stay at 80", "keep my squat" | Never | Not kept | The form band, drawn with the goal's range: how long they have been inside it |
+| Keep a habit | "3 workouts most weeks" | Never | As a daily or weekly target | days, and "9 of the last 12 weeks" |
+| Two aims at once | "Lose 10 kg and not get weaker" | The main measure is met and the guard is still inside its limit | The main aim as a goal. The second aim as a goal too, if it is a number to reach. If it only must not get worse, as words in a note. Nothing joins the two | board |
+| One after another | "A half marathon, then a marathon, then rest" | The last step is done | One goal at a time | The current step, and what ends it |
+| Every season | "Fit in season, strong out of it, every year" | Never | Not kept | lineup, against the same weeks last year |
+| Back to where I was | "Back to my lifts from before the knee injury" | The old level is met | As a goal set to the old figure | path, or pair for left and right |
+| Not measurable yet | "Feel fit again", "be well at 80" | The person says so | As words in a note, if notes are turned on | Their words, and 1 to 3 measures they choose |
 
-A hold is a range, not one number. People took up a range again more readily than a single figure [55]. How wide is the person's to say.
+Staying at something needs a range, not one number. People took up a range again more readily than a single figure [55]. The person decides how wide it is.
 
-A goal that can not be kept is still answered: the main measure is drawn if Spotter holds it, and the answer says which part Spotter does not keep.
+A goal that Spotter can not keep still gets an answer. Show the main measure if Spotter has it, and say which part it does not keep.
 
-## What to log for it
+## What to log for each goal
 
-The least that still works, not the most that could be had. Logging fades: in a weight-loss program 65.5% of 142 people still wrote down any food in month 6 [58]. What drives and guards a goal is Spotter's own list [S], from the mixes in mixes.md. The person's own answer comes before it.
+Ask for the least that works, not for everything possible, because logging fades. In one weight-loss program, 65.5% of 142 people still wrote down any food in month 6 [58]. The actions and guards below are Spotter's own suggestions [S]. The person's own choice comes first.
 
-| Main | Drives | Guards | Least | Not kept yet, and lost if not noted |
+| Main measure | Useful actions | Usual guards | The least to log | Not kept yet, so it is lost unless they write a note |
 |---|---|---|---|---|
-| A lift | Weekly sets of its main muscle, protein | Body weight, if that matters to them | Every set of that lift | Reps left, what hurt |
-| Body weight, down | Food, workouts | The main lifts, waist | A weigh-in a week or more [56]. Food on 4 days in 7 [S] | Full or part day, a new dose, illness |
-| Body weight, held | Workouts, steps | The main lifts | A weigh-in a week. Food on 3 days in 7 or more [57] | Why a week went off |
-| Muscle, or a size | Weekly sets, protein | Waist | Tape once a month, 2 readings a time P | The spot and the hour of the tape |
-| A race time | km a week, longest run | A leg lift, resting heart rate, sleep | Every run | How hard, heat, hills, why it was cut short |
-| A grade | Tries, days between hard sessions | | Every climb | Fingers, hold, the problem's name |
-| Turning up | | Sleep | The day and what it was | Rest day or missed |
-| Able at 80 | Workouts, steps | Waist, resting heart rate | One lift for legs, one for pull, one timed walk, 4 times a year P | Grip, chair rise, balance, how the test was done |
+| A lift | Weekly sets for its main muscle, protein | Body weight, if it matters to them | Every set of that lift | How many more reps they could have done, and what hurt |
+| Body weight, going down | Food, workouts | The main lifts, waist | One weigh-in a week or more [56], and food on 4 days in 7 [S] | Whether a day's food was complete, a new dose, an illness |
+| Body weight, staying | Workouts, steps | The main lifts | One weigh-in a week, and food on 3 days in 7 or more [57] | Why a week went wrong |
+| More muscle, or a body size | Weekly sets, protein | Waist | Tape once a month, 2 readings each time P | The exact spot and the time of day |
+| A race time | Kilometres a week, longest run | A leg lift, resting heart rate, sleep | Every run | How hard it felt, heat, hills, why it was cut short |
+| A climbing grade | Tries, days between hard sessions | | Every climb | Sore fingers, the type of hold, the name of the climb |
+| Turning up regularly | | Sleep | Each workout, on its day | Whether a day off was rest or a missed workout |
+| Staying able in old age | Workouts, steps | Waist, resting heart rate | One leg lift, one pulling lift and one timed walk, 4 times a year P | Grip strength, standing up from a chair, balance, and how each test was done |
 
-Say it once, when the goal is set. Later only when the lack of it stops an answer.
+**The least to log is the least that keeps the goal going.** It is often less than Spotter needs to say that something has changed. With one weigh-in a week, a change in weight takes about 8 weeks to show (`data.md`). With food on 3 days a week, take 2 weeks together before you give an average. Tell the person this when the goal is set.
 
-## What stays in view
+Say the least to log once, when the goal is set. Say it again only when something missing stops you from answering.
 
-| Rung | What stands there | When it moves |
+## What to keep in front of the person
+
+| When | What to show | For how long |
 |---|---|---|
-| Always | The main measure with its distance or its range. This week's drive. One word for the guards: "in line" | With each entry |
-| When it changes | A guard past its line. A step reached. A drive missed 2 weeks running P. Too few entries to tell | One line, once, and gone when it is put right |
+| Always | The main measure and how far it is from the target or range. This week's actions, done out of planned. The guards in a word or two, such as "holding" | It changes with each entry |
+| When something changes | A guard past its limit. A step reached. An action missed 2 weeks running P. Too few entries to tell | One line, once. It goes when it is put right |
 | When asked | Everything else | |
 
-- Which one wins: what the person asks for now, then what they kept, then this table, then what they log most [S].
-- A guard's line is where it stood on the day the goal was set, moved to the worse side by its small change (data.md) [S]: a lift that must not fall has a floor 4% under, a waist that must not grow a ceiling 1 cm over. Until it is past that line, it is in line.
-- It stands on the page and the card, and in the answer to "how am I doing". Spotter starts no talk and sends no reminder [S].
-- A measure has its own rhythm. It is overdue 28 days after its last entry when it is logged weekly or more, and when the next test's day has passed when it is a test. An open goal with its main measure overdue gets a question, does it still stand, and no chart unasked [S]. When the person asks about it, they get the chart: the time before, the gap, and now. Ask what the gap was, or quote their note on it, before asking whether the goal stands. A test 6 weeks old on a plan of 4 a year is not overdue: show it beside the earlier ones, with the next date.
-- When a goal is met, ask what comes next: hold it, or a new one. People who had lost weight gained back more as their activity and weighing fell away [54], so a hold keeps its drives in view.
-- Most looks at a tracker last about 5 seconds, and how the glance is drawn changes what people do [59]. So the answer has to stand in the first line. We found no study on how many figures to show, nor one that set a board always in sight against a page people open: 1 main, 1 drive and the guards is Spotter's own pick [S], and the person can change it.
+**If two things compete for the space,** use this order [S]: what the person is asking for now, what they chose to keep in view, the table above, then what they log most.
 
-Never in view, whatever the goal: one score for all of it, a countdown drawn from a straight line to a far date, a broken streak (in a test with games, 69 of 100 went on after one that could not be mended, 85 after one that could [66]), a day's weight for someone whose goal is not weight, other people.
+**A guard's limit** is where it stood on the day the goal was set, with a little slack in the bad direction. The slack is the thing's small change from `data.md` [S]. This is a suggestion, and the person can set another limit. Two examples:
+- A bench of 100 kg that must not fall has its limit at 96 kg, which is 4% lower.
+- A waist of 82 cm that must not grow has its limit at 83 cm, which is 1 cm higher.
 
-## How often each part is worth a look
+**Where it shows.** On the page, on the card, and in the answer to "How am I doing?" Spotter never starts a conversation and sends no reminders [S].
 
-| Every | Look at |
+**When a measure is overdue** [S]:
+- If it is logged weekly or more often, it is overdue 28 days after the last entry.
+- If it is a test, it is overdue when the day of the next test has passed. A test from 6 weeks ago, on a plan of 4 a year, is not overdue: show it beside the earlier ones, with the date of the next.
+- When the main measure of an open goal is overdue, ask whether the goal still stands, and show no chart unless asked.
+- If the person asks about the goal after a break, show the chart: the time before, the gap, and now. First ask what the gap was, or quote their own note about it. Only then ask whether the goal still stands.
+
+**When a goal is met,** ask what comes next: stay there, or a new goal. People who had lost weight gained more of it back as they moved less and weighed themselves less [54]. So for staying there, keep the actions in view too.
+
+**How much to show at once.** Most looks at a tracker last about 5 seconds, and how that glance is drawn changes what people do [59]. So the first line must hold the answer. We found no study on how many figures to show, and none that compared something always in sight with a page that people open. One main measure, one action and the guards is Spotter's own choice [S], and the person can change it.
+
+**Never show these, whatever the goal:**
+- One score for the whole goal.
+- A countdown worked out from a straight line to a date a year or more away.
+- A broken streak. In a test with games, 69 of 100 people went on after a streak they could not repair, and 85 of 100 after one they could [66].
+- A single day's weight, to someone whose goal is not about weight.
+- Other people.
+
+## How often to look at each part
+
+| How often | What to look at |
 |---|---|
-| Session | The next step, and nothing else |
-| Week | The drives: done against planned |
-| Month | The main measure and the guards, against the 4 weeks before |
-| Quarter | Is this still the goal, in the person's own words? Which test is due? Is the comparison still a fair one, after a birth, an injury or a new age? |
-| Year | The long record, below |
+| Each session | The next step, and nothing else |
+| Each week | The actions: done out of planned |
+| Each month | The main measure and the guards, against the 4 weeks before |
+| Every 3 months | Is this still the goal, in the person's own words? Which test is due? Is the comparison still fair after a birth, an injury or a birthday that changes the age group? |
+| Each year | The long record: see "Looking back over years" |
 
-"Is it still the goal" has no figure. It is a question back to the person, with what the record shows beside it.
+## When there are two aims
 
-## Two aims at once
+The person says which one comes first. This keeps the page readable and does not promise a better result: six trials on habits such as smoking and diet found no winner between two changes at once and one after the other [52]. Where no source is given below, how the two aims affect each other is Spotter's own reading [S].
 
-The person names the one that leads. In six trials on habits such as smoking and diet, neither two at once nor one after the other won [52], so leading keeps a page readable and promises nothing. Which way two aims pull is Spotter's own reading [S] where no row of evidence stands beside it.
-
-| Aims | They | The guard takes over when | Side by side |
+| The two aims | How they affect each other | When the second one takes over | Show together |
 |---|---|---|---|
-| Lose weight, keep strength | Pull apart, less so with lifting kept up [67] | The main lifts are past their line in 2 looks running P | Weight over the lifts, same dates |
-| Gain muscle, keep the waist | Pull apart | Waist is up by more than its small change in 2 months P | Weight, waist, lifts |
-| A race, and strength | Take turns | The race leads in its last 12 weeks P. One session a week at the usual load kept strength for up to 32 weeks in younger people [53] | km a week over the lift, phases shaded |
-| Strength, and endurance as a guard | Take turns | Two sessions a week at the usual effort kept endurance for up to 15 weeks [53] | The lift over like runs |
-| A bigger total in a weight class | Pull apart | Near the meet the class leads | Total over weight, the class line dashed |
-| Train more, sleep enough | Pull apart when time is short | Sleep is under its line 2 weeks running P | days over nights |
-| Come back, do more each week | Pull apart | The next day is worse. Not kept: pain | Load a week, with the note's words |
-| Lift, and walk every day | Help each other | | Two strips |
+| Lose weight, keep strength | They pull against each other, less so if lifting goes on [67] | The main lifts are past their limit at 2 monthly looks in a row P | Weight above the lifts, on the same dates |
+| Gain muscle, keep the waist | They pull against each other | The waist is up by more than its small change within 2 months P | Weight, waist and lifts |
+| A race, and strength | They take turns | The race comes first in its last 12 weeks P. One session a week at the usual weight kept strength for up to 32 weeks in younger people [53] | Kilometres a week above the lift, with each phase shaded |
+| Strength, and keeping endurance | They take turns | Two sessions a week at the usual effort kept endurance for up to 15 weeks [53] | The lift above similar runs |
+| A bigger total in a weight class | They pull against each other | Close to the competition, the weight class comes first | The total above body weight, with the class limit dashed |
+| Train more, sleep enough | They pull against each other when time is short | Sleep is under its limit 2 weeks running P | Workout days above nights |
+| Come back from an injury, do more each week | They pull against each other | The next day feels worse. Spotter does not keep pain | Training a week, with the words of their notes |
+| Lift, and walk every day | They help each other | | Two strips |
 
-Two aims are never joined into one figure. The trade is shown, and the person decides.
+Never join two aims into one figure. Show what one is costing the other, and let the person decide.
 
-## A record of years
+## Looking back over years
 
-| Looking back | One mark is | Held against | Form |
+| Looking back over | One mark is | Compare with | Form |
 |---|---|---|---|
-| 12 weeks | A day or a session | The plan | path, line |
+| 12 weeks | A day or a session | The plan | path or line |
 | 1 year | A week | The same weeks last year | lineup |
-| 2 to 5 years | A month | Each year from January to December | lineup, a line a year |
-| Longer | A month or more | The person's own start, and the bands of their life | line, with bands |
+| 2 to 5 years | A month | Each year, January to December | lineup, one line a year |
+| Longer | A month or more | The person's own start, and the periods of their life | line, with shaded periods |
 
-Spotter's code picks the step so that the marks stay readable. The rows above say what to hold it against. For a goal of a year or more, "on track" is read from a stretch that fits it, a year of tests and not the last 6 weeks [S]. Spotter's own word for on track rests on 6 weeks today: quote it with that said. Spotter takes no goal date more than 5 years off: keep the aim in the person's own words, and set the next test on the way as the goal.
+Spotter's code chooses how long each mark covers, so that the marks stay readable.
 
-1. **The same way every time.** A test, a tape spot or a scale that changed starts a new line, with a mark that says so. An old figure is never bent to fit.
-2. **Slow is not stuck.** People who compete in powerlifting gained 7.5 to 12.5% in their first year of meets and up to about 20% in 10 years [64]. So after some years of training a lift is judged by the year, not by 4 weeks [S].
-3. **Age is slower than the test.** In people first seen at 70 to 79, grip fell about 1.5% a year and walking speed 2% [61]. A change in grip has to pass about 6 kg to be more than the test's own error [62]. From 39 kg that is about 10 years of that fall. So two tests, years apart, can show nothing at all: test a few times a year and read the average [S]. A fall is not a law either: women over 59 who compete still gained [64].
-4. **Bests stand for good,** beside the best of the last 365 days.
-5. **Life goes on the line.** A birth, a move, an illness, a new job is a band with the person's word on it. Not kept as a band today: only as a note.
-6. **A gap is part of the record.** People stop and come back, some after years [16]. The answer starts from today and asks for nothing to be filled in.
-7. **Other people's figures** only when the person asks, with who they were and how they were tested. Spotter keeps none.
+**"On track" for a long goal.** Judge a goal of a year or more on a year of tests, not on the last 6 weeks [S]. Spotter's own "on track" uses the last 6 weeks on 24 December 2026. If you quote it, say so.
+
+**Goals more than 5 years away.** Spotter does not accept a goal date that far off. Keep the aim in the person's own words, and set the next test on the way as the goal.
+
+1. **Measure the same way every time.** When a test, a tape position or a scale changes, start a new line and mark the change. Never adjust an old figure to fit.
+2. **Slow does not mean stuck.** Competitive powerlifters gained 7.5 to 12.5% in their first year of competing, and up to about 20% in 10 years [64]. So after some years of training, judge a lift over a year and not over 4 weeks [S].
+3. **Ageing is slower than a test can show.** In people first seen at 70 to 79, grip fell about 1.5% a year and walking speed about 2% [61]. A change in grip must pass about 6 kg before it is more than the test's own error [62]. Starting from 39 kg, that takes about 10 years. So two tests years apart can show nothing. Test a few times a year and use the average [S]. Getting weaker is not certain either: women over 59 who still compete gained strength [64].
+4. **A best stays a best.** Show it beside the best of the last 365 days.
+5. **Show the person's life on the line.** A birth, a move, an illness or a new job is a shaded period with their own word on it. Spotter keeps these only as notes, and can not draw them yet.
+6. **A gap is part of the record.** People stop and come back, some after years [16]. Start the answer from today, and never ask them to fill in the past.
+7. **Compare with other people only when asked,** and say who those people were and how they were tested. Spotter keeps no such figures.

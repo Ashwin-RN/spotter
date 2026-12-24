@@ -1,99 +1,103 @@
-# Mixes: two or more things in one answer
+# Putting two or more things together
 
-Holds: each mix the record can make today, how it is worked out, how it is drawn, and what it can not show.
-Never holds: a mix that needs something Spotter does not keep.
+This file holds the pairs and groups that Spotter's record can answer about today: how each figure is worked out, how the days are matched, and what may be said. A pair that needs something Spotter does not keep is not here. Forms such as "strips" and "sides" are shown in `pictures.md`. Words and marks such as P and [S] are explained in `CONTEXT.md`.
 
-Each row gives: the figure, how the days are matched, the form (pictures.md), and the trap to say out loud.
-"Has" is who works the figure out today: Spotter, or none. With none, the parts can still be shown side by side.
-P marks a cut-off no one has approved yet. [n] is a row of evidence.md.
+## First, choose how to combine them
 
-## Which way to mix
-
-| The question | Mix by | Form |
+| What is being asked | How to combine | Form |
 |---|---|---|
-| Is one big for the size of the other? | Divide: a new figure of its own | line |
-| What was going on at the time? | Put on the same dates | strips |
-| Does one go with the other, when one is yes or no, or low or high? | Sort the days of one by the other | sides |
-| The same, when both are amounts and there are 20 pairs | One dot a session | points |
-| Did something that happened change it? | Count days from it | around |
-| Is it the plan? | Lay the plan under what was done | days, path |
+| Is one thing large for the size of the other? | Divide one by the other. This makes a new figure | line |
+| What else was going on at the time? | Show them on the same dates | strips |
+| Does one go with the other? One of them is yes or no, or low or high | Sort the days into two sides | sides |
+| Does one go with the other? Both are amounts, and 20 days or sessions or more have both | One dot for each day or session | points |
+| Did something that happened change it? | Count days before and after it | around |
+| Was the plan followed? | Show what was done on top of the plan | days, path |
 
-Divide only when the result has a name people use (grams a kilo, kilos a kilo, pace). Nothing is ever joined into one score: a score hides which part moved, and two apps give two scores for one day.
+Divide only when people already have a name for the result, such as grams of protein for each kilo, or pace. Never join several things into one score. A score hides which part moved, and two apps give two different scores for the same day.
 
-## Matching days
+## Then, match the right days
 
-| First | Then | Match | Why |
+| First thing | Second thing | Which days go together | Why |
 |---|---|---|---|
-| Sleep | Lift, run | The night before that day | It is logged on the day the person woke |
+| Sleep | A lift or a run | The same date | Spotter keeps a night under the day the person woke up |
 | Food, drink | A sudden jump in body weight | The next 1 to 3 mornings | Salt and carbs hold water |
-| Lift, run | How the next one went | The next 1 to 2 days | |
-| A month of sets | Estimated max | The same 6 to 12 weeks, week by week | A gain takes weeks |
-| Food | The course of body weight | 21 days or more, never one day | From one day to the next weight moves by itself [21] |
-| A new plan, dose or injury | Anything | The same number of days each side | |
+| A lift or a run | How the next one went | The next 1 or 2 days | Spotter can not match these yet (`today.md`) |
+| A month of sets | Estimated max | The same 6 to 12 weeks, week by week | Getting stronger takes weeks |
+| Food | The trend in body weight | 21 days or more, never one day | From one day to the next, weight moves by itself [21] |
+| A new plan, a dose or an injury | Anything | The same number of days before and after | |
 
-A question asked by the week ("on weeks I sleep more") matches week with week, each with 4 logged days or more. Weeks are then counted as days are below.
+A question about weeks ("in weeks I sleep more") matches week with week, and each week needs 4 logged days or more. Those weeks are then counted in the same way as days, in the table under "How many days it takes".
 
-Pick the match before looking at the figures, one for each question. Trying several and showing the best one finds patterns that are not there [S].
+**Where to split into two sides.** Use the limit the person names, such as "under 6 hours". If they name none, use the halves that Spotter gives.
 
-## Mixes with body weight
+**Days with nothing logged.** They are unknown, so they belong to neither side. Spotter does not leave them out yet: `today.md` says what to call them until it does.
 
-| Mix | Figure | Least | Has | Say |
+Choose the match before you look at the figures, and choose one for each question. If you try several and show the best, you will find patterns that are not there [S].
+
+## Pairs with body weight
+
+"Who works it out" says whether Spotter's code gives the figure today. "Nobody yet" means Spotter keeps both things but does not join them. You can still show them next to each other.
+
+| Pair | How it is worked out | Data it needs | Who works it out | What to tell the person |
 |---|---|---|---|---|
-| Food and weight | Maintenance: average kcal less weight change x 7,700 / 21 | 21 days, 14 with food [S] | Spotter | "At the way you log now." A rough figure: food records mostly come in low [24], a kilo is not always 7,700 kcal, least of all in the first weeks [27], and over 28 days would be steadier [26] |
-| Lift and weight | Estimated max / 7-day average weight | Both within 7 days | none | It also goes up by losing weight, so the plain max stands beside it |
-| Protein and weight | Grams a day / 7-day average weight | 4 full days in 7 | none | 1.4 to 2.0 g a kilo suits most people who train [28] |
-| Speed of a change | 100 x kg a week / weight | 4 weeks | none | Say the speed. In one small trial athletes who lost 0.7% a week gained lean mass and those at 1% did not [36] |
-| Weight and waist | Two strips, each its own change | 4 weeks, 2 tapes a time | Spotter, as strips | Two facts. Neither is "fat" or "muscle" |
-| Weight, waist and the main lifts | Three strips | 4 weeks, 3 sessions a lift | Spotter, as strips | See the four patterns below |
+| Food and weight | Calories that keep weight steady: average calories eaten, minus (weight change in kilos x 7,700 / 21) | 21 days, 14 of them with food [S] | Spotter | "At the way you log now." It is a rough figure. Food records mostly show too little [24], and a kilo is not always 7,700 calories, least of all in the first weeks [27]. Over 28 days it would be steadier [26] |
+| A lift and weight | Estimated max / 7-day average weight | Both within 7 days of each other | Nobody yet | This also goes up when a person only loses weight, so give the plain estimated max beside it |
+| Protein and weight | Grams a day / 7-day average weight | 4 days in 7 with all food logged | Nobody yet | 1.4 to 2.0 grams for each kilo suits most people who train [28] |
+| How fast weight changes | 100 x kilos a week / body weight | 4 weeks | Nobody yet | Give the speed. In one small trial, athletes who lost 0.7% a week gained lean mass, and those who lost 1% did not [36] |
+| Weight and waist | Two strips, each with its own change | 4 weeks, with 2 waist readings each time | Spotter, as strips | These are two facts. Do not call either one "fat" or "muscle" |
+| Weight, waist and the main lifts | Three strips | 4 weeks, with 3 sessions for each lift | Spotter, as strips | Use the table below |
 
-| Weight | Waist | Lifts | What may be said |
+| Weight | Waist | Lifts | What you may say |
 |---|---|---|---|
-| Down | Down | Steady | It fits losing fat and keeping strength |
-| Steady | Down | Up | It fits a change of shape at one weight |
-| Down | Any | Down, 3 sessions or more | Strength is falling with weight. Food, sleep and rest are worth a look |
-| Up | Up | Steady | More weight, not yet more strength |
+| Down | Down | Steady | This fits losing fat and keeping strength. It does not prove it |
+| Steady | Down | Up | This fits a change of shape at the same weight. It does not prove it |
+| Down | Any | Down in 3 sessions or more | Strength is falling along with weight. Food, sleep and rest are worth a look |
+| Up | Up | Steady | More weight, and not more strength so far |
 
-## Mixes inside training
+## Pairs inside training
 
-| Mix | Figure | Least | Has | Say |
+| Pair | How it is worked out | Data it needs | Who works it out | What to tell the person |
 |---|---|---|---|---|
-| Weekly sets and a lift | Two strips: sets of its main muscle, estimated max | 6 weeks | Spotter, as strips | More sets help on average, less and less each [19]. No one's best number is known |
-| Sets, tape and lifts of an area | The area page | 4 weeks | Spotter | A tape also moves with body weight |
-| Push and pull, upper and lower | Sets a week by group | 4 weeks | Spotter, by muscle | There is no right ratio. Say the split |
-| Pace and heart rate | Metres a heartbeat: metres a minute / average heart rate. A simple form of the measure in [44] | 3 like runs, 20 minutes or more | none | Heat and hills move it, and neither is kept [44] |
-| Longest run | Today's km / the longest in the 30 days before | 30 days of runs | none | Over 10% longer went with more injuries in 5,205 runners [20]. It is no forecast for one person. The weekly 10% rule failed its own trial [46] |
-| Race time | T x (new distance / old distance) to the 1.07 | A hard run in the last 12 weeks | none | Half of marathon runners finish 10 minutes or more slower than it says [32] |
-| Climbs done a try | Done / tries, by grade | 10 climbs in a grade | none | Counts by grade in grade order, never one average grade |
-| Planned and done | Rings and fills on a week grid | 1 week of a program | Spotter, for one lift | Not logged is not the same as not done |
-| First back and best before | Now / best in the 12 weeks before the break | 1 session back | none | After 10 weeks off, new lifters were back where they were in about 5 [35] |
+| Weekly sets and a lift | Two strips: sets for its main muscle, and estimated max | 6 weeks | Spotter, as strips | On average more sets help, but each extra set helps less [19]. Nobody knows one person's best number |
+| Sets, tape and lifts for one body area | Spotter's page for that area | 4 weeks | Spotter | A tape measurement also moves with body weight |
+| Push and pull, or upper and lower body | Sets a week for each group | 4 weeks | Spotter, by muscle | Give the split. No ratio is the right one |
+| Pace and heart rate | Metres for each heartbeat: metres a minute / average heart rate. A simpler version of the measure in [44] | 3 similar runs of 20 minutes or more | Nobody yet | Heat and hills change it, and Spotter keeps neither [44] |
+| Longest run | Today's distance / the longest in the 30 days before | 30 days of runs | Nobody yet | In 5,205 runners, going over by more than 10% went with more injuries [20]. That does not predict one person's injury. The rule "add 10% a week" failed in its own trial [46] |
+| Race time | Known time x (new distance / known distance) to the power 1.07 | A hard run in the last 12 weeks | Nobody yet | Half of marathon runners finish 10 minutes or more behind this figure [32] |
+| Climbs done and tries | Climbs done / tries, for each grade | 10 climbs in a grade | Nobody yet | Give counts in grade order. Never give one average grade |
+| Planned and done | A calendar with planned days as rings and done days filled | 1 week of a program | Spotter, for one lift | Nothing logged does not mean it was not done |
+| Coming back after a break | Now / the best in the 12 weeks before the break | 1 session since the break | Nobody yet | After 10 weeks off, new lifters were back to their old level in about 5 [35] |
 
-## Mixes that ask "does X go with Y"
+## Pairs that ask "does one go with the other?"
 
-| Mix | Figure | Has | Say |
+| Pair | How it is worked out | Who works it out | What to tell the person |
 |---|---|---|---|
-| Sleep and lifts or runs | The lift on days after short and long nights | Spotter | Sleep loss cost about 3% of strength on average [29], and one test moves by about that much by itself [17]. So it takes many days to see |
-| Weekday and food | Average kcal by weekday | Spotter | Unlogged weekend days hide the answer |
-| Food and lifts | The lift by the day's kcal or carbs | Spotter, same day only | Hard days are eaten for: it may run backwards |
-| Running and lifts | The lift on days with and without a run the day before | none | Right after a run legs are weaker [47]. Over months, running costs almost no strength or size [30]. The next day is not settled: the record may show it |
-| Training and resting heart rate | 7 days against the 28 before, with sets and km under it | none | Heat, alcohol and illness do the same [23, 48] |
+| Sleep and lifts or runs | The lift on days after short nights and after long ones | Spotter | Losing sleep cost about 3% of strength on average [29], and one test moves by about that much by itself [17]. So it takes many days to see |
+| Weekday and food | Average calories for each weekday, over 12 weeks | Spotter | Weekend days that were not logged hide the answer |
+| Food and training days | Average calories on days with a workout, and on days with none logged | Spotter | A day with no workout logged may be a workout that nobody wrote down |
+| Food and lifts | The lift, by that day's calories or carbs | Spotter, on the same day only | People often eat more because the day is hard, so the pattern can look backwards |
+| Running and lifts | The lift on days with a run the day before, and without | Nobody yet | Legs are weaker right after a run [47]. Over months, running costs almost no strength or size [30]. Studies have not settled the next day, so the record may show it |
+| Training and resting heart rate | The last 7 days against the 28 before, with sets and kilometres under it | Nobody yet | Heat, alcohol and illness move it too [23, 48] |
 
-What may be said depends on the days there are. With few, chance alone looks like a pattern. With 5 days a side, 2 groups that are truly the same still come out half a usual day's spread apart about 4 times in 10 [34]. With 30 it is 1 time in 20. The steps below are Spotter's own, set from that [S].
+## How many days it takes
 
-Spotter works out no figure for chance yet. Until it does, no mix goes past the second row, however many days there are. When it does, the figure has to allow for days in a row being alike.
+With few days, luck alone looks like a pattern. Say two habits make no difference at all, and you have 5 days of each. About 4 times in 10 they will still look different, by half of how much the days usually vary. With 30 days of each, that happens about 1 time in 20 [34].
 
-| Days on the smaller side | Draw | Say |
+**Today no pair may go past the second row of this table, however many days there are.** The last two rows need a figure for how likely it is that luck alone made the difference, and Spotter does not work that out yet. When it does, the figure must allow for the fact that days close together are alike. The limits in the table are Spotter's own [S].
+
+| Days on the smaller side | Draw | What you may say |
 |---|---|---|
-| Under 5 | Nothing | How many there are, and that 5 a side are needed |
-| 5 to 9, and more until there is a figure for chance | sides | Both middles and both counts. Under 10: "too few days to tell". From 10: "the record can not say yet if that is more than chance" |
-| 10 or more | sides, or points from 20 pairs | "Tends to be", only if Spotter's figures say the two differ by more than chance and by more than the thing's small change (data.md). If not, "no clear difference" P |
-| 30 or more, and the same again in the next 4 weeks | the same | "It has held" P |
+| Under 5 | Nothing | How many days there are, and that each side needs 5 |
+| 5 or more | sides | The middle and the number of days for each side. Then, under 10 days: "too few days to tell". From 10 days: "the record can not say yet if that is more than luck" |
+| Not yet allowed: 10 or more | sides, or points from 20 dots | "Tends to be", but only if the difference is more than luck and more than the thing's small change (`data.md`). If it is not: "no clear difference" P |
+| Not yet allowed: 30 or more, and the same again in the next 4 weeks | the same | "It has held" P |
 
-The words are "on days with" and "goes with". Never "because", "causes", "helps" or "hurts". Name one other thing that could explain it.
+Say "on days with" and "goes with". Never say "because", "causes", "helps" or "hurts". Always name one other thing that could explain the difference.
 
-## Never mixed
+## Never do these
 
-- Two units on one scale, or on two scales of one picture [4, S].
-- Cardio kcal taken off food kcal, unless the person has turned that on in Settings. Then say that both are estimates.
-- Pain, sleep, food and training as a readiness or injury figure. The ratio of this week's load to the last 4 is no forecast of injury [45].
-- Body weight and lifts as "muscle gained".
-- Two people, unless the person gives the figure to be set against.
+- Put two units on one scale, or two scales on one picture [4, S].
+- Take calories burned off calories eaten, unless the person has turned that on in Settings. Then say that both figures are estimates.
+- Join pain, sleep, food and training into a "readiness" or injury figure. Comparing this week's training with the last 4 weeks does not predict injury [45].
+- Call a change in body weight and lifts "muscle gained".
+- Compare two people, unless the person gives the figure to compare with.
