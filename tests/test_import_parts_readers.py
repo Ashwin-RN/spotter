@@ -208,7 +208,7 @@ def test_export_part_way_and_unwritten_file(person, monkeypatch, tmp_path):
     whole = ok(export.export_data(person))
     files = whole["files"]
     names = list(files)
-    assert names.index("import_mappings.csv") + 1 == names.index("import_unwritten.csv") == len(names) - 3
+    assert names.index("import_mappings.csv") + 1 == names.index("import_unwritten.csv") == len(names) - 5
     assert names[-2:] == ["README.txt", "manifest.csv"]
     unwritten = read_csv(files["import_unwritten.csv"])
     assert [list(r) for r in unwritten[:1]] == [["batch_id", "part", "state", "kind", "date", "values"]]
@@ -286,7 +286,8 @@ WITHOUT_RUNS = (
     ('program_metadata.csv', 'eabef43840ea67f8'), ('fitness_revisions.csv', '619b5f0a95a8be86'),
     ('plan_changes.csv', '6334cd071f8de54c'), ('own_exercises.csv', '4df9f97a6d75eba3'),
     ('import_batches.csv', '8dcb151ba9e39e8c'), ('import_mappings.csv', '1a54862051f6d11d'),
-    ('README.txt', '65a5782d3f26d099'), ('manifest.csv', 'b714cba5eac9f1f4'),
+    ('day_facts.csv', '2307721b5446fd8e'), ('target_changes.csv', '792e6d62cdc87a96'),
+    ('README.txt', '6cdf798d6ffc09f2'), ('manifest.csv', '3b5b772c5186b4f2'),
 )
 
 

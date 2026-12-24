@@ -98,7 +98,7 @@ from sqlalchemy import func, select
 
 from app import calllog, db, fitness_store, formatting, import_store, links, rules, users
 from app.models import IMPORTED, CardioEntry, FoodEntry, SavedFood, User
-from app.services import common, usda
+from app.services import common, targets, usda
 from app.services.common import (
     check_by, check_data, check_read_limit, check_write_limit, dedupe_key, duplicate_note, entry_changed, entry_id,
     keep_version, lock_user, logged_under, no_account, not_found, owned, truthy,
@@ -207,13 +207,13 @@ def times(per: float | None, amount: float) -> float | None:
     return rules.keep(float(Decimal(repr(float(per))) * Decimal(repr(float(amount)))), 1)
 
 
-def day_macros(user, food_rows: list) -> dict | None:
+def day_macros(user, food_rows: list, targets: dict | None = None) -> dict | None:
     """The day's macros (FoodDay.macros), or None when no entry of the day holds one and no daily macro goal is set:
     so such a day answers as before. Each macro's g is the sum over the entries that hold it, at 1 dp, null when none
     does; target_g the person's daily goal or null; left_g the goal minus g (g as 0 while null), at 1 dp, or null with
-    no goal."""
+    no goal. targets: the goals of that day, as day_numbers takes them."""
     held = {m: [getattr(e, m) for e in food_rows if getattr(e, m) is not None] for m in rules.MACROS}
-    goals = {m: getattr(user, MACRO_TARGETS[m]) for m in rules.MACROS}
+    goals = {m: getattr(user, MACRO_TARGETS[m]) if targets is None else targets[MACRO_TARGETS[m]] for m in rules.MACROS}
     if not any(held.values()) and all(goal is None for goal in goals.values()):
         return None
     out = {}
@@ -225,10 +225,11 @@ def day_macros(user, food_rows: list) -> dict | None:
     return out
 
 
-def day_numbers(user, food_rows: list, cardio_rows: list) -> dict:
+def day_numbers(user, food_rows: list, cardio_rows: list, targets: dict | None = None) -> dict:
+    """See the module notes. targets: the targets the person had that day (targets.Held.on), in place of today's."""
     total = sum(int(e.kcal) for e in food_rows)
     estimated = sum(int(e.kcal) for e in food_rows if e.source == "claude_estimate")
-    target = user.calorie_target_kcal
+    target = user.calorie_target_kcal if targets is None else targets["calorie_target_kcal"]
     net = None
     if user.add_back_exercise_kcal:
         burned = sum(int(c.estimated_kcal if c.estimated_kcal is not None else (c.machine_kcal or 0))
@@ -238,7 +239,7 @@ def day_numbers(user, food_rows: list, cardio_rows: list) -> dict:
            "estimated_share_pct": round(100 * estimated / total) if total else 0,
            "target_kcal": target, "remaining_kcal": target - total if target is not None else None,
            "net_kcal": net}
-    macros = day_macros(user, food_rows)
+    macros = day_macros(user, food_rows, targets)
     if macros is not None:
         out["macros"] = macros
     return out
@@ -582,7 +583,7 @@ def _log_food_locked(user_id: int, data: dict, by: str, resolved: dict, again: b
                               logged_by=by, dedupe_key=key, **note) for e, note in zip(checked, noted)]
             s.add_all(rows)
             s.flush()
-        day = day_numbers(user, *_day_rows(s, user.id, on))
+        day = day_numbers(user, *_day_rows(s, user.id, on), targets.held(s, user, today).on(on))
         out = {"kind": KIND, "ids": [r.id for r in rows], "duplicate": duplicate,
                "entries": [entry_dict(r) for r in rows], "day": day,
                "summary": ("Already logged: " if duplicate else "") + _summary(on, today, rows, day),

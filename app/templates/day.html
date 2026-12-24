@@ -306,6 +306,27 @@
   {% endcall %}
 </section>
 
+{# The Kind of day card: drawn on a day the person said something of, once every store has switched (app/shapes.py). It
+   is said to the assistant, so the card has no form; Delete goes to the entry's own page. #}
+{% if day.kind_of_day %}
+<section class="card" aria-labelledby="kind-of-day-title">
+  <h2 id="kind-of-day-title">Kind of day</h2>
+  <ul class="entries">
+    {% for d in day.kind_of_day %}
+    <li class="entry-line{% if d.notes or d.note %} noted{% endif %}">
+      <div class="entry-main">
+        <span class="entry-name">{{ said_label(d.about) }}</span>
+        <span class="entry-figures">{{ d.shown }}</span>
+        {{ parts.entry_note(d.notes) }}
+        {% if d.note %}<p class="small">{{ d.note }}</p>{% endif %}
+      </div>
+      <span class="entry-actions"><a class="action" href="/entries/day/{{ d.id }}/delete">Delete</a></span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 {# The Climbs card: drawn on a day that holds one, once activities have switched. A climb is logged and changed on the
    climbing page, which lists the latest; Delete goes to the climb's own page, so an old one can go too. #}
 {% if day.climbs %}

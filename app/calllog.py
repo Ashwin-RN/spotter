@@ -520,7 +520,7 @@ def unnote(key: str) -> None:
         notes.pop(key, None)
 
 
-def tried(function: str, sent, also=(), counted=()) -> str:
+def tried(function: str, sent, also=(), counted=(), inside=()) -> str:
     """What a call sent, as names and counts: the known names sent, sorted. A list is name[n], a list of objects
     name[n]{fields any item sent}, an object name{fields}; one level deep. kind shows its value when it is a table
     name and the function's kind is one (TABLE_KINDS), read as its table word, and a list of objects with kinds
@@ -529,13 +529,16 @@ def tried(function: str, sent, also=(), counted=()) -> str:
     (the published names of the default surface): get_data's queries once every store has switched
     (mcp_server.Wrapper._tried), so its row carries the batch's count. counted: list names whose count a cut never
     loses: past TRIED_MAX, each one's name[n] goes first as a word of its own, and its fields follow among the other
-    words as name{fields}, cut as they are. Within TRIED_MAX, and with counted empty, the words are as before."""
+    words as name{fields}, cut as they are. Within TRIED_MAX, and with counted empty, the words are as before. inside:
+    names known for this call only, at the top and one level in: the fields of a kind of day (app/shapes.py), which the
+    default surface does not publish."""
+    also = (*also, *inside)
     other: set = set()
     heads: dict[str, tuple[str, str]] = {}  # a counted name: (its count word, its fields word or "")
 
     def known(item: dict) -> list[str]:
-        other.update(k for k in item if k not in KNOWN_NAMES)
-        return sorted(k for k in item if k in KNOWN_NAMES)
+        other.update(k for k in item if k not in KNOWN_NAMES and k not in inside)
+        return sorted(k for k in item if k in KNOWN_NAMES or k in inside)
 
     parts = []
     for name, value in (sent if isinstance(sent, dict) else {}).items():

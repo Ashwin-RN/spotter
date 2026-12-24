@@ -76,7 +76,7 @@ def test_every_field_of_an_item_its_parts_and_its_details_has_a_type_with_the_wo
     [item] = log["items"]
     assert set(item) == set(log_shape.LOG_FIELDS) - {"key"}
     assert set(item["parts"][0]) == set(log_shape.folded_row("lifts")) | set(log_shape.folded_row("cardio"))
-    assert set(item["details"]) == {f for kind in log_shape.KINDS for f in log_shape.folded_details(kind)} - {"action", "proposal"}
+    assert set(item["details"]) == {f for kind in log_shape.FOLDED_KINDS for f in log_shape.folded_details(kind)} - {"action", "proposal"}
     assert set(item["details"]["entries"][0]) == set(log_shape.folded_row("food"))
     [change] = bare(tools["edit_entry"]["inputSchema"])["items"]
     assert {"kind", "entry_id", "revision", "sets", "kcal", "minutes"} <= set(change) and change["sets"][0]["reps"]

@@ -29,7 +29,7 @@ from datetime import date, timedelta
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import Session
 
-from app import fitness_store, import_store, measure_store
+from app import fitness_store, import_store, measure_store, shape_store, shapes
 from app import weight_store as store
 from app.services import body
 from app import exercises, formatting, metrics, rules, users
@@ -979,6 +979,53 @@ def describe_area(area: Area) -> Area:
 AREAS: dict[str, Area] = {a.name: a for a in (LIFT_SETS, LIFT_SESSIONS, CARDIO, WEIGH_INS, MEASUREMENTS, FOOD,
                                                SAVED_FOODS, DAYS)}
 
+
+# ---------------------------------------------------------------- what a person says of a day (app/shapes.py)
+
+def load_days_said(s: Session, user: User, start, end) -> list[Row]:
+    today, Said = users.today_for(user), shape_store.MODELS[shapes.DAY]
+
+    def read():
+        query = select(Said.id, Said.on_date, Said.name, Said.word).where(
+            Said.user_id == user.id, Said.deleted_at.is_(None), *_range(Said.on_date, start, end, today))
+        return [{"date": d, "id": i, "about": name, "state": word}
+                for i, d, name, word in s.execute(query.order_by(Said.id))]
+    return _kept(s, ("days_said", start, end), read)
+
+
+def _state(name):
+    """A filter's state by its own word, or by another word for it that says one thing alone."""
+    hit = shapes.states().get(shapes.key(name))
+    return (hit, None) if hit else (None, rules.error(
+        "invalid_field", f"state '{rules.quote(name)}' is not one Spotter keeps.",
+        " ".join(f"about {kind.name} takes {shapes.takes(kind)}." for kind in shapes.of(shapes.DAY))))
+
+
+def _days_said() -> Area:
+    kinds = shapes.of(shapes.DAY)
+    return Area(
+        "days_said", "What the person said of a day: " + "; ".join(f"{kind.name}, {kind.meaning}" for kind in kinds)
+        + ". A day they said nothing of has no row, and is not known.", ("day marked", "days marked"), "days_said",
+        ("day_fact",), load_days_said, (
+            Field("date", "The day.", None, None, True, (), False, False, ("day_fact.on_date",), _at("date")),
+            Field("id", "The entry's id, for edit_entry with kind day.", None, None, True, (), False, False,
+                  ("day_fact.id",), _at("id")),
+            Field("about", f"The kind of day: {', '.join(kind.name for kind in kinds)}.", None, None, True, (), True, True,
+                  ("day_fact.name",), _at("about"), match=one_of("about", "kind of day", [kind.name for kind in kinds])),
+            Field("state", "What was said: " + "; ".join(f"{kind.name} {shapes.takes(kind)}" for kind in kinds) + ".", None,
+                  None, True, (), True, True, ("day_fact.word",), _at("state"),
+                  match=_each("filters.state", _state, sum(len(kind.states) for kind in kinds))),
+            Field("days_said", "One for each: count it.", "count", None, False, (), False, False, (), _one)))
+
+
+DAYS_SAID = _days_said()
+
+
+def said_areas() -> dict[str, Area]:
+    """The areas beside AREAS, on the surface with every store switched alone: no other surface keeps what they read."""
+    return {DAYS_SAID.name: DAYS_SAID}
+
+
 _ENTRY = ("user_id", "dedupe_key", "logged_by", "created_at", "updated_at", "deleted_at")
 # notes on the three that gained them with 0035: get_log gives an entry's note with the entry, and get_data has no field
 # for it; a lift session's and a cardio entry's have been fields from the start.
@@ -1056,4 +1103,8 @@ OTHER_TABLES: dict[str, str] = {
     "owner_action": "Internal: the owner's record of each suspend and lift.",  # owner-accounts.md decision 19
     "consent_event": "Internal: the person's choices, each yes and take-back.",  # consent-and-policy.md, 0018
     "usda_search": "Internal: the USDA lookup's cache.",
+    # What a person says of a day, the targets they had and what Spotter asked them (0036).
+    "day_fact": "Area days_said reads it, beside AREAS, once every store has switched (said_areas).",
+    "target_change": "get_data gives the targets a past day had beside its rows, never as an area.",
+    "question_asked": "Internal: what Spotter offered to ask the person, and whether they answered.",
 }

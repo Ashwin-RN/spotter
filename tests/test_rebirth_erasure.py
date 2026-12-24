@@ -36,7 +36,9 @@ LATER = ("measurement_event", "measurement_revision", "activity_session", "activ
          # and test_rebirth_own_exercises.py fill and purge them.
          "import_batch", "import_item", "import_stage", "import_mapping", "import_choice", "import_shape_seen",
          "import_undo", "exercise", "exercise_alias",
-         "import_run", "import_rows", "import_part", "import_run_exercise")
+         "import_run", "import_rows", "import_part", "import_run_exercise",
+         # 0036's three (days and targets): tests/test_day_page.py purges and deletes each for two people.
+         "day_fact", "target_change", "question_asked")
 
 
 def fill(uid: int, kg: float = 80) -> None:

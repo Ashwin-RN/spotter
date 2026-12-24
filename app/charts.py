@@ -600,12 +600,30 @@ def _has_food(week) -> bool:
     return any(kcal is not None for _, kcal in week)
 
 
-def _eaten_desc(week: list[tuple[date, int | None]], today: date, target: float | None) -> str:
+def _goal_spans(days: list | None, target: float | None) -> list[tuple[int, int, float | None]]:
+    """(first, last, the calorie target) of each stretch of the 7 days with one target, by their places. A day carries
+    its own target_kcal once the target changed (trends.get_days); one that does not has today's, target."""
+    had = [(day or {}).get("target_kcal", target) for day in (days or [])[-7:]]
+    spans: list = []
+    for n, kcal in enumerate([target] * (7 - len(had)) + had):
+        if spans and spans[-1][2] == kcal:
+            spans[-1] = (spans[-1][0], n, kcal)
+        else:
+            spans.append((n, n, kcal))
+    return spans
+
+
+def _eaten_desc(week: list[tuple[date, int | None]], today: date, target: float | None, spans=()) -> str:
     said = ["Calories eaten each day, last 7 days."]
     for d, kcal in week:
         said.append(f"{formatting.day(d, today)}: " + (formatting.show(kcal, "kcal") if kcal is not None
                                                         else "no food logged") + ".")
-    if target is not None:
+    if len(spans) > 1:  # the target changed in these days: each stretch by its last day
+        was = [formatting.show(kcal, "kcal") if kcal else "none" for _, _, kcal in spans]
+        said.append("Calorie target " + ", then ".join(
+            [f"{text} to {formatting.day(week[last][0], today)}" for (_, last, _), text in zip(spans[:-1], was)]
+            + [was[-1]]) + ".")
+    elif target is not None:
         said.append(f"Calorie target {formatting.show(target, 'kcal')}.")
     return " ".join(said)
 
@@ -633,8 +651,8 @@ SMALL_EATEN_H = 150
 def eaten_small_svg(days: list | None, today: date, target_kcal: float | None = None,
                     element_id: str = "chart-calories-7d") -> Markup:
     """The Today chart card "Eaten a day": one bar per day for 7 days, today's bright, a one-letter day
-    under each, and a dotted goal line at the calorie target when one is set. A day with no food has no
-    bar.
+    under each, and a dotted goal line at the calorie target when one is set, each day at the target it had. A day
+    with no food has no bar.
 
     days: trends.get_days days, [{date, kcal | null, ...}] (28, oldest first): the last 7 are drawn.
     target_kcal: get_trends calories.target_kcal. Empty when every one of the 7 days has kcal null: the
@@ -644,17 +662,21 @@ def eaten_small_svg(days: list | None, today: date, target_kcal: float | None = 
     week = _week(days)
     if not _has_food(week):
         return Markup("")
-    hi = max([kcal or 0 for _, kcal in week] + ([target_kcal] if target_kcal else [])) or 1
+    spans = _goal_spans(days, target_kcal)
+    hi = max([kcal or 0 for _, kcal in week] + [kcal for _, _, kcal in spans if kcal]) or 1
     base = 112
     y = _scale(0, hi, 12, base)
-    out = _svg_open(element_id, "Calories, last 7 days", _eaten_desc(week, today, target_kcal),
+    out = _svg_open(element_id, "Calories, last 7 days", _eaten_desc(week, today, target_kcal, spans),
                     SMALL_W, SMALL_EATEN_H, small=True)
     centres = _bars(out, week, y, SMALL_W / 7, 28.3, base, 7, today)
     for (centre, _), (d, _) in zip(centres, week):
         kind = "axis mid is-today" if d == today else "axis mid"
         out.append(f'<text class="{kind}" x="{_c(centre)}" y="{SMALL_EATEN_H - 9}">{formatting.weekday_letter(d)}</text>')
-    if target_kcal:
-        out.append(f'<line class="goal" x1="4" x2="{SMALL_W - 4}" y1="{_c(y(target_kcal))}" y2="{_c(y(target_kcal))}" />')
+    slot = SMALL_W / 7
+    for first, last, kcal in spans:
+        if kcal:
+            left, right = 4 if first == 0 else _c(slot * first), SMALL_W - 4 if last == 6 else _c(slot * (last + 1))
+            out.append(f'<line class="goal" x1="{left}" x2="{right}" y1="{_c(y(kcal))}" y2="{_c(y(kcal))}" />')
     return _close(out)
 
 

@@ -27,11 +27,11 @@ DOMAINS = (("bodyweight", "0023", "weight_writer"), ("measurement", "0024", "mea
            ("note", "0028", "memory_writer"))
 # The heads a switched process can run at: each domain's, 0029, the record of imports (Stage 9), 0030, the import
 # page's mappings and choices, 0031, a person's own exercises, 0032, unknown file shapes and the undo record,
-# 0033, one id sequence per kind on PostgreSQL, 0034, an import written in parts, and 0035, a note on every entry,
-# which switch nothing of their own.
+# 0033, one id sequence per kind on PostgreSQL, 0034, an import written in parts, 0035, a note on every entry, and
+# 0036, what a person says of a day with the targets they had, which switch nothing of their own.
 SEQUENCES = "0033"
 REVISIONS = tuple(sorted({revision for _, revision, _ in DOMAINS} | {"0029", "0030", "0031", "0032", SEQUENCES,
-                                                                     "0034", "0035"}))
+                                                                     "0034", "0035", "0036"}))
 # Each kind's table, whose ids the kind's counter gives out. Frozen in migrations/versions/0033 too.
 TABLES = {"bodyweight": "weight_reading", "measurement": "measurement_event", "lift_session": "activity_session",
           "cardio_entry": "activity_cardio", "climb": "activity_climb", "saved_food": "food_saved",

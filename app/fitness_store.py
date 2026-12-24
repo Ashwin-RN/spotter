@@ -16,7 +16,7 @@ from datetime import date
 from sqlalchemy import event, inspect, select
 from sqlalchemy.orm import Session as OrmSession, relationship
 
-from app import db, measure_store, weight_store
+from app import db, measure_store, shape_store, weight_store
 from app.config import get_settings
 from app.context_models import ContextClimb, ContextRecord
 from app.memory_store import MemoryNote
@@ -122,9 +122,10 @@ MEMORY = {"note": (MemoryNote, ContextRecord, ("athlete_context_record", "athlet
 DOMAINS = {"activity": ("activity_writer", "0025", ACTIVITY), "food": ("food_writer", "0026", FOOD),
            "plan": ("plan_writer", "0027", PLAN), "memory": ("memory_writer", "0028", MEMORY)}
 ALLOCATED = {model: kind for _, _, kinds in DOMAINS.values() for kind, (model, _, _) in kinds.items()}
+FACTS = tuple(shape_store.MODELS.values())  # what a person says of a day, which takes over from no older table
 # The entries the entry functions change, whose versions go in fitness_revision. Not a note: memory.py keeps its own.
-SWITCHED = (*(model for model in ALLOCATED if model is not MemoryNote), ActivitySet)
-TIMED = (ActivitySession, ActivityCardio, ActivityClimb, FoodLog)  # the entries that carry a zone
+SWITCHED = (*(model for model in ALLOCATED if model is not MemoryNote), ActivitySet, *FACTS)
+TIMED = (ActivitySession, ActivityCardio, ActivityClimb, FoodLog, *FACTS)  # the entries that carry a zone
 # Either generation of each kind, for a type check that must hold on both.
 SESSIONS, CARDIO = (LiftSession, ActivitySession), (CardioEntry, ActivityCardio)
 SAVED, FOOD_ENTRIES = (SavedFood, FoodSaved), (FoodEntry, FoodLog)
@@ -243,7 +244,8 @@ def note_changes(s, row, on, before: dict) -> None:
 @event.listens_for(OrmSession, "before_flush")
 def _complete(session, flush_context, instances):
     """A new switched row takes its id from the writer, its times, revision 1 and, for an entry, the person's zone.
-    A set takes its owner from its session. The ids of each kind are taken at once (weight_store.allocate_many),
+    A set takes its owner from its session. What a person says of a day takes the same but for its id, which is the
+    database's own. The ids of each kind are taken at once (weight_store.allocate_many),
     ascending in the order the rows were added, and the person's zone is read once a flush (stage 9, T-C)."""
     fresh = list(session.new)
     wanting: dict[str, list] = {}
@@ -260,8 +262,7 @@ def _complete(session, flush_context, instances):
             if row.user_id is None and row.session is not None:
                 row.user_id = row.session.user_id
             continue
-        kind = ALLOCATED.get(type(row))
-        if kind is None:
+        if type(row) not in ALLOCATED and not isinstance(row, FACTS):
             continue
         now = db.utcnow()
         if row.revision is None:

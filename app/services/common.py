@@ -107,9 +107,10 @@ from app.models import (
     Measurement, User, WriteKey,
 )
 from app.rules import as_sent, error, keep, quote, span, to_float
-from migrations.notes_v1 import TABLES as GAINED_NOTES
+from migrations.notes_v1 import TABLES as NOTED_LATER
 
 log = logging.getLogger("spotter.common")
+GAINED_NOTES = (*NOTED_LATER, "day_fact")  # the tables whose notes are in an answer and a version only with text
 
 DUPLICATE_MINUTES = 10
 KEY_SHAPE = re.compile(r"[A-Za-z0-9_-]{8,64}")  # a write's key: 8 to 64 letters, digits, - or _
@@ -140,6 +141,7 @@ KIND_LABELS = {
     "food_entry": ("food entry", "an id that logging it returned, or one from get_log"),
     "cardio_entry": ("cardio entry", "the id that logging it returned, or one from get_log"),
     "climb": ("climb", "the id that recording it returned"),
+    "day": ("kind of day", "the id that logging it returned, or one from get_log"),
     "saved_food": ("saved food", "the id that save_food returned, or one from find_food"),
     "routine": ("routine", "the id that save_routine returned, or one from get_routines"),
     "program": ("program", "the id that save_program returned, or one from get_routines"),
@@ -1029,8 +1031,8 @@ HIDDEN_COLUMNS = ("user_id", "dedupe_key")
 
 def row_dict(row, hidden=HIDDEN_COLUMNS) -> dict:
     """Every column of a row as JSON-ready values, except the owner and the duplicate key. The notes of a table that
-    gained them with 0035 are there only when there is text, so an entry with none answers, and is kept as a version,
-    as before. Works for any table, so a new entry kind needs no new code here."""
+    gained them with 0035, and of day_fact, are there only when there is text, so an entry with none answers, and is kept
+    as a version, as before. Works for any table, so a new entry kind needs no new code here."""
     out = {}
     for column in row.__table__.columns:
         if column.name in hidden:
@@ -1045,7 +1047,7 @@ def row_dict(row, hidden=HIDDEN_COLUMNS) -> dict:
 # ---------------------------------------------------------------- an entry's note
 
 ALWAYS_NOTED = ("lift_session", "cardio_entry")  # the kinds with a note on every surface
-NOTED_FOLDED = ("bodyweight", "measurement", "food_entry", "climb")  # and those only with every store switched
+NOTED_FOLDED = ("bodyweight", "measurement", "food_entry", "climb", "day")  # and those only with every store switched
 NOTE_LEFT_OUT = " The note sent with it was not added: add it with edit_entry."
 
 

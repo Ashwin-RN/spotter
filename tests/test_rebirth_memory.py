@@ -168,7 +168,7 @@ def test_a_process_set_for_memory_on_a_database_not_switched_for_it_is_refused(t
             weight_store.verify(c, settings(database_url=url, rebuild_enabled=True, **PLAN_WRITERS))
     finally:
         engine.dispose()
-    assert weight_store.heads_for() == ("0035",)
+    assert weight_store.heads_for() == ("0036",)
 
 
 def test_activation_retires_the_four_pilot_tables_and_takes_ids_from_the_writer(person):

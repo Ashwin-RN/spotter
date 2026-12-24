@@ -505,9 +505,9 @@ def test_either_order_says_both_with_the_days_of_each_side(diary, number):
             user = s.get(User, diary.uid)
             measure, by = (page_reads.asked(diary.uid, [x])[0].wants[0] for x in (number, done))
             sides = compare.sides(s, user, pieces.link_name(measure), pieces.link_name(by), ago(83), DAY, today=DAY)["groups"]
-        assert [g["key"] for g in sides] == ["with", "without"]
+        assert [g["key"] for g in sides] == ["with", "without", "other", "unknown"]
         counted = [int(n) for n in re.findall(r" on ([0-9]+) days? with", first)]
-        assert counted == [g["days_with"] for g in sides], (done, first)
+        assert counted == [sides[0]["days_with"], sides[3]["days_with"]], (done, first)
         assert ("the night before it" in " ".join(one)) is (number == "sleep")
 
 
@@ -520,7 +520,7 @@ def test_a_night_is_counted_on_the_day_it_is_logged_for(diary):
             diary.measure(ago(n), "sleep_hours", 5 if n % 2 else 8)
     diary.save()
     [one] = says_of(diary.uid, "bench by sleep")
-    assert "Sleep: 5 hours on 3 days with Bench Press, 8 hours on 4 days without." in one
+    assert "Sleep, too few days to average, which takes 5 a side: 3 days with Bench Press, 4 days with none logged." in one
     assert one[-1] == page_reads.NIGHT_BEFORE and "1 day with Bench Press has no sleep logged." in one
 
 
@@ -559,8 +559,8 @@ def test_a_side_with_no_days_is_said_and_with_nothing_logged_there_is_no_second_
         diary.measure(ago(n), "sleep_hours", 6 + n / 2)
     diary.save()
     [one] = says_of(diary.uid, "bench by sleep")
-    assert "Sleep: 7 hours 15 minutes on 4 days with Bench Press." in one
-    assert "80 days without: none with sleep." in one
+    assert "Sleep, too few days to average, which takes 5 a side: 4 days with Bench Press." in one
+    assert "Sleep by Bench Press, of 84 days: 4 with it, none known to be without, 80 nobody spoke for." in one
     [never] = says_of(diary.uid, "running by sleep")
     assert never == ["Running: None of it logged yet."]
 
@@ -609,7 +609,8 @@ def test_the_period_is_said_where_nothing_before_it_said_the_same(diary):
     diary.save()
     [one] = says_of(diary.uid, "climbs by resting heart rate")
     assert "25 Sep to 17 Dec" not in " ".join(one[:3])
-    assert "Resting heart rate: 58 bpm on 2 days without, 25 Sep to 17 Dec." in one
+    assert ("Resting heart rate, too few days to average, which takes 5 a side: 2 days with none logged, "
+            "25 Sep to 17 Dec.") in one
 
 
 def test_a_thing_asked_for_first_opens_with_its_own_sentences_alone(diary):
@@ -626,4 +627,4 @@ def test_with_one_day_and_so_no_line_the_other_way_is_a_sentence_of_its_own(figu
     d.measure(ago(2), "sleep_hours", 7)
     d.save()
     page = " ".join(figures.page("show=lift:bench-press~sleep").split())
-    assert "7 hours on 1 day with Bench Press." in page and page_reads.NIGHT_BEFORE in page
+    assert "too few days to average, which takes 5 a side: 1 day with Bench Press." in page and page_reads.NIGHT_BEFORE in page

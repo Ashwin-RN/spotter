@@ -179,14 +179,15 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from sqlalchemy import func, select
 
 from app import calllog, charts, csrf, db, exercises as exercise_list, formatting, links, mcp_server, rules, services
-from app import fitness_store, measure_store, metrics, pieces, users, web_auth, weight_store
+from app import fitness_store, measure_store, metrics, pieces, shape_store, shapes, users, web_auth, weight_store
 from app.services import weight as weight_service
 from app.config import LOCAL_HOSTS, ROOT, Settings, get_settings
 from app.models import (
     CLAUDE_CAN, MEASUREMENT_KINDS, Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, Measurement, Program,
     Routine, SavedFood, User, WriteKey,
 )
-from app.services import account as account_checks, body, common, consent, lifts, measurements, progress as progress_data
+from app.services import account as account_checks, body, common, consent, entries, lifts, measurements
+from app.services import progress as progress_data
 from app.services import export as export_service
 from app.services import feedback as feedback_service
 from app.services import goals as goal_rules, owner as owner_service, programs, trends as trend_rules, usda
@@ -2003,7 +2004,7 @@ class Exits:
 
     def __init__(self, user: User, kind: str, entry_id: object, sent: object):
         self.today = users.today_for(user)
-        self.back = kept_view(sent, self.today) if kind in page_kinds() else None
+        self.back = kept_view(sent, self.today) if kind in kept_kinds() else None
         self.place = entry_place(kind, entry_id)
         self.href = on_page(self.address(None, None)) if self.back is not None else None
         self.where = "the day" if self.back is None else "the page"
@@ -3255,6 +3256,7 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     from app import import_store
     return page(request, "day.html", status_code=status_code, day=day, on=on, today=today, import_note=import_note,
                 folded=import_store.folded(),
+                said_label=lambda about: getattr(shapes.named(about), "label", about),  # what was said of the day
                 glance=glance,
                 cardio_pace=cardio_pace,
                 prev_day=prev_day, next_day=next_day,
@@ -3469,14 +3471,20 @@ DAY_STRIPS = {("saved", "confirmed"): "Estimate confirmed.", **written_strips(EN
 
 def page_kinds() -> tuple[str, ...]:
     """The kinds of entry a page changes, deletes and brings back: those of EDIT_FIELDS, and a climb once every store has
-    switched. Delete, restore, the Undo line and back all ask it."""
+    switched."""
     return (*EDIT_FIELDS, CLIMB) if folded() else tuple(EDIT_FIELDS)
 
 
+def kept_kinds() -> tuple[str, ...]:
+    """page_kinds, and what a person says of a day (app/shapes.py), which a page deletes and brings back and never
+    changes. Delete, restore, the Undo line and back all ask it."""
+    return (*page_kinds(), *entries.FACTS) if shape_store.active() else page_kinds()
+
+
 def page_words() -> dict[str, str]:
-    """Each kind of page_kinds in the words its strip starts with."""
-    words = {**ENTRY_WORDS, CLIMB: CLIMB.capitalize()}
-    return {kind: words[kind] for kind in page_kinds()}
+    """Each kind of kept_kinds in the words its strip starts with."""
+    words = {**ENTRY_WORDS, CLIMB: CLIMB.capitalize(), **{k: common.KIND_LABELS[k][0].capitalize() for k in entries.FACTS}}
+    return {kind: words[kind] for kind in kept_kinds()}
 
 
 def revision_of(result: dict):
@@ -3583,9 +3591,11 @@ FITNESS_KINDS = {"lift_session": "activity", "cardio_entry": "activity", "climb"
 
 def revised_kind(kind: str) -> bool:
     """Whether this kind's entries carry a revision the page sends back: a measurement once measurements have
-    switched, a session, cardio entry, climb or food entry once its store has."""
+    switched, a session, cardio entry, climb or food entry once its store has, and what is said of a day always."""
     if kind == "measurement":
         return measure_store.active()
+    if kind in entries.FACTS:
+        return shape_store.active()
     return kind in FITNESS_KINDS and fitness_store.active(FITNESS_KINDS[kind])
 
 
@@ -3629,7 +3639,7 @@ def undo_target(value: object) -> tuple[str, str] | None:
     if not isinstance(value, str) or read_mark(value) is None:
         return None
     kind, entry_id, _ = read_mark(value)
-    if kind not in page_kinds() or not plain_id(entry_id):
+    if kind not in kept_kinds() or not plain_id(entry_id):
         return None
     return kind, entry_id
 
@@ -4067,7 +4077,7 @@ async def delete_page(request: Request) -> Response:
         from app.context_web import delete_note
         return await delete_note(request, user, entry_id)
     climb = kind == CLIMB and fitness_store.active("activity")  # a climb's link page posts here too (Stage 4)
-    if kind not in page_kinds() and not climb:
+    if kind not in kept_kinds() and not climb:
         return not_found_page(request)
     exits = await exits_of(request, user, kind, entry_id)
     extra = ()
@@ -4100,7 +4110,7 @@ async def restore_page(request: Request) -> Response:
     if user is None:
         return redirect(links.page("sign_in"))
     kind, entry_id = request.path_params["kind"], request.path_params["entry_id"]
-    if kind not in page_kinds():
+    if kind not in kept_kinds():
         return not_found_page(request)
     exits = await exits_of(request, user, kind, entry_id)
     form = await request.form()
@@ -4669,7 +4679,8 @@ async def delete_entry_page(request: Request) -> Response:
     if kind == NOTE and fitness_store.active("memory"):
         from app.context_web import note_delete_page
         return await note_delete_page(request, user, entry_id)
-    kinds = {**DELETE_PAGE_KINDS, **({CLIMB: ("climb", CLIMBING_PAGE)} if fitness_store.active("activity") else {})}
+    kinds = {**DELETE_PAGE_KINDS, **({CLIMB: ("climb", CLIMBING_PAGE)} if fitness_store.active("activity") else {}),
+             **({fact: (common.KIND_LABELS[fact][0], "day") for fact in entries.FACTS} if shape_store.active() else {})}
     if kind not in kinds or not plain_id(entry_id):
         return not_found_page(request)
     found = await _db(services.entry_to_delete, user.id, kind, entry_id)
@@ -5458,7 +5469,7 @@ EXTRA_DELETE_LABELS = {
     "weight_proposal": "Pending approvals", "fitness_receipt": "Write receipts",
     "athlete_context_permission": "Memory choices", "athlete_context_record": "Saved notes",
     "athlete_context_version": "Note revisions", "athlete_context_receipt": "Note receipts",
-    "context_climb": "Climbs",
+    "context_climb": "Climbs", "day_fact": "What you said of a day",
     # The switched activity, food and plan stores (Stages 4 to 6): what is no kind of its own (_delete_labels).
     "fitness_revision": "Activity and food revisions", "plan_change": "Goal and program changes",
     # The switched memory store (Stage 7), under the pilot's own words, so the two generations are counted together.

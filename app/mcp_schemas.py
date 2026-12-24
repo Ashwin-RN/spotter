@@ -2644,6 +2644,85 @@ def with_climbs(base: type[BaseModel], words: str, notes_words: str) -> type[Bas
     return create_model(f"Climbs{base.__name__}", __base__=base, days=(list[climbing], copy.copy(days)))
 
 
+# ---------------------------------------------------------------- what a person says of a day (app/shapes.py)
+# Published only once every store has switched. The kinds of day and their words are app/shapes.py's, which this module
+# does not import: the service checks them, and build_server passes the words a schema shows.
+
+class DayCommand(BaseModel):
+    """log's arguments for kind day. allow_repeat is taken and means nothing: a day has one answer of each kind."""
+    model_config = _arguments_of("log")
+
+    about: str | None = Field(default=None, description="The kind of day it says something of.")
+    state: str | None = Field(default=None, description="What was said of the day.")
+    date: str | None = Field(default=None, description="The day, YYYY-MM-DD. Leave out for today.")
+    notes: str | None = Field(default=None, description="The person's own words about it.")
+    allow_repeat: StrictBool = Field(default=False, description="Not needed: a day has one answer of each kind.")
+    key: Key = None
+
+
+SHAPE_ARGUMENTS = {"day": DayCommand}  # log's argument model for each shape log takes (log_shape.SHAPE_DETAILS)
+
+
+class DayFactOut(BaseModel):
+    """One thing the person said of a day."""
+    model_config = ConfigDict(extra="allow")
+
+    id: int = Field(description="Its id, for edit_entry, delete_entry and restore_entry with kind day.")
+    date: str = Field(description="The day, YYYY-MM-DD, on the person's own calendar.")
+    about: str = Field(description="The kind of day it says something of.")
+    state: str = Field(description="What the person said, as Spotter keeps it.")
+    shown: str = Field(description="The same in words, ready to quote.")
+    revision: int = Field(description=REVISION_DESCRIPTION)
+    notes: str | None = Field(default=None, description="The person's own words about it, when there are any.")
+
+
+class DayFactHeld(DayFactOut):
+    """The same inside a day of the log, beside what is logged that day."""
+    note: str | None = Field(default=None, description="Present when the day's record says otherwise: which one counts.")
+
+
+class LogDayResult(BaseModel):
+    model_config = TOP
+
+    kind: str = Field(description="What was logged: day.")
+    id: int = Field(description="The entry's id.")
+    duplicate: bool = Field(description="True when the day already had this answer. Then nothing was written.")
+    entry: DayFactOut = Field(description="The entry as saved.")
+    replaced: DayFactOut | None = Field(description="What the day said before, set aside, or null.")
+    summary: str = Field(description="What was logged, in one line, ready to quote, and what it said before.")
+    links: DayLink = Field(description="Pages to offer the person. Put links last in a reply.")
+    note: str | None = Field(default=None, description="Present on a duplicate or a replacement: what happened.")
+
+
+SHAPE_RESULTS = {"day": LogDayResult}
+
+
+@functools.cache
+def with_earlier_targets(base: type[BaseModel], words: str) -> type[BaseModel]:
+    """get_data's result with every store switched: the targets past days of the range had, when they were others."""
+    return create_model(f"Dated{base.__name__}", __base__=base, earlier_targets=(
+        list[dict] | None, Field(default=None, description=words)))
+
+
+@functools.cache
+def with_left_out(base: type[BaseModel], words: str) -> type[BaseModel]:
+    """get_trends' result with every store switched: the days of food its maintenance estimate does not count."""
+    counted = create_model(f"Counted{Maintenance.__name__}", __base__=Maintenance, left_out=(
+        list[dict] | None, Field(default=None, description=words)))
+    return create_model(f"Counted{base.__name__}", __base__=base, maintenance=(
+        counted | None, copy.copy(base.model_fields["maintenance"])))
+
+
+@functools.cache
+def with_day_facts(base: type[BaseModel], words: str) -> type[BaseModel]:
+    """get_log's result with every store switched: what the person said of a day, on a day they spoke of."""
+    days = base.model_fields["days"]
+    day = days.annotation.__args__[0]
+    said = create_model(f"Said{day.__name__}", __base__=day, kind_of_day=(
+        list[DayFactHeld] | None, Field(default=None, description=words)))
+    return create_model(f"Said{base.__name__}", __base__=base, days=(list[said], copy.copy(days)))
+
+
 @functools.cache
 def revised(base: type[BaseModel]) -> type[BaseModel]:
     """edit_entry's, delete_entry's or restore_entry's result once activities or food have switched: its entries'

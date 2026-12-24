@@ -41,6 +41,7 @@
 /view?show=water
 /view?show=muscles
 /view?show=notes
+/view?show=days-said
 /view?show=lift:bench-press
 /view?show=lift:own:41&over=16w
 /view?show=activity:run

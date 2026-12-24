@@ -57,9 +57,9 @@ from sqlalchemy import exists, or_, select, union_all
 
 from app import fitness_store
 from app import weight_store as store
-from app import db, formatting, import_store, links, metrics, users
+from app import day_rules, db, formatting, import_store, links, metrics, users
 from app.models import CardioEntry, FoodEntry, LiftSession, User
-from app.services import body, days
+from app.services import body, days, targets
 from app.services.common import no_account
 
 WINDOW_DAYS = 28
@@ -251,10 +251,46 @@ def _calories(user, eaten: list, today) -> tuple[dict | None, list]:
             "target_kcal": user.calorie_target_kcal}, sorted(totals.items())
 
 
+# What how adds for a person who said how much of a day's food they logged.
+SAID_HOW = (" maintenance counts the days whose food is whole: never one said to be only part, and in a week with "
+            f"{day_rules.WHOLE_DAYS} or more days said to be whole, only those. A day of nothing eaten counts as 0.")
+
+
+def _whole_days(said: dict[date, str], intake: list, today) -> tuple[list, dict | None]:
+    """(date, kcal) of each day whose food maintenance can count, and {why: the days of its window left out}: None when
+    the person never said how much of a day they logged. said: their words for it, by day. The rule is day_rules.food_days,
+    given every day of the weeks the window touches; what each left-out day is for is read from what was said of it."""
+    if not said:
+        return intake, None
+    logged = dict(intake)
+    counted = day_rules.food_days(logged, said)
+    first = today - timedelta(days=metrics.MAINTENANCE_DAYS - 1)
+    left: dict[str, list] = {}
+    for day in sorted({*logged, *(d for d, word in said.items() if word == day_rules.ALL)} - counted):
+        if day >= first:
+            why = ("only part logged" if said.get(day) == day_rules.PART else "nothing logged" if day not in logged else
+                   "not said to be whole")
+            left.setdefault(why, []).append(day)
+    return [(day, logged.get(day, 0)) for day in sorted(counted)], left
+
+
+def _left_out_text(left: dict | None, today) -> str | None:
+    """'Left out: Sat 5 Dec and Sun 6 Dec, only part logged.', "" with none left out, None as _whole_days gives it."""
+    if not left:
+        return None if left is None else ""
+    whole = [f"{_and([formatting.day(day, today) for day in days])}, {why}" for why, days in left.items()]
+    return f"Left out: {'; '.join(whole)}."
+
+
+def _and(names: list[str]) -> str:
+    return " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
+
+
 def _summary(weight, calories, sessions, moved, maintenance, maintenance_note, raw=None, units=None,
-             weeks_text=None) -> str:
+             weeks_text=None, left_out=None) -> str:
     """raw: the unrounded now, smoothed and rate, so a lb figure is converted once from them; units: the person's.
-    A kg rate is the result's own 2 dp figure. weeks_text: _weeks_text's sentence, after the cardio one."""
+    A kg rate is the result's own 2 dp figure. weeks_text: _weeks_text's sentence, after the cardio one. left_out:
+    _left_out_text's, for a person who said how much of a day's food they logged."""
     parts = []
     if weight is None:
         parts.append("No weigh-ins yet.")
@@ -290,8 +326,9 @@ def _summary(weight, calories, sessions, moved, maintenance, maintenance_note, r
         parts.append(weeks_text)
     if maintenance is not None:
         parts.append(f"Maintenance about {formatting.show(maintenance['kcal'], 'maintenance')} a day, from "
-                     f"{formatting.show(maintenance['days_logged'], 'count')} logged days of the last "
-                     f"{formatting.show(maintenance['window_days'], 'count')}.")
+                     f"{formatting.show(maintenance['days_logged'], 'count')} "
+                     f"{'logged days' if left_out is None else 'days of food that count'} of the last "
+                     f"{formatting.show(maintenance['window_days'], 'count')}." + (f" {left_out}" if left_out else ""))
     else:
         parts.append(f"Maintenance: {maintenance_note[0].lower()}{maintenance_note[1:]}")
     return " ".join(parts)
@@ -333,9 +370,12 @@ def get_trends(user_id: int, *, exact: bool = False, today: date | None = None, 
         moved = list(s.scalars(select(CardioEntry).where(
             CardioEntry.user_id == user.id, CardioEntry.deleted_at.is_(None), CardioEntry.date >= start)))
 
+        # What the person said of these days, read once for every figure. Like a row, one of a later day is today's.
+        said = {of: {metrics.on_or_before(day, today): word for day, word in words.items()}
+                for of, words in days.said(s, user.id, start, date.max).items()}
         lifted = [metrics.on_or_before(t.date, today) for t in trained]
         if import_store.folded():
-            told = days.said(s, user.id, start, today).get(days.TRAINING, {})
+            told = said.get(days.TRAINING, {})
             lifted += [day for day, word in told.items() if word == days.TRAINED and day not in lifted]
             climbed = s.scalars(select(fitness_store.ActivityClimb.date).where(
                 fitness_store.ActivityClimb.user_id == user.id, fitness_store.ActivityClimb.deleted_at.is_(None),
@@ -351,17 +391,23 @@ def get_trends(user_id: int, *, exact: bool = False, today: date | None = None, 
         cardio = {"minutes_this_week": round(minutes_week, 1), "target_minutes": user.target_cardio_minutes_per_week,
                   "minutes_per_week_4w": round(sum(c.minutes for c in moved) / weeks, 1) if weeks else 0.0}
         points = body.series([(b.date, b.kg) for b in weighed], today)
+        intake, left = _whole_days(said.get(days.FOOD, {}), intake, today)
+        left_out = _left_out_text(left, today)
         maintenance = metrics.maintenance(intake, points, today)
-        maintenance_note = None if maintenance else metrics.maintenance_gap(intake, points, today)
+        maintenance_note = None if maintenance else metrics.maintenance_gap(intake, points, today, left_out)
+        if maintenance and left:
+            maintenance["left_out"] = [{"why": why, "days": [day.isoformat() for day in days]} for why, days in left.items()]
         out = {"today": today.isoformat(), "bodyweight": _unrounded(weight, raw) if exact else weight,
                "calories": calories, "sessions": sessions,
                "cardio": cardio, "maintenance": maintenance, "maintenance_note": maintenance_note,
-               "how": SPOKEN_HOW if import_store.folded() else SWITCHED_HOW if now_is_latest() else TRENDS_HOW,
+               "how": (SPOKEN_HOW if import_store.folded() else SWITCHED_HOW if now_is_latest() else TRENDS_HOW)
+                      + ("" if left is None else SAID_HOW),
                "summary": _summary(weight, calories, sessions, cardio, maintenance, maintenance_note, raw,
                                    users.units_for(user),
                                    " ".join(filter(None, (
                                        _weeks_text(metrics.workout_weeks(workout_dates(s, user.id), today), today),
-                                       _left_out(weeks)))) or None),
+                                       _left_out(weeks)))) or None,
+                                   left_out),
                "links": {"progress": links.page("progress"), "goals": links.page("goals"),
                          "settings": links.page("settings")}}
         if rate_note:
@@ -396,7 +442,8 @@ def get_days(user_id: int) -> dict:
     """The 28-day grid. See the module notes.
 
     Returns {today, from, to, days [{date, lift_sessions, cardio_entries, cardio_minutes, food_entries,
-    kcal | null, weighed, climbs only on a day that holds one, once activities have switched}]
+    kcal | null, weighed, climbs only on a day that holds one, once activities have switched, target_kcal | null, the
+    calorie target the day had, only when it changed in these days}]
     (28, oldest first), weeks [{to, lift_sessions, cardio_minutes}] (4, oldest first), weight {latest, high, low} | null (each {date, kg}), lift_sessions_28d, lift_days_28d,
     cardio_days_28d} or {error, message, fix}. Web only: no MCP function returns it. A read: no lock, no
     write limit."""
@@ -434,6 +481,10 @@ def get_days(user_id: int) -> dict:
                          "cardio_minutes": round(sum((c.minutes for c in cardio), 0.0), 1), "food_entries": len(food),
                          "kcal": sum(int(f.kcal) for f in food) if food else None, "weighed": bool(weigh),
                          **({"climbs": climbed[d]} if climbed[d] else {})})
+        held = targets.held(s, user, today)
+        if any("calorie_target_kcal" in values for _, _, values in held.earlier(start, today)):
+            for day in days:  # each by the target it had, once one of them had another than today's
+                day["target_kcal"] = held.on(date.fromisoformat(day["date"]))["calorie_target_kcal"]
         weeks = []
         for n in range(WEEKS):
             to = today - timedelta(days=WEEK_DAYS * (WEEKS - 1 - n))

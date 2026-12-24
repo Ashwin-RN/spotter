@@ -48,7 +48,8 @@ ALL_TABLES = {"user", "exercise", "lift_session", "lift_set", "bodyweight", "goa
               "import_mapping", "import_choice",  # the import page, migration 0030
               "exercise_alias",  # a person's own names for exercises, migration 0031
               "import_shape_seen", "import_shape", "import_undo",  # file shapes and undo, migration 0032
-              "import_run", "import_rows", "import_part", "import_run_exercise"}  # import parts, migration 0034 (2026-12-21)
+              "import_run", "import_rows", "import_part", "import_run_exercise",  # import parts, migration 0034 (2026-12-21)
+              "day_fact", "target_change", "question_asked"}  # days and targets, migration 0036 (2026-12-24)
 # The seven tables 0001 gave an is_sample column and 0004 took it from.
 MARKED_TABLES = ("food_entry", "cardio_entry", "lift_session", "bodyweight", "measurement", "goal", "saved_food")
 
@@ -184,7 +185,7 @@ def test_the_list_of_tables_with_a_user_id_comes_from_the_schema():
                              "athlete_context_permission", "athlete_context_receipt", "athlete_context_record",
                              "athlete_context_version",
                              "bodyweight", "call_log", "cardio_entry", "consent_event", "context_climb",
-                             "entry_version", "exercise", "exercise_alias", "feedback", "fitness_receipt",
+                             "day_fact", "entry_version", "exercise", "exercise_alias", "feedback", "fitness_receipt",
                              "fitness_revision",
                              "food_entry", "food_log", "food_saved",
                              "goal", "import_batch", "import_choice", "import_item", "import_mapping", "import_part",
@@ -192,7 +193,7 @@ def test_the_list_of_tables_with_a_user_id_comes_from_the_schema():
                              "lift_session", "measurement", "measurement_event", "measurement_revision",
                              "memory_choice", "memory_note", "memory_revision",
                              "plan_change", "plan_goal", "plan_program", "plan_routine",
-                             "program", "routine", "saved_food", "weight_proposal",
+                             "program", "question_asked", "routine", "saved_food", "target_change", "weight_proposal",
                              "weight_reading", "weight_revision", "write_key"]
     assert [m.__tablename__ for m in entry_models()] == ["bodyweight", "cardio_entry", "food_entry",
                                                          "lift_session", "measurement"]

@@ -23,13 +23,14 @@ import copy
 from pathlib import Path
 
 from app import guide as guides
-from app import reading, rules
+from app import reading, rules, shapes
 from app.log_shape import (
-    KIND_FUNCTIONS, KINDS, LOG_KIND_DESCRIPTION, NOTES_KINDS, OWN_TYPES, PART_MAP, TOP_FIELDS, folded_details, folded_row,
+    FOLDED_KINDS, KIND_FUNCTIONS, LOG_KIND_DESCRIPTION, NOTES_KINDS, OWN_TYPES, PART_MAP, TOP_FIELDS, folded_details,
+    folded_row, shape_of,
 )
 from app.mcp_schemas import (
     CARDIO_RULE, FOOD_ITEM_NOTES_DESCRIPTION, FOOD_NAME_RULE, FOOD_RULE, LOG_ARGUMENTS, CardioCommand, LiftsCommand, LogFoodIn,
-    MeasureCommand, WeightCommand, unit_named, with_entry_notes,
+    SHAPE_ARGUMENTS, MeasureCommand, WeightCommand, unit_named, with_entry_notes,
 )
 from app.mcp_server import DELETE_RULE, GOALS_MONTH_END, GOALS_RULE, MONTH_END_RULE, NOTE_FIELDS, REPLY_RULE
 
@@ -101,7 +102,6 @@ INSTRUCTIONS = (
     "Name a lift or activity in the person's own words, such as squat or walk: Spotter picks it. "
     "Record entries with log: what one message holds goes in one call, as items. A number with no unit goes in weight "
     "or distance. "
-    "Leave an entry's date out for today, or send yesterday or a weekday. "
     "Quote Spotter's numbers; never estimate your own, except a food's kcal, as the food rule says. "
     "If a call returns an error, read its fix and retry. "
     "duplicate: true means nothing was written: say so, and send allow_repeat: true only when the person "
@@ -125,6 +125,9 @@ INSTRUCTIONS = (
 
 # ---------------------------------------------------------------- the descriptions
 
+# What a person says of a day, in log and guide.
+DAY_RULE = ("Kind day keeps what the person said of a day, such as a rest day, a missed workout or that all of its food is "
+            "logged. Only in their words: a day with nothing logged is not known, never rest.")
 # The words three descriptions share: what context true adds, and what to send back for a change.
 CONTEXT_LINE = (" context true adds context, the person's notes that fit this answer, whole, when they share notes, "
                 "and nothing when they do not. With context_complete false, read the rest with get_data, area "
@@ -334,13 +337,13 @@ DESCRIPTIONS = {
         "refused, and its fix says how to keep it as the person's own when they say so."
     ),
     "log": (
-        "Records what the person did or measured: one entry of a kind (lifts, bodyweight, measurement, food or "
-        "cardio), or with items up to 20 entries of any of these kinds in one call. What is already logged is corrected "
-        "with edit_entry, by the id get_log gives. With kind context it records a "
+        "Records what the person did or measured: one entry of a kind (lifts, bodyweight, measurement, food, "
+        "cardio or day), or with items up to 20 entries of any of these kinds in one call. What is already logged is "
+        "corrected with edit_entry, by the id get_log gives. With kind context it records a "
         "note: a lasting fact about the person's training, food or body that they asked to be remembered. A remark on "
         "a day that the person asks to keep is a note too, with its date, today included. A note takes its own call. "
-        "What the person says about an entry goes in that entry's notes. Lifts and cardio take their numbers in parts. "
-        "Every other field goes in details. A food needs kcal, the person's number or your own estimate with estimated "
+        "What the person says about an entry goes in that entry's notes. " + DAY_RULE + " Lifts and cardio take their "
+        "numbers in parts. Every other field goes in details. A food needs kcal, the person's number or your own estimate with estimated "
         "true and portion, unless it goes by an id from find_food. Spotter works out an entry's date, the unit of a "
         "number sent as weight or distance, and the meal when none is named. An item has the fields of a call of one, "
         "its kind too. One refused item means "
@@ -384,14 +387,14 @@ DESCRIPTIONS = {
     ),
     "get_log": (
         "What the person logged, day by day: each day's lift sessions with their sets and bests, the weigh-ins, the "
-        "measurements, food and cardio. One day by default, up to 14, ending on the date given or today. Use it to "
-        "answer what the person did on a day or in a week. The ids and revisions it gives work in edit_entry, "
+        "measurements, food, cardio and what they said of the day, such as a rest day. One day by default, up to 14, "
+        "ending on the date given or today. Use it to answer what the person did on a day or in a week. The ids and revisions it gives work in edit_entry, "
         "delete_entry and restore_entry. For older days, send the before an answer gave, with the same days and no "
         "date: complete true means no older day can hold an entry."
     ),
     "edit_entry": (
         "Changes one of the person's entries in place, keeping its id: a lift session, a weigh-in, a measurement, a "
-        "food entry, a cardio entry, a climb or a note. " + CHANGE_LINE + " Send only the fields that change: each "
+        "food entry, a cardio entry, a climb, a kind of day or a note. " + CHANGE_LINE + " Send only the fields that change: each "
         "field's own words name the kind it is for. Returns the entry before and after, and its new revision. A "
         "food entry given another kcal, or an estimate given its own kcal again, becomes the person's own number, "
         "tagged you_said, and its macros become their own grams when every one held is sent. A saved or USDA food sent "
@@ -530,8 +533,8 @@ LOG_NOTES_WORDS = (
     "same date, they are added to the session's notes. For food, they go on the first entry: an entry of "
     "details.entries can carry its own. Not with kind context, whose note is details.text."
 )
-EDIT_NOTES_WORDS = ("The new notes of a lift session, a weigh-in, a measurement, a food entry, a cardio entry or a climb, "
-                    "up to 2,000 characters. null clears them. Not for a note, whose words are text.")
+EDIT_NOTES_WORDS = ("The new notes of a lift session, a weigh-in, a measurement, a food entry, a cardio entry, a climb or "
+                    "a kind of day, up to 2,000 characters. null clears them. Not for a note, whose words are text.")
 NOTE_KIND_WORDS = "A note's kind: fact, constraint, preference or intention. null clears it."
 NOTE_SUBJECT_WORDS = "A note's subject: aims, body, food, training, life or gaps. null clears it."
 DATA_FILTERS_WORDS = (
@@ -548,6 +551,18 @@ IMPORT_FOOD_NOTES_WORDS = "What the export says about this food in words: its no
 # The answers' new fields (mcp_schemas).
 ENTRY_NOTES_WORDS = "What the person said about it, in their words. Absent when there is nothing."
 CLIMBS_WORDS = "The day's climbs, each with its id and revision. Absent on a day with none."
+KIND_OF_DAY_WORDS = ("What the person said of the day, each with its id and revision. Absent on a day they said nothing "
+                     "of: then it is not known, and is never read as rest, or as all the food logged.")
+EARLIER_TARGETS_WORDS = ("The days of the range that had other targets, from the first to the last of each stretch, with "
+                         "those targets as they were. null: no target then. Judge a past day by these. Absent when the "
+                         "targets were the same.")
+LEFT_OUT_WORDS = ("The days of the 21 whose food is not counted, by why. Absent when none is left out. Say it with the "
+                  "estimate.")
+# The kinds of app/shapes.py in the words of edit_entry, restore_entry and delete_entry, by the shape's own name.
+SHAPE_KINDS = f" Or {' or '.join(shapes.in_use())}."
+DAY_STATES = " ".join(f"{kind.label}: {shapes.takes(kind)}." for kind in shapes.of(shapes.DAY))
+DAY_KINDS = " ".join(f"{kind.label}: {kind.meaning}." for kind in shapes.of(shapes.DAY))
+EDIT_STATE_WORDS = f" Kind day takes one of its own. {DAY_STATES}"
 WHOAMI_WORDS = {
     "notes_note": "What to do when the person asks for something to be remembered, by whether they keep notes in Spotter.",
     "notes_link": "The Private notes page under Settings: where the person turns Keep my notes on or off, and the rule "
@@ -566,12 +581,12 @@ LOG_ITEMS_WORDS = (
     "none is written. Two of the same thing: send allow_repeat true in the second item, beside its kind. Two glasses of "
     "water are {\"kind\": \"water\", \"details\": {\"value\": 250, \"mode\": \"increment\"}} twice, the second with "
     "allow_repeat.")
-LOG_KIND_WORDS = LOG_KIND_DESCRIPTION + WITH_ITEMS
+LOG_KIND_WORDS = f"{LOG_KIND_DESCRIPTION} Or day, what the person says of a day. {DAY_KINDS}{WITH_ITEMS}"
 LOG_PARTS_WORDS = (
     "Lifts: one part a set, in order, 1 to 60, each with movement and what the lift records: a weight and reps, a "
     "hold's time_s, or a carry's distance_m and time_s. Only sets not yet logged: earlier sets of that date are "
     "already in its session. Cardio: exactly one part, the session, with movement and minutes, and a distance when the "
-    "person gave one. Bodyweight, measurement and food take no parts: leave it out."
+    "person gave one. Bodyweight, measurement, food and day take no parts: leave it out."
 )
 LOG_DETAILS_WORDS = ("The kind's own fields, as an object: each one here says which kind it is for. Leave details out when "
                      "the entry needs none of them. guide gives a kind's ranges and rules.")
@@ -626,6 +641,8 @@ DETAIL_WORDS = {
     "value": "the number, in cm, steps, hours of sleep, bpm or ml.",
     "unit": "in, for a body size in inches.",
     "entries": "the foods, 1 to 30, each an object.",
+    "about": f"{' or '.join(kind.name for kind in shapes.of(shapes.DAY))}. It may be left out when state says which.",
+    "state": f"what the person said. {DAY_STATES}",
 }
 FOOD_WORDS = {
     "description": "What was eaten, such as dal. Leave out with an id.",
@@ -647,7 +664,7 @@ FOOD_WORDS = {
 
 # Each kind's argument model with every store switched, as the kind's own step reads it (mcp_server._log_step).
 COMMANDS = {"lifts": LiftsCommand, "cardio": CardioCommand, "bodyweight": WeightCommand, "measurement": MeasureCommand,
-            "food": with_entry_notes(LogFoodIn)}
+            "food": with_entry_notes(LogFoodIn), **SHAPE_ARGUMENTS}
 
 
 def _types(model, field: str) -> list[dict]:
@@ -683,10 +700,10 @@ def log_details(notes: bool = False) -> dict:
     shape itself, and its refusal says what to send. A field with no words or no type here raises, so a new one cannot be
     published without. notes: a note's too (NOTE_DETAILS), on a surface that keeps notes."""
     shown = {}
-    for field in dict.fromkeys(f for kind in KINDS for f in folded_details(kind)):
+    for field in dict.fromkeys(f for kind in FOLDED_KINDS for f in folded_details(kind)):
         lines: dict[str, list[str]] = {}
         types = []
-        for kind in KINDS:
+        for kind in FOLDED_KINDS:
             if field in folded_details(kind):
                 words = DETAIL_WORDS[kind, field] if (kind, field) in DETAIL_WORDS else DETAIL_WORDS[field]
                 lines.setdefault(words, []).append(kind)
@@ -738,7 +755,7 @@ def show_items(schema: dict) -> None:
     item = {name: _brief(field, IN_AN_ITEM) for name, field in fields.items() if name not in NOT_IN_AN_ITEM}
     if inner:
         item["details"]["properties"] = {
-            name: _brief(field, f"{_kinds_said([k for k in KINDS if name in folded_details(k)])}.")
+            name: _brief(field, f"{_kinds_said([k for k in FOLDED_KINDS if name in folded_details(k)])}.")
             for name, field in inner.items() if name not in NOT_IN_AN_ITEM}
     [listed] = [option for option in fields["items"]["anyOf"] if option.get("type") == "array"]
     listed["items"] = {"type": "object", "properties": item, "additionalProperties": True}
@@ -770,7 +787,7 @@ def area_words() -> str:
     totals, from app/services/fields.py, so no look-up comes before it."""
     from app.services import fields
     listed = []
-    for area in fields.AREAS.values():
+    for area in {**fields.AREAS, **fields.said_areas()}.values():
         groups = [f.name for f in area.fields if f.group]
         by = f" by {', '.join(groups)}" if groups else ""
         listed.append(f"{area.name}{by}: {', '.join(f.name for f in area.fields if f.totals)}")
@@ -896,13 +913,52 @@ def _unit_named(value):
     return unit_named(value) if isinstance(value, str) else value
 
 
+# How each shape of app/shapes.py is logged. Its kinds and their words come from there.
+NO_PARTS = "None: leave parts out."
+SHAPE_HOW = {"day": (
+    f"Records what the person says of a day itself. {DAY_KINDS} {DAY_RULE} A day has one answer of "
+    "each kind: a new one takes the place of the old, and the answer says what it was. A workout or a food with its "
+    "details is logged as itself, not here. When the day's record says otherwise, both are kept, and the answer says "
+    "which one counts.")}
+SHAPE_TOPICS = f"Or {', '.join(shapes.in_use())}, for what the person says of a day."
+
+
+def _shape_asked(sent) -> str | None:
+    """The shape a guide call names, in topic or kind or both alike, or None."""
+    sent = sent if isinstance(sent, dict) else {}
+    named = {shape_of(sent[k]) for k in ("topic", "kind") if k in sent}
+    return named.pop() if len(named) == 1 and not set(sent) - {"topic", "kind"} else None
+
+
+def _shape_answer(shape: str) -> dict:
+    """guide's answer for a shape: its kinds, their words, and what a person says that means each."""
+    kinds = shapes.of(shape)
+    words = {
+        "about": {"enum": [kind.name for kind in kinds], "description": " ".join(
+            f"{kind.name}: {kind.meaning}." for kind in kinds) + " Leave out when state says which."},
+        "state": {"enum": list(dict.fromkeys(one.word for kind in kinds for one in kind.states)), "description": " ".join(
+            f"{kind.name}: " + ", or ".join(f"{one.word}, such as '{one.when}'" for one in kind.states) + "." for kind in kinds)}}
+    return {"topic": shape, "how": SHAPE_HOW[shape], "parts": {"takes": NO_PARTS, "fields": {}},
+            "details": {"type": "object", "properties": {name: {"type": "string", **words[name]}
+                                                         for name in folded_details(shape)},
+                        "additionalProperties": False, "required": ["state"]},
+            "top": {"date": "The day, YYYY-MM-DD, or yesterday or a weekday. Leave out for today.",
+                    "notes": "The person's own words about it."}}
+
+
 def guide_answer(sent, measures: bool, activities: bool, memory, weights: bool) -> dict:
     """guide's answer on the surface with every store switched: guides.answer's for the stores as they stand
     (measures, activities, memory: as guides.answer takes them), with topic context as _context gives it, notes on
     every kind that takes none elsewhere (_with_notes), weight and distance where a number with no unit goes
     (PARTS_SAID), and, with weigh-ins switched (weights), topic bodyweight as _bodyweight gives it and topic log's
-    bodyweight line with WEIGHT_DETAILS. A refusal is guides.answer's own."""
+    bodyweight line with WEIGHT_DETAILS. A shape of app/shapes.py is a topic too (_shape_answer), and topic log lists it.
+    A refusal is guides.answer's own, and names those topics."""
+    shape = _shape_asked(sent)
+    if shape is not None:
+        return _shape_answer(shape)
     answer = guides.answer(sent, measures, activities=activities, memory=memory)
+    if "error" in answer:
+        return {**answer, "fix": f"{answer['fix']} {SHAPE_TOPICS}"}
     topic = answer.get("topic")
     if topic == "context":
         return _context(answer)
@@ -912,6 +968,9 @@ def guide_answer(sent, measures: bool, activities: bool, memory, weights: bool) 
         answer = _unit_named(answer)
     if topic in PART_MAP:
         answer["parts"]["fields"] |= PARTS_SAID[topic]
+    if topic == "log":
+        answer["kinds"] += [{"kind": shape, "words": [shape], "records": f"What the person says of a day itself. {DAY_KINDS}",
+                             "parts": NO_PARTS, "details": list(folded_details(shape))} for shape in shapes.in_use()]
     if not weights:
         return answer
     if topic == "bodyweight":

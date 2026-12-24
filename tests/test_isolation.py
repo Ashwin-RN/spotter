@@ -74,6 +74,14 @@ EXEMPT = {
                    "test_another_persons_run_batch_is_not_found.",
     "import_run_exercise": "The exercises an import being written names, read by the person's id alone: no function "
                            "takes its key.",
+    # The three of 0036, kept once every store has switched.
+    "day_fact": "What a person said of a day, reached by id under kind day: tests/test_day_facts.py "
+                "test_one_person_never_reaches_anothers_day and tests/test_day_page.py "
+                "test_an_old_form_and_another_persons_entry_delete_nothing.",
+    "target_change": "What a person's targets were, read by the person's id alone: no function takes a row's id. "
+                     "tests/test_targets_held.py test_one_person_never_reads_or_erases_anothers_targets.",
+    "question_asked": "What Spotter asked a person, read by the person's id alone, in the export: no function takes its "
+                      "id. tests/test_day_facts.py test_a_question_asked_of_one_person_is_in_no_other_ones_export.",
     "call_log": "Written by the MCP wrapper, never read back by id, and holds no content.",
     "write_key": "A write's own key (idempotency.md): no function reads it by id. services.common reads and deletes "
                  "it by the person's id and the key together, and tests/test_idempotency.py holds that one person's "
