@@ -13,7 +13,8 @@ get_trends(user_id)
                    day is a day with at least one live food entry. The share of the 28 days' kcal that
                    is Claude's estimates. Null when no food is logged in the last 28 days.
       sessions     live lift sessions in the 7 days ending today, the weekly target, and the last 28
-                   days / 4, 1 dp: a rolling week, as cardio's (decision 16).
+                   days / 4, 1 dp: a rolling week, as cardio's (decision 16). With everything switched, both are
+                   over those of the 4 weeks that somebody spoke for (week_blocks), 0.0 with none.
       cardio       minutes in the 7 days ending today (cardio.week_minutes's rule), the target, and the
                    last 28 days / 4, 1 dp.
       maintenance  metrics.maintenance over the 21 days ending today, or null with maintenance_note
@@ -41,9 +42,14 @@ workout_dates(s, user_id), week_had_workout(s, user_id, today), first_workout_li
     logs. A workout is a live lift session or a live cardio entry: food, weigh-ins and measurements never count.
     A log whose row is dated in the current week checks week_had_workout before it writes, and only when the week
     held none does first_workout_line read every date for the run. A log dated in an earlier week reads neither.
+
+spoken_for(trained, told, first, last), week_blocks(trained, told, first, last)
+    Whether anybody spoke for some days of training, and the weeks of a period by it. The one count of weeks for every
+    figure a week: get_trends', so the pages', and page_reads' (get_figures and /view).
 """
 
 from collections import Counter
+from collections.abc import Collection
 from contextlib import nullcontext
 from datetime import date, timedelta
 
@@ -51,9 +57,9 @@ from sqlalchemy import exists, or_, select, union_all
 
 from app import fitness_store
 from app import weight_store as store
-from app import db, formatting, links, metrics, users
+from app import db, formatting, import_store, links, metrics, users
 from app.models import CardioEntry, FoodEntry, LiftSession, User
-from app.services import body
+from app.services import body, days
 from app.services.common import no_account
 
 WINDOW_DAYS = 28
@@ -82,6 +88,29 @@ TRENDS_HOW = (
 # The same with weight switched: now is the latest weigh-in as it was logged, and the line runs over each day's mean.
 SWITCHED_HOW = (TRENDS_HOW.replace("the 7-day average, else the latest weigh-in", "the latest weigh-in")
                 .replace("every weigh-in", "each daily mean"))
+
+
+# And with everything switched, where a week that nobody spoke for is in no average.
+SPOKEN_HOW = SWITCHED_HOW.replace(
+    "the per-week figures are the last 28 days divided by 4",
+    "the per-week figures are averages over the last 4 stretches of 7 days, without a stretch that has no training logged "
+    "and a day the person said nothing of")
+
+
+def spoken_for(trained: Collection[date], told: Collection[date], first: date, last: date) -> bool:
+    """Whether what was trained from first to last is known: some training is logged in it, or the person said of each day
+    what it was. trained: the days with any training, a day said to be trained too. told: the days said to be anything."""
+    span = [first + timedelta(days=n) for n in range((last - first).days + 1)]
+    return any(day in trained for day in span) or all(day in told for day in span)
+
+
+def week_blocks(trained: Collection[date], told: Collection[date], first: date, last: date) -> tuple[int, int, int]:
+    """(weeks from first to last, those spoken for, the days in these). A week is 7 days from first; the last can be
+    shorter. A figure a week is its total by the days spoken for: a week nobody spoke for is not a week of nothing."""
+    weeks = [(at, min(at + timedelta(days=WEEK_DAYS - 1), last))
+             for at in (first + timedelta(days=n) for n in range(0, (last - first).days + 1, WEEK_DAYS))]
+    known = [(a, b) for a, b in weeks if spoken_for(trained, told, a, b)]
+    return len(weeks), len(known), sum((b - a).days + 1 for a, b in known)
 
 
 def now_is_latest() -> bool:
@@ -174,6 +203,16 @@ def _bodyweight(weighed: list, today, start) -> tuple[dict | None, str | None, d
            "series": [sm for (d, _), (_, sm) in zip(metrics.in_order(pts, today), smoothed)
                       if metrics.on_or_before(d, today) >= start]}
     return out, None if rate else metrics.trend_rate_gap(smoothed, today), raw
+
+
+def _left_out(weeks: int) -> str | None:
+    """What the weekly averages rest on, when not on all 4 weeks. weeks: those spoken for."""
+    if weeks == 4:
+        return None
+    if not weeks:
+        return "No weekly average of training: nothing is logged or said of it for any whole week of the last 4."
+    return (f"The weekly averages of training leave out {_plural(4 - weeks, 'week')} of the last 4, with nothing logged or "
+            "said for the whole of it.")
 
 
 def _unrounded(weight: dict | None, raw: dict | None) -> dict | None:
@@ -285,6 +324,7 @@ def get_trends(user_id: int, *, exact: bool = False, today: date | None = None, 
         today = today or users.today_for(user)
         start = today - timedelta(days=WINDOW_DAYS - 1)
         week = today - timedelta(days=WEEK_DAYS - 1)
+        weeks = 4
         weighed = body.weigh_ins(s, user.id, today)
         eaten = list(s.scalars(select(FoodEntry).where(
             FoodEntry.user_id == user.id, FoodEntry.deleted_at.is_(None), FoodEntry.date >= start)))
@@ -293,24 +333,35 @@ def get_trends(user_id: int, *, exact: bool = False, today: date | None = None, 
         moved = list(s.scalars(select(CardioEntry).where(
             CardioEntry.user_id == user.id, CardioEntry.deleted_at.is_(None), CardioEntry.date >= start)))
 
+        lifted = [metrics.on_or_before(t.date, today) for t in trained]
+        if import_store.folded():
+            told = days.said(s, user.id, start, today).get(days.TRAINING, {})
+            lifted += [day for day, word in told.items() if word == days.TRAINED and day not in lifted]
+            climbed = s.scalars(select(fitness_store.ActivityClimb.date).where(
+                fitness_store.ActivityClimb.user_id == user.id, fitness_store.ActivityClimb.deleted_at.is_(None),
+                fitness_store.ActivityClimb.date >= start))
+            any_kind = {*lifted, *(metrics.on_or_before(d, today) for d in (*(c.date for c in moved), *climbed))}
+            weeks = week_blocks(any_kind, told, start, today)[1]
         weight, rate_note, raw = _bodyweight(weighed, today, start)
         calories, intake = _calories(user, eaten, today)
-        sessions = {"this_week": sum(1 for t in trained if metrics.on_or_before(t.date, today) >= week),
+        sessions = {"this_week": sum(1 for day in lifted if day >= week),
                     "target_per_week": user.target_sessions_per_week,
-                    "per_week_4w": round(len(trained) / 4, 1)}
+                    "per_week_4w": round(len(lifted) / weeks, 1) if weeks else 0.0}
         minutes_week = sum(c.minutes for c in moved if metrics.on_or_before(c.date, today) >= week)
         cardio = {"minutes_this_week": round(minutes_week, 1), "target_minutes": user.target_cardio_minutes_per_week,
-                  "minutes_per_week_4w": round(sum(c.minutes for c in moved) / 4, 1)}
+                  "minutes_per_week_4w": round(sum(c.minutes for c in moved) / weeks, 1) if weeks else 0.0}
         points = body.series([(b.date, b.kg) for b in weighed], today)
         maintenance = metrics.maintenance(intake, points, today)
         maintenance_note = None if maintenance else metrics.maintenance_gap(intake, points, today)
         out = {"today": today.isoformat(), "bodyweight": _unrounded(weight, raw) if exact else weight,
                "calories": calories, "sessions": sessions,
                "cardio": cardio, "maintenance": maintenance, "maintenance_note": maintenance_note,
-               "how": SWITCHED_HOW if now_is_latest() else TRENDS_HOW,
+               "how": SPOKEN_HOW if import_store.folded() else SWITCHED_HOW if now_is_latest() else TRENDS_HOW,
                "summary": _summary(weight, calories, sessions, cardio, maintenance, maintenance_note, raw,
                                    users.units_for(user),
-                                   _weeks_text(metrics.workout_weeks(workout_dates(s, user.id), today), today)),
+                                   " ".join(filter(None, (
+                                       _weeks_text(metrics.workout_weeks(workout_dates(s, user.id), today), today),
+                                       _left_out(weeks)))) or None),
                "links": {"progress": links.page("progress"), "goals": links.page("goals"),
                          "settings": links.page("settings")}}
         if rate_note:

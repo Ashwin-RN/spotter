@@ -706,7 +706,7 @@ def test_a_week_with_nothing_done_is_none_and_one_with_nothing_logged_is_a_gap(d
     def points(name, over="12w"):
         _, _, drawings = page_reads.read(diary.uid, ask(diary.uid, name, over=over), page=True)
         return drawings[0].data[0].series[0][1]
-    assert [p[1] for p in points("sets")] == [2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    assert [p[1] for p in points("sets")] == [2, None, None, None, None, None, 1, None, None, None, None, 1]
     assert len(points("food")) == 4 and len(points("waist")) == 4  # each its own dot
     for n in range(61):
         diary.eat(ago(400 + n), 1000)

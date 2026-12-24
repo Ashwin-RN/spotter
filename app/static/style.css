@@ -1658,6 +1658,13 @@ ul.import-own { display: grid; gap: 4px; }
 .strip-line .strip-dot { stroke: var(--text); stroke-width: 6; stroke-linecap: round; }
 .strip-line .strip-dot.is-fine { stroke-width: 4; }
 .strip-line .strip-dot.is-latest { stroke-width: 9; }
+/* A time nobody spoke for: a ring under the scale, a dot with a smaller one of the page's own colour on it. */
+.strip-line .strip-none { stroke: var(--text-3); stroke-width: 9; stroke-linecap: round; }
+.strip-line .strip-hole { stroke: var(--bg); stroke-width: 6; stroke-linecap: round; }
+.strip-line .strip-none.is-fine { stroke-width: 5; }
+.strip-line .strip-hole.is-fine { stroke-width: 2.5; }
+.none-key { flex: none; width: 12px; height: 12px; }
+.none-key circle { fill: none; stroke: var(--text-3); stroke-width: 1.5; }
 .strip-key { grid-column: 2; display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 12px; }
 .plan-key { flex: none; width: 20px; height: 4px; }
 .strip-dates { grid-column: 2; display: flex; justify-content: space-between; gap: 12px; margin-top: 2px; color: var(--text-3); font-size: 12px; }
@@ -1681,7 +1688,8 @@ ul.import-own { display: grid; gap: 4px; }
 .areas { overflow-wrap: anywhere; }
 .areas a { display: flex; align-items: center; min-height: 44px; font-weight: 600; text-underline-offset: 3px; }
 
-/* A comparison: a name, its figure, and its bar from nought. */
+/* A comparison: a name, its figure, and its bar from nought, or for days side by side a dot for each and their average as
+   an upright line. */
 .bar-rows { display: grid; gap: 10px; }
 p + .bar-rows { margin-top: 8px; }
 .bar-rows + p { margin-top: 12px; }
@@ -1692,6 +1700,11 @@ p + .bar-rows { margin-top: 8px; }
 .bar-figure span { color: var(--text-2); font-size: 13px; }
 .bar-line { grid-column: 1 / -1; width: 100%; height: 10px; }
 .bar-line path { fill: none; stroke: var(--fill); stroke-width: 10; }
+.bar-dots { grid-column: 1 / -1; width: 100%; overflow: visible; }
+.bar-dots path { fill: none; vector-effect: non-scaling-stroke; }
+.bar-dot { stroke: var(--fill); stroke-width: 5; stroke-linecap: round; }
+.bar-average { stroke: var(--text); stroke-width: 2; }
+.bar-note { margin-top: 6px; color: var(--text-2); font-size: 13px; }
 
 @media (min-width: 960px) {
   .body-figure { max-width: 460px; }
