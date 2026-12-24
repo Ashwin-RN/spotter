@@ -1146,7 +1146,8 @@ UNKEYED = ('action="/sign-out"', 'action="/settings/export"',  # they write noth
 def test_every_form_that_writes_carries_one_hidden_key_as_its_last_field_and_the_three_others_carry_none():
     forms = [form for path in sorted(TEMPLATES.glob("*.html")) for form in FORM.findall(path.read_text("utf-8"))]
     keyed = [form for form in forms if not any(action in form for action in UNKEYED)]
-    assert (len(forms), len(keyed)) == (66, 52)  # 2026-12-21, the import in parts' 3, each keyed:
+    assert (len(forms), len(keyed)) == (67, 53)  # 2026-12-25, the day page's
+    # yes or no to a set that waits, keyed; 2026-12-21, the import in parts' 3, each keyed:
     # import_file.html's Preview again, Keep yours and Cancel; 2026-12-20, Stage 9's 12, each keyed: own_exercises.html's 5,
     # import_file.html's 6 and import_cap.html's 1; 2026-12-19, the notes page's choices, new note and note forms;
     # 2026-12-19, a listed climb's edit and delete form; routines.md: a routine's Delete; units.md R16: the Units card; C5c:

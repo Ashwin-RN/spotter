@@ -610,7 +610,7 @@ def test_each_number_of_what_spotter_works_out_is_its_constant():
         "average_days": M.BODYWEIGHT_AVG_DAYS, "rate_latest_days": M.RATE_LATEST_DAYS,
         "rate_from": M.RATE_REFERENCE_DAYS[0], "rate_to": M.RATE_REFERENCE_DAYS[1],
         "fit_weeks": M.PROJECTION_DAYS // 7, "fit_points": M.PROJECTION_MIN_POINTS, "fit_days": 2,
-        "max_years": M.PROJECTED_MAX_DAYS // 365, "week_days": trends.WEEK_DAYS, "window_days": trends.WINDOW_DAYS,
+        "week_days": trends.WEEK_DAYS, "window_days": trends.WINDOW_DAYS,
         "maintenance_days": M.MAINTENANCE_DAYS, "maintenance_logged": M.MAINTENANCE_MIN_LOGGED,
         "maintenance_latest": M.BODYWEIGHT_AVG_DAYS, "maintenance_from": M.MAINTENANCE_DAYS,
         "maintenance_to": M.MAINTENANCE_DAYS + M.BODYWEIGHT_AVG_DAYS - 1}

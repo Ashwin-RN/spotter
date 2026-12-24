@@ -501,6 +501,7 @@ def test_the_lists_hold_every_word_the_services_take():
             ("measurement", "kind"): rules.MEASUREMENTS, ("measurement", "mode"): ("total", "increment"),
             ("measurement", "unit"): {"in", *(unit for unit, *_ in rules.MEASUREMENTS.values())},
             ("bodyweight", "mode"): ("reading",), ("bodyweight", "action"): ("confirm", "cancel"),
+            ("lifts", "action"): ("confirm", "cancel"),
             ("bodyweight", "intent"): ("unclear", "bodyweight"),
             ("day", "about"): [kind.name for kind in day_shapes.of("day")],
             ("day", "state"): [state.word for kind in day_shapes.of("day") for state in kind.states]}

@@ -268,7 +268,8 @@ NO_IMPORTS = (
     ('program_metadata.csv', 'eabef43840ea67f8'), ('fitness_revisions.csv', '619b5f0a95a8be86'),
     ('plan_changes.csv', '6334cd071f8de54c'), ('own_exercises.csv', '4df9f97a6d75eba3'),
     ('import_batches.csv', 'b6643c6ea86195d5'), ('import_mappings.csv', '1a54862051f6d11d'),
-    ('README.txt', '65a5782d3f26d099'), ('manifest.csv', '8329fe0824e0dda4'),
+    ('day_facts.csv', '2307721b5446fd8e'), ('target_changes.csv', '792e6d62cdc87a96'),
+    ('README.txt', '6cdf798d6ffc09f2'), ('manifest.csv', 'd9dad845235de7f4'),
 )
 WITHOUT_RUNS = (
     ('account.csv', '5775ae1ce3eb04f5'), ('lift_sessions.csv', '5fb97e54eaaa4669'),
