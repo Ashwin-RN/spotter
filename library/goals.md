@@ -138,7 +138,7 @@ Never join two aims into one figure. Show what one is costing the other, and let
 
 Spotter's code chooses how long each mark covers, so that the marks stay readable.
 
-**"On track" for a long goal.** Judge a goal of a year or more on a year of tests, not on the last 6 weeks [S]. Spotter's own "on track" uses the last 6 weeks on 24 December 2026. If you quote it, say so.
+**"On track" for a long goal.** Judge a goal of a year or more on a year of tests, not on the last 6 weeks [S]. Spotter's own "on track" goes by the pace since the goal was set, over 6 to 26 weeks. If you quote it, say the weeks.
 
 **Goals more than 5 years away.** Spotter does not accept a goal date that far off. Keep the aim in the person's own words, and set the next test on the way as the goal.
 

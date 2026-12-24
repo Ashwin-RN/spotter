@@ -21,7 +21,7 @@ Divide only when people already have a name for the result, such as grams of pro
 |---|---|---|---|
 | Sleep | A lift or a run | The same date | Spotter keeps a night under the day the person woke up |
 | Food, drink | A sudden jump in body weight | The next 1 to 3 mornings | Salt and carbs hold water |
-| A lift or a run | How the next one went | The next 1 or 2 days | Spotter can not match these yet (`today.md`) |
+| A lift or a run | How the next one went | The next 1 or 2 days, or the next session | Spotter, as sides. Ask for "the day after" |
 | A month of sets | Estimated max | The same 6 to 12 weeks, week by week | Getting stronger takes weeks |
 | Food | The trend in body weight | 21 days or more, never one day | From one day to the next, weight moves by itself [21] |
 | A new plan, a dose or an injury | Anything | The same number of days before and after | |
@@ -30,7 +30,7 @@ A question about weeks ("in weeks I sleep more") matches week with week, and eac
 
 **Where to split into two sides.** Use the limit the person names, such as "under 6 hours". If they name none, use the halves that Spotter gives.
 
-**Days with nothing logged.** They are unknown, so they belong to neither side. Spotter does not leave them out yet: `today.md` says what to call them until it does.
+**Days with nothing logged.** They are unknown, so they belong to neither side. Spotter counts them apart, as days nobody spoke for. When the person says that a day was rest, or a missed workout, it joins the side without.
 
 Choose the match before you look at the figures, and choose one for each question. If you try several and show the best, you will find patterns that are not there [S].
 
@@ -83,13 +83,13 @@ Choose the match before you look at the figures, and choose one for each questio
 
 With few days, luck alone looks like a pattern. Say two habits make no difference at all, and you have 5 days of each. About 4 times in 10 they will still look different, by half of how much the days usually vary. With 30 days of each, that happens about 1 time in 20 [34].
 
-**Today no pair may go past the second row of this table, however many days there are.** The last two rows need a figure for how likely it is that luck alone made the difference, and Spotter does not work that out yet. When it does, the figure must allow for the fact that days close together are alike. The limits in the table are Spotter's own [S].
+Spotter works out whether a difference is more than luck, and allows for the fact that days close together are alike. Quote its sentence, and never say more than it does. **No pair may use the last row of this table yet.** The limits in the table are Spotter's own [S].
 
 | Days on the smaller side | Draw | What you may say |
 |---|---|---|
 | Under 5 | Nothing | How many days there are, and that each side needs 5 |
-| 5 or more | sides | The middle and the number of days for each side. Then, under 10 days: "too few days to tell". From 10 days: "the record can not say yet if that is more than luck" |
-| Not yet allowed: 10 or more | sides, or points from 20 dots | "Tends to be", but only if the difference is more than luck and more than the thing's small change (`data.md`). If it is not: "no clear difference" P |
+| 5 or more | sides | The middle and the number of days for each side, then "too few days to tell" |
+| 10 or more, in 4 separate spells | sides, or points from 20 dots | "Tends to be", but only if the difference is more than luck and more than the thing's small change (`data.md`). If it is not: "no clear difference" P |
 | Not yet allowed: 30 or more, and the same again in the next 4 weeks | the same | "It has held" P |
 
 Say "on days with" and "goes with". Never say "because", "causes", "helps" or "hurts". Always name one other thing that could explain the difference.

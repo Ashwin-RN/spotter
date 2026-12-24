@@ -134,11 +134,12 @@ Use Spotter's numbers, not your own. If a number is an estimate, say so.
 | "Weighed 79.4 this morning" | The weigh-in is kept, several a day if you like, with the latest ones and the trend. One more than 3% from your average of the last 7 days is asked about first |
 | "30 minutes on the treadmill" | A calorie estimate from your body weight, kept beside the machine's number when you give one |
 | "How am I doing?" | Your weight trend, calories a day, lift sessions and cardio minutes against your targets, and your maintenance calories once enough is logged |
-| "Am I on track?" | Each open goal's needed pace, its pace so far and the date it is reached at that pace |
+| "Am I on track?" | Each open goal's needed pace, its pace so far and, once there is enough logged, the days you may reach it between |
 | "Save my push day: bench 3 sets of 8 at 60, dips 3 by 10" | The routine is kept by name. "Log my push day" then logs its sets |
 | "Save my legs day: 10 minutes on the rower, squats 4 by 5, a 60 second plank 3 times" | Holds, carries and cardio go in a routine too, in the order done. Each item shows last time's numbers with their date |
 | "I'm starting an 8 week program: push day on Mondays, pull day on Wednesdays, legs day on Fridays" | The program is kept: a saved routine for each training day, in blocks of weeks. "What's my workout today?" then names this week's number and today's routine, or the next one on a rest day |
 | "Bring my weigh-ins over from my old app", with its export | A preview first, which writes no entries: what would go in, what is already there, what was refused. Only what that preview showed can be written, after your yes |
+| "Today is a rest day" or "that is everything I ate" | It is kept for the day. A day with nothing logged is then known to be rest, not a workout nobody logged, and an average knows which days of food are whole |
 | "Put a note on today's session: bench felt heavy" | The note is kept with the entry, in your words. Any entry can carry one |
 | "Log 3 sets on the belt squat machine at my gym. Keep it as my own" | An exercise Spotter's list does not have is kept as yours, with its own bests. It is never guessed to be another one |
 | "Tell Spotter's maker the progress chart is confusing" | The note is kept for the person who runs Spotter. No reply comes back through Spotter |

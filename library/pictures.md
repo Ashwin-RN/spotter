@@ -41,7 +41,7 @@ The last column says where Spotter draws the form on 24 December 2026. "Page" is
 | band | What is normal for the person, and today against it | Dots over a shaded normal range | 20 logged days in 28 | nowhere yet |
 | pair | Then and now, or left and right | For each item, two dots joined by a line | 1 figure for each dot | nowhere yet |
 | lineup | Two stretches of time laid over each other | Both start at week 1 | 3 weeks in each | nowhere yet |
-| sides | Whether one thing goes with another, when one of them is yes or no | Two rows of dots, one for each side, with the middle marked | 5 days on each side | page, but as 2 average bars |
+| sides | Whether one thing goes with another, when one of them is yes or no | Two rows of dots, one for each side, with the middle marked | 5 days on each side | page, as 2 average bars with each day as a dot |
 | points | Whether one thing goes with another, when both are amounts | One dot for each day or session, one amount across and the other up | 20 days or sessions with both | nowhere yet |
 | strips | Several things on the same dates | Small charts stacked, sharing one row of dates | 2 things | page, card |
 | around | What came before and after something that happened | Days counted from the event, with the event in the middle | 7 logged days before and 7 after | nowhere yet |

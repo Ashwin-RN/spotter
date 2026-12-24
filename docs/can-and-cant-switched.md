@@ -28,10 +28,13 @@ it, and the notes they ask it to keep, and works out numbers from what they log.
 - **Climbs:** the date, the scale, the grade, the attempts and whether it was completed. The person logs a
   climb on Spotter's own pages, under Settings. `log` and the import take none. Claude reads climbs, and
   changes or deletes one by its id.
+- **What kind of day it was,** when the person says so, with `log` and kind `day`. Of the food: all of it
+  is logged, only part of it, or nothing was eaten. Of the training: a rest day, a missed workout, or
+  trained with no details. One answer a day for each. A day nobody spoke of is not a rest day.
 - **Goals:** a target to reach by a date, of four kinds (below).
 - **Targets:** calories a day, protein, carbs and fat in grams a day, lift sessions a week and cardio
   minutes a week. A daily or weekly amount is a target set with `update_settings`, not a goal: it has no
-  start and no date.
+  start and no date. A past day keeps the target it had, from the first change made since 24 December 2026.
 - **Notes on an entry:** what the person says about a lift session, a weigh-in, a measurement, a food
   entry, a cardio entry or a climb, in their words, up to 2,000 characters. Kept with the entry, with no
   choice to turn on.
@@ -64,8 +67,9 @@ has at most 500, hidden ones included, and renames or hides them on Your exercis
 - **Body weight now** is the 7-day average, each day's weigh-ins averaged first, or the latest weigh-in
   when the last 7 days have none. Goals and calorie estimates use it. `get_trends` gives as `now` the
   latest single weigh-in instead.
-- **Trends and projections** are a straight line through the last 6 weeks. They need 4 points. They
-  say where the line goes, not whether that pace is realistic.
+- **A lift's trend** is a straight line through the last 6 weeks. **A goal's pace** is the same line since
+  the goal was set, over 6 to 26 weeks, so the two can differ. Both need 4 points. They say where the line
+  goes, not whether that pace is realistic.
 - **Rounded figures:** the smoothed weight, the 7-day average and the estimated max come back at
   1 decimal place, wherever a result names them. They round whatever they were worked out from, so
   body weight now, the start of a body weight or lift goal and a cardio estimate's body weight round
@@ -124,16 +128,18 @@ Every goal has a start, a target, a date and a direction, and comes back in the 
 - **By the end of a month** means the last day of that month, the next one after today.
 - **Each open goal** shows the pace it needs per week against the pace so far, and one status:
   reached, on track, behind, or not enough data.
-- **The projected date** is the day the trend line reaches the target, at the pace so far. It is null
-  when the line points away from the target, is flat, or reaches it more than 2 years from today.
+- **When a goal may be reached** is a first day and, with enough history, a last day, meant to hold the true
+  day 8 times in 10. `projected_note` says them, or why there are none: entries on under 6 days or over
+  under 4 weeks, a long silence, a pace that is flat or points away, or a day further off than twice the
+  history. Claude says it as written, and never one day alone. `projected_date` is the middle day.
 - **The plan line** is a straight line from the goal's start to its target, by their dates. Each open
   goal says where that line is today (`should_be_today`), how far ahead or behind it the person is
   (`ahead_by`, and `days_ahead` in days), the word for it (`vs_plan`: ahead, on the line or behind),
   and one sentence to say as written (`plan_line`).
 - **A goal is closed, not deleted.** `set_goal` with its `goal_id` marks it hit or dropped, or opens it
   again: `delete_entry` takes no goal. At most 100 goals are open at once.
-- **The plan line and the status answer different questions.** The status compares the trend's
-  projection with the target, so a goal can be behind the plan line and still on track, or the reverse.
+- **The plan line and the status answer different questions.** The status asks if the target can still be
+  reached by its date, so a goal can be behind the plan line and still on track, or the reverse.
 
 ## Trends: how the person is doing
 
@@ -149,12 +155,14 @@ Every goal has a start, a target, a date and a direction, and comes back in the 
 - **Calories a day** are averaged over the days with food logged, in the last 7 and the last 28 days,
   with how much of it is Claude's estimates.
 - **Sessions and cardio** are the last 7 days against the weekly targets, and the weekly average over
-  the last 28 days.
+  the last 4 weeks. A week with nothing logged and nothing said is left out of the average, and the
+  answer says how many were: it can be a week off, or a week nobody logged.
 - **The maintenance estimate** needs food logged on at least 14 of the last 21 days, and weigh-ins in
   the last 7 days and around 21 days ago. It is the average intake on the logged days, less the
   weight change at 7,700 kcal a kg spread over the 21 days. Until then a note says what it still
   needs. It is an estimate and it never sets the calorie target: what to do with it is the person's
-  call.
+  call. A day the person said was only partly logged is left out and named. In a week with 4 or more days
+  said to be whole, only those count.
 
 ## Food: who supplied each number
 
@@ -370,8 +378,8 @@ fields of that kind. Every row it writes is marked `import` in `logged_by`, whoe
 - **Spotter's own export read back**, on the import page, brings back entries with their notes, and the
   person's own exercises: never the account, goals, routines, the program, saved foods or notes about the
   person. Not yet brought back: an entry's earlier versions, a measurement's
-  events (a day comes back as its value), climbs, and the time of day and time zone an entry was logged
-  at.
+  events (a day comes back as its value), climbs, what kind of day it was, earlier targets, and the time
+  of day and time zone an entry was logged at.
 - **Bests** are worked out from the whole history at read time: `get_progress` shows them after an import.
 - **Weigh-ins.** Several readings of one day in one call all go in, the timed ones first. A weigh-in more
   than 3% from the average of its 7 days, or more than 2 years old, needs the person's review: a preview
@@ -538,6 +546,12 @@ Each answer holds after a change of time zone too.
 - A name it cannot read is refused with the nearest ones, or named in `note` when others could be read.
   `note` also says what Spotter does not keep, such as soreness. A comparison says how two things went
   together, never that one caused the other.
+- **A comparison by what was done** sorts the days in four: with it, known to be without it, with other
+  training, and days nobody spoke for. It gives an average from 5 days a side, and says that one side
+  tends to be higher or lower only from 10 days a side, in 4 separate spells, when the difference is more
+  than luck and large enough to matter. Naming rest days is what makes the days without it known.
+- **A period that ended before today** is read as it stood on its last day: its bests, its goals and
+  their targets.
 - **`links.view`** in `get_figures`, `get_log`, `get_progress`, `get_trends` and `get_goals` is a page that
   shows the answer, for the person signed in. It shows the record as it stands when it is opened. An
   answer that no link can show in full has none.
@@ -729,7 +743,7 @@ Claude may call these functions, and nothing else:
 | `find_food` | Looks a food up: saved foods and recent entries first, then USDA when it is on. With `repeat`, whether a saved food was logged before, and on what serving. |
 | `save_food` | Saves a food with its serving and calories, or a meal of several foods, or updates one. |
 | `get_trends` | How the person is doing: the weight trend and its rate, calories, sessions, cardio, maintenance. The notes that fit, with `context` true. |
-| `get_goals` | Whether the person is on track: every open goal, its pace and its projected date. The notes that fit, with `context` true. |
+| `get_goals` | Whether the person is on track: every open goal, its pace and when it may be reached. The notes that fit, with `context` true. |
 | `import_entries` | Brings history over from another app's export, as dated rows: a preview first, then the rows. |
 | `send_feedback` | Sends a note to Spotter's maker, when the person asks or says yes to the offer. |
 | `save_routine` | Saves a workout by name: its lifts, holds, carries and cardio, in the order done. |
