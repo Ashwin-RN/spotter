@@ -26,6 +26,7 @@ Every write here locks the user row first (common.lock_user), then checks the wr
 (common.check_write_limit: 120 writes in 10 minutes), before any other read or work.
 """
 
+from collections import Counter
 from datetime import date, timedelta
 from decimal import Decimal
 from hmac import compare_digest, digest
@@ -74,6 +75,19 @@ def series(points, today):
     if import_store.folded():
         points = [(metrics.on_or_before(d, today), kg) for d, kg in points]
     return weight.daily(points)
+
+
+def counted(points, today) -> dict:
+    """{day: how many weigh-ins its point in series stands for}: more than 1 is a day whose figure is their average, so
+    no reader calls it a weigh-in or counts it as one."""
+    folded = store.active() and import_store.folded()
+    return Counter(metrics.on_or_before(d, today) if folded else d for d, _ in points)
+
+
+def sent_kg(kg: float | None) -> float | None:
+    """A body weight as an assistant is given it, at the weigh-in's step, 0.01 kg. The switched store keeps a lb weigh-in's
+    exact kg (150.3 lb is 68.17493321100001) and a day's mean may not end: neither is a number to quote."""
+    return None if kg is None else formatting.rounded(kg, "weigh_in")
 
 
 def current(points, today):
@@ -131,10 +145,13 @@ def _trend(points: list, today: date) -> dict | None:
     trend = metrics.bodyweight_trend(series(points, today), today)
     if trend is None:
         return None
-    if store.active():
-        trend.update(weigh_ins=len(points), first={"date": points[0][0].isoformat(), "kg": points[0][1]},
-                     latest={"date": points[-1][0].isoformat(), "kg": points[-1][1]},
+    if store.active():  # several weigh-ins a day: the readings are quoted as logged, and a simple change is theirs
+        first, latest = (sent_kg(points[n][1]) for n in (0, -1))
+        trend.update(weigh_ins=len(points), first={"date": points[0][0].isoformat(), "kg": first},
+                     latest={"date": points[-1][0].isoformat(), "kg": latest},
                      now_avg=metrics.bodyweight_average(series(points, today), today))
+        if trend["then_avg"] is None and len(points) > 1:
+            trend.update(method="simple change", change_kg=round(latest - first, 2) + 0.0)
     return {**trend, **{k: None if trend[k] is None else formatting.rounded(trend[k], "bodyweight_derived")
                         for k in ("now_avg", "then_avg")}}
 

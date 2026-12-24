@@ -437,9 +437,10 @@ def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", tod
     """A red dot per weigh-in, the latest larger, the smoothed trend as a line, labelled grid lines in whole kg (or whole lb),
     the first and last date, and a horizontal goal line at the target. Progress' Body weight card.
 
-    chart: progress.bodyweight_chart: {points [{date, kg, smoothed}], latest {date, kg}, goal {target_kg,
+    chart: progress.bodyweight_chart: {points [{date, kg, smoothed[, weigh_ins]}], latest {date, kg}, goal {target_kg,
     target_date} | None}, or None. Renders nothing under two weigh-ins. The line joins each point's
-    smoothed value; points without one are left out of the line, and a line needs two.
+    smoothed value; points without one are left out of the line, and a line needs two. A point with weigh_ins is the
+    average of that many, and is said as one: the count in the desc is of weigh-ins, never of days.
     """
     if not chart or len(chart.get("points") or []) < (1 if chart.get("daily") else 2):
         return Markup("")
@@ -448,6 +449,12 @@ def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", tod
 
     raw = [(_date(p["date"]), float(p["kg"]), p.get("smoothed")) for p in chart["points"]]
     today = _date(today) if today else max(d for d, _, _ in raw)
+    several = {_date(p["date"]): p["weigh_ins"] for p in chart["points"] if p.get("weigh_ins", 1) > 1}
+
+    def figure(kg: float, d: date) -> str:  # a dot's figure in words
+        words = formatting.show(kg, "weigh_in", units=units)
+        return f"{words}, average of {formatting.show(several[d], 'count')}" if d in several else words
+
     rows = sorted(((_on(d, today), kg, sm, d) for d, kg, sm in raw), key=lambda r: r[0])
     pts = [(d, shown(kg), real, kg) for d, kg, _, real in rows]
     smooth = [(d, shown(float(sm)), float(sm)) for d, _, sm, _ in rows if sm is not None]
@@ -463,10 +470,12 @@ def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", tod
     x = _dates(first, last, left + 6, right - 6)
 
     latest = chart["latest"]
-    names = ("daily average", "daily averages") if chart.get("daily") else ("weigh-in", "weigh-ins")
-    desc = (f"{_count(len(pts), *names)} from {formatting.day(raw[0][0], today)} to "
+    counted = _count(len(pts) - len(several) + sum(several.values()), "weigh-in", "weigh-ins")
+    if several:
+        counted += f" on {_count(len(pts), 'day', 'days')}, each day's averaged,"
+    desc = (f"{counted} from {formatting.day(raw[0][0], today)} to "
             f"{formatting.day(raw[-1][0], today)}. "
-            f"Latest {formatting.show(latest['kg'], 'weigh_in', units=units)} on "
+            f"Latest {'weigh-in ' if several else ''}{formatting.show(latest['kg'], 'weigh_in', units=units)} on "
             f"{formatting.day(latest['date'], today)}.")
     if len(smooth) > 1:
         desc += (" The line is the smoothed trend, now "
@@ -480,7 +489,7 @@ def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", tod
     axis_x = _dates(first, last, left, right)
     _end_dates(out, (first, axis_x(first)), (last, axis_x(last)), BW_H - 8, BW_W, today)
     at_x = x(pts[-1][0])
-    said = f"{formatting.show(pts[-1][3], 'weigh_in', units=units)}, {formatting.day(pts[-1][2], today)}"
+    said = f"{figure(pts[-1][3], pts[-1][2])}, {formatting.day(pts[-1][2], today)}"
     readout = _readout(said, at_x, left, BW_W, BW_TOP - 8)
     if target is not None:
         out.append(f'<line class="goal" x1="{_c(left)}" x2="{_c(right)}" y1="{_c(y(target))}" y2="{_c(y(target))}" />')
@@ -489,7 +498,7 @@ def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", tod
     for i, (d, v, real, stored) in enumerate(pts):
         kind, r = ("dot weigh-in is-latest", 4) if i == len(pts) - 1 else ("dot weigh-in", 3)
         out.append(f'<circle class="{kind}" cx="{_c(x(d))}" cy="{_c(y(v))}" r="{r}"><title>'
-                   f'{formatting.day(real, today)}: {formatting.show(stored, "weigh_in", units=units)}'
+                   f'{formatting.day(real, today)}: {figure(stored, real)}'
                    '</title></circle>')
     if len(smooth) > 1:
         out.append(f'<polyline class="series smoothed" pathLength="1" '
@@ -530,7 +539,8 @@ def weight_small_svg(series: list | None, today: date, element_id: str = "chart-
 
     series: get_trends bodyweight.series, [{date, kg, smoothed}], the weigh-ins of the last 28 days,
     oldest first. Empty under two smoothed points: the page says "No weigh-ins in the last 28 days."
-    or "One weigh-in in the last 28 days. The chart starts from the second one."
+    or "One weigh-in in the last 28 days. The chart starts from the second one.", or of several on one day,
+    "2 weigh-ins in the last 28 days, all on one day. The chart starts from the second day."
     """
     today = _date(today)
     line = _smoothed(series, today, units)

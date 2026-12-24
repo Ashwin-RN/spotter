@@ -499,7 +499,18 @@ CLAUDE_CAN_LINES = {
     "log": "Everything above except deleting. A second weigh-in or measurement on a day still replaces the first, "
            "which is kept.",
 }
+# With every store switched a day holds every weigh-in, and every amount of water or steps: what a second log still
+# replaces there is a kind of measurement with one value a day (measure.py). claude_can_lines picks the line.
+CLAUDE_CAN_LOG_FOLDED = ("Everything above except deleting. A second measurement of a kind with one value a day, such as "
+                         "waist or sleep, still replaces the first, which is kept. Every weigh-in stays, and water and "
+                         "steps add up.")
 CLAUDE_CAN_LABELS = {"log_delete": "Read, log and delete", "log": "Read and log"}
+
+
+def claude_can_lines() -> dict[str, str]:
+    """CLAUDE_CAN_LINES as they are true in this process."""
+    return {**CLAUDE_CAN_LINES, "log": CLAUDE_CAN_LOG_FOLDED} if folded() else CLAUDE_CAN_LINES
+
 
 # Settings (section L): each of its three forms posts to its own card's anchor, and every redirect that answers one
 # names that anchor itself, so the person lands on the card that says it was saved. The automatic zone save
@@ -2142,6 +2153,7 @@ YOUR_DATA = (("You decide what your assistant may do.",
              ("Undo.",
               "Right after a delete, Undo brings the entry back. Your assistant can restore an entry it deleted."),
              ("Delete your account.", "On Settings. It removes every entry and your sign-in, and it cannot be undone."))
+NOTES_IN_EXPORT = "Private notes go in when you tick their box."
 
 
 # The homepage's line above Sign in to start (consent-and-policy.md, appendix D): (words, address or None), the last
@@ -2172,7 +2184,10 @@ def your_data() -> list[tuple[str, str]]:
     """YOUR_DATA with the switch's settings filled in, read at each render as the landing always read them."""
     labels = [CLAUDE_CAN_LABELS[value] for value in CLAUDE_CAN]
     start = CLAUDE_CAN_LABELS[User.__table__.c.claude_can.default.arg]
-    return [(bold, line.format(*labels, start=start)) for bold, line in YOUR_DATA]
+    lines = [(bold, line.format(*labels, start=start)) for bold, line in YOUR_DATA]
+    if folded():  # only then are there private notes, and the box that puts them in the export
+        lines = [(bold, f"{line} {NOTES_IN_EXPORT}" if bold == "Export." else line) for bold, line in lines]
+    return lines
 
 
 # The two counts read once, when the app starts (section L, Where the counts come from). The new-account cap is read
@@ -2298,7 +2313,7 @@ async def hi_there(request: Request) -> Response:
                 say_groups=[(label, rows) for label, rows in SAY_GROUPS
                             if label not in SAY_GROUP_NEEDS or SAY_GROUP_NEEDS[label] in mcp_server.NEEDS],
                 works=HI_WORKS, keeps=HI_KEEPS, routines="routine" in steps, your_data=your_data(),
-                readme_table=README_TABLE)
+                readme_table=README_TABLE, folded=folded())
 
 
 async def sign_in(request: Request) -> Response:
@@ -2628,10 +2643,7 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
     in_use = users.units_for(user)
     saved = request.query_params.get("saved")
     saved_card = SETTINGS_CARDS[saved] if saved in SETTINGS_SAVED and not refused else None
-    stored = {f: getattr(user, f) for f in TARGET_FIELDS}
-    shown = {f: (typed[f] if typed is not None else
-                 ("" if stored[f] is None else formatting.field(stored[f], TARGET_QUANTITIES[f])))
-             for f in TARGET_FIELDS}
+    shown = typed if typed is not None else target_values(user)
     return page(request, "settings.html", status_code=status_code, user=user, cards=SETTINGS_CARDS,
                 rebuild_enabled=get_settings().rebuild_enabled, own_enabled=own_exercises_on(),
                 card_field=ZONE_CARD_FIELD,
@@ -2640,7 +2652,7 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                 targets=shown, target_errors=targets_refused or {}, targets_loose=targets_loose or [],
                 add_back=bool(user.add_back_exercise_kcal) if add_back is None else add_back,
                 switch_error=switch_error,
-                choices=[(value, CLAUDE_CAN_LABELS[value], CLAUDE_CAN_LINES[value]) for value in CLAUDE_CAN],
+                choices=[(value, CLAUDE_CAN_LABELS[value], line) for value, line in claude_can_lines().items()],
                 delete_confirm=("chat" if user.delete_in_chat else "page"), delete_confirm_choices=DELETE_CONFIRM_CHOICES,
                 delete_confirm_legend=DELETE_CONFIRM_LEGEND, delete_confirm_warning=DELETE_CONFIRM_WARNING,
                 delete_confirm_error=delete_confirm_error,
@@ -3202,15 +3214,17 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     if on is None:
         return not_found_page(request)
     today = users.today_for(user)
+    climbs = {"climbs": True} if fitness_store.active("activity") else {}  # a day's climbs, from the switched store
     later: list[date] = []  # days after today that hold an entry (left there by a change of time zone)
     if on >= today:
         # Today or later: get_log once, undated (hardening D6). It lists today and the days after it that hold an entry,
         # so a link to one never 404s and the days link to each other.
-        result = await _db(services.get_log, user.id, None, 1)
+        result = await _db(partial(services.get_log, user.id, None, 1, **climbs))
         if not failed(result):
             later = sorted(date.fromisoformat(d["date"]) for d in result["days"] if d["date"] > today.isoformat())
     else:
-        result = await _db(services.get_log, user.id, on.isoformat(), 1, True)  # any day it can draw (inputs.md D8)
+        # any day it can draw (inputs.md D8)
+        result = await _db(partial(services.get_log, user.id, on.isoformat(), 1, True, **climbs))
     if failed(result):
         return not_found_page(request)
     day = next((d for d in result["days"] if d["date"] == on.isoformat()), None)
@@ -3218,7 +3232,7 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     if day is None and on <= today:
         # The person's midnight passed between the page's date and get_log's own: today is no longer get_log's today,
         # so it is read once more, dated, as an older day is. Only in this edge.
-        again = await _db(services.get_log, user.id, on.isoformat(), 1, True)
+        again = await _db(partial(services.get_log, user.id, on.isoformat(), 1, True, **climbs))
         if not failed(again):
             day = next((d for d in again["days"] if d["date"] == on.isoformat()), None)
             import_note = again.get("import_note")
@@ -3235,11 +3249,12 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     cardio = day.get("cardio") or []
     food = day.get("food")
     state = await _db(services.account_empty, user.id)
+    # The glance block, on today's page only: "now" figures, which would mislead on a past day.
+    glance = await glance_of(user.id, users.units_for(user)) if on == today else None
     from app import import_store
     return page(request, "day.html", status_code=status_code, day=day, on=on, today=today, import_note=import_note,
                 folded=import_store.folded(),
-                # The glance block, on today's page only: "now" figures, which would mislead on a past day.
-                glance=await glance_of(user.id, users.units_for(user)) if on == today else None,
+                glance=glance,
                 cardio_pace=cardio_pace,
                 prev_day=prev_day, next_day=next_day,
                 strip=day_strip(request.query_params), form_error=form_error or {},
@@ -3922,19 +3937,33 @@ def edit_values(kind: str, entry: dict, units=None) -> dict:
 
 def posted_fields(fields, form) -> tuple[str, ...]:
     """The fields a post is read for: each of NEWER_FIELDS only when the form carries it, so a page drawn before the
-    field, or a post that leaves one out, never clears a stored one. Every other field as before."""
-    return tuple(f for f in fields if f not in NEWER_FIELDS or f in form)
+    field, or a post that leaves one out, never clears a stored one. date the same: a post that carries none leaves the
+    entry on its day, and one that carries a blank is refused (rules.changed_date). Every other field as before."""
+    return tuple(f for f in fields if (f not in NEWER_FIELDS and f != "date") or f in form)
 
 
-def changed_fields(fields, current: dict, form) -> dict:
+def as_drawn(sent: str, drawn: str) -> bool:
+    """Whether a posted number is the one its form drew: the same text, or the same number written another way (80 and
+    80.0). A form draws a number at a fixed step, so the stored one (177 lb is 80.285 kg, drawn 80.29) is never what an
+    untouched field sends back: only what was drawn says whether the person changed it."""
+    sent = sent.strip()
+    number = rules.to_float(sent) if sent and drawn else None
+    return sent == drawn or (number is not None and number == rules.to_float(drawn))
+
+
+def changed_fields(fields, current: dict, form, drawn: dict | None = None) -> dict:
     """Only the fields the person changed, as they typed them: the service checks and stores them. An
     optional number left empty where none is stored is no change; emptied where one is stored, it is
-    sent empty, and the service decides."""
+    sent empty, and the service decides. drawn: the text the form drew each number with (edit_values, food_values,
+    target_values), which a posted number is compared with (as_drawn). None for a form that drew none, where the person
+    typed every number: then with the stored one."""
     changes = {}
     for field in fields:
         sent = str(form.get(field) or "")
         now = current.get(field)
-        if field in NUMBER_FIELDS:
+        if field in NUMBER_FIELDS and drawn is not None:
+            same = as_drawn(sent, drawn[field])
+        elif field in NUMBER_FIELDS:
             if not sent.strip():
                 same = now is None
             else:
@@ -3952,20 +3981,22 @@ def changed_fields(fields, current: dict, form) -> dict:
 def edit_changes(kind: str, entry: dict, form, units=None) -> dict:
     """The fields of an edit form the person changed, in the form's order (changed_fields). Each field is read by
     the name it was posted under (posted_names), so a form drawn before a units switch is read in its own units. A
-    field posted in lb or mi is compared as text with what the page fills it with in that unit (edit_values), never
-    as a number: 80 kg fills as 176.35 lb, which is 79.99 kg sent back, so an untouched one is never sent (decision
-    16). A changed one is sent as typed, under its name in that unit, and the service converts it. Both names of a
-    pair are both sent as posted, and the service refuses them: neither is dropped. A food entry whose macros are an
-    estimate sends every macro it holds once one of them changed, so the three become the person's own."""
-    filled = edit_values(kind, entry, formatting.Units("lb", "mi"))  # each field keyed by its name in lb or mi
+    number in either unit is compared with what the page fills it with in that unit (edit_values, as_drawn), never
+    with the stored one: 80 kg fills as 176.35 lb, which is 79.99 kg sent back, and 177 lb fills as 80.29 kg, which is
+    not 177 lb. So an untouched one is never sent (decision 16), and the entry keeps its value and its unit. A changed
+    one is sent as typed, under its name in that unit, and the service converts it. Both names of a pair are both sent
+    as posted, and the service refuses them: neither is dropped. A food entry whose macros are an estimate sends every
+    macro it holds once one of them changed, so the three become the person's own."""
+    # Each field's text as a form drew it, by the name it drew: the stored names, and those in lb and mi.
+    filled = {**edit_values(kind, entry, formatting.Units("lb", "mi")), **edit_values(kind, entry)}
     changes = {}
     for field in posted_fields(edit_fields(kind), form):
         names = posted_names(field, form, units)
         if len(names) > 1:
             changes.update({name: str(form.get(name) or "") for name in names})
         elif names[0] == field:
-            changes.update(changed_fields((field,), entry, form))
-        elif str(form.get(names[0]) or "").strip() != filled[names[0]]:
+            changes.update(changed_fields((field,), entry, form, filled))
+        elif not as_drawn(str(form.get(names[0]) or ""), filled[names[0]]):
             changes[names[0]] = str(form.get(names[0]) or "")
     if entry.get("macros_estimated") is True and set(rules.MACROS) & set(changes):
         # One mark covers the three macros, and edit_entry makes them the person's own only when every one held is
@@ -4193,6 +4224,14 @@ def food_values(food: dict) -> dict:
     return out
 
 
+def food_edited(food: dict, form) -> dict:
+    """What a saved food's edit form sends save_food, which takes every field: a number the person left as drawn goes
+    at its stored value, never at the text's rounded one, and every other field as typed."""
+    kept = {f: food[f] for f, text in food_values(food).items()
+            if f in NUMBER_FIELDS and food.get(f) is not None and as_drawn(str(form.get(f) or ""), text)}
+    return {**food_form(form), **kept, **kept_macros(food), "name": food["name"]}
+
+
 def food_strip(params) -> dict | None:
     """The one strip Foods shows after a write: {"words", "undo"}, where undo is the id of the food its Undo form
     restores, or None. The Undo strip first, then saved and restored. The words come from the table, never from the
@@ -4290,14 +4329,13 @@ async def food_edit_page(request: Request) -> Response:
     if posted:
         form = await request.form()
         drawn_at = str(form.get("updated_at") or "")  # as the page that sent this form drew it
-        if not changed_fields(FOOD_EDIT_FIELDS, food, form):
+        if not changed_fields(FOOD_EDIT_FIELDS, food, form, values):
             return redirect(marked(links.page("foods"), *UNCHANGED))
         # Once food has switched (Stage 5) the page sends the food's revision: a form drawn before its last change,
         # or before the switch, saves nothing. save_food takes no revision: updated_at still guards it under the lock.
         if revision is not None and str(form.get("revision") or "") != str(revision):
             return changed_page(request, "food", "Foods")
-        saved = await write(user, "save_food", services.save_food, user.id,
-                            {**food_form(form), **kept_macros(food), "name": food["name"]}, "web", drawn_at)
+        saved = await write(user, "save_food", services.save_food, user.id, food_edited(food, form), "web", drawn_at)
         if "too_many_writes" in codes(saved):
             return too_many(request, saved)
         if "entry_changed" in codes(saved):
@@ -4650,9 +4688,16 @@ async def delete_entry_page(request: Request) -> Response:
 
 # ---------------------------------------------------------------- the targets on Settings
 
+def target_values(user: User) -> dict:
+    """Each target as Settings' form draws it: the stored one through formatting.field, nothing for one not set."""
+    stored = {f: getattr(user, f) for f in TARGET_FIELDS}
+    return {f: "" if value is None else formatting.field(value, TARGET_QUANTITIES[f]) for f, value in stored.items()}
+
+
 def targets_from_form(form, user: User) -> dict:
     """The targets and the add-back switch, only those that differ from what is stored."""
-    data = changed_fields(posted_fields(TARGET_FIELDS, form), {f: getattr(user, f) for f in TARGET_FIELDS}, form)
+    data = changed_fields(posted_fields(TARGET_FIELDS, form), {f: getattr(user, f) for f in TARGET_FIELDS}, form,
+                          target_values(user))
     add_back = form.get("add_back_exercise_kcal") == "on"
     if add_back != bool(user.add_back_exercise_kcal):
         data["add_back_exercise_kcal"] = add_back
@@ -4788,8 +4833,9 @@ def fastest_in_miles(activities: list | None, units) -> dict[str, str]:
 
 def weight_now_label(trends: dict) -> str:
     """What bodyweight.now is, by the service's one rule (goals.now_basis over get_trends' series): the 7-day average
-    when a weigh-in falls in the last 7 days, else the latest weigh-in. A series of none (every weigh-in older than
-    the 28 days) is the latest weigh-in too."""
+    when a weigh-in falls in the last 7 days, else the latest weigh-in. Always the latest weigh-in where get_trends
+    gives that as now (trends.now_is_latest). A series of none (every weigh-in older than the 28 days) is the latest
+    weigh-in too."""
     try:
         today = date.fromisoformat(trends["today"])
         points = [(date.fromisoformat(p["date"]), p["kg"])
@@ -4797,7 +4843,23 @@ def weight_now_label(trends: dict) -> str:
     except (KeyError, TypeError, ValueError):
         return "now"
     basis = goal_rules.now_basis("bodyweight", points, today)
-    return "7-day average" if basis == "average_7d" else "latest weigh-in"
+    return "7-day average" if basis == "average_7d" and not trend_rules.now_is_latest() else "latest weigh-in"
+
+
+def weight_now_remark(trends: dict) -> str:
+    """The words beside that figure in the weight sheet's table: the days it covers. Where now is the latest weigh-in
+    itself (trends.now_is_latest) and one falls in the last 7 days, its day."""
+    label, series = weight_now_label(trends), (trends.get("bodyweight") or {}).get("series") or []
+    if label == "7-day average":
+        return "Last 7 days"
+    if series and trend_rules.now_is_latest():
+        today, on = date.fromisoformat(trends["today"]), date.fromisoformat(series[-1]["date"])
+        if on > today - timedelta(days=metrics.BODYWEIGHT_AVG_DAYS):
+            return formatting.day(on, today)
+    return "No weigh-in in the last 7 days"
+
+
+templates.env.globals["weight_now_remark"] = weight_now_remark  # read by _parts.html's weight sheet
 
 
 def rate_note(trends: dict) -> str:
@@ -4819,11 +4881,23 @@ async def lift_names(user_id: int | None = None) -> dict[str, str]:
     return names
 
 
+def lift_named(address: str, names: dict[str, str]) -> list[str]:
+    """The lifts an address may stand for, of lift_names: the one it is the address of, else, for a link given out while
+    a lift's address was its bare words (links.bare), every lift with those words. More than one is for the person to
+    pick from: a link never opens another lift's page."""
+    if address in names:
+        return [names[address]]
+    return [name for name in names.values() if links.bare(name) == address]
+
+
 async def progress_lift_page(request: Request) -> Response:
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
-    name = (await lift_names(user.id)).get(request.path_params["lift"])
+    found = lift_named(request.path_params["lift"], await lift_names(user.id))
+    if len(found) > 1:
+        return redirect(links.page("progress"))
+    name = found[0] if found else None
     if name is None:
         return not_found_page(request)
     units = users.units_for(user)

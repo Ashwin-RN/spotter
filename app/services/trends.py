@@ -2,7 +2,8 @@
 
 get_trends(user_id)
     A read. Five parts, each from app.metrics:
-      bodyweight   now (the 7-day average, else the latest weigh-in), the smoothed weight at the latest
+      bodyweight   now (the 7-day average, else the latest weigh-in; the latest weigh-in, once weight has
+                   switched: now_is_latest), the smoothed weight at the latest
                    weigh-in (metrics.ewma, alpha 0.1, over every weigh-in in the one order), its rate a
                    week (metrics.trend_rate: the latest weigh-in in the last 7 days against the last one
                    14 to 42 days ago), and the last 28 days' weigh-ins with their smoothed values.
@@ -42,6 +43,7 @@ workout_dates(s, user_id), week_had_workout(s, user_id, today), first_workout_li
     held none does first_workout_line read every date for the run. A log dated in an earlier week reads neither.
 """
 
+from collections import Counter
 from contextlib import nullcontext
 from datetime import date, timedelta
 
@@ -75,6 +77,18 @@ TRENDS_HOW = (
     f"it, {metrics.STREAK_GRACE_WEEKS + 1} empty weeks in a row end it, and the current week is left out while it has "
     "none. Beside it, the "
     f"weeks with a workout of the last {metrics.STREAK_SHARE_WEEKS}. Quote these numbers; do not work out your own.")
+
+
+# The same with weight switched: now is the latest weigh-in as it was logged, and the line runs over each day's mean.
+SWITCHED_HOW = (TRENDS_HOW.replace("the 7-day average, else the latest weigh-in", "the latest weigh-in")
+                .replace("every weigh-in", "each daily mean"))
+
+
+def now_is_latest() -> bool:
+    """Whether bodyweight.now is the latest weigh-in as logged, not the 7-day average a goal reads (body.current):
+    so once weight has switched (docs/can-and-cant-switched.md). The one home of that choice: the figure, how and the
+    pages' label (web.weight_now_label) all ask here, so none can name another figure."""
+    return store.active()
 
 
 def workout_dates(s, user_id: int) -> list:
@@ -146,12 +160,16 @@ def _bodyweight(weighed: list, today, start) -> tuple[dict | None, str | None, d
     series = [{"date": d.isoformat(), "kg": kg, "smoothed": _derived(sm)}
               for (d, kg), (_, sm) in zip(metrics.in_order(pts, today), smoothed)
               if metrics.on_or_before(d, today) >= start]
-    current = raw_points[-1][1] if store.active() else body.current(raw_points, today)
+    current = raw_points[-1][1] if now_is_latest() else body.current(raw_points, today)
     out = {"now": _derived(current), "smoothed": _derived(smoothed[-1][1]),
            "rate_per_week": rate["per_week"] if rate else None,
            "rate_window": {k: rate[k] for k in ("from", "to", "days")} if rate else None,
            "weigh_ins_28d": sum(metrics.on_or_before(d, today) >= start for d, _ in raw_points), "series": series}
-    raw = {"now": current, "smoothed": smoothed[-1][1],
+    exact_kg = [p["kg"] for p in series]
+    if store.active():  # the switched store's exact kg, and a day's mean, given at a weigh-in's step (body.sent_kg)
+        for p in series:
+            p["kg"] = body.sent_kg(p["kg"])
+    raw = {"now": current, "smoothed": smoothed[-1][1], "kg": exact_kg,
            "rate_per_week": _unrounded_rate(smoothed, today, rate),
            "series": [sm for (d, _), (_, sm) in zip(metrics.in_order(pts, today), smoothed)
                       if metrics.on_or_before(d, today) >= start]}
@@ -159,12 +177,13 @@ def _bodyweight(weighed: list, today, start) -> tuple[dict | None, str | None, d
 
 
 def _unrounded(weight: dict | None, raw: dict | None) -> dict | None:
-    """The bodyweight part with now, smoothed, the rate and each point's smoothed as the lb summary takes them,
+    """The bodyweight part with now, smoothed, the rate and each point's kg and smoothed as the lb summary takes them,
     unrounded, for get_trends' exact."""
     if weight is None:
         return None
     return {**weight, "now": raw["now"], "smoothed": raw["smoothed"], "rate_per_week": raw["rate_per_week"],
-            "series": [{**p, "smoothed": sm} for p, sm in zip(weight["series"], raw["series"])]}
+            "series": [{**p, "kg": kg, "smoothed": sm}
+                       for p, kg, sm in zip(weight["series"], raw["kg"], raw["series"])]}
 
 
 def _unrounded_rate(smoothed: list, today, rate: dict | None) -> float | None:
@@ -287,9 +306,8 @@ def get_trends(user_id: int, *, exact: bool = False, today: date | None = None, 
         maintenance_note = None if maintenance else metrics.maintenance_gap(intake, points, today)
         out = {"today": today.isoformat(), "bodyweight": _unrounded(weight, raw) if exact else weight,
                "calories": calories, "sessions": sessions,
-               "cardio": cardio, "maintenance": maintenance, "maintenance_note": maintenance_note, "how": (
-                   TRENDS_HOW.replace("the 7-day average, else the latest weigh-in", "the latest weigh-in")
-                   .replace("every weigh-in", "each daily mean") if store.active() else TRENDS_HOW),
+               "cardio": cardio, "maintenance": maintenance, "maintenance_note": maintenance_note,
+               "how": SWITCHED_HOW if now_is_latest() else TRENDS_HOW,
                "summary": _summary(weight, calories, sessions, cardio, maintenance, maintenance_note, raw,
                                    users.units_for(user),
                                    _weeks_text(metrics.workout_weeks(workout_dates(s, user.id), today), today)),
@@ -327,8 +345,8 @@ def get_days(user_id: int) -> dict:
     """The 28-day grid. See the module notes.
 
     Returns {today, from, to, days [{date, lift_sessions, cardio_entries, cardio_minutes, food_entries,
-    kcal | null, weighed}] (28, oldest first), weeks [{to, lift_sessions, cardio_minutes}] (4,
-    oldest first), weight {latest, high, low} | null (each {date, kg}), lift_sessions_28d, lift_days_28d,
+    kcal | null, weighed, climbs only on a day that holds one, once activities have switched}]
+    (28, oldest first), weeks [{to, lift_sessions, cardio_minutes}] (4, oldest first), weight {latest, high, low} | null (each {date, kg}), lift_sessions_28d, lift_days_28d,
     cardio_days_28d} or {error, message, fix}. Web only: no MCP function returns it. A read: no lock, no
     write limit."""
     _, FoodEntry = fitness_store.foods()
@@ -348,6 +366,11 @@ def get_days(user_id: int) -> dict:
             LiftSession.user_id == user.id, LiftSession.deleted_at.is_(None), LiftSession.date >= start)))
         moved = list(s.scalars(select(CardioEntry).where(
             CardioEntry.user_id == user.id, CardioEntry.deleted_at.is_(None), CardioEntry.date >= start)))
+        climbed = Counter()  # climbs a day: a day page shows them from the switched store alone, as get_log does
+        if fitness_store.active("activity"):
+            Climb = fitness_store.climb_model()
+            climbed.update(on(c) for c in s.scalars(select(Climb).where(
+                Climb.user_id == user.id, Climb.deleted_at.is_(None), Climb.date >= start)))
 
         days = []
         for n in range(WINDOW_DAYS):
@@ -358,7 +381,8 @@ def get_days(user_id: int) -> dict:
             weigh = [b for b in weighed if on(b) == d]
             days.append({"date": d.isoformat(), "lift_sessions": len(lifted), "cardio_entries": len(cardio),
                          "cardio_minutes": round(sum((c.minutes for c in cardio), 0.0), 1), "food_entries": len(food),
-                         "kcal": sum(int(f.kcal) for f in food) if food else None, "weighed": bool(weigh)})
+                         "kcal": sum(int(f.kcal) for f in food) if food else None, "weighed": bool(weigh),
+                         **({"climbs": climbed[d]} if climbed[d] else {})})
         weeks = []
         for n in range(WEEKS):
             to = today - timedelta(days=WEEK_DAYS * (WEEKS - 1 - n))

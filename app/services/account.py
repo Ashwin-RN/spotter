@@ -42,10 +42,10 @@ set_delete_in_chat(user_id, value)
 
 account_empty(user_id)
     Today's read for a new account: empty is true when the person has no live entry in the five entry
-    tables, no live saved food and no open goal. Deleted rows and closed goals (hit or dropped) do not
+    tables, no live saved food, no open goal and, once activities have switched, no live climb. Deleted rows and closed goals (hit or dropped) do not
     count. A read: no lock, no write limit. The page then shows what to do first. whoami asks the same
-    seven questions (_questions, through _has), so the two always agree: account_empty stops at the first
-    found, and whoami asks all seven once (_held), since its setup steps read the same answers.
+    questions (_questions, through _has), so the two always agree: account_empty stops at the first
+    found, and whoami asks them all once (_held), since its setup steps read the same answers.
 
 list_exercises(user_id, kind=None, category=None, search=None)
     The exercise list for the function (contract exercise-list.md, R8 and decision 16). Each row gives its name, kind,
@@ -241,12 +241,16 @@ def live_model(original):
 
 
 def _questions(user_id: int) -> dict:
-    """The seven questions "empty" asks, by table: a live row of each entry table, a live saved food, an open goal.
-    Each is asked of the store that holds the kind now (live_model), under the old table's name."""
+    """The questions "empty" asks, by table: a live row of each entry table, a live saved food, an open goal, and once
+    activities have switched, when the pages show climbs, a live climb. Each is asked of the store that holds the kind
+    now (live_model), under the old table's name."""
     asks = {original.__tablename__: select(m.id).where(m.user_id == user_id, m.deleted_at.is_(None))
             for original in (*entry_models(), SavedFood) for m in [live_model(original)]}
     goal = fitness_store.pick(Goal)  # the store that holds goals now (Stage 6)
     asks["goal"] = select(goal.id).where(goal.user_id == user_id, goal.status == "open")
+    if fitness_store.active("activity"):
+        climb = fitness_store.climb_model()
+        asks["climb"] = select(climb.id).where(climb.user_id == user_id, climb.deleted_at.is_(None))
     return asks
 
 
@@ -256,7 +260,7 @@ def _has(s, ask) -> bool:
 
 
 def _held(s, user: User) -> dict[str, bool]:
-    """Each of the seven questions answered, every one whatever the others answer."""
+    """Each of the questions answered, every one whatever the others answer."""
     return {name: _has(s, ask) for name, ask in _questions(user.id).items()}
 
 
@@ -267,7 +271,8 @@ def _imported(s, user_id: int, held: dict[str, bool]) -> bool:
 
 
 def _empty(s, user_id: int) -> bool:
-    """True when the account has no live entry in the five entry tables, no live saved food and no open goal."""
+    """True when the account has no live entry in the five entry tables, no live saved food, no open goal and no live
+    climb that a page shows (_questions)."""
     return not any(_has(s, ask) for ask in _questions(user_id).values())
 
 

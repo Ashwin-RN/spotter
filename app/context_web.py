@@ -346,7 +346,7 @@ async def change_climb(request: Request, user, form, today):
                                      None, None, revision)
         else:
             # The house checks, as for a new climb: then the five fields as edit_entry takes them.
-            on, err = rules.entry_date(form.get("date"), today)
+            on, err = rules.changed_date(form.get("date"), today)  # a blank is no date: the climb has its day
             texts = {name: rules.required_text(form.get(name), name, limit=most) for name, most in CLIMB_TEXT.items()}
             if err or any(bad for _, bad in texts.values()):
                 raise ValueError

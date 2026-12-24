@@ -34,7 +34,7 @@
    the time frame control, the chart over its frame, then three figures, High, Low and Trend. On the default frame,
    1M (framed is none), the chart is the last 28 days, the latest weigh-in, High and Low are get_days' weigh-ins of
    the 28 days, each as entered, with its date, and with no chart one line says why, by get_trends' count of the 28
-   days' weigh-ins: one, or none. On any other frame the chart, the count, the latest weigh-in, High and Low are
+   days' weigh-ins: one, none, or several all on one day. On any other frame the chart, the count, the latest weigh-in, High and Low are
    progress.bodyweight_frame's, worded by the frame's words. Trend is get_trends' smoothed weight on every frame.
    Any other count draws nothing in the chart's place. The frame control stands under the big figure with a weigh-in
    at all; no weigh-in at all: the card is empty, with the head as before. #}
@@ -51,6 +51,7 @@
     {% if chart %}{{ chart }}
     {% elif framed is none and bw.weigh_ins_28d == 1 %}<p class="empty-line">One weigh-in in the last 28 days. The chart starts from the second one.</p>
     {% elif framed is none and bw.weigh_ins_28d == 0 %}<p class="empty-line">No weigh-ins in the last 28 days.</p>
+    {% elif framed is none and bw.series|length == 1 %}<p class="empty-line">{{ bw.weigh_ins_28d|show("count") }} weigh-ins in the last 28 days, all on one day. The chart starts from the second day.</p>
     {% elif framed is not none and framed.weigh_ins == 1 %}<p class="empty-line">One weigh-in{% if time_frame.words %} in {{ time_frame.words }}{% endif %}. The chart starts from the second one.</p>
     {% elif framed is not none and framed.weigh_ins == 0 %}<p class="empty-line">{% if time_frame.words %}No weigh-ins in {{ time_frame.words }}.{% else %}No weigh-ins yet.{% endif %}</p>
     {% endif %}
@@ -64,12 +65,13 @@
   </div>
   {% if chart %}
   <ul class="legend" aria-label="Key">
-    <li><span class="key dot-key" aria-hidden="true"></span>Weigh-in</li>
+    {% set averaged = bodyweight.points|selectattr("weigh_ins", "defined")|list|length > 0 %}
+    <li><span class="key dot-key" aria-hidden="true"></span>{{ "Weigh-ins, a day's averaged" if averaged else "Weigh-in" }}</li>
     <li><span class="key line" aria-hidden="true"></span>Smoothed trend</li>
     {% if bodyweight.goal %}<li><span class="key line goal" aria-hidden="true"></span>Goal {{ bodyweight.goal.target_kg|show("weight_target") }}&nbsp;{{ weight }}</li>
     {% endif %}
   </ul>
-  <p class="small">Dots are weigh-ins. The line is the smoothed trend, which evens out day-to-day swings.</p>
+  <p class="small">{{ "Each dot is a day: its weigh-in, or the average of its weigh-ins." if averaged else "Dots are weigh-ins." }} The line is the smoothed trend, which evens out day-to-day swings.</p>
   {% endif %}
   {% else %}
   <p class="empty-line">No weigh-ins yet. Add one on <a href="/today">Today</a>.</p>

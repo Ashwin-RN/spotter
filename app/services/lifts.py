@@ -392,7 +392,7 @@ def session_key(on: date, notes: str, keyed: list[tuple]) -> str:
 
 def _links(on: date, lifts: list[str]) -> dict:
     return {"day": links.page("day", date=on),
-            "progress": {lift: links.page("progress_lift", lift=lift) for lift in lifts}}
+            "progress": {lift: links.lift_page(lift) for lift in lifts}}
 
 
 class History(dict):

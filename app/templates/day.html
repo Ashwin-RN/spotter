@@ -66,6 +66,7 @@
     {% else %}
     <li class="chip chip-lifts is-missing">No lifts{{ yet }}</li>
     {% endif %}
+    {% if day.climbs %}<li class="chip chip-lifts">Climbs logged</li>{% endif %}
     {% if cardio %}
     <li class="chip chip-cardio"><span class="chip-label">{{ cardio[0].exercise }}</span> <b>{{ cardio[0].minutes|show("session_time") }}</b></li>
     {% else %}
@@ -89,9 +90,10 @@
   </div>
   {{ parts.glance_sheets(glance, today, "/progress#body-weight", "/progress#trends", units) }}
   {# The Last 28 days card: a pill a day, oldest first, each a link to its day. A day with a lift session is a
-     lift day, with cardio and no lift session a cardio day, else nothing trained. The last is today. The
+     lift day, with cardio or a climb and no lift session drawn as a cardio day and named for what it holds, else
+     nothing trained. The key names climbs only when the 28 days hold one. The last is today. The
      weekday letters sit over the columns from the first day shown, hidden from reading: each link says its day. #}
-  {% set pill_words = {"lift": "lift session", "cardio": "cardio only", "none": "nothing trained"} %}
+  {% set pill_words = {"lift": "lift session", "cardio": "cardio only", "climb": "climbs only", "both": "cardio and climbs", "none": "nothing trained"} %}
   <section class="card daygrid" aria-labelledby="days-title">
     <div class="card-head">
       <h2 id="days-title">Last 28 days</h2>
@@ -102,13 +104,13 @@
       {% endif %}{% endfor %}
     </div>
     <ol class="days">
-      {% for d in grid.days %}{% set kind = "lift" if d.lift_sessions else ("cardio" if d.cardio_entries else "none") %}
-      <li><a class="pill is-{{ kind }}{% if loop.last %} is-today{% endif %}" href="/day/{{ d.date }}"><span class="sr">{{ d.date|day(today) }}{% if loop.last %}, today{% endif %}: {{ pill_words[kind] }}</span></a></li>
+      {% for d in grid.days %}{% set kind = "lift" if d.lift_sessions else (("both" if d.climbs else "cardio") if d.cardio_entries else ("climb" if d.climbs else "none")) %}
+      <li><a class="pill is-{{ "cardio" if kind in ("climb", "both") else kind }}{% if loop.last %} is-today{% endif %}" href="/day/{{ d.date }}"><span class="sr">{{ d.date|day(today) }}{% if loop.last %}, today{% endif %}: {{ pill_words[kind] }}</span></a></li>
       {% endfor %}
     </ol>
     <ul class="legend" aria-label="Key">
       <li><span class="key is-lift" aria-hidden="true"></span>Lift session</li>
-      <li><span class="key is-cardio" aria-hidden="true"></span>Cardio only</li>
+      <li><span class="key is-cardio" aria-hidden="true"></span>{{ "Cardio or climbs only" if grid.days|selectattr("climbs", "defined")|list else "Cardio only" }}</li>
       <li><span class="key is-none" aria-hidden="true"></span>Nothing trained</li>
       <li><span class="key is-today" aria-hidden="true"></span>Today</li>
     </ul>
@@ -122,6 +124,7 @@
                         glance.weight_small if weight_drawn else none,
                         bw.smoothed|show("bodyweight_derived", unit=False) if weight_drawn else none, unit_word("weight", units),
                         "One weigh-in in the last 28 days. The chart starts from the second one." if bw and bw.weigh_ins_28d == 1
+                        else bw.weigh_ins_28d|show("count") ~ " weigh-ins in the last 28 days, all on one day. The chart starts from the second day." if bw and bw.series|length == 1
                         else "No weigh-ins in the last 28 days.") }}
     {{ parts.chart_card("calories", "eaten-card-title", "Eaten a day", "Average, 7 days",
                         glance.eaten_small if eaten_drawn else none,
@@ -302,6 +305,27 @@
   </form>
   {% endcall %}
 </section>
+
+{# The Climbs card: drawn on a day that holds one, once activities have switched. A climb is logged and changed on the
+   climbing page, which lists the latest and shows a climb's note; Delete goes to the climb's own page, so an old one
+   can go too. #}
+{% if day.climbs %}
+<section class="card" aria-labelledby="climbs-title">
+  <h2 id="climbs-title">Climbs</h2>
+  <ul class="entries">
+    {% for c in day.climbs %}
+    <li class="entry-line">
+      <div class="entry-main">
+        <span class="entry-name">{{ c.grade }} ({{ c.scale }})</span>
+        <span class="entry-figures">{{ c.attempts|show("count") }} {{ "attempt" if c.attempts == 1 else "attempts" }}, {{ "completed" if c.completed else "not completed" }}</span>
+      </div>
+      <span class="entry-actions"><a class="action" href="/entries/climb/{{ c.id }}/delete">Delete</a></span>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="small">Climbs are logged and changed on <a href="/settings/climbing">the climbing page</a>.</p>
+</section>
+{% endif %}
 
 {# The Weigh-in card: the day's one weight, large, with its actions. Its fold-out replaces it
    when there is one, and its summary and its button say the same. #}

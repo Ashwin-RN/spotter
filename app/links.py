@@ -9,6 +9,8 @@ or a secret: a link only says where to go.
 
     page("progress_lift", lift="Back Squat")  ->  https://<site>/progress/back-squat
 
+lift_page(name) is the same page for a lift of the record, whose name may be in any script or be a sign alone.
+
 delete_page(kind, entry_id) is the one link to a single entry: the page where the person deletes it, which a delete
 through the assistant hands out (BACKLOG DELETE-LINK). It carries the entry's kind and id, which grant nothing: the page
 is behind sign-in and shows only the signed-in person's own entry. It is not one of NAMES, which name pages alone.
@@ -26,7 +28,9 @@ pieces.query's: Spotter's own names, days and ids, never a word the person made 
 
 import re
 from datetime import date
+from hashlib import sha256
 
+from app import rules
 from app.config import get_settings
 
 # The repository's address, held here once (section L, Landing page). Every link to the repository is built
@@ -53,10 +57,31 @@ _PATHS = {
 NAMES = tuple(_PATHS)
 
 
-def slug(name: str) -> str:
-    """A lift name as it appears in a link: "Back Squat" gives back-squat, "Farmer's Carry" farmers-carry."""
+DIGEST = 12  # hex digits of a name's digest in its address: 48 bits, for one person's few hundred lifts
+
+
+def bare(name: str) -> str:
+    """A name's Latin letters and digits alone, its words joined by hyphens: "Back Squat" gives back-squat. Two names
+    can have one, and a name in another script has none, so by itself it is an address of nothing: slug decides. It was
+    every lift's address once, so a link given out then holds it (web.lift_named)."""
     text = name.casefold().replace("'", "").replace("’", "")
     return re.sub(r"[^a-z0-9]+", "-", text).strip("-")
+
+
+def slug(name: str) -> str:
+    """A lift's own address, never blank and never another lift's: "Back Squat" gives back-squat, "Farmer's Carry"
+    farmers-carry. The bare words stand alone only when they still say the whole name as the matcher reads it
+    (rules.name_key), since no two exercises of one person share that key. When they lost something (a letter of another
+    script, an accent, an emoji, a sign), the name's digest follows, after a ~, which no bare text holds."""
+    text = bare(name)
+    if text and rules.name_key(text.replace("-", " ")) == rules.name_key(name):
+        return text
+    return text + "~" + sha256(" ".join(name.casefold().split()).encode("utf-8", "surrogatepass")).hexdigest()[:DIGEST]
+
+
+def lift_page(name: str) -> str:
+    """The full address of a lift's page, by its name in the record, whatever the name is written in."""
+    return page("progress") + "/" + slug(name)
 
 
 def _day(value: date | str) -> str:
@@ -76,10 +101,10 @@ def page(name: str, **params) -> str:
     if "date" in params:
         path = path.format(date=_day(params["date"]))
     if "lift" in params:
-        lift = slug(str(params["lift"]))
-        if not lift:
+        lift = str(params["lift"])
+        if not any(ch.isalnum() for ch in lift):  # a lift in the record may be named by a sign alone: lift_page
             raise ValueError("A lift link needs a lift name.")
-        path = path.format(lift=lift)
+        path = path.format(lift=slug(lift))
     origin = get_settings().site_origin
     if origin is None:
         raise RuntimeError("Links need MCP_RESOURCE_URL to be set: it gives the site's address.")

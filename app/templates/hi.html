@@ -6,7 +6,7 @@
    the landing's own SAY_FIRST and SAY_EVERYDAY among them), the first day's items are the setup steps on offer
    (account.setup_steps), every number of What Spotter works out comes from web.HI_WORKS, every count and list of
    What Spotter keeps from web.HI_KEEPS, and Your say is the landing's web.YOUR_DATA. Nothing here is a form or a
-   step done on the page. #}
+   step done on the page. folded: every store has switched, where a few of these facts differ. #}
 <div class="page-head">
   <h1>Hi there</h1>
   <p class="lede">{{ landing_line }}</p>
@@ -52,8 +52,8 @@
       A hold counts by time, a carry by load, a band by reps and help by less of it.
       Your lift now is your best session of the last {{ works.recent_days|show("count") }} days, or your latest before that.
       One light day does not pull it down.</li>
-    <li><b>Body weight now.</b> The average of your weigh-ins in the last {{ works.average_days|show("count") }} days, or your latest when that week has none.</li>
-    <li><b>The weight trend.</b> A smoothed line through every weigh-in: each one moves it a tenth of the way. Its rate a week needs a weigh-in in the last {{ works.rate_latest_days|show("count") }} days and one from {{ works.rate_from|show("count") }} to {{ works.rate_to|show("count") }} days ago.</li>
+    <li><b>Body weight now.</b> The average of your weigh-ins in the last {{ works.average_days|show("count") }} days{% if folded %}, where each day counts once{% endif %}, or your latest when that week has none.</li>
+    <li><b>The weight trend.</b> A smoothed line through {% if folded %}each day's average weigh-in{% else %}every weigh-in{% endif %}: each one moves it a tenth of the way. Its rate a week needs a weigh-in in the last {{ works.rate_latest_days|show("count") }} days and one from {{ works.rate_from|show("count") }} to {{ works.rate_to|show("count") }} days ago.</li>
     <li><b>Goal pace.</b> Each goal shows the pace a week it needs to make its date, and your pace so far. Your pace so far is a straight line fitted through the last {{ works.fit_weeks|show("count") }} weeks, from at least {{ works.fit_points|show("count") }} points on {{ works.fit_days|show("count") }} days.</li>
     <li><b>Where you land.</b> That line gives the day you reach the target at this pace. It says on track when the line reaches the target by your date, and behind when it does not. There is no day when the line is flat, points away, or gets there more than {{ works.max_years|show("count") }} years out.</li>
     <li><b>The plan line.</b> A straight line from your start to your target, by their dates. It says how far ahead of it or behind it you are today.</li>
@@ -75,13 +75,22 @@
     {%- if routines %}
     <li><b>Routines.</b> Your fixed workouts by name, each with what you usually do in it.</li>
     {%- endif %}
+    {%- if folded %}
+    <li><b>Climbs.</b> Each with its grade and tries. You add them from Settings.</li>
+    <li><b>Notes.</b> Any entry can carry one. Private notes about you are kept only once you turn them on in Settings.</li>
+    {%- endif %}
   </ul>
   <p class="list-label">What it does not do</p>
   <ul class="plain-list">
+    {%- if folded %}
+    <li>It gives no medical advice, and knows nothing of injury, pain, form or recovery but what your notes say.</li>
+    <li>It shows weights in kg or lb, body sizes in cm and distances in km or miles: say which you use. A weight said in stones and a body size said in inches are taken and converted.</li>
+    {%- else %}
     <li>It gives no medical advice, and knows nothing of injury, pain, form or recovery.</li>
     <li>It takes no stones, and no inches for a body size. Weights are kg or lb and distances km or miles: say which you use.</li>
+    {%- endif %}
     <li>It counts calories, protein, carbs and fat, and no other nutrient such as fibre or salt.</li>
-    <li>It knows lifts by its own list of {{ keeps.lifts|show("count") }} names. A plain word such as squat takes the usual lift, or the one you have logged. A name Spotter does not know is refused, never guessed.</li>
+    <li>It knows lifts by its own list of {{ keeps.lifts|show("count") }} names. A plain word such as squat takes the usual lift, or the one you have logged. A name Spotter does not know is {% if folded %}never guessed: your assistant can keep it as your own exercise when you say so{% else %}refused, never guessed{% endif %}.</li>
     <li>It sends no reminders and no email, and does not sync with a phone or a watch.</li>
   </ul>
 </section>

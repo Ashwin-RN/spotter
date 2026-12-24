@@ -152,6 +152,7 @@
     {% if glance.weight_chart %}{{ glance.weight_chart }}
     {% elif bw.weigh_ins_28d == 1 %}<p class="muted">One weigh-in in the last 28 days. The chart starts from the second one.</p>
     {% elif bw.weigh_ins_28d == 0 %}<p class="muted">No weigh-ins in the last 28 days.</p>
+    {% elif bw.series|length == 1 %}<p class="muted">{{ bw.weigh_ins_28d|show("count") }} weigh-ins in the last 28 days, all on one day. The chart starts from the second day.</p>
     {% endif %}
   </div>
   <div class="table-wrap">
@@ -159,7 +160,7 @@
       <thead><tr><th scope="col">Quantity</th><th scope="col" class="num">Value</th><th scope="col">Remark</th></tr></thead>
       <tbody>
         <tr><td>Smoothed trend</td><td class="num">{{ bw.smoothed|show("bodyweight_derived", units=units) }}</td><td class="remark">Evens out day-to-day swings</td></tr>
-        {% if bw.now is not none %}<tr><td>{{ glance.basis|capitalize }}</td><td class="num">{{ bw.now|show("bodyweight_derived", units=units) }}</td><td class="remark">{{ "Last 7 days" if glance.basis == "7-day average" else "No weigh-in in the last 7 days" }}</td></tr>
+        {% if bw.now is not none %}<tr><td>{{ glance.basis|capitalize }}</td><td class="num">{{ bw.now|show("bodyweight_derived", units=units) }}</td><td class="remark">{{ weight_now_remark(trends) }}</td></tr>
         {% endif %}
         <tr><td>Rate</td><td class="num">{% if rated %}{{ bw.rate_per_week|show("weight_rate", units=units) }}&nbsp;{{ weight }} a week{% endif %}</td><td class="remark">{% if rated %}{{ bw.rate_window.from|days(bw.rate_window.to, today) }}{% else %}No weekly rate yet{% endif %}</td></tr>
         <tr><td>Weigh-ins</td><td class="num">{{ bw.weigh_ins_28d|show("count") }}</td><td class="remark">In the last 28 days</td></tr>

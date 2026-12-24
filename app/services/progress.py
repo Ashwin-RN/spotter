@@ -48,6 +48,7 @@ bodyweight_frame(user_id, today=None, days=None)
     not rounded to 1 dp), as bodyweight_view gives them. Web only.
 """
 
+import json
 from contextlib import nullcontext
 from datetime import date, timedelta
 
@@ -77,6 +78,16 @@ HOW = ("estimated max = Epley, from sets of 1 to 10 reps; one point per session 
        f"straight line through the last {metrics.PROJECTION_DAYS // 7} weeks, needing "
        f"{metrics.PROJECTION_MIN_POINTS} points. needed_per_week is the steady change that reaches the target by "
        "its date; actual_per_week is the trend so far. " + MOVED_HOW + "Quote these numbers; do not work out your own.")
+
+
+# The most characters an answer to an assistant holds, as compact JSON. Measured on made-up records, trained 3 times a
+# week for a year: one lift was 13,300, one activity 34,200, and every lift of a record of 60 lifts 36,200. All three stay
+# whole. 700 sessions of one lift was 53,100, and grew without end. A page's read is always whole.
+CEILING = 40_000
+NOTE_ROOM = 1_000  # of them, for the note that says what was left out
+# The lists of an answer that grow with the record: (part, key): the day an item goes by, None for the goals, set in order.
+GROWS = {("lift", "estimated_max_over_time"): "date", ("lift", "bests"): "date", ("lift", "goals"): None,
+         ("cardio", "sessions"): "date", ("", "lifts"): "last_trained", ("", "goals"): None}
 
 
 CARDIO_HOW = ("Calorie estimates are MET x 3.5 x body weight in kg / 200 x minutes, with MET values from the "
@@ -319,6 +330,8 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
     machine_kcal}] (newest first, in the one order), week {minutes, target_minutes}}, how, links[, note]}.
     week counts all cardio in the 7 days ending today, as the weekly cardio target does.
     Each also carries summary (see the module notes).
+    An answer over CEILING characters leaves out its oldest part, and its note says what and how to get it
+    (_bounded); a page's (for_page) never does.
     An exercise not on the list (lifts and cardio) gives unknown_exercise with the closest names.
     """
     Goal, Routine, Program = fitness_store.plans()
@@ -342,7 +355,8 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
                 return rules.unknown_exercise(exercise, names)
             activity = next((e for e in listed if e.name == only), None)
             if activity is not None and activity.kind == "cardio":
-                return _cardio(s, user, activity, today, units)
+                out = _cardio(s, user, activity, today, units)
+                return out if for_page else _bounded(out)
         history = history_of(s, user.id, today)
         records = lifts.records(history["sessions"])
         if exercise not in (None, "") and only is None:  # a plain word: the candidates the person logged (R19)
@@ -369,8 +383,8 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
             out = {"today": today.isoformat(), "lift": one, "how": HOW,
                    "summary": note or _lift_words(only, history, today, units, whole=True, records=records,
                                                   same_weeks=raw),
-                   "links": {"progress_lift": links.page("progress_lift", lift=only)}}
-            return _with_note(_for_page(out, history, records, units) if for_page else out, note)
+                   "links": {"progress_lift": links.lift_page(only)}}
+            return _with_note(_for_page(out, history, records, units) if for_page else _bounded(out), note)
 
         if several is not None:
             numbers = [g for g in numbers if g.get("exercise") in several]
@@ -387,7 +401,7 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
                "summary": note or "\n".join(_lift_words(r["exercise"], history, today, units, whole=False,
                                                          records=records) for r in rows),
                "links": {"progress": links.page("progress")}}
-        return _with_note(_for_page(out, history, records, units) if for_page else out, note)
+        return _with_note(_for_page(out, history, records, units) if for_page else _bounded(out), note)
 
 
 def _retired(s, user_id: int) -> list[Exercise]:
@@ -411,10 +425,84 @@ def _for_page(out: dict, history: dict, records: dict, units=None) -> dict:
     return out
 
 
+def _bounded(out: dict) -> dict:
+    """An answer within CEILING. Over it, the lists that grow with the record share the room left by the rest: a short
+    one stays whole and the long ones get the same share each. A list gives up its oldest days first (a lift's sessions
+    and new bests, an activity's sessions), the lifts trained longest ago with their lines of the summary, and the open
+    goals set last. Each keeps its order and at least one item. note says how many were left out and what gives them.
+    Every other figure is over the whole history either way."""
+    if _size(out) <= CEILING:
+        return out
+    parts = {"lift": out.get("lift") or {}, "cardio": out.get("cardio") or {}, "": out}
+    lists = sorted((at for at in GROWS if parts[at[0]].get(at[1])), key=lambda at: _size(parts[at[0]][at[1]]))
+    room = CEILING - NOTE_ROOM - _size(out) + sum(_size(parts[name][key]) for name, key in lists)
+    summary = out["summary"].split("\n") if "lifts" in out else []  # one line a lift, in the lifts' order
+    if summary:
+        room += _size(out["summary"])
+    cut = {}  # (part, key): the items left out
+    for n, (name, key) in enumerate(lists):
+        items, dated = parts[name][key], GROWS[name, key]
+        sizes = [_size(item) + 1 for item in items]
+        if summary and key == "lifts":  # a lift goes with its line
+            sizes = [size + len(line) + 2 for size, line in zip(sizes, summary)]
+        newest = sorted(range(len(items)), key=lambda i: (items[i][dated] or "") if dated else -i, reverse=True)
+        share, used, kept = room // (len(lists) - n), 0, set()
+        for i in newest:
+            if kept and used + sizes[i] > share:
+                break
+            kept.add(i)
+            used += sizes[i]
+        room -= used
+        if len(kept) < len(items):
+            parts[name][key] = [item for i, item in enumerate(items) if i in kept]
+            cut[name, key] = [item for i, item in enumerate(items) if i not in kept]
+            if summary and key == "lifts":
+                more = len(items) - len(kept)
+                out["summary"] = "\n".join([*(line for i, line in enumerate(summary) if i in kept),
+                                            f"And {formatting.show(more, 'count')} more "
+                                            f"lift{'' if more == 1 else 's'}, trained longer ago."])
+    return _with_note(out, " ".join(_left_out(out, cut)))
+
+
+def _size(value) -> int:
+    """The characters of a value as compact JSON, as get_data counts its own answer's."""
+    return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False))
+
+
+def _left_out(out: dict, cut: dict) -> list[str]:
+    """What _bounded left out, a sentence or two a kind, with the call that gives it."""
+    says = []
+
+    def some(n: int, one: str, many: str | None = None) -> str:
+        return f"{formatting.show(n, 'count')} {one if n == 1 else many or one + 's'}"
+
+    def call(area: str, field: str, name: str, rows: list[dict]) -> str:
+        days = sorted(row["date"] for row in rows)
+        return (f"get_data gives them, with area {area}, filters {json.dumps({field: name}, ensure_ascii=False)}, "
+                f"from_date {days[0]} and to_date {days[-1]}.")
+    points, bests = cut.get(("lift", "estimated_max_over_time"), []), cut.get(("lift", "bests"), [])
+    if points or bests:
+        what = [some(len(points), "older session's estimated max", "older sessions' estimated maxes")] if points else []
+        what += [some(len(bests), "older new best")] if bests else []
+        says.append(f"Left out to keep this answer short: {' and '.join(what)}. "
+                    + call("lift_sets", "exercise", out["lift"]["exercise"], points + bests))
+    if sessions := cut.get(("cardio", "sessions")):
+        says.append(f"Left out to keep this answer short: {some(len(sessions), 'older session')}. "
+                    + call("cardio", "activity", out["cardio"]["exercise"], sessions))
+    if rows := cut.get(("", "lifts")):
+        says.append(f"Left out to keep this answer short: {some(len(rows), 'lift')}, trained longest ago. "
+                    "list_exercises has their names, and get_progress with exercise gives one.")
+    goals = cut.get(("", "goals"), []) + cut.get(("lift", "goals"), [])
+    if goals:
+        says.append(f"Left out to keep this answer short: {some(len(goals), 'open goal')}. get_goals gives them.")
+    return says
+
+
 def _with_note(out: dict, note: str | None) -> dict:
-    """The result, with its note when it has one."""
+    """The result with this note, after the one it has: what an answer left out (_bounded) is said beside whatever else
+    is."""
     if note:
-        out["note"] = note
+        out["note"] = f"{out['note']} {note}" if out.get("note") else note
     return out
 
 
@@ -489,14 +577,15 @@ def bodyweight_chart(weigh_ins: list, goals: list[Goal], today: date, since: dat
     one order and labelled with its real date (a day that holds entries of two dates, with the day itself); with
     since, only those whose effective date is on or after it.
     smoothed is metrics.ewma over every weigh-in, the window's or not (the line get_trends reports). None with
-    fewer than 2 weigh-ins drawn. exact: smoothed unrounded, as get_trends' exact gives it, for a page in lb."""
+    fewer than 2 weigh-ins drawn. With weight switched a point is a day's, and one that averages several weigh-ins says
+    how many (weigh_ins). exact: smoothed unrounded, as get_trends' exact gives it, for a page in lb."""
     shown = (lambda v: v) if exact else _derived  # noqa: E731
     ordered = metrics.in_order([(b.date, b.kg) for b in weigh_ins], today)
     own = {}  # each day a weigh-in counts on -> the date its entries have, when they share one
     for d, _ in ordered:
         day = metrics.on_or_before(d, today)
         own[day] = d if own.get(day, d) == d else day
-    every = body.series(ordered, today)
+    every, counts = body.series(ordered, today), body.counted(ordered, today)
     smoothed = [v for _, v in metrics.ewma(every, today)]
     drawn = [(p, sm) for p, sm in zip(every, smoothed)
              if since is None or metrics.on_or_before(p[0], today) >= since]
@@ -506,7 +595,8 @@ def bodyweight_chart(weigh_ins: list, goals: list[Goal], today: date, since: dat
     goal = next((g for g in goals if g.kind == "bodyweight" and g.status == "open" and g.target_value is not None),
                 None)
     return {
-        "points": [{"date": own.get(d, d).isoformat(), "kg": kg, "smoothed": shown(sm)} for (d, kg), sm in drawn],
+        "points": [{"date": own.get(d, d).isoformat(), "kg": kg, "smoothed": shown(sm),
+                    **({"weigh_ins": counts[d]} if store.active() and counts[d] > 1 else {})} for (d, kg), sm in drawn],
         "latest": ({"date": weigh_ins[-1].date.isoformat(), "kg": weigh_ins[-1].kg} if store.active() else
                    {"date": pts[-1][0].isoformat(), "kg": pts[-1][1]}),
         **({"daily": True} if store.active() else {}),

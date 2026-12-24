@@ -347,6 +347,15 @@ class _Moment:
             return "no change"
         return f"{'up' if value > 0 else 'down'} {self.number(abs(value), quantity)}"
 
+    def between(self, first, latest, quantity: str) -> str:
+        """The change between two weights said beside it: the difference of the two as they are said, in the person's unit,
+        so the three numbers agree."""
+        one, other = (Decimal(str(formatting.shown_number(v, quantity, units=self.units))) for v in (first, latest))
+        if one == other:
+            return "no change"
+        moved = formatting.show(abs(other - one), quantity, unit=False)  # already in the person's unit
+        return f"{'up' if other > one else 'down'} {moved} {formatting.unit_word('weight', self.units)}"
+
     # ------------------------------------------------ lines
 
     def marks(self, by_day: dict[date, Decimal], say: Callable, *, total: bool, gaps: bool = False) -> tuple:
@@ -402,6 +411,13 @@ class _Moment:
         points = self.marks(self.figures(name), say, total=done, gaps=piece.daily != "level" and not done)
         return (("", points),)
 
+    @cached_property
+    def weighed(self) -> list[tuple[date, float]]:
+        """Every weigh-in up to the period's last day, as logged, in the one order, on the day it counts for. A day's
+        average is never one of them: what is called a weigh-in, or counted as one, comes from here."""
+        rows = [(self.counts_for(b.date), b.kg) for b in body.weigh_ins(self.s, self.user.id, self.today)]
+        return [row for row in rows if row[0] <= self.last]
+
     def weight_line(self, *, weighed: bool = False) -> tuple:
         """Weight's line. Each weigh-in's day has the 7-day average as it stood, and the last point is the figure
         _weight_words says, so a page never gives two weights for one day. weighed: the days' own weigh-ins, ending with
@@ -411,21 +427,22 @@ class _Moment:
             return (("", ()),)
         every = [(d, float(v)) for d, v in self.every("weight").items()]
         dates, week = [d for d, _ in every], timedelta(days=metrics.BODYWEIGHT_AVG_DAYS - 1)
-        raw = [(on, b.kg) for b in body.weigh_ins(self.s, self.user.id, self.today)
-               if (on := metrics.on_or_before(b.date, self.today)) <= self.last]
+        raw = self.weighed
         if weighed:
             kept = {**{d: float(self.every("weight")[d]) for d in days}, days[-1]: raw[-1][1]}
         else:
             kept = {d: metrics.bodyweight_average(every[bisect_left(dates, d - week):bisect_right(dates, d)], d) for d in days}
             if days[-1] < self.last - week:
-                kept[days[-1]] = every[bisect_right(dates, days[-1]) - 1][1]  # said as the last weigh-in
+                kept[days[-1]] = raw[-1][1]  # said as the last weigh-in
             elif len(days) > 1:
                 kept[self.last] = body.current(raw, self.last)
         alone = None if weighed or days[-1] >= self.last - week else days[-1]  # a weigh-in, said as it was logged
+        named = alone is not None and sum(d == alone for d, _ in raw) > 1  # it ends a line of averages, and is none
 
         def point(d, kg):
             quantity = "weigh_in" if d == alone else "bodyweight_derived"
-            return d, formatting.shown_number(kg, quantity, units=self.units), self.number(kg, quantity)
+            words = self.number(kg, quantity) + (", the last weigh-in" if d == alone and named else "")
+            return d, formatting.shown_number(kg, quantity, units=self.units), words
         return (("", self.stood([point(d, kg) for d, kg in kept.items()])),)
 
     def lift_line(self, exercise: str) -> tuple[dict, tuple]:
@@ -568,25 +585,29 @@ def _climbs(m: _Moment) -> Read:
 # ------------------------------------------------ weight and tape
 
 def _weight_words(m: _Moment) -> str:
-    """Body weight now by the basis goals use (body.current), and called what it was worked out from."""
-    points = [(metrics.on_or_before(b.date, m.today), b.kg) for b in body.weigh_ins(m.s, m.user.id, m.today)]
-    points = [p for p in points if p[0] <= m.last]
-    held = body.series([p for p in points if p[0] >= m.start], m.today)
+    """Body weight now by the basis goals use (body.current), and called what it was worked out from: a weigh-in is
+    quoted as it was logged (m.weighed), and a figure of several is called their average."""
+    points = m.weighed
+    readings = [p for p in points if p[0] >= m.start]
+    held = body.series(readings, m.today)
     week = timedelta(days=metrics.BODYWEIGHT_AVG_DAYS - 1)
     if not held:
         if not points:
             return f"Weight: none {m.within}."
-        day, kg = body.series(points, m.today)[-1]
+        day, kg = points[-1]
         return f"Weight: none {m.within}. The last was {m.number(kg, 'weigh_in')} on {m.on(day)}."
-    last_day, latest = held[-1]
+    last_day, latest = readings[-1]
     if last_day < m.last - week:
         return f"Weight {m.number(latest, 'weigh_in')} on {m.on(last_day)}, the last weigh-in."
     now = body.current(points, m.last)
-    first_day, first = held[0]
+    first_day, first = readings[0]
     if first_day + week >= m.last - week:  # the two averages would share a day
+        if first_day == last_day and len(readings) > 1:
+            return (f"Weight {m.number(held[-1][1], 'bodyweight_derived')} on {m.on(last_day)}, the average of that day's "
+                    f"{_count(len(readings), 'weigh-ins')}. There are no others {m.within}, so no change to show.")
         if first_day == last_day:
             return f"Weight {m.number(latest, 'weigh_in')} on {m.on(last_day)}. One weigh-in {m.within}, so no change to show."
-        change = m.change(Decimal(str(latest)) - Decimal(str(first)), "bodyweight_derived")
+        change = m.between(first, latest, "weigh_in")
         return (f"Weight, 7-day average, {m.number(now, 'bodyweight_derived')} on {m.on(m.last)}. The first weigh-in was "
                 f"{m.number(first, 'weigh_in')} on {m.on(first_day)}, the latest {m.number(latest, 'weigh_in')} on "
                 f"{m.on(last_day)}: {change}.")
