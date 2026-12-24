@@ -1,0 +1,58 @@
+"""Two rules every reader of days shares: where a record breaks off, and which days of food count as whole.
+
+Pure: no database, no clock. A caller hands over days and gets days back."""
+from collections.abc import Iterable, Mapping
+from datetime import date, timedelta
+from statistics import median
+
+BREAK_DAYS = 21  # a gap is a break when it is longer than this
+BREAK_TIMES = 3  # and longer than this many times the person's usual gap for the same thing
+WHOLE_DAYS = 4   # in a Monday to Sunday week with this many days said to be whole, only those days count
+
+ALL, PART, NOTHING = "all", "part", "nothing"  # what a person says of a day's food
+
+
+def break_after(days: Iterable[date]) -> float:
+    """The longest gap, in days, that is still no break in this record."""
+    held = sorted(set(days))
+    gaps = [(b - a).days for a, b in zip(held, held[1:])]
+    return max(BREAK_DAYS, BREAK_TIMES * median(gaps)) if gaps else BREAK_DAYS
+
+
+def runs(days: Iterable[date]) -> list[list[date]]:
+    """The days in order, cut wherever the record breaks off."""
+    held = sorted(set(days))
+    longest, out = break_after(held), []
+    for day in held:
+        if out and (day - out[-1][-1]).days <= longest:
+            out[-1].append(day)
+        else:
+            out.append([day])
+    return out
+
+
+def current_run(days: Iterable[date], today: date) -> list[date]:
+    """The days since the last break; none when the record has been silent for a break up to today."""
+    held = sorted({d for d in days if d <= today})
+    if not held or (today - held[-1]).days > break_after(held):
+        return []
+    return runs(held)[-1]
+
+
+def food_days(logged: Iterable[date], said: Mapping[date, str]) -> set[date]:
+    """The days whose food can be averaged. logged: days with food in the record. said: what the person said of a day.
+
+    A day said to be part is never one. A day said to be all needs food logged on it: with none, its figure is not known.
+    A day of nothing eaten counts, as 0, unless food is logged on it. A day nobody spoke of counts when food is logged,
+    but not in a week that holds WHOLE_DAYS or more days said to be whole."""
+    logged = set(logged)
+    whole = {d for d in logged if said.get(d) == ALL} | {d for d, word in said.items() if word == NOTHING and d not in logged}
+    weeks: dict[date, int] = {}
+    for day in whole:
+        weeks[_monday(day)] = weeks.get(_monday(day), 0) + 1
+    unsaid = {d for d in logged if said.get(d) not in (ALL, PART)}
+    return whole | {d for d in unsaid if weeks.get(_monday(d), 0) < WHOLE_DAYS}
+
+
+def _monday(day: date) -> date:
+    return day - timedelta(days=day.weekday())

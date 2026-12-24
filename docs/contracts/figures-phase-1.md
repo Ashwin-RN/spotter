@@ -1,0 +1,151 @@
+# The figures rebuild, phase 1: answers that hold
+
+Approved by the owner on 24 December 2026, with the plan's numbered list. The live site runs on the new stores since that day, so what merges is live.
+
+**Goal: Spotter knows what kind of day it was, never reads silence as "it did not happen", and never shows luck as a difference or a guess as a date.**
+
+## A. Rules over all
+
+1. "Nobody said" is not "it did not happen", and is never guessed. A day, a week or a range nobody can speak for is named as such, with its count.
+2. Every number is worked out in Spotter's code. An answer that lacks something names it, so that the assistant knows what to ask the person.
+3. No result field is removed, renamed or made required. A field with a wrong value gets the right one; new facts go in new fields that are null by default.
+4. A sentence and the picture beside it come from one working.
+5. The cause is fixed, not the case. A special case is listed with its reason in the hand-over.
+6. Shared rules live once: `app/day_rules.py` says where a record breaks off (over 21 days and over 3 times the usual gap) and which food days count.
+7. Code that runs with no store switched is run by nobody now. It is touched only where both sides share a file, and stays right.
+
+## B. The pieces
+
+### 1a. What kind of day it was
+
+- `app/shapes.py` is the one list. A row for each kind: its name, its shape (`day`, `event`, `number`), its words, how each is said, how a reader finds it, the sentence when it is empty. Log, read, edit, guide, `get_data`, export, purge and pages read that list, so that one more kind of a shape that exists is a row there. Phase 1 has two rows of shape `day`:
+  - `food`: `all`, `part`, `nothing` ("I ate nothing").
+  - `training`: `rest`, `missed`, `trained` ("I trained, no details").
+- `log(kind="day", date?, notes?, details={about, state})`; several in `items`. One answer for a day and a subject: a second replaces the first, and the reply says what it was. `edit_entry`, `delete_entry` and `restore_entry` take it.
+- A workout logged that day wins over `rest` and `missed`. The entry is kept as said, and the answer names the two.
+- `all` with no food logged is kept; its calories are not known, not 0. `nothing` with food logged is kept and not counted as whole.
+- Read back in `get_log` (a new key inside a day, only on a day that has one), `get_data` (an area of its own), `get_figures` and `/view`, the day page, the export.
+- The seam for the others: `day_facts.said(s, user_id, first, last) -> dict[str, dict[date, str]]`, by subject, live rows only.
+- Gone after "stop keeping my health data", account delete and each clean-up, versions included. One test for each.
+- On the day page a person sees the kind of day and can delete it. No form in this phase.
+
+### 1b. Old daily targets
+
+- `update_settings` writes the change. The first time a target changes, the value it had is written with no start: "before this date, start not known". Two changes on one of the person's days keep the last. A target cleared is a change to none. The day is the person's own, in their zone then.
+- Every reader that judges a past day uses the target it had: the log's day, the answer to an entry logged for a past day, the day page, the 7-day chart and its words, `get_data`, the export, `get_figures` and `/view`. Today is as before.
+- The rows are in the export and gone with the account and with "stop keeping my health data".
+
+### 1c. Luck
+
+- `app/chance.py`, pure. `clear(points) -> -1, 0 or 1` from (day, side, value): a least-squares fit of the value on the side and on time; how alike neighbouring readings are, at any gap, read from what is left over; a 95% limit on Student's t, no surer than the number of separate spells behind it (the count of runs of one side, less 2).
+- A figure needs 5 days on each side. A claim needs 10 on each side, in at least 4 separate spells on each, a clear difference, and one bigger than the thing's small change.
+- Small changes: estimated max 4%; body weight 0.5%; tape 1 cm; resting heart rate 3; 100 kcal; protein 10 g; sleep 30 minutes; steps 1,000; volume, minutes and kilometres 10%; 2 sets a week for a muscle. A thing with none has no claim.
+- Proof: over the 168 sorts of record of the trial, at 10, 20 and 30 days a side, a false claim in at most 8% of any sort. A true gap of 300 kcal found at least 75% of the time with 30 days a side, unless the habit runs in whole weeks.
+
+### 1d. Comparisons
+
+- Four groups of days: with; known to be without (said to be rest or missed; for a new best, a day that lift was done with no best); other training logged and none of this; nobody said. The last two are named with their counts and are never in "without". Lifting, cardio and climbs are training; "a workout" stays lifting. For food, sleep, water, steps and the like, a day with none logged is a day nobody spoke for.
+- `trained` counts as a workout, and as not known for one lift.
+- Under 5 days on a side: the day counts, no averages. 5 to 9, or too few spells: both averages and "too few days to tell". From 10: "tends to be higher" or "lower", or "no clear difference". The record does not say why, and the answer says that.
+- When fewer than 5 days are known to be without and at least 5 are days nobody spoke for: both averages, the second named "days with none logged", no claim, and what would settle it: naming the rest days.
+- Asked either way round, the claim is worked out for the way that has enough days. Nothing is said twice.
+- "X the day after Y", "X two days after Y" and "X at the next session after Y", in `show` and in a link.
+- A food figure leaves out the days `day_rules.food_days` leaves out, and says how many.
+- One mark a day in the picture, with the group's average as a line: not two bars.
+- Proof: a mean gap of 285 to 315 kcal with 0, 10, 30 and 50% of workouts not logged, 7 of 10 rest days named; no claim at all when none is.
+
+### 1e. Charts and weekly averages
+
+- A week with nothing of any kind of training logged and no day said is a week nobody spoke for: a hollow mark, no value. A week with other training and none of this is a 0 of this. A week is a true 0 when each of its days is logged or said.
+- "a week" is over the weeks that can be spoken for, and the sentence gives how many can not. Someone who trains every second week is told of the weeks between, not that they train every week. `get_trends`, `get_figures`, `/view`, `/progress` and the lead of the day page use one count.
+- A line stops at a break (`day_rules.runs`) and starts again after it.
+- A chart's height covers at least 4 small changes of its thing.
+- Proof: 180 minutes, not 150, with 2 of 12 weeks empty; a wobble of 0.1 kg under 10% of the height.
+
+### 1f. Looking back
+
+- For a period that ended before today, goals and bests are as they stood on its last day: goals found, named and ordered by what they were then, those made since left out, those closed or changed since as they were. "Reached" only if it was by then. "Best set by 30 Jun".
+- The cut is made where the rows are read, not where they are said.
+- Proof: June exact for every kind of goal, and for a goal renamed, retargeted, closed, and made since.
+
+### 1g. The day a goal is reached
+
+- `app/finish.py`, pure. From the readings since the last break (`day_rules.current_run`), at most the last 26 weeks and at least 42 days where there are that many: the pace of each 4 weeks (a third of the history when it is under 12 weeks), less what the wobble of single readings makes of it. A range meant to hold 8 in 10, its slow end 40% slower, widened to hold the day the last stretch's own pace gives.
+- For a lift the range aims at the best of 28 days, as "reached" does, and its first day at the furthest a best has stood above the line.
+- No day at all with fewer than 6 readings, or readings over less than 4 weeks, or when the record has gone silent. No day further off than twice the history. A last day for a lift only after 12 weeks.
+- New on each goal: `projected_range` {`from`, `to` (null: no last day can be given), `days_of_history`} and `projected_note`, the sentence. `projected_date` stays: the middle, or null.
+- `status`: `behind` when even the first possible day is after the person's date, or the line is flat or moves away; for a lift also when the middle day is later than the date by over half the time left. When the goal is too far off for any day, from where the line stands against the plan line, by more than a small change. In a goal's first 4 weeks never `behind`: `not enough data`. No new word for `status`.
+- One pace on a card: the pace said is the pace the range uses.
+- "Reached" for a lift stays one session at the target, and the answer names that session and its day.
+- Words on the Goals page, the goal chart, `/hi`, the home page's example, both can-and-cant pages and the functions' own.
+- Proof: weight, 2 months and 1 year: the true day no earlier than the first possible day at least 90% of the time; from halfway on, inside at least 80% of the ranges with both ends; people exactly on pace told `behind` at most 10% of the time. Lifts: 85% and 15%, and 80% inside for 1-year goals from halfway. 3 years: the share that gets a day at all, as it is.
+
+### 1h. Calories that keep weight steady
+
+- Counts the days `day_rules.food_days` gives. Under 14 there is no figure, and the answer says which days were left out and how many more are needed.
+- Proof: within 60 kcal of 2,500 with one or two part days a week, marked.
+
+### 1i. The slip check
+
+- A lift said through an assistant, a new set or an edit, over 1.5 times the person's heaviest of that lift in the last 365 days, waits for a yes. A lift with no history does not wait. The other sets of the call are saved.
+- It waits as a doubtful weigh-in does, in `weight_proposal`, with no end: until it is answered. The day page shows it with a yes and a no.
+- A yes for lifts and a yes for weigh-ins are separate, each answered by its own kind. The answer itself says what to send, since an assistant with the old instructions knows only the weigh-in's.
+- It is in no best, goal, chart, figure, count or export until the yes. It goes with the account and with "stop keeping my health data".
+
+### 1j. One question at a time
+
+- Two questions: "Is that everything you ate today?" after food logged that day, and "Was Tuesday rest, or missed?" about the latest usual training day with nothing logged or said. At most one a day in all, in the answer to a write that is about something else. It is an offer to the assistant, in its own field, not a step.
+- Not answered by the time that question would next be asked is a skip. After 2 skips in a row it is not asked again. Saying either thing unasked counts as an answer.
+- Kept: which question, about which day, when, and whether it was answered. In the export; gone with the account and with "stop keeping my health data".
+
+### 1k. Three clear refusals
+
+- A thing `get_figures` can not show gets one of three: "Spotter keeps that: use this function" with its name; "Spotter does not keep that"; "I do not know that word", with the closest names. "last month" and other periods in words are read as what they say, never as another period.
+- A list of about 30 words, each with its one right answer, is the test.
+
+### 1l. Four calculations
+
+- A limit the person names: "bench after nights under 6 hours". This week or month against the one before it, and any two periods. Now against before the last break. A day or a value ahead with no goal set, by the rule of 1g.
+- Each by the rules of 1c to 1e: counts, small changes, groups nobody spoke for.
+
+## C. The database: one change, 0036
+
+| Table | Columns |
+|---|---|
+| `day_fact` | id, user_id (cascade), shape (day, event, number), name (32), on_date, until, word (200), value (floor and ceiling), unit (16), moment (before, during, after), place (32), method (200), notes, and the columns every entry of the new stores has. One live row a person, day and name where shape is `day` |
+| `target_change` | id, user_id (cascade), name (one of the 6 targets), value (null: no target), from_date (null: start not known), created_at |
+| `question_asked` | id, user_id (cascade), name (32), about_date, asked_on, answered (null: not yet), created_at |
+
+- Down drops `target_change` and `question_asked`, and refuses while a day fact or a kept version of one is held.
+- The day the phase ships, a build from before it does not start on the changed database. After that, faults are put right forwards.
+
+## D. Packages
+
+Built apart, each in its own worktree from the commit that holds this contract, and joined by the lead.
+
+| Package | Pieces | Owns |
+|---|---|---|
+| P1 days and targets | 1a, 1b, 1h | `shapes`, `shape_store`, `services/day_facts`, `services/targets`, migration 0036 with all three tables, `log_shape`, `reading`, `items`, `fitness_store`, `weight_store`, `mcp_server`, `mcp_schemas` (kind `day`), `agent_text`, `calllog`, `services/entries`, `fields`, `data`, `log`, `export`, `account`, `common`, `food`, `web`, `day.html`; `services/trends` and `metrics` for 1h; `charts` for the 7-day chart |
+| P2 figures | 1c, 1d, 1e, 1f | `chance`, `services/days` (the seam: `said()` gives nothing until joined), `services/compare`, `services/page_reads`, `pieces`, `_bars.html` and its styles, `charts` for strips and lines, `services/trends` for the weekly count, `services/goals` for looking back only |
+| P3 goal dates | 1g | `finish`, `metrics`, `services/goals`, `charts` for the goal chart, `mcp_schemas` (goals), `goals.html`, `hi.html`, the home page's example |
+| P4 asking | 1i, 1j | after the join |
+| P5 words and calculations | 1k, 1l | after the join |
+| The lead | the join, the fingerprints, the can-and-cant pages, the first instructions, the privacy pages, dated notes in older contracts, the rule pages in `library/` | |
+
+## E. Tests
+
+- Every new test fails on the code before its piece.
+- Each piece is tried on the 12 people: logs everything; forgets a third of workouts; never says what kind of day it was; half-logs weekends; stops for 2 weeks; stops for 5 months and returns; has 1 entry; has 10 years; uses lb; crosses time zones; imported everything; logs nothing.
+- The proofs of section B run as tests with a fixed seed where they take seconds, and as scripts of the lead's where they take minutes.
+- The edits to existing tests are the owner's list of 24 December 2026, by file and line. A row marked "at build" is reported with its exact new value and left red. A red test that is not on the list stops the package.
+- Fingerprint tests stay red until the join.
+- 0036 up, down and up on a local Postgres, over written rows, by the lead.
+
+## F. Exit check
+
+- Each proof of section B, with its figure before and after.
+- One more kind of shape `day` added in a throwaway copy changes fewer than 10 files under `app/`.
+- Every changed page through `tools/ui_capture.py`, before and after on one day, and the pictures opened.
+- The 16 questions of phase 0 again: same cases, model, effort and client.
+- Two reviewers on a frozen copy.
+- The whole suite on a clean export before a push.
