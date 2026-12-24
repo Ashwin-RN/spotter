@@ -1749,7 +1749,7 @@ def kept_text(result: dict) -> str | None:
 FREED_ON_FAULT = ("stop_health",)
 
 
-def logged_write(user_id: int, function: str, write, *args):
+def logged_write(user_id: int, function: str, write, *args, apart: bool = False):
     """Run a service write with its call-log row under `function`, the name MCP uses for the same write, and
     its trace (app/calllog.py). The row is stored (in progress) before the service runs, so the write limit
     counts this call while it runs, and completed afterwards. Runs in the worker thread with the write. A
@@ -1764,7 +1764,11 @@ def logged_write(user_id: int, function: str, write, *args):
     shared with MCP, before its row: over the limit, a keyed form is looked up, read only, for its kept answer, and
     otherwise the existing too_many_writes with a sparse row. D6: the write carries its route's needs (common.CALL),
     checked again under the lock; an account changed since its gates gets {error: account_suspended or
-    consent_required} and nothing is written."""
+    consent_required} and nothing is written.
+
+    B5 (Stage 11): on the switched stores a write keeps its change and its answer in one commit (weight.atomic),
+    whether or not it counts against the limit. apart, said at the call with its reason, is a write that cannot: it
+    stays on the older guard (common.keyed), as every write does before the switch."""
     admission = common.ADMISSION.get()
     if admission is not None and function in common.WRITE_FUNCTIONS:
         over = admission.count("w", user_id, common.WRITE_LIMIT, common.WRITE_WINDOW_MINUTES * 60)
@@ -1773,7 +1777,7 @@ def logged_write(user_id: int, function: str, write, *args):
     needs = _NEEDS.get()  # the route's gates (D6); None outside a route or on an owner route: nothing re-checked
     called = common.CALL.set(None if needs is None else common.Call(function, "web", user_id, needs))
     try:
-        return _logged_write(user_id, function, write, *args)
+        return _logged_write(user_id, function, write, *args, apart=apart)
     finally:
         common.CALL.reset(called)
 
@@ -1809,11 +1813,11 @@ def _over_the_limit(admission: common.Admission, user_id: int, function: str, wr
     return refusal
 
 
-def _logged_write(user_id: int, function: str, write, *args):
+def _logged_write(user_id: int, function: str, write, *args, apart: bool = False):
     started_at, start = db.utcnow(), time.monotonic()
     row_id = None
     notes = calllog.new_notes()
-    kept = None
+    repeat = False  # the first answer again, from either guard: nothing ran
     sent, claim = _form_claim(function, write, args)
     if claim is not None:
         sent = {**sent, "key": True}  # for tried: the row says a key was sent, and never holds its value
@@ -1823,14 +1827,16 @@ def _logged_write(user_id: int, function: str, write, *args):
         log.warning("Web %s: the call log could not be started: %s", function, type(exc).__name__)
     result, code, frame = None, "internal_error", None
     try:
-        if weight_store.active() and function in common.WRITE_FUNCTIONS:
+        if weight_store.active() and not apart:
+            call = common.CALL.get()  # with its route's needs, lock_user asks them again under the lock (D6)
             result = weight_service.atomic(user_id, function, claim["key"] if claim else None, claim or sent,
-                                           lambda: write(*args), by="web")
+                                           lambda: write(*args), by="web", asked=call is not None)
+            repeat = isinstance(result, weight_service.Kept) and not failed(result)
         elif claim is None:
             result = write(*args)
         else:
             result, kept = common.keyed(user_id, claim, lambda: write(*args))
-            result = json.loads(kept) if kept is not None else result
+            result, repeat = (json.loads(kept), True) if kept is not None else (result, False)
         return result
     except common.AccountChanged as exc:  # D6: changed since the route's gates: nothing was written
         result = {"error": exc.code}
@@ -1854,7 +1860,7 @@ def _logged_write(user_id: int, function: str, write, *args):
             if claim is not None and claim["row"] is not None:  # this write claimed its key: keep or free it
                 common.settle(user_id, claim, result, kept_text(result))
         try:
-            calllog.finish(row_id, ms, ok, code, size, calllog.outcome(result, True, kept is not None),
+            calllog.finish(row_id, ms, ok, code, size, calllog.outcome(result, True, repeat),
                            calllog.step(code), frame, notes)
         except Exception as exc:  # noqa: BLE001 - a lost log row never costs the person their write
             log.warning("Web %s: the call log could not be finished: %s", function, type(exc).__name__)
@@ -1870,9 +1876,9 @@ class AlreadyDone(Exception):
     page, whichever form it was."""
 
 
-async def write(user: User, function: str, service, *args) -> dict:
-    """A web write: its call-log row, the service, the row completed, in a worker thread."""
-    result = await _db(logged_write, user.id, function, service, *args)
+async def write(user: User, function: str, service, *args, apart: bool = False) -> dict:
+    """A web write: its call-log row, the service, the row completed, in a worker thread. apart: logged_write."""
+    result = await _db(partial(logged_write, apart=apart), user.id, function, service, *args)
     if result.get("error") == "already_done":
         raise AlreadyDone
     if result.get("error") in (common.SUSPENDED_CODE, "consent_required"):
@@ -2193,6 +2199,12 @@ FUNCTION_COUNT = len(mcp_server.NEEDS)
 EVAL_CASES = eval_case_count()
 
 
+def function_count() -> int:
+    """The landing's count: FUNCTION_COUNT, and get_figures with it once every store has switched (Stage 11)."""
+    from app import import_store
+    return FUNCTION_COUNT + (len(mcp_server.FIGURES_READS) if import_store.folded() else 0)
+
+
 async def home(request: Request) -> Response:
     await current_user(request)
     settings = get_settings()
@@ -2200,7 +2212,7 @@ async def home(request: Request) -> Response:
                 site_address=links.page("home") if settings.site_origin else None,
                 source_link=links.REPOSITORY, readme_table=README_TABLE, exchange=LANDING_EXCHANGE,
                 answer=exchange_answer(), picture=LANDING_PICTURE, signups_per_day=settings.signups_per_day,
-                function_count=FUNCTION_COUNT, eval_cases=EVAL_CASES, assistants=ASSISTANTS,
+                function_count=function_count(), eval_cases=EVAL_CASES, assistants=ASSISTANTS,
                 assistant_notes=ASSISTANT_NOTES, your_data=your_data(), say_first=SAY_FIRST, say_everyday=SAY_EVERYDAY,
                 privacy_line=PRIVACY_LINE)
 
@@ -2700,12 +2712,15 @@ def policy_view(name: str):
         settings = get_settings()
         if settings.policy_problem is not None:
             return not_set_up(request, settings.policy_problem)
+        from app.services import import_file, import_shapes
+        imports = {"rows_hours": int(import_file.ROWS_LIFE.total_seconds() // 3600), "people": import_shapes.THRESHOLD,
+                   "review_days": import_parts.REVIEW_DAYS}
         day = consent.POLICY_DATE
         return page(request, name, operator={"name": settings.operator_name, "city": settings.operator_city,
                                              "state": settings.operator_state},
                     contact=settings.contact_email, policy_iso=day.isoformat(),
                     policy_day=f"{formatting.day(day, day)} {day.year}", numbers=POLICY_NUMBERS,
-                    food_search_days=usda.CACHE_DAYS)  # D33: beside POLICY_NUMBERS, not in it
+                    food_search_days=usda.CACHE_DAYS, imports=imports)  # D33: beside POLICY_NUMBERS, not in it
 
     view.__name__ = name.partition(".")[0] + "_page"
     return view
@@ -3120,7 +3135,9 @@ async def stop_health_page(request: Request) -> Response:
         if not await _db(holds_health_data, user.id):
             return redirect(settings_landing("stop_health", UNCHANGED))
     try:
-        result = await write(user, "stop_health", stop_health, user.id)
+        # apart: it commits twice on purpose. Logging is off from the first commit, even when the erase then fails; one
+        # commit would undo the take-back with the erase.
+        result = await write(user, "stop_health", stop_health, user.id, apart=True)
     except (AlreadyDone, AccountGone, DatabaseUnavailable, *DATABASE_DOWN):
         raise  # the already-done page, Today (D6), and the not-set-up page: Settings cannot draw without the database
     except Exception:  # noqa: BLE001 - logged_write logged it and ended its call-log row; the person is told
@@ -5362,20 +5379,13 @@ async def export_page(request: Request) -> Response:
 
 
 EXTRA_DELETE_LABELS = {
-    "weight_reading": "New weigh-ins", "weight_revision": "Weigh-in revisions",
-    "measurement_event": "New measurements", "measurement_revision": "Measurement revisions",
+    "weight_revision": "Weigh-in revisions", "measurement_revision": "Measurement revisions",
     "weight_proposal": "Pending approvals", "fitness_receipt": "Write receipts",
     "athlete_context_permission": "Memory choices", "athlete_context_record": "Saved notes",
     "athlete_context_version": "Note revisions", "athlete_context_receipt": "Note receipts",
     "context_climb": "Climbs",
-    # The switched activity and food stores (Stages 4 and 5): what DELETE_COUNTS does not already name.
-    "activity_climb": "Climbs", "fitness_revision": "Activity and food revisions",
-    # Counted under DELETE_COUNTS' own words when this process writes them; listed here should another process have.
-    "activity_session": "Lift sessions", "activity_cardio": "Cardio sessions", "food_log": "Food entries",
-    "food_saved": "Saved foods",
-    # The switched plan store (Stage 6): the dated changes of a goal or the program, and the three kinds as above.
-    "plan_change": "Goal and program changes",
-    "plan_goal": "Goals", "plan_routine": "Routines", "plan_program": "Programs",
+    # The switched activity, food and plan stores (Stages 4 to 6): what is no kind of its own (_delete_labels).
+    "fitness_revision": "Activity and food revisions", "plan_change": "Goal and program changes",
     # The switched memory store (Stage 7), under the pilot's own words, so the two generations are counted together.
     "memory_note": "Saved notes", "memory_revision": "Note revisions", "memory_choice": "Memory choices",
 }
@@ -5383,30 +5393,29 @@ EXTRA_DELETE_LABELS = {
 PLAN_REVISIONS_LABEL = "Activity, food and plan revisions"
 
 
+def _delete_labels() -> dict[str, str]:
+    """{table: what the delete page calls its rows}. A kind has one label whichever store holds its rows: its new
+    table takes its old one's, for every kind the stores name (fitness_store.areas)."""
+    labels = {model.__tablename__: label for model, label in DELETE_COUNTS} | EXTRA_DELETE_LABELS
+    return labels | {weight_store.TABLES[kind]: labels[old.__tablename__]
+                     for area in fitness_store.areas() for kind, old in area.old.items()}
+
+
 def _delete_counts(user_id: int) -> list[tuple[str, int]]:
-    """(what, how many) of everything Delete my account removes, deleted rows included. A read only."""
+    """(what, how many) of everything Delete my account removes, deleted rows included: a kind's rows in every store
+    that holds it, summed under its one label (_delete_labels). A switched kind's old rows are never read again but
+    by the legacy export, and go with the account as its other rows do, so they are counted too. A read only."""
     with db.new_session() as s:
         extra = account_checks._extra_counts(s, user_id, closure=True)
-        # A session, cardio entry, food entry, saved food, goal, routine or the program is counted from the store this
-        # process writes (Stages 4 to 6): the old table's rows of a switched kind are never read again but by the
-        # legacy export, and go with the account as its other rows do, so they are added in, as measurements' are.
-        counts = []
-        for model, label in DELETE_COUNTS:
-            count = s.scalar(select(func.count()).select_from(model).where(model.user_id == user_id))
-            switched = fitness_store.pick(model)
-            if switched is not model:
-                count += extra.pop(switched.__table__.name, 0)
-            counts.append((label, count))
-        if measure_store.active():  # Measurements counts the new store's events too (Stage 3), and lists them once
-            new = extra.pop(measure_store.Event.__tablename__, 0)
-            counts = [(label, count + new if label == "Measurements" else count) for label, count in counts]
         extra.pop(fitness_store.parts.name, None)  # a session's sets go with it, as the old sets are not listed
-        listed = {}  # a label two tables share (the old climbs and the switched ones) is listed once, summed
+        labels = _delete_labels()
+        if fitness_store.active("plan"):
+            labels[fitness_store.revisions.name] = PLAN_REVISIONS_LABEL
+        counts = {label: s.scalar(select(func.count()).select_from(model).where(model.user_id == user_id))
+                  for model, label in DELETE_COUNTS}  # listed first, and with none too
         for name, count in extra.items():
-            label = (PLAN_REVISIONS_LABEL if name == fitness_store.revisions.name and fitness_store.active("plan")
-                     else EXTRA_DELETE_LABELS[name])
-            listed[label] = listed.get(label, 0) + count
-        return counts + list(listed.items())
+            counts[labels[name]] = counts.get(labels[name], 0) + count
+        return list(counts.items())
 
 
 # Delete my account when a fault stops it, and every page of an account marked for delete (consent-and-policy.md,
@@ -5475,7 +5484,8 @@ async def delete_account_page(request: Request) -> Response:
         except Exception:  # web_auth has logged the reason by type
             return not_finished_page(request, 502)
         try:
-            result = await write(user, "delete_account", services.delete_account, user.id)
+            # apart: it removes the account's row, which a kept answer would hang on.
+            result = await write(user, "delete_account", services.delete_account, user.id, apart=True)
         except Exception as exc:  # the database or a bug: the sign-in is gone, the rows are not
             log.warning("Web delete_account failed after the sign-in was deleted: %s", type(exc).__name__)
             result = None

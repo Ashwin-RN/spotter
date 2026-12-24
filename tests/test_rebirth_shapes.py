@@ -10,7 +10,7 @@ from datetime import timedelta
 import jsonschema
 import pytest
 
-from app import config, db
+from app import answer_shape, config, context_precision, db
 from app.mcp_schemas import GetDataResult, shaped, with_queries
 from app.services import memory, weight
 from tests.conftest import claims, sign
@@ -102,8 +102,8 @@ def test_a_food_entry_delete_preview_gains_a_summary_and_a_weigh_in_answers_as_r
     preview = shaped_write(call(client, token, "delete_entry", kind="food_entry", entry_id=entry["id"],
                                 revision=entry["revision"]))
     assert preview["summary"] == "Nothing was deleted: this is a preview."
-    by_precision = call(client, token, "record_precision", kind="bodyweight", on=DAY.isoformat(), kg=80.4,
-                        key="shape-weigh-01")
+    by_precision = answer_shape.shape("log", context_precision.record(uid, kind="bodyweight", on=DAY.isoformat(),
+                                                                      kg=80.4), True)
     by_log = call(client, token, "log", kind="bodyweight", date=(DAY - timedelta(days=2)).isoformat(),
                   details={"mode": "reading", "kg": 80.2})
     assert set(by_precision) == set(by_log) and by_precision["revision"] == by_precision["weigh_in"]["revision"]

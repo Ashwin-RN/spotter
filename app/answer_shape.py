@@ -9,15 +9,12 @@ summary where it had none.
 
 Outside it, gaining nothing on any path: every refusal (error or errors), the fixed private save
 (memory.saved_privately, which weight.atomic knows a kept private save by, byte for byte) and memory.not_allowed (a
-refusal), and the pilot's two read adapters, which keep their own bytes (record_precision, a write, answers as log
-does, in the shape). Every new summary is Spotter's fixed words: no
-note text, no id, no count of notes."""
+refusal). Every new summary is Spotter's fixed words: no note text, no id, no count of notes."""
 
 from app.services import memory
 
 # Where an answer keeps its entry, in the order looked at: the first whose id is the answer's own gives revision.
 ENTRY_KEYS = ("after", "entry", "session", "weigh_in", "measurement", "note", "goal", "food", "routine", "program")
-ADAPTERS = ("review_context", "query_context")  # their own bytes; record_precision answers as log does
 GOAL_SAVED = "Goal saved."
 GOAL_ALREADY = "This goal was already set: nothing new was saved."
 DELETE_PREVIEW = "Nothing was deleted: this is a preview."
@@ -68,7 +65,7 @@ def exempt(answer) -> bool:
 
 def shape(function: str, answer: dict, write: bool) -> dict:
     """The answer with the shape's fields it lacks (module notes), or the answer itself when it is exempt."""
-    if function in ADAPTERS or exempt(answer):
+    if exempt(answer):
         return answer
     out = dict(answer)
     if write:

@@ -164,10 +164,6 @@ def mcp_cases(w: World) -> dict:
                      {"area": "lift_sets"}, {"area": "context", "filters": {"exercise": B_LIFT}},
                      {"queries": [{"area": "lift_sets", "filters": {"exercise": B_LIFT}}, {"area": "lift_sessions"}]}],
         "get_figures": [{"show": [name]} for name in (B_LIFT, B_WORDS, B_SQUAT, B_CARDIO)],
-        "review_context": [{"job": "plateau", "exercise": B_LIFT}, {"job": "plateau", "exercise": "Back Squat"}],
-        "query_context": [{"queries": [{"area": "lift_sets", "filters": {"exercise": B_LIFT}}]}],
-        "record_precision": [{"kind": "lift_set", "exercise": B_LIFT, "session_id": s, "set_number": 1, "kg": 50,
-                              "reps": 5}],
     }
 
 

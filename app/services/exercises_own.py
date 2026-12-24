@@ -56,9 +56,8 @@ from app.memory_store import MemoryNote
 from app.models import Exercise, ExerciseAlias
 from app.services import weight
 from app.services.common import (
-    VERSIONS_KEPT, check_by, check_write_limit, exercises, keep_version, lock_user, no_account, own,
+    add_version, check_by, check_write_limit, exercises, keep_version, lock_user, no_account, own,
 )
-from app.calllog import REQUEST_ID
 from migrations.exercise_v2 import NAME_LENGTH, RECORDS, WORDS_LENGTH
 
 KINDS = ("lift", "cardio")
@@ -94,22 +93,16 @@ def _item(e: Exercise, mine: rules.Own) -> dict:
 
 
 def _keep(s, row, kind: str, by: str, extra: dict | None = None) -> None:
-    """The row as it stands kept as its newest version in fitness_revision, the versions past VERSIONS_KEPT dropped,
-    and the row moved to its next revision: the plan store's way (common.keep_version), for a row that is no entry."""
+    """The row as it stands kept as its newest version in fitness_revision (common.add_version, which drops the
+    versions past the limit), and the row moved to its next revision: keep_version's way, for a row that is no entry."""
     before = {c.name: getattr(row, c.key) for c in row.__table__.columns if c.name not in ("id", "user_id")}
     before = {k: v.isoformat() if hasattr(v, "isoformat") else v for k, v in before.items()}
     if extra:
         before.update(extra)
-    s.add(fitness_store.Revision(user_id=row.user_id, kind=kind, entry_id=row.id, created_at=db.utcnow(), by=by,
-                                 why="edit", request_id=REQUEST_ID.get(), before=json.dumps(before)))
+    add_version(s, fitness_store.Revision, kind, row, before, by, "edit")
     row.revision += 1
     row.updated_at = db.utcnow()
     s.flush()
-    R = fitness_store.Revision
-    mine = (R.user_id == row.user_id, R.kind == kind, R.entry_id == row.id)
-    oldest = s.scalar(select(R.id).where(*mine).order_by(R.id.desc()).offset(VERSIONS_KEPT - 1).limit(1))
-    if oldest is not None:
-        s.execute(delete(R).where(*mine, R.id < oldest).execution_options(synchronize_session=False))
 
 
 def _write(user_id: int, by: str, work) -> dict:

@@ -972,7 +972,8 @@ def _limit(value) -> tuple[int | None, dict | None]:
 
 # ---------------------------------------------------------------- the pilot's repeat food, folded in (Stage 8)
 # find_food on the surface with every store switched (mcp_server.build_server) takes repeat, food_id and servings.
-# review_context's repeat_food job stays as an adapter over the same read, context_activity.repeat_food_history.
+# review_context's repeat_food job, on a site with some stores switched, is over the same read,
+# context_activity.repeat_food_history.
 
 REPEAT_DAYS = 366  # the history repeat reads: the 366 days ending today, the longest range that read takes
 

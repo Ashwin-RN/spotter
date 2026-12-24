@@ -2635,7 +2635,8 @@ def _review(s, user, to_write: list[dict], today: date) -> tuple[dict | None, li
     days = sorted({r["date"] for r in to_write if r["kind"] == "bodyweight"})
     # One read of every live reading the weigh-ins' 7 days cover; each day's baseline sliced from it, as
     # weight.baseline reads it (by date, then id)
-    span = weight.readings(s, user.id, days[0] - timedelta(days=6), days[-1]) if days else []
+    span = weight.counted(weight.readings(
+        s, user.id, days[0] - timedelta(days=6), weight.through(days[-1], today)), today) if days else []
     dates = [row[0] for row in span]
     # Each row is judged against the readings of its 7 days held before the call and every earlier row of the call
     # dated on or after its 7 days' first day, as weight.unusual and weight.daily group them by date. The groups are

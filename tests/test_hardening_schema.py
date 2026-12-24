@@ -135,7 +135,9 @@ CHECKS_IN_0026 = {
 # 0027 (plans) adds five on three tables, the rules of the goal, routine and program tables they stand in for:
 # tests/test_rebirth_plans.py holds what the services refuse.
 CHECKS_IN_0027 = {"ck_plan_goal_direction", "ck_plan_goal_identity", "ck_plan_goal_status", "ck_plan_routine_identity",
-                  "ck_plan_program_identity"}
+                  "ck_plan_program_identity", "ck_plan_goal_start_value", "ck_plan_goal_target_value",
+                  "ck_plan_goal_distance_km", "ck_plan_goal_exercise", "ck_plan_goal_distance",
+                  "ck_plan_goal_measurement"}
 # 0028 (private notes) adds eight on two tables: tests/test_rebirth_memory.py holds what the service refuses.
 CHECKS_IN_0028 = {"ck_memory_note_identity", "ck_memory_note_text", "ck_memory_note_kind", "ck_memory_note_subject",
                   "ck_memory_note_state", "ck_memory_note_source", "ck_memory_choice_identity",
@@ -166,7 +168,7 @@ CHECKS_AT_HEAD = sorted({*CHECKS, "ck_lift_set_time_s", "ck_lift_set_distance_m"
 def test_the_lists_are_the_contract_s():
     assert len(NUMBER_RULES) == 24 and len(LIST_RULES) == 12 and len(CHECKS) == 39
     assert sorted({t for t, *_ in NUMBER_RULES} | {t for t, *_ in LIST_RULES}) == sorted(REBUILT)
-    assert len(NUMBER_RULES_AT_HEAD) == 26 and len(CHECKS_AT_HEAD) == 162
+    assert len(NUMBER_RULES_AT_HEAD) == 26 and len(CHECKS_AT_HEAD) == 168
 
 
 def _checks(connection) -> dict[str, set[str]]:

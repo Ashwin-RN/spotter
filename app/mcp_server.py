@@ -320,6 +320,7 @@ NEEDS = {
 }
 # The read limit counts these together (services.common.check_reads): every function at the read level.
 READ_FUNCTIONS = tuple(name for name, level in NEEDS.items() if level == "read")
+# The pilot's three: on a site with some stores switched. With every one, the main functions do their work (Stage 11).
 REBUILD_READS = ("review_context", "query_context")
 REBUILD_WRITES = ("record_precision",)
 ALL_WRITES = (*common.WRITE_FUNCTIONS, *REBUILD_WRITES)
@@ -950,6 +951,56 @@ def gate(subject: str | None) -> User | None:
     return None
 
 
+def may_hold_notes(function: str) -> bool:
+    """Whether an answer of this function can hold a private note: it has a note call of its own (memory.gate_for), it
+    takes context true, or it is one of the pilot's."""
+    asks = {"kind": "context", "area": "context"}
+    return (function in CONTEXT_READS + REBUILD_READS + REBUILD_WRITES
+            or memory.gate_for(function, asks) is not None)
+
+
+def closed_now(function: str, subject: str | None, account_id: int, before: dict | None) -> dict | None:
+    """The one check at both ends of a call, with the weight store switched: None when its answer may leave, else the
+    refusal that holds now, in the door's own words and order: suspended, the choices missing, not allowed. before:
+    weight.shared_authority as the call began. A change that closes nothing to this function (a delete setting during
+    a read) keeps nothing back, but for two. A yes taken back during the call withholds the answer even when it was
+    given again since. And a change of the note choices withholds an answer that may hold notes. Runs in a worker
+    thread."""
+    now = weight.shared_authority(account_id)
+    if now is not None and now == before:
+        return None
+    found = gate(subject)
+    if found is None or found.id != account_id:
+        return consent_required()
+    if found.status == SUSPENDED:
+        return {**ACCOUNT_SUSPENDED}
+    if now is None or before is None or now["consent"] != before["consent"]:
+        return consent_required()
+    refused = not_allowed(function, found.claude_can)
+    if refused is None and now.get("notes") != before.get("notes") and may_hold_notes(function):
+        refused = consent_required()
+    return refused
+
+
+ALREADY_DONE = "What this call asked for was already done, so do not send it again."
+
+
+PART_DONE = "Only part of what this call asked for was done: read what was saved before you send anything again."
+
+
+def withheld(refused: dict, answer: dict | None) -> CallToolResult:
+    """A refusal in place of an answer the work had ready. answer: a write's own answer (calllog.did). What it wrote
+    stands, so the refusal says so and asks for no retry; an answer that only asks for the person's yes wrote nothing,
+    and the refusal says no more than that."""
+    did = calllog.did(answer)
+    if did & {"written", "duplicate"}:
+        said = PART_DONE if did & {"waiting", "preview"} else ALREADY_DONE
+        refused = {**refused, "message": f"{refused['message']} {said}"}
+        if refused["error"] == "database_unavailable":
+            refused["fix"] = "Wait a minute, then read what was saved. If it keeps failing, tell the person Spotter is down."
+    return _plain(refused)
+
+
 class Wrapper:
     """Runs one function call from start to call-log row. See the module notes for the order."""
 
@@ -1060,7 +1111,7 @@ class Wrapper:
         refusal says that this work only refuses: nothing more of the call is read or looked up for it."""
         if self.admission is None:
             raise LookupError(function)  # built with no Admission: a wiring fault, never a fresh one
-        if self.one_shape and function not in REBUILD_READS:  # the one answer shape (answer_shape)
+        if self.one_shape:  # the one answer shape (answer_shape)
             write = function in ALL_WRITES
             model, work = shaped(model, write), functools.partial(_shaped_work, function, work, write)
         slot, called = [], []
@@ -1087,7 +1138,7 @@ class Wrapper:
         authority = None
         account_id = row_id = done = frame = None  # done: the work's own result, once it has one
         claim = kept = None  # a keyed write's claim, and the first answer's text when this call is a repeat
-        started = reply = False
+        started = reply = repeat = False  # repeat: the first answer again, from either guard: nothing ran
         sent = _SENT.get() or {}
         read = _READ.get() or sent
         tried = None  # built once the gate lets the call through: a refused call's row holds none (decision 19)
@@ -1110,7 +1161,10 @@ class Wrapper:
                 return await self._sparse(function, started_at, found.id, {**ACCOUNT_SUSPENDED})
             if weight_store.active():
                 authority = await anyio.to_thread.run_sync(weight.shared_authority, found.id)
-                if authority is None:
+                if authority is None:  # closed since the gate read it, a moment ago
+                    closed = await anyio.to_thread.run_sync(closed_now, function, subject, found.id, None)
+                    if closed["error"] == common.SUSPENDED_CODE:
+                        return await self._sparse(function, started_at, found.id, closed)
                     return await self._refuse(function, started_at, subject)
             # A note call's choices first: its refusal comes before a limit, a bad key or a delete the account does
             # not allow, so it is the same bytes whatever else holds. A write runs the gate again under its lock.
@@ -1123,11 +1177,11 @@ class Wrapper:
                     return await self._sparse(function, started_at, found.id, note_refused)
                 kept, over = await self._kept_over(function, found.id, sent, over, read)
                 if kept is not None:  # the kept answer, word for word, as a repeat gets it
-                    # Through the same check as a fresh reply: the authority it was looked up under still holds.
-                    if authority is not None and authority != await anyio.to_thread.run_sync(
-                            weight.shared_authority, found.id):
-                        return _plain(consent_required())
                     answer = json.loads(kept)
+                    # Through the same check as a fresh reply: the authority it was looked up under still holds.
+                    closed = None if authority is None else await _closed(function, subject, found.id, authority)
+                    if closed is not None:
+                        return withheld(closed, answer)
                     return CallToolResult(content=[TextContent(type="text", text=kept)], structured_content=answer,
                                           is_error="error" in answer)
                 return await self._sparse(function, started_at, found.id, over)
@@ -1177,12 +1231,13 @@ class Wrapper:
                 else:
                     result = await anyio.to_thread.run_sync(lambda: weight.atomic(
                         account_id, function, key, sent, functools.partial(work, account_id), **check))
+                repeat = isinstance(result, weight.Kept)
             elif claim is None:
                 result = refused or await anyio.to_thread.run_sync(work, account_id)
             else:
                 result, kept = await anyio.to_thread.run_sync(common.keyed, account_id, claim,
                                                               functools.partial(work, account_id))
-                result = json.loads(kept) if kept is not None else result
+                result, repeat = (json.loads(kept), True) if kept is not None else (result, False)
             if add is not None and "error" not in result:
                 result = add(result, token)
             if self.one_shape and "error" in result:
@@ -1218,7 +1273,8 @@ class Wrapper:
                 log.warning("MCP %s: a diagnostic label could not be noted: %s", function, type(exc).__name__)
         code = result.get("error") if is_error else None
         # A reply that failed after the work finished reads as what the work did: a write that landed is written.
-        trace = (calllog.outcome(done, function not in ALL_READS, kept is not None and not is_error),
+        outcome = calllog.outcome(done, function not in ALL_READS, repeat and not is_error)
+        trace = (outcome,
                  calllog.step(code, reply), frame, notes)
         try:
             if claim is not None and claim["row"] is not None and done is not None:  # the work claimed the key:
@@ -1229,17 +1285,23 @@ class Wrapper:
             await anyio.to_thread.run_sync(calllog.finish, row_id, ms, not is_error, code, size, *trace)
             if function in REBUILD_READS + REBUILD_WRITES:
                 from app.context_trace import report
-                report(function, result, ms, replayed=kept is not None)
+                report(function, result, ms, replayed=repeat)
         except Exception as exc:  # noqa: BLE001 - a lost log row never costs the person their answer
             log.warning("MCP %s: the call log could not be written: %s", function, type(exc).__name__)
         if authority is not None and account_id is not None:
-            try:
-                if authority != await anyio.to_thread.run_sync(weight.shared_authority, account_id):
-                    return _plain(consent_required())
-            except DATABASE_DOWN:
-                return _plain(database_unavailable())
+            closed = await _closed(function, subject, account_id, authority)
+            if closed is not None:
+                return withheld(closed, done if function not in ALL_READS else None)
         return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=result,
                               is_error=is_error)
+
+
+async def _closed(function: str, subject: str | None, account_id: int, authority: dict) -> dict | None:
+    """closed_now for an answer in hand: with the database away nothing says it may leave, so it does not."""
+    try:
+        return await anyio.to_thread.run_sync(closed_now, function, subject, account_id, authority)
+    except DATABASE_DOWN:
+        return database_unavailable()
 
 
 def _shaped_work(function: str, work: Callable[..., dict], write: bool, account: int, *foods) -> dict:
@@ -1883,12 +1945,10 @@ def with_first_offer(work: Callable[..., dict], account: int, *foods) -> dict:
     s = db.transaction.get()
     first = s is not None and account_service.never_logged(s, account)
     out = work(account, *foods)
-    if not first or "error" in out or "errors" in out or "cancelled" in out or "row_outcomes" in out:
+    if not first or "cancelled" in out or "row_outcomes" in out or "written" not in calllog.did(out):
         return out
-    wrote = (any(not (r.get("duplicate") or r.get("waiting")) for r in out["results"]) if "results" in out
-             else not out.get("duplicate"))
     from app import agent_text
-    return {**out, "first_log": agent_text.FIRST_LOG} if wrote else out
+    return {**out, "first_log": agent_text.FIRST_LOG}
 
 
 def before_page(date, before) -> dict:
@@ -2937,7 +2997,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             return await wrapper.call("get_figures", Figures, functools.partial(
                 figures_work, show, over, from_date=from_date, to_date=to_date))
 
-    if settings.rebuild_enabled:
+    if settings.rebuild_enabled and not folded:
         from app import context_api, context_precision
         from app.services.context_queries import get_data_batch
 
@@ -3038,8 +3098,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
 
     registered = {tool.name for tool in server._tool_manager.list_tools()}
     # This check is the guard: the switch alone would let a function without a level through at log_delete.
-    expected = set(NEEDS) | (set(REBUILD_READS + REBUILD_WRITES) if settings.rebuild_enabled else set()) | (
-        set(FIGURES_READS) if folded else set())
+    expected = set(NEEDS) | (set(FIGURES_READS) if folded else
+                             set(REBUILD_READS + REBUILD_WRITES) if settings.rebuild_enabled else set())
     if registered != expected:
         raise RuntimeError(f"NEEDS does not match the functions: {sorted(registered ^ expected)}")
     for tool in server._tool_manager.list_tools():  # every function takes only the fields it lists (decision 1)

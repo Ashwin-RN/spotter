@@ -28,6 +28,14 @@ def tables(metadata, instant):
         sa.CheckConstraint("id > 0 AND revision > 0", name="identity"),
         sa.CheckConstraint("direction IN ('up', 'down')", name="direction"),
         sa.CheckConstraint("status IN ('open', 'hit', 'dropped')", name="status"),
+        # The old goal table's own limits (migration 0012), whichever store is on: added 2026-12-24, before any
+        # database outside a test had this table.
+        sa.CheckConstraint("start_value >= 0 AND start_value <= 1000000", name="start_value"),
+        sa.CheckConstraint("target_value >= 0 AND target_value <= 1000000", name="target_value"),
+        sa.CheckConstraint("distance_km > 0 AND distance_km <= 10000", name="distance_km"),
+        sa.CheckConstraint("kind NOT IN ('lift', 'cardio_best') OR exercise_id IS NOT NULL", name="exercise"),
+        sa.CheckConstraint("kind <> 'cardio_best' OR distance_km IS NOT NULL", name="distance"),
+        sa.CheckConstraint("kind <> 'measurement' OR measurement_kind IS NOT NULL", name="measurement"),
         sa.UniqueConstraint("user_id", "id"),
         sa.Index("ix_plan_goal_status", "user_id", "status"))
     routine = sa.Table("plan_routine", metadata,

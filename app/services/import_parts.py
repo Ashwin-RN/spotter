@@ -243,6 +243,17 @@ def _payload_text(payload) -> str:
     return payload.text if isinstance(payload, StoredPayload) else _json(payload)
 
 
+# What an ended import keeps of the file is only what is still read (the owner's word, 2026-12-23): a part's rows go in
+# the transaction that ends it, and the preview's words and examples go at the yes.
+ENDED = '{"v":1}'  # a part written or skipped: nothing reads its payload again
+
+
+def _kept_payload(text: str) -> str:
+    """A review part's payload once it is kept as the person's: its rows' numbers in the file, which the import page
+    counts (import_history._rows_written), and no value."""
+    return _json({"v": 1, "units": [{"k": unit["k"]} for unit in json.loads(text).get("units", [])]})
+
+
 # ---------------------------------------------------------------- refusals and small helpers
 
 Run, PartRow, Rows, RunExercise = import_store.Run, import_store.Part, import_store.Rows, import_store.RunExercise
@@ -933,6 +944,7 @@ def _accept(s, user, batch, version: int, by: str, rows: list | None = None) -> 
     with s.no_autoflush:  # the state and accepted_at change together (ck_import_run_accepted)
         run.accepted_version, run.accepted_at, run.updated_at = run.plan_version, now, now
         run.state = "queued" if _earlier(s, run) else "writing"
+        run.preview = _json({"window": json.loads(run.preview or "{}").get("window")})  # all _saved_window reads
     run.next_attempt_at, run.attempts = None, 0
     batch.status, batch.published_at = "published", now
     s.flush()
@@ -970,7 +982,7 @@ def stop(s, user, batch, code: str, by: str) -> Receipt:
                       attempts=0, updated_at=now).execution_options(synchronize_session=False))
     parts = import_store.parts
     s.execute(update(parts).where(parts.c.user_id == user.id, parts.c.batch_id == batch.id,
-                                  parts.c.state.in_(("todo", "review"))).values(state="skipped", reason=None)
+                                  parts.c.state.in_(("todo", "review"))).values(state="skipped", reason=None, payload=ENDED)
               .execution_options(synchronize_session=False))
     Item = import_store.Item
     if s.scalar(select(Item.id).where(Item.user_id == user.id, Item.batch_id == batch.id).limit(1)) is None:
@@ -1009,7 +1021,7 @@ def keep_yours(s, user, batch, number: int) -> Receipt:
     part = s.scalar(select(PartRow).where(_pk(PartRow, user.id, batch.id), PartRow.number == number).with_for_update())
     if part is None or part.state != "review":
         return _receipt(run, batch.id, True, "nothing_to_keep")
-    part.state = "kept"
+    part.state, part.payload = "kept", _kept_payload(part.payload)
     run.review_parts = max(0, run.review_parts - 1)
     run.updated_at = db.utcnow()
     s.flush()
@@ -1238,7 +1250,7 @@ def _settle(now: datetime) -> bool:
                 continue
             for part in s.scalars(select(PartRow).where(_pk(PartRow, user_id, batch_id), PartRow.state == "review",
                                                      PartRow.settles_at <= now).order_by(PartRow.number).with_for_update()):
-                part.state = "kept"
+                part.state, part.payload = "kept", _kept_payload(part.payload)
                 run.review_parts = max(0, run.review_parts - 1)
                 settled = True
             s.flush()
@@ -1427,7 +1439,7 @@ def _write_in(s, user_id: int, batch_id: int, generation: int, now: datetime, he
         return
     held["part"] = part.id
     written = _write_payload(s, user, batch, run, part, json.loads(part.payload), now)
-    part.state, part.done_at, part.attempts = "done", now, 0
+    part.state, part.done_at, part.attempts, part.payload = "done", now, 0, ENDED
     run.parts_done += 1
     run.entries_written += written
     run.attempts, run.last_error, run.next_attempt_at = 0, None, None
@@ -1470,7 +1482,7 @@ def _drift(s, user_id: int, batch_id: int, kind: str, seen: list, live: list) ->
 def _write_payload(s, user, batch, run, part, payload: dict, now: datetime) -> int:
     """Steps 7 to 9 for one part: days whose exercise is gone, whose live entries moved, or whose source or key was
     written since the plan go to review parts of their own, whole with their groups; the rest is written, each group's
-    replaced entries first. The part keeps what it wrote. Returns the entries written."""
+    replaced entries first. The part counts what it wrote. Returns the entries written."""
     days = {day["d"]: day for day in payload["days"]}
     units = payload["units"]
     review: dict[int, str] = {}
@@ -1512,9 +1524,6 @@ def _write_payload(s, user, batch, run, part, payload: dict, now: datetime) -> i
         imports._insert(s, import_store.items, items, serial=True)
     if review:
         kept_days = [day for d, day in days.items() if d not in review]
-        part.payload = _json({"v": 1, "days": kept_days,
-                              "groups": [g for g in payload["groups"] if g["d"] not in review],
-                              "units": [u for u in units if u["d"] not in review]})
         part.entries = written
         part.sets = sum(len(u["values"]["sets"]) for u in units if u["d"] not in review and u["kind"] == "lift_session")
         if kept_days:

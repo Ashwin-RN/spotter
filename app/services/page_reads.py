@@ -571,12 +571,12 @@ def _weight_words(m: _Moment) -> str:
     """Body weight now by the basis goals use (body.current), and called what it was worked out from."""
     points = [(metrics.on_or_before(b.date, m.today), b.kg) for b in body.weigh_ins(m.s, m.user.id, m.today)]
     points = [p for p in points if p[0] <= m.last]
-    held = body.series([p for p in points if p[0] >= m.start])
+    held = body.series([p for p in points if p[0] >= m.start], m.today)
     week = timedelta(days=metrics.BODYWEIGHT_AVG_DAYS - 1)
     if not held:
         if not points:
             return f"Weight: none {m.within}."
-        day, kg = body.series(points)[-1]
+        day, kg = body.series(points, m.today)[-1]
         return f"Weight: none {m.within}. The last was {m.number(kg, 'weigh_in')} on {m.on(day)}."
     last_day, latest = held[-1]
     if last_day < m.last - week:

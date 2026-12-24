@@ -284,8 +284,7 @@ def test_3_a_keyed_retry_answers_the_same_bytes_and_a_keyless_repeat_writes_a_se
 
 READS = (("whoami", {}), ("what_is_logged", {}), ("get_log", {"date": "2026-12-17", "days": 7}),
          ("guide", {"topic": "log"}), ("guide", {"topic": "guides"}), ("guide", {"topic": "plateau"}),
-         ("guide", {"topic": "context"}),
-         ("review_context", {"job": "timeline", "start": "2026-12-01", "end": "2026-12-17"}))
+         ("guide", {"topic": "context"}))
 
 
 def test_4_keep_on_share_off_no_answer_carries_a_note_or_a_hint_of_one(site):
@@ -451,10 +450,9 @@ def test_a_pilot_note_from_before_the_switch_reaches_no_answer(tmp_path, monkeyp
         _bench(user.id)
         answers = [raw(client, token, f, **a) for f, a in READS] + [
             raw(client, token, "get_data", area="context"),
-            raw(client, token, "review_context", job="plateau", exercise="Bench Press"),
-            json.dumps(context_api.review(user.id, job="plateau", exercise="Bench Press"))]
+            json.dumps(context_api.review(user.id, job="plateau", exercise="Bench Press"), separators=(",", ":"))]
         assert not [a for a in answers if "Pilot shoulder note" in a]
-        assert '"context":[]' in answers[-2] and count(ContextRecord.__table__, user.id) == 1
+        assert '"context":[]' in answers[-1] and count(ContextRecord.__table__, user.id) == 1
     finally:
         db.dispose()
         config.use_settings(previous)

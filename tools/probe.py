@@ -53,7 +53,8 @@ def main(base: str) -> int:
         return 1
     probe.check("GET /health is 200 OK", status == 200 and text.strip() == "OK", f"{status} {text[:40]!r}")
 
-    # /ready also reads the database's revision: 503 says database or migration (contract hardening.md, decision 14).
+    # /ready also reads the database's revision: 503 names what is
+    # wrong: the database, its migration, the settings or the role's rights (contract hardening.md, decision 14).
     try:
         status, _, text = request(f"{base}/ready")
     except OSError as e:

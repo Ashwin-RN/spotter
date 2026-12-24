@@ -1,11 +1,15 @@
 """Selection and fencing of the weight store. The cutover is explicit and irreversible."""
+from collections.abc import Callable
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import timedelta
 from hashlib import sha256
 
 from sqlalchemy import select, update, func, text, delete
 from sqlalchemy.exc import DBAPIError
 
 from app import db
-from app.config import get_settings
+from app.config import REBUILD_FLAG, WRITER_VARIABLES, get_settings
 from app.models import Base, Bodyweight, UtcDateTime, WriteKey
 from migrations.notes_v1 import extend
 from migrations.weight_v1 import tables
@@ -91,89 +95,185 @@ def model():
     return Weight if active() else Bodyweight
 
 
-def verify(connection, settings=None):
+def verify(connection, settings=None) -> frozenset[str]:
+    """The kinds that have switched on this database, once the settings fit them, else WrongWriter. Its words name
+    the settings and the kinds, never a writer's name."""
     settings = settings or get_settings()
-    if settings.weight_writer and not settings.rebuild_enabled:
-        raise WrongWriter("Weight writer requires the rebuild flag.")
-    query = select(writer).where(writer.c.kind == "bodyweight")
+    if settings.stores_problem:
+        raise WrongWriter(settings.stores_problem)
     # Activation is exclusive. Never take a shared lock on the allocation counter
     # here. Different accounts may both need to advance it later in this transaction.
-    row = connection.execute(query).one_or_none()
-    # The activation row exists only after a switch. Retired tables remain fenced
+    # The rows exist only after a switch. Retired tables remain fenced
     # by trigger and database grants even if the selected process is stale.
-    if row is None and not settings.weight_writer:
-        return
-    if row is None or (row.generation, row.writer) != (1, settings.weight_writer):
-        raise WrongWriter("This process cannot use the selected weight store.")
+    rows = {found.kind: found for found in connection.execute(select(writer))}
+    if not rows and not settings.weight_writer:
+        return frozenset()
+    strange = sorted(set(rows) - {kind for kind, _, _ in DOMAINS})
+    if strange:
+        raise WrongWriter(f"The database has switched a store this code does not know: {', '.join(strange)}.")
+    unset, early, other = {}, {}, {}  # {setting's variable: the kinds it does not fit}
+    for kind, _, field in DOMAINS:
+        chosen, found = getattr(settings, field), rows.get(kind)
+        if chosen and found is None:
+            early.setdefault(WRITER_VARIABLES[field], []).append(kind)
+        elif found is not None and not chosen:
+            unset.setdefault(WRITER_VARIABLES[field], []).append(kind)
+        elif found is not None and (found.generation, found.writer) != (1, chosen):
+            other.setdefault(WRITER_VARIABLES[field], []).append(kind)
+    if unset and not settings.rebuild_enabled:
+        unset = {REBUILD_FLAG: [], **unset}
+    wrong = [f"{says} ({', '.join(kind for kinds in found.values() for kind in kinds)}): {', '.join(found)}."
+             for says, found in (("Not set, and the database has switched", unset),
+                                 ("Set, and the database has not switched", early),
+                                 ("Not the name the database switched to", other)) if found]
+    if wrong:
+        raise WrongWriter(" ".join(wrong))
     version = connection.scalar(text("SELECT version_num FROM alembic_version"))
-    if row.generation and version not in REVISIONS:
+    if version not in REVISIONS:
         raise WrongWriter("Weight storage needs revision 0023.")
     # On PostgreSQL every new id comes from its kind's sequence (allocate_many), which 0033 makes: before it, none
-    if row.generation and connection.dialect.name == "postgresql" and version < SEQUENCES:
+    if connection.dialect.name == "postgresql" and version < SEQUENCES:
         raise WrongWriter(f"Switched storage on PostgreSQL needs revision {SEQUENCES}.")
-    rows = {found.kind: found for found in connection.execute(select(writer))}
-    for kind, revision, field in DOMAINS[1:]:
-        chosen, found = getattr(settings, field), rows.get(kind)
-        if chosen and chosen != settings.weight_writer:
-            raise WrongWriter("One writer serves every switched store.")
-        if found is None and not chosen:
-            continue
-        if found is None or (found.generation, found.writer) != (1, chosen) or version < revision:
-            raise WrongWriter(f"This process cannot use the selected {kind} store.")
+    for kind, revision, _ in DOMAINS:
+        if kind in rows and version < revision:
+            raise WrongWriter(f"The {kind} store needs revision {revision}.")
+    return frozenset(rows)
 
 
 def scrub_kept(c) -> None:
     """Every person's kept answers emptied, as weight.invalidate empties one person's, and the held proposals gone: a
     key then answers "already done" until it expires. Run in the transaction that switches a later store, so a
     keyed write kept before the switch is never replayed with an id of the table it retired. Weight's own switch
-    keeps no answer (activate), so it needs none."""
+    keeps no answer (carry_keys), so it needs none."""
     c.execute(delete(pending))
     c.execute(update(receipts).values(answer=None, fingerprint=None, authority=None, proposal=None))
 
 
-def activate(engine, *, writer, historical_max):
-    """For isolated rehearsals only. The caller attests the historical allocation high water mark."""
-    from app.weight_store import writer as state
-    if (not writer or writer == "legacy" or len(writer) > 64 or
-            type(historical_max) is not int or not 0 <= historical_max < LIMIT):
-        raise WrongWriter("A distinct writer and proven, unexhausted ID range are required.")
+def carry_keys(c) -> None:
+    """Weight's own step: each unexpired write key becomes a receipt with no answer, and write_key is emptied. It
+    retains only protection against an old request being submitted again."""
+    from app.calllog import KEY_HOURS
+    now = db.utcnow()
+    kept = c.execute(select(WriteKey.user_id, WriteKey.key, WriteKey.function, WriteKey.created_at).where(
+        WriteKey.created_at >= now - timedelta(hours=KEY_HOURS)))
+    carried = [dict(user_id=row.user_id, key=receipt_key(row.key), operation=row.function,
+                    expires_at=row.created_at + timedelta(hours=KEY_HOURS)) for row in kept]
+    if carried:
+        c.execute(receipts.insert(), carried)
+    c.execute(delete(WriteKey))
+
+
+@dataclass(frozen=True)
+class Area:
+    """What one area's switch needs to know: switch() reads nothing else of it. Each store gives its own by a function
+    (area), never while it is imported: the stores and app.models import each other. All six: fitness_store.areas()."""
+    name: str
+    old: dict[str, type]  # each public kind, and the model whose table it leaves
+    retired: dict[str, str]  # each old table that takes no more writes, and what its trigger is named after
+    keys: Callable  # what becomes of the answers kept for write keys: carry_keys or scrub_kept
+    first: bool = False  # weight: every other area needs it switched, to the same writer
+
+    @property
+    def revision(self) -> str:
+        """The migration that adds its tables, from DOMAINS."""
+        return next(revision for kind, revision, _ in DOMAINS if kind in self.old)
+
+
+@contextmanager
+def exclusive(engine, tables):
+    """One transaction that nothing else can read or write beside, committed whole or not at all. SQLite: BEGIN
+    EXCLUSIVE is its first statement, as the driver commits a trigger made outside a transaction by itself.
+    PostgreSQL: the tables in the order given, each ACCESS EXCLUSIVE, with a limit on the wait for them and none on a
+    statement (the app's own limit on one would cut a long read)."""
     with engine.begin() as c:
         if c.dialect.name == "sqlite":
             c.exec_driver_sql("BEGIN EXCLUSIVE")
         else:
-            c.exec_driver_sql("LOCK TABLE bodyweight, fitness_writer IN ACCESS EXCLUSIVE MODE")
-        if c.scalar(text("SELECT version_num FROM alembic_version")) not in REVISIONS:
-            raise WrongWriter("Upgrade to 0023 before activation.")
-        allocated = c.scalar(select(func.max(Bodyweight.id))) or 0
-        if c.dialect.name == "postgresql":
-            seq = c.scalar(text("SELECT pg_get_serial_sequence('bodyweight','id')"))
-            if seq:
-                allocated = max(allocated, c.scalar(text("SELECT pg_sequence_last_value(CAST(:seq AS regclass))"),
-                                                     {"seq": seq}) or 0)
-        if historical_max < allocated:
-            raise WrongWriter("The declared floor misses allocated IDs.")
-        if c.scalar(select(state.c.generation).where(state.c.kind == "bodyweight")) is not None:
-            raise WrongWriter("Weight storage has already switched.")
-        c.execute(state.insert().values(kind="bodyweight", generation=1, writer=writer, last_id=historical_max))
-        seed(c, "bodyweight", historical_max)
-        # Retain only protection against an old request being submitted again.
-        from app.calllog import KEY_HOURS
-        from datetime import timedelta
-        now = db.utcnow()
-        for row in c.execute(select(WriteKey.__table__).where(
-                WriteKey.created_at >= now - timedelta(hours=KEY_HOURS))):
-            c.execute(receipts.insert().values(user_id=row.user_id, key=receipt_key(row.key), operation=row.function,
-                                               expires_at=row.created_at + timedelta(hours=KEY_HOURS)))
-        c.execute(delete(WriteKey))
-        if c.dialect.name == "sqlite":
-            for operation in ("INSERT", "UPDATE"):
-                c.exec_driver_sql(f"CREATE TRIGGER retired_weight_{operation} BEFORE {operation} ON bodyweight "
-                                  "BEGIN SELECT RAISE(ABORT, 'retired weight writer'); END")
-        else:
-            c.exec_driver_sql("""CREATE FUNCTION retired_weight() RETURNS trigger LANGUAGE plpgsql AS $$
-                BEGIN RAISE EXCEPTION 'retired weight writer'; END $$""")
-            c.exec_driver_sql("CREATE TRIGGER retired_weight BEFORE INSERT OR UPDATE ON bodyweight "
-                              "FOR EACH ROW EXECUTE FUNCTION retired_weight()")
+            names = ", ".join(c.dialect.identifier_preparer.quote(name) for name in tables)
+            c.exec_driver_sql(f"SET LOCAL lock_timeout = {db.LOCK_TIMEOUT_MS}")
+            c.exec_driver_sql("SET LOCAL statement_timeout = 0")
+            c.exec_driver_sql(f"LOCK TABLE {names} IN ACCESS EXCLUSIVE MODE")
+        yield c
+
+
+def own_sequence(c, table) -> str | None:
+    """PostgreSQL: the sequence a table's id column owns, as a quoted, qualified name. None with none, and on SQLite."""
+    if c.dialect.name != "postgresql":
+        return None
+    return c.scalar(text("SELECT pg_get_serial_sequence(quote_ident(CAST(:name AS text)), 'id')"), {"name": table})
+
+
+def reached(c, sequence) -> int:
+    """The last id a sequence gave, 0 for no sequence. One not called yet gives its last_value next."""
+    if not sequence:
+        return 0
+    last, called = c.exec_driver_sql(f"SELECT last_value, is_called FROM {sequence}").one()
+    return last if called else last - 1
+
+
+def given(c, old) -> int:
+    """The highest id an old table can be shown to have given: of its rows and, on PostgreSQL, of its own sequence, so
+    a deleted row's id counts there. 0 for a table whose ids are not whole numbers (the pilot's notes): it gave out
+    none of the writer's."""
+    ids = old.__table__.c.id
+    if ids.type.python_type is not int:
+        return 0
+    return max(c.scalar(select(func.max(ids))) or 0, reached(c, own_sequence(c, old.__table__.name)))
+
+
+def retire(c, table, name) -> None:
+    """The old table takes no insert and no update from here on."""
+    if c.dialect.name == "sqlite":
+        for operation in ("INSERT", "UPDATE"):
+            c.exec_driver_sql(f"CREATE TRIGGER retired_{name}_{operation} BEFORE {operation} ON {table} "
+                              f"BEGIN SELECT RAISE(ABORT, 'retired {name} writer'); END")
+        return
+    c.exec_driver_sql(f"""CREATE FUNCTION retired_{name}() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'retired {name} writer'; END $$""")
+    c.exec_driver_sql(f"CREATE TRIGGER retired_{name} BEFORE INSERT OR UPDATE ON {table} "
+                      f"FOR EACH ROW EXECUTE FUNCTION retired_{name}()")
+
+
+def switch(c, area: Area, name, floors) -> None:
+    """Switch one area to the writer called name, in the transaction exclusive() opened, or raise WrongWriter with
+    nothing kept. floors: {public kind: the highest id its old table ever gave out, deleted rows included}. Its
+    checks, its rows in fitness_writer, its sequences, the kept answers, then the old tables' triggers."""
+    if (not name or name == "legacy" or len(name) > 64 or set(floors) != set(area.old) or
+            any(type(n) is not int or not 0 <= n < LIMIT for n in floors.values())):
+        raise WrongWriter("A distinct writer and a proven, unexhausted ID range for each kind are required.")
+    version = c.scalar(text("SELECT version_num FROM alembic_version")) or ""
+    if not (version in REVISIONS if area.first else version >= area.revision):
+        raise WrongWriter(f"Upgrade to {area.revision} before activation.")
+    rows = {row.kind: row for row in c.execute(select(writer))}
+    held = rows.get(DOMAINS[0][0])
+    if not area.first and (held is None or (held.generation, held.writer) != (1, name)):
+        raise WrongWriter("Weight storage switches first, to the same writer.")
+    if any(kind in rows for kind in area.old):
+        raise WrongWriter(f"The {area.name} store has already switched.")
+    for kind, old in area.old.items():
+        if floors[kind] < given(c, old):
+            raise WrongWriter(f"The declared floor for {kind} misses allocated IDs.")
+        c.execute(writer.insert().values(kind=kind, generation=1, writer=name, last_id=floors[kind]))
+        seed(c, kind, floors[kind])
+    area.keys(c)
+    for table, called in area.retired.items():
+        retire(c, table, called)
+
+
+def switch_alone(engine, area: Area, name, floors) -> None:
+    """One area in a transaction of its own: what the three activate functions do."""
+    with exclusive(engine, (writer.name, *area.retired)) as c:
+        switch(c, area, name, floors)
+
+
+def area() -> Area:
+    return Area("weight", {"bodyweight": Bodyweight}, {Bodyweight.__tablename__: "weight"}, carry_keys, first=True)
+
+
+def activate(engine, *, writer, historical_max):
+    """For isolated rehearsals only. The caller attests the historical allocation high water mark. The move of a whole
+    database is app/move.py."""
+    switch_alone(engine, area(), writer, {"bodyweight": historical_max})
 
 
 def sequence(kind) -> str:
@@ -185,8 +285,9 @@ def sequence(kind) -> str:
 
 def seed(c, kind, floor) -> None:
     """In an activation's transaction, under its exclusive lock on fitness_writer: on PostgreSQL the kind's sequence is
-    set so its next id is 1 + the highest of the floor and every id its table holds. Refused before 0033 (no sequence)
-    and when the range is spent. SQLite keeps the guarded counter, so nothing is done there."""
+    set so its next id is 1 + the highest of the floor and every id its table holds. RESTART, never setval: a
+    transaction rolled back or cut off leaves a restarted sequence as it was, and a setval stays. Refused before 0033
+    (no sequence) and when the range is spent. SQLite keeps the guarded counter, so nothing is done there."""
     if c.dialect.name != "postgresql":
         return
     name = sequence(kind)
@@ -195,7 +296,7 @@ def seed(c, kind, floor) -> None:
     top = max(floor, c.scalar(text(f"SELECT COALESCE(MAX(id), 0) FROM {TABLES[kind]}")) or 0)
     if top >= LIMIT:
         raise WrongWriter("Exhausted ID range.")
-    c.execute(text("SELECT setval(CAST(:seq AS regclass), :value, false)"), {"seq": name, "value": top + 1})
+    c.exec_driver_sql(f"ALTER SEQUENCE {name} RESTART WITH {top + 1}")
 
 
 def fence(s, kind) -> None:

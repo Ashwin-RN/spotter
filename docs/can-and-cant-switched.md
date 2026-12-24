@@ -714,9 +714,6 @@ Claude may call these functions, and nothing else:
 | `get_figures` | How one thing or several are going, or go together, in sentences, with one link that draws them. |
 | `get_data` | One query over the person's entries: an area, its fields, filters, groups and totals, all worked out by Spotter. Up to 5 at once with `queries`. The person's notes, with area `context`. |
 
-Three older functions stay for clients that still use them: `review_context`, `query_context` and
-`record_precision`. `get_progress`, `get_log`, `find_food`, `get_data` and `log` do the same work.
-
 `whoami` reports `claude_can`, the person's setting for what Claude may do:
 
 | Setting | Claude may |

@@ -7,7 +7,7 @@ from secrets import token_urlsafe
 
 from sqlalchemy import delete, select, update
 
-from app import db, links, rules, users
+from app import db, fitness_store, links, metrics, rules, users
 from app.weight_store import Weight, allocate, history, pending, receipts, receipt_key
 
 _history = history
@@ -27,22 +27,32 @@ def _json(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
-def _authority(s, user, *, include_zone=True):
+class Kept(dict):
+    """An answer atomic gave from a receipt: nothing ran for this call. A dict in every other way, so both doors send
+    it as they send any answer, and log the call as a repeat."""
+
+
+def _authority_parts(s, user, include_zone) -> dict:
     values = dict(consent=consent.newest_event(user.id, s), status=user.status, changed=user.status_at,
                   rights=user.claude_can, deletion=user.delete_in_chat, zone=user.time_zone if include_zone else None)
-    from app import fitness_store
     if fitness_store.active("memory"):  # the two note choices and their revision: a change is a change of authority
         from app.services import memory
         values["notes"] = memory.choice_key(s, user.id)
-    return common.fingerprint("authority", values)
+    return values
+
+
+def _authority(s, user, *, include_zone=True):
+    return common.fingerprint("authority", _authority_parts(s, user, include_zone))
 
 
 def shared_authority(user_id):
+    """What lets an assistant's call through, by name (_authority_parts, the time zone left out), or None when nothing
+    does. The MCP door reads it before a call and again before its answer leaves (mcp_server.closed_now)."""
     from app.models import User
     with db.new_session() as s:
         user = s.get(User, user_id)
         if _allowed(s, user, "claude"):
-            return _authority(s, user, include_zone=False)
+            return _authority_parts(s, user, include_zone=False)
 
 
 def _allowed(s, user, by):
@@ -81,20 +91,29 @@ def invalidate(s, user_id):
               .values(answer=None, fingerprint=None, authority=None, proposal=None))
 
 
-def atomic(user_id, operation, key, sent, work, *, validate=None, by="claude", lookup_only=False, gate=None):
+def atomic(user_id, operation, key, sent, work, *, validate=None, by="claude", lookup_only=False, gate=None,
+           asked=False):
     """Validate the public reply and save its exact JSON before committing the mutation. gate(s, user): a refusal or
     None, run under the lock before a bad key, a delete the account does not allow and a kept answer (a note call's
     choices, memory.gate_for), so a note call's refusal is always the same bytes.
 
+    asked: the door has said what this write needs of the account (common.Call.needs) and lock_user has just asked it
+    again under the lock, so nothing more is asked here: a page open to a suspended person, or to one with no health
+    yes, writes as its own gate says. Left out, the account must be active and its boxes given (_allowed).
+
     A private note save (memory.private_save: keep on, share off) answers a keyed retry the same whatever text it
     sends: the first answer when it is still kept, already_done when it is not. Another text under a kept key is
-    saved as a new note, with no answer kept for it, and answers what the first did."""
+    saved as a new note, with no answer kept for it, and answers what the first did.
+
+    An answer given from a receipt comes back as Kept."""
     bad_key = key is not None and not common.is_key(key)
     if bad_key and gate is None:
         return common.invalid_key()
     with db.session_scope() as s:
         user = common.lock_user(s, user_id)
-        if not _allowed(s, user, by):
+        if asked and user is None:
+            return common.no_account()
+        if not asked and not _allowed(s, user, by):
             return _refused()
         refused = gate(s, user) if gate is not None else None
         if refused is not None:
@@ -123,7 +142,7 @@ def atomic(user_id, operation, key, sent, work, *, validate=None, by="claude", l
                 if lookup_only:  # over the write limit: the limit's own refusal whatever the text, never a
                     return None  # "Saved" that tells a matching text, or one for a note not written
                 if held.fingerprint == fingerprint:
-                    return memory.saved_privately()  # the same save sent again: its first answer
+                    return Kept(memory.saved_privately())  # the same save sent again: its first answer
                 key = None  # another note under a kept key: saved as new, the key's first answer stands
             elif held:
                 if held.operation != operation or held.fingerprint not in (None, fingerprint):
@@ -137,8 +156,8 @@ def atomic(user_id, operation, key, sent, work, *, validate=None, by="claude", l
                     return common.already_done(operation)
                 if result.get("proposal") and not s.scalar(select(pending.c.token).where(
                         pending.c.user_id == user_id, pending.c.token == result["proposal"], pending.c.expires_at > now)):
-                    return closed(result) if wrote else _expired()
-                return result
+                    return Kept(closed(result)) if wrote else _expired()
+                return Kept(result)
         if lookup_only:
             return None
         s.execute(delete(receipts).where(receipts.c.user_id == user_id, receipts.c.expires_at <= now))
@@ -174,22 +193,44 @@ def daily(points):
     return [(d, float(sum(v) / len(v))) for d, v in totals.items()]
 
 
-def baseline(s, uid, on):
-    return readings(s, uid, on - timedelta(days=6), on)
+def _folds(today) -> bool:
+    """Whether a reading dated after today counts as today's: every store switched (body.series)."""
+    from app import import_store
+    return today is not None and import_store.folded()
+
+
+def through(end, today) -> date:
+    """The last date to read for the days up to end. One that reaches today takes every later date with it: those
+    readings are today's in every average (_folds)."""
+    return date.max if _folds(today) and end >= today else end
+
+
+def baseline(s, uid, on, today=None):
+    """The readings of the 7 days up to the day a weigh-in dated on counts on."""
+    on = metrics.on_or_before(on, today) if _folds(today) else on
+    return readings(s, uid, on - timedelta(days=6), through(on, today))
 
 
 def readings(s, uid, start, end):
     """The person's live readings from start to end, as (date, kg, id, revision), by date then id: baseline's 7 days,
-    or one span an import slices each day's 7 days from (imports._review)."""
+    or one span an import slices each day's 7 days from (imports._review). Each keeps its own date; counted() gives the
+    day it counts on."""
     rows = s.execute(select(Weight.date, Weight.kg, Weight.id, Weight.revision).where(
-        Weight.user_id == uid, Weight.deleted_at.is_(None), Weight.date >= start,
-        Weight.date <= end).order_by(Weight.date, Weight.id)).all()
+        Weight.user_id == uid, Weight.deleted_at.is_(None), Weight.date >= start, Weight.date <= end)
+        .order_by(Weight.date, Weight.id)).all()
     return [tuple(row) for row in rows]
 
 
-def unusual(rows, kg):
+def counted(rows, today):
+    """readings()'s rows by the day each counts on, then id: one dated after today counts as today's (_folds)."""
+    if not _folds(today):
+        return rows
+    return sorted(((metrics.on_or_before(d, today), *rest) for d, *rest in rows), key=lambda row: (row[0], row[2]))
+
+
+def unusual(rows, kg, today=None):
     groups = {}
-    for d, value, *_ in rows:
+    for d, value, *_ in counted(rows, today):
         groups.setdefault(d, []).append(Decimal(str(value)))
     if not groups:
         return False
@@ -226,17 +267,17 @@ def hold_all(s, user, by, waiting: list[dict]) -> tuple[str, datetime]:
     """One question for every weigh-in of a call that waits: (its token, when it ends). waiting: {item, date, new} for
     a new reading (record's data but its date) or {item, date, entry_id, changes} for an edit. Called once everything
     else in the call is written: what it is judged against (_grounds) is read here, and read again at the yes."""
-    return pend(s, user, by, {"weigh_ins": waiting}, _grounds(s, user.id, waiting))
+    return pend(s, user, by, {"weigh_ins": waiting}, _grounds(s, user, waiting))
 
 
-def _grounds(s, user_id, waiting: list[dict]) -> list:
+def _grounds(s, user, waiting: list[dict]) -> list:
     """What each weigh-in that waits rests on, as it stands: the readings of the 7 days up to its date, and for an edit
     the entry itself, which may be on another day."""
-    out = []
+    out, today = [], users.today_for(user)
     for one in waiting:
-        out.append([one["date"], baseline(s, user_id, date.fromisoformat(one["date"]))])
+        out.append([one["date"], baseline(s, user.id, date.fromisoformat(one["date"]), today)])
         if one.get("entry_id"):
-            row = common.owned(s, Weight, user_id, one["entry_id"])
+            row = common.owned(s, Weight, user.id, one["entry_id"])
             out.append([one["entry_id"], row.revision if row is not None else None])
     return out
 
@@ -293,7 +334,7 @@ def resolve(user_id, token, action, by):
         if "weigh_ins" in data:
             return _write_all(s, user, data["weigh_ins"], item.evidence, by)
         on = date.fromisoformat(data["date"])
-        rows = baseline(s, user.id, on)
+        rows = baseline(s, user.id, on, users.today_for(user))
         if item.evidence != common.fingerprint("baseline", {"rows": rows}):
             return _expired()
         if data.get("entry_id"):
@@ -305,7 +346,7 @@ def _write_all(s, user, waiting: list[dict], evidence, by) -> dict:
     """The yes to hold_all's question: every weigh-in it holds, each new one as a reading, so none takes the place of
     an entry; or, when what they rest on has moved or one is refused, none."""
     from app import items
-    if evidence != common.fingerprint("baseline", {"rows": _grounds(s, user.id, waiting)}):
+    if evidence != common.fingerprint("baseline", {"rows": _grounds(s, user, waiting)}):
         return _expired()
     point, done = s.begin_nested(), []
     for one in waiting:
@@ -351,11 +392,6 @@ def keep(s, row, by, action, table=None):
         (history.c.at < now - timedelta(days=common.VERSION_DAYS))))
 
 
-def stale(row, revision):
-    if revision is not None and (type(revision) is not int or revision != row.revision):
-        return rules.error("stale_revision", "This reading changed.", "Read it again before making a change.")
-
-
 def record(s, user, data, by, *, approved=False):
     from app.services import body
     if not _allowed(s, user, by):
@@ -369,21 +405,16 @@ def record(s, user, data, by, *, approved=False):
     mode = data.get("mode") or "legacy"
     if mode not in ("reading", "legacy"):
         return rules.error("invalid_field", "Use reading for a new observation.", "Correct a reading by ID.")
-    instant = None
-    if data.get("occurred_at") is not None:
-        try:
-            instant = datetime.fromisoformat(data["occurred_at"])
-            if instant.utcoffset() is None or instant.astimezone(users.zone_for(user.time_zone)).date() != on:
-                raise ValueError
-        except (TypeError, ValueError, OverflowError):
-            return rules.error("invalid_date", "The time does not match this local day.", "Give its UTC offset.")
+    instant, error = common.stated_time(user, data.get("occurred_at"), on)
+    if error:
+        return error
     notes = ""
     if common.takes_notes(KIND):
         notes, error = common.entry_notes(data)
         if error:
             return error
-    rows = baseline(s, user.id, on)
-    existing = [r for r in rows if r[0] == on]
+    rows = baseline(s, user.id, on, today)
+    existing = [r for r in rows if r[0] == on]  # of the day itself: one that only counts as today's is not replaced
     key = body.weigh_in_key(on, kg)
     first = None if common.truthy(data.get("allow_repeat")) else common.find_duplicate(s, Weight, user.id, on, key)
     replaced = None
@@ -393,7 +424,7 @@ def record(s, user, data, by, *, approved=False):
         if mode == "legacy" and len(existing) > 1:
             return rules.error("ambiguous_weight", "This day has several weigh-ins.",
                                "Use mode reading for a new one or edit the exact ID.")
-        if not approved and unusual(rows, kg):
+        if not approved and unusual(rows, kg, today):
             payload = {k: v for k, v in data.items() if k in ("kg", "lb", "mode", "occurred_at", "allow_repeat")}
             if notes:  # the yes writes it, and the person sees it in the change they are asked about
                 payload["notes"] = notes
@@ -427,7 +458,7 @@ def edit(s, user, entry_id, changes, by, *, drawn_at=None, approved=False):
     row = common.owned(s, Weight, user.id, entry_id)
     if row is None:
         return common.not_found(KIND)
-    error = stale(row, changes.get("revision")) or entries.entry_changed(row, drawn_at)
+    error = fitness_store.stale(row, changes.get("revision")) or entries.entry_changed(row, drawn_at)
     if error:
         return error
     noted = common.takes_notes(KIND)
@@ -455,8 +486,9 @@ def edit(s, user, entry_id, changes, by, *, drawn_at=None, approved=False):
     changed = [name for name, new_value in (("date", on), ("kg", kg), ("notes", notes))
                if getattr(row, name) != new_value]
     if changed:
-        rows = baseline(s, user.id, on)
-        if changed != ["notes"] and not approved and unusual(rows, kg):  # a note alone changes no weight
+        today = users.today_for(user)
+        rows = baseline(s, user.id, on, today)
+        if changed != ["notes"] and not approved and unusual(rows, kg, today):  # a note alone changes no weight
             payload = dict(date=on.isoformat(), entry_id=row.id, kg=kg, before=before, changes={**changes, "revision": row.revision})
             return hold(s, user, by, payload, rows)
         keep(s, row, by, "edit")
@@ -471,9 +503,10 @@ def edit(s, user, entry_id, changes, by, *, drawn_at=None, approved=False):
         if row.logged_by != "import":
             row.dedupe_key = body.weigh_in_key(on, kg)
         s.flush()
-    return dict(kind=KIND, id=row.id, changed=changed, before=before, after=common.row_dict(row),
-                summary=("Nothing changed." if not changed else "Weigh-in updated: notes changed." if "notes" in changed
-                         else "Weigh-in updated."), links={"day": links.page("day", date=on)})
+    out = dict(kind=KIND, id=row.id, changed=changed, before=before, after=common.row_dict(row),
+               summary=("Nothing changed." if not changed else "Weigh-in updated: notes changed." if "notes" in changed
+                        else "Weigh-in updated."), links={"day": links.page("day", date=on)})
+    return common.with_units_note(out, user, common.sent(changes.get("lb")), False)
 
 
 def undo(s, row, by):

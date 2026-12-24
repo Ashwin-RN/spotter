@@ -1073,33 +1073,39 @@ def version_sets(sets: list) -> list:
     return [list(x) + [None] * (6 - len(x)) for x in sets]
 
 
-def _versions(row) -> tuple:
-    kept = fitness_store.versions(row)
-    return (kept.user_id == row.user_id, kept.kind == fitness_store.kind_of(row), kept.entry_id == row.id)
+def _versions(kept, kind: str, row) -> tuple:
+    return (kept.user_id == row.user_id, kept.kind == kind, kept.entry_id == row.id)
+
+
+def add_version(s: Session, kept, kind: str, row, before: dict, by: str, why: str) -> None:
+    """before as the row's newest version in kept (EntryVersion or fitness_store.Revision), then the row's versions
+    beyond the newest VERSIONS_KEPT deleted. The one insert and the one trim for both tables: an entry's
+    (keep_version) and an own exercise's or name's (exercises_own._keep), who each move the row's revision on."""
+    stamp = {"created_at": db.utcnow()} if kept is fitness_store.Revision else {}  # the old table stamps its own
+    s.add(kept(user_id=row.user_id, kind=kind, entry_id=row.id, by=by, why=why, request_id=REQUEST_ID.get(),
+               before=json.dumps(before), **stamp))
+    s.flush()
+    mine = _versions(kept, kind, row)
+    oldest_kept = s.scalar(select(kept.id).where(*mine).order_by(kept.id.desc()).offset(VERSIONS_KEPT - 1).limit(1))
+    if oldest_kept is not None:
+        s.execute(delete(kept).where(*mine, kept.id < oldest_kept).execution_options(synchronize_session=False))
 
 
 def keep_version(s: Session, row, by: str, why: str = "edit") -> None:
     """Keep the row as it stands as its entry's newest version, in the write's own transaction, before the row
-    changes. Then the entry's versions beyond the newest VERSIONS_KEPT are deleted. A switched entry keeps its
-    versions in the new store (fitness_store.versions) and moves to its next revision."""
-    kept = fitness_store.versions(row)
-    stamp = {"created_at": db.utcnow()} if kept is fitness_store.Revision else {}  # the old table stamps its own
-    s.add(kept(user_id=row.user_id, kind=fitness_store.kind_of(row), entry_id=row.id, by=by, why=why,
-               request_id=REQUEST_ID.get(), before=json.dumps(version_of(row)), **stamp))
+    changes (add_version, which drops the versions past the limit). A switched entry keeps its versions in the new
+    store (fitness_store.versions) and moves to its next revision."""
+    add_version(s, fitness_store.versions(row), fitness_store.kind_of(row), row, version_of(row), by, why)
     fitness_store.turn(row)
     s.flush()
-    oldest_kept = s.scalar(select(kept.id).where(*_versions(row)).order_by(kept.id.desc())
-                           .offset(VERSIONS_KEPT - 1).limit(1))
-    if oldest_kept is not None:
-        s.execute(delete(kept).where(*_versions(row), kept.id < oldest_kept)
-                  .execution_options(synchronize_session=False))
 
 
 def newest_version(s: Session, row) -> EntryVersion | None:
     """The entry's newest version no older than VERSION_DAYS, or None: an older one is never put back."""
     kept = fitness_store.versions(row)
     return s.scalar(select(kept).where(
-        *_versions(row), kept.created_at >= db.utcnow() - timedelta(days=VERSION_DAYS),
+        *_versions(kept, fitness_store.kind_of(row), row),
+        kept.created_at >= db.utcnow() - timedelta(days=VERSION_DAYS),
     ).order_by(kept.id.desc()).limit(1))
 
 
@@ -1153,6 +1159,20 @@ def plan_not_allowed(s: Session, user: User, by: str) -> dict | None:
         return None
     from app.services import weight
     return None if weight._allowed(s, user, by) else weight._refused()
+
+
+def stated_time(user: User, value, on: date) -> tuple[datetime | None, dict | None]:
+    """An entry's occurred_at on a switched store: (the time, None), (None, None) when none was sent, or (None,
+    invalid_date) for a time with no UTC offset, or one whose day in the person's zone is not the entry's date."""
+    if value is None:
+        return None, None
+    try:
+        instant = datetime.fromisoformat(value)
+        if instant.utcoffset() is None or instant.astimezone(users.zone_for(user.time_zone)).date() != on:
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
+        return None, error("invalid_date", "The time does not match this local day.", "Give its UTC offset.")
+    return instant, None
 
 
 def entry_changed(row, drawn_at) -> dict | None:

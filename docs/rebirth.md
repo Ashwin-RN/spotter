@@ -1,7 +1,7 @@
 # The rebuild
 
-Branch `rebuild/spotter-rebirth`. Spotter's records are being moved onto new tables, one area at a time, with the
-old tables left in place until the end. This note says where that stands. Written 2026-12-19.
+Branch `rebuild/spotter-rebirth`. Spotter's records are being moved onto new tables, with the old tables left in place
+until the end. This note says where that stands. Written 2026-12-19; how a database is moved, 2026-12-24.
 
 ## What is built
 
@@ -21,12 +21,13 @@ old tables left in place until the end. This note says where that stands. Writte
 | 9 | An import written in parts | 0034 | import_run, import_rows, import_part, import_run_exercise, and new columns on import_batch and import_item | none: used once every store has switched |
 | 10 | A note on every entry, and private notes with no kind or subject | 0035 | none: a notes column on weight_reading, measurement_event, food_log and activity_climb, and memory_note's kind and subject may be empty | none: used once every store has switched |
 
-## How an area switches
+## How a database switches
 
 - With no setting, every area runs on the old tables, as before.
-- An area is switched by `SPOTTER_REBUILD=1`, its setting, and one activation of its store on that database
-  (`app/weight_store.py`, `app/measure_store.py`, `app/fitness_store.py`). Weight switches first; every area uses
-  the same writer.
+- `python -m app.move` switches all six areas in one transaction, or none, and names the seven variables the site then
+  starts with (`app/move.py`; the steps are in `docs/building.md`). Each area's own activation
+  (`app/weight_store.py`, `app/measure_store.py`, `app/fitness_store.py`) is what it calls, weight first, one writer
+  for all; tests still switch areas apart.
 - Activation is one way. It records a floor above every old id, so a new entry's id is never an old one, and it
   retires the old table: any insert or update on it is refused. In the same transaction it empties every answer kept
   for a write key, so a write sent again after the switch answers "already done", never with an old id.
@@ -34,6 +35,9 @@ old tables left in place until the end. This note says where that stands. Writte
   before it can still read the old tables over a connection it already holds; its writes to them are refused. A
   weigh-in held for a yes when any store switches has to be sent again.
 - Nothing is copied. Rows from before a switch are read only by the legacy export.
+- A process whose settings name a writer the database does not have does not start, and says which variable. One with no
+  writer set starts on a switched database too, and, like one already running, answers `/ready` with `settings`. One
+  whose database role may not read what the start asks starts, and answers `/ready` with `rights`.
 - A switched process starts only at migration 0035, the last.
 - No area is switched on the live site.
 
@@ -70,8 +74,7 @@ nothing switched or some areas only, keeps the old one byte for byte.
   `get_progress` takes `plan` (a lift's plateau review), `recovery_gap`, and the climbs by `from_date`, `to_date`
   and `scale`; `get_progress`, `get_trends` and `get_goals` take `context` true, which adds the notes that fit when
   the person shares them and nothing otherwise; `find_food` takes `repeat`; `get_log` takes `before`.
-- The words: the server's instructions, every function's description but the three older ones'
-  (`review_context`, `query_context`, `record_precision`), `guide`'s bodyweight and context topics and the
+- The words: the server's instructions, every function's description, `guide`'s bodyweight and context topics and the
   can-and-cant file (`docs/can-and-cant-switched.md`) are written as one whole in `app/agent_text.py`. The
   instructions stay under 4,096 characters.
 - `SPOTTER_DIAGNOSTICS=1` adds a few allowlisted labels to a call's row on this surface (the guide topic asked,
@@ -229,15 +232,14 @@ are as before, byte for byte.
 
 | Gap | Stage |
 |---|---|
-| `record_precision`, `review_context` and `query_context` are still their own functions, with their own words; `edit_entry` takes no unit; the switched evals not run | 8 |
+| `edit_entry` takes no unit; the switched evals not run | 8 |
 | Import: off the switched surface, a confirm can write a row its preview skipped; the model slot is built and off | 9 |
 | Pages: no pictures taken of the stage 3 to 5 changes; no length display setting; cards | 10 |
-| The old path is still in the code beside the new one; the old tables; the legacy export | 11 |
-| The final clean-up: take out the old path once the new one is proven, merge functions that do one job twice, drop steps that do nothing, count the code | 11 |
-| The whole suite on Postgres; deleting an account that holds rows from before a switch, on Postgres; draining old processes before a switch | 11 |
-| Real assistant hosts; a cutover and recovery rehearsal; an independent release review | 11 |
+| The old path is still in the code beside the new one; the old tables; the legacy export | after the live move |
+| The final clean-up: take out the old path once the new one is proven, merge functions that do one job twice, drop steps that do nothing, count the code | after the live move |
+| Real assistant hosts; an audit of stages 1 to 9 | after 11 |
 
-Tests owed with them: the whole suite on Postgres; isolation for the stage 3 to 5 tables as deep as weight's;
+Tests owed with them: isolation for the stage 3 to 5 tables as deep as weight's;
 a held and then confirmed mixed import on switched measurements; page pictures.
 
 ## Stage 9, fix job F: an import keeps what it reads (2026-12-20)
@@ -395,6 +397,14 @@ Live only on the folded surface.
 - A link opened while signed out comes back to its page after the sign-in. An edit or a delete made from the page goes
   back to it. Nothing is logged there.
 - `/view` with nothing named is the day: food, lifts, cardio and what else was logged, and the open goal nearest to being reached.
+
+## Stage 11, the pilot's three functions leave the moved site (2026-12-24)
+
+- With every store switched, `review_context`, `query_context` and `record_precision` are no longer offered: the main
+  functions have done their work since Stage 8. An assistant is offered 23 functions there, `get_figures` with the 22,
+  and the home page counts them. A site with some stores switched still offers the three, until the old path goes.
+- The privacy page and the health data policy name what the new stores keep (`docs/contracts/consent-and-policy.md`,
+  the note of 2026-12-24).
 
 ## Working rule
 

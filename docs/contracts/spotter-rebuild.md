@@ -15,6 +15,8 @@ In the rebuild worktree, use the project environment and a disposable database. 
 | `query_context` | Up to five existing typed read queries, in one snapshot |
 | `record_precision` | Stable numbered-set writes; ambiguities write nothing; unusual explicit weigh-ins wait for first-party confirmation |
 
+Changed 2026-12-24 (Stage 11): once every store has switched, the last three are not offered. `get_progress`, `get_log`, `find_food`, `get_data` and `log` do their work.
+
 The rebuild emits coarse operational labels and latency buckets, not note text or tool responses. These logs do not establish whether an outside assistant used the result well.
 
 The existing data export includes the new context, revisions and climbing data when present. First-party context erasure, whole health erasure and account deletion cover the applicable new records. Ordinary restore creates a revision; erasure is not an undo. Admin, account and tool rules still apply. The outside assistant does not get the authorization token for a held weigh-in.

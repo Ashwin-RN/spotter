@@ -563,6 +563,8 @@ Changed 2026-12-08 (contract security-part-2.md, D32 and D33): in appendix A, fo
 
 Changed 2026-12-15 (the owner's word that day: "remove the 14 days login thing. Just say stay signed in and they stay signed in. That's all." and "stay signed in, 400 days"): a session no longer ends 14 days after its sign-in. It ends after 400 days with no visit, counted from the last visit, and a signed-in visit renews it at most once a day: the cookie gains the time of the last visit, and a kept sign-in's cookie gains a mark of the tick, so each renewal sends its Max-Age of 400 days again. That mark departs from decision 4's "the tick needs no key of its own" for the session after sign-in; the tick still rides in the state on the way there. Unticked, the cookie still ends with the browser. A cookie made before the change holds no mark, so a kept one cannot be told from an unticked one: one with no mark and no last visit is not renewed until 14 days after its sign-in, so a kept one keeps its old Max-Age to its end, and after that it is renewed as unticked (the builder's pick, not settled by the owner). In appendix A, "Cookies": the first paragraph adds "when you last visited" to what the cookie holds; the second says "If you tick "Keep me signed in on this device", it also holds that tick. Then it lasts until 400 days pass with no visit, or until you sign out.", was "If you tick "Keep me signed in on this device for 14 days", it lasts 14 days." The 400 is drawn from web.SESSION_DAYS. In appendix D, the sign-in box says "Keep me signed in on this device.", was "Keep me signed in on this device for 14 days." A wording fix: the policy date moves to 15 December 2026 and no one is asked to agree again.
 
+Changed 2026-12-24 (the owner's yes that day to the words, "yes for all 4"; Stage 11 of `docs/rebirth.md`): appendix A and appendix B name what the new stores keep and who sees it. New in "What Spotter keeps": climbs, notes on an entry, changes to goals and the program, a person's own exercises, private notes and their two choices, and imports. New in "Where it comes from": a file imported on Settings, which the browser reads and does not send. "Who gets your data": an entry's words go with the entry, private notes only while the person lets the assistant read them, and the person who runs Spotter sees the column names of a file Spotter does not know once 3 accounts have brought one. "How long Spotter keeps it": weigh-ins, water and steps are each kept, where a new weigh-in hid the day's earlier one; five new lines. The choices, the export, the account's delete and the two health policies say the same. The 24 hours, the 30 days and the 3 accounts are drawn from import_file.ROWS_LIFE, import_parts.REVIEW_DAYS and import_shapes.THRESHOLD. Private notes and their sharing are off until the person turns them on, a yes of its own: the policy date moves to 24 December 2026 and no one is asked to agree again.
+
 ## Appendix A. /privacy
 
 ### Privacy
@@ -596,19 +598,26 @@ Spotter has no representative in the EU or the UK.
 - Your choices. The boxes you ticked, when, which version of this page you saw, and any yes you took back.
 - Your settings. Your time zone, your units, your daily targets for kcal, protein, carbs and fat, your weekly targets for sessions and cardio minutes, whether exercise calories are added back, and the switch for what your assistant may do.
 - Lifts. Each session with its sets (weight and reps, or a time, or a distance and time) and your notes.
-- Weigh-ins. Your weight on each day you log it.
-- Measurements. Waist, hips, chest, arm, thigh, steps, sleep, resting heart rate and water.
+- Weigh-ins. Each weight you log, with its day, and its time if you give one.
+- Measurements. Waist, hips, chest, arm, thigh, steps, sleep, resting heart rate and water. With its time if you give one.
 - Food. What you ate, the meal, the portion in your own words, its kcal, protein, carbs and fat, whether a number is an estimate and where it came from. The foods and meals you save, with their servings.
 - Cardio. The activity, time, distance, speed, incline, calories and your notes, heart rate when you give it, and the body weight its calorie estimate used.
+- Climbs. The day, the scale and grade, how many tries, and whether you finished it.
+- Notes on an entry. Your own words beside a lift session, a weigh-in, a measurement, a food, cardio or a climb.
 - Goals. Each goal with its start, its target, its date, its state and your own words for it.
 - Routines and a program. Each workout you save by name, with its lifts, holds, carries and cardio. A program: which routine falls on which weekday, over how many weeks, from which date.
+- Changes to your goals and your program: what changed, from what, to what, and on which day.
+- Your own exercises. A name you add to the exercise list, and your own name for one that is already there.
+- Private notes. What you ask Spotter to remember so that advice fits you, such as "left shoulder sore" or "trains at home". Two choices on Settings go with them, both off until you turn them on: whether Spotter keeps such notes, and whether your assistant may read them.
+- Imports. For each file or list you bring in: the app it came from, when, how many rows were written or left out, and which entries it made, so that you can undo it. The way you matched a file's columns, for the next time.
 - Each entry also notes when it was made and changed, whether it came from a page, your assistant or an import, and whether you have hidden it.
 - Spotter also keeps the edit history, the answers kept for a day, the log of calls and the feedback described below.
 
 #### Where it comes from
 
 - You: what you type on a page, and what you tell your assistant to log.
-- Your assistant: it sends Spotter what you asked it to log. That can include a number it estimated, marked as an estimate, and rows it read out of another app's export or your phone's health data. The export file itself never reaches Spotter. Anything your assistant writes into a request does.
+- Your assistant: it sends Spotter what you asked it to log. That can include a number it estimated, marked as an estimate, and rows it read out of another app's export or your phone's health data. When your assistant reads an export, the file itself never reaches Spotter. Anything your assistant writes into a request does.
+- A file you import on Settings: your browser reads it on your device. The file is not sent. The rows you choose are, with the names of the file's columns and how you matched them.
 - Your sign-in: Google gives your name, email and an id, through WorkOS, which runs the sign-in. If your account has no name or email yet, Spotter asks WorkOS for them.
 - Your browser: its time zone, once, if yours is not set.
 - USDA FoodData Central: the kcal, protein, carbs and fat of a food you look up.
@@ -616,7 +625,7 @@ Spotter has no representative in the EU or the UK.
 
 #### Most of it is health data
 
-Weight, body measurements, steps, sleep, water, heart rate, food, lifts, cardio, and the goals, targets, routines and notes that go with them are about your health. So are the results Spotter works out from them.
+Weight, body measurements, steps, sleep, water, heart rate, food, lifts, cardio, climbs, and the goals, targets, routines and notes that go with them are about your health. So are the results Spotter works out from them.
 
 Spotter keeps them only because you said yes at sign-up.
 
@@ -656,9 +665,9 @@ Spotter uses what Google gives only for features you see and to protect and run 
 
 - Railway. It runs the server and holds the database, in US West (California, USA). It works for Spotter. Its privacy policy is at railway.com/legal/privacy.
 - WorkOS. It runs your sign-in, in the United States, under its published terms. It holds your name, your email, a link to your profile picture, when you last signed in, and for each sign-in your IP address and your browser's name. Its privacy policy is at workos.com/legal/privacy, and its own helpers are listed at trust.workos.com/subprocessors.
-- The AI assistant you connect. It gets what each function returns: the entries, totals, goals and summaries you ask about, and your settings. When it asks who you are, it also gets your name, your email, Spotter's number for your account and your sign-in id. It gets these only once you have agreed to it at sign-up. Its maker (such as Anthropic, OpenAI or Google) is a separate party. It keeps and uses what it receives under your terms and settings with it, not Spotter's. Spotter has no way to open your conversation, your assistant's memory or your files.
+- The AI assistant you connect. It gets what each function returns: the entries, totals, goals and summaries you ask about, and your settings. The words you put on an entry go with the entry. Your private notes go only while you let your assistant read them, on Settings. When it asks who you are, it also gets your name, your email, Spotter's number for your account and your sign-in id. It gets these only once you have agreed to it at sign-up. Its maker (such as Anthropic, OpenAI or Google) is a separate party. It keeps and uses what it receives under your terms and settings with it, not Spotter's. Spotter has no way to open your conversation, your assistant's memory or your files.
 - USDA FoodData Central. A food lookup sends it the words of the search, or the number of a food. Spotter adds nothing about you. Keep names and personal details out of search words.
-- The person who runs Spotter. They can reach the database to keep it running. On a page in their own browser they see each account's email, name, time zone, the day it joined, when it was last seen, how many entries, calls and feedback notes it has, and its status. They can suspend an account, with a reason. They read the log of calls and the feedback you send on a page in their own browser, not through an AI assistant. Leave out of feedback anything about your health that you would not want read.
+- The person who runs Spotter. They can reach the database to keep it running. On a page in their own browser they see each account's email, name, time zone, the day it joined, when it was last seen, how many entries, calls and feedback notes it has, and its status. When 3 or more accounts bring a file of a kind Spotter does not know, they see the names of its columns and how people matched them, never a row of it and never whose it was. They can suspend an account, with a reason. They read the log of calls and the feedback you send on a page in their own browser, not through an AI assistant. Leave out of feedback anything about your health that you would not want read.
 - The law. Spotter hands data over where a law or a court order requires it.
 - Email. Mail you send to admin@spottermcp.com is kept in Spotter's mailbox at Google Workspace, run by Google. Replies come from that address. Leave out of an email anything about your health that you would not want kept there.
 - No one else. There are no affiliates.
@@ -696,8 +705,13 @@ The search words and the foods that came back are removed at the first clean-up 
 #### How long Spotter keeps it
 
 - Your account and everything you log: until you delete it or your account.
-- An entry you delete: hidden, and kept until you delete your account, so that Undo can bring it back. A new weigh-in, or a new measurement of the same kind, on the same day hides the earlier one in the same way.
+- An entry you delete: hidden, and kept until you delete your account, so that Undo can bring it back. A new measurement of the same kind on the same day can take the place of the earlier one, which is then hidden in the same way. Weigh-ins, water and steps are each kept.
 - What an edit replaced: the newest 10 for each entry, each removed at the first clean-up after 90 days.
+- Changes to your goals and your program: as long as your account.
+- Private notes: until you delete them for good by turning notes off on Settings, or delete your account. A note you delete is hidden, as an entry is.
+- The rows of a file you are importing: until they are written, or removed at the first clean-up after 24 hours if you do not say yes. A day Spotter leaves for you to look at waits up to 30 days, and then your own entries stay.
+- The record of an import, and how you matched a file's columns: as long as your account.
+- The column names of a file Spotter does not know: as long as 3 accounts that brought it are here.
 - Spotter's answer to a change, kept so a change sent twice is saved once: removed at the first clean-up after 24 hours. It can hold what you logged.
 - Feedback you send: until it is dealt with, and at most until the first clean-up after 365 days.
 - The log of calls: removed at the first clean-up after 90 days.
@@ -715,13 +729,13 @@ Clean-up runs by itself while Spotter's server runs. If the server is stopped, o
 #### Your choices
 
 - See it. Your entries are on your pages, and your assistant can read them back.
-- Take it. On Settings, Export my data gives you a zip of CSV files: your settings, your email and name, everything you logged, hidden entries included, your edit history and your feedback. Not in the zip: your sign-in id and the sign-in service's name and web address, when your account was last changed and last seen, your account's status and a suspension's reason, the record of any action on your account by the person who runs Spotter, your rows in the log of calls and the answers kept for a day. Nor are the record of your choices and when you last signed out. Write to admin@spottermcp.com for a copy of any of those still kept.
+- Take it. On Settings, Export my data gives you a zip of files: your settings, your email and name, everything you logged, hidden entries included, your own exercises, the record of your imports, your edit history and your feedback. Your private notes are in it only when you tick the box for them. Not in the zip: your sign-in id and the sign-in service's name and web address, when your account was last changed and last seen, your account's status and a suspension's reason, the record of any action on your account by the person who runs Spotter, your rows in the log of calls and the answers kept for a day. Nor are the record of your choices, when you last signed out, and that you brought a file Spotter does not know. Write to admin@spottermcp.com for a copy of any of those still kept.
 - Correct it. Edit an entry on its page or through your assistant. Your name and email follow your Google account. Write to admin@spottermcp.com for anything you cannot change yourself.
 - Hide an entry. Delete hides it, and Undo can bring it back.
 - Erase it for good. Write to admin@spottermcp.com to have an entry, a hidden entry or a feedback note erased. It is done within 30 days.
-- Limit your assistant. On Settings you choose whether it may delete.
-- Stop sending to your assistant. On Settings. Your log stays. The pages still show it and still take weigh-ins, measurements, food and cardio. Lifts are logged only through an assistant.
-- Stop keeping your health data. On Settings. You are offered the export, then your health log is erased: your entries, hidden entries included, goals, targets, saved foods, routines, your program, edit history, the answers kept for a day and feedback. Your sign-in and the record of your choices stay, so you can come back. Your rows in the log of calls lose your account number.
+- Limit your assistant. On Settings you choose whether it may delete. There you also choose whether Spotter keeps private notes and whether your assistant may read them.
+- Stop sending to your assistant. On Settings. Your log stays. The pages still show it and still take weigh-ins, measurements, food and cardio. Lifts are logged through an assistant or brought in from a file.
+- Stop keeping your health data. On Settings. You are offered the export, then your health log is erased: your entries, hidden entries included, goals, targets, saved foods, routines, your program, private notes, your own exercises, the record of your imports, edit history, the answers kept for a day and feedback. The two choices for private notes are turned off. Your sign-in and the record of your choices stay, so you can come back. Your rows in the log of calls lose your account number.
 - Limit or object. Write to admin@spottermcp.com to have a use of your data paused, or to object to a use that rests on Spotter's own interest.
 - Delete your account. Delete my account, on Settings.
 - Appeal. If Spotter refuses a request, reply with the word "appeal". It is looked at afresh and you get the reasons in writing within 45 days. If the appeal is refused, the reply says how to reach the attorney general of your state.
@@ -735,7 +749,7 @@ Using a choice costs nothing, and Spotter never treats you worse for using one.
 
 #### Deleting your account
 
-Delete my account removes your sign-in, your account, everything you logged, hidden entries included, your saved foods, routines, program, goals, edit history, feedback and the answers kept for a day. The record of your choices goes with it. It cannot be undone.
+Delete my account removes your sign-in, your account, everything you logged, hidden entries included, your saved foods, routines, program, goals, private notes, own exercises, the record of your imports, edit history, feedback and the answers kept for a day. The record of your choices goes with it. It cannot be undone.
 
 If a fault stops it part way, Spotter finishes it at its next try. Until then your account is refused everywhere.
 
@@ -812,17 +826,17 @@ If Spotter moves to a company run by the same person, your data moves with it un
 
 This section is Spotter's consumer health data privacy policy under Nevada law. It is in effect from [DATE].
 
-**The health data Spotter collects.** Body weight. Body measurements: waist, hips, chest, arm and thigh. Steps, sleep and water. Resting heart rate, and heart rate in cardio. Food with its kcal, protein, carbs and fat. Lifts and cardio. Goals, targets, routines and a program for any of these. Health details you put in notes and feedback. The results Spotter works out from them: trends, bests, estimated maxes, goal pace, cardio calories, meal totals, how each lift has moved and your weeks in a row with a workout.
+**The health data Spotter collects.** Body weight. Body measurements: waist, hips, chest, arm and thigh. Steps, sleep and water. Resting heart rate, and heart rate in cardio. Food with its kcal, protein, carbs and fat. Lifts, cardio and climbs. Goals, targets, routines and a program for any of these. Health details you put in private notes, in notes on an entry and in feedback. The results Spotter works out from them: trends, bests, estimated maxes, goal pace, cardio calories, meal totals, how each lift has moved and your weeks in a row with a workout.
 
 **Why, and how it is used.** To keep your log, to show it back to you and to the AI assistant you connect, to work out those results, to stop an entry being saved twice, and to find and fix faults. It is shared with your assistant so that the assistant can log for you and answer you about your own log.
 
-**Where it comes from.** You: what you type on a page and what you tell your assistant to log. Your assistant: what it sends for you, an import from another app or your phone included. Spotter: the results it works out. USDA FoodData Central: the kcal, protein, carbs and fat of a food you look up.
+**Where it comes from.** You: what you type on a page and what you tell your assistant to log. Your assistant: what it sends for you, an import from another app or your phone included. A file you import on Settings: the rows you choose. Spotter: the results it works out. USDA FoodData Central: the kcal, protein, carbs and fat of a food you look up.
 
 **How it is processed.** Spotter stores your entries in its database, held by Railway in the United States. Most of the results named above are worked out each time they are shown. Some, such as cardio calories, are kept with the entry. Spotter shows them on your pages. It sends your assistant what the assistant asks for, once you have agreed to that.
 
 **What is shared, and with whom.**
 
-- The entries, totals, goals, settings and results your assistant asks for: to the maker of the AI assistant you connect, such as Anthropic, OpenAI or Google, once you have agreed to it.
+- The entries, totals, goals, settings and results your assistant asks for: to the maker of the AI assistant you connect, such as Anthropic, OpenAI or Google, once you have agreed to it. Your private notes only while you let it read them.
 - Railway stores it for Spotter, as its hosting provider.
 - There are no affiliates. Nothing is sold.
 
@@ -842,7 +856,7 @@ This section is Spotter's consumer health data privacy policy under Nevada law. 
 
 #### The health data Spotter collects, and why
 
-Body weight. Body measurements: waist, hips, chest, arm and thigh. Steps, sleep and water. Resting heart rate, and heart rate in cardio. Food with its kcal, protein, carbs and fat. Lifts and cardio. Goals, targets, routines and a program for any of these. Health details you put in notes and feedback.
+Body weight. Body measurements: waist, hips, chest, arm and thigh. Steps, sleep and water. Resting heart rate, and heart rate in cardio. Food with its kcal, protein, carbs and fat. Lifts, cardio and climbs. Goals, targets, routines and a program for any of these. Health details you put in private notes, in notes on an entry and in feedback.
 
 The results Spotter works out from them: trends, bests, estimated maxes, goal pace, cardio calories, meal totals, how each lift has moved and your weeks in a row with a workout.
 
@@ -852,13 +866,13 @@ Spotter collects and uses them to keep your log, to show it back to you and to t
 
 You: what you type on a page and what you tell your assistant to log.
 
-Your assistant: what it sends for you, an import from another app or your phone included.
+Your assistant: what it sends for you, an import from another app or your phone included. A file you import on Settings: the rows you choose.
 
 Spotter: the results it works out. USDA FoodData Central: the kcal, protein, carbs and fat of a food you look up.
 
 #### The health data Spotter shares
 
-When you have agreed to it, the AI assistant you connect receives the entries, totals, goals, settings and results it asks for.
+When you have agreed to it, the AI assistant you connect receives the entries, totals, goals, settings and results it asks for. Your private notes only while you let it read them.
 
 #### Who Spotter shares it with
 

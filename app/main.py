@@ -7,8 +7,10 @@ database, the user lookup and the link helper all read them). The two halves fai
 - Without the WorkOS values, the web pages say sign-in is not set up and MCP still works.
 
 /health says OK without looking at anything. /ready (contract hardening.md, decision 14) also reads the database's
-revision, with alembic's own migration context in a worker thread: 200 OK when it is the code's head revision, else
-503 and one of two words, database or migration, never an error's text. The head is read from migrations/ on the
+revision, with alembic's own migration context in a worker thread: 200 OK when it is the code's head revision, the
+new stores' settings fit each other and the database, and, once a store has switched, the database's role has every
+right the code needs (Stage 11, B2). Else 503 and one word: database, migration, settings or rights, never an error's
+text. The log says which settings, or which objects and rights, by name. The head is read from migrations/ on the
 first /ready and then kept, so a missing folder answers 503 and never stops the app at start. Neither is behind the
 page limit, and neither writes a call-log row. Each app holds its /ready answer for READY_HOLD_SECONDS, and only one
 check runs at a time (security-edge.md, decision 3), so a flood of /ready costs one database check a hold.
@@ -47,6 +49,7 @@ from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
 
 from mcp.server.transport_security import TransportSecuritySettings
+from sqlalchemy.exc import DBAPIError
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
@@ -54,7 +57,7 @@ from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Mount, Route, Router, request_response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app import calllog, config, db, web
+from app import calllog, config, db, web, weight_store
 from app.auth import FetchJson, JwksTokenVerifier, UserinfoClient, fetch_json
 from app.config import ROOT, Settings, load_settings
 from app.mcp_server import build_server
@@ -290,7 +293,8 @@ async def health(request: Request) -> PlainTextResponse:
 
 
 MIGRATIONS = ROOT / "migrations"
-NOT_READY = "Not ready: "  # then what is not: database or migration
+NOT_READY = "Not ready: "  # then what is not: database, migration, settings or rights
+NO_RIGHT = "42501"  # PostgreSQL's insufficient_privilege
 _head: list[str] = []  # the code's head revision, once read
 
 
@@ -307,24 +311,106 @@ def _code_head() -> str | None:
     return _head[0]
 
 
+def _heads(connection) -> tuple[str, ...]:
+    """The revisions the database says it is at, or LacksRights when this role may not use the schema that says it."""
+    heads = tuple(MigrationContext.configure(connection).get_current_heads())
+    if not heads:
+        from app import move
+        shut = move.shut_schema(connection)
+        if shut is not None:
+            raise LacksRights(f"missing USAGE on schema {shut}.")
+    return heads
+
+
+def _right_revision(heads: tuple[str, ...]) -> bool:
+    """True at the code's head revision, and for a process on the new stores at the one they need as well: a
+    migration that weight_store.REVISIONS does not name yet is a migration's fault, not a setting's."""
+    chosen = config.get_settings()
+    head = _code_head()
+    return (head is not None and heads == (head,)
+            and (not chosen.weight_writer or heads == weight_store.heads_for(chosen)))
+
+
+class LacksRights(Exception):
+    """The database's role lacks something the code needs. Its words name the objects and the rights."""
+
+
+def _said(missing) -> str:
+    """What move.missing_rights found, in one line: each set of rights once, with the objects that lack it."""
+    rights: dict[tuple[str, str], list[str]] = {}
+    for what, name, right in missing:
+        rights.setdefault((what, name), []).append(right)
+    objects: dict[tuple[str, str], list[str]] = {}
+    for (what, name), lacking in rights.items():
+        objects.setdefault((", ".join(lacking), what), []).append(name)
+    return "; ".join(f"missing {lacking} on {what} {', '.join(names)}"
+                     for (lacking, what), names in objects.items()) + "."
+
+
 def _database_heads() -> tuple[str, ...]:
-    """The revisions the database says it is at. Raises when it cannot be read."""
+    """The one look /ready takes at the database, on one connection: the revisions it says it is at and, at the right
+    one, whether the settings fit what has switched (else weight_store.WrongWriter) and, once a store has switched,
+    whether the role has the rights the code needs (else LacksRights). Raises when the database cannot be read."""
     with db.get_engine().connect() as connection:
-        heads = tuple(MigrationContext.configure(connection).get_current_heads())
-        from app import weight_store
-        if len(heads) == 1 and heads[0] in weight_store.REVISIONS:
-            weight_store.verify(connection)
-        return heads
+        try:
+            heads = _heads(connection)
+            if _right_revision(heads):
+                switched = weight_store.verify(connection)
+                if switched:
+                    from app import move
+                    missing = move.missing_rights(connection, switched=switched)
+                    if missing:
+                        raise LacksRights(_said(missing))
+            return heads
+        except DBAPIError as exc:
+            # The role may not read even alembic_version or fitness_writer. PostgreSQL says so itself, and what has
+            # switched cannot be known, so the list is of what the new stores need.
+            if getattr(exc.orig, "sqlstate", None) != NO_RIGHT:
+                raise
+            from app import move
+            connection.rollback()
+            missing = move.missing_rights(connection)
+            raise LacksRights(_said(missing) if missing else "PostgreSQL refused a read to this role.") from None
 
 
-def _readiness() -> str | None:
-    """None when the database answers at the code's head revision, else the word for what is not ready."""
+def _readiness() -> tuple[str | None, str | None]:
+    """(None, None) when Spotter can serve, else the word for what is not ready and, for settings and rights, the line
+    for the log. The settings alone come first, then what _database_heads looks at, in its order."""
+    problem = config.get_settings().stores_problem
+    if problem:
+        return "settings", problem
     try:
         found = _database_heads()
+    except weight_store.WrongWriter as wrong:
+        return "settings", str(wrong)
+    except LacksRights as lacking:
+        return "rights", str(lacking)
     except Exception:
-        return "database"
-    head = _code_head()
-    return None if head is not None and found == (head,) else "migration"
+        return "database", None
+    return (None, None) if _right_revision(found) else ("migration", None)
+
+
+def _stores_fit(chosen: Settings) -> None:
+    """The start's check, else weight_store.WrongWriter: the new stores' settings fit each other and, when a writer is
+    set, the database is at the revision the stores need and the settings fit what has switched. With no writer set the
+    database is not opened. Rights are /ready's to say: a start that refused could not answer it, so a role that may
+    not read what is asked here starts."""
+    if chosen.stores_problem:
+        raise weight_store.WrongWriter(chosen.stores_problem)
+    if not chosen.weight_writer:
+        return
+    try:
+        with db.get_engine().connect() as connection:
+            heads, wanted = _heads(connection), weight_store.heads_for(chosen)
+            if heads != wanted:
+                raise weight_store.WrongWriter(f"The selected storage needs a later revision: {', '.join(wanted)}. The "
+                                               f"database is at {', '.join(heads) or 'none'}.")
+            weight_store.verify(connection, chosen)
+    except LacksRights:
+        return
+    except DBAPIError as exc:
+        if getattr(exc.orig, "sqlstate", None) != NO_RIGHT:
+            raise
 
 
 # How long one /ready answer is held, a cap named before any data (security-edge.md, decision 3): the platform calls
@@ -346,6 +432,7 @@ class ReadyCheck:
 
     def __init__(self) -> None:
         self.missing: str | None = None
+        self.why: str | None = None  # what the log was last told, so a state that stays is one line and not one a check
         self.at: float | None = None  # when the held answer was read; None: none yet
         self.running: asyncio.Task | None = None
 
@@ -355,8 +442,10 @@ class ReadyCheck:
     async def _check(self) -> None:
         """The one check: reads the database in a worker thread and holds the answer. _readiness never raises."""
         try:
-            missing = await anyio.to_thread.run_sync(_readiness)
-            self.missing, self.at = missing, ready_clock()
+            missing, why = await anyio.to_thread.run_sync(_readiness)
+            if why is not None and why != self.why:
+                logging.getLogger("spotter").warning("%s%s. %s", NOT_READY, missing, why)
+            self.missing, self.why, self.at = missing, why, ready_clock()
         finally:
             self.running = None
 
@@ -469,13 +558,13 @@ def lifespan_for(server=None, admission: common.Admission | None = None):
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
-        from app import import_store, weight_store
-        chosen = weight_store.get_settings()
-        if chosen.weight_writer:
-            wanted = weight_store.heads_for(chosen)
-            heads = await asyncio.to_thread(_database_heads)
-            if len(heads) != 1 or heads[0] not in wanted:
-                raise weight_store.WrongWriter("The selected storage needs a later revision.")
+        from app import import_store
+        chosen = config.get_settings()
+        try:
+            await asyncio.to_thread(_stores_fit, chosen)
+        except weight_store.WrongWriter as wrong:
+            logging.getLogger("spotter").error("Not starting: %s", wrong)
+            raise
         web.clear_exports()  # security part 2, D11: an export file left by a process that stopped mid-send
         held = common.ADMISSION.set(admission)  # each task copies the context as it starts
         try:

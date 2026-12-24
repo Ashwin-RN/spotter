@@ -65,12 +65,13 @@ def reading_order(row, today):
     return metrics.order_key(row.date, 0, today), instant is None, instant, row.id
 
 
-def series(points, today=None):
+def series(points, today):
     """Weigh-ins as one point a day, the mean of the day's, once weight has switched. today: with every store switched, a
-    weigh-in dated after it is one of today's here too (metrics.on_or_before), as on every other count of a day."""
+    weigh-in dated after it is one of today's here too (metrics.on_or_before), as on every other count of a day. It is
+    never left out: two callers that count a day differently show two averages."""
     if not store.active():
         return points
-    if today is not None and import_store.folded():
+    if import_store.folded():
         points = [(metrics.on_or_before(d, today), kg) for d, kg in points]
     return weight.daily(points)
 
@@ -127,13 +128,13 @@ def weigh_in_key(on: date, kg: float) -> str:
 
 def _trend(points: list, today: date) -> dict | None:
     """metrics.bodyweight_trend, with its two 7-day averages at 1 dp for the result."""
-    trend = metrics.bodyweight_trend(series(points), today)
+    trend = metrics.bodyweight_trend(series(points, today), today)
     if trend is None:
         return None
     if store.active():
         trend.update(weigh_ins=len(points), first={"date": points[0][0].isoformat(), "kg": points[0][1]},
                      latest={"date": points[-1][0].isoformat(), "kg": points[-1][1]},
-                     now_avg=metrics.bodyweight_average(series(points), today))
+                     now_avg=metrics.bodyweight_average(series(points, today), today))
     return {**trend, **{k: None if trend[k] is None else formatting.rounded(trend[k], "bodyweight_derived")
                         for k in ("now_avg", "then_avg")}}
 
@@ -282,7 +283,7 @@ def _summary(row: Bodyweight, duplicate: bool, was: tuple[str, str] | None, poin
         text = weigh_in_text(row.kg, row.date, today, units)
     else:
         text = f"Weigh-in {was[1]} on {formatting.day(row.date, today)}. It replaces {was[0]}, kept, not erased."
-    trend = metrics.bodyweight_trend(series(points), today)
+    trend = metrics.bodyweight_trend(series(points, today), today)
     if trend is not None and trend["now_avg"] is not None:
         text += f" 7-day average {formatting.show(trend['now_avg'], 'bodyweight_derived', units=units)}."
     return text

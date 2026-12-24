@@ -5,7 +5,7 @@ events: a stated total replaces the running value at that point, an increment ad
 irreversible, and follows the weight store's: one writer for the process."""
 from decimal import Decimal
 
-from sqlalchemy import func, select, text
+from sqlalchemy import select
 
 from app import metrics, weight_store
 from app.config import get_settings
@@ -16,7 +16,6 @@ from migrations.notes_v1 import extend
 events, history = tables(Base.metadata, UtcDateTime())
 extend(events)  # their notes (0035)
 DOMAIN = "measurement"
-REVISION = "0024"
 MODES = ("total", "increment")
 
 
@@ -42,45 +41,16 @@ def allocate(s):
     return weight_store.allocate(s, DOMAIN)
 
 
+def area():
+    """What its switch needs to know (weight_store.Area)."""
+    table = Measurement.__tablename__
+    return weight_store.Area("measurement", {DOMAIN: Measurement}, {table: table}, weight_store.scrub_kept)
+
+
 def activate(engine, *, writer, historical_max):
     """For isolated rehearsals only. Weight switches first; the same writer takes measurements. The caller attests
     the historical allocation high water mark of the old measurement table, deleted rows included."""
-    state = weight_store.writer
-    if (not writer or writer == "legacy" or len(writer) > 64 or
-            type(historical_max) is not int or not 0 <= historical_max < weight_store.LIMIT):
-        raise weight_store.WrongWriter("A distinct writer and proven, unexhausted ID range are required.")
-    with engine.begin() as c:
-        if c.dialect.name == "sqlite":
-            c.exec_driver_sql("BEGIN EXCLUSIVE")
-        else:
-            c.exec_driver_sql("LOCK TABLE measurement, fitness_writer IN ACCESS EXCLUSIVE MODE")
-        if c.scalar(text("SELECT version_num FROM alembic_version")) < REVISION:
-            raise weight_store.WrongWriter(f"Upgrade to {REVISION} before activation.")
-        first = c.execute(select(state).where(state.c.kind == "bodyweight")).one_or_none()
-        if first is None or (first.generation, first.writer) != (1, writer):
-            raise weight_store.WrongWriter("Weight storage switches first, to the same writer.")
-        allocated = c.scalar(select(func.max(Measurement.id))) or 0
-        if c.dialect.name == "postgresql":
-            seq = c.scalar(text("SELECT pg_get_serial_sequence('measurement','id')"))
-            if seq:
-                allocated = max(allocated, c.scalar(text("SELECT pg_sequence_last_value(CAST(:seq AS regclass))"),
-                                                     {"seq": seq}) or 0)
-        if historical_max < allocated:
-            raise weight_store.WrongWriter("The declared floor misses allocated IDs.")
-        if c.scalar(select(state.c.generation).where(state.c.kind == DOMAIN)) is not None:
-            raise weight_store.WrongWriter("Measurement storage has already switched.")
-        c.execute(state.insert().values(kind=DOMAIN, generation=1, writer=writer, last_id=historical_max))
-        weight_store.seed(c, DOMAIN, historical_max)
-        weight_store.scrub_kept(c)  # no answer kept before the switch, with an id of the old table, is replayed
-        if c.dialect.name == "sqlite":
-            for operation in ("INSERT", "UPDATE"):
-                c.exec_driver_sql(f"CREATE TRIGGER retired_measurement_{operation} BEFORE {operation} ON measurement "
-                                  "BEGIN SELECT RAISE(ABORT, 'retired measurement writer'); END")
-        else:
-            c.exec_driver_sql("""CREATE FUNCTION retired_measurement() RETURNS trigger LANGUAGE plpgsql AS $$
-                BEGIN RAISE EXCEPTION 'retired measurement writer'; END $$""")
-            c.exec_driver_sql("CREATE TRIGGER retired_measurement BEFORE INSERT OR UPDATE ON measurement "
-                              "FOR EACH ROW EXECUTE FUNCTION retired_measurement()")
+    weight_store.switch_alone(engine, area(), writer, {DOMAIN: historical_max})
 
 
 # ---------------------------------------------------------------- the day's value

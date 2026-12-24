@@ -29,31 +29,28 @@ from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - 
 # hashes the list with the flag off. Stage 8, package C: agent_text's words.
 SWITCHED_TOOLS = {
     "whoami": "c3796d8d50c6df8e41745be191474e45cd636d44a4d77e5c279d3d604955dceb",
-    "list_exercises": "3b424829031b828c45b1055a9a0d48bda9f603c456910ae38c878b78a231be12",
-    "log": "e0c1e3c54bbfef71c40efea78934a101c61efb9109c30274f623bc79cc8aa457",
+    "list_exercises": "c3370faff1ca6fc0f6db9fffb6e2a775f47d8a59bc153f8b8e1b95d97bfbb3a9",
+    "log": "f63a5a71941f519950f339e2257069c89979837c764932c870a1a1bd22fc8240",
     "guide": "7942c3acd64b7a21cfd2da44add1f248ee67c4f54dcd455d77155459054f54ff",
     "set_goal": "9dc9c2cad677224b8387ab38426756520448c8f094db6517738cda3262962615",
-    "get_progress": "b78ce799f615e70b84ec1e348463e18d831c63d018843ef2236f2c2013c1030f",
-    "update_settings": "499f660de1e454c803dfe0b52cd96e28a1ae47c3329be6d346d1e6393379efba",
+    "get_progress": "89f452191237cc8018028b05d6df77529171b89add4afd8b74584c0da606a613",
+    "update_settings": "ba4f38bc7675af0c2839798a13a45e531512ae6bbb61233c4b6c059267f64a6f",
     "get_log": "7dae549ab788614cfeae26fe92352da4daa7b79f18623d632f8c080f8b7f3816",
-    "edit_entry": "b2e461bae926c9bcfc8cfd01f00e8a5167691c39ce6bc858662c14107eda40b5",
+    "edit_entry": "559f05cc785810699da0d42ca4fefec9ebb80ea3cfec305ee03941276c188562",
     "restore_entry": "6085d3b8eb278b88dc2022ff015b22bd756bbf59b072df93d23f8a53093ab1a6",
-    "delete_entry": "c085a9b0063cdbce1a9d4c168588b73ef6ce0039493d390ac4fcb140d5050c10",
+    "delete_entry": "9382f193da9592cbc8b474d86889282f6b02a19ee6d279ab1170083f2e35d480",
     "find_food": "ac49bb4927366998569a7c2928b3d633cf3b76a73581fea91571bfb74c176de5",
     "save_food": "92612147826d76a7419f84228eb695a2dd2329e26b57e8b6bebbcbdf6824b50e",
     "get_trends": "52261887dd8f6fffc096c76d94bff68ec58887848b9a87e1c7d51e3852681053",
-    "get_figures": "2577f1f778712bd9ee20c6f4a6533e3d867ad2b3be0694a134bc3f1e4e2d9b70",
+    "get_figures": "267222206d18c197f3a6fd64283d25966965f98cb917d9951c5e1947a24e45d4",
     "get_goals": "a046eb014aaecf4b4160315c1897dd97dbec332374e95d6db7dd800ecce40c75",
-    "import_entries": "10269ec5ca36270933cb704f237abb426d8e7051c1d6083184d36da6bbae3f99",
+    "import_entries": "0226d3df276545510b67ae2c063c1d026b666d6114383a1987facc1d5a789d1c",
     "send_feedback": "ceaeacaae86fc242c87338516efaff01cba2e32a1fc7062131c39c6f67584430",
     "save_routine": "7c6b01e34f8a455f7347489dad521027bf6457fc6b168e271d29df0dea40e3f3",
     "save_program": "0de7461cead87d80164349ecf167a34d7520bc0a509d84d132adb1322f814298",
     "get_routines": "4779619a079d196c3ef9ab8e8718581cdf9c5cca0962a8788339c432ff718eed",
     "what_is_logged": "e63c2b1b38f2a56c9235d94d3f4535f9e1038e5dabdb1a778ac7d2d34901926c",
-    "get_data": "f90c89d47a1939c90f01f02dfb1632085255298ee90ba242df300a3a78ae4934",
-    "review_context": "66e190aa6521b53839bd6be23d50e40351d30cd02ea6440ce0d92a0ca9dd15de",
-    "query_context": "c985e7969f1756fbf158ec5aecc26af04c66c2b313dfa5c79072bc5701692a49",
-    "record_precision": "e9146167c109046efbc058df966b21936b0c7eab5dfb461abf2ef5a8b6f34cce",
+    "get_data": "3a27d918ffea08c99d6aa765ed9baed4e9e53ac306a2ed96271ad246c8aeba28",
 }
 SWITCHED_INSTRUCTIONS = "65bd8e7397d421410fc9d5872d06456091590993020c036f219f21b4fedb6d6f"
 
@@ -137,8 +134,7 @@ def test_the_switched_surface_takes_every_word_from_agent_text(site):
     assert set(words) == set(mcp_server.NEEDS)  # one description for each of the 22
     for name, text in words.items():
         assert tools[name]["description"] == text, name
-    for name in ("review_context", "query_context", "record_precision"):  # the pilot three keep their own
-        assert tools[name]["description"] not in words.values()
+    assert set(tools) - set(words) == {"get_figures"}  # the pilot three left this surface (Stage 11)
     assert initialized(client, token)["instructions"] == agent_text.INSTRUCTIONS
     assert read_resource(client, token, "spotter://can-and-cant")["text"] == agent_text.CAN_AND_CANT.read_text(
         encoding="utf-8")

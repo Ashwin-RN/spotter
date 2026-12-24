@@ -13,10 +13,10 @@ The switch is explicit and irreversible, and follows the weight store's: one wri
 import json
 from datetime import date
 
-from sqlalchemy import event, func, inspect, select, text
+from sqlalchemy import event, inspect, select
 from sqlalchemy.orm import Session as OrmSession, relationship
 
-from app import db, weight_store
+from app import db, measure_store, weight_store
 from app.config import get_settings
 from app.context_models import ContextClimb, ContextRecord
 from app.memory_store import MemoryNote
@@ -181,13 +181,25 @@ def versions(row):
     return Revision if isinstance(row, SWITCHED) else EntryVersion
 
 
+def _stale_word(row) -> str | None:
+    """What a stale caller is told has changed; None for an old table's row, which has no revision. Read at the call:
+    the stores import each other, so another store's model is not there yet while this module loads."""
+    if isinstance(row, weight_store.Weight):
+        return "reading"
+    if isinstance(row, measure_store.Event):
+        return "measurement"
+    return "entry" if isinstance(row, SWITCHED) else None
+
+
 def stale(row, revision):
-    """stale_revision when a caller's revision is not the switched entry's own. A call with none is not checked."""
-    if revision is None or not isinstance(row, SWITCHED):
+    """stale_revision when a caller's revision is not the switched row's own, for every store but the notes' (memory.py
+    has its own words). A call with none is not checked, and an old table's row is never stale."""
+    word = _stale_word(row)
+    if revision is None or word is None:
         return None
     if type(revision) is not int or revision != row.revision:
         from app import rules
-        return rules.error("stale_revision", "This entry changed.", "Read it again before making a change.")
+        return rules.error("stale_revision", f"This {word} changed.", "Read it again before making a change.")
 
 
 def turn(row):
@@ -270,50 +282,21 @@ def _complete(session, flush_context, instances):
             row.updated_at = db.utcnow()
 
 
+def area(domain):
+    """What a domain's switch needs to know (weight_store.Area), from DOMAINS."""
+    kinds = DOMAINS[domain][2]
+    return weight_store.Area(domain, {kind: old for kind, (_, old, _) in kinds.items()},
+                             {table: table for _, _, tables in kinds.values() for table in tables},
+                             weight_store.scrub_kept)
+
+
+def areas():
+    """All six in the order they switch: what app/move.py moves."""
+    return (weight_store.area(), measure_store.area(), *(area(domain) for domain in DOMAINS))
+
+
 def activate(engine, domain, *, writer, historical_max):
     """For isolated rehearsals only. Weight switches first; the same writer takes this domain. historical_max is
     {public kind: the highest id its old table ever gave out, deleted rows included}, attested by the caller. In the
     switch's own transaction, every answer kept for a write key is scrubbed (weight_store.scrub_kept)."""
-    setting, revision, kinds = DOMAINS[domain]
-    state = weight_store.writer
-    floors = historical_max if isinstance(historical_max, dict) else {}
-    if (not writer or writer == "legacy" or len(writer) > 64 or set(floors) != set(kinds) or
-            any(type(n) is not int or not 0 <= n < weight_store.LIMIT for n in floors.values())):
-        raise weight_store.WrongWriter("A distinct writer and a proven, unexhausted ID range for each kind are required.")
-    old_tables = [name for _, _, names in kinds.values() for name in names]
-    with engine.begin() as c:
-        if c.dialect.name == "sqlite":
-            c.exec_driver_sql("BEGIN EXCLUSIVE")
-        else:
-            c.exec_driver_sql(f"LOCK TABLE {', '.join(old_tables)}, fitness_writer IN ACCESS EXCLUSIVE MODE")
-        if c.scalar(text("SELECT version_num FROM alembic_version")) < revision:
-            raise weight_store.WrongWriter(f"Upgrade to {revision} before activation.")
-        first = c.execute(select(state).where(state.c.kind == "bodyweight")).one_or_none()
-        if first is None or (first.generation, first.writer) != (1, writer):
-            raise weight_store.WrongWriter("Weight storage switches first, to the same writer.")
-        if c.scalar(select(func.count()).select_from(state).where(state.c.kind.in_(tuple(kinds)))):
-            raise weight_store.WrongWriter("This storage has already switched.")
-        for kind, (_, old, _) in kinds.items():
-            # An old table whose ids are not whole numbers (the pilot's notes) gave out none of the writer's.
-            numbered = old.__table__.c.id.type.python_type is int
-            allocated = (c.scalar(select(func.max(old.id))) or 0) if numbered else 0
-            if numbered and c.dialect.name == "postgresql":
-                seq = c.scalar(text("SELECT pg_get_serial_sequence(:name,'id')"), {"name": old.__tablename__})
-                if seq:
-                    allocated = max(allocated, c.scalar(
-                        text("SELECT pg_sequence_last_value(CAST(:seq AS regclass))"), {"seq": seq}) or 0)
-            if floors[kind] < allocated:
-                raise weight_store.WrongWriter(f"The declared floor for {kind} misses allocated IDs.")
-            c.execute(state.insert().values(kind=kind, generation=1, writer=writer, last_id=floors[kind]))
-            weight_store.seed(c, kind, floors[kind])
-        weight_store.scrub_kept(c)  # no answer kept before the switch, with an id of a retired table, is replayed
-        for name in old_tables:
-            if c.dialect.name == "sqlite":
-                for operation in ("INSERT", "UPDATE"):
-                    c.exec_driver_sql(f"CREATE TRIGGER retired_{name}_{operation} BEFORE {operation} ON {name} "
-                                      f"BEGIN SELECT RAISE(ABORT, 'retired {name} writer'); END")
-            else:
-                c.exec_driver_sql(f"""CREATE FUNCTION retired_{name}() RETURNS trigger LANGUAGE plpgsql AS $$
-                    BEGIN RAISE EXCEPTION 'retired {name} writer'; END $$""")
-                c.exec_driver_sql(f"CREATE TRIGGER retired_{name} BEFORE INSERT OR UPDATE ON {name} "
-                                  f"FOR EACH ROW EXECUTE FUNCTION retired_{name}()")
+    weight_store.switch_alone(engine, area(domain), writer, historical_max if isinstance(historical_max, dict) else {})

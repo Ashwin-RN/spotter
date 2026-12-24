@@ -44,6 +44,12 @@ DEFAULT_DB_POOL_SIZE = 5
 DEFAULT_DB_MAX_OVERFLOW = 5
 DB_POOL_SIZE_RANGE = (1, 50)
 DB_MAX_OVERFLOW_RANGE = (0, 50)
+# The new stores' settings (docs/rebirth.md): the flag, and the variable each area's writer is read from. Weight is the
+# first: every other area needs it.
+REBUILD_FLAG = "SPOTTER_REBUILD"
+WRITER_VARIABLES = {"weight_writer": "SPOTTER_WEIGHT_WRITER", "measure_writer": "SPOTTER_MEASURE_WRITER",
+                    "activity_writer": "SPOTTER_ACTIVITY_WRITER", "food_writer": "SPOTTER_FOOD_WRITER",
+                    "plan_writer": "SPOTTER_PLAN_WRITER", "memory_writer": "SPOTTER_MEMORY_WRITER"}
 # The fixed label for deriving the session key from WORKOS_API_KEY. Changing it signs everyone out.
 SESSION_KEY_LABEL = b"spotter session cookie v1"
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -123,6 +129,26 @@ class Settings:
         if parsed.scheme == "https" and (parsed.hostname or "") not in LOCAL_HOSTS:
             return NO_DATABASE
         return None
+
+    @property
+    def stores_problem(self) -> str | None:
+        """Why the flag and the six writers do not fit each other, whatever the database holds, or None when they do:
+        a writer without the flag, a later writer without weight's, or two different names. The flag alone fits, and
+        so do some of the writers with weight's among them. Names settings only, never a value."""
+        given = {name: getattr(self, setting) for setting, name in WRITER_VARIABLES.items() if getattr(self, setting)}
+        if not given:
+            return None
+        weight = WRITER_VARIABLES["weight_writer"]
+        first, *_ = given
+        others = [name for name, writer in given.items() if writer != given[first]]
+        wrong = []
+        if not self.rebuild_enabled:
+            wrong.append(f"{REBUILD_FLAG} must be 1 when any of these is set: {', '.join(given)}.")
+        if weight not in given:
+            wrong.append(f"{weight} must be set when any of these is: {', '.join(given)}.")
+        if others:
+            wrong.append(f"Every writer must give the same name. Not the same as {first}: {', '.join(others)}.")
+        return " ".join(wrong) or None
 
     @property
     def web_sign_in_configured(self) -> bool:
@@ -254,13 +280,8 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         operator_name=_text(env, "OPERATOR_NAME"),
         operator_city=_text(env, "OPERATOR_CITY"),
         operator_state=_text(env, "OPERATOR_STATE"),
-        weight_writer=_text(env, "SPOTTER_WEIGHT_WRITER"),
-        measure_writer=_text(env, "SPOTTER_MEASURE_WRITER"),
-        activity_writer=_text(env, "SPOTTER_ACTIVITY_WRITER"),
-        food_writer=_text(env, "SPOTTER_FOOD_WRITER"),
-        plan_writer=_text(env, "SPOTTER_PLAN_WRITER"),
-        memory_writer=_text(env, "SPOTTER_MEMORY_WRITER"),
-        rebuild_enabled=(env.get("SPOTTER_REBUILD") or "").strip() == "1",
+        rebuild_enabled=(env.get(REBUILD_FLAG) or "").strip() == "1",
+        **{setting: _text(env, name) for setting, name in WRITER_VARIABLES.items()},
         diagnostic_labels=(env.get("SPOTTER_DIAGNOSTICS") or "").strip() == "1",
         import_runner=(env.get("IMPORT_RUNNER") or "").strip() != "0",
     )

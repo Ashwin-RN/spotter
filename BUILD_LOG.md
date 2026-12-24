@@ -2605,3 +2605,61 @@ With no setting, every area runs on the old tables and answers as before. That w
 - Claude on this surface since the build. No other assistant than the Codex and Claude command lines has used it.
 - Notes are still missed: 8 of 28 with the new sentence, on Codex's small model, and 2 of those replies said a note was kept when it was not.
 - The two chats' figures above come before the last fixes; the full set has not been run again after them.
+
+## The rebuild, stage 11: the rehearsal
+
+**Dates:** 2026-12-23 and 2026-12-24. **Branch:** `rebuild/spotter-rebirth`, not merged. **How a database moves:** `docs/building.md`, "Moving a database to the new stores".
+
+**Result: one command moves a database to the new stores, whole or not at all, and the way there, the way back and what can go wrong were each tried on PostgreSQL. Nothing is switched on the live site, and `main` is untouched.**
+
+### What was built
+
+| What | Where |
+|---|---|
+| The move: six areas in one transaction, each condition said yes or no first. `--new-after` starts a new database's numbers past the old one's | `app/move.py` |
+| A start, and a `/ready`, that say which setting or right is wrong | `app/main.py`, `app/config.py` |
+| An assistant is told what a repeated call did: written, already done, or waiting for a yes | `app/mcp_server.py`, `app/calllog.py` |
+| One function for one job where two or three did it; the settings forms safe to send twice; an import's own copy of a file gone once its rows are written | `app/services/`, `app/web.py` |
+| The old tables' limits on every number, on the new tables too | `migrations/plan_v1.py` |
+| `review_context`, `query_context` and `record_precision` not offered once every store has switched: 23 functions | `app/mcp_server.py` |
+| The privacy page and the health data policy name what the new stores keep | `docs/contracts/consent-and-policy.md`, the note of 2026-12-24 |
+
+### What the stage found out
+
+| Found | What was done |
+|---|---|
+| A new empty database gives account numbers from 1 again, and a signed-in browser's cookie names an account by its number: an old browser would have opened another person's account | `--new-after`; it also refuses a database that holds an account, so the command left standing never moves the old one |
+| `/ready` was green while every write failed, for a missing right or a setting left out | It says `settings` or `rights`, and the log names each |
+| A weigh-in dated tomorrow, by a person ahead of the server's day, was counted in one place and not in another | One way of counting it, for every reader |
+| Three test runs at once beside a database used the PC's memory up | One heavy job at a time; test lanes only while 3 GB are free |
+
+### Checks
+
+| Check | Result |
+|---|---|
+| The whole suite on PostgreSQL 17, but for the last day's page words and the three functions | 13,836 tests: 13,627 passed; 209 failed, each read: the tests' own SQLite set-up or its forms, no fault of the app |
+| The live version's data beside the rebuild's on PostgreSQL; the move onto a new empty database, the first sign-in, and the way back | Passed |
+| Twelve ways of going wrong: killed, cut off, two moves at once, an old process still up, the server stopped dead | Each ends in a known state |
+| A copy and its stream brought back after the server is lost | 59 answers compared, none lost or doubled |
+| Five readings by three reviewers, none with another's view | Each point held against the code before it was taken; what was fixed has a test, or a run on PostgreSQL |
+
+### The load test
+
+One process under uvicorn and a PostgreSQL 17 on the same PC, 500 made-up accounts, an import of 10 years written underneath all the time. Two runs on 2026-12-24.
+
+| At once | Slowest 5 of 100 chat calls | Turned away as busy | Records |
+|---|---|---|---|
+| 10 | 0.5 s and 1.4 s | none | Right |
+| 50 | 1.0 s | none | Right |
+| 100 | 1.1 s | none | Right |
+| 300 | 11.7 s and 11.5 s | 18% and 28% | Right |
+| 500 in one second, 3 times | 17.5 s and 38.7 s | 0 and 169 still turned away after 3 more tries | Right |
+
+"Right" is each account's record held against what its caller was told, entry by entry; nobody saw another account's entry. Up to 100 at once a call is slow while an import is being written (1.0 to 1.2 s, against 0.2 to 0.3 s), and at 300 the one processor the app can use is full. Left as it is for the move, by the owner's word.
+
+### Not checked
+
+- The live host: its memory limit, its database role, and the clicks of the move itself.
+- Speed on the live host. Nothing was changed for speed.
+- Claude and other assistants on this surface since stage 10. An eval run is owed before a release.
+- `app/context_models.py` and `app/memory_store.py` cannot be the first module a process imports. Nothing does; left for the audit.

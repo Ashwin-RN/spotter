@@ -189,7 +189,7 @@ def _inline_sweep(monkeypatch):
     hardening.md, D8), so every test sees the order it always had: tests/test_hardening.py puts the thread back
     where it tests it. And no retry time a failing sweep left in one test holds back the next."""
     monkeypatch.setattr(calllog, "start_sweep", calllog.sweep)
-    calllog._retry = calllog._retry_keys = None
+    calllog._retry = calllog._retry_keys = calllog._swept = calllog._swept_keys = None
 
 
 @pytest.fixture(autouse=True)

@@ -14,7 +14,7 @@ Live: https://spottermcp.com
 - **Numbers worked out in code.** Bests, trends and goal pace come from your own log. Every food number is tagged with who supplied it: you, a saved food, the USDA table, or the assistant's estimate.
 - **Your record, not the assistant's.** It lives in Spotter under your sign-in, so the same data is there from any assistant you connect. Use more than one, or switch, with nothing to export or import.
 - **You set the limit.** The assistant can read, log and delete. One switch on Settings turns deleting off. By default the assistant shows you the entry and a link, and you press Delete on that page. On Settings you can choose to say yes in the chat instead. A deleted entry can be restored.
-- **See it and take it with you.** A web app on the same account (Today, Progress with a page per lift, Goals, Foods, Routines, Settings, Privacy, Health data, Terms). From Settings you can export everything as CSV files or delete the account.
+- **See it and take it with you.** A web app on the same account (Today, Progress with a page per lift, Goals, Foods, Routines, Settings, Your exercises, Climbs, Private notes, Import, Privacy, Health data, Terms). From Settings you can export your log as a zip, mostly CSV files, or delete the account. Your private notes go in the zip when you tick their box.
 
 ## Set up
 
@@ -131,36 +131,46 @@ Use Spotter's numbers, not your own. If a number is an estimate, say so.
 | "Lunch: two rotis and dal" | The assistant asks how much dal, then logs the whole meal at once, each number tagged with who supplied it |
 | "Lunch was a chicken wrap: 520 kcal, 32 g protein, 48 g carbs, 18 g fat" | Protein, carbs and fat are kept beside the calories, each marked as yours or the assistant's estimate, and each day shows them against the daily goals you set |
 | "Save my usual lunch: 2 rotis and a bowl of dal" | The meal is kept as one saved food. "Had my usual lunch" then logs it |
-| "Weighed 79.4 this morning" | One weigh-in a day, with the latest weigh-ins and the trend |
+| "Weighed 79.4 this morning" | The weigh-in is kept, several a day if you like, with the latest ones and the trend. One more than 3% from your average of the last 7 days is asked about first |
 | "30 minutes on the treadmill" | A calorie estimate from your body weight, kept beside the machine's number when you give one |
 | "How am I doing?" | Your weight trend, calories a day, lift sessions and cardio minutes against your targets, and your maintenance calories once enough is logged |
 | "Am I on track?" | Each open goal's needed pace, its pace so far and the date it is reached at that pace |
 | "Save my push day: bench 3 sets of 8 at 60, dips 3 by 10" | The routine is kept by name. "Log my push day" then logs its sets |
 | "Save my legs day: 10 minutes on the rower, squats 4 by 5, a 60 second plank 3 times" | Holds, carries and cardio go in a routine too, in the order done. Each item shows last time's numbers with their date |
 | "I'm starting an 8 week program: push day on Mondays, pull day on Wednesdays, legs day on Fridays" | The program is kept: a saved routine for each training day, in blocks of weeks. "What's my workout today?" then names this week's number and today's routine, or the next one on a rest day |
-| "Bring my weigh-ins over from my old app", with its export | A preview first, which writes nothing: what would go in, what is already there, what was refused. The assistant is told to write only when you say yes |
+| "Bring my weigh-ins over from my old app", with its export | A preview first, which writes no entries: what would go in, what is already there, what was refused. Only what that preview showed can be written, after your yes |
+| "Put a note on today's session: bench felt heavy" | The note is kept with the entry, in your words. Any entry can carry one |
+| "Log 3 sets on the belt squat machine at my gym. Keep it as my own" | An exercise Spotter's list does not have is kept as yours, with its own bests. It is never guessed to be another one |
 | "Tell Spotter's maker the progress chart is confusing" | The note is kept for the person who runs Spotter. No reply comes back through Spotter |
+
+Some things are done on the site:
+
+- **Import a file.** The Import page reads a CSV, text, JSON or zip export from another app in your browser, and sends only the rows it matched. You see the preview, then say yes. A long history is written in parts, so you can leave the page. An import can be undone for 90 days; an entry you have changed since stays.
+- **Climbs.** Add a climb with its grade and tries from Settings. The assistant can read, change and delete one, and say how your climbing is going. It cannot add one.
+- **Private notes.** Off until you turn them on in Settings, in two steps: Spotter may keep notes about your training, food and body, and the assistant may read them. Turning the first off deletes them all.
 
 Spotter never receives a photo. The assistant reads a photo of a meal and sends its foods as words and numbers, as estimates with their portions.
 
 ## Under the hood
 
-- The MCP functions listed in `docs/can-and-cant.md`, and two resources, over streamable HTTP.
+- The MCP functions listed in `docs/can-and-cant-switched.md`, and two resources, over streamable HTTP.
 - Python 3.12, Starlette, SQLAlchemy, Alembic, the `mcp` library and Postgres. Sign-in goes through an outside provider (WorkOS AuthKit) for the web and the assistant, so both reach one account.
-- Every write locks the person's row first and passes the same checks whether it came from the assistant or a form. Every write a person makes but the Settings switch and deleting the account counts against a write limit.
-- Every write is safe to send twice. A call may carry a key of its own: the same key and call again writes nothing and gets the first answer back. Every form that writes carries a hidden key, so a double click saves once. Answers are kept for a day.
-- An edit keeps what it replaces. The values from before each edit are kept, the newest 10 an entry for 90 days, and one call or one click undoes the last edit. An edit form older than the entry's last change is refused.
+- Every write locks the person's row first and passes the same checks whether it came from the assistant or a form. Writes to the record count against a limit a person. A person's own choices about what is allowed or shared, and deleting the account, are never held back by it.
+- Every write is safe to send twice. A call may carry a key of its own: the same key and call again writes nothing and gets the first answer back, or is told it was already done. Every form that writes carries a hidden key, so a double click saves once. Answers are kept for a day.
+- An edit keeps what it replaces. The values from before each edit are kept, the newest 10 an entry for 90 days, and the assistant can undo the last edit, as can a button on most pages. An edit form older than the entry's last change is refused.
 - Feedback goes through the assistant. A note is sent only when the person asks or says yes to an offer, with a cap a person and the same note saved once. The owner alone reads the notes, each with the names of the functions that account called around then, never what was logged. A note is in the person's export and goes with the account.
-- Safety limits: a sized connection pool, a time limit on every query, lock wait and idle transaction, a read limit and a page limit per person (300 each in 10 minutes), a 1 MiB cap on every request, and an export limit of one at a time and 5 an hour per person. The database checks its own rules too: a sign and a ceiling on every number a person's row holds, and the closed value lists. A database that is too busy answers that it is busy, not with a crash.
-- A call log with a trace: one row per function call, with a request id that is also on the log lines and the response, the names of the fields sent and never a value, whether it wrote, and where a failed call stopped. Rows are deleted after 90 days.
-- The tests run by hand before each push: the tests of the files touched, then the whole suite once.
-- Evals: Claude, Codex or a Gemini host against a local copy with a throwaway person; the server records every call it received, and the eval judges that, not the model's own account of what it did. The cases are in `evals/cases.json`, 3 runs each. The runner pins each model and its reasoning effort. Each run's result is recorded in `BUILD_LOG.md`, and how the evals run is in `docs/evals.md`.
+- Safety limits: a sized connection pool, a time limit on every query, lock wait and idle transaction, a read limit and a page limit per person (300 each in 10 minutes), a 1 MiB cap on a request (8 MiB of rows on the Import page), and an export limit of one at a time and 5 an hour per person. The database checks its own rules too: a sign and a ceiling on every number a person's row holds, and the closed value lists. A database that is too busy answers that it is busy, not with a crash.
+- A call log with a trace: one row per function call, with a request id that is also on the log lines and the response, the names of the fields sent, the kind of entry and no other value, whether it wrote, and where a failed call stopped. Rows are deleted after 90 days.
+- The tests run by hand before each push: the tests of the files touched, then the whole suite once. A push of docs alone runs the tests that read them.
+- Evals: Claude, Codex or a Gemini host against a local copy with a throwaway person; the server records every call it received, and the eval judges that, not the model's own account of what it did. The cases are in `evals/cases.json` and `evals/switched_cases.json`, 3 runs each. The runner pins each model and its reasoning effort. Each run's result is recorded in `BUILD_LOG.md`, and how the evals run is in `docs/evals.md`.
 
 ## Read more
 
 | File | What it is |
 |---|---|
-| `docs/can-and-cant.md` | What Spotter records, what its numbers mean, and what it cannot know. Served to the assistant as an MCP resource |
+| `docs/can-and-cant-switched.md` | What Spotter records, what its numbers mean, and what it cannot know. Served to the assistant as an MCP resource |
+| `docs/can-and-cant.md` | The same for a database not yet moved to the new stores |
+| `docs/rebirth.md` | The new stores: what is on them and how a database moves |
 | `docs/evals.md` | How the evals run and what they do not prove |
 | `docs/domain-move.md` | The steps that moved the site to spottermcp.com, and the checks after |
 | `BUILD_LOG.md` | How each stage was built, reviewed and checked live |

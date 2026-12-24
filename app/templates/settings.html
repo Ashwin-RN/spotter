@@ -15,8 +15,8 @@
 </div>
 
 {% if rebuild_enabled and not restricted %}
-<section class="card">
-  <h2>Fitness context</h2>
+<section class="card" aria-labelledby="context-title">
+  <h2 id="context-title">Fitness context</h2>
   <p><a href="/settings/context">{% if memory_enabled %}Your private notes{% else -%}
   Manage athlete context{%- endif %}</a></p>
   <p><a href="/settings/climbing">Log a climb</a></p>

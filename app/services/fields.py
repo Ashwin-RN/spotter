@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 
 from app import fitness_store, measure_store
 from app import weight_store as store
-from app.services import weight
+from app.services import body
 from app import exercises, formatting, metrics, rules, users
 from app.models import (
     FOOD_SOURCES, MEALS, Bodyweight, CardioEntry, Exercise, FoodEntry, LiftSession, LiftSet, Measurement, SavedFood,
@@ -443,10 +443,10 @@ def saved_food_days(s: Session, user: User, start, end) -> set[date]:
 
 
 def _first_day(s: Session, user: User) -> date | None:
-    """The earliest day any entry is dated, all time."""
+    """The earliest day any entry counts on, all time: one dated after today counts on today, as in load_days."""
     days = [r["date"] for load in (load_sessions, load_cardio, load_food, load_weigh_ins, load_measurements)
             for r in load(s, user, None, None)]
-    return min(days) if days else None
+    return metrics.on_or_before(min(days), users.today_for(user)) if days else None
 
 
 def load_days(s: Session, user: User, start, end) -> list[Row]:
@@ -479,8 +479,7 @@ def load_days(s: Session, user: User, start, end) -> list[Row]:
             d["food_entries"] += 1
             d["kcal"] = (d["kcal"] or 0) + int(row["kcal"])
     readings = sorted(load_weigh_ins(s, user, start, end), key=lambda r: metrics.order_key(r["date"], r["id"], today))
-    points = [(row["date"], row["kg"]) for row in readings]
-    for on, kg in weight.daily(points) if store.active() else points:
+    for on, kg in body.series([(row["date"], row["kg"]) for row in readings], today):
         if (d := day({"date": on})) is not None:
             d["weigh_in"] = kg
     for row in load_measurements(s, user, start, end):

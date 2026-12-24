@@ -176,15 +176,6 @@ EDITORS = {"saved_food": "save_food", "routine": "save_routine", "program": "sav
 SWITCHED = (store.Weight, measure_store.Event, *fitness_store.SWITCHED)
 
 
-def _stale(row, revision):
-    """stale_revision for a switched row whose revision is not the caller's, by the row's own store."""
-    if isinstance(row, store.Weight):
-        return weight.stale(row, revision)
-    if isinstance(row, measure_store.Event):
-        return measure.stale(row, revision)
-    return fitness_store.stale(row, revision)
-
-
 def entry_kinds() -> dict[str, type]:
     """Every entry kind, by table name."""
     return {m.__tablename__: store.model() if m is Bodyweight else measure_store.model() if m is Measurement
@@ -329,7 +320,7 @@ def delete_entry(user_id: int, kind: str, entry_id, by: str | None = None, confi
         if model in SWITCHED:
             if not weight._allowed(s, user, by):
                 return weight._refused()
-            if conflict := _stale(row, revision):
+            if conflict := fitness_store.stale(row, revision):
                 return conflict
             if model is measure_store.Event and (conflict := measure.removable(s, row)):
                 return conflict
@@ -435,7 +426,7 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
             row = owned(s, model, user_id, entry_id, deleted=not truthy(undo_edit))
             if row is None:
                 return not_found(kind)
-            if conflict := measure.stale(row, revision):
+            if conflict := fitness_store.stale(row, revision):
                 return conflict
             return measure.undo(s, row, by) if truthy(undo_edit) else measure.restore(s, row, by, take_place=take_place)
         if model is store.Weight:
@@ -444,7 +435,7 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
             row = owned(s, model, user_id, entry_id, deleted=not truthy(undo_edit))
             if row is None:
                 return not_found(kind)
-            if conflict := weight.stale(row, revision):
+            if conflict := fitness_store.stale(row, revision):
                 return conflict
             if truthy(undo_edit):
                 return weight.undo(s, row, by)

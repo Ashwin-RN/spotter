@@ -17,7 +17,7 @@ import json
 
 from sqlalchemy import select
 
-from app import db, formatting, links, measure_store, rules, users
+from app import db, fitness_store, formatting, links, measure_store, rules, users
 from app.measure_store import ADDING, Event, history
 from app.services import common, measurements, weight
 
@@ -63,18 +63,6 @@ def _mode(kind, data):
         return None, rules.error("invalid_field", f"{kind} takes no increment: the {word} is one value a day.",
                                  "Send the value with no mode.")
     return mode, None
-
-
-def _instant(data, user, on):
-    if data.get("occurred_at") is None:
-        return None, None
-    try:
-        instant = datetime.fromisoformat(data["occurred_at"])
-        if instant.utcoffset() is None or instant.astimezone(users.zone_for(user.time_zone)).date() != on:
-            raise ValueError
-    except (TypeError, ValueError, OverflowError):
-        return None, rules.error("invalid_date", "The time does not match this local day.", "Give its UTC offset.")
-    return instant, None
 
 
 def key(on, kind, value, mode, instant=None):
@@ -137,7 +125,7 @@ def record(s, user, data, by):
             errors.append(error)
     if errors:
         return rules.combine(errors)
-    instant, error = _instant(data, user, on)
+    instant, error = common.stated_time(user, data.get("occurred_at"), on)
     if error:
         return error
     unit = rules.MEASUREMENTS[kind][0]
@@ -213,11 +201,6 @@ def _summary(row, day, before, duplicate, replaced, today):
     return f"{word} {amount} on {when}: the day's total was {measurements.shown(row.kind, before)} and is now {total}."
 
 
-def stale(row, revision):
-    if revision is not None and (type(revision) is not int or revision != row.revision):
-        return rules.error("stale_revision", "This measurement changed.", "Read it again before making a change.")
-
-
 def edit(s, user, entry_id, changes, by, *, drawn_at=None):
     from app.services import entries
     if not weight._allowed(s, user, by):
@@ -225,7 +208,7 @@ def edit(s, user, entry_id, changes, by, *, drawn_at=None):
     row = common.owned(s, Event, user.id, entry_id)
     if row is None:
         return common.not_found(KIND)
-    error = stale(row, changes.get("revision")) or entries.entry_changed(row, drawn_at)
+    error = fitness_store.stale(row, changes.get("revision")) or entries.entry_changed(row, drawn_at)
     if error:
         return error
     noted = common.takes_notes(KIND)

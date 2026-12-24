@@ -497,6 +497,18 @@ def tried(function: str, sent, also=(), counted=()) -> str:
     return " ".join([*kept, "+more"])
 
 
+def did(result: dict | None) -> set[str]:
+    """What a write's own answer says became of what it asked for: written, duplicate (there already), waiting (it
+    waits for the person's answer, so nothing of it is written) or preview (dry_run). A call that holds items has one
+    for each kind of row in it. Nothing for a refusal, or for work that did not finish. The one reading of an answer:
+    the call's outcome, what a withheld answer says instead, and the first entry's offer all take it from here."""
+    if result is None or "error" in result or "errors" in result:
+        return set()
+    rows = result["results"] if isinstance(result.get("results"), list) else [result]
+    return {"waiting" if row.get("waiting") else "duplicate" if row.get("duplicate") is True
+            else "preview" if row.get("dry_run") is True else "written" for row in rows}
+
+
 def outcome(result: dict | None, write: bool, repeat: bool = False) -> str:
     """Whether the call did it, from the work's result: None when the work itself crashed or lost the database.
     repeat: a key sent again got its first answer back, and nothing ran. A new goal the guard did not set twice
@@ -507,11 +519,14 @@ def outcome(result: dict | None, write: bool, repeat: bool = False) -> str:
         return "failed"
     if "error" in result or "errors" in result:
         return "refused"
-    if result.get("duplicate") is True or noted("goal") == "duplicate":
+    if not write:
+        return "read"
+    if noted("goal") == "duplicate":
         return "duplicate"
-    if result.get("dry_run") is True:
-        return "preview"
-    return "written" if write else "read"
+    done = did(result)
+    if done & {"waiting", "preview"} and "written" not in done:
+        return "preview"  # shown to the person, and nothing written until they answer
+    return "duplicate" if done == {"duplicate"} else "written"
 
 
 def step(error_code: str | None, reply: bool = False) -> str | None:

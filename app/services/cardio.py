@@ -60,7 +60,7 @@ Every write here locks the user row first (common.lock_user), then checks the wr
 (common.check_write_limit), before any other read or work.
 """
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta, timezone
 from fractions import Fraction
 
 from sqlalchemy import select
@@ -72,7 +72,7 @@ from app.models import CardioEntry, User
 from app.services import body, trends
 from app.services.common import (
     check_by, check_data, check_write_limit, dedupe_key, duplicate_note, exercises, find_duplicate,
-    lock_user, no_account, note_left_out, row_dict, sent, truthy, with_units_note,
+    lock_user, no_account, note_left_out, row_dict, sent, stated_time, truthy, with_units_note,
 )
 
 KIND = "cardio_entry"
@@ -317,20 +317,6 @@ def summary_parts(entry: CardioEntry, today: date, units=None) -> list[str]:
     return parts
 
 
-def known_time(user, value, on: date) -> tuple[datetime | None, dict | None]:
-    """occurred_at on the switched store: (the time, None), (None, None) when none was sent, or (None, invalid_date)
-    for a time with no UTC offset, or one whose day in the person's zone is not the entry's date. As a weigh-in's."""
-    if value is None:
-        return None, None
-    try:
-        instant = datetime.fromisoformat(value)
-        if instant.utcoffset() is None or instant.astimezone(users.zone_for(user.time_zone)).date() != on:
-            raise ValueError
-    except (TypeError, ValueError, OverflowError):
-        return None, rules.error("invalid_date", "The time does not match this local day.", "Give its UTC offset.")
-    return instant, None
-
-
 def log_cardio(user_id: int, data: dict | None, by: str, plain: bool = False) -> dict:
     """Returns {kind: "cardio_entry", id, duplicate, entry, pace, estimate, machine_kcal, week, summary,
     links {day, progress}[, note][, units_note]} or {error, message, fix}. plain: match_cardio's."""
@@ -371,7 +357,7 @@ def log_cardio(user_id: int, data: dict | None, by: str, plain: bool = False) ->
             errors += [in_miles(err, raw, values) if err and sent_miles else err] if err else []
         if errors:
             return rules.combine(errors)
-        instant, err = known_time(user, data.get("occurred_at"), on) if switched else (None, None)
+        instant, err = stated_time(user, data.get("occurred_at"), on) if switched else (None, None)
         if err:
             return err
 

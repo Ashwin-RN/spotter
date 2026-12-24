@@ -894,7 +894,7 @@ def test_the_privacy_page_says_what_a_note_holds_who_reads_it_and_how_long_it_is
     assert "your feedback" in take.partition("Not in the zip:")[0]  # in the export
     [removed] = re.findall(r"Delete my account removes [^.]*\.", page)
     assert "feedback" in removed  # deleted with the account
-    assert "Health details you put in notes and feedback." in privacy_card(web_client, "/health-data")
+    assert "Health details you put in private notes, in notes on an entry and in feedback." in privacy_card(web_client, "/health-data")
     assert calllog.FEEDBACK_DAYS == 365
     card = page
     assert "Claude" not in card
