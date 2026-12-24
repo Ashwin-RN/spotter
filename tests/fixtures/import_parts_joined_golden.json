@@ -209,12 +209,13 @@
    ""
   ],
   "export": {
-   "README.txt": "65a5782d3f26d099",
+   "README.txt": "6cdf798d6ffc09f2",
    "account.csv": "c39dd93b54111697",
    "bodyweight.csv": "a67fc07c9305b312",
    "cardio_entries.csv": "3405d0b0120194c9",
    "cardio_metadata.csv": "629fb777247a23a4",
    "climb_metadata.csv": "f4f13a32790401c6",
+   "day_facts.csv": "2307721b5446fd8e",
    "entry_versions.csv": "619b5f0a95a8be86",
    "feedback.csv": "3febd3ed0fb3e3e9",
    "fitness_revisions.csv": "619b5f0a95a8be86",
@@ -227,7 +228,7 @@
    "lift_session_metadata.csv": "a2581d0e21e9c44e",
    "lift_sessions.csv": "06c6d28e17eebede",
    "lift_sets.csv": "0bcd02844a245391",
-   "manifest.csv": "f14d21a305e026d6",
+   "manifest.csv": "2c97e592ab8ce1b8",
    "measurement_events.csv": "8763c119c534647c",
    "measurement_revisions.csv": "d0b80966089b842d",
    "measurements.csv": "cffd626f87dc9b9a",
@@ -239,6 +240,7 @@
    "routines.csv": "27d1fb1735b2ce8a",
    "saved_food_metadata.csv": "eabef43840ea67f8",
    "saved_foods.csv": "18610617e0e4da7d",
+   "target_changes.csv": "792e6d62cdc87a96",
    "weight_metadata.csv": "d1e613584fcf8eab",
    "weight_revisions.csv": "d0b80966089b842d"
   },
@@ -458,11 +460,11 @@
     "target_kcal": null
    },
    "cardio": {
-    "minutes_per_week_4w": 7.5,
+    "minutes_per_week_4w": 30.0,
     "minutes_this_week": 30.0,
     "target_minutes": null
    },
-   "how": "bodyweight.now is the latest weigh-in. smoothed is an exponentially weighted moving average over each daily mean in date order (alpha 0.1: each step moves a tenth of the way to the new weigh-in), at the latest one. rate_per_week is the smoothed weight's change between the latest weigh-in, which must be in the last 7 days, and the last weigh-in 14 to 42 days ago, scaled to 7 days; rate_window names them. Calories are averages over logged days (a day with at least one food entry) in the last 7 and 28 days, whole kcal. Sessions and cardio count the 7 days ending today; the per-week figures are the last 28 days divided by 4. maintenance is the average intake over the logged days of the last 21 (at least 14 needed), less the change in the 7-day average weight over those 21 days x 7,700 kcal per kg / 21; it is an estimate for the person to weigh up and never changes their calorie target. A workout is a lift session or a cardio entry, never food, a weigh-in or a measurement, and weeks run Monday to Sunday: the run counts the weeks in a row with a workout, where a single empty week neither counts nor ends it, 2 empty weeks in a row end it, and the current week is left out while it has none. Beside it, the weeks with a workout of the last 12. Quote these numbers; do not work out your own.",
+   "how": "bodyweight.now is the latest weigh-in. smoothed is an exponentially weighted moving average over each daily mean in date order (alpha 0.1: each step moves a tenth of the way to the new weigh-in), at the latest one. rate_per_week is the smoothed weight's change between the latest weigh-in, which must be in the last 7 days, and the last weigh-in 14 to 42 days ago, scaled to 7 days; rate_window names them. Calories are averages over logged days (a day with at least one food entry) in the last 7 and 28 days, whole kcal. Sessions and cardio count the 7 days ending today; the per-week figures are averages over the last 4 stretches of 7 days, without a stretch that has no training logged and a day the person said nothing of. maintenance is the average intake over the logged days of the last 21 (at least 14 needed), less the change in the 7-day average weight over those 21 days x 7,700 kcal per kg / 21; it is an estimate for the person to weigh up and never changes their calorie target. A workout is a lift session or a cardio entry, never food, a weigh-in or a measurement, and weeks run Monday to Sunday: the run counts the weeks in a row with a workout, where a single empty week neither counts nor ends it, 2 empty weeks in a row end it, and the current week is left out while it has none. Beside it, the weeks with a workout of the last 12. Quote these numbers; do not work out your own.",
    "links": {
     "goals": "https://spotter.example.app/goals",
     "progress": "https://spotter.example.app/progress",
@@ -472,11 +474,11 @@
    "maintenance_note": "Needs food logged on 13 more of the last 21 days.",
    "note": "The weekly rate needs a weigh-in from 14 to 42 days ago.",
    "sessions": {
-    "per_week_4w": 0.2,
+    "per_week_4w": 1.0,
     "target_per_week": null,
     "this_week": 1
    },
-   "summary": "Body weight 80.4 kg now, smoothed 80.4 kg. Calories 720 a day over 1 logged day of the last 7, 720 over 1 of the last 28. 1 lift session in the last 7 days. 30 cardio minutes in the last 7 days. Weeks with a workout, Monday to Sunday: 1 of 1 week since the first workout. Maintenance: needs food logged on 13 more of the last 21 days.",
+   "summary": "Body weight 80.4 kg now, smoothed 80.4 kg. Calories 720 a day over 1 logged day of the last 7, 720 over 1 of the last 28. 1 lift session in the last 7 days. 30 cardio minutes in the last 7 days. Weeks with a workout, Monday to Sunday: 1 of 1 week since the first workout. The weekly averages of training leave out 3 weeks of the last 4, with nothing logged or said for the whole of it. Maintenance: needs food logged on 13 more of the last 21 days.",
    "today": "2026-12-17"
   },
   "page": [
