@@ -543,13 +543,20 @@ Each answer holds after a change of time zone too.
 - **`get_figures`** answers for what the person names, in their words: a lift, measurements, sleep, food,
   one part of the body, or one thing by another, such as bench by sleep. `show` takes 1 to 10 names and
   `over` how far back. Spotter picks the figures and answers in sentences, with one link that draws them.
-- A name it cannot read is refused with the nearest ones, or named in `note` when others could be read.
-  `note` also says what Spotter does not keep, such as soreness. A comparison says how two things went
-  together, never that one caused the other.
+- A name it cannot read is refused with what to send in its place: the nearest names, the function that has
+  the answer, or that Spotter does not keep it, such as mood. When others could be read, `note` names it. A
+  comparison says how two things went together, never that one caused the other.
 - **A comparison by what was done** sorts the days in four: with it, known to be without it, with other
   training, and days nobody spoke for. It gives an average from 5 days a side, and says that one side
   tends to be higher or lower only from 10 days a side, in 4 separate spells, when the difference is more
   than luck and large enough to matter. Naming rest days is what makes the days without it known.
+- **A limit the person names** splits the days by it, with its number and unit: bench by sleep under 6
+  hours, or squat by protein over 150 g. Without one, a figure splits at the person's own middle value.
+- **Two periods, or before and after a break**, are set side by side: food this month vs last month, or
+  bench since the break. The answer gives the difference and makes no claim, as each period is one spell.
+- **What is ahead**, with no goal saved: bench to 120 kg, running 5 km in 25 minutes, or weight in 8 weeks.
+  It gives two days, or two figures, that the true one most likely falls between, by the same rules as a
+  goal. When it is too early, or too far off, it says so.
 - **A period that ended before today** is read as it stood on its last day: its bests, its goals and
   their targets.
 - **`links.view`** in `get_figures`, `get_log`, `get_progress`, `get_trends` and `get_goals` is a page that

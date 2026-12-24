@@ -66,7 +66,7 @@ Choose the match before you look at the figures, and choose one for each questio
 | Race time | Known time x (new distance / known distance) to the power 1.07 | A hard run in the last 12 weeks | Nobody yet | Half of marathon runners finish 10 minutes or more behind this figure [32] |
 | Climbs done and tries | Climbs done / tries, for each grade | 10 climbs in a grade | Nobody yet | Give counts in grade order. Never give one average grade |
 | Planned and done | A calendar with planned days as rings and done days filled | 1 week of a program | Spotter, for one lift | Nothing logged does not mean it was not done |
-| Coming back after a break | Now / the best in the 12 weeks before the break | 1 session since the break | Nobody yet | After 10 weeks off, new lifters were back to their old level in about 5 [35] |
+| Coming back after a break | Since the break, against as long before it and all before it | 1 session since the break | Spotter: bench since the break | After 10 weeks off, new lifters were back to their old level in about 5 [35] |
 
 ## Pairs that ask "does one go with the other?"
 
@@ -75,9 +75,9 @@ Choose the match before you look at the figures, and choose one for each questio
 | Sleep and lifts or runs | The lift on days after short nights and after long ones | Spotter | Losing sleep cost about 3% of strength on average [29], and one test moves by about that much by itself [17]. So it takes many days to see |
 | Weekday and food | Average calories for each weekday, over 12 weeks | Spotter | Weekend days that were not logged hide the answer |
 | Food and training days | Average calories on days with a workout, and on days with none logged | Spotter | A day with no workout logged may be a workout that nobody wrote down |
-| Food and lifts | The lift, by that day's calories or carbs | Spotter, on the same day only | People often eat more because the day is hard, so the pattern can look backwards |
-| Running and lifts | The lift on days with a run the day before, and without | Nobody yet | Legs are weaker right after a run [47]. Over months, running costs almost no strength or size [30]. Studies have not settled the next day, so the record may show it |
-| Training and resting heart rate | The last 7 days against the 28 before, with sets and kilometres under it | Nobody yet | Heat, alcohol and illness move it too [23, 48] |
+| Food and lifts | The lift, by that day's calories or carbs, or by the day before's | Spotter | People often eat more because the day is hard, so the pattern can look backwards |
+| Running and lifts | The lift on days with a run the day before, and without | Spotter: squat the day after running | Legs are weaker right after a run [47]. Over months, running costs almost no strength or size [30]. Studies have not settled the next day, so the record may show it |
+| Training and resting heart rate | The last 7 days against the 28 before, with sets and kilometres under it | Spotter sets any two periods of one thing side by side. Ask for each thing | Heat, alcohol and illness move it too [23, 48] |
 
 ## How many days it takes
 

@@ -29,12 +29,12 @@ In the last column, a word `like this` is the name of a form in `library/picture
 | Why | Why, what changed, what explains it | get_figures: the thing, then what could explain it | see together.md |
 | Trust | Did I log enough, can I tell from this, which entry is right, do these numbers look wrong | get_data: the days with entries, or the entries in doubt with their units | Words, or `days`: a calendar of logged days. Say what stands out. The person says which entry is right |
 | Next | What should I do, can I fit it in | get_goals, or get_progress for one lift | Words or a `list`: what their plan or goal says. If they have neither, say where they stand, then make a suggestion and call it your own, not the record's |
-| Ahead | When will I reach it, am I on track, can I do it by then | get_goals | `path`: the goal's plan and the progress so far |
+| Ahead | When will I reach it, am I on track, can I do it by then | get_goals. With no goal saved, get_figures: bench to 120 kg, weight in 8 weeks | `path`: the goal's plan and the progress so far |
 | Enough | Did I hit it, am I getting enough | get_figures: the thing | `bars` with the target line |
 | Usual | Usually, normal, is this odd for me | get_data: the thing over 28 days | `band`: their normal range with today in it. Or a `line` |
 | Within a session | During the workout, from set to set | get_log: that day | `inside`: the session from start to end. Or a `list` |
-| Event | Since I started, before and after, around | get_figures, with from_date and to_date | see together.md |
-| Versus | Compared with last month, left or right, this or that | get_figures, once for each stretch | see together.md |
+| Event | Since I started, before and after, around | get_figures, with from_date and to_date. After a break: bench since the break | see together.md |
+| Versus | Compared with last month, left or right, this or that | get_figures: food this month vs last month | see together.md |
 | Together | Does one go with the other, on days when | get_figures: one thing by the other | see together.md |
 | Rhythm | How regular, which days, how long are my gaps | get_figures: workouts, or the thing by weekday | `days`: a calendar. Or `bars` |
 | Split | Which most, what share, what am I neglecting | get_figures: volume by muscle, food by food | `ranking`: bars from largest to smallest. Or `body` for muscles |
