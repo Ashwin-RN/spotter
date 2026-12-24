@@ -127,7 +127,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select, update
 
-from app import fitness_store, import_store, measure_store, memory_store
+from app import fitness_store, import_store, measure_store, memory_store, shape_store
 from app import weight_store as store
 from app.context_models import ContextClimb, ContextPermission, ContextReceipt, ContextRecord, ContextVersion
 from app import calllog, db, exercises as exercise_list, formatting, links, rules, users, web_auth
@@ -137,7 +137,7 @@ from app.models import (
     WriteKey, entry_models,
 )
 from app.rules import error, quote
-from app.services import common
+from app.services import common, targets
 from app.services.common import check_by, check_data, check_write_limit, lock_user, no_account, truthy
 from app.services.common import exercises as common_exercises
 
@@ -251,6 +251,9 @@ def _questions(user_id: int) -> dict:
     if fitness_store.active("activity"):
         climb = fitness_store.climb_model()
         asks["climb"] = select(climb.id).where(climb.user_id == user_id, climb.deleted_at.is_(None))
+    if shape_store.active():
+        fact = shape_store.DayFact
+        asks["day_fact"] = select(fact.id).where(fact.user_id == user_id, fact.deleted_at.is_(None))
     return asks
 
 
@@ -277,9 +280,9 @@ def _empty(s, user_id: int) -> bool:
 
 
 def never_logged(s, user_id: int) -> bool:
-    """Whether the account never held an entry: no row, live or deleted, of any kind that log writes, or a climb. So
-    what is said once to a new person is not said again after they delete their first entry."""
-    models = [live_model(m) for m in entry_models()] + [fitness_store.climb_model()]
+    """Whether the account never held an entry: no row, live or deleted, of any kind that log writes, what is said of a day
+    included, or a climb. So what is said once to a new person is not said again after they delete their first entry."""
+    models = [live_model(m) for m in entry_models()] + [fitness_store.climb_model(), shape_store.DayFact]
     return not any(_has(s, select(m.id).where(m.user_id == user_id)) for m in models)
 
 
@@ -412,6 +415,7 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
         if errors:
             return rules.combine(errors)
         changed = [field for field, value in values.items() if getattr(user, field) != value]
+        targets.changed(s, user, values)  # what each target was, kept for the days it held
         if "time_zone" in changed:
             store.revoke(s, user.id)
         for field in changed:
@@ -766,16 +770,20 @@ IMPORTS = (import_store.Item, import_store.Stage, import_store.Rows, import_stor
 # The person's own exercises and their own names for exercises (0031), last: after every set, entry, goal and version
 # that points at one. Shared rows have no owner, so the delete by owner never reaches them.
 OWN_EXERCISES = (ExerciseAlias, Exercise)
+# What the person said of a day, the targets they had and what Spotter asked them (0036). The kept versions of the first
+# are fitness_store.Revision's, erased with FITNESS.
+FACTS = (shape_store.DayFact, shape_store.TargetChange, shape_store.QuestionAsked)
 ERASED = (EntryVersion, WriteKey, Feedback, ContextVersion, ContextRecord, ContextPermission, ContextReceipt,
           ContextClimb, store.PriorWeight, store.Proposal, store.Weight, measure_store.PriorEvent,
-          measure_store.Event, *FITNESS, *MEMORY, *IMPORTS, *OWN_EXERCISES)
+          measure_store.Event, *FITNESS, *FACTS, *MEMORY, *IMPORTS, *OWN_EXERCISES)
 # What purge empties and keeps: a weight receipt loses its answer and what binds it, and its key answers
 # "already done" until it expires (weight.invalidate; the sweep in calllog deletes it then).
 SCRUBBED = (store.Receipt,)
 # The tables added after 0020, as the delete page counts them.
 ADDED = (ContextClimb, ContextPermission, ContextRecord, ContextVersion, ContextReceipt, store.Weight,
          store.PriorWeight, store.Proposal, store.Receipt, measure_store.Event, measure_store.PriorEvent, *FITNESS,
-         *MEMORY)  # not IMPORTS: the record of an import holds no entry, and goes with the account by its key
+         shape_store.DayFact, *MEMORY)
+# Not in ADDED: IMPORTS, TargetChange and QuestionAsked, which hold no entry and go with the account by their keys.
 # Rows that are no health data by themselves: a key, a receipt, the choice to keep notes (either generation's).
 NOT_HEALTH = (WriteKey, ContextReceipt, ContextPermission, memory_store.MemoryChoice)
 # The tables of 0027 and 0028, which purge's answer names only once their store has switched, so with the switches
@@ -828,8 +836,8 @@ def purge(user_id: int) -> dict:
 def _named(model) -> bool:
     """Whether purge's answer names this table: the tables of 0027 and 0028 once their store has switched
     (COUNTED_WHEN), the record of imports (0029) only on the folded surface, every other table always. Each is
-    erased either way. The person's own exercises (0031) as the record of imports."""
-    if model in IMPORTS or model in OWN_EXERCISES:
+    erased either way. The person's own exercises (0031) and FACTS (0036) as the record of imports."""
+    if model in IMPORTS or model in OWN_EXERCISES or model in FACTS:
         return import_store.folded()
     return model not in COUNTED_WHEN or fitness_store.active(COUNTED_WHEN[model])
 

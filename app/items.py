@@ -29,9 +29,10 @@ from typing import Callable
 
 from sqlalchemy import func, select
 
-from app import db, fitness_store, formatting, log_shape, rules, users
+from app import db, fitness_store, formatting, log_shape, rules, shapes, users
 from app.models import User
-from app.services import body, cardio, common, entries, food, lifts, measure, measurements, memory, trends, usda, weight
+from app.services import body, cardio, common, day_facts, entries, food, lifts, measure, measurements, memory, targets, trends
+from app.services import usda, weight
 
 ITEMS_MAX = common.COUNTED["log"]["items"]  # items in one call
 USDA_MAX = 30  # different USDA foods in one call: one food log's own limit, which usda.ACCOUNT_BUDGET is sized for
@@ -40,8 +41,8 @@ ENTRIES_BYTES = 30_000  # of the entries a refusal shows as they stand; past it 
 BY = "claude"  # only an assistant sends items
 WEIGH_IN = weight.KIND
 # The entries edit_entry and restore_entry change, by their table word: what an item of theirs may name.
-KINDS = (*entries.EDITABLE, "climb")
-LABELS = {**entries.LABELS, "climb": "Climb"}
+KINDS = (*entries.EDITABLE, "climb", *entries.FACTS)
+LABELS = {**entries.LABELS, "climb": "Climb", **{kind: common.KIND_LABELS[kind][0].capitalize() for kind in entries.FACTS}}
 ALONE = "Send it in a call of its own, without items."
 AGAIN = "Nothing was written: send every item again, the right ones too."
 ONE_PLACE = "Send one of the two."
@@ -89,7 +90,7 @@ def _kind(function: str, item: dict):
     word = item.get("kind")
     if function == "log":
         found = log_shape.resolve_kind(word)
-        return log_shape.TABLE_WORDS[found[0]] if found else None
+        return log_shape.TABLE_WORDS[found[0]] if found else log_shape.shape_of(word)
     word = log_shape.table_word(word)
     return word if isinstance(word, str) and word in KINDS else None
 
@@ -102,7 +103,7 @@ def _details(item: dict) -> dict:
 def _routed(item: dict) -> log_shape.Routed:
     """A log item in its kind's own shape, as the surface with every store switched reads one."""
     return log_shape.route(item, weight_commands=True, measure_commands=True, activity_commands=True,
-                           own_commands=True, every_kind_notes=True)
+                           own_commands=True, every_kind_notes=True, shapes=True)
 
 
 def _food(routed: log_shape.Routed) -> dict | None:
@@ -509,7 +510,10 @@ def _said(d: Done, held: list, today, units) -> str:
             return "Those sets are already logged."
         return f"{lifts.sets_text(d.sets, units)} on {formatting.day(held[0].date, today)}."
     text = _foods(held, today) if d.kind == food.KIND else _entry(held[0], today, units)
-    if replaced := d.out.get("replaced"):
+    replaced = d.out.get("replaced")
+    if replaced and d.kind == day_facts.KIND:
+        text += f" It was {replaced['shown']} before, id {replaced['id']}."
+    elif replaced:
         text += f" It took the place of {measurements.shown(replaced['kind'], replaced['value'])}, id {replaced['id']}."
     if d.again:
         left_out = common.NOTE_LEFT_OUT if d.out["summary"].endswith(common.NOTE_LEFT_OUT) else ""
@@ -527,6 +531,8 @@ def _entry(e, today, units) -> str:
         return f"{measurements.kind_word(e.kind)} {measurements.shown(e.kind, e.value)}{added} on {on}."
     if isinstance(e, fitness_store.FOOD_ENTRIES):
         return f"{rules.quote(e.description)}, {_foods([e], today, count=False)}"
+    if isinstance(e, day_facts.Said):
+        return f"{on}: {shapes.shown(e.name, e.word)}."
     if isinstance(e, fitness_store.ActivityClimb):
         return f"{e.scale} {e.grade} on {on}, {_n(e.attempts, 'attempt')}."
     if isinstance(e, fitness_store.CARDIO):
@@ -631,8 +637,11 @@ def _wholes(s, user, logged: list[Done], rows: dict, first_of_week: bool, today,
         total = measurements.shown(kind, measure.day_of(s, user.id, kind, on)["value"])
         lines.append(f"{measurements.kind_word(kind)} on {formatting.day(on, today)}: {total} in all.")
     for on in dict.fromkeys(rows[d.kind, d.ids[0]].date for d in logged if d.kind == food.KIND):
-        day = food.day_numbers(user, *food._day_rows(s, user.id, on))
+        day = food.day_numbers(user, *food._day_rows(s, user.id, on), targets.held(s, user, today).on(on))
         lines.append(f"{formatting.day(on, today)}.{food.day_text(day)}")
+    written = [rows[d.kind, d.ids[0]] for d in logged]
+    for on, part in dict.fromkeys((e.date, day_facts.part_of(e)) for e in written):
+        lines += day_facts.clashes(s, user.id, on, part, today) if part else []
     lines += [f"New best: {text}." for text in _bests(s, user, logged, sessions, today, units)]
     if first_of_week:
         workouts = [rows[d.kind, d.ids[0]].date for d in logged if d.kind in (lifts.KIND, cardio.KIND)]

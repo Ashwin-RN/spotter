@@ -26,8 +26,8 @@ A new kind or field is read by being in the tables: LOG and EDIT (where each fie
 (the unit in its name), LISTS (a closed list's words) or NO_LIST, DAYS or OTHER_DAYS. tests/test_calls_reading.py
 compares each with what is published and fails for one that is missing.
 
-Pure: no database, no account, no service. It imports rules, the exercise list and log_shape, where log's kind words
-and fields are written once.
+Pure: no database, no account, no service. It imports rules, the exercise list, log_shape, where log's kind words and
+fields are written once, and shapes, for the words of the kinds of day.
 """
 
 import copy
@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, tzinfo
 from decimal import Decimal
 
-from app import exercises, log_shape, rules
+from app import exercises, log_shape, rules, shapes
 
 
 @dataclass(frozen=True)
@@ -82,7 +82,7 @@ LOG = {
     **{kind: Shape((*_TOP, "parts"), log_shape.folded_details(kind), log_shape.folded_row(kind), "parts", True)
        for kind in log_shape.PART_MAP},
     "food": Shape(_TOP, log_shape.folded_details("food"), log_shape.folded_row("food"), "details.entries", True),
-    **{kind: Shape(_TOP, log_shape.folded_details(kind)) for kind in ("bodyweight", "measurement")},
+    **{kind: Shape(_TOP, log_shape.folded_details(kind)) for kind in ("bodyweight", "measurement", *log_shape.SHAPE_DETAILS)},
     "context": Shape(("kind", "date", "allow_repeat", "key"),
                      ("text", "kind", "subject", "exercise", "body_region", "for_date", "until", "supersedes")),
 }
@@ -98,6 +98,7 @@ EDIT = {
     "cardio": Shape((*_ENTRY, "date", "exercise", "minutes", "distance_km", "distance_mi", "distance", "incline_pct",
                      "speed_kmh", "speed_mph", "avg_hr", "machine_kcal", "notes")),
     "climb": Shape((*_ENTRY, "date", "scale", "grade", "attempts", "completed", "notes")),
+    "day": Shape((*_ENTRY, "date", "state", "notes")),
     "context": Shape((*_ENTRY, "text", "note_kind", "subject", "exercise", "body_region", "date", "for_date", "until",
                       "state")),
 }
@@ -110,10 +111,10 @@ LISTED_AS = ("parts", "sets", "entries")  # a kind's list, by any of Spotter's o
 # ---------------------------------------------------------------- the kind
 
 NOTE_WORDS = ("context", "note", "notes")
-# The kinds edit_entry, delete_entry and restore_entry take: log's five words, and the words an answer gives in kind. And
+# The kinds edit_entry, delete_entry and restore_entry take: log's own words, and the words an answer gives in kind. And
 # log's everyday words, but for a kind with something saved beside its entries, which such a word could mean as well: a
 # workout may be a routine, and a meal a saved food.
-ENTRY_WORDS = {key(w): w for w in (*log_shape.KINDS, *log_shape.TABLE_WORDS.values(), "climb", "saved_food", "routine",
+ENTRY_WORDS = {key(w): w for w in (*log_shape.FOLDED_KINDS, *log_shape.TABLE_WORDS.values(), "climb", "saved_food", "routine",
                                    "program", "goal")}
 SAVED_TOO = ("lifts", "food")
 _CARDIO_ALONE = (key("cardio"), key(log_shape.TABLE_WORDS["cardio"]))  # the kind's own names, which say no activity
@@ -136,6 +137,7 @@ NAMES = {
     "measurement": (("kind", "measurement_kind", "measurement"), *_EVERY),
     "food": (("kcal", "kcals", "calories"), *_EVERY),
     "climb": _EVERY,
+    "day": _EVERY,
     "context": (("kind", "note_kind"), ("exercise", "movement"), ("text", "notes", "note"), ("date", "effective_on"),
                 ("entry_id", "id")),
 }
@@ -240,6 +242,8 @@ LISTS = {
                                    "hr": "h", "hrs": "h", "step": "steps", "millilitre": "ml", "milliliter": "ml"})},
     "bodyweight": {"mode": _list(("reading",)), "action": _list(("confirm", "cancel")),
                    "intent": _list(("unclear", "bodyweight"))},
+    # A word that says two things of two kinds of day passes on, and is read once the kind is known (shapes.state).
+    "day": {"about": shapes.abouts(), "state": shapes.states()},
 }
 # Every field that is no closed list. kind at the top is read by its own words, above.
 NO_LIST = frozenset((
@@ -720,7 +724,7 @@ def _kind_of(function: str, said) -> tuple:
         return "context", "context"
     found = log_shape.resolve_kind(said)
     if function == "log":
-        return said, found and found[0]
+        return said, found[0] if found else log_shape.shape_of(said)
     everyday = log_shape.TABLE_WORDS[found[0]] if found and found[0] not in SAVED_TOO else said
     kept = ENTRY_WORDS.get(key(said), everyday)
     return kept, _EDITED.get(kept)

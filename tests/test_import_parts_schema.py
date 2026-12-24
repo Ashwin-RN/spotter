@@ -216,7 +216,7 @@ def test_the_models_and_0034_agree(tmp_path):
             assert "user_id" in Base.metadata.tables[table].c  # each table of 0034 holds a user_id
     finally:
         engine.dispose()
-    assert weight_store.REVISIONS[-1] == "0035" and weight_store.heads_for() == ("0035",)
+    assert weight_store.REVISIONS[-1] == "0036" and weight_store.heads_for() == ("0036",)
     for name, model in (("import_run", import_store.Run), ("import_rows", import_store.Rows),
                         ("import_part", import_store.Part), ("import_run_exercise", import_store.RunExercise)):
         assert model.__table__.name == name

@@ -94,6 +94,9 @@ revision_asked(user_id, function, kind, entry_id[, undo_edit, may_delete])
   for a goal, its last set_goal change: restore_entry takes kind goal with undo_edit only, and a goal is still never
   deleted or restored. An undo of a goal or the program writes its own plan_change rows. On the old store a routine and
   the program are nothing_to_undo and a goal unknown_kind, as before.
+- What a person says of a day (kind day, shapes.py) is changed by day_facts.edit, and deleted, restored and undone here
+  as every switched entry is, once every store has switched. A day holds one live answer of each kind, by the rules of
+  the one-a-day kinds above; day_facts.day_taken says which one is there.
 """
 
 import hashlib
@@ -102,7 +105,7 @@ from datetime import timezone
 
 from sqlalchemy import Index, or_, select
 
-from app import fitness_store, import_store, measure_store
+from app import fitness_store, import_store, measure_store, shape_store
 from app import weight_store as store
 from app.services import measure, weight
 from app import db, formatting, links, metrics, rules, users
@@ -112,7 +115,7 @@ from app.models import (
     Routine, SavedFood, User, entry_models,
 )
 from app.rules import error, quote
-from app.services import body, cardio, food, goals, lifts, measurements, programs, routines, usda
+from app.services import body, cardio, day_facts, food, goals, lifts, measurements, programs, routines, usda
 from app.services.common import (
     KIND_LABELS, check_by, check_data, check_write_limit, entry_changed, exercises, keep_version, lock_user,
     newest_version, no_account, not_found, owned, pair, put_back, read_version, row_dict, sent, takes_notes,
@@ -157,6 +160,7 @@ OTHER_RANGES = {"lb": (rules.BODYWEIGHT_KG, "weigh_in", None),
                 "distance_mi": (rules.NUMBERS["distance_km"][:2], "km", None),
                 "speed_mph": (rules.NUMBERS["speed_kmh"][:2], "speed", "mph")}
 ONE_A_DAY = ("bodyweight", "measurement")  # the kinds _day_taken is asked about: one live entry a day
+FACTS = (day_facts.KIND,)  # what a person says of a day (shapes.py): one a day and kind, day_facts.day_taken's to ask
 # A delete through an assistant: the preview's two notes (contract switch, "A delete, call by call").
 PREVIEW_NOTE = ("Nothing was deleted. Show the person this entry and ask. Send the same kind and id with this confirm "
                 "only when they say yes.")
@@ -185,8 +189,9 @@ def entry_kinds() -> dict[str, type]:
 def _deletable() -> dict[str, type]:
     """What delete_entry and restore_entry take: every entry kind, a saved food, a routine and the program."""
     climb = {"climb": fitness_store.ActivityClimb} if fitness_store.active("activity") else {}
+    facts = {kind: shape_store.MODELS[kind] for kind in FACTS} if shape_store.active() else {}
     return {**entry_kinds(), "saved_food": fitness_store.pick(SavedFood), "routine": fitness_store.pick(Routine),
-            "program": fitness_store.pick(Program), **climb}
+            "program": fitness_store.pick(Program), **climb, **facts}
 
 
 def _readable() -> dict[str, type]:
@@ -206,6 +211,8 @@ def _unknown(kind, kinds: dict[str, type]) -> dict:
 
 
 def entry_dict(row) -> dict:
+    if isinstance(row, day_facts.Said):
+        return day_facts.view(row)
     if isinstance(row, fitness_store.SESSIONS):
         return session_dict(row)
     if isinstance(row, fitness_store.GOALS):
@@ -376,7 +383,7 @@ def entry_lines(row, today, units=None) -> list[str] | None:
 
 def entry_words(row, today, units=None) -> str | None:
     """The entry in one line, in the person's units (R14), for delete_entry: a session, a weigh-in, a cardio entry,
-    a routine and the program. None for any other kind."""
+    a routine, the program and what a person said of a day. None for any other kind."""
     if isinstance(row, fitness_store.SESSIONS):
         sets = [(x.exercise.name, x.weight_kg, x.reps, x.time_s, x.distance_m)
                 for x in sorted(row.sets, key=lambda x: x.id)]
@@ -390,6 +397,8 @@ def entry_words(row, today, units=None) -> str | None:
         return f"{row.name}: {words}." if words else f"{row.name}."
     if isinstance(row, fitness_store.PROGRAMS):  # routines-and-programs.md, the note of 2026-11-23: words before a yes
         return programs.program_words(row, today)
+    if isinstance(row, day_facts.Said):
+        return f"{formatting.day(row.date, today)}: {day_facts.sentence(row)}"
     return None
 
 
@@ -468,6 +477,10 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
             taken = _day_taken(s, model, row, row.date, user_id, "then restore this one again")
             if taken:
                 return taken
+        if (by == "web" or not take_place) and kind in FACTS:
+            taken = day_facts.day_taken(s, row, row.date, "then restore this one again")
+            if taken:
+                return taken
         replaced = []
         for columns in _live_unique(model):
             replaced += list(s.scalars(select(model).where(
@@ -475,6 +488,8 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
                 *[getattr(model, c) == getattr(row, c) for c in columns])))
         now = db.utcnow()
         for other in replaced:
+            if kind in FACTS:  # set aside as a second answer sets it aside: at its next revision
+                fitness_store.turn(other)
             other.deleted_at = now
         s.flush()  # the live one leaves the index first
         fitness_store.turn(row)
@@ -520,6 +535,10 @@ def _undo_edit(s, model, kind: str, user: User, entry_id, by) -> dict:
     if kind in ONE_A_DAY and values.get("date", row.date) != row.date:
         # An undo never replaces another entry: a day that holds another live one refuses it, as it does an edit.
         taken = _day_taken(s, model, row, values["date"], user_id, "then send the same call again")
+        if taken:
+            return taken
+    if kind in FACTS and values["on_date"] != row.date:
+        taken = day_facts.day_taken(s, row, values["on_date"], "then send the same call again")
         if taken:
             return taken
     if kind == "goal" and values.get("status") == "open" and row.status != "open" \
@@ -670,6 +689,8 @@ def _not_editable(kind) -> dict | None:
                      "Use save_routine with the same name and the whole routine.")
     if kind == "program":
         return error("unknown_kind", "A program is not edited here.", "Use save_program with the whole program.")
+    if isinstance(kind, str) and kind in FACTS and shape_store.active():
+        return None
     if not (isinstance(kind, str) and (kind in EDITABLE or (kind == "climb" and fitness_store.active("activity")))):
         return error("unknown_kind", f"'{quote(kind)}' is not a kind of entry that can be edited.",
                      f"Use one of: {', '.join(EDITABLE)}.")
@@ -813,6 +834,13 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
                 return no_account()
             limited = check_write_limit(s, user.id)
             return limited or context_activity.edit_climb(s, user, entry_id, changes, by)
+    if kind in FACTS:
+        with db.session_scope() as s:
+            user = lock_user(s, user_id)
+            if user is None:
+                return no_account()
+            limited = check_write_limit(s, user.id)
+            return limited or day_facts.edit(s, user, entry_id, changes, by)
     revision = None
     if kind in EDITABLE and entry_kinds()[kind] in fitness_store.SWITCHED:
         changes = dict(changes)

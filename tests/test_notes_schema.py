@@ -279,7 +279,7 @@ def test_down_refuses_as_offline_sql():
 def test_the_models_and_0035_agree(tmp_path):
     url = "sqlite:///" + (tmp_path / "models.db").as_posix()
     engine = create_engine(url)
-    command.upgrade(alembic_config(url), "0035")
+    command.upgrade(alembic_config(url), "head")
     try:
         with engine.connect() as c:
             assert compare_metadata(MigrationContext.configure(c, opts={"compare_server_default": True}),
@@ -292,4 +292,4 @@ def test_the_models_and_0035_agree(tmp_path):
             -1] is column
     note = Base.metadata.tables["memory_note"].c
     assert note.kind.nullable and note.subject.nullable and not note.text.nullable
-    assert weight_store.REVISIONS[-1] == "0035" and weight_store.heads_for() == ("0035",)
+    assert weight_store.REVISIONS[-1] == "0036" and weight_store.heads_for() == ("0036",)

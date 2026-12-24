@@ -51,10 +51,10 @@ from functools import cached_property, partial
 
 from sqlalchemy import select
 
-from app import db, exercises, formatting, links, metrics, pieces, rules, users
+from app import db, exercises, formatting, links, metrics, pieces, rules, shapes, users
 from app.models import User
 from app.pieces import Ask, Piece, Read, Want
-from app.services import areas, body, common, compare, context_activity, data, fields, goals, lifts, log, trends
+from app.services import areas, body, common, compare, context_activity, data, day_facts, fields, goals, lifts, log, trends
 from app.services.context_queries import _snapshot
 
 MAX_BYTES = 30_000
@@ -69,6 +69,7 @@ WEEKS_FROM = 14      # days from which what is done on some days is added up by 
 EXERCISED = ("lift_session", "cardio_entry")  # entry kinds whose heading is an exercise
 DONE = ("lift_session", "cardio_entry", "climb")  # entry kinds of what is done on some days
 MET = "met"          # an entry's source: Spotter's own estimate of what a cardio session burned
+SAID_MOST = 30       # days listed of what was said of them
 NOTES_LINE = "Read notes with get_data, area context."
 MEASURE_WORDS = {"estimated_max": "estimated max", "heaviest_weight": "heaviest set", "most_reps": "most reps",
                  "least_help": "least help", "longest_hold": "longest hold", "heaviest_load": "heaviest load",
@@ -1178,6 +1179,40 @@ def _notes(m: _Moment, on: date | None, page: bool) -> Read:
                                     "kind": "note", "id": n["id"], "revision": n["revision"]} for n in rows], said="Notes")
 
 
+# ------------------------------------------------ what the person said of a day
+
+def _days_said(m: _Moment, on: date | None) -> Read:
+    """What kind of day each was, as the person said it, over the period or of one day: how many of each, of how many days
+    nothing was said, and the days, the latest first. The kinds and their words are app/shapes.py's."""
+    name, called = "days-said" + (f":{on.isoformat()}" if on else ""), "Kind of day"
+    every = [(m.counts_for(row.on_date), row, clash) for row, clash in day_facts.of_days(m.s, m.user.id, rules.EARLIEST)]
+    if not every:
+        return _empty(m, name, said=called)
+    if on is not None:
+        lines = [_entry(day_facts.sentence(row, clash), day_facts.KIND, day_facts.view(row))
+                 for day, row, clash in every if day == on]
+        said = () if lines else (f"Nothing said of {formatting.day(on, m.today)}.",)
+        return _read(m, name, said, entries=lines, said=called)
+    start = min(m.start, every[0][0]) if m.first is None else m.start
+    held = [x for x in every if start <= x[0] <= m.last]
+    says = []
+    for kind in dict.fromkeys(row.name for _, row, _ in held):
+        days: dict[str, set] = {}
+        for day, row, _ in held:
+            if row.name == kind:
+                days.setdefault(shapes.shown(kind, row.word), set()).add(day)
+        left = (m.last - start).days + 1 - len(set().union(*days.values()))
+        said = getattr(shapes.named(kind), "label", kind)
+        says.append(f"{said}, {formatting.days(start, m.last, m.today)}: "
+                    + ", ".join(f"{shown} on {_count(len(on_), 'days')}" for shown, on_ in days.items()) + "."
+                    + (f" Nothing said of the other {_count(left, 'days')}." if left else ""))
+    lines = [_entry(f"{formatting.day(day, m.today)}: {day_facts.sentence(row, clash)}", day_facts.KIND, day_facts.view(row))
+             for day, row, clash in reversed(held)]
+    if len(lines) > SAID_MOST:
+        says.append(f"The latest {SAID_MOST} are listed, of {formatting.show(len(lines), 'count')}.")
+    return _read(m, name, says or (f"{called}: nothing said {m.within}.",), entries=lines[:SAID_MOST], said=called)
+
+
 # ================================================================ a comparison
 
 # How a day's sleep is counted, said where the days are those a thing was done on: "after 7 hours of sleep" says it already.
@@ -1575,6 +1610,8 @@ def _wanted(m: _Moment, want: Want, page: bool) -> list[Read]:
     on = want.day or (m.ask.on[0] if m.ask.on and m.ask.on[0] == m.ask.on[1] and pieces._has_day(want.name) else None)
     if want.name == "notes":
         return [_notes(m, on, page)]
+    if want.name == "days-said":
+        return [_days_said(m, on)]
     if on is not None:
         return [_on_day(m, name, on, named=True)]
     if want.name == "goal":
@@ -1851,6 +1888,8 @@ def finder(s, user, *, today: date) -> pieces.Find:
         return out or [f"goal:{g['goal_id']}" for g in m.goal_numbers if rules.name_key(g["label"]) == rules.name_key(text)]
 
     def look(word: str) -> list[str]:
+        if rules.name_key(word) in {rules.name_key(said) for said in ("kind of day", *shapes.finds())}:
+            return ["days-said"]
         if word.startswith("goal:"):
             return goal(word.removeprefix("goal:"))
         only, plain, candidates = rules.find_exercise(word, m.exercise_names)

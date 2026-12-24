@@ -87,6 +87,8 @@ PIECES: tuple[Piece, ...] = (
     Piece("goal", "goal", "time", "none | goals.goal_numbers", None, (), "No open goals yet."),
     Piece("muscles", "person", "body", "none | get_data lift_sets muscle", None, (), "No sets logged yet."),
     Piece("area", "area", "body", "none | areas.areas", None, (), "Nothing logged for it yet."),
+    Piece("days-said", "person", "nothing", "get_log kind_of_day | get_data days_said", None, ("day",),
+          "No days said yet to be a rest day, or any other kind."),
     Piece("notes", "person", "nothing", "memory.own_notes | memory.own_notes", None, (), "No private notes yet."),
 )
 NAMED = ("lift", "activity", "goal", "area")  # the pieces whose link name says which one

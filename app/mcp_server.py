@@ -132,6 +132,7 @@ from app.mcp_schemas import LooseNote, MemoryGuideResult, Note, context_save, no
 from app.mcp_schemas import folded_whoami, showing_notes, with_climbs, with_entry_notes
 from app.mcp_schemas import with_import_note, with_older, with_queries, with_repeat, with_review
 from app.mcp_schemas import SHAPED, shaped, with_context
+from app.mcp_schemas import SHAPE_ARGUMENTS, SHAPE_RESULTS, with_day_facts, with_earlier_targets, with_left_out
 from app.mcp_schemas import Figures, ItemsResult, Said, with_first_log, with_items, with_said, with_standing, viewed
 from app import answer_shape
 from app.services import memory
@@ -148,7 +149,7 @@ from app.mcp_schemas import (
     WhatIsLoggedResult, Whole, WhoamiResult, whole_in,
 )
 from app.models import CLAUDE_CAN, STATUSES, User
-from app.services import common, consent, feedback, food, imports, routines
+from app.services import common, consent, day_facts, feedback, food, imports, routines
 from app.services import account as account_service, log as log_service, page_reads, progress
 from app.services.common import check_reads
 
@@ -1106,9 +1107,21 @@ class Wrapper:
         before."""
         lists = tuple(name for name in common.COUNTED.get(function, ()) if name in sent) if self.batched else ()
         if function in REBUILD_READS or not lists:
-            return calllog.tried(function, sent, also=("over",) if function in FIGURES_READS else ())
+            return calllog.tried(function, sent, also=("over",) if function in FIGURES_READS else (),
+                                 inside=self._shape_names(function, sent))
         return calllog.tried(function, {**sent, **{name: common.listed(sent[name]) for name in lists}},
-                             also=(*lists, "over") if function in FIGURES_READS else lists, counted=lists)
+                             also=(*lists, "over") if function in FIGURES_READS else lists, counted=lists,
+                             inside=self._shape_names(function, sent))
+
+    def _shape_names(self, function: str, sent: dict) -> tuple[str, ...]:
+        """The field names of what is said of a day (log_shape.SHAPE_DETAILS), for the row of a log or an edit_entry that
+        sends one, in the call or an item. Names only, never what was said."""
+        if not self.batched or function not in ("log", "edit_entry"):
+            return ()
+        listed = common.listed(sent["items"]) if "items" in sent else ()
+        kinds = {log_shape.shape_of(one.get("kind")) for one in (sent, *(listed if isinstance(listed, list) else ()))
+                 if isinstance(one, dict)}
+        return tuple(dict.fromkeys(name for kind in kinds if kind for name in log_shape.SHAPE_DETAILS[kind]))
 
     async def _kept_over(self, function: str, account_id: int, sent: dict, over: dict, read: dict | None = None):
         """D3: a keyed write over a limit is looked up, read only, for its kept answer: (the kept text or None, the
@@ -1592,7 +1605,7 @@ def misfit_notes(function: str, arguments: dict) -> None:
     """The notes of a call misfit refused, as the function's own work would note them: a log call's kind and word,
     read from the arguments as sent; a guide call's topic=none. Any other function notes nothing here."""
     if function == "log":
-        log_notes(log_shape.route(arguments))
+        log_notes(log_shape.route(arguments, shapes=import_store.folded()))
     elif function == "guide":
         calllog.note("topic", "none")
 
@@ -1678,8 +1691,17 @@ def _log_offering(routed: log_shape.Routed, account: int, foods: dict | None = N
         return _log_step(routed, account, foods)
 
 
+def log_day_step(account: int, *, about: str | None = None, state: str | None = None, date: str | None = None,
+                 notes: str | None = None, allow_repeat: bool = False, key: str | None = None) -> dict:
+    return day_facts.log_day(account, _sent(about=about, state=state, date=date, notes=notes), "claude")
+
+
+SHAPE_STEPS = {"day": log_day_step}  # log's step for each shape of app/shapes.py it takes (log_shape.SHAPE_DETAILS)
+
+
 def _log_step(routed: log_shape.Routed, account: int, foods: dict | None = None) -> dict:
-    model = (WeightCommand if routed.kind == "bodyweight" and weight_store.active() else
+    model = SHAPE_ARGUMENTS[routed.kind] if routed.kind in SHAPE_ARGUMENTS else (
+        WeightCommand if routed.kind == "bodyweight" and weight_store.active() else
              MeasureCommand if routed.kind == "measurement" and measure_store.active() else
              ACTIVITY_COMMANDS.get(routed.kind, routed.model) if fitness_store.active("activity") else routed.model)
     if import_store.folded():  # every kind takes notes (Stage 10)
@@ -1700,13 +1722,18 @@ def _log_step(routed: log_shape.Routed, account: int, foods: dict | None = None)
             arguments["foods"] = foods
         elif routed.kind == "bodyweight" and not any(arguments.get(f) for f in ("mode", "action", "proposal")):
             arguments["mode"] = "reading"  # each weigh-in is one of its own: none takes another's place
-    out = LOG_STEPS[routed.function](account, **arguments)
-    return log_shape.said_as_sent(out, routed.kind, routed.converted) if "error" in out or "errors" in out else out
+    step = LOG_STEPS[routed.function] if routed.function else SHAPE_STEPS[routed.kind]
+    out = step(account, **arguments)
+    if "error" in out or "errors" in out:
+        return log_shape.said_as_sent(out, routed.kind, routed.converted)
+    against = "" if out.get("duplicate") else day_facts.against(account, routed.kind, arguments.get("date"))
+    return {**out, "summary": f"{out['summary']} {against}"} if against and isinstance(out.get("summary"), str) else out
 
 
 # Once private notes have switched (Stage 7): one line each in log's, edit_entry's, delete_entry's, restore_entry's and
 # get_data's descriptions and guide's topic, and edit_entry's note fields (popped otherwise, as CLIMB_FIELDS).
-NOTE_FIELDS = ("text", "state", "until", "note_kind", "subject", "body_region", "for_date")
+NOTE_FIELDS = ("text", "until", "note_kind", "subject", "body_region", "for_date")
+STATE_FIELD = "state"  # a note's too, and with every store switched what a person said of a day (app/shapes.py)
 MEMORY_LOG_LINE = (" kind context saves a note the person asked Spotter to keep, never a number: call guide with topic "
                    "context first.")
 MEMORY_EDIT_LINE = (" A note, kind context: its text, note_kind, subject, exercise, body_region, date, for_date, until "
@@ -2099,6 +2126,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         # Stage 10: an entry's notes, and a day's climbs
         log_result = with_climbs(showing_notes(log_result, agent_text.ENTRY_NOTES_WORDS), agent_text.CLIMBS_WORDS,
                                  agent_text.ENTRY_NOTES_WORDS)
+        # What the person said of a day, on a day they spoke of (app/shapes.py)
+        log_result = with_day_facts(log_result, agent_text.KIND_OF_DAY_WORDS)
         # P6: import_note, while an import is still being written for the days read (import_history.span_note)
         log_result = with_import_note(with_older(log_result), agent_text.IMPORT_NOTE_WORDS)
         log_result = viewed(with_standing(log_result))  # where today stands, and the link that draws the days
@@ -2119,7 +2148,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                     else " Lift sessions, cardio and climbs carry a revision too: send the current one."
                     if activity_enabled else " Food entries and saved foods carry a revision too: send the current one."
                     if food_enabled else "")
-    climb_kind = " Or climb." if activity_enabled else ""
+    climb_kind = (" Or climb." if activity_enabled else "") + (agent_text.SHAPE_KINDS if folded else "")
     goal_kind = PLAN_RESTORE_KIND if plan_enabled else ""
     plan_restore_line, plan_delete_line = (PLAN_RESTORE_LINE, PLAN_DELETE_LINE) if plan_enabled else ("", "")
     lifts_result, cardio_result = ((ActivityLogLiftsResult, ActivityLogCardioResult) if activity_enabled
@@ -2135,6 +2164,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             for x in (lifts_result, cardio_result, weight_result, measure_result, food_result))
     log_results = {"lifts": lifts_result, "cardio": cardio_result, "bodyweight": weight_result,
                    "measurement": measure_result, "food": food_result}
+    if folded:
+        log_results |= {shape: with_first_log(x, agent_text.FIRST_LOG_WORDS) for shape, x in SHAPE_RESULTS.items()}
     part_model = part_said() if folded else NumberedPartIn if activity_enabled else LogPartIn
     find_result, save_result = ((RevisedFindFoodResult, RevisedSaveFoodResult) if food_enabled
                                 else (FindFoodResult, SaveFoodResult))
@@ -2146,7 +2177,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     data_result, guide_result = (with_notes(GetDataResult), MemoryGuideResult) if memory_enabled else (
         GetDataResult, GuideResult)
     if folded:
-        data_result, find_result = with_queries(GetDataResult, note_model), with_repeat(find_result)
+        data_result = with_queries(with_earlier_targets(GetDataResult, agent_text.EARLIER_TARGETS_WORDS), note_model)
+        find_result = with_repeat(find_result)
 
     def one(model, write: bool = False):
         """The published result: in the one answer shape once every store has switched, as Wrapper.call checks it."""
@@ -2155,8 +2187,9 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     whoami_result = folded_whoami(agent_text) if folded else WhoamiResult
     save_note_result = context_save(note_model)  # log with kind context: log publishes no output schema
     progress_out = viewed(with_context(one(progress_result), note_model)) if folded else progress_result
-    trends_out = (viewed(with_import_note(with_context(one(GetTrendsResult), note_model),
-                                             agent_text.IMPORT_NOTE_WORDS)) if folded else GetTrendsResult)
+    trends_out = (viewed(with_import_note(with_context(one(with_left_out(GetTrendsResult, agent_text.LEFT_OUT_WORDS)),
+                                                       note_model), agent_text.IMPORT_NOTE_WORDS))
+                  if folded else GetTrendsResult)
     goals_out = (viewed(with_context(one(plan_results["get_goals"]), note_model)) if folded
                  else plan_results["get_goals"])
     linked = with_view if folded else lambda _function, _sent, answer: answer
@@ -2566,7 +2599,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         attempts: Annotated[Whole | None, Field(description="A climb's attempts, 1 to 1,000.")] = None,
         completed: Annotated[StrictBool | None, Field(description="Whether the climb was completed.")] = None,
         text: Annotated[str | None, Field(description="A note's new text, 1 to 1,024 characters.")] = None,
-        state: Annotated[str | None, Field(description=MEMORY_STATE_WORDS)] = None,
+        state: Annotated[str | None, Field(description=MEMORY_STATE_WORDS + (
+            agent_text.EDIT_STATE_WORDS if folded else ""))] = None,
         until: Annotated[str | None, Field(
             description="A note's last day, YYYY-MM-DD, only when the person gave one. null clears it.")] = not_sent(),
         note_kind: Annotated[str | None, Field(description=note_kind_words)] = word_default,
@@ -3143,7 +3177,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             for name in CLIMB_FIELDS:
                 tool.parameters["properties"].pop(name)
         if not memory_enabled and tool.name in ("edit_entry", "get_data"):  # a note's fields, once notes have switched
-            for name in (NOTE_FIELDS if tool.name == "edit_entry" else ("view",)):
+            for name in ((*NOTE_FIELDS, STATE_FIELD) if tool.name == "edit_entry" else ("view",)):
                 tool.parameters["properties"].pop(name)
         if not folded:  # the pilot's reads folded in, once every store has switched (get_data defines its own)
             for name in FOLDED_FIELDS.get(tool.name, ()):

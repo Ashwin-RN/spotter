@@ -1,0 +1,60 @@
+"""The three tables of migration 0036 as the code reads them: DayFact, what a person says of a day (app/shapes.py lists
+its kinds), TargetChange, the targets they had (services/targets.py), and QuestionAsked, what Spotter offered to ask.
+
+DayFact is one table with a model for each shape: MODELS["day"] reads and writes the rows of shape day alone, so an id
+of one shape is never found as another's. public_kind is the kind the person and the assistant know it by, the shape's
+own name, and its prior versions are kept in fitness_revision under it.
+
+They take over from no older table, so they have no writer row and no switch of their own: they are read and written
+once every store has switched (active), and an account on the old stores has none."""
+import sqlalchemy as sa
+from sqlalchemy.orm import synonym
+
+from app import shapes
+from app.models import Base, UtcDateTime
+from migrations.shapes_v1 import tables
+
+facts, changes, questions = tables(Base.metadata, UtcDateTime())
+
+
+class DayFact(Base):
+    __tablename__ = facts.name
+    __table__ = facts
+    __mapper_args__ = {"polymorphic_on": facts.c.shape}
+    date = synonym("on_date")  # the day of any entry, as the code that serves every kind asks for it
+
+
+def _of(shape: str) -> type[DayFact]:
+    return type(f"FactOf{shape.capitalize()}", (DayFact,), {
+        "__mapper_args__": {"polymorphic_identity": shape}, "public_kind": shape,
+        "__doc__": f"A row of day_fact of shape {shape}."})
+
+
+MODELS = {shape: _of(shape) for shape in shapes.SHAPES}
+
+
+class TargetChange(Base):
+    __tablename__ = changes.name
+    __table__ = changes
+
+
+class QuestionAsked(Base):
+    __tablename__ = questions.name
+    __table__ = questions
+
+
+def active() -> bool:
+    """Whether this process keeps them: every store switched."""
+    from app import import_store  # here, not above: it reads the stores, which read this module
+    return import_store.folded()
+
+
+def live(s, user_id: int, shape: str = shapes.DAY, first=None, last=None) -> list[DayFact]:
+    """A person's live rows of a shape between two days, both included, in the order of their days."""
+    model = MODELS[shape]
+    query = sa.select(model).where(model.user_id == user_id, model.deleted_at.is_(None))
+    if first is not None:
+        query = query.where(model.on_date >= first)
+    if last is not None:
+        query = query.where(model.on_date <= last)
+    return list(s.scalars(query.order_by(model.on_date, model.id)))

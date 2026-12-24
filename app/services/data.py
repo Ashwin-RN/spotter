@@ -44,15 +44,16 @@ from fractions import Fraction
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app import db, fitness_store, formatting, metrics, rules, users
+from app import db, fitness_store, formatting, metrics, rules, shape_store, users
 from app.mcp_schemas import NEAR_CUTOFF
 from app.models import Goal, User
 from app.services import goals as goal_reads
 from app.services import log
+from app.services import targets as targets_held
 from app.services.common import no_account, own
 from app.services.fields import (
     AREAS, describe_area, FIELD_COLUMNS, PERIOD_CELLS, ROW_KEYS, SUMMARY_AREAS, TIME_GROUPS, TOTALS, Area, Field, Query, as_sent,
-    column, field_named, is_pace, names_of, unit_word,
+    column, field_named, is_pace, names_of, said_areas, unit_word,
 )
 from app.services.imports import PROBLEMS_SHOWN
 
@@ -66,6 +67,7 @@ WINDOW = 28                 # the range left out, and what_is_logged's windows
 NAMES_MOST = 50             # names a field in what_is_logged
 CURSOR = "c1."
 OPEN_GOAL = ("goal_id", "label", "status", "target_date", "plan_line")  # OpenGoal: GoalNumbers' fields of that name
+EARLIER_MOST = 20           # the stretches of days with other targets that an answer gives, the latest ones
 GOALS_MOST = 10             # the open goals that ride along with get_data, in get_goals' order
 CURSOR_MOST = 200           # characters: Spotter's cursors are about 90, so a longer one is never Spotter's
 SIZE_NOTE = "The rows stop at the size limit: send more for the rest."
@@ -111,6 +113,23 @@ def _compact(value) -> str:
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
 
 
+def _areas() -> dict[str, Area]:
+    """Every area this process reads: AREAS, and with every store switched what the person says of a day."""
+    return {**AREAS, **said_areas()} if shape_store.active() else AREAS
+
+
+def _earlier(s, user: User, query: Query) -> tuple[dict, str | None]:
+    """({earlier_targets: the days of the range with other targets than those of now}, a note when some are left out),
+    each empty when there are none."""
+    held = targets_held.held(s, user, query.today).earlier(query.start, query.end)
+    if not held:
+        return {}, None
+    rows = [{"from": a.isoformat(), "to": b.isoformat(), **values} for a, b, values in held[-EARLIER_MOST:]]
+    left = len(held) - len(rows)
+    return {"earlier_targets": rows}, None if not left else (
+        f"{_plural(left, 'earlier stretch', 'earlier stretches')} of days with other targets left out: ask for fewer days.")
+
+
 def _targets(user: User) -> dict:
     """The daily and weekly amounts, as whoami gives them (R5), the daily goals in grams too (macros-and-asking.md)."""
     return {"calorie_target_kcal": user.calorie_target_kcal, "protein_target_g": user.protein_target_g,
@@ -147,7 +166,7 @@ def what_is_logged(user_id: int) -> dict:
             return no_account()
         today = users.today_for(user)
         units = users.units_for(user)
-        areas = [_logged(s, user, area, today, units) for area in AREAS.values()]
+        areas = [_logged(s, user, area, today, units) for area in _areas().values()]
         goals = [_open_goal(n) for n in _open_goals(s, user, today, units)]
         out = {"today": today.isoformat(), "field_columns": list(FIELD_COLUMNS), "areas": areas, "goals": goals,
                "targets": _targets(user), "how": HOW, "summary": _logged_summary(areas, len(goals), today)}
@@ -197,7 +216,7 @@ def _names(f: Field, rows: list) -> list[str]:
 
 def _logged_summary(areas: list[dict], goals: int, today: date) -> str:
     """'{entries} entries in {areas} areas, from {first day} to {last day}. {n} open goals.'"""
-    counted = [a for a in areas if a["area"] in SUMMARY_AREAS and a["entries"]]
+    counted = [a for a in areas if a["area"] in (*SUMMARY_AREAS, *said_areas()) and a["entries"]]
     entries = sum(a["entries"] for a in counted)
     goal_text = _plural(goals, "open goal", "open goals") + "." if goals else "No open goals."
     if not entries:
@@ -218,7 +237,7 @@ class Plan:
 
 
 def _no_area(raw) -> dict:
-    names = list(AREAS)
+    names = list(_areas())
     near = difflib.get_close_matches(raw.strip(), names, n=1, cutoff=0.6) if isinstance(raw, str) else []
     return rules.error("invalid_field", f"area {as_sent(raw)} is not an area Spotter reads.",
                        f"Use one of: {', '.join(names)}." + (f" The nearest is {near[0]}." if near else ""))
@@ -509,7 +528,7 @@ def _plan(data: dict, today: date, floor: date, units) -> "Plan | dict":
     if _blank(raw_area):
         errors.append(rules.error("missing_field", "area is missing.", "Give area, as what_is_logged names it."))
     else:
-        area = AREAS.get(raw_area.strip()) if isinstance(raw_area, str) else None
+        area = _areas().get(raw_area.strip()) if isinstance(raw_area, str) else None
         if area is None:
             errors.append(_no_area(raw_area))
     start_sent, end_sent = _dates(data, today, floor, errors)
@@ -959,7 +978,9 @@ def _answer(s, user: User, plan: Plan, units) -> dict:
     if totals is not None:
         tail["totals"] = totals
     empty = _nothing(s, user, area, query) if not kept else None
-    return _paged(plan, head, tail, goals, _targets(user), [row["cells"] for row in table], empty, more_goals)
+    earlier, left_out = _earlier(s, user, query)
+    more_goals = " ".join(filter(None, (more_goals, left_out))) or None
+    return _paged(plan, head, {**tail, **earlier}, goals, _targets(user), [row["cells"] for row in table], empty, more_goals)
 
 
 def _paged(plan: Plan, head: dict, tail: dict, goals: list, targets: dict, cells: list, empty: str | None,

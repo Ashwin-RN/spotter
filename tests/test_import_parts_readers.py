@@ -208,7 +208,7 @@ def test_export_part_way_and_unwritten_file(person, monkeypatch, tmp_path):
     whole = ok(export.export_data(person))
     files = whole["files"]
     names = list(files)
-    assert names.index("import_mappings.csv") + 1 == names.index("import_unwritten.csv") == len(names) - 3
+    assert names.index("import_mappings.csv") + 1 == names.index("import_unwritten.csv") == len(names) - 5
     assert names[-2:] == ["README.txt", "manifest.csv"]
     unwritten = read_csv(files["import_unwritten.csv"])
     assert [list(r) for r in unwritten[:1]] == [["batch_id", "part", "state", "kind", "date", "values"]]

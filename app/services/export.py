@@ -87,6 +87,10 @@ the climbs. notes True (the person ticked Include my private notes on Settings) 
 choices, every note with its state and revision, deleted ones included, and the versions still kept), and README.txt
 names it. legacy True never takes it.
 
+What a person says of a day and the targets they had (migration 0036), on the folded surface: day_facts.csv, deleted ones
+included, and target_changes.csv, always, and questions_asked.csv only when Spotter asked them something. A day's prior
+versions are in fitness_revisions.csv.
+
 Streamed (security part 2, D11). With SINK set to a path (web.export_page sets it), the same files are written into
 a zip at that path as their rows are read, and the answer is {rows, summary} with no files. Every table is read in
 batches of BATCH_ROWS (a server-side cursor on Postgres), inside the one transaction of one_moment, and written as
@@ -105,7 +109,7 @@ from pathlib import Path
 
 from sqlalchemy import or_, select
 
-from app import fitness_store, import_store, measure_store, memory_store
+from app import fitness_store, import_store, measure_store, memory_store, shape_store
 from app import weight_store as store
 from app import db, formatting
 from app.context_models import ContextClimb, ContextPermission, ContextReceipt, ContextRecord, ContextVersion
@@ -358,6 +362,22 @@ UNWRITTEN_FILE = """  import_unwritten.csv
                       file names its columns: an exercise by its name, weights in kg,
                       distances in km
 """
+# What the person said of a day and the targets they had (migration 0036), on the folded surface; and what Spotter asked
+# them, only when it asked something. Beside TABLES, as the files of imports and own exercises are.
+SAID_FILES = {
+    "day_facts.csv": (shape_store.DayFact, {"shape": "kind", "name": "about", "on_date": "date", "word": "state"}),
+    "target_changes.csv": (shape_store.TargetChange, {"name": "target"})}
+SAID_WORDS = """  day_facts.csv       what you said of a day: about is the kind of day, state what you said of it
+                      and date the day
+  target_changes.csv  each target you changed: target is its name, value what it became (blank for
+                      no target) and from_date the first day it held. A row with no from_date is
+                      what it was before the first change Spotter wrote down
+"""
+ASKED_FILE_NAME = "questions_asked.csv"
+ASKED_FILE = """  questions_asked.csv
+                      each question Spotter offered to ask you: which one (question), about which
+                      day, when, and whether you answered (blank: not yet)
+"""
 # context.json, when the person ticked Include my private notes (Stage 7).
 NOTES_FILE = """  context.json        your private notes, here because you ticked Include my private notes: choices
                       holds keep, share and their revision; notes each note, deleted ones included,
@@ -380,7 +400,7 @@ def _readme(legacy: bool) -> str:
     kept = PLAN_REVISIONS if plans else FITNESS_REVISIONS
     own = notes = ""
     if import_store.folded():
-        own, notes = OWN_FILE + BATCHES_FILE + MAPPINGS_FILE + MANIFEST_FILE, NOTES_COLUMNS
+        own, notes = OWN_FILE + BATCHES_FILE + MAPPINGS_FILE + SAID_WORDS + MANIFEST_FILE, NOTES_COLUMNS
     return readme.replace("\nDeleted rows are included",
                           added + kept + own + "\n" + notes + "Deleted rows are included", 1)
 
@@ -607,6 +627,11 @@ def _files(s, user: User, names: dict, legacy=False, seen: set | None = None):
         unwritten = _unwritten_rows(s, user.id)
         if unwritten is not None:
             yield UNWRITTEN_FILE_NAME, list(UNWRITTEN_COLUMNS), unwritten
+        for name in SAID_FILES:
+            yield (name, *_table(s, *SAID_FILES[name], user.id, names))
+        asked = shape_store.QuestionAsked
+        if s.scalar(select(asked.id).where(asked.user_id == user.id).limit(1)) is not None:
+            yield (ASKED_FILE_NAME, *_table(s, shape_store.QuestionAsked, {"name": "question"}, user.id, names))
 
 
 def _unwritten_rows(s, user_id: int):
@@ -763,11 +788,14 @@ def _rebuild_csv(s, user, private, switched=False):
 
 def _with_runs(readme: str, seen: set, rows: dict) -> str:
     """README.txt with what an import written in parts adds (P6), only when the archive holds it: a run's state in
-    import_batches.csv's line, and import_unwritten.csv's line before the manifest's. Otherwise readme as it is."""
+    import_batches.csv's line, and import_unwritten.csv's line after the other import files'. And the line of
+    questions_asked.csv, only when the person was asked one. Otherwise readme as it is."""
     if "runs" in seen:
         readme = readme.replace(BATCHES_FILE, BATCHES_FILE_RUNS, 1)
     if UNWRITTEN_FILE_NAME in rows:
-        readme = readme.replace(MANIFEST_FILE, UNWRITTEN_FILE + MANIFEST_FILE, 1)
+        readme = readme.replace(SAID_WORDS, UNWRITTEN_FILE + SAID_WORDS, 1)
+    if ASKED_FILE_NAME in rows:
+        readme = readme.replace(MANIFEST_FILE, ASKED_FILE + MANIFEST_FILE, 1)
     return readme
 
 
