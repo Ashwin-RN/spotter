@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 from app import calllog, db, fitness_store, import_store, rules, services
 from app import weight_store as store
 from app.models import Exercise
-from app.services import account, common, import_file, import_undo, imports, lifts
+from app.services import account, common, consent, import_file, import_undo, imports, lifts
 from tests import old_import_flow
 from tests.test_rebirth_import_batch import (  # noqa: F401 - fixtures among them
     MIXED, batches, count, food, imported, items, live, mixed, proposals, run, waist, weigh)
@@ -379,6 +379,15 @@ def before_0035(table, rows):
     return [{k: v for k, v in row.items() if k != "notes"} for row in rows]
 
 
+def with_the_records_policy_date(table, rows):
+    """A yes names the policy pages of its day: consent.POLICY_DATE here, which moves with every change of the pages'
+    words, and 15 December 2026 in the record."""
+    if table != "consent_event":
+        return rows
+    assert all(row["policy_version"] == consent.POLICY_DATE.isoformat() for row in rows)
+    return [{**row, "policy_version": "2026-12-15"} for row in rows]
+
+
 @pytest.mark.parametrize("mixed", list(MIXED), indirect=True)
 def test_on_a_mixed_surface_get_and_post_answer_and_store_as_at_d4013f0(mixed, request):
     """With the rebuild on and a store not switched, every answer of GET and POST /settings/import, and every row
@@ -391,7 +400,8 @@ def test_on_a_mixed_surface_get_and_post_answer_and_store_as_at_d4013f0(mixed, r
     now = json.loads(json.dumps(old_import_flow.record(client, uid), sort_keys=True))
     for step in then:
         if step.startswith("stored"):
-            assert {t: before_0035(t, now[step][t]) for t in then[step]} == then[step], step
+            assert {t: with_the_records_policy_date(t, before_0035(t, now[step][t])) for t in then[step]} == then[step], \
+                step
             assert all(rows == [] for t, rows in now[step].items() if t not in then[step]), step
         else:
             assert now[step] == then[step], step
