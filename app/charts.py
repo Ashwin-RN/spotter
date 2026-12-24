@@ -757,8 +757,9 @@ def _goal_rate(value, goal: dict, units=None) -> str:
 
 def _goal_desc(goal: dict, today: date, units=None) -> str:
     """The start, then the goal's own plan_line as the service wrote it (it carries the close-call
-    rules of section D: on the line, widened figures, an ended line), then the target, the paces and the
-    projected date. With no plan_line there is nothing logged, and no now figure is given."""
+    rules of section D: on the line, widened figures, an ended line), then the target, the paces and when it
+    may be reached, the goal's projected_note as written. With no plan_line there is nothing logged, and no now figure
+    is given."""
     said = [f"Started {_goal_figure(goal['start_value'], goal, units)} on "
             f"{formatting.day(goal['start_date'], today)}."
             if goal.get("start_value") is not None else f"Started {formatting.day(goal['start_date'], today)}."]
@@ -768,7 +769,9 @@ def _goal_desc(goal: dict, today: date, units=None) -> str:
         said.append(f"Needed {_goal_rate(goal['needed_per_week'], goal, units)}.")
     if goal.get("actual_per_week") is not None:
         said.append(f"So far {_goal_rate(goal['actual_per_week'], goal, units)}.")
-    if goal.get("projected_date"):
+    if goal.get("projected_note"):
+        said.append(goal["projected_note"])
+    elif goal.get("projected_date"):
         said.append(f"At this pace it is reached on {formatting.day(goal['projected_date'], today)}.")
     return " ".join(said)
 
@@ -777,6 +780,8 @@ def _projection_end(goal: dict, today: date, target_date: date) -> date | None:
     """The future end date before the cap and grid cuts, if there is a line to draw."""
     if goal.get("fit") is None or target_date < today:
         return None
+    if "projected_note" in goal and not goal.get("projected_range"):
+        return None  # reached, or the sentence gives no day: the chart draws no line to one
     if goal.get("projected_date"):
         end = _date(goal["projected_date"])
     elif (goal.get("projection") or {}).get("projected") is not None:
@@ -804,7 +809,7 @@ def goal_svg(goal: dict | None, today: date, element_id: str | None = None, unit
     the today line. No projection without one.
 
     goal: one of goals.goal_charts' goals, unrounded: {goal_id, label, kind, unit, start_date,
-    start_value, target_date, target_value, latest, needed_per_week, actual_per_week, projected_date,
+    start_value, target_date, target_value, latest, needed_per_week, actual_per_week, projected_date, projected_note,
     projection {projected} | None, fit {today, per_day} | None, plan_line,
     path {plan [{date, value}], actual [{date, value}]}}.
     "Now" is the goal's latest, at today: path.actual has a point per date that has one, so it can end

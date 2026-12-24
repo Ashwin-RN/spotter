@@ -1988,7 +1988,7 @@ SITE = "https://spotter.example.app"
 # The contract's shapes, key for key. Each model's published fields must be exactly these.
 GOAL_NUMBER_KEYS = {"goal_id", "label", "kind", "exercise", "measurement_kind", "distance_km", "unit", "start_value",
                     "start_date", "direction", "target_value", "target_date", "latest", "status", "needed_per_week",
-                    "actual_per_week", "projected_date", "projection", "note",
+                    "actual_per_week", "projected_date", "projected_range", "projected_note", "projection", "note",
                     "should_be_today", "ahead_by", "days_ahead", "vs_plan", "plan_line"}
 # The plan line's five fields (stage 6, E1): optional with a null default, so a result without them validates.
 PLAN_LINE_KEYS = {"should_be_today", "ahead_by", "days_ahead", "vs_plan", "plan_line"}
@@ -2009,7 +2009,7 @@ CONTRACT_KEYS = {
     "GoalNumbers": GOAL_NUMBER_KEYS,
 }
 # Of the new shapes, only the top-level note is ever left out.
-OPTIONAL_KEYS = {"GetTrendsResult": {"note"}, "GoalNumbers": PLAN_LINE_KEYS}
+OPTIONAL_KEYS = {"GetTrendsResult": {"note"}, "GoalNumbers": PLAN_LINE_KEYS | {"projected_range", "projected_note"}}
 
 
 def numbers(goal_id: int, kind: str, label: str, unit: str, line: bool = True, **which) -> dict:

@@ -1866,7 +1866,7 @@ def test_the_landings_exchange_is_the_fixed_day_goals_line_by_line(client, make_
     listed, _ = fixed_day_goals(make_user, monkeypatch)
     today = listed["today"]
     rebuilt = [{"label": _no_break_units(g["label"]), "by": formatting.day(g["target_date"], today),
-                "plan_line": g["plan_line"], "reached": formatting.day(g["projected_date"], today)}
+                "plan_line": g["plan_line"], "ahead": g["projected_note"]}
                for g in listed["goals"]]
     held = web.LANDING_EXCHANGE["goals"]
     for want, got in zip(rebuilt, held, strict=True):
@@ -1879,7 +1879,7 @@ def test_the_landings_exchange_is_the_fixed_day_goals_line_by_line(client, make_
     # The opening line holds only while every goal's status, the Goals page's By projection tag, is on track.
     assert [g["status"] for g in listed["goals"]] == ["on track"] * 3
     assert web.exchange_answer() == [["All three goals are on track by projection."]] + [
-        [f"{g['label']} by {g['by']}.", g["plan_line"], f"At this pace it is reached on {g['reached']}."]
+        [f"{g['label']} by {g['by']}.", g["plan_line"], g["ahead"]]
         for g in rebuilt]
     page = client.get("/").text
     said = re.search(r'<div class="said claude"><span class="who">Your assistant</span>(.*?)</div>', page, re.S)

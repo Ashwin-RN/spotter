@@ -179,7 +179,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from sqlalchemy import func, select
 
 from app import calllog, charts, csrf, db, exercises as exercise_list, formatting, links, mcp_server, rules, services
-from app import fitness_store, measure_store, metrics, pieces, shape_store, shapes, users, web_auth, weight_store
+from app import finish, fitness_store, measure_store, metrics, pieces, shape_store, shapes, users, web_auth, weight_store
 from app.services import weight as weight_service
 from app.config import LOCAL_HOSTS, ROOT, Settings, get_settings
 from app.models import (
@@ -2116,9 +2116,9 @@ ASSISTANT_NOTES = {
 
 # The example exchange of What it looks like. The landing has no account to ask, so it is this one constant: what
 # get_goals gives the four-week account on the fixed day (2026-11-10, evals/four_weeks.py), said by the MCP server's
-# own reply rules (mcp_server.REPLY_RULE): one fact a line, each goal's plan_line as written, no figure worked out.
-# The label keeps a no-break space before its unit, the dates are day() of get_goals' own. tests/test_pages_text.py
-# rebuilds every field from get_goals and fails on one character's difference.
+# own reply rules (mcp_server.REPLY_RULE): one fact a line, each goal's plan_line as written, then its projected_note
+# as written (ahead), no figure worked out. The label keeps a no-break space before its unit, the dates are day() of
+# get_goals' own. tests/test_pages_text.py rebuilds every field from get_goals and fails on one character's difference.
 LANDING_EXCHANGE = {
     "you": "You",
     "assistant": "Your assistant",
@@ -2126,11 +2126,14 @@ LANDING_EXCHANGE = {
     "opening": "All three goals are on track by projection.",
     "goals": (
         {"label": "Body weight 77\u00a0kg", "by": "Tue 5 Jan 2027",
-         "plan_line": "79.01 kg now against 78.96 kg on the plan line today: 0.05 kg behind.", "reached": "Sat 26 Dec"},
+         "plan_line": "79.01 kg now against 78.96 kg on the plan line today: 0.05 kg behind.",
+         "ahead": "At the pace so far it is reached on Fri 18 Dec at the soonest. How late it can be is not clear yet."},
         {"label": "Back Squat 120\u00a0kg", "by": "Tue 2 Feb 2027",
-         "plan_line": "107.9 kg now against 99.8 kg on the plan line today: 8.1 kg ahead.", "reached": "Thu 26 Nov"},
+         "plan_line": "107.9 kg now against 99.8 kg on the plan line today: 8.1 kg ahead.",
+         "ahead": "Too early to give a day. It takes entries on 6 days over 4 weeks: so far there are 6 days over 3 weeks."},
         {"label": "Outdoor Run 5\u00a0km in 27:00", "by": "Tue 5 Jan 2027",
-         "plan_line": "29:30 now against 29:48 on the plan line today: 18 seconds ahead.", "reached": "Sat 12 Dec"},
+         "plan_line": "29:30 now against 29:48 on the plan line today: 18 seconds ahead.",
+         "ahead": "Too early to give a day. It takes entries on 6 days over 4 weeks: so far there are 4 days over 3 weeks."},
     ),
 }
 # The picture: the body weight goal's Goals card on the fixed day, built once by a script. Its address, its own
@@ -2177,8 +2180,7 @@ def site_foot() -> dict[str, list[tuple[str, str]]]:
 def exchange_answer(exchange: dict = LANDING_EXCHANGE) -> list[list[str]]:
     """Your assistant's answer, a paragraph each of lines: the opening line, then three lines a goal. Every word is
     the exchange's own, as written: nothing here works one out."""
-    return [[exchange["opening"]]] + [[f"{g['label']} by {g['by']}.", g["plan_line"],
-                                       f"At this pace it is reached on {g['reached']}."] for g in exchange["goals"]]
+    return [[exchange["opening"]]] + [[f"{g['label']} by {g['by']}.", g["plan_line"], g["ahead"]] for g in exchange["goals"]]
 
 
 def your_data() -> list[tuple[str, str]]:
@@ -2296,11 +2298,14 @@ HI_WORKS = {"epley_min": 1, "epley_max": metrics.EPLEY_MAX_REPS, "recent_days": 
             "average_days": metrics.BODYWEIGHT_AVG_DAYS, "rate_latest_days": metrics.RATE_LATEST_DAYS,
             "rate_from": metrics.RATE_REFERENCE_DAYS[0], "rate_to": metrics.RATE_REFERENCE_DAYS[1],
             "fit_weeks": metrics.PROJECTION_DAYS // 7, "fit_points": metrics.PROJECTION_MIN_POINTS, "fit_days": 2,
-            "max_years": metrics.PROJECTED_MAX_DAYS // 365, "week_days": trend_rules.WEEK_DAYS,
-            "window_days": trend_rules.WINDOW_DAYS, "maintenance_days": metrics.MAINTENANCE_DAYS,
+            "week_days": trend_rules.WEEK_DAYS, "window_days": trend_rules.WINDOW_DAYS, "maintenance_days": metrics.MAINTENANCE_DAYS,
             "maintenance_logged": metrics.MAINTENANCE_MIN_LOGGED, "maintenance_latest": metrics.BODYWEIGHT_AVG_DAYS,
             "maintenance_from": metrics.MAINTENANCE_DAYS,
             "maintenance_to": metrics.MAINTENANCE_DAYS + metrics.BODYWEIGHT_AVG_DAYS - 1}
+# The numbers of its two lines on goals, from app.finish's own.
+HI_AHEAD = {"most_weeks": finish.MOST_DAYS // 7, "entry_days": finish.ENTRY_DAYS,
+            "over_weeks": finish.OVER_DAYS // 7, "young_weeks": finish.YOUNG_DAYS // 7,
+            "held": finish.HELD[0], "of": finish.HELD[1]}
 
 
 async def hi_there(request: Request) -> Response:
@@ -2314,7 +2319,7 @@ async def hi_there(request: Request) -> Response:
                 first_day=[item for item in FIRST_DAY if all(step in steps for step in item["steps"])],
                 say_groups=[(label, rows) for label, rows in SAY_GROUPS
                             if label not in SAY_GROUP_NEEDS or SAY_GROUP_NEEDS[label] in mcp_server.NEEDS],
-                works=HI_WORKS, keeps=HI_KEEPS, routines="routine" in steps, your_data=your_data(),
+                works=HI_WORKS, ahead=HI_AHEAD, keeps=HI_KEEPS, routines="routine" in steps, your_data=your_data(),
                 readme_table=README_TABLE, folded=folded())
 
 
@@ -5061,6 +5066,9 @@ PLAN_HEADINGS = {
 STATUS_TAGS = {"reached": "Reached", "on track": "On track", "behind": "Behind", "not enough data": "Not enough data"}
 STATUS_MEANS = {"reached": "The target is reached.", "on track": "At this pace the target is reached by the date.",
                 "behind": "At this pace the target is not reached by the date."}
+# On track says that the target can still be reached by the date. When the pace so far does not get there by then, the
+# page says no more than that.
+STILL_MEANS = "The target can still be reached by the date."
 
 
 def now_words(goal: dict, units=None) -> str | None:
@@ -5103,7 +5111,21 @@ def goal_words(goal: dict, units=None) -> dict:
             "heading": PLAN_HEADINGS.get((goal.get("vs_plan"), bool(goal.get("line_ended")))),
             "days": days_words(goal), "tag": STATUS_TAGS.get(status, status),
             "tag_class": STATUS_CLASSES.get(status, ""),
-            "means": goal.get("note") if status == "not enough data" else STATUS_MEANS.get(status)}
+            "means": status_means(goal)}
+
+
+def status_means(goal: dict) -> str | None:
+    """What a goal's tag means, in one line: not enough data says the goal's own note, and a lift or a time that is
+    reached the session that reached it (projected_note)."""
+    status, projected = goal.get("status"), (goal.get("projection") or {}).get("projected")
+    if status == "not enough data":
+        return goal.get("note")
+    if status == "reached" and goal.get("projected_note"):
+        return goal["projected_note"]
+    if status == "on track" and projected is not None and not metrics.reached(
+            projected, goal["target_value"], goal["direction"] == "down"):
+        return STILL_MEANS
+    return STATUS_MEANS.get(status)
 
 
 # The goal path chart's legend (section L, Goals): each item with the key the stylesheet draws for it, named only

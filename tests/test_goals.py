@@ -422,7 +422,7 @@ def test_set_goal_query_count(user):
 
 SHAPE = {"goal_id", "label", "kind", "exercise", "measurement_kind", "distance_km", "unit", "start_value",
          "start_date", "direction", "target_value", "target_date", "latest", "status", "needed_per_week",
-         "actual_per_week", "projected_date", "projection", "note",
+         "actual_per_week", "projected_date", "projected_range", "projected_note", "projection", "note",
          "should_be_today", "ahead_by", "days_ahead", "vs_plan", "plan_line"}   # the plan line's five (E1)
 
 
@@ -449,7 +449,7 @@ def test_a_measurement_goal_by_hand(user):
     assert set(p) == SHAPE and p["label"] == "Waist 80 cm" and p["measurement_kind"] == "waist"
     # needed: (80 - 87) / 8 weeks = -0.875 -> -0.88. Actual: -1 a week. 7 cm at 1 a week: 49 days.
     assert p["latest"] == 87 and p["needed_per_week"] == -0.88 and p["actual_per_week"] == -1.0
-    assert p["status"] == "on track" and p["projected_date"] == day(user, 49)
+    assert p["status"] == "on track" and p["projected_date"] is None
     assert p["projection"]["projected_date"] == p["projected_date"]
     assert services.get_goals(user.id)["goals"] == [p]
     assert services.get_progress(user.id)["goals"] == [p]
@@ -658,7 +658,7 @@ def test_get_goals_lists_open_goals_and_on_request_closed_ones(user):
                                "closed_at": full["closed"][0]["closed_at"], "target_value": 150,
                                "target_date": day(user, 60)}]
     assert full["closed"][0]["closed_at"] and full["summary"].endswith(" 1 closed.")
-    assert "Epley" in r["how"] and "projected_date" in r["how"] and "2 years" in r["how"]
+    assert "Epley" in r["how"] and "projected_date" in r["how"] and "twice the history" in r["how"]
     assert services.get_goals(987654)["error"] == "no_account"
 
 

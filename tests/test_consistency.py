@@ -283,7 +283,7 @@ def test_each_goal_holds_get_goals_figures(client, account):
             words = "" if pace == "time_pace" else f"\u00a0{g['unit']} a week"
             assert holds(card[name], show(value, pace, page=True) + words), (name, card[name])
         if g["projected_date"] and g["status"] != "reached":
-            assert holds(card["At this pace"], day(g["projected_date"], today))
+            assert card["At this pace"] == g["projected_note"]
         assert STATUS_WORDS[g["status"]] in text
     for g in result["closed"]:
         item = re.search(rf'<li class="entry-line" id="goal-{g["goal_id"]}">(.*?)</li>', page, re.S).group(1)
@@ -346,9 +346,9 @@ def test_each_goal_card_holds_goal_charts_figures_cell_by_cell(client, monkeypat
         if g["status"] == "reached":
             assert cells["At this pace"] == ["Reached"]
         elif g["projected_date"]:
-            assert cells["At this pace"] == [day(g["projected_date"], today), "reached"]
+            assert cells["At this pace"] == [g["projected_note"]]
         else:
-            assert cells["At this pace"] == ["No date yet"]
+            assert cells["At this pace"] == [g["projected_note"]]
         # The chart's desc (T7): the start unwidened, then plan_line word for word, then the target.
         said = g["plan_line"] or "Nothing logged yet."
         start = f"Started {show(g['start_value'], q)} on {day(g['start_date'], today)}."

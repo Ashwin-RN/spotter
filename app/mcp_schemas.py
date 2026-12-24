@@ -685,18 +685,25 @@ GOAL_KINDS_TEXT = "lift, bodyweight, measurement or cardio_best."
 
 class Projection(BaseModel):
     slope_per_week: float = Field(
-        description="The trend: the fitted change per week over the last 6 weeks, in the goal's unit.")
-    projected: float | None = Field(description="Where the trend line reaches on the target date, in the goal's unit.")
-    status: str | None = Field(
-        description="reached (already at or past the target), on track (the line meets it by the date) or behind.")
+        description="The pace so far: the fitted change per week, the same as the goal's actual_per_week.")
+    projected: float | None = Field(description="Where the pace so far leads on the target date, in the goal's unit.")
+    status: str | None = Field(description="The same as the goal's status.")
     points_used: int = Field(description="How many points the trend line used.")
     latest: float = Field(description="Where the person is now, in the goal's unit: the same value as the goal's latest.")
     weeks_left: float | None = Field(description="Weeks from today to the target date; 0 once it has passed.")
     needed_per_week: float | None = Field(
         description="The steady change per week that reaches the target by its date, in the goal's unit. Signed.")
     projected_date: str | None = Field(
-        description="The day the trend line reaches the target, YYYY-MM-DD. Null when the line points away from "
-                    "the target, is flat, or reaches it more than 2 years from today.")
+        description="The same as the goal's projected_date.")
+
+
+class ProjectedRange(BaseModel):
+    """The first and the last day a goal may be reached on."""
+    model_config = ConfigDict(populate_by_name=True)
+
+    from_: str = Field(alias="from", description="The first possible day, YYYY-MM-DD.")
+    to: str | None = Field(description="The last likely day, YYYY-MM-DD. Null when no last day can be given yet.")
+    days_of_history: int = Field(description="The days of entries the pace is worked out from.")
 
 
 class GoalNumbers(BaseModel):
@@ -730,17 +737,26 @@ class GoalNumbers(BaseModel):
                     "its latest value. A cardio_best: the best time for the distance in the last 28 days, from "
                     "sessions at or over it, else the latest such time. Null with nothing logged.")
     status: str = Field(
-        description="reached (latest is at or past the target), on track or behind (from the trend line), or "
-                    "not enough data (too few points for a line, and not reached).")
+        description="reached (latest is at or past the target), on track (the target can still be reached by the "
+                    "date), behind (even the first possible day is after it, or the pace does not lead there), or not "
+                    "enough data (too few entries, or a goal under 4 weeks old that would read behind).")
     needed_per_week: float | None = Field(
         description="The steady change per week from latest that reaches the target by its date, in unit. Signed. "
                     "Worked out with or without a trend line; 0 once reached; null once the date has passed.")
-    actual_per_week: float | None = Field(description="The trend so far, in unit per week. Signed.")
+    actual_per_week: float | None = Field(
+        description="The pace so far, in unit per week, since the goal was set: over 6 to 26 weeks. Signed. A lift's "
+                    "trend is the last 6 weeks only, so the two can differ: say the weeks with each.")
     projected_date: str | None = Field(
-        description="The day the trend line reaches the target, YYYY-MM-DD. Null without a line, when it points "
-                    "away from the target or is flat, or when it reaches it more than 2 years from today.")
+        description="The middle of projected_range, YYYY-MM-DD, or null. Never say it alone: say projected_note.")
+    projected_range: ProjectedRange | None = Field(
+        default=None, description="The days the target may be reached between at the pace so far, meant to hold the "
+                                  "true day 8 times in 10. Null when no day can be given, or it is reached.")
+    projected_note: str | None = Field(
+        default=None, description="When the target may be reached, or why no day can be given, ready to say as "
+                                  "written, with what the last 6 weeks did where that is another story. For a reached lift or cardio_best, the session that reached it and "
+                                  "its day.")
     projection: Projection | None = Field(description="The trend line's numbers, or null without enough points.")
-    note: str | None = Field(description="Why there is no projection; null when there is one or the goal is reached.")
+    note: str | None = Field(description="Why status is not enough data; null with any other status.")
     # The plan line: a straight line from the start (start_value on start_date) to the target (target_value on
     # target_date). Optional, so a result built before the services carry them still validates.
     should_be_today: float | None = Field(
@@ -768,8 +784,8 @@ class GoalNumbers(BaseModel):
         description="ahead, on the line or behind: where latest sits against the plan line, or against the target "
                     "once the target date has passed or when the line has no length. On the line when the gap "
                     "rounds to 0 at the unit's step: under 0.05 for kg or cm, under 0.5 bpm, and for a cardio_best "
-                    "time under half a second. It can disagree with status, which compares the projection with the "
-                    "target. Null when ahead_by is null.")
+                    "time under half a second. It can disagree with status, which asks if the target can "
+                    "still be reached by its date. Null when ahead_by is null.")
     plan_line: str | None = Field(
         default=None,
         description="Where the goal stands against the plan line, in one sentence ready to say as written: the "
@@ -1614,8 +1630,8 @@ class GetGoalsResult(BaseModel):
 
     today: str = Field(description="Today's date for the person, YYYY-MM-DD.")
     goals: list[GoalNumbers] = Field(
-        description="Every open goal, by id: the pace it needs against the pace so far, the projected date and its "
-                    "status.")
+        description="Every open goal, by id: the pace it needs against the pace so far, when it may be reached and "
+                    "its status.")
     closed: list[ClosedGoal] = Field(
         description="The goals marked hit or dropped, with include_closed; empty without it.")
     how: str = Field(description="How the numbers are worked out.")
@@ -2516,8 +2532,8 @@ class RevisedSetGoalResult(SetGoalResult):
 
 class RevisedGetGoalsResult(GetGoalsResult):
     goals: list[RevisedGoalNumbers] = Field(
-        description="Every open goal, by id: the pace it needs against the pace so far, the projected date and its "
-                    "status.")
+        description="Every open goal, by id: the pace it needs against the pace so far, when it may be reached and "
+                    "its status.")
     closed: list[RevisedClosedGoal] = Field(
         description="The goals marked hit or dropped, with include_closed; empty without it.")
 

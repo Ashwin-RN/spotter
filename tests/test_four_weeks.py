@@ -183,12 +183,12 @@ def test_get_goals_numbers_for_the_fixed_day(user):
         "start_date": "2026-10-14", "direction": "down", "target_value": 77.0, "target_date": "2027-01-05",
         "latest": 79.0, "status": "on track", "needed_per_week": -0.25, "actual_per_week": -0.29,
         "projected_date": "2026-12-26"}
-    assert weight["projection"]["projected"] == 76.59 and weight["projection"]["points_used"] == 28
+    assert weight["projection"]["projected"] == 76.58 and weight["projection"]["points_used"] == 28
     assert {k: squat[k] for k in ("label", "exercise", "start_value", "start_date", "target_date", "latest", "status",
                                   "needed_per_week", "actual_per_week", "projected_date")} == {
         "label": "Back Squat 120 kg", "exercise": "Back Squat", "start_value": 93.3, "start_date": "2026-10-14",
         "target_date": "2027-02-02", "latest": 107.9, "status": "on track", "needed_per_week": 1.01,
-        "actual_per_week": 4.41, "projected_date": "2026-11-26"}
+        "actual_per_week": 4.41, "projected_date": None}
     assert squat["projection"]["projected"] == 163.17 and squat["projection"]["points_used"] == 6
     assert {k: run[k] for k in ("label", "kind", "exercise", "distance_km", "unit", "start_value", "start_date",
                                 "direction", "target_value", "target_date", "latest", "status", "needed_per_week",
@@ -196,7 +196,7 @@ def test_get_goals_numbers_for_the_fixed_day(user):
         "label": "Outdoor Run 5 km in 27:00", "kind": "cardio_best", "exercise": "Outdoor Run", "distance_km": 5.0,
         "unit": "min", "start_value": 31.0, "start_date": "2026-10-17", "direction": "down", "target_value": 27.0,
         "target_date": "2027-01-05", "latest": 29.5, "status": "on track", "needed_per_week": -0.31,
-        "actual_per_week": -0.5, "projected_date": "2026-12-12"}
+        "actual_per_week": -0.5, "projected_date": None}
     assert run["projection"]["projected"] == 25.29
     assert weight["projection"]["latest"] == 79.0 and squat["projection"]["latest"] == 107.9
     assert run["projection"]["latest"] == 29.5

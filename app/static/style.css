@@ -1117,6 +1117,7 @@ dl.goal-facts dt, dl.goal-facts dd { padding: 9px 0; border-top: 1px solid var(-
 dl.goal-facts dt { color: var(--text-2); font-size: 15px; }
 dl.goal-facts dd { padding-left: 16px; font-weight: 600; text-align: right; white-space: nowrap; }
 dl.goal-facts dd.words { color: var(--text-2); font-weight: 500; white-space: normal; }
+dl.goal-facts dd:last-of-type { white-space: normal; }
 dl.goal-facts .sub { display: block; color: var(--text-3); font-size: 13px; font-weight: 500; }
 
 .goal-chart .legend { margin-top: 8px; gap: 6px 14px; font-size: 12px; }

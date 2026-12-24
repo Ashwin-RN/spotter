@@ -1117,11 +1117,11 @@ def test_each_goal_chart_from_goal_charts(seeded):
         rate = (lambda v: formatting.show(v, "time_pace")) if quantity == "goal_time" else \
             (lambda v: f"{formatting.show(v, 'rate')} {goal['unit']} a week")
         assert f"Needed {rate(goal['needed_per_week'])}." in desc and f"So far {rate(goal['actual_per_week'])}." in desc
-        assert desc.endswith(f"At this pace it is reached on {formatting.day(goal['projected_date'], today)}.")
+        assert desc.endswith(goal["projected_note"])
         assert root.find(f"{SVG}title").text == f"{goal['label']} by {formatting.day(goal['target_date'], today)}"
         [ring] = of_class(root, "circle", "is-latest")
         assert ring.find(f"{SVG}title").text == f"{formatting.day(today, today)}: {figure(goal['latest'])}"
-        assert len(of_class(root, "line", "projection")) == 1
+        assert len(of_class(root, "line", "projection")) == (goal["projected_range"] is not None)
         page_text_is_clean(root)
 
 

@@ -1927,9 +1927,10 @@ def fact_cells(g: dict, today: str) -> list[tuple]:
     if g["status"] == "reached":
         cells.append(("At this pace", "Reached", [], ["words"]))
     elif g["projected_date"]:
-        cells.append(("At this pace", formatting.day(g["projected_date"], today), ["reached"], []))
+        cells.append(("At this pace", g["projected_note"], [], []) if g.get("projected_note") else
+                     ("At this pace", formatting.day(g["projected_date"], today), ["reached"], []))
     else:
-        cells.append(("At this pace", "No date yet", [], ["words"]))
+        cells.append(("At this pace", g.get("projected_note") or "No date yet", [], ["words"]))
     return cells
 
 
@@ -2013,8 +2014,8 @@ def test_the_four_week_charts_on_the_fixed_day(signed, monkeypatch):
     page = signed.get("/goals").text
     for goal_id in (1, 2, 3):
         drawn = chart_marks(svg_of(page, goal_id))
-        assert len(drawn["series"]) == len(drawn["rings"]) == len(drawn["projection"]) == 1, goal_id
-        assert goal_card(page, goal_id)["legend"] == [[LEGEND[k] for k in ("plan", "line", "projection", "today")]]
+        assert len(drawn["series"]) == len(drawn["rings"]) == 1 and len(drawn["projection"]) == (goal_id == 1), goal_id
+        assert goal_card(page, goal_id)["legend"] == [[LEGEND[k] for k in ("plan", "line", "projection", "today") if goal_id == 1 or k != "projection"]]
     weight = chart_marks(svg_of(page, 1))
     [(x1, y1, _, _)] = weight["projection"]
     [((ring_x, ring_y), _)] = weight["rings"]
@@ -2022,7 +2023,7 @@ def test_the_four_week_charts_on_the_fixed_day(signed, monkeypatch):
     assert weight["desc"] == (
         "Started 79.9 kg on Wed 14 Oct. 79.01 kg now against 78.96 kg on the plan line today: 0.05 kg behind. "
         "Target 77 kg by Tue 5 Jan 2027. Needed -0.25 kg a week. So far -0.29 kg a week. "
-        "At this pace it is reached on Sat 26 Dec.")
+        "At the pace so far it is reached on Fri 18 Dec at the soonest. How late it can be is not clear yet.")
 
 
 def test_a_chart_with_one_point_draws_the_plan_line_one_ringed_dot_and_today(signed, monkeypatch):
@@ -2206,7 +2207,7 @@ def test_a_passed_target_date_makes_plan_line_today_the_target(signed, monkeypat
     assert card["cells"] == [("Started", f"80{NB}kg", ["Tue 10 Nov"], []), ("Plan line today", f"75{NB}kg", [], []),
                              ("Needed", "Not worked out yet", [], ["words"]),
                              ("So far", "Not enough data yet", [], ["words"]),
-                             ("At this pace", "No date yet", [], ["words"])]
+                             ("At this pace", "Too early to give a day. It takes entries on 6 days over 4 weeks: so far there is 1 day.", [], ["words"])]
 
 
 @pytest.mark.parametrize("state", GOAL_STATES)
@@ -2214,6 +2215,10 @@ def test_the_behind_line_holds_no_label_and_no_figure_in_every_state_that_shows_
     """Wherever a goal is Behind by projection, the one line straight after the facts, in its own p.goal-ask, in the
     lead's words: no label, no figure, nothing the plan box says. Nowhere else."""
     uid = goals_page_state(state, monkeypatch)
+    if state == "edge":  # its body weight stands still: a weigh-in 27 days ago too, and the goal set 28 days ago
+        assert "error" not in services.log_bodyweight(uid, {"kg": 80, "date": "2026-10-14"}, "claude")
+        with db.session_scope() as s:
+            s.query(Goal).filter_by(user_id=uid, kind="bodyweight").one().start_date = FIXED_NOW.date() - timedelta(days=28)
     page = signed.get("/goals").text
     goals = services.goal_charts(uid)["goals"]
     for g in goals:
