@@ -584,7 +584,8 @@ Each answer holds after a change of time zone too.
   to compare; with `recovery_gap` sleep, it asks about sleep. `guide` with topic plateau gives the guide.
 - **Climbs.** `get_progress` with exercise climbing gives each scale and grade's climbs, attempts,
   completions and first-try completions from `from_date` to `to_date`, the last 28 days when left out,
-  at most 366 days. No grade is converted to another scale.
+  at most 366 days. No grade is converted to another scale. `what_is_logged` and `get_data` hold no climbs:
+  none there does not mean none logged. `get_log` gives a day's.
 - **The same food again.** `find_food` with `repeat` true and the saved food's name says whether the
   person logged it in the last 366 days, the serving it was logged on, and the question to ask. With the
   `food_id` the person confirms and `servings`, it gives the kcal at that serving.

@@ -2734,16 +2734,23 @@ Existing tests held each of these, and each edit was the owner's word on 2026-12
 | One made-up account driven the same way on the code before and the code after, with nothing switched: 174 calls and pages | The same, but for blank lines |
 | Three outside readings of the joined fixes, each point held against the code | No harm found to the live site. What was right is fixed or stands below |
 | The whole suite on the first join | 3 places where a fix went further than it should, each put back: a private note's answer copied, the older clean-ups taking locks, the repeat rule for meals reaching weigh-ins on the live site |
-| The whole suite | On a clean export of the commit, before the push |
+| The whole suite, on a clean export of `5257cbf` but for one test's edit and a line of this log | 14,581 passed, 5 skipped, 2 failed: one test written the same day, both ways it runs, that still held the old count of a workout with a refused set. Edited on the owner's word |
+| `5257cbf` itself | That test's file, the document tests, and every changed test file with each warning an error: all passed. No whole run of its own: the owner's word was to run only what the edit touches |
+| Live, 2026-12-24, 6:24 PM IST | Up 46 seconds after the push. `/health`, `/ready`, `/`, `/privacy`, `/hi` 200; `/mcp` 401 |
+| Real chats, Claude Sonnet 5.6, nothing switched: the 102 core cases, once each | 96 passed. The 6 that failed were run 3 times each on the code before and the code after: each fails on both |
+| Real chats, Claude Sonnet 5.6, every store switched: 36 cases, twice each | 69 of 72 passed. The misses: `water_on_gym_days` twice, below; `remember_unclear_asks_first` once, a note said to be saved before the person had agreed |
+| PostgreSQL 17, a throwaway one, 2026-12-24: the 54 test files nearest the fixes | 2,672 tests, 2,648 passed. The other 24 are the tests' own SQLite set-up or wording: 13 were run on the code before too and fail there the same way, 11 need an SQLite file to start |
+| The move to the new stores, rehearsed again on `5257cbf` | Onto a new empty database with a first sign-in, and over a database in use: both passed |
 
 ### Not checked
 
-- PostgreSQL, for any of these fixes. No table changes, but the clean-ups lock rows in a way SQLite does not have.
-- An assistant on these fixes: `python -m evals.need` says a run is owed.
+- The whole suite on PostgreSQL: only the 54 test files nearest the fixes ran there.
+- A signed-in page and a fresh assistant's chat on the live site.
 - The person's own exports. Every file here was made up.
 
 ### Left as it is, and why
 
+- On the new stores `what_is_logged` and `get_data` hold no climbs, so an assistant that looks only there says none were logged. `get_log` and `get_progress` give them. Older than these fixes; the guide says it now. To be put right before the move.
 - Speed beside pace in one import made in a chat (kilometres with miles an hour) needs a field of its own. The import page reads it.
 - A weight in stones that cannot be read still refuses its whole workout, and a number with "kcal" written in its cell is not read: tests hold both as decided.
 - A file with one unit column for several measures, whose unit fits a column that is empty on that row: the number is read in its own usual unit. Leaving such rows out would also leave out good ones.
