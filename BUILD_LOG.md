@@ -2754,3 +2754,25 @@ Existing tests held each of these, and each edit was the owner's word on 2026-12
 - Speed beside pace in one import made in a chat (kilometres with miles an hour) needs a field of its own. The import page reads it.
 - A weight in stones that cannot be read still refuses its whole workout, and a number with "kcal" written in its cell is not read: tests hold both as decided.
 - A file with one unit column for several measures, whose unit fits a column that is empty on that row: the number is read in its own usual unit. Leaving such rows out would also leave out good ones.
+
+## The rebuild: the live move
+
+2026-12-24, 7:14 PM IST. The live site runs on the new stores, on a new empty database, by the steps in `docs/building.md`, "Moving a database to the new stores". The owner pressed Deploy. The code is `32ece21`, unchanged by the move.
+
+| Step | What was seen |
+|---|---|
+| Who had an account before | 3 accounts, all the owner's own, 1 entry in all, test data. Nobody else to tell |
+| A second PostgreSQL beside the old one | Added empty, online in under a minute. The old one is untouched |
+| One change, one deploy | `DATABASE_URL` pointed at the new database, the seven variables, `SIGNUPS_PER_DAY` 50 to 1, the pre-deploy command with the move in it. Read back on the screen before the press |
+| The deploy | The pre-deploy command ran without an error, and the site was up at 7:14 PM. Asked while the pre-deploy command ran, the old release still answered |
+| The live check | `/health`, `/ready`, `/`, `/privacy`, `/terms`, `/hi` 200; `/mcp` 401 with no sign-in |
+| A browser signed in before | Asked to sign in again |
+| The first sign-in | The owner's, 7:16 PM. A new account, number 1000001, after the three boxes |
+| Signed-in pages | Today, Progress, Goals, Settings, Import, Climbs, and the owner's Accounts and Calls all opened |
+| A real chat with an assistant | The owner's own, the same evening: it worked, by the owner's word. The owner's page shows its calls, and no entry left after it |
+| Afterwards | The usual pre-deploy command and `SIGNUPS_PER_DAY` 50 back, in one deploy the owner pressed |
+| The old database | The owner gave the word to delete it the same evening, once the chat had worked: test data only. With it goes the way back |
+
+### Open
+
+- `what_is_logged` and `get_data` still hold no climbs. The entry above says it was to be put right before the move. It was not: the guide tells the assistant, and the fix is still to be made.

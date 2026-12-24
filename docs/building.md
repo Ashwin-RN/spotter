@@ -116,9 +116,7 @@ browser included. The site is down from the stop to the start.
 - `--app-role NAME` when the site signs in to the database as another role than the move: it says what that role lacks.
 - A page left open across the move has to be opened again before its form is sent; what was typed in it is lost.
 - If anybody but the owner has an account, they are told first: the privacy page promises it.
-- After the move, once the live check passes: take the block "Not on at the live site yet" out of `README.md`. It is the
-  one place there that says the live site is behind the page. `docs/evals.md` (two sentences) and `docs/rebirth.md`
-  ("No area is switched on the live site") say it too. Then push them as a docs-only change.
+- The live site moved on 2026-12-24, onto a new empty database: `BUILD_LOG.md`, "The rebuild: the live move".
 
 ## Text rules, in full
 

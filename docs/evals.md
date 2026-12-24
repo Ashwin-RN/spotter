@@ -447,7 +447,7 @@ A `--switched` run judges each call as the server read it (`judge.routed`, folde
   - A goal row carries `exercise`: its lift's name, or none for a goal of no lift. `lb_bench_goal` judges it: any word
     that names the lift may be sent, such as "bench", and the goal saved must be on Bench Press.
 
-`evals/switched_cases.json` holds 55 cases, for the side the live site does not run yet. A case of it takes these keys more,
+`evals/switched_cases.json` holds 55 cases, for the side the live site runs since 2026-12-24. A case of it takes these keys more,
 in full in `evals/switched.py`'s notes:
 
 - `notes`: the person's private notes before the run, and their two choices about them.
@@ -1252,8 +1252,8 @@ held by `tests/test_consent_mcp.py`, not by a case.
   runs: most wrong runs it tried passed where a case reads the reply's words (sets, settings, previews,
   made-up figures, claims of done). The judge is rebuilt to judge the record before any baseline run: the
   dated note in `docs/contracts/function-list.md`.
-- **The other side.** A run without `--switched` tests the side with no store switched, which the live site runs
-  (2026-12-24). A `--switched` run tests the other. Neither says anything about the other, and Gemini runs no switched
+- **The other side.** A run without `--switched` tests the side with no store switched, which the live site ran until
+  2026-12-24. A `--switched` run tests the side it runs now. Neither says anything about the other, and Gemini runs no switched
   case.
 - **Not the person's own data.** Every run is a throwaway person on a local copy. Nothing here touches
   the live site.

@@ -1,6 +1,6 @@
 # The rebuild
 
-Built on branch `rebuild/spotter-rebirth`, in `main` since 2026-12-24, switched off. Spotter's records move onto new
+Built on branch `rebuild/spotter-rebirth`, in `main` and on at the live site since 2026-12-24. Spotter's records move onto new
 tables, with the old tables left in place until the end. This note says where that stands. Written 2026-12-19; how a database is moved, 2026-12-24.
 
 ## What is built
@@ -39,7 +39,7 @@ tables, with the old tables left in place until the end. This note says where th
   writer set starts on a switched database too, and, like one already running, answers `/ready` with `settings`. One
   whose database role may not read what the start asks starts, and answers `/ready` with `rights`.
 - A switched process starts only at migration 0035, the last.
-- No area is switched on the live site.
+- On the live site every area is switched since 2026-12-24, on a new database (`BUILD_LOG.md`, "The rebuild: the live move").
 
 ## What a switched entry has
 

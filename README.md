@@ -8,15 +8,6 @@ You say what you lifted, ate or weighed. Your assistant logs it through Spotter 
 
 Live: https://spottermcp.com
 
-**Not on at the live site yet, 24 December 2026.** The rest of this page describes the code with its new stores switched on. They are built and tested, and the live site does not run them yet. Until it does, these are different there:
-
-- **Weigh-ins.** One a day: a second replaces the first, which can be restored. One far from your average is not asked about.
-- **Notes on an entry.** On a lift session or a cardio entry only.
-- **An exercise of your own.** Not kept: a name that is not on Spotter's list is refused, with the closest names.
-- **Everything under "Some things are done on the site":** the Import page, climbs and private notes. The pages Your exercises, Climbs, Private notes and Import are not there.
-- **An import through the assistant.** It works, and the assistant is told to show the preview and wait for your yes. Spotter itself does not hold the write to that preview, and has no undo for a whole import.
-- **The functions.** `docs/can-and-cant.md` says what the live site does and lists its functions, and is what it serves to the assistant. `docs/can-and-cant-switched.md` is the same for the new side.
-
 ## Why use it
 
 - **Log by talking.** Say it in a sentence. No forms.
