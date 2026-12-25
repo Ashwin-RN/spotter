@@ -210,7 +210,7 @@ def _left_out(weeks: int) -> str | None:
     if weeks == 4:
         return None
     if not weeks:
-        return "No weekly average of training: nothing is logged or said of it for any whole week of the last 4."
+        return "No weekly average for training: nothing is logged or said of it for any whole week of the last 4."
     return (f"The weekly averages of training leave out {_plural(4 - weeks, 'week')} of the last 4, with nothing logged or "
             "said for the whole of it.")
 

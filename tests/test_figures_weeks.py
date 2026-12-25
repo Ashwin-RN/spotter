@@ -116,7 +116,7 @@ def test_a_page_says_which_weeks_its_weekly_averages_leave_out(figures):
     today = f"/day/{DAY.isoformat()}"
     none = {path: read(path) for path in ("/progress", today)}
     for path, text in none.items():
-        assert "No weekly average of training: nothing is logged or said of it for any whole week of the last 4." in text, path
+        assert "No weekly average for training: nothing is logged or said of it for any whole week of the last 4." in text, path
         assert "0 a week" not in text and "a week over" not in text, path
     d.lift(ago(2), ("Bench Press", 60, 5))
     d.save()
@@ -133,7 +133,7 @@ def test_with_nothing_logged_there_is_no_weekly_figure(diary):
     diary.lift(ago(50), ("Bench Press", 60, 5))
     diary.save()
     out = trends.get_trends(diary.uid, today=DAY)
-    assert out["sessions"]["per_week_4w"] == 0.0 and "No weekly average of training" in out["summary"]
+    assert out["sessions"]["per_week_4w"] == 0.0 and "No weekly average for training" in out["summary"]
 
 
 @pytest.mark.parametrize("trained, told, first, last, blocks", [
