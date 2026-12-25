@@ -371,6 +371,7 @@ def test_the_words_of_every_kind_reach_log_edit_guide_and_get_data(send):
     assert "days_said by about, state" in tools["get_data"]["inputSchema"]["properties"]["area"]["description"]
 
 
+@pytest.mark.old_side
 def test_on_the_side_not_switched_log_takes_no_day():
     out = log_shape.route({"kind": "day", "details": {"state": "rest"}})
     assert "not a kind Spotter logs" in out.refusal["message"] and "day" not in out.refusal["fix"].split("guide")[0]

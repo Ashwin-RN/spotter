@@ -191,6 +191,7 @@ def test_the_cap_is_200_hidden_ones_counted(person):
     assert len(owned_rows(person)) == 500
 
 
+@pytest.mark.old_side
 def test_off_the_folded_surface_every_write_is_refused_and_nothing_is_stored(make_user):
     uid = make_user(time_zone="UTC").id
     assert not import_store.folded()
@@ -522,6 +523,7 @@ def _as_before(uid):
     assert "own_exercises.csv" not in files and "own_exercises.csv" not in files["README.txt"]
 
 
+@pytest.mark.old_side
 def test_with_the_rebuild_off_everything_is_as_before(make_user):
     uid = make_user(time_zone="UTC").id
     ok(lift_log(uid, "Back Squat", 100))

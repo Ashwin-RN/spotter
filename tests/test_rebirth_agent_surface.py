@@ -295,6 +295,7 @@ def test_a_change_without_its_revision_changes_nothing_as_the_words_say(site):
 
 # ---------------------------------------------------------------- every other surface keeps the old words
 
+@pytest.mark.old_side
 def test_with_the_flag_off_the_published_surface_is_the_pinned_one(make_client, http, token_for):
     hashes = {name: sha(compact(tool)) for name, tool in registered_tools(make_client()).items()}
     assert {name: hashes[name] for name in PUBLISHED} == PUBLISHED

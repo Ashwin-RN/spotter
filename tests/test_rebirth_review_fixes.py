@@ -442,6 +442,7 @@ def test_the_page_edits_a_notes_labels_and_a_replaced_notes_text(site):
 
 # ---------------------------------------------------------------- 11. the purge's answer with the switches off
 
+@pytest.mark.old_side
 def test_with_both_switches_off_the_purges_answer_names_none_of_the_seven_new_tables(make_user):
     assert not fitness_store.active("plan") and not fitness_store.active("memory")
     uid = make_user().id

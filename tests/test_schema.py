@@ -21,7 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from app import config, db, exercises
 from app.config import DEFAULT_DATABASE_URL, NO_DATABASE, ROOT
 from app.db import make_engine
-from app.models import Base, CallLog, Exercise, UtcDateTime, entry_models, user_tables
+from app.models import Base, Bodyweight as OldBodyweight, CallLog, Exercise, UtcDateTime, entry_models, user_tables
 from tests.live import Bodyweight, Goal, LiftSession, LiftSet, weigh_in
 
 from .conftest import TEST_DATABASE_URL, TEST_DIR, alembic_config
@@ -107,33 +107,49 @@ def _weigh_in(user_id: int, day: date, kg: float, deleted: bool = False) -> Body
                       deleted_at=now if deleted else None)
 
 
+def _old_weigh_in(user_id: int, day: date, kg: float, deleted: bool = False) -> OldBodyweight:
+    return OldBodyweight(user_id=user_id, date=day, kg=kg, dedupe_key=f"{day}:{kg}", logged_by="claude",
+                         deleted_at=db.utcnow() if deleted else None)
+
+
+def test_a_day_holds_every_live_weigh_in(make_user, db_session):
+    user = make_user()
+    db_session.add_all([_weigh_in(user.id, date(2026, 11, 9), 80.0), _weigh_in(user.id, date(2026, 11, 9), 80.5)])
+    db_session.commit()
+    rows = db_session.scalars(select(Bodyweight).where(Bodyweight.user_id == user.id)).all()
+    assert sorted((r.kg, r.deleted_at) for r in rows) == [(80.0, None), (80.5, None)]
+
+
+@pytest.mark.old_side
 def test_a_second_live_weigh_in_the_same_day_is_blocked(make_user, db_session):
     user = make_user()
-    db_session.add(_weigh_in(user.id, date(2026, 11, 9), 80.0))
+    db_session.add(_old_weigh_in(user.id, date(2026, 11, 9), 80.0))
     db_session.commit()
-    db_session.add(_weigh_in(user.id, date(2026, 11, 9), 80.5))
+    db_session.add(_old_weigh_in(user.id, date(2026, 11, 9), 80.5))
     with pytest.raises(IntegrityError):
         db_session.commit()
     db_session.rollback()
 
 
+@pytest.mark.old_side
 def test_a_weigh_in_is_allowed_again_after_a_soft_delete(make_user, db_session):
     user = make_user()
-    first = _weigh_in(user.id, date(2026, 11, 9), 80.0)
+    first = _old_weigh_in(user.id, date(2026, 11, 9), 80.0)
     db_session.add(first)
     db_session.commit()
     first.deleted_at = db.utcnow()
     db_session.commit()
-    db_session.add(_weigh_in(user.id, date(2026, 11, 9), 80.5))
-    db_session.add(_weigh_in(user.id, date(2026, 11, 9), 79.0, deleted=True))  # deleted rows never count
+    db_session.add(_old_weigh_in(user.id, date(2026, 11, 9), 80.5))
+    db_session.add(_old_weigh_in(user.id, date(2026, 11, 9), 79.0, deleted=True))  # deleted rows never count
     db_session.commit()
-    rows = db_session.scalars(select(Bodyweight).where(Bodyweight.user_id == user.id)).all()
+    rows = db_session.scalars(select(OldBodyweight).where(OldBodyweight.user_id == user.id)).all()
     assert sorted(r.kg for r in rows) == [79.0, 80.0, 80.5]
 
 
+@pytest.mark.old_side
 def test_the_same_day_is_free_for_another_person(make_user, db_session):
     a, b = make_user(), make_user()
-    db_session.add_all([_weigh_in(a.id, date(2026, 11, 9), 80.0), _weigh_in(b.id, date(2026, 11, 9), 60.0)])
+    db_session.add_all([_old_weigh_in(a.id, date(2026, 11, 9), 80.0), _old_weigh_in(b.id, date(2026, 11, 9), 60.0)])
     db_session.commit()
 
 
@@ -165,7 +181,7 @@ def test_deleting_a_user_deletes_everything_they_own(make_user, db_session):
     db_session.add_all([
         session, _weigh_in(user.id, date(2026, 11, 9), 80.0), _weigh_in(other.id, date(2026, 11, 9), 70.0),
         Goal(user_id=user.id, kind="lift", exercise_id=squat.id, unit="kg", start_value=100,
-             start_date=date(2026, 11, 9), direction="up"),
+             start_date=date(2026, 11, 9), direction="up", status="open", text=""),
         CallLog(user_id=user.id, function="whoami", started_at=db.utcnow(), ms=3, ok=True, result_bytes=10),
     ])
     db_session.commit()
@@ -331,6 +347,7 @@ def _sqlite_at(name: str) -> str:
     return f"sqlite:///{(folder / name).as_posix()}"
 
 
+@pytest.mark.old_side
 def test_0002_applies_on_a_database_that_holds_rows():
     address = _sqlite_at("with-rows.db")
     cfg = alembic_config(address)
@@ -359,7 +376,7 @@ def test_0002_applies_on_a_database_that_holds_rows():
         assert [tuple(r) for r in rows] == [("waist", 84, 0), ("waist", 85, 1), ("hips", 95, 1)]
         assert kept == 1
         from sqlalchemy.orm import Session
-        from tests.live import Measurement
+        from app.models import Measurement
         with Session(engine) as s:  # the time 0002 wrote reads back through the model as UTC
             gone = s.scalar(select(Measurement.deleted_at).where(Measurement.deleted_at.is_not(None)))
             assert gone.tzinfo is not None and gone.utcoffset() == timedelta(0)

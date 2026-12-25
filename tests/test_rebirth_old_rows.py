@@ -5,6 +5,7 @@ not need either, the saved food an old food entry points to included. On SQLite;
 """
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from sqlalchemy import select
 
 from app import config, db, exercises
@@ -16,6 +17,8 @@ from tests.test_rebirth_food import WRITERS, _switch
 
 OLD = ("lift_session", "lift_set", "cardio_entry", "food_entry", "saved_food", "context_climb", "measurement",
        "bodyweight", "entry_version")
+
+pytestmark = pytest.mark.old_side  # it starts before the switch
 
 
 def test_deleting_an_account_with_rows_from_before_the_switch_leaves_none(tmp_path):

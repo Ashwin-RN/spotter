@@ -9,6 +9,7 @@ import csv
 import io
 from datetime import date, datetime, timedelta, timezone
 
+import pytest
 from sqlalchemy import func, select
 
 from app import close_account, config, db, exercises, fitness_store, services
@@ -327,6 +328,7 @@ def test_a_saved_food_alone_is_health_data(person):
 
 # ---------------------------------------------------------------- 5. rows from before the switch
 
+@pytest.mark.old_side
 def test_rows_from_before_the_switch_stay_in_the_legacy_export_alone_and_go_with_a_purge(tmp_path):
     """On the real clock: the old rows are dated 3 days before today in UTC, so the reads below always reach them."""
     previous = config.get_settings()

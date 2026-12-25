@@ -104,7 +104,11 @@ def _person(c) -> int:
 
 READING = dict(id=501, date="2026-12-17", zone="UTC", kg=80.0, original_value="80", original_unit="kg",
                logged_by="claude", dedupe_key="k", revision=1)
+WAIST = dict(id=503, date="2026-12-17", kind="waist", mode="total", value=80.0, unit="cm", original_value="80",
+             original_unit="cm", zone="UTC", logged_by="claude", dedupe_key="k", revision=1)
 CLIMB = dict(on_date="2026-12-17", scale="V", grade="4", attempts=2, completed=1, request_key="k")
+CLIMB_IN_USE = dict(id=502, date="2026-12-17", scale="V", grade="4", attempts=2, completed=1, logged_by="web",
+                    dedupe_key="k", revision=1)
 
 
 def _insert(c, table: str, values: dict) -> None:
@@ -116,7 +120,12 @@ def _insert(c, table: str, values: dict) -> None:
     ("weight_reading", {"id": 0}), ("weight_reading", {"revision": 0}),  # identity
     ("weight_reading", {"kg": 19.99}), ("weight_reading", {"kg": 400.01}), ("weight_reading", {"original_unit": "st"}),
     ("weight_reading", {"logged_by": "robot"}),  # source
-    ("context_climb", {"attempts": 0}), ("context_climb", {"attempts": 1001}),
+    pytest.param("context_climb", {"attempts": 0}, marks=pytest.mark.old_side),
+    pytest.param("context_climb", {"attempts": 1001}, marks=pytest.mark.old_side),
+    ("activity_climb", {"attempts": 0}), ("activity_climb", {"attempts": 1001}),  # the climbs in use, of 0025
+    ("measurement_event", {"value": 29.99}), ("measurement_event", {"value": 300.01}),  # a waist, in cm
+    ("measurement_event", {"unit": "kg"}), ("measurement_event", {"mode": "increment"}),
+    ("measurement_event", {"logged_by": "robot"}),
     ("fitness_writer", {"last_id": -1}), ("fitness_writer", {"last_id": 2_147_483_648}),
 ], ids=lambda v: v if isinstance(v, str) else "-".join(f"{k}={x}" for k, x in v.items()))
 def test_each_rule_refuses_what_it_names_and_takes_the_row_without_it(table, change):
@@ -124,7 +133,9 @@ def test_each_rule_refuses_what_it_names_and_takes_the_row_without_it(table, cha
         columns = {col["name"] for col in inspect(c).get_columns(table)}
         uid = _person(c)
         base = {"weight_reading": {**READING, "user_id": uid, "created_at": NOW, "updated_at": NOW},
+                "measurement_event": {**WAIST, "user_id": uid, "created_at": NOW, "updated_at": NOW},
                 "context_climb": {**CLIMB, "user_id": uid},
+                "activity_climb": {**CLIMB_IN_USE, "user_id": uid, "created_at": NOW, "updated_at": NOW},
                 "fitness_writer": dict(kind="rules-test", generation=1, writer="w", last_id=0)}[table]
         base = {k: v for k, v in base.items() if k in columns} | {
             k: NOW for k in ("created_at",) if k in columns and k not in base}

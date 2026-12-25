@@ -57,6 +57,8 @@ ROWS = {
 
 
 # ---------------------------------------------------------------- the databases
+pytestmark = pytest.mark.old_side  # it starts before the move, and goes with app/move.py
+
 
 @pytest.fixture(scope="module")
 def made(tmp_path_factory):

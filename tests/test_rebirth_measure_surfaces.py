@@ -403,6 +403,7 @@ def unswitched(client):
     return sign(claims(sub=user.subject), seed=False), user.id
 
 
+@pytest.mark.old_side
 def test_with_the_flag_off_the_published_list_carries_none_of_the_switched_words(web_client):
     client = web_client()
     token, _ = unswitched(client)
@@ -431,6 +432,7 @@ def test_with_weight_alone_the_published_list_carries_none_of_the_measure_words(
         assert s.scalar(select(func.count()).select_from(measure_store.events)) == 0
 
 
+@pytest.mark.old_side
 def test_with_the_flag_off_the_day_form_has_no_choice_and_a_post_is_a_total(web_client):
     client = web_client()
     _, uid = unswitched(client)

@@ -2,7 +2,7 @@ from datetime import date
 
 from app import db
 from app.models import Exercise
-from tests.live import Bodyweight, CardioEntry, FoodEntry, LiftSession, LiftSet, Measurement
+from tests.live import CardioEntry, FoodEntry, LiftSession, LiftSet, measured, weigh_in
 from app.services import consent
 from app.services.context_timeline import read_timeline
 from sqlalchemy import select
@@ -22,11 +22,10 @@ def test_timeline_preserves_five_kind_ids_values_and_same_day_order(make_user):
         session = _entry(LiftSession, user, "lift")
         s.add(session)
         s.flush()
-        s.add(LiftSet(session_id=session.id, exercise_id=lift_id, set_number=1,
-                     weight_kg=42.5, reps=7))
+        session.sets.append(LiftSet(exercise_id=lift_id, set_number=1, weight_kg=42.5, reps=7))
         entries = {
-            "bodyweight": _entry(Bodyweight, user, "bw", kg=81.37),
-            "measurement": _entry(Measurement, user, "steps", kind="steps", value=7234, unit="steps"),
+            "bodyweight": _entry(weigh_in, user, "bw", kg=81.37),
+            "measurement": _entry(measured, user, "steps", kind="steps", value=7234, unit="steps"),
             "food": _entry(FoodEntry, user, "food", description="Oats", meal="breakfast",
                            kcal=324.5, source="manual", estimated=True, protein_g=12.25),
             "cardio": _entry(CardioEntry, user, "cardio", exercise_id=cardio_id, minutes=26.5,
@@ -34,7 +33,7 @@ def test_timeline_preserves_five_kind_ids_values_and_same_day_order(make_user):
             "lift": session,
         }
         s.add_all(entries.values())
-        s.add(_entry(Bodyweight, other, "other", kg=100))
+        s.add(_entry(weigh_in, other, "other", kg=100))
         s.flush()
         ids = {kind: record.id for kind, record in entries.items()}
     first = read_timeline(user.id, start=DAY, end=DAY, limit=2)
@@ -56,7 +55,7 @@ def test_timeline_preserves_five_kind_ids_values_and_same_day_order(make_user):
 def test_timeline_respects_soft_deletes_and_sharing_revocation(make_user):
     user = make_user()
     with db.session_scope() as s:
-        s.add(_entry(Bodyweight, user, "deleted", kg=80, deleted_at=db.utcnow()))
+        s.add(_entry(weigh_in, user, "deleted", kg=80, deleted_at=db.utcnow()))
     assert read_timeline(user.id, start=DAY, end=DAY, kinds=("bodyweight",))["entries"] == []
     consent.take_back(user.id, "assistant")
     assert read_timeline(user.id, start=DAY, end=DAY)["error"] == "not_allowed"

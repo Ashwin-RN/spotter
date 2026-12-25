@@ -504,6 +504,7 @@ def test_sn6_the_yes_on_the_import_page_rechecks_consent_under_the_account_lock(
 PUSH_UP = {"kind": "lift_session", "date": "2026-12-01", "sets": [{"exercise": "Push-Up", "weight": 0, "reps": 12}]}
 
 
+@pytest.mark.old_side
 def test_sa20_with_the_rebuild_off_a_0_kg_set_is_the_heaviest_as_at_d4013f0(make_user):
     """SA20: with the rebuild off, a preview of a 0 kg Push-Up set answers heaviest_set_kg 0, as d4013f0 did
     (git show d4013f0:app/services/imports.py, _ranges: every set's weight)."""

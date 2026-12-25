@@ -33,6 +33,8 @@ DRAWN_KEY = re.compile(r'<input type="hidden" name="key" value="([^"]*)">\s*</fo
 CHECKBOXES = ("retain", "share", "completed")
 SEEDS = count(1)
 
+pytestmark = pytest.mark.old_side  # the pilot's pages, with nothing switched
+
 
 @pytest.fixture(autouse=True)
 def nothing_waiting():

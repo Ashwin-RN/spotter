@@ -28,8 +28,9 @@ from sqlalchemy.orm import configure_mappers
 from app import config, db, exercises, main, models, rules, services, web
 from app.config import DEFAULT_DATABASE_URL, ROOT
 from app.db import make_engine
-from app.models import Base, CallLog, Exercise, FoodEntry, Routine, SavedFood, UsdaFood, UsdaSearch, User, WriteKey
+from app.models import Base, CallLog, Exercise, UsdaFood, UsdaSearch, User, WriteKey
 from app.services import usda
+from tests.live import FoodEntry, Routine, SavedFood
 
 from .conftest import TEST_DIR, alembic_config, new_database, settings
 from .test_web import client, seam, sign_in, web_client  # noqa: F401 - fixtures
@@ -275,9 +276,25 @@ def _base(table: str, ids: dict) -> dict:
     return rows[table]
 
 
+# The table each of the old ones gave way to. Its rules of a weight and of a measurement are its own, narrower:
+# tests/test_rebirth_schema.py and tests/test_rebirth_measures.py.
+IN_USE = {"lift_session": "activity_session", "lift_set": "activity_set", "food_entry": "food_log",
+          "saved_food": "food_saved", "cardio_entry": "activity_cardio", "goal": "plan_goal",
+          "entry_version": "fitness_revision", "user": "user"}
+OLD_OF = {new: old for old, new in IN_USE.items() if new != old}
+OLD = {old: old for old in IN_USE}
+
+
+def _base_in_use(table: str, ids: dict) -> dict:
+    """The old table's row, with what the one in use has besides."""
+    row = {"id": next(_n), "user_id": ids.get("a"), "revision": 1, "zone": "UTC", "created_at": NOW, "updated_at": NOW,
+           **_base(OLD_OF[table], ids)}
+    return {k: v for k, v in row.items() if k in Base.metadata.tables[table].c}
+
+
 def _insert(c, table: str, values: dict, ids: dict | None = None):
     t = Base.metadata.tables[table]
-    row = {**_base(table, ids or values), **values}
+    row = {**(_base_in_use if table in OLD_OF else _base)(table, ids or values), **values}
     return c.execute(t.insert().values(**row).returning(*t.primary_key.columns)).scalar_one()
 
 
@@ -297,9 +314,30 @@ def ids():
         return _ids(c)
 
 
+@pytest.fixture
+def in_use():
+    """ids, on the tables in use."""
+    with db.get_engine().begin() as c:
+        a, b = _people(c)
+        lift, run = (c.execute(select(Exercise.id).where(Exercise.name == name)).scalar_one()
+                     for name in ("Back Squat", "Outdoor Run"))
+        return {"a": a, "b": b, "lift": lift, "run": run, "session": _insert(c, "activity_session", {}, {"a": a}),
+                "food": _insert(c, "food_saved", {}, {"a": a})}
+
+
+@pytest.mark.old_side
 @pytest.mark.parametrize("rule", NUMBER_RULES_AT_HEAD, ids=lambda r: f"{r[0]}.{r[1]}")
 def test_each_number_rule_takes_its_edges_and_refuses_one_step_outside(ids, rule):
-    table, column, low, low_taken, high, whole = rule
+    _number_rule(ids, *rule)
+
+
+@pytest.mark.parametrize("rule", [(IN_USE[r[0]], *r[1:]) for r in NUMBER_RULES_AT_HEAD if r[0] in IN_USE],
+                         ids=lambda r: f"{r[0]}.{r[1]}")
+def test_each_number_rule_of_a_table_in_use_takes_its_edges_and_refuses_one_step_outside(in_use, rule):
+    _number_rule(in_use, *rule)
+
+
+def _number_rule(ids, table, column, low, low_taken, high, whole):
     step = 1 if whole else 0.01
     engine = db.get_engine()
     _taken(engine, table, ids, {column: high})
@@ -318,9 +356,19 @@ def test_each_number_rule_takes_its_edges_and_refuses_one_step_outside(ids, rule
             _refused(engine, table, ids, {column: math.nan})  # SQLite stores a NaN as null
 
 
+@pytest.mark.old_side
 @pytest.mark.parametrize("rule", LIST_RULES, ids=lambda r: f"{r[0]}.{r[1]}")
 def test_each_list_rule_takes_its_values_and_refuses_one_off_its_list(ids, rule):
-    table, column, allowed, off = rule
+    _list_rule(ids, *rule)
+
+
+@pytest.mark.parametrize("rule", [(IN_USE[r[0]], *r[1:]) for r in LIST_RULES if r[0] in IN_USE],
+                         ids=lambda r: f"{r[0]}.{r[1]}")
+def test_each_list_rule_of_a_table_in_use_takes_its_values_and_refuses_one_off_its_list(in_use, rule):
+    _list_rule(in_use, *rule)
+
+
+def _list_rule(ids, table, column, allowed, off):
     engine = db.get_engine()
     for value in allowed:
         _taken(engine, table, ids, {column: value})
@@ -328,55 +376,92 @@ def test_each_list_rule_takes_its_values_and_refuses_one_off_its_list(ids, rule)
     _refused(engine, table, ids, {column: allowed[0].upper()})
 
 
+@pytest.mark.old_side
 def test_the_goal_shape_rules_bind_only_their_own_kind(ids):
+    _the_goal_shape_rules_bind_only_their_own_kind(ids, OLD)
+
+
+def test_the_goal_shape_rules_bind_only_their_own_kind_in_use(in_use):
+    _the_goal_shape_rules_bind_only_their_own_kind(in_use, IN_USE)
+
+
+def _the_goal_shape_rules_bind_only_their_own_kind(ids, name):
     engine = db.get_engine()
     lift = {"kind": "lift", "unit": "kg", "direction": "up"}
-    _refused(engine, "goal", ids, lift)  # a lift goal with no exercise
-    _taken(engine, "goal", ids, {**lift, "exercise_id": ids["lift"]})
+    _refused(engine, name["goal"], ids, lift)  # a lift goal with no exercise
+    _taken(engine, name["goal"], ids, {**lift, "exercise_id": ids["lift"]})
     best = {"kind": "cardio_best", "unit": "min", "direction": "down", "exercise_id": ids["run"]}
-    _refused(engine, "goal", ids, best)  # no distance
-    _refused(engine, "goal", ids, {**best, "exercise_id": None, "distance_km": 5})  # no exercise
-    _taken(engine, "goal", ids, {**best, "distance_km": 5})
+    _refused(engine, name["goal"], ids, best)  # no distance
+    _refused(engine, name["goal"], ids, {**best, "exercise_id": None, "distance_km": 5})  # no exercise
+    _taken(engine, name["goal"], ids, {**best, "distance_km": 5})
     measure = {"kind": "measurement", "unit": "cm"}
-    _refused(engine, "goal", ids, measure)  # no measurement kind
-    _taken(engine, "goal", ids, {**measure, "measurement_kind": "waist"})
+    _refused(engine, name["goal"], ids, measure)  # no measurement kind
+    _taken(engine, name["goal"], ids, {**measure, "measurement_kind": "waist"})
     for kind in ("bodyweight", "cardio_weekly", "calories", "sessions", "added_later"):
-        _taken(engine, "goal", ids, {"kind": kind})  # a new kind is free
+        _taken(engine, name["goal"], ids, {"kind": kind})  # a new kind is free
 
 
+@pytest.mark.old_side
 def test_a_duplicate_set_number_is_refused(ids):
+    _a_duplicate_set_number_is_refused(ids, OLD)
+
+
+def test_a_duplicate_set_number_is_refused_in_use(in_use):
+    _a_duplicate_set_number_is_refused(in_use, IN_USE)
+
+
+def _a_duplicate_set_number_is_refused(ids, name):
     engine = db.get_engine()
-    _taken(engine, "lift_set", ids, {"set_number": 1})
-    _refused(engine, "lift_set", ids, {"set_number": 1})
-    _taken(engine, "lift_set", ids, {"set_number": 2})
+    _taken(engine, name["lift_set"], ids, {"set_number": 1})
+    _refused(engine, name["lift_set"], ids, {"set_number": 1})
+    _taken(engine, name["lift_set"], ids, {"set_number": 2})
     bench = Base.metadata.tables["exercise"]
     with engine.begin() as c:
         other_lift = c.execute(select(bench.c.id).where(bench.c.name == "Bench Press")).scalar_one()
-        other_session = _insert(c, "lift_session", {"user_id": ids["a"]}, ids)
-    _taken(engine, "lift_set", ids, {"set_number": 1, "exercise_id": other_lift})  # another lift
-    _taken(engine, "lift_set", ids, {"set_number": 1, "session_id": other_session})  # another session
+        other_session = _insert(c, name["lift_session"], {"user_id": ids["a"]}, ids)
+    _taken(engine, name["lift_set"], ids, {"set_number": 1, "exercise_id": other_lift})  # another lift
+    _taken(engine, name["lift_set"], ids, {"set_number": 1, "session_id": other_session})  # another session
 
 
+@pytest.mark.old_side
 def test_a_link_to_another_person_s_saved_food_is_refused_at_commit_not_at_the_statement(ids):
+    _a_link_to_another_person_s_saved_food_is_refused_at_commit_not_at_the_statement(ids, OLD)
+
+
+def test_a_link_to_another_person_s_saved_food_is_refused_at_commit_not_at_the_statement_in_use(in_use):
+    _a_link_to_another_person_s_saved_food_is_refused_at_commit_not_at_the_statement(in_use, IN_USE)
+
+
+def _a_link_to_another_person_s_saved_food_is_refused_at_commit_not_at_the_statement(ids, name):
     engine = db.get_engine()
-    _taken(engine, "food_entry", ids, {"user_id": ids["a"], "saved_food_id": ids["food"], "source": "saved_food"})
+    _taken(engine, name["food_entry"], ids, {"user_id": ids["a"], "saved_food_id": ids["food"], "source": "saved_food"})
     with engine.connect() as c:
         c.begin()
-        _insert(c, "food_entry", {"user_id": ids["b"], "saved_food_id": ids["food"]}, ids)  # the statement is taken
+        # The statement is taken.
+        _insert(c, name["food_entry"], {"user_id": ids["b"], "saved_food_id": ids["food"]}, ids)
         with pytest.raises(IntegrityError):
             c.commit()
         c.rollback()
     with engine.connect() as c:
-        entries = Base.metadata.tables["food_entry"]
+        entries = Base.metadata.tables[name["food_entry"]]
         owners = c.execute(select(entries.c.user_id).where(entries.c.saved_food_id == ids["food"])).scalars().all()
     assert owners == [ids["a"]]
 
 
+@pytest.mark.old_side
 def test_a_hard_delete_of_a_linked_saved_food_nulls_only_the_link(ids):
+    _a_hard_delete_of_a_linked_saved_food_nulls_only_the_link(ids, OLD)
+
+
+def test_a_hard_delete_of_a_linked_saved_food_nulls_only_the_link_in_use(in_use):
+    _a_hard_delete_of_a_linked_saved_food_nulls_only_the_link(in_use, IN_USE)
+
+
+def _a_hard_delete_of_a_linked_saved_food_nulls_only_the_link(ids, name):
     engine = db.get_engine()
-    foods, entries = Base.metadata.tables["saved_food"], Base.metadata.tables["food_entry"]
+    foods, entries = Base.metadata.tables[name["saved_food"]], Base.metadata.tables[name["food_entry"]]
     with engine.begin() as c:
-        entry = _insert(c, "food_entry", {"user_id": ids["a"], "saved_food_id": ids["food"], "servings": 2}, ids)
+        entry = _insert(c, name["food_entry"], {"user_id": ids["a"], "saved_food_id": ids["food"], "servings": 2}, ids)
     with engine.begin() as c:
         c.execute(foods.delete().where(foods.c.id == ids["food"]))
     with engine.connect() as c:
@@ -385,12 +470,21 @@ def test_a_hard_delete_of_a_linked_saved_food_nulls_only_the_link(ids):
     assert tuple(row) == (ids["a"], None, 2, 180)
 
 
+@pytest.mark.old_side
 def test_an_account_with_a_saved_food_and_a_linked_entry_deletes_whole(ids):
+    _an_account_with_a_saved_food_and_a_linked_entry_deletes_whole(ids, OLD)
+
+
+def test_an_account_with_a_saved_food_and_a_linked_entry_deletes_whole_in_use(in_use):
+    _an_account_with_a_saved_food_and_a_linked_entry_deletes_whole(in_use, IN_USE)
+
+
+def _an_account_with_a_saved_food_and_a_linked_entry_deletes_whole(ids, name):
     engine = db.get_engine()
-    users, foods, entries = (Base.metadata.tables[t] for t in ("user", "saved_food", "food_entry"))
+    users, foods, entries = (Base.metadata.tables[t] for t in ("user", name["saved_food"], name["food_entry"]))
     with engine.begin() as c:
-        _insert(c, "food_entry", {"user_id": ids["a"], "saved_food_id": ids["food"]}, ids)
-        _insert(c, "food_entry", {"user_id": ids["b"]}, {**ids, "a": ids["b"]})
+        _insert(c, name["food_entry"], {"user_id": ids["a"], "saved_food_id": ids["food"]}, ids)
+        _insert(c, name["food_entry"], {"user_id": ids["b"]}, {**ids, "a": ids["b"]})
     with engine.begin() as c:
         c.execute(users.delete().where(users.c.id == ids["a"]))
     with engine.connect() as c:
@@ -400,20 +494,20 @@ def test_an_account_with_a_saved_food_and_a_linked_entry_deletes_whole(ids):
 
 def test_the_saved_food_relationship_maps_on_saved_food_id_alone(make_user, db_session):
     configure_mappers()
-    assert str(FoodEntry.saved_food.property.primaryjoin) == "saved_food.id = food_entry.saved_food_id"
+    assert str(FoodEntry.saved_food.property.primaryjoin) == "food_saved.id = food_log.saved_food_id"
     user = make_user()
     food = services.save_food(user.id, {"name": "Roti", "serving_label": "1 roti", "kcal_per_serving": 120}, "web")
     services.log_food(user.id, {"entries": [{"saved_food_id": food["id"], "servings": 2}]}, "web")
     entry = db_session.scalar(select(FoodEntry).where(FoodEntry.user_id == user.id))
     assert entry.saved_food.name == "Roti" and entry.saved_food.id == food["id"]
     # And under -W error, in a fresh interpreter: no warning from the two paths to saved_food.
-    code = ("from sqlalchemy.orm import configure_mappers; from app.models import FoodEntry; configure_mappers(); "
-            "print(FoodEntry.saved_food.property.primaryjoin)")
+    code = ("from sqlalchemy.orm import configure_mappers; from app.fitness_store import FoodLog; configure_mappers(); "
+            "print(FoodLog.saved_food.property.primaryjoin)")
     address = f"sqlite:///{(Path(tempfile.mkdtemp(dir=TEST_DIR)) / 'unused.db').as_posix()}"
     done = subprocess.run([sys.executable, "-W", "error", "-c", code], cwd=ROOT, capture_output=True, text=True,
                           timeout=120, env={**_environment(), "DATABASE_URL": address})
     assert done.returncode == 0, done.stderr
-    assert done.stdout.strip() == "saved_food.id = food_entry.saved_food_id"
+    assert done.stdout.strip() == "food_saved.id = food_log.saved_food_id"
 
 
 def _environment() -> dict:
@@ -593,6 +687,7 @@ def _agree(engine: Engine) -> list:
         return compare_metadata(MigrationContext.configure(c), Base.metadata)
 
 
+@pytest.mark.old_side
 def test_0012_up_down_and_up_over_rows_the_services_wrote_at_0011(monkeypatch):
     address = _sqlite_at("hardening.db")
     cfg = alembic_config(address)

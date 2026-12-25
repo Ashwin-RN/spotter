@@ -428,6 +428,7 @@ def test_8_keep_off_erases_notes_versions_pilot_rows_and_kept_answers(tmp_path, 
         config.use_settings(previous)
 
 
+@pytest.mark.old_side
 def test_a_pilot_note_from_before_the_switch_reaches_no_answer(tmp_path, monkeypatch, web_client):
     """A pilot note shared before the switch stays in its retired table: the new choices start off, and no read
     through the assistant carries it, the plateau review included."""

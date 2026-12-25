@@ -18,13 +18,12 @@ from sqlalchemy import Engine, inspect
 from app import db
 from app.config import ROOT
 from app.db import make_engine
-from app.models import UsdaFood, User
-from tests.live import FoodEntry, SavedFood
+from app.models import FoodEntry, SavedFood, UsdaFood, User
 
 from .conftest import alembic_config
-from .test_hardening_schema import (
-    _agree, _ids, _insert, _key_check, _master, _plain, _refused, _sqlite_at, _taken, _version, before_0016,
-    write_everything,
+from .test_hardening_schema import (  # noqa: F401 - in_use is a fixture
+    IN_USE, _agree, _ids, _insert, _key_check, _master, _plain, _refused, _sqlite_at, _taken, _version, before_0016,
+    in_use, write_everything,
 )
 
 UP, DOWN = "0015", "0014"
@@ -130,6 +129,7 @@ def test_the_migration_s_lists_are_the_contract_s():
 
 # ---------------------------------------------------------------- 0015 up, down and up over rows of every kind
 
+@pytest.mark.old_side
 def test_0015_up_down_and_up_over_rows_of_every_kind_with_each_new_column_set(monkeypatch):
     address = _sqlite_at("macros.db")
     cfg = alembic_config(address)
@@ -205,10 +205,19 @@ def ids():
         return _ids(c)
 
 
+@pytest.mark.old_side
 @pytest.mark.parametrize("rule", RULES, ids=lambda r: f"{r[0]}.{r[1]}")
 def test_each_new_rule_takes_its_edges_and_null_and_refuses_a_negative_and_one_step_outside(ids, rule):
+    _macro_rule(ids, *rule)
+
+
+@pytest.mark.parametrize("rule", [(IN_USE[r[0]], *r[1:]) for r in RULES], ids=lambda r: f"{r[0]}.{r[1]}")
+def test_each_rule_of_a_table_in_use_takes_its_edges_and_null_and_refuses_one_step_outside(in_use, rule):  # noqa: F811
+    _macro_rule(in_use, *rule)
+
+
+def _macro_rule(ids, table, column, whole):
     """A gram on food takes 0; a daily amount refuses 0 and takes 1."""
-    table, column, whole = rule
     engine = db.get_engine()
     step = 1 if whole else 0.1
     lowest = 1 if whole else 0
@@ -220,6 +229,7 @@ def test_each_new_rule_takes_its_edges_and_null_and_refuses_a_negative_and_one_s
         _refused(engine, table, ids, {column: 0})
 
 
+@pytest.mark.old_side
 def test_a_food_entry_with_every_new_column_goes_in_and_a_negative_gram_on_it_is_refused(ids):
     engine = db.get_engine()
     row = {"protein_g": 32, "carbs_g": 48, "fat_g": 18, "macros_estimated": False, "portion": "1 wrap"}

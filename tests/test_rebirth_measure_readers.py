@@ -6,6 +6,7 @@ import csv
 import io
 from datetime import date, datetime, timedelta, timezone
 
+import pytest
 from sqlalchemy import func, select
 
 from app import config, db, measure_store, services, weight_store
@@ -158,6 +159,7 @@ def test_the_streamed_export_writes_the_same_files(person, tmp_path):
             assert archive.read(name).decode("utf-8") == texts[name]
 
 
+@pytest.mark.old_side
 def test_the_export_off_the_switch_has_no_event_files(make_user):
     uid = make_user(time_zone="UTC").id
     services.log_measurement(uid, {"kind": "water_ml", "value": 500}, "claude")

@@ -115,6 +115,7 @@ def test_one_choice_a_person_with_both_its_parts_and_gone_with_them(made):
         assert c.exec_driver_sql("SELECT count(*) FROM question_choice").scalar() == 0
 
 
+@pytest.mark.old_side
 def test_an_account_made_with_the_orm_on_a_database_at_0035_is_read_and_written(tmp_path, make_user):
     """Every request reads User, so a column of it would ask this revision of every older database."""
     previous, url = config.get_settings(), "sqlite:///" + (tmp_path / "at-0035.db").as_posix()

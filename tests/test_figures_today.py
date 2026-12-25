@@ -431,6 +431,7 @@ def test_hi_says_when_todays_food_counts(site):
 
 # ================================================================ before the switch
 
+@pytest.mark.old_side
 def test_before_every_store_has_switched_today_counts_as_any_day(make_user):
     assert not import_store.folded() and not measure_store.active()
     uid = make_user(time_zone="UTC").id

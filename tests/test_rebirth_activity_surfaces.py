@@ -103,6 +103,7 @@ def test_switched_shapes_publish_revisions_numbered_sets_and_a_cardio_time(site)
     assert "session_id" in guides.answer({"topic": "lifts"}, True, activities=True)["details"]["properties"]
 
 
+@pytest.mark.old_side
 def test_with_every_writer_unset_the_list_carries_none_of_the_switched_words(web_client):
     client = web_client()
     sign_in(client)

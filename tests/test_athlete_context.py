@@ -5,6 +5,8 @@ import pytest
 from app import db
 from app.services import athlete_context as context
 
+pytestmark = pytest.mark.old_side  # the pilot's own tables, which the move retired
+
 
 def test_consent_scope_expiry_and_owner(make_user, monkeypatch):
     user, other = make_user().id, make_user().id

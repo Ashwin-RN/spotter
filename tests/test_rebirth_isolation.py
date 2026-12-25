@@ -103,6 +103,8 @@ def sent_log(kg=None, key=None) -> dict:
                 "key": key}
     return {"kind": "bodyweight", "date": DAY, "details": {"kg": kg, "mode": "reading"}, "key": key}
 
+pytestmark = pytest.mark.old_side  # only weight is switched here; the pilot's tables are the rest
+
 
 @pytest.fixture
 def world(tmp_path, monkeypatch, make_user):

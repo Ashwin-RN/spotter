@@ -6,6 +6,7 @@ it only where it is. A personal lift's page is at its own slug, for its person a
 
 import re
 
+import pytest
 from sqlalchemy import select
 
 from app import db, services
@@ -125,6 +126,7 @@ def test_a_personal_lift_has_its_own_page_and_spotters_lift_keeps_its_slug(site)
     assert "Back Squat" in page_of(client, "/progress/back-squat")
 
 
+@pytest.mark.old_side
 def test_off_the_folded_surface_there_is_no_page_and_no_link(client):
     sign_in(client)
     assert client.get(PAGE).status_code == 404

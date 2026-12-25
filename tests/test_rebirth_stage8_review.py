@@ -124,6 +124,7 @@ def hidden_fields_are_unknown_fields(client, token):
                                **{name: value}) == both, (name, value)
 
 
+@pytest.mark.old_side
 def test_with_the_flag_off_a_hidden_field_is_an_unknown_field_whatever_its_value(http, token_for, monkeypatch):
     monkeypatch.setattr(common, "READS_LIMIT", 100_000)
     monkeypatch.setattr(common, "READ_LIMIT", 100_000)

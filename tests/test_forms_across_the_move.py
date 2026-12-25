@@ -30,6 +30,8 @@ ENDS = ("/sign-out", "/settings/delete")  # the posts that end the session, sent
 FILLED = {"operator_name": "Asha Example", "operator_city": "Testpur", "operator_state": "Teststate",
           "contact_email": "help@example.com"}  # without them the choices page takes no post
 
+pytestmark = pytest.mark.old_side  # it starts before the move, and goes with app/move.py
+
 
 @cache
 def _bare_file():

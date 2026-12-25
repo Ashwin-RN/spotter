@@ -268,6 +268,7 @@ def test_the_folded_import_limit_is_50000(person):
     assert shown(person, batch)["quota"] == {"imported": 0, "limit": 50_000, "within": True}
 
 
+@pytest.mark.old_side
 def test_off_the_folded_surface_the_limit_stays_10000(make_user):
     """A guard: the rebuild off answers as before."""
     uid = make_user(time_zone="UTC").id

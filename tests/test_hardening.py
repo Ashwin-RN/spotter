@@ -23,7 +23,7 @@ from app.models import MEALS, MEASUREMENT_KINDS, CallLog, Feedback, User
 from tests.live import (
     Bodyweight, CardioEntry, EntryVersion, FoodEntry, Goal, LiftSession, LiftSet, Measurement, measured, weigh_in,
 )
-from app.services import cardio, entries, export, food, lifts, routines
+from app.services import cardio, export, food, lifts, routines
 from app.services import log as log_service
 from app.services.common import exercises, no_account, row_dict
 from evals.four_weeks import four_weeks
@@ -119,8 +119,14 @@ def old_weights(s, user_id, today, names):
     return {name: tops[name] for name in names if name in tops}
 
 
+# A day's line of a measurement: how the value was said belongs to its event, not to the day (docs/rebirth.md, "What a
+# switched entry has").
+DAYS_LINE = ("id", "date", "kind", "value", "unit", "logged_by", "revision", "created_at", "updated_at", "deleted_at")
+
+
 def old_get_log(user_id, date_=None, days=1, any_date=False):
-    """get_log as it stood: every row from the window's start on, the end applied in Python, the history whole."""
+    """get_log as it stood: every row from the window's start on, the end applied in Python, the history whole. With
+    what a day has had since (docs/can-and-cant-switched.md, "Body weight"): every weigh-in, and their mean."""
     count, err = log_service._days(days)
     if err:
         return err
@@ -186,7 +192,10 @@ def old_get_log(user_id, date_=None, days=1, any_date=False):
                 "date": day.isoformat(),
                 "sessions": [{**lifts.session_dict(t), "new_bests": bests.get(t.id, [])} for t in day_sessions],
                 "weigh_in": row_dict(weighed[-1]) if weighed else None,
-                "measurements": [row_dict(m) for m in measured if m.date == day],
+                "readings": [row_dict(b) for b in weighed],
+                "mean_kg": round(sum(b.kg for b in weighed) / len(weighed), 2) if weighed else None,
+                "measurements": [{k: v for k, v in row_dict(m).items() if k in DAYS_LINE}
+                                 for m in measured if m.date == day],
                 "food": {"meals": meals, **food.day_numbers(user, food_rows, cardio_rows)},
                 "cardio": [cardio.cardio_dict(c) for c in cardio_rows],
                 "summary": log_service._day_summary(day_sessions, weighed[-1] if weighed else None, cardio_rows,
@@ -312,9 +321,9 @@ def turned_to_log_first(monkeypatch, account: int, drop_check: bool = False):
 @pytest.mark.parametrize("confirmed", [True, False], ids=["delete", "preview"])
 def test_a_switch_turned_to_log_while_a_delete_waits_refuses_it_in_the_wrappers_words(deleter, monkeypatch, confirmed):
     http, token, account, entry = deleter
-    code = ok(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": entry})["confirm"]
+    code = ok(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": entry, "revision": 1})["confirm"]
     turned_to_log_first(monkeypatch, account)
-    sent = {"kind": "bodyweight", "entry_id": entry, **({"confirm": code} if confirmed else {})}
+    sent = {"kind": "bodyweight", "entry_id": entry, "revision": 1, **({"confirm": code} if confirmed else {})}
     result = call(http, token, "delete_entry", sent)
     assert result["isError"] is True
     assert result["structuredContent"] == mcp_server.not_allowed("delete_entry", "log")  # word for word, links too
@@ -327,8 +336,9 @@ def test_a_switch_turned_to_log_while_a_delete_waits_refuses_it_in_the_wrappers_
 
 def test_the_web_deletes_on_a_log_account_and_log_delete_deletes_as_before(deleter):
     http, token, account, entry = deleter
-    code = ok(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": entry})["confirm"]
-    assert ok(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": entry, "confirm": code})["deleted"]
+    code = ok(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": entry, "revision": 1})["confirm"]
+    assert ok(http, token, "delete_entry",
+              {"kind": "bodyweight", "entry_id": entry, "revision": 1, "confirm": code})["deleted"]
     assert not live(entry)
     other = services.log_bodyweight(account, {"kg": 81, "date": "2026-11-09"}, "claude")["id"]
     assert "error" not in services.set_claude_can(account, "log")
@@ -338,8 +348,7 @@ def test_the_web_deletes_on_a_log_account_and_log_delete_deletes_as_before(delet
 
 def test_with_no_check_passed_a_log_account_raises_and_nothing_is_deleted(deleter, monkeypatch):
     http, token, account, entry = deleter
-    with db.session_scope() as s:
-        code = entries.confirm_code(account, "bodyweight", s.get(Bodyweight, entry))
+    code = services.delete_entry(account, "bodyweight", entry, "claude")["confirm"]  # the preview's, before the switch
     assert "error" not in services.set_claude_can(account, "log")
     with pytest.raises(PermissionError):
         services.delete_entry(account, "bodyweight", entry, "claude", confirm=code)
@@ -349,14 +358,14 @@ def test_with_no_check_passed_a_log_account_raises_and_nothing_is_deleted(delete
     # Through /mcp, a caller that forgot the check would be internal_error, with nothing deleted.
     assert "error" not in services.set_claude_can(account, "log_delete")
     turned_to_log_first(monkeypatch, account, drop_check=True)
-    result = call(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": entry, "confirm": code})
+    result = call(http, token, "delete_entry",
+                  {"kind": "bodyweight", "entry_id": entry, "revision": 1, "confirm": code})
     assert result["isError"] is True and result["structuredContent"]["error"] == "internal_error" and live(entry)
 
 
 def test_with_no_check_passed_a_log_delete_account_deletes(deleter):
     _, _, account, entry = deleter
-    with db.session_scope() as s:
-        code = entries.confirm_code(account, "bodyweight", s.get(Bodyweight, entry))
+    code = services.delete_entry(account, "bodyweight", entry, "claude")["confirm"]  # the preview's
     assert services.delete_entry(account, "bodyweight", entry, "claude", confirm=code)["deleted"] is True
     assert not live(entry)
 
@@ -542,12 +551,13 @@ def test_one_day_600_days_back_loads_only_that_days_rows(make_user, fixed):
     day = TODAY - timedelta(days=600)
     result, seen = loaded_rows(lambda: services.get_log(uid, day.isoformat()))
     assert [d["date"] for d in result["days"]] == [day.isoformat()]
-    for name in ("bodyweight", "measurement", "food_entry", "cardio_entry"):
+    eaten, sessions = FoodEntry.__tablename__, LiftSession.__tablename__
+    for name in (Bodyweight.__tablename__, Measurement.__tablename__, eaten, CardioEntry.__tablename__):
         assert all(d == day for d in seen[name]), name
-    assert len(seen["food_entry"]) == 1 and len(seen["bodyweight"]) == 1
-    assert seen["lift_session"] and max(seen["lift_session"]) <= day  # the history up to that day, never after
+    assert len(seen[eaten]) == 1 and len(seen[Bodyweight.__tablename__]) == 1
+    assert seen[sessions] and max(seen[sessions]) <= day  # the history up to that day, never after
     _, before = loaded_rows(lambda: old_get_log(uid, day.isoformat()))
-    assert len(before["food_entry"]) == 603  # today's read loaded every row from that day on, two after today too
+    assert len(before[eaten]) == 603  # today's read loaded every row from that day on, two after today too
 
 
 def window_reads(uid: int, last: date, first: date, step: int = 14):
@@ -772,9 +782,10 @@ def test_get_routines_sends_one_statement_for_its_weights_and_never_calls_histor
 
     monkeypatch.setattr(lifts, "history", never)
     out, seen = statements_of(lambda: services.get_routines(uid))
-    assert "error" not in out and len(seen) == 4  # the user, the routines, the program, the weights and last
-    assert [sql for sql, _ in seen if "lift_set" in sql and "row_number" in sql.lower()] == \
-           [sql for sql, _ in seen if "lift_set" in sql]
+    # The user, their own exercises, their names for exercises, the routines, the program, the weights and last.
+    assert "error" not in out and len(seen) == 6
+    sets = [sql for sql, _ in seen if LiftSet.__tablename__ in sql]
+    assert len(sets) == 1 and "row_number" in sets[0].lower()
 
 
 @pytest.fixture
@@ -995,9 +1006,9 @@ def test_the_older_tables_still_go_in_batches(make_user, fixed, monkeypatch):
         s.add_all([Feedback(user_id=uid, text=f"old note {n}", topic="other", dedupe_key=f"{n:064d}",
                             created_at=NOW - timedelta(days=366)) for n in range(3)])
     monkeypatch.setattr(calllog, "_swept", None)
-    monkeypatch.setattr(calllog, "_swept_keys", NOW)
+    monkeypatch.setattr(calllog, "_swept_keys", None)  # the versions go with the hourly group
     monkeypatch.setattr(calllog, "SWEEP_BATCH", 2)
-    assert deletes_of(calllog.sweep, "entry_version") == [2, 1]
+    assert deletes_of(calllog.sweep, EntryVersion.__tablename__) == [2, 1]
     with db.session_scope() as s:
         assert s.scalars(select(EntryVersion.id)).all() == [] and s.scalars(select(Feedback.id)).all() == []
 
@@ -1013,10 +1024,11 @@ def unique_set_numbers():
     engine = db.get_engine()
     with engine.connect() as c:
         have = any(i["unique"] and i["column_names"] == ["session_id", "exercise_id", "set_number"]
-                   for i in inspect(c).get_indexes("lift_set"))
+                   for i in inspect(c).get_indexes(LiftSet.__tablename__))
     if not have:
         with engine.begin() as c:
-            c.execute(text(f"CREATE UNIQUE INDEX {UNIQUE_SETS} ON lift_set (session_id, exercise_id, set_number)"))
+            c.execute(text(f"CREATE UNIQUE INDEX {UNIQUE_SETS} ON {LiftSet.__tablename__} "
+                           "(session_id, exercise_id, set_number)"))
     try:
         yield
     finally:

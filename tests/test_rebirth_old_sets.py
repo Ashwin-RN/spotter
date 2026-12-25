@@ -3,6 +3,7 @@
 tests/test_rebirth_old_rows.py counts every old table but lift_set, which has no user_id: this counts the sets
 through their sessions, by value, for both accounts.
 """
+import pytest
 from sqlalchemy import select, text
 
 from app import config, db, exercises
@@ -12,6 +13,8 @@ from tests.conftest import new_database, settings
 from tests.test_rebirth_food import WRITERS, _switch
 
 STAMP = "CURRENT_TIMESTAMP,CURRENT_TIMESTAMP"
+
+pytestmark = pytest.mark.old_side  # it starts before the switch
 
 
 def _sets(uid):

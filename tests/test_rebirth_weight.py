@@ -143,7 +143,7 @@ def test_retry_race_and_purge(person, make_user):
 
 def test_zone_and_authority(switched, make_user):
     from app.services.weight import resolve
-    uid = make_user().id
+    uid = make_user(time_zone=None).id
     assert weigh(uid, 80)["error"] == "time_zone_not_set"
     services.update_settings(uid, {"time_zone": "UTC"}, "web")
     weigh(uid, 80)

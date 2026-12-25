@@ -77,6 +77,7 @@ def _exec(engine: Engine, sql: str, *params) -> None:
 
 # ---------------------------------------------------------------- 0013 up, down and up over rows of every kind
 
+@pytest.mark.old_side
 def test_0013_up_down_and_up_over_rows_of_every_kind_for_two_people_keeps_every_row(monkeypatch):
     address = _sqlite_at("exercise-list.db")
     cfg = alembic_config(address)
@@ -462,16 +463,16 @@ def test_a_rename_onto_a_held_name_stops_the_sync_with_its_line_before_any_chang
 
 
 def test_a_new_key_whose_name_another_row_holds_stops_the_sync_too_and_the_deploy_step_exits_with_its_line(
-        monkeypatch, db_session):
+        monkeypatch):
     _listed_as(monkeypatch, lambda rows: [{**r, "key": "back_squat_barbell"} if r["key"] == "back_squat" else r
                                           for r in rows])
     with pytest.raises(SystemExit) as stopped:
         exercises.main()
     assert stopped.value.code == ("Exercise sync stopped: back_squat_barbell and back_squat would hold one name. "
                                   "Nothing was changed.")
-    db_session.expire_all()
-    assert db_session.scalar(select(Exercise.key).where(Exercise.name == "Back Squat")) == "back_squat"
-    assert db_session.scalar(select(Exercise).where(Exercise.key == "back_squat_barbell")) is None
+    with db.session_scope() as s:  # a new one: main() let go of the engine an older session stands on
+        assert s.scalar(select(Exercise.key).where(Exercise.name == "Back Squat")) == "back_squat"
+        assert s.scalar(select(Exercise).where(Exercise.key == "back_squat_barbell")) is None
 
 
 def test_the_sync_fills_an_empty_table_with_every_key_and_none_retired(db_session):
@@ -499,8 +500,8 @@ def test_a_set_of_time_reads_back_with_null_reps_and_fits_the_published_set(fixe
     uid = _person(make_user)
     logged = _squat_session(uid)  # since C4b a Plank set of 100 kg x 5 is refused: the session is a squat's
     plank = _row(db_session, "plank")
-    db_session.add(LiftSet(session_id=logged["id"], exercise_id=plank.id, set_number=2, weight_kg=0, reps=None,
-                           time_s=60))
+    session = db_session.get(LiftSession, logged["id"])
+    session.sets.append(LiftSet(exercise_id=plank.id, set_number=2, weight_kg=0, reps=None, time_s=60))
     db_session.commit()
     db_session.expire_all()
     sets = lifts.session_dict(db_session.get(LiftSession, logged["id"]))["sets"]
@@ -567,6 +568,7 @@ def _at_0013_with_lifts_of_every_kind(address: str, monkeypatch) -> list[int]:
     return people
 
 
+@pytest.mark.old_side
 def test_0014_deletes_every_lift_set_session_version_and_log_lifts_key_for_both_people_and_keeps_every_other_row(
         monkeypatch):
     address = _sqlite_at("cleared.db")
@@ -612,6 +614,7 @@ def test_0014_deletes_every_lift_set_session_version_and_log_lifts_key_for_both_
         engine.dispose()
 
 
+@pytest.mark.old_side
 def test_after_0014_the_services_read_and_write_as_on_an_empty_account(monkeypatch):
     address = _sqlite_at("cleared-then-logged.db")
     people = _at_0013_with_lifts_of_every_kind(address, monkeypatch)

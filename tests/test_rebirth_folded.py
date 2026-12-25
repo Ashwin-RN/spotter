@@ -104,6 +104,7 @@ def test_with_five_stores_switched_and_notes_not_none_of_the_folded_fields_is_pu
         config.use_settings(previous)
 
 
+@pytest.mark.old_side
 def test_with_the_flag_off_none_of_the_folded_fields_is_published(http, token_for):
     tools = {t["name"]: t for t in seam_tools(http, token_for())}
     for name, fields in NEW_FIELDS.items():

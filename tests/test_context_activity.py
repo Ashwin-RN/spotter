@@ -11,7 +11,7 @@ DAY = date(2026, 1, 16)
 
 def test_climbing_confirmation_replay_ownership_and_sharing(make_user):
     user, other = make_user(), make_user()
-    entry = dict(on=DAY, scale="V", grade="4", attempts=2, completed=True, key="first")
+    entry = dict(on=DAY, scale="V", grade="4", attempts=2, completed=True, key="first-climb")
     assert record_climb(user.id, **entry)["status"] == "confirmation_required"
     assert climb_history(user.id, start=DAY, end=DAY)["groups"] == []
     saved = record_climb(user.id, **entry, approved=True)

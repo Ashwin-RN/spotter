@@ -2,6 +2,7 @@ import json
 import re
 from datetime import datetime, timezone
 
+import pytest
 from sqlalchemy import func, select
 
 from app import db, services
@@ -40,6 +41,7 @@ def _count(model):
         return s.scalar(select(func.count()).select_from(model))
 
 
+@pytest.mark.old_side
 def test_first_party_context_to_mcp_and_back_to_erase(web_client, make_user, monkeypatch):
     monkeypatch.setattr(db, "utcnow", lambda: _TODAY)
     client = web_client(rebuild_enabled=True, **_POLICY)
@@ -72,6 +74,7 @@ def test_first_party_context_to_mcp_and_back_to_erase(web_client, make_user, mon
     assert "athlete_context.json" not in export.export_data(person.id)["files"]
 
 
+@pytest.mark.old_side
 def test_multipart_preview_confirm_and_climbing_read(web_client, monkeypatch):
     monkeypatch.setattr(db, "utcnow", lambda: _TODAY)
     client = web_client(rebuild_enabled=True, **_POLICY)
@@ -98,10 +101,11 @@ def test_multipart_preview_confirm_and_climbing_read(web_client, monkeypatch):
     assert _count(climbs) == 0
 
 
+@pytest.mark.old_side
 def test_ambiguous_weigh_in_then_exact_user_confirmation(web_client, monkeypatch):
     monkeypatch.setattr(db, "utcnow", lambda: _TODAY)
     client = web_client(rebuild_enabled=True, **_POLICY)
-    sign_in(client)
+    sign_in(client, zone=None)  # the page's own form for the zone holds the key the last post sends
     person = only_user()
     token = sign(claims(sub=person.subject))
     services.log_bodyweight(person.id, {"kg": 80, "date": "2026-12-16"}, "web")

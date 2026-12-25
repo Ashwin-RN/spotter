@@ -43,6 +43,7 @@ def test_the_home_page_counts_the_functions_offered(site, monkeypatch):
     assert f"{offered} functions your assistant can call" in words(client.get("/").text)
 
 
+@pytest.mark.old_side
 def test_before_the_move_the_count_is_the_old_one(web_client):
     assert web.function_count() == web.FUNCTION_COUNT
     assert f"{web.FUNCTION_COUNT} functions your assistant can call" in words(web_client().get("/").text)

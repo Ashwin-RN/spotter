@@ -342,6 +342,7 @@ def test_the_privacy_page_names_it(web_client):
 
 # ---------------------------------------------------------------- a store not switched
 
+@pytest.mark.old_side
 def test_with_a_store_not_switched_there_is_no_such_setting(web_client):
     client = web_client()
     sign_in(client)

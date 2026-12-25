@@ -19,7 +19,7 @@ from starlette.testclient import TestClient
 from app import config, db, main, measure_store, move, weight_store
 from app.config import WRITER_VARIABLES, Settings, load_settings
 from app.main import create_app
-from tests.conftest import new_database, settings
+from tests.conftest import BEFORE_THE_MOVE, new_database, settings
 
 NAME = "stores-1"
 ALL = dict(rebuild_enabled=True, **{setting: NAME for setting in WRITER_VARIABLES})
@@ -72,7 +72,7 @@ def app_on(made, tmp_path, provider):
     def build(state, **chosen):
         path = tmp_path / f"{state}.db"
         shutil.copyfile(made[state], path)
-        return create_app(settings(database_url=address(path), **chosen), fetch=provider.fetch)
+        return create_app(settings(database_url=address(path), **{**BEFORE_THE_MOVE, **chosen}), fetch=provider.fetch)
     return build
 
 
@@ -319,7 +319,7 @@ class Server:
 def asks(monkeypatch, provider):
     """What /ready says of a stand-in server."""
     def ask(server, **chosen):
-        create_app(settings(**chosen), fetch=provider.fetch)  # makes these the process's settings
+        create_app(settings(**{**BEFORE_THE_MOVE, **chosen}), fetch=provider.fetch)  # makes these the process's settings
         monkeypatch.setattr(db, "get_engine", lambda: server)
         monkeypatch.setattr(main, "_heads", lambda connection: (HEAD,))
         return anyio.run(main.ReadyCheck().answer)
