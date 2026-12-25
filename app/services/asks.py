@@ -19,6 +19,14 @@ What becomes of it
     One not answered by the time that question would next be asked is a skip. After SKIPS in a row it is not asked again,
     until the person says such a thing unasked.
 
+The switch (contract 1n), user.suggest_questions: on until the person turns it off, on Settings or by update_settings
+    Off, nothing is offered, looked for or written. What the person says of a day is kept as before, and still answers a
+    question that waits. One left waiting is no skip: nothing asks again, so nothing judges it.
+    A yes starts the count again: only what was asked since (user.questions_since) can be a skip, so a question that skips
+    had stopped may come again, for SKIPS more. The time is kept because the rows cannot say it: the two of a stopped
+    question read the same before the yes and after. A yes said while it is on already does the same. The person who says
+    "you can ask again" may not know that only their skips had stopped it.
+
 Two logs at once offer one question: each runs under the account's lock, and the second sees the first one's row.
 Rows older than KEPT_DAYS are swept, but for the last SKIPS of each question: they are what keeps a stopped one stopped."""
 from dataclasses import dataclass
@@ -38,7 +46,8 @@ SKIPS = 2
 BACK, WEEKS, FEWEST, OFTEN = 6, 8, 4, 0.6  # days back; weeks looked at, the fewest of them, and the share trained on
 KEPT_DAYS = 400
 HOW = ("An offer, not a step. If it fits the talk, ask it once at the end of your reply. If not, leave it out. Send "
-       "log only with what the person answers. No answer needs nothing.")
+       "log only with what the person answers. No answer needs nothing. If they say not to ask such things, send "
+       "update_settings with suggest_questions false.")
 
 
 @dataclass(frozen=True)
@@ -105,16 +114,18 @@ def _answered(s, user_id: int, row) -> bool:
 
 def offer(s, user) -> dict | None:
     """The question to offer now, kept as asked, or None. Called under the account's lock, in the transaction of the log
-    whose answer carries it."""
-    if not shape_store.active() or not isinstance(users.zone_for(user.time_zone), ZoneInfo):
+    whose answer carries it. Off, it reads the account's row alone."""
+    if not user.suggest_questions or not shape_store.active():
         return None
-    now, at = users.now_for(user), db.utcnow()
+    if not isinstance(users.zone_for(user.time_zone), ZoneInfo):
+        return None
+    now, at, since = users.now_for(user), db.utcnow(), user.questions_since
     held = {question.name: _last(s, user.id, question.name) for question in QUESTIONS}
     latest = max((rows[0] for rows in held.values() if rows), key=lambda row: row.id, default=None)
     if latest is not None and (latest.asked_on >= now.date() or at - latest.created_at < APART):
         return None
     for question in sorted(QUESTIONS, key=lambda q: held[q.name][0].id if held[q.name] else 0):
-        rows = held[question.name]
+        rows = [row for row in held[question.name] if since is None or row.created_at >= since]
         if len(rows) == SKIPS and all(row.answered is False for row in rows):
             continue
         about = question.finds(s, user, now)

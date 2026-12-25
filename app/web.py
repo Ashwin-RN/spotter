@@ -501,7 +501,13 @@ CLAUDE_CAN_LINES = {
            "which is kept.",
 }
 # With every store switched a day holds every weigh-in, and every amount of water or steps: what a second log still
-# replaces there is a kind of measurement with one value a day (measure.py). claude_can_lines picks the line.
+# replaces there is a kind of measurement with one value a day (measure.py). There update_settings also turns Spotter's
+# questions off or on (contract figures-phase-1.md, 1n). claude_can_lines picks the lines.
+CLAUDE_CAN_DELETE_FOLDED = ("Your assistant can log and import entries, edit and restore them, save foods, routines and "
+                            "programs, and set goals. It can change your time zone, units and targets, turn Spotter's "
+                            "questions off or on, and delete entries, saved foods, routines and programs. "
+                            "Before a delete it shows you the entry, and you say yes where you chose below. A deleted "
+                            "entry is hidden, so Undo brings it back.")
 CLAUDE_CAN_LOG_FOLDED = ("Everything above except deleting. A second measurement of a kind with one value a day, such as "
                          "waist or sleep, still replaces the first, which is kept. Every weigh-in stays, and water and "
                          "steps add up.")
@@ -510,7 +516,7 @@ CLAUDE_CAN_LABELS = {"log_delete": "Read, log and delete", "log": "Read and log"
 
 def claude_can_lines() -> dict[str, str]:
     """CLAUDE_CAN_LINES as they are true in this process."""
-    return {**CLAUDE_CAN_LINES, "log": CLAUDE_CAN_LOG_FOLDED} if folded() else CLAUDE_CAN_LINES
+    return {"log_delete": CLAUDE_CAN_DELETE_FOLDED, "log": CLAUDE_CAN_LOG_FOLDED} if folded() else CLAUDE_CAN_LINES
 
 
 # Settings (section L): each of its three forms posts to its own card's anchor, and every redirect that answers one
@@ -521,6 +527,7 @@ def claude_can_lines() -> dict[str, str]:
 SETTINGS_CARDS = {"time_zone": "zone", "targets": "targets", "claude_can": "assistant", "units": "units",
                   # BACKLOG DELETE-LINK: where a delete is confirmed, a second form in the assistant's card.
                   "delete_in_chat": "assistant",
+                  "questions": "questions",  # whether Spotter may suggest one, once every store has switched
                   # Your choices (consent-and-policy.md, K4): the choices page and both take-backs land on it.
                   "choices": "choices", "stop_assistant": "choices", "stop_health": "choices"}
 ZONE_CARD_FIELD = "card"
@@ -528,6 +535,7 @@ ZONE_CARD_FIELD = "card"
 SETTINGS_SAVED = {"time_zone": "Time zone saved.", "targets": "Targets saved.",
                   "claude_can": "Your assistant's access saved.", "units": "Units saved.",
                   "delete_in_chat": "Where you confirm a delete saved.",
+                  "questions": "Your choice about questions saved.",
                   "stop_assistant": "Sending to your assistant stopped. It can no longer read or log for you.",
                   "stop_health": "Your health log is erased."}
 # Settings restricted (box 1, not box 2): the choices card says so once (appendix D, changed 2026-12-05).
@@ -542,6 +550,8 @@ CHOICE_LABELS = {"terms": "Terms", "health": "Your health data", "assistant": "S
 UNIT_CHOICES = (("weight_unit", "Weights", (("kg", "kg"), ("lb", "lb"))),
                 ("distance_unit", "Distances", (("km", "km"), ("mi", "miles"))))
 UNITS_ERROR_GENERAL = "The units were not saved. Choose one of each and try again."
+# The Questions card (contract figures-phase-1.md, 1n), as the Units card posts (questions_post).
+QUESTIONS_ERROR = "Your choice about questions was not saved. Tick the box or leave it empty, then save again."
 # What the cards say for a refusal, in the page's own words, by the refusal's code (update_settings and
 # set_claude_can give no field). Any other code takes its card's general line. The time zone and the switch say it
 # in the card, the targets under each field: their ranges are update_settings' own (rules.NUMBERS).
@@ -2557,6 +2567,8 @@ async def settings_page(request: Request) -> Response:
         form = await request.form()
         if form.get(ZONE_CARD_FIELD) == SETTINGS_CARDS["units"]:  # the Units card's own form
             return await units_post(request, user, form)
+        if folded() and form.get(ZONE_CARD_FIELD) == SETTINGS_CARDS["questions"]:
+            return await questions_post(request, user, form)
         sent = str(form.get("time_zone") or "")
         # The one path that stores a zone, the same one Claude uses; it locks the user row first.
         result = await write(user, "update_settings", services.update_settings, user.id, {"time_zone": sent}, "web")
@@ -2593,6 +2605,20 @@ async def units_post(request: Request, user: User, form) -> Response:
         return await settings_view(request, user, units_error=UNITS_ERROR_GENERAL, status_code=400)
     mark = UNCHANGED if result.get("changed") == [] else ("saved", "units")
     return redirect(settings_landing("units", mark))
+
+
+async def questions_post(request: Request, user: User, form) -> Response:
+    """The Questions card's post (contract figures-phase-1.md, 1n): suggest_questions through update_settings, as the
+    assistant sets it. A box that is not ticked sends nothing, which is off. A value the box never sends is refused, and
+    the card says so. Back to the card: saved, or marked as no change."""
+    data = {"suggest_questions": str(form.get("suggest_questions", "off"))}
+    result = await write(user, "update_settings", services.update_settings, user.id, data, "web")
+    if "too_many_writes" in codes(result):
+        return too_many(request, result)
+    if failed(result):
+        return await settings_view(request, user, questions_error=QUESTIONS_ERROR, status_code=400)
+    mark = UNCHANGED if result.get("changed") == [] else ("saved", "questions")
+    return redirect(settings_landing("questions", mark))
 
 
 def page_path(name: str) -> str:
@@ -2635,16 +2661,17 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                         targets_refused: dict | None = None, targets_loose: list | None = None,
                         typed: dict | None = None, add_back: bool | None = None, units_error: str | None = None,
                         choices_error: str | None = None, delete_confirm_error: str | None = None,
-                        status_code: int = 200) -> Response:
-    """Settings' eight cards. A form sent back with its refusal keeps what was typed (the targets and the add-back box)
-    and shows no saved line. Each target's value is the stored one through formatting.field. The Units card shows
+                        questions_error: str | None = None, status_code: int = 200) -> Response:
+    """Settings' eight cards, and once every store has switched Fitness context and Questions. A form sent back with its
+    refusal keeps what was typed (the targets and the add-back box) and shows no saved line. Each target's value is the
+    stored one through formatting.field. The Units card shows
     the units in use, kg and km while none is chosen (users.units_for). The Your choices card: each box with the date
     of its yes, the erase offered while anything it erases is there, and a failed erase's line. With the Terms given and not the health data, restricted: only Your choices, Your data and More's Sign
     out (consent-and-policy.md, decision 6)."""
     groups, selected = zone_choices(user.time_zone)
     given = choices_of(request)
     refused = bool(zone_error or switch_error or targets_refused or targets_loose or units_error or choices_error
-                   or delete_confirm_error)
+                   or delete_confirm_error or questions_error)
     # The erase is offered while box 2 is given, and after it while anything it erases is still there.
     health_held = given["health"] is not None or await _db(holds_health_data, user.id)
     in_use = users.units_for(user)
@@ -2663,6 +2690,7 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                 delete_confirm=("chat" if user.delete_in_chat else "page"), delete_confirm_choices=DELETE_CONFIRM_CHOICES,
                 delete_confirm_legend=DELETE_CONFIRM_LEGEND, delete_confirm_warning=DELETE_CONFIRM_WARNING,
                 delete_confirm_error=delete_confirm_error,
+                questions_enabled=folded(), questions_on=user.suggest_questions, questions_error=questions_error,
                 unit_choices=UNIT_CHOICES, units_error=units_error,
                 unit_values={"weight_unit": in_use.weight, "distance_unit": in_use.distance},
                 foods_href=page_path("foods"), routines_href=page_path("routines"),

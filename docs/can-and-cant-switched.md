@@ -277,7 +277,10 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
 - **One question a day.** `ask` in the answer to `log` offers Claude one question about what is missing:
   whether today's food is all logged, from 20:00 by the person's clock, or whether a usual training day with
   nothing logged was rest or missed. It is an offer: nothing waits for it. A question left without an answer
-  2 times in a row is not offered again until the person says such a thing by themselves.
+  2 times in a row is not offered again until the person says such a thing by themselves. The person turns
+  the questions off or on again on Settings, or says so and Claude sends `update_settings` with
+  `suggest_questions`: they are on until then. Off, none is offered or kept, and what the person says of a
+  day is still kept. A yes also brings back a question left without an answer 2 times.
 - **Replacements.** A second value of a measurement kind kept once a day replaces the first. The first
   is kept, not erased, and `restore_entry` brings it back. Water
   and steps keep each event: a total sets the day's figure, an amount adds to it.
@@ -752,7 +755,7 @@ Claude may call these functions, and nothing else:
 | `guide` | Says how to log a kind: what its parts take, and its fields with their units and rules. How a note is kept, and where each thing the person says belongs. The longer guides, such as plateau. |
 | `set_goal` | Sets a goal of any of the four kinds, or changes or closes one. |
 | `get_progress` | Reads progress back: one lift over time, or every lift, a lift's plateau review, or the climbs. The notes that fit, with `context` true. |
-| `update_settings` | Sets the person's time zone, units and targets. |
+| `update_settings` | Sets the person's time zone, units and targets, and whether Spotter may suggest a question. |
 | `get_log` | What the person logged, day by day, for 1 to 14 days, and the days before with `before`. With today in it, where targets and goals stand. |
 | `edit_entry` | Changes a session, a weigh-in, a measurement, a food entry, a cardio entry, a climb or a note in place, with its revision. Several with `items`. |
 | `restore_entry` | Brings back a deleted or replaced entry, or undoes an entry's last edit, with its revision. Several with `items`. |
