@@ -738,11 +738,11 @@ def test_an_mcp_delete_meets_the_switch_turned_down_after_its_door_and_deletes_n
     assert weigh_ins() == 1
 
 
-def test_a_direct_service_call_re_checks_nothing(make_user):
-    """Guard."""
+def test_a_direct_service_call_for_a_suspended_account_is_refused_and_writes_nothing(make_user):
+    """Guard: the stores ask whether the account may write (D6, the note of 2026-12-25), with no door before them."""
     user = make_user()
     suspend(user.id)
-    assert "error" not in services.log_bodyweight(user.id, {"kg": 80}, "claude")
+    assert services.log_bodyweight(user.id, {"kg": 80}, "claude")["error"] == "consent_required" and weigh_ins() == 0
 
 
 FILLED = {"{date}": "2026-11-09", "{kind}": "bodyweight", "{entry_id}": "1", "{food_id}": "1", "{goal_id}": "1",

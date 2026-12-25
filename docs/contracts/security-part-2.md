@@ -134,6 +134,9 @@ D6. **The re-check under the lock (12).** For a write that came through MCP or a
     drawing Settings over it. The call's context is reset in a `finally` on both paths. A test walks every
     POST route and holds its needs against its gates. A read, and a kept answer sent again, are not
     re-checked: see "Considered and left out".
+    **Note, 2026-12-25.** "A direct service call re-checks nothing" was so of the stores of before the move. The
+    stores the site uses ask on every write whether the account is active and has given its consents, so such a call
+    for a suspended account is refused and writes nothing. The owner's yes to the test's change: the same day.
 D7. **A yes that came back (12).** After a take-back, the erase checks under the lock whether box 2 is given
     again. If it is, nothing is erased: the call is logged as refused, its form key is freed, and the person
     sees the existing "Your health log was not erased. Press Stop keeping my health data again." with a 409,
