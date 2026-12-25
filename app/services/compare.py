@@ -199,8 +199,7 @@ def _daily(s, user, name: str, first: date | None, last: date, today: date, span
             day = metrics.on_or_before(on, today)
             out[day] = out.get(day, Decimal(0)) + climbed
     elif thing == "effort-minutes":
-        from app.services import reads_labels  # at the call: it imports this module
-        out = reads_labels.load_by_day(s, user, first, last, today)
+        out = _effort(s, user, first, last, today)
     else:
         value_of = _field(name).value
         held: dict[date, list[Decimal]] = {}
@@ -225,6 +224,12 @@ def _eaten(s, user, first: date | None, last: date, today: date) -> days.Counted
     """days.food, whose days are the same whatever stretch is asked for: it goes by whole weeks."""
     return _once(s, user, today, ("food days",), first, last,
                  lambda a, b: days.food(s, user.id, a or rules.EARLIEST, b, today), days.Counted.within)
+
+
+def _effort(s, user, first: date | None, last: date, today: date) -> Mapping[date, Decimal]:
+    from app.services import reads_labels  # at the call: it imports this module
+    return _once(s, user, today, ("effort minutes",), first, last,
+                 lambda a, b: reads_labels.load_by_day(s, user, a, b, today), _days_within)
 
 
 def _trained(s, user, first: date | None, last: date, today: date) -> Mapping[date, frozenset[str]]:
@@ -259,9 +264,8 @@ def unsure(name: str, trained: Mapping[date, Collection[str]], s, user, *, today
     if name == "hard-sets":
         from app.services import reads_details
         return held | reads_details.near_days(s, user, today).silent
-    if name == "effort-minutes":
-        from app.services import reads_labels
-        return held | (trained.keys() - reads_labels.load_by_day(s, user, None, today, today).keys())
+    if name == "effort-minutes" and trained:
+        return held | (trained.keys() - _effort(s, user, min(trained), max(trained), today).keys())
     return held
 
 

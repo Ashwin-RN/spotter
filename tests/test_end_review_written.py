@@ -236,3 +236,20 @@ def test_a_form_that_changes_nothing_of_it_writes_nothing(site):  # noqa: F811
     run = run_with(uid, moving_min=40.5)
     assert sent(client, run).status_code == 303
     assert [row["revision"] for row in entries(uid, Cardio)] == [1]
+
+
+# ================================================================ the time an answer takes
+
+def test_effort_minutes_are_read_as_often_over_2_years_as_over_2_months(make_user, counted):
+    def reads(how_long) -> int:
+        uid = make_user().id
+        held = Diary(uid)
+        for n in range(1, how_long, 3):
+            held.lift(ago(n), ("Back Squat", 100, 5)).details = details.dump({"effort": 5 + n % 4, "minutes": 40 + n % 20})
+        held.save()
+        ask, missed = page_reads.asked(uid, ["squat by effort minutes"])
+        assert not missed
+        with db.new_session() as s:
+            assert s.get(happened.User, uid)
+        return counted(lambda: page_reads.answer(uid, pieces.replace(ask, over="all")))
+    assert reads(730) == reads(60)

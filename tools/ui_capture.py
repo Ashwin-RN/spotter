@@ -220,6 +220,7 @@ SWITCHED_PAGES = (
     ("record-today", "record", "/today", 200),
     ("record-day", "record", "/day/{past}", 200),
     ("record-day-waits", "record", "/day/{waits}", 200),
+    ("record-edit-ride", "record", "/entries/cardio_entry/{ride}/edit", 200),
     ("record-progress", "record", "/progress", 200),
     ("record-lift", "record", "/progress/bench-press", 200),
     ("record-goals", "record", "/goals", 200),
@@ -1038,7 +1039,7 @@ def switched_record(user_id: int, weeks: int = RECORD_WEEKS) -> dict:
     not all of its food was logged. Every value is worked out from its day, so 2 runs of one day are the same.
     {past}: the last day with a workout before today; {past_week}: 6 days before it; {goal}: the lift's goal; {own}: the
     own exercise's id; {waits}: a day with a set that waits for a yes; {ahead}: a day 8 weeks on; {flu}, {trip}, {cut} and
-    {cut_before}: things that happened."""
+    {cut_before}: things that happened; {ride}: a ride with a time moving."""
     from datetime import datetime, timedelta, timezone
 
     from sqlalchemy import select
@@ -1112,7 +1113,8 @@ def switched_record(user_id: int, weeks: int = RECORD_WEEKS) -> dict:
             rows.append(fitness_store.ActivityCardio(
                 **by, date=day, exercise_id=ids["Outdoor Run" if run else "Outdoor Cycling"], distance_km=km,
                 minutes=round(km * (5.4 + 0.9 * far) if run else km * 2.6, 1), details=details.dump(
-                    {"effort": 5 + ago % 3, "gear": [("blue Pegasus", "old Brooks")[ago // 7 % 3 == 2]]} if run else {"climbed_m": 140}))
+                    {"effort": 5 + ago % 3, "gear": [("blue Pegasus", "old Brooks")[ago // 7 % 3 == 2]]} if run else
+                    {"climbed_m": 140, "moving_min": 43.5}))
             )
         if ago % 14 == 6:
             for grade, tries, sent in (("V3", 1, True), ("V4", 3, ago < 100), ("V5", 4, False)):
@@ -1181,7 +1183,11 @@ def switched_record(user_id: int, weeks: int = RECORD_WEEKS) -> dict:
     slip = lifts.log_lifts(user_id, {"date": waits, "sets": [{"exercise": "Back Squat", "weight_kg": 215, "reps": 5}]}, "claude")
     if slip.get("error") != "ask_first":
         raise RuntimeError(f"no set waits: {slip}")
-    return {"past": past.isoformat(), "past_week": (past - timedelta(days=6)).isoformat(), "goal": lift, "own": own,
+    Cardio = fitness_store.ActivityCardio
+    with db.new_session() as s:
+        ride = s.scalar(select(Cardio.id).where(Cardio.user_id == user_id, Cardio.details.like("%moving_min%"))
+                        .order_by(Cardio.date.desc()).limit(1))
+    return {"ride": ride, "past": past.isoformat(), "past_week": (past - timedelta(days=6)).isoformat(), "goal": lift, "own": own,
             "waits": waits, "ahead": (today + timedelta(days=56)).isoformat(), "flu": flu, "trip": trip, "cut": cut,
             "cut_before": cut_before}
 
