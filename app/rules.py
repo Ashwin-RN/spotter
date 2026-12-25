@@ -689,17 +689,18 @@ def _closest(name, names: list[str]) -> list[str]:
 
 @functools.lru_cache(maxsize=1024)
 def _close_to(key: str, names: tuple[str, ...]) -> tuple[str, ...]:
-    """_closest's search, kept for a name sent again: an import or a session may send one name many times. The lift that
-    some of its words name comes first ("paused bench"), then those written nearly the same."""
-    look = _lookup(names)
-    found = difflib.get_close_matches(key, list(look.close), n=CLOSE_SHOWN * 4, cutoff=0.5)
-    return tuple(dict.fromkeys([*_named_within(key, look), *(look.close[c] for c in found)]))[:CLOSE_SHOWN]
+    """_closest's search, kept for a name sent again: an import or a session may send one name many times."""
+    close = _lookup(names).close
+    found = difflib.get_close_matches(key, list(close), n=CLOSE_SHOWN * 4, cutoff=0.5)
+    return tuple(dict.fromkeys(close[c] for c in found))[:CLOSE_SHOWN]
 
 
-def _named_within(key: str, look: _Lookup) -> list[str]:
-    """The lift that the longest run of its words names, less than all of them, a plain word's default for a plain word;
-    of two as long the later one, since the lift is said last. [] when none does."""
-    words = re.split(r"[ /-]+", key)
+def _named_within(name, names: list[str]) -> list[str]:
+    """The lift that some of the words sent name, as "paused bench" holds a bench press: by the longest run of them, less
+    than all, a plain word's default for a plain word; of two as long the later one, since the lift is said last. [] when
+    none does."""
+    look, key = _lookup(tuple(_shared(names))), _key(name) if isinstance(name, str) else ""
+    words = re.split(r"[ /-]+", key) if len(key) <= NAME_MAX else []
     for size in range(len(words) - 1, 0, -1):
         for start in range(len(words) - size, -1, -1):
             run = name_key(" ".join(words[start:start + size]))
@@ -753,21 +754,28 @@ def keepable(name) -> str | None:
     return kept
 
 
+def _hint(close: list[str]) -> str:
+    return f"Closest names: {', '.join(close)}." if close else "No close name found."
+
+
 def unknown_exercise(name, names: list[str], where: str = "", logging: bool = False) -> dict:
     """The refusal of a name that reaches no one row. A plain word: it names more than one lift, ask which (decision
     28). Any other: not on the list, with the close names; in log_lifts (logging) the fix asks the person or a
     search, elsewhere it asks for a listed name. With OFFER set and the person's own list loaded (OWN), a name an own
-    exercise could take is offered as one, only on the person's say (agent_text.OWN_OFFER)."""
+    exercise could take is offered as one, only on the person's say (agent_text.OWN_OFFER). A lift said to log takes
+    details of its own: the one that some of its words name comes first there, and where the other words go is said."""
     _, word, candidates = find_exercise(name, names)
     if word:
         return error("unknown_exercise", f"{where}'{quote(name)}' names more than one lift.",
                      f"Ask the person which: {either(candidates)}.", closest=list(candidates))
     close = _closest(name, names)
-    hint = f"Closest names: {', '.join(close)}." if close else "No close name found."
+    hint = _hint(close)
     kept = keepable(name) if OFFER.get() is not None and OWN.get().user_id is not None else None
     if kept is not None:
         from app import agent_text  # the folded surface's words: OFFER is set only there
-        hint = f"{hint} {agent_text.HOW_DONE}" if logging else hint
+        if logging and OFFER.get() == agent_text.OWN_LOG_FIELD:
+            close = list(dict.fromkeys([*_named_within(name, names), *close]))
+            hint = f"{_hint(close)} {agent_text.HOW_DONE}"
         return error("unknown_exercise", f"{where}'{quote(name)}' is not on the exercise list.",
                      agent_text.OWN_OFFER.format(hint=hint, name=kept, field=OFFER.get().format(name=kept)),
                      closest=close, own=kept)

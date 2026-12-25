@@ -145,7 +145,7 @@ def test_an_own_exercise_and_an_entry_keep_their_newest_ten_versions_each_in_its
 # ---------------------------------------------------------------- one copy of each
 
 @pytest.mark.parametrize("words", ["The time does not match this local day.", "Read it again before making a change.",
-                                   ".offset(VERSIONS_KEPT - 1)"])
+                                   "each.c.place > VERSIONS_KEPT"])
 def test_each_of_the_three_jobs_is_written_once_in_the_code(words):
     """A second copy is how two kinds come to answer the same question differently."""
     assert sum(path.read_text(encoding="utf-8").count(words) for path in APP.rglob("*.py")) == 1

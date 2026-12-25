@@ -210,3 +210,9 @@ def test_a_name_with_a_word_of_how_it_was_done_is_told_its_lift_first_and_where_
     assert out["error"] == "unknown_exercise" and out["errors"][0]["closest"][0] == lift
     assert out["fix"].startswith(f"Closest names: {lift}") and agent_text.HOW_DONE in out["fix"]
     assert owned(uid) == []
+
+
+def test_the_lift_some_of_the_words_name_takes_no_close_name_s_place(site):
+    client, token, uid, _ = site
+    out = call(client, token, "log", kind="lifts", parts=lifted(("one-arm rows", 30, 8)))
+    assert {"Dumbbell Row", "Single-Arm Cable Row"} <= set(out["errors"][0]["closest"]) and owned(uid) == []

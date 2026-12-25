@@ -1738,7 +1738,7 @@ p + .bar-rows { margin-top: 8px; }
 /* 3 figures, each over its stretch. On the narrowest phones they do not fit beside one another, and are 3 lines. */
 .around-heads { grid-column: 2; gap: 0 8px; padding-bottom: 6px; font-size: 13px; line-height: 1.35; }
 .around-heads li { display: flex; flex-wrap: wrap; gap: 0 6px; }
-@media (min-width: 370px) {
+@media (min-width: 375px) {
   .around-heads { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
   .around-heads li { display: block; text-align: center; }
   .around-heads li:first-child { text-align: left; }
