@@ -16,7 +16,7 @@ from sqlalchemy import select
 from app import db, exercises, mcp_server, rules, services
 from app.mcp_schemas import LOG_ARGUMENTS, LOG_LIFTS_DESCRIPTION, LogSetIn, SetIn
 from app.models import Exercise
-from tests.live import LiftSession
+from tests.live import LiftSession, brought_in
 
 from . import text_rules as tr
 from .test_exercise_list import _said_equipment, norm
@@ -374,9 +374,8 @@ def test_an_import_of_bench_press_with_smith_history_lands_on_bench_press(uid): 
     r = services.import_entries(uid, {"rows": [{"kind": "lift_session", "date": day(30), "sets": [
         {"exercise": "Bench Press", "weight": 60, "reps": 5, "times": 3}]}], "weight_unit": "kg"}, "claude")
     assert "error" not in r and not r["failed"] and not r["unknown_names"], r
-    written = services.import_entries(uid, {"rows": [{"kind": "lift_session", "date": day(30), "sets": [
-        {"exercise": "Bench Press", "weight": 60, "reps": 5, "times": 3}]}], "weight_unit": "kg", "dry_run": False},
-        "claude")
+    written = brought_in(uid, {"rows": [{"kind": "lift_session", "date": day(30), "sets": [
+        {"exercise": "Bench Press", "weight": 60, "reps": 5, "times": 3}]}], "weight_unit": "kg"})
     assert "error" not in written
     with db.session_scope() as s:
         names = [x.exercise.name for t in s.scalars(select(LiftSession).where(
@@ -691,7 +690,7 @@ def test_through_mcp_a_word_is_logged_pick_lift_reaches_the_client_and_exact_ans
             "with exact true, with each change") in routines["description"]
     props = LOG_ARGUMENTS["log_lifts"].model_json_schema()["$defs"]["LogSetIn"]["properties"]
     assert set(props) == {"exercise", "weight_kg", "weight_lb", "reps", "time_s", "distance_m", "exact"}
-    assert tools["edit_entry"]["inputSchema"]["$defs"]["SetIn"]["properties"]["exercise"]["description"] == (
+    assert tools["edit_entry"]["inputSchema"]["$defs"]["SaidSetIn"]["properties"]["exercise"]["description"] == (
         "The exercise name, exactly as list_exercises gives it.")
     for text in (LOG_LIFTS_DESCRIPTION, routines["description"]):
         assert tr.check(text, tr.CLAUDE) == [], text
@@ -714,12 +713,11 @@ def test_through_mcp_a_word_is_logged_pick_lift_reaches_the_client_and_exact_ans
     wrong = mcp_server.schema_refusal("log_lifts", model.model_json_schema(), sent,
                                       *mcp_server.misfit_model(model, sent))
     assert wrong["fix"].startswith("Use: exercise, weight_kg, weight_lb, reps, time_s, distance_m, exact.")
-    # What a model gets: the same key sent in a part through log, refused in a part's words, exact among them.
-    seconds = failed(http, token, "log", {"kind": "lifts", "parts": [{"movement": "Plank", "weight_kg": 0,
-                                                                       "seconds": 60}]})
-    assert seconds["message"] == "Part 1: 'seconds' is not a field of a part."
-    assert seconds["fix"].startswith("Use: movement, weight_kg, weight_lb, reps, time_s, distance_m, exact, minutes, "
-                                     "distance_km, distance_mi.")
+    # What a model gets: a key that is none sent in a part through log, refused in a part's words, exact among them.
+    tempo = failed(http, token, "log", {"kind": "lifts", "parts": [{"movement": "Plank", "weight_kg": 0, "tempo": 60}]})
+    assert tempo["message"] == "Part 1: 'tempo' is not a field of a part."
+    assert tempo["fix"].startswith("Use: movement, weight_kg, weight_lb, reps, time_s, distance_m, exact, minutes, "
+                                   "distance_km, distance_mi")
     not_bool = failed(http, token, "log", {"kind": "lifts", "parts": [{"movement": "Back Squat", "weight_kg": 80,
                                                                         "reps": 5, "exact": "yes"}]})
     assert "exact" in not_bool["message"]

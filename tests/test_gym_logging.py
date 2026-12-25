@@ -16,7 +16,7 @@ from sqlalchemy import event, func, select, update
 
 from app import db, formatting, services, users
 from app.mcp_schemas import LOG_ARGUMENTS, LOG_LIFTS_DESCRIPTION, LogLiftsResult
-from tests.live import EntryVersion, LiftSession, LiftSet
+from tests.live import EntryVersion, LiftSession, LiftSet, brought_in, revision_of
 from app.services import lifts
 
 from . import text_rules as tr
@@ -282,8 +282,8 @@ def started(user_id: int, how: str) -> tuple[int, dict]:
         return services.log_lifts(user_id, {"sets": sets(BENCH)}, "claude")["id"], {}
     today = services.update_settings(user_id, {"time_zone": "UTC"}, "web")["today"]  # an import needs one
     on = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
-    done = services.import_entries(user_id, {"rows": [{"kind": "lift_session", "date": on, "sets": [
-        {"exercise": "Bench Press", "weight": 80, "reps": 5}]}], "weight_unit": "kg", "dry_run": False}, "claude")
+    done = brought_in(user_id, {"rows": [{"kind": "lift_session", "date": on, "sets": [
+        {"exercise": "Bench Press", "weight": 80, "reps": 5}]}], "weight_unit": "kg"})
     assert done["row_outcomes"]["written"] == 1, done
     with db.new_session() as s:
         return s.scalars(select(LiftSession.id).where(LiftSession.user_id == user_id)).one(), {"date": on}
@@ -305,9 +305,10 @@ def test_a_delete_s_confirm_code_from_before_an_add_deletes_nothing_through_mcp(
     assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     first, on = started(account, how)
     older(first)
-    code = ok(http, token, "delete_entry", {"kind": "lift_session", "entry_id": first})["confirm"]
+    named = {"kind": "lift_session", "entry_id": first}
+    code = ok(http, token, "delete_entry", {**named, "revision": revision_of("lift_session", first)})["confirm"]
     assert ok(http, token, "log", {"kind": "lifts", "parts": parts(BENCH), **on})["id"] == first
-    late = ok(http, token, "delete_entry", {"kind": "lift_session", "entry_id": first, "confirm": code})
+    late = ok(http, token, "delete_entry", {**named, "revision": revision_of("lift_session", first), "confirm": code})
     assert (late["deleted"], late["dry_run"]) == (False, True) and late["confirm"] != code
     assert stored(first)["deleted_at"] is None and len(stored(first)["sets"]) == 2
 
@@ -316,8 +317,8 @@ def test_an_imported_session_added_to_keeps_its_key_and_the_same_import_again_wr
     assert "error" not in services.update_settings(user.id, {"time_zone": "UTC"}, "web")  # an import needs one
     sent = {"rows": [{"kind": "lift_session", "date": day(user, -1),
                       "sets": [{"exercise": "Deadlift", "weight": 140, "reps": 3}]}],
-            "weight_unit": "kg", "dry_run": False}
-    assert services.import_entries(user.id, sent, "claude")["row_outcomes"]["written"] == 1
+            "weight_unit": "kg"}
+    assert brought_in(user.id, sent)["row_outcomes"]["written"] == 1
     with db.new_session() as s:
         imported = s.scalars(select(LiftSession.id).where(LiftSession.user_id == user.id)).one()
     key = stored(imported)["dedupe_key"]
@@ -325,8 +326,8 @@ def test_an_imported_session_added_to_keeps_its_key_and_the_same_import_again_wr
     assert added["id"] == imported and added["session"]["logged_by"] == "import"
     assert stored(imported)["dedupe_key"] == key
     before = stored(imported)
-    again = services.import_entries(user.id, sent, "claude")
-    assert again["row_outcomes"] == {"written": 0, "already_there": 1, "day_taken": 0, "failed": 0}
+    again = brought_in(user.id, sent)
+    assert again["row_outcomes"] == {"written": 0, "already_there": 1, "day_taken": 0, "failed": 0, "changed": 0}
     assert stored(imported) == before and live_sessions(user.id) == 1
 
 
@@ -605,11 +606,15 @@ def flat(statement: str) -> str:
     return " ".join(statement.split())
 
 
-ADD_STATEMENTS = 12  # as built, for one new set: the lock, the user, the write limit, the exercises, the session,
-# its sets, the earlier sets, the version and the look for versions past ten, the session's update, the new set; and,
-# since exercise-list.md C4c, the history read of a plain word: Bench Press is a default's own name (R5, decision 2).
-# On SQLite the ORM inserts each new set on its own, as a new session's sets always were: k new sets are 11 + k.
-# On Postgres it sends them as one insert (insertmanyvalues): k new sets are 12, whatever k is.
+# For one new set, each statement by its reason: the lock, who writes this kind and the database's version (which
+# stores are in use), the user, the write limit, the consent record, the exercises, the person's own words for them and
+# the exercises again, the history read of a plain word (exercise-list.md C4c: Bench Press is a default's own name), the
+# session, its sets, the questions that wait (twice) and the heaviest of the lift in the last 365 days
+# (figures-phase-1.md, 1i), the earlier sets, the revision kept, the look for revisions past ten and the session's new
+# number (docs/rebirth.md, What a switched entry has), the session's update, the new set.
+ADD_STATEMENTS = 21
+# On SQLite the ORM inserts each new set on its own, as a new session's sets always were: k new sets are 20 + k.
+# On Postgres it sends them as one insert (insertmanyvalues): k new sets are 21, whatever k is.
 
 
 def test_an_add_locks_first_and_once_and_runs_as_many_statements_on_a_session_of_30_sets_as_on_one_of_3(make_user):
@@ -627,13 +632,13 @@ def test_an_add_locks_first_and_once_and_runs_as_many_statements_on_a_session_of
     assert counts[3, 1] == counts[30, 1] == ADD_STATEMENTS
     inserts = 29 if db.get_engine().dialect.name == "sqlite" else 1  # the 29 new sets' inserts
     assert counts[3, 29] == counts[30, 29] == ADD_STATEMENTS - 1 + inserts
-    # A new session: the bound of 12, 13 since workout-streak.md: the week's check, and for the week's first workout,
-    # as this fresh account's is, the dates read (one statement each). Since consent-and-policy.md make_user also
-    # records three yeses, so the person is made before the count, and the bound is 12: the person's own insert is
-    # no longer counted.
+    # A new session of two sets, the week's first workout (workout-streak.md). As an add up to the earlier sets, with no
+    # session's sets to read: 15. Then the week's check, what was said of the day (twice, before and after), the
+    # session's number, the person's zone, the session, its 2 sets and the dates of the streak: 9. The person is made
+    # before the count.
     person = make_user()
     result, statements = count_queries(lambda: log(person, BENCH, BENCH))
-    assert result["summary"].startswith("Bench Press 2 × 5") and len(statements) <= 12, statements
+    assert result["summary"].startswith("Bench Press 2 × 5") and len(statements) <= 24, statements
 
 
 # ---------------------------------------------------------------- the reads (decision 11)
@@ -676,8 +681,11 @@ def test_an_add_s_answer_passes_its_model_carries_no_note_and_its_row_reads_writ
     second = call(http, token, "log", {"kind": "lifts", "parts": parts(BENCH), "details": {"new_session": True}})
     for result in (first, added, second):
         assert result["isError"] is False and "note" not in result["structuredContent"]
-        LogLiftsResult.model_validate(result["structuredContent"])
+        LogLiftsResult.model_validate({k: v for k, v in result["structuredContent"].items()
+                                       if k not in ("revision", "first_log")})
     answers = [r["structuredContent"] for r in (first, added, second)]
+    # Beside what log_lifts answers: the entry's revision, and once, on an account's first entry, what else there is.
+    assert [a["revision"] for a in answers] == [1, 2, 1] and ["first_log" in a for a in answers] == [True, False, False]
     assert answers[1]["id"] == answers[0]["id"] != answers[2]["id"]
     assert answers[1]["summary"].startswith("Added Bench Press 1 × 5 at 80 kg to the session on ")
     made = rows()[-3:]

@@ -100,6 +100,7 @@ def test_a_wrong_revision_is_refused_in_the_kinds_own_word_wherever_it_is_sent(p
     ok(delete(None))  # a call with none is not checked
 
 
+@pytest.mark.old_side
 def test_a_row_of_an_old_table_is_never_stale(make_user):
     """Nothing switched: the row has no revision, so one sent with a goal or a delete is not asked about."""
     uid = make_user(time_zone="UTC").id
@@ -142,6 +143,7 @@ def test_an_own_exercise_and_an_entry_keep_their_newest_ten_versions_each_in_its
         assert s.scalar(select(EntryVersion.id).limit(1)) is None
 
 
+@pytest.mark.old_side
 def test_an_old_tables_entry_keeps_its_newest_ten_in_the_old_versions(make_user):
     uid = make_user(time_zone="UTC").id
     entry = ok(services.log_cardio(uid, {"exercise": "Outdoor Run", "minutes": 30}, "web"))["id"]

@@ -12,7 +12,9 @@ from sqlalchemy import delete, func, select
 
 from app import db, log_shape, mcp_server, services
 from app.models import CallLog, Feedback, User
-from tests.live import Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, Measurement, SavedFood
+from tests.live import (
+    Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, Measurement, SavedFood, brought_in,
+)
 from app.services.common import WRITE_FUNCTIONS, WRITE_LIMIT, WRITE_WINDOW_MINUTES
 
 NOW = datetime(2026, 11, 10, 12, 0, tzinfo=timezone.utc)
@@ -72,14 +74,14 @@ WRITES = {
     "set_goal": lambda u, ids: services.set_goal(
         u.id, {"kind": "bodyweight", "target_value": 75, "target_date": "2027-01-01"}, "claude"),
     "update_settings": lambda u, ids: services.update_settings(u.id, {"time_zone": "Asia/Tokyo"}, "claude"),
-    "edit_entry": lambda u, ids: services.edit_entry(u.id, "bodyweight", ids[0], {"kg": 77}, "claude"),
+    "edit_entry": lambda u, ids: services.edit_entry(u.id, "bodyweight", ids[0], {"kg": 79}, "claude"),
     "delete_entry": lambda u, ids: services.delete_entry(u.id, "bodyweight", ids[0]),
     "restore_entry": lambda u, ids: services.restore_entry(u.id, "bodyweight", ids[1]),
     # One call is one write, however many rows it carries: a weigh-in and a session here.
-    "import_entries": lambda u, ids: services.import_entries(u.id, {"dry_run": False, "rows": [
+    "import_entries": lambda u, ids: brought_in(u.id, {"rows": [
         {"kind": "bodyweight", "date": "2026-11-09", "weight": 79},
         {"kind": "lift_session", "date": "2026-11-09", "sets": [{"exercise": "Deadlift", "weight": 100, "reps": 5}]}],
-        "weight_unit": "kg"}, "claude"),   # the unit these weights need since the fix round on 7e95ee9
+        "weight_unit": "kg"}),   # the unit these weights need since the fix round on 7e95ee9
     "send_feedback": lambda u, ids: services.send_feedback(u.id, {"text": "The chart is confusing."}),  # feedback.md 3
     "save_routine": lambda u, ids: services.save_routine(u.id, {"name": "Push day", "lifts": [  # routines.md 5
         {"exercise": "Bench Press", "sets": 3, "reps": 8}]}, "claude"),
@@ -218,7 +220,7 @@ def test_deleting_the_account_is_never_limited(user):
     calls(user.id, WRITE_LIMIT * 2, minutes_ago=1)
     calls(user.id, 1, function="delete_account", in_progress=True)
     r = services.delete_account(user.id)
-    assert r["deleted"] is True and r["rows"]["bodyweight"] == 2
+    assert r["deleted"] is True and r["rows"]["weight_reading"] == 2
     with db.new_session() as s:
         assert s.get(User, user.id) is None
 

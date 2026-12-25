@@ -17,11 +17,11 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy import select
 
-from app import db, mcp_server, rules, services, web
+from app import db, mcp_server, models, rules, services, web
 from app.formatting import KG_KM, Units
 from app.mcp_schemas import LOG_ARGUMENTS, LogSetIn, SetIn
 from app.models import Exercise, User
-from tests.live import EntryVersion, Goal, LiftSession, Routine
+from tests.live import EntryVersion, Goal, Routine, brought_in
 from app.services import common, lifts
 
 from . import text_rules as tr
@@ -264,7 +264,7 @@ def test_a_hold_a_carry_a_band_and_help_are_logged_read_edited_undone_and_export
     assert [(r["exercise"], r["weight_kg"], r["reps"], r["time_s"], r["distance_m"]) for r in rows] == [
         ("Plank", "0", "", "60", ""), ("Plank", "0", "", "60", ""), ("Farmer's Carry", "32", "", "45", "40"),
         ("Band Pull-Apart", "0", "15", "", ""), ("Assisted Pull-Up", "-20", "8", "", "")]
-    kept = [json.loads(r["before"]) for r in csv.DictReader(io.StringIO(files["entry_versions.csv"].lstrip("﻿")))]
+    kept = [json.loads(r["before"]) for r in csv.DictReader(io.StringIO(files["fitness_revisions.csv"].lstrip("﻿")))]
     assert kept[0]["sets"][2] == {"exercise": "Farmer's Carry", "set_number": 1, "weight_kg": 32.0, "reps": None,
                                   "time_s": 45, "distance_m": 40.0}
     assert "a lift set's distance_m in metres" in files["README.txt"]
@@ -299,12 +299,13 @@ def test_two_holds_that_differ_only_in_time_are_two_sets_in_the_key_and_a_set_of
     assert lifts.session_key(on, "", [(7, 1, 80.0, 5, None, None)]) == lifts.session_key(on, "", [(7, 1, 80.0, 5)])
 
 
+@pytest.mark.old_side
 def test_a_four_item_version_from_before_0013_is_put_back_with_no_time_and_no_distance(uid):
     logged = log(uid, {"exercise": "Back Squat", "weight_kg": 100, "reps": 5})
     with db.session_scope() as s:
         squat = s.scalar(select(Exercise.id).where(Exercise.name == "Back Squat"))
-        s.add(EntryVersion(user_id=uid, kind="lift_session", entry_id=logged["id"], by="web", why="edit",
-                           before=json.dumps({"notes": "old", "sets": [[squat, 1, 90.0, 5], [squat, 2, 95.0, 3]]})))
+        s.add(models.EntryVersion(user_id=uid, kind="lift_session", entry_id=logged["id"], by="web", why="edit",
+                                  before=json.dumps({"notes": "old", "sets": [[squat, 1, 90.0, 5], [squat, 2, 95.0, 3]]})))
     undone = services.restore_entry(uid, "lift_session", logged["id"], "claude", undo_edit=True)
     assert undone["undone"] is True
     assert _sets(undone["entry"]) == [("Back Squat", 1, 90, 5, None, None), ("Back Squat", 2, 95, 3, None, None)]
@@ -312,7 +313,7 @@ def test_a_four_item_version_from_before_0013_is_put_back_with_no_time_and_no_di
     # Equal sets of four and of six are the same sets: an undo back to them leaves the rows as they are. The set
     # objects themselves are compared, not their ids: SQLite gives a rebuilt set the id a deleted one had.
     with db.session_scope() as s:
-        row = s.get(LiftSession, logged["id"])
+        row = s.get(models.LiftSession, logged["id"])
         held = list(row.sets)
         common.put_back(s, row, {"sets": [[squat, 1, 90.0, 5], [squat, 2, 95.0, 3]]})
         assert len(row.sets) == len(held) and all(now is was for now, was in zip(row.sets, held))
@@ -452,25 +453,27 @@ def test_a_pull_up_or_push_up_goal_behaves_as_before(uid, make_user):
     assert "error" not in r and r["goal"]["start_value"] == 11.7, r  # Epley of 10 kg x 5, at 1 dp
 
 
-def test_an_import_row_of_a_hold_fails_alone_once_a_lift_and_help_follows_r6(uid):
+def test_an_import_s_sets_of_a_hold_sent_as_reps_fail_alone_and_help_follows_r6(uid):
     plank = {"kind": "lift_session", "date": DAY, "sets": [
         {"exercise": "Plank", "weight": 0, "reps": 60}, {"exercise": "Plank", "weight": 0, "reps": 45},
         {"exercise": "Bench Press", "weight": 60, "reps": 5}]}
     helped = {"kind": "lift_session", "date": "2026-11-08", "sets": [
         {"exercise": "Assisted Pull-Up", "weight": -20, "reps": 8}, {"exercise": "Bench Press", "weight": 60, "reps": 100}]}
     minus = {"kind": "lift_session", "date": "2026-11-07", "sets": [{"exercise": "Bench Press", "weight": -5, "reps": 5}]}
-    r = services.import_entries(uid, {"rows": [plank, helped, minus], "weight_unit": "kg", "dry_run": False}, "claude")
-    assert r["row_outcomes"] == {"written": 1, "already_there": 0, "day_taken": 0, "failed": 2}, r
+    r = brought_in(uid, {"rows": [plank, helped, minus], "weight_unit": "kg"})
+    # The first row is counted in both: its Bench Press set went in, and its two sets of a hold are named below.
+    assert r["row_outcomes"] == {"written": 2, "already_there": 0, "day_taken": 0, "failed": 2, "changed": 0}, r
     first, third = r["failed"]
     assert (first["row"], first["error"], first["message"], first["fix"]) == (
-        1, "invalid_field", "Row 1: Plank records time: an import takes sets of reps.",
-        "Leave it out and tell the person.")
+        1, "invalid_field", "Row 1: 2 problems. Set 1: Plank records time, not reps. Set 2: Plank records time, not "
+        "reps. Only these 2 sets are left out of the session.", "Send time_s on set 1. Send time_s on set 2.")
     assert (third["row"], third["message"]) == (
         3, "Row 3, set 1: a minus weight is help, on Assisted Pull-Up or Assisted Dip only.")
     clean(first["message"], first["fix"], third["message"], third["fix"])
     sessions = services.get_log(uid, "2026-11-09", 3)["days"]
-    assert [_sets(t) for d in sessions for t in d["sessions"]] == [[("Assisted Pull-Up", 1, -20, 8, None, None),
-                                                                    ("Bench Press", 1, 60, 100, None, None)]]
+    assert [_sets(t) for d in sessions for t in d["sessions"]] == [
+        [("Bench Press", 1, 60, 5, None, None)],
+        [("Assisted Pull-Up", 1, -20, 8, None, None), ("Bench Press", 1, 60, 100, None, None)]]
     band = services.import_entries(uid, {"rows": [{"kind": "lift_session", "date": "2026-11-05", "sets": [
         {"exercise": "Band Pull-Apart", "weight": 5, "reps": 15}]}], "weight_unit": "kg", "dry_run": True}, "claude")
     assert (band["failed"][0]["message"], band["failed"][0]["fix"]) == (
@@ -523,12 +526,19 @@ def test_log_lifts_takes_its_own_set_model_and_edit_entry_takes_set_in_with_the_
     tools = registered_tools(http)
     logged = LOG_ARGUMENTS["log_lifts"].model_json_schema()
     edit = tools["edit_entry"]["inputSchema"]
-    assert "LogSetIn" in logged["$defs"] and "SetIn" not in logged["$defs"] and "SetIn" in edit["$defs"]
+    assert "LogSetIn" in logged["$defs"] and "SetIn" not in logged["$defs"]
     assert list(LogSetIn.model_fields) == [*SetIn.model_fields, "exact"] and list(SetIn.model_fields) == [
         "exercise", "weight_kg", "weight_lb", "reps", "time_s", "distance_m"]
     props = logged["$defs"]["LogSetIn"]["properties"]
     same = {k: v for k, v in props.items() if k not in ("exercise", "exact")}
-    assert same == {k: v for k, v in edit["$defs"]["SetIn"]["properties"].items() if k != "exercise"}
+    # edit_entry's set takes one field more, a number with no unit (docs/rebirth.md, Stage 10).
+    theirs = {k: v for k, v in edit["$defs"]["SaidSetIn"]["properties"].items() if k != "exercise"}
+    assert theirs.pop("weight")["description"] == "A number with no unit, in the person's own unit."
+    for field, unit in (("weight_kg", "kg"), ("weight_lb", "lb")):  # so its two weights speak of a unit said alone
+        words = same[field]["description"].replace(f", or gave no unit and units.weight is {unit}", "")
+        assert words != same[field]["description"]
+        same[field] = {**same[field], "description": words}
+    assert same == theirs
     assert logged["$defs"]["LogSetIn"]["required"] == ["exercise"]
     assert props["reps"]["description"] == (  # one side's: exercise-list.md, note of 2026-11-19, C4f (z)
         "Reps in this set, a whole number from 1 to 100. Leave out for a hold or a carry. On a lift done one side at a "
@@ -551,16 +561,19 @@ def test_log_lifts_takes_its_own_set_model_and_edit_entry_takes_set_in_with_the_
                                       *mcp_server.misfit_model(model, sent))
     assert wrong["message"] == "Set 1: 'seconds' is not a field of a set."
     assert wrong["fix"].startswith("Use: exercise, weight_kg, weight_lb, reps, time_s, distance_m, exact.")
-    # What a model gets: the same key sent in a part through log, refused in a part's words.
-    seconds = failed(http, token, "log", {"kind": "lifts", "parts": [{"movement": "Plank", "weight_kg": 0,
-                                                                       "seconds": 60}]})
-    assert (seconds["error"], seconds["message"], seconds["fix"]) == (
-        "invalid_field", "Part 1: 'seconds' is not a field of a part.",
-        "Use: movement, weight_kg, weight_lb, reps, time_s, distance_m, exact, minutes, distance_km, distance_mi. "
-        "Send a time as time_s or minutes, as the person said it.")
-    again = failed(http, token, "edit_entry", {"kind": "lift_session", "entry_id": hold["id"],
-                                               "sets": [{"exercise": "Plank", "weight_kg": 0, "seconds": 90}]})
-    assert again["fix"].startswith("Use: exercise, weight_kg, weight_lb, reps, time_s, distance_m.")
+    # What a model gets: seconds sent in a part through log can mean one thing, and is read (docs/rebirth.md, Stage 10).
+    # A key that is none is refused in a part's words.
+    read = ok(http, token, "log", {"kind": "lifts", "date": "2026-11-08", "parts": [
+        {"movement": "Plank", "weight_kg": 0, "seconds": 60}]})
+    assert _sets(read["session"]) == [("Plank", 1, 0, None, 60, None)]
+    tempo = failed(http, token, "log", {"kind": "lifts", "parts": [{"movement": "Plank", "weight_kg": 0, "tempo": 60}]})
+    assert (tempo["error"], tempo["message"], tempo["fix"]) == (
+        "invalid_field", "Part 1: 'tempo' is not a field of a part.",
+        "Use: movement, weight_kg, weight_lb, reps, time_s, distance_m, exact, minutes, distance_km, distance_mi, "
+        "set_number, weight, distance.")
+    again = failed(http, token, "edit_entry", {"kind": "lift_session", "entry_id": hold["id"], "revision": 1,
+                                               "sets": [{"exercise": "Plank", "weight_kg": 0, "tempo": 90}]})
+    assert again["fix"] == "Use: exercise, weight_kg, weight_lb, reps, time_s, distance_m, weight."
     refused = failed(http, token, "log", {"kind": "lifts", "parts": [{"movement": "Plank", "weight_kg": 0,
                                                                        "reps": 60}]})
     # The service's own words, said as log was sent (log-and-guide.md, said_as_sent): Set 1 is parts[0].
@@ -578,10 +591,11 @@ def test_every_result_over_a_hold_a_carry_and_help_passes_its_published_model_th
     assert _sets(logged["session"]) == STORED
     day = ok(http, token, "get_log", {"date": DAY})
     assert _sets(day["days"][0]["sessions"][0]) == STORED
-    edited = ok(http, token, "edit_entry", {"kind": "lift_session", "entry_id": logged["id"], "sets": [
+    edited = ok(http, token, "edit_entry", {"kind": "lift_session", "entry_id": logged["id"], "revision": 1, "sets": [
         {"exercise": "Dead Hang", "weight_kg": 0, "time_s": 45}, *SESSION[2:]]})
     assert edited["changed"] == ["sets"] and _sets(edited["after"])[0] == ("Dead Hang", 1, 0, None, 45, None)
-    undone = ok(http, token, "restore_entry", {"kind": "lift_session", "entry_id": logged["id"], "undo_edit": True})
+    undone = ok(http, token, "restore_entry", {"kind": "lift_session", "entry_id": logged["id"], "undo_edit": True,
+                                                 "revision": edited["revision"]})
     assert _sets(undone["entry"]) == STORED
     saved = ok(http, token, "save_routine", {"name": "Core day", "lifts": [
         {"exercise": "Dead Bug", "sets": 3, "reps": 100}]})

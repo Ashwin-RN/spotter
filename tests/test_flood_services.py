@@ -21,17 +21,17 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import event, func, select, update
 from sqlalchemy.orm import Session
 
 from app import calllog, db, main, mcp_server, rules, services, web, web_auth
 from app.models import CallLog, Exercise, Feedback, WriteKey
-from tests.live import Bodyweight, FoodEntry, LiftSession, LiftSet, SavedFood
+from tests.live import Bodyweight, FoodEntry, LiftSession, LiftSet, SavedFood, brought_in
 from app.services import account as account_checks, common, consent, data, export, feedback, fields, imports, usda
 
 from .conftest import claims, sign
 from .test_consent_web import count, events, form_key, given, send_boxes, stock_everything, web_client  # noqa: F401
-from .test_import import ago, imp, weigh
+from .test_import import ago, weigh
 from .test_mcp import call
 from .test_usda import as_a_call, banana, fake, keyed  # noqa: F401
 from .test_web import client, only_user, post, seam, sign_in  # noqa: F401
@@ -99,14 +99,21 @@ def a_note(user_id: int) -> None:
 
 # ---------------------------------------------------------------- D5: the erase resets nothing
 
+def imp(user, *rows) -> dict:
+    """An import of these weigh-ins, in kg: shown, then written."""
+    return brought_in(user.id, {"rows": list(rows), "weight_unit": "kg"})
+
+
 def test_imported_rows_an_erase_removed_still_count_against_the_import_cap(make_user, admitted, monkeypatch):
     user = make_user(time_zone="UTC")
-    monkeypatch.setattr(imports, "IMPORT_LIMIT", 2)
+    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 2)
     assert "error" not in imp(user, weigh(ago(1), 80), weigh(ago(2), 81))
     assert web.stop_health(user.id)["purged"] is True
     consent.agree(user.id, ["health"])
     r = imp(user, weigh(ago(3), 82))
-    assert r["error"] == "too_many_imported" and r["message"].startswith("2 rows were imported in the last 24 hours")
+    # Past the cap a yes is accepted and written later (docs/rebirth.md, import_entries): nothing is written now.
+    assert (r["accepted"], r["imported_last_24h"], r["within_import_limit"]) == (True, 2, False)
+    assert count(Bodyweight) == 0
 
 
 def test_notes_an_erase_removed_still_count_against_the_feedback_cap(make_user, admitted, monkeypatch):
@@ -169,11 +176,12 @@ def test_an_erase_drops_the_carried_times_its_window_has_left(make_user, admitte
 def test_with_no_admission_an_erase_carries_nothing(make_user, monkeypatch):
     """Guard: a direct service call has no Admission (D1), so the caps count only the rows there, as before."""
     user = make_user(time_zone="UTC")
-    monkeypatch.setattr(imports, "IMPORT_LIMIT", 2)
+    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 2)
     assert "error" not in imp(user, weigh(ago(1), 80), weigh(ago(2), 81))
     web.stop_health(user.id)
     consent.agree(user.id, ["health"])
-    assert "error" not in imp(user, weigh(ago(3), 82))
+    r = imp(user, weigh(ago(3), 82))
+    assert "error" not in r and not r.get("accepted") and count(Bodyweight) == 1
 
 
 def test_the_carried_times_are_in_memory_when_the_erase_commits(make_user, admitted, monkeypatch):
@@ -657,7 +665,8 @@ def stock_export(user_id: int) -> None:
         s.flush()
         exercise = s.scalar(select(Exercise.id).limit(1))
         for n in range(3):
-            s.add(LiftSet(session_id=session.id, exercise_id=exercise, set_number=n + 1, weight_kg=100.0, reps=5))
+            s.add(LiftSet(user_id=user_id, session_id=session.id, exercise_id=exercise, set_number=n + 1,
+                          weight_kg=100.0, reps=5))
     services.save_food(user_id, {"name": "Roti", "serving_label": "1 roti", "kcal_per_serving": 120}, "claude")
     food = services.find_food(user_id, "roti")["saved"][0]
     services.log_food(user_id, {"entries": [{"saved_food_id": food["id"], "servings": 2}]}, "claude")
@@ -681,17 +690,30 @@ def test_the_streamed_zip_holds_the_same_bytes_as_the_texts(make_user, tmp_path)
             assert archive.read(name) == text.encode("utf-8"), name
 
 
-def test_the_export_reads_each_table_in_batches(make_user, monkeypatch):
+# The tables an export reads that grow with what a person logs, each behind a CSV of its own.
+LOGGED = ("activity_session", "activity_set", "activity_cardio", "activity_climb", "weight_reading", "weight_revision",
+          "measurement_event", "measurement_revision", "food_log", "food_saved", "plan_goal", "plan_routine",
+          "plan_program", "plan_change", "fitness_revision", "entry_version", "feedback", "import_batch", "import_item",
+          "day_fact", "target_change")
+
+
+def test_the_export_reads_each_table_in_batches(make_user):
+    """D11: nothing holds a whole table in memory. Every read of such a table asks for batches."""
     user = make_user()
-    seen, real = [], Session.execute
+    reads = {name: [] for name in LOGGED}
 
-    def execute(self, statement, *args, **kwargs):
-        seen.append(getattr(statement, "get_execution_options", dict)().get("yield_per"))
-        return real(self, statement, *args, **kwargs)
+    def seen(state):
+        for table in state.statement.get_final_froms() if state.is_select else ():
+            name = getattr(table, "name", None) or table.left.name  # a join's: the table whose rows are read
+            if name in reads:
+                reads[name].append(state.execution_options.get("yield_per"))
 
-    monkeypatch.setattr(Session, "execute", execute)
-    export.export_data(user.id)
-    assert seen.count(export.BATCH_ROWS) == len(export.ORDER) - 1  # every CSV but account.csv, its one row
+    event.listen(Session, "do_orm_execute", seen)
+    try:
+        export.export_data(user.id)
+    finally:
+        event.remove(Session, "do_orm_execute", seen)
+    assert {name: set(asked) for name, asked in reads.items()} == {name: {export.BATCH_ROWS} for name in LOGGED}
 
 
 def test_the_export_file_is_removed_after_sending_and_when_the_reader_goes_away(tmp_path):

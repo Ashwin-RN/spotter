@@ -23,19 +23,19 @@ from sqlalchemy import event, select, update
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 
-from app import calllog, db, links, mcp_server, models, services, web
+from app import agent_text, calllog, db, links, mcp_server, services, web
 from app.config import ROOT
 from app.db import make_engine
 from app.models import CLAUDE_CAN, Base, CallLog, User
-from tests.live import LiftSession, SavedFood
-from app.services import entries
+from tests.live import Bodyweight, LiftSession, Measurement, SavedFood, revision_of
+from app.services import consent, entries
 
 from . import text_rules as tr
 from .conftest import TEST_DIR, alembic_config, lock_sql, sign
 from .test_calllog import MARKER, rows
 from .test_feedback import PUBLISHED, compact
 from .test_inputs import without_inputs
-from .test_idempotency import K, keys, writer  # noqa: F401 - writer is a fixture
+from .test_idempotency import K, kept_as, keys, writer  # noqa: F401 - writer is a fixture
 from .test_mcp import (
     CAN_AND_CANT, call, failed, model_texts, ok, one_user, registered_tools, set_switch, squat, tool_list,
 )
@@ -144,8 +144,19 @@ def code_of(account: int, kind: str, entry_id: int) -> str:
     return services.delete_entry(account, kind, entry_id, "claude")["confirm"]
 
 
+def named(kind: str, entry_id: int) -> dict:
+    """An entry named as a change over chat names it: its kind, its id and its revision as it stands."""
+    return {"kind": kind, "entry_id": entry_id, "revision": revision_of(kind, entry_id)}
+
+
 def preview(http, token, kind: str, entry_id: int, **sent) -> dict:
-    return ok(http, token, "delete_entry", {"kind": kind, "entry_id": entry_id, **sent})
+    return ok(http, token, "delete_entry", {**named(kind, entry_id), **sent})
+
+
+def ends(kind: str) -> list[str]:
+    """What every answer of a write ends with (docs/rebirth.md, The switched surface): the entry's revision and a
+    summary, which the kinds of SUMMED write themselves and the door adds to the others."""
+    return ["summary", "revision"] if kind in SUMMED else ["revision", "summary"]
 
 
 def live(kind: str, entry_id: int) -> bool:
@@ -162,18 +173,17 @@ def test_the_first_call_deletes_nothing_the_second_with_its_code_deletes_and_a_r
     before = stored(kind, entry_id)
     first = preview(http, token, kind, entry_id)
     assert stored(kind, entry_id) == before  # not a column moved, updated_at least of all
-    assert list(first) == ["kind", "id", "deleted", "dry_run", "entry", "confirm", "note",
-                           *(["summary"] if kind in SUMMED else [])]  # units.md R14
+    assert list(first) == ["kind", "id", "deleted", "dry_run", "entry", "confirm", "note", *ends(kind)]
     assert (first["kind"], first["id"], first["deleted"], first["dry_run"], first["note"]) == (
         kind, entry_id, False, True, PREVIEW_NOTE)
     assert re.fullmatch(r"[0-9a-f]{12}", first["confirm"]) and first["entry"]["deleted_at"] is None
     assert first["entry"] == services.get_entry(account, kind, entry_id)["entry"]  # the entry as it stands
     second = preview(http, token, kind, entry_id, confirm=first["confirm"])
-    assert list(second) == ["kind", "id", "deleted", "entry", "note", "dry_run",
-                            *(["summary"] if kind in SUMMED else [])] and "confirm" not in second
+    assert list(second) == ["kind", "id", "deleted", "entry", "note", "dry_run", *ends(kind)] and "confirm" not in second
+    assert (first["revision"], second["revision"]) == (1, 2)  # a preview is no change, a delete is one
     assert (second["deleted"], second["dry_run"], second["note"]) == (True, False, DELETED_NOTE)
     assert not live(kind, entry_id) and second["entry"]["deleted_at"] is not None
-    assert ok(http, token, "restore_entry", {"kind": kind, "entry_id": entry_id})["restored"] is True
+    assert ok(http, token, "restore_entry", named(kind, entry_id))["restored"] is True
     assert live(kind, entry_id)
 
 
@@ -243,14 +253,19 @@ def test_every_other_write_that_changes_an_entry_moves_its_code(make_user):
     assert services.log_bodyweight(account, {"kg": 82}, "claude")["replaced"]
     assert services.log_measurement(account, {"kind": "waist", "value": 86}, "claude")["replaced"]
     with db.session_scope() as s:
-        assert entries.confirm_code(account, "bodyweight", s.get(models.Bodyweight, weigh_in)) != codes["bodyweight"]
-        assert entries.confirm_code(account, "measurement", s.get(models.Measurement, waist)) != codes["measurement"]
-    live_one = services.get_log(account)["days"][0]["weigh_in"]["id"]
-    older("bodyweight", live_one)
-    before = code_of(account, "bodyweight", live_one)
-    assert services.restore_entry(account, "bodyweight", weigh_in)["replaced"][0]["id"] == live_one  # set aside
+        assert entries.confirm_code(account, "bodyweight", s.get(Bodyweight, weigh_in)) != codes["bodyweight"]
+        assert entries.confirm_code(account, "measurement", s.get(Measurement, waist)) != codes["measurement"]
     with db.session_scope() as s:
-        assert entries.confirm_code(account, "bodyweight", s.get(models.Bodyweight, live_one)) != before
+        live_one = s.scalar(select(Measurement.id).where(Measurement.deleted_at.is_(None)))
+        weighed = s.scalar(select(Bodyweight.id).where(Bodyweight.deleted_at.is_(None)))
+    older("measurement", live_one)
+    before, beside = code_of(account, "measurement", live_one), code_of(account, "bodyweight", weighed)
+    assert services.restore_entry(account, "measurement", waist)["replaced"][0]["id"] == live_one  # set aside
+    with db.session_scope() as s:
+        assert entries.confirm_code(account, "measurement", s.get(Measurement, live_one)) != before
+    # Weigh-ins share a day (docs/contracts/stage-3.md): one brought back sets no other aside, and moves no other's code.
+    assert services.restore_entry(account, "bodyweight", weigh_in)["replaced"] == []
+    assert code_of(account, "bodyweight", weighed) == beside
     estimate = services.log_food(account, {"entries": [{"description": "Dal", "kcal": 180, "estimated": True, "portion": "1"}]},
                                  "claude")["ids"][0]
     older("food_entry", estimate)
@@ -266,6 +281,7 @@ def test_every_other_write_that_changes_an_entry_moves_its_code(make_user):
     assert live("saved_food", food) and code_of(account, "saved_food", food) != before
 
 
+@pytest.mark.old_side
 def test_the_code_is_the_start_of_a_sha_256_of_the_account_the_kind_the_id_and_the_last_change(make_user):
     account = make_user().id
     entry_id = make(account, "bodyweight")
@@ -273,9 +289,31 @@ def test_the_code_is_the_start_of_a_sha_256_of_the_account_the_kind_the_id_and_t
     sha = hashlib.sha256(f"{account}|bodyweight|{entry_id}|{at.isoformat()}".encode()).hexdigest()
     assert code_of(account, "bodyweight", entry_id) == sha[:12]
     with db.session_scope() as s:
-        row = s.get(models.Bodyweight, entry_id)
+        row = s.get(model_of("bodyweight"), entry_id)
         assert entries.confirm_code(account + 1, "bodyweight", row) != sha[:12]  # another account: another code
         assert entries.confirm_code(account, "measurement", row) != sha[:12]  # another kind
+
+
+def test_the_code_moves_with_the_last_change_the_revision_and_what_the_account_allows_each_alone(make_user):
+    """On the stores the site uses the code rests on the revision and on what lets an assistant in as well, so a yes
+    taken back and given again asks the person anew."""
+    account = make_user().id
+    entry_id = make(account, "bodyweight")
+    with db.session_scope() as s:
+        row = s.get(Bodyweight, entry_id)
+        assert len({entries.confirm_code(a, kind, row) for a in (account, account + 1)
+                    for kind in ("bodyweight", "measurement")}) == 4  # the account and the kind are in it
+    codes = [code_of(account, "bodyweight", entry_id)]
+    older("bodyweight", entry_id)
+    codes.append(code_of(account, "bodyweight", entry_id))
+    with db.session_scope() as s:
+        s.execute(update(Bodyweight).values(revision=Bodyweight.revision + 1, updated_at=Bodyweight.updated_at))
+    codes.append(code_of(account, "bodyweight", entry_id))
+    consent.take_back(account, "assistant")
+    consent.agree(account, ["assistant"])
+    codes.append(code_of(account, "bodyweight", entry_id))
+    assert len(set(codes)) == 4 and all(re.fullmatch(r"[0-9a-f]{12}", code) for code in codes)
+    assert code_of(account, "bodyweight", entry_id) == codes[-1] and live("bodyweight", entry_id)
 
 
 def other_codes(account: int, kind: str, entry_id: int, make_user) -> dict[str, str]:
@@ -309,8 +347,7 @@ def test_another_person_s_entry_is_not_found_on_both_calls(writer, make_user):
     http, token, _ = writer
     theirs = make(make_user().id, "bodyweight")
     for sent in ({}, {"confirm": "0123456789ab"}):
-        assert failed(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": theirs, **sent})["error"] == \
-            "not_found"
+        assert failed(http, token, "delete_entry", {**named("bodyweight", theirs), **sent})["error"] == "not_found"
         assert (rows()[-1].outcome, rows()[-1].step) == ("refused", "check")
     assert live("bodyweight", theirs)
 
@@ -360,16 +397,17 @@ def test_a_key_on_the_first_call_stays_free_and_the_second_sent_twice_deletes_on
     http, token, account = writer
     assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     entry_id = make(account, "bodyweight")
-    first = call(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": entry_id, "key": K})
+    asked = {**named("bodyweight", entry_id), "key": K}
+    first = call(http, token, "delete_entry", asked)
     assert first["structuredContent"]["dry_run"] is True and keys() == []  # a preview keeps no key
-    assert call(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": entry_id, "key": K}) == first
+    assert call(http, token, "delete_entry", asked) == first
     assert [r.outcome for r in rows()[-2:]] == ["preview", "preview"]  # the same key, sent again, ran again
-    sent = {"kind": "bodyweight", "entry_id": entry_id, "confirm": first["structuredContent"]["confirm"], "key": K}
+    sent = {**asked, "confirm": first["structuredContent"]["confirm"]}
     second = call(http, token, "delete_entry", sent)
     deleted_at = stored("bodyweight", entry_id)["deleted_at"]
     assert second["structuredContent"]["deleted"] is True and deleted_at is not None
     [kept] = keys()
-    assert (kept.key, kept.function, kept.answer) == (K, "delete_entry", second["content"][0]["text"])
+    assert (kept.key, kept.operation, kept.answer) == (kept_as(K), "delete_entry", second["content"][0]["text"])
     assert call(http, token, "delete_entry", sent) == second  # the first answer, word for word
     assert stored("bodyweight", entry_id)["deleted_at"] == deleted_at  # deleted once
     assert [r.outcome for r in rows()[-2:]] == ["written", "repeat"]
@@ -380,13 +418,12 @@ def test_a_key_on_the_first_call_stays_free_and_the_second_sent_twice_deletes_on
 def test_with_deleting_off_both_calls_are_not_allowed_before_the_service_and_the_entry_stays(writer, monkeypatch):
     http, token, account = writer
     entry_id = make(account, "bodyweight")
-    sent = {"kind": "bodyweight", "entry_id": entry_id, "confirm": code_of(account, "bodyweight", entry_id),
-            "key": K}
+    sent = {**named("bodyweight", entry_id), "confirm": code_of(account, "bodyweight", entry_id), "key": K}
     kept = call(http, token, "delete_entry", sent)  # deleted, its key kept
     assert services.restore_entry(account, "bodyweight", entry_id)["restored"] is True
     set_switch(account, "log")
     monkeypatch.setattr(services, "delete_entry", lambda *a, **k: pytest.fail("the service ran"))
-    for arguments in ({"kind": "bodyweight", "entry_id": entry_id}, {**sent, "key": "other-key-01"}, sent):
+    for arguments in (named("bodyweight", entry_id), {**sent, "key": "other-key-01"}, sent):
         refused = failed(http, token, "delete_entry", arguments)
         assert refused == {"error": "not_allowed", "message": "This account lets Claude read and log, not delete.",
                            "fix": "The person can change what Claude may do on the Settings page.",
@@ -406,11 +443,11 @@ def test_both_web_deletes_delete_in_one_post_and_land_with_undo(client, kind):
     entry_id = make(account, kind)
     path = {"saved_food": f"/foods/{entry_id}", "routine": f"/routines/{entry_id}"}.get(
         kind, f"/entries/{kind}/{entry_id}")
-    landed = location(post(client, path + "/delete"))
+    landed = location(post(client, path + "/delete", revision=str(revision_of(kind, entry_id))))
     assert not live(kind, entry_id) and f"deleted={kind}:{entry_id}" in landed
     page = client.get(landed).text
     assert '<button class="link">Undo</button>' in page
-    location(post(client, path + "/restore"))
+    location(post(client, path + "/restore", revision=str(revision_of(kind, entry_id))))
     assert live(kind, entry_id)
 
 
@@ -549,6 +586,7 @@ def test_0009_s_statement_is_built_so_postgres_gets_user_quoted(monkeypatch):
 
 # ---------------------------------------------------------------- decisions 15 to 18 and 20: the words a model reads
 
+@pytest.mark.old_side
 def test_the_rule_is_in_the_instructions_and_the_description_and_the_published_words_are_the_contract_s(http):
     assert mcp_server.DELETE_RULE == RULE and "Deleting: " + RULE + " " in mcp_server.INSTRUCTIONS
     tool = {t["name"]: t for t in tool_list(http, sign())}["delete_entry"]
@@ -591,14 +629,37 @@ def test_the_rule_is_in_the_instructions_and_the_description_and_the_published_w
     assert who["outputSchema"]["properties"]["claude_can"]["description"] == CLAUDE_CAN_WORDS
 
 
+def test_the_rule_is_in_the_words_the_site_serves_and_delete_entry_asks_for_the_revision(http):
+    """The words of the stores the site uses (app/agent_text.py): the same rule, the same two calls, and the entry's
+    revision with each (docs/rebirth.md, The switched surface)."""
+    assert "Deleting: " + RULE + " " in agent_text.INSTRUCTIONS
+    tools = {t["name"]: t for t in tool_list(http, sign())}
+    tool = tools["delete_entry"]
+    said = tool["description"]
+    assert RULE in said and tr.check(CONFIRM_WORDS, tr.CLAUDE) == []
+    for words in ("With no confirm, nothing is deleted: the answer is a preview, with dry_run true and the entry as it "
+                  "stands.", "By default it carries links.delete, a Spotter page where the person deletes the entry, "
+                  "and a confirm deletes nothing.", "the preview has a confirm code instead: send the same kind and id "
+                  "with that confirm to delete.", "restore_entry brings a deleted entry back.",
+                  "Allowed only when the person lets Claude delete. Otherwise the answer is not_allowed."):
+        assert words in said, words
+    assert tool["annotations"]["destructiveHint"] is True  # decision 20
+    assert list(tool["inputSchema"]["properties"]) == ["kind", "entry_id", "confirm", "revision", "key"]
+    assert tool["inputSchema"]["required"] == ["kind", "entry_id"]
+    assert tool["inputSchema"]["properties"]["confirm"]["description"] == CONFIRM_WORDS
+    assert set(tool["outputSchema"]["required"]) >= {"kind", "id", "deleted", "dry_run", "entry"}
+    assert tools["whoami"]["outputSchema"]["properties"]["claude_can"]["description"] == CLAUDE_CAN_WORDS
+
+
 def test_the_instructions_are_4084_characters_under_the_cap_and_still_end_with_the_plan_line_sentence():
     text = mcp_server.INSTRUCTIONS
     # data-on-request.md: DATA_RULE joined; exercise-list.md C4c
     # 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence
     # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
     assert len(text) == 4092 < 4096  # 2026-12-15, delete by link: 4,084 before
-    assert text.endswith("Where a goal carries plan_line, say it as written, and do not also quote latest, "
-                         "should_be_today or ahead_by.")
+    for words in (text, agent_text.INSTRUCTIONS):  # and the words the site serves
+        assert words.endswith("Where a goal carries plan_line, say it as written, and do not also quote latest, "
+                              "should_be_today or ahead_by.")
 
 
 def test_the_instructions_name_settings_for_three_acts_only():
@@ -607,8 +668,13 @@ def test_the_instructions_name_settings_for_three_acts_only():
                      "Settings.",  # turning deleting off: the third act (decision 16)
                      "Exporting the person's data and deleting their account are the person's own clicks on Settings:",
                      "say they are on Settings."]
+    served = [s for s in re.split(r"(?<=[.:;])\s+", agent_text.INSTRUCTIONS) if "Settings" in s]
+    assert served == [named[0],  # the words the site serves: the same three, and turning notes on or off
+                      "Exporting data and deleting the account are the person's own clicks on Settings:",
+                      "Only they turn notes on or off, on Private notes under Settings."]
 
 
+@pytest.mark.old_side
 def test_only_whoami_and_delete_entry_differ_in_the_published_list_and_owner_feedback_does_not(make_client):
     client = make_client(owner_user_id=OWNER)
     tools = {name: hashlib.sha256(compact(t).encode()).hexdigest() for name, t in registered_tools(client).items()}

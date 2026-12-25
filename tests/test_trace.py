@@ -28,9 +28,9 @@ from app.log_shape import LOG_FUNCTIONS
 from app.mcp_schemas import LOG_ARGUMENTS
 from app.db import make_engine
 from app.main import MAX_BODY_BYTES
-from app.models import Base, CallLog, User
-from tests.live import Bodyweight
-from app.services import usda
+from app.models import Base, Bodyweight, CallLog, User
+from tests.live import revision_of
+from app.services import log as log_service, progress, usda
 
 from . import text_rules as tr
 from .conftest import HEADERS, RESOURCE, TEST_DIR, alembic_config, claims, rpc, sign
@@ -44,6 +44,7 @@ ID = re.compile(r"[0-9a-f]{16}")
 TRACE = ("request_id", "caller", "tried", "outcome", "step", "frame", "notes")
 WEB_SUBJECT = "user_01WEB"  # the person tests/test_web.py's seam signs in
 OWNER = "user_01OWNER"
+OFFERED = list(dict.fromkeys([*FUNCTIONS, "get_figures"]))  # what the site lists (docs/rebirth.md, Stage 11)
 
 
 def sign_for(subject: str) -> str:
@@ -126,7 +127,7 @@ def test_a_web_write_s_row_carries_the_id_of_its_response(client):
 # ---------------------------------------------------------------- decision 2: the id on every log line
 
 def test_the_crash_line_carries_the_id_of_its_call_and_a_line_outside_a_request_a_dash(http, monkeypatch, stderr):
-    monkeypatch.setattr(services, "get_progress", crash)
+    monkeypatch.setattr(progress, "review", crash)
     r, result = tools_call(http, sign(), "get_progress")
     request_id = r.headers["x-request-id"]
     assert result["structuredContent"]["error"] == "internal_error" and last().request_id == request_id
@@ -186,7 +187,8 @@ def test_what_each_call_tried_is_names_and_counts_and_a_web_write_reads_like_an_
         {"description": "Dal", "kcal": 300, "meal": "lunch"}, {"description": "Roti", "kcal": 120}]}})
     through_mcp("lifts", "log", {"kind": "lifts", "parts": squat_parts(100, sets=5), "notes": "Felt strong"})
     weigh_in = through_mcp("weigh-in", "log", WEIGH_IN)["id"]
-    through_mcp("edit", "edit_entry", {"kind": "bodyweight", "entry_id": weigh_in, "kg": 81})
+    through_mcp("edit", "edit_entry", {"kind": "bodyweight", "entry_id": weigh_in, "kg": 81,
+                                       "revision": revision_of("bodyweight", weigh_in)})
     through_mcp("measurement", "log", {"kind": "measurement", "details": {"kind": "waist", "value": 84}})
     later = (db.utcnow().date() + timedelta(days=365)).isoformat()  # inputs.md D15: at most 5 years. Was 2099-01-31
     through_mcp("goal", "set_goal", {"kind": "bodyweight", "target_value": 75, "target_date": later})
@@ -197,7 +199,8 @@ def test_what_each_call_tried_is_names_and_counts_and_a_web_write_reads_like_an_
                                                                   "meal": "breakfast"}]}],
         "weight_unit": "lb"})
     through_mcp("settings", "update_settings", {"calorie_target_kcal": 2300})
-    assert post(client, f"/entries/bodyweight/{weigh_in}/edit", kg="82", date=today()).status_code == 303
+    assert post(client, f"/entries/bodyweight/{weigh_in}/edit", kg="82", date=today(),
+                revision=str(revision_of("bodyweight", weigh_in))).status_code == 303
     seen["web edit"] = (last().caller, last().tried)
     assert post(client, "/settings/targets", calorie_target_kcal="2200").status_code == 303
     seen["web settings"] = (last().caller, last().tried)
@@ -206,13 +209,13 @@ def test_what_each_call_tried_is_names_and_counts_and_a_web_write_reads_like_an_
         "food": ("claude", "date details{entries} kind"),
         "lifts": ("claude", "kind notes parts[5]{movement,reps,weight_kg}"),
         "weigh-in": ("claude", "details{kg} kind"),
-        "edit": ("claude", "entry_id kg kind=bodyweight"),
+        "edit": ("claude", "entry_id kg kind=bodyweight revision"),
         "measurement": ("claude", "details{kind,value} kind"),  # a measurement's kind: a name only
         "goal": ("claude", "kind target_date target_value"),  # a goal's kind, though "bodyweight": a name only
         "import": ("claude", "rows[3]{date,entries,kind,notes,weight} rows.kind{bodyweight=2,food_entry=1} "
                              "weight_unit"),
         "settings": ("claude", "calorie_target_kcal"),
-        "web edit": ("web", "entry_id kg kind=bodyweight"),  # the same edit, from the web
+        "web edit": ("web", "entry_id kg kind=bodyweight revision"),  # the same edit, from the web
         "web settings": ("web", "calorie_target_kcal"),
     }
 
@@ -246,7 +249,7 @@ def test_the_known_names_are_every_name_in_the_published_tool_schemas(make_clien
     for schema in [*(tool["inputSchema"] for tool in tools), *five]:
         for obj in [schema, *schema.get("$defs", {}).values()]:
             published |= set(obj.get("properties", {}))
-    assert len(tools) == len(FUNCTIONS) and published == calllog.KNOWN_NAMES
+    assert len(tools) == len(OFFERED) and published == calllog.KNOWN_NAMES
     assert not {t["name"] for t in tools} & set(LOG_FUNCTIONS)
 
 
@@ -257,6 +260,8 @@ def test_each_outcome(http, monkeypatch):
     tools_call(http, token, "whoami")
     tools_call(http, token, "log", WEIGH_IN)
     tools_call(http, token, "log", WEIGH_IN)
+    with db.session_scope() as s:
+        s.get(User, last().user_id).time_zone = None
     tools_call(http, token, "import_entries", {"rows": [{"kind": "bodyweight", "date": "2026-11-01", "weight": 80}],
                                                "weight_unit": "kg"})  # refused: no time zone yet
     tools_call(http, token, "update_settings", {"time_zone": "UTC"})
@@ -270,6 +275,7 @@ def test_each_outcome(http, monkeypatch):
         ("get_trends", "failed")]
 
 
+@pytest.mark.old_side
 def test_a_write_that_landed_and_failed_in_its_reply_reads_written(http, monkeypatch):
     real = services.log_bodyweight
 
@@ -303,7 +309,7 @@ def test_each_step(make_client, monkeypatch, usda_reply):
     monkeypatch.setattr(services, "log_measurement", lambda *a: {"error": "too_many_writes", "message": "m",
                                                                  "fix": "f", "wait_minutes": 1})
     tools_call(http, token, "log", {"kind": "measurement", "details": {"kind": "waist", "value": 84}})
-    monkeypatch.setattr(services, "get_log", lambda *a, **k: (_ for _ in ()).throw(
+    monkeypatch.setattr(log_service, "get_log_page", lambda *a, **k: (_ for _ in ()).throw(
         OperationalError("SELECT", {}, Exception("down"))))
     tools_call(http, token, "get_log")
     monkeypatch.setattr(services, "get_trends", crash)
@@ -326,9 +332,13 @@ def test_a_crash_s_frame_is_the_innermost_line_in_app_and_never_its_message(http
 
 
 def test_a_failed_commit_shows_as_db_py_in_session_scope(http, monkeypatch):
-    def commits_nothing(*args):
+    real = services.log_bodyweight
+
+    def commits_nothing(*args, **kwargs):
+        answer = real(*args, **kwargs)
         with db.session_scope() as s:
             s.add(CallLog(function="x"))  # not null columns left empty: the commit fails
+        return answer
 
     monkeypatch.setattr(services, "log_bodyweight", commits_nothing)
     tools_call(http, sign(), "log", WEIGH_IN)
@@ -483,9 +493,9 @@ def test_every_list_is_the_same_list_the_owner_s_too(make_client):
         client = make_client(**overrides)
         tool_lists[label] = rpc(client, "tools/list", token=sign_for(subject)).json()["result"]["tools"]
     for label in ("owner", "someone else", "unset"):
-        assert [t["name"] for t in tool_lists[label]] == FUNCTIONS
+        assert [t["name"] for t in tool_lists[label]] == OFFERED
         assert json.dumps(tool_lists[label]) == json.dumps(tool_lists["owner"])  # byte for byte
-    assert web.FUNCTION_COUNT == len(FUNCTIONS)
+    assert web.function_count() == len(OFFERED)
 
 
 @pytest.mark.parametrize("overrides", [{"owner_user_id": "user_01OTHER"}, {}], ids=["someone else", "unset"])
@@ -747,7 +757,7 @@ def test_a_marker_as_a_value_or_as_a_name_reaches_no_trace_column_and_no_log_lin
     tools_call(client, token, "log", {**WEIGH_IN, MARKER: MARKER})  # an unknown argument
     tools_call(client, token, "import_entries", {"rows": [{"kind": "bodyweight", "date": MARKER, MARKER: MARKER}],
                                                  "weight_unit": "kg"})
-    monkeypatch.setattr(services, "get_progress", crash)  # a crash whose message is the marker
+    monkeypatch.setattr(progress, "review", crash)  # a crash whose message is the marker
     tools_call(client, token, "get_progress")
     logged = rows()
     for name in TRACE:

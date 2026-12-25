@@ -22,6 +22,7 @@ from app.config import (
 )
 from app.main import MAX_BODY_BYTES, TOO_LARGE, BodyLimit
 from app.models import CallLog
+from app.services import log
 from app.services.common import READ_LIMIT, READS_LIMIT, check_reads
 
 from .conftest import HEADERS, RESOURCE, rpc, settings
@@ -144,7 +145,7 @@ def test_a_time_out_through_mcp_is_database_unavailable(http, make_user, token_f
     def busy(*args, **kwargs):
         raise error
 
-    monkeypatch.setattr(services, "get_log", busy)
+    monkeypatch.setattr(log, "get_log_page", busy)
     r = rpc(http, "tools/call", {"name": "get_log", "arguments": {}}, token=token_for(SUBJECT))
     result = r.json()["result"]
     assert result["isError"] is True and result["structuredContent"] == mcp_server.database_unavailable()

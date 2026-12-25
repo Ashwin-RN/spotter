@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 
 from app import calllog, db, log_shape, services
+from app.services import progress
 from app.mcp_schemas import LOG_ARGUMENTS
 from app.models import CallLog, User
 
@@ -80,7 +81,7 @@ def test_a_crash_writes_a_not_ok_row(http, monkeypatch, logs):
     def crash(*args, **kwargs):
         raise KeyError("boom")
 
-    monkeypatch.setattr(services, "get_progress", crash)
+    monkeypatch.setattr(progress, "review", crash)
     before, result, after = timed(http, sign(), "get_progress")
     assert result["isError"] is True and result["structuredContent"]["error"] == "internal_error"
     [row] = rows()
@@ -90,7 +91,7 @@ def test_a_crash_writes_a_not_ok_row(http, monkeypatch, logs):
 
 def test_a_long_error_code_is_cut_to_the_column(http, monkeypatch):
     code = "an_error_code_far_longer_than_thirty_two_characters"
-    monkeypatch.setattr(services, "get_progress", lambda *a: {"error": code, "message": "m", "fix": "f"})
+    monkeypatch.setattr(progress, "review", lambda *a, **k: {"error": code, "message": "m", "fix": "f"})
     result = call(http, sign(), "get_progress")
     assert result["structuredContent"]["error"] == code  # the caller sees all of it
     assert rows()[0].error_code == code[:32]
@@ -138,6 +139,21 @@ MARKED_CALLS = [
              "notes": MARKER}),
     ("log", {"kind": "lifts", "parts": squat_parts(100), "notes": MARKER}),
     ("log", {"kind": "bodyweight", "details": {"kg": 80}, "date": MARKER}),
+    # A number with no unit, which may be sent as text (docs/rebirth.md, Stage 10): refused, the marker is no number.
+    ("log", {"kind": "lifts", "parts": [{"movement": "Back Squat", "weight": MARKER, "reps": 5}]}),
+    ("log", {"kind": "cardio", "parts": [{"movement": "Outdoor Run", "distance": MARKER, "minutes": 30}]}),
+    # The words the stores the site uses take beside these (docs/rebirth.md, stages 4 to 11): refused, but the import, a
+    # preview with its one row refused.
+    ("get_progress", {"exercise": MARKER, "scale": MARKER, "from_date": MARKER, "to_date": MARKER,
+                      "recovery_gap": MARKER}),
+    ("get_log", {"before": MARKER}),
+    ("edit_entry", {"kind": MARKER, "entry_id": 1, "sets": [{"exercise": "Back Squat", "weight": MARKER, "reps": 5}],
+                    **{field: MARKER for field in ("weight", "distance", "scale", "grade", "text", "until", "for_date",
+                                                   "note_kind", "subject", "body_region", "state")}}),
+    ("import_entries", {"rows": [{"kind": "bodyweight", "date": "2026-11-09", "weight": MARKER}], "weight_unit": "kg",
+                        "token": MARKER, "source": MARKER}),
+    ("get_data", {"area": "context", "view": MARKER}),
+    ("get_figures", {"over": MARKER, "from_date": MARKER, "to_date": MARKER}),
     ("set_goal", {"kind": MARKER, "exercise": MARKER, "measurement_kind": MARKER, "target_value": 150,
                   "target_date": MARKER, "text": MARKER, "start_value": 100, "status": MARKER,
                   "weight_unit": MARKER}),  # units.md R12
@@ -185,8 +201,9 @@ MARKED_CALLS = [
     # get_data's text arguments (data-on-request.md): refused, the marker is no area.
     ("get_data", {"area": MARKER, "from_date": MARKER, "to_date": MARKER, "order": MARKER, "cursor": MARKER}),
 ]
-REFUSED = 23  # the marked calls the services refuse. Was 17, before save_routine; 18 before get_data; 19 before log;
-# 22 before save_program. The five's seven calls, through log since L6, are refused as they were: five of them
+REFUSED = 30  # the marked calls the services refuse. Was 17, before save_routine; 18 before get_data; 19 before log;
+# 22 before save_program; 23 before the words of the stores the site uses. The five's seven calls, through log
+# since L6, are refused as they were: five of them
 
 
 def string_fields(schema: dict) -> set[str]:
@@ -231,7 +248,8 @@ def test_the_marker_table_covers_every_string_field_of_each_kind_log_takes():
     kind, as the five's own calls did before deploy 2 (L6). The key's marker is sent in tests/test_idempotency.py."""
     for function, model in LOG_ARGUMENTS.items():
         routed = [log_shape.route(a) for name, a in MARKED_CALLS if name == "log"]
-        marked = set().union(*(marked_fields(r.arguments) for r in routed if r.function == function))
+        marked = set().union(*(marked_fields(r.arguments) for r in routed
+                               if r.function == function and r.arguments is not None))  # None: refused on the way
         assert string_fields(model.model_json_schema()) - {"key"} == marked, function
 
 
@@ -282,7 +300,7 @@ def test_a_database_error_holding_the_marker_never_logs_it(http, monkeypatch, lo
 
 
 def test_a_result_that_breaks_its_schema_is_an_internal_error_not_a_leak(http, monkeypatch, logs):
-    monkeypatch.setattr(services, "get_progress", lambda *a: {"today": MARKER, "how": 1, "links": {}})
+    monkeypatch.setattr(progress, "review", lambda *a, **k: {"today": MARKER, "how": 1, "links": {}})
     result = call(http, sign(), "get_progress")
     assert result["isError"] is True and result["structuredContent"]["error"] == "internal_error"
     assert "ValidationError" in logs.text and MARKER not in logs.text
@@ -505,7 +523,7 @@ def test_a_result_holding_nan_is_an_internal_error(http, monkeypatch, logs):
                "lifts": [{"exercise": "Back Squat", "sessions": 1, "last_trained": None,
                           "current_estimated_max_kg": float("nan"), "best_estimated_max_kg": None,
                           "slope_per_week": None, "goal_status": None}]}
-    monkeypatch.setattr(services, "get_progress", lambda *a: summary)
+    monkeypatch.setattr(progress, "review", lambda *a, **k: summary)
     result = call(http, sign(), "get_progress")
     assert result["isError"] is True and result["structuredContent"]["error"] == "internal_error"
     assert "NaN" not in result["content"][0]["text"]
@@ -538,7 +556,7 @@ class _Unreadable:
     ("spotter://exercises", "crash"), ("spotter://exercises", "database"), ("spotter://can-and-cant", "crash"),
 ])
 def test_a_resource_that_fails_never_shows_or_logs_its_message(http, monkeypatch, logs, uri, how):
-    from app import mcp_server
+    from app import agent_text
 
     def crash(*args, **kwargs):
         raise RuntimeError(f"exercise list broke {MARKER}")
@@ -547,7 +565,7 @@ def test_a_resource_that_fails_never_shows_or_logs_its_message(http, monkeypatch
         raise OperationalError(f"SELECT '{MARKER}'", {"x": MARKER}, Exception(MARKER))
 
     if uri == "spotter://can-and-cant":
-        monkeypatch.setattr(mcp_server, "CAN_AND_CANT", _Unreadable())
+        monkeypatch.setattr(agent_text, "CAN_AND_CANT", _Unreadable())
     else:
         monkeypatch.setattr(services, "all_exercises", crash if how == "crash" else down)  # exercise-list.md R8
     r = rpc(http, "resources/read", {"uri": uri}, token=sign())

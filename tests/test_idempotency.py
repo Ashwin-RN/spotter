@@ -24,19 +24,20 @@ from alembic.migration import MigrationContext
 from sqlalchemy import event, inspect, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from app import calllog, db, log_shape, mcp_server, rules, services, web, web_auth
+from app import agent_text, calllog, db, log_shape, mcp_server, models, rules, services, web, web_auth
 from app.db import make_engine
 from app.mcp_schemas import SetGoalResult
 from app.models import Base, CallLog, UsdaFood, User, WriteKey
-from tests.live import Bodyweight, FoodEntry, Goal, LiftSession
-from app.services import common, goals, lifts, usda
+from app.weight_store import Receipt
+from tests.live import Bodyweight, FoodEntry, Goal, LiftSession, revision_of
+from app.services import common, goals, lifts, usda, weight
 
 from . import text_rules as tr
 from .test_web import plain_words
 from .conftest import TEST_DIR, alembic_config, claims, sign
 from .test_calllog import MARKER, rows
 from .test_mcp import (
-    OPTIONAL_ARGUMENTS, REQUIRED, call, every_table, failed, ok, registered_tools, service_input, set_switch,
+    OPTIONAL_ARGUMENTS, REQUIRED, call, every_table, failed, ok, registered_tools, set_switch,
     spy_on_services, squat, tool_list,
 )
 from .test_pages_text import Rendered, error_page_findings
@@ -66,9 +67,30 @@ def weigh_in(kg: float) -> dict:
 
 
 
-def keys() -> list[WriteKey]:
+def keys() -> list[Receipt]:
+    """The keys kept: on the stores the site uses a write keeps its key, and the first answer, as a receipt, in the
+    commit that writes the entry (weight.atomic)."""
+    with db.session_scope() as s:
+        return list(s.scalars(select(Receipt).order_by(Receipt.expires_at, Receipt.key)))
+
+
+def kept_as(key: str) -> str:
+    """What a receipt holds of a key: its SHA-256, never the key."""
+    return hashlib.sha256(key.encode("ascii")).hexdigest()
+
+
+def older_keys() -> list[WriteKey]:
+    """The rows of the older guard (common.keyed), which two web writes still use: Stop keeping my health data and
+    Delete my account. Every write used it before the move."""
     with db.session_scope() as s:
         return list(s.scalars(select(WriteKey).order_by(WriteKey.id)))
+
+
+def pass_time(**back) -> None:
+    """Every receipt this much nearer its end, as when that much time has passed."""
+    with db.session_scope() as s:
+        for kept in s.scalars(select(Receipt)):
+            kept.expires_at -= timedelta(**back)
 
 
 def count(model) -> int:
@@ -97,8 +119,19 @@ def a_delete_s_second_call(account: int) -> dict:
     """A weigh-in's delete as its second call: the kind, the id and the code its preview gives (switch decision 7)."""
     assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     entry = a_weigh_in(account)
-    return {"kind": "bodyweight", "entry_id": entry,
-            "confirm": services.delete_entry(account, "bodyweight", entry, "claude")["confirm"]}
+    return {**at_hand(entry), "confirm": services.delete_entry(account, "bodyweight", entry, "claude")["confirm"]}
+
+
+def at_hand(entry: int) -> dict:
+    """A weigh-in named as a change over chat names it: its kind, its id and its revision as it stands."""
+    return {"kind": "bodyweight", "entry_id": entry, "revision": revision_of("bodyweight", entry)}
+
+
+def an_import_shown(account: int) -> dict:
+    """import_entries' arguments for the write: the rows, and the token of the preview that showed them."""
+    sent = {"rows": [{"kind": "bodyweight", "date": day(-3), "weight": 80.0}], "weight_unit": "kg"}
+    shown = services.import_entries(account, {**sent, "dry_run": True}, "claude")
+    return {**sent, "dry_run": False, "token": shown["token"]}
 
 
 def a_program_call(account: int) -> dict:
@@ -130,11 +163,10 @@ CALLS = {
                                    "allow_repeat": True},
     "set_goal": lambda account: {"kind": "bodyweight", "target_value": 75, "start_value": 80, "target_date": FAR},
     "update_settings": lambda account: {"time_zone": "Asia/Kolkata"},
-    "edit_entry": lambda account: {"kind": "bodyweight", "entry_id": a_weigh_in(account), "kg": 81},
+    "edit_entry": lambda account: {**at_hand(a_weigh_in(account)), "kg": 81},
     "delete_entry": a_delete_s_second_call,  # switch decision 13: a keyed delete is the second call, with its code
-    "restore_entry": lambda account: {"kind": "bodyweight", "entry_id": a_deleted_weigh_in(account)},
-    "import_entries": lambda account: {"rows": [{"kind": "bodyweight", "date": day(-3), "weight": 80}],
-                                       "weight_unit": "kg", "dry_run": False},
+    "restore_entry": lambda account: at_hand(a_deleted_weigh_in(account)),
+    "import_entries": an_import_shown,
     "send_feedback": lambda account: {"text": "The chart is confusing."},  # feedback.md decision 7
     "save_routine": lambda account: {"name": "Push day",  # routines.md decision 5
                                      "lifts": [{"exercise": "Bench Press", "sets": 3, "reps": 8}]},
@@ -175,7 +207,7 @@ def test_a_write_sent_twice_with_one_key_writes_once_answers_the_same_and_its_se
     assert (b.function, b.outcome, b.ok, b.error_code, b.step) == (sent, "repeat", True, None, None)
     assert b.result_bytes == a.result_bytes and "key" in a.tried.split() and "key" in b.tried.split()
     [kept] = keys()
-    assert (kept.user_id, kept.key, kept.function) == (account, K, sent)  # log claims under its own name
+    assert (kept.user_id, kept.key, kept.operation) == (account, kept_as(K), sent)  # log claims under its own name
     assert kept.answer == first["content"][0]["text"] and re.fullmatch(r"[0-9a-f]{64}", kept.fingerprint)
 
 
@@ -192,7 +224,8 @@ def test_the_key_row_holds_a_fingerprint_and_never_an_argument(writer):
     http, token, _ = writer
     call(http, token, "log", {"kind": "lifts", "parts": SESSION["parts"], "notes": MARKER, "key": K})
     [kept] = keys()
-    assert all(MARKER not in str(getattr(kept, c.key)) for c in WriteKey.__table__.columns if c.name != "answer")
+    assert all(MARKER not in str(getattr(kept, c.key)) for c in Receipt.__table__.columns if c.name != "answer")
+    assert all(K not in str(getattr(kept, c.key)) for c in Receipt.__table__.columns)  # nor the key itself
     assert MARKER in kept.answer  # the first answer is the person's own data, kept 24 hours
 
 
@@ -249,9 +282,12 @@ def test_a_retry_that_arrives_while_the_first_send_is_still_writing_gets_the_fir
     assert sorted(r.outcome for r in rows() if r.function == "log") == ["repeat", "written"]
 
 
+@pytest.mark.old_side
 def test_a_retry_that_arrives_before_the_first_answer_is_kept_waits_for_it_and_gets_it(writer):
-    """The first send has committed and not yet kept its answer: its row is there, its answer empty. The retry
-    is stopped under the lock, reads the row again every 100 ms, and answers with the first answer once it is in."""
+    """Before the move alone: a receipt commits with the write, so no send can meet a key whose answer is still to
+    come (test_a_write_that_stops_before_its_answer_is_kept_is_not_written_at_all). The first send has committed and
+    not yet kept its answer: its row is there, its answer empty. The retry is stopped under the lock, reads the row
+    again every 100 ms, and answers with the first answer once it is in."""
     http, token, account = writer
     arguments = {**SESSION, "key": K}
     first = call(http, token, "log", arguments)
@@ -260,20 +296,22 @@ def test_a_retry_that_arrives_before_the_first_answer_is_kept_waits_for_it_and_g
         s.execute(update(WriteKey).values(answer=None))
 
     def keep() -> None:
-        common.settle(account, {"row": keys()[0].id}, json.loads(text), text)
+        common.settle(account, {"row": older_keys()[0].id}, json.loads(text), text)
 
     timer = threading.Timer(0.25, keep)
     timer.start()
     retry = call(http, token, "log", arguments)
     timer.join()
-    assert retry == first and count(LiftSession) == 1 and rows()[-1].outcome == "repeat"
+    assert retry == first and count(models.LiftSession) == 1 and rows()[-1].outcome == "repeat"
 
 
+@pytest.mark.old_side
 def test_a_send_stopped_by_the_key_of_a_first_send_that_is_then_refused_runs_the_work_itself_and_writes_once(
         writer, monkeypatch):
     """The first send claims the key and is refused under the lock: its row is there from its commit until it is
-    freed. A second send of the same key is stopped under the lock by that row. Once the row has gone it runs the
-    work once more, so it gets its own answer, never the first one's refusal and never already_done."""
+    freed (on the stores the site uses it never is: the test below). A second send of the same key is stopped under the
+    lock by that row. Once the row has gone it runs the work once more, so it gets its own answer, never the first one's
+    refusal and never already_done."""
     http, token, _ = writer
     arguments = {**SESSION, "key": K}
     inside, go, stopped = threading.Event(), threading.Event(), threading.Event()
@@ -313,9 +351,68 @@ def test_a_send_stopped_by_the_key_of_a_first_send_that_is_then_refused_runs_the
         t.join(timeout=60)
     assert answers["first"]["structuredContent"]["error"] == "too_many_writes"
     assert stopped.is_set() and answers["second"]["isError"] is False  # its own answer, from its second run
-    assert answers["second"]["structuredContent"]["duplicate"] is False and count(LiftSession) == 1
-    assert [k.answer for k in keys()] == [answers["second"]["content"][0]["text"]]
+    assert answers["second"]["structuredContent"]["duplicate"] is False and count(models.LiftSession) == 1
+    assert [k.answer for k in older_keys()] == [answers["second"]["content"][0]["text"]]
     assert sorted(r.outcome for r in rows() if r.function == "log") == ["refused", "written"]
+
+
+def test_a_send_that_waits_for_a_first_one_that_is_then_refused_writes_once_and_gets_its_own_answer(
+        writer, monkeypatch):
+    """The first send holds the lock and is refused there. The second waits for the lock, finds no key kept and runs
+    the work itself."""
+    http, token, _ = writer
+    arguments = {**SESSION, "key": K}
+    inside, go = threading.Event(), threading.Event()
+    real_limit = lifts.check_write_limit
+    limits: list[int] = []
+    answers: dict[str, dict] = {}
+
+    def refused_once(s, user_id):
+        limits.append(user_id)
+        if len(limits) > 1:
+            return real_limit(s, user_id)
+        inside.set()
+        go.wait(timeout=10)
+        return {"error": "too_many_writes", "message": "m", "fix": "f", "wait_minutes": 1}
+
+    def send(name: str) -> None:
+        answers[name] = call(http, token, "log", arguments)
+
+    monkeypatch.setattr(lifts, "check_write_limit", refused_once)
+    first, second = (threading.Thread(target=send, args=(name,)) for name in ("first", "second"))
+    first.start()
+    assert inside.wait(timeout=10)
+    second.start()
+    second.join(timeout=0.5)
+    assert second.is_alive() and "second" not in answers  # it waits: it cannot write beside the first
+    go.set()
+    for t in (first, second):
+        t.join(timeout=60)
+    assert answers["first"]["structuredContent"]["error"] == "too_many_writes"
+    assert answers["second"]["isError"] is False and answers["second"]["structuredContent"]["duplicate"] is False
+    assert count(LiftSession) == 1 and [k.answer for k in keys()] == [answers["second"]["content"][0]["text"]]
+    assert sorted(r.outcome for r in rows() if r.function == "log") == ["refused", "written"]
+
+
+def test_a_write_that_stops_before_its_answer_is_kept_is_not_written_at_all(writer):
+    """The entry and the first answer are one commit: a process that stops between them leaves neither, and the same
+    key sent again writes. So no key is ever kept with its answer still to come."""
+    http, token, _ = writer
+    arguments = {**SESSION, "key": K}
+    engine = db.get_engine()
+
+    def stop(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith(f"INSERT INTO {Receipt.__tablename__} "):
+            raise OperationalError("INSERT", {}, Exception(MARKER))
+
+    event.listen(engine, "before_cursor_execute", stop)
+    try:
+        assert failed(http, token, "log", arguments)["error"] == "database_unavailable"
+    finally:
+        event.remove(engine, "before_cursor_execute", stop)
+    assert keys() == [] and count(LiftSession) == 0
+    assert ok(http, token, "log", arguments)["duplicate"] is False and count(LiftSession) == 1
+    assert [r.outcome for r in rows()[-2:]] == ["failed", "written"] and keys()[0].answer
 
 
 # ---------------------------------------------------------------- decision 7: what does not keep its key
@@ -334,9 +431,10 @@ def test_a_preview_leaves_its_key_free(writer):
     sent = {"rows": [{"kind": "bodyweight", "date": day(-3), "weight": 80}], "weight_unit": "kg", "key": K}
     assert ok(http, token, "import_entries", sent)["dry_run"] is True and keys() == []
     assert ok(http, token, "import_entries", sent)["dry_run"] is True  # the same preview again: it runs again
-    written = ok(http, token, "import_entries", {**sent, "dry_run": False})  # and the key is free for the write
+    shown = ok(http, token, "import_entries", sent)
+    written = ok(http, token, "import_entries", {**sent, "dry_run": False, "token": shown["token"]})  # the key is free
     assert written["row_outcomes"]["written"] == 1 and count(Bodyweight) == 1
-    assert [r.outcome for r in rows()[-3:]] == ["preview", "preview", "written"]
+    assert [r.outcome for r in rows()[-4:]] == ["preview", "preview", "preview", "written"]
 
 
 def test_a_crash_leaves_its_key_free(writer, monkeypatch):
@@ -401,7 +499,7 @@ def test_under_the_lock_a_key_kept_for_another_call_is_refused_too(make_user):
 
     assert under_the_lock("log_lifts", {})[0]["error"] == "key_reused"
     assert under_the_lock("log_bodyweight", {"kg": 81})[0]["error"] == "key_reused"
-    assert count(Bodyweight) == 1 and len(keys()) == 1  # the stopped sends wrote nothing
+    assert count(Bodyweight) == 1 and len(older_keys()) == 1  # the stopped sends wrote nothing
 
 
 def test_one_person_s_key_never_reaches_another_person_s_row(http):
@@ -412,19 +510,17 @@ def test_one_person_s_key_never_reaches_another_person_s_row(http):
     assert hers["isError"] is False and his["isError"] is False
     assert call(http, ben, "log", lifts) == his
     assert call(http, asha, "log", {**weigh_in(60), "key": K}) == hers
-    assert sorted((k.function, k.key) for k in keys()) == [("log", K), ("log", K)]  # log claims under its own name
+    assert [(k.operation, k.key) for k in keys()] == [("log", kept_as(K))] * 2  # log claims under its own name
     assert len({k.user_id for k in keys()}) == 2 and count(Bodyweight) == 1 and count(LiftSession) == 1
 
 
 # ---------------------------------------------------------------- decision 8: the first answer was lost
 
-def test_a_kept_key_whose_answer_was_not_kept_is_already_done_and_writes_nothing(writer, monkeypatch):
+def test_a_kept_key_whose_answer_was_not_kept_is_already_done_and_writes_nothing(writer):
     http, token, _ = writer
     arguments = {**SESSION, "key": K}
     ok(http, token, "log", arguments)
-    with db.session_scope() as s:  # as when the process stopped between the write and keeping its answer
-        s.execute(update(WriteKey).values(answer=None))
-    monkeypatch.setattr(common, "ANSWER_WAIT", 0.2)
+    lose_the_answer()
     lost = failed(http, token, "log", arguments)
     assert lost == {"error": "already_done", "message": "This call already ran. Its answer was not kept.",
                     "fix": "Read it back with get_log. Send a new key for a new write."}
@@ -433,8 +529,14 @@ def test_a_kept_key_whose_answer_was_not_kept_is_already_done_and_writes_nothing
     assert count(LiftSession) == 1 and common.ANSWER_EVERY == 0.1 and common.ANSWER_MAX == 65_536
 
 
-def lose_the_answer(**back) -> None:
-    """Every kept key loses its answer, as when the process stopped before keeping it, and is this old."""
+def lose_the_answer() -> None:
+    """Every receipt loses its answer, as when it was too large to keep, or a consent was taken back since."""
+    with db.session_scope() as s:
+        s.execute(update(Receipt).values(answer=None))
+
+
+def lose_the_older_answer(**back) -> None:
+    """Every key of the older guard loses its answer, as when the process stopped before keeping it, and is this old."""
     with db.session_scope() as s:
         s.execute(update(WriteKey).values(answer=None, created_at=db.utcnow() - timedelta(**back)))
 
@@ -447,7 +549,7 @@ def no_sleep(monkeypatch) -> list[float]:
 
 
 def looks(statements: list[str]) -> list[str]:
-    return [s for s in statements if "write_key" in s and s.lstrip().upper().startswith("SELECT")]
+    return [s for s in statements if Receipt.__tablename__ in s and s.lstrip().upper().startswith("SELECT")]
 
 
 # The read already_done names for each write: get_log for any other. A delete or a restore takes a saved food too,
@@ -468,7 +570,7 @@ def test_already_done_names_the_read_that_shows_what_the_write_did(writer, name)
     http, token, account = writer
     arguments = {**CALLS[name](account), "key": K}
     assert call(http, token, sent_as(name), arguments)["isError"] is False
-    lose_the_answer(seconds=61)
+    lose_the_answer()
     read = READS.get(name, "get_log")
     assert failed(http, token, sent_as(name), arguments) == {
         "error": "already_done", "message": "This call already ran. Its answer was not kept.",
@@ -479,13 +581,16 @@ def test_already_done_names_the_read_that_shows_what_the_write_did(writer, name)
     assert sum(common.READ_BACK.get(write, "get_log") == "get_log" for write in READ_BACKED) == 8
 
 
+@pytest.mark.old_side
 @pytest.mark.parametrize("name", sorted(READS))
 def test_a_wait_that_ends_with_no_answer_names_the_function_s_own_read_too(writer, monkeypatch, name):
-    """A young row with no answer: the send is stopped under the lock and waits. Here the wait is over at once."""
+    """A young row with no answer: the send is stopped under the lock and waits. Here the wait is over at once. No send
+    waits on the stores the site uses: the test above holds the words there."""
     http, token, account = writer
     arguments = {**CALLS[name](account), "key": K}
+    arguments.pop("revision", None)  # the older side published none
     assert call(http, token, name, arguments)["isError"] is False
-    lose_the_answer(seconds=5)
+    lose_the_older_answer(seconds=5)
     monkeypatch.setattr(common, "ANSWER_WAIT", 0)
     lost = failed(http, token, name, arguments)
     assert (lost["error"], lost["fix"]) == ("already_done",
@@ -507,23 +612,22 @@ def test_a_send_stopped_twice_by_a_row_that_goes_each_time_is_already_done_and_n
 
     lost, text = common.keyed(user.id, claim, stopped)
     assert (lost["error"], text, runs) == ("already_done", None, [0, 1]) and slept == [common.ANSWER_EVERY] * 2
-    assert lost["fix"] == "Read it back with find_food. Send a new key for a new write." and keys() == []
+    assert lost["fix"] == "Read it back with find_food. Send a new key for a new write." and older_keys() == []
 
 
 # ---------------------------------------------------------------- a lost answer is not waited for
 
-def test_a_lost_answer_over_60_seconds_old_is_already_done_in_one_look_with_no_wait_and_no_work(
-        writer, statements, monkeypatch):
+def test_a_lost_answer_is_already_done_in_one_look_with_no_wait_and_no_work(writer, statements, monkeypatch):
     http, token, _ = writer
     arguments = {**SESSION, "key": K}
     ok(http, token, "log", arguments)
-    lose_the_answer(seconds=61)
+    lose_the_answer()
     slept, received = no_sleep(monkeypatch), spy_on_services(monkeypatch)
     statements.clear()
     assert failed(http, token, "log", arguments)["error"] == "already_done"
-    assert len(looks(statements)) == 1 and slept == [] and received == {}  # before the work, so before the lock
+    assert len(looks(statements)) == 1 and slept == [] and received == {}  # before the work
     row = rows()[-1]
-    assert (row.error_code, row.outcome, row.step) == ("already_done", "refused", "key") and common.ANSWER_LOST == 60
+    assert (row.error_code, row.outcome, row.step) == ("already_done", "refused", "key")
 
 
 def test_the_60_seconds_are_counted_from_the_row_s_start_and_a_row_exactly_that_old_still_waits(monkeypatch):
@@ -534,7 +638,7 @@ def test_the_60_seconds_are_counted_from_the_row_s_start_and_a_row_exactly_that_
     def answered(**back):
         return common._answer(claim, ("save_food", "f" * 64, None, now - timedelta(**back)))
 
-    assert answered(seconds=59) is None and answered(seconds=60) is None
+    assert answered(seconds=59) is None and answered(seconds=60) is None and common.ANSWER_LOST == 60
     lost, text = answered(seconds=60, microseconds=1)
     assert (lost["error"], text) == ("already_done", None) and "find_food" in lost["fix"]
     assert common._answer(claim, ("save_food", "f" * 64, "{}", now - timedelta(hours=23))) == (None, "{}")
@@ -554,10 +658,10 @@ def test_under_the_lock_a_lost_answer_over_60_seconds_old_is_already_done_with_n
         common._CLAIM.reset(held)
     lost, text = common._waited(user.id, claim, signal.value.kept)
     assert (lost["error"], text) == ("already_done", None) and slept == []
-    assert count(LiftSession) == 0 and [k.id for k in keys()] == [row]
+    assert count(LiftSession) == 0 and [k.id for k in older_keys()] == [row]
 
 
-def test_a_lost_answer_over_60_seconds_old_asks_usda_nothing(make_client, monkeypatch):
+def test_a_lost_answer_asks_usda_nothing(make_client, monkeypatch):
     http = make_client(usda_api_key=USDA_KEY)
     token = sign()
     fake = Fake(banana(shape="detail"))
@@ -565,7 +669,7 @@ def test_a_lost_answer_over_60_seconds_old_asks_usda_nothing(make_client, monkey
     arguments = {"kind": "food", "details": {"entries": [{"usda_fdc_id": 173944, "grams": 100}]}, "allow_repeat": True,
                  "key": K}
     assert call(http, token, "log", arguments)["isError"] is False and len(fake.requests) == 1
-    lose_the_answer(seconds=61)
+    lose_the_answer()
     with db.session_scope() as s:  # the cache forgets the food: a lookup now would ask USDA again
         s.query(UsdaFood).delete()
     for _ in range(3):
@@ -573,6 +677,7 @@ def test_a_lost_answer_over_60_seconds_old_asks_usda_nothing(make_client, monkey
     assert len(fake.requests) == 1 and count(FoodEntry) == 1 and count(UsdaFood) == 0
 
 
+@pytest.mark.old_side
 def test_a_row_59_seconds_old_with_no_answer_is_still_waited_for_and_gets_the_answer_when_it_arrives(
         writer, monkeypatch):
     http, token, account = writer
@@ -581,32 +686,34 @@ def test_a_row_59_seconds_old_with_no_answer_is_still_waited_for_and_gets_the_an
     text = first["content"][0]["text"]
     now = db.utcnow()
     monkeypatch.setattr(db, "utcnow", lambda: now)  # the row stays 59 seconds old however long this test takes
-    lose_the_answer(seconds=59)
+    lose_the_older_answer(seconds=59)
     slept: list[float] = []
 
     def sleep(seconds: float) -> None:  # while the retry waits, the first send keeps its answer
         slept.append(seconds)
-        common.settle(account, {"row": keys()[0].id}, json.loads(text), text)
+        common.settle(account, {"row": older_keys()[0].id}, json.loads(text), text)
 
     monkeypatch.setattr(common, "time", SimpleNamespace(monotonic=time.monotonic, sleep=sleep))
     retry = call(http, token, "log", arguments)
-    assert retry == first and slept == [common.ANSWER_EVERY] and count(LiftSession) == 1
+    assert retry == first and slept == [common.ANSWER_EVERY] and count(models.LiftSession) == 1
     assert rows()[-1].outcome == "repeat"
 
 
-def test_130_sends_of_a_key_whose_answer_was_lost_hold_no_thread_and_reach_no_lock(writer, statements, monkeypatch):
+def test_130_sends_of_a_key_whose_answer_was_lost_wait_for_nothing_and_run_no_work(writer, statements, monkeypatch):
     """The review's probe A1. Before, each such send ran the work up to the lock and then looked every 100 ms for
-    2 seconds. The write limit still never refuses one, and each one's row still counts toward it."""
+    2 seconds. The write limit still never refuses one, and each one's row still counts toward it. On the stores the
+    site uses each takes the account's lock for its one look."""
     http, token, _ = writer
     monkeypatch.setattr(calllog, "_swept_keys", db.utcnow())  # the sweep is not a send: none in this test
     arguments = {**SESSION, "key": K}
     ok(http, token, "log", arguments)
-    lose_the_answer(seconds=61)
+    lose_the_answer()
     slept = no_sleep(monkeypatch)
     statements.clear()
     codes = {call(http, token, "log", arguments)["structuredContent"].get("error") for _ in range(130)}
     assert codes == {"already_done"} and slept == [] and len(looks(statements)) == 130
-    assert not [s for s in statements if "write_key" in s and not s.lstrip().upper().startswith("SELECT")]
+    assert not [s for s in statements if Receipt.__tablename__ in s and not s.lstrip().upper().startswith("SELECT")]
+    assert not [s for s in statements if LiftSession.__tablename__ in s]
     assert failed(http, token, "log", WEIGH_IN)["error"] == "too_many_writes"  # 132 rows in the window
     assert count(LiftSession) == 1 and count(Bodyweight) == 0
 
@@ -616,20 +723,20 @@ def test_an_answer_of_exactly_64_kb_is_kept_and_one_byte_more_is_not(make_user):
     most = "é" * (common.ANSWER_MAX // 2)  # 65,536 bytes of UTF-8 in 32,768 characters: bytes are counted
     for key, text in (("size-exact", most), ("size-over1", most + "a")):
         common.settle(user.id, {"row": plant(user.id, key, answer=None, minutes=1)}, {"kind": "goal"}, text)
-    assert [(k.key, k.answer) for k in keys()] == [("size-exact", most), ("size-over1", None)]
+    assert [(k.key, k.answer) for k in older_keys()] == [("size-exact", most), ("size-over1", None)]
     assert len(most.encode("utf-8")) == 65_536 == common.ANSWER_MAX
 
 
 def test_an_answer_too_large_to_keep_is_already_done_on_the_next_send(writer, monkeypatch):
     http, token, _ = writer
     monkeypatch.setattr(common, "ANSWER_MAX", 10)
-    monkeypatch.setattr(common, "ANSWER_WAIT", 0)
     arguments = {**SESSION, "key": K}
     assert ok(http, token, "log", arguments)["duplicate"] is False
     assert [k.answer for k in keys()] == [None]
     assert failed(http, token, "log", arguments)["error"] == "already_done" and count(LiftSession) == 1
 
 
+@pytest.mark.old_side
 def test_a_write_whose_reply_failed_is_already_done_on_the_next_send(writer, monkeypatch):
     http, token, _ = writer
     real = services.log_bodyweight
@@ -637,9 +744,31 @@ def test_a_write_whose_reply_failed_is_already_done_on_the_next_send(writer, mon
     with monkeypatch.context() as patched:  # a lone surrogate: the write lands and the reply cannot be sent
         patched.setattr(services, "log_bodyweight", lambda *args: {**real(*args), "summary": chr(0xD83D)})
         assert failed(http, token, "log", {**WEIGH_IN, "key": K})["error"] == "internal_error"
-    assert [k.answer for k in keys()] == [None] and rows()[-1].outcome == "written"
+    assert [k.answer for k in older_keys()] == [None] and rows()[-1].outcome == "written"
     assert failed(http, token, "log", {**WEIGH_IN, "key": K})["error"] == "already_done"
-    assert count(Bodyweight) == 1
+    assert count(models.Bodyweight) == 1
+
+
+def test_a_write_whose_reply_cannot_be_sent_is_not_written_and_leaves_its_key_free(writer, monkeypatch):
+    """The reply is made and checked before the commit: one that cannot be sent takes the write back with it, as any
+    crash of the work does (idempotency.md, decision 7)."""
+    http, token, _ = writer
+    real = services.log_bodyweight
+    with monkeypatch.context() as patched:
+        patched.setattr(services, "log_bodyweight", lambda *args: {**real(*args), "summary": chr(0xD83D)})
+        assert failed(http, token, "log", {**WEIGH_IN, "key": K})["error"] == "internal_error"
+    assert keys() == [] and count(Bodyweight) == 0 and rows()[-1].outcome == "failed"
+    assert ok(http, token, "log", {**WEIGH_IN, "key": K})["duplicate"] is False and count(Bodyweight) == 1
+
+
+def test_an_answer_of_exactly_64_kb_is_kept_with_its_write_and_one_byte_more_is_not(make_user):
+    user = make_user()
+    for key, over in (("size-exact", 0), ("size-over1", 1)):
+        empty = len(json.dumps({"kind": "goal", "text": ""}, separators=(",", ":")))
+        said = {"kind": "goal", "text": "a" * (common.ANSWER_MAX - empty + over)}
+        assert weight.atomic(user.id, "set_goal", key, {}, lambda: said) == said
+    sizes = {k.key: k.answer and len(k.answer.encode("utf-8")) for k in keys()}
+    assert sizes == {kept_as("size-exact"): common.ANSWER_MAX, kept_as("size-over1"): None}
 
 
 def test_a_key_that_cannot_be_settled_is_logged_by_type_and_swallowed(make_user, monkeypatch, logs):
@@ -654,7 +783,7 @@ def test_a_key_that_cannot_be_settled_is_logged_by_type_and_swallowed(make_user,
         assert common.settle(user.id, {"row": row}, {"kind": "goal"}, "{}") is None  # keeping the answer
         assert common.settle(user.id, {"row": row}, {"error": "invalid_date"}, None) is None  # freeing the key
     assert logs.text.count("A write's key could not be settled: OperationalError") == 2 and MARKER not in logs.text
-    assert [k.answer for k in keys()] == [None]
+    assert [k.answer for k in older_keys()] == [None]
 
 
 # ---------------------------------------------------------------- decision 9: 24 hours
@@ -664,14 +793,15 @@ def test_an_expired_key_is_never_honoured_swept_or_not(writer, monkeypatch):
     monkeypatch.setattr(calllog, "_swept_keys", db.utcnow())  # no sweep in this test
     arguments = {**SESSION, "key": K}
     first = ok(http, token, "log", arguments)
-    age(WriteKey, keys()[0].id, hours=23, minutes=59)
+    pass_time(hours=23, minutes=59)
     assert ok(http, token, "log", arguments) == first and count(LiftSession) == 1  # still kept
-    age(WriteKey, keys()[0].id, hours=25)
+    pass_time(minutes=2)
     assert len(keys()) == 1  # not swept
     again = ok(http, token, "log", arguments)
     assert again["id"] != first["id"] and count(LiftSession) == 2 and rows()[-1].outcome == "written"
     [kept] = keys()  # the old row went under the lock, and the new write holds the key
-    assert db.utcnow() - kept.created_at < timedelta(minutes=1) and json.loads(kept.answer) == again
+    left = kept.expires_at - db.utcnow()
+    assert timedelta(hours=23, minutes=59) < left <= timedelta(hours=24) and json.loads(kept.answer) == again
     assert calllog.KEY_HOURS == 24 and common.KEY_HOURS == 24
 
 
@@ -693,16 +823,16 @@ def test_the_sweep_deletes_a_key_25_hours_old_keeps_one_23_hours_old_and_runs_on
     with db.session_scope() as s:
         s.add(old_call)
     ok(http, token, "whoami")
-    assert [k.id for k in keys()] == [kept] and old_call.id in {r.id for r in rows()}  # the keys only
+    assert [k.id for k in older_keys()] == [kept] and old_call.id in {r.id for r in rows()}  # the keys only
     assert ok(http, token, "log", {"kind": "lifts", "parts": SESSION["parts"], "key": "old-key-01"})[
         "duplicate"] is False  # free
     again = plant(account, "old-key-02", hours=25)
     ok(http, token, "whoami")
-    assert again in {k.id for k in keys()}  # within the hour: no sweep
+    assert again in {k.id for k in older_keys()}  # within the hour: no sweep
     later = db.utcnow() + timedelta(minutes=61)
     monkeypatch.setattr(db, "utcnow", lambda: later)
     ok(http, token, "whoami")
-    assert again not in {k.id for k in keys()} and old_call.id in {r.id for r in rows()}
+    assert again not in {k.id for k in older_keys()} and old_call.id in {r.id for r in rows()}
     assert (calllog.KEY_SWEEP_HOURS, calllog.SWEEP_HOURS) == (1, 24)
 
 
@@ -726,7 +856,7 @@ def test_one_delete_of_the_sweep_that_fails_never_costs_the_other(make_user, mon
         calllog.sweep()
     finally:
         event.remove(engine, "before_cursor_execute", fail)
-    assert [k.id for k in keys()] == ([old_key] if failing == "write_key" else [])  # the other delete went through
+    assert [k.id for k in older_keys()] == ([old_key] if failing == "write_key" else [])  # the other went through
     assert [r.id for r in rows()] == ([old_call.id] if failing == "call_log" else [])
     assert [r.getMessage() for r in logs.records if "swept" in r.getMessage()] == [
         f"The {what} could not be swept: OperationalError"]
@@ -753,7 +883,7 @@ def test_a_key_of_another_shape_is_invalid_key_and_nothing_runs(writer, monkeypa
 def test_a_key_of_8_to_64_letters_digits_hyphens_and_underscores_is_taken(writer, key):
     http, token, _ = writer
     assert ok(http, token, "log", {**WEIGH_IN, "key": key})["duplicate"] is False
-    assert [k.key for k in keys()] == [key]
+    assert [k.key for k in keys()] == [kept_as(key)]
 
 
 def test_a_key_sent_as_null_or_left_out_runs_as_before(writer):
@@ -762,6 +892,10 @@ def test_a_key_sent_as_null_or_left_out_runs_as_before(writer):
     null = ok(http, token, "log", {**WEIGH_IN, "key": None})
     assert null["duplicate"] is True and null["id"] == plain["id"]  # the 10-minute guard, as with no key
     assert keys() == [] and [r.outcome for r in rows()[-2:]] == ["written", "duplicate"]
+
+
+# The arguments published after key: none (idempotency.md, decision 10), but for those the stores the site uses added.
+AFTER_THE_KEY = {"import_entries": ["token", "source", "own"]}
 
 
 def test_each_write_function_publishes_key_with_the_contract_s_words_and_no_other_function_does(http):
@@ -773,15 +907,13 @@ def test_each_write_function_publishes_key_with_the_contract_s_words_and_no_othe
         if tool["name"] not in WRITES:
             assert "key" not in properties, tool["name"]
             continue
-        assert list(properties)[-1] == "key" and "key" not in tool["inputSchema"].get("required", [])
+        after = list(properties)[list(properties).index("key") + 1:]  # what the stores the site uses added since
+        assert after == AFTER_THE_KEY.get(tool["name"], []) and "key" not in tool["inputSchema"].get("required", [])
         # No pattern and no length: Spotter's own check answers, so the caller gets Spotter's fix.
         assert properties["key"] == {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None,
                                      "description": words, "title": "Key"}, tool["name"]
     assert mcp_server.KEY_DESCRIPTION == words and tr.check(words, tr.CLAUDE) == []
-    # But for switch decision 18. 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence.
-    # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-    # 2026-12-15, delete by link: 4,084 before
-    assert len(mcp_server.INSTRUCTIONS) == 4092 and " key" not in mcp_server.INSTRUCTIONS
+    assert len(agent_text.INSTRUCTIONS) == 4020 and " key" not in agent_text.INSTRUCTIONS
 
 
 # Every argument each of the five's services takes, as log sends it with that kind (log-and-guide.md): the five are
@@ -803,18 +935,29 @@ EVERY_LOGGED = {
 }
 
 
+# A change over chat, with the revision it needs.
+CHANGED = {
+    "edit_entry": {"kind": "lift_session", "entry_id": 7, "revision": 1, "date": "2026-01-02", "notes": "Notes",
+                   "sets": [{"exercise": "Back Squat", "weight_kg": 105, "reps": 5}] * 3},
+    "delete_entry": {"kind": "bodyweight", "entry_id": 7, "revision": 1, "confirm": "0123456789ab"},
+    "restore_entry": {"kind": "bodyweight", "entry_id": 7, "revision": 1, "undo_edit": True},
+}
+
+
 @pytest.mark.parametrize("name", WRITES)
 def test_the_key_never_reaches_a_service(http, monkeypatch, name):
     token = sign()
     account = ok(http, token, "whoami")["account_id"]
     set_switch(account, "log_delete")
     received = spy_on_services(monkeypatch)
-    every = EVERY_LOGGED[name] if name in EVERY_LOGGED else {**REQUIRED.get(name, {}), **OPTIONAL_ARGUMENTS[name]}
+    every = {**EVERY_LOGGED, **CHANGED}.get(name) or {**REQUIRED.get(name, {}), **OPTIONAL_ARGUMENTS[name]}
+    # log-and-guide.md: log's work is its kind's step, so its kind's service is reached
+    served = log_shape.route(every).function if sent_as(name) == "log" else name
+    assert failed(http, token, sent_as(name), every)["error"] == "spy"
+    plain = received.pop(served)
     assert failed(http, token, sent_as(name), {**every, "key": K})["error"] == "spy"
-    if sent_as(name) == "log":  # log-and-guide.md: log's work is its kind's step, so its kind's service is reached
-        routed = log_shape.route(every)
-        name, every = routed.function, routed.arguments
-    assert received[name] == service_input(name, account, every) and keys() == []
+    assert received[served] == plain and plain[0][0] == account  # the same call as with no key
+    assert K not in str(received) and keys() == []
 
 
 def test_the_new_messages_keep_the_text_rules():
@@ -903,22 +1046,26 @@ def statements():
 
 
 @pytest.mark.parametrize("name", WRITES)
-def test_with_no_key_a_write_never_touches_the_key_table(writer, statements, monkeypatch, name):
+def test_with_no_key_a_write_keeps_no_receipt(writer, statements, monkeypatch, name):
     http, token, account = writer
     monkeypatch.setattr(calllog, "_swept_keys", db.utcnow())  # the sweep is not the write: none in this test
     arguments = CALLS[name](account)
+    keeps = f"INSERT INTO {Receipt.__tablename__} "
     statements.clear()
     assert call(http, token, sent_as(name), arguments)["isError"] is False
-    assert statements and not [s for s in statements if "write_key" in s]
+    assert statements and not [s for s in statements if s.startswith(keeps) or "write_key" in s]
     assert keys() == [] and "key" not in rows()[-1].tried.split()
-    call(http, token, sent_as(name), {**arguments, "key": K})  # and with a key it does, so the check above can fail
-    assert [s for s in statements if "write_key" in s]
+    other = sign(claims(sub="user_01OTHER"))
+    keyed = {**CALLS[name](ok(http, other, "whoami")["account_id"]), "key": K}
+    statements.clear()
+    assert call(http, other, sent_as(name), keyed)["isError"] is False
+    assert [s for s in statements if s.startswith(keeps)]  # with a key it does, so the check above can fail
 
 
 def test_with_no_claim_in_the_context_lock_user_claims_nothing(make_user):
     user = make_user()
     assert common._CLAIM.get() is None
-    assert "error" not in services.log_bodyweight(user.id, {"kg": 80}, "claude") and keys() == []
+    assert "error" not in services.log_bodyweight(user.id, {"kg": 80}, "claude") and older_keys() == []
 
 
 def test_a_call_that_reaches_the_lock_twice_does_not_trip_over_its_own_claim(make_user):
@@ -931,7 +1078,7 @@ def test_a_call_that_reaches_the_lock_twice_does_not_trip_over_its_own_claim(mak
     claim = common.new_claim("two_writes", K, common.fingerprint("two_writes", {}))
     result, kept = common.keyed(user.id, claim, two_writes)
     assert kept is None and "error" not in result and count(Bodyweight) == 1 and count(LiftSession) == 1
-    assert [k.id for k in keys()] == [claim["row"]] and common._CLAIM.get() is None
+    assert [k.id for k in older_keys()] == [claim["row"]] and common._CLAIM.get() is None
 
 
 # ---------------------------------------------------------------- decision 2: the table
@@ -1165,10 +1312,21 @@ def test_every_form_that_writes_carries_one_hidden_key_as_its_last_field_and_the
         assert form not in keyed or re.search(re.escape(field) + r"\s*</form>$", form), form[:80]
 
 
+def drawn_form(page: str, action: str, holding: str = "") -> str:
+    """The one form drawn with this action (and holding this text, where two share an action)."""
+    [form] = [f for f in FORM.findall(page) if f'action="{action}"' in f and holding in f]
+    return form
+
+
+def drawn_hidden(form: str) -> dict[str, str]:
+    """What the form sends beside what the person fills in, its key and its token apart: an entry's revision, say."""
+    fields = dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)">', form))
+    return {name: value for name, value in fields.items() if name not in ("key", "csrf_token")}
+
+
 def drawn_key(page: str, action: str, holding: str = "") -> str:
     """The key of the one form drawn with this action (and holding this text, where two share an action)."""
-    [form] = [f for f in FORM.findall(page) if f'action="{action}"' in f and holding in f]
-    [key] = re.findall(r'<input type="hidden" name="key" value="([^"]*)">', form)
+    [key] = re.findall(r'<input type="hidden" name="key" value="([^"]*)">', drawn_form(page, action, holding))
     assert common.is_key(key) and len(key) == 22
     return key
 
@@ -1218,7 +1376,8 @@ def a_goal(user: int) -> int:
 # Every keyed form but Delete my account: label -> (set up, giving an id; the page that draws it; its action; text
 # only that form holds, where two share the action; its fields; whether its route writes without reading first).
 # A route that reads first and finds nothing to change writes nothing, so a later second send never reaches the
-# write: it lands on the same page, marked unchanged, as before this work.
+# write: it lands on the same page, marked unchanged, as before this work. A deleted entry's page is the one its delete
+# lands on: the mark names the entry's revision, 1 as made and 2 once deleted, and the form drawn sends it.
 FORMS = {
     "the automatic time zone": (None, "/progress", "/settings", "", {"time_zone": "Asia/Kolkata",
                                                                      "next": "/progress"}, True),
@@ -1240,7 +1399,7 @@ FORMS = {
     "an entry's edit": (a_weigh_in, "/entries/bodyweight/{id}/edit", "/entries/bodyweight/{id}/edit", "",
                         {"kg": "82", "date": "{day}"}, False),
     "an entry's delete": (a_weigh_in, "/day/{day}", "/entries/bodyweight/{id}/delete", "", {}, True),
-    "an entry's undo": (a_deleted_weigh_in, "/day/{day}?deleted=bodyweight:{id}", "/entries/bodyweight/{id}/restore",
+    "an entry's undo": (a_deleted_weigh_in, "/day/{day}?deleted=bodyweight:{id}:2", "/entries/bodyweight/{id}/restore",
                         "", {}, True),
     "an estimate's confirm": (an_estimate, "/day/{day}", "/entries/food_entry/{id}/confirm", "", {}, False),
     "a new goal": (None, "/goals", "/goals#set-goal", "", {k: str(v) for k, v in GOALS["bodyweight"].items()}, True),
@@ -1251,12 +1410,12 @@ FORMS = {
     "a saved food's edit": (a_saved_food, "/foods/{id}/edit", "/foods/{id}/edit", "",
                             {"serving_label": "1 roti", "kcal_per_serving": "130"}, False),
     "a saved food's delete": (a_saved_food, "/foods", "/foods/{id}/delete", "", {}, True),
-    "a saved food's undo": (a_deleted_food, "/foods?deleted=saved_food:{id}", "/foods/{id}/restore", "", {}, True),
+    "a saved food's undo": (a_deleted_food, "/foods?deleted=saved_food:{id}:2", "/foods/{id}/restore", "", {}, True),
     "a routine's delete": (a_routine, "/routines", "/routines/{id}/delete", "", {}, True),  # routines.md R15
-    "a routine's undo": (a_deleted_routine, "/routines?deleted=routine:{id}", "/routines/{id}/restore", "", {},
+    "a routine's undo": (a_deleted_routine, "/routines?deleted=routine:{id}:2", "/routines/{id}/restore", "", {},
                          True),
     "the program's delete": (a_program, "/routines", "/routines/program/{id}/delete", "", {}, True),  # C5c
-    "the program's undo": (a_deleted_program, "/routines?deleted=program:{id}", "/routines/program/{id}/restore", "",
+    "the program's undo": (a_deleted_program, "/routines?deleted=program:{id}:2", "/routines/program/{id}/restore", "",
                            {}, True),
 }
 
@@ -1266,17 +1425,17 @@ def form(client, request):
     """(the client, signed in; the form's key as its page drew it; the address it posts to; its fields; whether its
     route writes without reading first)."""
     set_up, page, action, holding, fields, writes_first = FORMS[request.param]
-    sign_in(client)
+    # the automatic time zone's form is drawn only while the person has no zone
+    sign_in(client, zone=None if request.param == "the automatic time zone" else "UTC")
     user = only_user().id
-    if request.param != "the automatic time zone":  # that form is drawn only while the person has no zone
-        assert "error" not in services.update_settings(user, {"time_zone": "UTC"}, "web")
     fill = {"day": today(), "id": set_up(user) if set_up else ""}
     drawn = client.get(page.format(**fill))
     assert drawn.status_code == 200, drawn.text[:300]
     key = drawn_key(drawn.text, action.format(**fill), holding)
     assert key != drawn_key(client.get(page.format(**fill)).text, action.format(**fill), holding)  # new each draw
-    return (client, key, action.format(**fill).partition("#")[0], {k: v.format(**fill) for k, v in fields.items()},
-            writes_first)
+    hidden = drawn_hidden(drawn_form(drawn.text, action.format(**fill), holding))
+    return (client, key, action.format(**fill).partition("#")[0],
+            {**hidden, **{k: v.format(**fill) for k, v in fields.items()}}, writes_first)
 
 
 @pytest.mark.parametrize("form", sorted(FORMS), indirect=True)
@@ -1333,12 +1492,14 @@ def test_delete_my_account_sent_twice_deletes_once_and_its_keys_go_with_it(clien
 def test_a_form_s_write_key_is_worked_out_from_the_form_s_key_and_what_the_write_sends(client):
     sign_in(client)
     r = post(client, f"/day/{today()}/weigh-in", kg="80.5", key="a-form-key-0001")
-    assert r.status_code == 303 and rows()[-1].tried == "date key kg"
-    mark = common.fingerprint("log_bodyweight", {"kg": "80.5", "date": today()})
+    assert r.status_code == 303
+    mark = common.fingerprint("log_bodyweight", {"kg": "80.5", "date": today(), "mode": "legacy"})
     [kept] = keys()
-    assert kept.key == hashlib.sha256(f"a-form-key-0001:{mark}".encode()).hexdigest()[:40]
-    assert (kept.function, kept.fingerprint) == ("log_bodyweight", mark) and "a-form-key-0001" not in str(
-        [getattr(row, c.key) for row in rows() for c in CallLog.__table__.columns])
+    assert kept.key == kept_as(hashlib.sha256(f"a-form-key-0001:{mark}".encode()).hexdigest()[:40])
+    assert kept.operation == "log_bodyweight" and re.fullmatch(r"[0-9a-f]{64}", kept.fingerprint)
+    assert "a-form-key-0001" not in str([getattr(row, c.key) for row in rows() for c in CallLog.__table__.columns])
+    assert "a-form-key-0001" not in str([getattr(kept, c.key) for c in Receipt.__table__.columns])
+    assert rows()[-1].tried == "date key kg"
 
 
 def test_a_form_sent_again_with_a_field_changed_is_a_new_write(client):
@@ -1394,15 +1555,13 @@ def test_two_writes_of_one_form_get_two_keys(make_user):
     assert [r.outcome for r in rows()] == ["written", "written", "repeat", "repeat"]
 
 
-def test_a_form_whose_first_result_was_not_kept_says_already_done_on_its_own_page(web_client, monkeypatch):
+def test_a_form_whose_first_result_was_not_kept_says_already_done_on_its_own_page(web_client):
     client = web_client()
     sign_in(client)
     services.update_settings(only_user().id, {"time_zone": "UTC"}, "web")
     address = f"/day/{today()}/weigh-in"
     assert post(client, address, kg="80.5", key="a-form-key-0001").status_code == 303
-    with db.session_scope() as s:
-        s.execute(update(WriteKey).values(answer=None))
-    monkeypatch.setattr(common, "ANSWER_WAIT", 0)
+    lose_the_answer()
     again = post(client, address, kg="80.5", key="a-form-key-0001")
     assert again.status_code == 409 and count(Bodyweight) == 1
     assert "<h1 class=\"title\">Already done</h1>" in again.text

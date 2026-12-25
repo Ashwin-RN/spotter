@@ -9,7 +9,6 @@ import asyncio
 import json
 import threading
 import time
-from datetime import timedelta
 
 import pytest
 from sqlalchemy import func, select, update
@@ -18,8 +17,9 @@ from starlette.testclient import TestClient
 
 from app import calllog, db, main, mcp_server, services, web, web_auth
 from app.main import MAX_BODY_BYTES
-from app.models import CallLog, ConsentEvent, User, WriteKey
-from tests.live import Bodyweight
+from app.models import CallLog, ConsentEvent, User
+from app.weight_store import Receipt
+from tests.live import Bodyweight, revision_of
 from app.services import common, consent, usda
 
 from .conftest import HEADERS, claims, rpc, settings, sign
@@ -61,7 +61,7 @@ def call_rows() -> int:
 
 def key_rows() -> int:
     with db.session_scope() as s:
-        return s.scalar(select(func.count()).select_from(WriteKey))
+        return s.scalar(select(func.count()).select_from(Receipt))
 
 
 def rows_of(function: str) -> list:
@@ -696,6 +696,7 @@ def test_a_refused_re_check_leaves_no_key_row_and_a_repeat_keeps_its_answer(clie
     assert again.headers["location"] == first.headers["location"] and weigh_ins() == before
 
 
+@pytest.mark.old_side
 def test_a_repeat_that_reaches_the_lock_keeps_its_answer_over_a_change_since_its_gates(client, monkeypatch):
     """D6: under the lock the key is looked up before the re-check. A repeat whose first look, with no lock, misses its
     row (the first send commits just after it) reaches lock_user with the account suspended since its gates: it gets
@@ -729,10 +730,10 @@ def test_an_mcp_delete_meets_the_switch_turned_down_after_its_door_and_deletes_n
     assert "error" not in services.set_delete_in_chat(user.id, "chat")  # 2026-12-15, delete by link: chat mode
     with db.session_scope() as s:
         entry_id = s.scalar(select(Bodyweight.id).where(Bodyweight.user_id == user.id))
-    preview = call(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": entry_id})["structuredContent"]
+    named = {"kind": "bodyweight", "entry_id": entry_id, "revision": revision_of("bodyweight", entry_id)}
+    preview = call(http, token, "delete_entry", named)["structuredContent"]
     at_row_start(monkeypatch, user.id, lambda uid: set_user(uid, claude_can="log"))
-    result = call(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": entry_id,
-                                                "confirm": preview["confirm"]})
+    result = call(http, token, "delete_entry", {**named, "confirm": preview["confirm"]})
     assert result["isError"] is True and result["structuredContent"]["error"] == "not_allowed"
     assert weigh_ins() == 1
 
@@ -828,8 +829,7 @@ def test_a_key_whose_answer_is_too_large_answers_the_next_send_at_once(http, mon
     assert again["structuredContent"]["error"] == "already_done"
     assert time.monotonic() - began < common.ANSWER_WAIT  # never waited for an answer that will not come
     with db.session_scope() as s:
-        [(created, answer)] = s.execute(select(WriteKey.created_at, WriteKey.answer)).all()
-    assert answer is None and db.utcnow() - created > timedelta(seconds=common.ANSWER_LOST)
+        assert s.scalars(select(Receipt.answer)).all() == [None]
 
 
 # ---------------------------------------------------------------- D13: the two resources

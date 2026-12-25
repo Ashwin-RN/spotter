@@ -28,8 +28,8 @@ from sqlalchemy.exc import OperationalError
 from app import calllog, db, mcp_server, models, services, web
 from app.db import make_engine
 from app.log_shape import LOG_FUNCTIONS
-from app.models import FEEDBACK_TOPICS, Base, CallLog, Feedback, WriteKey
-from tests.live import EntryVersion
+from app.models import FEEDBACK_TOPICS, Base, CallLog, EntryVersion, Feedback, WriteKey
+from app.weight_store import Receipt
 from app.services import common, feedback
 
 from .test_web import CONTACT as FILLED_CONTACT, post, seam, sign_in, web_client  # noqa: F401 - fixtures
@@ -40,8 +40,8 @@ from . import text_rules as tr
 from .conftest import TEST_DIR, alembic_config, rpc, sign
 from .test_calllog import MARKER, rows
 from .test_idempotency import K, age, count, keys, writer  # noqa: F401 - writer is a fixture
-from .test_mcp import CAN_AND_CANT, FUNCTIONS, call, failed, ok, registered_tools, set_switch, tool_list
-from .test_trace import OWNER, sign_for, tools_call
+from .test_mcp import CAN_AND_CANT, call, failed, ok, registered_tools, set_switch, tool_list
+from .test_trace import OFFERED, OWNER, sign_for, tools_call
 from .test_hardening_schema import before_0012
 
 CAP = feedback.NOTES_PER_DAY  # read from the dial, never typed
@@ -264,7 +264,8 @@ def test_send_feedback_is_published_after_the_nineteen_with_its_words_and_a_key(
     # after them.
     listed = list(PUBLISHED)
     assert [t["name"] for t in tools] == listed[:16] + ["send_feedback", "save_routine", "save_program",
-                                                        "get_routines", "what_is_logged", "get_data"] == FUNCTIONS
+                                                        "get_routines", "what_is_logged", "get_data",
+                                                        "get_figures"] == OFFERED
     tool = tools[16]
     assert (tool["title"], tool["description"]) == ("Send feedback", described(CAP))
     assert tool["annotations"] == {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
@@ -425,7 +426,7 @@ def test_already_done_for_a_note_says_to_send_it_again_with_a_new_key(writer):
     arguments = {"text": "The chart is confusing.", "key": K}
     assert call(http, token, "send_feedback", arguments)["isError"] is False
     with db.session_scope() as s:
-        s.execute(update(WriteKey).values(answer=None, created_at=db.utcnow() - timedelta(seconds=61)))
+        s.execute(update(Receipt).values(answer=None))
     assert failed(http, token, "send_feedback", arguments) == {
         "error": "already_done", "message": "This call already ran. Its answer was not kept.",
         "fix": "Send it again with a new key. The same note within 10 minutes is saved once."}
@@ -503,7 +504,7 @@ def test_a_marker_in_every_text_reaches_no_call_log_column_no_kept_answer_and_no
         for column in CallLog.__table__.columns:
             assert MARKER not in str(getattr(row, column.key)), column.name
     [kept] = keys()
-    assert all(MARKER not in str(getattr(kept, c.key)) for c in WriteKey.__table__.columns)  # the answer too
+    assert all(MARKER not in str(getattr(kept, c.key)) for c in Receipt.__table__.columns)  # the answer too
     assert MARKER not in logs.text and all(MARKER not in str(r.args) for r in logs.records)
     assert {"doing", "expected", "happened", "topic"} <= calllog.KNOWN_NAMES
     assert not {"done", "delete"} & calllog.KNOWN_NAMES  # no function sends a field named delete now
@@ -521,20 +522,21 @@ def test_too_much_feedback_reads_refused_at_the_limit_step(writer):
 
 def test_the_owner_s_list_is_everyone_s_byte_for_byte(make_client):
     """owner-pages.md: the owner's three left MCP, so the owner gets the list everyone gets."""
+    from .test_rebirth_agent_surface import SWITCHED_TOOLS  # here: that file imports this one
     lists = {}
     for label, overrides, subject in (("owner", {"owner_user_id": OWNER}, OWNER),
                                       ("other", {"owner_user_id": OWNER}, "user_01OTHER"), ("unset", {}, OWNER)):
         r = rpc(make_client(**overrides), "tools/list", token=sign_for(subject))
         lists[label] = (r.content, r.json()["result"]["tools"])
     assert lists["owner"][0] == lists["other"][0] == lists["unset"][0]  # byte for byte
-    assert [t["name"] for t in lists["owner"][1]] == FUNCTIONS
+    assert [t["name"] for t in lists["owner"][1]] == OFFERED
     assert not hasattr(mcp_server, "OWNER_FUNCTIONS")
     hashes = {name: hashlib.sha256(compact(t).encode()).hexdigest()
               for name, t in registered_tools(make_client(owner_user_id=OWNER)).items()}
-    assert {name: hashes[name] for name in PUBLISHED} == PUBLISHED  # nothing that was there changed
+    assert hashes == SWITCHED_TOOLS and set(PUBLISHED) < set(hashes)  # each as the one pin of the site's words has it
     # The five are no longer registered (L6): in no list, and nothing published under their names.
     assert not set(LOG_FUNCTIONS) & set(hashes) and not set(LOG_FUNCTIONS) & set(PUBLISHED)
-    assert web.FUNCTION_COUNT == len(FUNCTIONS)
+    assert web.function_count() == len(OFFERED)
 
 
 def test_owner_calls_by_function_by_caller_both_and_across_accounts(make_user):

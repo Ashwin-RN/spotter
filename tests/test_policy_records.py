@@ -29,12 +29,14 @@ from starlette.testclient import TestClient
 from app import calllog, close_account, config, db, services, users, web, web_auth
 from app.db import make_engine
 from app.main import create_app
-from app.models import Feedback, OwnerAction, UsdaFood, UsdaSearch, User, WriteKey
-from tests.live import FoodEntry, Goal
+from app.models import Feedback, OwnerAction, UsdaFood, UsdaSearch, User
+from app.weight_store import Receipt
+from tests.live import FoodEntry, Goal, revision_of
 from app.services import common, consent, food, goals, imports, usda
 
 from . import test_import as ti
 from .conftest import TEST_DIR, alembic_config, settings, sign
+from .test_idempotency import kept_as
 from .test_mcp import call
 from .test_policy_pages import FILLED, main_of
 from .test_usda import KEY, Fake, banana
@@ -270,10 +272,11 @@ def test_a_failing_cache_delete_leaves_the_hourly_group_due_again_and_logs_its_t
 
 # ---------------------------------------------------------------- D32: a food write's share lock and second fetch
 
-def gone_under_the_lock(monkeypatch, fdc_id: int, times: int = 1) -> list:
+def gone_under_the_lock(monkeypatch, fdc_id: int, times: int = 1, taken_by=food) -> list:
     """The clean-up deletes this cached food after the write's lookup and before its lock, `times` times: food's own
-    lock_user is wrapped. Returns the list of the account ids each lock was asked for."""
-    real, locked = food.lock_user, []
+    lock_user is wrapped. Returns the list of the account ids each lock was asked for. taken_by: where the lock is
+    taken, common for a call through the door, whose write holds one lock from its key to its kept answer (weight.atomic)."""
+    real, locked = taken_by.lock_user, []
 
     def lock(s, user_id):
         locked.append(user_id)
@@ -282,7 +285,7 @@ def gone_under_the_lock(monkeypatch, fdc_id: int, times: int = 1) -> list:
                 other.execute(UsdaFood.__table__.delete().where(UsdaFood.fdc_id == fdc_id))
         return real(s, user_id)
 
-    monkeypatch.setattr(food, "lock_user", lock)
+    monkeypatch.setattr(taken_by, "lock_user", lock)
     return locked
 
 
@@ -344,13 +347,13 @@ def test_a_keyed_food_write_whose_food_went_under_the_lock_lands_once_and_keeps_
     token = sign()
     f = Fake(banana(fdc_id=4242, shape="detail"))
     monkeypatch.setattr(usda, "urlopen", f)
-    gone_under_the_lock(monkeypatch, 4242)
+    gone_under_the_lock(monkeypatch, 4242, times=2, taken_by=common)  # the look for a kept answer, then the write
     arguments = {"kind": "food", "details": {"entries": [{"usda_fdc_id": 4242, "grams": 100}]}, "key": "food-0001"}
     first = call(http, token, "log", arguments)
     assert first["isError"] is False, first
     with db.session_scope() as s:
-        kept = list(s.execute(select(WriteKey.key, WriteKey.answer)))
-    assert len(kept) == 1 and kept[0][0] == "food-0001" and kept[0][1] is not None
+        kept = list(s.execute(select(Receipt.key, Receipt.answer)))
+    assert len(kept) == 1 and kept[0][0] == kept_as("food-0001") and kept[0][1] is not None
     again = call(http, token, "log", arguments)
     assert again == first and count(FoodEntry) == 1 and len(f.requests) == 2
 
@@ -877,7 +880,8 @@ def test_a_reopen_past_the_cap_on_the_goals_page_shows_the_same_line(client, mon
     assert "error" not in goals.set_goal(user.id, {"goal_id": first["id"], "status": "dropped"}, "web")
     assert "error" not in goals.set_goal(user.id, {"kind": "bodyweight", "target_value": 74, "target_date": by,
                                                    "start_value": 80}, "web")
-    r = post(client, f"/goals/{first['id']}/status", status="open")
+    r = post(client, f"/goals/{first['id']}/status", status="open",
+             revision=str(revision_of("goal", first["id"])))
     assert r.status_code == 400 and web.GOAL_ERROR_WORDS[("too_many_goals", None)] in r.text
     assert count(Goal, Goal.status == "open") == 1
 

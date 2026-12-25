@@ -306,7 +306,8 @@ def test_a_back_dated_call_with_a_bench_and_a_dumbbell_set(fresh):  # (h), the n
 def test_the_call_s_own_bar_sets_count_as_logged(uid):
     out = log(uid, day(2), one("Bench Press", 60, 5), one("Dumbbell Bench Press", 40))
     assert out["hand_check"] == line("Dumbbell Bench Press", "40 kg", "80 kg", "Bench Press", "60 kg", "40", "20")
-    assert "hand_check" not in log(uid, day(3), one("Bench Press", 100, 5), one("Dumbbell Bench Press", 45))
+    # 90 is the most that is taken after 60 with no question (figures-phase-1.md, 1i): 45 a hand is not above it.
+    assert "hand_check" not in log(uid, day(3), one("Bench Press", 90, 5), one("Dumbbell Bench Press", 45))
 
 
 def test_an_add_to_the_day_s_session_checks_and_its_own_earlier_sets_count(uid):
@@ -477,7 +478,7 @@ def test_the_set_fields_say_one_side_s_reps_and_time(http):
     # published, which guide still gives.
     schemas = {"log_lifts": LOG_ARGUMENTS["log_lifts"].model_json_schema(),
                "edit_entry": registered_tools(http)["edit_entry"]["inputSchema"]}
-    for name, model in (("log_lifts", "LogSetIn"), ("edit_entry", "SetIn")):
+    for name, model in (("log_lifts", "LogSetIn"), ("edit_entry", "SaidSetIn")):
         props = schemas[name]["$defs"][model]["properties"]
         assert "one side's reps" in props["reps"]["description"] and "one side's time" in props["time_s"]["description"]
         assert "one side's distance" in props["distance_m"]["description"]

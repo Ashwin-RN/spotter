@@ -18,7 +18,7 @@ from alembic import command
 from sqlalchemy import inspect, select
 from sqlalchemy import text as sql_text
 
-from app import db, formatting, links, mcp_server, services, users, web
+from app import agent_text, db, formatting, links, mcp_server, services, users, web
 from app.db import make_engine
 from app.mcp_schemas import DeleteEntryResult
 from app.models import CallLog, User
@@ -26,9 +26,10 @@ from app.services import common, entries
 from app.services.account import NEVER_SETTABLE
 
 from .conftest import TEST_DIR, alembic_config
+from .live import revision_of
 from .test_idempotency import writer  # noqa: F401 - a fixture
 from .test_mcp import failed, ok, set_switch
-from .test_switch import KINDS, PREVIEW_NOTE, SUMMED, live, make, stored
+from .test_switch import KINDS, PREVIEW_NOTE, ends, live, make, named, preview, stored
 from .test_web import SITE, client, location, only_user, post, seam, session_of, sign_in, web_client  # noqa: F401
 
 LINK_NOTE = ("Nothing was deleted. Show the person this entry and give them links.delete: they delete it on that page. "
@@ -58,10 +59,6 @@ def path_of(address: str) -> str:
 
 def action_of(kind: str, entry_id: int) -> str:
     return ACTIONS.get(kind, f"/entries/{kind}/{{}}/delete").format(entry_id)
-
-
-def preview(http, token, kind: str, entry_id: int, **sent) -> dict:
-    return ok(http, token, "delete_entry", {"kind": kind, "entry_id": entry_id, **sent})
 
 
 # ---------------------------------------------------------------- the setting: default, migration, who sets it
@@ -160,15 +157,15 @@ def test_in_link_mode_the_first_call_is_a_preview_with_the_page_and_no_code(writ
     before = stored(kind, entry_id)
     first = preview(http, token, kind, entry_id)
     assert stored(kind, entry_id) == before
-    assert list(first) == ["kind", "id", "deleted", "dry_run", "entry", "note", "links",
-                           *(["summary"] if kind in SUMMED else [])]
+    assert list(first) == ["kind", "id", "deleted", "dry_run", "entry", "note", "links", *ends(kind)]
     assert (first["kind"], first["id"], first["deleted"], first["dry_run"], first["note"]) == (
         kind, entry_id, False, True, LINK_NOTE)
     assert "confirm" not in first
     assert first["links"] == {"delete": links.delete_page(kind, entry_id)}
     assert path_of(first["links"]["delete"]) == f"/entries/{kind}/{entry_id}/delete"
     assert first["entry"] == services.get_entry(account, kind, entry_id)["entry"]
-    DeleteEntryResult.model_validate(first)
+    assert first["revision"] == 1  # a preview is no change
+    DeleteEntryResult.model_validate({k: v for k, v in first.items() if k != "revision"})
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -179,7 +176,7 @@ def test_in_link_mode_a_confirm_deletes_nothing_even_the_right_code(writer, kind
         right = entries.confirm_code(account, kind, s.get(entries._deletable()[kind], entry_id))
     before = stored(kind, entry_id)
     for sent in (right, "000000000000", ""):
-        refused = failed(http, token, "delete_entry", {"kind": kind, "entry_id": entry_id, "confirm": sent})
+        refused = failed(http, token, "delete_entry", {**named(kind, entry_id), "confirm": sent})
         assert refused == {"error": "confirm_on_page",
                            "message": "This account confirms each delete on a Spotter page, so nothing was deleted.",
                            "fix": ON_PAGE_FIX, "links": {"delete": links.delete_page(kind, entry_id)}}, sent
@@ -189,7 +186,7 @@ def test_in_link_mode_a_confirm_deletes_nothing_even_the_right_code(writer, kind
 def test_in_link_mode_the_refusal_is_logged_as_a_refused_call(writer):
     http, token, account = writer
     entry_id = make(account, "bodyweight")
-    failed(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": entry_id, "confirm": "x"})
+    failed(http, token, "delete_entry", {**named("bodyweight", entry_id), "confirm": "x"})
     with db.session_scope() as s:
         last = s.scalars(select(CallLog).where(CallLog.function == "delete_entry").order_by(CallLog.id.desc())).first()
         assert (last.ok, last.error_code) == (False, "confirm_on_page")
@@ -206,7 +203,7 @@ def test_the_not_allowed_switch_still_comes_first(writer):
     http, token, account = writer
     entry_id = make(account, "bodyweight")
     set_switch(account, "log")
-    refused = failed(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": entry_id})
+    refused = failed(http, token, "delete_entry", named("bodyweight", entry_id))
     assert refused["error"] == "not_allowed" and live("bodyweight", entry_id)
 
 
@@ -216,7 +213,7 @@ def test_a_choice_moved_to_the_page_while_a_code_was_held_refuses_the_code(write
     entry_id = make(account, "bodyweight")
     code = preview(http, token, "bodyweight", entry_id)["confirm"]
     in_chat(account, False)
-    refused = failed(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": entry_id, "confirm": code})
+    refused = failed(http, token, "delete_entry", {**named("bodyweight", entry_id), "confirm": code})
     assert refused["error"] == "confirm_on_page" and live("bodyweight", entry_id)
 
 
@@ -224,7 +221,7 @@ def test_another_persons_entry_is_not_found_in_link_mode(writer, make_user):
     http, token, _ = writer
     other = make_user()
     theirs = services.log_bodyweight(other.id, {"kg": 70}, "web")["id"]
-    refused = failed(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": theirs})
+    refused = failed(http, token, "delete_entry", named("bodyweight", theirs))
     assert refused["error"] == "not_found" and "links" not in refused
 
 
@@ -236,8 +233,7 @@ def test_in_chat_mode_the_two_calls_stand_as_they_were(writer, kind):
     in_chat(account)
     entry_id = make(account, kind)
     first = preview(http, token, kind, entry_id)
-    assert list(first) == ["kind", "id", "deleted", "dry_run", "entry", "confirm", "note",
-                           *(["summary"] if kind in SUMMED else [])]
+    assert list(first) == ["kind", "id", "deleted", "dry_run", "entry", "confirm", "note", *ends(kind)]
     assert first["note"] == PREVIEW_NOTE and "links" not in first and live(kind, entry_id)
     second = preview(http, token, kind, entry_id, confirm=first["confirm"])
     assert (second["deleted"], second["dry_run"]) == (True, False) and not live(kind, entry_id)
@@ -249,6 +245,7 @@ def test_one_rule_for_both_modes_in_the_instructions_and_the_description(make_cl
     assert mcp_server.DELETE_RULE == RULE
     assert "Deleting: " + RULE + " " in mcp_server.INSTRUCTIONS
     assert len(mcp_server.INSTRUCTIONS) == 4092 < 4096
+    assert "Deleting: " + RULE + " " in agent_text.INSTRUCTIONS and len(agent_text.INSTRUCTIONS) < 4096  # as served
     from .test_mcp import registered_tools
 
     tool = registered_tools(make_client())["delete_entry"]
@@ -391,11 +388,12 @@ def test_the_link_from_a_preview_opens_the_page_and_delete_then_undo_work(client
     answer = services.delete_entry(uid, "bodyweight", entry_id, "claude", may_delete=lambda can: None)
     address = path_of(answer["links"]["delete"])
     assert client.get(address).status_code == 200 and live("bodyweight", entry_id)
-    landed = location(post(client, address))
+    landed = location(post(client, address, revision=str(revision_of("bodyweight", entry_id))))
     assert not live("bodyweight", entry_id)
     day = client.get(landed).text
     assert "Weigh-in deleted." in day and f'action="/entries/bodyweight/{entry_id}/restore"' in day
-    back = location(post(client, f"/entries/bodyweight/{entry_id}/restore"))
+    back = location(post(client, f"/entries/bodyweight/{entry_id}/restore",
+                         revision=str(revision_of("bodyweight", entry_id))))
     assert live("bodyweight", entry_id) and "Weigh-in restored." in client.get(back).text
 
 
@@ -403,7 +401,7 @@ def test_the_link_from_a_preview_opens_the_page_and_delete_then_undo_work(client
 def test_delete_from_the_page_lands_on_foods_or_routines_with_undo(client, kind, lands):
     sign_in(client)
     entry_id = made_on_web(kind)
-    landed = location(post(client, action_of(kind, entry_id)))
+    landed = location(post(client, action_of(kind, entry_id), revision=str(revision_of(kind, entry_id))))
     assert path_of(landed) == lands and f"deleted={kind}:{entry_id}" in landed and not live(kind, entry_id)
     assert "Undo" in client.get(landed).text
 

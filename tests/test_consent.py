@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 
 from app import config, db, services
 from app.models import Base, CallLog, ConsentEvent, User, WriteKey, user_tables
+from app.weight_store import Receipt
 from tests.live import Bodyweight, LiftSession, LiftSet, weigh_in
 from app.services import account, consent, usda
 from app.services.common import lock_user
@@ -76,7 +77,8 @@ def test_the_yeses_are_recorded_in_the_boxes_order_whatever_order_they_are_sent(
 
 def test_a_legacy_account_with_rows_and_no_yes_keeps_its_rows_and_reads_not_given(make_user):
     user = make_user(agreed=False, time_zone="Asia/Kolkata", calorie_target_kcal=2000)
-    assert "error" not in services.log_bodyweight(user.id, {"kg": 80}, "web")
+    with db.session_scope() as s:  # logged before Spotter asked: a write now needs the yes
+        s.add(weigh_in(user_id=user.id, date=db.utcnow().date(), kg=80, logged_by="web", dedupe_key="w"))
     assert consent.state(user.id) == {"terms": None, "health": None, "assistant": None}
     assert consent.agree(user.id, ALL)["changed"] == ALL
     with db.session_scope() as s:
@@ -175,6 +177,8 @@ def _write_every_kind(uid: int) -> None:
                                                          "add_back_exercise_kcal": True}, "web")
     with db.session_scope() as s:
         s.add(WriteKey(user_id=uid, key=f"purge-key-{uid:04d}", function="log_food", fingerprint="f"))
+        s.add(Receipt(user_id=uid, key=f"{uid:064d}", operation="log_food", answer="{}", fingerprint="f",
+                      expires_at=NOW + timedelta(hours=24)))
         s.add_all(CallLog(user_id=uid, function="whoami", started_at=NOW, ms=1, ok=True, result_bytes=10)
                   for _ in range(3))
 
@@ -204,36 +208,34 @@ def test_the_purge_erases_the_health_log_and_keeps_the_account_its_settings_and_
     me, other = two_people
     erased = set(user_tables()) - {"call_log", "consent_event", "question_choice"}  # every table of the person's own but those three
     before, others = _counts(me.id), _counts(other.id)
-    # Something of every kind to erase. The 18 tables added after 0020 are empty here, where the old writer runs:
-    # tests/test_rebirth_erasure.py fills and purges each of the first nine for two people, on the store that writes
-    # them, tests/test_rebirth_activity_readers.py the nine of 0024 to 0026, tests/test_rebirth_plan_surfaces.py
-    # the four of 0027, and tests/test_rebirth_memory_surfaces.py the three of 0028.
-    later = {"athlete_context_permission", "athlete_context_record", "athlete_context_version",
-             "athlete_context_receipt", "context_climb", "weight_reading", "weight_revision", "weight_proposal",
-             "fitness_receipt",
-             "measurement_event", "measurement_revision", "activity_session", "activity_set", "activity_cardio",
-             "activity_climb", "fitness_revision", "food_saved", "food_log",
-             "plan_goal", "plan_routine", "plan_program", "plan_change",
-             "memory_note", "memory_revision", "memory_choice",
-             "import_batch", "import_item", "import_stage", "import_mapping", "import_choice", "import_shape_seen",
-             "import_undo", "exercise", "exercise_alias", "import_run", "import_rows", "import_part", "import_run_exercise",
-             "day_fact", "target_change", "question_asked"}  # Stage 9's nine: tests/test_rebirth_erasure.py names who fills them
-    assert later <= erased and all(before[t] > 0 for t in (erased - later) | {"lift_set", "call_log"}), before
-    # The seven tables of 0027 and 0028 are named in the answer only once their store has switched; still erased.
-    unswitched = {"plan_goal", "plan_routine", "plan_program", "plan_change", "memory_note", "memory_revision",
-                  "memory_choice", "import_batch", "import_item", "import_stage", "import_mapping",
-                  "import_choice", "import_shape_seen", "import_undo", "exercise", "exercise_alias",
-                  "import_run", "import_rows", "import_part", "import_run_exercise",
-                  "day_fact", "target_change", "question_asked"}  # Stage 9's nine: named on the folded surface only
+    # Something of every kind to erase, in the stores the site writes. Empty here: the tables of the old side, which
+    # nothing writes now (the tests of tests/test_account.py marked old_side erase those), and the tables other tests
+    # fill and purge for two people: tests/test_rebirth_erasure.py, tests/test_rebirth_activity_readers.py,
+    # tests/test_rebirth_plan_surfaces.py, tests/test_rebirth_memory_surfaces.py.
+    old = {"lift_session", "bodyweight", "measurement", "goal", "saved_food", "food_entry", "cardio_entry", "routine",
+           "program", "entry_version"}
+    elsewhere = {"athlete_context_permission", "athlete_context_record", "athlete_context_version",
+                 "athlete_context_receipt", "context_climb", "weight_proposal", "measurement_revision", "activity_climb",
+                 "plan_change", "memory_note", "memory_revision", "memory_choice", "import_batch", "import_item",
+                 "import_stage", "import_mapping", "import_choice", "import_shape_seen", "import_undo", "exercise",
+                 "exercise_alias", "import_run", "import_rows", "import_part", "import_run_exercise", "day_fact",
+                 "question_asked"}
+    empty = old | elsewhere
+    assert empty <= erased and all(before[t] > 0 for t in (erased - empty) | {"lift_set", "call_log"}), before
     kept = columns(user_row(me.id))
     with db.session_scope() as s:
         calls = s.scalar(select(func.count()).select_from(CallLog))
 
     done = account.purge(me.id)
-    assert done == {"purged": True, "rows": {t: before[t] for t in (erased - unswitched) | {"lift_set"}},
+    assert done == {"purged": True, "rows": {**{t: before[t] for t in erased}, "lift_set": 0},
                     "cleared": [field for field in account.TARGETS if kept[field] is not None]}
     after = _counts(me.id)
-    assert {t: after[t] for t in erased | {"lift_set", "call_log"}} == {t: 0 for t in erased | {"lift_set", "call_log"}}
+    # The receipt of a key stays until it expires, emptied, so a write sent again is not written again.
+    gone = (erased | {"lift_set", "call_log"}) - {"fitness_receipt"}
+    assert {t: after[t] for t in gone} == {t: 0 for t in gone}
+    with db.session_scope() as s:
+        assert s.execute(select(Receipt.answer, Receipt.fingerprint, Receipt.authority).where(
+            Receipt.user_id == me.id)).all() == [(None, None, None)]
     assert after["consent_event"] == before["consent_event"] == 3 and consent.can_share(me.id) is True
     with db.session_scope() as s:
         assert s.scalar(select(func.count()).select_from(CallLog)) == calls  # unlinked, not deleted
@@ -258,13 +260,8 @@ def test_the_purge_list_is_every_owned_table_and_the_three_erased(two_people):
 
 def test_a_purge_of_an_empty_account_or_none(make_user):
     user = make_user()
-    unswitched = {"plan_goal", "plan_routine", "plan_program", "plan_change", "memory_note", "memory_revision",
-                  "memory_choice", "import_batch", "import_item", "import_stage", "import_mapping",
-                  "import_choice", "import_shape_seen", "import_undo", "exercise", "exercise_alias",
-                  "import_run", "import_rows", "import_part", "import_run_exercise",
-                  "day_fact", "target_change", "question_asked"}  # named once their store has switched; Stage 9's on the folded surface
     assert account.purge(user.id) == {"purged": True, "rows": {t: 0 for t in (
-        set(user_tables()) - {"call_log", "consent_event", "question_choice"} - unswitched) | {"lift_set"}}, "cleared": []}
+        set(user_tables()) - {"call_log", "consent_event", "question_choice"}) | {"lift_set"}}, "cleared": []}
     assert user_row(user.id).updated_at == user.updated_at  # nothing to clear: the row is not edited
     assert account.purge(987654)["error"] == "no_account"
 
@@ -334,7 +331,7 @@ def test_a_take_back_or_a_purge_waits_for_a_write_that_holds_the_lock(make_user,
     if second == "take_back":
         assert done == [{"changed": ["assistant"]}] and weigh_ins == 1 and consent.can_share(user.id) is False
     else:
-        assert done[0]["rows"]["bodyweight"] == 1 and weigh_ins == 0  # the write landed first, and was erased
+        assert done[0]["rows"]["weight_reading"] == 1 and weigh_ins == 0  # the write landed first, and was erased
 
 
 def test_each_write_locks_the_person_first(make_user):
