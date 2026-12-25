@@ -301,12 +301,12 @@ def _range(column_, start: date | None, end: date | None, today: date) -> list:
     return conditions
 
 
-def _kept(s: Session, key: tuple, read: Callable[[], object]):
+def kept(s: Session, key: tuple, read: Callable[[], object]):
     """A read kept on the session for the call, so each table is read once."""
-    kept = s.info.setdefault("data_reads", {})
-    if key not in kept:
-        kept[key] = read()
-    return kept[key]
+    held = s.info.setdefault("data_reads", {})
+    if key not in held:
+        held[key] = read()
+    return held[key]
 
 
 def _lifting(s: Session, user: User, start, end) -> list[tuple]:
@@ -325,7 +325,7 @@ def _lifting(s: Session, user: User, start, end) -> list[tuple]:
             .where(LiftSession.user_id == user.id, LiftSession.deleted_at.is_(None),
                    *_range(LiftSession.date, start, end, today))
             .order_by(LiftSession.id, LiftSet.id)))
-    return _kept(s, ("lifting", start, end), read)
+    return kept(s, ("lifting", start, end), read)
 
 
 def load_sets(s: Session, user: User, start, end) -> list[Row]:
@@ -359,7 +359,7 @@ def load_cardio(s: Session, user: User, start, end) -> list[Row]:
                     .join(Exercise, Exercise.id == c.exercise_id)
                     .where(c.user_id == user.id, c.deleted_at.is_(None), *_range(c.date, start, end, today))
                     .order_by(c.id))]
-    return _kept(s, ("cardio", start, end), read)
+    return kept(s, ("cardio", start, end), read)
 
 
 def load_weigh_ins(s: Session, user: User, start, end) -> list[Row]:
@@ -375,7 +375,7 @@ def load_weigh_ins(s: Session, user: User, start, end) -> list[Row]:
                                        *_range(model.date, start, end, today)).order_by(model.id)
         return [{"date": d, "id": i, "kg": kg, "occurrence": (not time or time[0] is None, *time)}
                 for i, d, kg, *time in s.execute(query)]
-    return _kept(s, ("weigh_ins", start, end), read)
+    return kept(s, ("weigh_ins", start, end), read)
 
 
 def load_measurements(s: Session, user: User, start, end) -> list[Row]:
@@ -393,7 +393,7 @@ def load_measurements(s: Session, user: User, start, end) -> list[Row]:
                     select(m.id, m.date, m.kind, m.value, m.unit)
                     .where(m.user_id == user.id, m.deleted_at.is_(None), *_range(m.date, start, end, today))
                     .order_by(m.id))]
-    return _kept(s, ("measurements", start, end), read)
+    return kept(s, ("measurements", start, end), read)
 
 
 def load_food(s: Session, user: User, start, end) -> list[Row]:
@@ -416,7 +416,7 @@ def load_food(s: Session, user: User, start, end) -> list[Row]:
                     .outerjoin(UsdaFood, UsdaFood.fdc_id == e.usda_fdc_id)
                     .where(e.user_id == user.id, e.deleted_at.is_(None), *_range(e.date, start, end, today))
                     .order_by(e.id))]
-    return _kept(s, ("food", start, end), read)
+    return kept(s, ("food", start, end), read)
 
 
 def load_saved_foods(s: Session, user: User, start, end) -> list[Row]:
@@ -441,7 +441,7 @@ def load_saved_foods(s: Session, user: User, start, end) -> list[Row]:
                  "times_logged": used.get(f.id, (0, None))[0], "last_logged": used.get(f.id, (0, None))[1]}
                 for f in s.scalars(select(SavedFood).where(SavedFood.user_id == user.id,
                                                             SavedFood.deleted_at.is_(None)).order_by(SavedFood.id))]
-    return _kept(s, ("saved_foods", start, end), read)
+    return kept(s, ("saved_foods", start, end), read)
 
 
 def saved_food_days(s: Session, user: User, start, end) -> set[date]:
@@ -998,7 +998,7 @@ def load_days_said(s: Session, user: User, start, end) -> list[Row]:
             Said.user_id == user.id, Said.deleted_at.is_(None), *_range(Said.on_date, start, end, today))
         return [{"date": d, "id": i, "about": name, "state": word}
                 for i, d, name, word in s.execute(query.order_by(Said.id))]
-    return _kept(s, ("days_said", start, end), read)
+    return kept(s, ("days_said", start, end), read)
 
 
 def _state(name):

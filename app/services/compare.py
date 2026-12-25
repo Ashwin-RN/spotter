@@ -136,7 +136,12 @@ def _bests(s, user, first, last, today) -> dict[date, Decimal]:
 
 def daily(s, user, name: str, first: date | None, last: date, *, today: date,
           spans: Iterable[tuple[date, date]] = ()) -> dict[date, Decimal]:
-    name = pieces.NUMBERS.get(name, name)
+    name, spans = pieces.NUMBERS.get(name, name), tuple(spans)
+    return dict(fields.kept(s, ("daily", user.id, name, first, last, today, spans),
+                            lambda: _daily(s, user, name, first, last, today, spans)))
+
+
+def _daily(s, user, name: str, first: date | None, last: date, today: date, spans: tuple) -> dict[date, Decimal]:
     thing, _, which = name.partition(":")
     if name == "bests":
         out = _bests(s, user, first, last, today)
@@ -179,7 +184,8 @@ def amounts(s, user, name: str, first: date | None, last: date, *, today: date,
     held = daily(s, user, name, first, last, today=today, spans=spans)
     if name not in GROWS:
         return held, {}
-    counted = days.food(s, user.id, first or rules.EARLIEST, last, today) if name in FOODS else days.Counted(
+    counted = fields.kept(s, ("food days", user.id, first, last, today), lambda: days.food(
+        s, user.id, first or rules.EARLIEST, last, today)) if name in FOODS else days.Counted(
         left=day_rules.left_out(held, {}, today))
     return counted.split(held)
 

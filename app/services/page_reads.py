@@ -292,26 +292,13 @@ class _Moment:
             self._areas[area] = areas.areas(self.s, self.user, self.first, self.last, today=self.today, area=area)
         return self._areas[area]
 
-    @cached_property
-    def _figures(self) -> dict:
-        return {}
-
     def every(self, name: str) -> dict[date, Decimal]:
         """A thing's number for each day of the whole record."""
-        if name not in self._figures:
-            self._figures[name] = compare.daily(self.s, self.user, name, None, self.today, today=self.today)
-        return self._figures[name]
-
-    @cached_property
-    def _amounts(self) -> dict:
-        return {}
+        return compare.daily(self.s, self.user, name, None, self.today, today=self.today)
 
     def _amount(self, name: str, *span: date) -> tuple[dict[date, Decimal], dict[date, Decimal]]:
         """compare.amounts of the period, or of a span of other days: its first and its last."""
-        first, last = span or (self.start, self.last)
-        if (name, first, last) not in self._amounts:
-            self._amounts[name, first, last] = compare.amounts(self.s, self.user, name, first, last, today=self.today)
-        return self._amounts[name, first, last]
+        return compare.amounts(self.s, self.user, name, *(span or (self.start, self.last)), today=self.today)
 
     def figures(self, name: str, *span: date) -> dict[date, Decimal]:
         """Those of the period, or of a span, that an average and a line go by: a day of food that may not be whole is not
