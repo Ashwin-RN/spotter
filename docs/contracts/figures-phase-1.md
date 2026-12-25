@@ -124,7 +124,7 @@ Approved by the owner on 24 December 2026, with the plan's numbered list. The li
 - A setting of the account, on for everyone until they turn it off: "Let Spotter suggest a question". On Settings, with one line that says what it does. An assistant can set it too, when the person says so ("stop asking me that"), by `update_settings`.
 - Off: no question is offered and none is written down. What a person says of a day unasked is kept as before. Two skips in a row still stop a question of its own.
 - Turned on again, a question that skips had stopped may be asked again: the person asked for it. The time of that yes is kept, because the rows read the same before it and after.
-- It is a setting like the others: in the export and in what an assistant reads of the settings, gone with the account, kept by "stop keeping my health data". The column is in 0036, which is not live yet.
+- It is a setting like the others: in the export and in what an assistant reads of the settings, gone with the account, kept by "stop keeping my health data". The choice is a table of its own in 0036, which is not live yet: a column on `user` would have broken code that reads an older database.
 
 ### 1o. What the 16 questions showed (added 2026-12-25)
 
@@ -142,9 +142,9 @@ The questions of phase 0, asked again on the joined code, left three that Spotte
 | `day_fact` | id, user_id (cascade), shape (day, event, number), name (32), on_date, until, word (200), value (floor and ceiling), unit (16), moment (before, during, after), place (32), method (200), notes, and the columns every entry of the new stores has. One live row a person, day and name where shape is `day` |
 | `target_change` | id, user_id (cascade), name (one of the 6 targets), value (null: no target), from_date (null: start not known), created_at |
 | `question_asked` | id, user_id (cascade), name (32), about_date, asked_on, answered (null: not yet), created_at |
-| `user`, two columns more | suggest_questions (true or false, true for everyone), questions_since (when they last said yes to being asked, null until then) |
+| `question_choice` | user_id (primary key, cascade), suggest (true or false), said_at (when they last said either). One row a person at most; no row means on |
 
-- Down drops `target_change`, `question_asked` and the two columns of `user`, and refuses while a day fact or a kept version of one is held.
+- Down drops `target_change`, `question_asked` and `question_choice`, and refuses while a day fact or a kept version of one is held. No older table is altered, up or down.
 - The day the phase ships, a build from before it does not start on the changed database. After that, faults are put right forwards.
 
 ## D. Packages
@@ -153,13 +153,13 @@ Built apart, each in its own worktree from the commit that holds this contract, 
 
 | Package | Pieces | Owns |
 |---|---|---|
-| P1 days and targets | 1a, 1b, 1h | `shapes`, `shape_store`, `services/day_facts`, `services/targets`, migration 0036 with all three tables, `log_shape`, `reading`, `items`, `fitness_store`, `weight_store`, `mcp_server`, `mcp_schemas` (kind `day`), `agent_text`, `calllog`, `services/entries`, `fields`, `data`, `log`, `export`, `account`, `common`, `food`, `web`, `day.html`; `services/trends` and `metrics` for 1h; `charts` for the 7-day chart |
+| P1 days and targets | 1a, 1b, 1h | `shapes`, `shape_store`, `services/day_facts`, `services/targets`, migration 0036 with its first three tables, `log_shape`, `reading`, `items`, `fitness_store`, `weight_store`, `mcp_server`, `mcp_schemas` (kind `day`), `agent_text`, `calllog`, `services/entries`, `fields`, `data`, `log`, `export`, `account`, `common`, `food`, `web`, `day.html`; `services/trends` and `metrics` for 1h; `charts` for the 7-day chart |
 | P2 figures | 1c, 1d, 1e, 1f | `chance`, `services/days` (the seam: `said()` gives nothing until joined), `services/compare`, `services/page_reads`, `pieces`, `_bars.html` and its styles, `charts` for strips and lines, `services/trends` for the weekly count, `services/goals` for looking back only |
 | P3 goal dates | 1g | `finish`, `metrics`, `services/goals`, `charts` for the goal chart, `mcp_schemas` (goals), `goals.html`, `hi.html`, the home page's example |
 | P4 asking | 1i, 1j | after the join |
 | P5 words and calculations | 1k, 1l | after the join |
 | P6 today is not over | 1m | `day_rules`, `services/compare`, `services/page_reads`, `services/trends`, the words that go with them |
-| P7 the switch | 1n | 0036's two columns, `services/account`, `services/asks`, `services/export`, `settings.html`, the privacy page's line |
+| P7 the switch | 1n | `question_choice` in 0036, `services/account`, `services/asks`, `services/export`, `settings.html`, the privacy page's line |
 | P8 what the questions showed | 1o | `services/page_reads`, `services/targets`, `agent_text`, the words of `trends` and `progress` |
 | The lead | the join, the fingerprints, the can-and-cant pages, the first instructions, the privacy pages, dated notes in older contracts, the rule pages in `library/` | |
 
