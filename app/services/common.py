@@ -97,7 +97,7 @@ from contextvars import ContextVar
 from datetime import date, datetime, timedelta
 from typing import NamedTuple
 
-from sqlalchemy import Date, delete, func, or_, select, update
+from sqlalchemy import Date, delete, func, insert, or_, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from app import db, details, fitness_store, formatting, measure_store, rules, users, weight_store
@@ -1188,23 +1188,34 @@ def _versions(kept, kind: str, row) -> tuple:
 
 
 def add_version(s: Session, kept, kind: str, row, before: dict, by: str, why: str) -> None:
-    """before as the row's newest version in kept (fitness_store.Revision), then the row's versions beyond the newest
-    VERSIONS_KEPT deleted (_trim). The one insert into the shared history: an entry's (keep_version) and an own
-    exercise's or name's (exercises_own._keep), who each move the row's revision on."""
-    s.add(kept(user_id=row.user_id, kind=kind, entry_id=row.id, by=by, why=why, request_id=REQUEST_ID.get(),
-               before=json.dumps(before), created_at=db.utcnow()))
+    """add_versions of one row."""
+    add_versions(s, kept, kind, [(row, before)], by, why)
+
+
+def add_versions(s: Session, kept, kind: str, rows: list[tuple], by: str, why: str) -> None:
+    """Each before as its row's newest version in kept (fitness_store.Revision), then each row's versions beyond the newest
+    VERSIONS_KEPT deleted (_trim), for the rows of one person and kind. The one insert into the shared history: an entry's
+    (keep_versions) and an own exercise's or name's (exercises_own._keep), who each move the row's revision on."""
+    if not rows:
+        return
+    now = db.utcnow()
     s.flush()
-    _trim(s, kept, _versions(kept, kind, row), kept.why, kept.id)
+    s.execute(insert(kept), [dict(user_id=row.user_id, kind=kind, entry_id=row.id, by=by, why=why, request_id=REQUEST_ID.get(),
+                                  before=json.dumps(before), created_at=now) for row, before in rows])
+    mine = (kept.user_id == rows[0][0].user_id, kept.kind == kind, kept.entry_id.in_([row.id for row, _ in rows]))
+    _trim(s, kept, mine, kept.entry_id, kept.why, kept.id)
 
 
-def _trim(s: Session, history, mine: tuple, why, order) -> None:
-    """The one trim, of the shared history and of one of its own: an entry's versions an undo can read (UNDOABLE) beyond
-    the newest VERSIONS_KEPT deleted. mine: what picks the entry's; why: the column that says what moved it on; order:
-    the one they stand in. The others go by their age alone."""
+def _trim(s: Session, history, mine: tuple, entry, why, order) -> None:
+    """The one trim, of the shared history and of one of its own: each entry's versions an undo can read (UNDOABLE) beyond
+    the newest VERSIONS_KEPT deleted. mine: what picks the entries'; entry: the column that says whose; why: the one that
+    says what moved it on; order: the one they stand in. The others go by their age alone."""
     readable = (*mine, why.in_(UNDOABLE))
-    oldest = s.scalar(select(order).where(*readable).order_by(order.desc()).offset(VERSIONS_KEPT - 1).limit(1))
-    if oldest is not None:
-        s.execute(delete(history).where(*readable, order < oldest).execution_options(synchronize_session=False))
+    place = func.row_number().over(partition_by=entry, order_by=order.desc())
+    each = select(entry.label("entry"), order.label("at"), place.label("place")).where(*readable).subquery()
+    past = [tuple(row) for row in s.execute(select(each.c.entry, each.c.at).where(each.c.place > VERSIONS_KEPT))]
+    if past:
+        s.execute(delete(history).where(*readable, tuple_(entry, order).in_(past)).execution_options(synchronize_session=False))
 
 
 def turn(row) -> None:
@@ -1216,14 +1227,25 @@ def turn(row) -> None:
 
 
 def keep_version(s: Session, row, by: str, why: str = "edit") -> None:
-    """Keep the row as it stands as its entry's newest version, in the write's own transaction, before the row
-    changes (add_version, which drops the versions past the limit), and move the row to its next revision."""
-    own = OWN_HISTORY.get(type(row))
-    if own is None:
-        add_version(s, fitness_store.Revision, fitness_store.kind_of(row), row, version_of(row), by, why)
-        turn(row)
-    else:
-        _add_own(s, own, row, by, why)
+    """keep_versions of one row."""
+    keep_versions(s, [row], by, why)
+
+
+def keep_versions(s: Session, rows: list, by: str, why: str = "edit") -> None:
+    """Keep each row as it stands as its entry's newest version, in the write's own transaction, before the row changes
+    (add_versions, which drops the versions past the limit), and move the row to its next revision. As many statements for
+    one row as for many of a kind, but for a store with a history of its own."""
+    shared: dict[str, list] = {}
+    for row in rows:
+        own = OWN_HISTORY.get(type(row))
+        if own is None:
+            shared.setdefault(fitness_store.kind_of(row), []).append(row)
+        else:
+            _add_own(s, own, row, by, why)
+    for kind, some in shared.items():
+        add_versions(s, fitness_store.Revision, kind, [(row, version_of(row)) for row in some], by, why)
+        for row in some:
+            turn(row)
     s.flush()
 
 
@@ -1237,7 +1259,7 @@ def _add_own(s: Session, own, row, by: str | None, why: str) -> None:
     turn(row)
     mine = (own.c.user_id == row.user_id, own.c.entry_id == row.id)
     s.execute(delete(own).where(*mine, own.c.at < now - timedelta(days=VERSION_DAYS)))
-    _trim(s, own, mine, own.c.action, own.c.revision)
+    _trim(s, own, mine, own.c.entry_id, own.c.action, own.c.revision)
 
 
 def move_on(s: Session, row, by: str | None, why: str) -> None:

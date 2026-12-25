@@ -295,3 +295,11 @@ Phase 2 alone owns the set and workout details, warm-ups, left and right, and la
 - **3h, a goal to keep** is an open goal in every count. Asked about an earlier day, it is read as it stood on that day, its limit too.
 - **2h and 2i, protein for each kg and the likely most for each kg** say their least change, as every other comparison does.
 - **A number with no unit** in a question is in the unit of the thing it is asked of: "sleep over 8" is 8 hours.
+
+## Notes from the end review of what is written, 2026-12-26
+
+- **3c, a name that is not kept** (E20) is found word by word, whatever stands between the words: "pain, knee", "knee/pain" and "(pain)" are one. A new name given by an edit goes by the same rule, a new spelling of the old name too.
+- **3c, a plain count** goes under any other name. So "insulin, 10, count" is taken, and the refusal of "10 units" says not to send it so.
+- **3c, a figure too small to keep** is refused, and never kept as 0. A figure that is moved to another name has to fit that name's unit.
+- **3c, a repeat** is the same name, words, moment and figure of a day, the figure in the unit the first is kept in.
+- **3a, one event that is there twice** (one brought back beside the same, or one renamed to the same) is one time of it in every count.

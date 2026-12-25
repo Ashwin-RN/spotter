@@ -129,7 +129,7 @@ def test_stop_keeping_and_delete_my_account_take_all_three_and_the_versions_and_
 
 def test_the_page_that_deletes_the_account_counts_what_was_said(person):
     fill(person)
-    assert dict(web._delete_counts(person))["What you said of a day"] == 1
+    assert dict(web._delete_counts(person))["What you said of a day, events and numbers"] == 1
 
 
 @pytest.mark.parametrize("model", TABLES, ids=lambda model: model.__tablename__)

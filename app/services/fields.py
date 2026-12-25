@@ -1565,8 +1565,8 @@ def _happened() -> tuple[Area, Area]:
     def text(name: str, meaning: str, column_: str, **more) -> Field:
         return Field(name, meaning, None, None, True, (), bool(more.get("match")), bool(more.get("match")),
                      (f"day_fact.{column_}",), _at(name), **more)
-    by_name = {"match": _each("filters.word", lambda name: (rules.name_key(name), None), 20),
-               "narrow": lambda held, rows: frozenset(r["word"] for r in rows if r["word"] and rules.name_key(r["word"]) in held)}
+    by_name = {"match": _each("filters.word", lambda name: (rules.words_key(name), None), 20),
+               "narrow": lambda held, rows: frozenset(r["word"] for r in rows if r["word"] and rules.words_key(r["word"]) in held)}
     return Area(
         "events", "What the person said happened, by its days: one that touches the range is there, and one with no last day "
                   "goes on. One to come is in get_log and get_figures.", ("event", "events"), "events", ("day_fact",),

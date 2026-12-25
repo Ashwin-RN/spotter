@@ -3677,7 +3677,7 @@ def error_field(kind: str, err: dict) -> str:
     words = re.sub(r"^[A-Z][a-z]+ \d+: ", "", str(err.get("message") or "")).split()
     first = words[0].strip("':,.").casefold() if words else ""
     first = STORED_NAME.get(first, first)  # a refusal of lb, distance_mi or speed_mph is about its stored field
-    if first in FIELDS_OF[kind]:
+    if first in FIELDS_OF[kind] or any(first == x.name for x in shapes.details_of(kind)):
         return first
     return FIRST_FIELD[kind]
 
@@ -3694,8 +3694,10 @@ def field_errors(kind: str, result: dict, measured: str | None = None, units=Non
         if kind == "measurement" and own.startswith(MEASURE_DAY_REFUSALS):
             out[drawn] = own  # a refusal about the day's events, already in a person's words
             continue
-        out[drawn] = (FIELD_HELP_IN_UNITS.get((kind, drawn)) or FIELD_HELP.get((kind, field))
-                      or form_message(kind, field, measured, err.get("error")))
+        detail = next((x for x in shapes.details_of(kind) if x.name == field), None)
+        out[drawn] = (FIELD_HELP_IN_UNITS.get((kind, drawn)) or FIELD_HELP.get((kind, field)) or (
+            f"{detail.label} was not saved: give {said_details.limits(detail)}, and no more than the {detail.at_most}, or leave it "
+            "empty." if detail else form_message(kind, field, measured, err.get("error"))))
     return out
 
 
@@ -3887,7 +3889,7 @@ async def edit_page(request: Request) -> Response:
             after = result.get("after") or entry
             return exits.go(after["date"], UNCHANGED if failed(result) else saved_mark(kind, result))
         errors, status = field_errors(kind, result, entry.get("kind") if kind == "measurement" else None, units), 400
-        drawn = [form_field(f, units) for f in FIELDS_OF[kind]]
+        drawn = [*(form_field(f, units) for f in FIELDS_OF[kind]), *(x.name for x in bounded(kind, entry))]
         # What they typed, as typed. A form that drew no notes field shows the stored note, so the next save keeps it.
         values = {f: values[f] if f == "notes" and f not in form else str(form.get(f) or "") for f in drawn}
     activities = await cardio_names() if kind == "cardio_entry" else []
@@ -3899,8 +3901,7 @@ async def edit_page(request: Request) -> Response:
     return page(request, "edit.html", status_code=status, kind=kind, kind_name=KIND_NAMES[kind],
                 entry_id=found["id"], entry=entry, values=values, errors=errors, updated_at=drawn_at,
                 # A refusal about a field the form does not draw goes at the top of the form.
-                loose=[words for field, words in errors.items()
-                       if field not in [form_field(f, units) for f in FIELDS_OF[kind]]],
+                loose=[words for field, words in errors.items() if field not in values], bounded=bounded(kind, entry),
                 back=exits.back, day_href=exits.href or f"/day/{on.isoformat()}",
                 day_words="Back" if exits.href else "Today" if on == today else formatting.day(on, today),
                 # A measurement's line above its Value, and a whole-number kind's numeric keyboard.
@@ -3932,6 +3933,12 @@ async def posted_form(request: Request) -> dict:
             for key, value in form.items()}
 
 
+def bounded(kind: str, entry: dict) -> list[shapes.Detail]:
+    """The details an entry has that can not pass a number of its form (Detail.at_most), as the time moving of a run: the form
+    draws each beside that number, since a person who changes the one may have to change the other."""
+    return [x for x in shapes.details_of(kind) if x.at_most and entry.get("details", {}).get(x.name) is not None]
+
+
 def edit_values(kind: str, entry: dict, units=None) -> dict:
     """Each field's value in an edit form, as stored: a number at the decimals the store keeps, through
     formatting.field, other words as they are, nothing for a field with no value. A weight, distance or speed shown
@@ -3946,7 +3953,7 @@ def edit_values(kind: str, entry: dict, units=None) -> dict:
             out[name] = formatting.field(value, quantity, units=units if name != field else None)
         else:
             out[name] = str(value)
-    return out
+    return out | {x.name: formatting.field(entry["details"][x.name], x.quantity) for x in bounded(kind, entry)}
 
 
 def posted_fields(fields, form) -> tuple[str, ...]:
@@ -4012,6 +4019,10 @@ def edit_changes(kind: str, entry: dict, form, units=None) -> dict:
             changes.update(changed_fields((field,), entry, form, filled))
         elif not as_drawn(str(form.get(names[0]) or ""), filled[names[0]]):
             changes[names[0]] = str(form.get(names[0]) or "")
+    said = {x.name: str(form.get(x.name) or "") for x in bounded(kind, entry)
+            if x.name in form and not as_drawn(str(form.get(x.name) or ""), filled[x.name])}
+    if said:  # one left empty is taken out
+        changes["details"] = said
     if entry.get("macros_estimated") is True and set(rules.MACROS) & set(changes):
         # One mark covers the three macros, and edit_entry makes them the person's own only when every one held is
         # sent: the person saw them all on the form, so the others go too, at the values the form shows.
@@ -5432,7 +5443,7 @@ async def export_page(request: Request) -> Response:
 EXTRA_DELETE_LABELS = {
     "weight_revision": "Weigh-in revisions", "measurement_revision": "Measurement revisions",
     "weight_proposal": "Pending approvals", "fitness_receipt": "Write receipts",
-    "activity_climb": "Climbs", "day_fact": "What you said of a day",
+    "activity_climb": "Climbs", "day_fact": "What you said of a day, events and numbers",
     # The activity, food and plan stores: what is no kind of its own.
     "fitness_revision": "Activity, food and plan revisions", "plan_change": "Goal and program changes",
     "memory_note": "Saved notes", "memory_revision": "Note revisions", "memory_choice": "Memory choices",

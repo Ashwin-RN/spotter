@@ -2758,7 +2758,7 @@ def finder(s, user, *, today: date, on: tuple[date, date] | None = None) -> piec
         held = (*m.goal_numbers, *m.limits)
         out = [f"goal:{g['goal_id']}" for g in held if (about := _about(m, g)) == text or (
             text.partition(":")[2] in pieces.CATEGORIES and g.get("exercise") in compare.names(text.partition(":")[2]))]
-        return out or [f"goal:{g['goal_id']}" for g in held if rules.name_key(g["label"]) == rules.name_key(text)]
+        return out or [f"goal:{g['goal_id']}" for g in held if rules.words_key(g["label"]) == rules.words_key(text)]
 
     def look(word: str) -> list[str]:
         if rules.name_key(word) in {rules.name_key(said) for said in ("kind of day", *shapes.finds())}:

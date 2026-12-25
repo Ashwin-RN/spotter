@@ -25,6 +25,7 @@ Sums
   by_label(entries), first_last(entries, holds), days_since(done, today), weeks_kept(days, known, today)
 The next weight
   next_weight(workouts, aim, steps, today)    what the rule of 2009 says, or what stops it. steps_used(workouts)"""
+from collections import Counter
 from collections.abc import Callable, Collection, Hashable, Iterable, Mapping, Sequence
 from datetime import date, time, timedelta
 from fractions import Fraction
@@ -266,11 +267,16 @@ class Hard(NamedTuple):
     far: Fraction = Fraction(0)
     unsaid: Fraction = Fraction(0)
 
-    def plus(self, x, part: Fraction = Fraction(1)) -> "Hard":
-        """This and one more set, where part of it counts here."""
-        left = x.details.get("reps_left")
-        place = "unsaid" if left is None else "near" if left <= NEAR else "far"
-        return self._replace(**{place: getattr(self, place) + share(x) * part})
+    @staticmethod
+    def of(sets: Iterable) -> "Hard":
+        """What these sets come to, each by its share."""
+        held = Counter(("unsaid" if left is None else "near" if left <= NEAR else "far", share(x))
+                       for x in sets for left in [x.details.get("reps_left")])
+        return Hard(**{place: sum((part * n for (at, part), n in held.items() if at == place), Fraction(0)) for place in Hard._fields})
+
+    def plus(self, other: "Hard", part: Fraction = Fraction(1)) -> "Hard":
+        """This and another, of which part counts here."""
+        return Hard(*(a + b * part for a, b in zip(self, other)))
 
 
 class HardWeeks(NamedTuple):
@@ -285,14 +291,17 @@ def hard_sets(sets: Iterable[tuple[date, object]], muscles: Callable[[str], Mapp
     """sets: (day, a set of any lift). muscles: what a set of a lift counts for in each muscle, as exercises.MUSCLES has
     it."""
     held = sorted(sets, key=lambda s: s[0])
+    alike: dict[tuple[date, str], list] = {}  # the sets of a lift in a week, which all work the same muscles
+    for day, x in held:
+        if share(x):
+            alike.setdefault((metrics.week_start(day), x.exercise), []).append(x)
     weeks: dict[date, dict[str | None, Hard]] = {}
     total = Hard()
-    for day, x in held:
-        if not share(x):
-            continue
-        total, week = total.plus(x), weeks.setdefault(metrics.week_start(day), {})
-        for muscle, part in (muscles(x.exercise) or {None: 1}).items():
-            week[muscle] = week.get(muscle, Hard()).plus(x, _exact(part))
+    for (monday, lift), some in alike.items():
+        these, week = Hard.of(some), weeks.setdefault(monday, {})
+        total = total.plus(these)
+        for muscle, part in (muscles(lift) or {None: 1}).items():
+            week[muscle] = week.get(muscle, Hard()).plus(these, _exact(part))
     return HardWeeks(weeks, Said(total.near + total.far, sum(total)), warm_ups(x for _, x in held))
 
 

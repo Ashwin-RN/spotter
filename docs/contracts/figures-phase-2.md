@@ -362,3 +362,11 @@ The rule, from the American College of Sports Medicine: add 2 to 10% when the we
 - **2i, the next weight** is worked out in the unit the bar is loaded in, to 0.05 of it. A set keeps kg to 0.01, and 5 lb is 2.27 of them on one day and 2.26 on another.
 - **2c and 2i, hard sets and effort minutes** count a day off as 0, as sets do. A week nobody spoke for is in neither.
 - **S5, 2026-12-26:** the 16 tables are the 15 the move locked and `entry_version`. `write_key` stays: a form whose write can not keep its answer in the same commit (`apart` in `app/web.py`) still writes to it. The move copied no row, so 0038 stops at a database that was moved with entries in it.
+
+## Notes from the end review of what is written, 2026-12-26
+
+- **2d, when two labels are one:** as a thing's name is matched, but a point or a comma between two digits counts. "Seat 4.5" and "seat 45" are two labels, "4.5" and "4,5" are one. The same rule matches the names of events and of a person's own numbers (phase 3).
+- **2d, one word changed everywhere** is changed in the sets that wait for a yes too. The entries are written in groups, so a word in 1,000 entries takes about the statements of one in 3. Each still keeps its version and can be undone by itself.
+- **2c, the time moving** is on the form of a run that has one. So its minutes can be made shorter than it, and the page names the field that has to change.
+- **2h, a set of a lift that was hidden since** is still its workout's own: its details are read and changed by its name.
+- **2g, what a file brings back:** climbs, goals, events and a person's own numbers are in the export and are not brought in by an import (`docs/rebirth.md`).

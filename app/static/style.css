@@ -1735,18 +1735,18 @@ p + .bar-rows { margin-top: 8px; }
 .strip-line.plot { height: 132px; }
 .bar-rows + .strips { margin-top: 10px; }
 .strips.has-ends { grid-template-columns: max-content minmax(0, 1fr) max-content; }
-.around-heads { grid-column: 2; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0 8px; padding-bottom: 6px; font-size: 13px; line-height: 1.35; }
-.around-heads li { display: block; text-align: center; }
-.around-heads li:first-child { text-align: left; }
-.around-heads li:last-child { text-align: right; }
+/* 3 figures, each over its stretch. On the narrowest phones they do not fit beside one another, and are 3 lines. */
+.around-heads { grid-column: 2; gap: 0 8px; padding-bottom: 6px; font-size: 13px; line-height: 1.35; }
+.around-heads li { display: flex; flex-wrap: wrap; gap: 0 6px; }
+@media (min-width: 370px) {
+  .around-heads { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .around-heads li { display: block; text-align: center; }
+  .around-heads li:first-child { text-align: left; }
+  .around-heads li:last-child { text-align: right; }
+}
 .around-heads span, .around-heads b { display: block; }
 .around-heads .bar-figure { text-align: inherit; }
 .around-heads .bar-name { color: var(--text-2); }
-/* On the narrowest phones 3 figures do not fit beside one another, each over its stretch: they are 3 lines. */
-@media (max-width: 369.98px) {
-  .around-heads { grid-auto-flow: row; }
-  .around-heads li, .around-heads li:last-child { display: flex; flex-wrap: wrap; gap: 0 6px; text-align: left; }
-}
 .plot .plot-thin { stroke: var(--text-3); stroke-opacity: .5; stroke-width: 1; stroke-linejoin: round; }
 .plot .plot-spot { stroke: var(--text-3); stroke-width: 3; stroke-linecap: round; }
 .plot .plot-strong { stroke: var(--fill); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
@@ -1771,7 +1771,7 @@ p + .bar-rows { margin-top: 8px; }
 .line-key { display: inline-block; width: 20px; height: 10px; margin-right: 4px; vertical-align: baseline; }
 .strip-ends { max-width: none; margin-left: 8px; overflow: visible; }
 /* On a phone the lines need the width: the rows over them have each one's name, with the same key. */
-@media (max-width: 479.98px) {
+@media (max-width: 719.98px) {
   .strips.has-ends { grid-template-columns: max-content minmax(0, 1fr); }
   .strip-ends { display: none; }
 }

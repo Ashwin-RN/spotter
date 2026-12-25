@@ -555,7 +555,8 @@ def near_failure(m, want: Want) -> list[Read]:
     found, (known, weeks, days) = counted(sets), _near_weeks(m)
     said, warm = _said("Reps left", found.said, "sets"), _left_out(x for _, x in sets)
     by_muscle: dict[str | None, list[Fraction]] = {}
-    for week in counted((day, x) for day, x in sets if any(a <= day <= b for a, b in known)).weeks.values():
+    spoken_for = {day for day in {day for day, _ in sets} if any(a <= day <= b for a, b in known)}
+    for week in counted((day, x) for day, x in sets if day in spoken_for).weeks.values():
         for muscle, hard in week.items():
             by_muscle[muscle] = [a + b for a, b in zip(by_muscle.get(muscle, (0, 0, 0)), hard)]
     if not found.said.given:
@@ -596,11 +597,11 @@ class Near(NamedTuple):
 def near_days(s, user, today: date) -> Near:
     """The figure of a day behind hard sets (pieces.PIECES), read once in an answer."""
     def read() -> Near:
-        held: dict[date, lifting.Hard] = {}
+        sets: dict[date, list] = {}
         for day, of_set in s.execute(select(Session.date, ActivitySet.details).join(
                 ActivitySet, ActivitySet.session_id == Session.id).where(Session.user_id == user.id, Session.deleted_at.is_(None))):
-            day = metrics.on_or_before(day, today)
-            held[day] = held.get(day, lifting.Hard()).plus(SimpleNamespace(details=details.load(of_set)))
+            sets.setdefault(metrics.on_or_before(day, today), []).append(SimpleNamespace(details=details.load(of_set)))
+        held = {day: lifting.Hard.of(some) for day, some in sets.items()}
         told = {day: hard for day, hard in held.items() if hard.near + hard.far}
         return Near({day: hard.near for day, hard in told.items()}, frozenset(
             day for day, hard in held.items() if hard.unsaid and day not in told),

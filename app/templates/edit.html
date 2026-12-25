@@ -40,6 +40,8 @@
     {% elif kind == "cardio_entry" %}{% set distance, speed = form_field("distance_km", units), form_field("speed_kmh", units) %}
     {{ parts.field("edit-exercise", "exercise", "Activity", errors.get("exercise"), values.exercise, choices=activity_choices) }}
     {{ parts.field("edit-minutes", "minutes", "Time (min)", errors.get("minutes"), values.minutes, inputmode="decimal", required=true) }}
+    {% for x in bounded %}{{ parts.field("edit-" ~ x.name, x.name, x.label ~ " (" ~ x.shows[0][0] ~ ")", errors.get(x.name), values[x.name], inputmode="decimal") }}
+    {% endfor %}
     {{ parts.field("edit-" ~ distance, distance, "Distance (" ~ unit_word("distance", units) ~ ")", errors.get(distance), values[distance], inputmode="decimal") }}
     {{ parts.field("edit-incline_pct", "incline_pct", "Incline (%)", errors.get("incline_pct"), values.incline_pct, inputmode="decimal") }}
     {{ parts.field("edit-" ~ speed, speed, "Speed (" ~ unit_word("speed", units) ~ ")", errors.get(speed), values[speed], inputmode="decimal") }}

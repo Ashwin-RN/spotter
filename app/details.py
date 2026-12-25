@@ -174,9 +174,8 @@ def _not_listed(row: Detail, value) -> dict:
 
 
 def label_key(word: str) -> str:
-    """The one rule of when two labels are one: when this is the same of both. It is the key of a name (case, spaces,
-    hyphens, plurals), and for a word of marks alone, which has none, the word itself: "." and "/" are two."""
-    return rules.name_key(word) or " ".join(word.split())
+    """Two labels are one when this is the same of both: the one rule of a person's own words (rules.words_key)."""
+    return rules.words_key(word)
 
 
 def _label(row: Detail, value) -> tuple:

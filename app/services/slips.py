@@ -43,13 +43,13 @@ held(s, user)
 import json
 from datetime import date, timedelta
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 
 from app import formatting, rules, users
 from app.exercises import BY_NAME as LISTED
 from app.fitness_store import ActivitySession as Session, ActivitySet as Set
 from app.models import Exercise
-from app.services import common, weight
+from app.services import common, labels, weight
 from app.weight_store import pending
 
 OPERATION = "lifts"
@@ -111,6 +111,15 @@ def _standing(s, user_id: int) -> list[tuple[str, dict]]:
         pending.c.user_id == user_id, pending.c.expires_at == weight.NO_END)).all()
     found = [(row.token, json.loads(row.payload)) for row in rows]
     return sorted((one for one in found if one[1].get("operation") == OPERATION), key=lambda one: one[1]["n"])
+
+
+def rename(s, user_id: int, change) -> None:
+    """One word of a label changed in every set that waits, as in every entry that is kept (labels.Change)."""
+    for token, data in _standing(s, user_id):
+        now = labels.renamed(data, change)
+        if now != data:
+            s.execute(update(pending).where(pending.c.user_id == user_id, pending.c.token == token).values(
+                payload=weight._json(now)))
 
 
 def _logs(s, user_id: int) -> list[dict]:

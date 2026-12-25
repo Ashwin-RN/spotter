@@ -755,8 +755,9 @@ Each answer holds after a change of time zone too.
 - A past day is sent as YYYY-MM-DD, or as today, yesterday, 3 days ago or a weekday before today. The
   weekday that today is does not say one day, and is refused. A day
   to come, such as a goal's, is sent as YYYY-MM-DD. A refused date says what today is. No entry can be
-  dated after today, but for an event, which can be up to 1 year ahead, or, unless an import brings it, more than 2 years back. A goal's
-  target date is after today, and at most 5 years on.
+  dated after today, or, unless an import brings it, more than 2 years back. A goal's
+  target date is after today, and at most 5 years on. Only an event, such as a race, can start later than today: up to
+  1 year ahead.
 - Changing the time zone changes no entry: each keeps the date it was logged with. One that is then
   dated after today still shows, and counts as today's in every number above.
 

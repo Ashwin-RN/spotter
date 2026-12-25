@@ -12,6 +12,7 @@ The fix says what to send instead, so Claude can correct the call and retry.
         only in NUMBER_TEXT's one grammar, and a date only as YYYY-MM-DD (ISO_DAY), both ASCII digits
   keep(number, places) -> float          a number at its step, halves away from zero, after its range check
   name_key(text) -> str                  the matcher's key: case, apostrophes, dots, hyphens, plurals and spaces
+  words_key(text) -> str                 the same of a person's own words, where 1.5 is not 15
   find_exercise(name, names, logging=False) -> (row name | None, plain word | None, its candidates)
   match_exercise(name, names) -> (canonical name | None, closest names, or a plain word's candidates)
   unknown_exercise(name, names, where="", logging=False) -> dict
@@ -526,6 +527,16 @@ def name_key(text) -> str:
             w = w[:-1]
         words.append(w)
     return "".join(words)
+
+
+_BETWEEN_DIGITS = re.compile(r"(?<=[0-9])[.,](?=[0-9])")
+
+
+def words_key(text) -> str:
+    """The one rule of when two of a person's own words are one: a label, what they call an event, a test's name and the way
+    it is done. It is the key of a name (name_key), but a point or a comma between two digits counts: 1.5 km is not 15 km,
+    and 1,5 is 1.5. Words of marks alone, which have no such key, are themselves: "." and "/" are two."""
+    return name_key(_BETWEEN_DIGITS.sub("_", str(text))) or " ".join(str(text).split())
 
 
 def _places(text: str) -> list[str]:

@@ -8,7 +8,8 @@ new_words(s, user_id, said, had) -> "New gear: Pegasus. Held before: blue Pegasu
 asked(changes) -> (Change, None) or (None, the refusal)
     what edit_entry with kind label is sent: label, from and to.
 holding(s, user_id, change) -> ({kind of entry: ids}, None) or ({}, the refusal of a word nobody said)
-changes(entry, change) -> what edit_entry takes to give one entry the new word
+changed(entry, change) -> [(the entry or a set of it, its details as they are to be kept)], for those that change
+renamed(kept, change) -> what a question that waits keeps, with the new word in it
 """
 from collections.abc import Iterable, Iterator
 from difflib import SequenceMatcher
@@ -132,21 +133,29 @@ def holding(s, user_id: int, change: Change) -> tuple[dict[str, list[int]], dict
                      f"No {row.label.lower()} is held yet, so there is nothing to change.")
 
 
-def _changed(held: dict, change: Change) -> dict | None:
-    """The label with the new word in place of the old one, and of any other spelling of the new; None without the old."""
-    words, was = held.get(change.row.name) or (), details.label_key(change.was)
-    if was not in map(details.label_key, words):
+def _changed(words: list | None, change: Change) -> list | None:
+    """The words of a label with the new one in place of the old one, and of any other spelling of the new, each once; None
+    without the old."""
+    was = details.label_key(change.was)
+    if was not in map(details.label_key, words or ()):
         return None
     both = (was, details.label_key(change.now))
-    return {change.row.name: [change.now if details.label_key(word) in both else word for word in words]}
+    return [*dict.fromkeys(change.now if details.label_key(word) in both else word for word in words)]
 
 
-def changes(entry, change: Change) -> dict:
-    out = {}
-    if (whole := _changed(details.load(entry.details), change)) is not None:
-        out["details"] = whole
-    if isinstance(entry, ActivitySession) and "set" in change.row.of:
-        sets = [{"exercise": x.exercise.name, "set_number": x.set_number, "details": said} for x in entry.sets
-                if (said := _changed(details.load(x.details), change)) is not None]
-        out |= {"set_details": sets} if sets else {}
-    return out
+def changed(entry, change: Change) -> list[tuple[object, str]]:
+    """(the entry itself or a set of it, its details as they are to be kept) for each that has the word otherwise now."""
+    held = [(one, details.load(one.details)) for one in (entry, *(entry.sets if isinstance(entry, ActivitySession) else ()))]
+    now = [(one, details.dump({**said, change.row.name: words})) for one, said in held
+           if (words := _changed(said.get(change.row.name), change)) is not None]
+    return [(one, text) for one, text in now if text != one.details]
+
+
+def renamed(kept, change: Change):
+    """What is kept of a question that waits (slips), with the word changed wherever this label is said in it."""
+    if isinstance(kept, list):
+        return [renamed(one, change) for one in kept]
+    if not isinstance(kept, dict):
+        return kept
+    return {name: (_changed([value] if isinstance(value, str) else value, change) or value) if (
+        name == change.row.name and isinstance(value, str | list)) else renamed(value, change) for name, value in kept.items()}

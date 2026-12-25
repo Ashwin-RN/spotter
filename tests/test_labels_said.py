@@ -330,14 +330,15 @@ def test_what_does_not_read_is_refused_by_its_name(uid, sent, says):
 
 def test_all_of_them_or_none(uid, monkeypatch):
     entries = [ran(uid, gear=["Pegasus"])["id"] for _ in range(3)]
-    from app.services import entries as service
-    real, seen = service._edit, []
+    real, seen = labels.changed, []
 
-    def third_refused(*given, **more):
+    def third_fails(*given):
         seen.append(given)
-        return {"error": "invalid_field", "message": "No.", "fix": "No."} if len(seen) == 3 else real(*given, **more)
-    monkeypatch.setattr(service, "_edit", third_refused)
-    assert renamed(uid, "gear", "Pegasus", "Zoom")["error"] == "invalid_field"
+        return real(*given) if len(seen) < 3 else 1 / 0
+    monkeypatch.setattr(labels, "changed", third_fails)
+    with pytest.raises(ZeroDivisionError):
+        renamed(uid, "gear", "Pegasus", "Zoom")
+    monkeypatch.setattr(labels, "changed", real)
     assert [words(entry, "gear") for entry in entries] == [["Pegasus"]] * 3 and stands(entries[0]) == (1, 0)
 
 
@@ -380,8 +381,7 @@ def test_the_words_are_in_no_row_of_the_call_log_no_link_and_no_line_of_the_serv
     answers += [call(client, token, "edit_entry", kind="label", details=one) for one in (
         sent, sent, {**sent, "label": "markword"}, {"label": "gear", "from": "third markword", "to": "markword " * 9})]
     assert [("error" in out) for out in answers] == [False, False, True, True, True]
-    from app.services import entries as service
-    monkeypatch.setattr(service, "_edit", lambda *_: 1 / 0)
+    monkeypatch.setattr(labels, "changed", lambda *_: 1 / 0)
     failed = rpc(client, "tools/call", {"name": "edit_entry", "arguments": {"kind": "label", "details": {
         "label": "gear", "from": "third markword", "to": "old markword"}}}, token=token).json()["result"]["structuredContent"]
     assert failed["error"] == "internal_error"

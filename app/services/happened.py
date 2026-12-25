@@ -20,7 +20,7 @@ by_day    the days of the one line a comparison goes by: of the 12 weeks up to t
           then the latest. called names it. Nothing else chooses it, so a sentence and its picture are of one line.
 over_time, on_a_day, events   what page_reads says of a number over a period and on a day, and of what happened.
 
-Two names of a test are one when rules.name_key gives one key. The first entry of a name fixes its spelling and its unit. A name
+Two names of a test are one when rules.words_key gives one key. The first entry of a name fixes its spelling and its unit. A name
 that is only near is never joined: the answer names it."""
 import re
 from collections.abc import Callable, Iterable
@@ -210,7 +210,7 @@ def _refused(s, user, by: str, sentence_: str, fix: str, field: str, *, note: bo
 
 def _not_kept(text: str) -> str | None:
     """The sentence of pieces.NOT_KEPT for the longest words of a text that find a row of it, or None."""
-    words, known = re.split(r"[\s_-]+", text.strip()), pieces._not_kept()
+    words, known = re.findall(r"[^\W_]+", text), pieces._not_kept()  # whatever mark stands between two words
     spans = sorted(((a, b) for a in range(len(words)) for b in range(a + 1, len(words) + 1)), key=lambda x: x[0] - x[1])
     found = next((known[key] for a, b in spans if (key := pieces._key(" ".join(words[a:b]))) in known), None)
     return found and pieces.NOT_KEPT[found]
@@ -345,6 +345,12 @@ def _unit(text: str) -> str:
     return _UNIT_OF.get(reading.key(text), reading.key(text))
 
 
+def _is_score(raw, unit: str | None) -> bool:
+    """Whether a number is out of another, as 7 of 10 is: a score is never over what it is out of, so 120/80 is none."""
+    of, number = _OUT_OF.fullmatch(shapes.key(unit)) if unit else None, rules.to_float(raw)
+    return bool(of) and number is not None and number <= int(of[1])
+
+
 def _score(kind: shapes.Kind, value, unit) -> tuple[float | None, dict | None]:
     fix = f"Give {kind.label.lower()} from 0 to {kind.top}, as the person said it."
     raw, sent, err = _taken_apart(value, unit)
@@ -381,11 +387,13 @@ def _measured(name: str, value, unit, kept: str | None) -> tuple[float | None, s
         return None, None, {**err, "field": "value"}
     into = kept or one
     held = _in_unit(number, one, into)
-    if number and not formatting.shown_number(held, THINGS[TEST.name]):
-        return None, None, _wrong("value", f"{amount(number, one)} is too little to keep in {into}.", f"{name} is kept in {into}.")
-    if abs(held) > 1_000_000 or (held < 0 and UNITS[into].sort != "length") or (into == "count" and held != int(held)):
+    whole = rules.to_float(raw)
+    if abs(held) > 1_000_000 or (held < 0 and UNITS[into].sort != "length") or (into == "count" and whole != int(whole)):
         return None, None, _wrong("value", f"value {rules.as_sent(raw)} is no figure of a test in {into}.",
                                   "A weight, a time and a count are 0 or more, a count is whole, and none is over 1,000,000.")
+    if whole and not formatting.shown_number(held, THINGS[TEST.name]):
+        return None, None, _wrong("value", f"{rules.as_sent(raw)} {one} is too little to keep in {into}.", (
+            f"{name} is kept in {into}." if kept else "Send it in a smaller unit."))
     return held, into, None
 
 
@@ -397,17 +405,17 @@ def _names(s, user_id: int, apart: int | None = None) -> dict[str, tuple[str, st
                                             *([row.id != apart] if apart else [])).group_by(row.word)
     out: dict[str, tuple[str, str]] = {}
     for word, unit in s.execute(select(row.word, row.unit).where(row.id.in_(firsts)).order_by(row.id)):
-        out.setdefault(rules.name_key(word), (word, unit))
+        out.setdefault(rules.words_key(word), (word, unit))
     return out
 
 
 def _near(name: str, held: Iterable[str]) -> str | None:
     """A name that is near this one and is not it: one has all the words of the other, or they are spelled nearly alike."""
     def words(text: str) -> set[str]:
-        return {rules.name_key(word) for word in re.split(r"[\s_/-]+", text) if word}
-    mine, key = words(name), rules.name_key(name)
-    alike = {other: SequenceMatcher(None, key, rules.name_key(other)).ratio() for other in held}
-    near = [other for other, ratio in alike.items() if rules.name_key(other) != key and (
+        return {rules.words_key(word) for word in re.split(r"[\s_/-]+", text) if word}
+    mine, key = words(name), rules.words_key(name)
+    alike = {other: SequenceMatcher(None, key, rules.words_key(other)).ratio() for other in held}
+    near = [other for other, ratio in alike.items() if rules.words_key(other) != key and (
         ratio >= pieces.NEAR_CUTOFF or mine <= words(other) or words(other) <= mine)]
     return max(near, key=alike.get, default=None)
 
@@ -437,19 +445,19 @@ def _number(s, user, data: dict, today: date, by: str) -> tuple[dict | None, dic
         for text in filter(None, (stray, name)):
             if refused := _name_let_in(s, user, text, by, "word" if text == word else "about"):
                 return None, refused
-        _, sent, _ = _taken_apart(data.get("value"), data.get("unit"))
-        if sent and _OUT_OF.fullmatch(shapes.key(sent)) or stray and not sent:
+        raw, sent, _ = _taken_apart(data.get("value"), data.get("unit"))
+        if _is_score(raw, sent) or stray and not sent:
             return None, _refused(s, user, by, _scores(), _takes(NUMBER), "about")
         if sent and _unit(sent) not in UNITS:
             return None, _refused(s, user, by, f"Spotter keeps a test measured in {SORTS}. {rules.quote(sent)} is none of these.",
-                                  f"Units: {', '.join(UNITS)}.", "unit")
+                                  f"Do not send it as a count or in another unit. A test's units: {', '.join(UNITS)}.", "unit")
         if name is None:
             return None, _missing("word", "the name of the test", "Send details.word, such as grip.") if kind else _missing(
                 "about", "what the number is of", f"Send details.about. {_takes(NUMBER)}")
         if stray and word:
             return None, _wrong("about", f"about '{rules.quote(about)}' is no kind of number.", _takes(NUMBER))
         kind, word = TEST, name
-        word, kept = _names(s, user.id).get(rules.name_key(name), (name, None))
+        word, kept = _names(s, user.id).get(rules.words_key(name), (name, None))
         value, unit, figure = _measured(word, data.get("value"), data.get("unit"), kept)
     else:
         word_wrong = _own_only(word, "word", kind)
@@ -486,9 +494,18 @@ def _moment(value) -> tuple[str | None, dict | None]:
 _READ_AS = {EVENT: _event, NUMBER: _number}
 
 
+def _repeats(row, was) -> bool:
+    """Whether a row says what another of its day does: the same thing in the same words, and of a number the same moment and
+    the same figure, whatever unit of its sort each is kept in."""
+    if row.name != was.name or rules.words_key(row.word or "") != rules.words_key(was.word or ""):
+        return False
+    return row.shape == EVENT or row.moment == was.moment and (row.value == was.value if row.unit == was.unit else (
+        UNITS[row.unit].sort == UNITS[was.unit].sort and _in_unit(was.value, was.unit, row.unit) == row.value))
+
+
 def key(row) -> str:
-    """What makes a row a repeat of another: the same event, first day and words, or the same number, day, moment and value."""
-    word = rules.name_key(row.word or "")
+    """The key of what a row says, as every entry has one (Own.key). Whether it is a repeat is _repeats' to say."""
+    word = rules.words_key(row.word or "")
     return common.dedupe_key(row.shape, row.name, word, row.on_date, *(
         () if row.shape == EVENT else (row.moment, row.value, row.unit)))
 
@@ -521,12 +538,11 @@ def _record(s, user: User, shape: str, data: dict, by: str) -> dict:
             *(refused.get("errors", [refused]) if refused else ()), long])
     model, now = MODELS[shape], db.utcnow()
     names = _names(s, user.id) if held["name"] == TEST.name else {}
-    near = _near(held["word"], [name for name, _ in names.values()]) if names and rules.name_key(held["word"]) not in names else None
+    near = _near(held["word"], [name for name, _ in names.values()]) if names and rules.words_key(held["word"]) not in names else None
     row = model(user_id=user.id, shape=shape, notes=notes, logged_by=by, zone=user.time_zone, created_at=now, updated_at=now, **held)
     row.dedupe_key = key(row)
-    was = None if shape == NUMBER and data.get("allow_repeat") is True else s.scalar(select(model).where(
-        model.user_id == user.id, model.dedupe_key == row.dedupe_key, model.on_date == row.on_date,
-        model.deleted_at.is_(None)).order_by(model.id).limit(1))
+    was = None if shape == NUMBER and data.get("allow_repeat") is True else next(
+        (one for one in shape_store.live(s, user.id, shape, row.on_date, row.on_date) if _repeats(row, one)), None)
     if was is None:
         s.add(row)
         s.flush()
@@ -589,11 +605,11 @@ def _new_name(e, value) -> tuple:
     if err or text is None:
         return None, err or _missing("word", "the name of the test", "Send word, such as grip.")
     text = " ".join(text.split())
-    if rules.name_key(text) == rules.name_key(e.row.word):
-        return text, None
-    if refused := _name_let_in(e.s, e.user, text, e.by, "word"):
+    if text != e.row.word and (refused := _name_let_in(e.s, e.user, text, e.by, "word")):
         return None, refused
-    return _names(e.s, e.user.id, e.row.id).get(rules.name_key(text), (text, None))[0], None
+    if rules.words_key(text) == rules.words_key(e.row.word):
+        return text, None
+    return _names(e.s, e.user.id, e.row.id).get(rules.words_key(text), (text, None))[0], None
 
 
 def _new_value(e, value) -> tuple:
@@ -616,21 +632,24 @@ def _kept_in(e) -> str | None:
     """The unit the entries under a test's new name are kept in, or None when the name stays or is new."""
     if "word" not in e.changed:
         return None
-    return _names(e.s, e.user.id, e.row.id).get(rules.name_key(e.new["word"]), (None, None))[1]
+    return _names(e.s, e.user.id, e.row.id).get(rules.words_key(e.new["word"]), (None, None))[1]
+
+
+def _there(e) -> tuple[float | None, str | None, dict | None]:
+    """(the figure, its unit, an error) of a number under its new name, by the one check of a figure (_measured)."""
+    unit = _kept_in(e)
+    return _measured(e.new["word"], e.new.get("value", e.row.value), e.row.unit, unit) if unit else (None, None, None)
 
 
 def _units_fit(e) -> dict | None:
-    unit = _kept_in(e)
-    if unit is None or UNITS[unit].sort == UNITS[e.row.unit].sort:
-        return None
-    return _wrong("word", f"{e.new['word']} is kept in {unit}, and {e.row.unit} does not turn into it.",
-                  "Give this one a name of its own.")
+    _, _, wrong = _there(e)
+    return wrong and {**wrong, "field": "word", "fix": "Give this one a name of its own."}
 
 
 def _unit_settled(e) -> None:
-    unit = _kept_in(e)
+    value, unit, _ = _there(e)
     if unit and unit != e.row.unit:
-        e.row.value, e.row.unit = _in_unit(e.row.value, e.row.unit, unit), unit
+        e.row.value, e.row.unit = value, unit
         e.ends = f"It is {_figure(e.row)} there."
 
 
@@ -685,10 +704,10 @@ def entries(s, user, name: str, today: date) -> list:
     (thing, _, which), table = name.partition(":"), shape_store.facts
 
     def read() -> list:
-        wanted = rules.name_key(_word_of(s, user, which) or "") if which else ""
+        wanted = rules.words_key(_word_of(s, user, which) or "") if which else ""
         return [row for row in s.execute(select(table).where(
             table.c.user_id == user.id, table.c.shape == NUMBER, table.c.name == thing, table.c.deleted_at.is_(None)).order_by(
-            table.c.id)) if rules.name_key(row.word or "") == wanted]
+            table.c.id)) if rules.words_key(row.word or "") == wanted]
     return _once(s, user, today, ("of", name), read)
 
 
@@ -701,7 +720,7 @@ def _cut(s, user, name: str, today: date) -> list[Line]:
     held: dict[tuple, list] = {}
     for row in entries(s, user, name, today):
         sort = UNITS[row.unit].sort if row.unit in UNITS else row.unit
-        held.setdefault((row.moment, rules.name_key(row.method or ""), sort), []).append(row)
+        held.setdefault((row.moment, rules.words_key(row.method or ""), sort), []).append(row)
     out = []
     for (moment, _, _), rows in held.items():
         unit, days = rows[0].unit, {}
@@ -756,10 +775,10 @@ def called(s, user, name: str, today: date) -> str:
 
 def named(s, user_id: int, word: str) -> list[str]:
     """The link name of the test a word names, by the id of its first live entry, or none."""
-    row, asked = MODELS[NUMBER], rules.name_key(word)
+    row, asked = MODELS[NUMBER], rules.words_key(word)
     found = s.execute(select(func.min(row.id), row.word).where(
         row.user_id == user_id, row.name == TEST.name, row.deleted_at.is_(None)).group_by(row.word))
-    ids = [at for at, name in found if asked and rules.name_key(name) == asked]
+    ids = [at for at, name in found if asked and rules.words_key(name) == asked]
     return [f"{TEST.name}:{min(ids)}"] if ids else []
 
 
@@ -840,8 +859,12 @@ def on_a_day(m, name: str, on: date) -> tuple[tuple[str, ...] | None, list[dict]
 
 def events(m, on: date | None) -> pieces.Read:
     """What happened, over the period or on one day, the latest first, then what is to come."""
-    from app.services import page_reads
+    from app.services import page_reads, spells
     called_, today = "Events", m.today
+
+    def times(rows) -> int:
+        """How many times something happened: an event that is there twice is one time of it (around.times)."""
+        return len(around.times(map(spells.event, rows)))
 
     def entry(row) -> dict:
         return page_reads._entry(sentence(row, today).removesuffix("."), EVENT, view(row))
@@ -854,8 +877,8 @@ def events(m, on: date | None) -> pieces.Read:
         return _read("events", called_, (pieces.piece("events").empty,), state="empty")
     held = [row for row in every if row.on_date <= min(m.last, today) and (row.until is None or row.until >= m.start)]
     ahead = [row for row in every if row.on_date > today] if m.last == today else []
-    says = [f"{called_}: {formatting.show(len(held), 'count') if held else 'none'} {m.within}"
-            + (f", and {formatting.show(len(ahead), 'count')} to come" if ahead else "") + "."]
+    says = [f"{called_}: {formatting.show(times(held), 'count') if held else 'none'} {m.within}"
+            + (f", and {formatting.show(times(ahead), 'count')} to come" if ahead else "") + "."]
     if len(held) > LISTED:
         says.append(f"The latest {LISTED} are listed.")
     return _read("events", called_, says, entries_=[*map(entry, ahead), *map(entry, held[::-1][:LISTED])])

@@ -135,7 +135,7 @@ from app.services import (
     usda, weight,
 )
 from app.services.common import (
-    KIND_LABELS, check_by, check_data, check_write_limit, dedupe_key, entry_changed, exercises, keep_version, lock_user,
+    KIND_LABELS, check_by, check_data, check_write_limit, dedupe_key, entry_changed, exercises, keep_version, keep_versions, lock_user,
     move_on, newest_version, no_account, not_found, own as own_lifts, owned, pair, put_back, read_version, row_dict, sent,
     set_said, takes_notes, truthy, with_details, with_units_note,
 )
@@ -829,13 +829,14 @@ def _set_details(e: Edit, value) -> tuple:
                            "Send a row for each set: exercise, set_number, and what was said of it.")
     own_lifts(e.s, e.row.user_id)  # the person's own names, for find_exercise
     by_name = {x.exercise.name: x.exercise_id for x in e.row.sets}  # a word is of the session's own lifts
+    by_key = {rules.name_key(name): name for name in by_name}  # by its very name, one hidden since it was logged too
     rows, errors, named = {row[:2]: row for row in e.old["set_details"]}, [], set()
     for n, sent_row in enumerate(value, 1):
         sent_row, where = sent_row if isinstance(sent_row, dict) else {}, f"set_details row {n}"
         lift, number = (sent_row.get(field) for field in lifts.WHICH_SET)
         said = {k: v for k, v in sent_row.items() if k not in lifts.WHICH_SET}  # by their names, or as one dict, details
         name, _, candidates = rules.find_exercise(lift, list(by_name))
-        name = name or (candidates[0] if len(candidates) == 1 else None)
+        name = by_key.get(rules.name_key(lift)) or name or (candidates[0] if len(candidates) == 1 else None)
         which = (by_name.get(name), number) if type(number) is int else None
         if which not in rows:
             errors.append(error("invalid_set_reference", f"{where}: the session has no {quote(lift)} set {quote(number)}.",
@@ -1077,10 +1078,14 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
         return refused or _edit(s, user, kind, row, changes, by, approved)
 
 
+CHANGED_AT_ONCE = 500  # the entries one statement of _change_word reads or writes
+
+
 def _change_word(user_id: int, changes: dict | None, by: str) -> dict:
-    """edit_entry with kind label: every live entry of the person that holds one word of a label gets the new one, each by
-    the one edit (_edit), with its version and its next revision. All of them or none. The answer is that of a call of
-    items with the one change in it, since no one entry is its own: {results [{item, kind, changed, summary}], summary}."""
+    """edit_entry with kind label: every live entry of the person that holds one word of a label gets the new one, each with
+    its version and its next revision, CHANGED_AT_ONCE of them in as many statements as one. So does every set that waits
+    for a yes. Nothing else of any of them moves. All of them or none. The answer is that of a call of items with the one
+    change in it, since no one entry is its own: {results [{item, kind, changed, summary}], summary}."""
     changes, err = check_data(changes)
     err = err or check_by(by)
     change, err = (None, err) if err else labels.asked(changes)
@@ -1093,18 +1098,19 @@ def _change_word(user_id: int, changes: dict | None, by: str) -> dict:
         held, refused = labels.holding(s, user_id, change)
         if refused:
             return refused
-        whole, changed = s.begin_nested(), 0
+        changed = 0
         for kind, ids in held.items():
             model = _deletable()[kind]
-            query = select(model).where(model.user_id == user_id, model.id.in_(ids)).order_by(model.id)
-            query = query.options(selectinload(LiftSession.sets)) if model is LiftSession else query
-            for row in s.scalars(query).all():
-                out = _edit(s, user, kind, row, labels.changes(row, change), by, everywhere=True)
-                if "error" in out:
-                    whole.rollback()
-                    return out
-                changed += bool(out["changed"])
-        whole.commit()
+            for at in range(0, len(ids), CHANGED_AT_ONCE):
+                query = select(model).where(model.user_id == user_id, model.id.in_(ids[at:at + CHANGED_AT_ONCE]))
+                query = query.options(selectinload(LiftSession.sets)) if model is LiftSession else query
+                rows = [(row, now) for row in s.scalars(query.order_by(model.id)) if (now := labels.changed(row, change))]
+                keep_versions(s, [row for row, _ in rows], by)  # each as it stands, before it changes
+                for one, text in (kept for _, now in rows for kept in now):
+                    one.details = text
+                s.flush()
+                changed += len(rows)
+        slips.rename(s, user_id, change)
     summary = (f"{change.row.label} changed from {change.was} to {change.now} in {formatting.show(changed, 'count')} "
                f"{'entry' if changed == 1 else 'entries'}." if changed else
                f"{change.row.label}: nothing changed. Each entry that has {change.now} has it so already.")
@@ -1142,11 +1148,9 @@ def _misread(kind: str, changes: dict) -> dict | None:
     return rules.combine(unknown + alone)
 
 
-def _edit(s, user: User, kind: str, row, changes: dict, by: str, approved=False, everywhere=False) -> dict:
+def _edit(s, user: User, kind: str, row, changes: dict, by: str, approved=False) -> dict:
     """The one edit, of every kind: after _misread and the opening. What a kind has of its own is its row in EDITS and
-    its fields' checks. Nothing of the entry is set until every check has passed. everywhere: one of the entries that
-    _change_word gives a new word. Nothing else of it moves, a run's estimate from the body weight of now among it, and
-    what is new is said once for all of them."""
+    its fields' checks. Nothing of the entry is set until every check has passed."""
     asked = _asked(changes)
     stored, sent_in, _ = _stored_units(kind, asked)
     own, fields = EDITS[type(row)], editable(kind)
@@ -1177,11 +1181,10 @@ def _edit(s, user: User, kind: str, row, changes: dict, by: str, approved=False,
         if refused:
             return refused
         parts, was = [_said(e, field) for field in e.changed], own.of_set(row)
-        new = "" if everywhere else labels.new_words(s, user.id, _all_said(e, e.new), _all_said(e, e.old))
+        new = labels.new_words(s, user.id, _all_said(e, e.new), _all_said(e, e.old))
         keep_version(s, row, by)  # every check has passed and something changes: the row as it stands is kept
         _set(e, times)
-        if not everywhere:
-            own.settle(e)
+        own.settle(e)
         s.flush()
         # The key it is found by when it is logged again. One an import wrote keeps the key it came under, which
         # app.services.imports reads on every re-run, and one that is still what it was in its set keeps the set's.

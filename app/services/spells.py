@@ -73,13 +73,16 @@ class Spell(NamedTuple):
         return f"{self.source}-{self.kind}"
 
 
-def _events(s, user, today: date, page: bool) -> Iterable[Spell]:
+def event(row) -> Spell:
     """What the person said happened. Its days are as said: one that is yet to come is no day of today's."""
+    kind = shapes.named(row.name, shapes.EVENT)
+    return Spell("event", row.id, row.on_date, row.until, kind.label if kind else row.name.capitalize(), row.word or "",
+                 kind.noun if kind else "", row.name, shapes.names(kind) if kind else ())
+
+
+def _events(s, user, today: date, page: bool) -> Iterable[Spell]:
     model = MODELS[shapes.EVENT]
-    for row in s.scalars(select(model).where(model.user_id == user.id, model.deleted_at.is_(None))):
-        kind = shapes.named(row.name, shapes.EVENT)
-        yield Spell("event", row.id, row.on_date, row.until, kind.label if kind else row.name.capitalize(), row.word or "",
-                    kind.noun if kind else "", row.name, shapes.names(kind) if kind else ())
+    return map(event, s.scalars(select(model).where(model.user_id == user.id, model.deleted_at.is_(None))))
 
 
 _READ = {"start_on": date.fromisoformat, "weeks": int}  # a value of plan_change, which is text, back as plan_facts has it
@@ -185,9 +188,9 @@ def named(held: Iterable[Spell], text: str, *, today: date) -> list[Spell]:
     held, which = list(held), _WHICH.fullmatch(" ".join(text.split()).casefold())
 
     def fit(words: str) -> list[Spell]:
-        asked = rules.name_key(words)
+        asked = rules.words_key(words)
         return [x for x in held if asked and asked in {
-            rules.name_key(name) for name in (x.word, x.said.replace(":", ""), x.label, x.noun, *x.names)}]
+            rules.words_key(name) for name in (x.word, x.said.replace(":", ""), x.label, x.noun, *x.names)}]
     out, to_come = fit(text), False
     if not out and which:
         out, to_come = fit(which[2]), which[1] in ("next", "upcoming", "coming")
@@ -196,9 +199,9 @@ def named(held: Iterable[Spell], text: str, *, today: date) -> list[Spell]:
 
 
 def kinds(held: Iterable[Spell], text: str) -> list[str]:
-    asked = rules.name_key(text)
+    asked = rules.words_key(text)
     return list(dict.fromkeys(x.every for x in held if asked and asked in {
-        rules.name_key(name) for name in (x.label, x.noun, *x.names)}))
+        rules.words_key(name) for name in (x.label, x.noun, *x.names)}))
 
 
 def back(held: Iterable[Spell], ref: str) -> Spell | None:
