@@ -1,6 +1,6 @@
 # The figures rebuild, phase 3: events and named numbers
 
-Written and approved on 25 December 2026. A study named here is opened and read before a sentence rests on it; some have been read as summaries so far.
+Written and approved on 25 December 2026. The studies named here were opened and read on 25 December 2026, four of them as abstracts only (Schwartz, Hui, Barnett, Heymsfield), and the sentences put right by them.
 
 **Goal: a person can say what happened and when, and give a number of their own. Spotter then shows the days before, during and after, says what differed, and never says why.**
 
@@ -82,7 +82,7 @@ What is answered, and nothing is written:
 - Several a day are all kept. The day's figure is their average. A figure before training, during it and after it are three lines, never averaged together.
 - A change of `method` ends the line and starts another, and the sentence says so.
 - Two scores are never added, averaged together or made into one figure.
-- Small change: 1 of 10 for a score's average. A test has none, so it is shown and never claimed. The 1 is a pick. One study put the least change a person notices in a single rating of tiredness at 2.4 points ([Schwartz 2002](https://digitalcommons.usu.edu/psych_facpub/280)), and a review finds no one value that fits every scale ([Nordin 2016](https://link.springer.com/article/10.1186/s12874-016-0167-6)). An average over 10 days or more moves less than one rating does. The first plan said 2.
+- Small change: 1 of 10 for a score's average. A test has none, so it is shown and never claimed. Among 796 people with cancer, 1 point was the best cutoff for each of 10 symptoms scored 0 to 10 (Hui 2015, *Cancer*, read as an abstract). An older study of 103 patients put it at 2.4 points for tiredness ([Schwartz 2002](https://digitalcommons.usu.edu/psych_facpub/280)), and a review finds no one value that fits every scale ([Nordin 2016](https://link.springer.com/article/10.1186/s12874-016-0167-6)). An average over 10 days or more moves less than one rating does. The first plan said 2.
 - In a link a test goes by the id of one of its entries, never by its name.
 
 ### 3d. Spells: the one form everything here reads
@@ -128,7 +128,7 @@ What is answered, and nothing is written:
 - One other thing that changed is named from the spells and, where none is held, the second sentence stands alone.
 - **"Why has my bench stalled?"** is answered with facts in a fixed order: how long it has been level; what changed on or near that day (spells first, then sets a week, food, sleep and weight that moved by more than their small change); what did not; which days nobody spoke for. No reason is given. The answer says that the record does not say why.
 - **"What did my two weeks off do to my bench?"** needs no event: the spell is the time with no training logged that lasted about as long as they say. When none fits, the answer names the longest there is.
-- Grounds: one change with one before and one after does not carry a cause; the usual standard asks for the effect at 3 separate points in time ([What Works Clearinghouse](https://files.eric.ed.gov/fulltext/ED510743.pdf)). A poor spell is followed by a better one by itself ([Barnett 2005](https://pubmed.ncbi.nlm.nih.gov/15333621/)). Spotter asks for 4, its own number from phase 1.
+- Grounds: one change with one before and one after does not carry a cause; the usual standard asks for the effect at 3 separate points in time ([What Works Clearinghouse](https://files.eric.ed.gov/fulltext/ED510743.pdf)). A poor spell tends to be followed by a better one by itself ([Barnett 2005](https://pubmed.ncbi.nlm.nih.gov/15333621/)). Spotter asks for 4, its own number from phase 1.
 - **Proof:** no claim from 1, 2 or 3 times on any record (0 of 100 in the trial). From 4 times, a false claim in at most 8 of 100 of any sort of record, events that follow a poor week included. A true step as large as the usual day-to-day scatter found at least 60 of 100 with 4 times and 85 with 6 (62 and 89 at worst in the trial). A test reads every sentence of this phase for the words of rule A4.
 
 ### 3g. Pictures and calculations
@@ -145,12 +145,12 @@ Each is one rule. "Too little" is what is said when there are not days enough.
 | **Weekend against the week** | average eaten on each, against the steady figure | 5 days each | the day counts |
 | **Per kilo of body weight** | a day's grams, or a meal's, or a lift, by the 7-day average weight of that day | a weigh-in within 7 days, 5 whole food days | which is missing |
 | **Metres per heartbeat** | metres a minute ÷ average heart rate, for runs of 20 minutes or more | 3 runs in each stretch | how many there are |
-| **Race time** | the best run of 3 km to 21.1 km in the last 12 weeks: time × (new distance ÷ old) to the power 1.07 | 1 such run | "No run of 3 km or more in 12 weeks" |
+| **Race time** | the best run of 5 km to 21.1 km in the last 12 weeks: time × (new distance ÷ old) to the power 1.07 | 1 such run | "No run of 5 km or more in 12 weeks" |
 | **Before the record goes quiet** | the 4 weeks before each stretch of time off, against the other weeks | 4 stretches | the stretches, each with its dates |
 
-- **Usual range** is said as what was, never as a chance: "Between 52 and 58 on 24 of your last 28 days. Today 61." Days next to each other are alike, so the next day falls outside more often than 2 in 10: 21 to 34 of 100 in the trial, and 3 days in a row in up to 20 of 100. So 3 in a row is stated and never called a sign of anything. It is the person's own range, since healthy people differ by up to 70 beats in resting heart rate while each is steady ([Quer 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC7001906/)).
-- **Calories for a rate** is "a place to start, for the first 3 weeks", and says when to look again: weight comes down slower than this rule as time goes on ([Hall 2011](https://pmc.ncbi.nlm.nih.gov/articles/PMC3880593/)). No figure for a loss of over 1% of body weight a week, or where it comes out under 1,200 kcal: the answer says that Spotter gives none that low. 1,200 is a pick, with no source.
-- **Race time** is for running only. Over 21.1 km it adds: "Half of marathon runners take 10 minutes or more longer than this rule says" ([Vickers 2016](https://pmc.ncbi.nlm.nih.gov/articles/PMC5000509/), which also gives the 1.07). The 12 weeks are Spotter's own.
+- **Usual range** is said as what was, never as a chance: "Between 52 and 58 on 24 of your last 28 days. Today 61." Days next to each other are alike, so the next day falls outside more often than 2 in 10: 21 to 34 of 100 in the trial, and 3 days in a row in up to 20 of 100. So 3 in a row is stated and never called a sign of anything. It is the person's own range, since people differ by up to 70 beats in resting heart rate, and most vary far less from week to week ([Quer 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC7001906/)).
+- **Calories for a rate** is "a place to start", and says to look again after 4 weeks: weight often falls faster than this rule in the first month, then slower ([Hall 2011](https://pmc.ncbi.nlm.nih.gov/articles/PMC3880593/), and Heymsfield 2012, read as an abstract). No figure for a loss of over 1% of body weight a week **P**, or where it comes out under 1,200 kcal: the answer says that Spotter gives none that low. Every figure under 1,500 carries one sentence more: "Under 1,500 a day for a man, or 1,200 for a woman, is for a doctor to say" ([Harvard Health 2024](https://www.harvardhealth.org/staying-healthy/calorie-counting-made-easy)). Spotter does not know which the person is, and does not ask.
+- **Race time** is for running only. Over 21.1 km it adds: "Half of marathon runners take 10 minutes or more longer than this rule says" ([Vickers 2016](https://pmc.ncbi.nlm.nih.gov/articles/PMC5000509/), whose shortest race is 5 km, and which took 1.07 as the middle of published values from 1.05 to 1.08). The 12 weeks are Spotter's own.
 - **Metres per heartbeat** names what the record does not hold: heat, hills and wind.
 - **Proof:** each on a record worked out by hand, one just short of its least, and one with a break in the middle. The false claims of 3f. The range's share outside, by the trial.
 
@@ -247,7 +247,7 @@ Phase 2 alone owns the set and workout details, warm-ups, left and right, and la
 
 ## G. Not in this phase
 
-- **When a change began.** 1 question (96). On made-up records a plain rule named the week about 2 weeks late, and named a change where there was none in up to 10 of 100. Known methods need many readings and are least sure near the ends ([Shi 2021](https://arxiv.org/pdf/2101.01960)). The chart from the first day of the cut is there to look at.
+- **When a change began.** 1 question (96). On made-up records a plain rule named the week about 2 weeks late, and named a change where there was none in up to 10 of 100. Known methods were tried on 500 readings or more and are least sure near the ends ([Shi 2021](https://arxiv.org/pdf/2101.01960)). The chart from the first day of the cut is there to look at.
 - **Pool lengths.** 1 question (121). It needs the length of the pool, which nothing holds.
 - **Alcohol, caffeine and fibre.** 1 question (70). They add up through a day, which would be a second rule for numbers.
 - **A finish time for a ride.** 1 question (120). The rule for running is not shown to hold for it.

@@ -1,6 +1,6 @@
 # The figures rebuild, phase 2: details and labels
 
-Written and approved on 25 December 2026. **P** marks a number of Spotter's own, with no study behind it. A study named here is opened and read before a sentence rests on it; most have been read as summaries so far.
+Written and approved on 25 December 2026. **P** marks a number of Spotter's own, with no study behind it. The studies named here were opened and read on 25 December 2026, two of them as abstracts only (Zourdos, Senna), and the sentences put right by them.
 
 **Goal: a person can say how a set or a workout went, and put their own word on an entry. It stays on that set or entry whatever is done to it, and Spotter answers from it.**
 
@@ -178,23 +178,23 @@ Each is one rule. Where two sides are compared, phase 1's numbers hold: 5 on a s
 
 - **Reps left is a guess of the person's.** People name about 1 rep too few, and the guess is better near failure ([Halperin 2022](https://pubmed.ncbi.nlm.nih.gov/34542869/), 12 studies). One rep is about 3% of an estimated max, which is why sets with more than 3 left are out and the 4% of phase 1 stands.
 - **A "hard set" is a set close to failure** ([a review of weekly sets](https://pmc.ncbi.nlm.nih.gov/articles/PMC8884877/)). The 3 is Spotter's own, so the sentence says "3 or fewer left", not "hard".
-- **Left and right:** a gap under 10% **P** is "about the same". A side is held to its own past too: of 70 people after a knee operation, 57% reached 90% of the other leg, and 29% reached 90% of what that leg could do before ([Wellsandt 2017](https://pmc.ncbi.nlm.nih.gov/articles/PMC5483854)). Nothing is said of an injury.
+- **Left and right:** a gap under 10% **P** is "about the same". A side is held to its own past too: of 70 people after a knee operation, 57% reached 90% of the other leg, and 29% reached 90% of what the other leg could do before the operation ([Wellsandt 2017](https://pmc.ncbi.nlm.nih.gov/articles/PMC5483854)). Nothing is said of an injury.
 - **Effort x minutes** is a known measure ([Haddad 2017](https://www.frontiersin.org/articles/10.3389/fnins.2017.00612/full)). Small change 15% **P**. It is never set against injury, and this week is never divided by the last 4.
-- **Rest:** 3 minutes gives more reps than 1, and 5 little more than 3 ([bench press, 2012](https://pubmed.ncbi.nlm.nih.gov/21993029/)). Said only when asked why.
+- **Rest:** on the bench press, 3 minutes gave more reps than 1, and 5 no more than 3. On leg press, chest fly and leg extension 5 gave more than 3 (15 trained men, [Senna 2011](https://pubmed.ncbi.nlm.nih.gov/21993029/)). Said only when asked why.
 - **Time of day:** studies do not settle which is better ([2023 review](https://pmc.ncbi.nlm.nih.gov/articles/PMC10198889/)), so the answer is the record's alone.
 - **Lacking in phase 1's shared rules:** a side that is a limit on a set, not on a day. `compare` works by days. Reps by rest gives `chance.claim` a point for each set with its workout as the spell. It needs no new rule, only a second reader of points.
 - **Proof:** each on a record worked out by hand, one just short of its least, and one with nothing said. For the three with two sides: at most 8 false claims in 100 on made-up records with no difference.
 
 ### 2i. The next weight
 
-The rule, from the American College of Sports Medicine: add 2 to 10% when the weight was done for 1 or 2 reps more than aimed for, in 2 workouts running, less for small muscles ([ACSM 2009](https://pubmed.ncbi.nlm.nih.gov/19204579/)). In Spotter:
+The rule, from the American College of Sports Medicine: add 2 to 10% when the weight was done for 1 or 2 reps more than aimed for, in 2 workouts running, less for small muscles ([ACSM 2009](https://pubmed.ncbi.nlm.nih.gov/19204579/)). Its [2026 edition](https://europepmc.org/articles/PMC12965823) names no step, so an answer says "a rule of 2009". "1 rep left" is Spotter's own **P**. In Spotter:
 
 - **Aimed for:** the reps of the routine that names the lift, or what the person says in the question. With neither, no weight is given: "How many reps are you aiming for?"
 - **Read:** the last 2 workouts of the lift at the same top weight, warm-ups out.
 - **Up** when every set of both reached the aim, and each last set had 1 rep more than the aim, or 1 rep left or more said. By the smallest step the person has used on that lift that is 2% or more, else the next 2.5 kg or 5 lb. Over 10%, it says that the step is a large one.
 - **The same again** in every other case, with what was missing: "Set 3 was 8 of 10."
 - **None** after a break (`day_rules`), for a lift with a set that waits, and for a lift with no weight.
-- Said as: "The usual rule says 62.5 kg next: you did 3 x 10 at 60 kg twice, with 1 or more left." Never "you should".
+- Said as: "The usual rule, of 2009, says 62.5 kg next: you did 3 x 10 at 60 kg twice, with 1 or more left." Never "you should".
 - **Proof:** 20 pairs of workouts by hand.
 
 ### 2j. More things a goal can be
