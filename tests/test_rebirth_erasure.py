@@ -79,7 +79,8 @@ def two(person, make_user):
 
 def test_the_nine_are_every_table_added_after_0020_and_the_purge_names_each():
     legacy = {m.__tablename__ for m in account.OWNED} | {"entry_version", "write_key", "feedback", "call_log",
-                                                         "consent_event"}
+                                                         "consent_event",
+                                                         "question_choice"}  # a setting: the purge keeps it (0036)
     assert set(user_tables()) - legacy == set(NEW) | set(LATER)
     erased = {m.__tablename__ for m in account.ERASED}
     assert (set(NEW) | set(LATER)) - {MARKER} <= erased and MARKER not in erased

@@ -201,7 +201,7 @@ def two_people(make_user, monkeypatch):
 
 def test_the_purge_erases_the_health_log_and_keeps_the_account_its_settings_and_its_record(two_people):
     me, other = two_people
-    erased = set(user_tables()) - {"call_log", "consent_event"}  # every table of the person's own but those two
+    erased = set(user_tables()) - {"call_log", "consent_event", "question_choice"}  # every table of the person's own but those three
     before, others = _counts(me.id), _counts(other.id)
     # Something of every kind to erase. The 18 tables added after 0020 are empty here, where the old writer runs:
     # tests/test_rebirth_erasure.py fills and purges each of the first nine for two people, on the store that writes
@@ -249,7 +249,7 @@ def test_the_purge_erases_the_health_log_and_keeps_the_account_its_settings_and_
 
 def test_the_purge_list_is_every_owned_table_and_the_three_erased(two_people):
     assert {m.__tablename__ for m in (*account.OWNED, *account.ERASED, *account.SCRUBBED)} == set(user_tables()) - {
-        "call_log", "consent_event"}
+        "call_log", "consent_event", "question_choice"}  # the last is a setting, which it keeps
     assert [m.__tablename__ for m in account.SCRUBBED] == ["fitness_receipt"]  # emptied and kept until its key expires
     assert set(account.TARGETS) == {"calorie_target_kcal", "protein_target_g", "carbs_target_g", "fat_target_g",
                                     "target_sessions_per_week", "target_cardio_minutes_per_week"}
@@ -263,7 +263,7 @@ def test_a_purge_of_an_empty_account_or_none(make_user):
                   "import_run", "import_rows", "import_part", "import_run_exercise",
                   "day_fact", "target_change", "question_asked"}  # named once their store has switched; Stage 9's on the folded surface
     assert account.purge(user.id) == {"purged": True, "rows": {t: 0 for t in (
-        set(user_tables()) - {"call_log", "consent_event"} - unswitched) | {"lift_set"}}, "cleared": []}
+        set(user_tables()) - {"call_log", "consent_event", "question_choice"} - unswitched) | {"lift_set"}}, "cleared": []}
     assert user_row(user.id).updated_at == user.updated_at  # nothing to clear: the row is not edited
     assert account.purge(987654)["error"] == "no_account"
 

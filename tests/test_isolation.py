@@ -82,6 +82,9 @@ EXEMPT = {
                      "tests/test_targets_held.py test_one_person_never_reads_or_erases_anothers_targets.",
     "question_asked": "What Spotter asked a person, read by the person's id alone, in the export: no function takes its "
                       "id. tests/test_day_facts.py test_a_question_asked_of_one_person_is_in_no_other_ones_export.",
+    "question_choice": "Whether Spotter may suggest a person a question, read and written by the person's id alone: no "
+                       "function takes its id. tests/test_questions_switch.py "
+                       "test_one_person_s_switch_is_no_other_one_s.",
     "call_log": "Written by the MCP wrapper, never read back by id, and holds no content.",
     "write_key": "A write's own key (idempotency.md): no function reads it by id. services.common reads and deletes "
                  "it by the person's id and the key together, and tests/test_idempotency.py holds that one person's "
