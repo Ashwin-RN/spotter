@@ -25,6 +25,7 @@ from app import chance, day_rules, formatting, shapes
 
 LENGTH = 28  # days before, and after, when the person names no other number
 LEAST = 7    # days each before there is a comparison
+MOST = 6     # spells named, or marked on one chart, before the rest are a count
 LATE = 7     # days just before each start that are in no average and no claim, once there can be one
 
 BEFORE, DURING, AFTER, SINCE = "before", "during", "after", "since"

@@ -13,7 +13,9 @@ asked of the service that sets it (goals.goal_quantity).
 and, for the page a link opens, three that take what app/pieces.py's Reads hold (see "the page of a link" below):
 
   strips_svg(strips, first, last)     one row of dates, a strip over it for each thing
-  bars_svg(groups)                    a bar for each side or group of a comparison
+  bars_svg(groups)                    a comparison, in the one of FORMS that its groups have the figures for: before, during and
+                                      after on one line of days, 2 or 3 lines by week, a usual range with its days, a row
+                                      of dots for each side, else a bar for each
   body_figure(groups, title)          the words and the shades of the body in _figure.html
 
 The two framed charts (chart_svg, bodyweight_svg) also draw graph paper under the plot and the slider at rest
@@ -26,6 +28,9 @@ formatting.convert, the tick lists are the same (KG_STEPS serves lb), and every 
 already a number in the shown unit, so its label is show(unit=False) with no units; every figure from the data is
 show(stored, units=units), never a converted number. A goal of a weight takes its word from unit_word, never from
 its stored unit, which stays "kg".
+
+What was going on then (app/marks.py) is under the data of every framed chart and strip that is handed spells, with its
+words over the plot and after the drawing.
 
 The data comes from app.services: progress (lift_chart, bodyweight_chart), get_trends, get_days,
 goal_charts and get_cardio. Every chart is one <svg> with role="img", a <title> and a <desc> that state
@@ -49,12 +54,13 @@ way, the latest keeping its own.
 
 import math
 import re
+from collections.abc import Callable
 from datetime import date, timedelta
 from fractions import Fraction
 
 from markupsafe import Markup, escape
 
-from app import chance, day_rules, exercises, formatting, pieces
+from app import around, chance, day_rules, exercises, formatting, marks, pieces
 from app.services import fields, goals
 
 SVG_NS = "http://www.w3.org/2000/svg"
@@ -139,12 +145,14 @@ def _figure(shown: str, unit: str | None) -> str:
     return f"{shown} {formatting.counted(shown, unit, COUNTED)}"
 
 
-def _svg_open(element_id: str, title: str, desc: str, width: int, height: int, small: bool = False) -> list[str]:
-    """The opening tag, title and description. Every piece of text, the element id included, is escaped."""
+def _svg_open(element_id: str, title: str, desc: str, width: int, height: int, small: bool = False,
+              over: int = 0) -> list[str]:
+    """The opening tag, title and description. Every piece of text, the element id included, is escaped. over: room over the
+    drawing's own top, for the words of what was going on."""
     eid = escape(element_id)
     tid, did = f"{eid}-title", f"{eid}-desc"
     kind = "chart small" if small else "chart"
-    return [f'<svg class="{kind}" id="{eid}" viewBox="0 0 {width} {height}" role="img" '
+    return [f'<svg class="{kind}" id="{eid}" viewBox="0 {-over} {width} {height + over}" role="img" '
             f'aria-labelledby="{tid} {did}" xmlns="{SVG_NS}">',
             f'<title id="{tid}">{escape(title)}</title>', f'<desc id="{did}">{escape(desc)}</desc>']
 
@@ -327,6 +335,25 @@ def _paper(out: list[str], ticks: list, y, left: float, right: float) -> None:
     out.append(f'<path class="paper" d="{"".join(d)}" />')
 
 
+def _framed(element_id: str, title: str, desc: str, size: tuple[int, int, int], ticks: list, labels: list[str], x, y,
+            left: float, right: float, then: "marks.Marks") -> list[str]:
+    """A framed drawing of a line over dates, opened: its paper, what was going on then, and the grid with its keys, all of
+    it under the data. size: its width, its height and the foot of its plot. then: marks.over's, which _shut says in words."""
+    width, height, bottom = size
+    plot = marks.Plot(x, left, right, width)
+    heads, high = marks.heads(then, plot, width, AXIS)
+    out = _svg_open(element_id, title, desc, width, height, over=high)
+    _paper(out, ticks, y, left, right)
+    out += [*heads, *marks.under(then, plot, 0, bottom)]
+    _grid(out, ticks, labels, y, left, right)
+    return out
+
+
+def _shut(out: list[str], then: "marks.Marks") -> Markup:
+    """A framed drawing closed, with what was going on then in words after it."""
+    return _close(out) + marks.words(then)
+
+
 READOUT_GAP = 8  # the goal's words end this far short of the slider's line
 
 
@@ -354,11 +381,11 @@ def _rest(out: list[str], text: str, at_x: float, box: tuple, bottom: float) -> 
 
 
 def _goal_words(out: list[str], words: str, y_line: float, above: float, at_x: float, left: float, right: float,
-                readout: tuple) -> None:
+                readout: tuple, then: "marks.Marks") -> None:
     """The goal line's words, ending READOUT_GAP short of the slider's line at the latest point. Where they would
     pass the plot's left edge, they start READOUT_GAP past the line instead, or, with no room there either, end at
     the plot's right edge. Above the goal line, or under it where they would meet the read-out (a goal on the top
-    key)."""
+    key). On a chart with marks they are on-mark: a paper edge, as the read-out's, stops a mark's line at them."""
     w = text_width(words, AXIS, bold=True)
     if at_x - READOUT_GAP - w >= left:
         x, anchor = at_x - READOUT_GAP, "end"
@@ -371,7 +398,7 @@ def _goal_words(out: list[str], words: str, y_line: float, above: float, at_x: f
     held = (readout[0] - halo, readout[1] + halo, readout[2] - halo, readout[3] + halo)
     if not _apart(_box_of(words, x, y, anchor), held):
         y = y_line + 0.75 * AXIS + above
-    cls = "goal-label end" if anchor == "end" else "goal-label"
+    cls = "goal-label" + " end" * (anchor == "end") + " on-mark" * bool(then.shown)
     out.append(f'<text class="{cls}" x="{_c(x)}" y="{_c(y)}">{escape(words)}</text>')
 
 
@@ -387,10 +414,11 @@ LIFT_TOP, LIFT_BOTTOM = 30, 166
 
 
 def chart_svg(chart: dict | None, element_id: str = "progress-chart", today: date | None = None,
-              units=None) -> Markup:
+              units=None, spells=()) -> Markup:
     """Estimated max per session for one lift, a horizontal goal line at the target, and the
     projection as a dotted line from the latest point to the projected value at the goal date. A lift
-    page's chart card. units: the person's; the chart is drawn in its weight unit.
+    page's chart card. units: the person's; the chart is drawn in its weight unit. spells: services/spells.py's of the
+    person, what was going on then.
 
     chart: {lift, points [{date, value}], latest {date, value}, breaks [date], goal {target_kg, target_date, status,
     projected, projected_date, projected_range} | None}, or None (renders nothing). It draws a projection where the goal's
@@ -439,9 +467,9 @@ def chart_svg(chart: dict | None, element_id: str = "progress-chart", today: dat
         desc += (f" Goal {_goal_weight(goal['target_kg'], units)} by {formatting.day(goal['target_date'], today)}: "
                  f"{goal['status']}")
         desc += f", projected {formatting.show(goal['projected'], 'estimated_max', units=units)}." if drawn else "."
-    out = _svg_open(element_id, f"Estimated max over time: {chart['lift']}", desc, LIFT_W, LIFT_H)
-    _paper(out, ticks, y, left, right)
-    _grid(out, ticks, labels, y, left, right)
+    then = marks.over(spells, first, last, today)
+    out = _framed(element_id, f"Estimated max over time: {chart['lift']}", desc, (LIFT_W, LIFT_H, LIFT_BOTTOM), ticks, labels,
+                  x, y, left, right, then)
     axis_x = _dates(first, last, left, right)
     _end_dates(out, (first, axis_x(first)), (last, axis_x(last)), LIFT_H - 8, LIFT_W, today)
     # The slider at rest at the latest session, wherever it stands: with a dated goal the plot runs on past it.
@@ -451,7 +479,7 @@ def chart_svg(chart: dict | None, element_id: str = "progress-chart", today: dat
     readout = _readout(said, at_x, left, LIFT_W, LIFT_TOP - 8)
     if target is not None:
         out.append(f'<line class="goal" x1="{_c(left)}" x2="{_c(right)}" y1="{_c(y(target))}" y2="{_c(y(target))}" />')
-        _goal_words(out, f"Goal {_goal_weight(stored_target, units)}", y(target), 6, at_x, left, right, readout)
+        _goal_words(out, f"Goal {_goal_weight(stored_target, units)}", y(target), 6, at_x, left, right, readout, then)
     _rest(out, said, at_x, readout, y(ticks[0]))
     if drawn:
         out.append(f'<line class="projection" x1="{_c(x(pts[-1][0]))}" y1="{_c(y(pts[-1][1]))}" '
@@ -462,7 +490,7 @@ def chart_svg(chart: dict | None, element_id: str = "progress-chart", today: dat
         out.append(f'<circle class="{kind}" cx="{_c(x(d))}" cy="{_c(y(v))}" r="{r}"><title>'
                    f'{formatting.day(real, today)}: {formatting.show(stored, "estimated_max", units=units)}'
                    '</title></circle>')
-    return _close(out)
+    return _shut(out, then)
 
 
 # ---------------------------------------------------------------- Progress: body weight
@@ -472,14 +500,14 @@ BW_TOP, BW_BOTTOM = 30, 172
 
 
 def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", today: date | None = None,
-                   units=None) -> Markup:
+                   units=None, spells=()) -> Markup:
     """A red dot per weigh-in, the latest larger, the smoothed trend as a line, labelled grid lines in whole kg (or whole lb),
     the first and last date, and a horizontal goal line at the target. Progress' Body weight card.
 
     chart: progress.bodyweight_chart: {points [{date, kg, smoothed[, weigh_ins]}], latest {date, kg}, breaks [date], goal
     {target_kg, target_date} | None}, or None. Renders nothing under two weigh-ins. The line joins each point's
     smoothed value; points without one are left out of the line, and a line needs two. A point with weigh_ins is the
-    average of that many, and is said as one: the count in the desc is of weigh-ins, never of days.
+    average of that many, and is said as one: the count in the desc is of weigh-ins, never of days. spells: as chart_svg's.
     """
     if not chart or len(chart.get("points") or []) < (1 if chart.get("daily") else 2):
         return Markup("")
@@ -523,9 +551,8 @@ def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", tod
     if target is not None:
         desc += f" Goal {_goal_weight(stored_target, units)}" + (
             f" by {formatting.day(goal['target_date'], today)}." if goal.get("target_date") else ".")
-    out = _svg_open(element_id, "Body weight over time", desc, BW_W, BW_H)
-    _paper(out, ticks, y, left, right)
-    _grid(out, ticks, labels, y, left, right)
+    then = marks.over(spells, first, last, today)
+    out = _framed(element_id, "Body weight over time", desc, (BW_W, BW_H, BW_BOTTOM), ticks, labels, x, y, left, right, then)
     axis_x = _dates(first, last, left, right)
     _end_dates(out, (first, axis_x(first)), (last, axis_x(last)), BW_H - 8, BW_W, today)
     at_x = x(pts[-1][0])
@@ -533,7 +560,7 @@ def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", tod
     readout = _readout(said, at_x, left, BW_W, BW_TOP - 8)
     if target is not None:
         out.append(f'<line class="goal" x1="{_c(left)}" x2="{_c(right)}" y1="{_c(y(target))}" y2="{_c(y(target))}" />')
-        _goal_words(out, f"Goal {_goal_weight(stored_target, units)}", y(target), 7, at_x, left, right, readout)
+        _goal_words(out, f"Goal {_goal_weight(stored_target, units)}", y(target), 7, at_x, left, right, readout, then)
     _rest(out, said, at_x, readout, y(ticks[0]))
     for i, (d, v, real, stored) in enumerate(pts):
         kind, r = ("dot weigh-in is-latest", 4) if i == len(pts) - 1 else ("dot weigh-in", 3)
@@ -541,7 +568,7 @@ def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", tod
                    f'{formatting.day(real, today)}: {figure(stored, real)}'
                    '</title></circle>')
     _drawn(out, [[(x(p[0]), y(p[1])) for p in run] for run in runs], "series smoothed")
-    return _close(out)
+    return _shut(out, then)
 
 
 # ---------------------------------------------------------------- Today: the smoothed weight, 4 weeks
@@ -1003,7 +1030,8 @@ def pace_svg(sessions: list | None, activity: str, today: date, element_id: str 
 #                       next number, and a time nobody spoke for has a hollow mark. A day that is simply not there is no gap.
 #   a group             a mapping: key (a muscle, a weekday, a food), said (its name as read; else key), its number under
 #                       value, average or total (the first that is not None), and words ("83.5 kg"), or unit alone.
-#                       days, when given, is how many days an average rests on.
+#                       days, when given, is how many days an average rests on. What else it holds says which of FORMS
+#                       it is drawn as.
 #
 # Text is HTML at a fixed size and never scaled. A line and a bar stretch to the width they are given
 # (preserveAspectRatio="none") with strokes that keep their thickness, so nothing is wider than its column at any width.
@@ -1087,21 +1115,45 @@ def _key_lines(words: str) -> list[str]:
     return out
 
 
-def _strip_keys(keys: list[tuple[float, list[str]]]) -> list[tuple[float, str]]:
-    """(the middle of a line of text, the text) for each key, centred on its own height where there is room, else moved
-    just enough for the two to stand apart inside the strip."""
-    half = KEY_LINE / 2
-    blocks = [[y - half * len(said), said] for y, said in sorted(keys)]
-    for at, (_, said) in enumerate(blocks):
-        blocks[at][0] = max(blocks[at][0], blocks[at - 1][0] + KEY_LINE * len(blocks[at - 1][1]) if at else 0)
-    floor = STRIP_H
-    for block in reversed(blocks):
-        block[0] = max(0, min(block[0], floor - KEY_LINE * len(block[1])))
-        floor = block[0]
-    return [(top + KEY_LINE * n + half, text) for top, said in blocks for n, text in enumerate(said)]
+def _spaced(blocks: list[tuple[float, int]], height: float) -> list[float]:
+    """The top of each block of text, (its middle, how many lines): centred on its own height where there is room, else moved
+    just enough for the blocks to stand apart inside the drawing."""
+    order = sorted(range(len(blocks)), key=blocks.__getitem__)
+    tops, floor = [0.0] * len(blocks), 0.0
+    for n in order:
+        middle, lines = blocks[n]
+        tops[n] = max(middle - KEY_LINE / 2 * lines, floor)
+        floor = tops[n] + KEY_LINE * lines
+    floor = height
+    for n in reversed(order):
+        floor = tops[n] = max(0, min(tops[n], floor - KEY_LINE * blocks[n][1]))
+    return tops
 
 
-def _strip(element_id: str, title: str, row: dict, first: date, last: date, today: date) -> tuple[list, str]:
+def _strip_keys(keys: list[tuple[float, list[str]]], height: float = STRIP_H) -> list[tuple[float, str]]:
+    """(the middle of a line of text, the text) for each key, spaced."""
+    tops = _spaced([(y, len(said)) for y, said in keys], height)
+    return [(top + KEY_LINE * (n + .5), text) for top, (_, said) in sorted(zip(tops, keys))
+            for n, text in enumerate(said)]
+
+
+def _keys_wide(keyed) -> int:
+    """How wide the column of keys is, for the widest of every drawing in it."""
+    return math.ceil(max((text_width(text, KEY_SIZE) for lines in keyed for _, text in lines), default=0)) + GAP
+
+
+def _keys_svg(lines: list[tuple[float, str]], wide: int, height: float = STRIP_H) -> str:
+    texts = "".join(f'<text x="{wide - GAP}" y="{_c(at + KEY_SIZE / 3)}">{escape(text)}</text>' for at, text in lines)
+    return (f'<svg class="strip-keys" width="{wide}" height="{height}" viewBox="0 0 {wide} {height}" aria-hidden="true" '
+            f'xmlns="{SVG_NS}">{texts}</svg>')
+
+
+def _strip_x(first: date, last: date):
+    """date -> x on every strip of one row of dates."""
+    return _dates(first, last, STRIP_IN, STRIP_W - STRIP_IN) if first != last else lambda d: STRIP_W / 2
+
+
+def _strip(element_id: str, title: str, row: dict, first: date, last: date, today: date, then) -> tuple[list, str]:
     """One strip: its keys, not yet set in their column, and its picture."""
     known = [p for p in row["points"] if p[1] is not None]
     drawn = known + [p for plan in row["plans"] for p in plan]
@@ -1114,10 +1166,7 @@ def _strip(element_id: str, title: str, row: dict, first: date, last: date, toda
     def y(v: float) -> float:
         return STRIP_H / 2 if flat else scale(v)
 
-    across = _dates(first, last, STRIP_IN, STRIP_W - STRIP_IN)
-
-    def x(d: date) -> float:
-        return STRIP_W / 2 if first == last else across(d)
+    x = _strip_x(first, last)
 
     def path(points) -> str:
         return " ".join(f"{'L' if n else 'M'}{_c(x(d))} {_c(y(v))}" for n, (d, v, _) in enumerate(points))
@@ -1146,6 +1195,7 @@ def _strip(element_id: str, title: str, row: dict, first: date, last: date, toda
     out = [f'<svg class="strip-line" id="{eid}" viewBox="0 0 {STRIP_W} {STRIP_H}" preserveAspectRatio="none" role="img" '
            f'aria-labelledby="{eid}-title {eid}-desc" xmlns="{SVG_NS}">',
            f'<title id="{eid}-title">{escape(title)}</title>', f'<desc id="{eid}-desc">{escape(" ".join(desc))}</desc>']
+    out += marks.under(then, marks.Plot(x, 0, STRIP_W, STRIP_W), 0, STRIP_H)
     marked = [high] if flat else [high, low]
     out += [f'<path class="strip-grid" d="M0 {_c(y(v))}H{STRIP_W}" />' for _, v, _ in marked]
     out += [f'<path class="strip-plan" d="{path(plan)}" />' for plan in row["plans"]]
@@ -1191,7 +1241,7 @@ def _strip_rows(reads: list, first: date, last: date) -> list[dict]:
             if row["plans"] or any(p[1] is not None for p in row["points"])]
 
 
-def strips_svg(strips, first, last, today=None, words=None) -> Markup:
+def strips_svg(strips, first, last, today=None, words=None, spells=()) -> Markup:
     """One row of dates, first to last, with a strip over it for each thing: its sentences, else its name with its latest
     figure, then its line. strips: a Drawing's data, the Reads in the page's order; Reads with one pieces.strip_of share a
     strip, so a goal's plan is a dashed line on the strip of its lift. Every strip has a scale of its own, its highest and
@@ -1200,9 +1250,11 @@ def strips_svg(strips, first, last, today=None, words=None) -> Markup:
     A Read with no line gives its sentences alone. With nothing to draw and nothing to say it is empty. today is for the
     dates' year alone, last when it is left out. words: {strip_of: (over, under)}, the page's own markup for a strip: over
     stands in place of its sentences and its name, under follows its line, and the dates too on the last strip. What is no
-    Markup is escaped."""
+    Markup is escaped. spells: services/spells.py's, marked through every strip, with their words over the first one and
+    under the dates."""
     first, last = _date(first), _date(last)
     today = _date(today) if today else last
+    then = marks.over(spells, first, last, today)
     held: dict[str, list] = {}
     for read in strips:
         held.setdefault(pieces.strip_of(read), []).append(read)
@@ -1220,7 +1272,8 @@ def strips_svg(strips, first, last, today=None, words=None) -> Markup:
                 latest = f" <b>{escape(together(known[-1][2]))}</b>" if known else ""
                 laid.append(f'<p class="strip-name"><span>{escape(label if label and told else title)}</span>{latest}</p>')
             ident = f"strip-{_in_id(name)}" + (f"-{_in_id(label)}" if label else "")
-            keys, picture = _strip(ident, f"{title}, {formatting.days(first, last, today)}", row, first, last, today)
+            keys, picture = _strip(ident, f"{title}, {formatting.days(first, last, today)}", row, first, last, today,
+                                   then)
             laid += [keys, picture]
             laid += [f'<p class="strip-key"><svg class="plan-key" viewBox="0 0 20 4" aria-hidden="true">'
                      f'<path class="strip-plan" d="M0 2H20" /></svg> {escape(_first_up(label))}</p>'
@@ -1237,18 +1290,18 @@ def strips_svg(strips, first, last, today=None, words=None) -> Markup:
         ends = [first] if first == last else [first, last]
         laid.append('<p class="strip-dates">' + " ".join(
             f"<span>{escape(together(formatting.day(d, today)))}</span>" for d in ends) + "</p>")
+        laid.append(marks.words(then))
     laid += [escape(under)] if under else []  # the last strip's
-    wide = math.ceil(max((text_width(text, KEY_SIZE) for lines in keyed for _, text in lines), default=0)) + GAP
+    wide = _keys_wide(keyed)
     column = iter(keyed)
+    heads = iter([marks.strip_heads(then, marks.Plot(_strip_x(first, last), 0, STRIP_W, STRIP_W), wide)])
     out = []
     for part in laid:
         if isinstance(part, list):
-            texts = "".join(f'<text x="{wide - GAP}" y="{_c(at + KEY_SIZE / 3)}">{escape(text)}</text>'
-                            for at, text in next(column))
-            part = (f'<svg class="strip-keys" width="{wide}" height="{STRIP_H}" viewBox="0 0 {wide} {STRIP_H}" '
-                    f'aria-hidden="true" xmlns="{SVG_NS}">{texts}</svg>')
+            out += heads  # over the first line alone: it is used up there
+            part = _keys_svg(next(column), wide)
         out.append(part)
-    return Markup('<div class="strips">\n' + "\n".join(out) + "\n</div>")
+    return Markup('<div class="strips">\n' + "\n".join(filter(None, out)) + "\n</div>")
 
 
 def _group(item) -> tuple[str, Fraction | None, str]:
@@ -1266,6 +1319,18 @@ DOT_PLACES = 48  # places across a row of dots: 6 px each on a phone
 DOT_MOST = 10    # dots on top of one another; past it one dot stands for more days
 DOT_STEP = 6     # px from one dot to the next above it
 BAR_LEAST = 4  # a figure above nought is never too small to see: about 1 px on a phone
+
+
+def _row_head(item, before: str = "") -> str:
+    """A group in words, over what is drawn of it: its name, its figure and the days that rests on."""
+    name, _, words = _group(item)
+    rests = f" <span>{together(_count(item['days'], 'day', 'days'))}</span>" if item.get("days") is not None else ""
+    return (f'<span class="bar-name">{before}{escape(together(name))}</span> <span class="bar-figure">'
+            f"<b>{escape(together(words))}</b>{rests}</span>\n")
+
+
+def _rows(items: list[str], title: str, kind: str = "bar-rows") -> str:
+    return "\n".join([f'<ul class="{kind}" aria-label="{escape(title)}">', *(f"<li>{item}</li>" for item in items), "</ul>"])
 
 
 def _dot_rows(groups, title: str, small) -> Markup:
@@ -1288,12 +1353,10 @@ def _dot_rows(groups, title: str, small) -> Markup:
     most = max((n for stack in stacks for n in stack.values()), default=0)
     each = max(1, math.ceil(most / DOT_MOST))
     height = DOT_STEP * (math.ceil(most / each) + 1)
-    out = [f'<ul class="bar-rows" aria-label="{escape(title)}">']
+    rows = []
     for item, stack in zip(groups, stacks):
         name, number, words = _group(item)
-        rests = f" <span>{together(_count(item['days'], 'day', 'days'))}</span>" if item.get("days") is not None else ""
-        out.append(f'<li><span class="bar-name">{escape(together(name))}</span> <span class="bar-figure">'
-                   f"<b>{escape(together(words))}</b>{rests}</span>")
+        out = [_row_head(item)]
         if stack:
             dots = "".join(f"M{_c(STRIP_IN + place * room / (DOT_PLACES - 1))} {_c(height - DOT_STEP * (n + 1))}h.01"
                            for place, count in sorted(stack.items()) for n in range(math.ceil(count / each)))
@@ -1303,8 +1366,8 @@ def _dot_rows(groups, title: str, small) -> Markup:
             if number is not None:
                 out.append(f'<path class="bar-average" d="M{_c(STRIP_IN + along(number) * room)} 0V{height}" />')
             out.append("</svg>")
-        out.append("</li>")
-    out.append("</ul>")
+        rows.append("".join(out))
+    out = [_rows(rows, title)]
     if figures:
         one = "One dot is one day" if each == 1 else f"One dot is up to {each} days"
         ends = f"always {low[1]}" if low[1] == high[1] else f"lowest {low[1]}, highest {high[1]}"
@@ -1313,29 +1376,250 @@ def _dot_rows(groups, title: str, small) -> Markup:
     return Markup("\n".join(out))
 
 
+# ------------------------------------------------ the forms of a comparison that share one scale
+# Each is a grid as the strips are: the keys, the picture, stretched, and under it what stands along it. Every figure is
+# in the words of the rows over it.
+
+PLOT_H = 132            # their height, px on screen, as style.css sets it
+PLOT_TOP, PLOT_BOTTOM = 10, 122
+EVENT_MOST = Fraction(2, 5)  # of the width: a spell longer than its share is drawn closer, and its days are said under it
+DAY_DOT = "h.01"        # a dot is a stroke with round ends and no length: it stays round when its picture is stretched
+
+
+def _from_nought(numbers: list[float], small) -> list[float]:
+    """The numbers of a scale, with nought where nothing says how small a change is small, so that none looks large."""
+    return numbers if small else [0.0, *numbers]
+
+
+def _upright(numbers: list[float], small) -> Callable[[float], float]:
+    """number -> y on one scale for all of them, as every line has it (_covers): at half its height where all are one."""
+    low, high = _covers(min(numbers), max(numbers), small)
+    return _scale(low, high, PLOT_TOP, PLOT_BOTTOM) if high > low else lambda _: PLOT_H / 2
+
+
+def _path(kind: str, d: str) -> str:
+    return f'<path class="{kind}" d="{d}" />' if d else ""
+
+
+def _spots(places) -> str:
+    return "".join(f"M{_c(x)} {_c(y)}{DAY_DOT}" for x, y in places)
+
+
+def _through(places) -> str:
+    return "".join(f"{'L' if n else 'M'}{_c(x)} {_c(y)}" for n, (x, y) in enumerate(places))
+
+
+def _near(points: list[tuple], most: int | None) -> list[list[tuple]]:
+    """Points by their place on a line of days or weeks, cut where the next is over so many places on. None: never cut."""
+    runs: list[list[tuple]] = []
+    for point in points:
+        if runs and (most is None or point[0] - runs[-1][-1][0] <= most):
+            runs[-1].append(point)
+        else:
+            runs.append([point])
+    return runs
+
+
+def _plotted(title: str, desc: str, keys: list[tuple[float, str]], shapes: list[str], under: list[str], over: str = "",
+             ends: str = "") -> str:
+    """The grid: over it what stands over the picture alone, then the keys, the picture and the names at its end."""
+    lines = _strip_keys([(y, _key_lines(words)) for y, words in keys], PLOT_H)
+    foot = " ".join(f"<span>{escape(together(text))}</span>" for text in under)
+    return "\n".join(filter(None, (
+        f'<div class="strips{" has-ends" if ends else ""}">', over, _keys_svg(lines, _keys_wide([lines]), PLOT_H),
+        f'<svg class="strip-line plot" viewBox="0 0 {STRIP_W} {PLOT_H}" preserveAspectRatio="none" role="img" '
+        f'aria-label="{escape(f"{title}. {desc}")}" xmlns="{SVG_NS}">{"".join(shapes)}</svg>', ends,
+        f'<p class="strip-dates">{foot}</p>', "</div>")))
+
+
+def _ends_of(marks_: list[tuple[float, str]], y, small) -> list[tuple[float, str]]:
+    """The keys of a scale: its highest mark and its lowest, or the nought it starts from (_from_nought), or the one there is."""
+    high, low = max(marks_, key=lambda m: m[0]), min(marks_, key=lambda m: m[0]) if small else (0, "0")
+    return [(y(m[0]), m[1]) for m in ([high] if high[0] == low[0] or high[1] == low[1] else [high, low])]
+
+
+def _first_down(text: str) -> str:
+    return text[:1].lower() + text[1:]
+
+
+def _note(*says: str) -> str:
+    return f'<p class="bar-note">{escape(together(" ".join(filter(None, says))))}</p>'
+
+
+def _stretches(groups) -> list[Callable[[float], float]]:
+    """For each stretch of days its own n -> x, a day as wide as the next, all of them in a row across the picture. The
+    spell itself is never over EVENT_MOST of it, so that there is room to read what is on either side."""
+    long = [item["span"][1] - item["span"][0] + 1 for item in groups]
+    whole = sum(long)
+    shares = [min(Fraction(n, whole), EVENT_MOST) if item["key"] == around.DURING else None for item, n in zip(groups, long)]
+    left = (1 - sum(s for s in shares if s is not None)) / sum(n for n, s in zip(long, shares) if s is None)
+    out, at = [], Fraction(0)
+    for item, n, share in zip(groups, long, shares):
+        wide = share or n * left
+        out.append(lambda day, at=at, first=item["span"][0], each=wide / n: float(
+            (at + (Fraction(day) - first) * each) * STRIP_W))
+        at += wide
+    return out
+
+
+def _around(groups, title: str, small) -> Markup:
+    """Before, during and after on one line of days counted from what happened, which is shaded, with each stretch's average
+    as a level line and in words over it. One time has a dot for each mark. Several have a thin line each, and their middle
+    as the one strong line. What is in no average is hollow, and the level line stops before it."""
+    several = any(len(item["lines"]) > 1 for item in groups)
+    over = _rows([_row_head(item) for item in groups], title, "bar-rows around-heads")
+    held = [(number, words) for item in groups for _, line in item["lines"] for _, number, words, _ in line]
+    if not held:
+        return Markup(over)
+    levels = [_group(item)[1] for item in groups]
+    numbers = [number for number, _ in held] + [float(level) for level in levels if level is not None]
+    y = _upright(_from_nought(numbers, small), small)
+    bands, edges, thin, spots, dots, hollow, strong, level_lines = [], [], [], [], [], [], [], []
+    for item, across, level in zip(groups, _stretches(groups), levels):
+        first, last = item["span"]
+        left, right, counted = across(first), across(last + 1), last - item["late"]
+
+        def place(n, number, across=across) -> tuple[float, float]:
+            return across(n + Fraction(1, 2)), y(number)
+        if item["key"] == around.DURING:
+            bands.append(f'<rect x="{_c(left)}" y="0" width="{_c(right - left)}" height="{PLOT_H}" />')
+        edges.append(left)
+        for _, line in item["lines"]:
+            if several:
+                runs = _near(line, item["near"])
+                thin += [_through(place(n, number) for n, number, *_ in run) for run in runs if len(run) > 1]
+                spots += [place(run[0][0], run[0][1]) for run in runs if len(run) == 1]
+            else:
+                for n, number, _, counts in line:
+                    (dots if counts else hollow).append(place(n, number))
+        for run in _near([m for m in item["middle"] if m[0] <= counted], item["near"] or 1):
+            (strong if len(run) > 1 else dots).append(_through(place(*m) for m in run) if len(run) > 1 else place(*run[0]))
+        hollow += [place(*m) for m in item["middle"] if m[0] > counted]
+        if level is not None:
+            level_lines.append(f"M{_c(left)} {_c(y(float(level)))}H{_c(across(counted + 1))}")
+    shapes = [f'<g class="mark-bands">{"".join(bands)}</g>' if bands else "",
+              *(_path("mark-edge", f"M{_c(x)} 0V{PLOT_H}") for x in edges[1:]),
+              _path("plot-thin", "".join(thin)), _path("plot-spot", _spots(spots)), _path("plot-strong", "".join(strong)),
+              _path("plot-level", "".join(level_lines)), _path("plot-dot", _spots(dots)),
+              _path("plot-ring", _spots(hollow)), _path("plot-hole", _spots(hollow))]
+    under = []
+    for item in groups:
+        n = item["span"][1] - item["span"][0] + 1
+        long = _count(n, "day", "days")
+        under.append((f"up to {long}" if several and n > 1 else long) if item["key"] == around.DURING else f"{long} {item['key']}")
+    size = groups[0]["near"] or 1
+    one = f"{formatting.show(size, 'count')} days together" if size > 1 else "one day"
+    points = f", with a point for {one}" if size > 1 else ""
+    note = _note(f"A thin line is one time{points}." if several else f"One dot is {one}.",
+                 "What is thick is their middle." if several and (strong or dots) else "",
+                 "A level line is an average." if level_lines else "",
+                 "What is hollow is in no average." if hollow else "")
+    desc = " ".join(f"{name}: {words}." for name, _, words in map(_group, groups))
+    return Markup(f"{_plotted(title, desc, _ends_of(held, y, small), shapes, under, over)}\n{note}")
+
+
+SAMPLE_W = 20  # px of a line's sample, beside its name
+
+
+def _sample(n: int) -> str:
+    """A short piece of the n-th line, as it is drawn."""
+    dot = _spots([(SAMPLE_W / 2, 5)])
+    return _path(f"line-{n}", f"M1 5H{SAMPLE_W - 1}") + _path(f"line-dot-{n}", dot) + _path(f"line-hole-{n}", dot)
+
+
+def _beside(groups, title: str, small) -> Markup:
+    """2 or 3 lines by week over one another, each with its own stroke and its own mark, a sample of both beside its name,
+    and named at its end."""
+    drawn = [[mark for _, line in item["lines"] for mark in line] for item in groups]
+    held = [(number, words) for line in drawn for _, number, words, _ in line]
+    weeks = [n for line in drawn for n, *_ in line]
+    y, first, last = _upright(_from_nought([number for number, _ in held], small), small), min(weeks), max(weeks)
+
+    def place(n, number, *_) -> tuple[float, float]:
+        return STRIP_IN + (n - first) / ((last - first) or 1) * (STRIP_W - 2 * STRIP_IN), y(number)
+    shapes, names, heads = [], [], []
+    for at, (item, line) in reversed([*enumerate(zip(groups, drawn), 1)]):  # the first is over the others
+        dots = _spots(place(*mark) for mark in line)
+        runs = [run for run in _near(line, 1) if len(run) > 1]
+        shapes += [_path(f"line-{at}", "".join(_through(place(*mark) for mark in run) for run in runs)),
+                   _path(f"line-dot-{at}", dots), _path(f"line-hole-{at}", dots)]
+        said, when = item["end"]
+        head, *more = _key_lines(said)  # on 2 lines at most, cut where the second ends: the row over it has all of it
+        names.append((y(line[-1][1]), [marks._fitted(text, KEY_MAX, KEY_SIZE) for text in filter(None, (head, " ".join(more)))]
+                      + [together(when)], at))
+        sample = f'<svg class="line-key" viewBox="0 0 {SAMPLE_W} 10" aria-hidden="true">{_sample(at)}</svg> '
+        heads.insert(0, _row_head(item, sample))
+    wide = math.ceil(SAMPLE_W + GAP + max(marks._wide(text, KEY_SIZE) for _, said, _ in names for text in said))
+    ends = []
+    for top, (_, said, at) in zip(_spaced([(y_, len(said)) for y_, said, _ in names], PLOT_H), names):
+        ends.append(f'<g transform="translate(0 {_c(top + KEY_LINE / 2 - 5)})">{_sample(at)}</g>')
+        ends += [f'<text x="{SAMPLE_W + GAP}" y="{_c(top + KEY_LINE * (n + .5) + KEY_SIZE / 3)}">{escape(text)}</text>'
+                 for n, text in enumerate(said)]
+    ends = (f'<svg class="strip-ends" width="{wide}" height="{PLOT_H}" viewBox="0 0 {wide} {PLOT_H}" aria-hidden="true" '
+            f'xmlns="{SVG_NS}">{"".join(ends)}</svg>')
+
+    def week(n: int) -> str:
+        return f"week {n}" if n > 0 else f"{_count(-n, 'week', 'weeks')} before"
+    desc = " ".join(f"{name}: {words}." for name, _, words in map(_group, groups))
+    return Markup("\n".join((_rows(heads, title), _plotted(title, desc, _ends_of(held, y, small), shapes, [week(first), week(last)],
+                                                             ends=ends))))
+
+
+def _band(groups, title: str, small) -> Markup:
+    """A usual range: the band between its low and its high end, a dot for each of its days, and the day it is held against
+    as the large one."""
+    [usual], others = [g for g in groups if g.get("low") is not None], [g for g in groups if g.get("low") is None]
+    low, high = usual["low"], usual["high"]
+    now = [(day, number, words) for item in others for day, number, words in item["points"]]
+    held = [*usual["points"], *now]
+    y = _upright([float(number) for _, number, _ in held], small)
+    first, last = min(day for day, *_ in held), max(day for day, *_ in held)
+    x = _strip_x(first, last)
+    top, bottom = y(high), y(low)
+    shapes = [f'<rect class="plot-band" x="0" y="{_c(top)}" width="{STRIP_W}" height="{_c(bottom - top)}" />',
+              _path("strip-grid", f"M0 {_c(top)}H{STRIP_W}M0 {_c(bottom)}H{STRIP_W}"),
+              _path("plot-dot", _spots((x(day), y(number)) for day, number, _ in usual["points"])),
+              _path("strip-dot is-latest", _spots((x(day), y(number)) for day, number, _ in now))]
+    words = {number: said for _, number, said in usual["points"]}
+    keys = [(y(end), words[end]) for end in dict.fromkeys((high, low))]
+    least, most = min(held, key=lambda p: p[1])[2], max(held, key=lambda p: p[1])[2]
+    range_ = f"always {least}" if least == most else f"lowest {least}, highest {most}"
+    note = _note(f"One dot is one day: {range_}.",
+                 "The band is the usual range.", *(
+                     f"The large dot is {_first_down(_group(item)[0])}." for item in others))
+    desc = " ".join(f"{name}: {said}." for name, _, said in map(_group, groups))
+    return Markup("\n".join((_rows([_row_head(item) for item in groups], title), _plotted(
+        title, desc, keys, shapes, [formatting.day(day, last) for day in dict.fromkeys((first, last))]), note)))
+
+
+def _bar_rows(groups, title: str, small) -> Markup:
+    """A bar for each group from nought, the longest across the whole width. A group with no figure says so and has none."""
+    rows = [_group(item) for item in groups]
+    longest = max((number for _, number, _ in rows if number is not None), default=0)
+    out = []
+    for item, (name, number, words) in zip(groups, rows):
+        bar = "" if number is None or number <= 0 else (
+            f'<path d="M0 {_c(BAR_H / 2)}H{_c(max(BAR_LEAST, number / longest * BAR_W))}" />')
+        out.append(f'{_row_head(item)}<svg class="bar-line" viewBox="0 0 {BAR_W} {BAR_H}" preserveAspectRatio="none" '
+                   f'aria-hidden="true" xmlns="{SVG_NS}"><title>{escape(name)}: {escape(words)}</title>{bar}</svg>')
+    return Markup(_rows(out, title))
+
+
+# What a group holds, and the form that draws it, the first that any of them has. With none of these it has bars.
+#   span     its stretch of a line of days, with lines, middle, near and late (services/reads_around.py)
+#   lines    its marks by week, with end, its name in two parts
+#   low      the low end of a usual range, with high and points
+#   points   (day, number, words) of each of its days
+FORMS = {"span": _around, "lines": _beside, "low": _band, "points": _dot_rows}
+
+
 def bars_svg(groups, title: str = "Figures by group", small=None) -> Markup:
-    """A bar for each group, in the order given: the name, the figure with the days it rests on, and a bar from nought, the
-    longest across the whole width. A group with no figure says so and has no bar. Groups that hold their days' points are
-    days set side by side: a row of dots each, on a scale that covers LEAST_CHANGES of small. title names the list. Empty
-    for no group."""
-    if any(item.get("points") is not None for item in groups or ()):
-        return _dot_rows(groups, title, small)
-    rows = [(*_group(item), item.get("days")) for item in groups or ()]
-    if not rows:
-        return Markup("")
-    longest = max((number for _, number, _, _ in rows if number is not None), default=0)
-    out = [f'<ul class="bar-rows" aria-label="{escape(title)}">']
-    for name, number, words, days in rows:
-        rests = f" <span>{together(_count(days, 'day', 'days'))}</span>" if days is not None else ""
-        out.append(f'<li><span class="bar-name">{escape(together(name))}</span> <span class="bar-figure">'
-                   f"<b>{escape(together(words))}</b>{rests}</span>")
-        out.append(f'<svg class="bar-line" viewBox="0 0 {BAR_W} {BAR_H}" preserveAspectRatio="none" aria-hidden="true" '
-                   f'xmlns="{SVG_NS}"><title>{escape(name)}: {escape(words)}</title>')
-        if number is not None and number > 0:
-            out.append(f'<path d="M0 {_c(BAR_H / 2)}H{_c(max(BAR_LEAST, number / longest * BAR_W))}" />')
-        out.append("</svg></li>")
-    out.append("</ul>")
-    return Markup("\n".join(out))
+    """A comparison's groups, in the order given, each with its name, its figure and the days it rests on, drawn in the form
+    that they have the figures for. Its scale covers LEAST_CHANGES of small, but for the bars, which start at nought. title
+    names the list. Empty for no group."""
+    groups = list(groups or ())
+    form = next((draw for field, draw in FORMS.items() if any(item.get(field) is not None for item in groups)), _bar_rows)
+    return form(groups, title, small) if groups else Markup("")
 
 
 AREA_OF = {muscle: area for area, muscles in exercises.AREAS.items() for muscle in muscles}

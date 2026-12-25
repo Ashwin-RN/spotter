@@ -1,7 +1,6 @@
-{# A comparison's two sides, or a bar for each group. Import with {% import "_bars.html" as drawn %}. drawing is a
-   pieces.Drawing whose picture is bars: each Read's sentences, then its bars, or for days set side by side a dot for each
-   day, charts.bars_svg's, named by the Read. The page
-   puts its wrapper and its heading round it. #}
+{# A comparison. Import with {% import "_bars.html" as drawn %}. drawing is a pieces.Drawing whose picture is bars: each
+   Read's sentences, then its picture, charts.bars_svg's, named by the Read, in the form that its groups have the figures
+   for. The page puts its wrapper and its heading round it. #}
 {% macro bars(drawing) %}{% for sentence in drawing.says %}<p>{{ sentence|together }}</p>
 {% endfor %}{% for read in drawing.data %}{% for sentence in read.says %}<p>{{ sentence|together }}</p>
 {% endfor %}{{ bars_svg(read.groups, read.said, read.small) }}{% endfor %}{% endmacro %}

@@ -28,7 +28,7 @@
 {% else %}
 {% set inner %}{% if part.heading %}{{ words.heading(part.heading, part.href, part.of_day) }}{% endif %}
 {% if part.drawing.picture == "strips" %}{% for sentence in part.drawing.says %}<p>{{ sentence|together }}</p>
-{% endfor %}{{ strips_svg(part.drawing.data, first, last, today, part.strips) }}
+{% endfor %}{{ strips_svg(part.drawing.data, first, last, today, part.strips, spells) }}
 {% elif part.drawing.picture == "figure" %}{{ body_drawn.figure(part.drawing, areas, area) }}
 {% elif part.drawing.picture == "bars" %}{{ bars_drawn.bars(part.drawing) }}
 {% else %}{{ words.says(part.drawing) }}{% endif %}

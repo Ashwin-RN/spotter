@@ -1,6 +1,6 @@
 {# One row of dates with a strip over it for each thing. Import with {% import "_strips.html" as drawn %}. drawing is a
-   pieces.Drawing whose picture is strips; first and last are the page's days, today the person's own. The strips, with
-   each Read's sentences above its own, are charts.strips_svg's: a Read here has no word of its own to add. The page puts
-   its wrapper, its heading and any entries round it. #}
-{% macro strips(drawing, first, last, today=none) %}{% for sentence in drawing.says %}<p>{{ sentence|together }}</p>
-{% endfor %}{{ strips_svg(drawing.data, first, last, today) }}{% endmacro %}
+   pieces.Drawing whose picture is strips; first and last are the page's days, today the person's own, spells what was
+   going on then. The strips, with each Read's sentences above its own, are charts.strips_svg's: a Read here has no word of
+   its own to add. The page puts its wrapper, its heading and any entries round it. #}
+{% macro strips(drawing, first, last, today=none, spells=()) %}{% for sentence in drawing.says %}<p>{{ sentence|together }}</p>
+{% endfor %}{{ strips_svg(drawing.data, first, last, today, spells=spells) }}{% endmacro %}

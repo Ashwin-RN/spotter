@@ -29,8 +29,8 @@ from typing import NamedTuple
 from markupsafe import Markup, escape
 
 from app import charts, formatting
+from app.around import MOST
 
-MOST = 6            # marks on one chart
 GAP = 4             # the least between a word and another word, or another mark's line
 LINE = 1.25         # from one row of words to the next, in text sizes
 CUT = "-"           # after a word broken off where the room ends, as in print: words() has all of it

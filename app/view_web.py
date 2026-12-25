@@ -15,9 +15,10 @@ from datetime import date, timedelta
 
 from markupsafe import Markup
 
-from app import charts, exercises, formatting, links, metrics, pieces, rules, web
+from app import charts, db, exercises, formatting, links, metrics, pieces, rules, web
+from app.models import User
 from app.pieces import Ask, Drawing, Read
-from app.services import areas, page_reads
+from app.services import areas, page_reads, spells
 
 # A period of pieces.PERIODS as a choice, and as the page's own line says it.
 PERIOD_WORDS = {"1w": ("1 week", "The last week"), "4w": ("4 weeks", "The last 4 weeks"),
@@ -336,6 +337,15 @@ class _Page:
         return {e["source"] for d in self.drawings for r in d.data for e in r.entries or () if e.get("source")}
 
 
+def _then(user_id: int, held: page_reads.Shown) -> list[spells.Spell]:
+    """What was going on in the page's days, to mark on its lines. The page is the person's own, whoever made its link, so
+    their private notes are among them."""
+    if not any(d.picture == "strips" for d in held.drawings):
+        return []
+    with db.new_session() as s:
+        return spells.of(s, s.get(User, user_id), held.first, held.last, True, today=held.today)
+
+
 def view(user_id: int, ask: Ask) -> dict:
     """What view.html prints, or {error, message, fix}."""
     held = page_reads.shown(user_id, ask)
@@ -345,6 +355,7 @@ def view(user_id: int, ask: Ask) -> dict:
     parts, sources = page.parts(), page.sources()  # first: they say what the rest need not
     return {"title": page.title, "when": page.when(), "periods": page.periods(), "beside": page.beside(),
             "lead": _unnamed(page.title, page.lead), "parts_shown": parts, "areas": page.areas(),
+            "spells": _then(user_id, held),
             "area": areas.places(page.wants[0].which) if page.wants and page.wants[0].name == "area" else (),
             "moves": page.moves(), "told": page.told, "lines": page.lines(), "first": page.first, "last": page.last,
             "today": page.today, "read_at": held.at, "back": page.here, "shows_estimate": page_reads.MET in sources,
