@@ -1,7 +1,7 @@
 """Frozen Phase 1 tables of the figures rebuild, used by 0036 and app/shape_store.py: what a person says of a day, an
-event or a number of their own (day_fact), the targets they had before (target_change), and the questions Spotter
-offered to ask (question_asked). None takes over from an older table, so none has a writer of its own: ids are the
-database's. Never edit this file once 0036 has run on the host."""
+event or a number of their own (day_fact), the targets they had before (target_change), the questions Spotter offered
+to ask (question_asked), and whether it may suggest one (question_choice). None takes over from an older table, so none
+has a writer of its own: ids are the database's. Never edit this file once 0036 has run on the host."""
 import sqlalchemy as sa
 
 from migrations.activity_v1 import SOURCE, entry, owner
@@ -19,7 +19,7 @@ def _in(column, words) -> str:
 
 
 def tables(metadata, instant):
-    """(day_fact, target_change, question_asked)."""
+    """(day_fact, target_change, question_asked, question_choice)."""
     fact = sa.Table("day_fact", metadata,
         sa.Column("id", sa.Integer, primary_key=True), owner(),
         sa.Column("shape", sa.String(8), nullable=False),
@@ -64,4 +64,9 @@ def tables(metadata, instant):
         sa.Column("answered", sa.Boolean),  # null: not yet
         sa.Column("created_at", instant, nullable=False),
         sa.Index("ix_question_asked_person", "user_id", "name", "asked_on"))
-    return fact, change, question
+    # With no row, Spotter may suggest a question, as every account starts.
+    choice = sa.Table("question_choice", metadata,
+        sa.Column("user_id", sa.Integer, sa.ForeignKey("user.id", ondelete="CASCADE"), primary_key=True),
+        sa.Column("suggest", sa.Boolean, nullable=False),
+        sa.Column("said_at", instant, nullable=False))  # when they last said either
+    return fact, change, question, choice

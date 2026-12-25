@@ -1,5 +1,6 @@
-"""The three tables of migration 0036 as the code reads them: DayFact, what a person says of a day (app/shapes.py lists
-its kinds), TargetChange, the targets they had (services/targets.py), and QuestionAsked, what Spotter offered to ask.
+"""The four tables of migration 0036 as the code reads them: DayFact, what a person says of a day (app/shapes.py lists
+its kinds), TargetChange, the targets they had (services/targets.py), QuestionAsked, what Spotter offered to ask, and
+QuestionChoice, whether it may suggest a question (both services/asks.py).
 
 DayFact is one table with a model for each shape: MODELS["day"] reads and writes the rows of shape day alone, so an id
 of one shape is never found as another's. public_kind is the kind the person and the assistant know it by, the shape's
@@ -14,7 +15,7 @@ from app import shapes
 from app.models import Base, UtcDateTime
 from migrations.shapes_v1 import tables
 
-facts, changes, questions = tables(Base.metadata, UtcDateTime())
+facts, changes, questions, choices = tables(Base.metadata, UtcDateTime())
 
 
 class DayFact(Base):
@@ -41,6 +42,11 @@ class TargetChange(Base):
 class QuestionAsked(Base):
     __tablename__ = questions.name
     __table__ = questions
+
+
+class QuestionChoice(Base):
+    __tablename__ = choices.name
+    __table__ = choices
 
 
 def active() -> bool:

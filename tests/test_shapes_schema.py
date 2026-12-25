@@ -2,7 +2,9 @@
 refuses, the rules the database holds, and the models against the migration. Synthetic data only; SQLite files of the
 test's own; no network."""
 
+import io
 import json
+import re
 
 import pytest
 from alembic import command
@@ -12,19 +14,20 @@ from sqlalchemy import create_engine, inspect as sa_inspect
 from sqlalchemy.exc import IntegrityError
 
 import app.main  # noqa: F401 - every model of the app, before the metadata is compared
-from app import shape_store, shapes, weight_store
+from app import config, db, services, shape_store, shapes, weight_store
 from app.models import Base
 from app.services import account
 from migrations import shapes_v1
-from tests.conftest import alembic_config
+from tests.conftest import alembic_config, settings
 
 NOW = "2026-12-24 08:00:00.000000"
-NEW = {"day_fact", "target_change", "question_asked"}
+NEW = {"day_fact", "target_change", "question_asked", "question_choice"}
 SECRET = "slept badly, knee sore"  # no refusal may hold any of it
 FACT = dict(user_id=1, shape="day", name="food", on_date="2026-12-20", word="all", notes=SECRET, logged_by="claude",
             dedupe_key="k", revision=1, zone="UTC", created_at=NOW, updated_at=NOW)
 CHANGE = dict(user_id=1, name="protein_target_g", value=120, from_date=None, created_at=NOW)
 ASKED = dict(user_id=1, name="food_whole", about_date="2026-12-20", asked_on="2026-12-20", answered=None, created_at=NOW)
+CHOICE = dict(user_id=1, suggest=0, said_at=NOW)
 
 
 def _insert(c, table: str, **values) -> None:
@@ -53,9 +56,11 @@ def _tables(engine) -> set:
     return set(sa_inspect(engine).get_table_names())
 
 
-def _switch(engine) -> dict:
-    """user's two columns for Spotter's questions, by name: whether each takes null."""
-    return {c["name"]: c["nullable"] for c in sa_inspect(engine).get_columns("user") if "question" in c["name"]}
+def _older(engine) -> dict:
+    """Every table but the new ones as the database keeps it: name, and the words that made it."""
+    with engine.connect() as c:
+        return dict(tuple(row) for row in c.exec_driver_sql("SELECT name, sql FROM sqlite_master WHERE type = 'table'")
+                    if row[0] not in NEW)
 
 
 def _version(engine) -> str:
@@ -69,29 +74,62 @@ def test_up_down_and_up_again_leaves_every_other_row(made):
     with engine.begin() as c:
         _insert(c, "target_change", **CHANGE)
         _insert(c, "question_asked", **ASKED)
-    command.downgrade(cfg, "0035")  # an old target and a question stand in no one's way
-    assert not NEW & _tables(engine) and _version(engine) == "0035" and _switch(engine) == {}
+        _insert(c, "question_choice", **CHOICE)
+    built = _older(engine)
+    command.downgrade(cfg, "0035")  # an old target, a question and a choice stand in no one's way
+    assert not NEW & _tables(engine) and _version(engine) == "0035" and _older(engine) == built
     command.upgrade(cfg, "0036")
-    assert NEW <= _tables(engine)
+    assert NEW <= _tables(engine) and _older(engine) == built  # no older table is altered, down or up
     with engine.connect() as c:
         assert c.exec_driver_sql('SELECT protein_target_g FROM "user"').scalar() == 150
         assert c.exec_driver_sql("SELECT count(*) FROM fitness_revision").scalar() == 1
         assert c.exec_driver_sql("SELECT count(*) FROM target_change").scalar() == 0
+        assert c.exec_driver_sql("SELECT count(*) FROM question_choice").scalar() == 0
 
 
-def test_spotters_questions_are_on_for_who_is_there_and_who_comes_and_off_stands_in_no_downgrade_s_way(made):
-    cfg, engine = made
-    assert _switch(engine) == {"suggest_questions": False, "questions_since": True}
+def test_the_upgrade_alters_no_table_on_postgres_either():
+    out = io.StringIO()
+    cfg = alembic_config("postgresql+psycopg://spotter@db.invalid/spotter")  # offline: never connects
+    cfg.output_buffer = out
+    command.upgrade(cfg, "0035:0036", sql=True)
+    made = out.getvalue()
+    assert "ALTER" not in made and re.findall(r"CREATE TABLE (\w+)", made) == [
+        "day_fact", "target_change", "question_asked", "question_choice"]
+    [choice] = re.findall(r"CREATE TABLE question_choice \((.*?)\n\)", made, re.S)
+    assert "user_id INTEGER NOT NULL" in choice and "PRIMARY KEY (user_id)" in choice and "ON DELETE CASCADE" in choice
+
+
+def test_one_choice_a_person_with_both_its_parts_and_gone_with_them(made):
+    _, engine = made
+    for wrong in (dict(user_id=2), dict(suggest=None), dict(said_at=None)):
+        with pytest.raises(IntegrityError), engine.connect() as c:
+            c.exec_driver_sql("PRAGMA foreign_keys=ON")
+            _insert(c, "question_choice", **{**CHOICE, **wrong})
     with engine.begin() as c:
-        _insert(c, "user", id=2, provider="workos", subject="s2", claude_can="log", add_back_exercise_kcal=0,
-                created_at=NOW, updated_at=NOW, last_seen_at=NOW)
-        said = c.exec_driver_sql('SELECT suggest_questions, questions_since FROM "user" ORDER BY id').all()
-        assert [tuple(row) for row in said] == [(1, None), (1, None)]
-        c.exec_driver_sql('UPDATE "user" SET suggest_questions = 0, questions_since = ?', (NOW,))
-    command.downgrade(cfg, "0035")
-    assert _switch(engine) == {} and _version(engine) == "0035"
+        _insert(c, "question_choice", **CHOICE)
+    with pytest.raises(IntegrityError), engine.begin() as c:
+        _insert(c, "question_choice", **{**CHOICE, "suggest": 1})
     with engine.connect() as c:
-        assert c.exec_driver_sql('SELECT count(*) FROM "user"').scalar() == 2
+        c.exec_driver_sql("PRAGMA foreign_keys=ON")
+        c.exec_driver_sql('DELETE FROM "user" WHERE id = 1')
+        assert c.exec_driver_sql("SELECT count(*) FROM question_choice").scalar() == 0
+
+
+def test_an_account_made_with_the_orm_on_a_database_at_0035_is_read_and_written(tmp_path, make_user):
+    """Every request reads User, so a column of it would ask this revision of every older database."""
+    previous, url = config.get_settings(), "sqlite:///" + (tmp_path / "at-0035.db").as_posix()
+    command.upgrade(alembic_config(url), "0035")
+    try:
+        config.use_settings(settings(database_url=url))
+        uid = make_user(time_zone="UTC").id
+        assert services.whoami(uid)["account_id"] == uid
+        assert services.update_settings(uid, {"weight_unit": "lb"}, "web")["changed"] == ["weight_unit"]
+        assert services.whoami(uid)["units"]["weight"] == "lb"
+        with db.new_session() as s:
+            assert not NEW & set(sa_inspect(s.connection()).get_table_names())
+    finally:
+        db.dispose()
+        config.use_settings(previous)
 
 
 @pytest.mark.parametrize("held", ["live", "deleted", "version"])

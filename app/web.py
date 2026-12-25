@@ -186,7 +186,7 @@ from app.models import (
     CLAUDE_CAN, MEASUREMENT_KINDS, Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, Measurement, Program,
     Routine, SavedFood, User, WriteKey,
 )
-from app.services import account as account_checks, body, common, consent, entries, lifts, measurements
+from app.services import account as account_checks, asks, body, common, consent, entries, lifts, measurements
 from app.services import progress as progress_data
 from app.services import export as export_service
 from app.services import feedback as feedback_service
@@ -2607,6 +2607,12 @@ async def units_post(request: Request, user: User, form) -> Response:
     return redirect(settings_landing("units", mark))
 
 
+def suggests_questions(user_id: int) -> bool:
+    """Whether Spotter may suggest this person a question (asks.choice), once every store has switched."""
+    with db.new_session() as s:
+        return asks.choice(s, user_id)[0]
+
+
 async def questions_post(request: Request, user: User, form) -> Response:
     """The Questions card's post (contract figures-phase-1.md, 1n): suggest_questions through update_settings, as the
     assistant sets it. A box that is not ticked sends nothing, which is off. A value the box never sends is refused, and
@@ -2690,7 +2696,8 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                 delete_confirm=("chat" if user.delete_in_chat else "page"), delete_confirm_choices=DELETE_CONFIRM_CHOICES,
                 delete_confirm_legend=DELETE_CONFIRM_LEGEND, delete_confirm_warning=DELETE_CONFIRM_WARNING,
                 delete_confirm_error=delete_confirm_error,
-                questions_enabled=folded(), questions_on=user.suggest_questions, questions_error=questions_error,
+                questions_enabled=folded(), questions_on=folded() and await _db(suggests_questions, user.id),
+                questions_error=questions_error,
                 unit_choices=UNIT_CHOICES, units_error=units_error,
                 unit_values={"weight_unit": in_use.weight, "distance_unit": in_use.distance},
                 foods_href=page_path("foods"), routines_href=page_path("routines"),

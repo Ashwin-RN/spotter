@@ -568,10 +568,11 @@ def _files(s, user: User, names: dict, legacy=False, seen: set | None = None):
     switched = store.active() and not legacy
     measured = measure_store.active() and not legacy
     domains = [domain for domain in KEPT_APART if fitness_store.active(domain) and not legacy]
+    from app.services import asks  # here, not above: it reads day_facts, a writer
     tidy = import_store.folded() and not legacy  # the folded surface: each float tidied (_tidy), JSON ones too
     for name in ORDER:
         if name == "account.csv":
-            off = {OFF_ONLY: False} if tidy and not user.suggest_questions else {}
+            off = {OFF_ONLY: False} if tidy and not asks.choice(s, user.id)[0] else {}
             if seen is not None:
                 seen.update(off)
             yield name, [*ACCOUNT_COLUMNS, *off], iter([[*account, *off.values()]])

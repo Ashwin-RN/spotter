@@ -19,18 +19,19 @@ What becomes of it
     One not answered by the time that question would next be asked is a skip. After SKIPS in a row it is not asked again,
     until the person says such a thing unasked.
 
-The switch (contract 1n), user.suggest_questions: on until the person turns it off, on Settings or by update_settings
+The switch (contract 1n), question_choice: on until the person turns it off, on Settings or by update_settings, which
+calls it suggest_questions. choice reads it and choose writes it, for every reader and writer there is
     Off, nothing is offered, looked for or written. What the person says of a day is kept as before, and still answers a
     question that waits. One left waiting is no skip: nothing asks again, so nothing judges it.
-    A yes starts the count again: only what was asked since (user.questions_since) can be a skip, so a question that skips
-    had stopped may come again, for SKIPS more. The time is kept because the rows cannot say it: the two of a stopped
+    A yes starts the count again: only what was asked since (said_at) can be a skip, so a question that skips had
+    stopped may come again, for SKIPS more. The time is kept because the rows cannot say it: the two of a stopped
     question read the same before the yes and after. A yes said while it is on already does the same. The person who says
     "you can ask again" may not know that only their skips had stopped it.
 
 Two logs at once offer one question: each runs under the account's lock, and the second sees the first one's row.
 Rows older than KEPT_DAYS are swept, but for the last SKIPS of each question: they are what keeps a stopped one stopped."""
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
@@ -38,7 +39,7 @@ from sqlalchemy import func, select
 from app import db, fitness_store, rules, shape_store, shapes, users
 from app.services import day_facts
 
-Asked = shape_store.QuestionAsked
+Asked, Choice = shape_store.QuestionAsked, shape_store.QuestionChoice
 FOOD, TRAINING = "food", "training"
 EVENING = 20                      # the hour, by the person's clock
 APART = timedelta(hours=8)
@@ -101,6 +102,23 @@ QUESTIONS = (Question(TRAINING, "Was {weekday} rest, or missed?", _training),
              Question(FOOD, "Is that everything you ate today?", _food))
 
 
+def choice(s, user_id: int) -> tuple[bool, datetime | None]:
+    """(whether Spotter may suggest a question, when the person last said so either way). With no row, (True, None): on, as
+    every account starts. Read only where questions are (shape_store.active): no older database has the table."""
+    row = s.get(Choice, user_id)
+    return (True, None) if row is None else (row.suggest, row.said_at)
+
+
+def choose(s, user_id: int, suggest: bool) -> None:
+    """Keep what the person said, and when, the same said again too. Called under the account's lock, so of two at once the
+    second finds the first one's row."""
+    row, now = s.get(Choice, user_id), db.utcnow()
+    if row is None:
+        s.add(Choice(user_id=user_id, suggest=suggest, said_at=now))
+    else:
+        row.suggest, row.said_at = suggest, now
+
+
 def _last(s, user_id: int, name: str) -> list:
     """The last SKIPS times a question was asked, the newest first."""
     return list(s.scalars(select(Asked).where(Asked.user_id == user_id, Asked.name == name)
@@ -114,12 +132,13 @@ def _answered(s, user_id: int, row) -> bool:
 
 def offer(s, user) -> dict | None:
     """The question to offer now, kept as asked, or None. Called under the account's lock, in the transaction of the log
-    whose answer carries it. Off, it reads the account's row alone."""
-    if not user.suggest_questions or not shape_store.active():
+    whose answer carries it. Off, it reads the choice alone."""
+    if not shape_store.active() or not isinstance(users.zone_for(user.time_zone), ZoneInfo):
         return None
-    if not isinstance(users.zone_for(user.time_zone), ZoneInfo):
+    on, since = choice(s, user.id)
+    if not on:
         return None
-    now, at, since = users.now_for(user), db.utcnow(), user.questions_since
+    now, at = users.now_for(user), db.utcnow()
     held = {question.name: _last(s, user.id, question.name) for question in QUESTIONS}
     latest = max((rows[0] for rows in held.values() if rows), key=lambda row: row.id, default=None)
     if latest is not None and (latest.asked_on >= now.date() or at - latest.created_at < APART):
