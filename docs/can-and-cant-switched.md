@@ -153,7 +153,11 @@ Every goal has a start, a target, a date and a direction, and comes back in the 
   in the last 7 days, and the last one dated 14 to 42 days before today. Without both ends the rate is
   null, and a note says which is missing.
 - **Calories a day** are averaged over the days with food logged, in the last 7 and the last 28 days,
-  with how much of it is Claude's estimates.
+  with how much of it is Claude's estimates. A day the person said they ate nothing counts as 0. A day whose
+  food may not be whole is in no average and no comparison, and the answer says how many were left out.
+  Such a day is one said to be only partly logged, one said to be of nothing eaten with food on it, or any
+  other day of a week with 4 or more days said to be whole. A day said to be all logged with no food on it
+  has no figure at all.
 - **Today is not over.** Food with its protein, carbs and fat, water and steps add up through a day. So no
   average of them, no comparison by them and no maintenance estimate counts today until the day is over
   by the person's own date, and the answer says that today is left out. Food counts sooner when the person
@@ -161,13 +165,17 @@ Every goal has a start, a target, a date and a direction, and comes back in the 
   A weigh-in, a night's sleep and a workout count as soon as they are logged.
 - **Sessions and cardio** are the last 7 days against the weekly targets, and the weekly average over
   the last 4 weeks. A week with nothing logged and nothing said is left out of the average, and the
-  answer says how many were: it can be a week off, or a week nobody logged.
+  answer says how many were: it can be a week off, or a week nobody logged. A number nobody can speak for
+  is named in `not_known`, and the 0 in its place is not a figure.
+- **Days trained.** A day counts with a lift session, cardio or a climb logged on it, or when the person says
+  they trained. The weeks in a row, the first workout of a week and the comparisons all read these same days.
+  Trained with no details is one workout, never a lift session: what was done is not known, so neither are
+  the cardio minutes of that week when none are logged.
 - **The maintenance estimate** needs food logged on at least 14 of the last 21 days, and weigh-ins in
   the last 7 days and around 21 days ago. It is the average intake on the logged days, less the
   weight change at 7,700 kcal a kg spread over the 21 days. Until then a note says what it still
   needs. It is an estimate and it never sets the calorie target: what to do with it is the person's
-  call. A day the person said was only partly logged is left out and named. In a week with 4 or more days
-  said to be whole, only those count.
+  call. It counts the same days of food as the calories a day do, and names those it leaves out.
 
 ## Food: who supplied each number
 
@@ -301,8 +309,9 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
 - **Edits.** `edit_entry` changes an entry in place and keeps its id: a session's date, notes or whole
   set list, a weigh-in's weight or date, a measurement's value or date, a food entry's date, meal,
   description, kcal, macros or portion, a cardio entry's fields, a climb's date, scale, grade, attempts
-  or completed, the notes of each of these, and a note about the person (below). Bests are worked out again from the whole history; a cardio
-  estimate is worked out again; a food entry given a kcal becomes `you_said`. A weigh-in can move onto a
+  or completed, the notes of each of these, what was said of a day, and a note about the person (below).
+  Bests are worked out again from the whole history; a cardio estimate is worked out again; a food entry
+  given a kcal becomes `you_said`. A weigh-in can move onto a
   day that has others. Moving a measurement of a kind kept once a day onto a day that already has one
   is refused, never silently replaced. An empty date is refused. An edit keeps the values from before it: `restore_entry` with `undo_edit`
   brings them back. The newest 10 are kept per entry, for 90 days. It undoes the last edit, once:
@@ -325,9 +334,9 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   deleting can be turned off there.
 - **The write limit.** An account takes at most 120 writes in any 10 minutes, from the web and Claude
   together. Every write call counts, a refused one too (`not_allowed`, `too_many_writes` or any other
-  error), and one with `items` counts as many as it holds. The person's yes or no to a held weigh-in has
-  room for 10 more. Past the limit, a write is refused with `too_many_writes` and the minutes to wait. The
-  person's own permission switch is not limited.
+  error), and one with `items` counts as many as it holds. The person's yes or no to a held weigh-in, or to
+  a set that waits, has room for 10 more. Past the limit, a write is refused with `too_many_writes` and the
+  minutes to wait. The person's own permission switch is not limited.
 - **The lookup limit.** `find_food` takes at most 120 lookups in any 10 minutes. Past it, a lookup is
   refused with `too_many_reads` and the minutes to wait.
 - **The read limit.** All the functions that only read, `find_food` and `whoami` among them, take at most 300
@@ -564,10 +573,13 @@ Each answer holds after a change of time zone too.
 - A name it cannot read is refused with what to send in its place: the nearest names, the function that has
   the answer, or that Spotter does not keep it, such as mood. When others could be read, `note` names it. A
   comparison says how two things went together, never that one caused the other.
-- **A comparison by what was done** sorts the days in four: with it, known to be without it, with other
-  training, and days nobody spoke for. It gives an average from 5 days a side, and says that one side
-  tends to be higher or lower only from 10 days a side, in 4 separate spells, when the difference is more
-  than luck and large enough to matter. Naming rest days is what makes the days without it known.
+- **A comparison by what was done** sorts the days: with it, known to be without it, with other training, with
+  training said with no details, and days nobody spoke for. A day said to be rest or missed with training
+  logged on it is one with other training. At the next session after something, a session is known to be
+  without it when each day since the last one is known. The comparison gives an average from 5 days a side,
+  and says that one side tends to be higher or lower only from 10 days a side, in 4 separate spells, when
+  the difference is more than luck and large enough to matter. Naming rest days is what makes the days
+  without it known.
 - **A limit the person names** splits the days by it, with its number and unit: bench by sleep under 6
   hours, or squat by protein over 150 g. Without one, a figure splits at the person's own middle value.
 - **Two periods, or before and after a break**, are set side by side: food this month vs last month, or
@@ -585,8 +597,8 @@ Each answer holds after a change of time zone too.
 
 - **Two reads.** `what_is_logged` names every area, its fields, what each means and the totals each
   takes, with how much the person has logged. `get_data` reads one area: rows, or groups with totals.
-- **Areas:** lift sets, lift sessions, cardio, weigh-ins, measurements, food, saved foods, and days, one
-  row a day across them. Goals and routines stay with `get_goals` and `get_routines`.
+- **Areas:** lift sets, lift sessions, cardio, weigh-ins, measurements, food, saved foods, days, one row a day
+  across them, and `days_said`, what the person said of a day. Goals and routines stay with `get_goals` and `get_routines`.
 - **Totals** are Spotter's: sum, avg, max, min, count, per_day and share. per_day divides by the days
   with an entry in the area, or for a measurement by the days with that kind. Today's food, water and steps
   are in no per_day, nor in the avg and min of a day's own figure, until the day is over. `days_logged`
@@ -758,13 +770,13 @@ Claude may call these functions, and nothing else:
 |---|---|
 | `whoami` | Says whose account this is, today's date for them, and what Claude may do. |
 | `list_exercises` | The exercise names, and a search. |
-| `log` | Records one entry of a kind: lifts, bodyweight, measurement, food or cardio, or up to 20 of them with `items`. Or a note, with kind context. |
+| `log` | Records one entry of a kind: lifts, bodyweight, measurement, food or cardio, or what kind of day it was with kind day, or up to 20 of them with `items`. Or a note, with kind context. |
 | `guide` | Says how to log a kind: what its parts take, and its fields with their units and rules. How a note is kept, and where each thing the person says belongs. The longer guides, such as plateau. |
 | `set_goal` | Sets a goal of any of the four kinds, or changes or closes one. |
 | `get_progress` | Reads progress back: one lift over time, or every lift, a lift's plateau review, or the climbs. The notes that fit, with `context` true. |
 | `update_settings` | Sets the person's time zone, units and targets, and whether Spotter may suggest a question. |
 | `get_log` | What the person logged, day by day, for 1 to 14 days, and the days before with `before`. With today in it, where targets and goals stand. |
-| `edit_entry` | Changes a session, a weigh-in, a measurement, a food entry, a cardio entry, a climb or a note in place, with its revision. Several with `items`. |
+| `edit_entry` | Changes a session, a weigh-in, a measurement, a food entry, a cardio entry, a climb, what was said of a day or a note in place, with its revision. Several with `items`. |
 | `restore_entry` | Brings back a deleted or replaced entry, or undoes an entry's last edit, with its revision. Several with `items`. |
 | `delete_entry` | Deletes an entry, with its revision: a preview with a link to the page where the person deletes it, or, if they chose the chat on Settings, a preview, then the delete once they say yes. |
 | `find_food` | Looks a food up: saved foods and recent entries first, then USDA when it is on. With `repeat`, whether a saved food was logged before, and on what serving. |

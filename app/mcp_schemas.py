@@ -2167,8 +2167,7 @@ class GetDataResult(BaseModel):
         default=None,
         description="Present when more rows match: send it as cursor, with the same query, for the next rows.")
     goals: list[OpenGoal] = Field(
-        description="The open goals this query is about, such as the filtered lift's, each with its plan line. "
-                    "Over days that are gone: the goals open on the last of them, as they stood then.")
+        description="The open goals this query is about, each with its plan line, as they stood on its last day.")
     targets: Targets = Field(description="The person's targets.")
     summary: str = Field(description="What came back, in one line, ready to quote.")
     note: str | None = Field(
@@ -2731,24 +2730,40 @@ def with_earlier_targets(base: type[BaseModel], words: str) -> type[BaseModel]:
         list[dict] | None, Field(default=None, description=words)))
 
 
+NOT_KNOWN_WORDS = ("The numbers here that nobody can speak for, such as sessions.per_week_4w: each is 0 only because a number "
+                   "has to be there. Say it is not known, never 0. Absent when all are known.")
+NO_DETAILS_WORDS = ("How many of this_week the person said they trained with nothing logged: workouts, not lift sessions. "
+                    "Absent with none.")
+FOOD_NOT_KNOWN_WORDS = ("total_kcal, on a day said to have all its food logged with none there: it is 0 only because a number "
+                        "has to be there. Say it is not known, never 0. Absent otherwise.")
+
+
 class SwitchedCaloriesTrends(CaloriesTrends):
-    avg_7d: int | None = Field(description="Calories a day over the logged days of the 7 ending today, whole kcal, without "
-                                           "today until the day is over. Null with none.")
+    avg_7d: int | None = Field(description="Calories a day over the days of the 7 ending today whose food counts, whole kcal: "
+                                           "not today until it is over, nor a day that may not be whole. Null with none.")
     days_logged_7d: int = Field(description="Days of those 7 the average is over.")
     avg_28d: int = Field(description="The same over the 28 days ending today.")
     days_logged_28d: int = Field(description="Days of those 28 the average is over.")
 
 
+class SwitchedSessionsTrends(SessionsTrends):
+    this_week: int = Field(description="Lift sessions in the 7 days ending today, and days said to be trained with nothing "
+                                       "logged.")
+    no_details: int | None = Field(default=None, description=NO_DETAILS_WORDS)
+
+
 @functools.cache
 def with_left_out(base: type[BaseModel], words: str) -> type[BaseModel]:
-    """get_trends' result with every store switched: the days of food its maintenance estimate does not count, and calories
-    without today while it is not over."""
+    """get_trends' result with every store switched: the days of food its maintenance estimate does not count, calories over
+    the days that count, the workouts said with no details, and the numbers nobody can speak for."""
     counted = create_model(f"Counted{Maintenance.__name__}", __base__=Maintenance, left_out=(
         list[dict] | None, Field(default=None, description=words)))
     return create_model(f"Counted{base.__name__}", __base__=base, maintenance=(
         counted | None, copy.copy(base.model_fields["maintenance"])), calories=(SwitchedCaloriesTrends | None, Field(
-            description="Calories a day over the last 7 and 28 days, or null with no food logged in the last 28 but today's, "
-                        "which summary then gives.")))
+            description="Calories a day over the last 7 and 28 days, or null when the food of no day of the 28 counts: "
+                        "summary then says why.")),
+        sessions=(SwitchedSessionsTrends, copy.copy(base.model_fields["sessions"])),
+        not_known=(list[str] | None, Field(default=None, description=NOT_KNOWN_WORDS)))
 
 
 @functools.cache
@@ -2757,7 +2772,10 @@ def with_day_facts(base: type[BaseModel], words: str, held: str) -> type[BaseMod
     a day that wait for their yes."""
     days = base.model_fields["days"]
     day = days.annotation.__args__[0]
-    said = create_model(f"Said{day.__name__}", __base__=day, kind_of_day=(
+    food = day.model_fields["food"]
+    eaten = create_model(f"Said{food.annotation.__name__}", __base__=food.annotation, not_known=(
+        list[str] | None, Field(default=None, description=FOOD_NOT_KNOWN_WORDS)))
+    said = create_model(f"Said{day.__name__}", __base__=day, food=(eaten, copy.copy(food)), kind_of_day=(
         list[DayFactHeld] | None, Field(default=None, description=words)), held=(
         list[HeldSets] | None, Field(default=None, description=held)))
     return create_model(f"Said{base.__name__}", __base__=base, days=(list[said], copy.copy(days)))
@@ -3127,14 +3145,14 @@ class ClimbingProgress(BaseModel):
 
 
 class SwitchedSameWeeks(SameWeeks):
-    kcal_average: int | None = Field(description="The mean kcal of each day with food in the window, without today until the "
-                                                 "day is over, or null.")
+    kcal_average: int | None = Field(description="The mean kcal of each day of the window whose food counts: not today until "
+                                                 "it is over, nor a day that may not be whole. Or null.")
     kcal_days_logged: int = Field(description="Days the average is over.")
 
 
 def with_review(base: type[BaseModel]) -> type[BaseModel]:
     """get_progress' result with every store switched: review with plan, climbing for exercise climbing, and the food beside
-    a lift without today while it is not over."""
+    a lift over the days that count."""
     lift = base.model_fields["lift"]
     detail = lift.annotation.__args__[0]
     counted = create_model(f"Counted{detail.__name__}", __base__=detail, same_weeks=(
@@ -3357,8 +3375,9 @@ class Standing(BaseModel):
     model_config = TOP
 
     as_of: str = Field(description="Today for the person, YYYY-MM-DD.")
-    sessions: SessionsTrends = Field(description="Lift sessions of the last 7 days against the weekly target.")
+    sessions: SwitchedSessionsTrends = Field(description="Lift sessions of the last 7 days against the weekly target.")
     cardio: CardioTrends = Field(description="Cardio minutes of the last 7 days against the weekly target.")
+    not_known: list[str] | None = Field(default=None, description=NOT_KNOWN_WORDS)
     trend: str = Field(description="How the person is doing as a whole, in a few lines, ready to quote.")
     goals: list[StandingGoal] = Field(description="Every open goal, one line each.")
     nearest: NearestGoal | None = Field(description="The open goal with the largest share done, or null.")

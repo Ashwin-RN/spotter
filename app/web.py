@@ -181,7 +181,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from sqlalchemy import func, select
 
 from app import calllog, charts, csrf, db, exercises as exercise_list, formatting, links, mcp_server, rules, services
-from app import finish, fitness_store, measure_store, metrics, pieces, shape_store, shapes, users, web_auth, weight_store
+from app import day_rules, finish, fitness_store, measure_store, metrics, pieces, shape_store, shapes, users, web_auth, weight_store
 from app.services import weight as weight_service
 from app.config import LOCAL_HOSTS, ROOT, Settings, get_settings
 from app.models import (
@@ -189,6 +189,7 @@ from app.models import (
     Routine, SavedFood, User, WriteKey,
 )
 from app.services import account as account_checks, asks, body, common, consent, entries, lifts, measurements, slips
+from app.services import days as days_
 from app.services import progress as progress_data
 from app.services import export as export_service
 from app.services import feedback as feedback_service
@@ -3312,6 +3313,7 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     cardio = day.get("cardio") or []
     food = day.get("food")
     state = await _db(services.account_empty, user.id)
+    said = {(row["about"], row["state"]) for row in day.get("kind_of_day") or ()}  # of the day, by the person
     # The glance block, on today's page only: "now" figures, which would mislead on a past day.
     glance = await glance_of(user.id, users.units_for(user)) if on == today else None
     from app import import_store
@@ -3346,6 +3348,7 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
                 # food, by whether any meal holds an entry (a day can total 0 kcal with food logged).
                 new_account=not failed(state) and state["empty"] and on == today,
                 has_food=bool(food) and any((food.get("meals") or {}).values()),
+                nothing_eaten=(days_.FOOD, day_rules.NOTHING) in said, no_details=(days_.TRAINING, days_.TRAINED) in said,
                 shows_estimate=any(c.get("estimate") for c in cardio))
 
 
@@ -5006,7 +5009,7 @@ async def progress_lift_page(request: Request) -> Response:
                     "empty": None if chart or span["words"] is None else f"No sessions in {span['words']}."} \
         if lift["estimated_max_over_time"] else None
     return page(request, "progress_lift.html", lift=lift, chart=charts.chart_svg(chart, today=today, units=units),
-                chart_frames=chart_frames, food_not_over=result.get("food_not_over"),
+                chart_frames=chart_frames, food_without=result.get("food_without"),
                 today=today, bare=bare, sessions=list(reversed(lift["estimated_max_over_time"])),
                 record=record, record_tile=record_tile(lift["exercise"], record, units) if record else None,
                 best_words=(result.get("best_words") or {}).get(lift["exercise"]),

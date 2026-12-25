@@ -24,9 +24,9 @@ calls it suggest_questions. choice reads it and choose writes it, for every read
     Off, nothing is offered, looked for or written. What the person says of a day is kept as before, and still answers a
     question that waits. One left waiting is no skip: nothing asks again, so nothing judges it.
     A yes starts the count again: only what was asked since (said_at) can be a skip, so a question that skips had
-    stopped may come again, for SKIPS more. The time is kept because the rows cannot say it: the two of a stopped
-    question read the same before the yes and after. A yes said while it is on already does the same. The person who says
-    "you can ask again" may not know that only their skips had stopped it.
+    stopped may come again, for SKIPS more, and the answer to the yes says so (AGAIN). The time is kept because the rows
+    cannot say it: the two of a stopped question read the same before the yes and after. A yes said while it is on already
+    does the same. The person who says "you can ask again" may not know that only their skips had stopped it.
 
 Two logs at once offer one question: each runs under the account's lock, and the second sees the first one's row.
 Rows older than KEPT_DAYS are swept, but for the last SKIPS of each question: they are what keeps a stopped one stopped."""
@@ -36,9 +36,8 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 
-from app import db, fitness_store, rules, shape_store, shapes, users
-from app.services import day_facts
-from app.services.days import TRAINED
+from app import db, rules, shape_store, shapes, users
+from app.services import day_facts, days
 
 Asked, Choice = shape_store.QuestionAsked, shape_store.QuestionChoice
 FOOD, TRAINING = "food", "training"
@@ -50,6 +49,7 @@ KEPT_DAYS = 400
 HOW = ("An offer, not a step. If it fits the talk, ask it once at the end of your reply. If not, leave it out. Send "
        "log only with what the person answers. No answer needs nothing. If they say not to ask such things, send "
        "update_settings with suggest_questions false.")
+AGAIN = "Spotter may ask again what was not answered."
 
 
 @dataclass(frozen=True)
@@ -71,7 +71,7 @@ def _live_days(s, user_id: int, part: str, first: date, last: date) -> set[date]
 
 def _food(s, user, now) -> date | None:
     today = now.date()
-    if now.hour < EVENING or today in day_facts.said(s, user.id, today, today)[FOOD]:
+    if now.hour < EVENING or today in days.said(s, user.id, today, today).get(FOOD, {}):
         return None
     return today if _live_days(s, user.id, FOOD, today, today) else None
 
@@ -90,8 +90,7 @@ def _usual(trained: set[date], today: date) -> set[int]:
 def _training(s, user, now) -> date | None:
     today = now.date()
     first = today - timedelta(days=7 * WEEKS + 6)  # to see that the record began a whole WEEKS ago
-    said = day_facts.said(s, user.id, first, today)[TRAINING]
-    trained = _live_days(s, user.id, TRAINING, first, today) | {day for day, state in said.items() if state == TRAINED}
+    said, trained = days.said(s, user.id, first, today).get(TRAINING, {}), set(days.trained(s, user.id, first, today, today))
     usual = _usual(trained, today)
     for day in (today - timedelta(days=n) for n in range(1, BACK + 1)):
         if day.weekday() in usual and day not in trained and day not in said:
@@ -112,14 +111,17 @@ def choice(s, user_id: int) -> tuple[bool, datetime | None]:
     return (True, None) if row is None else (row.suggest, row.said_at)
 
 
-def choose(s, user_id: int, suggest: bool) -> None:
-    """Keep what the person said, and when, the same said again too. Called under the account's lock, so of two at once the
-    second finds the first one's row."""
+def choose(s, user_id: int, suggest: bool) -> bool:
+    """Keep what the person said, and when, the same said again too. Whether it is a yes that forgets a skip. Called under
+    the account's lock, so of two at once the second finds the first one's row."""
     row, now = s.get(Choice, user_id), db.utcnow()
+    skips = [one for question in QUESTIONS for one in _last(s, user_id, question.name)
+             if one.answered is False and (row is None or one.created_at >= row.said_at)]
     if row is None:
         s.add(Choice(user_id=user_id, suggest=suggest, said_at=now))
     else:
         row.suggest, row.said_at = suggest, now
+    return suggest and bool(skips)
 
 
 def _last(s, user_id: int, name: str) -> list:

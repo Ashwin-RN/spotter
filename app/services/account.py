@@ -352,7 +352,7 @@ class Setting:
     check: Callable                           # what was sent -> (the value to keep, error)
     said: Callable                            # the value kept, in words
     read: Callable                            # (s, user) -> the value held
-    write: Callable                           # (s, user, value)
+    write: Callable                           # (s, user, value) -> one more sentence to say, or nothing
     here: Callable[[], bool] = lambda: True   # whether this process keeps it
 
 
@@ -385,7 +385,7 @@ SETTABLE = {row.name: row for row in (
     _column("distance_unit", _unit("distance_unit"), lambda v: f"Distances now show in {'miles' if v == 'mi' else v}"),
     Setting("suggest_questions", _switch("suggest_questions"),
             lambda v: "Spotter may suggest a question now and then" if v else "Spotter will not suggest questions",
-            lambda s, user: asks.choice(s, user.id)[0], lambda s, user, value: asks.choose(s, user.id, value),
+            lambda s, user: asks.choice(s, user.id)[0], lambda s, user, value: asks.choose(s, user.id, value) and asks.AGAIN,
             here=shape_store.active))}
 
 
@@ -429,20 +429,18 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
         if errors:
             return rules.combine(errors)
         changed = [field for field, value in values.items() if rows[field].read(s, user) != value]
-        targets.changed(s, user, values)  # what each target was, kept for the days it held
         if "time_zone" in changed:
             store.revoke(s, user.id)
-        for field, value in values.items():  # said again too, not only a change: see services/asks.py
-            rows[field].write(s, user, value)
+            rows["time_zone"].write(s, user, values["time_zone"])  # first of all: what follows is dated by the day in it
+        targets.changed(s, user, values)  # what each target was, kept for the days it held
+        more = [rows[field].write(s, user, value) for field, value in values.items()]  # said again too, not only a change
         if changed:
             user.updated_at = db.utcnow()
         s.flush()
         today = users.today_for(user)
         said = f"Today is {formatting.day(today, today)}."
-        if changed:
-            summary = ". ".join(rows[field].said(values[field]) for field in changed) + f". {said}"
-        else:
-            summary = f"Nothing changed: every value given is already set. {said}"
+        told = [f"{rows[field].said(values[field])}." for field in changed] + list(filter(None, more))
+        summary = " ".join([*(told or ["Nothing changed: every value given is already set."]), said])
         return {"time_zone": user.time_zone, "today": today.isoformat(), "changed": changed, "summary": summary,
                 "links": {"settings": links.page("settings")}}
 

@@ -67,5 +67,5 @@ def test_a_fast_counts_as_nothing_eaten_and_all_with_no_food_logged_does_not():
 def test_food_logged_on_a_day_called_a_fast_is_a_day_nobody_can_call_whole():
     week = every(1, 7)
     said = {day: "all" for day in week[:3]} | {week[3]: "nothing"}
-    assert day_rules.food_days(week, said) == set(week)  # 3 whole days: the week is not judged by them
+    assert day_rules.food_days(week, said) == {*week[:3], *week[4:]}  # 3 whole days: the week is not judged by them
     assert day_rules.food_days(week, said | {week[4]: "all"}) == {*week[:3], week[4]}

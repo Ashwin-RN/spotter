@@ -110,6 +110,9 @@
   {% if link %}<p class="sheet-link"><a class="button secondary" href="{{ link }}">Open Progress</a></p>
   {% endif %}</div>{% endmacro %}
 
+{# What a count of lift sessions counts: workouts, once one of them was said with no details. #}
+{% macro sessions_word(no_details, one=false) %}{{ "workout" if no_details else "lift session" }}{{ "" if one else "s" }}{% endmacro %}
+
 {# The Weight, Calories and Training tiles, drawn by Today and by Progress from one glance (web.glance_of):
    get_trends' and get_days' own figures, through the filters, in units, the person's (a part sees no page context,
    so each weight's filter is handed them). A tile with a sheet is a button and its twin
@@ -129,17 +132,18 @@
     {% if eaten_week %}
     {{ tile("calories", "Eaten a day: ", cal.avg_7d|show("kcal", unit=False), "kcal eaten a day", "last 7 days", sheet="sheet-calories", href=trends_href) }}
     {% else %}
-    {{ tile("calories", "Eaten a day: ", "Only today has food so far" if glance.days.food_not_over else "No food in the last 7 days" if cal else "No food in the last 28 days", empty=true) }}
+    {{ tile("calories", "Eaten a day: ", (glance.days.food_only or {})[7 if cal else 28] or ("No food in the last 7 days" if cal else "No food in the last 28 days"), empty=true) }}
     {% endif %}
-    {{ tile("training", "Training: ", ses.this_week|show("count"), "lift session" if ses.this_week == 1 else "lift sessions", "last 7 days", sheet="sheet-training", href=trends_href) }}
+    {{ tile("training", "Training: ", ses.this_week|show("count"), sessions_word(ses.no_details, ses.this_week == 1), "last 7 days", sheet="sheet-training", href=trends_href) }}
 {%- endmacro %}
 
 {# The Weight, Calories and Training sheets, from the same glance. today is the page's date, for the dates'
    words. Each sheet ends with Open Progress to weight_link or trends_link when given: a Progress sheet has
-   none. weeks: trends.training_weeks, what a weekly average leaves out. Weight's sheet is drawn with any weigh-in, Calories' with food in the last 7 days, Training's always. #}
+   none. weeks: trends.training_weeks, what a weekly average leaves out. A number of get_trends' not_known is never drawn. Weight's sheet is drawn with any weigh-in, Calories' with food in the last 7 days, Training's always. #}
 {% macro glance_sheets(glance, today, weight_link=none, trends_link=none, units=none, weeks=none) %}
-{%- set averaged_weeks = not weeks or weeks.known -%}
 {%- set trends, grid = glance.trends, glance.days -%}
+{%- set not_known, without = trends.not_known or [], grid.food_without or {} -%}
+{%- set averaged_weeks, averaged_cardio = "sessions.per_week_4w" not in not_known, "cardio.minutes_per_week_4w" not in not_known -%}
 {%- set weight = unit_word("weight", units) -%}
 {%- set bw, cal, ses, car = trends.bodyweight, trends.calories, trends.sessions, trends.cardio -%}
 {%- set rated = bw and bw.rate_per_week is not none -%}
@@ -181,8 +185,8 @@
     <table>
       <thead><tr><th scope="col">Quantity</th><th scope="col" class="num">Value</th><th scope="col">Remark</th></tr></thead>
       <tbody>
-        <tr><td>Eaten a day</td><td class="num">{{ cal.avg_7d|show("kcal") }}</td><td class="remark">Last 7 days, {{ cal.days_logged_7d|show("count") }} logged</td></tr>
-        <tr><td>Eaten a day</td><td class="num">{{ cal.avg_28d|show("kcal") }}</td><td class="remark">Last 28 days, {{ cal.days_logged_28d|show("count") }} logged</td></tr>
+        <tr><td>Eaten a day</td><td class="num">{{ cal.avg_7d|show("kcal") }}</td><td class="remark">Last 7 days, {{ cal.days_logged_7d|show("count") }} logged{% if without[7] %}, without {{ without[7] }}{% endif %}</td></tr>
+        <tr><td>Eaten a day</td><td class="num">{{ cal.avg_28d|show("kcal") }}</td><td class="remark">Last 28 days, {{ cal.days_logged_28d|show("count") }} logged{% if without[28] %}, without {{ without[28] }}{% endif %}</td></tr>
         <tr><td>From estimates</td><td class="num">{{ cal.estimated_share_pct_28d|show("percent") }}</td><td class="remark">Last 28 days</td></tr>
         <tr><td>Calorie target</td><td class="num">{% if cal.target_kcal is not none %}{{ cal.target_kcal|show("kcal") }}{% endif %}</td><td class="remark">{% if cal.target_kcal is none %}Not set. Set one on <a href="/settings">Settings</a>.{% endif %}</td></tr>
       </tbody>
@@ -190,16 +194,17 @@
   </div>
   {% endcall %}
   {% endif %}
-  {% call sheet("sheet-training", "Last 7 days", ses.this_week|show("count"), "Lift session" if ses.this_week == 1 else "Lift sessions", link=trends_link) %}
-  <p class="sentence">{% if averaged_weeks %}{{ ses.per_week_4w|show("count_avg") }} a week over the last 4 weeks. {% endif %}Cardio came to {{ car.minutes_this_week|show("week_minutes") }} in the last 7 days{% if averaged_weeks %}, and {{ car.minutes_per_week_4w|show("week_minutes") }} a week over 4 weeks{% endif %}.{% if ses.target_per_week is not none %} The session target is {{ ses.target_per_week|show("count") }} a week.{% endif %}{% if car.target_minutes is not none %} The cardio target is {{ car.target_minutes|show("week_minutes") }} a week.{% endif %}{% if ses.target_per_week is none and car.target_minutes is none %} No session or cardio target is set.{% endif %}</p>
+  {% call sheet("sheet-training", "Last 7 days", ses.this_week|show("count"), sessions_word(ses.no_details, ses.this_week == 1)|capitalize, link=trends_link) %}
+  <p class="sentence">{% if averaged_weeks %}{{ ses.per_week_4w|show("count_avg") }} a week over the last 4 weeks. {% endif %}{% if "cardio.minutes_this_week" in not_known %}Cardio of the last 7 days is not known, as a workout has no details{% else %}Cardio came to {{ car.minutes_this_week|show("week_minutes") }} in the last 7 days{% endif %}{% if averaged_cardio %}, and {{ car.minutes_per_week_4w|show("week_minutes") }} a week over 4 weeks{% endif %}.{% if ses.target_per_week is not none %} The session target is {{ ses.target_per_week|show("count") }} a week.{% endif %}{% if car.target_minutes is not none %} The cardio target is {{ car.target_minutes|show("week_minutes") }} a week.{% endif %}{% if ses.target_per_week is none and car.target_minutes is none %} No session or cardio target is set.{% endif %}</p>
   {% if weeks and weeks.note %}<p class="small">{{ weeks.note }}</p>
   {% endif %}
   <div class="table-wrap">
     <table>
-      <thead><tr><th scope="col">Week ending</th><th scope="col" class="num">Lift sessions</th><th scope="col" class="num">Cardio (min)</th></tr></thead>
+      <thead><tr><th scope="col">Week ending</th><th scope="col" class="num">{{ sessions_word(weeks and weeks.no_details)|capitalize }}</th><th scope="col" class="num">Cardio (min)</th></tr></thead>
       <tbody>
         {% for w in grid.weeks %}
-        <tr><td>{{ w.to|day(today) }}</td><td class="num">{{ w.lift_sessions|show("count") }}</td><td class="num">{{ w.cardio_minutes|show("week_minutes", unit=False) }}</td></tr>
+        {% set lifts_known, cardio_known = weeks.weeks[loop.index0] if weeks else (true, true) %}
+        <tr><td>{{ w.to|day(today) }}</td><td class="num">{% if lifts_known %}{{ (w.lift_sessions + (w.no_details or 0))|show("count") }}{% else %}Not known{% endif %}</td><td class="num">{% if cardio_known %}{{ w.cardio_minutes|show("week_minutes", unit=False) }}{% else %}Not known{% endif %}</td></tr>
         {% endfor %}
       </tbody>
     </table>

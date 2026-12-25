@@ -18,7 +18,7 @@ answer(user_id, ask, missed=()) -> {results [{show, says}], from, to, summary[, 
 A Read (pieces.Read) holds, beside its sentences:
     series   (label, points): a point is (first day of its mark, number in the person's units, that number in words). On a
              mark of several days: what is done on some days (lifting, cardio, climbs) is added up, none being 0, or
-             (day, None) when nobody spoke for its days (trends.spoken_for); an amount (food, sleep, steps, water) is
+             (day, None) when that is not known of its days (trends.spoken_for); an amount (food, sleep, steps, water) is
              averaged over its logged days, and a mark with none is a gap, (day, None); today's own is so far, and is in no
              mark of several days until the day is over (compare.amounts); a level (tape, a lift) is averaged,
              and a mark with none is left out. Weight is its 7-day average, as it stood. Where the record of a thing breaks
@@ -48,7 +48,8 @@ import json
 import logging
 import re
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Iterable
+from collections import Counter
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
@@ -64,6 +65,7 @@ from app.pieces import Ask, Piece, Read, Want
 from app.services import (areas, body, common, compare, context_activity, data, day_facts, days, fields, goals, lifts, log,
                           targets, trends)
 from app.services.context_queries import _snapshot
+from app.services.days import Counted
 
 MAX_BYTES = 30_000
 KEEP_FREE = 1_500    # of them, for the note, the link and a line on what did not fit
@@ -323,11 +325,11 @@ class _Moment:
 
     def partly(self, name: str) -> int:
         """How many of the period's days that leaves out since their food may not be whole."""
-        return len(self._amount(name)[1].keys() - {self.today})
+        return len(self._amount(name)[1]) - (self.open_figure(name) is not None)
 
     def open_figure(self, name: str) -> Decimal | None:
         """Today's figure where that leaves it out, as the day is not over."""
-        return self._amount(name)[1].get(self.today)
+        return self._amount(name)[1].get(self.today) if name in self._growing else None
 
     @cached_property
     def _growing(self) -> frozenset[str]:
@@ -438,9 +440,14 @@ class _Moment:
     # ------------------------------------------------ lines
 
     @cached_property
-    def trained(self) -> set[date]:
-        """Every day with any training, logged or said."""
-        return compare.trained(self.s, self.user, None, self.today, today=self.today)
+    def trained(self) -> dict[date, frozenset[str]]:
+        """Every day with any training, logged or said, and the kinds logged on it."""
+        return days.trained(self.s, self.user.id, today=self.today)
+
+    @cached_property
+    def eaten(self) -> Counted:
+        """Whose food counts, of the whole record."""
+        return days.food(self.s, self.user.id, rules.EARLIEST, self.today, self.today)
 
     @cached_property
     def told(self) -> dict[date, str]:
@@ -451,6 +458,11 @@ class _Moment:
     def held(self) -> targets.Held:
         """What every target was, on every day."""
         return targets.held(self.s, self.user, self.today)
+
+    def is_known(self, name: str, own: Collection[date], first: date, last: date) -> bool:
+        """Whether how much of a thing was done from first to last is known: 0 is no guess there (trends.spoken_for, which has
+        own, the days it was done)."""
+        return trends.spoken_for(self.trained, self.told, first, last, own, compare.unsure(name, self.trained))
 
     def cut(self, figures: int, total: bool = False) -> tuple[str, int] | None:
         """The marks a line of so many figures is cut in, as pieces.grain gives them, or None where each figure is its own
@@ -471,28 +483,28 @@ class _Moment:
         """The points of a line: each day's figure, or one a mark of pieces.grain when they are more than its MARKS, or are
         added up over a span of weeks. say(value) gives (the number to plot, the figure in words). gaps: a mark with no
         figure between two that have one breaks the line. total: of what is done on some days, so a mark with none is 0, or
-        has no figure when nobody spoke for its days. so_far: today's own point, where by_day leaves today out: it is one of
+        has no figure when that is not known. so_far: today's own point, where by_day leaves today out: it is one of
         them where each is a day, and in none of several days."""
         cut = self.cut(len(by_day) + bool(so_far), total)
-        self.seek(name, self._spoken_days(cut) if total else (*by_day, *(so_far or ())[:1]), cut)
+        self.seek(name, self._spoken_days(name, by_day, cut) if total else (*by_day, *(so_far or ())[:1]), cut)
         if cut is None:
             return (*((day, *say(value)) for day, value in by_day.items()), *([so_far] if so_far else ()))
         out = []
         for first, last in self._spans(*cut):
             held = [Fraction(v) for day, v in by_day.items() if first <= day <= last]
-            if held or total and trends.spoken_for(self.trained, self.told, first, last):
+            if held or total and self.is_known(name, by_day, first, last):
                 out.append((first, *say(sum(held, Fraction(0)) / (1 if total else len(held)))))
             elif gaps or total:
                 out.append((first, None))
         return tuple(out) if total else _trimmed(out)
 
-    def _spoken_days(self, cut: tuple[str, int] | None) -> Iterable[date]:
-        """The days of the marks somebody spoke for: those a line of what is done has a figure of, which can be 0."""
+    def _spoken_days(self, name: str, own: Collection[date], cut: tuple[str, int] | None) -> Iterable[date]:
+        """The days of the marks a line of what is done has a figure of, which can be 0."""
         return (first + timedelta(days=n) for first, last in self._spans(*(cut or ("day", 1)))
-                if trends.spoken_for(self.trained, self.told, first, last) for n in range((last - first).days + 1))
+                if self.is_known(name, own, first, last) for n in range((last - first).days + 1))
 
     def spoken(self, name: str, points: tuple) -> tuple:
-        """A done thing's points without the marks nobody spoke for before its first figure and after its last: those go
+        """A done thing's points without the marks that are not known before its first figure and after its last: those go
         with the thing's Read, as Read.silent."""
         kept = _trimmed(points)
         self.silent[name] = tuple(p[0] for p in points if kept and not kept[0][0] <= p[0] <= kept[-1][0])
@@ -689,8 +701,8 @@ def _leaves_out(said: str, partly: int, today: bool, figure: str | None = None, 
 
 def _none_whole(m: _Moment, name: str, days: int) -> str:
     """Food logged in the period and no day of it known to be whole."""
-    return (f"{m.said(name)}: logged on {_count(days, 'days')} {m.within}, none of them with all the food, so there is no "
-            "average.")
+    return (f"{m.said(name)}: logged on {_count(days, 'days')} {m.within}, none of them known to have all the food, so there "
+            "is no average.")
 
 
 def _done_words(m: _Moment, name: str, held: dict) -> tuple[str, ...]:
@@ -701,10 +713,12 @@ def _done_words(m: _Moment, name: str, held: dict) -> tuple[str, ...]:
     span = formatting.days(start, m.last, m.today)
     week = ""
     if days > trends.WEEK_DAYS:
-        weeks, known, spoken = trends.week_blocks(m.trained, m.told, start, m.last)
-        week = f", {m.shown(name, total * trends.WEEK_DAYS / spoken, True)} a week" + (
-            "" if known == weeks else f" over {known} of {weeks} weeks, with nothing logged or said of training in the other "
-            f"{weeks - known}")
+        weeks, spoken, _ = trends.week_blocks(m.trained, m.told, start, m.last)
+        _, known, over = trends.week_blocks(m.trained, m.told, start, m.last, held, compare.unsure(name, m.trained))
+        others = trends.unknown_weeks(weeks, spoken, known)
+        week = f", {m.shown(name, total * trends.WEEK_DAYS / over, True)} a week" + (
+            f" over {known} of {weeks} weeks, with " + _list([
+                f"{what} in {'' if len(others) > 1 else 'the other '}{n}" for n, what in others]) if others else "")
     if pieces.piece(name.partition(":")[0]).edits[0] != "cardio_entry":
         return (f"{m.said(name)}: {m.shown(name, total)}{week}, on {_count(len(held), 'days')}, {span}.",)
     rows = compare.rows(m.s, m.user, name, m.start, m.last, today=m.today)
@@ -738,7 +752,7 @@ def _with_notes(m: _Moment, read: Read, page: bool) -> Read:
 def _met_words(m: _Moment, name: str, *span: date, when: str = "") -> tuple[str, ...]:
     """On how many days, or in how many weeks, of the period a thing met its target: "Protein target met on 17 of 23
     days: 120 g or more from 2 Oct, then 150 g or more from 11 Dec." One rule for the six (targets.OF). It goes by the days
-    the average goes by, and by the weeks somebody spoke for, each by the target it had. One that is not whole, or not over,
+    the average goes by, and by the weeks a thing is known for, each by the target it had. One that is not whole, or not over,
     is in no count and is said; with none that counts, or no target, nothing is. span: the first and last of other days, and
     when: those in words."""
     target = targets.OF.get(name)
@@ -746,14 +760,15 @@ def _met_words(m: _Moment, name: str, *span: date, when: str = "") -> tuple[str,
         return ()
     first, last = span or (m.begins(m.figures(name)), m.last)
     figures = m.figures(name, first, last)
-    trained, told = (m.trained, days.said(m.s, m.user.id, first, last).get(days.TRAINING, {})) if pieces.done(
-        pieces.piece(name)) else ((), figures)  # who speaks for a day: the training on it, or its own figure
+    trained, told, unsure = (m.trained, days.said(m.s, m.user.id, first, last).get(days.TRAINING, {}), compare.unsure(
+        name, m.trained)) if pieces.done(pieces.piece(name)) else (
+        (), figures, ())  # who speaks for a day: the training on it, or its own figure
     totals: dict[int, Fraction] = {}
     for day, value in figures.items():
         at = (day - first).days // target.days
         totals[at] = totals.get(at, Fraction(0)) + Fraction(value)
     whole, part = {}, []
-    for a, b in trends.known(trained, told, first, last, target.days):
+    for a, b in trends.known(trained, told, first, last, target.days, figures, unsure):
         total = totals.get((a - first).days // target.days, Fraction(0))
         if (b - a).days + 1 == target.days and (b < m.today or b in told):
             whole[b] = compare.seen(name, float(total), m.units)  # as it is printed, so the count agrees with the figures
@@ -1270,6 +1285,10 @@ def _food_line(m: _Moment, e: dict) -> str:
 def _day_food(m: _Moment, on: date, block: dict, name: str) -> tuple:
     held, meals = block["food"], block["food"]["meals"]
     entries = [_entry(_food_line(m, e), "food_entry", e, meal.capitalize()) for meal, rows in meals.items() for e in rows]
+    if on in m.eaten.nothing:
+        return [f"{m.said(name)}: {m.shown(name, 0)}, as nothing was eaten."], []
+    if m.eaten.left.get(on) == day_rules.NONE_LOGGED:
+        return [f"{m.said(name)}: not known, as all of it was said to be logged and none is."], []
     if not entries:
         return None, None
     so_far = m.so_far(name, on)
@@ -1300,6 +1319,8 @@ def _day_workouts(m: _Moment, on: date, block: dict, exercise: str | None = None
             entries.append(_entry("", "lift_session", {k: t.get(k) for k in ("id", "revision", "date", "notes")}))
         elif not t["sets"] and exercise is None:
             entries.append(_entry("A workout with no sets", "lift_session", t))
+    if exercise is None and on in days.unsure(m.trained):
+        return [f"Workouts: 1 with no details on {formatting.day(on, m.today)}."], entries
     return ([], entries) if entries else (None, None)
 
 
@@ -1378,7 +1399,14 @@ def _on_day(m: _Moment, name: str, on: date, *, named: bool, first: date | None 
         return None
     if not compare.days_of(m.s, m.user, name, None, m.today, today=m.today):
         return _read(m, dated_name, (pieces.piece(thing).empty,), state="empty", said=m.said(name))
-    return _read(m, dated_name, (f"{m.said(name)}: none on {formatting.day(on, m.today)}.",), said=m.said(name))
+    known = f"none on {formatting.day(on, m.today)}." if not _trains(name) or on not in compare.unsure(name, m.trained) else (
+        f"not known on {formatting.day(on, m.today)}, a day of training said with no details.")
+    return _read(m, dated_name, (f"{m.said(name)}: {known}",), said=m.said(name))
+
+
+def _trains(name: str) -> bool:
+    """Whether a thing is training: what is logged of it is a session."""
+    return pieces.piece(name.partition(":")[0]).edits[0] in pieces.SESSIONS
 
 
 def _day_lead(m: _Moment, on: date) -> tuple[str, ...]:
@@ -1407,16 +1435,16 @@ def _days_lead(m: _Moment, first: date, last: date) -> tuple[str, ...]:
     eaten, done, moved = held("food"), held("workouts"), held("cardio")
     parts = [_count(sum(done.values()), "workouts")] if done else []
     parts += [m.shown("cardio", sum(moved.values())) + " of cardio"] if moved else []
-    whole, left = compare.amounts(m.s, m.user, "food", first, last, today=m.today) if eaten else ({}, {})
-    today = left.pop(m.today, None)
+    whole, left = m.eaten.split(eaten)
+    without = days.without({day: m.eaten.left[day] for day in left})
     if whole:
         average = sum(map(Fraction, whole.values()), Fraction(0)) / len(whole)
-        without = [f"{_count(len(left), 'days')} that may not be whole"] if left else []
-        without += ["today, which is not over yet"] if today is not None else []
         parts.append(f"{m.number(average, 'kcal')} a day on {_count(len(whole), 'days')} with food" + (
-            f", without {_list(without)}" if without else ""))
-    elif today is not None:
-        parts.append(f"{m.number(today, 'kcal')} of food today so far")
+            f", without {without}" if without else ""))
+    elif [m.eaten.left[day] for day in left] == [day_rules.NOT_OVER]:
+        parts.append(f"{m.number(left[m.today], 'kcal')} of food today so far")
+    elif left:
+        parts.append(f"food on {without}")
     return (f"{formatting.days(first, last, m.today)}: {_list(parts)}.",) if parts else ()
 
 
@@ -1454,16 +1482,13 @@ def _days_said(m: _Moment, on: date | None) -> Read:
         return _read(m, name, said, entries=lines, said=called)
     start = min(m.start, every[0][0]) if m.first is None else m.start
     held = [x for x in every if start <= x[0] <= m.last]
-    says = []
+    says, told = [], days.said(m.s, m.user.id, start, m.last)
     for kind in dict.fromkeys(row.name for _, row, _ in held):
-        days: dict[str, set] = {}
-        for day, row, _ in held:
-            if row.name == kind:
-                days.setdefault(shapes.shown(kind, row.word), set()).add(day)
-        left = (m.last - start).days + 1 - len(set().union(*days.values()))
+        words = Counter(shapes.shown(kind, word) for _, word in sorted(told[kind].items()))
+        left = (m.last - start).days + 1 - words.total()
         said = getattr(shapes.named(kind), "label", kind)
         says.append(f"{said}, {formatting.days(start, m.last, m.today)}: "
-                    + ", ".join(f"{shown} on {_count(len(on_), 'days')}" for shown, on_ in days.items()) + "."
+                    + ", ".join(f"{shown} on {_count(n, 'days')}" for shown, n in words.items()) + "."
                     + (f" Nothing said of the other {_count(left, 'days')}." if left else ""))
     lines = [_entry(f"{formatting.day(day, m.today)}: {day_facts.sentence(row, clash)}", day_facts.KIND, day_facts.view(row))
              for day, row, clash in reversed(held)]
@@ -1476,6 +1501,7 @@ def _days_said(m: _Moment, on: date | None) -> Read:
 
 # How a day's sleep is counted, said where the days are those a thing was done on: "after 7 hours of sleep" says it already.
 FEW = "too few days to average"
+NONE_WHOLE = "no day that counts"
 NIGHT_BEFORE = "A day's sleep is read as the night before it."
 
 
@@ -1628,13 +1654,16 @@ def _claim_words(m: _Moment, want: Want, pair: _Pair, title: str, head: str, sid
 def _counts_words(m: _Moment, pair: _Pair, title: str, then: str | None) -> str:
     """Every day of the period, by what is known of the thing it is compared by."""
     n = {g["key"]: g["days"] for g in pair.held["groups"]}
-    whole = _count(sum(n.values()), "sessions" if then == "next-session" else "days")
+    whole = _count(sum(n.values()), "days")
     by = {"day-after": ", by the day before", "two-days-after": ", by the day two days before",
           "next-session": ", by the days since the last one"}.get(then, "")
     parts = [f"{formatting.show(n['with'], 'count')} with it",
              f"{formatting.show(n['without'], 'count') if n['without'] else 'none'} known to be without"]
     parts += [f"{formatting.show(n['other'], 'count')} with other training"] if n["other"] else []
-    parts += [f"{formatting.show(n['unknown'], 'count')} nobody spoke for"] if n["unknown"] else []
+    unsure, first = pair.held.get("no_details", 0), pair.held.get("first", False)
+    for count, what in ((unsure, "with training said with no details"), (n["unknown"] - unsure - first, "nobody spoke for"),
+                        (first, "with none before it")):
+        parts += [f"{formatting.show(int(count), 'count')} {what}"] if count else []
     return f"{title}{by}, of {whole}: {', '.join(parts)}."
 
 
@@ -1706,8 +1735,7 @@ def _times(m: _Moment, want: Want, how: str) -> list[Read]:
             return [_read(m, name, (f"{title}: the two times share days, so they are not compared.",), said=title)]
         spans = [first, other]
     held = compare.times(m.s, m.user, measure, spans, today=m.today)
-    lift = lifts.by_day(m.whole_history, exercise, min(a for a, _ in spans), max(b for _, b in spans)) if exercise and (
-        want.name == "lift") else None
+    lift = lifts.by_day(m.whole_history, exercise, None, m.today, spans) if exercise and want.name == "lift" else None
     head, figure, plotted = _said_as(m, measure, lift)
     done, by_week = pieces.done(pieces.piece(want.name)), held[0]["by_week"]
     alone = all(g["days"] == 1 for g in held)  # a day against a day: a figure of each, and no average
@@ -1721,9 +1749,9 @@ def _times(m: _Moment, want: Want, how: str) -> list[Read]:
         if done:
             if not by_week:
                 return f" in {_count(g['days'], 'days')} {when(g)}"
-            silent = g["weeks"] - g["known"]
+            others = trends.unknown_weeks(g["weeks"], g["spoken"], g["known"]) if g["known"] else []
             return f" {when(g)}" + (f", {figure(g['total'], False)} in all" if g["known"] else "") + (
-                f", with nothing logged or said of training in {silent} of {g['weeks']} weeks" if silent and g["known"] else "")
+                f", with {_list([f'{what} in {n}' for n, what in others])} of {g['weeks']} weeks" if others else "")
         if alone or g["so_far"]:
             return f" {when(g)}"
         n = formatting.show(g["days_with"], "count")
@@ -1739,12 +1767,13 @@ def _times(m: _Moment, want: Want, how: str) -> list[Read]:
     for key, g in zip(keys, held):
         number = value(g) if averages else None
         if done:
-            said = "nothing logged or said of training" if number is None else (
-                figure(number, by_week) + (" a week" if by_week else ""))
+            said = _list([what for _, what in trends.unknown_weeks(g["weeks"], g["spoken"], g["known"])]) if (
+                number is None) else figure(number, by_week) + (" a week" if by_week else "")
         elif g["so_far"] or not g["days_with"] and g["today"] is not None:  # today alone: its own figure, and no average
             said = f"{figure(g['average'] if g['so_far'] else Fraction(g['today']), False)} so far"
         else:
-            said = "none logged" if not g["days_with"] else FEW if number is None else figure(number)
+            said = figure(number) if number is not None else FEW if g["days_with"] else NONE_WHOLE if g["left_out"] else (
+                "none logged")
         label = {"since": "Since the break", "as-long": "As long a time before it", "before": "All of the time before it"}.get(key)
         span = formatting.days(g["first"], g["last"], m.today)
         groups.append({"key": key, "said": f"{label}, {span}" if label else span,
@@ -1752,7 +1781,7 @@ def _times(m: _Moment, want: Want, how: str) -> list[Read]:
                        "text": f"{said}{words(g)}" if averages or g["so_far"] else words(g).removeprefix(" on "),
                        "points": None if done else [(day, plotted(v), figure(v)) for day, v in g["points"]]})
     today = next((g["today"] for g in held if g["today"] is not None), None)
-    if not any(g["days_with"] for g in held) and today is None and not done:
+    if not any(g["days_with"] or g["left_out"] for g in held) and today is None and not done:
         return [_read(m, name, (f"{m.said(measure)}: none logged {' or '.join(when(g) for g in held)}.",), said=title), *whole]
     few = "" if averages else f", {FEW}, which takes {chance.SHOWN} a side"
     says.append(f"{head}{few}: {('; ' if by_week else ', ').join(g['text'] for g in groups)}.")

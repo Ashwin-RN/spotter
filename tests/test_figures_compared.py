@@ -73,11 +73,11 @@ def test_a_day_is_with_known_to_be_without_other_training_or_nobody_spoke_for(di
     said(training={ago(3): "rest", ago(4): "missed", ago(5): "trained", ago(1): "rest"})
     week = ago(9)
     assert counts(diary.uid, "food", "workouts", week) == {
-        "with": (2, 1), "without": (3, 3), "other": (1, 1), "unknown": (4, 4)}  # trained is a workout; the run's day is a rest day
+        "with": (2, 1), "without": (2, 2), "other": (2, 2), "unknown": (4, 4)}  # trained is a workout; a run on a rest day is other
     assert counts(diary.uid, "food", "lift:bench-press", week) == {
-        "with": (1, 0), "without": (3, 3), "other": (1, 1), "unknown": (5, 5)}  # trained: not known whether it was the bench
+        "with": (1, 0), "without": (2, 2), "other": (2, 2), "unknown": (5, 5)}  # trained: not known whether it was the bench
     assert counts(diary.uid, "food", "activity:run", week) == {
-        "with": (1, 1), "without": (2, 2), "other": (3, 2), "unknown": (4, 4)}  # a run logged on a day said to be rest happened
+        "with": (1, 1), "without": (2, 2), "other": (2, 1), "unknown": (5, 5)}  # trained: not known whether it was a run
 
 
 def test_a_new_best_is_known_not_to_be_on_a_day_of_lifting_with_none(diary):
@@ -265,7 +265,7 @@ def test_the_next_session_goes_by_all_since_the_one_before(diary, said):
     diary.save()
     by = "activity:run:next-session"
     assert counts(diary.uid, "lift:bench-press", by) == {"with": (2, 2), "without": (0, 0), "other": (0, 0), "unknown": (3, 3)}
-    assert "of 5 sessions: 2 with it" in " ".join(says(diary.uid, "bench at the next session after a run")[0])
+    assert "of 5 days: 2 with it" in " ".join(says(diary.uid, "bench at the next session after a run")[0])
 
 
 # ================================================================ the proof on food, with a fixed seed

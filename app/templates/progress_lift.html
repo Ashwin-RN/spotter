@@ -81,7 +81,7 @@
       <li class="entry-line"><span>Body weight: {{ signed_change(same.bodyweight_change_kg, "bodyweight_derived") }}, the 7-day average now against 12 weeks ago</span></li>
       {% endif %}
       {% if same.kcal_average is not none %}
-      <li class="entry-line"><span>Eaten: {{ same.kcal_average|show("kcal") }} a day on {{ same.kcal_days_logged|show("count") }} {{ "day" if same.kcal_days_logged == 1 else "days" }} logged{% if food_not_over %}, without today, which is not over yet{% endif %}</span></li>
+      <li class="entry-line"><span>Eaten: {{ same.kcal_average|show("kcal") }} a day on {{ same.kcal_days_logged|show("count") }} {{ "day" if same.kcal_days_logged == 1 else "days" }} logged{% if food_without %}, without {{ food_without }}{% endif %}</span></li>
       {% endif %}
     </ul>
   </div>

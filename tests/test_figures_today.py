@@ -51,7 +51,7 @@ def by_day(uid, thing, first=ago(27)):
 
 # ================================================================ the rule
 
-@pytest.mark.parametrize("told, open_", [({}, True), ({DAY: "part"}, True), ({DAY: "nothing"}, True), ({DAY: "all"}, False),
+@pytest.mark.parametrize("told, open_", [({}, True), ({DAY: "part"}, True), ({DAY: "nothing"}, False), ({DAY: "all"}, False),
                                          ({ago(1): "all"}, True)])
 def test_today_can_still_grow_until_they_say_it_is_all(told, open_):
     assert day_rules.not_over(DAY, told) == ({DAY} if open_ else set())

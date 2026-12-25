@@ -207,11 +207,11 @@ def times(per: float | None, amount: float) -> float | None:
     return rules.keep(float(Decimal(repr(float(per))) * Decimal(repr(float(amount)))), 1)
 
 
-def day_macros(user, food_rows: list, targets: dict | None = None) -> dict | None:
+def day_macros(user, food_rows: list, targets: dict | None = None, known: bool = True) -> dict | None:
     """The day's macros (FoodDay.macros), or None when no entry of the day holds one and no daily macro goal is set:
     so such a day answers as before. Each macro's g is the sum over the entries that hold it, at 1 dp, null when none
     does; target_g the person's daily goal or null; left_g the goal minus g (g as 0 while null), at 1 dp, or null with
-    no goal. targets: the goals of that day, as day_numbers takes them."""
+    no goal. targets and known: of that day, as day_numbers takes them."""
     held = {m: [getattr(e, m) for e in food_rows if getattr(e, m) is not None] for m in rules.MACROS}
     goals = {m: getattr(user, MACRO_TARGETS[m]) if targets is None else targets[MACRO_TARGETS[m]] for m in rules.MACROS}
     if not any(held.values()) and all(goal is None for goal in goals.values()):
@@ -220,26 +220,28 @@ def day_macros(user, food_rows: list, targets: dict | None = None) -> dict | Non
     for m, values in held.items():
         g, goal = (rules.keep(sum(values), 1) if values else None), goals[m]
         out[MACRO_NAMES[m]] = {"g": g, "target_g": goal,
-                               "left_g": rules.keep(goal - (g or 0), 1) if goal is not None else None,
+                               "left_g": rules.keep(goal - (g or 0), 1) if goal is not None and known else None,
                                "entries_without": len(food_rows) - len(values)}
     return out
 
 
-def day_numbers(user, food_rows: list, cardio_rows: list, targets: dict | None = None) -> dict:
-    """See the module notes. targets: the targets the person had that day (targets.Held.on), in place of today's."""
+def day_numbers(user, food_rows: list, cardio_rows: list, targets: dict | None = None, known: bool = True) -> dict:
+    """See the module notes. targets: the targets the person had that day (targets.Held.on), in place of today's. known:
+    False for a day said to have all its food logged and none is: what was eaten, what is left and the net are then not
+    known, and not_known names the total, 0 since a number has to be there."""
     total = sum(int(e.kcal) for e in food_rows)
     estimated = sum(int(e.kcal) for e in food_rows if e.source == "claude_estimate")
     target = user.calorie_target_kcal if targets is None else targets["calorie_target_kcal"]
     net = None
-    if user.add_back_exercise_kcal:
+    if user.add_back_exercise_kcal and known:
         burned = sum(int(c.estimated_kcal if c.estimated_kcal is not None else (c.machine_kcal or 0))
                      for c in cardio_rows)
         net = total - burned
     out = {"total_kcal": total, "estimated_kcal": estimated,
            "estimated_share_pct": round(100 * estimated / total) if total else 0,
-           "target_kcal": target, "remaining_kcal": target - total if target is not None else None,
-           "net_kcal": net}
-    macros = day_macros(user, food_rows, targets)
+           "target_kcal": target, "remaining_kcal": target - total if target is not None and known else None,
+           "net_kcal": net, **({} if known else {"not_known": ["total_kcal"]})}
+    macros = day_macros(user, food_rows, targets, known)
     if macros is not None:
         out["macros"] = macros
     return out

@@ -1,30 +1,35 @@
 """One thing compared by another, over a period (Stage 10, the page contract, "A comparison"). Reads alone, on the switched
 stores. A thing goes by its link name (app.pieces): food, sleep, lift:bench-press, activity:run.
 
-daily(s, user, name, first, last, *, today) -> {day: Decimal}
+daily(s, user, name, first, last, *, today, spans=()) -> {day: Decimal}
     A thing's number for each day that has one. Where it comes from is the piece's own source, a field of get_data's list,
     so a new piece can be compared by its row alone. A level is averaged within a day, everything else added up; a lift is
-    its best that day (lifts.by_day); bests is how many were set that day. A day said to be trained, with no workout logged,
-    is one workout. first None is everything there is.
-amounts(s, user, name, first, last, *, today) -> ({day: Decimal}, {day: Decimal})
+    its best that day, in the one measure lifts.by_day picks by spans; bests is how many were set that day. A day of
+    training of no known kind is one workout (days.unsure), and a day of nothing eaten is 0 of any food. first None is
+    everything there is.
+amounts(s, user, name, first, last, *, today, spans=()) -> ({day: Decimal}, {day: Decimal})
     The same for an average, and the days left out of it, each with its figure. What adds up through a day (GROWS) counts
-    the days day_rules.food_days gives: a day of nothing eaten is 0, and today is left out until it is over. For anything
-    else, daily's own and none.
+    the days day_rules.food_days gives, food by days.food, and leaves today out until it is over. For anything else, daily's
+    own and none.
 growing(s, user, *, today) -> {name}
     The things whose figure of today can still grow, so that it is said to be so far.
 days_of(s, user, name, first, last, *, today) -> {day}
     The days a thing happened at all: for a lift, every day it was done, whatever could be measured.
-trained(s, user, first, last, *, today) -> {day}
-    The days with any training: a workout, cardio or a climb, logged or said.
-spoken(s, user, by, first, last, *, today) -> (with, without, other)
-    The days by happened; those it is known not to have: said to be rest or missed, or, for a new best, a day of lifting
-    with none; and those with other training and none of it. Any other day nobody spoke for, and it is in none of the three.
-sides(s, user, measure, by, first, last, *, today) -> {middle, true_middle, groups, unmatched[, left_out][, today]}
+unsure(name, trained) -> {day}
+    The days of training a thing may have been done on or not, given days.trained's: those of no known kind, for anything
+    narrower than a workout.
+spoken(s, user, by, first, last, *, today) -> (with, without, other, unsure)
+    The days by happened; those it is known not to have: said to be rest or missed with no training logged, or, for a new
+    best, a day of lifting with none; those with other training and none of it; and those it may have been on (unsure). Any
+    other day nobody spoke for, and it is in none of the four.
+sides(s, user, measure, by, first, last, *, today) -> {middle, true_middle, groups, unmatched[, left_out][, today]
+                                                       [, no_details][, first]}
     How pieces.grouping tells the days apart decides the groups, each {key, days, days_with, average, total, share, points}:
     number      key upper and lower: the days at or over the middle day's figure of by, and those under it
     limit       key inside and outside: the days whose figure of by keeps to a limit the person named, and the others that
                 have one
-    days        with, without, other and unknown: spoken's three, and the days nobody spoke for
+    days        with, without, other and unknown: spoken's first three, and every other day. no_details: how many of
+                those are its fourth
     those days  those and others: that weekday or the weekend, and the rest
     weekday     monday to sunday
     group       what measure itself holds in a day, by its name, most first
@@ -33,8 +38,9 @@ sides(s, user, measure, by, first, last, *, today) -> {middle, true_middle, grou
     average: over days_with, None for a group. total and share, a whole percent: for a group alone. The figures are exact
     fractions, for the one rounding where they are shown. points: (day, figure) of each of days_with, none for a group.
     A side some days after (pieces.AFTER) is what by was that many days before. With next-session a day of measure takes
-    the days since the one before it: with when by happened on any of them, without when each is known to be without, else
-    unknown; days are then those of measure alone.
+    the days since the one before it: with when by happened on that one or since, without when it did not and each day
+    between the two is known (spoken), else unknown; days are then those of measure alone. first: True when the first of
+    them all, which has none before it, is in the period: it is one of unknown.
     left_out: how many days of food, measure's or by's, are in no average since they may not be whole, when there are any.
     today: True when today is in none, since it is not over; it is no day of left_out.
     middle: by's own figure on the middle day, over every day of the period that has one: the middle one, or with an even
@@ -44,9 +50,10 @@ sides(s, user, measure, by, first, last, *, today) -> {middle, true_middle, grou
     unmatched: the days with a figure of measure and none of by.
 times(s, user, measure, spans, *, today) -> [{first, last, days, days_with, average, total, weeks, known, left_out, today,
                                               so_far}]
-    One stretch of time after another, each by its first and last day, all in one measure. average: over days_with; of a
-    thing that is done, its total a week over the weeks somebody spoke for (trends.week_blocks). known: how many of its
-    weeks those are, the number of all of them in weeks. A stretch that all must be read by its total has 7 days or fewer.
+    One stretch of time after another, each by its first and last day, all in one measure, which no day outside them
+    chooses. average: over days_with; of a thing that is done, its total a week over the weeks it is known for
+    (trends.week_blocks). known: how many of its weeks those are, spoken those training is known for, the number of all of
+    them in weeks. A stretch that all must be read by its total has 7 days or fewer.
     left_out: how many of its days of food may not be whole. today: today's figure where it is left out, as the day is not
     over, else None. so_far: True for a stretch that is today alone, whose figure is today's own so far.
 around_break(s, user, measure, last, *, today) -> {runs, longest, gap}
@@ -60,6 +67,7 @@ seen(name, value, units)
 quantity(name, average=False)
     What app.formatting shows a figure of a thing at, but a lift's, which goes by its measure."""
 from bisect import bisect_left
+from collections.abc import Collection, Iterable, Mapping
 from datetime import date, timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -72,7 +80,6 @@ from app.services.data import _exact, _shares
 BODY_WEIGHT = "get_data weigh_ins weight_kg"  # its piece names body.current, which is one figure and no series
 MEASURES = "measurements"
 FOODS = tuple(pieces.FOOD_NAMES)
-TRAINING = ("workouts", "cardio", "climbs")
 # What adds up through a day, so today's figure is no whole day's yet. Anything else is whole when it is logged.
 GROWS = frozenset((*FOODS, *map(rules.link_name, measure_store.ADDING)))
 WITHIN = {"under": lt, "over": gt, "from": ge, "upto": le}  # a limit, by its word of pieces.WAYS
@@ -127,7 +134,8 @@ def _bests(s, user, first, last, today) -> dict[date, Decimal]:
     return out
 
 
-def daily(s, user, name: str, first: date | None, last: date, *, today: date) -> dict[date, Decimal]:
+def daily(s, user, name: str, first: date | None, last: date, *, today: date,
+          spans: Iterable[tuple[date, date]] = ()) -> dict[date, Decimal]:
     name = pieces.NUMBERS.get(name, name)
     thing, _, which = name.partition(":")
     if name == "bests":
@@ -135,7 +143,7 @@ def daily(s, user, name: str, first: date | None, last: date, *, today: date) ->
     elif thing == "lift":
         history = lifts.once(s, user.id, today)
         out = {day: Decimal(str(value)) for lift in names(which)
-               for day, value in lifts.by_day(history, lift, first, last)["days"].items()}
+               for day, value in lifts.by_day(history, lift, first, last, spans)["days"].items()}
     elif thing == "climbs":
         out = {}
         for on, _, _, climbed, _ in context_activity.climbs_over_time(s, user.id, first, areas.until(last, today)):
@@ -151,8 +159,9 @@ def daily(s, user, name: str, first: date | None, last: date, *, today: date) ->
         level = pieces.piece(thing).daily == "level"
         out = {day: sum(values) / len(values) if level else sum(values) for day, values in held.items()}
         if thing == "workouts":
-            out |= {day: Decimal(1) for day, word in _told(s, user, days.TRAINING, first, last).items()
-                    if word == days.TRAINED and day not in out}
+            out |= dict.fromkeys(days.unsure(days.trained(s, user.id, first, last, today)), Decimal(1))
+        elif name in FOODS:
+            out = {**dict.fromkeys(days.food(s, user.id, first or rules.EARLIEST, last, today).nothing, Decimal(0)), **out}
     return dict(sorted(out.items()))
 
 
@@ -160,31 +169,19 @@ def _told(s, user, subject: str, first: date | None, last: date) -> dict[date, s
     return days.said(s, user.id, first or rules.EARLIEST, last).get(subject, {})
 
 
-def _food_told(s, user, first: date | None, last: date, today: date) -> dict[date, str]:
-    """What was said of the food of each day. An answer of a later day is today's, as that day's food is."""
-    told = _told(s, user, days.FOOD, first, date.max if last == today else last)
-    return {metrics.on_or_before(day, today): word for day, word in told.items()}
-
-
 def growing(s, user, *, today: date) -> frozenset[str]:
-    return GROWS if days.food_not_over(s, user.id, today) else GROWS.difference(FOODS)
+    return GROWS if day_rules.not_over(today, _told(s, user, days.FOOD, today, today)) else GROWS.difference(FOODS)
 
 
-def amounts(s, user, name: str, first: date | None, last: date, *,
-            today: date) -> tuple[dict[date, Decimal], dict[date, Decimal]]:
+def amounts(s, user, name: str, first: date | None, last: date, *, today: date,
+            spans: Iterable[tuple[date, date]] = ()) -> tuple[dict[date, Decimal], dict[date, Decimal]]:
     name = pieces.NUMBERS.get(name, name)
+    held = daily(s, user, name, first, last, today=today, spans=spans)
     if name not in GROWS:
-        return daily(s, user, name, first, last, today=today), {}
-    # Whole weeks, since a day can be left out for what is said of the rest of its week.
-    start = first and first - timedelta(days=min(first.weekday(), (first - rules.EARLIEST).days))
-    end = min(last + timedelta(days=6 - last.weekday()), today)
-    held = logged = daily(s, user, name, start, end, today=today)
-    if name in FOODS and name != "food":
-        logged = daily(s, user, "food", start, end, today=today)
-    whole = day_rules.food_days(logged, _food_told(s, user, start, end, today) if name in FOODS else {}, today)
-    out = {**held, **dict.fromkeys(whole - logged.keys(), Decimal(0))}
-    here = [day for day in sorted(out) if (first is None or day >= first) and day <= last]
-    return {day: out[day] for day in here if day in whole}, {day: out[day] for day in here if day not in whole}
+        return held, {}
+    counted = days.food(s, user.id, first or rules.EARLIEST, last, today) if name in FOODS else days.Counted(
+        left=day_rules.left_out(held, {}, today))
+    return counted.split(held)
 
 
 def days_of(s, user, name: str, first: date | None, last: date, *, today: date) -> set[date]:
@@ -196,22 +193,21 @@ def days_of(s, user, name: str, first: date | None, last: date, *, today: date) 
             if (first is None or on >= first) and on <= last}
 
 
-def trained(s, user, first: date | None, last: date, *, today: date) -> set[date]:
-    return set().union(*(daily(s, user, name, first, last, today=today) for name in TRAINING))
+def unsure(name: str, trained: Mapping[date, Collection[str]]) -> set[date]:
+    return set() if pieces.NUMBERS.get(name, name) == "workouts" else days.unsure(trained)
 
 
-def spoken(s, user, by: str, first: date | None, last: date, *, today: date) -> tuple[set[date], set[date], set[date]]:
-    told = _told(s, user, days.TRAINING, first, last)
+def spoken(s, user, by: str, first: date | None, last: date, *,
+           today: date) -> tuple[set[date], set[date], set[date], set[date]]:
+    trained, told = days.trained(s, user.id, first, last, today), _told(s, user, days.TRAINING, first, last)
     happened = days_of(s, user, by, first, last, today=today)
-    without = {day for day, word in told.items() if word in (days.REST, days.MISSED)} - happened
-    other = trained(s, user, first, last, today=today) - happened - without
-    if by == "bests" or by.startswith("lift:"):  # trained, with no details: whether this was in it is not known
-        other -= {day for day, word in told.items() if word == days.TRAINED} - {
-            on for sets in lifts.once(s, user.id, today).sets.values() for on, _, _ in sets}
+    without = {day for day, word in told.items() if word in (days.REST, days.MISSED)} - trained.keys()
+    may = unsure(by, trained) - happened
+    other = trained.keys() - happened - may
     if by == "bests":
-        lifted = other & {on for sets in lifts.once(s, user.id, today).sets.values() for on, _, _ in sets}
+        lifted = {day for day in other if "lift" in trained[day]}
         without, other = without | lifted, other - lifted
-    return happened, without, other
+    return happened, without, other, may
 
 
 def quantity(name: str, average: bool = False) -> str:
@@ -288,18 +284,23 @@ def _counted(whole: set[date], first: date, last: date) -> set[date]:
     return {day for day in whole if first <= day <= last}
 
 
-def _since(s, user, measure: str, by: str, first: date | None, last: date, today: date) -> dict[str, set[date]]:
-    """The days of measure from first to last, by what is known of by since the day of measure before each."""
+def _since(s, user, measure: str, by: str, first: date | None, last: date, today: date) -> tuple[dict[str, set[date]], bool]:
+    """The days of measure from first to last, by what is known of by since the day of measure before each, and whether the
+    first of them all, with none before it, is one."""
     every = sorted(days_of(s, user, measure, None, last, today=today))
-    happened, without, _ = (sorted(held) for held in spoken(s, user, by, None, last, today=today))
-    out: dict[str, set[date]] = {"with": set(), "without": set(), "other": set(), "unknown": set()}
-    for before, day in zip([None, *every], every):
-        if first is not None and day < first:
-            continue
-        since = 0 if before is None else bisect_left(happened, before)
-        known = before and bisect_left(without, day) - bisect_left(without, before) == (day - before).days
-        out["with" if bisect_left(happened, day) > since else "without" if known else "unknown"].add(day)
-    return out
+    happened, without, other, _ = spoken(s, user, by, None, last, today=today)
+    did, known = sorted(happened), sorted(happened | without | other)
+
+    def held(days_: list[date], a: date, b: date) -> int:
+        """How many of these days are from a up to the day before b."""
+        return bisect_left(days_, b) - bisect_left(days_, a)
+    out: dict[str, set[date]] = {"with": set(), "without": set(), "other": set(), "unknown": set(every[:1])}
+    for before, day in zip(every, every[1:]):
+        between = before + timedelta(days=1)
+        out["with" if held(did, before, day) else
+            "without" if held(known, between, day) == (day - between).days else "unknown"].add(day)
+    here = {key: {day for day in held_ if first is None or day >= first} for key, held_ in out.items()}
+    return here, bool(here["unknown"].intersection(every[:1]))
 
 
 def sides(s, user, measure: str, by: str, first: date | None, last: date, *, today: date) -> dict:
@@ -310,16 +311,17 @@ def sides(s, user, measure: str, by: str, first: date | None, last: date, *, tod
     if how == "group":
         return {**out, "groups": _grouped(s, user, measure, by, first, last, today)}
     figures, left = amounts(s, user, measure, first, last, today=today)
+    limit = pieces.limit(by) if how in ("number", "limit") else None
+    by = limit[0] if limit else by
+    grows = {today} if growing(s, user, today=today) & {pieces.NUMBERS.get(name, name) for name in (measure, by)} else set()
 
     def leave_out(days_: set[date]) -> None:
-        out.update({"left_out": len(days_ - {today})} if days_ - {today} else {}, **{"today": True} if today in days_ else {})
+        out.update({"left_out": len(days_ - grows)} if days_ - grows else {}, **{"today": True} if days_ & grows else {})
     leave_out(set(left))
     if not figures:
         return out
 
     if how in ("number", "limit"):
-        cut = pieces.limit(by)
-        by = cut[0] if cut else by
         other, by_left = amounts(s, user, by, first and first - later, last - later, today=today)
         other = {day + later: value for day, value in other.items()}
         leave_out({*left, *by_left})
@@ -328,24 +330,28 @@ def sides(s, user, measure: str, by: str, first: date | None, last: date, *, tod
             return out
         units = users.units_for(user)
         shown = {day: seen(by, value, units) for day, value in other.items()}
-        if cut:
-            keeps, at = WITHIN[cut[1]], seen(by, Decimal(cut[2]), units)
+        if limit:
+            keeps, at = WITHIN[limit[1]], seen(by, Decimal(limit[2]), units)
             both = {"inside": {d for d in shown if keeps(shown[d], at)}, "outside": {d for d in shown if not keeps(shown[d], at)}}
         else:
             at, out["middle"], out["true_middle"] = _middle(other, shown)
             both = {"upper": {d for d in shown if shown[d] >= at}, "lower": {d for d in shown if shown[d] < at}}
         told = {key: (len(days), days & figures.keys()) for key, days in both.items() if days}
     elif then and not later:
-        told = {key: (len(held), held & figures.keys()) for key, held in _since(s, user, measure, by, first, last, today).items()}
+        since, begins = _since(s, user, measure, by, first, last, today)
+        told = {key: (len(held), held & figures.keys()) for key, held in since.items()}
+        out |= {"first": True} if begins else {}
     else:
-        three = [{day + later for day in held} for held in spoken(
-            s, user, by, first and first - later, last - later, today=today)] if how == "days" else []
+        *three, may = [{day + later for day in held} for held in spoken(
+            s, user, by, first and first - later, last - later, today=today)] if how == "days" else [set()]
         start = first or min({*figures, *(three[0] if three else ())})
         every, each = (last - start).days + 1, _weekdays(start, last)
         if how == "days":
             told = {key: (len(held), held & figures.keys())
                     for key, held in zip(("with", "without", "other"), (_counted(held, start, last) for held in three))}
             told["unknown"] = (every - sum(n for n, _ in told.values()), figures.keys() - set().union(*three))
+            may = _counted(may, start, last)
+            out |= {"no_details": len(may)} if may else {}
         elif how == "weekday":
             told = {name: (each[n], {d for d in figures if d.weekday() == n}) for n, name in enumerate(pieces.WEEKDAYS)}
         else:
@@ -360,25 +366,27 @@ def sides(s, user, measure: str, by: str, first: date | None, last: date, *, tod
 
 
 def times(s, user, measure: str, spans: list[tuple[date, date]], *, today: date) -> list[dict]:
-    first, last = min(a for a, _ in spans), max(b for _, b in spans)  # read together, so a lift is in one measure
-    figures, left = amounts(s, user, measure, first, last, today=today)
+    first, last = min(a for a, _ in spans), max(b for _, b in spans)
+    figures, left = amounts(s, user, measure, first, last, today=today, spans=spans)
+    open_ = left.get(today) if measure in growing(s, user, today=today) else None
     done = pieces.done(pieces.piece(measure.partition(":")[0]))
     by_week = done and all((b - a).days >= trends.WEEK_DAYS for a, b in spans)
-    held = trained(s, user, first, last, today=today) if done else set()
+    held = days.trained(s, user.id, first, last, today) if done else {}
     told = _told(s, user, days.TRAINING, first, last) if done else {}
     out = []
     for a, b in spans:
-        so_far = a == b == today and today in left  # today by itself has its own figure, and no average to spoil
+        so_far = a == b == today and open_ is not None  # today by itself has its own figure, and no average to spoil
         held_ = [(day, Fraction(v)) for day, v in (left if so_far else figures).items() if a <= day <= b]
         values = [v for _, v in held_]
-        weeks, known, spoken_days = trends.week_blocks(held, told, a, b) if done else (0, 0, 0)
+        weeks, spoken_, _ = trends.week_blocks(held, told, a, b) if done else (0, 0, 0)
+        _, known, spoken_days = trends.week_blocks(held, told, a, b, figures, unsure(measure, held)) if done else (0, 0, 0)
         total = sum(values, Fraction(0))
         average = (total * trends.WEEK_DAYS / spoken_days if known else None) if by_week else None if done else (
             total / len(values) if values else None)
         out.append({"first": a, "last": b, "days": (b - a).days + 1, "days_with": len(values), "average": average,
-                    "total": total, "weeks": weeks, "known": known, "by_week": by_week,
-                    "points": held_, "left_out": sum(a <= day <= b and day != today for day in left), "so_far": so_far,
-                    "today": left.get(today) if a <= today <= b and not so_far else None})
+                    "total": total, "weeks": weeks, "spoken": spoken_, "known": known, "by_week": by_week, "points": held_,
+                    "left_out": sum(a <= day <= b and (day != today or open_ is None) for day in left), "so_far": so_far,
+                    "today": open_ if a <= today <= b and not so_far else None})
     return out
 
 
