@@ -74,7 +74,7 @@ the work and the lock. A row whose answer is too large to keep is made that old 
 
 An entry's versions (contract edit-history.md). An edit keeps the row as it stood: keep_version() writes it to
 fitness_revision, or to the kind's own history (OWN_HISTORY), in the edit's own transaction, before the row changes,
-and drops the entry's versions beyond the newest VERSIONS_KEPT an undo can read (UNDOABLE). Every change moves the entry
+and drops the entry's versions beyond the newest VERSIONS_KEPT, of those an undo can read (UNDOABLE) and of the others. Every change moves the entry
 to its next revision, which sets the time of the change (turn). put_back() is the one way back
 (restore_entry with undo_edit, through newest_version and read_version). A version older than VERSION_DAYS is
 never put back. Every read and delete of a version names the person's id. entry_changed() refuses a web
@@ -97,7 +97,7 @@ from contextvars import ContextVar
 from datetime import date, datetime, timedelta
 from typing import NamedTuple
 
-from sqlalchemy import Date, delete, func, insert, or_, select, tuple_, update
+from sqlalchemy import Date, case, delete, func, insert, or_, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from app import db, details, fitness_store, formatting, measure_store, rules, users, weight_store
@@ -1147,9 +1147,9 @@ def note_left_out(sent: list[tuple], stored: list[tuple]) -> str:
 
 # ---------------------------------------------------------------- an entry's versions
 
-VERSIONS_KEPT = 10  # the newest versions kept for one entry, of those an undo can read
+VERSIONS_KEPT = 10  # the newest versions kept for one entry, of those an undo can read and as many of the others
 # What an undo reads, by what moved the entry on. A delete, a restore and one set aside changed none of what an edit
-# changes: a history of its own (OWN_HISTORY) holds them for the record, and they count for nothing here.
+# changes: a history of its own (OWN_HISTORY) holds them for the record, and they push out none that an undo reads.
 UNDOABLE = ("edit", "undo")
 NOT_KEPT = ("id", "user_id", "created_at", "deleted_at")  # the columns a version leaves out
 # The columns 0015 added (contract macros-and-asking.md). A version kept before it holds none of them: put back, each
@@ -1200,22 +1200,21 @@ def add_versions(s: Session, kept, kind: str, rows: list[tuple], by: str, why: s
         return
     now = db.utcnow()
     s.flush()
-    s.execute(insert(kept), [dict(user_id=row.user_id, kind=kind, entry_id=row.id, by=by, why=why, request_id=REQUEST_ID.get(),
+    s.execute(insert(kept.__table__), [dict(user_id=row.user_id, kind=kind, entry_id=row.id, by=by, why=why, request_id=REQUEST_ID.get(),
                                   before=json.dumps(before), created_at=now) for row, before in rows])
     mine = (kept.user_id == rows[0][0].user_id, kept.kind == kind, kept.entry_id.in_([row.id for row, _ in rows]))
     _trim(s, kept, mine, kept.entry_id, kept.why, kept.id)
 
 
 def _trim(s: Session, history, mine: tuple, entry, why, order) -> None:
-    """The one trim, of the shared history and of one of its own: each entry's versions an undo can read (UNDOABLE) beyond
-    the newest VERSIONS_KEPT deleted. mine: what picks the entries'; entry: the column that says whose; why: the one that
-    says what moved it on; order: the one they stand in. The others go by their age alone."""
-    readable = (*mine, why.in_(UNDOABLE))
-    place = func.row_number().over(partition_by=entry, order_by=order.desc())
-    each = select(entry.label("entry"), order.label("at"), place.label("place")).where(*readable).subquery()
+    """The one trim, of the shared history and of one of its own: each entry's versions beyond the newest VERSIONS_KEPT
+    deleted, of those an undo can read (UNDOABLE) and of the others, each by themselves. mine: what picks the entries';
+    entry: the column that says whose; why: the one that says what moved it on; order: the one they stand in."""
+    place = func.row_number().over(partition_by=(entry, case((why.in_(UNDOABLE), 1), else_=0)), order_by=order.desc())
+    each = select(entry.label("entry"), order.label("at"), place.label("place")).where(*mine).subquery()
     past = [tuple(row) for row in s.execute(select(each.c.entry, each.c.at).where(each.c.place > VERSIONS_KEPT))]
     if past:
-        s.execute(delete(history).where(*readable, tuple_(entry, order).in_(past)).execution_options(synchronize_session=False))
+        s.execute(delete(history).where(*mine, tuple_(entry, order).in_(past)).execution_options(synchronize_session=False))
 
 
 def turn(row) -> None:

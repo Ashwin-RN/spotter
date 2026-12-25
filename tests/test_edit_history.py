@@ -23,7 +23,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import event, inspect, select, update
 from sqlalchemy.exc import OperationalError
 
-from app import agent_text, calllog, db, log_shape, mcp_server, measure_store, services, web, weight_store
+from app import agent_text, calllog, db, log_shape, mcp_server, measure_store, services, shapes, web, weight_store
 from app.db import make_engine
 from app.mcp_schemas import MeasureRestoreResult, RestoreEntryResult
 from app.models import Base, CallLog, WriteKey
@@ -668,7 +668,7 @@ def test_the_kinds_asked_about_a_taken_day_are_the_ones_with_a_unique_index_on_l
     no place there would let an undo run into the index. Today that is what is said of a day. A measurement's store has
     no such index: its own undo and restore ask (the tests here, and tests/test_rebirth_measures.py)."""
     indexed = {kind for kind, model in entries._deletable().items() if entries._live_unique(model)}
-    assert indexed == {"day"} == set(entries.FACTS) - {"event", "number"} and indexed <= set(entries.DAY_TAKEN)
+    assert indexed == {"day"} == set(shapes.in_use()) - {"event", "number"} and indexed <= set(entries.DAY_TAKEN)
 
 
 def test_an_undo_refused_for_its_day_through_mcp_names_the_entry_in_the_way_and_its_row_reads_refused(writer):
@@ -1467,10 +1467,11 @@ def test_the_export_has_a_file_of_the_versions_with_the_values_as_json_and_no_hi
     assert values[2]["name"] == "roti" and values[2]["kcal_per_serving"] == 250
     assert json.loads(versions()[0].before)["dedupe_key"] == was["dedupe_key"]  # kept in the row, left out of the file
     readme = " ".join(exported["files"]["README.txt"].split())
-    assert ("entry_versions.csv what an entry held before each edit or undo: kind and entry_id name the entry, "
+    assert ("held before each edit or undo, and an exercise or a name of your own: kind and entry_id name it, "
             "by says who changed it (web or claude), why is edit or undo, and before holds the values as JSON: "
-            "a set's exercise and a cardio activity by name, a saved food by its id in saved_foods.csv. The newest "
-            "10 are kept for an entry, for 90 days") in readme
+            "an exercise and an activity by name, a saved food by its id in saved_foods.csv. The newest "
+            "10 are kept for each, for 90 days") in readme
+    assert "entry_versions.csv empty: fitness_revisions.csv has what it had." in readme
 
 
 def test_the_export_writes_a_person_s_own_letters_in_the_json_and_not_as_escapes(make_user):

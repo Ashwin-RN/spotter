@@ -197,7 +197,8 @@ class PayloadGroup(TypedDict):
 class PayloadUnit(TypedDict):
     """One entry to write. k: the row's n as sent (the item's position). g: its group, or None. content: SHA-256.
     moment: when the file says it was, as ISO text, there only for a row dated by one (the item keeps it, with the run's
-    zone). values: frozen, in Spotter's units, by kind (section 4)."""
+    zone). key_before: the key with the note the row had before its details were read (imports._row_keys), where it had
+    another. values: frozen, in Spotter's units, by kind (section 4)."""
     k: int
     kind: str
     d: int
@@ -206,18 +207,21 @@ class PayloadUnit(TypedDict):
     occurrence: int
     content: str
     moment: NotRequired[str]
+    key_before: NotRequired[str]
     values: dict[str, Any]
 
 
 class PayloadFill(TypedDict):
     """What a live entry of a day is given, as imports._fills found it. d: its day. id and revision: the entry's, held by
-    its day's seen. start, details and sets: each there only with something in it."""
+    its day's seen. said: what it was offered (imports.said_digest). start, details and sets: each there only with
+    something in it."""
     d: int
     kind: str
     id: int
     revision: int
     date: str
     part: int | None
+    said: str
     start: NotRequired[str]
     details: NotRequired[dict[str, Any]]
     sets: NotRequired[list[list]]
@@ -547,6 +551,11 @@ def _origin_of(u: dict) -> tuple | None:
     return (u["origin"]["namespace"], u["origin"]["id"]) if u.get("origin") else None
 
 
+def _keys_of(u: dict) -> tuple:
+    """The duplicate keys a unit's entry may be stored under (imports._row_keys)."""
+    return (u["values"]["dedupe_key"], *([u["key_before"]] if u.get("key_before") else ()))
+
+
 def _depends(s, user_id: int, batch_id: int | None, units: list[dict]) -> dict:
     """(section 6.4 step 8b) The entries the source and duplicate-key look-ups find for these units, as (kind, id), by
     their day (unit's d). A source id by the one reading a preview decides by (imports.source_entries: an entry of any
@@ -555,7 +564,7 @@ def _depends(s, user_id: int, batch_id: int | None, units: list[dict]) -> dict:
     by_source = imports.source_entries(s, user_id, {_origin_of(u) for u in units if u.get("origin")})
     by_key: dict = {}
     for kind in imports.ORDER:
-        keys = {u["values"]["dedupe_key"] for u in units if u["kind"] == kind}
+        keys = {key for u in units if u["kind"] == kind for key in _keys_of(u)}
         by_key.update({(kind, key): found for key, found in imports.key_entries(s, user_id, kind, keys).items()})
     if batch_id is not None:
         found = set().union(*by_source.values(), *by_key.values())
@@ -564,7 +573,7 @@ def _depends(s, user_id: int, batch_id: int | None, units: list[dict]) -> dict:
         ours = set()
     out: dict = {}
     for u in units:
-        pairs = set(by_key.get((u["kind"], u["values"]["dedupe_key"]), ()))
+        pairs = set().union(*(by_key.get((u["kind"], key), ()) for key in _keys_of(u)))
         if u.get("origin"):
             pairs |= by_source.get(_origin_of(u), set())
         out.setdefault(u["d"], set()).update(pairs - ours)
@@ -791,7 +800,9 @@ def _part(s, user_id: int, number: int, keys: list, days: dict, seen: dict, repl
             payload["units"].append({"k": r["n"], "kind": r["kind"], "d": d, "g": numbered.get(key),
                                      "origin": r.get("origin"), "occurrence": r["occurrence"],
                                      "content": r["content"],
-                                     **({"moment": r["instant"]} if r["instant"] is not None else {}), "values": imports.unit_values(r, estimate)})
+                                     **({"moment": r["instant"]} if r["instant"] is not None else {}),
+                                     **({"key_before": r["keys"][1]} if r["keys"][1:] else {}),
+                                     "values": imports.unit_values(r, estimate)})
         e, x, c = cost(key)
         entries, sets, spend = entries + e, sets + x, spend + c
     found = _depends(s, user_id, None, payload["units"])

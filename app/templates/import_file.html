@@ -294,7 +294,7 @@
     </tr>
     {% endif %}
     {% endfor %}
-    {% if undo.gone %}<tr><th scope="row" class="name">Already gone</th><td class="num">{{ undo.gone|show("count") }}</td><td class="remark">Deleted for good since: nothing to do.</td></tr>{% endif %}
+    {% if undo.gone %}<tr><th scope="row" class="name">Already gone</th><td class="num">{{ undo.gone|show("count") }}</td><td class="remark">Gone since: nothing to do.</td></tr>{% endif %}
     </tbody>
   </table>
   </div>

@@ -81,7 +81,7 @@ from io import StringIO
 
 from sqlalchemy import delete, func, or_, select, update
 
-from app import db, fitness_store, formatting, import_store, metrics, rules, users
+from app import db, fitness_store, formatting, import_store, metrics, rules, shapes, users
 from app import weight_store as store
 from app.models import ExerciseAlias, User
 from app.services import body, common, entries, import_shapes, imports, measurements, weight
@@ -1502,6 +1502,32 @@ def page_data(user_id: int) -> dict:
                           "cardio": _resolver(s, user_id, cardio_names, False)}}
 
 
+def _detail_rules(levels: dict) -> dict:
+    """What details.check takes, for the page to send no detail it refuses: {level: {name: rule}} for {the page's word for
+    a level: the level}, and how many words a label holds. A rule is an amount's ends, steps and places, in the way of
+    saying it that has the name (zero and by turn that into what is kept), or the words of a closed list with what each
+    means ("" for nothing to keep), or a label's most characters. All of it from shapes.DETAILS."""
+    out: dict = {"words": shapes.WORDS}
+    for name, level in levels.items():
+        out[name] = {}
+        for row in shapes.details_of(level):
+            if row.kept == shapes.AMOUNT:
+                ends = {"above": row.above, "at_most": row.at_most, "places": row.places}
+                out[name][row.name] = {"low": row.low, "high": row.high, "step": row.step, **ends}
+                for way in row.ways:
+                    low, high = sorted((end - way.zero) / way.by for end in (row.low, row.high))
+                    out[name][way.name] = {"low": low if way.least is None else max(low, way.least), "high": high,
+                                           "step": row.step and row.step / abs(way.by), "zero": way.zero, "by": way.by, **ends}
+                continue
+            rule = {"letters": shapes.WORD_MAX} if row.kept == shapes.LABEL else {}
+            if row.states:
+                rule["words"] = {**{shapes.key(word): "" for word in row.nothing},
+                                 **{shapes.key(word): one.word for one in row.states for word in (one.word, *one.others)}}
+                rule["shown"] = [one.word for one in row.states]
+            out[name][row.name] = rule
+    return out
+
+
 AS_LOGGED = {"reps": 1, "weight_kg": 0}  # a set of reps at no added weight: what a plain word's pick is judged on
 
 
@@ -1512,7 +1538,8 @@ def _resolver(s, user_id: int, names: list[str], logging: bool) -> dict:
     logging (lifts): a plain word comes first and carries the lift log picks for it, as log picks for a person's own
     words (rules.check_session with logging: the candidates that fit a set of reps, the person's history from
     lifts.last_logged); None when two or more of them are logged, where log asks the person. Cardio is matched as
-    cardio matches (rules.match_exercise): a name, an alias, then a word, never picked. records: each lift that
+    cardio matches (rules.match_exercise): a name, an alias, then a word, never picked. details: what a detail may be, for
+    this list's kind of file (_detail_rules). records: each lift that
     records a time, or a distance and a time, with those words (rules.records); every other records reps.
     The person's own (Stage 9, package PX-B), read first as rules reads them (rules._own_hit): mine, each name of theirs
     for an exercise of this list, and own_keys, each own exercise of this list by its key; own lists those exercises.
@@ -1526,7 +1553,8 @@ def _resolver(s, user_id: int, names: list[str], logging: bool) -> dict:
     words = {key: {"word": word, "candidates": list(candidates),
                    "pick": rules._pick(word, candidates, last, AS_LOGGED)[0] if logging else None}
              for key, (word, candidates) in look.words.items()}
-    out = {"logging": logging, "names": look.names, "aliases": look.aliases, "words": words,
+    out = {"details": _detail_rules({"set": "set", "whole": "lift_session"} if logging else {"whole": "cardio_entry"}),
+           "logging": logging, "names": look.names, "aliases": look.aliases, "words": words,
            "close": [[text, name] for text, name in look.close.items()], "longest": rules.NAME_MAX,
            "shown": rules.CLOSE_SHOWN,
            "own": own, "own_keys": {rules.name_key(n): n for n in own},

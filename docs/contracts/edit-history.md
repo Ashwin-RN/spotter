@@ -89,3 +89,5 @@ From `docs/contracts/hardening.md` (D8, D11). The versions' retention is unchang
 
 - Decision 8: the revision and `updated_at` move together, once for each change that is kept, deleted or restored, in `common.turn` alone. No writer sets either by itself.
 - The limit that two changes inside one clock step look the same to a form is gone: a form is held to the revision, which moves by 1 each time.
+- Decision 8, how much is kept: a weigh-in's and a measurement's history holds deletes and restores too. The newest 10 of those are
+  kept beside the newest 10 an undo can read, so that a delete never pushes out an edit.

@@ -208,7 +208,7 @@ SET_CELLS = [
     ("reps_left", "1.2", None), ("warmup", "yes", True), ("warmup", "0", False), ("warmup", "maybe", None),
     ("side", "Left", "left"), ("side", "R", "right"), ("side", "both", ""), ("side", "up", None),
     ("rest_s", "0", 0), ("rest_s", "3600", 3600), ("rest_s", "3601", None), ("rest_s", "3 min", 180), ("rest_s", "2:30", 150),
-    ("technique", "paused;Paused; no touch", ["paused", "no touch"]), ("technique", '"a;b;c;d;e;f"', None),
+    ("technique", "paused;Paused; no touch", ["Paused", "no touch"]), ("technique", '"a;b;c;d;e;f"', None),
     ("setup", LONG, None), ("setup", LONG[1:], [LONG[1:]]),
 ]
 RIDE_CELLS = [
@@ -260,7 +260,7 @@ def test_a_whole_workouts_details_are_joined_from_its_rows_or_kept_in_the_note(s
     body = script.sent(lifts("Began,Took,Felt,Kit", "18:40,1h 10m,7,belt", "18:30,1h 10m,8,Belt; wraps", ",,,"),
                        *lift_fields("start", "workout_min", "effort", "gear"))
     [row] = body["rows"]
-    assert held(row, ON_A_WORKOUT) == {"start": "2026-12-01T18:30:00+05:30", "minutes": 70, "gear": ["belt", "wraps"]}
+    assert held(row, ON_A_WORKOUT) == {"start": "2026-12-01T18:30:00+05:30", "minutes": 70, "gear": ["Belt", "wraps"]}
     assert row["notes"] == "Felt, Back Squat: set 1 7, set 2 8"
     assert any("Felt: 2 rows keep it in the note" in x and "do not agree" in x for x in body["read_as"])
 

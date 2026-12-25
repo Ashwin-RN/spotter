@@ -131,10 +131,10 @@ def test_the_upgrade_is_added_columns_and_one_index_on_both_databases(at_0036):
     said = [" ".join(line.split()) for line in sql.split(";")]
     changes = [line for line in said if line not in ("", "BEGIN", "COMMIT") and "alembic_version" not in line]
     assert [line.split(" ")[2] for line in changes if line.startswith("ALTER TABLE")] == [*FIVE, *details_v1.HISTORIES,
-                                                                                               *["import_item"] * 2]
+                                                                                               *["import_item"] * 3]
     assert all(" ADD COLUMN " in line and "NOT NULL" not in line for line in changes[:-1])
     assert changes[-1] == "CREATE INDEX ix_food_log_usda ON food_log (usda_fdc_id) WHERE usda_fdc_id IS NOT NULL"
-    assert len(changes) == 10
+    assert len(changes) == 11
 
 
 def test_the_database_holds_the_length_and_takes_none(at_0037):

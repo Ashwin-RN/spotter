@@ -370,3 +370,8 @@ The rule, from the American College of Sports Medicine: add 2 to 10% when the we
 - **2c, the time moving** is on the form of a run that has one. So its minutes can be made shorter than it, and the page names the field that has to change.
 - **2h, a set of a lift that was hidden since** is still its workout's own: its details are read and changed by its name.
 - **2g, what a file brings back:** climbs, goals, events and a person's own numbers are in the export and are not brought in by an import (`docs/rebirth.md`).
+- **2g, a file read before its details were:** a row of the page says the note it had then, so what an earlier import wrote of it is found, moved, changed or deleted since.
+- **2g, whose detail:** a detail goes to the set it was said of. Where the set can not be told, it goes to none.
+- **C, 0037:** `import_item` gains `said`, a digest of what a row said beside its numbers. The same offered again brings nothing, so what a person cleared stays out once the versions are gone too.
+- **2g, undo:** an undo takes back what its own import gave and nothing else, whatever other imports did before or after. An entry the person changed since is kept, as before.
+- **The export's README** names the two files of a weigh-in, and says that `entry_versions.csv` is empty.

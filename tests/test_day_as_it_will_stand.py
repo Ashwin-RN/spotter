@@ -727,7 +727,7 @@ def test_the_last_edit_can_be_undone_however_often_the_entry_was_deleted_and_res
 
 
 @pytest.mark.parametrize("name, history", [("bodyweight", weight_store.history), ("steps", measure_store.history)])
-def test_the_versions_kept_are_the_10_newest_an_undo_can_read_and_the_rest_go_at_90_days(uid, clock, name, history):
+def test_the_versions_kept_are_the_10_newest_an_undo_can_read_and_the_10_newest_of_the_rest_for_90_days(uid, clock, name, history):
     kind, made, _ = EDITED[name]
     entry, revision = made(uid), 1
 
@@ -742,7 +742,7 @@ def test_the_versions_kept_are_the_10_newest_an_undo_can_read_and_the_rest_go_at
                      lambda: services.restore_entry(uid, kind, entry, "web", revision=revision)):
             ok(turn())
             revision += 1
-    assert {why: kept().count(why) for why in ("edit", "delete", "restore")} == {"edit": 10, "delete": 12, "restore": 12}
+    assert {why: kept().count(why) for why in ("edit", "delete", "restore")} == {"edit": 10, "delete": 5, "restore": 5}
     clock[0] += timedelta(days=91)
     ok(services.edit_entry(uid, kind, entry, {"notes": "later", "revision": revision}, "web"))
     assert kept() == ["edit"]

@@ -1,9 +1,9 @@
 """Fifteenth: what a person said of a set, a workout, a cardio entry, a climb or a goal beside its numbers. Its table
 gains details: a short JSON text of 2 to 4,000 characters, null for none (migrations/details_v1.py). With it, three
 things of no person's words: weight_revision and measurement_revision gain request_id, null for every version there is;
-import_item gains moment and zone, when an imported row was and the time zone it was read in, null for every item there
-is; and food_log an index of the entries that name a USDA food, by which the hourly clean-up of the food cache looks for
-them.
+import_item gains moment, zone and said, when an imported row was, the time zone it was read in and a digest of what it
+said beside its numbers, null for every item there is; and food_log an index of the entries that name a USDA food, by
+which the hourly clean-up of the food cache looks for them.
 
 Plain added columns and one index: SQLite and PostgreSQL both add them with no table rebuilt, no row that is there is
 read or changed by the upgrade, and it can be written out as SQL. Nothing writes details at 0037 until the code that
@@ -12,8 +12,8 @@ does is there. Old code refuses this revision (its REVISIONS lack 0037).
 The downgrade refuses, before any change, with counts and no text, while a row or a kept version of one holds details, a
 lift waits for the person's yes, or an import is unfinished, since either may still write one. It asks what is held: a
 name with nothing under it is no detail. A staged import that has ended does not count. The index, the ids of requests
-and the moments and zones of imported rows go without a question: they hold nothing a person said, and older code matches
-an imported row by its entry's own.
+and the moments, zones and digests of imported rows go without a question: they hold nothing a person said, and older
+code matches an imported row by its entry's own.
 
 Stop every process first, for the upgrade and for the downgrade: a connection admitted before skips the check of the
 revision. Never edit this file once it has run on the host."""

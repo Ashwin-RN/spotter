@@ -2,7 +2,7 @@
 rows a file's preview stages, the mappings a person saved on the import page and the choices made for a staged
 import's held days (0030), the shapes of files the page did not recognise and the record of each undo (0032), and an
 import written in parts: its run, a large send's rows, its parts and the exercises its plan names (0034). An item also
-holds the moment and the time zone its row was read in (0037). app/services/imports.py writes them,
+holds the moment and the time zone its row was read in, and a digest of what the row said beside its numbers (0037). app/services/imports.py writes them,
 app/services/import_undo.py reads them back, and the delete, the purge and the sweep remove them."""
 import hashlib
 
@@ -20,7 +20,7 @@ from migrations.import_v4 import (ITEM_UNDO, PART_REASONS, PART_STATES, RUN_BY, 
 
 batches, items, stages = tables(Base.metadata, UtcDateTime())
 extend(batches, items)  # 0034: import_batch.page; import_item's place, group and undo columns
-details_v1.extend(items, instant=UtcDateTime())  # 0037: import_item's moment and zone, as imported
+details_v1.extend(items, instant=UtcDateTime())  # 0037: import_item's moment, zone and said, as imported
 mappings, choices = page_tables(Base.metadata, UtcDateTime())
 shapes_seen, shapes, undos = shape_tables(Base.metadata, UtcDateTime())
 runs, row_chunks, parts, run_exercises = part_tables(Base.metadata, UtcDateTime())
@@ -113,6 +113,30 @@ def filled(kind: str, entry_id: int) -> str:
 def is_filled(item):
     """The condition that an item is of an entry its batch filled."""
     return (item.outcome == "updated") & item.content.startswith(FILLED)
+
+
+def took_back(item):
+    """The condition that the undo of an item's batch took its entry back. An undo from before its items said so is read as
+    one that did."""
+    return item.undo.is_(None) | (item.undo == "reverted")
+
+
+def own_steps(items) -> set[int]:
+    """The revisions of one entry at which an import, or the undo of one, made its next: no change of the person's. items:
+    every item of the entry. An item that changed it was one step, from its prior revision to the next. One that an undo
+    took back (undo, reverted) was one more, and an undo takes nothing back past a change of the person's: so the steps of
+    the undos follow what they took back with only other steps of imports between. An undo from before its items said so
+    counts as the person's: an entry is kept rather than lost."""
+    out, owed, at = set(), 0, 1
+    for item in sorted(items, key=lambda item: (item.prior_revision or 0, item.id)):
+        if item.prior_revision:
+            while owed and at < item.prior_revision:
+                out.add(at)
+                at, owed = at + 1, owed - 1
+            out.add(item.prior_revision)
+        at = item.revision
+        owed += item.undo == "reverted"
+    return out | set(range(at, at + owed))
 
 
 def hold(s, user_id: int, *names: str) -> None:

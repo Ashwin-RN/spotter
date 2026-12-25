@@ -205,6 +205,14 @@ Your Spotter log, one CSV file per kind of record. Some records Spotter holds ar
   lift_sets.csv       each set, by session_id (the id in lift_sessions.csv): reps, or a hold's
                       time_s in seconds, or a carry's distance_m in metres and its time_s
   bodyweight.csv      each weigh-in, in kg
+  weight_metadata.csv each weigh-in's original_value and original_unit, which are what was sent, its
+                      revision, which counts its versions, the zone its date was taken in, and
+                      occurred_at, the time it was taken, if one was given
+  weight_revisions.csv
+                      what a weigh-in held before each change: entry_id is its id in bodyweight.csv,
+                      action is what the change was, and snapshot holds the values as JSON. The
+                      newest 10 from edits and undos are kept for a weigh-in, and the newest 10
+                      from deletes and restores, all for 90 days
   measurements.csv    one row a kind and day, in its unit: the day's value. For water and steps
                       that is the day's events in their order: a total sets the value and an
                       increment adds to it
@@ -214,8 +222,7 @@ Your Spotter log, one CSV file per kind of record. Some records Spotter holds ar
                       the time given with it, if one was, and revision counts its versions
   measurement_revisions.csv
                       what a measurement held before each change: entry_id is its id in
-                      measurement_events.csv, and snapshot holds the values as JSON. The newest
-                      10 are kept for a measurement, for 90 days
+                      measurement_events.csv. The rest is as in weight_revisions.csv
   goals.csv           each goal, open or closed
   saved_foods.csv     each saved food; protein_g_per_serving, carbs_g_per_serving and
                       fat_g_per_serving are grams a serving, and items holds a saved meal's foods
@@ -234,11 +241,8 @@ Your Spotter log, one CSV file per kind of record. Some records Spotter holds ar
                       Claude's estimate; portion is how much was eaten, in the person's words
   cardio_entries.csv  each cardio session; estimated_kcal is the app's estimate, machine_kcal the
                       machine's own number
-  entry_versions.csv  what an entry held before each edit or undo: kind and entry_id name the entry,
-                      by says who changed it (web or claude), why is edit or undo, and before holds
-                      the values as JSON: a set's exercise and a cardio activity by name, a saved
-                      food by its id in saved_foods.csv. The newest 10 are kept for an entry, for
-                      90 days
+  entry_versions.csv  empty: fitness_revisions.csv has what it had. It stays for a program that opens
+                      it by name
   feedback.csv        each note sent to Spotter's maker through the assistant and still kept: text
                       is the note, doing, expected and happened its three parts, and topic what it
                       is about
@@ -259,9 +263,11 @@ Your Spotter log, one CSV file per kind of record. Some records Spotter holds ar
                       the program's revision
   fitness_revisions.csv
                       what a lift session, cardio session, climb, food entry, saved food, goal,
-                      routine or the program held before each edit or undo, as entry_versions.csv
-                      gives it, a goal's exercise by name. The newest 10 are kept for each, for
-                      90 days
+                      routine or the program held before each edit or undo, and an exercise or a
+                      name of your own: kind and entry_id name it, by says who changed it (web or
+                      claude), why is edit or undo, and before holds the values as JSON: an exercise
+                      and an activity by name, a saved food by its id in saved_foods.csv. The newest
+                      10 are kept for each, for 90 days
   plan_changes.csv    each change of a goal's target_value, its limits (low, high), target_date or
                       status, and of the program's name, start_on or weeks (all its weeks): kind
                       and entry_id name the goal or the program, on_date is the day of the change,
@@ -309,8 +315,8 @@ BATCHES_FILE = """  import_batches.csv  each import: a batch row has its batch_i
                       Spotter cannot be sure), or rows as sent where the file's rows were not kept.
                       An import from chat has no file: its rows are the ones your assistant sent.
                       left_out always counts the rows the import page left out. An item row names
-                      one entry the batch wrote (outcome written) or replaced (outcome updated):
-                      its kind and entry_id, the id in that kind's file
+                      one entry the batch wrote (outcome written), or replaced or filled in (outcome
+                      updated): its kind and entry_id, the id in that kind's file
 """
 # The column choices the person saved on the import page.
 MAPPINGS_FILE_NAME = "import_mappings.csv"
@@ -336,8 +342,9 @@ BATCHES_FILE_RUNS = """  import_batches.csv  each import: a batch row has its ba
                       the file (marked not exact where Spotter cannot be sure), or rows as sent where
                       the file's rows were not kept. An import from chat has no file: its rows are the
                       ones your assistant sent. left_out always counts the rows the import page left
-                      out. An item row names one entry the batch wrote (outcome written) or replaced
-                      (outcome updated): its kind and entry_id, the id in that kind's file
+                      out. An item row names one entry the batch wrote (outcome written), or
+                      replaced or filled in (outcome updated): its kind and entry_id, the id in that
+                      kind's file
 """
 UNWRITTEN_FILE_NAME = "import_unwritten.csv"
 UNWRITTEN_COLUMNS = ("batch_id", "part", "state", "kind", "date", "values")

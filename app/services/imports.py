@@ -76,8 +76,10 @@ import_entries(user_id, data, by)
     is in a key or in a row's content, so an import from before it was read is still already there.
 
     Filling, one rule (_fills): a row that matches a live entry, by its source, its key or its values, gives it each
-    detail, and the start, that nobody has given. It changes none, clears none, adds no set and moves no number, and what
-    was given and taken out since stays out (_taken_out). Which set a detail goes to is details.carried's to say. A row
+    detail, and the start, that nobody has given. It changes none, clears none, adds no set and moves no number. What was
+    given and taken out since stays out: as the versions it keeps show it (_taken_out), and, once they are gone, because
+    an entry offered the same before is given nothing (said_digest, on its item). A detail goes to the set it was said of,
+    or, where that can not be told, to none (_could_be). A row
     whose source id brings other content is shown as changed, never written, and fills. What is filled is counted by
     itself in the preview (filled_words), is part of the evidence, keeps a version of each entry (fill) and is an updated
     item of the batch, so the undo puts the entry back as it does any other it changed.
@@ -86,7 +88,9 @@ import_entries(user_id, data, by)
     (_noted), so a file read in before notes were kept has the same content and is still already there. A note past its
     limit refuses the row and is never cut here. With a source id, a changed note is changed content, as above. A row
     matched by its key or values writes nothing, its note included: the notes the matched entries lack are counted
-    (_notes_left), and the summary says so (NOTES_LEFT_LINE).
+    (_notes_left), and the summary says so (NOTES_LEFT_LINE). A row of the page whose details were in its note before the
+    page read them says that note too (notes_before): its key and its content with it are the row's own as well (_row_keys,
+    _contents), so what an earlier import wrote of it is found as any row's own is, moved, changed or deleted.
 
     Order of work: weigh-ins (the timed ones of a day first), measurements, lift sessions, food, cardio; within a kind
     by date. So imported cardio gets its calorie estimate from body weight now, imported weigh-ins included. A Spotter
@@ -182,6 +186,9 @@ SET_FIELDS = ("exercise", "weight", "reps", "times")
 TIMED_SET_FIELDS = (*SET_FIELDS, "time_s", "distance_m", "distance", "units")  # a set on the import page (_check_lift)
 # What a row says beside its numbers: each level's names, those log takes too (shapes.detail_names), and a whole's start
 START = "start"
+# The note a session or a cardio row of the page had while its details were still kept in it, when that is not the note it
+# has now ("" where it had none): no field of the entry, only what an earlier import of the row is known by (_row_keys)
+NOTES_BEFORE = "notes_before"
 SAID_NAMES = {level: frozenset(shapes.detail_names(level)) for level in ("set", *ACTIVITIES)}
 SAID_LISTED = {"set": tuple(row.name for row in shapes.details_of("set")),
                **{kind: (START, *(row.name for row in shapes.details_of(kind))) for kind in ACTIVITIES}}
@@ -1022,7 +1029,6 @@ class _Held:
         self._by_day: dict[tuple, list[dict]] = {}
         self._by_key: dict = {}
         self._by_id: dict = {}
-        self._by_sets: dict | None = None  # made when first asked, once what an undo took back is dropped
 
     def hold(self, held: dict) -> dict:
         """An entry held, last in the order, in every index."""
@@ -1092,21 +1098,6 @@ class _Held:
                 return held
         return None
 
-    def find_under_its_note(self, r: dict) -> dict | None:
-        """The imported session this row wrote, whose key it no longer has because its note reads otherwise now: a column
-        once kept in the note is a detail since. It is the one whose key is this row's with the note the entry holds,
-        whatever else the person changed of it: its sets, still on this day, or its day, with these sets."""
-        if self._by_sets is None:
-            self._by_sets = {}
-            for held in self.entries:
-                self._by_sets.setdefault(held["match"], []).append(held)
-        for held in (*self.on_day(r["date"], None), *self._by_sets.get(r["match"], ())):
-            if held["key"] is not None and not held["used"] and not _other(held, _origin(r)) and \
-                    held["key"] == lifts.session_key(r["date"], held["notes"][0], r["keyed"]):
-                held["used"] = True
-                return held
-        return None
-
     def on_day(self, on: date, part) -> list[dict]:
         """The entries held on this day (and part), in the order held."""
         return list(self._by_day.get((on, part), ()))
@@ -1160,19 +1151,11 @@ def _held(s, user_id: int, kind: str, dates: set, keys: set, today: date) -> _He
     def by_key(some):
         return select(model).where(model.user_id == user_id, model.logged_by == IMPORTED, model.dedupe_key.in_(some))
 
-    def moved(some):  # a session changed since its import, wherever it is now (find_under_its_note)
-        return select(model).where(model.user_id == user_id, model.logged_by == IMPORTED, model.revision > 1,
-                                   model.id.in_(some))
-
-    def changed() -> list:
-        return list(s.scalars(select(model.id).where(model.user_id == user_id, model.logged_by == IMPORTED,
-                                                     model.revision > 1))) if kind == "lift_session" else []
-
     # Every date chunk read, merged and sorted by id, then every key chunk the same: the order one query of each gave,
     # which find returns the first match of (P6)
-    for query, values in ((on_dates, dates), (by_key, keys), (moved, changed())):
+    for query, values in ((on_dates, dates), (by_key, keys)):
         found = {}
-        for some in chunks(set(values) - out.ids if query is moved else values):
+        for some in chunks(values):
             statement = query(some)
             if kind == "lift_session":
                 statement = statement.options(selectinload(model.sets))
@@ -1233,6 +1216,13 @@ def _row_key(r: dict) -> str:
     if kind == "food_entry":
         return food.entry_key(on, [food.entry_tuple(e) for e in r["entries"]])
     return cardio.cardio_key(on, r["exercise"].id, r["given"])
+
+
+def _row_keys(r: dict) -> tuple:
+    """Every key this row's entry may be stored under: its own, and the one with the note the row had before its details
+    were read out of it (notes_before), so an entry brought in then is this row's, whatever was done with it since."""
+    before = r.get(NOTES_BEFORE)
+    return (_row_key(r),) if before is None else (_row_key(r), _row_key({**r, "notes": before}))
 
 
 def _imported_since(s, user_id: int, since: datetime) -> list[datetime]:
@@ -1704,7 +1694,7 @@ def _ledger(s, user, decided: list[dict], failed: list[dict], batch, now: dateti
                                 content=r["content"], outcome="written", kind=r["kind"], entry_id=row.id,
                                 revision=row.revision, position=r["n"],
                                 ordinal=r["unmatched_ordinals"][part] if food else 0, grp=numbered.get(day_key(r)),
-                                moment=r["instant"], zone=user.time_zone))
+                                moment=r["instant"], zone=user.time_zone, said=said_digest([_told_by(r)])))
     for kind, entry_id, prior, revision, key in removed:
         written.append(updated_item(user.id, batch.id, kind, entry_id, prior, revision, numbered.get(key)))
     _insert(s, import_store.items, [*written, *filled], serial=True)
@@ -1716,14 +1706,14 @@ def _ledger(s, user, decided: list[dict], failed: list[dict], batch, now: dateti
 
 
 def updated_item(user_id: int, batch_id: int, kind: str, entry_id: int, prior: int, revision: int, grp, *,
-                 filled: bool = False) -> dict:
+                 filled: bool = False, said: str | None = None) -> dict:
     """The item of an entry a held day's "file" choice deleted in its day's place, or one the batch filled (fill): its
-    revision before and after."""
+    revision before and after. said: what the filled one was offered (said_digest)."""
     content = import_store.filled(kind, entry_id) if filled else \
         hashlib.sha256(json.dumps(["replaced", kind, entry_id]).encode("utf-8")).hexdigest()
     return dict(user_id=user_id, batch_id=batch_id, namespace=None, source_id=None, part=0, occurrence=1,
                 content=content, outcome="updated", kind=kind, entry_id=entry_id, revision=revision,
-                prior_revision=prior, position=None, ordinal=None, grp=grp)
+                prior_revision=prior, position=None, ordinal=None, grp=grp, said=said)
 
 
 def _part_order(part) -> tuple:
@@ -1824,6 +1814,8 @@ def _check_rows(s, user, rows: list, units: dict, today: date, bound: dict) -> t
         fields = (*ROW_FIELDS[kind], "source")
         if page:
             fields = (*fields, "units")  # the import page: the row's own units, converted here (row_units)
+            if kind in ACTIVITIES:
+                fields = (*fields, NOTES_BEFORE)
         source, source_err = _row_source(raw.get("source"), bound["namespace"])
         if source is not None:
             first = ids_seen.setdefault((source["namespace"], source["id"]), n)
@@ -1871,8 +1863,11 @@ def _check_rows(s, user, rows: list, units: dict, today: date, bound: dict) -> t
             said, errs = common.details_sent(kind, said, raw) if said else ({}, [])
             start, err = _start(raw.get(START), user, on) if on is not None else (None, None)
             errors += errs + ([err] if err else [])
+            before, err = common.entry_notes({"notes": raw.get(NOTES_BEFORE)})
+            errors += [err] if err else []
             if row is not None:
-                row.update(**({"details": said} if said else {}), **({START: start} if start else {}))
+                row.update(**({"details": said} if said else {}), **({START: start} if start else {}),
+                           **({NOTES_BEFORE: before} if raw.get(NOTES_BEFORE) is not None else {}))
         if kind in ("bodyweight", "measurement"):  # the others' own checks read theirs
             text, err = common.entry_notes(raw)
             errors += [err] if err else []
@@ -1908,7 +1903,8 @@ def _check_rows(s, user, rows: list, units: dict, today: date, bound: dict) -> t
             row["origin"] = source
         checked.append({**row, "n": n, "kind": kind, "date": on})
     for r in checked:
-        r["key"] = _row_key(r)
+        r["keys"] = _row_keys(r)
+        r["key"] = r["keys"][0]
     _as_stored(s, user, checked)  # before a day is added up: rows held on two days are never one day's
     if past := _past_a_day(checked):
         checked, _ = _refuse(past, checked, [], failed, bound)
@@ -1941,7 +1937,7 @@ def _by_source(s, user, checked: list[dict]) -> None:
             continue
         # An undo's own entries are no duplicate: an import after an undo writes (the owner's ruling, T-C)
         standing = [item for item in earlier if item.id not in taken_back]
-        same = [item for item in standing if item.content == r["content"]]
+        same = [item for item in standing if item.content in _contents(r)]
         if same:
             # The entries this id wrote: the row holds them, and no other row of the call can take them.
             r["outcome"], r["holds"] = "already_there", {item.entry_id for item in same}
@@ -2032,17 +2028,20 @@ def _undone(s, user_id: int, held: dict) -> None:
             taken |= set(s.scalars(select(Item.entry_id).join(
                 Batch, (Batch.user_id == Item.user_id) & (Batch.id == Item.batch_id)).where(
                 Item.user_id == user_id, Item.kind == kind, Item.outcome == "written", Batch.status == "undone",
-                Item.entry_id.in_(some))))
+                import_store.took_back(Item), Item.entry_id.in_(some))))
         h.drop_many(taken)
 
 
 def _taken_back(s, user_id: int, undone: list) -> set:
-    """The ids of the items among these (each of an undone batch) whose entry is deleted now: taken back by the undo
-    (or deleted since). An item whose entry the undo kept, live, is not among them."""
+    """The ids of the items among these (each of an undone batch) whose entry the undo took back, and is deleted now. An
+    item whose entry the undo kept is not among them, whether the person deleted it since or not. Of an undo from before
+    its items said so, one whose entry is deleted now."""
     out = set()
     models = import_store.destinations()
     by_kind: dict[str, list] = {}
     for item in undone:
+        if item.undo not in (None, "reverted"):
+            continue
         by_kind.setdefault(item.kind, []).append(item)
     for kind, found in by_kind.items():
         model = models[kind]
@@ -2073,7 +2072,7 @@ def key_entries(s, user_id: int, kind: str, keys: set) -> dict:
         taken |= set(s.scalars(select(Item.entry_id).join(
             Batch, (Batch.user_id == Item.user_id) & (Batch.id == Item.batch_id)).where(
             Item.user_id == user_id, Item.kind == kind, Item.outcome == "written", Batch.status == "undone",
-            Item.entry_id.in_(some))))
+            import_store.took_back(Item), Item.entry_id.in_(some))))
     for row in rows:
         if row.id not in taken:
             by_key.setdefault(row.dedupe_key, set()).add((kind, row.id))
@@ -2104,6 +2103,12 @@ def _content(r: dict) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _contents(r: dict) -> set:
+    """The content of a row, and its content with the note it had before (_row_keys)."""
+    before = r.get(NOTES_BEFORE)
+    return {r["content"]} if before is None else {r["content"], _content({**r, "notes": before})}
+
+
 def _occurrences(checked: list[dict]) -> None:
     """Each row's place among the rows of its call with the same kind, date and content, from 1, in the order sent."""
     seen: dict[tuple, int] = {}
@@ -2127,13 +2132,13 @@ def _as_stored(s, user, checked: list[dict]) -> None:
         if not rows or not _from_another_zone(s, user, kind):
             continue  # nothing imported in another zone: every date stands as it was read
         model = import_store.destinations()[kind]
-        keys = {}  # a row's n to {date: the key it is stored under with that date}
+        keys = {}  # a row's n to {date: the keys it may be stored under with that date}
         for r in rows:
             day = r["moment"].date()
             near = [day + timedelta(days=k) for k in (-1, 0, 1) if date.min < day < date.max]
-            keys[r["n"]] = {on: _row_key({**r, "date": on}) for on in near}
+            keys[r["n"]] = {on: _row_keys({**r, "date": on}) for on in near}
         found: dict[str, list] = {}
-        for some in chunks({key for mine in keys.values() for key in mine.values()}):
+        for some in chunks({key for mine in keys.values() for some in mine.values() for key in some}):
             for entry_id, key, zone, moment in s.execute(
                     _as_imported(user.id, kind).where(model.dedupe_key.in_(some)).order_by(model.id)):
                 found.setdefault(key, []).append((entry_id, zone, moment))
@@ -2144,13 +2149,14 @@ def _as_stored(s, user, checked: list[dict]) -> None:
         for stay in (True, False):
             for r in rows:
                 most = len(r["entries"]) if kind == "food_entry" else 1
-                for on, key in keys[r["n"]].items():
+                for on, key in ((on, key) for on, some in keys[r["n"]].items() for key in some):
                     if r.get("settled") or (on == r["date"]) != stay:
                         continue
                     mine = [e for e in found.get(key, ()) if _its_moment(r["moment"], on, e[1], e[2])][:most]
                     if mine:
                         found[key] = [e for e in found[key] if e not in mine]
-                        r["date"], r["key"], r["settled"] = on, key, True
+                        r["date"], r["keys"], r["settled"] = on, keys[r["n"]][on], True
+                        r["key"] = r["keys"][0]
 
 
 def _from_another_zone(s, user, kind: str) -> bool:
@@ -2192,7 +2198,7 @@ def _decide(s, user, checked: list[dict], bound: dict) -> tuple[list[dict], list
     _by_source(s, user, checked)
     today = users.today_for(user)
     held = {kind: _held(s, user.id, kind, {r["date"] for r in checked if r["kind"] == kind},
-                        {r["key"] for r in checked if r["kind"] == kind}, today) for kind in ORDER}
+                        {key for r in checked if r["kind"] == kind for key in r["keys"]}, today) for kind in ORDER}
     pre_live = {kind: dict(h.live_days) for kind, h in held.items()}  # before the call
     in_order = sorted(checked, key=lambda r: (ORDER.index(r["kind"]), r["date"], r.get("at") is None,
                                               r.get("at") or NO_TIME, adds(r), r["n"]))
@@ -2324,20 +2330,17 @@ def _decide_rows(in_order: list[dict], held: dict, pre_live: dict) -> tuple[list
     nothing to match: it was written again. Each held entry is one row's, so two identical readings of one call are two
     rows. A measurement keeps the day's one value, but steps and water add up over a day: their rows are judged together
     (_decide_sums). met: the held entries a row matched, whose notes are compared with its own (_notes_left)."""
-    for r in in_order:
-        if r.get("outcome"):
-            continue
-        r["met"], h = [], held[r["kind"]]
-        if r["kind"] == "measurement":
-            continue
-        most = len(r["entries"]) if r["kind"] == "food_entry" else 1
-        while len(r["met"]) < most and (there := h.find_key(r["key"], consume=True, origin=_origin(r))):
-            r["met"].append(there)
-    for r in in_order:  # then, once each has its own by its key, the session whose note a detail has left since
-        if not r.get("outcome") and r["kind"] == "lift_session" and not r["met"]:
-            r["met"] = [there] if (there := held["lift_session"].find_under_its_note(r)) else []
-        if not r.get("outcome"):
-            r["by_key"] = len(r["met"])  # of a food row, how many of its entries; of any other, 1 or 0
+    undecided = [r for r in in_order if not r.get("outcome")]
+    for r in undecided:
+        r["met"] = []
+    for nth in (0, 1):  # by the key it has now, every row of the call, and only then by the one it had (_row_keys)
+        for r in undecided:
+            most = 0 if r["kind"] == "measurement" else len(r["entries"]) if r["kind"] == "food_entry" else 1
+            for key in r["keys"][nth:nth + 1]:
+                while len(r["met"]) < most and (there := held[r["kind"]].find_key(key, consume=True, origin=_origin(r))):
+                    r["met"].append(there)
+    for r in undecided:
+        r["by_key"] = len(r["met"])  # of a food row, how many of its entries; of any other, 1 or 0
     decided = {id(r) for r in in_order if r.get("outcome")}  # by its source
     _decide_sums(in_order, held["measurement"], pre_live["measurement"])
     to_write, day_taken = [], []
@@ -2507,32 +2510,66 @@ def _fills(s, user, decided: list[dict], bound: dict) -> list[dict]:
         some = asked[at:at + IN_LIST]
         rows = {kind: _entries(s, user.id, kind, {x for r, ids in some if r["kind"] == kind for x in ids})
                 for kind in ACTIVITIES}
-        lacks = []
+        brings: dict[tuple, list] = {}  # an entry: the rows it is offered, in the file's order
         for r, ids in some:
             held = rows[r["kind"]]
             row = next((held[x] for x in sorted(ids) if x in held and (r["kind"], x) not in gone), None)
-            if row is not None and any((lack := _lacking(user, r, row)).values()):
-                lacks.append((r["kind"], row, lack))
-        taken = _taken_out(s, user.id, {
-            kind: {row.id: row for k, row, _ in lacks if k == kind and row.revision > 1} for kind in ACTIVITIES})
-        for kind, row, lack in lacks:
-            whole, sets = taken.get((kind, row.id), ((), ()))
+            if row is not None:
+                brings.setdefault((r["kind"], row.id), []).append(r)
+        items = _items_of(s, user.id, set(brings))
+        new = {}  # those offered something they were not offered before: what of that is not there, the person took out
+        for (kind, entry_id), its in brings.items():
+            told = said_digest([_told_by(r) for r in its])
+            if not any(item.said == told and not (item.prior_revision and item.undo == "reverted")
+                       for item in items.get((kind, entry_id), ())):
+                new[(kind, entry_id)] = rows[kind][entry_id], its, told
+        states = _states(s, user.id, {key: row for key, (row, _, _) in new.items()})
+        for (kind, entry_id), (row, its, told) in new.items():
+            stood, by_import = states[(kind, entry_id)], import_store.own_steps(items.get((kind, entry_id), ()))
+            lacks = [lack for r in its if any((lack := _lacking(user, r, row, stood, by_import)).values())]
+            if not lacks:
+                continue
+            whole, sets = _taken_out(stood, by_import)
             had = out.setdefault((kind, row.id), {
                 "kind": kind, "id": row.id, "revision": row.revision, "date": row.date.isoformat(),
-                "part": getattr(row, "exercise_id", None), "start": None, "details": {}, "sets": {}})
-            # of two rows of one entry, what the first says stands
-            had["start"] = had["start"] or (None if START in whole else lack["start"])
-            had["details"] = {**_but(lack["details"], whole), **had["details"]}
-            for place, said in lack["sets"].items():
-                had["sets"][place] = {**_but(said, sets[place] if sets else ()), **had["sets"].get(place, {})}
+                "part": getattr(row, "exercise_id", None), "start": None, "details": {}, "sets": {}, "said": told})
+            for lack in lacks:  # of two rows of one entry, what the first says stands
+                had["start"] = had["start"] or (None if START in whole else lack["start"])
+                had["details"] = {**_but(lack["details"], whole), **had["details"]}
+                for place, said in lack["sets"].items():
+                    had["sets"][place] = {**_but(said, sets[place]), **had["sets"].get(place, {})}
     found = []
     for had in out.values():
         sets = [[place, said] for place, said in sorted(had["sets"].items()) if said]
         if had["start"] or had["details"] or sets:
-            found.append({**{name: had[name] for name in ("kind", "id", "revision", "date", "part")},
+            found.append({**{name: had[name] for name in ("kind", "id", "revision", "date", "part", "said")},
                           **({START: had["start"]} if had["start"] else {}),
                           **({"details": had["details"]} if had["details"] else {}), **({"sets": sets} if sets else {})})
     return found
+
+
+def _items_of(s, user_id: int, entries: set) -> dict:
+    """{(kind, id): the items that wrote or changed it} of these entries, of every import of the person's."""
+    Item, out = import_store.Item, {}
+    for kind in {kind for kind, _ in entries}:
+        for some in chunks({entry_id for k, entry_id in entries if k == kind}):
+            for item in s.scalars(select(Item).where(Item.user_id == user_id, Item.kind == kind, Item.entry_id.in_(some))):
+                out.setdefault((kind, item.entry_id), []).append(item)
+    return out
+
+
+def _told_by(r: dict) -> list:
+    """What a row, or a frozen unit's values, says beside its numbers: that it has a start, the details of the whole and
+    those of each set."""
+    return [bool(r.get(START)), r.get("details") or {}, [common.set_said(x) for x in r.get("keyed", r.get("sets", ()))]]
+
+
+def said_digest(told: list) -> str | None:
+    """What an entry was offered (_told_by of each of its rows), as its item keeps it: a digest, never the words. None with
+    nothing said."""
+    if not any(start or whole or any(sets) for start, whole, sets in told):
+        return None
+    return hashlib.sha256(json.dumps(told, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
 def _but(said: dict, names) -> dict:
@@ -2555,10 +2592,25 @@ def _entries(s, user_id: int, kind: str, ids) -> dict:
     return out
 
 
-def _lacking(user, r: dict, row) -> dict:
+def _states(s, user_id: int, rows: dict) -> dict:
+    """{(kind, id): [what it held before each change it still keeps a version of, in their order, and what it holds now]} of
+    these entries ({(kind, id): entry})."""
+    kept, out = fitness_store.Revision, {key: [] for key in rows}
+    for kind in ACTIVITIES:
+        for some in chunks({row.id for (k, _), row in rows.items() if k == kind and row.revision > 1}):
+            for entry_id, before in s.execute(select(kept.entry_id, kept.before).where(
+                    kept.user_id == user_id, kept.kind == kind, kept.entry_id.in_(some)).order_by(kept.id)):
+                out[(kind, entry_id)].append(json.loads(before))
+    for key, row in rows.items():
+        out[key].append(common.version_of(row))
+    return out
+
+
+def _lacking(user, r: dict, row, stood: list, by_import: set) -> dict:
     """What a row says that the entry it matches does not hold, whoever gave or took it out: {start, details, sets}. A
     start of another day than the entry's now, and a detail its own numbers do not let it have (a time moving over its
-    minutes), are not the entry's."""
+    minutes), are not the entry's. A set gets what every set of the row it could be says alike (_could_be). stood: the
+    entry's _states. by_import: the revisions an import moved it on from (import_store.own_steps)."""
     kind, held = r["kind"], details.load(row.details)
     beside = {x.at_most: getattr(row, x.at_most) for x in shapes.details_of(kind) if x.at_most}
     start = r.get(START) if row.occurred_at is None and _on_day(r.get(START), row.date, (user.time_zone, row.zone)) else None
@@ -2567,9 +2619,12 @@ def _lacking(user, r: dict, row) -> dict:
     sets = {}
     if any(map(common.set_said, r.get("keyed", ()))):
         kept = lifts.set_rows(row)
-        of = details.carried([(*x[:len(common.SET_FIELDS)], common.set_said(x)) for x in r["keyed"]], _unsaid(kept)).details
-        sets = {place: more for place, (x, its) in enumerate(zip(kept, of))
-                if (more := {name: value for name, value in its.items() if name not in common.set_said(x)})}
+        for place, (x, could) in enumerate(zip(kept, _could_be(r["keyed"], stood, by_import))):
+            first, *others = [common.set_said(r["keyed"][k]) for k in could] or [{}]
+            more = {name: value for name, value in first.items() if name not in common.set_said(x)
+                    and all(other.get(name) == value for other in others)}
+            if more:
+                sets[place] = more
     return {"start": start, "details": said, "sets": sets}
 
 
@@ -2578,38 +2633,115 @@ def _unsaid(sets) -> list[tuple]:
     return [(x[0], None, *x[2:len(common.SET_FIELDS)]) for x in sets]
 
 
-def _taken_out(s, user_id: int, changed: dict) -> dict:
-    """{(kind, id): (names of the whole, [names, of each set in its order])}: what was once said of these entries ({kind:
-    {id: entry}}) and is out of them now, read from the versions they keep. Each change is followed to the next: a name
-    that was there, or was out, and is not there after it, is out. Whose set is whose is details.carried's to say. Only
-    what an import filled and its own undo took back was never taken out by anybody: an import after an undo writes
-    again."""
-    kept, Item, Batch, out = fitness_store.Revision, import_store.Item, import_store.Batch, {}
-    for kind, by_id in changed.items():
-        versions, undone = {}, set()
-        for some in chunks(by_id):
-            for entry_id, why, before in s.execute(select(kept.entry_id, kept.why, kept.before).where(
-                    kept.user_id == user_id, kept.kind == kind, kept.entry_id.in_(some)).order_by(kept.id)):
-                versions.setdefault(entry_id, []).append((why, json.loads(before)))
-            undone |= {(entry_id, revision) for entry_id, revision in s.execute(select(Item.entry_id, Item.revision).join(
-                Batch, (Batch.user_id == Item.user_id) & (Batch.id == Item.batch_id)).where(
-                Item.user_id == user_id, Item.kind == kind, Item.entry_id.in_(some), import_store.is_filled(Item),
-                Batch.status == "undone"))}
-        for entry_id, steps in versions.items():
-            states = [before for _, before in steps] + [common.version_of(by_id[entry_id])]
-            whole, sets = set(), [set() for _ in states[0].get("sets", ())]
-            for (why, was), now in zip(steps, states[1:]):
-                ours = why == "undo" and (entry_id, was.get("revision")) in undone
-                whole = (whole | (set() if ours else _names(was))) - _names(now)
-                old, new = common.version_sets(was.get("sets", [])), common.version_sets(now.get("sets", []))
-                marks = [{**dict.fromkeys(common.set_said(x), "said"), **dict.fromkeys(names, "out")}
-                         for x, names in zip(old, sets)]
-                of = details.carried([(*x[:len(common.SET_FIELDS)], mark) for x, mark in zip(old, marks)],
-                                     _unsaid(new)).details
-                sets = [{name for name, mark in its.items() if mark == "out" or not ours} - set(common.set_said(x))
-                        for x, its in zip(new, of)]
-            out[(kind, entry_id)] = (whole, sets)
+def _could_be(sent: list, stood: list, by_import: set) -> list[list[int]]:
+    """For each set of an entry, the places in a row of the file (sent) of the sets it could be: read from the row to the
+    oldest the entry is known to have stood, and on through each change since (_whose). Then, of an entry the person has
+    changed, by what it says now."""
+    lists = [common.version_sets(x["sets"]) for x in stood]
+    could = _whose(sent, lists[0], set(range(1, stood[0]["revision"])) <= by_import)
+    for was, now in zip(lists, lists[1:]):
+        could = [sorted({n for k in before for n in could[k]}) for before in _whose(was, now, True)]
+    if set(range(1, stood[-1]["revision"])) <= by_import:
+        return could
+    return [_by_words(sent, some, x) for some, x in zip(could, lists[-1])]
+
+
+def _fits(old, new) -> bool:
+    """Whether a set as it is now says no other thing than an old one did."""
+    said = common.set_said(new)
+    return all(said.get(name, value) == value for name, value in common.set_said(old).items())
+
+
+def _by_words(old: list, could, new) -> list[int]:
+    """Those of these old sets a set could be, by what it says. None where it says what is said of none of them but
+    otherwise: the person changed it, and which one it was is not known by it."""
+    for name, value in common.set_said(new).items():
+        its = [common.set_said(old[k])[name] for k in could if name in common.set_said(old[k])]
+        if its and value not in its:
+            return []
+    return [k for k in sorted(could) if _fits(old[k], new)]
+
+
+def _whose(old: list, new: list, sure: bool) -> list[list[int]]:
+    """For each set of a list as it is now (new), the places in an earlier list of it (old) of the sets it could be: none
+    where it is no old one. details.carried pairs them by their numbers, read from the first set on and from the last: a
+    set the two readings do not agree on could be either. Then what the numbers do not say:
+    1. A set that says another thing than an old one is not that set, unless no set went and the two lists are sure to be
+       of the same sets (sure): then only what was said of it changed. Where what it says is said of none of those it could
+       be, the person changed it, and it is none of them for certain. Where it is said of another, the sets moved up, and
+       those beside it are not sure to be in their places either.
+    2. Where an old set went, nobody can tell which of those with the very same numbers it was, nor which of those left
+       over a set with other numbers was made from: it could be each of them.
+    Of sets with the very same numbers as an old one, the new ones are the last, as log puts them."""
+    size = len(common.SET_FIELDS)
+    numbers = [[(x[0], *x[2:size]) for x in rows] for rows in (old, new)]
+
+    if numbers[0] == numbers[1]:
+        first = last = list(range(len(old)))
+    else:
+        first, last = _paired(old, new), [
+            None if k is None else len(old) - 1 - k for k in reversed(_paired(old[::-1], new[::-1]))]
+    loose: dict = {}  # a lift whose sets can not all be told: its sets that went, and those with other numbers since
+    for lift in {x[0] for x in old}:
+        places = {k for k, x in enumerate(old) if x[0] == lift}
+        pairs = [(k, new[j]) for reading in (first, last) for j, k in enumerate(reading) if k in places]
+        went = {k for reading in (first, last) for k in places - set(reading)}
+        changed = {k for k, x in pairs if not _shown_alike(old[k], x)}
+        if went or changed and any(k != n for k, n, x in zip(first, last, new) if x[0] == lift):
+            loose[lift] = went | changed
+    out, places = [], {}
+    for j, (k, n) in enumerate(zip(first, last)):
+        left = loose.get(new[j][0], set())
+        if k is None or n is None and (left or not _shown_alike(old[k], new[j])):
+            out.append([])  # a new one, or one that nobody can tell from a new one
+            continue
+        n = k if n is None else n
+        could = {m for m, x in enumerate(numbers[0]) if x in (numbers[0][k], numbers[0][n])}
+        if not (_shown_alike(old[k], new[j]) and _shown_alike(old[n], new[j])):
+            could |= left
+        if numbers[0][k] == numbers[0][n] and not could & left:
+            places[j] = k
+        out.append(_by_words(old, could, new[j]))
+    # Those whose place is known: by it, unless one of the same numbers says what is said of another of them
+    moved = set() if sure else {numbers[0][k] for j, k in places.items() if not _fits(old[k], new[j]) and out[j]}
+    for j, k in places.items():
+        if sure or _fits(old[k], new[j]) and numbers[0][k] not in moved:
+            out[j] = [k]
     return out
+
+
+def _paired(old: list, new: list) -> list[int | None]:
+    """The place in old of each set of new, as details.carried pairs them, or None."""
+    size = len(common.SET_FIELDS)
+    return [its.get("at") for its in details.carried([(*x[:size], {"at": k}) for k, x in enumerate(old)], _unsaid(new)).details]
+
+
+def _shown_alike(a, b) -> bool:
+    """Whether two sets have the same numbers, as details.carried tells two weights apart."""
+    size = len(common.SET_FIELDS)
+    weights = [None if x[2] is None else details.weight_shown(x[2]) for x in (a, b)]
+    return weights[0] == weights[1] and tuple(a[3:size]) == tuple(b[3:size])
+
+
+def _taken_out(stood: list, by_import: set) -> tuple[set, list[set]]:
+    """(names of the whole, [names, of each set in its order]): what was once said of an entry and is out of it now, by how
+    it stood (_states). Each change is followed to the next: a name that was there, or was out, and is not there after it,
+    is out. Whose set is whose is _whose's to say: of a set that could be several, a name is newly out where every one of
+    them had it, and still out where any had. Only what an import filled and its own undo took back (by_import) was never
+    taken out by anybody: an import after an undo writes again."""
+    lists = [common.version_sets(x.get("sets", [])) for x in stood]
+    whole, sets = set(), [set() for _ in lists[0]]
+    for was, now, old, new in zip(stood, stood[1:], lists, lists[1:]):
+        ours = was.get("revision") in by_import
+        whole = (whole | (set() if ours else _names(was))) - _names(now)
+        after = []
+        for x, could in zip(new, _whose(old, new, True)):
+            had = [] if ours else [set(common.set_said(old[k])) for k in could]
+            out_of = could or [k for k, y in enumerate(old) if y[0] == x[0]]  # none it is for sure: any
+            after.append((set().union(*(sets[k] for k in out_of)) | (set.intersection(*had) if had else set()))
+                         - set(common.set_said(x)))
+        sets = after
+    return whole, sets
 
 
 def _names(version: dict) -> set:
@@ -2639,7 +2771,8 @@ def fill(s, user_id: int, batch_id: int, fills: list[dict], by: str) -> list[dic
                     row.details = details.dump({**f["details"], **details.load(row.details)})
                 for place, said in f.get("sets", ()):
                     sets[place].details = details.dump({**said, **details.load(sets[place].details)})
-                items.append(updated_item(user_id, batch_id, kind, row.id, f["revision"], row.revision, None, filled=True))
+                items.append(updated_item(user_id, batch_id, kind, row.id, f["revision"], row.revision, None, filled=True,
+                                          said=f["said"]))
             s.flush()
     return items
 
@@ -2919,7 +3052,8 @@ def write_units(s, user, part_units: list, zone: str) -> list[dict]:
         items.append(dict(user_id=user.id, namespace=source.get("namespace"), source_id=source.get("id"), part=part,
                           occurrence=u["occurrence"], content=u["content"], outcome="written", kind=u["kind"],
                           entry_id=entry_id, revision=1, position=u["k"], ordinal=ordinal, grp=u.get("g"),
-                          moment=None if u.get("moment") is None else datetime.fromisoformat(u["moment"]), zone=zone))
+                          moment=None if u.get("moment") is None else datetime.fromisoformat(u["moment"]), zone=zone,
+                          said=said_digest([_told_by(u["values"])])))
 
     weigh_ins, events, sessions, sets, foods, runs = [], [], [], [], [], []
     for u in by_kind["bodyweight"]:

@@ -34,7 +34,8 @@ old models and, with migration 0038, the 16 old tables. The last commit that has
 - A new database needs no step of its own: the migrations make its counters.
 - The variables in the column Setting above are read by nothing. One left on a server is ignored.
 - A counter goes on after the old table's last number, so an old number never names a new entry.
-- One whose database role may not read what the start asks starts, and answers `/ready` with `rights`.
+- One whose database role may not read what the start asks starts, and answers `/ready` with `rights`. One whose database can
+  not be reached starts too, says so once in the log, and answers `/ready` with `database`.
 
 ## What a switched entry has
 
@@ -277,7 +278,7 @@ Not restored yet:
   Added 2026-12-22: a day comes back as one entry, and the notes of its entries come back on it, a line each, in the
   day's order. `measurements.csv` has one row a day and gives no note: a measurement's note is in
   `measurement_events.csv`, which the import page reads beside it.
-- Climbs: `context_climbs.csv`, `climb_metadata.csv` and `athlete_context.json`.
+- Climbs, with their names and styles: `context_climbs.csv`, `climb_metadata.csv` and `athlete_context.json`.
 - The time of day a weigh-in or a food entry happened, `occurred_at` and `original_time` in `weight_metadata.csv` and
   `food_entry_metadata.csv`: they come back with their dates only. A workout and a cardio entry come back with the time
   they began.
@@ -297,9 +298,13 @@ Not brought back, by design:
   account saves its own as the import page reads each file.
 - `import_unwritten.csv` (added 2026-12-21): the parts of an import not yet written are a record and are never
   replayed.
-- What a person said of a day and the targets they had, `day_facts.csv` and `target_changes.csv`, and what Spotter
-  asked them, `questions_asked.csv` (added 2026-12-25): the import page names the first two and says they are not
-  imported. Any other file the export's `manifest.csv` names is shown as Spotter's own, never as one to map.
+- What a person said of a day, what happened (an illness, a race) and numbers of their own (energy, a grip test), all in
+  `day_facts.csv`, the targets they had, `target_changes.csv`, and what Spotter asked them, `questions_asked.csv`
+  (added 2026-12-25): the import page names the first two and says they are not imported. Any other file the export's
+  `manifest.csv` names is shown as Spotter's own, never as one to map.
+- Added 2026-12-26: the import page says of each of these files, in its own words, that it is not imported: the account,
+  goals, saved foods, routines and the program, private notes, earlier versions, climbs, days, events and numbers, and
+  targets. Whether climbs, goals, events and numbers are to come back is the owner's choice, not made yet.
 - In every file, `id`, `created_at`, `updated_at`, `logged_by` (every imported entry is logged by `import`) and
   deleted entries, `deleted_at`: a deleted entry is never imported.
 - `session_id` in `lift_sets.csv`: an id, so each set is compared beside its session.
