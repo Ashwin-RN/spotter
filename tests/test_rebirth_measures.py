@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from app import config, db, exercises, services
 from app.services import account, consent, export
 from app import measure_store, weight_store
-from tests.conftest import alembic_config, settings
+from tests.conftest import alembic_config, new_database, settings
 
 NOW = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
 DAY = "2026-12-17"
@@ -25,7 +25,7 @@ FLOOR = 700
 
 def _migrated(tmp_path, name="measures.db"):
     url = "sqlite:///" + (tmp_path / name).as_posix()
-    command.upgrade(alembic_config(url), "head")
+    new_database(url)
     return url
 
 
@@ -188,7 +188,7 @@ def test_the_sweep_finishes_with_weight_alone_at_0023(tmp_path, make_user, monke
     from app import calllog
     previous = config.get_settings()
     url = "sqlite:///" + (tmp_path / "at-0023.db").as_posix()
-    command.upgrade(alembic_config(url), "0023")  # the measurement tables are not there yet
+    new_database(url, "0023")  # the measurement tables are not there yet
     engine = db.make_engine(url)
     weight_store.activate(engine, writer="candidate", historical_max=500)
     engine.dispose()

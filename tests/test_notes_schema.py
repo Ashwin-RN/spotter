@@ -12,7 +12,7 @@ from sqlalchemy import Engine, create_engine, event, inspect as sa_inspect
 import app.main  # noqa: F401 - every model of the app, before the metadata is compared
 from app import weight_store
 from app.models import Base
-from tests.conftest import alembic_config
+from tests.conftest import alembic_config, new_database
 
 NOW = "2026-12-22 08:00:00.000000"
 PAST, FUTURE = "2020-01-01 00:00:00.000000", "2099-01-01 00:00:00.000000"
@@ -97,7 +97,7 @@ def at_0034(tmp_path):
     """(the alembic config, an engine) on a database at 0034 with the seeded rows."""
     url = "sqlite:///" + (tmp_path / "notes.db").as_posix()
     engine, cfg = create_engine(url), alembic_config(url)
-    command.upgrade(cfg, "0034")
+    new_database(url, "0034")
     with engine.begin() as c:
         _seed(c)
     try:

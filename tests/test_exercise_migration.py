@@ -24,7 +24,7 @@ from app.db import make_engine
 from app.models import Exercise, LiftSession, LiftSet
 from app.services import common, lifts
 
-from .conftest import alembic_config, settings
+from .conftest import alembic_config, new_database, settings
 from .test_hardening_schema import (
     HEAD, NOW, UQ_SET_NUMBER, _agree, _key_check, _master, _plain, _sqlite_at, _version, before_0013, before_0015,
     write_everything,
@@ -169,7 +169,7 @@ SET = "INSERT INTO lift_set (session_id, exercise_id, set_number, weight_kg, rep
 @pytest.fixture
 def at_head():
     address = _sqlite_at("rules.db")
-    command.upgrade(alembic_config(address), UP)
+    new_database(address, UP)
     engine = make_engine(address)
     with engine.begin() as c:
         for row in exercises.rows():
@@ -231,7 +231,7 @@ def test_the_migration_holds_the_56_live_names_with_their_keys_by_the_rule():
 
 def _at_0012_with(address: str, names: list[str]) -> Engine:
     """A database at 0012 holding the 56 live rows and these names besides, as 0012's sync would leave them."""
-    command.upgrade(alembic_config(address), DOWN)
+    new_database(address, DOWN)
     engine = make_engine(address)
     with engine.begin() as c:
         for name in list(_migration().LIVE) + names:
@@ -547,7 +547,7 @@ def _at_0013_with_lifts_of_every_kind(address: str, monkeypatch) -> list[int]:
     """At 0013, rows of every kind for two people (write_everything: sessions with an edit and an undo, so lift_session
     versions), and besides, a soft-deleted session of the first person's, a log_lifts key of each and a version of
     another kind. Returns the two ids. The services write at the head, and the database is taken down to 0013 after."""
-    command.upgrade(alembic_config(address), HEAD)
+    new_database(address, HEAD)
     people = write_everything(address, monkeypatch)
     command.downgrade(alembic_config(address), DELETE_DOWN)
     engine = make_engine(address)

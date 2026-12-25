@@ -6,14 +6,13 @@ a goal's or the program's meaningful changes are kept as dated plan_change rows.
 
 from datetime import date, datetime, timezone
 
-from alembic import command
 import pytest
 from sqlalchemy import func, select
 
 from app import config, db, exercises, fitness_store, measure_store, rules, services, users, weight_store
 from app.models import Base, User
 from app.services import consent, goals
-from tests.conftest import alembic_config, settings
+from tests.conftest import new_database, settings
 
 NOW = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
 DAY = "2026-12-17"
@@ -31,7 +30,7 @@ PROGRAM = {"name": "Upper", "start_on": "2026-12-14", "blocks": [{"weeks": 8, "d
 
 def _migrated(tmp_path, name="plans.db"):
     url = "sqlite:///" + (tmp_path / name).as_posix()
-    command.upgrade(alembic_config(url), "head")
+    new_database(url)
     return url
 
 

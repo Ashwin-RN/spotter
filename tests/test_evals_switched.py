@@ -8,13 +8,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from alembic import command
 
 from app import config, db, exercises, fitness_store, measure_store, weight_store
 from app.services import memory
 from evals import codex_client, judge, run, switched
 from evals.run import LocalServer, parse_args, person_rows
-from tests.conftest import alembic_config, claims, settings, sign
+from tests.conftest import claims, new_database, settings, sign
 from tests.test_rebirth_activity_surfaces import listed
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
@@ -39,7 +38,7 @@ def eval_db(tmp_path):
     """A fresh eval database, migrated and switched as LocalServer.start switches it, in use."""
     previous = config.get_settings()
     url = "sqlite:///" + (tmp_path / "evals.db").as_posix()
-    command.upgrade(alembic_config(url), "head")
+    new_database(url)
     switched.activate(url)
     config.use_settings(settings(database_url=url, signups_per_day=100_000, **switched.SETTINGS))
     with db.session_scope() as s:

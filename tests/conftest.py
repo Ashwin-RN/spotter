@@ -4,7 +4,8 @@ No test touches the network: every app is built with FakeProvider.fetch in place
 and FakeProvider fails the test if anything asks it for an address outside the fake provider.
 
 The database is a temporary SQLite file for this pytest process, built once by running the migrations
-(never from the models). Every test starts with empty tables and the exercise list synced, and with
+(never from the models). A test that needs a file of its own has one from new_database, a copy of what the
+migrations built. Every test starts with empty tables and the exercise list synced, and with
 the running settings pointing at that file.
 """
 
@@ -23,7 +24,7 @@ from alembic import command
 from alembic.config import Config
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from sqlalchemy import select
+from sqlalchemy import make_url, select
 from starlette.testclient import TestClient
 
 from app import calllog, config, db, exercises
@@ -169,12 +170,35 @@ def alembic_config(database_url: str) -> Config:
     return cfg
 
 
+_built: dict[str, bytes] = {}  # by revision, the whole file the migrations built for it in this process
+
+
+def new_database(database_url: str, revision: str = "head") -> None:
+    """A new SQLite file at this address, at this revision: what a fixture, or any set-up that needs a database, calls.
+    The migrations run the first time this process asks for the revision, on a file of its own that alembic has closed;
+    that file's bytes are kept, and each new database is written from them. The revision alone names them: no setting,
+    clock or variable changes what a migration writes (tests/test_new_database.py).
+
+    A test about migrating calls alembic's own command for each step it is about (up, down, over rows, the text of the
+    SQL): that runs the migrations every time."""
+    path = Path(make_url(database_url).database)
+    assert not path.exists() or path.stat().st_size == 0, f"{path.name} holds a database: new_database only makes one"
+    if revision not in _built:
+        with tempfile.TemporaryDirectory(dir=TEST_DIR, ignore_cleanup_errors=True) as folder:
+            file = Path(folder) / "built.db"
+            command.upgrade(alembic_config(f"sqlite:///{file.as_posix()}"), revision)
+            beside = [p.name for p in Path(folder).iterdir() if p != file]
+            assert beside == [], f"the built database is not closed and whole: {beside}"  # a journal, a write-ahead file
+            _built[revision] = file.read_bytes()
+    path.write_bytes(_built[revision])
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _database():
     """Build the test database once, by migration."""
     global _database_up
     config.use_settings(settings())
-    command.upgrade(alembic_config(TEST_DATABASE_URL), "head")
+    new_database(TEST_DATABASE_URL)
     _database_up = True
     yield
     _database_up = False

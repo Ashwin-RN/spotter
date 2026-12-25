@@ -7,10 +7,9 @@ from datetime import date, datetime
 
 import pytest
 import sqlalchemy as sa
-from alembic import command
 from sqlalchemy.exc import IntegrityError
 
-from tests.conftest import alembic_config
+from tests.conftest import new_database
 
 # Numbers that are nobody's entry: Spotter's own counts, places and ids, and the energy cost it keeps for an activity on
 # its own list (a person's own exercise has none). A number a person or an assistant sends is never added here.
@@ -24,7 +23,7 @@ NUMBERS = (sa.Integer, sa.Numeric, sa.Float)
 @pytest.fixture(scope="module")
 def migrated(tmp_path_factory):
     address = f"sqlite:///{(tmp_path_factory.mktemp('limits') / 'limits.db').as_posix()}"
-    command.upgrade(alembic_config(address), "head")
+    new_database(address)
     engine = sa.create_engine(address)
     yield engine
     engine.dispose()

@@ -17,7 +17,6 @@ from datetime import date
 from types import SimpleNamespace
 
 import pytest
-from alembic import command
 from sqlalchemy import func, select
 
 from app import config, context_api, db, exercises, services
@@ -32,7 +31,7 @@ from app.services.context_queries import get_data_batch
 from app.services.context_timeline import read_timeline
 from app.services.export import export_data
 from app.services.fields import AREAS
-from tests.conftest import alembic_config, claims, rpc, settings, sign
+from tests.conftest import claims, new_database, rpc, settings, sign
 from tests.test_isolation import EXEMPT
 from tests.test_rebirth_weight import DAY, NOW, YESTERDAY, weigh
 from tests.test_web import post, seam, sign_in, web_client  # noqa: F401 - seam and web_client are fixtures
@@ -111,7 +110,7 @@ def world(tmp_path, monkeypatch, make_user):
     the nine tables. A is the web sign-in's own subject, so a web client signs in as A."""
     previous = config.get_settings()
     url = "sqlite:///" + (tmp_path / "isolation.db").as_posix()
-    command.upgrade(alembic_config(url), "head")
+    new_database(url)
     monkeypatch.setattr(db, "utcnow", lambda: NOW)
     with upload._CACHE_LOCK:
         upload._DRAFTS.clear()

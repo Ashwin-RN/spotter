@@ -12,7 +12,6 @@ from types import SimpleNamespace
 
 import anyio
 import pytest
-from alembic import command
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import OperationalError, ProgrammingError
 from starlette.testclient import TestClient
@@ -20,7 +19,7 @@ from starlette.testclient import TestClient
 from app import config, db, main, measure_store, move, weight_store
 from app.config import WRITER_VARIABLES, Settings, load_settings
 from app.main import create_app
-from tests.conftest import alembic_config, settings
+from tests.conftest import new_database, settings
 
 NAME = "stores-1"
 ALL = dict(rebuild_enabled=True, **{setting: NAME for setting in WRITER_VARIABLES})
@@ -37,7 +36,7 @@ def made(tmp_path_factory):
     """{state: file}: unmoved, moved whole, and half (weight and measurements switched, the rest not)."""
     folder = tmp_path_factory.mktemp("ready")
     files = {state: folder / f"{state}.db" for state in ("unmoved", "moved", "half")}
-    command.upgrade(alembic_config(address(files["unmoved"])), "head")
+    new_database(address(files["unmoved"]))
     for state in ("moved", "half"):
         shutil.copyfile(files["unmoved"], files[state])
     engine = db.make_engine(address(files["moved"]))

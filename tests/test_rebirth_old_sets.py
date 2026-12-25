@@ -3,13 +3,12 @@
 tests/test_rebirth_old_rows.py counts every old table but lift_set, which has no user_id: this counts the sets
 through their sessions, by value, for both accounts.
 """
-from alembic import command
 from sqlalchemy import select, text
 
 from app import config, db, exercises
 from app.models import Exercise
 from app.services import account
-from tests.conftest import alembic_config, settings
+from tests.conftest import new_database, settings
 from tests.test_rebirth_food import WRITERS, _switch
 
 STAMP = "CURRENT_TIMESTAMP,CURRENT_TIMESTAMP"
@@ -29,7 +28,7 @@ def _orphans():
 
 def _database(tmp_path, name):
     url = "sqlite:///" + (tmp_path / name).as_posix()
-    command.upgrade(alembic_config(url), "head")
+    new_database(url)
     config.use_settings(settings(database_url=url))
     with db.session_scope() as s:
         exercises.sync(s)

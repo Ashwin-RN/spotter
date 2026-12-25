@@ -80,14 +80,12 @@ def test_the_option_needs_the_switched_side_and_a_file_that_is_there(capsys):
 @pytest.fixture(scope="module")
 def server(tmp_path_factory):
     """One switched eval database for this file, as LocalServer.start makes it, its server not started."""
-    from alembic import command
-
     from app import config, db, exercises
-    from tests.conftest import alembic_config, settings
+    from tests.conftest import new_database, settings
     folder = tmp_path_factory.mktemp("figures")
     previous = config.get_settings()
     url = "sqlite:///" + (folder / "evals.db").as_posix()
-    command.upgrade(alembic_config(url), "head")
+    new_database(url)
     switched.activate(url)
 
     def use():
