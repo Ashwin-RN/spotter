@@ -321,7 +321,7 @@ def test_two_stretches_of_runs_each_have_their_own_figure(diary):
     found = read(diary.save().uid, BEAT)
     assert found.says == (
         "Running, metres per heartbeat: 0.35 m more over 25 Sep to 17 Dec than over 3 Jul to 24 Sep.",
-        "Spotter keeps no heat, hills or wind, and each can move it.")
+        "Heat, hills and wind can each move it, and are not counted in.")
     assert found.rest == (
         "1.6 m on 3 runs, 25 Sep to 17 Dec, and 1.25 m on 3 runs, 3 Jul to 24 Sep.",
         "A run counts with 20 minutes or more, a distance and an average heart rate. Left out: 3 other runs.")

@@ -342,7 +342,7 @@ def per_beat(m, want: Want) -> list[Read]:
     rest.append(f"A run counts with {worked.BEAT_MINUTES} minutes or more, a distance and an average heart rate.{others}")
     return _read(want, title, (
         f"{title}: {said}.",
-        f"Spotter keeps no {', '.join(worked.NOT_HELD[:-1])} or {worked.NOT_HELD[-1]}, and each can move it."), rest,
+        f"{', '.join(worked.NOT_COUNTED[:-1]).capitalize()} and {worked.NOT_COUNTED[-1]} can each move it, and are not counted in."), rest,
         groups=groups if averages else None)
 
 

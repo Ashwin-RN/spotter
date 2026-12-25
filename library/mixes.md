@@ -41,8 +41,10 @@ Choose the match before you look at the figures, and choose one for each questio
 | Pair | How it is worked out | Data it needs | Who works it out | What to tell the person |
 |---|---|---|---|---|
 | Food and weight | Calories that keep weight steady: average calories eaten, minus (weight change in kilos x 7,700 / 21) | 21 days, 14 of them with food [S] | Spotter | "At the way you log now." It is a rough figure. Food records mostly show too little [24], and a kilo is not always 7,700 calories, least of all in the first weeks [27]. Over 28 days it would be steadier [26] |
-| A lift and weight | Estimated max / 7-day average weight | Both within 7 days of each other | Nobody yet | This also goes up when a person only loses weight, so give the plain estimated max beside it |
-| Protein and weight | Grams a day / 7-day average weight | 4 days in 7 with all food logged | Nobody yet | 1.4 to 2.0 grams for each kilo suits most people who train [28] |
+| Calories for a rate | Calories that keep weight steady, plus kilos a week x 7,700 / 7 | What the row above needs | Spotter | "A place to start." Look again after 4 weeks: weight often falls faster than this in the first month, then slower [82, 83]. Spotter gives no figure under 1,200, or for losing over 1% of body weight a week P. Every figure under 1,500 carries Spotter's sentence about a doctor [84]: quote it |
+| Weekend and week | Average calories on each, against the calories that keep weight steady | 5 days each | Spotter | The figures and the number of days. Weekend days left out may hide the answer |
+| A lift and weight | Estimated max / 7-day average weight | A weigh-in in the 7 days up to the lift | Spotter | This also goes up when a person only loses weight, so give the plain estimated max beside it |
+| Protein and weight | Grams a day, or of one meal / 7-day average weight | 5 days of food that count, with a weigh-in in the 7 days up to each | Spotter | 1.4 to 2.0 grams for each kilo suits most people who train [28] |
 | How fast weight changes | 100 x kilos a week / body weight | 4 weeks | Nobody yet | Give the speed. In one small trial, athletes who lost 0.7% a week gained lean mass, and those who lost 1% did not [36] |
 | Weight and waist | Two strips, each with its own change | 4 weeks, with 2 waist readings each time | Spotter, as strips | These are two facts. Do not call either one "fat" or "muscle" |
 | Weight, waist and the main lifts | Three strips | 4 weeks, with 3 sessions for each lift | Spotter, as strips | Use the table below |
@@ -61,10 +63,12 @@ Choose the match before you look at the figures, and choose one for each questio
 | Weekly sets and a lift | Two strips: sets for its main muscle, and estimated max | 6 weeks | Spotter, as strips | On average more sets help, but each extra set helps less [19]. Nobody knows one person's best number |
 | Sets, tape and lifts for one body area | Spotter's page for that area | 4 weeks | Spotter | A tape measurement also moves with body weight |
 | Push and pull, or upper and lower body | Sets a week for each group | 4 weeks | Spotter, by muscle | Give the split. No ratio is the right one |
-| Pace and heart rate | Metres for each heartbeat: metres a minute / average heart rate. A simpler version of the measure in [44] | 3 similar runs of 20 minutes or more | Nobody yet | Heat and hills change it, and Spotter keeps neither [44] |
+| Pace and heart rate | Metres for each heartbeat: metres a minute / average heart rate. A simpler version of the measure in [44] | 3 runs of 20 minutes or more in each stretch | Spotter | Heat, hills and wind change it, and this figure allows for none of them [44] |
 | Longest run | Today's distance / the longest in the 30 days before | 30 days of runs | Nobody yet | In 5,205 runners, going over by more than 10% went with more injuries [20]. That does not predict one person's injury. The rule "add 10% a week" failed in its own trial [46] |
-| Race time | Known time x (new distance / known distance) to the power 1.07 | A hard run in the last 12 weeks | Nobody yet | Half of marathon runners finish 10 minutes or more behind this figure [32] |
-| Climbs done and tries | Climbs done / tries, for each grade | 10 climbs in a grade | Nobody yet | Give counts in grade order. Never give one average grade |
+| Race time | Known time x (new distance / known distance) to the power 1.07 | A run of 5 to 21.1 km in the last 12 weeks P | Spotter | For running only, and for no distance under 5 km. Half of marathon runners finish 10 minutes or more behind this figure [32] |
+| Climbs done and tries | For each grade: climbs done of climbs tried, done at the first try, and tries for each one done | 1 climb for the counts, 10 in a grade for a share | Spotter | Give counts in grade order. Never give one average grade |
+| Reps left and a lift | Estimated max as it is, beside one with the reps left counted in | 3 workouts with it said at each end | Spotter | If only the first went up, the sets came closer to failure. Reps left is a guess [69] |
+| The next weight | Up when every set of the last 2 workouts at the same top weight reached the reps aimed for, and each last set had 1 more, or 1 left P. Else the same again | 2 workouts, and the reps aimed for | Spotter | Call it a rule of 2009 [74]: its 2026 edition names no step [75]. Say what was missing. Never "you should". With no aim known, ask for it |
 | Planned and done | A calendar with planned days as rings and done days filled | 1 week of a program | Spotter, for one lift | Nothing logged does not mean it was not done |
 | Coming back after a break | Since the break, against as long before it and all before it | 1 session since the break | Spotter: bench since the break | After 10 weeks off, new lifters were back to their old level in about 5 [35] |
 
@@ -72,6 +76,7 @@ Choose the match before you look at the figures, and choose one for each questio
 
 | Pair | How it is worked out | Who works it out | What to tell the person |
 |---|---|---|---|
+| Rest and reps, time of day and a lift | Reps at one weight by the rest before the set. A lift by the hour the workout began | Spotter | Only sets and workouts with it said are in it. Give that number |
 | Sleep and lifts or runs | The lift on days after short nights and after long ones | Spotter | Losing sleep cost about 3% of strength on average [29], and one test moves by about that much by itself [17]. So it takes many days to see |
 | Weekday and food | Average calories for each weekday, over 12 weeks | Spotter | Weekend days that were not logged hide the answer |
 | Food and training days | Average calories on days with a workout, and on days with none logged | Spotter | A day with no workout logged may be a workout that nobody wrote down |
@@ -94,10 +99,26 @@ Spotter works out whether a difference is more than luck, and allows for the fac
 
 Say "on days with" and "goes with". Never say "because", "causes", "helps" or "hurts". Always name one other thing that could explain the difference.
 
+## Before, during and after
+
+For something that happened, such as an illness, a new program or time off. Spotter cuts the days, and these are its rules [S].
+
+1. **During** is the first day to the last. With no last day said there is only before and since, and the answer says so.
+2. **Before and after** are 28 days each, or the number the person names. Both are equally long. They stop at a break in the record, at another time of the same event, and at today. Each side needs 7 days, and 5 with a figure before it has an average.
+3. **1 to 3 times proves nothing,** however many days there are. Give the figures, then say that the record can not say whether it was this.
+4. **From 4 times,** with 10 days a side, the words of the table above may be used: "tends to be higher after". The 7 days before each start are then left out, since many events begin after a poor week. The usual standard asks for an effect at 3 separate points in time [79], and Spotter asks for 4 P. A poor spell is often followed by a better one by itself [80].
+5. **Another event in the same days** is named with its dates. When both cover the very same days, say that the record can not tell them apart.
+6. **"Why has it stalled?"** gets facts in this order: how long it has been level, what changed around that day, what did not, and which days nobody spoke for. No reason is given. Do not name the week in which a slow change began: known methods are least sure near the ends of a record [85].
+
+## Two or three stretches side by side
+
+"This build against the last": week by week from the start of each, or by the weeks before the day of a race. Each needs 3 weeks with a figure. Each stretch is one spell, so give the difference and claim nothing.
+
 ## Never do these
 
 - Put two units on one scale, or two scales on one picture [4, S].
 - Take calories burned off calories eaten, unless the person has turned that on in Settings. Then say that both figures are estimates.
 - Join pain, sleep, food and training into a "readiness" or injury figure. Comparing this week's training with the last 4 weeks does not predict injury [45].
+- Say that an event caused, cost, helped or hurt anything. The record says when, how much and beside what.
 - Call a change in body weight and lifts "muscle gained".
 - Compare two people, unless the person gives the figure to compare with.

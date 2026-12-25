@@ -1111,7 +1111,8 @@ ANSWERS: tuple[Answer, ...] = (
         rf"(?:since when|how long) (?:is|has|have|are) OF (?:been )?{_LEVEL}", rf"(?:is|has|have|are) OF {_LEVEL}",
         r"OF,? (?:plateau|stall|plateaued|stalled)"), "level", over="all"),
     Answer("beside", _around_is("beside"), "{} side by side", _phrases(
-        r"OF,? (?:in|on|during|by|over|for|before),? SPELL VS (?:in |on |during |before )?(?:the |my )?(?:last|previous) one",
+        r"OF,? (?:in|on|during|by|over|for|before),? SPELL VS (?:in |on |during |before )?(?:the |my )?(?:last|previous)(?: one)?",
+        r"SPELL VS (?:the |my )?(?:last|previous)(?: one)?",
         r"OF,? (?:in|on|during|by|over|for|before),? SPELL VS (?:in |on |during |before )?OTHER(?: side by side)?",
         r"OF,? side by side:? SPELL VS OTHER"), _beside_said, needs=_NO_SPELL, over="all", own=True),
     Answer("around", _around_is("around"), "{} around something that happened", _phrases(
@@ -1926,6 +1927,8 @@ class _Reader:
                       if row.needs and self.things(row, found) and row.side(found, self) is None), None)
         if lacks:
             return lacks
+        if any(row.of is None and "of" not in found.groupdict() for row, found in _asked_for(text)):
+            return f"It needs what is measured before it, such as bench in {text}."
         if _BETWEEN_TWO.search(text):
             return "A comparison takes one limit, such as bench by sleep under 6 hours."
         if _LIMIT_FIRST.search(text) or _LIMIT_LAST.search(text):

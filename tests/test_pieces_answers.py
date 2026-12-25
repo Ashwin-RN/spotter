@@ -7,7 +7,7 @@ from datetime import date
 
 import pytest
 
-from app import pieces, times
+from app import agent_text, pieces, times
 from app.services import page_reads
 from tests.test_pieces_areas import Diary, ago, diary, switched  # noqa: F401 - fixtures
 from tests.test_reads_worked import eat, pulse, run, weigh
@@ -147,6 +147,25 @@ def test_what_was_going_on_is_asked_by_its_name_and_answered_over_the_whole_reco
         assert pieces.period(ask) == "all"
         [result] = page_reads.answer(uid, ask)["results"]
         assert result["says"][0].startswith(start), result
+
+
+def test_the_examples_of_what_went_on_that_an_assistant_reads_can_be_asked(diary):
+    """agent_text.SHOW_WORDS, its last examples, each as it stands there; and one that leaves out what is measured."""
+    diary.lift(ago(2), ("Bench Press", 100, 5))
+    uid = diary.save().uid
+    flu = happened(uid, "ill", "flu", ago(20), ago(18))
+    was, now = happened(uid, "block", "build", ago(200), ago(150)), happened(uid, "block", "build", ago(40), ago(5))
+    held = agent_text.SHOW_WORDS.partition("What went on then: ")[2].partition(". For any other")[0]
+    examples = [text for part in held.split(". Or ") for text in part.split(", ")]
+    asked = {}
+    for text in examples:
+        ask, missed = page_reads.asked(uid, [text])
+        assert not missed and len(ask.wants) == 1, (text, missed)
+        asked[text] = ask.wants[0].by
+    assert list(asked.values()) == [f"around:event-{flu}", f"beside:event-{now}.event-{was}", "usual-range", "per-kilo", "race:10",
+                                    "rate:-0.5", "weekend-and-week"]
+    _, [miss] = page_reads.asked(uid, ["this build against the last"])
+    assert miss["why"] == "It needs what is measured before it, such as bench in this build against the last."
 
 
 def test_a_name_of_somebody_elses_record_names_nothing(diary, make_user):

@@ -5,7 +5,7 @@ These files say how to answer a person's question about their fitness record, in
 - **Answering a person?** Start in `playbooks/`. A playbook is one page of steps, and it names the few rows it needs from here.
 - **Building a chart, a card or a page?** Start here, with the table below.
 
-On 24 December 2026 no assistant can open these files through Spotter. They are read by the people and agents who build it.
+On 26 December 2026 no assistant can open these files through Spotter. They are read by the people and agents who build it.
 
 ## Which file for which job
 
@@ -38,6 +38,9 @@ On 24 December 2026 no assistant can open these files through Spotter. They are 
 | Break | A long stretch with no entry: more than 21 days, or more than 3 times the person's usual gap, whichever is longer P |
 | Goal | Something the person wants to reach or keep, such as bench 100 kg by June |
 | Target | A number for each day or week, such as 140 g of protein a day |
+| Detail | What a person said of a set, a workout, a cardio entry or a climb beside its numbers, such as 2 reps left |
+| Label | A detail in the person's own word, such as the name of their shoes |
+| Event | Something that happened, with a first day and perhaps a last day, such as an illness or a trip |
 | Test | The same exercise or measurement, done the same way every few months, to see a slow change |
 | Main measure | For a goal: the one number that says it is reached |
 | Action | For a goal: something the person does to get there, such as 3 workouts a week |
@@ -54,6 +57,6 @@ On 24 December 2026 no assistant can open these files through Spotter. They are 
 ## Keeping the files true
 
 - Each rule stands in one file. Other files point to it.
-- Always quote the figure that Spotter's code gives. Never work one out yourself, even when a rule here would work it out in another way. There is one exception: the limit of a guard (`goals.md`), and then you say how you got it. `today.md` lists the differences that are known. If you find a new one, report it: either the rule or the code is out of date, and a person decides which.
+- Always quote the figure that Spotter's code gives. Never work one out yourself, even when a rule here would work it out in another way. There is one exception: the limit of a guard that Spotter can not keep as a goal (`goals.md`), and then you say how you got it. `today.md` lists the differences that are known. If you find a new one, report it: either the rule or the code is out of date, and a person decides which.
 - A page in `playbooks/` stays under 80 lines, and a page in this folder under 200.
 - `playbooks/plateau.md` is older and not part of this set. It is the guide that assistants can open today for a lift that has stopped going up. Until the two are joined, it wins for that question.

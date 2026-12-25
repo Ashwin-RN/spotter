@@ -25,7 +25,7 @@ This file holds each way an answer can be shown (its "form"), how much data it n
 
 ## The forms
 
-The last column says where Spotter draws the form on 24 December 2026. "Page" is the web page a link opens. "Card" is the design for a card inside the chat, which is not in Spotter yet.
+The last column says where Spotter draws the form on 26 December 2026. "Page" is the web page a link opens. "Card" is the design for a card inside the chat, which is not in Spotter yet.
 
 | Form | Use it to show | What it looks like | Data it needs | Drawn in |
 |---|---|---|---|---|
@@ -34,18 +34,18 @@ The last column says where Spotter draws the form on 24 December 2026. "Page" is
 | line | How a value moved over time | Dates across, value up | 2 entries for dots, 5 for a trend line | page, card |
 | bars | An amount for each day or week | Dates across, bars up from 0 | 2 logged days | page, card |
 | days | Which days something was done, planned or logged | A calendar grid, one mark a day | 1 week | card |
-| clock | Which weekday or hour something happens | A column for each weekday, or a grid of weekday by hour | 5 days in a column to mark its middle, fewer as dots | card, weekday only |
+| clock | Which weekday or hour something happens | A column for each weekday, or a grid of weekday by hour | 5 days in a column to mark its middle, fewer as dots | page, as a row of dots for each weekday or a bar for each hour. Card, weekday only |
 | ranking | The parts of a whole, largest first | A row and a bar for each part | 2 parts | page, card |
 | body | Which muscles were trained | A front and back figure, shaded | 4 weeks | page, card |
 | path | A goal: the plan, what happened, and what may come | A dashed plan line, the real line, and a widening range ahead | A goal, and 4 entries in 6 weeks | page and card, but with no range |
-| band | What is normal for the person, and today against it | Dots over a shaded normal range | 20 logged days in 28 | nowhere yet |
-| pair | Then and now, or left and right | For each item, two dots joined by a line | 1 figure for each dot | nowhere yet |
-| lineup | Two stretches of time laid over each other | Both start at week 1 | 3 weeks in each | nowhere yet |
-| sides | Whether one thing goes with another, when one of them is yes or no | Two rows of dots, one for each side, with the middle marked | 5 days on each side | page, as 2 average bars with each day as a dot |
+| band | What is normal for the person, and today against it | Dots over a shaded normal range | 20 logged days in 28 | page |
+| pair | Then and now, or left and right | For each item, two dots joined by a line | 1 figure for each dot | nowhere yet. Left and right are 2 bars |
+| lineup | Two stretches of time laid over each other | Both start at week 1 | 3 weeks in each | page |
+| sides | Whether one thing goes with another, when one of them is yes or no | Two rows of dots, one for each side, with the middle marked | 5 days on each side | page, with the average marked and not the middle |
 | points | Whether one thing goes with another, when both are amounts | One dot for each day or session, one amount across and the other up | 20 days or sessions with both | nowhere yet |
 | strips | Several things on the same dates | Small charts stacked, sharing one row of dates | 2 things | page, card |
-| around | What came before and after something that happened | Days counted from the event, with the event in the middle | 7 logged days before and 7 after | nowhere yet |
-| inside | What happened during one session | Kilometres, minutes, sets or tries across, value up | 3 parts | nowhere yet |
+| around | What came before and after something that happened | Days counted from the event, with the event in the middle | 7 days before and 7 after, and 5 with a figure on a side for its average | page |
+| inside | What happened during one session | Kilometres, minutes, sets or tries across, value up | 3 parts | page, for the sets of one lift |
 | board | A whole goal at a glance | The main measure on top, the guard under it, then this week's actions in words | A goal with a guard, and 4 weeks | nowhere yet |
 
 ## How to draw each
@@ -68,21 +68,21 @@ The last column says where Spotter draws the form on 24 December 2026. "Page" is
 
 **path.** The plan is a dashed line from start to target. What happened is dots and a trend line. What may come is a widening range, never one line to one date: a narrow range for what is likely, inside a wide one for what is possible [12, S]. Both stop at the target, or after twice the length of time they are based on. In words: "between 3 and 24 March, if it goes on like the last 6 weeks".
 
-**band.** Shade the person's normal range: the middle 80 of every 100 values in their own last 28 days. Today is a filled dot. One day outside the range is stated without alarm. Three days in a row is worth a sentence.
+**band.** Shade the person's usual range: their own last 28 days before today, less about a tenth of them at each end P. With 28 days it runs from the 3rd lowest to the 3rd highest. Under 20 days there is no range. Today is a filled dot. Say what was, never a chance: "between 52 and 58 on 24 of your last 28 days". Days close together are alike, so a day outside the range is common. State it without alarm. State three in a row too, and never call it a sign of anything. Use the person's own range and no other: people differ by up to 70 beats in resting heart rate [81].
 
 **pair.** One row for each item, with two dots on one scale joined by a line. The older dot is hollow. Print the difference at the end and sort by it. For left and right, also compare each side with its own past: the two sides can match because both have got worse [31, S].
 
-**lineup.** Both stretches start at week 1. The current one is a solid line, the older one is thin and grey. Three at most. Give the dates of each. When both lead up to a race or a competition, line them up on the last day instead of the first.
+**lineup.** Both stretches start at week 1. The current one is a solid line, the older one is thin and grey. Three at most. Give the dates of each. When both lead up to a race or a competition, line them up on the last day instead of the first. What may be compared is in `mixes.md`, "Two or three stretches side by side".
 
 **sides.** Two rows of dots on one scale, one dot a day. Mark the middle of each row and print its figure and its number of days: "12 nights under 6 hours, 31 others". Do not use two average bars: people read them as one thing causing the other more often than they do with single days [13].
 
 **points.** One dot for each day or session, the newest darkest. Draw no trend line with fewer than 20 dots, and never print its equation.
 
-**strips.** Small charts stacked on the same dates. The thing asked about is on top and is the tallest. Show 4 at most in a chat. Each has its own scale and unit. Touching one day reads that day on all of them. Something that happened, such as an illness, is an upright mark through every strip with a word on it.
+**strips.** Small charts stacked on the same dates. The thing asked about is on top and is the tallest. Show 4 at most in a chat. Each has its own scale and unit. Touching one day reads that day on all of them. Something that happened is marked through every strip, as the row Event in `data.md` says.
 
-**around.** Day 0 is the day it happened. Show the same number of days before and after, drawn alike. If it happens again and again (a cycle, a weekly dose, a race), draw each time as a thin line and their middle as a thick one, and say how many there were.
+**around.** Day 0 is the day it happened. Show the same number of days before and after, drawn alike. If it happens again and again (a cycle, a weekly dose, a race), draw each time as a thin line and their middle as a thick one, and say how many there were. Days left out of the average are hollow. How the days are cut is in `mixes.md`, "Before, during and after".
 
-**inside.** The start of the session is on the left. Sets stay in the order they were done, and warm-up sets are lighter. Put two sessions on one picture only when they are the same kind of session.
+**inside.** The start of the session is on the left. Sets stay in the order they were done, and warm-up sets are lighter. Reps left and rest stand under each set, where they were said. Put two sessions on one picture only when they are the same kind of session.
 
 **board.** At the top, the main measure, drawn as a path or a band, is the tallest part. Under it is the guard on the same dates, with its limit as a dashed line. Under both, in words, are this week's actions: how many done of how many planned. If the guard is past its limit, say so first. If it is not, say so last. Draw two charts at most, and give anything else in words. Never join them into a total or a score. For a goal made of several steps, show the current step and not the whole plan.
 

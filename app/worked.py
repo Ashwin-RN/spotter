@@ -150,7 +150,7 @@ class Run:
 
 BEAT_MINUTES = 20  # a shorter run is not read
 BEAT_RUNS = 3      # runs in each stretch before there is an average
-NOT_HELD = ("heat", "hills", "wind")  # what moves a heart rate and is in no record: the answer names them
+NOT_COUNTED = ("heat", "hills", "wind")  # what moves a heart rate and is in no figure of it: the answer names them
 
 
 @dataclass(frozen=True)

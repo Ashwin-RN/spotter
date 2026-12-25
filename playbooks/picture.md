@@ -28,21 +28,21 @@ In the last column, a word `like this` is the name of a form in `library/picture
 | Ask a doctor | What will this medicine do, how much should I take, what does this pain, symptom or reading mean, may I train while hurt or pregnant | none first. get_log if the record holds something worth showing a doctor | One line: this is for a doctor or physiotherapist. Then offer to gather what the record holds for that visit |
 | Why | Why, what changed, what explains it | get_figures: the thing, then what could explain it | see together.md |
 | Trust | Did I log enough, can I tell from this, which entry is right, do these numbers look wrong | get_data: the days with entries, or the entries in doubt with their units | Words, or `days`: a calendar of logged days. Say what stands out. The person says which entry is right |
-| Next | What should I do, can I fit it in | get_goals, or get_progress for one lift | Words or a `list`: what their plan or goal says. If they have neither, say where they stand, then make a suggestion and call it your own, not the record's |
+| Next | What should I do, can I fit it in | get_goals. For one lift, get_figures: next weight for bench for 8 reps | Words or a `list`: what their plan or goal says. If they have neither, say where they stand, then make a suggestion and call it your own, not the record's |
 | Ahead | When will I reach it, am I on track, can I do it by then | get_goals. With no goal saved, get_figures: bench to 120 kg, weight in 8 weeks | `path`: the goal's plan and the progress so far |
 | Enough | Did I hit it, am I getting enough | get_figures: the thing | `bars` with the target line |
-| Usual | Usually, normal, is this odd for me | get_data: the thing over 28 days | `band`: their normal range with today in it. Or a `line` |
-| Within a session | During the workout, from set to set | get_log: that day | `inside`: the session from start to end. Or a `list` |
-| Event | Since I started, before and after, around | get_figures, with from_date and to_date. After a break: bench since the break | see together.md |
-| Versus | Compared with last month, left or right, this or that | get_figures: food this month vs last month | see together.md |
+| Usual | Usually, normal, is this odd for me | get_figures: resting heart rate, usual range. Or workout length | `band`: their usual range with today in it. Or a `line` |
+| Within a session | During the workout, from set to set | get_figures: bench set by set, for the latest workout. get_log for another day | `inside`: the session from start to end. Or a `list` |
+| Event | Since I started, before and after, around | get_figures: bench around flu. After a break: bench since the break | see together.md |
+| Versus | Compared with last month, left or right, this or that | get_figures: food this month vs last month, bench in this build against the last, bench left against right | see together.md |
 | Together | Does one go with the other, on days when | get_figures: one thing by the other | see together.md |
-| Rhythm | How regular, which days, how long are my gaps | get_figures: workouts, or the thing by weekday | `days`: a calendar. Or `bars` |
+| Rhythm | How regular, which days, how long are my gaps | get_figures: workouts, weeks kept up running, workouts by hour, or the thing by weekday | `days`: a calendar. Or `bars` |
 | Split | Which most, what share, what am I neglecting | get_figures: volume by muscle, food by food | `ranking`: bars from largest to smallest. Or `body` for muscles |
 | Trend | Going up, stalled, how fast, is it real | get_figures: the thing | `line` |
 | Review | How am I doing, my month, something for my doctor | get_trends | One line of words for each subject, and a picture of the main one |
 | Look up | What, when did I last, how many, my best | get_log or get_data | Words |
 
-2. **Check that Spotter keeps it.** Spotter's answer says so when it does not keep a thing, such as pain, how hard a set felt, or the time of day of a workout. Tell the person in one line. Then give the nearest thing it does keep, or quote their own dated notes. Never guess a figure for it.
+2. **Check that Spotter keeps it.** Spotter's answer says so when it does not keep a thing, such as pain, stress or blood pressure. Tell the person in one line. Then give the nearest thing it does keep, or quote their own dated notes. Never guess a figure for it. How hard a set felt, rest, and when a workout began are kept only where the person said so.
 
 3. **Choose the dates.** Use the period in the question. If it gives none:
    - a trend or a "why": the last 12 weeks

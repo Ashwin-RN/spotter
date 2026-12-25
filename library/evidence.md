@@ -2,7 +2,7 @@
 
 Other files in this folder quote a source by its number, such as [12]. This file gives the source for each number and says what it showed. A source backs only the claim written beside it, and nothing wider. A few numbers are missing because those sources were dropped. A few sources are kept although no rule quotes them now.
 
-**The "Read" column** says how much of the source was opened on 24 December 2026:
+**The "Read" column** says how much of the source was opened, on 24 December 2026 for numbers up to 67 and on 25 December 2026 from 68 on:
 
 - *full*: the whole text
 - *abstract*: only the short summary that the authors published
@@ -48,12 +48,20 @@ A row marked "made here" was worked out by the people who build Spotter. A secon
 | 29 | Sleep loss cost 2.85% of strength and 5.55% of endurance on average | [Craven and others 2022](https://link.springer.com/article/10.1007/s40279-022-01706-y) | full |
 | 30 | Running for 4 weeks or more alongside lifting cost almost no strength or size, and some explosive strength. It says nothing about the day after a run | [Schumann and others 2021](https://link.springer.com/article/10.1007/s40279-021-01587-7) | full |
 | 31 | 6 months after a knee operation, 57% of people passed a test in which the operated leg reached 90% of the other leg. Only 29% reached 90% of what the good leg could do before the operation | [Wellsandt and others 2017](https://scispace.com/pdf/limb-symmetry-indexes-can-overestimate-knee-function-after-4mpwoofu7i.pdf) | full |
-| 32 | Race times worked out with the figure 1.07 are good up to the half marathon. For half of marathon runners they are 10 minutes or more too fast. 1.06 and 1.08 gave much the same result | [Vickers and Vertosick 2016](https://pmc.ncbi.nlm.nih.gov/articles/PMC5000509/) | full |
+| 32 | Race times worked out with the figure 1.07 are good up to the half marathon. For half of marathon runners they are 10 minutes or more too fast. 1.06 and 1.08 gave much the same result. The shortest race in it is 5 km, and 1.07 is the middle of published values from 1.05 to 1.08 | [Vickers and Vertosick 2016](https://pmc.ncbi.nlm.nih.gov/articles/PMC5000509/) | full |
 | 35 | 10 weeks without training cost new lifters 3 to 6% of their strength. It came back after about 5 weeks | [Halonen and others 2024](https://trepo.tuni.fi/bitstream/handle/10024/212547/Scandinavian_Med_Sci_Sports_-_2024_-_Halonen_-_Does_Taking_a_Break_Matter_Adaptations_in_Muscle_Strength_and_Size_Between.pdf?isAllowed=y&sequence=1) | full |
 | 44 | Explains running speed for each heartbeat and what changes it. This is advice for coaches, not a trial | [TrainingPeaks help](https://help.trainingpeaks.com/hc/en-us/articles/204071724-Aerobic-Decoupling-Pw-Hr-and-Pa-HR-and-Efficiency-Factor-EF) | full |
 | 45 | Comparing this week's training with the last 4 weeks does not hold up as a cause of injury or as a way to predict it | [Impellizzeri and others 2020](https://pubmed.ncbi.nlm.nih.gov/32502973/) | abstract |
 | 46 | New runners who built up slowly were hurt as often as the others: 20.8% and 20.3% | [Buist and others 2008](https://pure.rug.nl/ws/portalfiles/portal/77499507/I.Buist.pdf) | full |
 | 47 | Leg strength drops for a short time after a run. 15 studies, all measured within 15 minutes of the run | [Markov and others 2022](https://link.springer.com/article/10.1007/s40279-021-01615-6) | full |
+| 68 | How the RPE scale for a set is made: 10 is no rep left, 9 is 1. From 5 to 6 it gives a span, 4 to 6 left, and no count | [Zourdos 2016](https://openrepository.aut.ac.nz/items/efef3b25-6701-4fb5-bb82-55fcd2a26027) | abstract |
+| 69 | In 12 studies, people named about 1 rep too few when asked how many they had left. The guess is better near failure | [Halperin 2022](https://pubmed.ncbi.nlm.nih.gov/34542869/) | full |
+| 70 | A hard set is a set close to failure. The limit of 3 reps left is Spotter's own and not from here | [Review of weekly sets](https://pmc.ncbi.nlm.nih.gov/articles/PMC8884877/) | full |
+| 71 | Effort x minutes is a known measure of training. Spotter's small change of 15% is its own | [Haddad 2017](https://www.frontiersin.org/articles/10.3389/fnins.2017.00612/full) | full |
+| 72 | In 15 trained men, 3 minutes of rest gave more reps than 1 on the bench press, and 5 no more than 3. On leg press, chest fly and leg extension 5 gave more than 3 | [Senna 2011](https://pubmed.ncbi.nlm.nih.gov/21993029/) | abstract |
+| 73 | Studies do not settle which time of day is better for training | [Review 2023](https://pmc.ncbi.nlm.nih.gov/articles/PMC10198889/) | full |
+| 74 | A rule: add 2 to 10% when the weight was done for 1 or 2 reps more than aimed for, in 2 workouts running, and less for small muscles. That 1 rep left counts too is Spotter's own | [ACSM 2009](https://pubmed.ncbi.nlm.nih.gov/19204579/) | full |
+| 75 | The 2026 edition of the same advice names no step | [ACSM 2026](https://europepmc.org/articles/PMC12965823) | full |
 
 ## Body and food
 
@@ -69,6 +77,13 @@ A row marked "made here" was worked out by the people who build Spotter. A secon
 | 28 | 1.4 to 2.0 g of protein a kilo a day for healthy people who train | [ISSN position](https://jissn.biomedcentral.com/counter/pdf/10.1186/s12970-017-0177-8.pdf) | full |
 | 36 | In a small trial of athletes, losing 0.7% a week added 2.1% lean mass, and 1% a week none | [Garthe and others 2011](https://www.researchgate.net/profile/Ina-Garthe/publication/273316183_Weight_loss_and_changes_in_body_composition_in_Elite_athletes/links/54fdac3d0cf270426d12c8d0/Weight-loss-and-changes-in-body-composition-in-Elite-athletes.pdf) | full |
 | 48 | Alcohol raises heart rate for the hours after it | [Cochrane review 2020](https://www.cochrane.org/evidence/CD012787_alcohol-has-biphasic-effect-blood-pressure-and-increases-heart-rate) | summary |
+| 76 | Among 796 people with cancer, 1 point was the best cutoff for a change in each of 10 symptoms scored from 0 to 10 | Hui 2015, in the journal Cancer | abstract |
+| 77 | In 103 patients, a change in tiredness that mattered was 2.4 points | [Schwartz 2002](https://digitalcommons.usu.edu/psych_facpub/280) | abstract |
+| 78 | No one value for a change that matters fits every scale | [Nordin 2016](https://link.springer.com/article/10.1186/s12874-016-0167-6) | full |
+| 81 | Resting heart rate differs by up to 70 beats between people. For most, it varies far less than that from week to week | [Quer 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC7001906/) | full |
+| 82 | Weight often falls faster than the rule of 7,700 kcal a kilo in the first month, then slower | [Hall 2011](https://pmc.ncbi.nlm.nih.gov/articles/PMC3880593/) | full |
+| 83 | The same as 82 | Heymsfield 2012 | abstract |
+| 84 | Eating under 1,500 kcal a day for a man, or 1,200 for a woman, is for a doctor to say. This is advice, not a trial | [Harvard Health 2024](https://www.harvardhealth.org/staying-healthy/calorie-counting-made-easy) | full |
 
 ## Goals and long records
 
@@ -98,6 +113,9 @@ A row marked "made here" was worked out by the people who build Spotter. A secon
 | No. | What it shows | Source | Read |
 |---|---|---|---|
 | 34 | With 5 days on each side, only a true difference of 2 standard deviations is found 8 times in 10. With 10 days it is 1.35, and with 30 it is 0.72. When two groups are truly the same, their averages still differ by half a standard deviation or more 43 times in 100 with 5 days on a side, 26 with 10, and 5 with 30. Days close together are alike, and that makes it worse: the paper on methods says that plain tests then mislead | made here, a simulation, and [methods for one person's data](https://www.tandfonline.com/doi/pdf/10.1080/21642850.2019.1711096) | full |
+| 79 | One change, with one stretch before it and one after, does not carry a cause. The usual standard asks for the effect at 3 separate points in time | [What Works Clearinghouse](https://files.eric.ed.gov/fulltext/ED510743.pdf) | full |
+| 80 | A poor spell tends to be followed by a better one by itself | [Barnett 2005](https://pubmed.ncbi.nlm.nih.gov/15333621/) | abstract |
+| 85 | Methods that find when a change began were tried on 500 readings or more, and are least sure near the ends | [Shi 2021](https://arxiv.org/pdf/2101.01960) | full |
 | 37 | People ask their own data six kinds of question: status, history, goals, discrepancies, context, factors | [Li, Dey and Forlizzi 2011](https://res.cloudinary.com/owlstown/image/upload/v1501822904/t04gekfq9y2wppuulgbh.pdf) | full |
 | 38 | About 3,000 questions, collected in a survey, fell into 9 kinds. A model with tools for working out figures was right 84% of the time, a model that only wrote code 74%, and a model that read the numbers as text 22% | [Personal health agent](https://arxiv.org/html/2406.06464v4) | full |
 | 39 | Ten things people do with a chart, from finding a value to finding a link | [Amar, Eagan and Stasko 2005](https://www.cc.gatech.edu/~stasko/papers/infovis05.pdf) | full |
