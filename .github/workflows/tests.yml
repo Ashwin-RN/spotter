@@ -28,7 +28,7 @@ jobs:
       - name: A clean export of the commit, as docs/building.md says
         run: |
           mkdir ../clean
-          git archive HEAD | tar -x -C ../clean
+          git archive HEAD -- . ':!.github' | tar -x -C ../clean
           cd ../clean
           git init -q
           git add -A
@@ -39,12 +39,12 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: "1"
           PYTHONUTF8: "1"
-        run: python .github/run_tests.py ${{ matrix.shard }} 12 out 4
+        run: python "$GITHUB_WORKSPACE/.github/run_tests.py" ${{ matrix.shard }} 12 "$GITHUB_WORKSPACE/out" 4
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: logs-${{ matrix.shard }}
           path: |
-            ../clean/out/*.log
-            ../clean/out/summary.txt
+            out/*.log
+            out/summary.txt
           retention-days: 7
