@@ -209,6 +209,16 @@ def test_a_period_that_is_not_read_says_which_days_were_taken_and_what_to_send(a
         assert "note" not in ask(show="sleep", over=text), text  # what it says to send is read
 
 
+def test_a_period_that_is_not_read_beside_days_that_were_sent_never_says_they_were_not_asked_for(ask):
+    days = {"from_date": "2026-12-01", "to_date": "2026-12-20"}
+    for over in ("a while", "4w"):
+        out = ask(show="sleep", over=over, **days)
+        assert out["note"].startswith(f"Not read: {over}. over takes 4w,") and out["from"] == "2026-12-01", (over, out)
+    # days that cannot be read are not the days taken, so the answer still says which were
+    out = ask(show="sleep", from_date="2026-12-20", to_date="2026-12-01")
+    assert "The figures are in these 12 weeks, which was not asked for." in out["note"], out
+
+
 def test_a_refusal_says_where_the_thing_is_and_never_that_spotter_does_not_keep_what_it_does(ask):
     out = ask(show="my routine")
     assert (out["error"], out["message"], out["field"]) == ("invalid_field", "Not read: my routine.", "show")

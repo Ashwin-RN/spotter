@@ -92,6 +92,52 @@ def test_a_refused_set_in_a_chat_leaves_the_others_in_and_the_answer_names_it(pe
     assert sessions(person) == [[(1, 60, 8), (1, 100, 5)]]
 
 
+TO_ADD = "To add what was refused, correct it and log it for its date."
+
+
+def food(*entries, on=ON) -> dict:
+    return {"kind": "food_entry", "date": on, "entries": [
+        {"description": name, "kcal": kcal, "meal": "lunch"} for name, kcal in entries]}
+
+
+def test_a_row_kept_in_part_counts_once_and_what_was_refused_of_it_is_said_beside(person):
+    """One rule for a session's sets and a day's foods."""
+    rows = [lift(GOOD[0], BAD, BAD), food(("Rice", 300), ("Dal", "lots")), lift(GOOD[0], on="2026-12-02"),
+            lift(BAD, on="2026-12-03"), food(("Dal", "lots"), on="2026-12-04")]
+    shown = ok(preview(person, *rows))
+    assert ("Would write 2 lift sessions and 1 food entry. 2 rows were refused. 2 sets and 1 food in 2 rows were refused, "
+            "not the whole rows: the others would go in. To bring in what was refused too, correct it and preview again. "
+            "The heaviest") in shown["summary"], shown["summary"]
+    done = ok(write(person, shown["token"], *rows))
+    assert done["summary"] == (
+        "Imported 3 of 5 rows from 1 to 4 Dec: 2 lift sessions and 1 food entry. 2 were refused. 2 sets and 1 food in 2 "
+        f"rows were refused, not the whole rows: the others went in. {TO_ADD} Nothing was replaced.")
+    again = imported(person, rows[1])
+    assert again["summary"] == ("Nothing new: the row on Tue 1 Dec is already there. 1 food in 1 row was refused, not the "
+                                f"whole row: the others are already there. {TO_ADD}")
+
+
+def test_a_row_kept_in_part_on_a_day_already_held_never_says_its_others_went_in(person):
+    imported(person, lift(GOOD[2]), food(("Soup", 200)))
+    done = imported(person, lift(GOOD[0], BAD), food(("Rice", 300), ("Dal", "lots")))
+    assert done["row_outcomes"]["day_taken"] == 2
+    assert (f"1 set and 1 food in 2 rows were refused, not the whole rows: the others were left out too. {TO_ADD}"
+            in done["summary"]), done["summary"]
+
+
+def test_what_was_refused_of_a_row_is_added_by_hand_and_the_corrected_file_then_doubles_nothing(person):
+    """The way the answer names."""
+    imported(person, lift(GOOD[0], BAD), food(("Rice", 300), ("Dal", "lots"), ("Curd", 90)))
+    ok(services.log_lifts(person, {"date": ON, "sets": [{"exercise": "Bench Press", "weight_kg": 60, "reps": 5}]}, "claude"))
+    ok(services.log_food(person, {"date": ON, "entries": [{"description": "Dal", "kcal": 200, "meal": "lunch"}]}, "claude"))
+    [day] = services.get_log(person, ON, 1)["days"]
+    assert len(day["sessions"]) == 1 and len(sessions(person)[0]) == 2 and day["food"]["total_kcal"] == 590
+    again = imported(person, lift(GOOD[0], ("Bench Press", 60, 5)), food(("Rice", 300), ("Dal", 200), ("Curd", 90)))
+    assert again["row_outcomes"] == {"written": 0, "already_there": 2, "day_taken": 0, "failed": 0, "changed": 0}, again
+    [day] = services.get_log(person, ON, 1)["days"]
+    assert len(day["sessions"]) == 1 and day["food"]["total_kcal"] == 590
+
+
 def test_a_repeated_set_is_refused_with_its_repeats(site):
     client, _, uid, _ = site
     row = lift(GOOD[0], BAD, GOOD[2])

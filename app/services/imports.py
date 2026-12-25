@@ -121,11 +121,12 @@ On the folded surface (import_store.folded: the rebuild on and every store switc
     committed), in the write's own transaction. The import limit is counted then, as above, at FOLDED_IMPORT_LIMIT
     (50,000) on this surface. Its entries and items take their ids by kind at once and go CHUNK rows to a statement
     (_write_many, _ledger), with the same values the one-row path writes.
-    A food row with some entries refused keeps the others: they go in, and the row is listed as failed too, its
-    refused entries with their reasons. So does a session with some sets refused (_check_lift), but for a name Spotter
-    does not know. A row given as an exact moment in UTC is the entry it wrote before, whatever the person's time zone
-    is now (_as_stored). A deleted entry an undo took back holds no row (_undone): an import after an
-    undo writes again, and none of the undone entries is already there.
+    A row that holds several things, a day's foods or a session's sets, keeps the others when some are refused, but
+    for an exercise name Spotter does not know (_check_lift): they go in, and the row is listed as failed too, what was
+    refused of it with the reasons; the summary counts the row once, as in, and says beside it how many were refused
+    (_refused_in_part). A row given as an exact moment in UTC is the entry it wrote before, whatever the person's time
+    zone is now (_as_stored). A deleted entry an undo took back holds no row (_undone): an import after an undo writes
+    again, and none of the undone entries is already there.
     The import page (app/services/import_file.py) stages a file's rows and binds its preview the same way, with bound
     choices: the person's choice for a held day (day taken), the last that covers it. "file" writes the file's rows of
     that day and deletes, through the delete's own path, the person's entries of that day and kind (a cardio entry's
@@ -671,7 +672,7 @@ def _check_lift(raw: dict, on, today, by_name: dict, factor: float,
             row, errs, _ = _check_lift({**raw, "sets": [sent[k] for k in keep]}, on, today, by_name, factor, lifetime,
                                        timed, own_units)
             if row is not None:
-                row["left_out"] = {"errors": errors, "entries": 1, "part": (tuple(places), sum(times))}
+                row["left_out"] = {"errors": errors, "entries": len(places), "part": (tuple(places), sum(times))}
                 return row, [], missed
     errors += [err] if err else []
     if errors:
@@ -790,13 +791,11 @@ def _check_food(s, user_id: int, raw: dict, bound: bool = False,
         count = len(items) if isinstance(items, list) else 0
         return None, [rules.error("invalid_field", f"entries holds {_count(count)}. It needs {lo} to {hi}.",
                                   "Send entries as a list: one object per food, each with description, kcal and meal.")]
-    errors, checked, refused, ordinals = [], [], 0, []
+    errors, checked, ordinals = [], [], []
     for k, item in enumerate(items, start=1):
-        where = f"Entry {k}"
-        mine = _check_food_entry(s, user_id, item, allowed, bound, spotter, where)
+        mine = _check_food_entry(s, user_id, item, allowed, bound, spotter, f"Entry {k}")
         if isinstance(mine, list):
             errors += mine
-            refused += 1
         else:
             checked.append(mine)
             ordinals.append(k)
@@ -804,10 +803,9 @@ def _check_food(s, user_id: int, raw: dict, bound: bool = False,
         return None, errors
     # ordinals: each checked entry's place in the row as sent, from 1, aligned with entries and never inside one
     # (_content hashes the entries): an item's key past a refused entry keeps the file's order (P6)
-    out = {"entries": checked, "ordinals": ordinals,
-           "match": [_food_match(e) for e in checked]}
+    out = {"entries": checked, "ordinals": ordinals, "match": [_food_match(e) for e in checked]}
     if errors:  # bound: the day's other entries go in; the ones refused are left out, each with its reason (T-C)
-        out["left_out"] = {"errors": errors, "entries": refused}
+        out["left_out"] = {"errors": errors, "entries": len(items) - len(checked)}
     return out, []
 
 
@@ -998,15 +996,16 @@ def _check_cardio(s, raw: dict, factor: float, activities: dict, user_id: int | 
     return out, [], missed
 
 
-def _failure(n: int, kind, on, raw_date, errors: list[dict]) -> dict:
+def _failure(n: int, kind, on, raw_date, errors: list[dict], left_out: str = "") -> dict:
     """One failed row: its number, kind and date, the first problem's code, every problem's message up to
-    PROBLEMS_SHOWN, and the closest names where a name missed."""
+    PROBLEMS_SHOWN, what of the row is left out with it (left_out), and the closest names where a name missed."""
     if len(errors) == 1:
         item, rest = _item_of(errors[0]["message"])
     else:
         shown = " ".join(e["message"] for e in errors[:PROBLEMS_SHOWN])
         more = len(errors) - PROBLEMS_SHOWN
         item, rest = None, f"{_count(len(errors))} problems. {shown}" + (f" And {_count(more)} more." if more > 0 else "")
+    rest += f" {left_out}" if left_out else ""
     out = {"row": n, "kind": kind if kind in ORDER else (rules.quote(kind) if isinstance(kind, str) else None),
            "date": on.isoformat() if on else (rules.quote(raw_date) if isinstance(raw_date, str) else None),
            "error": errors[0]["error"], "message": f"{row_head(n, item)}: {rest}",
@@ -1945,13 +1944,11 @@ def _check_rows(s, user, rows: list, units: dict, today: date,
         left = row.pop("left_out", None)
         if left is not None:  # bound food and sessions: the entries or sets refused are listed as the row's failure,
             # the rest go on
-            failed.append({**_failure(n, kind, on, raw.get("date"), left["errors"]), "on": on,
-                           "entries": left["entries"]})
-            if "part" in left:
-                said, at = " " + _sets_out_said(left["part"][0]), failed[-1][AT_KEY]
-                failed[-1].update(part=left["part"], message=failed[-1]["message"] + said,
-                                  **{AT_KEY: {**at, "rest": at["rest"] + said}})
-                row["part"] = left["part"]
+            part = {"part": left["part"]} if "part" in left else {}
+            failed.append({**_failure(n, kind, on, raw.get("date"), left["errors"],
+                                      _sets_out_said(left["part"][0]) if part else ""),
+                           "on": on, "entries": left["entries"], **part})
+            row.update(part)
         if reviewed:
             row["at"] = _instant(raw["date"])
         if bound is not None:
@@ -3221,13 +3218,17 @@ def summary_of(dry: bool, rows: int, decided: list[dict], failed: list[dict], to
         if bound is None or not by_row(r):
             by[r["outcome"]].append(in_part(r))
     outcomes = {name: count(by[name]) for name in ("written", "already_there", "day_taken")}
-    outcomes["failed"] = count([in_part(f, out=True) for f in failed])
+    # In rows as sent, a row kept in part counts once, by what became of the rest of it, and what was refused of it is
+    # said beside (_refused_in_part). The file's rows count line by line, so none is set apart there.
+    rest = {} if size else {r["n"]: r["outcome"] for r in decided}
+    outcomes["failed"] = count([in_part(f, out=True) for f in failed if f["row"] not in rest])
+    in_rows = _refused_in_part(dry, [(f, rest[f["row"]]) for f in failed if f["row"] in rest])
     # Matched entries of food rows not already there whole: a written row, or a day-taken one, as counts has them.
     entries_there = sum(len(r["matched"]) for r in decided
                         if r["kind"] == "food_entry" and r["outcome"] in ("written", "day_taken"))
     start, end = _dated(decided, failed)
     text = _summary(dry, count(list(range(1, rows + 1))), outcomes, _counts(decided, failed), _ranges(decided, bound),
-                    start, end, today, count(_repeated(decided)), entries_there)
+                    start, end, today, count(_repeated(decided)), entries_there, in_rows)
     if beaten:
         n = count(beaten)
         text += (f" {_n(n, 'row', 'rows')} {'is' if n == 1 else 'are'} left out for an earlier row of the same day: "
@@ -3242,6 +3243,28 @@ def summary_of(dry: bool, rows: int, decided: list[dict], failed: list[dict], to
         rows = count([n for n, r in left.items() if not (size and r["kind"] == "food_entry")]) + sum(foods)
         text += " " + NOTES_LEFT_LINE.format(rows=_n(rows, "row", "rows"))
     return text
+
+
+# What became of the others of a row kept in part, by the row's outcome: (in a preview, after the write).
+OTHERS = {"written": ("would go in", "went in"), "already_there": ("are already there",) * 2,
+          "day_taken": ("are left out too", "were left out too"), "changed": ("are left out too", "were left out too")}
+
+
+def _refused_in_part(dry: bool, kept: list[tuple]) -> str:
+    """What was refused of the rows whose other sets or foods were not, what became of those others, and how to add what
+    was refused; "" with no such row. kept: (the refusal, the row's outcome) each."""
+    said = []
+    for others in dict.fromkeys(OTHERS[outcome][not dry] for _, outcome in kept):
+        rows = [f for f, outcome in kept if OTHERS[outcome][not dry] == others]
+        numbers = [(sum(f["entries"] for f in rows if f["kind"] == kind), one, many)
+                   for kind, one, many in (("lift_session", "set", "sets"), ("food_entry", "food", "foods"))]
+        said.append(f"{lifts._joined([_n(*number) for number in numbers if number[0]])} in {_n(len(rows), 'row', 'rows')} "
+                    f"{'was' if sum(number[0] for number in numbers) == 1 else 'were'} refused, not the whole "
+                    f"{'row' if len(rows) == 1 else 'rows'}: the others {others}.")
+    if said:
+        said.append("To bring in what was refused too, correct it and preview again." if dry else
+                    "To add what was refused, correct it and log it for its date.")
+    return " ".join(said)
 
 
 def _added_words(decided: list[dict], count, today, dry: bool) -> str:
@@ -3278,7 +3301,7 @@ def _listing(counts: dict) -> str:
 
 
 def _summary(dry: bool, total: int, outcomes: dict, counts: dict, ranges: dict, start, end, today,
-             repeated: int = 0, entries_there: int = 0) -> str:
+             repeated: int = 0, entries_there: int = 0, in_rows: str = "") -> str:
     """The preview, written and run-again sentences: see the module notes."""
     span = _span(start, end, today)
     there, taken, refused = outcomes["already_there"], outcomes["day_taken"], outcomes["failed"]
@@ -3297,6 +3320,8 @@ def _summary(dry: bool, total: int, outcomes: dict, counts: dict, ranges: dict, 
             parts.append(f"{_n(taken, 'row falls', 'rows fall')} on days Spotter already holds.")
         if refused:
             parts.append(f"{_n(refused, 'row was', 'rows were')} refused.")
+        if in_rows:
+            parts.append(in_rows)
         weights = ranges["bodyweight_kg"]
         if weights:
             lo, hi = (formatting.show(weights[k], "weigh_in") for k in ("lowest", "highest"))
@@ -3312,9 +3337,10 @@ def _summary(dry: bool, total: int, outcomes: dict, counts: dict, ranges: dict, 
         return " ".join(parts)
     again = f" {_n(repeated, 'row', 'rows')} repeated an earlier row of this call." if repeated else ""
     if there == total:
+        beside = again + (f" {in_rows}" if in_rows else "")
         if total == 1:
-            return f"Nothing new: the row{span} is already there."
-        return f"Nothing new: all {_n(total, 'row', 'rows')}{span} are already there.{again}"
+            return f"Nothing new: the row{span} is already there.{beside}"
+        return f"Nothing new: all {_n(total, 'row', 'rows')}{span} are already there.{beside}"
     parts = [f"Imported {_count(outcomes['written'])} of {_n(total, 'row', 'rows')}{span}"
              + (f": {listing}." if listing else ".")]
     if entries_there:
@@ -3334,6 +3360,8 @@ def _summary(dry: bool, total: int, outcomes: dict, counts: dict, ranges: dict, 
         parts.append(f"{_n(refused, 'row was', 'rows were')} refused.")
     elif refused:
         parts.append(f"{_count(refused)} {'was' if refused == 1 else 'were'} refused.")
+    if in_rows:
+        parts.append(in_rows)
     parts.append("Nothing was replaced.")
     return " ".join(parts)
 

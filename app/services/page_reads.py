@@ -2575,7 +2575,7 @@ PERIODS_READ = "over takes 4w, 12w, 1y, all, this month, last week, June 2026 or
 
 def missed_note(missed: Iterable[dict], used: str = "") -> str | None:
     """What pieces.named could not read, each with what to do about it, or its nearest names. used: the days that were taken
-    in place of a period that was not read, in words."""
+    in place of a period that was not read, in words; "" when they are days that were asked for."""
     out = []
     for miss in missed:
         if miss["field"] in ("over", "on") and not miss.get("why"):
@@ -2596,7 +2596,8 @@ def answer(user_id: int, ask: Ask, missed: Iterable[dict] = ()) -> dict:
         results, said, room = [], [], MAX_BYTES - KEEP_FREE
         held = _gather(m, False)
         none = {name for name, _, reads in held if all(r.state != "ready" for r in reads)}
-        texts = " ".join(filter(None, (*(pieces.NOT_KEPT[w] for w in ask.less), missed_note(missed, m.within),
+        used = m.within if ask.on is None and ask.over is None else ""  # the subject's own period, that nobody sent
+        texts = " ".join(filter(None, (*(pieces.NOT_KEPT[w] for w in ask.less), missed_note(missed, used),
                                        _compare_note(ask, none))))
         room -= _size(texts)
         for at, (name, ready, reads) in enumerate(held):

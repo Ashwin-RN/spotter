@@ -52,6 +52,21 @@ def test_a_long_lift_history_keeps_the_newest_and_names_the_call_for_the_rest(us
     assert dates | kept == {p["date"] for p in whole["estimated_max_over_time"]}
 
 
+@pytest.mark.parametrize("part, key", progress.GROWS)
+def test_a_list_cut_inside_one_day_keeps_the_end_it_is_read_from(monkeypatch, part, key):
+    """Every item of one day: a list that runs oldest first keeps its last ones, any other its first, with no hole."""
+    monkeypatch.setattr(progress, "CEILING", 3_000)
+    items = [{"n": n, "exercise": f"Lift {n:02d}", "date": "2026-12-01", "last_trained": "2026-12-01"} for n in range(60)]
+    held = {"exercise": "Deadlift", key: items}
+    out = {"summary": "\n".join(item["exercise"] for item in items) if key == "lifts" else "One.",
+           **({part: held} if part else {key: items})}
+    got = progress._bounded(out)
+    left = [item["n"] for item in (got[part] if part else got)[key]]
+    assert 1 < len(left) < 60
+    oldest_first = key in ("estimated_max_over_time", "bests")
+    assert left == list(range(60))[-len(left):] if oldest_first else left == list(range(len(left)))
+
+
 def test_a_long_activity_keeps_its_newest_sessions(user, small):
     for n in range(60, 0, -1):
         move(user, n, 20 + n)

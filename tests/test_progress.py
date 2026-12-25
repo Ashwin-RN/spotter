@@ -214,6 +214,18 @@ def chart_of(user, since=None):
         return bodyweight_chart(body.weigh_ins(s, user.id, today), [], today, since)
 
 
+def test_a_day_s_weigh_ins_are_one_point_so_one_day_alone_draws_no_chart(user):
+    def weigh(days_ago, kg):
+        r = services.log_bodyweight(user.id, {"kg": kg, "date": day(user, -days_ago), "mode": "reading"}, "web")
+        assert "error" not in r, r
+    weigh(1, 80)
+    assert chart_of(user) is None
+    weigh(1, 81)
+    assert chart_of(user) is None
+    weigh(0, 80)
+    assert [(p["kg"], p.get("weigh_ins")) for p in chart_of(user)["points"]] == [(80.5, 2), (80, None)]
+
+
 def test_since_draws_the_window_and_keeps_the_line_over_every_weigh_in(user):
     """Section D: since draws only the weigh-ins dated on or after it; each smoothed value is still the line over
     every weigh-in, so the 28-day window is exactly get_trends' series. Without since nothing changes."""

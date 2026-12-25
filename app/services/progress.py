@@ -95,9 +95,10 @@ def _how() -> str:
 # whole. 700 sessions of one lift was 53,100, and grew without end. A page's read is always whole.
 CEILING = 40_000
 NOTE_ROOM = 1_000  # of them, for the note that says what was left out
-# The lists of an answer that grow with the record: (part, key): the day an item goes by, None for the goals, set in order.
-GROWS = {("lift", "estimated_max_over_time"): "date", ("lift", "bests"): "date", ("lift", "goals"): None,
-         ("cardio", "sessions"): "date", ("", "lifts"): "last_trained", ("", "goals"): None}
+# The lists of an answer that grow with the record: (part, key): (the day an item goes by, None for the goals; the end of
+# the list kept where two items have one day: 1 its last, for a list that runs oldest first, and -1 its first).
+GROWS = {("lift", "estimated_max_over_time"): ("date", 1), ("lift", "bests"): ("date", 1), ("lift", "goals"): (None, -1),
+         ("cardio", "sessions"): ("date", -1), ("", "lifts"): ("last_trained", -1), ("", "goals"): (None, -1)}
 
 
 CARDIO_HOW = ("Calorie estimates are MET x 3.5 x body weight in kg / 200 x minutes, with MET values from the "
@@ -455,8 +456,9 @@ def _bounded(out: dict) -> dict:
     """An answer within CEILING. Over it, the lists that grow with the record share the room left by the rest: a short
     one stays whole and the long ones get the same share each. A list gives up its oldest days first (a lift's sessions
     and new bests, an activity's sessions), the lifts trained longest ago with their lines of the summary, and the open
-    goals set last. Each keeps its order and at least one item. note says how many were left out and what gives them.
-    Every other figure is over the whole history either way."""
+    goals set last. Of two items of one day, the one nearer the end GROWS names stays. Each keeps its order and at least
+    one item. note says how many were left out and what gives them. Every other figure is over the whole history either
+    way."""
     if _size(out) <= CEILING:
         return out
     parts = {"lift": out.get("lift") or {}, "cardio": out.get("cardio") or {}, "": out}
@@ -467,11 +469,11 @@ def _bounded(out: dict) -> dict:
         room += _size(out["summary"])
     cut = {}  # (part, key): the items left out
     for n, (name, key) in enumerate(lists):
-        items, dated = parts[name][key], GROWS[name, key]
+        items, (dated, end) = parts[name][key], GROWS[name, key]
         sizes = [_size(item) + 1 for item in items]
         if summary and key == "lifts":  # a lift goes with its line
             sizes = [size + len(line) + 2 for size, line in zip(sizes, summary)]
-        newest = sorted(range(len(items)), key=lambda i: (items[i][dated] or "") if dated else -i, reverse=True)
+        newest = sorted(range(len(items)), key=lambda i: (dated and items[i][dated] or "", end * i), reverse=True)
         share, used, kept = room // (len(lists) - n), 0, set()
         for i in newest:
             if kept and used + sizes[i] > share:
@@ -606,7 +608,7 @@ def bodyweight_chart(weigh_ins: list, goals: list[Goal], today: date, since: dat
     one order and labelled with its real date (a day that holds entries of two dates, with the day itself); with
     since, only those whose effective date is on or after it.
     smoothed is metrics.ewma over every weigh-in, the window's or not (the line get_trends reports). None with
-    fewer than 2 weigh-ins drawn. breaks: the last day before each break in every weigh-in (day_rules.breaks). With weight
+    fewer than 2 points drawn. breaks: the last day before each break in every weigh-in (day_rules.breaks). With weight
     switched a point is a day's, and one that averages several weigh-ins says how many (weigh_ins). exact: smoothed
     unrounded, as get_trends' exact gives it, for a page in lb."""
     shown = (lambda v: v) if exact else _derived  # noqa: E731
@@ -619,7 +621,7 @@ def bodyweight_chart(weigh_ins: list, goals: list[Goal], today: date, since: dat
     smoothed = [v for _, v in metrics.ewma(every, today)]
     drawn = [(p, sm) for p, sm in zip(every, smoothed)
              if since is None or metrics.on_or_before(p[0], today) >= since]
-    if len(drawn) < (1 if store.active() else 2):
+    if len(drawn) < 2:
         return None
     pts = [p for p, _ in drawn]
     goal = next((g for g in goals if g.kind == "bodyweight" and g.status == "open" and g.target_value is not None),
