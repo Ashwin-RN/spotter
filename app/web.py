@@ -5081,9 +5081,11 @@ LIMIT_LEGEND = (
 
 
 def limit_words(limit: dict, units=None) -> dict:
-    """One card's words for a goal with limits, from goal_charts' own fields: the now words, its tag and the tag's class."""
+    """One card's words for a goal with limits, from goal_charts' own fields: the now words, its tag and the tag's class, and
+    its line without the label, which is the card's title."""
     tag, tag_class = LIMIT_TAGS[limit["kept"]]
-    return {"now": now_words(limit, units), "tag": tag, "tag_class": tag_class}
+    stands = limit["line"].removeprefix(limit["label"]).lstrip(":. ")
+    return {"now": now_words(limit, units), "tag": tag, "tag_class": tag_class, "stands": f"{stands[:1].upper()}{stands[1:]}"}
 
 
 def limit_chart(limit: dict, today, units=None) -> dict:

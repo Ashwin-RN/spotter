@@ -1058,7 +1058,7 @@ RECORD_WEEKS = 60
 
 def switched_record(user_id: int, weeks: int = RECORD_WEEKS) -> dict:
     """A long record for the page of a link, written straight to the switched stores and ending today: lifts 3 times a
-    week, runs and rides, climbs, food, weigh-ins, sleep, steps and tape measurements, 4 goals and an exercise of the
+    week, runs and rides, climbs, food, weigh-ins, sleep, steps and tape measurements, 6 goals (2 of them to keep) and an exercise of the
     person's own with no muscle listed. In the last 12 weeks they said which days they rested, and of a day a week that
     not all of its food was logged. Every value is worked out from its day, so 2 runs of one day are the same.
     {past}: the last day with a workout before today; {past_week}: 6 days before it; {goal}: the lift's goal; {own}: the
@@ -1182,6 +1182,8 @@ def switched_record(user_id: int, weeks: int = RECORD_WEEKS) -> dict:
     goal(60, kind="bodyweight", target_value=77, start_value=80.6)
     goal(120, kind="measurement", measurement_kind="waist", target_value=80, start_value=84.5)
     goal(45, kind="cardio_best", exercise="Outdoor Run", distance_km=5, target_value=25, start_value=27.8)
+    goal(200, kind="bodyweight", aim="between", low=78.5, high=81.5)
+    goal(60, kind="lift", exercise="Back Squat", aim="hold", low=150)
     for ago in range(84):
         on = (today - timedelta(days=ago)).isoformat()
         if ago % 7 in (3, 6):
