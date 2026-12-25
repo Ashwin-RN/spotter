@@ -1,4 +1,4 @@
-name: tests
+name: tests, report only (green means it ran, not that it passed)
 on:
   push:
     branches: ["try/**"]
