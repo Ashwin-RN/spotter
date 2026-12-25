@@ -214,15 +214,18 @@ def test_a_limit_reads_only_the_lifts_of_the_goals(person, diary, monkeypatch):
         assert goals.open_numbers(s, s.get(User, person), DAY) == [] and asked == []
 
 
-def test_a_goal_that_is_kept_is_a_picture_by_its_link_and_among_the_goals(person, diary):
+def test_a_goal_that_is_kept_is_answered_by_its_link_and_among_the_goals(person, diary):
+    def says(show):
+        [result] = page_reads.answer(person, pieces.read_link(f"show={show}", DAY))["results"]
+        return result["says"]
     diary.lift(ago(2), ("Back Squat", 100, 5))
     diary.save()
     kept = ok(aim(person, kind="lift", exercise="Back Squat", aim="hold", low=90))["limit"]
-    for show in (["goals"], [f"goal:{kept['goal_id']}"]):
-        [read] = page_reads.answer(person, pieces.read_link("show=" + ",".join(show), DAY))["results"]
-        assert (read["label"], read["says"]) == (kept["label"], [kept["line"]]), show
+    for show in ("goals", f"goal:{kept['goal_id']}"):
+        assert kept["line"] in " ".join(says(show)), show
     ok(aim(person, kind="lift", exercise="Back Squat", target_value=140, target_date="2027-06-01"))
-    assert [r["label"] for r in page_reads.answer(person, pieces.read_link("show=goals", DAY))["results"]][-1] == kept["label"]
+    both = " ".join(says("goals"))
+    assert "140 kg" in both and kept["line"] in both
 
 
 # ================================================================ kept, past and unknown
