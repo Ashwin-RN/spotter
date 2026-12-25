@@ -30,7 +30,7 @@ from .conftest import settings
 from .test_pages_text import Node, parse, tables
 from .test_web import (  # noqa: F401 - fixtures
     CSP, SITE, TOO_MANY, WEB, FakeSeam, calls, client, only_user, post, rows, seam, session_of, sign_in,
-    entries_of, meal_of, side_card, stock, stock_food, today_of, user_count, web_client,
+    entries_of, meal_of, post_as_drawn, side_card, stock, stock_food, today_of, user_count, web_client,
 )
 
 
@@ -42,6 +42,13 @@ def plain(page: str) -> str:
 def signed(client):
     sign_in(client)
     return client
+
+
+@pytest.fixture
+def no_zone(signed):
+    """The person signed in has no time zone yet, as after their first sign-in."""
+    with db.session_scope() as s:
+        s.get(User, only_user().id).time_zone = None
 
 
 @pytest.fixture
@@ -93,8 +100,8 @@ def test_no_row_carries_a_tag_beyond_its_own_even_with_a_stray_mark(signed, monk
     today = today_of(only_user()).isoformat()
     real = services.get_log
 
-    def marked(*args):
-        result = real(*args)
+    def marked(*args, **asked):
+        result = real(*args, **asked)
         for day in result["days"]:
             rows = [*day["sessions"], *day["measurements"], *(day.get("cardio") or []),
                     *(f for meal in ((day.get("food") or {}).get("meals") or {}).values() for f in meal)]
@@ -401,11 +408,11 @@ def test_a_save_a_delete_and_an_undo_land_on_their_strips(signed):
     assert r.headers["location"] == SITE + "/foods?saved=saved_food#top"
     assert strips(signed.get(r.headers["location"]).text) == ["Saved food saved."]
     [food] = rows(SavedFood, uid)
-    r = post(signed, f"/foods/{food.id}/delete")
-    assert r.headers["location"] == SITE + f"/foods?deleted=saved_food:{food.id}"
+    r = post_as_drawn(signed, f"/foods/{food.id}/delete")
+    assert r.headers["location"] == SITE + f"/foods?deleted=saved_food:{food.id}:2"  # its revision after the delete
     page = signed.get(r.headers["location"]).text
     assert strips(page) == ["Saved food deleted."] and "<table" not in page  # the only food is gone
-    r = post(signed, f"/foods/{food.id}/restore")
+    r = post_as_drawn(signed, f"/foods/{food.id}/restore")
     assert r.headers["location"] == SITE + "/foods?restored=saved_food"
     page = signed.get(r.headers["location"]).text
     assert strips(page) == ["Saved food restored."] and foods_table(page)[1][0][0] == "Idli"
@@ -447,7 +454,7 @@ def test_a_food_saved_again_with_one_change_is_saved(signed, data, stored):
     uid = only_user().id
     food = services.save_food(uid, {"name": "Roti", "serving_label": "1 roti", "kcal_per_serving": 120}, "claude")
     r = post(signed, "/foods", **{"name": "Roti", "serving_label": "1 roti", "kcal_per_serving": "120", **data})
-    assert r.headers["location"] == SITE + f"/foods?saved=saved_food:{food['id']}#top"
+    assert r.headers["location"] == SITE + f"/foods?saved=saved_food:{food['id']}:2#top"  # its revision after the change
     assert saved_foods(uid) == [stored]
 
 
@@ -541,7 +548,7 @@ def test_each_edit_refusal_shows_the_pages_own_line_under_its_field(signed, real
     food = services.save_food(uid, {"name": "Roti", "serving_label": "1 roti", "kcal_per_serving": 120}, "claude")
     real_save_food.clear()
     typed = {**ROTI, **data}
-    r = post(signed, f"/foods/{food['id']}/edit", **typed)
+    r = post_as_drawn(signed, f"/foods/{food['id']}/edit", **typed)
     assert r.status_code == 400 and saved_foods(uid) == [("Roti", "1 roti", 120, None, True)]
     [answer] = real_save_food
     assert [e["error"] for e in answer["errors"]] == codes
@@ -570,7 +577,7 @@ def test_a_refusal_with_no_field_of_its_own_goes_at_the_top_of_each_form(signed,
     assert top_lines(r.text) == [web.FOOD_ERROR_GENERAL]
     assert field_lines(r.text, "food") == {"kcal_per_serving": FOOD_LINES["kcal_per_serving"]}
     food = services.save_food(uid, {"name": "Roti", "serving_label": "1 roti", "kcal_per_serving": 120}, "claude")
-    r = post(signed, f"/foods/{food['id']}/edit", **{**ROTI, "kcal_per_serving": "130"})
+    r = post_as_drawn(signed, f"/foods/{food['id']}/edit", **{**ROTI, "kcal_per_serving": "130"})
     assert r.status_code == 400 and real_save_food[-1]["error"] == "invalid_field"
     assert top_lines(r.text) == [web.FOOD_ERROR_GENERAL] and field_lines(r.text, "edit") == {}
     assert_none_of_the_services_words(r.text, real_save_food[-1])
@@ -609,23 +616,24 @@ def test_an_edit_that_changes_one_field_saves_it_and_one_that_changes_none_write
     uid = only_user().id
     food = services.save_food(uid, {"name": "Roti", "serving_label": "1 roti", "kcal_per_serving": 120}, "claude")
     real_save_food.clear()
-    r = post(signed, f"/foods/{food['id']}/edit", **{**ROTI, "grams_per_serving": "40"})
-    assert r.headers["location"] == SITE + f"/foods?saved=saved_food:{food['id']}"
+    r = post_as_drawn(signed, f"/foods/{food['id']}/edit", **{**ROTI, "grams_per_serving": "40"})
+    assert r.headers["location"] == SITE + f"/foods?saved=saved_food:{food['id']}:2"  # its revision after the change
     assert saved_foods(uid) == [("Roti", "1 roti", 120, 40, True)]
     assert strips(signed.get(r.headers["location"]).text) == ["Saved food saved."]
     before = calls(uid)
-    r = post(signed, f"/foods/{food['id']}/edit", serving_label=" 1 roti ", kcal_per_serving="120.00",
+    r = post_as_drawn(signed, f"/foods/{food['id']}/edit", serving_label=" 1 roti ", kcal_per_serving="120.00",
              grams_per_serving="40")
     assert r.headers["location"] == SITE + "/foods?saved=unchanged" and calls(uid) == before
     assert strips(signed.get(r.headers["location"]).text) == []
     # 120.004 is stored as 120: written, and save_food's own food says nothing changed.
-    r = post(signed, f"/foods/{food['id']}/edit", serving_label="1 roti", kcal_per_serving="120.004",
-             grams_per_serving="40")
+    r = post_as_drawn(signed, f"/foods/{food['id']}/edit", serving_label="1 roti", kcal_per_serving="120.004",
+                      grams_per_serving="40")
     assert r.headers["location"] == SITE + "/foods?saved=unchanged" and len(calls(uid)) == len(before) + 1
     assert len(real_save_food) == 2 and saved_foods(uid) == [("Roti", "1 roti", 120, 40, True)]
     # Emptying the grams clears them.
-    r = post(signed, f"/foods/{food['id']}/edit", serving_label="1 roti", kcal_per_serving="120", grams_per_serving="")
-    assert r.headers["location"] == SITE + f"/foods?saved=saved_food:{food['id']}"
+    r = post_as_drawn(signed, f"/foods/{food['id']}/edit", serving_label="1 roti", kcal_per_serving="120",
+                      grams_per_serving="")
+    assert r.headers["location"] == SITE + f"/foods?saved=saved_food:{food['id']}:3"
     assert saved_foods(uid) == [("Roti", "1 roti", 120, None, True)]
 
 
@@ -714,10 +722,12 @@ def test_a_post_of_the_save_a_food_form_lands_at_the_top_and_its_refusal_at_the_
     [food] = rows(SavedFood, uid)
     edit = signed.get(f"/foods/{food.id}/edit").text
     assert re.findall(r'<form class="stack" method="post" action="([^"]+)">', edit) == [f"/foods/{food.id}/edit"]
-    assert post(signed, f"/foods/{food.id}/edit", serving_label="2 idli", kcal_per_serving="116").headers["location"] \
-        == SITE + f"/foods?saved=saved_food:{food.id}"
-    assert post(signed, f"/foods/{food.id}/delete").headers["location"] == SITE + f"/foods?deleted=saved_food:{food.id}"
-    assert post(signed, f"/foods/{food.id}/restore").headers["location"] == SITE + "/foods?restored=saved_food"
+    r = post_as_drawn(signed, f"/foods/{food.id}/edit", serving_label="2 idli", kcal_per_serving="116")
+    assert r.headers["location"] == SITE + f"/foods?saved=saved_food:{food.id}:2"  # each change is the next revision
+    r = post_as_drawn(signed, f"/foods/{food.id}/delete")
+    assert r.headers["location"] == SITE + f"/foods?deleted=saved_food:{food.id}:3"
+    r = post_as_drawn(signed, f"/foods/{food.id}/restore")
+    assert r.headers["location"] == SITE + "/foods?restored=saved_food"
 
 
 def test_a_save_a_food_post_with_no_person_behind_it_goes_to_sign_in_at_the_top(signed, monkeypatch):
@@ -759,7 +769,7 @@ def test_every_refusal_of_either_form_lands_under_a_field_it_draws(signed, real_
         for field in drawn:
             for value in FOOD_SWEEP[field]:
                 real_save_food.clear()
-                r = post(signed, address, **{**good, field: value})
+                r = post_as_drawn(signed, address, **{**good, field: value})
                 if r.status_code == 303:
                     seen["saved"] += 1
                     assert all("error" not in a for a in real_save_food), (address, field, value)
@@ -831,7 +841,7 @@ def test_markup_typed_into_a_food_comes_back_as_typed_escaped_once(signed):
     name, serving = '<b>Dal</b> & "x"', "<i>1 bowl</i> &amp;"
     food = services.save_food(uid, {"name": name, "serving_label": serving, "kcal_per_serving": 100}, "claude")["id"]
     page, edit = signed.get("/foods").text, signed.get(f"/foods/{food}/edit").text
-    refused = post(signed, f"/foods/{food}/edit", serving_label="<s>2</s> &", kcal_per_serving="lots")
+    refused = post_as_drawn(signed, f"/foods/{food}/edit", serving_label="<s>2</s> &", kcal_per_serving="lots")
     assert refused.status_code == 400
     assert foods_table(page)[1][0][:2] == [name, serving]
     once = str(escape(name))  # as the page's autoescape writes it
@@ -913,7 +923,8 @@ def test_the_confirm_page_says_what_goes_by_count(signed, make_user):
     counts = dict(re.findall(r'<li class="entry-line"><span>([^<]+)</span><strong>(\d+)</strong></li>', page))
     assert counts == {"Lift sessions": "2", "Weigh-ins": "2", "Measurements": "3", "Food entries": "3",
                       "Cardio sessions": "1", "Saved foods": "1", "Routines": "0", "Programs": "0",
-                      "Goals": "1"}  # routines.md R14; routines-and-programs.md R12
+                      "Goals": "1",  # routines.md R14; routines-and-programs.md R12
+                      "Weigh-in revisions": "1"}  # the deleted weigh-in as it was before (rebirth.md, a switched entry)
     assert "so does your sign-in" in page and "This cannot be undone." in page
     form = re.search(r'<form method="post" action="/settings/delete">(.*?)</form>', page, re.S).group(1)
     assert f'value="{session_of(signed)["csrf"]}"' in form and "Delete my account" in form
@@ -1056,10 +1067,12 @@ def test_delete_needs_the_csrf_token_and_a_post(signed, provider_delete, monkeyp
 
 # ---------------------------------------------------------------- Settings, rebuilt (pass B16)
 
-SETTINGS_CARDS = [("account", "account-title", "Your account"), ("zone", "zone-title", "Time zone"),
+SETTINGS_CARDS = [(None, "context-title", "Fitness context"),  # rebirth.md: notes, climbs, the import, own exercises
+                  ("account", "account-title", "Your account"), ("zone", "zone-title", "Time zone"),
                   ("units", "units-title", "Units"),  # units.md R16: the new card, after the time zone
                   ("targets", "targets-title", "Targets"),
                   ("assistant", "assistant-title", "What your assistant may do"),
+                  ("questions", "questions-title", "Questions"),  # figures-phase-1.md, 1n
                   ("choices", "choices-title", "Your choices"),  # consent-and-policy.md, K4
                   (None, "data-title", "Your data"), (None, "more-title", "More")]
 SETTINGS_LINES = {"zone": "Time zone saved.", "targets": "Targets saved.",
@@ -1084,7 +1097,7 @@ def shown(node: Node) -> str:
 
 
 def test_settings_in_the_contracts_order(signed):
-    """The head, then the eight titled cards in the contract's order, each a section named by its own one
+    """The head, then the ten titled cards in the contract's order, each a section named by its own one
     h2. No code word, no function's name, no required and no autofocus anywhere on the page."""
     page = signed.get("/settings").text
     [main] = parse(page).find_all("main")
@@ -1105,6 +1118,7 @@ def test_settings_on_a_laptop_takes_two_columns_by_its_page_class(signed):
     assert '<main class="page settings-page">' in signed.get("/settings").text
 
 
+@pytest.mark.usefixtures("no_zone")
 @pytest.mark.parametrize("name, email", [("<b>Asha</b> & co", "a<i>@example.com"), (None, None)],
                          ids=["markup-like", "none given"])
 def test_the_account_facts_are_the_user_row_value_by_value(signed, name, email):
@@ -1186,6 +1200,7 @@ def test_targets_update_settings_finds_unchanged_are_marked_unchanged(signed, mo
     assert calls(uid)[-1] == ("update_settings", True, None)
 
 
+@pytest.mark.usefixtures("no_zone")
 def test_each_form_posts_to_its_cards_anchor_and_each_redirect_names_it(signed):
     """The three forms' actions end in their card's id, which is on the page. Export and Sign out carry none, and neither does the automatic zone form. Each redirect that answers one of the three names the same
     card: the Time zone card's form carries its own field for it. The automatic save lands as it always did."""
@@ -1195,6 +1210,7 @@ def test_each_form_posts_to_its_cards_anchor_and_each_redirect_names_it(signed):
     assert actions == ["/sign-out", "/settings#zone", "/settings#units", "/settings/targets#targets",
                        "/settings/claude-can#assistant",
                        "/settings/delete-confirm#assistant",  # 2026-12-15, delete by link: a second form in the card
+                       "/settings#questions",  # figures-phase-1.md, 1n
                        "/settings/stop-assistant#choices",  # consent-and-policy.md
                        "/settings/export", "/sign-out", "/settings"]
     ids = {n.attrs.get("id") for n in dom.iter()}
@@ -1274,6 +1290,7 @@ def real_refusal(function, *args) -> dict:
     return function(only_user().id, *args)
 
 
+@pytest.mark.usefixtures("no_zone")
 @pytest.mark.parametrize("data, code", [row[1:] for row in ZONE_ROWS], ids=[row[0] for row in ZONE_ROWS])
 def test_each_zone_refusal_says_the_pages_line_in_its_card(signed, data, code):
     """The line in a div.error at the top of the Time zone card's form, tied to the select. Never update_settings'
@@ -1297,6 +1314,7 @@ def test_each_zone_refusal_says_the_pages_line_in_its_card(signed, data, code):
     assert "<b>Mars</b>" not in r.text and 'class="ok' not in r.text
 
 
+@pytest.mark.usefixtures("no_zone")
 def test_a_zone_refusal_with_another_code_says_the_cards_general_line(signed, monkeypatch):
     """A code the card has no line for (here not_allowed, update_settings' real answer when claude_can comes with the
     zone) takes the card's general line, never the service's words."""
@@ -1388,10 +1406,11 @@ def test_each_switch_refusal_says_the_pages_line_in_its_card(signed, data):
 def test_a_switch_refusal_with_another_code_says_the_cards_general_line(signed, monkeypatch):
     """set_claude_can's other refusal, no_account (the account gone between the read and the write), drawn for an
     account that does not exist, takes the card's general line."""
-    real = services.set_claude_can
-    monkeypatch.setattr(services, "set_claude_can", lambda uid, value: real(uid + 10**6, value))
+    real = web.logged_write
+    monkeypatch.setattr(web, "logged_write", lambda uid, function, service, _uid, *args, **asked: real(
+        uid + 10**6, function, service, uid + 10**6, *args, **asked))
     r = post(signed, "/settings/claude-can", claude_can="log")  # switch decision 1: was read
-    result = real(only_user().id + 10**6, "log")
+    result = services.set_claude_can(only_user().id + 10**6, "log")
     assert r.status_code == 400 and result["error"] == "no_account" and only_user().claude_can == "log_delete"
     [box] = card_by_title(r.text, "What your assistant may do").find_all("div", "error")
     assert box.text() == web.SWITCH_ERROR_GENERAL
@@ -1464,7 +1483,8 @@ def test_your_data_offers_export_and_the_delete_link(signed):
             assert "error" not in four_weeks(only_user().id)
         card = card_by_title(signed.get("/settings").text, "Your data")
         buttons = [(b.classes, b.text()) for b in card.find_all("button")]
-        assert buttons == [(["secondary"], "Export my data")]
+        assert buttons == [(["secondary"], "Export my data"),
+                           (["secondary"], "Export with pre-switch weigh-ins")]  # goes with S4 of figures-phase-2.md
         [link] = card.find_all("a")
         assert (link.attrs, link.text()) == ({"class": "action is-danger", "href": "/settings/delete"},
                                              "Delete my account")
@@ -1504,17 +1524,19 @@ SWITCH_EVERYTHING = {"whoami", "list_exercises", "get_progress", "get_log", "fin
                      "send_feedback",  # feedback.md decision 3
                      "save_routine", "get_routines",  # routines.md decisions 5 and 7
                      "save_program",  # routines-and-programs.md R11
-                     "what_is_logged", "get_data"}  # data-on-request.md: two reads
+                     "what_is_logged", "get_data",  # data-on-request.md: two reads
+                     "get_figures"}  # rebirth.md, Stage 10, the page a link opens
 SWITCH_ALLOWS = {
     "log_delete": (SWITCH_EVERYTHING | {"delete_entry"},
                    "Your assistant can log and import entries, edit and restore them, save foods, routines and "
-                   "programs, and set goals. It can change your time zone, units and targets, and delete entries, "
-                   "saved foods, routines and programs. Before a delete it shows you the entry, and you say yes where "
+                   "programs, and set goals. It can change your time zone, units and targets, turn Spotter's questions "
+                   "off or on, and delete entries, saved foods, routines and programs. Before a delete it shows you the entry, and you say yes where "
                    "you chose below. A deleted entry is hidden, so Undo brings it back."),  # units.md R16;
     # routines-and-programs.md; 2026-12-15, the owner's yes (delete by link): the delete's yes is where they chose
+    # figures-phase-1.md, 1n: the questions. rebirth.md: a day keeps every weigh-in, and water and steps are events.
     "log": (SWITCH_EVERYTHING,
-            "Everything above except deleting. A second weigh-in or measurement on a day still replaces the first, "
-            "which is kept."),
+            "Everything above except deleting. A second measurement of a kind with one value a day, such as waist or "
+            "sleep, still replaces the first, which is kept. Every weigh-in stays, and water and steps add up."),
 }
 
 
@@ -1524,9 +1546,10 @@ def test_each_switch_line_is_held_beside_what_the_gate_lets_its_setting_call():
     from app import mcp_server  # noqa: PLC0415
     from app.models import CLAUDE_CAN  # noqa: PLC0415
 
-    assert list(SWITCH_ALLOWS) == list(CLAUDE_CAN) == list(web.CLAUDE_CAN_LINES) == ["log_delete", "log"]
-    assert {level: ({f for f in mcp_server.NEEDS if mcp_server.not_allowed(f, level) is None},
-                    web.CLAUDE_CAN_LINES[level]) for level in CLAUDE_CAN} == SWITCH_ALLOWS
+    assert list(SWITCH_ALLOWS) == list(CLAUDE_CAN) == list(web.claude_can_lines()) == ["log_delete", "log"]
+    offered = (*mcp_server.NEEDS, *mcp_server.FIGURES_READS)
+    assert {level: ({f for f in offered if mcp_server.not_allowed(f, level) is None},
+                    web.claude_can_lines()[level]) for level in CLAUDE_CAN} == SWITCH_ALLOWS
 
 
 def auto_zone_form(page: str) -> tuple[str, dict]:
@@ -1535,6 +1558,7 @@ def auto_zone_form(page: str) -> tuple[str, dict]:
     return form.attrs["action"], {i.attrs["name"]: i.attrs.get("value", "") for i in form.find_all("input")}
 
 
+@pytest.mark.usefixtures("no_zone")
 @pytest.mark.parametrize("next_, lands", [
     (None, "/settings?saved=time_zone"),  # as a page drawn with an error sends it: no next
     ("/goals?kind=x#y", "/goals?kind=x&saved=time_zone#y"),

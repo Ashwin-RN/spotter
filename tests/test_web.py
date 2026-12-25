@@ -23,11 +23,11 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import InterfaceError, OperationalError
 from starlette.testclient import TestClient
 
-from app import config, db, formatting, links, mcp_server, rules, services, users, web, web_auth
+from app import config, csrf, db, formatting, links, mcp_server, rules, services, users, web, web_auth
 from app.config import Settings
 from app.main import create_app
 from app.models import CallLog, User
-from tests.live import Bodyweight, CardioEntry, FoodEntry, LiftSession, Measurement, SavedFood
+from tests.live import Bodyweight, CardioEntry, FoodEntry, LiftSession, Measurement, SavedFood, brought_in, revision_of
 from evals.four_weeks import four_weeks
 
 from . import text_rules as tr
@@ -43,7 +43,7 @@ PROVIDER = "https://provider.example/authorize"
 CODE = "code-one-time-5e2c"
 METADATA_PATH = "/.well-known/oauth-protected-resource/mcp"
 # The functions the landing counts: every function, what a new chat lists (log-and-guide.md, N7; owner-pages.md).
-OFFERED = len(mcp_server.NEEDS)
+OFFERED = len(mcp_server.NEEDS) + 1  # and get_figures, offered beside them (docs/rebirth.md: 23 functions)
 
 
 class FakeSeam:
@@ -314,7 +314,8 @@ LANDING_WORDS = (
     "Your data",
     'You decide what your assistant may do. A switch on Settings has two settings: "Read, log and delete" and '
     '"Read and log". It starts at "Read, log and delete".',  # switch decision 19
-    "Export. Settings gives you everything you have logged, as a zip of CSV files.",
+    "Export. Settings gives you everything you have logged, as a zip of CSV files. "
+    "Private notes go in when you tick their box.",
     "Undo. Right after a delete, Undo brings the entry back. Your assistant can restore an entry it deleted.",
     "Delete your account. On Settings. It removes every entry and your sign-in, and it cannot be undone.",
     "How it is built",
@@ -538,7 +539,7 @@ def handed_to_home(client, monkeypatch) -> dict:
 def test_the_two_start_time_counts_equal_their_sources(client, monkeypatch):
     cases = json.loads(CASES.read_text(encoding="utf-8"))
     assert isinstance(cases, list) and cases
-    assert web.FUNCTION_COUNT == OFFERED
+    assert web.function_count() == OFFERED == 23
     assert web.EVAL_CASES == len(cases) == web.eval_case_count()
     # Read once at start: a render reads neither again.
     def read_again(*args):
@@ -880,7 +881,7 @@ def test_a_cookie_from_before_the_mark_is_renewed_only_after_14_days(client, mak
     """A session with only the four keys may be a kept sign-in from before 2026-12-15, whose cookie has a Max-Age of 14
     days: it is not renewed inside them, so that Max-Age stands. Past them it is renewed as unticked, with no Max-Age."""
     user = make_user()
-    plant_session(client, {web.USER: user.id, "csrf": "t", web.PROVIDER_SESSION: "session_01ABC",
+    plant_session(client, {web.USER: user.id, "csrf": "t" + csrf._mark(), web.PROVIDER_SESSION: "session_01ABC",
                            web.SIGNED_IN_AT: int(time.time()) - days * DAY})
     r = client.get("/settings")
     assert r.status_code == 200
@@ -956,7 +957,7 @@ def test_mcp_and_the_metadata_never_read_or_set_the_cookie(client):
 @pytest.mark.parametrize("path, data", [("/sign-out", {}), ("/settings", {"time_zone": "Asia/Kolkata"})])
 @pytest.mark.parametrize("token", [None, "", "wrong-token", "é"], ids=["missing", "empty", "wrong", "non-ascii"])
 def test_a_post_without_the_right_csrf_token_is_403(client, path, data, token):
-    sign_in(client)
+    sign_in(client, zone=None)
     if token is not None:
         data = {**data, "csrf_token": token}
     r = client.post(path, data=data)
@@ -1010,7 +1011,10 @@ def test_every_non_get_web_route_checks_the_token(client):
         "/routines/program/{program_id}/delete", "/routines/program/{program_id}/restore",  # C5c, decision 19
         "/owner/accounts/status",  # owner-accounts.md, decision 2
         "/owner/feedback/delete",  # owner-pages.md
-        "/consent", "/settings/stop-assistant", "/settings/stop-health"}  # consent-and-policy.md
+        "/consent", "/settings/stop-assistant", "/settings/stop-health",  # consent-and-policy.md
+        "/settings/context", "/settings/climbing", "/settings/import", "/settings/exercises",  # docs/rebirth.md
+        "/settings/weigh-in-confirm",
+        "/day/{date}/sets"}  # figures-phase-1.md 1i
     filled = {"{date}": "2026-11-09", "{kind}": "bodyweight", "{entry_id}": "1", "{food_id}": "1", "{goal_id}": "1",
               "{routine_id}": "1", "{program_id}": "1"}
     for route in posting:
@@ -1053,7 +1057,7 @@ def test_the_time_zone_form_sets_a_valid_zone(client):
 
 
 def test_the_time_zone_form_refuses_a_bad_zone_in_its_own_words(client):
-    sign_in(client)
+    sign_in(client, zone=None)
     r = client.post("/settings", data={"time_zone": "Mars/Olympus<b>", "csrf_token": csrf_of(client)})
     assert r.status_code == 400
     assert "That time zone was not recognised, so nothing was changed." in r.text
@@ -1143,9 +1147,11 @@ def test_without_the_mcp_settings_the_web_says_so_too(provider, seam):
 
 def test_health_and_signed_out_pages_never_touch_the_database(provider, seam):
     missing = TEST_DIR / "absent" / "none.db"
-    app = create_app(settings(database_url=f"sqlite:///{missing.as_posix()}", **WEB), fetch=provider.fetch)
+    app = create_app(settings(**WEB), fetch=provider.fetch)
     try:
         with TestClient(app, base_url=SITE, follow_redirects=False) as client:
+            # The start itself asks the database whether its stores fit; from here on there is none to ask.
+            config.use_settings(dataclasses.replace(config.get_settings(), database_url=f"sqlite:///{missing.as_posix()}"))
             assert client.get("/health").text == "OK"
             assert client.get("/").status_code == 200
             assert client.get("/settings").status_code == 303
@@ -1466,7 +1472,7 @@ def set_zone(client: TestClient, zone: str):
 
 
 def test_a_person_with_no_zone_gets_the_hidden_form_and_the_script_on_every_page(client):
-    sign_in(client)
+    sign_in(client, zone=None)
     token = session_of(client)["csrf"]
     for path in ("/", "/settings", "/goals", "/day/2026-11-09"):
         page = client.get(path).text
@@ -1540,7 +1546,7 @@ def test_the_browsers_zone_is_saved_like_any_other(client, browser_zone, stored)
 
 @pytest.mark.parametrize("junk", ["", "Mars/Olympus", "EST", "GMT", "Etc/GMT+5", "Kolkata", "<b>x</b>"])
 def test_a_junk_zone_is_not_saved_and_the_list_is_shown(client, junk):
-    sign_in(client)
+    sign_in(client, zone=None)
     r = set_zone(client, junk)
     assert r.status_code == 400 and only_user().time_zone is None
     assert 'class="error"' in r.text and "<b>x</b>" not in r.text
@@ -1549,7 +1555,7 @@ def test_a_junk_zone_is_not_saved_and_the_list_is_shown(client, junk):
 
 
 def test_a_refused_browser_value_is_not_retried_by_the_server(client):
-    sign_in(client)
+    sign_in(client, zone=None)
     set_zone(client, "Not/AZone")
     assert only_user().time_zone is None  # the page still offers the script; its flag stops a second try
 
@@ -1567,7 +1573,7 @@ def test_settings_offers_a_list_with_the_current_zone_selected_and_no_typing(cli
 
 
 def test_with_no_zone_settings_says_utc_and_asks_for_a_choice(client):
-    sign_in(client)
+    sign_in(client, zone=None)
     page = client.get("/settings").text
     assert "No time zone yet, so today is counted in UTC. Choose yours from the list." in page
     assert '<option value="" selected>Choose your time zone</option>' in page
@@ -1672,7 +1678,7 @@ def test_the_offered_list_has_no_old_names(client):
 
 
 def test_with_no_zone_data_settings_still_offers_utc(client, monkeypatch):
-    sign_in(client)
+    sign_in(client, zone=None)
     monkeypatch.setattr(users, "_zone_names", lambda: frozenset())
     monkeypatch.setattr(users, "_tz_file", lambda name: None)
     users._zone_tables.cache_clear()
@@ -1749,6 +1755,25 @@ def post(client, path: str, **data):
     return client.post(path, data={**data, "csrf_token": session_of(client)["csrf"]})
 
 
+# The kind a page's address changes, where the address does not say it.
+def hidden_fields(form: str) -> dict[str, str]:
+    """What a form drawn on a page sends with no field of its own to fill in: its hidden inputs."""
+    return dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)">', form))
+
+
+CHANGED_KINDS = {"foods": "saved_food", "routines": "routine", "routines/program": "program"}
+
+
+def post_as_drawn(client, path: str, **data):
+    """post, for the form of an entry's page or strip just drawn: it sends the entry's revision as it stands, which the
+    page puts in every form that changes one (rebirth.md: a switched entry). An address with no entry sends none."""
+    named = re.fullmatch(r"/(.+)/(\d+)/[a-z]+", path)
+    if named is None:
+        return post(client, path, **data)
+    kind = CHANGED_KINDS.get(named[1]) or named[1].removeprefix("entries/")
+    return post(client, path, **{"revision": revision_of(kind, int(named[2])), **data})
+
+
 # ---------------------------------------------------------------- Today, and a person with no entries
 
 @pytest.mark.parametrize("utc, local_day", [
@@ -1819,7 +1844,8 @@ def test_the_day_shows_sessions_sets_bests_weigh_in_and_measurements(client, sto
     assert "New best: Back Squat estimated max" in page and "up from 70 kg" in page  # the service's own text
     assert entries_of(side_card(page, "Weigh-in"))[0]["big"] == "78.4\u00a0kg"
     assert [(e["name"], e["figures"]) for e in entries_of(side_card(page, "Measurements"))] == \
-        [("Waist", "84.5\u00a0cm"), ("Steps", "9,500\u00a0steps"), ("Sleep", "7.25\u00a0h")]
+        [("Waist", "84.5\u00a0cm"), ("Steps", "Day's total 9,500\u00a0steps"),
+         ("Set the day's total", "9,500\u00a0steps"), ("Sleep", "7.25\u00a0h")]
     entries = [("lift_session", stocked["session"]), ("bodyweight", stocked["weigh_in"])] + \
               [("measurement", i) for i in stocked["measurements"]]
     for kind, entry_id in entries:
@@ -2105,9 +2131,9 @@ def test_a_weigh_in_after_today_is_refused_by_date(client):
 
 def test_editing_a_weigh_in_moves_it_and_returns_to_its_new_day(client, stocked):
     two_days_ago = (stocked["today"] - timedelta(days=2)).isoformat()
-    r = post(client, f"/entries/bodyweight/{stocked['weigh_in']}/edit", kg="77.95", date=two_days_ago)
+    r = post_as_drawn(client, f"/entries/bodyweight/{stocked['weigh_in']}/edit", kg="77.95", date=two_days_ago)
     assert r.status_code == 303 and r.headers["location"] == SITE + (
-        f"/day/{two_days_ago}?saved=bodyweight:{stocked['weigh_in']}")
+        f"/day/{two_days_ago}?saved=bodyweight:{stocked['weigh_in']}:2")
     row = next(b for b in rows(Bodyweight, only_user().id) if b.id == stocked["weigh_in"])
     assert (row.kg, row.date.isoformat(), row.deleted_at) == (77.95, two_days_ago, None)
     # Today's glance block shows the 7-day average of 77.95 and 78.9, 78.4 kg, so the moved weigh-in's old figure
@@ -2118,7 +2144,7 @@ def test_editing_a_weigh_in_moves_it_and_returns_to_its_new_day(client, stocked)
 
 def test_editing_a_measurement_changes_its_value(client, stocked):
     waist = stocked["measurements"][0]
-    r = post(client, f"/entries/measurement/{waist}/edit", value="83", date=stocked["today"].isoformat())
+    r = post_as_drawn(client, f"/entries/measurement/{waist}/edit", value="83", date=stocked["today"].isoformat())
     assert r.status_code == 303
     assert next(m.value for m in rows(Measurement, only_user().id) if m.id == waist) == 83
     shown = entries_of(side_card(day_of(client, stocked["today"].isoformat()), "Measurements"))
@@ -2127,27 +2153,35 @@ def test_editing_a_measurement_changes_its_value(client, stocked):
 
 def test_editing_a_session_changes_its_notes_and_date_and_keeps_its_sets(client, stocked):
     two_days_ago = (stocked["today"] - timedelta(days=2)).isoformat()
-    r = post(client, f"/entries/lift_session/{stocked['session']}/edit", notes="heavy day", date=two_days_ago)
+    r = post_as_drawn(client, f"/entries/lift_session/{stocked['session']}/edit", notes="heavy day", date=two_days_ago)
     assert r.status_code == 303 and r.headers["location"] == SITE + (
-        f"/day/{two_days_ago}?saved=lift_session:{stocked['session']}")
+        f"/day/{two_days_ago}?saved=lift_session:{stocked['session']}:2")
     page = day_of(client, two_days_ago)
     assert "heavy day" in page and page.count('<td class="num">65</td>') == 3
 
 
 def test_an_edit_with_nothing_changed_writes_nothing(client, stocked):
     before = calls(only_user().id)
-    r = post(client, f"/entries/bodyweight/{stocked['weigh_in']}/edit", kg="78.40",
+    r = post_as_drawn(client, f"/entries/bodyweight/{stocked['weigh_in']}/edit", kg="78.40",
              date=stocked["today"].isoformat())
     assert r.status_code == 303 and calls(only_user().id) == before
 
 
 def test_a_refused_edit_says_why_beside_the_field(client, stocked):
-    r = post(client, f"/entries/bodyweight/{stocked['weigh_in']}/edit", kg="900", date=stocked["today"].isoformat())
+    r = post_as_drawn(client, f"/entries/bodyweight/{stocked['weigh_in']}/edit", kg="900", date=stocked["today"].isoformat())
     assert r.status_code == 400 and "That weight was not saved" in r.text and 'value="900"' in r.text
-    taken = post(client, f"/entries/bodyweight/{stocked['weigh_in']}/edit", kg="78.4", date=stocked["yesterday"])
-    assert taken.status_code == 400 and "That date cannot be used" in taken.text
-    assert "day_taken" not in taken.text and "entry_id" not in taken.text
     assert next(b.kg for b in rows(Bodyweight, only_user().id) if b.id == stocked["weigh_in"]) == 78.4
+
+
+def test_a_weigh_in_moved_to_a_day_that_has_one_joins_it_there(client, stocked):
+    """Every weigh-in of a day stays (stage-3.md, the note of 2026-12-24): the day a weigh-in is moved to keeps its own."""
+    on = stocked["yesterday"]
+    r = post_as_drawn(client, f"/entries/bodyweight/{stocked['weigh_in']}/edit", kg="78.4", date=on)
+    assert location(r) == SITE + f"/day/{on}?saved=bodyweight:{stocked['weigh_in']}:2"
+    assert sorted(b.kg for b in rows(Bodyweight, only_user().id) if b.date.isoformat() == on and b.deleted_at is None) \
+        == [78.4, 78.9]
+    card = side_card(day_of(client, on), "Weigh-in").text()
+    assert "78.4 kg" in card and "78.9 kg" in card
 
 
 @pytest.mark.parametrize("which", ["lift_session", "bodyweight", "measurement"])
@@ -2155,8 +2189,8 @@ def test_delete_then_undo_through_the_pages(client, stocked, which):
     entry_id = {"lift_session": stocked["session"], "bodyweight": stocked["weigh_in"],
                 "measurement": stocked["measurements"][0]}[which]
     on = stocked["today"].isoformat()
-    r = post(client, f"/entries/{which}/{entry_id}/delete")
-    assert r.status_code == 303 and r.headers["location"] == SITE + f"/day/{on}?deleted={which}:{entry_id}"
+    r = post_as_drawn(client, f"/entries/{which}/{entry_id}/delete")
+    assert r.status_code == 303 and r.headers["location"] == SITE + f"/day/{on}?deleted={which}:{entry_id}:2"
     page = client.get(r.headers["location"]).text
     assert f"{web.ENTRY_WORDS[which]} deleted." in page and f'action="/entries/{which}/{entry_id}/restore"' in page
     assert f'href="/entries/{which}/{entry_id}/edit"' not in page
@@ -2165,17 +2199,16 @@ def test_delete_then_undo_through_the_pages(client, stocked, which):
 
     undo_form = re.search(rf'<form method="post" action="/entries/{which}/{entry_id}/restore" class="inline">(.*?)</form>',
                           page, re.S).group(1)
-    token = re.search(r'name="csrf_token" value="([^"]+)"', undo_form).group(1)
-    back = client.post(f"/entries/{which}/{entry_id}/restore", data={"csrf_token": token})
+    back = client.post(f"/entries/{which}/{entry_id}/restore", data=hidden_fields(undo_form))
     assert back.status_code == 303 and back.headers["location"] == SITE + f"/day/{on}?restored={which}"
     assert f'href="/entries/{which}/{entry_id}/edit"' in day_of(client, on)
     assert next(e.deleted_at for e in rows(model, only_user().id) if e.id == entry_id) is None
 
 
 def test_undo_twice_says_there_is_nothing_to_undo(client, stocked):
-    post(client, f"/entries/bodyweight/{stocked['weigh_in']}/delete")
-    post(client, f"/entries/bodyweight/{stocked['weigh_in']}/restore")
-    r = post(client, f"/entries/bodyweight/{stocked['weigh_in']}/restore")
+    post_as_drawn(client, f"/entries/bodyweight/{stocked['weigh_in']}/delete")
+    post_as_drawn(client, f"/entries/bodyweight/{stocked['weigh_in']}/restore")
+    r = post_as_drawn(client, f"/entries/bodyweight/{stocked['weigh_in']}/restore")
     assert r.status_code == 409 and "nothing to undo" in r.text
 
 
@@ -2242,7 +2275,7 @@ def test_settings_says_what_each_setting_allows_and_that_claude_never_gets_the_s
     page = client.get("/settings").text
     assert "Only you can change this, here: your assistant is never offered this switch." in page
     for value in ("log_delete", "log"):  # switch decision 1: two settings
-        assert f'value="{value}"' in page and web.CLAUDE_CAN_LINES[value] in page
+        assert f'value="{value}"' in page and web.claude_can_lines()[value] in html.unescape(page)
     assert page.count('type="radio" name="claude_can"') == 2
 
 
@@ -2278,9 +2311,9 @@ def test_every_web_write_leaves_a_call_log_row_under_the_mcp_name(client, stocke
     on = stocked["today"].isoformat()
     post(client, f"/day/{stocked['yesterday']}/weigh-in", kg="79")
     post(client, f"/day/{on}/measurement", kind="hips", value="99")
-    post(client, f"/entries/measurement/{stocked['measurements'][0]}/edit", value="84", date=on)
-    post(client, f"/entries/bodyweight/{stocked['weigh_in']}/delete")
-    post(client, f"/entries/bodyweight/{stocked['weigh_in']}/restore")
+    post_as_drawn(client, f"/entries/measurement/{stocked['measurements'][0]}/edit", value="84", date=on)
+    post_as_drawn(client, f"/entries/bodyweight/{stocked['weigh_in']}/delete")
+    post_as_drawn(client, f"/entries/bodyweight/{stocked['weigh_in']}/restore")
     post(client, "/settings", time_zone="Europe/London")
     post(client, "/settings/claude-can", claude_can="log")  # switch decision 1: was read
     post(client, f"/day/{on}/weigh-in", kg="999")  # refused: still a row
@@ -2334,7 +2367,7 @@ def test_a_limit_refusal_is_a_429_with_the_wait(client, stocked, monkeypatch, na
     monkeypatch.setattr(services, name, lambda *args: dict(TOO_MANY))
     fill = {"today": stocked["today"].isoformat(), "weigh_in": stocked["weigh_in"], "food": food["id"],
             "estimate": estimate["ids"][0]}
-    r = post(client, path.format(**fill), **{k: v.format(**fill) for k, v in data.items()})
+    r = post_as_drawn(client, path.format(**fill), **{k: v.format(**fill) for k, v in data.items()})
     assert r.status_code == 429 and "Try again in 3 minutes." in r.text and "nothing was saved" in r.text
     assert calls(only_user().id)[-1] == (name, False, "too_many_writes")
 
@@ -2383,7 +2416,7 @@ def test_notes_are_shown_escaped_everywhere(client):
     on = today_of(user).isoformat()
     made = services.log_lifts(user.id, {"sets": [{"exercise": "Back Squat", "weight_kg": 60, "reps": 5}],
                                         "notes": HOSTILE_NOTES}, "claude")
-    refused = post(client, f"/entries/lift_session/{made['id']}/edit", notes=HOSTILE_NOTES + "!", date="2099-01-01")
+    refused = post_as_drawn(client, f"/entries/lift_session/{made['id']}/edit", notes=HOSTILE_NOTES + "!", date="2099-01-01")
     assert refused.status_code == 400
     pages = [day_of(client, on), client.get(f"/entries/lift_session/{made['id']}/edit").text, refused.text]
     for page in pages:
@@ -2428,6 +2461,7 @@ def test_a_crash_completes_the_row_as_internal_error(web_client, monkeypatch):
     client = web_client(raise_server_exceptions=False)
     sign_in(client)
     uid = only_user().id
+    weigh_in = services.log_bodyweight(uid, {"kg": "80"}, "claude")["id"]
     seen = []
 
     def boom(*args):
@@ -2435,7 +2469,7 @@ def test_a_crash_completes_the_row_as_internal_error(web_client, monkeypatch):
         raise RuntimeError("bug")
 
     monkeypatch.setattr(services, "delete_entry", boom)
-    assert post(client, "/entries/bodyweight/1/delete").status_code == 500
+    assert post_as_drawn(client, f"/entries/bodyweight/{weigh_in}/delete").status_code == 500
     assert seen == [[("delete_entry", False, "in_progress")]]
     assert calls(uid) == [("delete_entry", False, "internal_error")]
     with db.session_scope() as session:
@@ -2756,8 +2790,8 @@ def test_the_food_edit_page_says_a_new_kcal_is_a_number_you_said(client, fed):
 
 def test_editing_a_foods_kcal_makes_it_you_said(client, fed):
     dal = fed["food"][1]
-    r = post(client, f"/entries/food_entry/{dal}/edit", description="Dal", kcal="150", meal="lunch", date=fed["today"])
-    assert r.status_code == 303 and r.headers["location"] == SITE + f"/day/{fed['today']}?saved=food_entry:{dal}"
+    r = post_as_drawn(client, f"/entries/food_entry/{dal}/edit", description="Dal", kcal="150", meal="lunch", date=fed["today"])
+    assert r.status_code == 303 and r.headers["location"] == SITE + f"/day/{fed['today']}?saved=food_entry:{dal}:2"
     row = next(e for e in rows(FoodEntry, only_user().id) if e.id == dal)
     assert (row.kcal, row.source, row.estimated) == (150, "you_said", False)
     dal_row = next(e for e in meal_of(day_of(client, fed["today"]), "Lunch") if e["name"] == "Dal")
@@ -2766,7 +2800,7 @@ def test_editing_a_foods_kcal_makes_it_you_said(client, fed):
 
 def test_editing_a_foods_description_or_meal_keeps_its_tag(client, fed):
     dal = fed["food"][1]
-    post(client, f"/entries/food_entry/{dal}/edit", description="Dal tadka", kcal="180", meal="dinner",
+    post_as_drawn(client, f"/entries/food_entry/{dal}/edit", description="Dal tadka", kcal="180", meal="dinner",
          date=fed["today"])
     row = next(e for e in rows(FoodEntry, only_user().id) if e.id == dal)
     assert (row.description, row.meal, row.source) == ("Dal tadka", "dinner", "claude_estimate")
@@ -2777,7 +2811,7 @@ def test_the_cardio_edit_page_and_a_re_estimate(client, fed):
     assert '<option value="Treadmill Run" selected>' in page and 'name="minutes" value="30"' in page
     assert 'name="distance_km" value="5"' in page and 'name="machine_kcal" value="300"' in page
     assert f"Calorie estimate now: {fed['estimate']['kcal']}\u00a0kcal" in page
-    r = post(client, f"/entries/cardio_entry/{fed['run']}/edit", exercise="Treadmill Run", minutes="60",
+    r = post_as_drawn(client, f"/entries/cardio_entry/{fed['run']}/edit", exercise="Treadmill Run", minutes="60",
              distance_km="5", incline_pct="", speed_kmh="", avg_hr="", machine_kcal="", notes="", date=fed["today"])
     assert r.status_code == 303
     row = next(c for c in rows(CardioEntry, only_user().id) if c.id == fed["run"])
@@ -2786,7 +2820,7 @@ def test_the_cardio_edit_page_and_a_re_estimate(client, fed):
 
 
 def test_a_refused_cardio_edit_says_why_beside_the_field(client, fed):
-    r = post(client, f"/entries/cardio_entry/{fed['run']}/edit", exercise="Treadmill Run", minutes="700",
+    r = post_as_drawn(client, f"/entries/cardio_entry/{fed['run']}/edit", exercise="Treadmill Run", minutes="700",
              distance_km="5", machine_kcal="300", date=fed["today"])
     assert r.status_code == 400 and "Give the minutes, from 1 to 600." in r.text and 'value="700"' in r.text
     assert next(c.minutes for c in rows(CardioEntry, only_user().id) if c.id == fed["run"]) == 30
@@ -2795,13 +2829,12 @@ def test_a_refused_cardio_edit_says_why_beside_the_field(client, fed):
 @pytest.mark.parametrize("which", ["food_entry", "cardio_entry"])
 def test_delete_then_undo_food_and_cardio(client, fed, which):
     entry_id = fed["food"][0] if which == "food_entry" else fed["run"]
-    r = post(client, f"/entries/{which}/{entry_id}/delete")
-    assert r.headers["location"] == SITE + f"/day/{fed['today']}?deleted={which}:{entry_id}"
+    r = post_as_drawn(client, f"/entries/{which}/{entry_id}/delete")
+    assert r.headers["location"] == SITE + f"/day/{fed['today']}?deleted={which}:{entry_id}:2"
     page = client.get(r.headers["location"]).text
     assert f'href="/entries/{which}/{entry_id}/edit"' not in page
-    token = re.search(rf'action="/entries/{which}/{entry_id}/restore" class="inline">\s*'
-                      r'<input type="hidden" name="csrf_token" value="([^"]+)">', page).group(1)
-    assert client.post(f"/entries/{which}/{entry_id}/restore", data={"csrf_token": token}).status_code == 303
+    undo = re.search(rf'action="/entries/{which}/{entry_id}/restore" class="inline">(.*?)</form>', page, re.S).group(1)
+    assert client.post(f"/entries/{which}/{entry_id}/restore", data=hidden_fields(undo)).status_code == 303
     assert f'href="/entries/{which}/{entry_id}/edit"' in day_of(client, fed["today"])
 
 
@@ -2836,7 +2869,7 @@ def test_adding_a_food_from_the_page(client):
     ({"name": "Idli", "serving_label": "1 idli", "kcal_per_serving": "9999"}, "Give the kcal in one serving"),
 ])
 def test_a_refused_food_says_why_beside_the_field(client, data, field_says):
-    sign_in(client)
+    sign_in(client, zone=None)  # an empty value is drawn by the hidden time zone form alone
     r = post(client, "/foods", **data)
     assert r.status_code == 400 and field_says in r.text and rows(SavedFood, only_user().id) == []
     assert f'value="{data["name"]}"' in r.text
@@ -2845,24 +2878,23 @@ def test_a_refused_food_says_why_beside_the_field(client, data, field_says):
 def test_editing_a_food_updates_it_and_keeps_what_was_logged(client, fed):
     page = client.get(f"/foods/{fed['roti']}/edit").text
     assert 'name="kcal_per_serving" value="120"' in page and 'name="name"' not in page
-    r = post(client, f"/foods/{fed['roti']}/edit", serving_label="1 roti", kcal_per_serving="110", grams_per_serving="40")
-    assert r.status_code == 303 and r.headers["location"] == SITE + f"/foods?saved=saved_food:{fed['roti']}"
+    r = post_as_drawn(client, f"/foods/{fed['roti']}/edit", serving_label="1 roti", kcal_per_serving="110", grams_per_serving="40")
+    assert r.status_code == 303 and r.headers["location"] == SITE + f"/foods?saved=saved_food:{fed['roti']}:2"
     [food] = rows(SavedFood, only_user().id)
     assert (food.kcal_per_serving, food.grams_per_serving) == (110, 40)
     assert next(e.kcal for e in rows(FoodEntry, only_user().id) if e.id == fed["food"][0]) == 240  # history kept
 
 
 def test_deleting_a_food_then_undo(client, fed):
-    r = post(client, f"/foods/{fed['roti']}/delete")
-    assert r.status_code == 303 and r.headers["location"] == SITE + f"/foods?deleted=saved_food:{fed['roti']}"
+    r = post_as_drawn(client, f"/foods/{fed['roti']}/delete")
+    assert r.status_code == 303 and r.headers["location"] == SITE + f"/foods?deleted=saved_food:{fed['roti']}:2"
     page = client.get(r.headers["location"]).text
     assert "Saved food deleted." in page and '<td class="lead">Roti</td>' not in page
-    token = re.search(rf'action="/foods/{fed["roti"]}/restore" class="inline">\s*'
-                      r'<input type="hidden" name="csrf_token" value="([^"]+)">', page).group(1)
-    back = client.post(f"/foods/{fed['roti']}/restore", data={"csrf_token": token})
+    undo = re.search(rf'action="/foods/{fed["roti"]}/restore" class="inline">(.*?)</form>', page, re.S).group(1)
+    back = client.post(f"/foods/{fed['roti']}/restore", data=hidden_fields(undo))
     assert back.status_code == 303 and back.headers["location"] == SITE + "/foods?restored=saved_food"
     assert '<td class="lead">Roti</td>' in client.get("/foods").text
-    assert post(client, f"/foods/{fed['roti']}/restore").status_code == 409
+    assert post_as_drawn(client, f"/foods/{fed['roti']}/restore").status_code == 409
 
 
 def test_someone_elses_food_is_a_404(client, fed, make_user):
@@ -2931,9 +2963,9 @@ def test_every_food_and_cardio_write_leaves_a_row_under_the_mcp_name(client, fed
     post(client, f"/day/{on}/food", description="Apple", kcal="80")
     post(client, f"/day/{on}/cardio", exercise="Outdoor Walk", minutes="20")
     post(client, "/foods", name="Dosa", serving_label="1 dosa", kcal_per_serving="170")
-    post(client, f"/entries/food_entry/{fed['food'][2]}/edit", description="Tea", kcal="45", meal="breakfast", date=on)
-    post(client, f"/foods/{fed['roti']}/delete")
-    post(client, f"/foods/{fed['roti']}/restore")
+    post_as_drawn(client, f"/entries/food_entry/{fed['food'][2]}/edit", description="Tea", kcal="45", meal="breakfast", date=on)
+    post_as_drawn(client, f"/foods/{fed['roti']}/delete")
+    post_as_drawn(client, f"/foods/{fed['roti']}/restore")
     post(client, "/settings/targets", calorie_target_kcal="2100")
     assert calls(uid)[start:] == [("log_food", True, None), ("log_cardio", True, None), ("save_food", True, None),
                                   ("edit_entry", True, None), ("delete_entry", True, None),
@@ -2951,7 +2983,7 @@ def test_html_in_descriptions_and_food_names_is_escaped(client):
     on = today_of(only_user()).isoformat()
     saved = services.save_food(uid, {"name": HTML, "serving_label": HTML[:60], "kcal_per_serving": 100}, "claude")
     logged = services.log_food(uid, {"entries": [{"description": HTML, "kcal": 100}]}, "claude")
-    refused = post(client, f"/entries/food_entry/{logged['ids'][0]}/edit", description=HTML, kcal="99999", date=on)
+    refused = post_as_drawn(client, f"/entries/food_entry/{logged['ids'][0]}/edit", description=HTML, kcal="99999", date=on)
     pages = [day_of(client, on), client.get(f"/entries/food_entry/{logged['ids'][0]}/edit").text, refused.text,
              client.get("/foods").text, client.get(f"/foods/{saved['id']}/edit").text]
     for page in pages:
@@ -2979,7 +3011,7 @@ def test_the_new_forms_refuse_a_missing_csrf_token(client, path, data):
 
 def test_an_unchanged_food_edit_writes_nothing(client, fed):
     before = calls(only_user().id)
-    r = post(client, f"/foods/{fed['roti']}/edit", serving_label="1 roti", kcal_per_serving="120", grams_per_serving="")
+    r = post_as_drawn(client, f"/foods/{fed['roti']}/edit", serving_label="1 roti", kcal_per_serving="120", grams_per_serving="")
     assert r.status_code == 303 and r.headers["location"] == SITE + "/foods?saved=unchanged"
     assert calls(only_user().id) == before
 
@@ -2999,7 +3031,7 @@ def test_times_logged_counts_live_entries_only(client, fed):
 def test_a_food_edit_never_rewrites_another_food_by_name(client, fed):
     uid = only_user().id
     other = services.save_food(uid, {"name": "Other", "serving_label": "1 cup", "kcal_per_serving": 50}, "claude")
-    r = post(client, f"/foods/{fed['roti']}/edit", name="Other", serving_label="1 roti", kcal_per_serving="999")
+    r = post_as_drawn(client, f"/foods/{fed['roti']}/edit", name="Other", serving_label="1 roti", kcal_per_serving="999")
     assert r.status_code == 303
     foods = {f.id: (f.name, f.kcal_per_serving) for f in rows(SavedFood, uid)}
     assert foods[other["id"]] == ("Other", 50) and foods[fed["roti"]] == ("Roti", 999)
@@ -3024,7 +3056,7 @@ def test_a_crafted_food_form_cannot_name_an_id_or_a_tag(client, fed, monkeypatch
 def test_confirm_makes_an_estimate_the_persons_number(client, fed):
     dal = fed["food"][1]
     start = len(calls(only_user().id))
-    r = post(client, f"/entries/food_entry/{dal}/confirm")
+    r = post_as_drawn(client, f"/entries/food_entry/{dal}/confirm")
     assert r.status_code == 303 and r.headers["location"] == SITE + f"/day/{fed['today']}?saved=confirmed"
     row = next(e for e in rows(FoodEntry, only_user().id) if e.id == dal)
     assert (row.kcal, row.source, row.estimated) == (180, "you_said", False)
@@ -3047,7 +3079,7 @@ def test_confirm_is_offered_on_estimates_only(client, fed):
 def test_confirming_a_number_that_is_already_the_persons_writes_nothing(client, fed):
     tea = fed["food"][2]
     before = calls(only_user().id)
-    r = post(client, f"/entries/food_entry/{tea}/confirm")
+    r = post_as_drawn(client, f"/entries/food_entry/{tea}/confirm")
     assert r.status_code == 303 and calls(only_user().id) == before
     assert next(e.source for e in rows(FoodEntry, only_user().id) if e.id == tea) == "you_said"
 
@@ -3075,23 +3107,24 @@ def test_the_rendered_confirm_form_carries_a_token_that_works(client, fed):
     page = day_of(client, fed["today"])
     form = re.search(rf'<form method="post" action="/entries/food_entry/{dal}/confirm" class="inline">(.*?)</form>',
                      page, re.S).group(1)
-    token = re.search(r'name="csrf_token" value="([^"]+)"', form).group(1)
-    r = client.post(f"/entries/food_entry/{dal}/confirm", data={"csrf_token": token})
+    r = client.post(f"/entries/food_entry/{dal}/confirm", data=hidden_fields(form))
     assert r.status_code == 303
     assert next(e.source for e in rows(FoodEntry, only_user().id) if e.id == dal) == "you_said"
 
 
 @pytest.mark.parametrize("which", [0, 1, 2])
 def test_the_rendered_delete_form_carries_a_token_that_works(client, fed, which):
-    """Each Food entry's Delete form, posted as drawn: its own fields only, the token and the form's key."""
+    """Each Food entry's Delete form, posted as drawn: its own fields only, the token, the entry's revision and
+    the form's key."""
     entry_id = fed["food"][which]
     card = food_card(day_of(client, fed["today"]))
     form = re.search(rf'<form method="post" action="/entries/food_entry/{entry_id}/delete" class="inline">(.*?)</form>',
                      card, re.S).group(1)
-    fields = dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)">', form))
-    assert set(fields) == {"csrf_token", "key"} and fields["csrf_token"] and fields["key"]
+    fields = hidden_fields(form)
+    assert set(fields) == {"csrf_token", "revision", "key"} and fields["csrf_token"] and fields["key"]
+    assert fields["revision"] == "1"  # as logged, and not changed since
     r = client.post(f"/entries/food_entry/{entry_id}/delete", data=fields)
-    assert r.status_code == 303 and r.headers["location"] == SITE + f"/day/{fed['today']}?deleted=food_entry:{entry_id}"
+    assert r.status_code == 303 and r.headers["location"] == SITE + f"/day/{fed['today']}?deleted=food_entry:{entry_id}:2"
     assert next(e.deleted_at for e in rows(FoodEntry, only_user().id) if e.id == entry_id) is not None
 
 
@@ -3421,7 +3454,7 @@ def test_a_message_page_links_to_today_signed_in_and_home_and_sign_in_signed_out
     assert '<p class="muted">Go back, reload the page and try again.</p>' in expired.text
     sign_in(client)
     weigh_in = services.log_bodyweight(only_user().id, {"kg": "80"}, "claude")["id"]
-    back = post(client, f"/entries/bodyweight/{weigh_in}/restore")  # not deleted: nothing to undo
+    back = post_as_drawn(client, f"/entries/bodyweight/{weigh_in}/restore")  # not deleted: nothing to undo
     assert back.status_code == 409 and card_links(back.text) == [("/today", "Today")]
     assert '<header class="top">' in back.text and '<h1 class="title">Already back</h1>' in back.text
 
@@ -3502,31 +3535,31 @@ def test_every_redirect_that_answers_a_day_fold_out_post_ends_in_post_lands(clie
 def test_an_edit_is_marked_with_its_kind_and_an_unchanged_one_is_not(client, stocked):
     on = stocked["today"].isoformat()
     edit = f"/entries/measurement/{stocked['measurements'][0]}/edit"
-    assert location(post(client, edit, value="83", date=on)) == SITE + (
-        f"/day/{on}?saved=measurement:{stocked['measurements'][0]}")
-    assert location(post(client, edit, value="83", date=on)) == SITE + f"/day/{on}?saved=unchanged"
+    assert location(post_as_drawn(client, edit, value="83", date=on)) == SITE + (
+        f"/day/{on}?saved=measurement:{stocked['measurements'][0]}:2")
+    assert location(post_as_drawn(client, edit, value="83", date=on)) == SITE + f"/day/{on}?saved=unchanged"
 
 
 def test_an_edit_the_service_finds_unchanged_is_not_marked_saved(client, stocked, monkeypatch):
     on = stocked["today"].isoformat()
     monkeypatch.setattr(services, "edit_entry",
                         lambda *args: {"error": "nothing_to_change", "message": "x", "fix": "y"})
-    r = post(client, f"/entries/bodyweight/{stocked['weigh_in']}/edit", kg="70", date=on)
+    r = post_as_drawn(client, f"/entries/bodyweight/{stocked['weigh_in']}/edit", kg="70", date=on)
     assert location(r) == SITE + f"/day/{on}?saved=unchanged"
 
 
 def test_confirm_is_marked_confirmed_and_a_number_already_yours_is_not(client, fed):
     roti, dal, tea = fed["food"]
     day = SITE + f"/day/{fed['today']}"
-    assert location(post(client, f"/entries/food_entry/{dal}/confirm")) == day + "?saved=confirmed"
-    assert location(post(client, f"/entries/food_entry/{tea}/confirm")) == day + "?saved=unchanged"
+    assert location(post_as_drawn(client, f"/entries/food_entry/{dal}/confirm")) == day + "?saved=confirmed"
+    assert location(post_as_drawn(client, f"/entries/food_entry/{tea}/confirm")) == day + "?saved=unchanged"
 
 
 def test_undo_is_marked_restored_with_its_kind(client, fed):
     run = fed["run"]
-    assert location(post(client, f"/entries/cardio_entry/{run}/delete")) == \
-        SITE + f"/day/{fed['today']}?deleted=cardio_entry:{run}"
-    assert location(post(client, f"/entries/cardio_entry/{run}/restore")) == \
+    assert location(post_as_drawn(client, f"/entries/cardio_entry/{run}/delete")) == \
+        SITE + f"/day/{fed['today']}?deleted=cardio_entry:{run}:2"
+    assert location(post_as_drawn(client, f"/entries/cardio_entry/{run}/restore")) == \
         SITE + f"/day/{fed['today']}?restored=cardio_entry"
 
 
@@ -3538,7 +3571,7 @@ def test_unchanged_targets_and_an_unchanged_food_are_never_marked_saved(client, 
     r = post(client, "/settings/targets", calorie_target_kcal="2000")
     assert location(r) == SITE + "/settings?saved=targets#targets"
     assert '<p class="ok">Targets saved.</p>' in client.get(location(r)).text
-    r = post(client, f"/foods/{fed['roti']}/edit", serving_label="1 roti", kcal_per_serving="120")
+    r = post_as_drawn(client, f"/foods/{fed['roti']}/edit", serving_label="1 roti", kcal_per_serving="120")
     assert location(r) == SITE + "/foods?saved=unchanged"
     assert 'class="ok' not in client.get(location(r)).text
 
@@ -3547,8 +3580,8 @@ def test_the_marks_pages_have_words_for_stay_as_they_are(client, fed):
     # Foods' marks are the rebuilt pages' since pass B15: saved, deleted and restored, each naming its kind.
     assert location(post(client, "/foods", name="Idli", serving_label="1 idli", kcal_per_serving="40")) == \
         SITE + "/foods?saved=saved_food#top"
-    assert location(post(client, f"/foods/{fed['roti']}/delete")) == SITE + f"/foods?deleted=saved_food:{fed['roti']}"
-    assert location(post(client, f"/foods/{fed['roti']}/restore")) == SITE + "/foods?restored=saved_food"
+    assert location(post_as_drawn(client, f"/foods/{fed['roti']}/delete")) == SITE + f"/foods?deleted=saved_food:{fed['roti']}:2"
+    assert location(post_as_drawn(client, f"/foods/{fed['roti']}/restore")) == SITE + "/foods?restored=saved_food"
     # Settings' since pass B16: each card's own mark, at that card's anchor.
     assert location(post(client, "/settings/claude-can", claude_can="log")) == \
         SITE + "/settings?saved=claude_can#assistant"  # switch decision 1: was read
@@ -3730,7 +3763,7 @@ def test_a_new_account_on_another_day_shows_the_food_state_without_yet(client):
 
 def test_a_day_with_food_shows_the_days_kcal_big_with_its_unit(client, fed):
     page = day_of(client, fed["today"])
-    assert hero_lines(page) == ["Eaten today", "460 kcal", "No calorie target set", f"Weigh-in {kg(80)}",
+    assert hero_lines(page) == ["Eaten today so far", "460 kcal", "No calorie target set", f"Weigh-in {kg(80)}",
                                 "No lifts yet", "Treadmill Run " + formatting.show(30, "session_time"), "Add food"]
     assert re.search(r'<p class="big">.*?460.*?&nbsp;<span class="unit">kcal</span></p>', hero_of(page), re.S)
     assert f'href="/day/{fed["today"]}?add=food#add-food"' in page and 'id="add-food"' in page
@@ -3742,7 +3775,7 @@ def test_food_that_totals_zero_is_a_day_with_food(client):
     uid = only_user().id
     assert "error" not in services.log_food(uid, {"entries": [{"description": "Black coffee", "kcal": 0}]}, "claude")
     lines = hero_lines(day_of(client, today_of(only_user()).isoformat()))
-    assert lines[:2] == ["Eaten today", "0 kcal"] and "No food yet" not in lines
+    assert lines[:2] == ["Eaten today so far", "0 kcal"] and "No food yet" not in lines
 
 
 @pytest.mark.parametrize("target, eaten, line", [
@@ -3762,10 +3795,15 @@ def test_the_line_under_the_number_is_the_target_and_what_is_left(client, target
     assert f'<p class="figure-label">{line}</p>' in hero_of(page)
 
 
-def test_the_target_line_shows_on_a_day_with_no_food_too(client):
+def test_the_target_line_shows_on_a_day_with_no_food_too(client, monkeypatch):
     sign_in(client)
-    services.update_settings(only_user().id, {"calorie_target_kcal": 2000}, "web")
     yesterday = (today_of(only_user()) - timedelta(days=1)).isoformat()
+    day_before = (today_of(only_user()) - timedelta(days=2)).isoformat()
+    with monkeypatch.context() as clock:  # set yesterday: a day has the target it had
+        at = db.utcnow() - timedelta(days=1)
+        clock.setattr(db, "utcnow", lambda: at)
+        services.update_settings(only_user().id, {"calorie_target_kcal": 2000}, "web")
+    assert hero_lines(day_of(client, day_before))[1:3] == ["No food", "No calorie target set"]
     assert hero_lines(day_of(client, yesterday))[1:3] == ["No food", "2,000 kcal target, 2,000 kcal left"]
 
 
@@ -4475,7 +4513,7 @@ def test_a_cardio_note_sits_on_its_own_line_labelled_notes(client):
     assert note.parent.is_("div", "entry-main") and not note.inside("dl")
 
 
-def test_the_weigh_in_shows_large_with_its_actions_and_the_fold_out_replaces_it(client, stocked):
+def test_the_weigh_in_shows_large_with_its_actions_and_the_fold_out_adds_another(client, stocked):
     page = day_of(client, stocked["today"].isoformat())
     card = side_card(page, "Weigh-in")
     [entry] = entries_of(card)
@@ -4486,8 +4524,8 @@ def test_the_weigh_in_shows_large_with_its_actions_and_the_fold_out_replaces_it(
     assert entry["edit"] == [f"/entries/bodyweight/{stocked['weigh_in']}/edit"]
     assert entry["delete"] == [f"/entries/bodyweight/{stocked['weigh_in']}/delete"]
     fold = foldouts_of(page)["add-weigh-in"]
-    assert fold.find_all("summary")[0].text() == "Replace weigh-in"
-    assert [b.text() for b in fold.find_all("button")] == ["Replace weigh-in"]
+    assert fold.find_all("summary")[0].text() == "Add weigh-in"  # another one: both stay
+    assert [b.text() for b in fold.find_all("button")] == ["Add weigh-in"]
 
 
 def test_with_no_weigh_in_the_fold_out_adds_one(client):
@@ -4511,10 +4549,16 @@ def test_each_measurement_kind_is_named_by_kind_word(client):
         assert "error" not in logged
         ids.append(logged["id"])
     entries = entries_of(side_card(day_of(client, today_of(only_user()).isoformat()), "Measurements"))
-    assert [(e["name"], e["figures"]) for e in entries] == [
-        (measurements.kind_word(k), formatting.show(float(values[k]), web.measurement_quantity(k), page=True))
-        for k in web.MEASUREMENT_KINDS]
-    assert [e["name"] for e in entries][-2:] == ["Resting heart rate", "Water"]
+    want = []
+    for k in web.MEASUREMENT_KINDS:
+        figure = formatting.show(float(values[k]), web.measurement_quantity(k), page=True)
+        # Water and steps are entries in a day: the day's total under the kind's word, then each entry.
+        want += [(measurements.kind_word(k), f"Day's total {figure}"), ("Set the day's total", figure)] \
+            if k in ("steps", "water_ml") else [(measurements.kind_word(k), figure)]
+    assert [(e["name"], e["figures"]) for e in entries] == want
+    assert [e["name"] for e in entries][-3:] == ["Resting heart rate", "Water", "Set the day's total"]
+    assert [e["edit"] + e["delete"] for e in entries if (e["figures"] or "").startswith("Day's total")] == [[], []]
+    entries = [e for e in entries if not e["figures"].startswith("Day's total")]
     assert [e["edit"] for e in entries] == [[f"/entries/measurement/{i}/edit"] for i in ids]
     assert [e["delete"] for e in entries] == [[f"/entries/measurement/{i}/delete"] for i in ids]
     assert all(e["tags"] == [] for e in entries)
@@ -4525,7 +4569,11 @@ def test_the_measurement_fold_out_names_each_kind_by_kind_word_with_its_unit(cli
 
     sign_in(client)
     fold = foldouts_of(day_of(client, today_of(only_user()).isoformat()))["add-measurement"]
-    choices = [(o.attrs["value"], o.text()) for o in fold.find_all("option")]
+    [kinds, adding] = fold.find_all("select")
+    # Water and steps are events in a day: the choice is what the number does to it.
+    assert [(o.attrs["value"], o.text()) for o in adding.find_all("option")] == [
+        ("", "Water adds, steps set the total"), ("increment", "Add to the day"), ("total", "Set the day's total")]
+    choices = [(o.attrs["value"], o.text()) for o in kinds.find_all("option")]
     assert choices == [(k, web.kind_with_unit(k)) for k in web.MEASUREMENT_KINDS]
     assert [k for k, _ in choices] == list(web.MEASUREMENT_KINDS)
     assert all(words.startswith(measurements.kind_word(k)) for k, words in choices)
@@ -4558,7 +4606,8 @@ def test_each_side_fold_out_holds_the_contracts_fields_and_button(client):
                         ("cardio-distance", "Distance (km)")], "Save cardio"),
         "add-weigh-in": ("Add weigh-in", f"/day/{on}/weigh-in#add-weigh-in", [("kg", "Weight (kg)")], "Add weigh-in"),
         "add-measurement": ("Add measurement", f"/day/{on}/measurement#add-measurement",
-                            [("measurement-kind", "Kind"), ("measurement-value", "Value")], "Save measurement"),
+                            [("measurement-kind", "Kind"), ("measurement-value", "Value"),
+                             ("measurement-mode", "Water and steps")], "Save measurement"),
     }
     for fold_id, (summary, action, labels, button) in want.items():
         fold = folds[fold_id]
@@ -4578,7 +4627,7 @@ def test_each_side_fold_out_holds_the_contracts_fields_and_button(client):
     required = {c.attrs["id"]: "required" in c.attrs for i, f in folds.items() if i != "add-food"
                 for c in f.find_all("input") + f.find_all("select") if c.attrs.get("type") != "hidden"}
     assert required == {"cardio-exercise": True, "cardio-minutes": True, "cardio-distance": False, "kg": True,
-                        "measurement-kind": True, "measurement-value": True}
+                        "measurement-kind": True, "measurement-value": True, "measurement-mode": False}
     activities = [(o.attrs["value"], o.text()) for o in folds["add-cardio"].find_all("option")]
     assert activities == [(e["name"], e["name"]) for e in services.all_exercises("cardio")["exercises"]]
 
@@ -4662,8 +4711,9 @@ def test_a_side_refusal_the_form_has_no_field_for_sits_at_the_top_of_its_form(cl
     fold = foldouts_of(r.text)[f"add-{path}"]
     assert "open" in fold.attrs
     [form] = fold.find_all("form")
-    hidden, first = form.elements()[:2]
-    assert hidden.attrs.get("name") == "csrf_token" and first.is_("div", "error")
+    hidden = [n for n in form.elements() if n.attrs.get("type") == "hidden" and n.attrs["name"] != "key"]
+    first = form.elements()[len(hidden)]
+    assert hidden[0].attrs["name"] == "csrf_token" and first.is_("div", "error")
     assert [p.text() for p in first.find_all("p")][0].startswith("That date cannot be used: ")
     assert not fold.find_all("p", "error") or all(p.inside("div", "error") for p in fold.find_all("p", "error"))
     assert not any(n.attrs.get("aria-invalid") for n in fold.iter())
@@ -4730,7 +4780,7 @@ def test_each_side_card_reads_as_text_with_a_space_between_a_name_and_its_figure
         assert glued(card) == [], title
     measured, weighed = '<h2 id="measurements-title">Measurements</h2>', '<h2 id="weigh-in-title">Weigh-in</h2>'
     pieces = [p.text for p in tr.html_text(page[page.index(measured):]) if p.kind != "attr"]
-    assert "Waist 84.5 cm" in pieces and "Steps 9,500 steps" in pieces and "Sleep 7.25 h" in pieces
+    assert "Waist 84.5 cm" in pieces and "Steps Day's total 9,500 steps" in pieces and "Sleep 7.25 h" in pieces
     assert not any(re.search(r"[A-Za-z]\d", t) for t in pieces), pieces
     weigh = [p.text for p in tr.html_text(page[page.index(weighed):page.index(measured)])]
     assert "80 kg" in weigh  # stock_food's weigh-in replaced the day's 78.4 kg
@@ -4963,22 +5013,22 @@ def title_of(page: str) -> str:
 
 # Section L's labels for each kind, in order, each naming its unit (a measurement's under its name).
 EDIT_LABELS = {
-    "bodyweight": ["Weight (kg)", "Date"],
-    "measurement": ["Value", "Date"],
+    "bodyweight": ["Weight (kg)", "Notes", "Date"],
+    "measurement": ["Value", "Notes", "Date"],
     "lift_session": ["Notes", "Date"],
     "food_entry": ["Food", "Calories (kcal)", "Meal", "How much you had", "Protein (g)", "Carbs (g)", "Fat (g)",
-                   "Date"],
+                   "Notes", "Date"],
     "cardio_entry": ["Activity", "Time (min)", "Distance (km)", "Incline (%)", "Speed (km/h)",
                      "Average heart rate (bpm)", "Machine's calories (kcal)", "Notes", "Date"],
 }
 # The values the form holds as drawn, through formatting.field: none is what show or str() would give.
 EDIT_VALUES = {
-    "bodyweight": {"kg": "80"},
-    "measurement": {"value": "84.55"},
+    "bodyweight": {"kg": "80", "notes": ""},
+    "measurement": {"value": "84.55", "notes": ""},
     "lift_session": {"notes": "felt strong"},
     # macros-and-asking.md: the estimate's portion as logged, and no macro logged: each macro's field empty.
     "food_entry": {"description": "Biryani", "kcal": "1250", "meal": "lunch", "portion": "1", "protein_g": None,
-                   "carbs_g": None, "fat_g": None},
+                   "carbs_g": None, "fat_g": None, "notes": ""},
     "cardio_entry": {"exercise": "Treadmill Run", "minutes": "75.5", "distance_km": "12.5", "incline_pct": "2.5",
                      "speed_kmh": "10.25", "avg_hr": "140", "machine_kcal": "1100", "notes": "Long one"},
 }
@@ -5058,7 +5108,7 @@ def test_the_back_link_and_cancel_name_a_past_day_by_its_date(client):
 
 def test_the_back_link_and_cancel_keep_the_stored_day_when_a_date_was_typed_wrong(client, every_kind):
     for typed in ("2099-01-01", "abc", ""):
-        r = post(client, f"/entries/bodyweight/{every_kind['bodyweight']}/edit", kg="80", date=typed)
+        r = post_as_drawn(client, f"/entries/bodyweight/{every_kind['bodyweight']}/edit", kg="80", date=typed)
         assert r.status_code == 400, typed
         assert f'<a class="back" href="/day/{every_kind["today"]}">Today</a>' in r.text
         assert f'<a class="action" href="/day/{every_kind["today"]}">Cancel</a>' in r.text
@@ -5087,7 +5137,7 @@ def test_the_cardio_edit_card_ends_with_the_estimate_now_and_the_page_shows_the_
     run = every_kind["cardio_entry"]
     line = (f"Calorie estimate now: {formatting.show(every_kind['estimate']['kcal'], 'kcal', page=True)}. "
             "It is worked out again when you save.")
-    refused = post(client, f"/entries/cardio_entry/{run}/edit", exercise="Treadmill Run", minutes="0",
+    refused = post_as_drawn(client, f"/entries/cardio_entry/{run}/edit", exercise="Treadmill Run", minutes="0",
                    date=every_kind["today"])
     assert refused.status_code == 400
     for page in (edit_of(client, "cardio_entry", run), refused.text):
@@ -5112,7 +5162,7 @@ def test_a_cardio_entry_with_no_estimate_shows_no_estimate_line_and_no_footer(cl
     assert {f["name"]: f["value"] for f in controls_of(page)} == {
         "exercise": "Outdoor Walk", "minutes": "40", "distance_km": None, "incline_pct": None, "speed_kmh": None,
         "avg_hr": None, "machine_kcal": None, "notes": "", "date": today_of(only_user()).isoformat()}
-    refused = post(client, f"/entries/cardio_entry/{run['id']}/edit", exercise="Outdoor Walk", minutes="0")
+    refused = post_as_drawn(client, f"/entries/cardio_entry/{run['id']}/edit", exercise="Outdoor Walk", minutes="0")
     assert refused.status_code == 400 and "Calorie estimate now" not in refused.text and \
         '<footer class="attribution"' not in refused.text
 
@@ -5223,19 +5273,21 @@ def test_each_edit_error_sits_under_its_field_tied_to_it_and_keeps_what_was_type
                                                                                    name, words, typed):
     entry_id = every_kind[kind]
     before = next(r for r in rows(EDIT_MODELS[kind], only_user().id) if r.id == entry_id)
-    r = post(client, f"/entries/{kind}/{entry_id}/edit", **{"date": every_kind["today"], **data})
+    r = post_as_drawn(client, f"/entries/{kind}/{entry_id}/edit", **{"date": every_kind["today"], **data})
     assert r.status_code == 400
     assert title_of(r.text) == f"Edit {web.ENTRY_WORDS[kind].lower()} · Spotter"
-    assert '<body class="calm" data-time-zone="missing" id="top">' in r.text  # no zone saved on this account
+    assert '<body class="calm" id="top">' in r.text  # a zone is saved on this account
     form = edit_form(r.text)
     [field] = [f for f in form.find_all("div", "field") if [c for c in f.elements() if c.attrs.get("name") == name]]
     assert field.classes == ["field", "has-error"]
-    label, control, error = field.elements()
+    label, control, error, *under = field.elements()
+    assert [(shape(n), n.text()) for n in under] == (
+        [(("p", "hint"), "Your assistant sees this note with the entry.")] if name == "notes" else [])
     assert label.tag == "label" and control.attrs["name"] == name
     assert control.attrs["aria-invalid"] == "true"
-    # The error first, then the measurement's name line on Value.
-    assert control.attrs["aria-describedby"] == f"{control.attrs['id']}-error" + (" edit-value-name" if name == "value"
-                                                                                  else "")
+    # The error first, then the measurement's name line on Value, and the line under Notes.
+    assert control.attrs["aria-describedby"] == f"{control.attrs['id']}-error" + {
+        "value": " edit-value-name", "notes": " edit-notes-hint"}.get(name, "")
     assert error.is_("p", "error") and error.attrs["id"] == f"{control.attrs['id']}-error" and error.text() == words
     assert next(f for f in controls_of(r.text) if f["name"] == name)["value"] == typed
     # Only the refused field is marked, nothing sits at the top of the form, and nothing was written.
@@ -5247,7 +5299,7 @@ def test_each_edit_error_sits_under_its_field_tied_to_it_and_keeps_what_was_type
 
 
 def test_what_was_typed_into_an_edit_comes_back_escaped(client, every_kind):
-    r = post(client, f"/entries/food_entry/{every_kind['food_entry']}/edit", description='<b>"x"</b>', kcal="abc",
+    r = post_as_drawn(client, f"/entries/food_entry/{every_kind['food_entry']}/edit", description='<b>"x"</b>', kcal="abc",
              meal="lunch", date=every_kind["today"])
     assert r.status_code == 400
     assert 'value="&lt;b&gt;&#34;x&#34;&lt;/b&gt;"' in r.text and '<b>"x"</b>' not in r.text
@@ -5255,7 +5307,7 @@ def test_what_was_typed_into_an_edit_comes_back_escaped(client, every_kind):
 
 def test_an_edit_refusal_with_no_field_of_its_own_sits_at_the_top_of_the_form(client, every_kind, monkeypatch):
     monkeypatch.setattr(services, "edit_entry", lambda *args: {"error": "invalid_kind", "message": "x", "fix": "y"})
-    r = post(client, f"/entries/measurement/{every_kind['measurement']}/edit", value="83", date=every_kind["today"])
+    r = post_as_drawn(client, f"/entries/measurement/{every_kind['measurement']}/edit", value="83", date=every_kind["today"])
     assert r.status_code == 400 and title_of(r.text) == "Edit measurement · Spotter"
     form = edit_form(r.text)
     token, strip = form.elements()[:2]
@@ -5271,17 +5323,15 @@ def test_an_edit_refusal_with_no_field_of_its_own_sits_at_the_top_of_the_form(cl
 def test_an_edit_lands_on_the_day_marked_saved_and_the_form_as_drawn_is_unchanged(client, every_kind, kind, change):
     on, entry_id = every_kind["today"], every_kind[kind]
     edit = f"/entries/{kind}/{entry_id}/edit"
-    if kind in ("lift_session", "cardio_entry"):  # a note of two lines
-        assert "error" not in services.edit_entry(only_user().id, kind, entry_id, {"notes": "two\nlines"}, "claude")
+    assert "error" not in services.edit_entry(only_user().id, kind, entry_id, {"notes": "two\nlines"}, "claude")
     drawn = {f["name"]: f["value"] or "" for f in controls_of(edit_of(client, kind, entry_id))}
     # A browser sends a textarea's line breaks as CRLF.
     sent = {name: value.replace("\n", "\r\n") for name, value in drawn.items()}
-    if "notes" in drawn and kind != "food_entry":
-        assert drawn["notes"] == "two\nlines" and sent["notes"] == "two\r\nlines"
+    assert drawn["notes"] == "two\nlines" and sent["notes"] == "two\r\nlines"
     before = calls(only_user().id)
-    assert location(post(client, edit, **sent)) == SITE + f"/day/{on}?saved=unchanged"
+    assert location(post_as_drawn(client, edit, **sent)) == SITE + f"/day/{on}?saved=unchanged"
     assert calls(only_user().id) == before  # the form sent back as drawn writes nothing
-    assert location(post(client, edit, **{**sent, **change})) == SITE + f"/day/{on}?saved={kind}:{entry_id}"
+    assert location(post_as_drawn(client, edit, **{**sent, **change})) == SITE + f"/day/{on}?saved={kind}:{entry_id}:3"
     redrawn = {f["name"]: f["value"] or "" for f in controls_of(edit_of(client, kind, entry_id))}
     assert redrawn == {**drawn, **change}
     row = next(r for r in rows(EDIT_MODELS[kind], only_user().id) if r.id == entry_id)
@@ -5297,8 +5347,8 @@ def test_another_persons_entry_and_a_deleted_one_answer_404_on_the_edit_page(cli
         assert r.status_code == 404 and "There is nothing here." in r.text
         assert "Biryani" not in r.text and "Long one" not in r.text and "felt strong" not in r.text
     mine = every_kind[kind]
-    assert post(client, f"/entries/{kind}/{mine}/delete").status_code == 303
-    for r in (client.get(f"/entries/{kind}/{mine}/edit"), post(client, f"/entries/{kind}/{mine}/edit", date="")):
+    assert post_as_drawn(client, f"/entries/{kind}/{mine}/delete").status_code == 303
+    for r in (client.get(f"/entries/{kind}/{mine}/edit"), post_as_drawn(client, f"/entries/{kind}/{mine}/edit", date="")):
         assert r.status_code == 404 and "There is nothing here." in r.text
 
 
@@ -5321,20 +5371,21 @@ def test_the_field_draws_a_date_input_and_a_textarea_when_asked():
 
 # Each control's attributes as section L and the old page set them: (name, tag, inputmode, required, maxlength,
 # rows). Every number input has an inputmode: numeric where only a whole number is taken.
+NOTES_ATTRS = ("notes", "textarea", None, False, "2000", "2")  # on every kind, up to 2,000 characters
 EDIT_ATTRS = {
-    "bodyweight": [("kg", "input", "decimal", True, None, None)],
-    "measurement": [("value", "input", "decimal", True, None, None)],
-    "lift_session": [("notes", "textarea", None, False, None, "3")],
+    "bodyweight": [("kg", "input", "decimal", True, None, None), NOTES_ATTRS],
+    "measurement": [("value", "input", "decimal", True, None, None), NOTES_ATTRS],
+    "lift_session": [("notes", "textarea", None, False, "2000", "3")],
     "food_entry": [("description", "input", None, True, "200", None), ("kcal", "input", "numeric", True, None, None),
                    ("meal", "select", None, False, None, None), ("portion", "input", None, False, "64", None),
-                   *[(m, "input", "decimal", False, None, None) for m in ("protein_g", "carbs_g", "fat_g")]],
+                   *[(m, "input", "decimal", False, None, None) for m in ("protein_g", "carbs_g", "fat_g")], NOTES_ATTRS],
     "cardio_entry": [("exercise", "select", None, False, None, None), ("minutes", "input", "decimal", True, None, None),
                      ("distance_km", "input", "decimal", False, None, None),
                      ("incline_pct", "input", "decimal", False, None, None),
                      ("speed_kmh", "input", "decimal", False, None, None),
                      ("avg_hr", "input", "numeric", False, None, None),
                      ("machine_kcal", "input", "numeric", False, None, None),
-                     ("notes", "textarea", None, False, None, "2")],
+                     NOTES_ATTRS],
 }
 
 
@@ -5464,10 +5515,10 @@ def fixed_day(client, monkeypatch):
 
 def test_the_three_tiles_on_the_fixed_day_carry_section_ls_figures_and_words(fixed_day):
     """Section L's tile table, against the fixed-day values of the read table: 79.22 shown "79.2", a rate of
-    -0.24, 2,216 over 7 days and 3 sessions. Each tile that opens a sheet is a button, then its twin link."""
+    -0.24, 2,228 over the 6 of the 7 days that are over and 3 sessions. Each tile that opens a sheet is a button, then its twin link."""
     shown = [(t["tag"], t["classes"], t["name"], t["value"], t["label"], t["note"]) for t in tiles_of(fixed_day)]
     weight = ("Weight:", "79.2", "kg trend", f"-0.24{NB}kg a week")
-    calories = ("Eaten a day:", "2,216", "kcal eaten a day", "last 7 days")
+    calories = ("Eaten a day:", "2,228", "kcal eaten a day", "last 7 days")
     training = ("Training:", "3", "lift sessions", "last 7 days")
     assert shown == [("button", ["tile", "tile-weight"], *weight), ("a", ["tile", "tile-weight", "tile-link"], *weight),
                      ("button", ["tile", "tile-calories"], *calories),
@@ -5499,8 +5550,8 @@ def test_the_weight_sheet_on_the_fixed_day(fixed_day):
     sheet = sheets_of(fixed_day)["sheet-weight"]
     assert sheet_frame_findings(sheet, "sheet-weight", "/progress#body-weight") == []
     assert (sheet["period"], sheet["giant"], sheet["title"]) == ("Last 4 weeks", f"79.2{NB}kg", "Weight trend")
-    assert sheet["sentence"] == (f"The trend moved -0.24{NB}kg a week from 27 Oct to 10 Nov. The 7-day average is "
-                                 f"79{NB}kg. 28 weigh-ins in the last 28 days.")
+    assert sheet["sentence"] == (f"The trend moved -0.24{NB}kg a week from 27 Oct to 10 Nov. The latest weigh-in is "
+                                 f"78.6{NB}kg. 28 weigh-ins in the last 28 days.")
     assert sheet["middle"] == [("p", "sentence"), ("div", "panel"), ("div", "table-wrap")]
     assert sheet["panel"] == ["Smoothed weight", "svg"]
     [svg] = sheet["svg"]
@@ -5509,7 +5560,7 @@ def test_the_weight_sheet_on_the_fixed_day(fixed_day):
     assert sheet["head"] == ["Quantity", "Value", "Remark"]
     assert sheet["rows"] == [
         [("Smoothed trend", []), (f"79.2{NB}kg", ["num"]), ("Evens out day-to-day swings", ["remark"])],
-        [("7-day average", []), (f"79{NB}kg", ["num"]), ("Last 7 days", ["remark"])],
+        [("Latest weigh-in", []), (f"78.6{NB}kg", ["num"]), ("Tue 10 Nov", ["remark"])],
         [("Rate", []), (f"-0.24{NB}kg a week", ["num"]), ("27 Oct to 10 Nov", ["remark"])],
         [("Weigh-ins", []), ("28", ["num"]), ("In the last 28 days", ["remark"])]]
 
@@ -5517,18 +5568,19 @@ def test_the_weight_sheet_on_the_fixed_day(fixed_day):
 def test_the_calories_sheet_on_the_fixed_day(fixed_day):
     sheet = sheets_of(fixed_day)["sheet-calories"]
     assert sheet_frame_findings(sheet, "sheet-calories", "/progress#trends") == []
-    assert (sheet["period"], sheet["giant"], sheet["title"]) == ("Last 7 days", f"2,216{NB}kcal",
+    assert (sheet["period"], sheet["giant"], sheet["title"]) == ("Last 7 days", f"2,228{NB}kcal",
                                                                  "Eaten a day, on average")
-    assert sheet["sentence"] == (f"Over the last 28 days it is 2,196{NB}kcal a day, and 41% of it is estimates. "
-                                 "No calorie target is set.")
+    assert sheet["sentence"] == (f"Over the last 28 days it is 2,198{NB}kcal a day, and 41% of it is estimates. "
+                                 "No calorie target is set. The food of the last 28 days is without today, which is "
+                                 "not over yet.")
     assert sheet["middle"] == [("p", "sentence"), ("div", "panel"), ("div", "table-wrap")]
     assert sheet["panel"] == ["Each day", "svg"]
     [svg] = sheet["svg"]
     assert svg.attrs["id"] == "chart-calories-sheet" and svg.attrs["role"] == "img"
     assert sheet["head"] == ["Quantity", "Value", "Remark"]
     assert sheet["rows"] == [
-        [("Eaten a day", []), (f"2,216{NB}kcal", ["num"]), ("Last 7 days, 7 logged", ["remark"])],
-        [("Eaten a day", []), (f"2,196{NB}kcal", ["num"]), ("Last 28 days, 28 logged", ["remark"])],
+        [("Eaten a day", []), (f"2,228{NB}kcal", ["num"]), ("Last 7 days, 6 logged", ["remark"])],
+        [("Eaten a day", []), (f"2,198{NB}kcal", ["num"]), ("Last 28 days, 27 logged", ["remark"])],
         [("From estimates", []), ("41%", ["num"]), ("Last 28 days", ["remark"])],
         [("Calorie target", []), ("", ["num"]), ("Not set. Set one on Settings.", ["remark"])]]
     # The words are unchanged, and Settings is a link to the page that sets the target.
@@ -5577,10 +5629,12 @@ def test_a_new_account_shows_the_empty_tiles_and_trainings_true_zero(client):
     assert list(sheets) == ["sheet-training"] and "sheet-weight" not in page and "sheet-calories" not in page
     sheet = sheets["sheet-training"]
     assert sheet_frame_findings(sheet, "sheet-training", "/progress#trends") == []
+    # A week nobody spoke of is not a 0: no weekly average, and the line under it says why.
     assert sheet["giant"] == "0" and sheet["sentence"] == (
-        f"0 a week over the last 4 weeks. Cardio came to 0{NB}min in the last 7 days, and 0{NB}min a week over 4 "
-        "weeks. No session or cardio target is set.")
-    assert [[c[0] for c in r[1:]] for r in sheet["rows"]] == [["0", "0"]] * 4
+        f"Cardio came to 0{NB}min in the last 7 days. No session or cardio target is set.")
+    assert [p.text() for p in sheet["node"].find_all("p", "small")] == [
+        "No weekly average for training: nothing is logged or said of it for any whole week of the last 4."]
+    assert [[c[0] for c in r[1:]] for r in sheet["rows"]] == [["Not known", "Not known"]] * 4
 
 
 def test_food_in_28_days_but_none_in_7_empties_the_calories_tile_and_opens_no_sheet(client):
@@ -5599,17 +5653,20 @@ def test_food_in_28_days_but_none_in_7_empties_the_calories_tile_and_opens_no_sh
 @pytest.mark.parametrize("state, opens", [
     ("new", ["sheet-training"]),
     ("food", ["sheet-calories", "sheet-training"]),
+    ("food today alone", ["sheet-training"]),
     ("weighed", ["sheet-weight", "sheet-training"]),
     ("old food and an old weigh-in", ["sheet-weight", "sheet-training"]),
     ("both", ["sheet-weight", "sheet-calories", "sheet-training"]),
 ])
 def test_which_tiles_open_a_sheet_state_by_state(client, state, opens):
     """Training always opens its sheet. Weight opens one with any weigh-in, even none in 28 days. Calories
-    opens one only with food in the last 7 days. A tile without a sheet is an empty div, never a control."""
+    opens one only with food in the last 7 days, on a day that is over: today's alone is no average. A tile without a sheet is an empty div, never a control."""
     sign_in(client)
     uid, today = only_user().id, today_of(only_user())
     ago = lambda n: (today - timedelta(days=n)).isoformat()  # noqa: E731
     if state in ("food", "both"):
+        services.log_food(uid, {"date": ago(1), "entries": [{"description": "Dal", "kcal": 400}]}, "claude")
+    if state == "food today alone":
         services.log_food(uid, {"entries": [{"description": "Dal", "kcal": 400}]}, "claude")
     if state in ("weighed", "both"):
         services.log_bodyweight(uid, {"kg": "80"}, "claude")
@@ -5635,7 +5692,7 @@ def test_one_weigh_in_has_no_rate_and_the_chart_says_why_it_is_empty(client, pin
     sheet = sheets_of(page)["sheet-weight"]
     assert sheet_frame_findings(sheet, "sheet-weight", "/progress#body-weight") == []
     # The rate's sentence is left out, and the read's own words say why (web.rate_note).
-    assert sheet["sentence"] == ("The weekly rate needs a weigh-in from 14 to 42 days ago. The 7-day average is "
+    assert sheet["sentence"] == ("The weekly rate needs a weigh-in from 14 to 42 days ago. The latest weigh-in is "
                                  f"80{NB}kg. 1 weigh-in in the last 28 days.")
     assert sheet["panel"] == ["Smoothed weight",
                               "One weigh-in in the last 28 days. The chart starts from the second one."]
@@ -5669,7 +5726,7 @@ def test_two_recent_weigh_ins_draw_the_chart_with_no_rate(client):
     services.log_bodyweight(uid, {"kg": "80.4", "date": (today - timedelta(days=3)).isoformat()}, "claude")
     services.log_bodyweight(uid, {"kg": "80"}, "claude")
     sheet = sheets_of(day_of(client, today.isoformat()))["sheet-weight"]
-    assert sheet["sentence"].startswith("The weekly rate needs a weigh-in from 14 to 42 days ago. The 7-day average is ")
+    assert sheet["sentence"].startswith("The weekly rate needs a weigh-in from 14 to 42 days ago. The latest weigh-in is ")
     assert sheet["panel"] == ["Smoothed weight", "svg"] and len(sheet["svg"]) == 1
 
 
@@ -5687,8 +5744,7 @@ def test_the_training_sentence_names_each_target_that_is_set(client, sessions, c
     if targets:
         assert "error" not in services.update_settings(only_user().id, targets, "web")
     sheet = sheets_of(day_of(client, today_of(only_user()).isoformat()))["sheet-training"]
-    assert sheet["sentence"] == (f"0 a week over the last 4 weeks. Cardio came to 0{NB}min in the last 7 days, and "
-                                 f"0{NB}min a week over 4 weeks." + words)
+    assert sheet["sentence"] == f"Cardio came to 0{NB}min in the last 7 days." + words
 
 
 def test_a_zero_rate_and_a_calorie_target_show_as_figures(client, pinned):
@@ -5698,12 +5754,13 @@ def test_a_zero_rate_and_a_calorie_target_show_as_figures(client, pinned):
     assert "error" not in services.update_settings(uid, {"calorie_target_kcal": 2000}, "web")
     for n in (21, 14, 7, 0):
         services.log_bodyweight(uid, {"kg": "80", "date": (today - timedelta(days=n)).isoformat()}, "claude")
-    services.log_food(uid, {"entries": [{"description": "Thali", "kcal": 1000}]}, "claude")
+    services.log_food(uid, {"date": (today - timedelta(days=1)).isoformat(),
+                            "entries": [{"description": "Thali", "kcal": 1000}]}, "claude")
     page = day_of(client, today.isoformat())
     assert tiles_of(page)[0]["note"] == f"0{NB}kg a week"
     weight = sheets_of(page)["sheet-weight"]
     window = formatting.days(today - timedelta(days=14), today, today)  # the last weigh-in 14 to 42 days back
-    assert weight["sentence"] == (f"The trend moved 0{NB}kg a week from {window}. The 7-day average is 80{NB}kg. "
+    assert weight["sentence"] == (f"The trend moved 0{NB}kg a week from {window}. The latest weigh-in is 80{NB}kg. "
                                   "4 weigh-ins in the last 28 days.")
     assert weight["rows"][2] == [("Rate", []), (f"0{NB}kg a week", ["num"]), (window, ["remark"])]
     calories = sheets_of(page)["sheet-calories"]
@@ -5762,10 +5819,10 @@ def test_glance_of_hands_back_the_reads_as_they_come(client, monkeypatch):
     assert glance["eaten_chart"] == web.charts.eaten_sheet_svg(days["days"], date(2026, 11, 10))
 
 
-def test_the_now_label_is_goals_now_basis_and_with_every_weigh_in_older_than_28_days_the_latest_weigh_in(
+def test_the_now_label_is_the_latest_weigh_in_however_old_it_is(
         client, monkeypatch):
-    """weight_now_label asks goals.now_basis over get_trends' series. Every weigh-in older than the 28 days leaves
-    the series empty while bodyweight.now still shows the latest: the label says the latest weigh-in."""
+    """bodyweight.now is the latest weigh-in as it was logged, and the label says so: with every weigh-in older than
+    the 28 days, which leaves the series empty, with one in the 28 and with one in the 7."""
     sign_in(client)
     monkeypatch.setattr(db, "utcnow", lambda: FIXED_NOW)
     uid, fixed = only_user().id, date(2026, 11, 10)
@@ -5782,15 +5839,15 @@ def test_the_now_label_is_goals_now_basis_and_with_every_weigh_in_older_than_28_
     trends = weighed(10, 80)                                      # in the 28 days, not the 7
     assert len(trends["bodyweight"]["series"]) == 1 and web.weight_now_label(trends) == "latest weigh-in"
     trends = weighed(6, 79)                                       # the 7 days, today included
-    assert web.weight_now_label(trends) == "7-day average"
+    assert web.weight_now_label(trends) == "latest weigh-in" and trends["bodyweight"]["now"] == 79
     assert web.weight_now_label({"today": "not a date"}) == "now"
 
 
 def test_the_training_sentence_reads_this_week_and_the_four_week_figures_apart(client):
     """On the fixed day this week's figures and the 4-week ones print the same ("3" and "3", "85 min" twice),
     so a swap would pass there. Here two sessions 9 and 10 days ago and 40 min of cardio 10 days ago: 0 this
-    week, 0.5 sessions and 10 min a week over 4 weeks. (One session would be 0.25, which get_trends rounds with
-    Python's round to 0.2: the service's rounding, not the page's.)"""
+    week, 2 sessions and 40 min a week over 4 weeks: the average is over the weeks that can be spoken for, and both
+    days are in the one week that has any training."""
     sign_in(client)
     uid, today = only_user().id, today_of(only_user())
     ten_ago = (today - timedelta(days=10)).isoformat()
@@ -5802,8 +5859,8 @@ def test_the_training_sentence_reads_this_week_and_the_four_week_figures_apart(c
     page = day_of(client, today.isoformat())
     sheet = sheets_of(page)["sheet-training"]
     assert sheet["giant"] == "0" and tiles_of(page)[-1]["value"] == "0"
-    assert sheet["sentence"] == (f"0.5 a week over the last 4 weeks. Cardio came to 0{NB}min in the last 7 days, and "
-                                 f"10{NB}min a week over 4 weeks. No session or cardio target is set.")
+    assert sheet["sentence"] == (f"2 a week over the last 4 weeks. Cardio came to 0{NB}min in the last 7 days, and "
+                                 f"40{NB}min a week over 4 weeks. No session or cardio target is set.")
     # The week ending 7 days ago holds the 10th day back: the third of four, oldest first.
     assert [[c[0] for c in r] for r in sheet["rows"]][2] == [formatting.day(today - timedelta(days=7), today), "2",
                                                              "40"]
@@ -5994,8 +6051,8 @@ def test_the_chart_pair_on_the_fixed_day(fixed_day):
     assert str(web.charts.weight_small_svg(trends["bodyweight"]["series"], date(2026, 11, 10))) in fixed_day
     assert (eaten["tag"], eaten["classes"], eaten["named"]) == ("section", ["card", "chart-card"], "eaten-card-title")
     assert eaten["label"] == ("h2", ["card-label", "tile-calories"], "eaten-card-title", "Eaten a day")
-    assert (eaten["sub"], eaten["figure"], eaten["empty"]) == ("Average, 7 days", f"2,216{NB}kcal", None)
-    assert formatting.show(trends["calories"]["avg_7d"], "kcal", unit=False) == "2,216"
+    assert (eaten["sub"], eaten["figure"], eaten["empty"]) == ("Average, 7 days", f"2,228{NB}kcal", None)
+    assert formatting.show(trends["calories"]["avg_7d"], "kcal", unit=False) == "2,228"
     assert eaten["kids"] == [("h2", "card-label", "tile-calories"), ("p", "card-sub"), ("p", "figure"),
                              ("svg", "chart", "small")]
     assert eaten["svg"][0].attrs["id"] == "chart-calories-7d"
@@ -6017,12 +6074,15 @@ def log_state(state: str, uid: int, today) -> None:
     if state == "two weigh-ins and food":
         services.log_bodyweight(uid, {"kg": "80.4", "date": ago(3)}, "claude")
         services.log_bodyweight(uid, {"kg": "80"}, "claude")
+        services.log_food(uid, {"date": ago(1), "entries": [{"description": "Dal", "kcal": 400}]}, "claude")
+    if state == "food today alone":
         services.log_food(uid, {"entries": [{"description": "Dal", "kcal": 400}]}, "claude")
 
 
 NO_WEIGHT = "No weigh-ins in the last 28 days."
 ONE_WEIGHT = "One weigh-in in the last 28 days. The chart starts from the second one."
 NO_FOOD = "No food logged in the last 7 days."
+TODAY_ALONE = "Only today has food so far, so there is no average yet."
 
 
 @pytest.mark.parametrize("state, words", [
@@ -6030,6 +6090,7 @@ NO_FOOD = "No food logged in the last 7 days."
     ("one weigh-in", (ONE_WEIGHT, NO_FOOD)),
     ("weigh-ins none in 28 days", (NO_WEIGHT, NO_FOOD)),
     ("food in 28 days none in 7", (NO_WEIGHT, NO_FOOD)),
+    ("food today alone", (NO_WEIGHT, TODAY_ALONE)),
     ("two weigh-ins and food", (None, None)),
 ])
 def test_each_chart_card_with_no_chart_is_empty_and_says_the_charts_words(client, state, words):
@@ -6053,7 +6114,8 @@ def test_a_calorie_target_draws_its_line_in_the_eaten_chart(client):
     sign_in(client)
     uid, today = only_user().id, today_of(only_user())
     assert "error" not in services.update_settings(uid, {"calorie_target_kcal": 2000}, "web")
-    services.log_food(uid, {"entries": [{"description": "Thali", "kcal": 1000}]}, "claude")
+    services.log_food(uid, {"date": (today - timedelta(days=1)).isoformat(),
+                            "entries": [{"description": "Thali", "kcal": 1000}]}, "claude")
     page = day_of(client, today.isoformat())
     [svg] = pair_of(page)[1]["svg"]
     assert len(svg.find_all("line", "goal")) == 1
@@ -6064,28 +6126,30 @@ def test_a_calorie_target_draws_its_line_in_the_eaten_chart(client):
 def test_food_at_0_kcal_still_draws_the_eaten_card_with_its_figure(client):
     """Food at 0 kcal is food: the chart and the 7-day average agree, so the card is never empty with a figure."""
     sign_in(client)
-    services.log_food(only_user().id, {"entries": [{"description": "Black coffee", "kcal": 0}]}, "claude")
+    yesterday = (today_of(only_user()) - timedelta(days=1)).isoformat()
+    services.log_food(only_user().id, {"date": yesterday, "entries": [{"description": "Black coffee", "kcal": 0}]}, "claude")
     card = pair_of(day_of(client, today_of(only_user()).isoformat()))[1]
     assert card["classes"] == ["card", "chart-card"] and card["figure"] == f"0{NB}kcal" and len(card["svg"]) == 1
 
 
 def test_food_dated_after_today_counts_as_todays_in_the_eaten_card(client):
-    """Food left on a day after today by a change of time zone counts as today's in both reads."""
+    """Food left on a day after today by a change of time zone counts as today's in both reads: today is not over, so
+    alone it is no average, and the card says that only today has food."""
     sign_in(client)
     user = only_user()
     services.update_settings(user.id, {"time_zone": "Pacific/Kiritimati"}, "web")  # UTC+14
     services.log_food(user.id, {"entries": [{"description": "Dal", "kcal": 400}]}, "claude")
     services.update_settings(user.id, {"time_zone": "Pacific/Pago_Pago"}, "web")  # UTC-11: the food is ahead
-    assert services.get_trends(user.id)["calories"]["avg_7d"] == 400
+    assert services.get_trends(user.id)["calories"] is None
     card = pair_of(day_of(client, today_of(only_user()).isoformat()))[1]
-    assert card["classes"] == ["card", "chart-card"] and card["figure"] == f"400{NB}kcal" and len(card["svg"]) == 1
+    assert card["classes"] == ["card", "chart-card", "is-empty"] and card["empty"] == TODAY_ALONE and card["svg"] == []
 
 
 def test_a_past_day_and_a_day_after_today_have_neither_the_grid_nor_the_pair(client, stocked):
     user = only_user()
     pages = [day_of(client, stocked["yesterday"]), day_of(client, (stocked["today"] - timedelta(days=40)).isoformat())]
     services.update_settings(user.id, {"time_zone": "Pacific/Kiritimati"}, "web")
-    services.log_bodyweight(user.id, {"kg": "70"}, "claude")
+    assert "error" not in services.log_bodyweight(user.id, {"kg": "78"}, "claude")
     later = today_of(only_user()).isoformat()
     services.update_settings(user.id, {"time_zone": "Pacific/Pago_Pago"}, "web")
     pages.append(day_of(client, later))
@@ -6147,8 +6211,8 @@ def test_a_day_logged_at_0_kcal_is_food_its_tile_reads_0_and_its_sheet_opens(cli
     only the weekday letters, so it draws no bare 0."""
     sign_in(client)
     today = today_of(only_user())
-    assert "error" not in services.log_food(only_user().id, {"entries": [{"description": "Black coffee", "kcal": 0}]},
-                                            "claude")
+    assert "error" not in services.log_food(only_user().id, {
+        "date": (today - timedelta(days=1)).isoformat(), "entries": [{"description": "Black coffee", "kcal": 0}]}, "claude")
     page = day_of(client, today.isoformat())
     [button, twin] = [t for t in tiles_of(page) if "tile-calories" in t["classes"]]
     assert (button["tag"], button["value"], button["label"], button["note"]) == ("button", "0", "kcal eaten a day",
@@ -6169,8 +6233,8 @@ def test_a_day_logged_at_0_kcal_is_food_its_tile_reads_0_and_its_sheet_opens(cli
 def test_a_note_posted_with_crlf_or_a_lone_cr_is_stored_with_lf(client, every_kind, kind):
     entry_id = every_kind[kind]
     drawn = {f["name"]: f["value"] or "" for f in controls_of(edit_of(client, kind, entry_id))}
-    r = post(client, f"/entries/{kind}/{entry_id}/edit", **{**drawn, "notes": "first\r\nsecond\rthird"})
-    assert location(r) == SITE + f"/day/{every_kind['today']}?saved={kind}:{entry_id}"
+    r = post_as_drawn(client, f"/entries/{kind}/{entry_id}/edit", **{**drawn, "notes": "first\r\nsecond\rthird"})
+    assert location(r) == SITE + f"/day/{every_kind['today']}?saved={kind}:{entry_id}:2"
     row = next(x for x in rows(EDIT_MODELS[kind], only_user().id) if x.id == entry_id)
     assert row.notes == "first\nsecond\nthird"
     assert next(f["value"] for f in controls_of(edit_of(client, kind, entry_id)) if f["name"] == "notes") \
@@ -6180,7 +6244,7 @@ def test_a_note_posted_with_crlf_or_a_lone_cr_is_stored_with_lf(client, every_ki
 def test_a_refused_note_comes_back_with_its_line_breaks(client, every_kind):
     entry_id = every_kind["lift_session"]
     typed = "  " + "x" * 2000 + "\r\nmore  "
-    r = post(client, f"/entries/lift_session/{entry_id}/edit", notes=typed, date=every_kind["today"])
+    r = post_as_drawn(client, f"/entries/lift_session/{entry_id}/edit", notes=typed, date=every_kind["today"])
     assert r.status_code == 400
     shown = next(f["value"] for f in controls_of(r.text) if f["name"] == "notes")
     assert shown == "  " + "x" * 2000 + "\nmore  "  # the same line break, read as one newline, and nothing stripped
@@ -6237,7 +6301,7 @@ def test_the_measurement_line_reads_kind_with_unit_and_describes_the_value(clien
     [value] = [n for n in form.iter() if n.attrs.get("name") == "value"]
     assert value.attrs["aria-describedby"] == "edit-value-name"
     # Sent back with its error: the error first, then the line, as field orders an error and a hint.
-    r = post(client, f"/entries/measurement/{made['id']}/edit", value="abc", date=today_of(only_user()).isoformat())
+    r = post_as_drawn(client, f"/entries/measurement/{made['id']}/edit", value="abc", date=today_of(only_user()).isoformat())
     assert r.status_code == 400
     [value] = [n for n in edit_form(r.text).iter() if n.attrs.get("name") == "value"]
     assert value.attrs["aria-describedby"] == "edit-value-error edit-value-name"
@@ -6356,13 +6420,13 @@ def tile_words(page: str) -> list[tuple]:
 
 
 WEIGHT_FIXED = ("Weight:", "79.2", "kg trend", "-0.24 kg a week", [])
-CALORIES_FIXED = ("Eaten a day:", "2,216", "kcal eaten a day", "last 7 days", [])
+CALORIES_FIXED = ("Eaten a day:", "2,228", "kcal eaten a day", "last 7 days", [])
 TRAINING_FIXED = ("Training:", "3", "lift sessions", "last 7 days", [])
-MAINTENANCE_FIXED = ("Maintenance:", "2,510", "kcal to maintain", None, ["estimate"])
+MAINTENANCE_FIXED = ("Maintenance:", "2,520", "kcal to maintain", None, ["estimate"])
 
 
 def test_progress_draws_four_tiles_on_the_fixed_day(progress_fixed):
-    """Section L, Progress' tiles: Weight, Calories and Training as on Today, then Maintenance: 2,513 shown "2,510"
+    """Section L, Progress' tiles: Weight, Calories and Training as on Today, then Maintenance: 2,516 shown "2,520"
     through the maintenance filter, "kcal to maintain", its estimate tag in its own slot under the label. Each
     is a button and its twin, in div.tiles.four."""
     assert '<div class="tiles four">' in progress_fixed
@@ -6374,7 +6438,7 @@ def test_progress_draws_four_tiles_on_the_fixed_day(progress_fixed):
         ("a", ["tile", "tile-training", "tile-link"], *TRAINING_FIXED),
         ("button", ["tile", "tile-maintenance"], *MAINTENANCE_FIXED),
         ("a", ["tile", "tile-maintenance", "tile-link"], *MAINTENANCE_FIXED)]
-    assert services.get_trends(only_user().id)["maintenance"]["kcal"] == 2513
+    assert services.get_trends(only_user().id)["maintenance"]["kcal"] == 2516
     # Each reads in section L's order: its hidden name, the figure, the label, then the note or the tag.
     assert [[e.classes for e in t["node"].elements()] for t in tiles_of(progress_fixed)] == [
         [["sr"], ["tile-value"], ["tile-label"], ["tile-note"]]] * 6 + [
@@ -6416,24 +6480,24 @@ def test_progress_sheets_carry_no_open_progress_link(progress_fixed):
 
 def test_the_maintenance_sheet_on_the_fixed_day(progress_fixed):
     """Contract line 1389: period "{from} to {to}", the figure with an estimate tag of its own right after it,
-    "Maintenance, a day", then the two sentences. No panel and no table. Fixed day: 2,513 shown "2,510", 2,198,
-    -0.86, 21, 21 Oct to 10 Nov."""
+    "Maintenance, a day", then the two sentences. No panel and no table. Fixed day: 2,516 shown "2,520", 2,200,
+    -0.86, 20 days without today, 21 Oct to 10 Nov."""
     from .test_pages_text import estimate_findings, parse  # noqa: PLC0415 - test_pages_text imports this file
 
     sheet = sheets_of(progress_fixed)["sheet-maintenance"]
-    assert (sheet["period"], sheet["giant"], sheet["title"]) == ("21 Oct to 10 Nov", "2,510 kcal",
+    assert (sheet["period"], sheet["giant"], sheet["title"]) == ("21 Oct to 10 Nov", "2,520 kcal",
                                                                  "Maintenance, a day")
     kids = sheet["node"].elements()
     assert [shape(k) for k in kids] == [("div", "sheet-head"), ("p", "giant"), ("span", "tag", "tag-estimate"),
                                         ("h2", "noun"), ("p", "sentence"), ("p", "sentence")]
     assert [k.text() for k in kids[-2:]] == [
-        "About 2,510 kcal a day, worked out from 21 logged days. Over that window intake averaged "
-        "2,198 kcal a day and the 7-day average weight moved -0.86 kg.",
+        "About 2,520 kcal a day, worked out from 20 logged days, without today, which is not over yet. Over that "
+        "window intake averaged 2,200 kcal a day and the 7-day average weight moved -0.86 kg.",
         "An estimate from your intake and weight change. Your calorie target stays yours to set."]
     assert sheet["svg"] == [] and not sheet["node"].find_all("table") and not sheet["node"].find_all(cls="panel")
     # The tag is never inside a figure: T3's own estimate rule, on the whole page.
     assert estimate_findings(parse(progress_fixed)) == []
-    assert '<p class="giant">2,510&nbsp;<span class="unit">kcal</span></p>\n  <span class="tag tag-estimate">' \
+    assert '<p class="giant">2,520&nbsp;<span class="unit">kcal</span></p>\n  <span class="tag tag-estimate">' \
            'estimate</span>' in progress_fixed
 
 
@@ -6455,7 +6519,7 @@ def test_with_no_estimate_the_maintenance_tile_is_empty_and_no_sheet_is_drawn(cl
         assert "sheet-maintenance" not in page and "Maintenance, a day" not in page, state
 
 
-PROGRESS_STATES = ("new", "food today", "a weigh-in today", "old food and an old weigh-in", "food in 28 not 7",
+PROGRESS_STATES = ("new", "food yesterday", "food today", "a weigh-in today", "old food and an old weigh-in", "food in 28 not 7",
                    "the fixed day", "targets and a zero rate")
 
 
@@ -6463,6 +6527,8 @@ def progress_state(state: str) -> None:
     """Log what the state names for the one signed-in person, on the pinned fixed day."""
     uid, today = only_user().id, date(2026, 11, 10)
     ago = lambda n: (today - timedelta(days=n)).isoformat()  # noqa: E731
+    if state == "food yesterday":
+        services.log_food(uid, {"date": ago(1), "entries": [{"description": "Dal", "kcal": 400}]}, "claude")
     if state == "food today":
         services.log_food(uid, {"entries": [{"description": "Dal", "kcal": 400}]}, "claude")
     if state == "a weigh-in today":
@@ -6479,7 +6545,7 @@ def progress_state(state: str) -> None:
                                        "target_cardio_minutes_per_week": 150}, "web")
         for n in (21, 14, 7, 0):
             services.log_bodyweight(uid, {"kg": "80", "date": ago(n)}, "claude")
-        services.log_food(uid, {"entries": [{"description": "Thali", "kcal": 1000}]}, "claude")
+        services.log_food(uid, {"date": ago(1), "entries": [{"description": "Thali", "kcal": 1000}]}, "claude")
 
 
 @pytest.mark.parametrize("state", PROGRESS_STATES)
@@ -6526,6 +6592,10 @@ NO_MAINTENANCE = ("div", ["tile", "tile-maintenance", "is-empty"], "Maintenance:
         ("a", ["tile", "tile-weight", "tile-link"], "Weight:", "80", "kg trend", "No weekly rate yet", []),
         NO_FOOD_28, *TRAINING_0, NO_MAINTENANCE]),
     ("food today", [
+        EMPTY_WEIGHT,
+        ("div", ["tile", "tile-calories", "is-empty"], "Eaten a day:", "Only today has food so far", None, None, []),
+        *TRAINING_0, NO_MAINTENANCE]),
+    ("food yesterday", [
         EMPTY_WEIGHT,
         ("button", ["tile", "tile-calories"], "Eaten a day:", "400", "kcal eaten a day", "last 7 days", []),
         ("a", ["tile", "tile-calories", "tile-link"], "Eaten a day:", "400", "kcal eaten a day", "last 7 days", []),
@@ -6833,22 +6903,22 @@ NO_WEIGH_INS = [("Smoothed trend", "", "No weigh-ins yet."), ("Weight rate", "",
                 ("Weigh-ins", "", "No weigh-ins yet.")]
 NO_FOOD_ROWS = [(q, "", "No food logged in the last 28 days.")
                 for q in ("Eaten a day", "Eaten a day", "From estimates", "Calorie target")]
-NO_TRAINING = [("Lift sessions", "0", "Last 7 days"), ("Lift sessions a week", f"0{NB}a week", "4-week average"),
-               ("Cardio", f"0{NB}min", "Last 7 days"), ("Cardio a week", f"0{NB}min", "4-week average")]
+NO_TRAINING = [("Lift sessions", "0", "Last 7 days"), ("Lift sessions a week", "", "No weekly average"),
+               ("Cardio", f"0{NB}min", "Last 7 days"), ("Cardio a week", "", "No weekly average")]
 
 
 def test_the_trends_card_on_the_fixed_day(progress_fixed):
     """Section L's Trends table on the fixed day: Quantity, Value, Remark, one row per quantity in the four groups,
-    every figure get_trends' own through the filter the contract names. Fixed day: 79.2 kg smoothed, 79 kg the
-    7-day average, -0.24 kg a week from 27 Oct to 10 Nov, 2,216 and 2,196 kcal, 41%, no target, 3 sessions,
-    85 min, and maintenance 2,513 shown "2,510" with its tag, 21 logged days, 21 Oct to 10 Nov."""
+    every figure get_trends' own through the filter the contract names. Fixed day: 79.2 kg smoothed, 78.6 kg the
+    latest weigh-in, -0.24 kg a week from 27 Oct to 10 Nov, 2,228 and 2,198 kcal, 41%, no target, 3 sessions,
+    85 min, and maintenance 2,516 shown "2,520" with its tag, 20 logged days, 21 Oct to 10 Nov."""
     t = services.get_trends(only_user().id)
     bw, cal, ses, car, m = t["bodyweight"], t["calories"], t["sessions"], t["cardio"], t["maintenance"]
     show = lambda v, q: formatting.show(v, q, page=True)  # noqa: E731
     on = lambda a, b: formatting.days(a, b, t["today"])  # noqa: E731
     assert trends_of(progress_fixed) == [
         ("Smoothed trend", show(bw["smoothed"], "bodyweight_derived"), ""),
-        ("7-day average", show(bw["now"], "bodyweight_derived"), ""),
+        ("Latest weigh-in", show(bw["now"], "bodyweight_derived"), ""),
         ("Weight rate", f"{show(bw['rate_per_week'], 'rate')}{NB}kg a week",
          on(bw["rate_window"]["from"], bw["rate_window"]["to"])),
         ("Weigh-ins", show(bw["weigh_ins_28d"], "count"), "Last 28 days"),
@@ -6863,9 +6933,9 @@ def test_the_trends_card_on_the_fixed_day(progress_fixed):
         ("Maintenance", show(m["kcal"], "maintenance"),
          f"estimate {show(m['days_logged'], 'count')} logged days, {on(m['from'], m['to'])}")]
     assert [row[1] for row in trends_of(progress_fixed)] == [
-        f"79.2{NB}kg", f"79{NB}kg", f"-0.24{NB}kg a week", "28", f"2,216{NB}kcal", f"2,196{NB}kcal", "41%", "", "3",
-        f"3{NB}a week", f"85{NB}min", f"85{NB}min", f"2,510{NB}kcal"]
-    assert (bw["now"], m["kcal"], trends_of(progress_fixed)[2][2]) == (79.0, 2513, "27 Oct to 10 Nov")
+        f"79.2{NB}kg", f"78.6{NB}kg", f"-0.24{NB}kg a week", "28", f"2,228{NB}kcal", f"2,198{NB}kcal", "41%", "", "3",
+        f"3{NB}a week", f"85{NB}min", f"85{NB}min", f"2,520{NB}kcal"]
+    assert (bw["now"], m["kcal"], trends_of(progress_fixed)[2][2]) == (78.6, 2516, "27 Oct to 10 Nov")
 
 
 def test_the_trends_card_is_a_named_section_holding_one_grouped_table(progress_fixed):
@@ -6877,7 +6947,8 @@ def test_the_trends_card_is_a_named_section_holding_one_grouped_table(progress_f
     card = lower_card(progress_fixed, "trends")
     assert card.attrs == {"class": "card trends", "id": "trends", "aria-labelledby": "trends-title"}
     assert [(shape(k), k.attrs.get("id"), k.text() if k.tag == "h2" else None) for k in card.elements()] == [
-        (("h2",), "trends-title", "Trends"), (("div", "table-wrap"), None, None)]
+        (("h2",), "trends-title", "Trends"), (("div", "table-wrap"), None, None), (("p", "small"), None, None)]
+    assert card.elements()[2].text() == "The food of the last 28 days is without today, which is not over yet."
     [table] = card.elements()[1].elements()
     assert shape(table) == ("table", "trends") and [e.tag for e in table.elements()] == ["thead", "tbody"]
     head = table.elements()[0].elements()[0].elements()
@@ -6899,10 +6970,13 @@ def test_the_trends_card_is_a_named_section_holding_one_grouped_table(progress_f
     ("new", [*NO_WEIGH_INS, *NO_FOOD_ROWS, *NO_TRAINING,
              ("Maintenance", "", "Needs food logged on 14 more of the last 21 days.")]),
     ("a weigh-in today", [
-        ("Smoothed trend", f"80{NB}kg", ""), ("7-day average", f"80{NB}kg", ""),
+        ("Smoothed trend", f"80{NB}kg", ""), ("Latest weigh-in", f"80{NB}kg", ""),
         ("Weight rate", "", "The weekly rate needs a weigh-in from 14 to 42 days ago."),
         ("Weigh-ins", "1", "Last 28 days"), *NO_FOOD_ROWS, *NO_TRAINING,
         ("Maintenance", "", "Needs food logged on 14 more of the last 21 days.")]),
+    ("food today", [
+        *NO_WEIGH_INS, *[(q, "", "Only today has food so far.") for q, _, _ in NO_FOOD_ROWS], *NO_TRAINING,
+        ("Maintenance", "", "Needs food logged on 14 more of the last 21 days. Today counts once it is over.")]),
     ("old food and an old weigh-in", [
         ("Smoothed trend", f"80{NB}kg", ""), ("Latest weigh-in", f"80{NB}kg", ""),
         ("Weight rate", "", "The weekly rate needs a weigh-in in the last 7 days."),
@@ -6912,13 +6986,13 @@ def test_the_trends_card_is_a_named_section_holding_one_grouped_table(progress_f
         ("Calorie target", "", "Not set"), *NO_TRAINING,
         ("Maintenance", "", "Needs food logged on 13 more of the last 21 days.")]),
     ("targets and a zero rate", [
-        ("Smoothed trend", f"80{NB}kg", ""), ("7-day average", f"80{NB}kg", ""),
+        ("Smoothed trend", f"80{NB}kg", ""), ("Latest weigh-in", f"80{NB}kg", ""),
         ("Weight rate", f"0{NB}kg a week", "27 Oct to 10 Nov"), ("Weigh-ins", "4", "Last 28 days"),
         ("Eaten a day", f"1,000{NB}kcal", "Last 7 days, 1 logged"),
         ("Eaten a day", f"1,000{NB}kcal", "Last 28 days, 1 logged"), ("From estimates", "0%", "Last 28 days"),
         ("Calorie target", f"2,000{NB}kcal", ""),
-        ("Lift sessions", "0", "Last 7 days, target 0"), ("Lift sessions a week", f"0{NB}a week", "4-week average"),
-        ("Cardio", f"0{NB}min", f"Last 7 days, target 150{NB}min"), ("Cardio a week", f"0{NB}min", "4-week average"),
+        ("Lift sessions", "0", "Last 7 days, target 0"), ("Lift sessions a week", "", "No weekly average"),
+        ("Cardio", f"0{NB}min", f"Last 7 days, target 150{NB}min"), ("Cardio a week", "", "No weekly average"),
         ("Maintenance", "", "Needs food logged on 13 more of the last 21 days.")]),
 ])
 def test_the_trends_card_in_each_state(client, pinned, state, rows):
@@ -7617,15 +7691,15 @@ def test_a_note_stored_with_crlf_is_no_change_when_saved_as_drawn(client, every_
             s.get(Bodyweight, every_kind["bodyweight"]).kg = 95.0
         before = next(x for x in rows(model, only_user().id) if x.id == entry_id)
         drawn = {f["name"]: f["value"] or "" for f in controls_of(edit_of(client, kind, entry_id))}
-        r = post(client, f"/entries/{kind}/{entry_id}/edit", **{**drawn, "notes": "old\r\nnote"})
+        r = post_as_drawn(client, f"/entries/{kind}/{entry_id}/edit", **{**drawn, "notes": "old\r\nnote"})
         assert location(r) == SITE + f"/day/{every_kind['today']}?saved=unchanged", kind
         after = next(x for x in rows(model, only_user().id) if x.id == entry_id)
         assert after.notes == "old\r\nnote"
         if kind == "cardio_entry":
             assert (after.estimated_kcal, after.estimate_weight_kg) == (before.estimated_kcal, before.estimate_weight_kg)
         # A real change to the note is still saved.
-        r = post(client, f"/entries/{kind}/{entry_id}/edit", **{**drawn, "notes": "old\r\nnote, new"})
-        assert location(r) == SITE + f"/day/{every_kind['today']}?saved={kind}:{entry_id}"
+        r = post_as_drawn(client, f"/entries/{kind}/{entry_id}/edit", **{**drawn, "notes": "old\r\nnote, new"})
+        assert location(r) == SITE + f"/day/{every_kind['today']}?saved={kind}:{entry_id}:2"
 
 
 def weight_sheet_panel(page: str) -> list[str]:
@@ -7790,8 +7864,8 @@ def test_high_latest_and_low_each_show_their_own_weigh_in(client, pinned):
 
 
 def test_the_maintenance_sheet_counts_its_logged_days_not_its_window(client, pinned):
-    """rev_b8 finding 3: food on 15 of the last 21 days. The sheet says "worked out from 15 logged days": the read's
-    days_logged, which differs from its window_days (21) here."""
+    """rev_b8 finding 3: food on 15 of the last 21 days, today among them, which is not over. The sheet says "worked out
+    from 14 logged days": the read's days_logged, which differs from its window_days (21) here."""
     sign_in(client)
     uid, today = only_user().id, date(2026, 11, 10)
     for n in (21, 14, 7, 0):
@@ -7801,10 +7875,10 @@ def test_the_maintenance_sheet_counts_its_logged_days_not_its_window(client, pin
         assert "error" not in services.log_food(uid, {"date": (today - timedelta(days=n)).isoformat(), "entries": [
             {"description": "Dal", "kcal": 2000}]}, "claude")
     m = services.get_trends(uid)["maintenance"]
-    assert (m["days_logged"], m["window_days"]) == (15, 21)
+    assert (m["days_logged"], m["window_days"]) == (14, 21)
     sheet = sheets_of(client.get("/progress").text)["sheet-maintenance"]
-    assert sheet["sentence"] == (f"About 2,000{NB}kcal a day, worked out from 15 logged days. Over that window intake "
-                                 f"averaged 2,000{NB}kcal a day and the 7-day average weight moved 0{NB}kg.")
+    assert sheet["sentence"] == (f"About 2,000{NB}kcal a day, worked out from 14 logged days, without today, which is "
+                                 f"not over yet. Over that window intake averaged 2,000{NB}kcal a day and the 7-day average weight moved 0{NB}kg.")
 
 
 def test_the_trend_callout_is_the_reads_not_the_charts(client, pinned, monkeypatch):
@@ -7912,9 +7986,8 @@ def test_weigh_ins_imported_in_lb_read_back_in_kg_once_on_their_day_page_and_on_
     today = today_of(only_user())
     pounds = {(today - timedelta(days=n)).isoformat(): lb for n, lb in ((6, 176.4), (5, 175.8), (4, 175.2), (3, 174.6),
                                                                         (2, 174))}
-    result = services.import_entries(uid, {"rows": [{"kind": "bodyweight", "date": d, "weight": lb}
-                                                    for d, lb in pounds.items()],
-                                           "weight_unit": "lb", "dry_run": False}, "claude")
+    result = brought_in(uid, {"rows": [{"kind": "bodyweight", "date": d, "weight": lb} for d, lb in pounds.items()],
+                              "weight_unit": "lb"})
     assert "error" not in result and result["counts"]["bodyweight"]["written"] == len(pounds), result
     factor = services.imports.UNITS["weight_unit"]["lb"]
     for on, lb in pounds.items():
@@ -7927,7 +8000,7 @@ def test_weigh_ins_imported_in_lb_read_back_in_kg_once_on_their_day_page_and_on_
     page = client.get("/progress").text
     rows = dict((q, v) for q, v, _ in trends_of(page))
     assert rows["Smoothed trend"] == formatting.show(bw["smoothed"], "bodyweight_derived", page=True)
-    assert rows["7-day average"] == formatting.show(bw["now"], "bodyweight_derived", page=True)
+    assert rows["Latest weigh-in"] == formatting.show(bw["now"], "bodyweight_derived", page=True)
     assert rows["Weigh-ins"] == formatting.show(bw["weigh_ins_28d"], "count", page=True) == str(len(pounds))
     [weight] = [t for t in tiles_of(page) if "tile-weight" in t["classes"] and t["tag"] == "button"]
     assert weight["value"] == formatting.show(bw["smoothed"], "bodyweight_derived", unit=False, page=True)
@@ -8073,7 +8146,7 @@ def test_confirm_makes_estimated_macros_the_persons(client, estimated):
         entry.update(estimated=True, portion="1 wrap")
     uid, [wrap], card = macro_day(client, [entry])
     assert food_lines(card)[0]["confirm"] and food_lines(card)[0]["macros"].startswith("Estimate: protein 32")
-    r = post(client, f"/entries/food_entry/{wrap}/confirm")
+    r = post_as_drawn(client, f"/entries/food_entry/{wrap}/confirm")
     assert r.status_code == 303 and r.headers["location"].endswith("?saved=confirmed")
     [row] = rows(FoodEntry, uid)
     assert (row.kcal, row.source, row.protein_g, row.carbs_g, row.fat_g, row.macros_estimated) == \
@@ -8089,7 +8162,7 @@ def test_confirm_on_a_saved_foods_entry_changes_nothing(client):
     roti = services.save_food(uid, {"name": "Roti", "serving_label": "1 roti", "kcal_per_serving": 120,
                                     "protein_g_per_serving": 3}, "claude")
     [entry] = services.log_food(uid, {"entries": [{"saved_food_id": roti["id"], "servings": 2}]}, "claude")["ids"]
-    r = post(client, f"/entries/food_entry/{entry}/confirm")
+    r = post_as_drawn(client, f"/entries/food_entry/{entry}/confirm")
     assert r.headers["location"].endswith("?saved=unchanged")
     [row] = rows(FoodEntry, uid)
     assert (row.source, row.saved_food_id, row.macros_estimated) == ("saved_food", roti["id"], False)
@@ -8102,7 +8175,8 @@ def test_the_food_edit_form_draws_the_portion_and_the_macros_as_stored(client):
     labels = re.findall(r'<label for="(edit-[^"]+)">([^<]+)</label>', page)
     assert labels == [("edit-description", "Food"), ("edit-kcal", "Calories (kcal)"), ("edit-meal", "Meal"),
                       ("edit-portion", "How much you had"), ("edit-protein_g", "Protein (g)"),
-                      ("edit-carbs_g", "Carbs (g)"), ("edit-fat_g", "Fat (g)"), ("edit-date", "Date")]
+                      ("edit-carbs_g", "Carbs (g)"), ("edit-fat_g", "Fat (g)"), ("edit-notes", "Notes"),
+                      ("edit-date", "Date")]
     assert 'name="portion" value="a big bowl" maxlength="64"' in page
     assert 'name="protein_g" value="18" inputmode="decimal"' in page
     assert 'name="carbs_g" value="40.5" inputmode="decimal"' in page
@@ -8142,7 +8216,7 @@ def test_a_macro_edited_on_the_page_becomes_the_persons_and_an_emptied_one_is_cl
     drawn = edit_form_as_drawn(client, "food_entry", dal)
     r = client.post(f"/entries/food_entry/{dal}/edit", data={**drawn, "protein_g": "21", "carbs_g": "",
                                                              "portion": "two bowls"})
-    assert r.status_code == 303 and r.headers["location"].endswith(f"?saved=food_entry:{dal}")
+    assert r.status_code == 303 and r.headers["location"].endswith(f"?saved=food_entry:{dal}:2")
     [row] = rows(FoodEntry, uid)
     # Through edit_entry: the macros are the person's now; the kcal, left alone, stays the estimate it was.
     assert (row.protein_g, row.carbs_g, row.macros_estimated, row.portion, row.kcal, row.source) == \
@@ -8159,17 +8233,17 @@ def test_one_macro_changed_on_the_page_sends_every_one_held_so_all_become_the_pe
     monkeypatch.setattr(services, "edit_entry", lambda *a, **k: sent.append(a[3]) or real(*a, **k))
     drawn = edit_form_as_drawn(client, "food_entry", dal)
     r = client.post(f"/entries/food_entry/{dal}/edit", data={**drawn, "protein_g": "21"})
-    assert r.status_code == 303 and sent == [{"protein_g": "21", "carbs_g": "40.5", "fat_g": "12"}]
+    assert r.status_code == 303 and sent == [{"revision": 1, "protein_g": "21", "carbs_g": "40.5", "fat_g": "12"}]
     [row] = rows(FoodEntry, uid)
     assert (row.protein_g, row.carbs_g, row.fat_g, row.macros_estimated, row.source) ==         (21, 40.5, 12, False, "claude_estimate")
     r = client.post(f"/entries/food_entry/{dal}/edit", data={**edit_form_as_drawn(client, "food_entry", dal),
                                                              "description": "Dal tadka"})
-    assert r.status_code == 303 and sent[-1] == {"description": "Dal tadka"}  # no macro changed: none sent
+    assert r.status_code == 303 and sent[-1] == {"revision": 2, "description": "Dal tadka"}  # no macro changed: none sent
 
 
 def test_a_food_edit_from_a_page_without_the_macro_fields_leaves_them(client):
     uid, [dal], _ = macro_day(client, [{"description": "Dal", "kcal": 350, "protein_g": 18, **STATED}])
-    r = post(client, f"/entries/food_entry/{dal}/edit", description="Dal tadka", kcal="350", meal="lunch",
+    r = post_as_drawn(client, f"/entries/food_entry/{dal}/edit", description="Dal tadka", kcal="350", meal="lunch",
              date=today_of(only_user()).isoformat())
     assert r.status_code == 303
     [row] = rows(FoodEntry, uid)
@@ -8283,7 +8357,7 @@ def test_a_saved_meals_edit_page_and_a_crafted_edit_change_nothing(client):
     page = client.get(f"/foods/{meal['id']}/edit")
     assert page.status_code == 200 and "A saved meal's numbers come from its foods" in html.unescape(page.text)
     assert 'name="kcal_per_serving"' not in page.text
-    r = post(client, f"/foods/{meal['id']}/edit", serving_label="1 plate", kcal_per_serving="500")
+    r = post_as_drawn(client, f"/foods/{meal['id']}/edit", serving_label="1 plate", kcal_per_serving="500")
     assert r.status_code == 409
     [after] = [f for f in rows(SavedFood, uid) if f.id == meal["id"]]
     assert (after.items, after.kcal_per_serving, after.serving_label) == (before, 420, "1 meal")
@@ -8308,7 +8382,7 @@ def test_a_plain_foods_save_from_the_page_keeps_its_macros(client, where):
     uid = only_user().id
     roti, _ = saved_meal(uid)
     if where == "edit page":
-        r = post(client, f"/foods/{roti['id']}/edit", serving_label="1 roti", kcal_per_serving="110",
+        r = post_as_drawn(client, f"/foods/{roti['id']}/edit", serving_label="1 roti", kcal_per_serving="110",
                  grams_per_serving="40")
     else:
         r = post(client, "/foods", name="Roti", serving_label="1 roti", kcal_per_serving="110", grams_per_serving="40")

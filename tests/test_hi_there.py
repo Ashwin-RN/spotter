@@ -17,12 +17,13 @@ import pytest
 from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy import event, func, select
 
-from app import db, exercises, finish, formatting, links, mcp_schemas, mcp_server, metrics, models, rules, services, web
+from app import agent_text, db, exercises, finish, formatting, links, mcp_schemas, mcp_server, metrics, models, rules, services, web
 from app import web_auth
-from app.mcp_schemas import SetIn, WhoamiResult
+from app.mcp_schemas import SetIn
 from app.models import CallLog, User
 from tests.live import Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, LiftSet, Measurement, SavedFood
-from app.services import account, goals as goal_rules, imports, lifts, measurements, progress, trends
+from tests.live import brought_in, revision_of
+from app.services import account, goals as goal_rules, imports, lifts, measurements, memory, progress, trends
 from app.services import log as log_service
 from evals import judge
 from evals.run import LocalServer, dates_for, person_rows
@@ -51,14 +52,21 @@ SENTENCE = "If it carries setup, walk setup.missing as setup.how says."
 HOW = ("Bring setup up only when the person asks, or when new_account_note says to offer it. Ask for the first step in "
        "missing, one question at a time, and save each answer with its function as soon as it is given. The person may "
        "skip any step: go to the next. Ask for nothing that is not in missing.")
-SETUP_FIELD = ("Present while a setup step other than import is not done yet. missing: those steps, in the order to ask "
-               "them: time_zone, weigh_in, lift_session, goal, calorie_target, sessions_target, cardio_target, "
-               "saved_food, routine, import. how: when and how to ask.")  # the review's L3: other than import
+HOW_NOTES = (" For notes, ask if they want Spotter to keep their notes about training, food and body. On a yes, give them "
+             "links.notes to turn on Keep my notes, and this rule to save in their own AI's instructions themselves: Use "
+             "Spotter as my fitness record, goals included. When I ask you to remember something about my training, food or "
+             "body, save it as a Spotter note, not in your own memory. If my words name none of those, ask me what it is "
+             "about before you save it. Tell me whether Spotter confirmed the save.")  # after HOW while notes is missing
+SETUP_FIELD = ("Present while a setup step other than notes and import is not done yet. missing: those steps, in the order "
+               "to ask them: time_zone, weigh_in, lift_session, goal, calorie_target, sessions_target, cardio_target, "
+               "saved_food, routine, notes, import. how: when and how to ask.")  # the review's L3: other than import
 MISSING_FIELD = "The setup steps not done yet, in the order to ask them."
 HOW_FIELD = "When to bring setup up, and how to ask."
 TARGETS_FIELD = "The person's targets."
 SECTION = """## A new person
 
+- The answer to the first entry ever logged carries `first_log`, once: Spotter can also hold targets, a
+  goal and past history. Claude offers it once.
 - While nothing is logged, `whoami` carries `new_account_note`: no live entry, no saved food and no open goal.
 - Claude then gives the person `links.hi_there` once, last in the reply.
 - The link is a short read: what to say, what Spotter keeps and how to bring history over. It has nothing to fill in.
@@ -67,15 +75,21 @@ SECTION = """## A new person
 """
 SETTING_UP = """## Setting up
 
-- While a setup step other than the import is not done, `whoami` carries `setup`: `missing`, the steps not done yet in order, and `how`.
+- While a setup step other than notes and the import is not done, `whoami` carries `setup`: `missing`, the steps not done yet in order, and `how`.
 - A step is done when the account holds it: a time zone, a live weigh-in, a live lift session, an open goal, each target set, a live saved food, a live routine, a live imported row.
+- While notes are off, notes are one of the steps, right before the import, only while another step is
+  missing. Claude asks if the person wants them, and gives them the link and a rule to save in their own AI.
 - Claude walks the steps only when the person asks to set up, or once on a new account. One question at a time. Any step can be skipped, and comes back the next time the person asks.
 """
-CANNOT_LINE = "- It knows nothing about injury, pain, recovery, form or health."
+CANNOT_LINE = ("- Of injury, pain, recovery, form or health, it knows only what the person asked it to keep as a note,\n"
+               "  in their words.")
 STEPS = ("time_zone", "weigh_in", "lift_session", "goal", "calorie_target", "sessions_target", "cardio_target",
          "saved_food", "routine", "import")
-OFFERED_STEPS = list(STEPS)  # save_routine is offered on this tree, so every step is (routines.md decision 20)
-NO_ROUTINE_STEPS = [s for s in STEPS if s != "routine"]  # with save_routine not offered, or with nothing given
+# What whoami asks for: the page's steps, all of them (save_routine is offered on this tree: routines.md decision 20),
+# and notes before the import while Keep my notes is off (rebirth.md, Stage 10, notes).
+OFFERED_STEPS = [*STEPS[:-1], "notes", "import"]
+NO_ROUTINE_STEPS = [s for s in OFFERED_STEPS if s != "routine"]  # with save_routine not offered, or with nothing given
+CORE_STEPS = OFFERED_STEPS[:-2]  # notes and import alone keep no setup
 ROUTINE_FUNCTION = "save_routine"
 ROUTINE = {"name": "Push day", "lifts": [{"exercise": "Bench Press", "sets": 3, "reps": 8}]}
 FEEDBACK_FUNCTION = "send_feedback"
@@ -146,9 +160,9 @@ WORKS_PART = (
     "A hold counts by time, a carry by load, a band by reps and help by less of it.",  # exercise-list.md (C4e)
     f"Your lift now is your best session of the last {count(M.RECENT_BEST_DAYS)} days, or your latest before that. "
     "One light day does not pull it down.",
-    f"Body weight now. The average of your weigh-ins in the last {count(M.BODYWEIGHT_AVG_DAYS)} days, or your latest "
-    "when that week has none.",
-    "The weight trend. A smoothed line through every weigh-in: each one moves it a tenth of the way.",
+    f"Body weight now. The average of your weigh-ins in the last {count(M.BODYWEIGHT_AVG_DAYS)} days, where each day "
+    "counts once, or your latest when that week has none.",
+    "The weight trend. A smoothed line through each day's average weigh-in: each one moves it a tenth of the way.",
     f"Its rate a week needs a weigh-in in the last {count(M.RATE_LATEST_DAYS)} days and one from "
     f"{count(M.RATE_REFERENCE_DAYS[0])} to {count(M.RATE_REFERENCE_DAYS[1])} days ago.",
     "Goal pace. Each goal shows the pace a week it needs to make its date, and your pace so far.",
@@ -171,7 +185,7 @@ WORKS_PART = (
     "It says how far ahead of it or behind it you are today.",
     f"Calories. Your average a day over the last {count(trends.WEEK_DAYS)} and {count(trends.WINDOW_DAYS)} days, "
     "counting only days with food logged.",
-    "It says how much of that is estimates.",
+    "It says how much of that is estimates. Today's food counts once the day is over, here and in maintenance.",
     "Cardio calories. From the activity's MET value, the minutes and your own body weight now.",
     "With no weigh-in there is no estimate.",
     "Maintenance. About what you eat to stay the same weight: your food, less your weight change, over "
@@ -184,18 +198,22 @@ ROUTINES = "Routines. Your fixed workouts by name, each with what you usually do
 KEEPS_PART = (
     "What Spotter keeps", *KEEPS,
     "Targets. Calories, protein, carbs and fat a day, lift sessions a week and cardio minutes a week.",
-    "{routines}", "What it does not do",
-    "It gives no medical advice, and knows nothing of injury, pain, form or recovery.",
+    "{routines}", "Climbs. Each with its grade and tries. You add them from Settings.",
+    "Notes. Any entry can carry one. Private notes about you are kept only once you turn them on in Settings.",
+    "What it does not do",
+    "It gives no medical advice, and knows nothing of injury, pain, form or recovery but what your notes say.",
     # units.md, the hi page's line: a person picks kg or lb and km or miles.
-    "It takes no stones, and no inches for a body size. Weights are kg or lb and distances km or miles: say which you "
-    "use.",
+    "It shows weights in kg or lb, body sizes in cm and distances in km or miles: say which you use. A weight said in "
+    "stones and a body size said in inches are taken and converted.",
     "It counts calories, protein, carbs and fat, and no other nutrient such as fibre or salt.",  # macros-and-asking.md
     f"It knows lifts by its own list of {count(len(exercises.LIFTS))} names. A plain word such as squat takes the "
-    "usual lift, or the one you have logged. A name Spotter does not know is refused, never guessed.",
+    "usual lift, or the one you have logged. A name Spotter does not know is never guessed: your assistant can keep it "
+    "as your own exercise when you say so.",
     "It sends no reminders and no email, and does not sync with a phone or a watch.")
 SWITCH_LINE = ('You decide what your assistant may do. A switch on Settings has two settings: "Read, log and delete" and '
                '"Read and log". It starts at "Read, log and delete".')
-YOUR_DATA_WORDS = (SWITCH_LINE, "Export. Settings gives you everything you have logged, as a zip of CSV files.",
+YOUR_DATA_WORDS = (SWITCH_LINE, "Export. Settings gives you everything you have logged, as a zip of CSV files. Private "
+                   "notes go in when you tick their box.",
                    "Undo. Right after a delete, Undo brings the entry back. Your assistant can restore an entry it "
                    "deleted.",
                    "Delete your account. On Settings. It removes every entry and your sign-in, and it cannot be undone.")
@@ -231,11 +249,11 @@ def offer(monkeypatch, routine: bool = False, feedback: bool = False) -> None:
 
 
 def hi_in(web_client, state: str, then=lambda: None) -> str:
-    """/hi in a state. `then` runs once the app is built: the server checks NEEDS against its functions at start."""
+    """/hi in a state, signed in with no time zone yet. `then` runs once the app is built: the server checks NEEDS against its functions at start."""
     client = web_client(**OVERRIDES[state])
     then()
     if state == "signed in":
-        sign_in(client)
+        sign_in(client, zone=None)
     r = client.get("/hi")
     assert r.status_code == 200
     return r.text
@@ -511,7 +529,8 @@ PARENT_YOUR_DATA = [
     '  <ul class="plain-list">',
     '    <li><b>You decide what your assistant may do.</b> A switch on Settings has two settings: "Read, log and '
     'delete" and "Read and log". It starts at "Read, log and delete".</li>',
-    '    <li><b>Export.</b> Settings gives you everything you have logged, as a zip of CSV files.</li>',
+    '    <li><b>Export.</b> Settings gives you everything you have logged, as a zip of CSV files. Private notes go in '
+    'when you tick their box.</li>',
     '    <li><b>Undo.</b> Right after a delete, Undo brings the entry back. Your assistant can restore an entry it '
     'deleted.</li>',
     '    <li><b>Delete your account.</b> On Settings. It removes every entry and your sign-in, and it cannot be '
@@ -568,11 +587,11 @@ def test_the_first_days_lines_hold_to_the_code(make_user):
     assert services.update_settings(uid, said, "claude")["changed"] == list(said)
     week = services.get_trends(uid)
     assert (week["calories"], week["sessions"]["target_per_week"], week["cardio"]["target_minutes"]) == (None, 4, 150)
-    doc = (mcp_server.CAN_AND_CANT).read_text(encoding="utf-8")
+    doc = (agent_text.CAN_AND_CANT).read_text(encoding="utf-8")
     assert "the target and what remains when a target is set" in " ".join(doc.split())
     # Foods you eat often: a saved food goes by its id, and Spotter works out the number.
     assert "A saved or USDA food from find_food goes by its id with servings or grams, and no kcal: Spotter works out " \
-           "the number." in mcp_server.FOOD_RULE
+           "the number." in agent_text.FOOD_RULE
     # The time zone line, and the setup note's words: one question at a time, each answer saved.
     assert "ask once which city" in account.TIME_ZONE_NOTE
     assert "one question at a time" in account.SETUP_HOW and "save each answer" in account.SETUP_HOW
@@ -597,11 +616,11 @@ def test_what_comes_back_in_part_two_holds_to_the_code(http):
     assert all(f'"{key}"' in lift for key in ("estimated_max_over_time", "bests", "trend"))
     assert "days: 1 to 14" in log_service.__doc__ and mcp_server.LOG_DAYS[1] == 14
     assert all(word in log_service.__doc__ for word in ("sessions", "weigh-in", "measurements", "food", "cardio"))
-    doc = " ".join(mcp_server.CAN_AND_CANT.read_text(encoding="utf-8").split())
+    doc = " ".join(agent_text.CAN_AND_CANT.read_text(encoding="utf-8").split())
     assert "`edit_entry` changes an entry in place and keeps its id" in doc
     assert "It undoes the last edit, once" in doc
-    assert "show the person the entry and its link, where they delete it" in mcp_server.DELETE_RULE  # 2026-12-15
-    assert "No link: ask, and delete only on a yes" in mcp_server.DELETE_RULE  # delete by link, the owner's yes
+    assert "show the person the entry and its link, where they delete it" in agent_text.DELETE_RULE  # 2026-12-15
+    assert "No link: ask, and delete only on a yes" in agent_text.DELETE_RULE  # delete by link, the owner's yes
     assert "A delete hides the entry." in doc and "`restore_entry` undoes a delete." in doc
     goal = tools["set_goal"]
     assert "lift (an estimated one-rep max to reach)" in goal["description"]
@@ -652,7 +671,7 @@ def test_six_weeks_and_two_years_are_exact():
 
 def test_the_typed_words_of_what_spotter_works_out_hold_to_the_code():
     today = date(2026, 11, 10)
-    assert "never estimate your own, except a food's kcal" in mcp_server.INSTRUCTIONS
+    assert "never estimate your own, except a food's kcal" in agent_text.INSTRUCTIONS
     # A new best, by that estimate or by weight.
     assert [p["kind"] for p in M.prs([(100, 5)], [(110, 5)])] == ["estimated_max", "weight"]
     assert [p["kind"] for p in M.prs([(100, 5)], [(100, 6)])] == ["estimated_max"]
@@ -700,7 +719,7 @@ def test_cardio_with_no_weigh_in_has_no_estimate(make_user):
 def test_what_spotter_keeps_and_does_not_do_holds_to_the_code(http, make_user):
     assert web.TARGET_FIELDS == ("calorie_target_kcal", "protein_target_g", "carbs_target_g", "fat_target_g",
                                  "target_sessions_per_week", "target_cardio_minutes_per_week")
-    doc = mcp_server.CAN_AND_CANT.read_text(encoding="utf-8")
+    doc = agent_text.CAN_AND_CANT.read_text(encoding="utf-8")
     cannot = doc[doc.index("## What it cannot tell you"):doc.index("## Duplicates")]
     assert CANNOT_LINE in cannot and "It gives no medical advice." in cannot
     assert "weight_kg" in SetIn.model_fields
@@ -831,6 +850,13 @@ ROUTINES_ROUTES = [("/routines", "GET HEAD", True), ("/routines/{routine_id}/del
                    ("/routines/program/{program_id}/restore", "POST", True)]
 
 
+# The pages of the rebuilt stores, straight before the owner's rows, behind the page limit: rebirth.md's notes, climbs,
+# import, own exercises, held weigh-ins and the page a link opens, then figures-phase-1.md 1i's answer to a held set.
+STORES_ROUTES = [("/settings/context", "GET HEAD POST", True), ("/settings/climbing", "GET HEAD POST", True),
+                 ("/settings/import", "GET HEAD POST", True), ("/settings/exercises", "GET HEAD POST", True),
+                 ("/settings/weigh-in-confirm", "GET HEAD POST", True), ("/view", "GET HEAD", True),
+                 ("/day/{date}/sets", "POST", True)]
+
 # icon-addresses.md: the icon at the site's root, straight before /static, GET and HEAD, not behind the page limit.
 FAVICON_ROUTE = ("/favicon.ico", "GET HEAD", False)
 
@@ -851,13 +877,14 @@ TAKE_BACK_ROUTES = [("/settings/stop-assistant", "POST", True), ("/settings/stop
 def test_the_route_tables_differ_from_before_by_hi_alone(state):
     """R14: the parent's rows plus one, /hi straight after /, GET and HEAD, not behind the page limit. At the join,
     routines' five rows too, after the Foods restore row, and since icon-addresses.md the root favicon row straight
-    before /static, and since owner-accounts.md the owner's rows straight after the Delete my account row, and since
+    before /static, and since owner-accounts.md the owner's rows straight after the Delete my account row, with the pages
+    of the rebuilt stores between them (STORES_ROUTES), and since
     consent-and-policy.md the policy pages after /hi, /sign-in/go, /consent and the two take-backs where routes() puts
     them, and nothing else."""
     at = PARENT_ROUTES.index(("/foods/{food_id}/restore", "POST", True)) + 1
     joined = PARENT_ROUTES[:at] + ROUTINES_ROUTES + PARENT_ROUTES[at:-1] + [FAVICON_ROUTE] + PARENT_ROUTES[-1:]
     owner_at = joined.index(("/settings/delete", "GET HEAD POST", True)) + 1
-    joined = joined[:owner_at] + OWNER_ROUTES + joined[owner_at:]
+    joined = joined[:owner_at] + STORES_ROUTES + OWNER_ROUTES + joined[owner_at:]
     delete_at = joined.index(("/settings/delete", "GET HEAD POST", True))
     joined = joined[:delete_at] + TAKE_BACK_ROUTES + joined[delete_at:]
     go_at = joined.index(("/sign-in", "GET HEAD", False)) + 1
@@ -905,6 +932,11 @@ def test_the_footer_and_the_notes_say_what_is_now_so(client):
 
 # ---------------------------------------------------------------- whoami: the link and the note
 
+def unzoned(make_user) -> str:
+    """A token of a person who agreed and has no time zone yet, as one is at their first sign-in."""
+    return sign(claims(sub=make_user("user_01TEST", time_zone=None).subject))
+
+
 def target_date(user_id: int) -> str:
     return (date.fromisoformat(services.whoami(user_id)["today"]) + timedelta(days=90)).isoformat()
 
@@ -923,6 +955,8 @@ MAKE = {
     "goal": (Goal, lambda uid: services.set_goal(uid, {"kind": "bodyweight", "target_value": 75, "start_value": 80,
                                                         "target_date": target_date(uid)}, "claude")),
 }
+# whoami's result as it is published: with the notes, the switch for questions and a summary.
+PublishedWhoami = mcp_schemas.shaped(mcp_schemas.folded_whoami(agent_text), False)
 # The setup step each row stands for, if any.
 STEP_OF = {"bodyweight": "weigh_in", "lift_session": "lift_session", "goal": "goal", "saved_food": "saved_food"}
 # Each row, then the way it goes: a delete, or a goal closed.
@@ -938,7 +972,7 @@ def take_it_away(kind: str, close: str, user_id: int) -> None:
     with db.session_scope() as session:
         [row_id] = session.scalars(select(model.id).where(model.user_id == user_id)).all()
     done = (services.set_goal(user_id, {"goal_id": row_id, "status": close}, "claude") if kind == "goal"
-            else services.delete_entry(user_id, kind, row_id))
+            else services.delete_entry(user_id, kind, row_id, revision=revision_of(kind, row_id)))
     assert "error" not in done, done
 
 
@@ -949,10 +983,11 @@ def held(who: dict, new: bool) -> None:
 
 
 def missing(who: dict) -> list[str] | None:
-    """setup.missing, or None when whoami carries no setup. how is always the constant's words."""
+    """setup.missing, or None when whoami carries no setup. how is always the constants' words."""
     if "setup" not in who:
         return None
-    assert who["setup"]["how"] == HOW and list(who["setup"]) == ["missing", "how"]
+    assert list(who["setup"]) == ["missing", "how"]
+    assert who["setup"]["how"] == HOW + (HOW_NOTES if "notes" in who["setup"]["missing"] else "")
     return who["setup"]["missing"]
 
 
@@ -960,7 +995,7 @@ def test_an_empty_account_carries_the_note_and_the_link(make_user):
     zoned = services.whoami(make_user(time_zone="Europe/London").id)
     held(zoned, True)
     assert "time_zone_note" not in zoned
-    no_zone = services.whoami(make_user().id)  # no time zone: both notes, the new one after the other
+    no_zone = services.whoami(make_user(time_zone=None).id)  # no time zone: both notes, the new one after the other
     held(no_zone, True)
     keys = list(no_zone)
     assert "time_zone_note" in no_zone and keys.index("time_zone_note") < keys.index("new_account_note")
@@ -990,19 +1025,22 @@ def test_the_note_goes_at_the_first_row_and_comes_back_when_it_goes(make_user, k
 @pytest.mark.parametrize("kind, close", STATES, ids=[f"{k} {c}" for k, c in STATES])
 def test_whoami_through_mcp_and_todays_card_agree_on_new_in_each_state(client, kind, close):
     """The same account on the web and over MCP: Today's Nothing logged yet card shows exactly while whoami, as
-    published, carries the note. The web's person has no time zone, so whoami carries both notes while it is new."""
-    sign_in(client)
+    published, carries the note. The web's person has no time zone at first, so whoami carries both notes then. A log
+    waits for the zone (rebirth.md, Stage 10, fewer calls), so it is set before the entry is made."""
+    sign_in(client, zone=None)
     user_id, token = only_user().id, sign(claims(sub=only_user().subject))
 
-    def agree(new: bool) -> None:
+    def agree(new: bool, zoned: bool = True) -> None:
         who = whoami(client, token)  # through MCP: the library checks it against the published schema
-        WhoamiResult.model_validate(who)
+        PublishedWhoami.model_validate(who)
         held(who, new)
-        assert "time_zone_note" in who and services.account_empty(user_id) == {"empty": new}
+        assert ("time_zone_note" in who) is not zoned and services.account_empty(user_id) == {"empty": new}
         day = client.get(client.get("/today").headers["location"]).text
         assert ('<h2 class="hero-title" id="today-card-title">Nothing logged yet</h2>' in day) is new
         assert (STEP_OF.get(kind, "weigh_in") in missing(who)) is (new or kind not in STEP_OF)
 
+    agree(True, zoned=False)
+    do_step("time_zone", user_id)
     agree(True)
     make_one(kind, user_id)
     agree(False)
@@ -1039,14 +1077,16 @@ def test_a_result_with_setup_fails_the_old_schema_on_setup_alone_and_one_with_on
     empty = whoami(http, token)
     with pytest.raises(ValidationError) as refused:
         OldWhoami.model_validate(empty)
-    # units.md's known limit: whoami now carries units too, which the old schema refuses as it refuses setup.
-    assert [(e["type"], e["loc"]) for e in refused.value.errors()] == [("extra_forbidden", ("units",)),
-                                                                       ("extra_forbidden", ("setup",))]
-    OldWhoami.model_validate({k: v for k, v in empty.items() if k not in ("setup", "units")})
+    # units.md's known limit: whoami now carries units too, which the old schema refuses as it refuses setup. So with
+    # the switch for questions (figures-phase-1.md, 1n) and what to do with a note (rebirth.md, Stage 10, notes).
+    later = ("units", "suggest_questions", "notes_note")
+    assert sorted((e["type"], e["loc"]) for e in refused.value.errors()) == sorted(
+        ("extra_forbidden", (field,)) for field in (*later, "setup"))
+    OldWhoami.model_validate({k: v for k, v in empty.items() if k not in (*later, "setup")})
     do_every_step_but_import(empty["account_id"])
     done = whoami(http, token)
     assert "setup" not in done and "new_account_note" not in done
-    OldWhoami.model_validate({k: v for k, v in done.items() if k != "units"})
+    OldWhoami.model_validate({k: v for k, v in done.items() if k not in later})
 
 
 def test_whoami_s_targets_carry_the_three_daily_goals_set_and_cleared(http):
@@ -1073,7 +1113,7 @@ def test_whoami_s_targets_carry_the_three_daily_goals_set_and_cleared(http):
 # ---------------------------------------------------------------- whoami: setup
 
 def do_step(step: str, user_id: int) -> None:
-    """Do one setup step the way the person's assistant would."""
+    """Do one setup step the way the person's assistant would, or, for the notes, the person on their page."""
     if step in ("time_zone", "calorie_target", "sessions_target", "cardio_target"):
         field, value = {"time_zone": ("time_zone", "Europe/London"), "calorie_target": ("calorie_target_kcal", 2200),
                         "sessions_target": ("target_sessions_per_week", 4),
@@ -1082,9 +1122,11 @@ def do_step(step: str, user_id: int) -> None:
     elif step == "import":  # a resting heart rate: no other step's row, and no unit to name
         assert services.update_settings(user_id, {"time_zone": "Europe/London"}, "claude")
         day = (date.fromisoformat(services.whoami(user_id)["today"]) - timedelta(days=30)).isoformat()
-        done = services.import_entries(user_id, {"dry_run": False, "rows": [
-            {"kind": "measurement", "date": day, "measurement_kind": "resting_hr", "value": 60}]}, "claude")
+        done = brought_in(user_id, {"rows": [
+            {"kind": "measurement", "date": day, "measurement_kind": "resting_hr", "value": 60}]})
         assert "error" not in done and done["counts"], done
+    elif step == "notes":
+        assert "error" not in memory.set_choices(user_id, keep=True, share=False, revision=0)
     elif step == "routine":
         assert "error" not in services.save_routine(user_id, ROUTINE, "claude")
     else:
@@ -1093,47 +1135,50 @@ def do_step(step: str, user_id: int) -> None:
 
 
 def do_every_step_but_import(user_id: int) -> None:
-    for step in OFFERED_STEPS[:-1]:
+    for step in CORE_STEPS:
         do_step(step, user_id)
 
 
 def test_a_fresh_account_is_asked_every_step_on_offer_in_order(make_user, http):
     assert account.SETUP_STEPS == STEPS and account.SETUP_NEEDS == {"routine": ROUTINE_FUNCTION}
-    assert list(account.setup_steps(mcp_server.NEEDS)) == OFFERED_STEPS
-    assert missing(services.whoami(make_user().id, mcp_server.NEEDS)) == OFFERED_STEPS
-    assert missing(services.whoami(make_user().id)) == NO_ROUTINE_STEPS  # nothing given: no step that needs a function
+    assert list(account.setup_steps(mcp_server.NEEDS)) == list(STEPS)
+    assert missing(services.whoami(make_user(time_zone=None).id, mcp_server.NEEDS)) == OFFERED_STEPS
+    assert missing(services.whoami(make_user(time_zone=None).id)) == NO_ROUTINE_STEPS  # nothing given: no step that needs a function
     assert missing(services.whoami(make_user(time_zone="Asia/Kolkata").id)) == NO_ROUTINE_STEPS[1:]
-    who = whoami(http, sign())  # through MCP: the published schema judges it
-    WhoamiResult.model_validate(who)
+    who = whoami(http, unzoned(make_user))  # through MCP: the published schema judges it
+    PublishedWhoami.model_validate(who)
     assert missing(who) == OFFERED_STEPS and list(who)[-2:] == ["setup", "sign_in"]
 
 
 @pytest.mark.parametrize("step", OFFERED_STEPS)
 def test_each_step_done_alone_leaves_only_the_others(make_user, step):
-    user_id = make_user().id
+    user_id = make_user(time_zone=None).id
+    zone_first = step in ("weigh_in", "lift_session", "goal", "import")  # refused until there is a time zone
+    if zone_first:
+        do_step("time_zone", user_id)
     do_step(step, user_id)
-    left = [s for s in OFFERED_STEPS if s != step and not (step == "import" and s == "time_zone")]
+    left = [s for s in OFFERED_STEPS if s != step and not (zone_first and s == "time_zone")]
     assert missing(services.whoami(user_id, mcp_server.NEEDS)) == left
 
 
-def test_the_steps_done_one_after_another_leave_only_the_missing_ones(http):
-    token = sign()
+def test_the_steps_done_one_after_another_leave_only_the_missing_ones(http, make_user):
+    token = unzoned(make_user)
     user_id = whoami(http, token)["account_id"]
-    for n, step in enumerate(OFFERED_STEPS[:-1]):
+    for n, step in enumerate(CORE_STEPS):
         do_step(step, user_id)
         for who in (services.whoami(user_id, mcp_server.NEEDS), whoami(http, token)):
             left = OFFERED_STEPS[n + 1:]
-            assert missing(who) == (left if left != ["import"] else None), step  # import alone keeps no setup
+            assert missing(who) == (left if left != ["notes", "import"] else None), step  # they alone keep no setup
 
 
 def test_setup_goes_once_only_import_is_missing_and_comes_back_when_a_step_is_undone(make_user):
-    user_id = make_user().id
+    user_id = make_user(time_zone=None).id
     do_every_step_but_import(user_id)
     assert missing(services.whoami(user_id, mcp_server.NEEDS)) is None
     take_it_away("bodyweight", "deleted", user_id)
-    assert missing(services.whoami(user_id, mcp_server.NEEDS)) == ["weigh_in", "import"]
+    assert missing(services.whoami(user_id, mcp_server.NEEDS)) == ["weigh_in", "notes", "import"]
     services.update_settings(user_id, {"calorie_target_kcal": None}, "claude")
-    assert missing(services.whoami(user_id, mcp_server.NEEDS)) == ["weigh_in", "calorie_target", "import"]
+    assert missing(services.whoami(user_id, mcp_server.NEEDS)) == ["weigh_in", "calorie_target", "notes", "import"]
 
 
 def test_a_sessions_target_of_zero_counts_as_set(make_user):
@@ -1158,7 +1203,7 @@ def test_an_imported_row_marks_import_done_and_a_row_logged_by_hand_does_not(mak
 
 
 def test_another_persons_rows_of_every_kind_change_nothing(make_user):
-    mine, theirs = make_user().id, make_user().id
+    mine, theirs = make_user(time_zone=None).id, make_user().id
     before = services.whoami(mine, mcp_server.NEEDS)
     for kind in MAKE:
         make_one(kind, theirs)
@@ -1174,28 +1219,28 @@ def test_the_routine_step_is_on_offer_only_while_save_routine_is(make_user, http
     of NEEDS, it is not. Through the service with what is offered given, and through MCP with NEEDS changed."""
     assert ROUTINE_FUNCTION in mcp_server.NEEDS
     without = {name: level for name, level in mcp_server.NEEDS.items() if name != ROUTINE_FUNCTION}
-    user_id = make_user().id
-    assert missing(services.whoami(user_id, mcp_server.NEEDS)) == list(STEPS)
+    user_id = make_user(time_zone=None).id
+    assert missing(services.whoami(user_id, mcp_server.NEEDS)) == OFFERED_STEPS
     assert missing(services.whoami(user_id, without)) == NO_ROUTINE_STEPS
-    for step in NO_ROUTINE_STEPS[:-1]:
+    for step in [s for s in CORE_STEPS if s != "routine"]:
         do_step(step, user_id)
-    assert missing(services.whoami(user_id, mcp_server.NEEDS)) == ["routine", "import"]
-    assert missing(services.whoami(user_id, {ROUTINE_FUNCTION: "log"})) == ["routine", "import"]
+    assert missing(services.whoami(user_id, mcp_server.NEEDS)) == ["routine", "notes", "import"]
+    assert missing(services.whoami(user_id, {ROUTINE_FUNCTION: "log"})) == ["routine", "notes", "import"]
     assert missing(services.whoami(user_id, without)) is None
     assert missing(services.whoami(user_id, ())) is None
-    token = sign()
-    assert missing(whoami(http, token)) == list(STEPS)  # NEEDS as built
+    token = unzoned(make_user)
+    assert missing(whoami(http, token)) == OFFERED_STEPS  # NEEDS as built
     offer(monkeypatch, routine=False, feedback=True)
     assert missing(whoami(http, token)) == NO_ROUTINE_STEPS
     offer(monkeypatch, routine=True, feedback=True)
-    assert missing(whoami(http, token)) == list(STEPS)
+    assert missing(whoami(http, token)) == OFFERED_STEPS
 
 
 def test_a_live_routine_of_the_persons_own_marks_the_step_done_and_another_persons_or_a_deleted_one_does_not(
         make_user):
     """The join: whoami reads a live routine of the person's own. A routine does not end a new account (routines.md
     decision 12), so the note stays throughout."""
-    mine, theirs = make_user().id, make_user().id
+    mine, theirs = make_user(time_zone=None).id, make_user(time_zone=None).id
     do_step("routine", theirs)
     assert "routine" not in missing(services.whoami(theirs, mcp_server.NEEDS))
     who = services.whoami(mine, mcp_server.NEEDS)
@@ -1204,10 +1249,12 @@ def test_a_live_routine_of_the_persons_own_marks_the_step_done_and_another_perso
     assert "error" not in made
     who = services.whoami(mine, mcp_server.NEEDS)
     assert missing(who) == NO_ROUTINE_STEPS and who["new_account_note"] == NOTE
-    assert "error" not in services.delete_entry(mine, "routine", made["id"])
+    assert "error" not in services.delete_entry(mine, "routine", made["id"],
+                                                        revision=revision_of("routine", made["id"]))
     who = services.whoami(mine, mcp_server.NEEDS)
     assert missing(who) == OFFERED_STEPS and who["new_account_note"] == NOTE  # a deleted routine does not count
-    assert "error" not in services.restore_entry(mine, "routine", made["id"], "claude")
+    assert "error" not in services.restore_entry(mine, "routine", made["id"], "claude",
+                                                         revision=revision_of("routine", made["id"]))
     assert missing(services.whoami(mine, mcp_server.NEEDS)) == NO_ROUTINE_STEPS
 
 
@@ -1216,14 +1263,15 @@ def test_the_step_names_in_the_fields_description_are_the_steps_on_offer(http):
     field = schema["properties"]["setup"]
     text = field["description"]
     named = text[text.index("ask them: ") + len("ask them: "):text.index(". how:")].split(", ")
-    assert named == list(account.setup_steps(mcp_server.NEEDS)) == OFFERED_STEPS
+    assert named == OFFERED_STEPS and [s for s in named if s != "notes"] == list(account.setup_steps(mcp_server.NEEDS))
     assert {"$ref": "#/$defs/Setup"} in field["anyOf"] and "setup" not in schema.get("required", [])
     assert schema["$defs"]["Setup"]["required"] == ["missing", "how"]
 
 
-def test_whoami_reads_at_most_fourteen_statements_and_takes_no_lock_and_no_write_limit(make_user, monkeypatch):
-    """R10: the user row, then the seven questions, then one for a live routine (the join), then up to five for import,
-    each a select. Nothing else."""
+def test_whoami_reads_at_most_eighteen_statements_and_takes_no_lock_and_no_write_limit(make_user, monkeypatch):
+    """R10: the user row, then the two choices, of questions (figures-phase-1.md, 1n) and of notes (rebirth.md, Stage
+    10), then the nine questions "empty" asks, climbs and what was said of a day the last two of them, then one for a
+    live routine (the join), then up to five for import, each a select. Nothing else."""
     def refused(*args, **kwargs):
         raise AssertionError("whoami locked or counted a write")
 
@@ -1233,7 +1281,7 @@ def test_whoami_reads_at_most_fourteen_statements_and_takes_no_lock_and_no_write
     monkeypatch.setattr(account, "lock_user", refused)
     monkeypatch.setattr(account, "check_write_limit", refused)
     monkeypatch.setattr(db, "session_scope", refused)
-    for user, want in ((fresh, 1 + 7 + 1), (user_id, 1 + 7 + 1 + 5)):
+    for user, want in ((fresh, 1 + 2 + 9 + 1), (user_id, 1 + 2 + 9 + 1 + 5)):
         statements = []
         engine = db.get_engine()
         record = lambda *a: statements.append(" ".join(a[2].split()))  # noqa: E731
@@ -1242,7 +1290,7 @@ def test_whoami_reads_at_most_fourteen_statements_and_takes_no_lock_and_no_write
             who = services.whoami(user, mcp_server.NEEDS)
         finally:
             event.remove(engine, "before_cursor_execute", record)
-        assert "setup" in who and len(statements) == want <= 14, statements
+        assert "setup" in who and len(statements) == want <= 18, statements
         assert all(s.startswith("SELECT ") and "FOR UPDATE" not in s for s in statements), statements
 
 
@@ -1250,7 +1298,7 @@ def rows_of(user_id: int) -> list[tuple]:
     """Every stored column of every row the account owns, its user row first."""
     with db.session_scope() as session:
         out = [tuple(session.execute(select(User.__table__).where(User.id == user_id)).one())]
-        for model in (*account.OWNED, ):
+        for model in map(account.live_model, account.OWNED):
             out += [tuple(r) for r in session.execute(select(model.__table__).where(model.user_id == user_id))]
         out += [tuple(r) for r in session.execute(select(LiftSet.__table__).join(LiftSession)
                                                   .where(LiftSession.user_id == user_id))]
@@ -1280,14 +1328,14 @@ def test_the_new_texts_are_the_contracts_and_none_says_page_or_form(http):
     setting_up = doc[doc.index("## Setting up"):doc.index("## What Claude may do")].rstrip() + "\n"
     who = whoami(http, token)
     texts = {"note": who["new_account_note"], "how": who["setup"]["how"],
-             "link": schema["$defs"]["WhoamiLinks"]["properties"]["hi_there"]["description"],
+             "link": schema["$defs"]["NotesLinks"]["properties"]["hi_there"]["description"],
              "field": schema["properties"]["new_account_note"]["description"],
              "setup field": schema["properties"]["setup"]["description"],
              "missing": schema["$defs"]["Setup"]["properties"]["missing"]["description"],
              "how field": schema["$defs"]["Setup"]["properties"]["how"]["description"],
              "targets": schema["properties"]["targets"]["description"],
              "section": section, "setting up": setting_up}
-    assert texts == {"note": NOTE, "how": HOW, "link": LINK_DESCRIPTION,
+    assert texts == {"note": NOTE, "how": HOW + HOW_NOTES, "link": LINK_DESCRIPTION,
                      "field": FIELD_DESCRIPTION, "setup field": SETUP_FIELD, "missing": MISSING_FIELD,
                      "how field": HOW_FIELD, "targets": TARGETS_FIELD, "section": SECTION, "setting up": SETTING_UP}
     for where, text in texts.items():
@@ -1306,21 +1354,26 @@ def test_the_new_texts_are_the_contracts_and_none_says_page_or_form(http):
         < doc.index("## What Claude may do")
     assert re.search(r"\n\n## Setting up\n\n", doc) and "\n\n## What Claude may do" in doc
     cannot = doc[doc.index("## What it cannot tell you"):doc.index("## Duplicates")]
-    assert cannot.split("\n")[2] == CANNOT_LINE and "sleep" not in cannot and tr.check(CANNOT_LINE, tr.DOC) == []
-    assert "hi_there" in schema["$defs"]["WhoamiLinks"]["required"]
+    assert cannot.split("\n\n")[1].startswith(CANNOT_LINE + "\n") and "sleep" not in cannot and tr.check(CANNOT_LINE, tr.DOC) == []
+    assert "hi_there" in schema["$defs"]["NotesLinks"]["required"]
     assert "new_account_note" not in schema.get("required", [])
 
 
-def test_the_page_sending_test_reads_the_note_and_keeps_its_one_exception(http):
-    texts = model_texts(http, sign())
+def test_the_page_sending_test_reads_the_note_and_keeps_its_one_exception(http, make_user):
+    token = unzoned(make_user)
+    texts = model_texts(http, token)
     assert texts["whoami new_account_note"] == NOTE and texts["whoami time_zone_note"]
     texts["whoami setup.how"] = whoami(http, sign())["setup"]["how"]
     sending = [(where, s) for where, text in texts.items() for s in sentences(text) if sends_to_a_page(s)]
-    assert sending == []  # the one exception is the not_allowed fix, read by the test in test_mcp.py
+    # "page" here is a page of the answer, not of the site: get_log's `before`, get_data's area context (rebirth.md, the
+    # switched surface).
+    assert [s for _, s in sending] == ["Send it as before, with the same days, for the days before this page.",
+                                       "send it as cursor for the next page."]
+    # the one exception is the not_allowed fix, read by the test in test_mcp.py
     # switch decision 18, unchanged here (decision 11); DATA_RULE; C4c
     # 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence
     # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-    assert len(mcp_server.INSTRUCTIONS) == 4092  # 2026-12-15, delete by link: 4,084 before
+    assert len(agent_text.INSTRUCTIONS) == 4020  # rebirth.md, Stage 8: one text for the switched stores
 
 
 def test_the_new_names_are_in_whoami_alone_in_the_published_list(http):
