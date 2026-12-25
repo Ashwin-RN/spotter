@@ -2157,7 +2157,7 @@ LANDING_EXCHANGE = {
     "goals": (
         {"label": "Body weight 77\u00a0kg", "by": "Tue 5 Jan 2027",
          "plan_line": "79.01 kg now against 78.96 kg on the plan line today: 0.05 kg behind.",
-         "ahead": "At the pace so far it is reached on Fri 18 Dec at the soonest. How late it can be is not clear yet."},
+         "ahead": "At the pace so far it is reached on Fri 11 Dec at the soonest. How late it can be is not clear yet."},
         {"label": "Back Squat 120\u00a0kg", "by": "Tue 2 Feb 2027",
          "plan_line": "107.9 kg now against 99.8 kg on the plan line today: 8.1 kg ahead.",
          "ahead": "Too early to give a day. It takes entries on 6 days over 4 weeks: so far there are 6 days over 3 weeks."},
@@ -2335,7 +2335,7 @@ HI_WORKS = {"epley_min": 1, "epley_max": metrics.EPLEY_MAX_REPS, "recent_days": 
 # The numbers of its two lines on goals, from app.finish's own.
 HI_AHEAD = {"most_weeks": finish.MOST_DAYS // 7, "entry_days": finish.ENTRY_DAYS,
             "over_weeks": finish.OVER_DAYS // 7, "young_weeks": finish.YOUNG_DAYS // 7,
-            "held": finish.HELD[0], "of": finish.HELD[1]}
+            "held": finish.HELD[0], "of": finish.HELD[1], "behind": finish.BEHIND[0], "behind_of": finish.BEHIND[1]}
 
 
 async def hi_there(request: Request) -> Response:
