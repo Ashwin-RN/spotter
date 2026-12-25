@@ -1348,10 +1348,10 @@ def guided(sent):
 
 
 # What guide gives on the site for each topic (agent_text.guide_answer): its size, and its words.
-GUIDE_SIZES = {"log": 2585, "lifts": 4779, "bodyweight": 3206, "measurement": 2275, "food": 5227, "cardio": 3631}
+GUIDE_SIZES = {"log": 2585, "lifts": 4776, "bodyweight": 3206, "measurement": 2275, "food": 5227, "cardio": 3631}
 GUIDE_HASHES = {
     "log": "3eec6994b30db8487623114ccd3d84c02f54fddb027df1016a5dfb8472e9a1e2",
-    "lifts": "3e7b74f594d534b81692a7862aa50253ffcc1fd6fafa259c04674b2a3878704a",
+    "lifts": "9c680f05474854c865caad51b38fa959208aff852156c1846fcac612990e8d1e",
     "bodyweight": "f0d320f10668ac3a5d01152632d348a0d4a2ffc3c3097a0ea25a270fdb52a6c4",
     "measurement": "95e7f5218c45a6484a5c845ab395ee02a3b46edc68c10cade8c6aa04c42ebfa5",
     "food": "baf9c7c4b379892faacab4bd20e40264665b56f26a37820d6755fa0f4bdb5fef",
