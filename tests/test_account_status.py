@@ -21,6 +21,7 @@ from app import calllog, config, db, mcp_server, services, web, web_auth
 from app.db import make_engine
 from app.models import Base, CallLog, OwnerAction, User, user_tables
 from app.services import export, owner
+from tests.live import revision_of
 
 from .conftest import TEST_DIR, alembic_config, claims, lock_sql, settings, sign
 from .test_hardening_schema import _master
@@ -160,6 +161,17 @@ def test_a_status_change_locks_the_user_row_first(owner_on, make_user):
 
 # ---------------------------------------------------------------- MCP
 
+def as_read(client, token, name: str, arguments: dict) -> dict:
+    """A base call as an assistant sends it once it has read what it needs: a change of an entry with the entry's
+    revision as it stands, an import with the token of its preview."""
+    if name in ("edit_entry", "delete_entry", "restore_entry"):
+        return {**arguments, "revision": revision_of(arguments["kind"], arguments["entry_id"])}
+    if name == "import_entries":
+        shown = tool_call(client, token, name, {**arguments, "dry_run": True})["structuredContent"]
+        return {**arguments, "dry_run": False, "token": shown["token"]}
+    return arguments
+
+
 @pytest.fixture
 def person(make_client, make_user):
     """(client, token, user, base calls) of a person who is not the owner, with a time zone, deleting allowed, and
@@ -173,7 +185,7 @@ def person(make_client, make_user):
     with db.session_scope() as s:
         user = s.get(User, account)
         s.expunge(user)
-    calls = bases(user, seeded(user))
+    calls = {"get_figures": {"show": "back squat"}, **bases(user, seeded(user))}
     with db.session_scope() as s:
         s.execute(CallLog.__table__.delete())
     return client, token, user, calls, owner_row
@@ -222,7 +234,7 @@ def test_lifting_restores_every_call(person):
     assert tool_call(client, token, "whoami", {})["isError"] is True
     assert lift(owner_row, user.id)["changed"] is True
     for name in registered_tools(client):
-        result = tool_call(client, token, name, calls[name])
+        result = tool_call(client, token, name, as_read(client, token, name, calls[name]))
         with db.session_scope() as s:
             s.execute(CallLog.__table__.delete())
         assert result["isError"] is False, (name, result)
@@ -313,7 +325,7 @@ def test_a_suspended_account_with_no_time_zone_gets_no_form_that_posts_to_settin
     click on the open Delete page is never taken back to the suspended page. Anyone else's pages keep it."""
     client = web_client(owner_user_id=OWNER)
     owner_row = make_user(subject=OWNER)
-    sign_in(client)
+    sign_in(client, zone=None)
     user = only_user_but(OWNER)
     assert status_of(user.id)[0] == "active"
     with db.session_scope() as s:
@@ -516,7 +528,7 @@ def test_the_export_carries_no_status_and_no_record(owner_on, make_user):
     suspend(owner_on, other.id)
     result = services.export_data(other.id)
     header = result["files"]["account.csv"].lstrip("﻿").splitlines()[0].split(",")
-    assert tuple(header) == export.ACCOUNT_COLUMNS and not {"status", "status_reason", "status_at"} & set(header)
+    assert tuple(header) == (*export.ACCOUNT_COLUMNS, "suggest_questions") and not {"status", "status_reason", "status_at"} & set(header)
     assert REASON not in str(result["files"]) and not any("owner" in name for name in result["files"])
 
 

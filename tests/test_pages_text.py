@@ -43,7 +43,8 @@ from sqlalchemy import select
 
 from app import db, formatting, rules, services, web
 from app.models import User
-from tests.live import Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, Measurement, Program, Routine, SavedFood
+from app.services import day_facts
+from tests.live import Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, Measurement, Program, Routine, SavedFood, revision_of
 
 from . import text_rules as tr
 from .test_web import FIXED_NOW, client, only_user, seam, sign_in, today_of, web_client  # noqa: F401 - fixtures
@@ -86,7 +87,8 @@ def glance_zeros(user_id: int, address: str, tag: str) -> int:
     Training sheet's number (a p), its weeks' lift sessions and cardio minutes and the Weight sheet's weigh-ins
     (each a td), and the Calories sheet chart's figure over each of the last 7 days logged at 0 kcal (a text),
     counted where they show as "0". The chart's count is at most: crowded figures give way. Its sheet is drawn
-    only with food in the last 7 days. Today's page and its error renders only: a past day has no glance
+    only with food in the last 7 days. A week nobody spoke for shows no figure, so it holds no zero
+    (figures-phase-1.md, 1e). Today's page and its error renders only: a past day has no glance
     block, so it allows none. Progress draws the same three sheets from the same reads at its one address
     (its Maintenance sheet shows no bare figure), so it holds the same zeros."""
     trends, grid = services.get_trends(user_id), services.get_days(user_id)
@@ -100,7 +102,9 @@ def glance_zeros(user_id: int, address: str, tag: str) -> int:
         if not calories or calories["avg_7d"] is None:
             return 0
         return sum(d["kcal"] is not None and zero(d["kcal"], "kcal") for d in grid["days"][-7:])
-    weeks = sum(zero(w["lift_sessions"], "count") + zero(w["cardio_minutes"], "week_minutes") for w in grid["weeks"])
+    known = services.trends.training_weeks(user_id, date.fromisoformat(trends["today"]))["weeks"]
+    weeks = sum((lifts and zero(w["lift_sessions"], "count")) + (cardio and zero(w["cardio_minutes"], "week_minutes"))
+                for w, (lifts, cardio) in zip(grid["weeks"], known, strict=True))
     weight = trends["bodyweight"]
     return weeks + int(bool(weight) and zero(weight["weigh_ins_28d"], "count"))
 
@@ -354,6 +358,15 @@ def _ok(result):
 
 def empty_account(user_id: int) -> None:
     """A new account: no entries, no time zone."""
+    with db.session_scope() as s:
+        s.get(User, user_id).time_zone = None
+
+
+def rest_days(user_id: int) -> None:
+    """Each of the last 28 days said to be a rest day: the four weeks are spoken for, and each is a true 0."""
+    today = today_of(only_user())
+    for n in range(28):
+        _ok(day_facts.log_day(user_id, {"state": "rest", "date": (today - timedelta(days=n)).isoformat()}, "claude"))
 
 
 def four_week_account(user_id: int) -> None:
@@ -402,6 +415,8 @@ def edge_account(user_id: int) -> None:
         {"description": "Biryani", "kcal": 1250, "meal": "lunch"},
         {"saved_food_id": paneer["id"], "servings": 1.5, "meal": "dinner"},
         {"description": "Lassi", "kcal": 300, "estimated": True, "portion": "1", "meal": "snack"}]}, "claude"))
+    _ok(services.log_food(user_id, {"date": ago(1), "entries": [  # a day that is over, for the averages of food
+        {"description": "Thali", "kcal": 1150, "meal": "lunch"}]}, "claude"))
     goals = (
         {"kind": "cardio_best", "exercise": "Outdoor Run", "distance_km": 5, "target_value": 27,
          "target_date": ago(-60)},
@@ -481,6 +496,18 @@ def _ids(model, user_id: int) -> list[int]:
 
 ENTRY_MODELS = (("bodyweight", Bodyweight), ("measurement", Measurement), ("lift_session", LiftSession),
                 ("food_entry", FoodEntry), ("cardio_entry", CardioEntry))
+
+
+ENTRY_ADDRESS = re.compile(r"/(?:entries/(\w+)|(foods|goals|routines/program|routines))/(\d+)/")
+KIND_AT = {"foods": "saved_food", "goals": "goal", "routines": "routine", "routines/program": "program"}
+
+
+def as_drawn(address: str) -> dict[str, str]:
+    """What each form a page draws for one entry sends beside its fields: the entry's revision as it stands. {} at any
+    other address, and for an entry that is not there."""
+    found = ENTRY_ADDRESS.match(address)
+    revision = revision_of(found[1] or KIND_AT[found[2]], int(found[3])) if found else None
+    return {} if revision is None else {"revision": str(revision)}
 
 
 def entry_dates(user_id: int) -> list[str]:
@@ -1154,13 +1181,20 @@ def test_a_bare_zero_passes_only_as_a_true_count(client):
 
 
 def test_the_glance_zeros_pass_on_todays_page_only_and_only_as_many_as_the_data_holds(client):
-    """Training always shows a number, so a new account's Training sheet reads 0, and so does each of its four
-    weeks' cells. Those zeros pass on today's page and its error renders. One more 0 is an invented figure,
+    """Training always shows a number, so a new account's Training sheet reads 0. Its four weeks, which nobody spoke
+    for, read none; said to be rest days, each of their cells reads 0. Those zeros pass on today's page and its
+    error renders. One more 0 is an invented figure,
     the same zeros at a past day's address are too, and a form sent back reads them by its page's route."""
     sign_in(client)
     user_id = only_user().id
     today = today_of(only_user())
     address, yesterday = f"/day/{today.isoformat()}", f"/day/{(today - timedelta(days=1)).isoformat()}"
+    page = client.get(address).text
+    assert page.count('<td class="num">0</td>') == 0 and page.count('<p class="giant">0</p>') == 1
+    assert (glance_zeros(user_id, address, "td"), glance_zeros(user_id, address, "p")) == (0, 1)
+    invented = page.replace('<td class="num">Not known</td>', '<td class="num">0</td>', 1)
+    assert invented != page and any("true zeros" in f for f in page_findings(address, invented, [], user_id))
+    rest_days(user_id)
     page = client.get(address).text
     assert page.count('<td class="num">0</td>') == 8 and page.count('<p class="giant">0</p>') == 1
     assert (glance_zeros(user_id, address, "td"), glance_zeros(user_id, address, "p")) == (8, 1)
@@ -1184,6 +1218,7 @@ def test_the_glance_zeros_count_what_shows_as_0_not_what_equals_0(client, monkey
     sign_in(client)
     user_id = only_user().id
     address = f"/day/{today_of(only_user()).isoformat()}"
+    rest_days(user_id)
     real = services.get_days(user_id)
     weeks = [{**w, "lift_sessions": 1, "cardio_minutes": 0.4 if n == 0 else 5} for n, w in enumerate(real["weeks"])]
     monkeypatch.setattr(services, "get_days", lambda uid: {**real, "weeks": weeks})
@@ -1433,14 +1468,16 @@ def render_error_page(case: str, web_client, seam, monkeypatch) -> Rendered:
         return signed(f"/day/{today}/weigh-in", post(client, f"/day/{today}/weigh-in", kg="80"))
     if case == "already back":
         weigh_in = _ok(services.log_bodyweight(user_id, {"kg": "80"}, "claude"))["id"]
-        return signed("/entries/bodyweight/1/restore", post(client, f"/entries/bodyweight/{weigh_in}/restore"))
+        address = f"/entries/bodyweight/{weigh_in}/restore"
+        return signed("/entries/bodyweight/1/restore", post(client, address, **as_drawn(address)))
     if case == "not saved":  # a weigh-in for a day after today, which has no page
         later = (today + timedelta(days=1)).isoformat()
         return signed(f"/day/{later}/weigh-in", post(client, f"/day/{later}/weigh-in", kg="80"), calm=True)
     if case == "not changed":
         goal = _ok(services.set_goal(user_id, {"kind": "bodyweight", "target_value": 70, "start_value": 80,
                                                "target_date": (today + timedelta(days=90)).isoformat()}, "web"))
-        r = post(client, f"/goals/{goal['id']}/status", status="zqwy")
+        address = f"/goals/{goal['id']}/status"
+        r = post(client, address, status="zqwy", **as_drawn(address))
         return signed("/goals/1/status", r, calm=True)
     if case == "account deleted":
         async def deleted(subject):
@@ -1521,13 +1558,13 @@ def test_a_0_kcal_days_chart_figure_is_a_true_zero_counted_from_the_reads(client
     address = f"/day/{today_of(only_user()).isoformat()}"
     _log_kcal(user_id, 10, 0)  # food in 28 days, none in 7: no Calories sheet
     assert glance_zeros(user_id, address, "text") == 0
-    _log_kcal(user_id, 0, 0)
+    _log_kcal(user_id, 1, 0)  # yesterday: today alone gives no average, so no sheet
     page = client.get(address).text
     assert page.count(">0</text>") == 1 and glance_zeros(user_id, address, "text") == 1
     assert page_findings(address, page, [], user_id) == []
     one_more = page.replace(">0</text>", ">0</text><text>0</text>")
     assert any("<text>" in f and "true zeros" in f for f in page_findings(address, one_more, [], user_id))
-    for n in range(1, 7):  # every one of the 7 days at 0 kcal: seven figures, seven true zeros
+    for n in (0, *range(2, 7)):  # every one of the 7 days at 0 kcal: seven figures, seven true zeros
         _log_kcal(user_id, n, 0)
     page = client.get(address).text
     assert page.count(">0</text>") == 7 and glance_zeros(user_id, address, "text") == 7
@@ -1543,6 +1580,7 @@ def test_the_glance_zeros_pass_only_inside_the_glance_block(client):
     user_id = only_user().id
     today = today_of(only_user())
     address = f"/day/{today.isoformat()}"
+    rest_days(user_id)
     page = client.get(address).text
     first, last = glance_lines(page)
     lines = page.splitlines()
@@ -1587,12 +1625,16 @@ def test_the_glance_zeros_are_none_on_an_account_whose_figures_are_all_above_0(c
 
 
 def test_progress_holds_the_glance_zeros_inside_its_glance_block_only(client):
-    """Progress draws Today's Training sheet, so a new account's Progress shows its 0 and the four weeks' eight
-    0s, counted from the reads as Today's are. They pass inside Progress' glance block only: one more fails, a
+    """Progress draws Today's Training sheet, so a new account's Progress shows its 0 and, once its days are said to
+    be rest days, the four weeks' eight 0s, counted from the reads as Today's are. They pass inside Progress'
+    glance block only: one more fails, a
     stray 0 in the Body weight card fails, and a page with no glance block allows none. (The Trends table's two 0s,
     lift sessions, is its own: test_progress_holds_each_tables_zeros_in_its_own_card.)"""
     sign_in(client)
     user_id = only_user().id
+    page = client.get("/progress").text
+    assert page.count('<p class="giant">0</p>') == 1 and page.count('<td class="num">0</td>') == 0 + 1
+    rest_days(user_id)
     page = client.get("/progress").text
     assert page.count('<p class="giant">0</p>') == 1 and page.count('<td class="num">0</td>') == 8 + 1
     assert [glance_zeros(user_id, "/progress", tag) for tag in ("p", "td", "text")] == [1, 8, 0]
@@ -1752,13 +1794,15 @@ def test_progress_holds_each_true_zero_to_its_own_cell(client, monkeypatch):
 
 
 def test_the_weekly_average_is_never_a_true_zero(client, monkeypatch):
-    """T6 (rev_b9): one lift session today and no weigh-in. Lift sessions reads 1, and Lift sessions a week a
+    """T6 (rev_b9): one lift session today, a walk in each of the 3 weeks before and no weigh-in. Lift sessions reads 1, and Lift sessions a week a
     fraction ("0.3 a week" here), which a whole count would show as 0. The Trends table's allowance is 0: the weekly
     average is never counted, so a bare 0 there fails."""
     monkeypatch.setattr(db, "utcnow", lambda: FIXED_NOW)
     sign_in(client)
     user_id = only_user().id
     _ok(services.log_lifts(user_id, {"sets": [{"exercise": "Back Squat", "weight_kg": 60, "reps": 5}]}, "claude"))
+    for on in ("2026-11-01", "2026-10-25", "2026-10-18"):  # a week with other training is a 0 of lifting, and counts
+        _ok(services.log_cardio(user_id, {"exercise": "Outdoor Walk", "minutes": 30, "date": on}, "claude"))
     sessions = services.get_trends(user_id)["sessions"]
     assert sessions["this_week"] == 1 and 0 < sessions["per_week_4w"] < 0.5
     assert formatting.show(sessions["per_week_4w"], "count") == "0"  # what a whole count would show

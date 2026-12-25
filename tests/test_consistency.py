@@ -19,7 +19,7 @@ from datetime import date
 import pytest
 from sqlalchemy import func, select
 
-from app import db, links, services, users
+from app import db, fitness_store, links, services, users
 from app.formatting import day, day_utc, days, field, show, widen
 from app.models import User
 from tests.live import Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, Measurement, Program, Routine, SavedFood
@@ -426,6 +426,9 @@ DELETE_LINES = (("Lift sessions", LiftSession), ("Weigh-ins", Bodyweight), ("Mea
                 ("Food entries", FoodEntry), ("Cardio sessions", CardioEntry), ("Saved foods", SavedFood),
                 ("Routines", Routine), ("Programs", Program),  # routines.md R14: Routines after Saved foods
                 ("Goals", Goal))  # routines-and-programs.md R12: Programs after Routines, as web.DELETE_COUNTS
+# Then what the stores keep beside the entries, each only when it holds a row (rebirth.md, What a switched entry has).
+KEPT_LINES = (("Activity, food and plan revisions", fitness_store.revisions),
+              ("Goal and program changes", fitness_store.changes))
 
 
 def test_settings_holds_the_user_rows_own_values_figure_by_figure(client, account):
@@ -458,4 +461,7 @@ def test_delete_my_account_holds_each_count_line_by_line(client, account, make_u
         for label, model in DELETE_LINES:
             n = s.scalar(select(func.count()).select_from(model).where(model.user_id == account))
             want.append((label, show(n, "count", page=True)))
+        for label, kept in KEPT_LINES:
+            if n := s.scalar(select(func.count()).select_from(kept).where(kept.c.user_id == account)):
+                want.append((label, show(n, "count", page=True)))
     assert lines == want and any(n != "0" for _, n in lines)

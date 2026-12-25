@@ -13,7 +13,7 @@ from markupsafe import escape
 
 from app import charts, db, formatting, rules, services, web
 from app.models import CallLog
-from tests.live import Goal
+from tests.live import Goal, revision_of
 from app.services import goals as goal_rules
 
 from .test_web import (  # noqa: F401 - fixtures
@@ -97,6 +97,11 @@ def fake_goals(monkeypatch):
         return seen
 
     return install
+
+
+def set_status(client, goal_id, status: str):
+    """Hit, Drop or Reopen as Goals draws them: the status with the goal's revision as it stands, 1 for a goal no row holds."""
+    return post(client, f"/goals/{goal_id}/status", status=status, revision=revision_of("goal", int(goal_id)) or 1)
 
 
 @pytest.fixture
@@ -1106,7 +1111,7 @@ def test_the_form_posts_to_its_card_and_a_set_goal_lands_at_the_top_with_no_auto
     again = post(signed, "/goals", **filled({**FORM_WEIGHT, "target_value": "74", "start_value": "80"}))
     assert again.headers["location"] == SITE + "/goals?saved=goal&notes=duplicate#top"
     first, second = [g.id for g in rows(Goal, only_user().id)]
-    r = post(signed, f"/goals/{first}/status", status="dropped")
+    r = set_status(signed, first, "dropped")
     assert r.headers["location"] == SITE + "/goals?saved=dropped"
     actions = re.findall(r'<form method="post" action="(/goals[^"]*)"', signed.get("/goals").text)
     assert sorted(actions) == sorted(["/goals#set-goal", *(f"/goals/{n}/status" for n in (first, second, second))])
@@ -1252,9 +1257,9 @@ def test_a_goal_of_every_kind_through_the_form_shows_on_the_page(signed):
 def test_the_status_buttons_go_through_set_goal(signed, capture_set_goal, fake_goals, status, saved):
     sent, _ = capture_set_goal
     fake_goals()
-    r = post(signed, "/goals/7/status", status=status)
+    r = set_status(signed, 7, status)
     assert r.status_code == 303 and r.headers["location"] == SITE + f"/goals?saved={status}"
-    assert sent == [(only_user().id, {"goal_id": "7", "status": status}, "web")]
+    assert sent == [(only_user().id, {"goal_id": "7", "status": status, "revision": 1}, "web")]
     assert calls(only_user().id) == [("set_goal", True, None)]
     assert f'<p class="ok">{saved}</p>' in signed.get(r.headers["location"]).text
 
@@ -1263,10 +1268,10 @@ def test_drop_then_reopen_a_real_goal(signed):
     uid = only_user().id
     made = services.set_goal(uid, {"kind": "bodyweight", "target_value": 75, "start_value": 80,
                                    "target_date": (today_of(only_user()) + timedelta(days=30)).isoformat()}, "claude")
-    assert post(signed, f"/goals/{made['id']}/status", status="dropped").status_code == 303
+    assert set_status(signed, made["id"], "dropped").status_code == 303
     [goal] = rows(Goal, uid)
     assert goal.status == "dropped" and goal.closed_at is not None
-    assert post(signed, f"/goals/{made['id']}/status", status="open").status_code == 303
+    assert set_status(signed, made["id"], "open").status_code == 303
     [goal] = rows(Goal, uid)
     assert goal.status == "open" and goal.closed_at is None
 
@@ -1285,7 +1290,7 @@ def test_a_bad_status_is_refused_plainly(signed):
     uid = only_user().id
     made = services.set_goal(uid, {"kind": "bodyweight", "target_value": 75, "start_value": 80,
                                    "target_date": day_after(365)}, "claude")  # inputs.md D15: was 2099-01-01
-    r = post(signed, f"/goals/{made['id']}/status", status="won")
+    r = set_status(signed, made["id"], "won")
     assert r.status_code == 400 and "That goal was not changed." in r.text and "GOAL_STATUSES" not in r.text
     assert [g.status for g in rows(Goal, uid)] == ["open"]
 
@@ -1294,7 +1299,7 @@ def test_a_bad_status_is_refused_plainly(signed):
 
 @pytest.mark.parametrize("path, data", [
     ("/goals", {"kind": "lift", "exercise": "Back Squat", "target_value": "100", "target_date": "2027-01-01"}),
-    ("/goals/1/status", {"status": "hit"}),
+    ("/goals/1/status", {"status": "hit", "revision": "1"}),
 ], ids=["new goal", "status"])
 def test_a_goal_write_over_the_limit_is_a_429(signed, monkeypatch, path, data):
     monkeypatch.setattr(services, "set_goal", lambda *args: dict(TOO_MANY))
@@ -1367,7 +1372,7 @@ def test_the_trends_card_shows_every_number(signed, monkeypatch):
     """Section L's Trends table, every figure through show: Quantity, Value, Remark, in the contract's order. A value
     cell holds a figure and its unit; the words are the remark's."""
     assert trends_rows(trends_card(signed, monkeypatch, TRENDS)) == [
-        ("Smoothed trend", f"79.1{NB}kg", ""), ("7-day average", f"79.4{NB}kg", ""),  # 1 dp
+        ("Smoothed trend", f"79.1{NB}kg", ""), ("Latest weigh-in", f"79.4{NB}kg", ""),  # 1 dp
         ("Weight rate", f"-0.31{NB}kg a week", "13 Oct to 9 Nov"), ("Weigh-ins", "25", "Last 28 days"),
         ("Eaten a day", f"2,150{NB}kcal", "Last 7 days, 6 logged"),
         ("Eaten a day", f"2,210{NB}kcal", "Last 28 days, 1 logged"),
@@ -1495,7 +1500,7 @@ def test_a_reopened_goal_with_a_past_date_says_so(signed, capture_set_goal, fake
         "Reopened, but its target date 2026-01-01 has passed: give a new target_date, or the projection has nothing "
         "to aim at."]}
     fake_goals()
-    r = post(signed, "/goals/4/status", status="open")
+    r = set_status(signed, 4, "open")
     assert r.headers["location"] == SITE + "/goals?saved=open&notes=past_date"
     page = signed.get(r.headers["location"]).text
     assert "Goal reopened." in page and "Its date has passed, so there is nothing to aim at" in page
@@ -1830,23 +1835,24 @@ def test_a_goal_past_its_date_says_the_target_and_no_days(signed, monkeypatch):
 
 @pytest.mark.parametrize("first, again", [("dropped", "dropped"), ("hit", "hit"), (None, "open")],
                          ids=["dropped twice", "hit twice", "open goal reopened"])
-def test_a_status_set_to_what_it_already_is_writes_nothing_and_says_nothing(signed, first, again):
+def test_a_status_set_to_what_it_already_is_writes_nothing_and_says_nothing(client, first, again):
     """The second post changes nothing: no set_goal call, the address marked unchanged, the page calm with no saved
     words. The first post, when there is one, still says its words."""
+    sign_in(client, zone=None)
     uid = only_user().id
     made = services.set_goal(uid, {"kind": "bodyweight", "target_value": 75, "start_value": 80,
                                    "target_date": (today_of(only_user()) + timedelta(days=30)).isoformat()}, "claude")
     if first:
-        r = post(signed, f"/goals/{made['id']}/status", status=first)
+        r = set_status(client, made["id"], first)
         assert r.headers["location"] == SITE + f"/goals?saved={first}"
-        assert f'<p class="ok">{web.GOAL_SAVED[first]}</p>' in signed.get(r.headers["location"]).text
+        assert f'<p class="ok">{web.GOAL_SAVED[first]}</p>' in client.get(r.headers["location"]).text
     before = [g.closed_at for g in rows(Goal, uid)]
     writes = len(calls(uid))
-    r = post(signed, f"/goals/{made['id']}/status", status=again)
+    r = set_status(client, made["id"], again)
     assert r.status_code == 303 and r.headers["location"] == SITE + "/goals?saved=unchanged"
     assert len(calls(uid)) == writes and [g.closed_at for g in rows(Goal, uid)] == before
     assert [g.status for g in rows(Goal, uid)] == [again]
-    page = signed.get(r.headers["location"]).text
+    page = client.get(r.headers["location"]).text
     assert 'class="ok' not in page and '<body class="calm" data-time-zone="missing" id="top">' in page
 
 
@@ -1855,7 +1861,7 @@ def test_a_status_that_changes_still_goes_through_set_goal(signed):
     made = services.set_goal(uid, {"kind": "bodyweight", "target_value": 75, "start_value": 80,
                                    "target_date": (today_of(only_user()) + timedelta(days=30)).isoformat()}, "claude")
     for status in ("hit", "open", "dropped", "hit"):
-        r = post(signed, f"/goals/{made['id']}/status", status=status)
+        r = set_status(signed, made["id"], status)
         assert r.headers["location"] == SITE + f"/goals?saved={status}", status
     assert calls(uid) == [("set_goal", True, None)] * 4
 
@@ -2367,12 +2373,12 @@ def test_a_reopen_among_several_goals_reads_that_goal_alone(signed):
     services.set_goal(uid, {"goal_id": first, "status": "dropped"}, "claude")
     assert (first, made) == (1, 12)
     writes = len(calls(uid))
-    r = post(signed, f"/goals/{first}/status", status="open")
+    r = set_status(signed, first, "open")
     assert r.headers["location"] == SITE + "/goals?saved=open" and len(calls(uid)) == writes + 1
     assert [g.status for g in rows(Goal, uid) if g.id == first] == ["open"]
-    r = post(signed, f"/goals/{made}/status", status="open")
+    r = set_status(signed, made, "open")
     assert r.headers["location"] == SITE + "/goals?saved=unchanged" and len(calls(uid)) == writes + 1
-    r = post(signed, f"/goals/0{first}/status", status="open")
+    r = set_status(signed, f"0{first}", "open")
     assert r.headers["location"] == SITE + "/goals?saved=unchanged" and len(calls(uid)) == writes + 1
 
 
@@ -2384,7 +2390,7 @@ def test_another_persons_goal_is_never_read_as_unchanged(signed, make_user):
     theirs = services.set_goal(other.id, {"kind": "bodyweight", "target_value": 75, "start_value": 80,
                                           "target_date": (today_of(other) + timedelta(days=365)).isoformat()}, "claude")["id"]
     for status in ("open", "dropped"):
-        r = post(signed, f"/goals/{theirs}/status", status=status)
+        r = set_status(signed, theirs, status)
         assert r.status_code == 404 and "There is nothing here." in r.text, status
     assert [g.status for g in rows(Goal, other.id)] == ["open"]
     assert [c[0] for c in calls(me)] == ["set_goal", "set_goal"]
@@ -2401,8 +2407,8 @@ def test_at_the_write_limit_a_status_that_changes_nothing_lands_as_unchanged(sig
         s.add_all(CallLog(function="log_bodyweight", started_at=now, ms=1, ok=True, error_code=None, result_bytes=1,
                           user_id=uid) for _ in range(services.WRITE_LIMIT))
     writes = len(calls(uid))
-    r = post(signed, f"/goals/{made}/status", status="open")
+    r = set_status(signed, made, "open")
     assert r.status_code == 303 and r.headers["location"] == SITE + "/goals?saved=unchanged"
     assert len(calls(uid)) == writes
-    r = post(signed, f"/goals/{made}/status", status="dropped")
+    r = set_status(signed, made, "dropped")
     assert r.status_code == 429 and [g.status for g in rows(Goal, uid)] == ["open"]

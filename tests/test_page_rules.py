@@ -33,7 +33,7 @@ from evals.four_weeks import four_weeks
 
 from . import text_rules as tr
 from .test_pages_text import (ACCOUNTS, BUILT, CLAUDE_SKIPS, ENTRY_MODELS, ERROR_PAGES, FAVICON_LINKS, Node, _ids,
-                              _no_break_units, entered_notes, entered_text, estimate_findings, fixed_day_goals,
+                              _no_break_units, as_drawn, entered_notes, entered_text, estimate_findings, fixed_day_goals,
                               get_paths, names_of, page_findings, parse, render_error_page, route_of, step_4_findings,
                               structure_findings)
 from .test_web import FIXED_NOW, client, only_user, post, seam, sign_in, today_of, web_client  # noqa: F401 - fixtures
@@ -494,7 +494,7 @@ def error_posts(today: str, user_id: int) -> dict[str, list[tuple[str, dict]]]:
             posts += [(f"/entries/{kind}/{first}/edit", data) for data in edits[kind]]
     if posts:
         out["/entries/{kind}/{entry_id}/edit"] = posts
-    return out
+    return {route: [(address, {**as_drawn(address), **data}) for address, data in sent] for route, sent in out.items()}
 
 
 # ---------------------------------------------------------------- the sweep
@@ -960,7 +960,7 @@ def test_the_page_after_every_write_is_calm(client):
     landed = []
 
     def write(label: str, path: str, **data):
-        address, markup = follow(client, post(client, path, **data))
+        address, markup = follow(client, post(client, path, **as_drawn(path), **data))
         landed.append((label, address, markup, not only_user().time_zone, today_of(only_user()).isoformat()))
         return address
 
@@ -1270,11 +1270,13 @@ def _targets_and_a_zero_rate(user_id: int, today) -> None:
                                        "target_cardio_minutes_per_week": 150}, "web")
     for n in (21, 14, 7, 0):
         services.log_bodyweight(user_id, {"kg": "80", "date": (today - timedelta(days=n)).isoformat()}, "claude")
-    services.log_food(user_id, {"entries": [{"description": "Thali", "kcal": 1000}]}, "claude")
+    services.log_food(user_id, {"date": (today - timedelta(days=1)).isoformat(),  # a day that is over: it is in the average
+                                "entries": [{"description": "Thali", "kcal": 1000}]}, "claude")
 
 
 def _a_day_at_0_kcal(user_id: int, today) -> None:
-    services.log_food(user_id, {"entries": [{"description": "Black coffee", "kcal": 0}]}, "claude")
+    services.log_food(user_id, {"date": (today - timedelta(days=1)).isoformat(),  # a day that is over: it is in the average
+                                "entries": [{"description": "Black coffee", "kcal": 0}]}, "claude")
 
 
 def _one_lift_session_and_cardio_today(user_id: int, today) -> None:
@@ -2016,7 +2018,7 @@ def foods_renders(client, monkeypatch, uid: int, today: str) -> list[Seen]:
                                                            "kcal_per_serving": "250"})] + \
                 [("/foods/{food_id}/edit", f"/foods/{i}/edit", {"serving_label": "2 cups", "kcal_per_serving": "99"})
                  for i in foods[:1]]:
-            r = post(client, address, **data)
+            r = post(client, address, **as_drawn(address), **data)
             assert r.status_code == 400 and '<div class="error"><p>' + web.FOOD_ERROR_GENERAL in r.text, address
             out.append(Seen(address, r.text, True, zone_missing=zone, calm=True, today=today, posted_to=route))
     for route, address, data in sent:
@@ -2026,10 +2028,10 @@ def foods_renders(client, monkeypatch, uid: int, today: str) -> list[Seen]:
     upma = {"name": "Upma", "serving_label": "1 bowl", "kcal_per_serving": "250"}
     landed = [follow(client, post(client, "/foods", **upma)), follow(client, post(client, "/foods", **upma))]
     made = max(_ids(SavedFood, uid))
-    landed += [follow(client, post(client, f"/foods/{made}/delete")),
-               follow(client, post(client, f"/foods/{made}/restore"))]
+    for address in (f"/foods/{made}/delete", f"/foods/{made}/restore"):
+        landed.append(follow(client, post(client, address, **as_drawn(address))))
     assert [address for address, _ in landed] == ["/foods?saved=saved_food", "/foods?saved=unchanged",
-                                                  f"/foods?deleted=saved_food:{made}", "/foods?restored=saved_food"]
+                                                  f"/foods?deleted=saved_food:{made}:2", "/foods?restored=saved_food"]
     out += [Seen(address, markup, True, zone_missing=zone, today=today) for address, markup in landed]
     return out
 
@@ -2085,8 +2087,10 @@ def test_the_save_a_food_fold_out_keeps_its_rule_on_the_real_page(client):
 SETTINGS_STATES = {"no zone, nothing logged": ACCOUNTS["empty"], "four weeks": ACCOUNTS["four weeks"],
                    "edge": ACCOUNTS["edge"]}
 SETTINGS_CARD_SHAPES = [("section", ["card"], card_id, f"{name}-title") for card_id, name in
-                        [("account", "account"), ("zone", "zone"), ("units", "units"),  # units.md R16: the new card
+                        [(None, "context"),  # spotter-rebuild.md: the private notes' card
+                         ("account", "account"), ("zone", "zone"), ("units", "units"),  # units.md R16: the new card
                          ("targets", "targets"), ("assistant", "assistant"),
+                         ("questions", "questions"),  # figures-phase-1.md, 1n: the switch for the questions
                          ("choices", "choices"),  # consent-and-policy.md, K4: Your choices
                          (None, "data"), (None, "more")]]
 
@@ -2129,8 +2133,8 @@ def settings_renders(client, monkeypatch, uid: int, today: str) -> list[Seen]:
         general.append(("/settings/targets", post(client, "/settings/targets", target_sessions_per_week="5"),
                         web.TARGETS_ERROR_GENERAL))
     with monkeypatch.context() as m:  # set_claude_can for an account that is not there: no_account
-        real_switch = services.set_claude_can
-        m.setattr(services, "set_claude_can", lambda u, value: real_switch(u + 10**6, value))
+        refused = services.set_claude_can(uid + 10**6, "log")
+        m.setattr(services, "set_claude_can", lambda u, value: refused)
         general.append(("/settings/claude-can", post(client, "/settings/claude-can", claude_can="log"),  # switch 1
                         web.SWITCH_ERROR_GENERAL))
     for address, r, line in general:
@@ -2252,7 +2256,7 @@ def test_the_landing_keeps_every_rule_a_built_route_keeps(web_client, state):
     page = landing_in(web_client, how, **overrides)
     signed_in = how == "signed in"
     s = Seen("/", page, signed_in, web_ready=how != "no web sign-in" and "mcp_resource_url" not in overrides,
-             zone_missing=signed_in)
+             zone_missing=signed_in and not only_user().time_zone)
     assert "/" in BUILT and "/" not in CLAUDE_SKIPS
     main = page[page.index("<main"):page.index("</main>") + len("</main>")]
     # Without the site's address the landing leaves og:url out, which the head rule's LANDING_HEAD never meets in a

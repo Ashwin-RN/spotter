@@ -121,6 +121,7 @@ def test_the_kinds_a_page_acts_on_are_the_edited_ones_and_a_climb_when_folded(si
     assert web.page_kinds() == (*web.EDIT_FIELDS, "climb") and "climb" not in web.EDIT_FIELDS
 
 
+@pytest.mark.old_side
 def test_with_the_switch_off_a_page_acts_on_the_edited_kinds_alone(client):
     assert web.page_kinds() == tuple(web.EDIT_FIELDS)
     assert web.landing(BACK, DAY, ("saved", "food_entry")) == f"{SITE}/day/{TODAY}?saved=food_entry"
@@ -493,6 +494,7 @@ def test_the_edit_link_an_entry_draws_opens_with_its_back(site):
 
 # ---------------------------------------------------------------- off, and mixed
 
+@pytest.mark.old_side
 def test_with_the_switch_off_back_is_nothing(client):
     sign_in(client)
     uid = only_user().id

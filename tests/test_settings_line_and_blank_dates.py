@@ -26,6 +26,7 @@ def test_settings_says_what_a_second_log_replaces_with_every_store_switched(site
     assert {m["kind"]: m["value"] for m in day["measurements"]} == {"waist": 85, "steps": 7000}
 
 
+@pytest.mark.old_side
 def test_the_line_is_the_old_one_with_nothing_switched():
     assert web.claude_can_lines() == web.CLAUDE_CAN_LINES and OLD in web.claude_can_lines()["log"]
 

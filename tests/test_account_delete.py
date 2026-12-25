@@ -20,7 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.testclient import TestClient
 
-from app import calllog, config, db, services, users, web, web_auth
+from app import calllog, config, db, services, users, web, web_auth, weight_store
 from app.main import create_app
 from app.models import CallLog, ConsentEvent, OwnerAction, User
 from tests.live import Bodyweight
@@ -218,6 +218,7 @@ def test_the_retry_at_start_runs_in_both_arms_of_create_app(make_client, make_us
     assert client.get("/health").status_code == 200
 
 
+@pytest.mark.old_side
 def test_the_retry_at_start_never_makes_a_sqlite_file(make_client, logs):
     absent = Path(tempfile.mkdtemp(dir=TEST_DIR)) / "absent.db"
     client = make_client(database_url=f"sqlite:///{absent.as_posix()}")
@@ -227,6 +228,16 @@ def test_the_retry_at_start_never_makes_a_sqlite_file(make_client, logs):
     finally:
         db.dispose()
     assert not absent.exists() and "delete retry" not in logs.text
+
+
+def test_a_start_with_no_database_is_refused_and_makes_no_sqlite_file(make_client):
+    absent = Path(tempfile.mkdtemp(dir=TEST_DIR)) / "absent.db"
+    try:
+        with pytest.raises(weight_store.WrongWriter):
+            make_client(database_url=f"sqlite:///{absent.as_posix()}")
+    finally:
+        db.dispose()
+    assert not absent.exists()
 
 
 def test_the_start_waits_for_no_retry(provider, make_user, provider_delete, monkeypatch):

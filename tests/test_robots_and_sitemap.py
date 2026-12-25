@@ -42,6 +42,7 @@ Disallow: /entries
 Disallow: /progress
 Disallow: /goals
 Disallow: /owner
+Disallow: /view
 
 Sitemap: https://spotter.example.app/sitemap.xml
 """

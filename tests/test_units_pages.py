@@ -13,10 +13,11 @@ import re
 from datetime import date, timedelta
 
 import pytest
+from sqlalchemy import func, select
 
-from app import charts, db, formatting, rules, services, users, web
+from app import charts, db, fitness_store, formatting, rules, services, users, web, weight_store
 from app.models import User
-from tests.live import Bodyweight, CardioEntry, EntryVersion, Goal
+from tests.live import Bodyweight, CardioEntry, Goal
 from app.services import cardio, goals, lifts
 from evals.four_weeks import four_weeks
 
@@ -29,6 +30,7 @@ from .test_web_goals import form_parts
 
 LB_MI = formatting.Units("lb", "mi")
 DAY = "2026-11-10"  # four_weeks' fixed day, a Tuesday: the clock is pinned to it
+LB = 0.45359237  # kg in a lb: a weigh-in is kept unrounded (docs/can-and-cant-switched.md, "Kept in kg and km")
 RUN_DAY, LIFT_DAY = "2026-11-07", "2026-11-09"  # its Saturday run of 5 km, its Monday lift session
 BY = "2027-01-30"
 # kg, km or km/h as a word: on a lb and mi page none is left. The contract's one exception, a best time's name (1, 5
@@ -196,12 +198,13 @@ def test_the_weigh_in_form_on_a_lb_account_saves_185_as_83_91_kg(pinned):
     uid = only_user().id
     set_units(uid, "lb", None)
     page = pinned.get(f"/day/{DAY}").text
-    assert form_values(page, "/weigh-in") == {"lb": "", "key": form_values(page, "/weigh-in")["key"]}
+    assert form_values(page, "/weigh-in") == {"lb": "", "mode": "reading",
+                                             "key": form_values(page, "/weigh-in")["key"]}
     assert 'for="lb">Weight (lb)</label>' in page
     r = post(pinned, f"/day/{DAY}/weigh-in", lb="185")
     assert r.status_code == 303, r.text[:300]
     [row] = rows(Bodyweight, uid)
-    assert row.kg == 83.91
+    assert row.kg == 185 * LB  # 83.91 kg to the 0.01 kg an answer gives
     shown = visible(pinned.get(f"/day/{DAY}").text)
     assert "Weigh-in 185 lb" in shown and "\n185 lb\n" in shown  # the chip, and the Weigh-in card
 
@@ -249,7 +252,10 @@ def test_a_refused_distance_in_miles_says_miles_under_its_own_field(pinned, sent
 # ---------------------------------------------------------------- the edit page (decision 16)
 
 def versions(user_id: int) -> int:
-    return len(rows(EntryVersion, user_id))
+    """How many earlier states of this person's entries are kept: weigh-ins in their own table, the rest in one."""
+    with db.session_scope() as s:
+        return sum(s.scalar(select(func.count()).select_from(kept).where(kept.c.user_id == user_id))
+                   for kept in (weight_store.history, fitness_store.revisions))
 
 
 def test_an_untouched_edit_on_a_lb_and_mi_account_changes_nothing_and_keeps_no_version(lb_mi):
@@ -276,10 +282,10 @@ def test_an_untouched_edit_on_a_lb_and_mi_account_changes_nothing_and_keeps_no_v
 def test_a_changed_weight_and_distance_on_the_edit_page_are_saved_from_lb_and_miles(lb_mi):
     client, uid = lb_mi["client"], lb_mi["uid"]
     address = f"/entries/bodyweight/{lb_mi['weigh_in']}/edit"
-    r = post(client, address, **{**form_values(client.get(address).text, "/edit"), "lb": "184"})
+    r = post(client, address, **{**form_values(client.get(address).text, "/edit"), "lb": "175"})
     assert r.status_code == 303 and "saved=bodyweight" in r.headers["location"]
     [weigh] = [b for b in rows(Bodyweight, uid) if b.id == lb_mi["weigh_in"]]
-    assert weigh.kg == 83.46  # 184 lb at 2 dp of kg
+    assert weigh.kg == 175 * LB  # 79.38 kg, within 3% of the days before it: no question
     address = f"/entries/cardio_entry/{lb_mi['run']}/edit"
     drawn = form_values(client.get(address).text, "/edit")
     r = post(client, address, **{**drawn, "distance_mi": "3.5", "speed_mph": ""})
@@ -657,11 +663,11 @@ def test_every_body_weight_figure_on_today_and_progress_is_the_trends_summarys(p
     set_units(uid, weight, distance)
     now, smoothed, rate, w = trends_said(uid)
     if (weight, distance) == ("lb", "mi"):
-        assert (now, smoothed, rate) == ("174.2", "174.7", "-0.54")
+        assert (now, smoothed, rate) == ("173.3", "174.7", "-0.54")  # now: the last weigh-in, 78.6 kg
     tile = f"Weight: {smoothed} {w} trend {rate} {w} a week"
     sheet = [f"The trend moved {rate} {w} a week from",
-             f"The 7-day average is {now} {w}. 28 weigh-ins in the last 28 days.",
-             f"Smoothed trend\n{smoothed} {w}\nEvens out day-to-day swings\n7-day average\n{now} {w}\nLast 7 days\n"
+             f"The latest weigh-in is {now} {w}. 28 weigh-ins in the last 28 days.",
+             f"Smoothed trend\n{smoothed} {w}\nEvens out day-to-day swings\nLatest weigh-in\n{now} {w}\nTue 10 Nov\n"
              f"Rate\n{rate} {w} a week\n", f"to {smoothed} {w} on Tue 10 Nov."]
     today = _plain(pinned.get(f"/day/{DAY}").text)
     for words in [tile, *sheet, f"Trend, 4 weeks\n{smoothed} {w}\nWeight, last 4 weeks\n"]:
@@ -670,7 +676,7 @@ def test_every_body_weight_figure_on_today_and_progress_is_the_trends_summarys(p
     progress = _plain(pinned.get("/progress").text)
     for words in [tile, *sheet, f"The line is the smoothed trend, now {smoothed} {w}.",
                   f"Trend\n{smoothed} {w} Smoothed",
-                  f"Smoothed trend\n{smoothed} {w}\n7-day average\n{now} {w}\nWeight rate\n{rate} {w} a week\n"]:
+                  f"Smoothed trend\n{smoothed} {w}\nLatest weigh-in\n{now} {w}\nWeight rate\n{rate} {w} a week\n"]:
         assert words in progress, words
 
 
@@ -745,7 +751,7 @@ def switch(user_id: int, **data) -> None:
 
 
 @pytest.mark.parametrize("drawn, now, field, sent, kg", [
-    (None, "lb", "kg", "80", 80.0), ("lb", "kg", "lb", "185", 83.91)])
+    (None, "lb", "kg", "80", 80.0), ("lb", "kg", "lb", "185", 185 * LB)])
 def test_a_weigh_in_form_posted_after_a_units_switch_is_read_in_its_own_unit(pinned, drawn, now, field, sent, kg):
     uid = only_user().id
     set_units(uid, drawn, None)
@@ -788,13 +794,14 @@ def test_an_edit_page_posted_after_a_units_switch_is_read_in_its_own_units(pinne
         assert r.status_code == 303 and "saved=unchanged" in r.headers["location"], (kind, r.text[:300])
     assert versions(uid) == before and len(calls(uid)) == kept
     weight, distance = ("kg", "distance_km") if drawn[0] is None else ("lb", "distance_mi")
-    r = post(pinned, edits["bodyweight"], **{**forms["bodyweight"], weight: "81"})
+    said = {"kg": "81", "lb": "175"}[weight]  # within 3% of the days before it: no question
+    r = post(pinned, edits["bodyweight"], **{**forms["bodyweight"], weight: said})
     assert r.status_code == 303 and "saved=bodyweight" in r.headers["location"], r.text[:300]
     r = post(pinned, edits["cardio_entry"], **{**forms["cardio_entry"], distance: "4"})
     assert r.status_code == 303, r.text[:300]
     [weigh] = [b for b in rows(Bodyweight, uid) if b.id == ids["weigh_in"]]
     [run] = [c for c in rows(CardioEntry, uid) if c.id == ids["run"]]
-    assert (weigh.kg, run.distance_km) == ((81.0, 4.0) if drawn[0] is None else (36.74, 6.44))
+    assert (weigh.kg, run.distance_km) == ((81.0, 4.0) if drawn[0] is None else (175 * LB, 6.44))
     assert versions(uid) == before + 2
 
 
@@ -854,13 +861,14 @@ GOAL_LIFTS = ("Bench Press", "Back Squat", "Deadlift")
 
 def seeded_lifts(user_id: int, seed: int) -> None:
     """Six sessions of each of three lifts on random days of the last 6 weeks, at random kg and reps, and a lift
-    goal of each in lb: the points get_progress fits are the goal's own."""
+    goal of each in lb: the points get_progress fits are the goal's own. The person's own entries: of an assistant's,
+    a set over 1.5 times the heaviest before it would wait for a yes."""
     rng, today = random.Random(seed), date.fromisoformat(DAY)
     for name in GOAL_LIFTS:
         for back in sorted(rng.sample(range(1, 42), 6)):
             done = services.log_lifts(user_id, {"date": (today - timedelta(days=back)).isoformat(), "sets": [
                 {"exercise": name, "weight_kg": round(rng.uniform(60, 120), 2), "reps": rng.randint(1, 10)}]},
-                "claude")
+                "web")
             assert "error" not in done, done
         made = services.set_goal(user_id, {"kind": "lift", "exercise": name, "target_value": 400,
                                            "target_date": BY}, "claude")

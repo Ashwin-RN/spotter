@@ -36,7 +36,7 @@ from app.services import common, consent, usda
 from .conftest import claims, settings, sign
 from .test_auth import ISSUER, RESOURCE, verifier, verify
 from .test_consent_web import (  # noqa: F401 - web_client: the policy settings filled, so /consent posts go through
-    ALL, SUBJECT, callback, choices_form, events, form_of, given, send_boxes, submitted, web_client,
+    ALL, FORM_TOKEN, SUBJECT, callback, choices_form, events, form_of, given, send_boxes, submitted, web_client,
 )
 from .test_web import (  # noqa: F401 - fixtures
     CODE, PROVIDER, SESSION_KEYS, SITE, WEB, client, only_user, plant_session, post, seam, session_of, set_cookie,
@@ -63,7 +63,7 @@ def no_outside(monkeypatch):
 
 def held_session(client, signed_in_at: int) -> None:
     """A held new person's cookie, as the callback leaves it, held at signed_in_at."""
-    plant_session(client, {web.NEW_SUBJECT: SUBJECT, web.SIGNED_IN_AT: signed_in_at, "csrf": "t"})
+    plant_session(client, {web.NEW_SUBJECT: SUBJECT, web.SIGNED_IN_AT: signed_in_at, "csrf": FORM_TOKEN})
 
 
 def drawn_of(page: str) -> str:
@@ -84,7 +84,7 @@ def test_a_held_sign_in_never_reaches_an_account_made_before_it(client, make_use
     """A copied held cookie posted after the person's account exists, past the join window: no session, no yes."""
     user = make_user(subject=SUBJECT, agreed=False, created_at=db.utcnow() - timedelta(minutes=10))
     held_session(client, int(time.time()) - 30)
-    r = client.post("/consent", data={"csrf_token": "t", **{box: "yes" for box in ALL}})
+    r = client.post("/consent", data={"csrf_token": FORM_TOKEN, **{box: "yes" for box in ALL}})
     assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in"
     assert events() == [] and session_of(client) == {} and only_user().id == user.id
 
@@ -92,7 +92,7 @@ def test_a_held_sign_in_never_reaches_an_account_made_before_it(client, make_use
 def test_a_held_sign_in_past_its_age_makes_no_account(client):
     """Inside the cookie's 14 days, past HELD_SECONDS: the hold is used no more, on the post and on the page."""
     held_session(client, int(time.time()) - web.HELD_SECONDS - 5)
-    r = client.post("/consent", data={"csrf_token": "t", "terms": "yes"})
+    r = client.post("/consent", data={"csrf_token": FORM_TOKEN, "terms": "yes"})
     assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in" and user_count() == 0
     r = client.get("/consent")
     assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in"
@@ -101,7 +101,7 @@ def test_a_held_sign_in_past_its_age_makes_no_account(client):
 def test_the_held_age_at_box_1_is_written_for_a_hold_past_its_age_too(client, logs):
     """D25: the line is written before the too-old check, so the cap's line sees the ages past HELD_SECONDS."""
     held_session(client, int(time.time()) - web.HELD_SECONDS - 5)
-    r = client.post("/consent", data={"csrf_token": "t", "terms": "yes"})
+    r = client.post("/consent", data={"csrf_token": FORM_TOKEN, "terms": "yes"})
     assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in"
     lines = [rec.getMessage() for rec in logs.records if "held sign-in age at box 1" in rec.getMessage()]
     assert len(lines) == 1 and int(re.search(r"(\d+) seconds", lines[0]).group(1)) >= web.HELD_SECONDS
@@ -684,7 +684,7 @@ def test_two_sign_outs_in_one_second_end_a_session_made_between(client, make_use
     t = int(time.time()) - 5
     first = datetime.fromtimestamp(t + 0.3, timezone.utc)
     user = make_user(subject=SUBJECT, signed_out_at=first)
-    plant_session(client, {web.USER: user.id, "csrf": "t", web.SIGNED_IN_AT: t + 1})
+    plant_session(client, {web.USER: user.id, "csrf": FORM_TOKEN, web.SIGNED_IN_AT: t + 1})
     assert client.get("/settings").status_code == 200
     monkeypatch.setattr(db, "utcnow", lambda: first + timedelta(microseconds=500_000))
     web.mark_signed_out(user.id)
@@ -1212,8 +1212,8 @@ BOX_1_LATE = web.FRESH_SIGN_IN_SECONDS + 60  # past the fresh window, well insid
 
 
 def held_as(client, subject: str, signed_in_at: int) -> None:
-    """A held new person's cookie for this subject, held at signed_in_at, with a form token "t"."""
-    plant_session(client, {web.NEW_SUBJECT: subject, web.SIGNED_IN_AT: signed_in_at, "csrf": "t"})
+    """A held new person's cookie for this subject, held at signed_in_at, with a form token."""
+    plant_session(client, {web.NEW_SUBJECT: subject, web.SIGNED_IN_AT: signed_in_at, "csrf": FORM_TOKEN})
 
 
 def is_asked_again(r) -> bool:
@@ -1225,7 +1225,7 @@ def test_box_1_given_past_the_fresh_window_keeps_the_callback_s_time_so_export_a
     FRESH_SIGN_IN_SECONDS after the provider is asked to sign in again by Export. Before, box 1 stamped the time anew."""
     held_at = int(time.time()) - BOX_1_LATE
     held_as(client, SUBJECT, held_at)
-    r = client.post("/consent", data={"csrf_token": "t", **{box: "yes" for box in ALL}})
+    r = client.post("/consent", data={"csrf_token": FORM_TOKEN, **{box: "yes" for box in ALL}})
     assert r.status_code == 303 and r.headers["location"] == SITE + "/today"
     assert session_of(client)[web.SIGNED_IN_AT] == held_at and session_of(client)[web.USER] == only_user().id
     assert is_asked_again(post(client, "/settings/export"))
@@ -1238,7 +1238,7 @@ def test_box_1_that_joins_a_row_keeps_the_callback_s_time_too(client, make_user,
     row = joining_row(make_user, monkeypatch, way)
     held_at = int(time.time()) - BOX_1_LATE
     held_as(client, row.subject, held_at)
-    r = client.post("/consent", data={"csrf_token": "t", **{box: "yes" for box in ALL}})
+    r = client.post("/consent", data={"csrf_token": FORM_TOKEN, **{box: "yes" for box in ALL}})
     assert r.status_code == 303 and session_of(client)[web.USER] == row.id
     assert session_of(client)[web.SIGNED_IN_AT] == held_at
     assert is_asked_again(post(client, "/settings/export"))
@@ -1247,7 +1247,7 @@ def test_box_1_that_joins_a_row_keeps_the_callback_s_time_too(client, make_user,
 def test_box_1_inside_the_fresh_window_exports_at_once_a_guard(client):
     """Guard: a person who gives box 1 a moment after the provider exports with no second sign-in."""
     held_as(client, SUBJECT, int(time.time()) - 5)
-    assert client.post("/consent", data={"csrf_token": "t", **{box: "yes" for box in ALL}}).status_code == 303
+    assert client.post("/consent", data={"csrf_token": FORM_TOKEN, **{box: "yes" for box in ALL}}).status_code == 303
     r = post(client, "/settings/export")
     assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
 
@@ -1261,7 +1261,7 @@ def test_a_sign_out_after_the_callback_still_refuses_box_1_s_session_a_guard(cli
     with db.session_scope() as s:
         s.execute(update(User).where(User.id == row.id).values(signed_out_at=db.utcnow() - timedelta(seconds=30)))
     held_as(client, row.subject, held_at)
-    r = client.post("/consent", data={"csrf_token": "t", **{box: "yes" for box in ALL}})
+    r = client.post("/consent", data={"csrf_token": FORM_TOKEN, **{box: "yes" for box in ALL}})
     assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in"
     assert session_of(client) == {} and events() == []
 
@@ -1273,7 +1273,7 @@ def test_a_sign_out_after_box_1_s_join_refuses_the_session_it_made(client, make_
     base too (a guard); the last two lines are red there, as sign_in_time takes no held time."""
     held_at = int(time.time()) - BOX_1_LATE
     held_as(client, SUBJECT, held_at)
-    assert client.post("/consent", data={"csrf_token": "t", **{box: "yes" for box in ALL}}).status_code == 303
+    assert client.post("/consent", data={"csrf_token": FORM_TOKEN, **{box: "yes" for box in ALL}}).status_code == 303
     web.mark_signed_out(only_user().id)
     r = client.get("/today")
     assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in" and session_of(client) == {}

@@ -25,7 +25,10 @@ SOON = timedelta(seconds=1)
 KEPT = {"consent_event", "memory_choice", "fitness_receipt"}
 
 
-@pytest.fixture(params=["old", "switched"])
+STORES = [pytest.param("old", marks=pytest.mark.old_side), "switched"]
+
+
+@pytest.fixture(params=STORES)
 def account_id(request, monkeypatch):
     """An account on the old tables, then one with every store switched, and a clock that moves."""
     if request.param == "switched":
@@ -233,7 +236,7 @@ def stop_at(monkeypatch, where, name, uid):
                                             ("save_routine", {"name": "Push", "lifts": [
                                                 {"exercise": "Bench Press", "sets": 3, "reps": 5}]})])
 @pytest.mark.parametrize("where, name", [(calllog, "start"), (calllog, "finish"), (common, "lock_user")])
-@pytest.mark.parametrize("stores", ["old", "switched"])
+@pytest.mark.parametrize("stores", STORES)
 def test_a_whole_chat_call_caught_by_the_stop(request, monkeypatch, stores, function, sent, where, name):
     if stores == "switched":
         client, token, uid, _ = request.getfixturevalue("site")
@@ -253,7 +256,7 @@ def test_a_whole_chat_call_caught_by_the_stop(request, monkeypatch, stores, func
 
 
 @pytest.mark.parametrize("where, name", [(calllog, "start"), (calllog, "finish"), (common, "lock_user")])
-@pytest.mark.parametrize("stores", ["old", "switched"])
+@pytest.mark.parametrize("stores", STORES)
 def test_a_whole_web_write_caught_by_the_stop(request, monkeypatch, stores, where, name):
     if stores == "switched":
         client, _, uid, _ = request.getfixturevalue("site")

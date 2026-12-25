@@ -64,6 +64,7 @@ def test_how_says_what_now_is(site):
     assert call(client, token, "get_trends")["how"].startswith("bodyweight.now is the latest weigh-in.")
 
 
+@pytest.mark.old_side
 def test_the_old_side_keeps_the_average_and_its_name(web_client):
     client = web_client()
     sign_in(client)

@@ -381,7 +381,7 @@ def every_other_key(name: str) -> dict:
     at its longest."""
     return {web.NEW_SUBJECT: "s" * users.SUBJECT_MAX, web.NEW_EMAIL: "e" * users.EMAIL_MAX, web.NEW_NAME: name,
             web.PROVIDER_SESSION: "session_" + "0" * 26, web.NEW_KEEP: True, web.SIGNED_IN_AT: int(time.time()),
-            web.LAST_VISIT: int(time.time()), web.KEPT: True, "csrf": "t" * 43}
+            web.LAST_VISIT: int(time.time()), web.KEPT: True, "csrf": "t" * 43 + "." + "w" * 16}
 
 
 @pytest.mark.parametrize("name, kept", [("n" * users.NAME_MAX, True), ("\u0928" * users.NAME_MAX, True),
@@ -445,6 +445,7 @@ def plain(client) -> None:
     assert client.get("/sign-in/go", params={"view": LINK}).headers["location"] == TODAY
 
 
+@pytest.mark.old_side
 def test_with_the_switch_off_the_sign_in_is_as_it_was(client):
     sign_in(client)
     plain(client)

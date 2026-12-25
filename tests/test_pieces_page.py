@@ -598,6 +598,7 @@ def shut(client) -> None:
         assert not [a for a in page.all("a") if a.attrs.get("href", "").startswith("/view")], path
 
 
+@pytest.mark.old_side
 def test_with_the_switch_off_there_is_no_such_page(client):
     sign_in(client)
     ok(services.update_settings(only_user().id, {"time_zone": "UTC"}, "web"))

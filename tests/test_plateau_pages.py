@@ -222,9 +222,9 @@ def test_the_same_12_weeks_drawn_with_each_figure_and_absent_with_none(person):
     eat(uid, 83, 1500)
     assert blocks(page(client, "back-squat"))[1] == ("The same 12 weeks", None, [
         f"Body weight: -1.5{NB}kg, the 7-day average now against 12 weeks ago",
-        f"Eaten: 1,500{NB}kcal a day on 3 days logged"])
+        f"Eaten: 1,650{NB}kcal a day on 2 days logged, without today, which is not over yet"])  # 1,800 and 1,500
     summary = services.get_progress(uid, "Back Squat")["summary"]
-    assert "body weight -1.5 kg, 1,500 kcal a day on 3 days logged" in summary
+    assert "body weight -1.5 kg, 1,650 kcal a day on 2 days logged" in summary
 
 
 def test_a_person_in_lb_sees_lb_from_the_unrounded_figures(person):

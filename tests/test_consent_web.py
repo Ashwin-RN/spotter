@@ -5,6 +5,7 @@ The provider is FakeSeam (tests/test_web.py): nothing touches the network. Its i
 point is an account with no yes makes its row with agreed=False and says so before it acts.
 """
 
+import hashlib
 import re
 import time
 from datetime import timedelta
@@ -19,11 +20,11 @@ from starlette.testclient import TestClient
 from app import calllog, db, services, web, web_auth
 from app.main import create_app
 from app.models import CallLog, ConsentEvent, User, WriteKey
-from tests.live import Bodyweight, FoodEntry, SavedFood
+from tests.live import Bodyweight, FoodEntry, SavedFood, weigh_in
 from app.services import account as account_checks, common, consent, owner as owner_service
 
 from . import text_rules as tr
-from .conftest import claims, settings, sign, started
+from .conftest import WRITER, claims, settings, sign, started
 from .test_mcp import failed, ok
 from .test_policy_pages import FILLED
 from .test_web import (  # noqa: F401 - fixtures
@@ -35,6 +36,8 @@ SUBJECT = "user_01WEB"  # FakeSeam's identity
 HELD_KEYS = {web.NEW_SUBJECT, web.NEW_EMAIL, web.NEW_NAME, web.PROVIDER_SESSION, web.SIGNED_IN_AT, "csrf"}
 SESSION_KEYS = {web.USER, "csrf", web.PROVIDER_SESSION, web.SIGNED_IN_AT}
 ALL = ("terms", "health", "assistant")
+# A form token as this site makes one: it ends with a mark of the stores its forms are drawn for (app/csrf.py).
+FORM_TOKEN = "t." + hashlib.sha256(WRITER.encode()).hexdigest()[:16]
 
 
 @pytest.fixture(autouse=True)
@@ -160,15 +163,15 @@ def test_box_1_alone_makes_the_account_with_logging_off(client):
 def test_no_one_held_and_no_one_signed_in_signs_in_first(client):
     r = client.get("/consent")
     assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in"
-    plant_session(client, {"csrf": "t"})
-    assert client.post("/consent", data={"csrf_token": "t", "terms": "yes"}).headers["location"] == SITE + "/sign-in"
+    plant_session(client, {"csrf": FORM_TOKEN})
+    assert client.post("/consent", data={"csrf_token": FORM_TOKEN, "terms": "yes"}).headers["location"] == SITE + "/sign-in"
     assert user_count() == 0
 
 
 def test_a_held_identity_older_than_a_session_is_not_used(client):
     plant_session(client, {web.NEW_SUBJECT: SUBJECT, web.SIGNED_IN_AT: int(time.time()) - web.SESSION_SECONDS - 60,
-                           "csrf": "t"})
-    r = client.post("/consent", data={"csrf_token": "t", "terms": "yes"})
+                           "csrf": FORM_TOKEN})
+    r = client.post("/consent", data={"csrf_token": FORM_TOKEN, "terms": "yes"})
     assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in" and user_count() == 0
 
 
@@ -222,7 +225,7 @@ def test_a_race_for_the_same_account_gives_the_one_row_both_yeses(client, make_u
 def test_a_legacy_account_meets_the_boxes_and_keeps_its_rows(client, make_user):
     legacy = make_user(subject=SUBJECT, agreed=False)
     assert given(legacy.id) == {box: None for box in ALL}
-    services.log_bodyweight(legacy.id, {"kg": 80}, "claude")
+    logged_before(legacy.id)
     r = callback(client)
     assert r.status_code == 303 and r.headers["location"] == SITE + "/consent"
     assert set(session_of(client)) == SESSION_KEYS  # signed in to its account, not held
@@ -234,6 +237,15 @@ def test_a_legacy_account_meets_the_boxes_and_keeps_its_rows(client, make_user):
     assert client.get("/settings/delete").status_code == 200
     assert send_boxes(client, ALL).headers["location"] == SITE + "/today"
     assert [b.kg for b in rows_of(Bodyweight, legacy.id)] == [80]
+
+
+def logged_before(user_id: int) -> int:
+    """A weigh-in of 80 kg from before the choices: with no yes to health data, no service writes one. Its id."""
+    with db.session_scope() as s:
+        row = weigh_in(user_id=user_id, date=db.utcnow().date(), kg=80, logged_by="claude", dedupe_key="80")
+        s.add(row)
+        s.flush()
+        return row.id
 
 
 def rows_of(model, user_id: int) -> list:
@@ -270,10 +282,12 @@ def test_an_account_gives_only_the_boxes_it_ticks_and_takes_none_back_here(clien
 def get_routes(user_id: int) -> dict[str, str]:
     """Each GET row of PAGES, as an address for this person."""
     day = today_of(only_user()).isoformat()
-    weigh_in = services.log_bodyweight(user_id, {"kg": 80}, "claude")["id"]
-    food = services.save_food(user_id, {"name": "Roti", "serving_label": "1 roti", "kcal_per_serving": 120},
-                              "claude")["id"]
-    filled = {"{date}": day, "{food_id}": str(food), "{kind}": "bodyweight", "{entry_id}": str(weigh_in),
+    with db.session_scope() as s:  # by hand, as logged_before: in most states no service writes it
+        food = SavedFood(user_id=user_id, name="Roti", name_key="roti", serving_label="1 roti", kcal_per_serving=120)
+        s.add(food)
+        s.flush()
+        food_id = food.id
+    filled = {"{date}": day, "{food_id}": str(food_id), "{kind}": "bodyweight", "{entry_id}": str(logged_before(user_id)),
               "{lift}": "back-squat"}
     out = {}
     for path, _, methods in web.PAGES:
@@ -341,7 +355,7 @@ def test_the_restricted_settings_refuses_its_own_posts(client, make_user):
 
 @pytest.mark.parametrize("state, drawn", [("terms", False), ("terms and health", True), ("all", True)])
 def test_the_time_zone_form_is_off_while_logging_is_off(client, make_user, state, drawn):
-    user = make_user(subject=SUBJECT, agreed=False)
+    user = make_user(subject=SUBJECT, agreed=False, time_zone=None)
     consent.agree(user.id, STATES[state])
     sign_in(client, agree=False)
     for page in ("/settings", "/consent", "/"):
@@ -467,7 +481,7 @@ def test_sign_out_ends_another_copy_of_the_session(client):
 def test_the_sign_out_compare_in_whole_seconds(client, make_user, offset, signed_in):
     out = db.utcnow().replace(microsecond=500_000)
     user = make_user(subject=SUBJECT, signed_out_at=out)
-    plant_session(client, {web.USER: user.id, "csrf": "t", web.SIGNED_IN_AT: int(out.timestamp()) + offset})
+    plant_session(client, {web.USER: user.id, "csrf": FORM_TOKEN, web.SIGNED_IN_AT: int(out.timestamp()) + offset})
     assert (client.get("/settings").status_code == 200) is signed_in
 
 
@@ -544,7 +558,7 @@ def test_stop_keeping_health_erases_the_log_and_keeps_the_account(client):
 
 def test_the_erase_on_an_account_that_never_gave_box_2_erases_its_old_rows(client, make_user):
     user = make_user(subject=SUBJECT, agreed=False)
-    services.log_bodyweight(user.id, {"kg": 80}, "claude")
+    logged_before(user.id)
     consent.agree(user.id, ("terms",))
     sign_in(client, agree=False)
     r = post(client, "/settings/stop-health", key=form_key(client.get("/settings/stop-health").text,
@@ -714,9 +728,9 @@ def test_the_stop_assistant_saved_line_says_the_assistant_can_no_longer_read_or_
 # ---------------------------------------------------------------- the fix pass of the final reviews (2026-12-05)
 
 def held_session(client, signed_in_at: int) -> None:
-    """A browser that holds a new person's sign-in from signed_in_at: no account named in it, a form token "t"."""
+    """A browser that holds a new person's sign-in from signed_in_at: no account named in it, a form token."""
     plant_session(client, {web.NEW_SUBJECT: SUBJECT, web.NEW_EMAIL: "asha@example.com", web.NEW_NAME: "Asha Web",
-                           web.PROVIDER_SESSION: "session_01ABC", web.SIGNED_IN_AT: signed_in_at, "csrf": "t"})
+                           web.PROVIDER_SESSION: "session_01ABC", web.SIGNED_IN_AT: signed_in_at, "csrf": FORM_TOKEN})
 
 
 @pytest.mark.parametrize("state", ["signed out since", "suspended", "marked for delete"])
@@ -727,7 +741,7 @@ def test_a_held_sign_in_from_before_the_account_gives_no_yes_and_no_session(clie
     fields = {"signed out since": {"signed_out_at": db.utcnow()}, "suspended": {"status": owner_service.SUSPENDED},
               "marked for delete": {"delete_started_at": db.utcnow()}}[state]
     user = make_user(subject=SUBJECT, agreed=False, **fields)
-    r = client.post("/consent", data={"csrf_token": "t", **{box: "yes" for box in ALL}})
+    r = client.post("/consent", data={"csrf_token": FORM_TOKEN, **{box: "yes" for box in ALL}})
     assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in"
     assert events() == [] and session_of(client) == {}
     assert only_user().id == user.id
@@ -736,7 +750,7 @@ def test_a_held_sign_in_from_before_the_account_gives_no_yes_and_no_session(clie
 def test_a_held_sign_in_after_the_last_sign_out_still_gives_its_yeses(client, make_user):
     user = make_user(subject=SUBJECT, agreed=False, signed_out_at=db.utcnow() - timedelta(minutes=5))
     held_session(client, int(time.time()) - 30)
-    r = client.post("/consent", data={"csrf_token": "t", **{box: "yes" for box in ALL}})
+    r = client.post("/consent", data={"csrf_token": FORM_TOKEN, **{box: "yes" for box in ALL}})
     assert r.status_code == 303 and r.headers["location"] == SITE + "/today"
     assert all(at is not None for at in given(user.id).values()) and session_of(client)[web.USER] == user.id
 
@@ -804,11 +818,11 @@ def test_a_new_person_gets_no_card_sign_out(client):
 
 def test_the_not_finished_page_of_a_marked_account_gives_a_sign_out_that_works(client, make_user):
     user = make_user(subject=SUBJECT, delete_started_at=db.utcnow())
-    plant_session(client, {web.USER: user.id, web.SIGNED_IN_AT: int(time.time()), "csrf": "t"})
+    plant_session(client, {web.USER: user.id, web.SIGNED_IN_AT: int(time.time()), "csrf": FORM_TOKEN})
     for path in ("/today", "/settings", "/settings/delete"):
         r = client.get(path)
-        assert r.status_code == 403 and web.NOT_FINISHED_YET in r.text and sign_out_forms(r.text) == ["t"], path
-    r = client.post("/sign-out", data={"csrf_token": "t"})
+        assert r.status_code == 403 and web.NOT_FINISHED_YET in r.text and sign_out_forms(r.text) == [FORM_TOKEN], path
+    r = client.post("/sign-out", data={"csrf_token": FORM_TOKEN})
     assert r.status_code == 303 and r.headers["location"] == SITE + "/"
     assert session_of(client) == {} and only_user().signed_out_at is not None
 
@@ -936,8 +950,8 @@ def test_post_consent_is_503_for_an_account_while_a_policy_setting_is_missing(we
 
 def test_post_consent_503_does_not_clear_a_stale_session(web_client):
     client = web_client(operator_name=None)
-    plant_session(client, {web.USER: 999_999, web.SIGNED_IN_AT: int(time.time()), "csrf": "t"})
-    r = client.post("/consent", data={"csrf_token": "t", "terms": "yes"})
+    plant_session(client, {web.USER: 999_999, web.SIGNED_IN_AT: int(time.time()), "csrf": FORM_TOKEN})
+    r = client.post("/consent", data={"csrf_token": FORM_TOKEN, "terms": "yes"})
     assert r.status_code == 503 and "set-cookie" not in r.headers
     assert session_of(client)[web.USER] == 999_999
 

@@ -146,6 +146,8 @@ def test_the_owner_sees_every_account_with_its_counts_in_their_own_zone(owner_cl
     other = make_user(email="bea@example.com", name="Bea", created_at=datetime(2026, 6, 1, 20, 0, tzinfo=timezone.utc),
                       last_seen_at=NOW)
     log_one_of_each(other.id)
+    with db.session_scope() as s:
+        s.get(User, other.id).time_zone = None  # logged first: an entry needs a zone
     add_calls(other.id, timedelta(hours=2), timedelta(days=100))
     add_feedback(other.id, timedelta(days=3))
     r = owner_client.get("/owner/accounts")

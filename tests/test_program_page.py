@@ -19,9 +19,10 @@ from tests.live import Program
 from . import text_rules as tr
 from .test_calllog import rows
 from .test_page_rules import Seen, built_findings, follow, frame_findings, page_rule_findings, titled_card_findings
-from .test_pages_text import entered_notes, entered_text, names_of, page_findings, step_4_findings
+from .test_pages_text import as_drawn, entered_notes, entered_text, names_of, page_findings, step_4_findings
 from .test_programs import LEGS, PPL, PPL_DAYS, PULL, PUSH, at, clock  # noqa: F401 - clock is a fixture
-from .test_web import client, location, only_user, post, seam, sign_in, web_client  # noqa: F401 - fixtures
+from .test_web import client, location, only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
+from .test_web import post as send
 
 NB = " "  # formatting's no-break space between a number and its unit
 CARD = re.compile(r'<section class="card saved-foods program" aria-labelledby="program-(\d+)-title">(.*?)</section>',
@@ -32,11 +33,16 @@ CARD = re.compile(r'<section class="card saved-foods program" aria-labelledby="p
 def me(client, clock):
     """Signed in on Fri 20 Nov 2026 (the clock's), with the three routines PPL names."""
     at(clock, date(2026, 11, 20))
-    sign_in(client)
+    sign_in(client, zone=None)
     person = only_user().id
     for name, items in (("Push day", PUSH), ("Pull day", PULL), ("Legs day", LEGS)):
         assert "error" not in services.save_routine(person, {"name": name, "lifts": items}, "web")
     return person
+
+
+def post(client, path: str, **data):
+    """A form's post as the page draws it, with the revision of the routine or program it is for."""
+    return send(client, path, **as_drawn(path), **data)
 
 
 def save(person: int, start: str = "2026-11-02", blocks=None) -> int:
@@ -191,12 +197,13 @@ def test_the_card_s_day_carries_its_year_in_another_year(client, me, clock):
 def test_delete_deletes_at_once_and_the_strip_s_undo_brings_it_back(client, me):
     made = save(me)
     landed = location(post(client, f"/routines/program/{made}/delete"))
-    assert landed.endswith(f"/routines?deleted=program:{made}") and table()[0]["deleted_at"] is not None
+    assert landed.endswith(f"/routines?deleted=program:{made}:2") and table()[0]["deleted_at"] is not None
     page = client.get(landed).text
     assert "Program deleted." in page and card(page) is None
-    token = re.search(rf'action="/routines/program/{made}/restore" class="inline">\s*'
-                      r'<input type="hidden" name="csrf_token" value="([^"]+)">', page).group(1)
-    back = client.post(f"/routines/program/{made}/restore", data={"csrf_token": token})
+    form = re.search(rf'action="/routines/program/{made}/restore" class="inline">(.*?)</form>', page, re.S).group(1)
+    drawn = dict(re.findall(r'<input type="hidden" name="(csrf_token|revision)" value="([^"]+)">', form))
+    assert drawn["csrf_token"] and drawn["revision"] == "2"
+    back = client.post(f"/routines/program/{made}/restore", data=drawn)
     assert location(back).endswith("/routines?restored=program") and table()[0]["deleted_at"] is None
     restored = client.get(location(back)).text
     assert '<p class="ok">Program restored.</p>' in restored and card(restored)["id"] == made
@@ -208,8 +215,8 @@ def test_with_deleting_off_the_person_s_own_delete_still_deletes_as_a_routine_s_
     assert "error" not in services.set_claude_can(me, "log")
     made = save(me)
     routine = services.get_routines(me)["routines"][0]["id"]
-    assert location(post(client, f"/routines/program/{made}/delete")).endswith(f"deleted=program:{made}")
-    assert location(post(client, f"/routines/{routine}/delete")).endswith(f"deleted=routine:{routine}")
+    assert location(post(client, f"/routines/program/{made}/delete")).endswith(f"deleted=program:{made}:2")
+    assert location(post(client, f"/routines/{routine}/delete")).endswith(f"deleted=routine:{routine}:2")
     assert table()[0]["deleted_at"] is not None
     assert location(post(client, f"/routines/program/{made}/restore")).endswith("restored=program")
 
