@@ -24,7 +24,7 @@ def test_hard_sets_a_week_name_the_weeks_nobody_spoke_for_and_how_many_sets_were
     uid = diary.save().uid
     found = told(uid, "hard sets", over="4w")
     assert found["show"] == "hard-sets"
-    assert found["says"][0].startswith("Hard sets: 5 hard sets, 1.7 hard sets a week over 3 of 4 weeks, with sets with no reps left said in the other 1, "), found
+    assert found["says"][0].startswith("Sets with 3 or fewer left: 5 sets, 1.7 sets a week over 3 of 4 weeks, with sets with no reps left said in the other 1, "), found
     assert "Reps left said for 8 of 12 sets." in found["says"]
     ask, _ = page_reads.asked(uid, ["hard sets"], "4w")
     [line] = [r for d in page_reads.read(uid, ask, page=True)[2] for r in d.data if r.series]
@@ -38,6 +38,6 @@ def test_hard_sets_are_set_beside_a_night_and_around_an_event_by_name(diary):
     uid = diary.save().uid
     happened(uid, "ill", "flu", ago(30), ago(28))
     assert told(uid, "hard sets by sleep")["show"] == "hard-sets~sleep"
-    assert "3 hard sets on" in told(uid, "hard sets by sleep")["says"][0]
-    assert "Hard sets around flu" in told(uid, "hard sets since my flu")["says"][0]
+    assert "left: 3 sets on" in told(uid, "hard sets by sleep")["says"][0]
+    assert "Sets with 3 or fewer left around flu" in told(uid, "hard sets since my flu")["says"][0]
     assert told(uid, "hard sets by muscle")["show"] == "sets~near-failure"

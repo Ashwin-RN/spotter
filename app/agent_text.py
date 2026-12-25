@@ -141,7 +141,7 @@ CHANGE_LINE = ("Send the kind and id as a read or an answer gave them, with the 
 IMPORT_DESCRIPTION = (
     "Brings history over from another app's export: lift sessions, weigh-ins, measurements, food and cardio. Each "
     "row takes kind, date and the named fields of its kind. "
-    "A set, a session and a cardio row also take what log takes of them, such as reps_left or effort, and start. "
+    "A set, a session and a cardio row also take what log takes of them, such as side or effort, and start. "
     "A preview first. With dry_run true or left out, nothing is written: the result says what would be written, "
     "what is already there, what falls on a day Spotter already holds, what changed, which weigh-ins need the "
     "person's review, and what was refused and why, and gives a token that lasts 5 minutes. Show the person that, "
@@ -400,7 +400,7 @@ DESCRIPTIONS = {
     ),
     "edit_entry": (
         "Changes one of the person's entries in place, keeping its id: a lift session, a weigh-in, a measurement, a "
-        "food entry, a cardio entry, a climb, a kind of day or a note. " + CHANGE_LINE + " Send only the fields that change: each "
+        "food entry, a cardio entry, a climb, a kind of day, an event, a number or a note. " + CHANGE_LINE + " Send only the fields that change: each "
         "field's own words name the kind it is for. Returns the entry before and after, and its new revision. A "
         "food entry given another kcal, or an estimate given its own kcal again, becomes the person's own number, "
         "tagged you_said, and its macros become their own grams when every one held is sent. A saved or USDA food sent "
@@ -952,7 +952,7 @@ SHAPE_WORDS = {
                "method": "How the test was done."}}
 SHAPE_NEEDS = {"day": ["state"], "event": ["about"], "number": ["about", "value"]}
 SHAPE_DAY = {"event": "The first day, YYYY-MM-DD."}
-SHAPE_TOPICS = f"Or {', '.join(shapes.in_use())}, for what the person says of a day."
+SHAPE_TOPICS = f"Or one of {', '.join((*shapes.in_use(), *SAID_TOPICS.values()))}."
 
 
 def _shape_asked(sent) -> str | None:

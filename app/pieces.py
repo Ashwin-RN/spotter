@@ -63,7 +63,8 @@ class Piece:
     ahead: the unit of what is given of the days to come: a figure by a day and the days of a figure, or, in min, a time
     over a distance. None: they are not given.
     night: whether a day's figure is of the night before it. plural: whether its name is more than one, so that every verb
-    after it is: "steps tend", "carbs leave out". silent: what a week holds of what is done, where the week is known and this is
+    after it is: "steps tend", "carbs leave out". called: its name as a person reads it, where the link's word
+    would say what was not measured. silent: what a week holds of what is done, where the week is known and this is
     not."""
     name: str
     about: str
@@ -80,6 +81,7 @@ class Piece:
     ahead: str | None = None
     night: bool = False
     plural: bool = False
+    called: str | None = None
     silent: str = "training said with no details"
 
 
@@ -112,7 +114,7 @@ PIECES: tuple[Piece, ...] = (
     Piece("volume", "person", "time", "none | get_data lift_sets volume_kg", "amount", ("lift_session",),
           "No sets with a weight logged yet.", unit="kg", part=0.1),
     Piece("hard-sets", "person", "time", "none | reads_details.near_days", "amount", ("lift_session",),
-          "No sets logged yet.", unit="sets", least=2, plural=True,
+          "No sets logged yet.", unit="sets", least=2, plural=True, called="sets with 3 or fewer left",
           silent="sets with no reps left said"),  # 3 reps left or fewer, of those it was said for
     Piece("lift", "lift", "time", "get_log sessions | lifts.moved", "level", ("lift_session",), "No sets of it logged yet.",
           part=0.04, least_of="estimated_max", ahead="kg"),
@@ -452,6 +454,12 @@ def piece(name: str) -> Piece:
     return _words().pieces.get(name) or {**LEADS, QUESTION.name: QUESTION}[name]
 
 
+def called(name: str) -> str:
+    """The name of a thing as a person reads it: the link's word for it, or what its row has in place of that."""
+    held = _words().pieces.get(name)
+    return held and held.called or name.replace("-", " ")
+
+
 # ---------------------------------------------------------------- one name
 
 @dataclass(frozen=True)
@@ -712,18 +720,18 @@ class Answer:
     fits: whether a side, as a link writes it, is this one, asked of the thing with that name.
     words: its name where no source gave one, {} being the thing's.
     asked: how people say it, each a pattern of a whole text. The group "of" is the thing it is asked of.
-    side: that side for what was said (the match, and the _Reader, which has the person's own), or the side itself. None: what
-    was said lacks what needs asks for.
-    of: the thing it is asked of when none is said.
+    side: that side for what was said (the match, the _Reader, which has the person's own, and the name of the thing's piece), or the
+    side itself. None: what was said lacks what needs asks for.
+    of: the thing it is asked of when none is said, or those it is, for what was said.
     needs: what to send in place of a text that lacks something.
-    over: how far back it looks when no time is said. None: as its thing does.
+    over: how far back it looks when no time is said, or, of one that is own, whatever is said. None: as its thing does.
     own: whether its rule alone says how far back it looks, so that no time that is asked for changes it."""
     name: str
     fits: Callable[[str, str], object]
     words: str
     asked: tuple[re.Pattern, ...] = ()
-    side: str | Callable[[re.Match, "_Reader"], str | None] | None = None
-    of: str | None = None
+    side: str | Callable[[re.Match, "_Reader", str], str | None] | None = None
+    of: str | Callable[[re.Match, "_Reader"], list[str]] | None = None
     needs: str = ""
     over: str | None = None
     own: bool = False
@@ -752,7 +760,7 @@ _MEALS = ("breakfast", "lunch", "dinner", "snack")
 _BODY_WEIGHT = r"(?:body ?weight|weight|size)"
 
 
-def _rate_said(found: re.Match, reader: "_Reader") -> str | None:
+def _rate_said(found: re.Match, reader: "_Reader", name: str) -> str | None:
     """Half a kilo a week to lose, as kg a week under 0."""
     if found["n"] is None:
         return None
@@ -762,7 +770,7 @@ def _rate_said(found: re.Match, reader: "_Reader") -> str | None:
     return by if _RATE.fullmatch(by) else None
 
 
-def _race_said(found: re.Match, reader: "_Reader") -> str | None:
+def _race_said(found: re.Match, reader: "_Reader", name: str) -> str | None:
     if found["long"]:
         return f"race:{_LONG_RUNS[found['long']]}"
     if found["n"] is None:
@@ -772,6 +780,7 @@ def _race_said(found: re.Match, reader: "_Reader") -> str | None:
 
 
 SPELL = "spell:"  # before a word that is asked of the record as what was going on, and not as a lift or an activity
+EVERY = "every:"  # before one that is asked of it as a kind of thing that was going on, each time there was one
 _REF = r"[a-z]+-[a-z0-9-]+"  # spells.Spell.ref
 _AROUND = re.compile(rf"(around|each):({_REF})(?::([1-9][0-9]{{0,2}})d)?|(beside):({_REF}(?:\.{_REF}){{1,2}})|"
                      r"(off)(?::([1-9][0-9]{0,2})d)?|(level|quiet)", re.ASCII)
@@ -786,7 +795,7 @@ class AroundSide:
 
 def around_side(by: str) -> AroundSide | None:
     """A side that is about what was going on (services/reads_around.py), as a link writes it: around:event-41:14d,
-    each:event-41, beside:program-2026-01-05.event-41, off:14d, level, quiet."""
+    each:event-41, each:event-race for every one of a kind, beside:program-2026-01-05.event-41, off:14d, level, quiet."""
     found = _AROUND.fullmatch(by)
     if not found:
         return None
@@ -804,14 +813,14 @@ def _length_said(found: re.Match) -> str:
     return f":{round((_PARTS.get(n) or float(n)) * _DAYS_OF[found['span']])}d" if n else ""
 
 
-def _around_said(name: str) -> Callable[[re.Match, "_Reader"], str | None]:
-    def said(found: re.Match, reader: "_Reader") -> str | None:
-        refs = reader.spells(found["spell"])
-        return f"{name}:{refs[0]}{_length_said(found)}" if refs else None
+def _around_said(answer: str) -> Callable[[re.Match, "_Reader", str], str | None]:
+    def said(found: re.Match, reader: "_Reader", name: str) -> str | None:
+        refs = (reader.spells(found["spell"], EVERY) if answer == "each" else []) or reader.spells(found["spell"])
+        return f"{answer}:{refs[0]}{_length_said(found)}" if refs else None
     return said
 
 
-def _beside_said(found: re.Match, reader: "_Reader") -> str | None:
+def _beside_said(found: re.Match, reader: "_Reader", name: str) -> str | None:
     """Two that are named, or the latest two of one name."""
     refs, other = reader.spells(found["spell"]), found.groupdict().get("other")
     refs = [some[0] for some in (refs, reader.spells(other)) if some] if other else refs[:2]
@@ -824,6 +833,8 @@ _A_WEEK = r"(?:N ?(?P<unit>kg|kgs|kilos?|lbs?|pounds?)?(?: of)?(?: (?:body ?)?we
 
 _SPAN = r"N (?P<span>day|week|month)s?"
 _MOVING = r"(?:moving|moved|going up|coming down|going down|improving|improved)"
+_NEAR_ONE = r"(?:around|before,? during,? and after|before and after|since|after|before|during)"
+_IN_ONE = r"OF,? (?:(?:in|on|during|by|over|for|before),? |(?=(?:this|that|the|my) ))SPELL"
 _LEVEL = rf"(?:level|flat|stuck|the same|stall(?:ed|ing)?|plateau(?:ed|ing)?|stopped {_MOVING})"
 _NO_SPELL = "No event, program or target goes by that name in the record. To set one thing by another, send bench by sleep."
 
@@ -874,18 +885,29 @@ def _by_label(row: shapes.Detail) -> Answer:
         return label == row.name and level in row.of and (
             not colon or bool(entry) and entry == label_ref(level) and _id(number))
 
-    def side(found: re.Match, reader: "_Reader") -> str:
+    def with_it(found: re.Match, reader: "_Reader") -> dict[str, str]:
+        """{an entry's level: the latest of them with the word that was said, or, with none, with any word of the label}."""
         said = found.groupdict()
         word, noun_ = said.get("word"), said.get("noun")
-        own = f"{row.name}:{label_ref(row.of[-1])}-"  # the entries of the thing it is asked of when none is said
-        for text in filter(None, (word and noun_ and f"{word} {noun_}", word)):
-            refs = [ref for ref in reader.looked(f"{LABEL}{row.name}:{text}") if ref.startswith(own)] if len(
-                text) <= shapes.WORD_MAX else []
-            if refs:
-                return refs[0]
-        return row.name
-    return Answer("by-label", fits, f"{{}} by {label_word(row)}", _phrases(*asked, *LABEL_ASKED.get(row.name, ())), side,
-                  next(p.name for p in PIECES if entry_of(p.name) == row.of[-1]), over="all")
+        texts = (*(f":{text}" for text in (word and noun_ and f"{word} {noun_}", word) if text), "")
+        for text in texts:
+            refs = reader.looked(f"{LABEL}{row.name}{text}") if len(text) <= shapes.WORD_MAX + 1 else ()
+            held = {level: ref if text else row.name for ref in refs for level in row.of
+                    if ref.startswith(f"{row.name}:{label_ref(level)}-")}
+            if held:
+                return held
+        return {}
+
+    def side(found: re.Match, reader: "_Reader", name: str) -> str:
+        return with_it(found, reader).get(entry_of(name), row.name)
+
+    def of(found: re.Match, reader: "_Reader") -> list[str]:
+        """The things whose entries have it, or, when none has, the one whose entries would."""
+        levels = with_it(found, reader)
+        return [next(p.name for p in PIECES if entry_of(p.name) == level) for level in reversed(row.of) if level in (
+            levels or row.of[-1:])]
+    return Answer("by-label", fits, f"{{}} by {label_word(row)}", _phrases(*asked, *LABEL_ASKED.get(row.name, ())), side, of,
+                  over="all")
 
 
 FIRST_LAST = "first-last"
@@ -901,21 +923,29 @@ def first_limit(by: str) -> tuple[str, str, str] | None:
     return found.groups() if found and found[1] else None
 
 
+def _asked_in(name: str) -> tuple[str, ...]:
+    """The units a first time is asked in, the one a number with none is in first. A score's figure is in points."""
+    level, unit = entry_of(name), unit_of(name) or ""
+    return ENTRY_UNITS.get(level, ()) if level else (unit if unit.isalpha() else "points",)
+
+
 def _first_fits(name: str, by: str) -> bool:
     cut = first_limit(by)
-    return bool(_FIRST.fullmatch(by) and _daily(name)) and (
-        cut is None or cut[2] in (ENTRY_UNITS.get(entry_of(name)) or (unit_of(name),)))
+    return bool(_FIRST.fullmatch(by) and _daily(name)) and (cut is None or cut[2] in _asked_in(name))
 
 
-def _first_said(found: re.Match, reader: "_Reader") -> str | None:
-    """The first time at 100 kg or more, unless they say under. A lift's number with no unit is in the person's own."""
-    said = found.groupdict()
+def _first_said(found: re.Match, reader: "_Reader", name: str) -> str | None:
+    """The first time at 100 kg or more, unless they say under. A number with no unit is in the thing's own, a weight in the
+    person's. A k is km for a thing that has a distance, and thousands for any other."""
+    said, units = found.groupdict(), _asked_in(name)
     if not said.get("n"):
         return FIRST_LAST
-    unit = said["unit"] or ("km" if said["k"] else None)
-    kept, times = _ENTRY_UNITS_SAID.get(unit) or _UNITS.get(unit, (None, 1)) if unit else (
-        "kg", formatting.LB if reader.pounds else 1)
-    number = float(said["n"].replace(",", "")) * (1000 if said["k"] and said["unit"] else 1)
+    if not units:
+        return None
+    far = said["k"] and not said["unit"] and "km" in units
+    kept, times = (_ENTRY_UNITS_SAID.get(said["unit"]) or _UNITS.get(said["unit"], (None, 1)) if said["unit"] else
+                   ("km", 1) if far else (units[0], formatting.LB if units[0] == "kg" and reader.pounds else 1))
+    number = float(said["n"].replace(",", "")) * (1000 if said["k"] and not far else 1)
     by = f"{FIRST_LAST}:{_WAY_OF[said['way']] if said['way'] else 'from'}-{_kept(number, times)}{kept}"
     return by if first_limit(by) else None
 
@@ -982,7 +1012,7 @@ _RESTS = {**dict.fromkeys(("s", "sec", "secs", "second", "seconds"), 1),
           **dict.fromkeys(("m", "min", "mins", "minute", "minutes"), 60)}
 
 
-def _rest_said(found: re.Match, reader: "_Reader") -> str | None:
+def _rest_said(found: re.Match, reader: "_Reader", name: str) -> str | None:
     """Rest, or rest under 90 seconds. A number with no unit could be either of two, and a rest day is no rest of a set."""
     said = found["cut"]
     cut = _LIMIT_FIRST.search(said) or _LIMIT_LAST.search(said)
@@ -1007,7 +1037,7 @@ _BEGAN = r"(?:start(?:s|ed|ing)?(?: times?)?|beg(?:in|ins|an|inning))"
 _TRAIN = r"(?:train|work ?out|lift|exercise|go to the gym)"
 
 
-def _start_said(found: re.Match, reader: "_Reader") -> str | None:
+def _start_said(found: re.Match, reader: "_Reader", name: str) -> str | None:
     """The start of a workout, over 18, before 10 am, or in the morning, which is before noon."""
     said = found.groupdict()
     if not said.get("way"):
@@ -1021,7 +1051,7 @@ def _start_said(found: re.Match, reader: "_Reader") -> str | None:
     return by if _START.fullmatch(by) else None
 
 
-def _length_of(found: re.Match, reader: "_Reader") -> str | None:
+def _length_of(found: re.Match, reader: "_Reader", name: str) -> str | None:
     """How long workouts take, or what fits in 45 minutes."""
     said = found.groupdict()
     if not said.get("n"):
@@ -1030,12 +1060,12 @@ def _length_of(found: re.Match, reader: "_Reader") -> str | None:
     return by if _LENGTH.fullmatch(by := f"length:{minutes}") else None
 
 
-def _next_said(found: re.Match, reader: "_Reader") -> str | None:
+def _next_said(found: re.Match, reader: "_Reader", name: str) -> str | None:
     by = f"next:{int(found['reps'])}" if found["reps"] else "next"
     return by if _NEXT.fullmatch(by) else None
 
 
-def _near_failure_said(found: re.Match, reader: "_Reader") -> str | None:
+def _near_failure_said(found: re.Match, reader: "_Reader", name: str) -> str | None:
     """Hard sets, of every muscle or of a place on the body: a bare "chest" is the place here, since a tape has no sets."""
     place = found.groupdict().get("place")
     if not place:
@@ -1055,28 +1085,24 @@ ANSWERS: tuple[Answer, ...] = (
     # Other days: some that are named, or as long a time just before.
     Answer("times", lambda name, by: by == BEFORE and _daily(name), "{} against the time before"),
     Answer("times", lambda name, by: days_against(by) and _daily(name), "{} against other days"),
-    # Since the record last broke off, wherever in it that is.
-    Answer("break", lambda name, by: by == BREAK and _daily(name), "{} before and after a break", _phrases(
-        r"OF,? (?:now |since then )?(?:by|since|after|around|before and after|before or after|from before|before|"
-        r"(?:since (?:the|my) \w+ )?(?:vs\.?|versus|against|compared (?:to|with)|than) before) "
-        r"(?:(?:the|my|a|last|latest|most recent) )*(?:\w+ )?" + BREAK_SAID.pattern.removeprefix(r"\b")), BREAK, over="all"),
     # The figure it may get to, or the day it is asked about. Its pace is worked out from half a year.
     Answer("ahead", ahead_to, "{}, what is ahead", over="26w"),
     # What a figure of the day has been on most days of late.
     Answer("usual-range", lambda name, by: by == "usual-range" and _daily(name) and unit_of(name), "{}, usual range", _phrases(
         r"OF,? (?:usual|normal|typical) (?:range|level|amount)",
         r"MY(?:usual|normal|typical) (?:range|level|amount) (?:of|for|in) OF",
-        r"MY(?:usual|normal|typical) OF", r"is OF (?:usual|normal|typical|out of the ordinary)(?: for me)?"), "usual-range", own=True),
+        r"MY(?:usual|normal|typical) OF", r"is OF (?:usual|normal|typical|out of the ordinary)(?: for me)?"), "usual-range",
+        over="4w", own=True),
     # What to eat to lose or gain so many kg a week.
     Answer("rate", lambda name, by: name == "food" and _RATE.fullmatch(by), "{} for a change of weight", _phrases(
         r"(?:(?:calories|kcal|food|surplus|deficit|(?:how much|what) (?:to|should i|can i|do i) eat|eat|eating) (?:to|for) )"
         rf"(?P<way>lose|drop|cut|gain|put on|add)(?: (?:body ?)?weight)?(?:(?: at| by)? {_A_WEEK})",
         r"(?:(?:calories|kcal|food|surplus|deficit|(?:how much|what) (?:to|should i|can i|do i) eat|eat|eating) (?:to|for) )"
         r"(?:a )?(?P<way>lose|drop|cut|gain|put on|add|bulk)(?: (?:body ?)?weight)?(?P<n>(?!))?"), _rate_said, "food",
-        "Say how fast: calories to lose 0.5 kg a week, or to gain 0.25.", own=True),
+        "Say how fast: calories to lose 0.5 kg a week, or to gain 0.25.", over="3w", own=True),
     Answer("weekend-and-week", lambda name, by: name == "food" and by == "weekend-and-week", "{}, weekend against the week",
-           _phrases(r"(?:OF,? )?(?:at |on )?(?:the )?weekends? (?:against|vs\.?|versus|and|compared (?:to|with)) (?:the )?"
-                    r"(?:week|weekdays?)", r"weekend (?:eating|overeating)"), "weekend-and-week", "food", own=True),
+           _phrases(r"(?:OF,? )??(?:at |on )?(?:the )?weekends? (?:against|vs\.?|versus|and|compared (?:to|with)) (?:the )?"
+                    r"(?:week|weekdays?)", r"weekend (?:eating|overeating)"), "weekend-and-week", "food", over="3w", own=True),
     # A figure by body weight: a day's food, a meal's, or a lift.
     Answer("per-kilo", lambda name, by: by == "per-kilo" and (name == "lift" or name in FOOD_NAMES and name != "food") or (
         by.removeprefix("per-kilo:") in _MEALS and name in FOOD_NAMES and name != "food"), "{} by body weight", _phrases(
@@ -1084,17 +1110,17 @@ ANSWERS: tuple[Answer, ...] = (
         rf"OF (?:at|for) (?P<meal>{'|'.join(_MEALS)}) per KILO(?: of {_BODY_WEIGHT})?",
         rf"OF,? (?:for|against|relative to|times|as times|as a share of) (?:my )?{_BODY_WEIGHT}(?P<meal>(?!))?",
         rf"OF (?:to )?{_BODY_WEIGHT} ratio(?P<meal>(?!))?"),
-        lambda found, reader: f"per-kilo:{found['meal']}" if found["meal"] else "per-kilo"),
+        lambda found, reader, name: f"per-kilo:{found['meal']}" if found["meal"] else "per-kilo"),
     Answer("per-beat", lambda name, by: name == "activity" and by == "per-beat", "{}, metres per heartbeat", _phrases(
-        r"(?:OF,? )?(?:metres|meters|distance|how far) (?:per|a|each) (?:heart ?)?beat",
+        r"(?:OF,? )??(?:metres|meters|distance|how far) (?:per|a|each) (?:heart ?)?beat",
         r"(?:metres|meters|distance|how far) (?:per|a|each) (?:heart ?)?beat (?:of|for|on|in) OF",
         r"(?:running|aerobic|run) efficiency"), "per-beat", "activity:run"),
     Answer("race", lambda name, by: name == "activity" and _RACE.fullmatch(by), "{}, race time", _phrases(
-        rf"(?:OF,? )?(?:a )?{_RUN} (?:race |finish )?(?:time|prediction)",
-        rf"(?:OF,? )?(?:race|finish) time (?:over|for|at|in) (?:a )?{_RUN}",
+        rf"(?:OF,? )??(?:a )?{_RUN} (?:race |finish )?(?:time|prediction)",
+        rf"(?:OF,? )??(?:race|finish) time (?:(?:over|for|at|in) )?(?:a )?{_RUN}",
         rf"how fast (?:could|can|would|will) i (?:run|race|do) (?:a )?{_RUN}",
-        rf"(?:OF,? )?(?:race|finish|predicted race) (?:time|prediction){_NO_RUN}"), _race_said, "activity:run",
-        "Say the distance: race time over 10 km.", own=True),
+        rf"(?:OF,? )??(?:race|finish|predicted race) (?:time|prediction){_NO_RUN}"), _race_said, "activity:run",
+        "Say the distance: race time over 10 km.", over="12w", own=True),
     # What was going on then (services/spells.py), over the whole record, whatever time is said.
     Answer("each", _around_is("each"), "{} around every time it happened", _phrases(
         r"OF,? (?:around|before and after|after|since|over|in|during) (?:every|each|all) (?:one of )?(?:of )?SPELL",
@@ -1103,7 +1129,7 @@ ANSWERS: tuple[Answer, ...] = (
     Answer("off", _around_is("off"), "{} around a time off", _phrases(
         rf"what (?:did|does|do) MY(?:{_SPAN} off|time off|break|layoff|lay off) (?:do|change|cost) (?:to|in|for|of) OF",
         rf"(?:how )?(?:did|has|does) MY(?:{_SPAN} off|time off|break|layoff|lay off) (?:change|affect|hit|hurt|help) OF",
-        rf"OF,? around MY(?:{_SPAN} off|time off)"), lambda found, reader: "off" + _length_said(found), over="all", own=True),
+        rf"OF,? around MY(?:{_SPAN} off|time off)"), lambda found, reader, name: "off" + _length_said(found), over="all", own=True),
     Answer("quiet", _around_is("quiet"), "{} before the record goes quiet", _phrases(
         r"(?:what happens to |how is )?OF,? before (?:the|my) (?:record|log|logging|training) (?:goes quiet|stops)",
         r"(?:what happens to |how is )?OF,? before i (?:stop|quit|fall off|drop off|go quiet|give up|disappear)"
@@ -1113,15 +1139,22 @@ ANSWERS: tuple[Answer, ...] = (
         rf"(?:since when|how long) (?:is|has|have|are) OF (?:been )?{_LEVEL}", rf"(?:is|has|have|are) OF {_LEVEL}",
         r"OF,? (?:plateau|stall|plateaued|stalled)"), "level", over="all"),
     Answer("beside", _around_is("beside"), "{} side by side", _phrases(
-        r"OF,? (?:in|on|during|by|over|for|before),? SPELL VS (?:in |on |during |before )?(?:the |my )?(?:last|previous)(?: one)?",
-        r"SPELL VS (?:the |my )?(?:last|previous)(?: one)?",
-        r"OF,? (?:in|on|during|by|over|for|before),? SPELL VS (?:in |on |during |before )?OTHER(?: side by side)?",
+        rf"{_IN_ONE} VS (?:in |on |during |before )?(?:the |my )?(?:last|previous)"
+        r"(?: one| (?P=spell))?",
+        r"SPELL VS (?:the |my )?(?:last|previous)(?: one| (?P=spell))?",
+        rf"{_IN_ONE} VS (?:in |on |during |before )?OTHER(?: side by side)?",
         r"OF,? side by side:? SPELL VS OTHER"), _beside_said, needs=_NO_SPELL, over="all", own=True),
     Answer("around", _around_is("around"), "{} around something that happened", _phrases(
-        rf"OF,? (?:{_SPAN} )?(?:around|before,? during,? and after|before and after|since|after|before|during) SPELL",
+        rf"OF,? (?:{_SPAN} )?{_NEAR_ONE} SPELL",
+        rf"OF,? {_NEAR_ONE} SPELL,? (?:(?:for|over|within|across|by) )?{_SPAN}(?: (?:on )?(?:each|either|both) (?:sides?|ways?))?",
         r"what (?:did|does|has) SPELL (?:do|done) (?:to|for) OF",
         r"(?:how )?(?:did|has|does) SPELL (?:change|changed|affect|affected|hit|hurt|help|helped) OF"),
         _around_said("around"), needs=_NO_SPELL, over="all", own=True),
+    # Since the record last broke off, wherever in it that is, when nothing that was going on goes by that name.
+    Answer("break", lambda name, by: by == BREAK and _daily(name), "{} before and after a break", _phrases(
+        r"OF,? (?:now |since then )?(?:by|since|after|around|before and after|before or after|from before|before|"
+        r"(?:since (?:the|my) \w+ )?(?:vs\.?|versus|against|compared (?:to|with)|than) before) "
+        r"(?:(?:the|my|a|last|latest|most recent) )*(?:\w+ )?" + BREAK_SAID.pattern.removeprefix(r"\b")), BREAK, over="all"),
     # What a person said of an entry, and when it was done (services/reads_labels.py; contract figures-phase-2, 2h).
     Answer("load", lambda name, by: name == "workouts" and by == "load", "{}, effort x minutes a week", _phrases(
         r"(?:my )?(?:(?:weekly|total) )?(?:training|workout) load(?:,? (?:a|per|by|each|every) week)?", r"(?:my )?weekly load",
@@ -1161,7 +1194,7 @@ ANSWERS: tuple[Answer, ...] = (
     Answer("left-right", lambda name, by: name == "lift" and by == "left-right", "{}, left against right", _phrases(
         r"OF,? left (?:side )?(?:VS|or|to) (?:the |my )?right(?: side)?", r"OF,? right (?:side )?(?:VS|or|to) (?:the |my )?left(?: side)?",
         rf"is MY(?:left|right)(?: \w+)? (?:weaker|stronger) than MY(?:left|right)(?: \w+)? {_FOR} OF",
-        rf"is MY(?:weaker|weak) side catching up {_FOR} OF", r"OF,? (?:by|each) side"), "left-right", own=True),
+        rf"is MY(?:weaker|weak) side catching up {_FOR} OF", r"OF,? (?:by|each) side"), "left-right", over="12w", own=True),
     Answer("reps-left", lambda name, by: name == "lift" and by == "reps-left", "{}, stronger or closer to failure", _phrases(
         rf"(?:am i|have i got(?:ten)?|did i get) (?:getting )?stronger,? or (?:am i )?{_TRYING},? {_FOR} OF",
         rf"(?:am i|have i got(?:ten)?|did i get) (?:getting )?stronger {_FOR} OF,? or (?:am i )?{_TRYING}",
@@ -1198,7 +1231,7 @@ ANSWERS: tuple[Answer, ...] = (
         rf"what weight (?:is )?next {_FOR} OF{_REPS_AIMED}",
         rf"(?:what|how much|how heavy)(?: weight)? (?:should i|do i|to) (?:lift|do|use) (?:next|next time) {_FOR} OF{_REPS_AIMED}",
         rf"(?:should|can) i (?:add weight|go up|go heavier) {_FOR} OF{_REPS_AIMED}"), _next_said,
-        needs="Say the reps as 1 to 100: next weight for bench for 8 reps.", own=True),
+        needs="Say the reps as 1 to 100: next weight for bench for 8 reps.", over="all", own=True),
 )
 
 
@@ -1227,16 +1260,24 @@ def _over(value, today: date | None) -> tuple[str | date | None, bool]:
     return _over(day, today) if day else (None, False)
 
 
+def _own_time(want: Want) -> bool:
+    row = answer(want.name, want.by) if want.by else None
+    return bool(row and row.own)
+
+
 def period(ask: Ask) -> str | date | None:
-    """How far back everything on the page goes: what was asked, else the subject's own: the first name's. It is a word of
+    """How far back everything on the page goes: what was asked, else the subject's own: that of the first name that goes by a
+    time, or, where each is an answer that has its own (Answer.own), the first's, whatever was asked. It is a word of
     PERIODS, a number of weeks such as 16w, or a first day. Certain days (ask.on) come before it. None when only the record
     knows: a day first is its day, and what else is on that page takes SPAN; a goal first, or goals, runs since it was
     set."""
-    first = next((w for w in ask.wants if not w.out), None)
-    if ask.over is not None:
+    asked = [w for w in ask.wants if not w.out]
+    by_time = [w for w in asked if not _own_time(w)]
+    if ask.over is not None and (by_time or ask.questions or not asked):
         return ask.over
-    if first is None:
+    if not asked:
         return SPAN
+    first = (by_time or asked)[0]
     row = answer(first.name, first.by) if first.by else None
     if row and row.over:
         return row.over
@@ -1581,6 +1622,7 @@ _FIGURE_LAST = re.compile(r"(.+?) ([0-9][0-9,]*(?:\.[0-9]+)?) ?([a-z]+)?", re.AS
 _OVER_A_DISTANCE = re.compile(
     r"(.+?) (?:an? )?([0-9]+(?:\.[0-9]+)?) ?(k|km|kms|kilomet(?:re|er)s?|mi|miles?) (?:in|to|under|in under) "
     r"(?:([0-9]+):([0-5][0-9])|([0-9]+(?:\.[0-9]+)?) ?(?:m|min|mins|minutes?)?)", re.ASCII)
+[_SPELL_ALONE] = _phrases("SPELL")
 _AHEAD_SAID = re.compile(r".+ ahead to [0-9-]{10}", re.ASCII)  # a Timed's words, with a day or with what is none
 _BETWEEN = re.compile(rf"{_AGAINST.pattern}|\b(?:with|to|than)\b|[,.]")
 LEFT_OUT = {"goals": "goal", "progress": "workouts"}  # a page's word, as the piece it leaves out of a day
@@ -1780,9 +1822,9 @@ class _Reader:
                 self.one(text) if sent.shared and not self.plain(text) else [])
         return self.each(_folded(sent.text) or "", self.one, with_it)
 
-    def spells(self, words: str) -> list[str]:
-        """What was going on under those words, by the names a link has for it, the latest first."""
-        word = SPELL + words
+    def spells(self, words: str, how: str = SPELL) -> list[str]:
+        """What was going on under those words, by the names a link has for it, the latest first. how: SPELL or EVERY."""
+        word = how + words
         if word not in self.going_on:
             self.going_on[word] = tuple(self.looked(word)) if len(words) <= rules.NAME_MAX else ()
         return list(self.going_on[word])
@@ -1790,16 +1832,22 @@ class _Reader:
     def things(self, row: Answer, found: re.Match) -> list:
         """What an answer is asked of: what the text names, or the one thing it is about when it names none."""
         named = found.groupdict().get("of")
-        return self.each(named, self.plain) if named else [_want(row.of)] if row.of else []
+        if named:
+            return self.each(named, self.plain)
+        return [_want(name) for name in (row.of(found, self) if callable(row.of) else filter(None, [row.of]))]
+
+    def sides(self, row: Answer, found: re.Match) -> list[tuple[object, str | None]]:
+        """What an answer is asked of, each with that side of it."""
+        return [(t, row.side(found, self, t.name) if callable(row.side) and isinstance(t, Want) else row.side)
+                for t in self.things(row, found)]
 
     def asked_of(self, text: str) -> list:
         """An answer of its own (ANSWERS): of what the text names, or of the one thing it is about when it names none."""
         for row, found in _asked_for(text):
-            by = row.side(found, self) if callable(row.side) else row.side
-            things = self.things(row, found)
-            out = [replace(t, by=by) for t in things if isinstance(t, Want) and not (t.by or t.day or t.out)
-                   and _by(link_name(t), by)] if by else []
-            if out and len(out) == len(things):
+            sides = self.sides(row, found)
+            out = [replace(t, by=by) for t, by in sides if by and isinstance(t, Want) and not (t.by or t.day or t.out)
+                   and _by(link_name(t), by)]
+            if out and len(out) == len(sides):
                 return out
         return []
 
@@ -1926,11 +1974,13 @@ class _Reader:
             return ("What is ahead is given for one lift, body weight, a tape, or a time over a distance: bench to 120 kg, weight "
                     "in 8 weeks, running 5 km in 25 minutes.")
         lacks = next((row.needs for row, found in _asked_for(text)
-                      if row.needs and self.things(row, found) and row.side(found, self) is None), None)
+                      if row.needs and any(by is None for _, by in self.sides(row, found))), None)
         if lacks:
             return lacks
         if any(row.of is None and "of" not in found.groupdict() for row, found in _asked_for(text)):
             return f"It needs what is measured before it, such as bench in {text}."
+        if self.spells(_SPELL_ALONE.fullmatch(text)["spell"]):
+            return f"It needs what is measured beside it, such as weight around {text}."
         if _BETWEEN_TWO.search(text):
             return "A comparison takes one limit, such as bench by sleep under 6 hours."
         if _LIMIT_FIRST.search(text) or _LIMIT_LAST.search(text):

@@ -346,8 +346,9 @@ class _Around(NamedTuple):
         return key == around.DURING or day not in self.late
 
 
-def _around(m, name: str, spell: Spell, length: int) -> _Around:
-    every, of = spells.compared(m.s, m.user, today=m.today), around.record(_record(m, name), m.today)
+def _around(m, name: str, spell: Spell, length: int, every: list[Spell] | None = None) -> _Around:
+    """every: the spells of the record, where some of them are told as one thing (spells.as_one)."""
+    every, of = every or spells.compared(m.s, m.user, today=m.today), around.record(_record(m, name), m.today)
     by_ref, times = {(x.source, x.id): x for x in every}, _reach(around.times(every), m.today)
 
     def cut(time: around.Time) -> around.Cut:
@@ -513,12 +514,17 @@ def _sides(told: around.Around) -> list[tuple[str, Fraction | None]]:
 
 
 def every_time(m, want) -> list:
-    """The same spell each time it happened: what each was like, and over all of them where there are enough."""
+    """The same spell each time it happened, or every one of a kind, such as each race whatever it was called: what each was
+    like, and over all of them where there are enough."""
     name, side = _measure(want), asked(want.by)
-    spell = spells.back(spells.compared(m.s, m.user, today=m.today), side.refs[0])
+    [ref], every = side.refs, spells.compared(m.s, m.user, today=m.today)
+    spell = spells.back(every, ref)
+    if spell is None:
+        every = spells.as_one(every, ref)
+        spell = next((x for x in reversed(every) if x.every == ref), None)
     if spell is None or not _logged_ever(m, name):
         return _one(m, name, want.by, spell, around.LENGTH)
-    held = _around(m, name, spell, side.days or around.LENGTH)
+    held = _around(m, name, spell, side.days or around.LENGTH, every)
     thing, told, title = held.thing, held.told, _title(m, name, f"every {spell.called.removeprefix('the ')}")
     ahead = [c for c in held.cuts if c.why == around.AHEAD]
     whole = [x for x in told.each if x.difference is not None]
@@ -721,9 +727,22 @@ def _stood(m, name: str) -> tuple[_Thing, str, list[tuple[date, float]]]:
     return thing, kind, metrics.goal_now_series(kind, points, m.today, run[0]) if run else []
 
 
+def _goes_on(stood: list[tuple[date, float]], today: date, days_: int, small: Fraction) -> tuple[int, Fraction, Fraction] | None:
+    """(so many days, what a thing moved in the last of them, and in as many before) of one that moves on as it did: the same
+    way, at least half as far, and by more than its small change over both. None: it does not. days_: how long it has kept
+    within its small change, which a slow thing does for weeks without a stop."""
+    days_ = max(days_, around.LENGTH)
+    at = [next((Fraction(str(value)) for day, value in reversed(stood) if day <= today - n * days_ * _DAY), None) for n in range(3)]
+    if None in at:
+        return None
+    late, early = at[0] - at[1], at[1] - at[2]
+    return (days_, late, early) if late * early > 0 and 2 * abs(late) >= abs(early) and abs(late + early) > small else None
+
+
 def level(m, want) -> list:
     """Since when a thing is level, and what else is of the days around that: what changed, what did not, and which days
-    nobody spoke for. It gives no reason. The answer names what changed, and the rest has the figures of it."""
+    nobody spoke for. It gives no reason. The answer names what changed, and the rest has the figures of it. One that goes on
+    as it did is not said to be level, nor is one with a single figure, or whose latest figure is a move."""
     name, by = _measure(want), want.by
     title = f"{m.said(name)}, since when it is level"
 
@@ -750,9 +769,14 @@ def level(m, want) -> list:
             break
         since = day
     held = [Fraction(str(v)) for d, v in stood if d >= since]
-    n = page_reads._count((m.today - since).days, "days")
-    within = f"has not moved by more than {thing.figure(small)}" if small else "has not moved"
-    answer = f"{thing.head}{STOOD[kind]} {within} since {m.on(since)}, {n} ago."
+    head, least = f"{thing.head}{STOOD[kind]}", f" by more than {thing.figure(small)}" if small else ""
+    if since == stood[-1][0]:
+        return read(f"{head} moved{least} as late as {m.on(since)}, its latest figure: from {thing.figure(was[1])} to "
+                    f"{thing.figure(now)}." if was else f"{head} has a figure on {m.on(since)} alone since its record last began, "
+                    "so nothing can be said of it standing still.", around.NOT_WHY)
+    apart = (m.today - since).days
+    n, on = page_reads._count(apart, "days"), _goes_on(stood, m.today, apart, small)
+    answer = f"{head} has not moved{least} since {m.on(since)}, {n} ago."
     rest = [f"In that time {thing.figure(min(held))} at the lowest, {thing.figure(max(held))} at the highest, "
             f"{thing.figure(now)} now.",
             f"It stood at {thing.figure(was[1])} on {m.on(was[0])}, before that." if was else
@@ -760,6 +784,12 @@ def level(m, want) -> list:
     cut = around.cut(Spell("level", 0, since, None, "", ""), spells.compared(m.s, m.user, today=m.today), thing.every, m.today)
     if not cut.stretches:
         return read(answer, *_why_none(m, cut), rest=[*rest, around.NOT_WHY])
+    if on:
+        many, *moves = on
+        late, early = (f"{'up' if x > 0 else 'down'} {thing.figure(abs(x))}" for x in moves)
+        return [*read(f"{head} has not stalled: {late} in the last {page_reads._count(many, 'days')}, {early} in the "
+                      f"{formatting.show(many, 'count')} before.", rest=[answer, *rest]),
+                *(half for half in [page_reads._half(m, name)] if half)]
     before, after = cut.stretches.values()
     rest.append(f"Before is {formatting.days(*before, m.today)}, since is {formatting.days(*after, m.today)}.")
     changed, through = ([b for b in cut.beside if b.throughout is on] for on in (False, True))

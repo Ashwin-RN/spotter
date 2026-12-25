@@ -161,10 +161,8 @@ def _name(want: Want) -> str:
 
 
 def _read(m, want: Want, title: str, says: Iterable[str], rest: Iterable[str] = (), *, groups=None, **more) -> list[Read]:
-    """says: in the order they are needed (page_reads._first). The line of each row is in the rest."""
-    first, left = page_reads._first(title, says)
-    return [page_reads._read(m, _name(want), first, said=title, groups=groups, rest=page_reads._rest(first, [*left, *rest], groups),
-                             **more)]
+    """says: in the order they are needed (page_reads._told)."""
+    return [page_reads._read(m, _name(want), says, said=title, groups=groups, rest=rest, **more)]
 
 
 def _never(m, want: Want, title: str) -> list[Read]:
@@ -490,10 +488,11 @@ def _number(value) -> float | None:
 
 def named(s, user_id: int, text: str, today: date) -> list[str]:
     """For page_reads.finder: "gear:blue shoes" as [gear:cardio-812], the latest cardio entry of the person's own that has the
-    word, and the latest of each other kind that can."""
-    label, _, word = text.partition(":")
+    word, and the latest of each other kind that can. "gear": of those that have any word of it."""
+    label, colon, word = text.partition(":")
     detail = next((row for row in shapes.DETAILS if row.name == label and row.kept == shapes.LABEL), None)
-    if detail is None or not (key := details.label_key(word)):
+    key = details.label_key(word)
+    if detail is None or colon and not key:
         return []
     out = []
     for level, model in (("cardio_entry", ActivityCardio), ("climb", ActivityClimb), ("lift_session", ActivitySession)):
@@ -501,7 +500,8 @@ def named(s, user_id: int, text: str, today: date) -> list[str]:
                 (metrics.on_or_before(on, today), entry) for on, entry, kept in s.execute(
                     select(model.date, model.id, model.details).where(
                         model.user_id == user_id, model.deleted_at.is_(None), model.details.is_not(None)))
-                if key in {details.label_key(one) for one in details.load(kept).get(label) or ()}), default=None)):
+                if (words := {details.label_key(one) for one in details.load(kept).get(label) or ()}) and (
+                    not key or key in words)), default=None)):
             out.append(f"{label}:{pieces.label_ref(level)}-{found[1]}")
     return out
 
@@ -663,10 +663,10 @@ def weeks_kept(m, want: Want) -> list[Read]:
     enough, says, rest, rows = first is not None, [], [], []
 
     def of(some, which: str) -> str:
-        words = f"{_n(some.held)} of the {which} {_n(some.of)}"
         span = _span(m, some.monday, some.monday + some.of * WEEK - _DAY)
-        rows.append(_row(which, page_reads._upper(f"the {which} {page_reads._count(some.of, 'weeks')}"), some.held,
-                         f"{_n(some.held)} of {_n(some.of)}", f"{words} weeks, {span}"))
+        weeks_ = "the one week there is" if some.of == 1 else f"the {which} {page_reads._count(some.of, 'weeks')}"
+        rows.append(_row(which, page_reads._upper(weeks_), some.held, f"{_n(some.held)} of {_n(some.of)}",
+                         f"{_n(some.held) if some.held else 'none'} of {weeks_}, {span}"))
         inside = [day for day in silent if some.monday <= day < some.monday + some.of * WEEK]
         without = some.of - some.held - some.unknown
         if some.unknown:

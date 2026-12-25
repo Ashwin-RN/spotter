@@ -1,6 +1,7 @@
 """What the end review of the figures rebuild found in what is worked out (contracts figures-phase-1, -2 and -3): each fault as
 the rule it broke, on a record worked out by hand."""
 import random
+from dataclasses import replace
 from datetime import date, timedelta
 from fractions import Fraction
 from types import SimpleNamespace
@@ -21,7 +22,7 @@ NEAR, WARM_UP, LEFT, RIGHT = {"reps_left": 2}, {"warm_up": True}, {"side": "left
 def said(uid, text, over=None, on=None) -> str:
     ask, missed = page_reads.asked(uid, [text], over)
     assert not missed, missed
-    [result] = page_reads.answer(uid, ask._replace(on=on) if hasattr(ask, "_replace") else ask)["results"]
+    [result] = page_reads.answer(uid, replace(ask, on=on) if on else ask)["results"]
     assert pieces.FAILED not in " ".join(result["says"]), result
     return " ".join(result["says"])
 
@@ -82,7 +83,7 @@ def test_the_least_change_of_hard_sets_is_2_a_week_around_an_event_too(diary):  
     uid = diary.save().uid
     happened(uid, "ill", "flu", ago(42), ago(38))
     text = said(uid, "hard sets around flu")
-    assert "5.3 hard sets a week more after than before" in text and "14 hard sets" not in text and "so this is none" not in text
+    assert "5.3 sets a week more after than before" in text and "14 sets" not in text and "so this is none" not in text
     assert chance.small("hard-sets", 0) == 2
 
 
@@ -101,7 +102,7 @@ def test_a_set_of_one_side_is_half_a_set_wherever_sets_are_said(diary):  # noqa:
     workout(diary, ago(2), (60, 8, LEFT), (60, 8, RIGHT), (60, 8, LEFT))
     uid = diary.save().uid
     assert said(uid, "sets").startswith("Sets: 1.5 sets")
-    assert said(uid, "hard sets").startswith("Hard sets: 1.5 hard sets")
+    assert said(uid, "hard sets").startswith("Sets with 3 or fewer left: 1.5 sets")
     by_muscle = said(uid, "sets by muscle")
     assert "Chest: 1.5 sets, 50%" in by_muscle and "Triceps: 0.8 sets, 25%" in by_muscle
 
@@ -169,8 +170,8 @@ def test_hard_sets_are_a_number_of_the_day_like_any_other(diary):  # noqa: F811
         workout(diary, ago(n), *[(60, 8, NEAR)] * (3 + n % 3))
         diary.measure(ago(n - 1), "sleep_hours", 7 + n % 2)
     uid = diary.save().uid
-    assert said(uid, "hard sets usual range").startswith("Hard sets, usual range: 14 of the 20 days it takes")
-    assert "hard sets" in said(uid, "sleep by hard sets")
+    assert said(uid, "hard sets usual range").startswith("Sets with 3 or fewer left, usual range: 14 of the 20 days it takes")
+    assert "sets with 3 or fewer left" in said(uid, "sleep by hard sets")
 
 
 @pytest.mark.parametrize("pounds", [180, 200, 220, 240])
@@ -206,7 +207,7 @@ def test_hard_sets_a_week_are_one_figure_by_itself_and_by_muscle(diary):  # noqa
             workout(diary, ago(n), *[(100, 5, {"reps_left": 1}) if n < 28 else (100, 5)] * 3)
     uid = diary.save().uid
     alone, by_muscle = " ".join(shown(uid, "hard-sets")), " ".join(shown(uid, "sets~near-failure:chest"))
-    a_week = alone.partition(" hard sets a week")[0].rpartition(" ")[2]
+    a_week = alone.partition(" sets a week")[0].rpartition(" ")[2]
     assert a_week == "9" and f"chest {a_week}." in by_muscle and "with nothing said" not in by_muscle
 
 

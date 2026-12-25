@@ -2227,7 +2227,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="A climb goal: V, Font, YDS, French, UIAA or Ewbank.", json_schema_extra=shortly)] = None,
         grade: Annotated[str | None, Field(description="A climb goal: the grade to reach.", json_schema_extra=shortly)] = None,
         aim: Annotated[str | None, Field(
-            description="To keep, no target or date: hold (low or high), between (both).",
+            description="Keep, no target, date optional: hold (low/high), between (both).",
             json_schema_extra=shortly)] = None,
         low: Annotated[LimitIn, Field(description="Least.", json_schema_extra=shortly)] = None,
         high: Annotated[LimitIn, Field(description="Most.", json_schema_extra=shortly)] = None,

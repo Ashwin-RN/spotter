@@ -133,7 +133,7 @@ A goal to reach has a start, a target, a date and a direction, and comes back in
 | `cardio_best` | A time for a distance in one cardio activity | minutes | The best time for the distance in the last 28 days, else the latest | Down: faster |
 | `reps` | Reps of a lift in one set, at a weight or more | reps | The most in a set at that weight in the last 28 days, else the latest | Up |
 | `distance` | A distance in one session of an activity | km | The longest session in the last 28 days, else the latest | Up |
-| `climb` | A grade in one scale | the grade | The hardest climb completed in that scale | Up |
+| `climb` | A grade in one scale | the grade | The hardest climb completed in that scale in the last 28 days, else on the latest day with one | Up |
 | `times_weight` | A lift's estimated max as a multiple of body weight | times | The estimated max over the 7-day average weight | Up |
 
 - **A goal starts from "now"** on the day it is set. With nothing logged, the person's own start value
@@ -481,7 +481,7 @@ rest is in `import_entries`' own description:
 | A timestamp with no offset | Refused |
 | Any other form of a date, such as 20261116 or 2026-W01-1 | Refused |
 
-Then: never after today, and any number of years back, for every kind. Weigh-ins Spotter asks the
+Then: never after today, and any number of years back, for every kind an import brings. Weigh-ins Spotter asks the
 person to review are covered by their yes to the preview. An import needs the person's time zone set.
 
 ### Caps
@@ -624,8 +624,8 @@ Each answer holds after a change of time zone too.
   left or fewer), workout length and training load (effort times minutes).
 - **By a label:** kilometres by shoe, sets by technique, matches by result, climbs by grade. Also the first and the
   last time, the days since each lift, the weeks kept up, and climbs tried and never done.
-- **Before, during and after** something that happened, such as bench around flu: up to 28 days each side, both
-  sides equally long, from 7 days a side. The answer names what else went on in those days. It says that one
+- **Before, during and after** something that happened, such as bench around flu: 28 days each side, or as many
+  as the person names, both sides equally long, from 7 days a side. Every race, or any other kind, is asked for by its word. The answer names what else went on in those days. It says that one
   side tends to be higher or lower only when the thing has happened 4 times or more, and never why.
 - **Two spells side by side,** such as this build against the last, week by week from the start of each.
 - **The usual range** of a figure is where it lay on most of the last 28 days, from 20 days. It says what was, and is
@@ -687,7 +687,7 @@ Each answer holds after a change of time zone too.
 - **Climbs.** `get_progress` with exercise climbing gives each scale and grade's climbs, attempts,
   completions and first-try completions from `from_date` to `to_date`, the last 28 days when left out,
   at most 366 days. No grade is converted to another scale. `what_is_logged` and `get_data` hold climbs in their
-  own area, `climbs`, hardest first inside each scale, and `get_log` gives a day's.
+  own area, `climbs`, the newest first, and `get_log` gives a day's.
 - **The same food again.** `find_food` with `repeat` true and the saved food's name says whether the
   person logged it in the last 366 days, the serving it was logged on, and the question to ask. With the
   `food_id` the person confirms and `servings`, it gives the kcal at that serving.
@@ -755,7 +755,7 @@ Each answer holds after a change of time zone too.
 - A past day is sent as YYYY-MM-DD, or as today, yesterday, 3 days ago or a weekday before today. The
   weekday that today is does not say one day, and is refused. A day
   to come, such as a goal's, is sent as YYYY-MM-DD. A refused date says what today is. No entry can be
-  dated after today, or, unless an import brings it, more than 2 years back. A goal's
+  dated after today, but for an event, which can be up to 1 year ahead, or, unless an import brings it, more than 2 years back. A goal's
   target date is after today, and at most 5 years on.
 - Changing the time zone changes no entry: each keeps the date it was logged with. One that is then
   dated after today still shows, and counts as today's in every number above.

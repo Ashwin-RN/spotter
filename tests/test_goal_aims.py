@@ -141,7 +141,7 @@ def test_the_sentences_are_those_of_the_contract(person, diary, clock):
         "Bench Press must not go under 95 kg: now 93 kg, 2 kg under. Under since Tue 15 Dec.",
         "Body weight must stay between 78 kg and 82 kg: now 83 kg, 1 kg over 82 kg. Over since Thu 3 Dec."]
     assert ok(services.get_goals(person))["summary"].startswith(
-        "No open goals. 2 with limits: Bench Press must not go under 95 kg: now 93 kg, ")
+        "2 open goals with limits: Bench Press must not go under 95 kg: now 93 kg, ")
 
 
 # ================================================================ one place, and a goal to reach stays as it is
@@ -614,7 +614,7 @@ def test_the_page_draws_a_line_for_one_limit_and_a_band_for_two(site, clock):
     known = set(re.findall(r"\.([a-z][\w-]*)", sheet.read_text(encoding="utf-8")))
     used = {name for card in cards for held in re.findall(r'class="([^"]+)"', card) for name in held.split()}
     assert used <= known, used - known                                       # no new class, so no new colour
-    assert "No open goals." in words(html)
+    assert "No open goals." not in words(html)
 
 
 def test_the_page_closes_one_and_can_open_it_again(site, clock):

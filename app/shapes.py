@@ -77,7 +77,7 @@ KINDS = (
              State("trained", "trained, no details", "I trained, with nothing said of what", (
                  "train", "worked out", "workout")))),
     Kind("ill", EVENT, "Ill", "an illness", finds=("illness", "sickness", "sick days"), noun="illness"),
-    Kind("away", EVENT, "Away", "a trip", finds=("trip", "travel", "vacation"), noun="trip"),
+    Kind("away", EVENT, "Away", "a trip", finds=("trip", "travel", "vacation", "holiday"), noun="trip"),
     Kind("race", EVENT, "Race", "a race, meet, match or show day", finds=("meet", "competition", "show day"),
          one_day=True, noun="race"),
     Kind("block", EVENT, "Block", "a cut, build, peak or deload", finds=("training block",), noun="training block"),
@@ -143,6 +143,11 @@ def shown(name: str, word: str) -> str:
     kind = named(name)
     found = state(kind, word) if kind else None
     return found.shown if found else word
+
+
+def names(kind: Kind) -> tuple[str, ...]:
+    """Every word one of a kind goes by: its name, how it is said, what one is, and what else people call it."""
+    return tuple(dict.fromkeys(filter(None, (kind.name, kind.label, kind.noun, *kind.finds))))
 
 
 def finds() -> tuple[str, ...]:

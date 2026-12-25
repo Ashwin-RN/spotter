@@ -1038,7 +1038,8 @@ def _so_far(g, found, charts: bool, units) -> float | None:
 
 
 def small(kind: str, measurement_kind: str | None, at: float) -> float:
-    """The least change of what a goal is about that matters (chance.small), for a figure of this size. 0: it has none."""
+    """The least change of what a goal is about that matters (chance.small), for a figure of this size, both as
+    they are stored. 0: it has none."""
     held = row_of(kind, measurement_kind).small
     return float((chance.small(held, at) if isinstance(held, str) else held) or 0)
 
@@ -1214,17 +1215,18 @@ def _since(stood: list[tuple[date, str | None]]) -> date | None:
 
 
 def _limit_line(g, held: dict, now: float | None, past: str | None, since: date | None, points: list, loaded: dict,
-                today: date, units) -> tuple[str, bool]:
+                today: date, units, asked: date, names: dict[int, str] | None) -> tuple[str, bool]:
     """(where it stands from its limits, ready to say, whether its figures are shown one place finer to be told apart):
-    "Bench Press must not go under 95 kg: now 97.5 kg, 2.5 kg above." The nearest of two limits is the one named."""
-    row, limits, wide = _row(g), _limits(held), False
-    line, none = label(g, units), f"No {row.none(g, loaded, units)}" if row.none else "Nothing"
+    "Bench Press must not go under 95 kg: now 97.5 kg, 2.5 kg above." The nearest of two limits is the one named. asked and
+    names: as goal_numbers has them."""
+    row, limits, wide, word = _row(g), _limits(held), False, "then" if asked > today else "now"
+    line, none = label(g, units, names), f"No {row.none(g, loaded, units)}" if row.none else "Nothing"
     if now is None:
-        line = f"{line}. {none} logged yet."
+        line = f"{line}. {none} logged {'by then' if asked > today else 'yet'}."
     elif past is None:
         last = metrics.in_order(_sessions(g, points, loaded), today)[-1][0]
-        line = (f"{line}. {none} logged in the last {SILENT_DAYS} days: it was {_now_words(g, now, loaded, today, units)} on "
-                f"{formatting.day(last, today)}.")
+        line = (f"{line}. {none} logged in the {'last ' if word == 'now' else ''}{SILENT_DAYS} days"
+                f"{'' if word == 'now' else ' before'}: it was {_now_words(g, now, loaded, today, units)} on {formatting.day(last, asked)}.")
     else:
         quantity = goal_quantity(g.kind, g.unit)
         side = past or min(limits, key=lambda one: abs(now - _edge(row, held, one)))
@@ -1241,36 +1243,47 @@ def _limit_line(g, held: dict, now: float | None, past: str | None, since: date 
             where = words if past or len(limits) == 1 else "inside"
         if len(limits) == 2 and where not in ("inside", "at the limit"):
             where += f" {_limit_words(row, held, side, g.unit, units)}"
-        line = f"{line}: now {row.shown(g, loaded, today) if row.shown else figure(now, quantity, wide, units)}, {where}."
+        line = f"{line}: {word} {row.shown(g, loaded, today) if row.shown else figure(now, quantity, wide, units)}, {where}."
         if row.tells and not row.told:  # both parts of a figure made of two
-            line += f" {row.tells(g, loaded, today, units, 'now')}"
+            line += f" {row.tells(g, loaded, today, units, word)}"
         if since:
-            line += f" {_first(words)} since {formatting.day(since, today)}"
+            line += f" {_first(words)} since {formatting.day(since, asked)}"
             line += ", the day it was set." if since == g.start_date else "."
     if g.target_date:
         line += (f" {'It is to hold until' if g.target_date >= today else 'Its last day was'} "
-                 f"{formatting.day(g.target_date, today)}.")
+                 f"{formatting.day(g.target_date, asked)}.")
     return line, wide
 
 
-def limit_numbers(goals: list, loaded: dict, today: date, charts: bool = False, units=None) -> list[dict]:
+def _limited(g) -> bool:
+    """A goal limit_numbers can work out: open, whole and with limits to keep."""
+    return g.status == "open" and bool(_limits(_details(g))) and _whole(g)
+
+
+def stands(g) -> bool:
+    """Whether a goal is one Spotter says where it stands: to reach, or to keep."""
+    return _counts(g) or _limited(g)
+
+
+def limit_numbers(goals: list, loaded: dict, today: date, charts: bool = False, units=None, *, asked: date | None = None,
+                  names: dict[int, str] | None = None) -> list[dict]:
     """Where each open goal with limits stands, by the figure a goal of its kind reads: what it is of, its limits, latest, kept
     (None: nobody knows), since (the day it has been past one from) and line, the sentence. It has no target, no pace, no
     status and no day it may be reached. loaded: load_numbers for these goals. latest is unrounded; for a kind whose figures
     are an order it is the grade itself, as its limits are. charts: add the path, now_basis, the limits as figures (edges)
-    and in words (ends), and whether latest is shown one place finer (widened)."""
-    out = []
+    and in words (ends), and whether latest is shown one place finer (widened). asked and names: as goal_numbers has them."""
+    out, asked = [], asked or today
     for g in goals:
         held = _details(g)
-        if g.status != "open" or not _limits(held) or not _whole(g):
+        if not _limited(g):
             continue
         row, points = KINDS[g.kind], _points(g, loaded, today)
         now = _current(g, points, loaded, today)
         stood = _stood_past(g, held, points, loaded, today)
         past, since = stood[-1][1], _since(stood)
-        line, wide = _limit_line(g, held, now, past, since, points, loaded, today, units)
+        line, wide = _limit_line(g, held, now, past, since, points, loaded, today, units, asked, names)
         numbers = {
-            "goal_id": g.id, "label": label(g, units), "kind": g.kind,
+            "goal_id": g.id, "label": label(g, units, names), "kind": g.kind,
             **({"exercise": g.exercise.name} if row.exercise else {}),
             **({"measurement_kind": g.measurement_kind} if row.measured else {}),
             **({"distance_km": g.distance_km} if row.over else {}),
@@ -2006,14 +2019,15 @@ def _closed(g: Goal, units=None) -> dict:
 def _summary(numbers: list[dict], closed: list[dict], today: date, limits: list[dict]) -> str:
     """'2 open goals: Body weight 77 kg by Tue 5 Jan 2027, on track. Back Squat 120 kg by Tue 2 Feb 2027,
     behind. 1 closed.' One sentence a goal, and the line of each with limits."""
-    if not numbers:
-        text = "No open goals."
-    else:
-        word = "goal" if len(numbers) == 1 else "goals"
-        text = f"{formatting.show(len(numbers), 'count')} open {word}: " + " ".join(
+    def many(rows: list) -> str:
+        return f"{formatting.show(len(rows), 'count')} open {'goal' if len(rows) == 1 else 'goals'}"
+    text = "No open goals."
+    if numbers:
+        text = f"{many(numbers)}: " + " ".join(
             f"{n['label']} by {formatting.day(n['target_date'], today)}, {n['status']}." for n in numbers)
     if limits:
-        text += f" {formatting.show(len(limits), 'count')} with limits: {' '.join(n['line'] for n in limits)}"
+        kept = f"with limits: {' '.join(n['line'] for n in limits)}"
+        text = f"{text} {formatting.show(len(limits), 'count')} {kept}" if numbers else f"{many(limits)} {kept}"
     if closed:
         text += f" {formatting.show(len(closed), 'count')} closed."
     return text
@@ -2073,6 +2087,35 @@ def _open(s, user, today: date, wanted: Callable) -> tuple[list[Goal], dict]:
 
 # ---------------------------------------------------------------- the goals as they stood on an earlier day
 
+def _then(s, user, day: date) -> list[SimpleNamespace]:
+    """Every goal set by day, by id, as it was at the end of it (_stood)."""
+    rows = list(s.scalars(select(Goal).where(Goal.user_id == user.id, Goal.start_date <= day).order_by(Goal.id)
+                          .options(selectinload(Goal.exercise))))
+    since: dict[int, list] = {}
+    for change in s.scalars(select(PlanChange).where(PlanChange.user_id == user.id, PlanChange.kind == "goal")
+                            .order_by(PlanChange.id.desc())):
+        since.setdefault(change.entry_id, []).append(change)
+    return [_stood(g, since.get(g.id, []), day, user) for g in rows]
+
+
+def _loaded_then(s, user, day: date, today: date, goals: list, history: dict) -> dict:
+    """load_numbers of these goals, with no entry dated after day."""
+    loaded = load_numbers(s, user.id, today, goals, history)
+    for held in ("weigh_ins", "climbs"):
+        loaded[held] = [row for row in loaded[held] if row.date <= day]
+    for held in (loaded["measurements"], loaded["cardio"]):
+        for key in held:
+            held[key] = [row for row in held[key] if row.date <= day]
+    return loaded
+
+
+def limits_then(s, user, day: date, *, today: date, history: dict) -> list[dict]:
+    """limit_numbers of the goals to keep that were open at the end of day, by the rules of as_they_stood."""
+    held = [g for g in _then(s, user, day) if _limited(g)]
+    return limit_numbers(held, _loaded_then(s, user, day, today, held, history), day, units=users.units_for(user), asked=today,
+                         names=names_on(s, user, day)) if held else []
+
+
 def as_they_stood(s, user, day: date, *, today: date, history: dict) -> tuple[list[dict], list[dict]]:
     """(open, closed) at the end of day, a day before today: goal_numbers with charts of the goals open then, unrounded,
     by id, and {goal_id, label, status, closed_on} of those closed by then, closed_on None where no change says the day.
@@ -2082,21 +2125,9 @@ def as_they_stood(s, user, day: date, *, today: date, history: dict) -> tuple[li
     renamed since has the name it had, from the versions kept of it (the newest VERSIONS_KEPT of VERSION_DAYS: an older
     name is not known, and its name now stands). history: lifts.history up to day. Every entry dated after day is left
     out; one that was corrected since is read as it is now."""
-    rows = list(s.scalars(select(Goal).where(Goal.user_id == user.id, Goal.start_date <= day).order_by(Goal.id)
-                          .options(selectinload(Goal.exercise))))
-    since: dict[int, list] = {}
-    for change in s.scalars(select(PlanChange).where(PlanChange.user_id == user.id, PlanChange.kind == "goal")
-                            .order_by(PlanChange.id.desc())):
-        since.setdefault(change.entry_id, []).append(change)
-    stood, names = [_stood(g, since.get(g.id, []), day, user) for g in rows], names_on(s, user, day)
+    stood, names, units = _then(s, user, day), names_on(s, user, day), users.units_for(user)
     open_goals = [g for g in stood if g.status == "open" and aim_of(g) == REACH]
-    loaded = load_numbers(s, user.id, today, open_goals, history)
-    for held in ("weigh_ins", "climbs"):
-        loaded[held] = [row for row in loaded[held] if row.date <= day]
-    for held in (loaded["measurements"], loaded["cardio"]):
-        for key in held:
-            held[key] = [row for row in held[key] if row.date <= day]
-    units = users.units_for(user)
+    loaded = _loaded_then(s, user, day, today, open_goals, history)
     return (goal_numbers(open_goals, loaded, day, True, units, asked=today, names=names),
             [{"goal_id": g.id, "label": _named(g, units, names), "status": g.status,
               "closed_on": g.closed_on} for g in stood if g.status != "open"])
@@ -2119,6 +2150,9 @@ def _stood(g, changes: list, day: date, user) -> SimpleNamespace:
             held["target_value"] = None if change.old is None else float(change.old)
         elif change.field == "target_date":
             held["target_date"] = None if change.old is None else date.fromisoformat(change.old)
+        elif change.field in SIDES:
+            was = change.old if change.old is None or not KINDS[g.kind].amount else float(change.old)
+            held["details"] = details.dump({**details.load(held["details"]), change.field: was})
     closed = next((c.on_date for c in changes if c.field == "status" and c.on_date <= day), None)
     if closed is None and held["status"] != "open" and g.status == held["status"] and g.closed_at:
         closed = _day_of(g.closed_at, user)

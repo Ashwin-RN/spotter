@@ -354,7 +354,7 @@ def test_a_spell_is_found_by_the_words_a_person_has_for_it(person):
     every = compared(person)
 
     def found(text):
-        return [x.id for x in spells.named(every, text)]
+        return [x.id for x in spells.named(every, text, today=DAY)]
     assert found("flu") == found("FLU") == [ids[1], ids[0]]
     assert found("ill") == [ids[2], ids[1], ids[0]] and found("ill flu") == [ids[1], ids[0]]
     assert found("Builds") == [ids[3]] and found("measles") == found("") == []

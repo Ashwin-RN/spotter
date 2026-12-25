@@ -160,6 +160,12 @@ def _targets(user: User) -> dict:
             "target_cardio_minutes_per_week": user.target_cardio_minutes_per_week}
 
 
+def _open_rows(s, user: User, kinds=None) -> list[Goal]:
+    query = (select(Goal).where(Goal.user_id == user.id, Goal.status == "open").order_by(Goal.id)
+             .options(selectinload(Goal.exercise)))
+    return list(s.scalars(query if kinds is None else query.where(Goal.kind.in_(kinds))))
+
+
 def _open_goals(s, user: User, today: date, units, kinds=None, day: date | None = None) -> list[dict]:
     """The open goals' numbers, as get_goals reads them (goal_numbers, then rounded_numbers), of these kinds. day: the last
     day asked about. When it is over, they are all the goals of its end, as get_figures has them (goals.as_they_stood)."""
@@ -167,11 +173,12 @@ def _open_goals(s, user: User, today: date, units, kinds=None, day: date | None 
         held, _ = goal_reads.as_they_stood(s, user, day, today=today, history=lifts.history(
             s, user.id, today, day, lifts.of_goals(s, user.id)))
         return goal_reads.rounded_numbers(held)
-    query = (select(Goal).where(Goal.user_id == user.id, Goal.status == "open").order_by(Goal.id)
-             .options(selectinload(Goal.exercise)))
-    rows = list(s.scalars(query if kinds is None else query.where(Goal.kind.in_(kinds))))
-    loaded = goal_reads.load_numbers(s, user.id, today, rows)
-    return goal_reads.rounded_numbers(goal_reads.goal_numbers(rows, loaded, today, units=units))
+    return _numbers_now(s, user, _open_rows(s, user, kinds), today, units)
+
+
+def _numbers_now(s, user: User, rows: list[Goal], today: date, units) -> list[dict]:
+    return goal_reads.rounded_numbers(goal_reads.goal_numbers(
+        rows, goal_reads.load_numbers(s, user.id, today, rows), today, units=units))
 
 
 def _open_goal(numbers: dict) -> dict:
@@ -193,10 +200,11 @@ def what_is_logged(user_id: int) -> dict:
         today = users.today_for(user)
         units = users.units_for(user)
         areas = [_logged(s, user, area, today, units) for area in AREAS.values()]
-        goals = [_open_goal(n) for n in _open_goals(s, user, today, units)]
+        open_rows = _open_rows(s, user)
+        goals = [_open_goal(n) for n in _numbers_now(s, user, open_rows, today, units)]
         out = {"today": today.isoformat(), "field_columns": list(FIELD_COLUMNS), "areas": areas, "goals": goals,
                "targets": _targets(user), "how": HOW + TODAY_HOW,
-               "summary": _logged_summary(areas, len(goals), today)}
+               "summary": _logged_summary(areas, sum(map(goal_reads.stands, open_rows)), today)}
         if all(a["entries"] == 0 for a in areas):
             out["note"] = EMPTY_NOTE
         return out

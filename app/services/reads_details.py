@@ -105,9 +105,8 @@ def _clock(instant: datetime | None, sent: str | None, zone: str | None) -> time
 # ================================================================ what every one of them says
 
 def _read(want: Want, title: str, says: Iterable[str], rest: Iterable[str] = (), *, groups=None, **more) -> list[Read]:
-    """says: in the order they are needed (page_reads._first). The line of each row is in the rest."""
-    first, left = page_reads._first(title, says)
-    return reads_worked._read(want, title, first, page_reads._rest(first, [*left, *rest], groups), groups=groups, **more)
+    """says: in the order they are needed (page_reads._told)."""
+    return reads_worked._read(want, title, says, rest, groups=groups, **more)
 
 
 def _title(m, want: Want) -> str:
@@ -365,9 +364,10 @@ def strength(m, want: Want) -> list[Read]:
            f"{metrics.EPLEY_MAX_REPS} reps or fewer in all.")
     counted_in = line(2)
     series = (("", line(1)), *([("with the reps left counted in", counted_in)] if counted_in else []))
+    least = m.plotted(float(chance.small(thing, Fraction(str(median(point[1] for point in beside.points))))), "estimated_max")
     if beside.start is None:
         few = f"{title}: too few workouts to tell, {m.dates}. It takes {lifting.ENDS} with the reps left at each end."
-        return _read(want, title, (few, said), (how,), series=series)
+        return _read(want, title, (few, said), (how,), series=series, small=least)
     start, now = beside.start, beside.now
 
     def course(then: float, last: float) -> str:
@@ -377,7 +377,7 @@ def strength(m, want: Want) -> list[Read]:
         f"{title}: the estimated max was {course(start.plain, now.plain)}. With the reps left counted in it was "
         f"{course(start.with_left, now.with_left)}.", said), (
         f"Each is the middle of {lifting.ENDS} workouts: {formatting.days(start.first, start.last, m.today)}, and "
-        f"{formatting.days(now.first, now.last, m.today)}.", how), series=series)
+        f"{formatting.days(now.first, now.last, m.today)}.", how), series=series, small=least)
 
 
 def _keeps(limit: tuple[str, int] | None) -> lifting.Limit | None:

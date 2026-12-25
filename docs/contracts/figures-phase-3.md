@@ -284,3 +284,14 @@ Phase 2 alone owns the set and workout details, warm-ups, left and right, and la
 - **2h and 2i, claims from sets:** the sets of one workout on one side are one sign, not five, so a claim goes by their average. What is shown is of all sets, as before.
 - **2c, half a set** is said as a half wherever sets are: 1.5 sets, not 2.
 - **2j, a distance goal** tells 17 of 100 people who are on pace that they are behind (21 at worst), over the 15 agreed. The other 7 kinds hold it.
+
+## Notes from the end review of what is shown, 2026-12-26
+
+- **3e, every one of a kind.** "Weight around every race" takes every race, whatever each was called. By its own words ("flu") it takes those of that word alone.
+- **3e, which one a word means.** Of several, the latest that has begun. One that is to come only when there is no other, or for "next". "My holiday" is the trip that was said, else the last break in the record.
+- **3g, level** of a thing that went on rising says that it has not stalled, with the last 28 days beside the 28 before.
+- **3g, a time of its own.** The usual range, a rate, weekends, a race time, left against right and what is next each look at days their own rule sets. A length sent with one of them is not used, and `from` and `to` are the answer's own days. A length said after an event, "weight around flu for 14 days", is how many days on each side.
+- **2h, hard sets** are said as what was counted, "Sets with 3 or fewer left: 48 sets, 4.8 sets a week", since "hard" is a judgement and no figure. The person's words for it are found as before.
+- **3h, a goal to keep** is an open goal in every count. Asked about an earlier day, it is read as it stood on that day, its limit too.
+- **2h and 2i, protein for each kg and the likely most for each kg** say their least change, as every other comparison does.
+- **A number with no unit** in a question is in the unit of the thing it is asked of: "sleep over 8" is 8 hours.

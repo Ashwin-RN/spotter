@@ -6,13 +6,19 @@ of(s, user, first, last, page, *, today=None) -> [Spell], by first day
     for an assistant, which is given a private note only when notes are kept and shared.
 compared(s, user, *, today=None) -> [Spell], by first day
     Every spell of the record that a comparison may take or name. A private note is none of them: it is only drawn.
-named(held, text) -> [Spell], the latest first
-    Those of held that a person's words name: by the word alone, the kind alone, or both.
+named(held, text, *, today) -> [Spell], the latest first, and those yet to come after them, the next first
+    Those of held that a person's words name: by the word alone, the kind alone, or both. "Next" before it asks for those yet
+    to come, and "last" for the others.
+kinds(held, text) -> [ref]
+    The kinds of them that a person's words name, as a link writes one: every race, whatever each was called.
 back(held, ref) -> Spell | None
     The one a link names.
+as_one(held, ref) -> [Spell]
+    held, with those of the kind a link names without their own words, so that they are times of one thing.
 
 SOURCES is the one table, a row a source. Each is read whole, in a fixed number of statements, once for an answer
 (fields.kept), so nothing is asked again for each spell. today: the one day of the answer. Left out, it is theirs now."""
+import re
 from collections.abc import Callable, Iterable
 from datetime import date, timedelta
 from itertools import groupby
@@ -32,7 +38,8 @@ _DAY = timedelta(days=1)
 class Spell(NamedTuple):
     """last: None when no last day was said, or when it is not over. label: what kind of thing it is, in Spotter's word, and
     word: the person's own, as written. Either can be empty. id: with the source, one spell of one person. noun: of what the
-    person said happened, what it is (shapes.Kind)."""
+    person said happened, what it is (shapes.Kind). kind: with the source, what kind of thing, as a link writes it, and names:
+    what else that kind is called."""
     source: str
     id: int | str
     first: date
@@ -40,6 +47,8 @@ class Spell(NamedTuple):
     label: str
     word: str
     noun: str = ""
+    kind: str = ""
+    names: tuple[str, ...] = ()
 
     @property
     def said(self) -> str:
@@ -58,6 +67,11 @@ class Spell(NamedTuple):
         """How a link names it: ids, dates and Spotter's own words, never the person's."""
         return f"{self.source}-{self.id}"
 
+    @property
+    def every(self) -> str:
+        """How a link names its kind."""
+        return f"{self.source}-{self.kind}"
+
 
 def _events(s, user, today: date, page: bool) -> Iterable[Spell]:
     """What the person said happened. Its days are as said: one that is yet to come is no day of today's."""
@@ -65,7 +79,7 @@ def _events(s, user, today: date, page: bool) -> Iterable[Spell]:
     for row in s.scalars(select(model).where(model.user_id == user.id, model.deleted_at.is_(None))):
         kind = shapes.named(row.name, shapes.EVENT)
         yield Spell("event", row.id, row.on_date, row.until, kind.label if kind else row.name.capitalize(), row.word or "",
-                    kind.noun if kind else "")
+                    kind.noun if kind else "", row.name, shapes.names(kind) if kind else ())
 
 
 _READ = {"start_on": date.fromisoformat, "weeks": int}  # a value of plan_change, which is text, back as plan_facts has it
@@ -92,7 +106,7 @@ def _programs(s, user, today: date, page: bool) -> Iterable[Spell]:
             continue
         following = first
         if replaced is not None or row.deleted_at is None:
-            yield Spell("program", first.isoformat(), first, last, "Program", facts["name"])
+            yield Spell("program", first.isoformat(), first, last, "Program", facts["name"], kind="program")
 
 
 def _targets(s, user, today: date, page: bool) -> Iterable[Spell]:
@@ -104,7 +118,8 @@ def _targets(s, user, today: date, page: bool) -> Iterable[Spell]:
         on = {metrics.on_or_before(row.from_date, today) for row in rows if row.name == target.column and row.from_date}
         since = [(value, day) for value, day in held.of(thing, on) if day is not None]
         for (value, day), (_, after) in zip(since, [*since[1:], (None, None)]):
-            yield Spell("target", f"{thing}-{day.isoformat()}", day, after and after - _DAY, target.word, _aim(thing, value))
+            yield Spell("target", f"{thing}-{day.isoformat()}", day, after and after - _DAY, target.word, _aim(thing, value),
+                        kind=thing)
 
 
 def _aim(thing: str, value: float | None) -> str:
@@ -124,7 +139,7 @@ def _off(s, user, today: date, page: bool) -> Iterable[Spell]:
     over = day_rules.holes(trained)
     now = [hole for hole in day_rules.holes([*trained, today])[-1:] if hole not in over and hole[1] == today - _DAY]
     for first, last in [*over, *((first, None) for first, _ in now)]:
-        yield Spell("off", first.isoformat(), first, last, "No training logged", "")
+        yield Spell("off", first.isoformat(), first, last, "No training logged", "", kind="training")
 
 
 def _notes(s, user, today: date, page: bool) -> Iterable[Spell]:
@@ -163,11 +178,32 @@ def compared(s, user, *, today: date | None = None) -> list[Spell]:
     return _held(s, user, today, False, [name for name, source in SOURCES.items() if source.compared])
 
 
-def named(held: Iterable[Spell], text: str) -> list[Spell]:
+_WHICH = re.compile(r"(next|upcoming|coming|last|latest|previous|most recent) (.+)")
+
+
+def named(held: Iterable[Spell], text: str, *, today: date) -> list[Spell]:
+    held, which = list(held), _WHICH.fullmatch(" ".join(text.split()).casefold())
+
+    def fit(words: str) -> list[Spell]:
+        asked = rules.name_key(words)
+        return [x for x in held if asked and asked in {
+            rules.name_key(name) for name in (x.word, x.said.replace(":", ""), x.label, x.noun, *x.names)}]
+    out, to_come = fit(text), False
+    if not out and which:
+        out, to_come = fit(which[2]), which[1] in ("next", "upcoming", "coming")
+    ahead = sorted((x for x in out if x.first > today), key=lambda x: x.first)
+    return ahead if to_come else sorted((x for x in out if x.first <= today), key=lambda x: x.first, reverse=True) + ahead
+
+
+def kinds(held: Iterable[Spell], text: str) -> list[str]:
     asked = rules.name_key(text)
-    return [x for x in sorted(held, key=lambda x: x.first, reverse=True) if asked and asked in {
-        rules.name_key(words) for words in (x.word, x.label, x.said.replace(":", ""))}]
+    return list(dict.fromkeys(x.every for x in held if asked and asked in {
+        rules.name_key(name) for name in (x.label, x.noun, *x.names)}))
 
 
 def back(held: Iterable[Spell], ref: str) -> Spell | None:
     return next((x for x in held if x.ref == ref), None)
+
+
+def as_one(held: Iterable[Spell], ref: str) -> list[Spell]:
+    return [x._replace(word="") if x.every == ref else x for x in held]

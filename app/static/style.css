@@ -1742,6 +1742,11 @@ p + .bar-rows { margin-top: 8px; }
 .around-heads span, .around-heads b { display: block; }
 .around-heads .bar-figure { text-align: inherit; }
 .around-heads .bar-name { color: var(--text-2); }
+/* On the narrowest phones 3 figures do not fit beside one another, each over its stretch: they are 3 lines. */
+@media (max-width: 369.98px) {
+  .around-heads { grid-auto-flow: row; }
+  .around-heads li, .around-heads li:last-child { display: flex; flex-wrap: wrap; gap: 0 6px; text-align: left; }
+}
 .plot .plot-thin { stroke: var(--text-3); stroke-opacity: .5; stroke-width: 1; stroke-linejoin: round; }
 .plot .plot-spot { stroke: var(--text-3); stroke-width: 3; stroke-linecap: round; }
 .plot .plot-strong { stroke: var(--fill); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
@@ -1765,6 +1770,11 @@ p + .bar-rows { margin-top: 8px; }
 .line-hole-2 { stroke: var(--bg); stroke-width: 4; stroke-linecap: round; }
 .line-key { display: inline-block; width: 20px; height: 10px; margin-right: 4px; vertical-align: baseline; }
 .strip-ends { max-width: none; margin-left: 8px; overflow: visible; }
+/* On a phone the lines need the width: the rows over them have each one's name, with the same key. */
+@media (max-width: 479.98px) {
+  .strips.has-ends { grid-template-columns: max-content minmax(0, 1fr); }
+  .strip-ends { display: none; }
+}
 .strip-ends text { fill: var(--text-2); font-family: var(--font); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 @media (min-width: 960px) {

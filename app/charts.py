@@ -906,7 +906,7 @@ def goal_svg(goal: dict | None, today: date, element_id: str | None = None, unit
     # The actual line: a point per date. A point at today takes the now figure, so the line meets the ring.
     drawn = [(d, shown(now if d == today and now is not None else v), v, real) for d, v, real in actual]
     beside = [v for _, v in plan] + [target] + ([shown(now)] if now is not None else [])
-    runs, ends = _line(drawn, goals.small(goal["kind"], goal.get("measurement_kind"), target), beside,
+    runs, ends = _line(drawn, shown(goals.small(goal["kind"], goal.get("measurement_kind"), float(goal["target_value"]))), beside,
                        goal["path"].get("breaks") or ())
     ticks = _ticks(*ends, STEPS[quantity])
     clip = None
@@ -979,7 +979,7 @@ def limit_svg(limit: dict | None, today: date, element_id: str | None = None, un
     edges = sorted(((shown(v), _goal_target({**limit, "target_value": v}, units)) for v in limit["edges"].values()), reverse=True)
     drawn = [(d, shown(v), v) for d, v in ((_on(_date(p["date"]), today), float(p["value"])) for p in limit["path"]["actual"])]
     breaks = limit["path"].get("breaks") or ()
-    runs, ends = _line(drawn, goals.small(limit["kind"], limit.get("measurement_kind"), next(iter(limit["edges"].values()))),
+    runs, ends = _line(drawn, shown(goals.small(limit["kind"], limit.get("measurement_kind"), next(iter(limit["edges"].values())))),
                        [*(v for v, _ in edges), shown(now)], breaks)
     ticks = _ticks(*ends, STEPS[quantity])
     labels = _tick_labels(ticks, quantity, _goal_unit(limit, units))

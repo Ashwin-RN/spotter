@@ -3554,8 +3554,8 @@ class Figures(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
     results: list[FiguresOf] = Field(description="One entry for each name in show, in order.")
-    from_: str = Field(alias="from", description="The first day the figures cover, YYYY-MM-DD.")
-    to: str = Field(description="The last day they cover, YYYY-MM-DD.")
+    from_: str = Field(alias="from", description="The first day it looks at, YYYY-MM-DD.")
+    to: str = Field(description="The last day, YYYY-MM-DD.")
     summary: str = Field(description="The first of it, ready to quote.")
     note: str | None = Field(
         default=None, description="Present when it applies: what Spotter does not keep, a name it could not read, how to "

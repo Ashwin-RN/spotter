@@ -116,6 +116,11 @@ def _noun(text: str, many: str) -> str:
     return f"{text} {_word(text, many)}"
 
 
+def counts(name: str) -> str:
+    """What a number of a counted thing is of: its unit, as with sets and steps, or its name, as with workouts."""
+    return pieces.unit_of(name) or name.replace("-", " ")
+
+
 def _count(n, many: str) -> str:
     return _noun(formatting.show(n, "count"), many)
 
@@ -283,8 +288,10 @@ class _Moment:
 
     @property
     def limits(self) -> list[dict]:
-        """Every open goal to keep inside limits (goals.limit_numbers), as they stand today: an earlier day has none."""
-        return [] if self.past else self._once("limits", lambda: goals.open_limits(self.s, self.user, self.today))
+        """Every goal to keep inside limits that is open on the period's last day (goals.limit_numbers)."""
+        return self._once("limits", lambda: goals.limits_then(
+            self.s, self.user, self.last, today=self.today, history=self.lifts_then(*lifts.of_goals(self.s, self.user.id)))
+            if self.past else goals.open_limits(self.s, self.user, self.today))
 
     @property
     def closed_goals(self) -> list[dict]:
@@ -412,7 +419,7 @@ class _Moment:
         if thing == "goal" and (g := next((g for g in self.goal_numbers if str(g["goal_id"]) == which), None)):
             about = _about(self, g)
             return self.said(about) if about else g["label"]
-        return thing.replace("-", " ").capitalize()
+        return pieces.called(thing).capitalize()
 
     def inside(self, name: str) -> str:
         """The same inside a sentence, where a lift, an activity of the list and an exercise of the person's own keep
@@ -432,7 +439,7 @@ class _Moment:
         """A figure of a thing, not a lift, with its unit or its noun."""
         thing = pieces.NUMBERS.get(name, name).partition(":")[0]
         text = self.number(value, compare.quantity(name, average))
-        return _noun(text, thing.replace("-", " ")) if compare.counted(name) else text  # workouts, sets, climbs
+        return _noun(text, counts(thing)) if compare.counted(name) else text  # workouts, sets, climbs
 
     def change(self, value, quantity: str) -> str:
         """no change, up 2 cm, down 0.3 kg."""
@@ -665,6 +672,12 @@ def _rest(says: Iterable[str], rest: Iterable[str], groups: Iterable[Mapping] | 
     """The rest of an answer, with the line of each of its rows last."""
     rest = [x for x in rest if x]
     return [*rest, *filter(None, [_rows_said(" ".join([*says, *rest]), groups)])]
+
+
+def _told(read: Read) -> Read:
+    """An answer of its own as every one of them is told: what stands first (_first), and all else in its rest."""
+    first, left = _first(read.said, read.says)
+    return replace(read, says=tuple(first), rest=tuple(_rest(first, [*left, *read.rest], read.groups)))
 
 
 def _empty(m: _Moment, name: str, **more) -> Read:
@@ -1191,7 +1204,7 @@ def _plan(m: _Moment, g: dict) -> list[dict]:
 
 def _about(m: _Moment, g: dict) -> str | None:
     """The link name of what a goal is about."""
-    if g["exercise"]:
+    if g.get("exercise"):
         return m.link(g["exercise"])
     if g["kind"] == "measurement":
         return rules.link_name(g["measurement_kind"])
@@ -1200,10 +1213,10 @@ def _about(m: _Moment, g: dict) -> str | None:
 
 def _closed_goal(m: _Moment, name: str) -> Read:
     g = next((g for g in m.closed_goals if str(g["goal_id"]) == name.partition(":")[2]), None)
-    if g is None and m.past and name.partition(":")[2] in goals.ids(m.s, m.user):
-        return _read(m, name, (f"This goal was set after {m.on(m.last)}.",), said="A goal")
     if g is None and (kept := next((n for n in m.limits if str(n["goal_id"]) == name.partition(":")[2]), None)):
         return _read(m, name, (kept["line"],), said=kept["label"])
+    if g is None and m.past and name.partition(":")[2] in goals.ids(m.s, m.user):
+        return _read(m, name, (f"This goal was set after {m.on(m.last)}.",), said="A goal")
     if g is None:
         return _read(m, name, ("This goal is not in the record.",), state="empty", said="A goal")
     return _read(m, name, (_closed_words(m, g),), said=g["label"])
@@ -1238,8 +1251,8 @@ def _goals_about(m: _Moment, name: str) -> list[Read]:
     if name.partition(":")[0] not in {*goals.KIND_OF, *(row.of for row in goals.KINDS.values())}:
         return []
     return _beside(m, "goals", lambda: [
-        r for g in m.goal_numbers if _about(m, g) == name
-        for r in _goal(m, f"goal:{g['goal_id']}", line="plan" if _same_scale(m, g) else "none")])
+        r for g in (*m.goal_numbers, *m.limits) if _about(m, g) == name
+        for r in _goal(m, f"goal:{g['goal_id']}", line="plan" if g.get("target_value") is not None and _same_scale(m, g) else "none")])
 
 
 def _goal_first(m: _Moment, name: str) -> list[Read]:
@@ -1720,7 +1733,7 @@ def _comparison(m: _Moment, want: Want) -> list[Read]:
     too, since it then has a Read of its own, and not with nothing to compare."""
     how = pieces.grouping(want.name, want.by)
     if how in readers():
-        return readers()[how](m, want)
+        return [_told(read) if "~" in pieces.read_name(read) else read for read in readers()[how](m, want)]
     own = _one_way(m, want)
     if own.state == "empty":
         return [own]
@@ -1962,9 +1975,7 @@ def _times(m: _Moment, want: Want) -> list[Read]:
     rest += [text for g in held for text in _met_words(m, measure, g["first"], g["last"], when=f" {when(g)}")]
     rest += _leaves_out(measure, title, held[0]["left_out"] + held[-1]["left_out"], today is not None,
                         None if today is None else figure(Fraction(today), False))
-    says, more = _first(title, says)
-    return [_read(m, name, says, groups=groups, said=title, small=float(small or 0) * m.plotted(1, quantity), rest=[*more, *rest]),
-            *whole]
+    return [_read(m, name, says, groups=groups, said=title, small=float(small or 0) * m.plotted(1, quantity), rest=rest), *whole]
 
 
 def _ahead(m: _Moment, want: Want) -> list[Read]:
@@ -2744,14 +2755,15 @@ def finder(s, user, *, today: date, on: tuple[date, date] | None = None) -> piec
     m = _Moment(s, user, Ask((), (), on or (today, today), None, (), False, None, False), today)
 
     def goal(text: str) -> list[str]:
-        out = [f"goal:{g['goal_id']}" for g in m.goal_numbers if (about := _about(m, g)) == text or (
-            text.partition(":")[2] in pieces.CATEGORIES and g["exercise"] in compare.names(text.partition(":")[2]))]
-        return out or [f"goal:{g['goal_id']}" for g in m.goal_numbers if rules.name_key(g["label"]) == rules.name_key(text)]
+        held = (*m.goal_numbers, *m.limits)
+        out = [f"goal:{g['goal_id']}" for g in held if (about := _about(m, g)) == text or (
+            text.partition(":")[2] in pieces.CATEGORIES and g.get("exercise") in compare.names(text.partition(":")[2]))]
+        return out or [f"goal:{g['goal_id']}" for g in held if rules.name_key(g["label"]) == rules.name_key(text)]
 
     def look(word: str) -> list[str]:
         if rules.name_key(word) in {rules.name_key(said) for said in ("kind of day", *shapes.finds())}:
             return ["days-said"]
-        if rules.name_key(word) in {rules.name_key(said) for kind in shapes.of(shapes.EVENT) for said in kind.finds}:
+        if rules.name_key(word) in {rules.name_key(said) for kind in shapes.of(shapes.EVENT) for said in (kind.noun, *kind.finds)}:
             return ["events"]
         if word.startswith("goal:"):
             return goal(word.removeprefix("goal:"))
@@ -2766,12 +2778,17 @@ def finder(s, user, *, today: date, on: tuple[date, date] | None = None) -> piec
         return [link for x in found if (link := m.link(x))]
 
     def spell(word: str) -> list[str]:
-        return [x.ref for x in spells.named(spells.compared(s, user, today=today), word)]
+        return [x.ref for x in spells.named(spells.compared(s, user, today=today), word, today=today)]
+
+    def every(word: str) -> list[str]:
+        return spells.kinds(spells.compared(s, user, today=today), word)
 
     def find(word: str) -> list[str]:
         try:
             if word.startswith(pieces.LABEL):
                 return reads_labels.named(s, user.id, word.removeprefix(pieces.LABEL), today)
+            if word.startswith(pieces.EVERY):
+                return every(word.removeprefix(pieces.EVERY))
             return spell(word.removeprefix(pieces.SPELL)) if word.startswith(pieces.SPELL) else look(word)
         except Exception as error:  # noqa: BLE001 - as _gather: whatever it was, the other names are still read
             log_.error("A name could not be looked up: %s.", type(error).__name__)

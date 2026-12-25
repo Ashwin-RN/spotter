@@ -735,7 +735,7 @@ def test_the_new_published_words_keep_the_text_rules(http):
 
 def test_can_and_cant_says_the_units_as_the_contract_words_them(http):
     doc = " ".join(read_resource(http, sign(), mcp_server.CAN_AND_CANT_URI)["text"].split())
-    section = doc[doc.index("## Units"):doc.index("## Goals: four kinds")]
+    section = doc[doc.index("## Units"):doc.index("## Goals: eight kinds")]
     for words in ("**Kept in kg and km.** Every weight is kept in kg and a cardio distance in km, at 2 decimal places, but "
                   "for a weigh-in: it is kept unrounded, with the number and unit it was sent in beside it",
                   "Switching changes no entry.", "Claude says those figures and never converts a number field.",

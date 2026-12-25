@@ -23,8 +23,9 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from fractions import Fraction
+from statistics import median
 
-from app import day_rules, formatting, metrics, pieces, rules, usual, worked
+from app import chance, day_rules, formatting, metrics, pieces, rules, usual, worked
 from app.pieces import Read, Want
 from app.services import body, compare, days, lifts, trends
 
@@ -49,9 +50,10 @@ def _thing(want: Want) -> str:
 
 
 def _read(want: Want, title: str, says: Iterable[str], rest: Iterable[str] = (), *, series=None, groups=None,
-          state: str = "ready") -> list[Read]:
+          state: str = "ready", small=None) -> list[Read]:
+    """small: the least change that matters of figures that are not the thing's own, in the unit they are drawn in."""
     return [Read(pieces.piece(want.name), f"{want.which or ''}~{want.by}", tuple(filter(None, says)), series,
-                 tuple(groups) if groups else None, None, state, title, rest=tuple(filter(None, rest)))]
+                 tuple(groups) if groups else None, None, state, title, small=small and float(small), rest=tuple(filter(None, rest)))]
 
 
 def _never(want: Want, title: str) -> list[Read]:
@@ -251,9 +253,12 @@ def _food_per_kilo(m, want: Want) -> list[Read]:
 
     def say(value) -> tuple:
         return m.plotted(value / one, quantity), m.number(value / one, quantity)
+    per_kg = sum(found.each.values())  # the least change of the thing itself, over the weight these figures are by
+    small = per_kg and (chance.small(thing, 0) or 0) * Fraction(per_kg) / Fraction(sum(figures[day] for day in found.each))
     return _read(want, title, (
         f"{title}: {say(found.average)[1]} a day on average, over {_count(found.days, 'days')}, {m.dates}.",), (
-        _unweighed(len(found.no_weight)), _left_out(m, thing)), series=_line(m, want, found.each, say, True))
+        _unweighed(len(found.no_weight)), _left_out(m, thing)), series=_line(m, want, found.each, say, True),
+        small=say(small)[0] if small else None)
 
 
 def _lift_per_kilo(m, want: Want) -> list[Read]:
@@ -285,7 +290,8 @@ def _lift_per_kilo(m, want: Want) -> list[Read]:
         f"{m.number(known[top].kg, 'bodyweight_derived')}.",
         f"The latest is {say(known[latest].per_kg)[1]} on {m.on(latest)}." if latest != top else ""),
         [_unweighed(len(each) - len(known))],
-        series=_line(m, want, {day: by.per_kg for day, by in known.items()}, say, False))
+        series=_line(m, want, {day: by.per_kg for day, by in known.items()}, say, False),
+        small=chance.small(_thing(want), Fraction(median(by.per_kg for by in known.values()))))
 
 
 # ------------------------------------------------ runs
