@@ -220,7 +220,7 @@ def test_an_older_session_is_compared_only_with_what_came_before_it(user):
 
 def test_a_deleted_session_does_not_count_toward_new_bests(user):
     log(user, ("Deadlift", 60, 5))
-    heavy = log(user, ("Deadlift", 100, 5))
+    heavy = log(user, ("Deadlift", 90, 5))  # 1.5 times the 60: no more, so it does not wait for a yes
     services.delete_entry(user.id, "lift_session", heavy["id"])
     after = log(user, ("Deadlift", 70, 5))
     assert {(p["kind"], p["previous"]) for p in after["new_bests"]} == {("weight", 60), ("estimated_max", epley(60, 5))}
@@ -404,7 +404,10 @@ def test_a_date_picks_the_session(user):
 def test_log_lifts_query_count(user):
     log(user, ("Back Squat", 60, 5), date=on(user, 1))  # some history, on another day: this call starts a session
     r, statements = count_queries(lambda: log(user, ("Deadlift", 80, 5), ("Deadlift", 80, 5), new_session=False))
-    assert "error" not in r and len(statements) <= 12, statements
+    # 12 before the rebuild (docs/rebirth.md). Added: the stores' fence (2 reads), the session's id and its zone (2), the
+    # person's own exercises and names (2), and the check of a lift far above their heaviest (figures-phase-1.md, 1i):
+    # the heaviest of the last 365 days, and what already waits, read twice (3).
+    assert "error" not in r and len(statements) <= 21, statements
 
 
 WRITES = {

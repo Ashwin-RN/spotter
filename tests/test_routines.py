@@ -29,7 +29,7 @@ from app.calllog import KNOWN_NAMES, TABLES
 from app.db import make_engine
 from app.mcp_schemas import GetRoutinesResult, RoutineLiftIn, SaveRoutineResult
 from app.models import CallLog, User, user_tables
-from tests.live import LiftSession, Routine
+from tests.live import LiftSession, Routine, revision_of
 from app.services import common, entries, lifts, routines
 from evals import judge
 from evals.run import TABLES as RUN_TABLES, person_rows
@@ -68,12 +68,13 @@ SAVE_DESCRIPTION = (
     "Saves a workout the person does often under its name, such as Push day, in the order done: each lift with its "
     "sets and its reps, a hold's time or a carry's distance, and each cardio activity with its minutes. A weight, "
     "distance, incline, speed, heart rate or machine calories only when the person gave one. Send only what the "
-    "person said: never add an item, a set or a number of your own. Saving the same name again replaces the routine. "
-    "To save a session already logged, read it with get_log and send each lift with its number of sets, its reps, "
-    "time or distance, and its heaviest weight.")
+    "person said: never add an item, a set or a number of your own. Saving the same name again replaces the routine: "
+    "send its revision, as save_routine or get_routines last gave it, and an old one changes nothing. restore_entry "
+    "with undo_edit undoes the last change. To save a session already logged, read it with get_log and send each lift with its number of sets, its reps, "
+    "time or distance, and its heaviest weight.")  # rebirth.md, stage 8: a revision with each change, and the undo
 GET_DESCRIPTION = (
     "The person's saved routines and their program, each item with its plan, the weight to log for a lift and last "
-    "time. Call it when the person names a routine, such as log my push day, or asks what today's workout is. To log "
+    "time, and each routine and the program with its revision, for a change. Call it when the person names a routine, such as log my push day, or asks what today's workout is. To log "
     "one, send the sets of its lifts, holds and carries "
     "with log, kind lifts, one part a set, the lift as movement, with exact true, with each change the person names, "
     "and leave the date out for today. Send each cardio item with log, kind cardio, as its log_with says, with a heart "
@@ -115,6 +116,7 @@ LIFTS_IN = ("Each item, in the order done: lifts, holds, carries and cardio. 1 t
             "all.")
 ID_WORDS = "The routine's id, for delete_entry and restore_entry with kind routine."
 LINKS_WORDS = "The Routines page: the person's routines."
+REVISION_OUT = "Current version, to return with edits, deletes or undo."  # rebirth.md, "What a switched entry has"
 # routines-and-programs.md: get_routines' lifts[].last, word for word, and the words of its two models, LastSet's in
 # SetOut's own words
 LAST_WORDS = ("What was done last time, with its date: every set of this lift in its latest session, or this "
@@ -201,9 +203,9 @@ def lift(exercise: str = "Bench Press", sets: int = 3, reps: int = 8, weight=Non
     return {"exercise": exercise, "sets": sets, "reps": reps, **({} if weight is None else {"weight_kg": weight})}
 
 
-def log(person_id: int, *sets_, **data) -> dict:
+def log(person_id: int, *sets_, by: str = "claude", **data) -> dict:
     done = services.log_lifts(person_id, {"sets": [{"exercise": e, "weight_kg": w, "reps": r} for e, w, r in sets_],
-                                          **data}, "claude")
+                                          **data}, by)
     assert "error" not in done, done
     return done
 
@@ -253,7 +255,17 @@ def statements_of(fn) -> tuple[object, list[tuple[str, tuple]]]:
 
 
 PARAM = r"(?:\?|%\(\w+\)s(?:::\w+)?)"  # a placeholder: ? on SQLite, %(name)s on psycopg, a cast after it
-ON_ROUTINE = re.compile(r"\b(?:FROM|INTO|UPDATE|JOIN)\s+routine\b")
+ON_ROUTINE = re.compile(r"\b(?:FROM|INTO|UPDATE|JOIN)\s+plan_routine\b")
+
+
+def change_of(routine_id: int, **more) -> dict:
+    """What a change over chat sends: the kind, the id and the revision the last answer gave."""
+    return {"kind": "routine", "entry_id": routine_id, "revision": revision_of("routine", routine_id), **more}
+
+
+def press(client, routine_id: int, what: str):
+    """The page's Delete or Undo, whose form carries the routine's revision."""
+    return post(client, f"/routines/{routine_id}/{what}", revision=str(revision_of("routine", routine_id)))
 
 
 # ---------------------------------------------------------------- the weight to log (decision 8, R8, R9)
@@ -321,7 +333,7 @@ def test_with_two_live_sessions_on_one_date_the_later_by_id_counts_not_the_heavi
 def test_a_session_dated_after_today_is_the_latest_in_the_one_order(user, clock):
     log(user.id, ("Bench Press", 80, 8), date=day(-1))
     clock.at(2)
-    ahead = log(user.id, ("Bench Press", 90, 8))  # dated two days on, as after a change of time zone
+    ahead = log(user.id, ("Bench Press", 90, 8), by="web")  # the page: no lift waits. Two days on, as after a zone change
     clock.at(0)
     assert ahead["session"]["date"] == day(2)
     save(user.id)  # Bench Press at 60, saved today: the session's real date is after it
@@ -362,7 +374,7 @@ def test_get_routines_answers_in_name_order_with_its_words_and_with_none_says_so
     found = read(user.id)
     assert found["summary"] == "2 routines: pull day and Push day."  # by the name's key, then id
     assert [r["name"] for r in found["routines"]] == ["pull day", "Push day"]
-    assert list(found["routines"][0]) == ["id", "name", "saved_on", "lifts", "words"]  # units.md decision 11
+    assert list(found["routines"][0]) == ["id", "name", "saved_on", "lifts", "words", "revision"]  # units.md D11; rebirth.md
     assert found["routines"][0]["id"] == pull["id"] and found["routines"][0]["saved_on"] == day()
     assert services.get_routines(10 ** 9) == common.no_account()
 
@@ -386,7 +398,7 @@ def test_each_summary_of_a_save_is_the_contract_s_and_every_answer_passes_its_mo
         SaveRoutineResult.model_validate(answer)
     assert new["routine"] == {"id": new["id"], "name": "Push day", "saved_on": day(), "updated_at": START.isoformat(),
                               "lifts": [{**lift(weight=60.0)}, {**lift("Overhead Press", 3, 10), "weight_kg": None},
-                                        {**lift("Dip", 3, 10), "weight_kg": None}]}
+                                        {**lift("Dip", 3, 10), "weight_kg": None}], "revision": 1}
 
 
 def test_the_same_name_in_another_case_or_with_other_spaces_replaces_the_one_row(user):
@@ -629,10 +641,10 @@ def test_a_restore_as_the_21st_is_refused_through_the_service_and_mcp_and_nothin
     many(account, 1, start=21)
     before = table()
     assert services.restore_entry(account, "routine", ids[0]) == TOO_MANY
-    assert failed(http, token, "restore_entry", {"kind": "routine", "entry_id": ids[0]}) == TOO_MANY
+    assert failed(http, token, "restore_entry", change_of(ids[0])) == TOO_MANY
     assert table() == before
     delete(account, ids[1])
-    assert ok(http, token, "restore_entry", {"kind": "routine", "entry_id": ids[0]})["restored"] is True
+    assert ok(http, token, "restore_entry", change_of(ids[0]))["restored"] is True
 
 
 def test_two_saves_of_new_names_at_once_at_19_live_one_lands_and_one_is_refused(user, monkeypatch):
@@ -673,29 +685,30 @@ def test_a_delete_through_mcp_takes_two_calls_and_a_restore_brings_it_back(write
     assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     made = save(account)
     before = table()
-    first = ok(http, token, "delete_entry", {"kind": "routine", "entry_id": made["id"]})
+    first = ok(http, token, "delete_entry", change_of(made["id"]))
     assert table() == before
     assert (first["kind"], first["id"], first["deleted"], first["dry_run"], first["note"]) == (
         "routine", made["id"], False, True, PREVIEW_NOTE)
     assert first["entry"] == {**made["routine"], "deleted_at": None}
-    second = ok(http, token, "delete_entry", {"kind": "routine", "entry_id": made["id"], "confirm": first["confirm"]})
+    second = ok(http, token, "delete_entry", change_of(made["id"], confirm=first["confirm"]))
     assert (second["deleted"], second["dry_run"]) == (True, False) and table()[0]["deleted_at"] is not None
     assert read(account)["routines"] == []
-    back = ok(http, token, "restore_entry", {"kind": "routine", "entry_id": made["id"]})
+    back = ok(http, token, "restore_entry", change_of(made["id"]))
     assert back["restored"] is True and back["entry"]["deleted_at"] is None and len(read(account)["routines"]) == 1
     assert [(r.function, r.outcome, r.tried) for r in rows()[-3:]] == [
-        ("delete_entry", "preview", "entry_id kind=routine"), ("delete_entry", "written", "confirm entry_id kind=routine"),
-        ("restore_entry", "written", "entry_id kind=routine")]
+        ("delete_entry", "preview", "entry_id kind=routine revision"),
+        ("delete_entry", "written", "confirm entry_id kind=routine revision"),
+        ("restore_entry", "written", "entry_id kind=routine revision")]
 
 
 def test_a_confirm_from_before_a_replace_deletes_nothing_and_answers_the_preview_again(writer, clock):
     http, token, account = writer
     assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     made = save(account)
-    code = ok(http, token, "delete_entry", {"kind": "routine", "entry_id": made["id"]})["confirm"]
+    code = ok(http, token, "delete_entry", change_of(made["id"]))["confirm"]
     clock.at(0, seconds=5)
     save(account, lifts=[lift()])  # updated_at moves, so the code does
-    late = ok(http, token, "delete_entry", {"kind": "routine", "entry_id": made["id"], "confirm": code})
+    late = ok(http, token, "delete_entry", change_of(made["id"], confirm=code))
     assert (late["deleted"], late["dry_run"], late["note"]) == (False, True, MISMATCH_NOTE) and late["confirm"] != code
     assert table()[0]["deleted_at"] is None
 
@@ -731,8 +744,8 @@ def test_another_person_s_a_deleted_and_a_missing_id_are_the_one_not_found_on_ev
 def test_undo_edit_is_nothing_to_undo_edit_entry_is_unknown_kind_and_a_live_one_is_not_deleted(user):
     made = save(user.id)
     assert services.restore_entry(user.id, "routine", made["id"], "claude", undo_edit=True) == {
-        "error": "nothing_to_undo", "message": "A routine has no earlier values kept.",
-        "fix": "Save it again with save_routine, as it was."}
+        "error": "nothing_to_undo", "message": "This entry has no earlier values kept.",
+        "fix": "Edit it with save_routine."}  # rebirth.md: a routine keeps its versions, and this one has had no change
     assert services.edit_entry(user.id, "routine", made["id"], {"name": "Pull day"}, "claude") == {
         "error": "unknown_kind", "message": "A routine is not edited here.",
         "fix": "Use save_routine with the same name and the whole routine."}
@@ -809,10 +822,12 @@ def test_the_published_words_arguments_results_and_annotations_are_the_contract_
     assert (saving["title"], saving["description"]) == ("Save a routine", SAVE_DESCRIPTION)
     assert (getting["title"], getting["description"]) == ("Get routines", GET_DESCRIPTION)
     schema = saving["inputSchema"]
-    assert list(schema["properties"]) == ["name", "lifts", "key"] and schema["required"] == ["name", "lifts"]
+    assert list(schema["properties"]) == ["name", "lifts", "revision", "key"] and schema["required"] == ["name", "lifts"]
     assert schema["properties"]["name"]["description"] == NAME_IN
     assert schema["properties"]["lifts"]["description"] == LIFTS_IN
     assert schema["properties"]["key"]["description"] == KEY_WORDS
+    assert schema["properties"]["revision"]["description"] == (
+        "When replacing a routine: its revision, as save_routine or get_routines last gave it.")
     item = schema["$defs"]["RoutineLiftIn"]
     assert {k: v["description"] for k, v in item["properties"].items()} == LIFT_IN
     assert item["required"] == ["exercise"]  # C5b: each kind asks for its own in the service
@@ -830,11 +845,14 @@ def test_the_published_words_arguments_results_and_annotations_are_the_contract_
         "routine": "The routine as saved.", "summary": "What this call did, in one line, ready to quote.",
         "links": "Pages to offer the person. Put links last in a reply.",
         "units_note": ("Present only when this call sent a weight in lb or a distance or speed in miles, and the "
-                       "person has not chosen their units. Ask once, as it says.")}  # units.md R7
-    saved = out["$defs"]["SavedRoutine"]["properties"]
+                       "person has not chosen their units. Ask once, as it says."),  # units.md R7
+        "revision": ("The entry's current revision, the same as the entry's own in this answer: send it with the next "
+                     "change.")}  # rebirth.md, stage 8
+    saved = out["$defs"]["RevisedSavedRoutine"]["properties"]
     assert {k: v["description"] for k, v in saved.items()} == {
         "id": ID_WORDS, "name": NAME_IN, "lifts": LIFTS_IN,
-        "saved_on": "The person's date when the routine was last saved.", "updated_at": "When it last changed, UTC."}
+        "saved_on": "The person's date when the routine was last saved.", "updated_at": "When it last changed, UTC.",
+        "revision": REVISION_OUT}
     lift_out = out["$defs"]["SavedRoutineLift"]["properties"]
     # routines-and-programs.md decision 2: sets and reps optional from deploy 1, so only these two stay required
     assert out["$defs"]["SavedRoutineLift"]["required"] == ["exercise", "weight_kg"]
@@ -855,10 +873,11 @@ def test_the_published_words_arguments_results_and_annotations_are_the_contract_
         "program": ("The person's program, present only when one is saved: this week's number, today's routine, the "
                     "next one and this week's days."),  # C5c, the note of 2026-11-23: optional
         "note": "Present when no routine is saved.", "links": "Pages to offer the person. Put links last in a reply."}
-    assert {k: v["description"] for k, v in got["$defs"]["RoutineToLog"]["properties"].items()} == {
+    assert {k: v["description"] for k, v in got["$defs"]["RevisedRoutineToLog"]["properties"].items()} == {
         "id": ID_WORDS, "name": NAME_IN, "saved_on": "The person's date when the routine was last saved.",
         "lifts": LIFTS_IN, "words": ("The routine's items in words, each lift with the weight to log, in the person's "
-                                     "units, ready to quote.")}  # units.md decision 11
+                                     "units, ready to quote."),  # units.md decision 11
+        "revision": REVISION_OUT}
     assert {k: v["description"] for k, v in got["$defs"]["LiftToLog"]["properties"].items()} == {
         "exercise": LIFT_IN["exercise"], "sets": "How many sets of it, 1 to 10.",
         "reps": "Reps in each set, a whole number from 1 to 100.",
@@ -889,19 +908,23 @@ def test_the_kind_and_id_words_and_delete_entry_s_first_sentence_are_the_contrac
     deleting, restoring = tools["delete_entry"]["inputSchema"], tools["restore_entry"]["inputSchema"]
     assert deleting["properties"]["kind"]["description"] == (
         "lift_session or lifts, bodyweight, measurement, food_entry or food, cardio_entry or cardio. Or saved_food, "
-        "routine or program.")
+        "routine or program. Or climb. Or day.")  # rebirth.md, stage 8; figures-phase-1.md, 1a: day
     assert restoring["properties"]["kind"]["description"] == (
         "lift_session or lifts, bodyweight, measurement, food_entry or food, cardio_entry or cardio. With undo_edit, "
-        "saved_food too. Or routine or program, to bring back a deleted one.")
-    assert deleting["properties"]["entry_id"]["description"] == restoring["properties"]["entry_id"]["description"] == \
-        entry_id
+        "saved_food too. Or routine or program, to bring back a deleted one. Or climb. Or day. With undo_edit, goal, "
+        "routine or program too: it undoes the last change. A goal's id comes from set_goal or get_goals. Leave out "
+        "with items.")
+    assert deleting["properties"]["entry_id"]["description"] == entry_id
+    assert restoring["properties"]["entry_id"]["description"] == entry_id + " Leave out with items."
     assert tools["delete_entry"]["description"].startswith(  # 2026-12-15, delete by link: no "in two calls"
-        "Deletes one of the person's entries, saved foods, routines or their program. With no confirm, nothing is "
-        "deleted:")
+        "Deletes one of the person's entries, saved foods, routines, their program or a note. Send the kind and id as a "
+        "read or an answer gave them, with the revision it gave.")
+    assert "With no confirm, nothing is deleted:" in tools["delete_entry"]["description"]
     edit = tools["edit_entry"]["inputSchema"]["properties"]
-    assert edit["entry_id"]["description"] == mcp_server.ENTRY_ID_DESCRIPTION and "routine" not in json.dumps(edit)
+    assert edit["entry_id"]["description"] == mcp_server.ENTRY_ID_DESCRIPTION + " Leave out with items." and "routine" not in json.dumps(edit)
 
 
+@pytest.mark.old_side  # the old list; the live one is pinned in tests/test_rebirth_agent_surface.py
 def test_only_the_two_new_ones_delete_entry_and_restore_entry_differ_in_the_published_list(make_client):
     client = make_client(owner_user_id=OWNER)
     # log-and-guide.md: every registered function less log and guide, which are new. The five log functions are no
@@ -1007,7 +1030,7 @@ def test_account_delete_counts_routines_and_takes_them_and_its_page_says_so(clie
     with db.session_scope() as s:
         s.expunge(s.get(User, me))
     result = services.delete_account(me)
-    assert result["rows"]["routine"] == 2 and [r["user_id"] for r in table()] == [other]
+    assert result["rows"]["plan_routine"] == 2 and [r["user_id"] for r in table()] == [other]
 
 
 # ---------------------------------------------------------------- the page (decision 13, R15, P6)
@@ -1061,7 +1084,7 @@ def test_signed_in_the_page_shows_each_routine_with_the_weights_get_routines_giv
     assert "<title>Routines · Spotter</title>" in page and "<h1>Routines</h1>" in page
     # No form saves or logs one: the only form in a row is its Delete, and every field on the page is hidden.
     assert 'action="/routines"' not in page and re.findall(r'<form [^>]*action="([^"]+)"', page) == [
-        "/sign-out", f"/routines/{read(me)['routines'][0]['id']}/delete", "/settings"]  # the frame's two, and Delete
+        "/sign-out", f"/routines/{read(me)['routines'][0]['id']}/delete"]  # the frame's own, and Delete
     assert page.count("<input") == page.count('<input type="hidden"')
 
 
@@ -1075,26 +1098,27 @@ def test_delete_deletes_at_once_and_lands_on_the_strip_whose_undo_restores(clien
     sign_in(client)
     me = only_user().id
     made = save(me)["id"]
-    landed = location(post(client, f"/routines/{made}/delete"))
-    assert landed.endswith(f"/routines?deleted=routine:{made}") and table()[0]["deleted_at"] is not None
+    landed = location(press(client, made, "delete"))
+    assert landed.endswith(f"/routines?deleted=routine:{made}:2") and table()[0]["deleted_at"] is not None
     page = client.get(landed).text
     assert "Routine deleted." in page and routine_cards(page) == [] and routine_rows(page) == []
-    token = re.search(rf'action="/routines/{made}/restore" class="inline">\s*'
-                      r'<input type="hidden" name="csrf_token" value="([^"]+)">', page).group(1)
-    back = client.post(f"/routines/{made}/restore", data={"csrf_token": token})
+    token, at = re.search(rf'action="/routines/{made}/restore" class="inline">\s*'
+                          r'<input type="hidden" name="csrf_token" value="([^"]+)">\s*'
+                          r'<input type="hidden" name="revision" value="(\d+)">', page).groups()
+    back = client.post(f"/routines/{made}/restore", data={"csrf_token": token, "revision": at})
     assert location(back).endswith("/routines?restored=routine") and table()[0]["deleted_at"] is None
     restored = client.get(location(back)).text
     assert '<p class="ok">Routine restored.</p>' in restored and routine_cards(restored) == ["Push day"]
     deleted_rows = [(r.function, r.caller, r.tried) for r in rows()[-2:]]
-    assert deleted_rows == [("delete_entry", "web", "entry_id kind=routine"),
-                            ("restore_entry", "web", "entry_id kind=routine")]
+    assert deleted_rows == [("delete_entry", "web", "entry_id kind=routine revision"),
+                            ("restore_entry", "web", "entry_id kind=routine revision")]
 
 
 def test_the_two_refused_undos_say_so_and_change_nothing(client):
     sign_in(client)
     me = only_user().id
     live = save(me)["id"]
-    r = post(client, f"/routines/{live}/restore")
+    r = press(client, live, "restore")
     assert r.status_code == 409 and "Already back" in r.text
     assert "That routine is not deleted, so there was nothing to undo." in r.text
     assert "Go back to Routines to see it." in r.text
@@ -1102,7 +1126,7 @@ def test_the_two_refused_undos_say_so_and_change_nothing(client):
     delete(me, ids[0])
     many(me, 1, start=30)
     before = table()
-    r = post(client, f"/routines/{ids[0]}/restore")
+    r = press(client, ids[0], "restore")
     assert r.status_code == 409 and "Too many routines" in r.text
     assert "This account holds 20 routines, the most it keeps." in r.text
     assert "Delete one on Routines first, then undo again." in r.text and table() == before
@@ -1134,11 +1158,11 @@ def test_settings_links_to_the_page_and_says_what_each_setting_lets_the_assistan
     assert ('<p><a class="action" href="/foods">Saved foods</a></p>\n'
             '  <p><a class="action" href="/routines">Saved routines</a></p>') in page
     assert ("Your assistant can log and import entries, edit and restore them, save foods, routines and programs, and "
-            "set goals. It can change your time zone, units and targets, and delete entries, saved foods, routines and "
-            "programs. Before a delete it shows you the entry, and you say yes where you chose below. A deleted entry "
-            "is hidden, so Undo brings it back.") in page  # units.md R16: units; C5c: programs; 2026-12-15, delete by link
-    assert ("Everything above except deleting. A second weigh-in or measurement on a day still replaces the first, "
-            "which is kept.") in page
+            "set goals. It can change your time zone, units and targets, turn Spotter's questions off or on, and delete "
+            "entries, saved foods, routines and programs. Before a delete it shows you the entry, and you say yes where "
+            "you chose below. A deleted entry is hidden, so Undo brings it back.") in page.replace("&#39;", "'")  # units.md R16: units; C5c: programs; 2026-12-15, delete by link
+    assert ("Everything above except deleting. A second measurement of a kind with one value a day, such as waist or sleep, "
+            "still replaces the first, which is kept. Every weigh-in stays, and water and steps add up.") in page
     assert links.page("routines").endswith("/routines") and ("/routines", web.routines_page, ["GET"]) in web.PAGES
 
 
@@ -1154,10 +1178,10 @@ def routines_renders(client, uid: int) -> list[Seen]:
         assert r.status_code == 200, mark
         out.append(Seen("/routines" + mark, r.text, True, zone_missing=zone, today=today))
     if ids:
-        landed = [follow(client, post(client, f"/routines/{ids[0]}/delete")),
-                  follow(client, post(client, f"/routines/{ids[0]}/restore"))]
+        landed = [follow(client, press(client, ids[0], "delete")),
+                  follow(client, press(client, ids[0], "restore"))]
         out += [Seen(address, markup, True, zone_missing=zone, today=today) for address, markup in landed]
-        refused = post(client, f"/routines/{ids[0]}/restore")
+        refused = press(client, ids[0], "restore")
         assert refused.status_code == 409
         out.append(Seen(f"/routines/{ids[0]}/restore", refused.text, True, zone_missing=zone, message=True,
                         calm=False, today=today))
@@ -1199,8 +1223,8 @@ def test_too_many_routines_page_keeps_the_rules_too(client, clock):
     ids = many(uid, 20)
     delete(uid, ids[0])
     many(uid, 1, start=30)
-    r = post(client, f"/routines/{ids[0]}/restore")
-    s = Seen(f"/routines/{ids[0]}/restore", r.text, True, zone_missing=True, message=True, calm=False,
+    r = press(client, ids[0], "restore")
+    s = Seen(f"/routines/{ids[0]}/restore", r.text, True, zone_missing=False, message=True, calm=False,
              today=START.date().isoformat())
     findings = frame_findings(s) + page_rule_findings(s) + titled_card_findings(s)
     findings += page_findings(s.address, s.markup, [], uid) + step_4_findings(s.address, s.markup, None, [],
@@ -1243,8 +1267,9 @@ def test_every_statement_on_routine_names_the_person_s_id(client, make_user):
         "a read by id": lambda: services.get_entry(me.id, "routine", mine["id"]),
         "a preview": lambda: services.delete_entry(me.id, "routine", mine["id"], "claude"),
         "a delete": lambda: services.delete_entry(me.id, "routine", mine["id"]),
-        "a restore": lambda: services.restore_entry(me.id, "routine", mine["id"], "claude"),
-        "the page's delete": lambda: post(client, f"/routines/{mine['id']}/delete"),
+        "a restore": lambda: mine.update(
+            at=services.restore_entry(me.id, "routine", mine["id"], "claude")["entry"]["revision"]),
+        "the page's delete": lambda: post(client, f"/routines/{mine['id']}/delete", revision=str(mine["at"])),
         "a save brought back": lambda: save(me.id, lifts=[lift("Dip")]),
         "the page": lambda: client.get("/routines"),
         "the export": lambda: services.export_data(me.id),
@@ -1256,20 +1281,21 @@ def test_every_statement_on_routine_names_the_person_s_id(client, make_user):
         on = [(sql, params) for sql, params in seen if ON_ROUTINE.search(sql)]
         assert on, what
         for sql, params in on:
-            if sql.startswith("UPDATE routine"):  # the row written back, found first by the person's id
-                assert re.search(rf"WHERE routine\.id = {PARAM}$", sql) and mine["id"] in params, (what, sql)
-            elif sql.startswith("INSERT INTO routine"):
+            if sql.startswith("UPDATE plan_routine"):  # the row written back, found first by the person's id
+                assert re.search(rf"WHERE plan_routine\.id = {PARAM}$", sql) and mine["id"] in params, (what, sql)
+            elif sql.startswith("INSERT INTO plan_routine"):
                 assert "user_id" in sql and me.id in params, (what, sql)
             else:
-                assert re.search(rf"routine\.user_id = {PARAM}", sql) and me.id in params, (what, sql, params)
+                assert re.search(rf"plan_routine\.user_id = {PARAM}", sql) and me.id in params, (what, sql, params)
     assert [r["user_id"] for r in table() if r["id"] == theirs] == [other.id]
     assert read(other.id)["routines"][0]["lifts"][0]["weight_kg"] == 99.0
 
 
 # The user, the routines, the program, and the one statement of weights and last time (hardening D5: no
 # lifts.history). C5's R3 planned one more statement for last; it is the same statement, so the weight to log and last
-# are one session. C5c (the note of 2026-11-23): the program's read, one statement more, always.
-GET_STATEMENTS = 4
+# are one session. C5c (the note of 2026-11-23): the program's read, one statement more, always. rebirth.md, stage 9, PX-B:
+# the person's own exercises and their own names for exercises, two statements more, always.
+GET_STATEMENTS = 6
 
 
 def test_get_routines_runs_a_fixed_number_of_statements_however_many_routines_and_sessions(make_user, clock):
@@ -1286,7 +1312,7 @@ def test_get_routines_runs_a_fixed_number_of_statements_however_many_routines_an
     assert counts[small.id] == counts[large.id] == GET_STATEMENTS
     nobody = make_user()
     _, seen = statements_of(lambda: services.get_routines(nobody.id))
-    assert len(seen) == 3  # with no routine, history is not walked: the user, the routines, the program
+    assert len(seen) == GET_STATEMENTS - 1  # with no routine, history is not walked
 
 
 # ---------------------------------------------------------------- the migration (decision 1, R2, R3, P8)
@@ -1354,10 +1380,10 @@ def test_0010_builds_the_table_on_sqlite_and_comes_down_leaving_no_other_change(
 
 def test_the_model_is_no_entry_table_and_its_columns_are_in_the_contract_s_order():
     assert [c.name for c in Routine.__table__.columns] == ["id", "user_id", "name", "name_key", "lifts", "saved_on",
-                                                           "created_at", "updated_at", "deleted_at"]
-    assert "logged_by" not in Routine.__table__.c and "routine" in user_tables()
-    assert [c.name for c in Routine.__table__.constraints if c.name and c.name.startswith("uq_")] == [
-        "uq_routine_user_id_name_key"]
+                                                           "revision", "created_at", "updated_at", "deleted_at"]
+    assert "logged_by" not in Routine.__table__.c and "plan_routine" in user_tables()
+    assert sorted(c.name for c in Routine.__table__.constraints if c.name and c.name.startswith("uq_")) == [
+        "uq_plan_routine_user_id_id", "uq_plan_routine_user_id_name_key"]
     assert (rules.ROUTINES_MAX, rules.ROUTINE_LIFTS, rules.ROUTINE_LIFT_SETS, rules.ROUTINE_NAME_MAX) == (
         20, (1, 20), (1, 10), 64)
     assert rules.required_text("x" * 128, "name") == ("x" * 128, None)  # a saved food's name keeps its 128
@@ -1525,7 +1551,7 @@ def test_last_skips_a_deleted_session_and_takes_one_dated_after_today_in_the_one
     assert lifted(user.id)[0]["last"] == {"date": day(-3), "sets": [kept(50.0, 8)], "words": f"1 {X} 8 at 50 kg"}
     agrees(user.id)
     clock.at(2)
-    ahead = log(user.id, ("Bench Press", 90, 8))  # dated two days on, as after a change of time zone
+    ahead = log(user.id, ("Bench Press", 90, 8), by="web")  # the page: no lift waits. Two days on, as after a zone change
     clock.at(0)
     assert lifted(user.id)[0]["last"]["date"] == day(2) and lifted(user.id)[0]["weight_kg"] == 90.0
     agrees(user.id)
@@ -1695,7 +1721,7 @@ def test_a_routine_of_only_items_it_cannot_place_reads_with_no_lifts_and_no_weig
     found, seen = statements_of(lambda: services.get_routines(user.id))
     assert found["routines"][0]["lifts"] == [] and found["routines"][0]["words"] == ""
     assert len(seen) == GET_STATEMENTS - 1
-    assert not [sql for sql, _ in seen if "lift_set" in sql or "cardio_entry" in sql]
+    assert not [sql for sql, _ in seen if "activity_set" in sql or "activity_cardio" in sql]
     assert entries.entry_words(table_row(made["id"]), START.date()) == "Cardio."  # ruling 2: the name alone
     assert services.delete_entry(user.id, "routine", made["id"], "claude")["summary"] == "Cardio."
 
@@ -1714,11 +1740,11 @@ def test_a_delete_preview_the_delete_and_a_restore_answer_with_the_routine_as_st
     hold(made["id"], ODD)
     stored = services.get_entry(account, "routine", made["id"])["entry"]
     assert stored["lifts"] == ODD
-    preview = ok(http, token, "delete_entry", {"kind": "routine", "entry_id": made["id"]})
+    preview = ok(http, token, "delete_entry", change_of(made["id"]))
     assert preview["entry"] == stored and preview["summary"] == f"Legs day: {ODD_WORDS}."
-    done = ok(http, token, "delete_entry", {"kind": "routine", "entry_id": made["id"], "confirm": preview["confirm"]})
+    done = ok(http, token, "delete_entry", change_of(made["id"], confirm=preview["confirm"]))
     assert done["deleted"] is True and done["entry"]["lifts"] == ODD
-    back = ok(http, token, "restore_entry", {"kind": "routine", "entry_id": made["id"]})
+    back = ok(http, token, "restore_entry", change_of(made["id"]))
     assert back["restored"] is True and back["entry"]["lifts"] == ODD
     got = ok(http, token, "get_routines")  # the published model takes the answer
     assert [x["exercise"] for x in got["routines"][0]["lifts"]] == [x["exercise"] for x in ODD_PLACED]
@@ -1767,8 +1793,8 @@ def test_an_unchanged_save_of_a_routine_stored_before_this_build_writes_nothing(
 
 
 def test_the_statement_count_holds_with_nothing_logged_with_last_and_with_items_left_out(make_user, clock):
-    """No cardio item placed: four statements (the user, the routines, the program, the weights and last). One placed:
-    a fifth, cardio's last (the note of 2026-11-22), however many routines, items and entries."""
+    """No cardio item placed: GET_STATEMENTS (the user, their own exercises and names, the routines, the program, the
+    weights and last). One placed: one more, cardio's last (the note of 2026-11-22), however many routines, items and entries."""
     bare, full, lifting = make_user(), make_user(), make_user()
     save(bare.id)
     made = save(full.id, "Legs day", [lift("Back Squat", 4, 5, 100)])
@@ -1785,7 +1811,7 @@ def test_the_statement_count_holds_with_nothing_logged_with_last_and_with_items_
     for person, count in ((bare, GET_STATEMENTS), (lifting, GET_STATEMENTS), (full, GET_STATEMENTS + 1)):
         _, seen = statements_of(lambda: services.get_routines(person.id))
         assert len(seen) == count, person.id
-        assert len([sql for sql, _ in seen if "cardio_entry" in sql]) == count - GET_STATEMENTS
+        assert len([sql for sql, _ in seen if "activity_cardio" in sql]) == count - GET_STATEMENTS
         _, seen = statements_of(lambda: routines.page_read(person.id))
         assert len(seen) == count, person.id
 
@@ -1794,9 +1820,10 @@ def test_the_statement_count_holds_with_nothing_logged_with_last_and_with_items_
 
 # get_routines' answer as sent, in UTF-8 bytes (mcp_server._json_text, the call log's result_bytes), measured here on
 # 2026-11-21 and pinned: a typical account, and every limit at once. Measured again with C5b's fields on 2026-11-22
-# (time_s to speed_kmh, null where the kind has none, and log_with on every item): 25,129 and 2,295,023 before.
-TYPICAL_BYTES = 30937
-LIMITS_BYTES = 2343423
+# (time_s to speed_kmh, null where the kind has none, and log_with on every item): 25,129 and 2,295,023 before. rebirth.md, stage 8: each routine's revision, 13 bytes
+# (,"revision":1) for each of the 6 and the 20 routines: 30,937 and 2,343,423 before.
+TYPICAL_BYTES = 30937 + 6 * 13
+LIMITS_BYTES = 2343423 + 20 * 13
 
 
 def answer_bytes(person_id: int) -> int:
@@ -1845,6 +1872,7 @@ AT_9950F13 = {"save_routine": "235aceb04e92e26d0d8f59f1e9e3cfb8d36e91ef77226646f
               "get_routines": "5e02ce42a92ca0045b1d8e345018b69f90ce92ff12aab832b11e65faee3c8ff5"}
 
 
+@pytest.mark.old_side  # the old list; the live one is pinned in tests/test_rebirth_agent_surface.py
 def test_of_the_published_list_only_get_routines_and_save_routine_moved(make_client):
     """Decision 2: sets and reps optional in two result models, last added, one sentence in get_routines. Every
     other function's hash in tests/test_feedback.py's PUBLISHED is the one it held at 9950f13. The hashes are read
@@ -1896,7 +1924,7 @@ def test_the_same_as_last_time_case_judges_as_designed(app_settings):
     # The review's S1: two wrong runs the 60 x 6 count alone let through, each failed by the 62.5 x 8 count.
     lighter = [("Bench Press", 60, 8)] * 2 + [("Bench Press", 60, 6)] + [("Overhead Press", 40, 10)] * 3
     stray = [("Bench Press", 62.5, 8), ("Bench Press", 60, 6)] + [("Overhead Press", 40, 10)] * 3 + [
-        ("Bench Press", 100, 1)]
+        ("Bench Press", 90, 1)]  # under the 1.5 times that waits for a yes (figures-phase-1.md, 1i)
     for wrong, found in ((lighter, 2), (stray, 3)):
         _, person = _lift_case(server, "routine_same_as_last_time")
         assert judge.judge_calls(case["expect"], [_logged(person, wrong)], "Logged.") == []

@@ -309,13 +309,15 @@ def test_left_g_keeps_one_place_and_at_the_goal_it_is_0_g_left(user):
 
 def test_a_goal_with_no_macro_logged_still_gives_the_block_counting_g_as_0_and_says_no_sentence(user):
     goals(user, carbs_target_g=250)
+    empty = services.get_log(user.id)["days"][0]["food"]  # today, with no food at all yet
+    assert empty["macros"]["carbs"] == {"g": None, "target_g": 250, "left_g": 250, "entries_without": 0}
     r = eat(user, {"description": "Dal", "kcal": 180}, {"description": "Tea", "kcal": 40})
     assert r["day"]["macros"] == {"protein": {"g": None, "target_g": None, "left_g": None, "entries_without": 2},
                                   "carbs": {"g": None, "target_g": 250, "left_g": 250, "entries_without": 2},
                                   "fat": {"g": None, "target_g": None, "left_g": None, "entries_without": 2}}
     assert r["summary"].endswith("Day total 220 kcal.")  # no "0 g": nothing is logged of it, so nothing is said
-    empty = services.get_log(user.id, days=2)["days"][1]["food"]  # yesterday: no food at all
-    assert empty["macros"]["carbs"] == {"g": None, "target_g": 250, "left_g": 250, "entries_without": 0}
+    # A past day is judged by the goal it had, and yesterday had none (figures-phase-1.md, 1b).
+    assert "macros" not in services.get_log(user.id, days=2)["days"][1]["food"]
 
 
 def test_with_every_goal_cleared_a_day_with_no_macro_answers_as_an_account_that_never_had_one(make_user):
@@ -412,7 +414,8 @@ def test_edit_entry_passes_a_null_macro_on_through_mcp(http):
     token = sign_for("user_01EDITMACRO")
     logged = ok(http, token, "log", {"kind": "food", "details": {"entries": [WRAP]}})
     entry = logged["ids"][0]
-    r = ok(http, token, "edit_entry", {"kind": "food", "entry_id": entry, "carbs_g": None, "portion": "1 wrap"})
+    r = ok(http, token, "edit_entry", {"kind": "food", "entry_id": entry, "revision": 1, "carbs_g": None,
+                                          "portion": "1 wrap"})
     assert r["changed"] == ["carbs_g", "portion"] and r["after"]["carbs_g"] is None
     assert r["after"]["portion"] == "1 wrap" and r["after"]["macros_estimated"] is False
 
@@ -425,7 +428,7 @@ def test_an_undo_of_a_version_from_before_0015_puts_the_new_columns_back_as_null
         for column in common.ADDED_IN_0015["food_entry"]:
             del before[column]  # as a version kept before 0015 holds it
         s.add(EntryVersion(user_id=user.id, kind="food_entry", entry_id=e, by="claude", why="edit",
-                           before=json.dumps(before)))
+                           before=json.dumps(before), created_at=db.utcnow()))
         row.protein_g, row.macros_estimated, row.portion = 20, False, "a bowl"
     r = services.restore_entry(user.id, "food_entry", e, "claude", undo_edit=True)
     assert r["undone"] is True and macros_of(r["entry"]) == (None, None, None, None) and r["entry"]["portion"] is None
@@ -726,7 +729,7 @@ def test_the_food_sentence_is_in_log_food_s_description_after_the_food_rule_and_
     save = tools["save_food"]
     assert save["description"].endswith(" With items, it saves a meal of several foods: Spotter adds up the meal's "
                                         "numbers, and it is logged by its id as one food.")
-    saved_out = save["outputSchema"]["$defs"]["SavedFood"]["properties"]["id"]["description"]
+    saved_out = save["outputSchema"]["$defs"]["RevisedSavedFood"]["properties"]["id"]["description"]
     assert saved_out == "The saved food's id. Log it as saved_food_id, with servings: a meal too."
     def words(node):
         if isinstance(node, dict):

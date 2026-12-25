@@ -283,7 +283,10 @@ def goal(user, **data):
 
 
 def weigh(user, days_ago, kg):
-    assert "error" not in services.log_bodyweight(user.id, {"kg": round(kg, 2), "date": day(user, -days_ago)}, "claude")
+    r = services.log_bodyweight(user.id, {"kg": round(kg, 2), "date": day(user, -days_ago)}, "claude")
+    if r.get("error") == "ask_first":  # over 3% from the recent average: it waits for the person's yes
+        r = services.log_bodyweight(user.id, {"action": "confirm", "proposal": r["proposal"]}, "claude")
+    assert "error" not in r, r
 
 
 def squat(user, days_ago, kg, reps=1):

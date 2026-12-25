@@ -164,7 +164,7 @@ def test_each_form_is_kept_as_log_keeps_it(writer, clock):
         if details:
             assert entry["speed_kmh"] == row["speed_kmh"]
     with db.new_session() as s:
-        sets = s.execute(text("SELECT time_s, distance_m, weight_kg FROM lift_set ORDER BY id")).all()
+        sets = s.execute(text("SELECT time_s, distance_m, weight_kg FROM activity_set ORDER BY id")).all()
     assert [tuple(r) for r in sets] == [(90, None, 0.0), (None, 48.28, 31.75)]
 
 
@@ -659,8 +659,9 @@ def test_each_failing_run_of_the_four_cases_fails_for_its_stated_reason(case_id,
 # get_routines' answer as sent, in UTF-8 bytes (mcp_server._json_text), with C5b's items: measured here on 2026-11-22
 # and pinned, no cap. tests/test_routines.py measures R14's two again with C5b's fields: 6 routines of 8 lifts, and
 # every limit with the lift whose words run longest, which stays the largest answer: a lift's last holds up to 60 sets.
-MIXED_BYTES = 28229
-CARDIO_LIMITS_BYTES = 238623  # the fix round (N4): with the speed, every number at its longest; 225,023 before
+# rebirth.md, stage 8: each routine's revision, 13 bytes (,"revision":1) for each of the 6 and the 20 routines.
+MIXED_BYTES = 28229 + 6 * 13
+CARDIO_LIMITS_BYTES = 238623 + 20 * 13  # the fix round (N4): the speed too, every number at its longest; 225,023 before
 
 
 def answer_bytes(person_id: int) -> int:

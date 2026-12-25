@@ -19,7 +19,10 @@ def day(user, offset):
 
 
 def weigh(user, days_ago, kg):
-    assert "error" not in services.log_bodyweight(user.id, {"kg": kg, "date": day(user, -days_ago)}, "web")
+    r = services.log_bodyweight(user.id, {"kg": kg, "date": day(user, -days_ago)}, "web")
+    if r.get("error") == "ask_first":  # over 3% from the recent average: it waits for the person's yes
+        r = services.log_bodyweight(user.id, {"action": "confirm", "proposal": r["proposal"]}, "web")
+    assert "error" not in r, r
 
 
 def eat(user, days_ago, kcal, estimated=False, description="dal"):
@@ -78,10 +81,10 @@ def test_calories_by_hand(user):
     gone = eat(user, 4, 3000, description="deleted")
     services.delete_entry(user.id, "food_entry", gone)
     c = services.get_trends(user.id)["calories"]
-    # 7 days: 2500 and 1800 -> 2150 over 2 days. 28: (2500 + 1800 + 2200) / 3 = 2166.67 -> 2167.
-    # Estimated: (500 + 2200) / 6500 = 41.5% -> 42.
-    assert c == {"avg_7d": 2150, "days_logged_7d": 2, "avg_28d": 2167, "days_logged_28d": 3,
-                 "estimated_share_pct_28d": 42, "target_kcal": 2200}
+    # Today's 2500 is in none of it: the day is not over (figures-phase-1.md, 1m). 7 days: 1800 over 1 day. 28:
+    # (1800 + 2200) / 2 = 2000. Estimated: 2200 / 4000 = 55%.
+    assert c == {"avg_7d": 1800, "days_logged_7d": 1, "avg_28d": 2000, "days_logged_28d": 2,
+                 "estimated_share_pct_28d": 55, "target_kcal": 2200}
 
 
 def test_calories_with_nothing_this_week(user):
@@ -108,7 +111,7 @@ def test_sessions_and_cardio_are_rolling_weeks(user):
 
 
 def test_the_maintenance_estimate_by_hand(user):
-    for days_ago in range(14):
+    for days_ago in range(1, 15):  # today's food would not count until the day is over (figures-phase-1.md, 1m)
         eat(user, days_ago, 2000)
     weigh(user, 27, 80.6)
     weigh(user, 0, 80.0)
@@ -122,13 +125,13 @@ def test_the_maintenance_estimate_by_hand(user):
 
 
 def test_the_maintenance_refusals(user):
-    for days_ago in range(13):
+    for days_ago in range(1, 14):  # today's food would not count until the day is over (figures-phase-1.md, 1m)
         eat(user, days_ago, 2000)
     weigh(user, 27, 80.6)
     weigh(user, 0, 80.0)
     r = services.get_trends(user.id)
     assert r["maintenance"] is None and r["maintenance_note"] == "Needs food logged on 1 more of the last 21 days."
-    eat(user, 13, 2000)
+    eat(user, 14, 2000)
     services.delete_entry(user.id, "bodyweight", services.get_log(user.id)["days"][0]["weigh_in"]["id"])
     r = services.get_trends(user.id)
     assert r["maintenance"] is None
@@ -147,7 +150,9 @@ def test_another_persons_rows_never_count(user, make_user):
 
 def test_the_how_names_the_rules_it_used(user):
     how = services.get_trends(user.id)["how"]
-    for words in ("alpha 0.1", "last 7 days", "14 to 42 days ago", "7,700", "at least 14", "divided by 4"):
+    for words in ("alpha 0.1", "last 7 days", "14 to 42 days ago", "7,700", "at least 14",
+                  # not the 28 days over 4: a week nobody spoke for is in no average (figures-phase-1.md, 1e)
+                  "averages over the last 4 stretches of 7 days, without a stretch that has no training logged"):
         assert words in how, words
 
 
@@ -272,7 +277,8 @@ def test_get_days_counts_an_entry_dated_after_today_as_todays(user, monkeypatch)
     assert r["weight"]["latest"] == {"date": day(user, 2), "kg": 79.5}   # last in the one order, its real date
     assert r["weight"]["low"] == {"date": day(user, 2), "kg": 79.5}
     assert r["weeks"][-1] == {"to": day(user, 0), "lift_sessions": 1, "cardio_minutes": 25.0}
-    assert r["weight"]["latest"]["kg"] == services.get_trends(user.id)["bodyweight"]["series"][-1]["kg"]
+    # The series has one point a day, the mean of its weigh-ins (can-and-cant-switched.md): (80 + 79.5) / 2.
+    assert services.get_trends(user.id)["bodyweight"]["series"][-1]["kg"] == 79.75
     # get_log lists it as its own day; get_days counts it as today's (E2).
     assert [d["food"]["total_kcal"] for d in services.get_log(user.id)["days"]] == [400, 600]
 

@@ -40,10 +40,11 @@ def ago(n: int) -> date:
 
 
 def lifted(uid: int, days_ago: int, *sets) -> None:
-    """Sets as (exercise, weight_kg, reps) or (exercise, weight_kg, None, time_s)."""
+    """Sets as (exercise, weight_kg, reps) or (exercise, weight_kg, None, time_s), by the person's own page: an
+    assistant's set far above their heaviest would wait for a yes."""
     rows = [{"exercise": x[0], "weight_kg": x[1], **({"reps": x[2]} if x[2] is not None else {"time_s": x[3]})}
             for x in sets]
-    r = services.log_lifts(uid, {"date": ago(days_ago).isoformat(), "sets": rows, "new_session": True}, "claude")
+    r = services.log_lifts(uid, {"date": ago(days_ago).isoformat(), "sets": rows, "new_session": True}, "web")
     assert "error" not in r, r
 
 
@@ -236,13 +237,14 @@ def test_same_weeks_with_weigh_ins_and_food(uid):
     weigh(uid, 84, 82)    # 82, the 7 days ending 84 days ago
     weigh(uid, 91, 99)    # outside both
     eat(uid, 0, 1200)
-    eat(uid, 0, 800)      # today is one day of 2,000
+    eat(uid, 0, 800)      # today is not over, so its 2,000 is in no average (figures-phase-1.md, 1m)
     eat(uid, 83, 1500)    # the window's first day
     eat(uid, 84, 3000)    # outside
     r = services.get_progress(uid, "Back Squat")
-    assert r["lift"]["same_weeks"] == {"days": 84, "bodyweight_change_kg": -1.5, "kcal_average": 1750,
-                                       "kcal_days_logged": 2}
-    assert r["summary"].endswith(" In the same 12 weeks: body weight -1.5 kg, 1,750 kcal a day on 2 days logged.")
+    assert r["lift"]["same_weeks"] == {"days": 84, "bodyweight_change_kg": -1.5, "kcal_average": 1500,
+                                       "kcal_days_logged": 1}
+    assert r["summary"].endswith(" In the same 12 weeks: body weight -1.5 kg, 1,500 kcal a day on 1 day logged, "
+                                 "without today, which is not over yet.")
 
 
 def test_same_weeks_without_weigh_ins_or_food_has_no_sentence(uid):
@@ -342,8 +344,16 @@ def test_how_and_the_published_function_say_the_read_with_no_verdict_word(make_c
     assert "not a verdict" in progress.MOVED_HOW
     tool = registered_tools(make_client())["get_progress"]
     assert "over 12 weeks and a year" in tool["description"]
+    # The plateau review is asked for by name, with plan (rebirth.md, stage 8): its two inputs, its sentences and its part
+    # of the answer say the word. The rest of what is published still has no verdict word.
+    words, review = tool["description"].split(" For one lift that has stopped going up, plan true adds review: ")
+    assert review.index("recovery_gap sleep, when sleep may explain the stall") < review.index(" exercise climbing ")
+    tool["description"] = words + review[review.index(" exercise climbing "):]
+    asked = [tool["inputSchema"]["properties"].pop(name) for name in ("plan", "recovery_gap")]
+    answered = tool["outputSchema"]["properties"].pop("review"), tool["outputSchema"]["$defs"].pop("ProgressReview")
+    assert asked and answered
     published = json.dumps(tool)  # its description and every field's in its output schema
-    assert "moved" in tool["outputSchema"]["$defs"]["LiftDetail"]["properties"]
+    assert "moved" in tool["outputSchema"]["$defs"]["CountedRevisedLiftDetail"]["properties"]
     assert not VERDICT.search(published), VERDICT.findall(published)
 
 

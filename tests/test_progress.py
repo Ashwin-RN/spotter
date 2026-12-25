@@ -397,7 +397,8 @@ def test_every_result_survives_utf8_whatever_the_input(user):
 
 # ---------------------------------------------------------------- whoami
 
-def test_whoami_returns_the_account_and_asks_for_a_time_zone(user):
+def test_whoami_returns_the_account_and_asks_for_a_time_zone(make_user):
+    user = make_user(subject="user_01PROGRESS", email="sam@example.com", name="Sam Example", time_zone=None)
     r = services.whoami(user.id)
     assert r["account_id"] == user.id and r["user_id"] == "user_01PROGRESS"
     assert r["email"] == "sam@example.com" and r["name"] == "Sam Example"
@@ -411,7 +412,8 @@ def test_whoami_returns_the_account_and_asks_for_a_time_zone(user):
                             "fat_target_g": None,  # macros-and-asking.md P3
                             "target_sessions_per_week": None, "target_cardio_minutes_per_week": None}
     assert r["claude_can"] == "log_delete"  # switch decision 2: a new account's
-    assert r["links"] == {"settings": f"{SITE}/settings", "home": f"{SITE}/", "hi_there": f"{SITE}/hi"}
+    assert r["links"] == {"settings": f"{SITE}/settings", "home": f"{SITE}/", "hi_there": f"{SITE}/hi",
+                          "notes": f"{SITE}/settings/context"}  # rebirth.md, stage 7: the person's own notes page
 
 
 def test_whoami_with_a_time_zone_and_targets(make_user):
@@ -582,7 +584,8 @@ def test_texts_from_the_offered_functions_name_no_other_function(user):
                 services.get_trends(user.id)]
     with db.session_scope() as s:  # the four weeks need an empty account: a second person's reads
         from app.models import User
-        fresh = User(provider="workos", subject="user_texts_four_weeks", created_at=db.utcnow(), updated_at=db.utcnow(),
+        fresh = User(provider="workos", subject="user_texts_four_weeks", time_zone="UTC",
+                     created_at=db.utcnow(), updated_at=db.utcnow(),
                      last_seen_at=db.utcnow())
         s.add(fresh)
         s.flush()
@@ -624,7 +627,7 @@ def test_texts_from_the_offered_functions_name_no_other_function(user):
                  and any(where in t.casefold() for where in ("settings page", "in settings", "links.settings"))]
     assert not to_a_page, to_a_page[:3]
     assert not [t for t in texts if "sample" in t.casefold()]   # Claude never hears of sample data
-    assert any("can be brought back later" in t for t in texts)
+    assert any("Replaced the previous reading. It can be restored." in t for t in texts)  # the replaced weigh-in's words
     for name in NOT_OFFERED:
         # A whole word: target_cardio_minutes_per_week, a settings field, does not name get_cardio.
         named = [t for t in texts if re.search(rf"\b{name}\b", t)]

@@ -20,7 +20,7 @@ KEYS = {"time_zone", "today", "changed", "summary", "links"}
 
 @pytest.fixture
 def user(make_user):
-    return make_user()
+    return make_user(time_zone=None)  # a new person, whose zone these tests set
 
 
 def stored(user_id) -> User:
@@ -127,6 +127,7 @@ def test_today_follows_the_zone(user, monkeypatch):
 
 
 def test_a_change_of_zone_changes_no_entry(user):
+    zone(user, "UTC")
     logged = services.log_bodyweight(user.id, {"kg": 80}, "claude")
     zone(user, "Pacific/Kiritimati")
     with db.new_session() as s:
@@ -247,7 +248,9 @@ def test_the_weigh_in_logged_just_now_is_the_latest(user, monkeypatch):
     assert trend["latest"] == {"date": "2026-11-09", "kg": 81} and trend["method"] == "simple change"
     assert trend["change_kg"] == -1.0                                  # 82 first, 81 latest
     goal = services.set_goal(user.id, {"kind": "bodyweight", "target_value": 75, "target_date": "2026-12-31"}, "web")
-    assert goal["progress"]["latest"] == 81.0 == goal["goal"]["start_value"]
+    # A goal reads the 7-day average, each day's weigh-ins averaged first (rebirth.md; can-and-cant-switched.md): the 80
+    # and the 81 are both today's, 80.5, and 82 on 5 Nov: (82 + 80.5) / 2 = 81.25, 81.3 at 1 dp.
+    assert goal["progress"]["latest"] == 81.3 == goal["goal"]["start_value"]
 
 
 def test_the_chart_shows_the_later_dated_weigh_in_and_body_weight_now_is_it(user, monkeypatch):
@@ -257,10 +260,10 @@ def test_the_chart_shows_the_later_dated_weigh_in_and_body_weight_now_is_it(user
     with db.new_session() as s:
         weighed = body.weigh_ins(s, user.id, today)
         chart = bodyweight_chart(weighed, [], today)
-    assert [p["date"] for p in chart["points"]] == ["2026-11-05", "2026-11-10", "2026-11-09"]
-    assert chart["latest"] == {"date": "2026-11-09", "kg": 81}
-    now = bodyweight_now([(b.date, b.kg) for b in weighed], today)
-    assert now == 81.0
+    # One point a day, the mean of its weigh-ins, and the later dated one is today's (can-and-cant-switched.md).
+    assert [(p["date"], p["kg"]) for p in chart["points"]] == [("2026-11-05", 82), ("2026-11-09", 80.5)]
+    assert chart["latest"] == {"date": "2026-11-09", "kg": 81}  # the last one logged, as it was logged
+    assert body.current([(b.date, b.kg) for b in weighed], today) == 81.25  # (82 + 80.5) / 2
 
 
 def test_the_start_is_named_as_the_7_day_average_when_the_only_recent_weigh_in_is_later_dated(user, monkeypatch):

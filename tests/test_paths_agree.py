@@ -19,7 +19,7 @@ from sqlalchemy import inspect, select
 
 from app import db, services
 from app.models import Exercise
-from tests.live import Bodyweight, CardioEntry, FoodEntry, LiftSession, Measurement
+from tests.live import Bodyweight, CardioEntry, FoodEntry, LiftSession, Measurement, brought_in, revision_of
 from app.services import cardio, food
 
 NOW = datetime(2026, 11, 10, 12, 0, tzinfo=timezone.utc)
@@ -27,8 +27,9 @@ TODAY = NOW.date()
 DAY = (TODAY - timedelta(days=3)).isoformat()      # the day every path writes
 EARLIER = (TODAY - timedelta(days=5)).isoformat()  # where the row an edit starts from sits
 UNITS = {"weight_unit": "kg", "distance_unit": "km", "length_unit": "cm"}
-# What a path may set apart from the values: the row's own id, owner, times and who wrote it.
-NOT_VALUES = {"id", "user_id", "created_at", "updated_at", "deleted_at", "logged_by"}
+# What a path may set apart from the values: the row's own id, owner, times and who wrote it, and its revision, which
+# each change moves on (rebirth.md, "What a switched entry has").
+NOT_VALUES = {"id", "user_id", "created_at", "updated_at", "deleted_at", "logged_by", "revision"}
 
 
 @pytest.fixture(autouse=True)
@@ -52,7 +53,8 @@ def edit(user_id, kind, entry_id, **changes):
 
 
 def imp(user_id, *rows, dry=False):
-    return services.import_entries(user_id, {"rows": list(rows), **UNITS, "dry_run": dry}, "claude")
+    sent = {"rows": list(rows), **UNITS}
+    return services.import_entries(user_id, {**sent, "dry_run": True}, "claude") if dry else brought_in(user_id, sent)
 
 
 def stored(model, user_id) -> list[dict]:
@@ -88,7 +90,7 @@ PATHS = {
     "bodyweight": {
         "model": Bodyweight,
         "log": lambda u: services.log_bodyweight(u, {"kg": 80.5, "date": DAY}, "claude"),
-        "start": lambda u: services.log_bodyweight(u, {"kg": 75, "date": EARLIER}, "claude")["id"],
+        "start": lambda u: services.log_bodyweight(u, {"kg": 80, "date": EARLIER}, "claude")["id"],  # within 3%
         "edit": {"date": DAY, "kg": 80.5},
         "row": {"kind": "bodyweight", "date": DAY, "weight": 80.5}},
     "measurement": {
@@ -134,8 +136,10 @@ def test_the_same_values_logged_edited_into_another_row_and_imported_are_stored_
     path = PATHS[kind]
     logged, edited, imported = three
     assert "error" not in path["log"](logged)
-    changed = edit(edited, kind, path["start"](edited), **path["edit"])
+    held = path["start"](edited)
+    changed = edit(edited, kind, held, **path["edit"])
     assert "error" not in changed and changed["changed"], changed
+    assert revision_of(kind, held) == 2
     assert imp(imported, path["row"])["row_outcomes"]["written"] == 1
     model = path["model"]
     rows = stored(model, logged)
@@ -192,12 +196,13 @@ def test_both_of_a_pair_is_refused_alike_by_log_and_by_edit(uid):
 
 def test_known_difference_a_null_beside_a_value_is_taken_by_log_and_refused_by_edit(uid):
     """Pinned as it is: log reads a null in the other unit as not sent; edit reads the pair as both sent, as a null
-    there clears a distance or a speed. The contract's known limits do not list it."""
+    there clears a distance or a speed. The contract's known limits do not list it. A weight can not be empty, so there
+    a null clears nothing and is nothing sent (can-and-cant-switched.md, "What a call can send")."""
     weigh_in = services.log_bodyweight(uid, {"kg": 80, "date": EARLIER}, "claude")["id"]
     run = services.log_cardio(uid, {"exercise": "Outdoor Run", "minutes": 30, "distance_km": 5,
                                     "date": EARLIER}, "claude")["id"]
     assert "error" not in services.log_bodyweight(uid, {"kg": 81, "lb": None}, "claude")
-    assert codes(edit(uid, "bodyweight", weigh_in, kg=82, lb=None)) == ["invalid_field"]
+    assert edit(uid, "bodyweight", weigh_in, kg=82, lb=None)["after"]["kg"] == 82
     assert "error" not in services.log_cardio(uid, {"exercise": "Outdoor Run", "minutes": 30, "distance_km": 6,
                                                     "distance_mi": None}, "claude")
     assert codes(edit(uid, "cardio_entry", run, distance_km=6, distance_mi=None)) == ["invalid_field"]
@@ -328,15 +333,18 @@ def test_a_portion_too_long_is_refused_alike_on_a_log_and_an_edit(uid):
 
 def test_known_limit_an_edit_of_one_food_entry_of_a_set_keys_that_row_alone(uid):
     """The same message sent again within 10 minutes writes the set again: the edited row now sits under its own
-    key, so the set's key finds 1 entry of 2."""
+    key, so the set's key finds 1 entry of 2. An edit that leaves what the food is, here its case alone, leaves the key,
+    and the set is found (can-and-cant-switched.md, "Duplicates")."""
     entries = [{"description": "Oats", "kcal": 350, "meal": "breakfast"},
                {"description": "Dal rice", "kcal": 600, "meal": "lunch"}]
     first = services.log_food(uid, {"date": DAY, "entries": entries}, "claude")
     assert edit(uid, "food_entry", first["ids"][1], description="Dal Rice")["changed"] == ["description"]
+    assert services.log_food(uid, {"date": DAY, "entries": entries}, "claude")["duplicate"] is True
+    assert edit(uid, "food_entry", first["ids"][1], kcal=650)["changed"] == ["kcal"]
     rows = stored(FoodEntry, uid)
     assert rows[0]["dedupe_key"] != rows[1]["dedupe_key"]
     assert rows[1]["dedupe_key"] == food.entry_key(TODAY - timedelta(days=3), [
-        ("lunch", "dal rice", 600, "you_said", None, None, None, None)])
+        ("lunch", "dal rice", 650, "you_said", None, None, None, None)])
     again = services.log_food(uid, {"date": DAY, "entries": entries}, "claude")
     assert again["duplicate"] is False and len(stored(FoodEntry, uid)) == 4
 

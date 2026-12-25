@@ -35,7 +35,10 @@ def squat(user, days_ago, kg, reps=5, **data):
 
 
 def weigh(user, days_ago, kg):
-    assert "error" not in services.log_bodyweight(user.id, {"kg": kg, "date": day(user, -days_ago)}, "claude")
+    r = services.log_bodyweight(user.id, {"kg": kg, "date": day(user, -days_ago)}, "claude")
+    if r.get("error") == "ask_first":  # over 3% from the recent average: it waits for the person's yes
+        r = services.log_bodyweight(user.id, {"action": "confirm", "proposal": r["proposal"]}, "claude")
+    assert "error" not in r, r
 
 
 def goal(user, by="claude", **data):
@@ -415,7 +418,9 @@ def test_set_goal_query_count(user):
         r = goal(user, kind="lift", exercise="Back Squat", target_value=90, target_date=day(user, 60))
     finally:
         event.remove(engine, "before_cursor_execute", counter)
-    assert "error" not in r and count[0] <= 15, count[0]
+    # 15 before the rebuild (docs/rebirth.md). Added: the stores' fence (2 reads) and the goal's id (1), stage 2, and
+    # the person's own exercises and names (2, read twice), stage 9.
+    assert "error" not in r and count[0] <= 18, count[0]
 
 
 # ---------------------------------------------------------------- stage 5: four kinds, one shape
@@ -423,7 +428,8 @@ def test_set_goal_query_count(user):
 SHAPE = {"goal_id", "label", "kind", "exercise", "measurement_kind", "distance_km", "unit", "start_value",
          "start_date", "direction", "target_value", "target_date", "latest", "status", "needed_per_week",
          "actual_per_week", "projected_date", "projected_range", "projected_note", "projection", "note",
-         "should_be_today", "ahead_by", "days_ahead", "vs_plan", "plan_line"}   # the plan line's five (E1)
+         "should_be_today", "ahead_by", "days_ahead", "vs_plan", "plan_line",   # the plan line's five (E1)
+         "revision"}   # what a change of the goal is sent with (rebirth.md, stage 8)
 
 
 def measure(user, days_ago, kind, value):
@@ -451,7 +457,7 @@ def test_a_measurement_goal_by_hand(user):
     assert p["latest"] == 87 and p["needed_per_week"] == -0.88 and p["actual_per_week"] == -1.0
     assert p["status"] == "on track" and p["projected_date"] is None
     assert p["projection"]["projected_date"] == p["projected_date"]
-    assert services.get_goals(user.id)["goals"] == [p]
+    assert services.get_goals(user.id)["goals"] == [p] and p["revision"] == g["revision"] == 1
     assert services.get_progress(user.id)["goals"] == [p]
 
 
@@ -656,7 +662,7 @@ def test_get_goals_lists_open_goals_and_on_request_closed_ones(user):
     full = services.get_goals(user.id, include_closed=True)
     assert full["closed"] == [{"goal_id": b, "label": "Deadlift 150 kg", "kind": "lift", "status": "hit",
                                "closed_at": full["closed"][0]["closed_at"], "target_value": 150,
-                               "target_date": day(user, 60)}]
+                               "target_date": day(user, 60), "revision": 2}]  # set, then closed
     assert full["closed"][0]["closed_at"] and full["summary"].endswith(" 1 closed.")
     assert "Epley" in r["how"] and "projected_date" in r["how"] and "twice the history" in r["how"]
     assert services.get_goals(987654)["error"] == "no_account"

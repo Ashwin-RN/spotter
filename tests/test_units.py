@@ -19,12 +19,12 @@ from alembic import command
 from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, select
 
-from app import calllog, db, formatting, log_shape, mcp_server, metrics, rules, services, users
+from app import calllog, db, formatting, log_shape, mcp_server, metrics, rules, services, users, weight_store
 from app.mcp_schemas import LOG_ARGUMENTS, RESULTS
 from app.db import make_engine
 from app.formatting import KG_KM, Units
 from app.models import User
-from tests.live import Bodyweight, CardioEntry, EntryVersion, Goal, LiftSet, Routine
+from tests.live import Bodyweight, CardioEntry, EntryVersion, Goal, LiftSet, Routine, brought_in
 from app.services import common, goals, lifts, progress, trends
 from evals import judge
 from evals.run import LocalServer, dates_for, person_rows
@@ -266,13 +266,16 @@ def test_a_kg_person_s_lift_texts_are_today_s_but_the_pair_s_names(make_user):
 
 def test_185_lb_is_kept_as_83_91_and_the_summary_says_lb(lb):
     logged = services.log_bodyweight(lb.id, {"lb": 185}, "claude")
-    assert logged["weigh_in"]["kg"] == 83.91
+    # Kept unrounded, with the number and unit as sent beside it (can-and-cant-switched.md, Units): 185 x 0.45359237.
+    kept = logged["weigh_in"]
+    assert (round(kept["kg"], 8), kept["original_value"], kept["original_unit"]) == (83.91458845, "185", "lb")
     assert logged["summary"] == f"Weigh-in 185 lb on {said_day(lb)}."
     again = services.log_bodyweight(lb.id, {"lb": 185}, "claude")
     assert again["duplicate"] and again["summary"] == f"Already logged: 185 lb on {said_day(lb)}. Nothing new was written."
-    replaced = services.log_bodyweight(lb.id, {"lb": 184}, "claude")
-    assert replaced["summary"] == f"Weigh-in 184 lb on {said_day(lb)}. It replaces 185 lb, kept, not erased."
-    assert "of 185 lb" in replaced["note"]
+    # The same doc, "Several weigh-ins a day": none replaces another. An assistant's is sent as a reading.
+    second = services.log_bodyweight(lb.id, {"lb": 184, "mode": "reading"}, "claude")
+    assert second["summary"] == f"Weigh-in 184 lb on {said_day(lb)}." and second["replaced"] is None
+    assert [w["kg"] for w in services.get_log(lb.id)["days"][0]["readings"]] == [kept["kg"], second["weigh_in"]["kg"]]
 
 
 def test_the_weigh_in_summary_carries_the_trends_7_day_average(lb):
@@ -346,10 +349,10 @@ def test_a_km_call_keeps_its_speed_words(fresh):
 def test_an_edit_on_a_lb_account_names_the_weight_in_words_and_an_undo_puts_back_the_exact_kg(lb):
     weighed = services.log_bodyweight(lb.id, {"kg": 83.91}, "claude")
     edited = services.edit_entry(lb.id, "bodyweight", weighed["id"], {"lb": 184}, "claude")
-    assert edited["changed"] == ["kg"] and edited["after"]["kg"] == 83.46
+    assert edited["changed"] == ["kg"] and round(edited["after"]["kg"], 8) == 83.46099608  # 184 x 0.45359237
     assert edited["summary"] == "Weigh-in changed: weight from 185 lb to 184 lb."
     with db.session_scope() as s:
-        before = json.loads(s.scalars(select(EntryVersion.before)).one())
+        before = json.loads(s.scalars(select(weight_store.PriorWeight.snapshot)).one())
     assert before["kg"] == 83.91
     undone = services.restore_entry(lb.id, "bodyweight", weighed["id"], "claude", undo_edit=True)
     assert undone["entry"]["kg"] == 83.91
@@ -393,7 +396,8 @@ def test_switching_kg_to_lb_to_kg_rewrites_no_row(fresh):
         with db.session_scope() as s:
             return ([(b.kg, b.updated_at) for b in s.scalars(select(Bodyweight))],
                     [(c.distance_km, c.speed_kmh, c.updated_at) for c in s.scalars(select(CardioEntry))],
-                    stored_sets(session["id"]), [v.before for v in s.scalars(select(EntryVersion))])
+                    stored_sets(session["id"]), [v.before for v in s.scalars(select(EntryVersion))],
+                    [v.snapshot for v in s.scalars(select(weight_store.PriorWeight))])
 
     held = stored()
     for setting in ({"weight_unit": "lb", "distance_unit": "mi"}, {"weight_unit": "kg", "distance_unit": "km"}):
@@ -428,9 +432,8 @@ def test_units_note_comes_on_a_lb_or_mi_write_while_unchosen_a_duplicate_include
 def test_units_note_never_comes_on_a_refusal_a_kg_write_an_import_or_once_either_answer_is_saved(fresh, make_user):
     assert "units_note" not in services.log_bodyweight(fresh.id, {"lb": 10}, "claude")
     assert "units_note" not in services.log_bodyweight(fresh.id, {"kg": 80}, "claude")
-    imported = services.import_entries(fresh.id, {"rows": [{"kind": "bodyweight", "date": ago(fresh, 3),
-                                                            "weight": 180}], "weight_unit": "lb", "dry_run": False},
-                                       "claude")
+    imported = brought_in(fresh.id, {"rows": [{"kind": "bodyweight", "date": ago(fresh, 3), "weight": 180}],
+                                     "weight_unit": "lb"})
     assert "error" not in imported and "units_note" not in imported
     services.update_settings(fresh.id, {"weight_unit": "kg"}, "claude")  # kg ends it as surely as lb
     assert "units_note" not in services.log_bodyweight(fresh.id, {"lb": 185}, "claude")
@@ -460,7 +463,7 @@ def test_update_settings_sets_both_forgives_case_refuses_pounds_and_says_each_ch
         "Use kg or lb for weight_unit, km or mi for distance_unit.")
     assert one_user(fresh.id).weight_unit == "kg"
     listed = services.update_settings(fresh.id, {"colour": "red"}, "claude")
-    assert listed["fix"].endswith("add_back_exercise_kcal, weight_unit, distance_unit.")
+    assert listed["fix"].endswith("add_back_exercise_kcal, weight_unit, distance_unit, suggest_questions.")
 
 
 @pytest.mark.parametrize("field", ["weight_unit", "distance_unit"])
@@ -704,6 +707,7 @@ def test_through_mcp_a_lb_person_logs_and_the_trace_writes_the_names_sent(http):
     assert ok(http, token, "whoami")["units"] == {"weight": "lb", "distance": "km"}
 
 
+@pytest.mark.old_side  # the old list; the live one is pinned in test_rebirth_agent_surface.py
 def test_of_the_published_list_exactly_the_thirteen_differ_and_the_instructions_are_4084(make_client):
     client = make_client(owner_user_id=OWNER)
     tools = list(registered_tools(client).values())  # the owner's list
@@ -795,14 +799,15 @@ def test_the_new_published_words_keep_the_text_rules(http):
 def test_can_and_cant_says_the_units_as_the_contract_words_them(http):
     doc = " ".join(read_resource(http, sign(), mcp_server.CAN_AND_CANT_URI)["text"].split())
     section = doc[doc.index("## Units"):doc.index("## Goals: four kinds")]
-    for words in ("**Kept in kg and km.** Every weight is kept in kg and every distance in km, at 2 decimal places.",
+    for words in ("**Kept in kg and km.** Every weight is kept in kg and a cardio distance in km, at 2 decimal places, but "
+                  "for a weigh-in: it is kept unrounded, with the number and unit it was sent in beside it",
                   "Switching changes no entry.", "Claude says those figures and never converts a number field.",
-                  "Spotter converts: lb x 0.45359237, mi x 1.609344, kept at 2 decimal places.",
+                  "Spotter converts: lb x 0.45359237, mi x 1.609344, kept as above.",
                   "A routine's weights from `get_routines` go in `weight_kg` as given.",
                   "comes back with `units_note`: Claude asks once, and saves either answer.",
-                  "**Not offered:** stones, inches for a body size, a best mile"):
+                  "**Not offered:** showing weights in stones, a best mile"):
         assert words in section, words
-    assert "the sets: exercise, weight, and reps, or a time, or a" in doc and "**Body weight:** one weigh-in a day." in doc
+    assert "the sets: exercise, weight, and reps, or a time, or a" in doc and "**Body weight:** every weigh-in, several a day" in doc
     assert "a weigh-in's weight or date" in doc and "| `update_settings` | Sets the person's time zone, units and" in doc
 
 

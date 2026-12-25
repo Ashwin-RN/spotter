@@ -1,13 +1,13 @@
 """log_measurement: nine kinds, one live value per kind per day, the duplicate guard, replace and restore."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import func, select
 
-from app import db, rules, services, users
+from app import db, measure_store, models, rules, services, users
 from app.models import MEASUREMENT_KINDS
-from tests.live import Measurement
+from tests.live import Measurement as Live
 from app.services.entries import _live_unique
 
 
@@ -16,17 +16,24 @@ def user(make_user):
     return make_user()
 
 
+def kept():
+    """The table measurements are in: the old one for a test of the old side."""
+    return Live if measure_store.active() else models.Measurement
+
+
 def measure(user, kind, value, by="claude", **data):
     return services.log_measurement(user.id, {"kind": kind, "value": value, **data}, by)
 
 
 def rows(user_id):
+    Measurement = kept()  # noqa: N806
     with db.new_session() as s:
         return [(m.kind, m.date, m.value, m.deleted_at is not None) for m in s.scalars(
             select(Measurement).where(Measurement.user_id == user_id).order_by(Measurement.id))]
 
 
 def age_all(user_id, minutes):
+    Measurement = kept()  # noqa: N806
     with db.session_scope() as s:
         for m in s.scalars(select(Measurement).where(Measurement.user_id == user_id)):
             m.created_at = m.created_at - timedelta(minutes=minutes)
@@ -44,7 +51,9 @@ def test_a_replacement_that_prints_the_same_shows_one_more_decimal(user):
 
 def test_a_measurement_returns_the_contracts_shape(user):
     r = measure(user, "Waist", 84)
-    assert set(r) == {"kind", "id", "duplicate", "measurement", "replaced", "recent", "summary", "links"}
+    assert set(r) == {"kind", "id", "duplicate", "measurement", "replaced", "recent", "summary", "links",
+                      "day"}  # what the day holds of the kind, from its events (rebirth.md, stage 3)
+    assert r["day"] == {"date": r["measurement"]["date"], "value": 84, "events": 1}
     assert r["kind"] == "measurement" and r["duplicate"] is False and r["replaced"] is None
     m = r["measurement"]
     today = users.today_for(user).isoformat()
@@ -135,7 +144,30 @@ def test_the_same_value_later_or_with_allow_repeat_replaces(user):
     assert again["replaced"]["id"] == later["id"]
 
 
+def live_per_day(user_id, kind) -> list[int]:
+    """How many live rows of the kind each day has, by day."""
+    Measurement = kept()  # noqa: N806
+    with db.new_session() as s:
+        return [n for _, n in s.execute(select(Measurement.date, func.count()).where(
+            Measurement.user_id == user_id, Measurement.kind == kind, Measurement.deleted_at.is_(None))
+            .group_by(Measurement.date).order_by(Measurement.date)).all()]
+
+
+def test_a_day_keeps_one_waist_and_every_drink_of_water(user):
+    """rebirth.md, "What a switched entry has": water and steps are events of a day, so no index holds a day to one row.
+    A kind kept once a day still has one."""
+    yesterday = (users.today_for(user) - timedelta(days=1)).isoformat()
+    for value, more in ((84, {}), (85, {}), (86, {"date": yesterday})):
+        measure(user, "waist", value, **more)
+    assert live_per_day(user.id, "waist") == [1, 1]
+    measure(user, "water_ml", 500, mode="increment")
+    added = measure(user, "water_ml", 300, mode="increment")
+    assert live_per_day(user.id, "water_ml") == [2] and added["day"]["value"] == 800 and added["replaced"] is None
+
+
+@pytest.mark.old_side  # the test above is the live side's: its store has no such index
 def test_one_live_value_per_kind_per_day_is_the_new_index(user):
+    Measurement = kept()  # noqa: N806
     assert ["kind", "date"] in _live_unique(Measurement)
     measure(user, "waist", 84)
     measure(user, "waist", 85)
@@ -164,7 +196,9 @@ def test_after_a_change_of_zone_the_one_logged_just_now_leads(user, monkeypatch)
     services.update_settings(user.id, {"time_zone": "Pacific/Pago_Pago"}, "claude")
     now = measure(user, "waist", 85)
     assert now["measurement"]["date"] == "2026-11-09" and now["replaced"] is None
-    assert now["recent"] == [{"date": "2026-11-09", "value": 85}, {"date": "2026-11-10", "value": 84}]
+    # The one dated after today counts as today's (can-and-cant-switched.md), and a day has one waist: the last logged.
+    assert now["recent"] == [{"date": "2026-11-09", "value": 85}]
+    assert rows(user.id) == [("waist", date(2026, 11, 10), 84, False), ("waist", date(2026, 11, 9), 85, False)]
     assert measure(user, "waist", 83, date="2026-11-10")["error"] == "date_in_future"
 
 
@@ -180,19 +214,24 @@ def test_one_table_of_kind_words_names_every_kind_without_its_unit():
 
 
 @pytest.mark.parametrize("kind, first, value, summary, note", [
-    ("water_ml", 2500, 2501, "Water 2,501 ml on {d}. Replaced 2,500 ml.", "Replaced the {d} water of 2,500 ml"),
+    ("water_ml", 2500, 2501, "Water 2,501 ml on {d}: the day's total was 2,500 ml and is now 2,501 ml.", None),
     ("resting_hr", 58, 59, "Resting heart rate 59 bpm on {d}. Replaced 58 bpm.",
      "Replaced the {d} resting heart rate of 58 bpm"),
     ("sleep_hours", 7.5, 8.5, "Sleep 8.5 h on {d}. Replaced 7.5 h.", "Replaced the {d} sleep of 7.5 h"),
-    ("steps", 12345, 12346, "Steps 12,346 on {d}. Replaced 12,345.", "Replaced the {d} steps of 12,345"),
+    ("steps", 12345, 12346, "Steps 12,346 on {d}: the day's total was 12,345 and is now 12,346.", None),
 ])
 def test_a_summary_names_the_kind_by_its_word(user, kind, first, value, summary, note):
-    """The kind's word never repeats its unit: "Water 2,501 ml", not "Water ml 2,501 ml"."""
+    """The kind's word never repeats its unit: "Water 2,501 ml", not "Water ml 2,501 ml". Water and steps keep each
+    event, so a total sets the day's figure and replaces no entry (rebirth.md, stage 3): the summary says both totals."""
     d = users.today_for(user)
     shown = f"{d:%a} {d.day} {d:%b}"
     assert measure(user, kind, first)["summary"].startswith(summary.split(" ")[0] + " ")
     r = measure(user, kind, value)
-    assert r["summary"] == summary.format(d=shown) and r["note"].startswith(note.format(d=shown))
+    assert r["summary"] == summary.format(d=shown)
+    if note is None:
+        assert r["replaced"] is None and "note" not in r
+    else:
+        assert r["note"].startswith(note.format(d=shown))
 
 
 def test_the_kind_words_are_defined_once_in_rules_and_the_fix_reads_them(user):

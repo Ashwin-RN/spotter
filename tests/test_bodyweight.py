@@ -1,11 +1,12 @@
-"""log_bodyweight: one live weigh-in a day, the duplicate guard, replace and restore, and the trend."""
+"""log_bodyweight: the duplicate guard, the trend, and a day's weigh-ins: each stays beside the others when it is sent
+as a reading, as every page and assistant sends it; sent with no mode, it takes the day's one's place."""
 
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import event, func, select
 
-from app import db, services, users
+from app import db, models, services, users, weight_store
 from tests.live import Bodyweight, weigh_in
 
 
@@ -20,17 +21,40 @@ def weigh(user, kg, days_ago=None, by="claude", **data):
     return services.log_bodyweight(user.id, {"kg": kg, **data}, by)
 
 
+def kept():
+    """The table weigh-ins are in: the old one for a test of the old side."""
+    return Bodyweight if weight_store.active() else models.Bodyweight
+
+
 def rows(user_id):
     """(date, kg, deleted) for every weigh-in of this person, oldest id first."""
+    Bodyweight = kept()  # noqa: N806
     with db.new_session() as s:
         return [(b.date, b.kg, b.deleted_at is not None) for b in s.scalars(
             select(Bodyweight).where(Bodyweight.user_id == user_id).order_by(Bodyweight.id))]
 
 
 def live_per_day(user_id):
+    Bodyweight = kept()  # noqa: N806
     with db.new_session() as s:
         return dict(s.execute(select(Bodyweight.date, func.count()).where(
             Bodyweight.user_id == user_id, Bodyweight.deleted_at.is_(None)).group_by(Bodyweight.date)).all())
+
+
+def counted(work) -> tuple[int, dict]:
+    """How many statements the work runs, and what it returns."""
+    count = [0]
+
+    def counter(*_):
+        count[0] += 1
+
+    engine = db.get_engine()
+    event.listen(engine, "before_cursor_execute", counter)
+    try:
+        out = work()
+    finally:
+        event.remove(engine, "before_cursor_execute", counter)
+    return count[0], out
 
 
 def age_all(user_id, minutes):
@@ -49,12 +73,15 @@ def test_a_before_and_after_that_print_the_same_widen_together():
     assert pair(1.04, 1.01, "incline", unit=False) == ("1.04", "1.01")
 
 
+# test_calls_first_log.py::test_two_weigh_ins_with_no_mode_are_both_kept is the live side's.
+@pytest.mark.old_side  # the live side keeps every weigh-in (can-and-cant-switched.md)
 def test_a_replaced_weigh_in_is_named_as_entered(user):
     weigh(user, 80.25)
     r = weigh(user, 80.24)
     assert r["note"].startswith("Replaced the ") and " weigh-in of 80.25 kg: one weigh-in a day." in r["note"]
 
 
+@pytest.mark.old_side  # the live side keeps every weigh-in (can-and-cant-switched.md): see the last 3 tests here
 def test_trend_recent_and_a_different_weight_the_same_day_replaces(user):
     today = users.today_for(user).isoformat()
     first = weigh(user, 80)
@@ -102,7 +129,8 @@ def test_a_weigh_in_dated_after_today_is_still_shown(user):
     later = users.today_for(user) + timedelta(days=1)
     with db.session_scope() as s:
         s.add(weigh_in(user_id=user.id, date=later, kg=60, logged_by="web", dedupe_key="f" * 64))
-    r = weigh(user, 80)
+    asked = weigh(user, 80)  # over 3% from the recent average, so it waits for a yes
+    r = services.log_bodyweight(user.id, {"action": "confirm", "proposal": asked["proposal"]}, "claude")
     # Both count as today's; the one logged just now is the latest, and each shows its real date.
     assert r["recent"] == [{"date": users.today_for(user).isoformat(), "kg": 80}, {"date": later.isoformat(), "kg": 60}]
     assert r["trend"]["weigh_ins"] == 2 and r["trend"]["latest"] == {"date": users.today_for(user).isoformat(), "kg": 80}
@@ -143,6 +171,7 @@ def test_other_dates_are_untouched(user):
     assert [(kg, deleted) for _, kg, deleted in rows(user.id)] == [(82, False), (81, True), (80.5, False)]
 
 
+@pytest.mark.old_side  # the live side keeps every weigh-in (can-and-cant-switched.md): see the last 3 tests here
 def test_replace_then_restore_swaps_and_swaps_back(user):
     first = weigh(user, 80)
     second = weigh(user, 79.5)
@@ -178,18 +207,50 @@ def test_the_default_date_is_the_persons_today(make_user, monkeypatch):
     assert services.log_bodyweight(plain.id, {"kg": 80, "date": "2026-11-10"}, "web")["error"] == "date_in_future"
 
 
+@pytest.mark.old_side  # the live side keeps every weigh-in (can-and-cant-switched.md): see the last 3 tests here
 def test_log_bodyweight_query_count(user):
     weigh(user, 70, days_ago=2)
     weigh(user, 70.2, days_ago=1)
-    count = [0]
+    count, r = counted(lambda: weigh(user, 70.4, days_ago=1))  # a replace: the most work a weigh-in does
+    assert "error" not in r and r["replaced"] and count <= 10, count
 
-    def counter(*_):
-        count[0] += 1
 
-    engine = db.get_engine()
-    event.listen(engine, "before_cursor_execute", counter)
-    try:
-        r = weigh(user, 70.4, days_ago=1)  # a replace: the most work a weigh-in does
-    finally:
-        event.remove(engine, "before_cursor_execute", counter)
-    assert "error" not in r and r["replaced"] and count[0] <= 10, count[0]
+# ---------------------------------------------------------------- several weigh-ins a day (rebirth.md, stage 2)
+
+def test_trend_recent_and_a_second_weigh_in_of_a_day_stays_beside_the_first(user):
+    today = users.today_for(user)
+    first = weigh(user, 80, mode="reading")
+    for days_ago, kg in ((30, 84), (29, 83.6), (3, 81)):
+        weigh(user, kg, days_ago, mode="reading")
+    r = weigh(user, 79.6, by="web", mode="reading")
+    assert r["replaced"] is None and live_per_day(user.id)[today] == 2 and r["id"] != first["id"]
+    assert [w["kg"] for w in r["recent"]] == [79.6, 80, 81, 83.6, 84]
+    # By hand: today is (80 + 79.6) / 2 = 79.8; the last 7 days (81 + 79.8) / 2 = 80.4; 4 weeks before
+    # (84 + 83.6) / 2 = 83.8; the change 80.4 - 83.8 = -3.4. The latest is the last one logged, as it was logged.
+    trend = r["trend"]
+    assert (trend["method"], trend["now_avg"], trend["then_avg"], trend["change_kg"]) == ("7-day average", 80.4, 83.8,
+                                                                                         -3.4)
+    assert trend["latest"] == {"date": today.isoformat(), "kg": 79.6}
+
+
+def test_a_deleted_weigh_in_comes_back_beside_the_day_s_others(user):
+    first = weigh(user, 80, mode="reading")
+    second = weigh(user, 79.5, mode="reading")
+    services.delete_entry(user.id, "bodyweight", first["id"])
+    assert live_per_day(user.id) == {users.today_for(user): 1}
+    back = services.restore_entry(user.id, "bodyweight", first["id"])
+    assert back["restored"] is True and back["entry"]["kg"] == 80 and back["replaced"] == []
+    assert live_per_day(user.id) == {users.today_for(user): 2}
+    assert services.get_entry(user.id, "bodyweight", second["id"])["entry"]["kg"] == 79.5
+
+
+def test_a_weigh_in_takes_no_more_statements_with_90_days_behind_it_than_with_3(make_user):
+    counts = []
+    for days in (3, 90):
+        person = make_user()
+        for ago in range(days, 0, -1):
+            weigh(person, 70 + ago % 2 / 10, days_ago=ago, mode="reading")
+        count, r = counted(lambda: weigh(person, 70.4, mode="reading"))
+        assert "error" not in r, r
+        counts.append(count)
+    assert counts[0] == counts[1], counts

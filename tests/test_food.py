@@ -45,7 +45,7 @@ def test_a_stated_number_is_you_said_and_a_guess_is_claude_estimate(user):
     assert set(r) == {"kind", "ids", "duplicate", "entries", "day", "summary", "links", "note"}
     assert set(r["entries"][0]) == {"id", "date", "meal", "description", "kcal", "source", "estimated",
                                     "saved_food_id", "servings", "usda_fdc_id", "grams", "protein_g", "carbs_g",
-                                    "fat_g", "macros_estimated", "portion"}
+                                    "fat_g", "macros_estimated", "portion", "revision"}  # rebirth.md
     assert r["note"].startswith("1 entry is Claude's estimate:")
     two = eat(user, {"description": "a", "kcal": 1, "estimated": True, "portion": "1"},
               {"description": "b", "kcal": 2, "estimated": True, "portion": "1"})
@@ -453,7 +453,7 @@ def test_list_saved_foods_agrees_with_find_food(user):
                                "grams_per_serving": None, "protein_g_per_serving": None, "carbs_g_per_serving": None,
                                "fat_g_per_serving": None, "items": None, "times_logged": 2,
                                "last_logged": users.today_for(user).isoformat(),
-                               "deleted_at": None}
+                               "deleted_at": None, "revision": 1}  # rebirth.md, "What a switched entry has"
     assert by_name["dal bowl"]["times_logged"] == 0 and by_name["dal bowl"]["last_logged"] is None
     assert by_name["Oats"]["deleted_at"] is not None
     found = {f["name"]: f for f in services.find_food(user.id, "o")["saved"]}
@@ -471,7 +471,7 @@ def test_list_saved_foods_on_the_four_weeks(user):
     assert len(foods) == 4 and all(f["times_logged"] > 0 for f in foods)
     assert all(set(f) == {"id", "name", "serving_label", "kcal_per_serving", "grams_per_serving",
                           "protein_g_per_serving", "carbs_g_per_serving", "fat_g_per_serving", "items",
-                          "times_logged", "last_logged", "deleted_at"} for f in foods)
+                          "times_logged", "last_logged", "deleted_at", "revision"} for f in foods)
 
 
 # ---------------------------------------------------------------- stage 5: the read throttle (decision 13)

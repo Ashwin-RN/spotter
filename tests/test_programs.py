@@ -22,12 +22,12 @@ from alembic import command
 from sqlalchemy import inspect, select
 from sqlalchemy import text as sql_text
 
-from app import db, links, mcp_schemas, mcp_server, rules, services, web
+from app import db, fitness_store, links, mcp_schemas, mcp_server, rules, services, web
 from app.calllog import KNOWN_NAMES
 from app.db import make_engine
 from app.mcp_schemas import GetRoutinesResult, SaveProgramResult
 from app.models import User
-from tests.live import Program
+from tests.live import Program, revision_of
 from app.services import common, entries, fields, programs
 from app.services.entries import PREVIEW_NOTE
 
@@ -124,7 +124,7 @@ def test_a_new_program_is_saved_in_the_contract_s_words_with_its_row_and_answer(
     assert (out["kind"], out["created"], out["links"]) == ("program", True, {"routines": links.page("routines")})
     assert out["program"] == {"id": out["id"], "name": "PPL", "start_on": "2026-11-23",
                               "blocks": [{"weeks": 8, "days": PPL_DAYS}], "weeks": 8,
-                              "updated_at": clock.now.isoformat()}
+                              "updated_at": clock.now.isoformat(), "revision": 1}  # rebirth.md
     [row] = table()
     assert (row["user_id"], row["name"], row["start_on"], row["deleted_at"]) == (user.id, "PPL", date(2026, 11, 23),
                                                                                   None)
@@ -181,7 +181,7 @@ def test_the_same_again_writes_nothing_and_says_so(user, clock):
     same, seen = statements_of(lambda: saved(user.id, {**PPL, "blocks": [{"weeks": 8, "days": PPL_DAYS[::-1]}]}))
     assert same["summary"] == "PPL is already saved as given: nothing changed." and same["created"] is False
     assert table() == before and same["program"]["updated_at"] == first["program"]["updated_at"]
-    assert not [sql for sql, _ in seen if sql.startswith(("UPDATE program", "INSERT INTO program"))]
+    assert not [sql for sql, _ in seen if sql.startswith(("UPDATE plan_program", "INSERT INTO plan_program"))]
 
 
 # ---------------------------------------------------------------- a blank start keeps the program's (the owner's pick
@@ -248,7 +248,7 @@ def test_the_same_days_again_with_start_on_left_out_on_a_later_day_write_nothing
     same, seen = statements_of(lambda: saved(user.id, with_start(None)))
     assert same["summary"] == "PPL is already saved as given: nothing changed."
     assert table() == before and same["program"]["updated_at"] == first["program"]["updated_at"]
-    assert not [sql for sql, _ in seen if sql.startswith(("UPDATE program", "INSERT INTO program"))]
+    assert not [sql for sql, _ in seen if sql.startswith(("UPDATE plan_program", "INSERT INTO plan_program"))]
 
 
 def test_a_deleted_program_is_brought_back_and_replaced_with_its_id(user, clock):
@@ -564,21 +564,25 @@ def test_a_delete_through_mcp_takes_two_calls_with_words_and_a_restore_brings_it
         services.save_routine(account, {"name": name, "lifts": items}, "web")
     made = ok(http, token, "save_program", PPL)
     before = table()
-    first = ok(http, token, "delete_entry", {"kind": "program", "entry_id": made["id"]})
+
+    def sent(**more):  # what a change over chat sends, with the revision the last answer gave
+        return {"kind": "program", "entry_id": made["id"], "revision": revision_of("program", made["id"]), **more}
+
+    first = ok(http, token, "delete_entry", sent())
     assert table() == before
     assert (first["kind"], first["id"], first["deleted"], first["dry_run"], first["note"]) == (
         "program", made["id"], False, True, PREVIEW_NOTE)
     assert first["entry"] == {**made["program"], "deleted_at": None} and first["summary"] == SAID
-    second = ok(http, token, "delete_entry", {"kind": "program", "entry_id": made["id"], "confirm": first["confirm"]})
+    second = ok(http, token, "delete_entry", sent(confirm=first["confirm"]))
     assert (second["deleted"], second["dry_run"], second["summary"]) == (True, False, SAID)
     assert table()[0]["deleted_at"] is not None and "program" not in read(account)
-    back = ok(http, token, "restore_entry", {"kind": "program", "entry_id": made["id"]})
+    back = ok(http, token, "restore_entry", sent())
     assert back["restored"] is True and back["entry"]["deleted_at"] is None and "program" in read(account)
     assert [(r.function, r.outcome, r.tried) for r in rows()[-4:]] == [
         ("save_program", "written", "blocks[1]{days,weeks} name start_on"),
-        ("delete_entry", "preview", "entry_id kind=program"),
-        ("delete_entry", "written", "confirm entry_id kind=program"),
-        ("restore_entry", "written", "entry_id kind=program")]
+        ("delete_entry", "preview", "entry_id kind=program revision"),
+        ("delete_entry", "written", "confirm entry_id kind=program revision"),
+        ("restore_entry", "written", "entry_id kind=program revision")]
 
 
 def test_with_deleting_off_a_program_s_delete_is_not_allowed_and_nothing_is_deleted(writer):
@@ -595,8 +599,8 @@ def test_with_deleting_off_a_program_s_delete_is_not_allowed_and_nothing_is_dele
 def test_undo_edit_is_nothing_to_undo_edit_entry_is_unknown_kind_and_a_live_one_is_not_deleted(user):
     made = saved(user.id)
     assert services.restore_entry(user.id, "program", made["id"], "claude", undo_edit=True) == {
-        "error": "nothing_to_undo", "message": "A program has no earlier values kept.",
-        "fix": "Save it again with save_program, as it was."}
+        "error": "nothing_to_undo", "message": "This entry has no earlier values kept.",
+        "fix": "Edit it with save_program."}  # rebirth.md: a program keeps its versions, and this one has had no change
     assert services.edit_entry(user.id, "program", made["id"], {"name": "Other"}, "claude") == {
         "error": "unknown_kind", "message": "A program is not edited here.",
         "fix": "Use save_program with the whole program."}
@@ -625,7 +629,7 @@ def test_a_routine_s_save_delete_restore_and_an_edit_never_read_the_program_tabl
     for action in actions:
         out, seen = statements_of(action)
         assert "error" not in out, out
-        assert not [sql for sql, _ in seen if re.search(r"\bprogram\b", sql)], seen
+        assert not [sql for sql, _ in seen if re.search(r"\bplan_program\b", sql)], seen
 
 
 def test_every_statement_on_program_names_the_person(user, make_user):
@@ -639,11 +643,11 @@ def test_every_statement_on_program_names_the_person(user, make_user):
                lambda: services.export_data(user.id))
     for action in actions:
         _, seen = statements_of(action)
-        on = [(sql, p) for sql, p in seen if re.search(r"\b(?:FROM|INTO|UPDATE|JOIN)\s+program\b", sql)]
+        on = [(sql, p) for sql, p in seen if re.search(r"\b(?:FROM|INTO|UPDATE|JOIN)\s+plan_program\b", sql)]
         assert on
         for sql, params in on:
-            if sql.startswith("UPDATE program"):
-                assert re.search(r"WHERE program\.id = \?$", sql) and made["id"] in params, sql
+            if sql.startswith("UPDATE plan_program"):
+                assert re.search(r"WHERE plan_program\.id = \?$", sql) and made["id"] in params, sql
             else:
                 assert ("user_id" in sql) and user.id in params, sql
 
@@ -687,7 +691,7 @@ def test_account_delete_takes_the_program_and_counts_it(client, make_user, clock
     with db.session_scope() as s:
         s.expunge(s.get(User, me))
     result = services.delete_account(me)
-    assert result["rows"]["program"] == 1 and [r["user_id"] for r in table()] == [other]
+    assert result["rows"]["plan_program"] == 1 and [r["user_id"] for r in table()] == [other]
 
 
 def test_other_tables_names_the_program_for_get_routines():
@@ -695,12 +699,13 @@ def test_other_tables_names_the_program_for_get_routines():
 
 
 def test_the_settings_lines_name_programs_where_they_list_what_an_assistant_saves_and_deletes():
-    lines = web.CLAUDE_CAN_LINES
+    lines = web.claude_can_lines()
     assert "save foods, routines and programs" in lines["log_delete"]
     assert "delete entries, saved foods, routines and programs." in lines["log_delete"]
-    assert lines["log"] == ("Everything above except deleting. A second weigh-in or measurement on a day still "
-                            "replaces the first, which is kept.")
-    assert (Program, "Programs") in web.DELETE_COUNTS
+    assert lines["log"] == ("Everything above except deleting. A second measurement of a kind with one value a day, such "
+                            "as waist or sleep, still replaces the first, which is kept. Every weigh-in stays, and water "
+                            "and steps add up.")
+    assert (Program, "Programs") in [(fitness_store.pick(model), name) for model, name in web.DELETE_COUNTS]
 
 
 # ---------------------------------------------------------------- the function, as published (R11)
@@ -708,8 +713,9 @@ def test_the_settings_lines_name_programs_where_they_list_what_an_assistant_save
 SAVE_DESCRIPTION = (
     "Saves the person's training program: the routine for each day of the week, in blocks of weeks that repeat the "
     "same days, such as 8 weeks of push on Monday, pull on Wednesday and legs on Friday. Each day names a routine "
-    "already saved: save the routines first with save_routine. Saving a program replaces the one there. Send only "
-    "what the person said or agreed to.")
+    "already saved: save the routines first with save_routine. Saving a program replaces the one there: send its "
+    "revision, as save_program or get_routines last gave it, and an old one changes nothing. restore_entry with "
+    "undo_edit undoes the last change. Send only what the person said or agreed to.")  # rebirth.md, stage 8
 FIELD_WORDS = {
     "name": "The program's name, as the person says it, such as PPL. 1 to 64 characters.",
     "start_on": ("The day week 1 starts, YYYY-MM-DD. Left out: the saved program's start if it has not ended, "
@@ -719,6 +725,7 @@ FIELD_WORDS = {
     "days": "The training days of each week in this block, each weekday at most once.",
     "weekday": "monday to sunday.",
     "routine": "A saved routine's name, as get_routines gives it.",
+    "revision": "When replacing the program: its revision, as save_program or get_routines last gave it.",
 }
 ID_WORDS = "The program's id, for delete_entry and restore_entry with kind program."
 PROGRAM_WORDS = ("The person's program, present only when one is saved: this week's number, today's routine, the next "
@@ -737,11 +744,11 @@ def test_save_program_is_published_in_the_contract_s_words_after_save_routine(ht
                                                                                            "Save a routine")
     assert mcp_server.NEEDS["save_program"] == "log" and "save_program" in common.WRITE_FUNCTIONS
     schema = entry["inputSchema"]
-    assert list(schema["properties"]) == ["name", "blocks", "start_on", "key"] and schema["required"] == ["name",
-                                                                                                          "blocks"]
+    assert list(schema["properties"]) == ["name", "blocks", "start_on", "revision", "key"]
+    assert schema["required"] == ["name", "blocks"]
     props = schema["properties"]
-    assert {k: props[k]["description"] for k in ("name", "start_on", "blocks")} == {
-        k: FIELD_WORDS[k] for k in ("name", "start_on", "blocks")}
+    assert {k: props[k]["description"] for k in ("name", "start_on", "blocks", "revision")} == {
+        k: FIELD_WORDS[k] for k in ("name", "start_on", "blocks", "revision")}
     block, day = schema["$defs"]["ProgramBlockIn"], schema["$defs"]["ProgramDayIn"]
     assert {k: v["description"] for k, v in block["properties"].items()} == {
         "weeks": FIELD_WORDS["weeks"], "days": FIELD_WORDS["days"]}
@@ -754,7 +761,7 @@ def test_save_program_is_published_in_the_contract_s_words_after_save_routine(ht
     routines_out = tools["get_routines"]["outputSchema"]
     assert routines_out["properties"]["program"]["description"] == PROGRAM_WORDS
     assert "program" not in routines_out.get("required", [])
-    today = routines_out["$defs"]["ProgramToday"]["properties"]
+    today = routines_out["$defs"]["RevisedProgramToday"]["properties"]
     assert today["today"]["description"] == ("Today's routine by name; null on a rest day and when the program is not "
                                              "running.")
     assert today["words"]["description"] == "Where the program stands, in one line, ready to quote."
@@ -763,8 +770,9 @@ def test_save_program_is_published_in_the_contract_s_words_after_save_routine(ht
 def test_get_routines_description_names_the_program_and_today_s_workout(http):
     words = registered_tools(http)["get_routines"]["description"]
     assert words.startswith("The person's saved routines and their program, each item with its plan, the weight to log "
-                            "for a lift and last time. Call it when the person names a routine, such as log my push "
-                            "day, or asks what today's workout is. To log one, ")
+                            "for a lift and last time, and each routine and the program with its revision, for a "
+                            "change. Call it when the person names a routine, such as log my push day, or asks what "
+                            "today's workout is. To log one, ")
 
 
 def test_a_save_through_mcp_passes_its_model_and_its_nested_refusals_name_the_block_and_the_day(writer):
@@ -890,6 +898,6 @@ def test_0016_builds_the_table_on_sqlite_and_comes_down_leaving_no_other_change(
 
 
 def test_the_model_is_no_entry_table_and_its_columns_are_r8_s_less_saved_on():
-    assert [c.name for c in Program.__table__.columns] == ["id", "user_id", "name", "start_on", "blocks", "created_at",
-                                                           "updated_at", "deleted_at"]
+    assert [c.name for c in Program.__table__.columns] == ["id", "user_id", "name", "start_on", "blocks", "revision",
+                                                           "created_at", "updated_at", "deleted_at"]
     assert not hasattr(Program, "logged_by") and "program" not in services.entry_kinds()

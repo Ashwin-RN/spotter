@@ -607,7 +607,7 @@ def test_a_lift_that_left_the_list_keeps_its_page_its_bests_and_its_data(client)
                                   logged_by="web")
             s.add(session)
             s.flush()
-            s.add(LiftSet(session_id=session.id, exercise_id=old.id, set_number=1, weight_kg=kg, reps=5))
+            s.add(LiftSet(user_id=person, session_id=session.id, exercise_id=old.id, set_number=1, weight_kg=kg, reps=5))
     assert "Old Press" not in exercises.BY_NAME
     page = client.get("/progress/old-press")
     assert page.status_code == 200, page.text

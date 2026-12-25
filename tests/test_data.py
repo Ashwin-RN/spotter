@@ -103,7 +103,7 @@ def lift(uid: int, day: date, sets: list[tuple], notes: str = "", deleted: bool 
         for name, kg, reps, *more in sets:
             time_s, distance_m = (more + [None, None])[:2]
             numbers[name] = numbers.get(name, 0) + 1
-            s.add(LiftSet(session_id=session.id, exercise_id=ids[name], set_number=numbers[name], weight_kg=kg,
+            s.add(LiftSet(user_id=uid, session_id=session.id, exercise_id=ids[name], set_number=numbers[name], weight_kg=kg,
                           reps=reps, time_s=time_s, distance_m=distance_m))
         return session.id
 
@@ -352,7 +352,13 @@ TEST_PARTS = Area(
 
 
 def test_a_new_area_and_a_new_field_are_entries_only(make_client, person, monkeypatch):
-    before = tool_list(make_client(owner_user_id=OWNER), sign_for(OWNER))
+    def published() -> tuple[list, str]:
+        """The list, with the words of get_data's area taken out: those name every area from the field list."""
+        tools = tool_list(make_client(owner_user_id=OWNER), sign_for(OWNER))
+        area = next(t for t in tools if t["name"] == "get_data")["inputSchema"]["properties"]["area"]
+        return tools, area.pop("description")
+
+    before, area_words = published()
     schemas = {name: json.dumps(model.model_json_schema(), sort_keys=True) for name, model in RESULTS.items()}
     food = AREAS["food"]
     tenth = Field("kcal_tenth", "A tenth of the calories.", "count_avg", None, False, ("sum",), False, False, (),
@@ -385,7 +391,12 @@ def test_a_new_area_and_a_new_field_are_entries_only(make_client, person, monkey
     assert zones["totals"] == {"columns": ["seconds_sum", "seconds_count"], "values": [870, 3]}  # each row once
     assert table(data(person, area="food", fields=["kcal"], totals={"kcal_tenth": ["sum"]})) == [{"kcal": 185}]
     assert data(person, area="food", totals={"kcal_tenth": ["sum"]})["totals"]["values"] == [18.5]
-    assert tool_list(make_client(owner_user_id=OWNER), sign_for(OWNER)) == before
+    after, words = published()
+    assert after == before
+    # rebirth.md, stage 10: the area's words list each area with its groups and totals, from the field list alone.
+    assert "test_parts by part, zone: seconds, metres, split, guarded, parts" in words
+    assert words.replace("entries, kcal_tenth", "entries").replace(
+        "; test_parts by part, zone: seconds, metres, split, guarded, parts", "") == area_words
     assert {name: json.dumps(model.model_json_schema(), sort_keys=True) for name, model in RESULTS.items()} == schemas
 
 
@@ -477,13 +488,14 @@ def test_an_entry_dated_after_today_counts_as_today_s(person):
 
 def test_the_day_s_weigh_in_is_the_last_in_the_one_order_as_get_trends_says(person):
     """logic-audit.md, decision 5. A weigh-in dated after today (as after a change of time zone), with the lower id,
-    and one dated today, with the higher: both are today's, and the one order (effective date, then id) puts today's
-    last. get_data's day and get_trends' series end give the same weight."""
+    and one dated today, with the higher: both are today's. Every weigh-in of a day stays and counts, so the day's
+    weight is their mean (rebirth.md; can-and-cant-switched.md): (81 + 80) / 2 = 80.5. get_data's day and get_trends'
+    series end give the same weight."""
     weigh(person, TODAY + timedelta(days=1), 81)
     weigh(person, TODAY, 80)
     days = table(data(person, area="days", from_date=TODAY.isoformat()))
-    assert [(r["date"], r["weight_kg"]) for r in days] == [(TODAY.isoformat(), 80)]
-    assert services.get_trends(person)["bodyweight"]["series"][-1]["kg"] == 80
+    assert [(r["date"], r["weight_kg"]) for r in days] == [(TODAY.isoformat(), 80.5)]
+    assert services.get_trends(person)["bodyweight"]["series"][-1]["kg"] == 80.5
 
 
 # ---------------------------------------------------------------- deleted entries and never logged
@@ -507,7 +519,7 @@ def test_deleted_entries_are_left_out_of_every_row_total_count_filled_and_entrie
     logged = services.what_is_logged(person)
     counts = {a["area"]: a["entries"] for a in logged["areas"]}
     assert counts == {"lift_sets": 1, "lift_sessions": 1, "cardio": 0, "weigh_ins": 1, "measurements": 0, "food": 1,
-                      "saved_foods": 1, "days": 1}
+                      "saved_foods": 1, "days": 1, "days_said": 0}
     assert field_row(area_of(logged, "food"), "kcal")[-1] == 1
     assert area_of(logged, "lift_sets")["names"] == {"exercise": ["Bench Press"], "family": ["Bench Press"],
                                                      "category": ["push"], "region": ["upper"],
@@ -569,7 +581,7 @@ def test_the_exercises_filter_keeps_whole_sessions(person):
 ERRORS = [
     ({"area": "lifts"}, ("invalid_field", "area 'lifts' is not an area Spotter reads.",
                          "Use one of: lift_sets, lift_sessions, cardio, weigh_ins, measurements, food, saved_foods, "
-                         "days. The nearest is lift_sets.")),
+                         "days, days_said. The nearest is lift_sets.")),
     ({"area": "   "}, ("missing_field", "area is missing.", "Give area, as what_is_logged names it.")),
     ({"area": "lift_sets", "fields": []}, ("invalid_field", "fields holds no fields.",
                                            "Name at least one field, or leave fields out for every field.")),
@@ -700,7 +712,11 @@ def test_a_refused_call_reads_no_row(person):
         services.get_data(person, {"area": "food", "group_by": ["colour"]})
     finally:
         event.remove(engine, "before_cursor_execute", count)
-    assert all("food_entry" not in sql for sql in statements) and len(statements) == 1  # the user row alone
+    # No row of the area. get_data reaches back to the oldest entry of any store (rebirth.md, stage 9), so a range is
+    # judged by each store's first day: the person, their own exercises and names, and 6 stores' first days.
+    foods = [" ".join(sql.split()) for sql in statements if "food_log" in sql]
+    assert len(foods) == 1 and foods[0].startswith("SELECT food_log.date FROM") and "LIMIT" in foods[0], foods
+    assert len(statements) == 9
 
 
 # ---------------------------------------------------------------- totals
@@ -1076,7 +1092,7 @@ def test_what_is_logged_on_an_empty_account(person):
         assert (area["entries"], area["first"], area["last"], area["last_28d"], area["prior_28d"]) == (
             0, None, None, 0, 0), area["area"]
         assert "names" not in area and all(f[-1] == 0 for f in area["fields"])
-    assert logged["how"] == data_service.HOW and logged["goals"] == []
+    assert logged["how"] == data_service.HOW + data_service.TODAY_HOW and logged["goals"] == []
 
 
 def test_what_is_logged_on_a_full_account(person):
@@ -1107,6 +1123,7 @@ def test_what_is_logged_on_a_full_account(person):
 
 # ---------------------------------------------------------------- through /mcp
 
+@pytest.mark.old_side  # the words of the old list; the live list's are pinned in test_rebirth_agent_surface.py
 def test_both_are_published_with_their_words_arguments_and_the_read_only_hints(http):
     tools = {t["name"]: t for t in tool_list(http, sign())}
     names = list(tools)
@@ -1140,6 +1157,7 @@ def test_both_are_published_with_their_words_arguments_and_the_read_only_hints(h
     assert mcp_server.INSTRUCTIONS.endswith("do not also quote latest, should_be_today or ahead_by.")
 
 
+@pytest.mark.old_side  # the live list's bound is a client's 5,000 bytes: test_calls_first_chats.py
 def test_each_new_entry_is_at_most_7500_characters(make_client):
     tools = {t["name"]: t for t in tool_list(make_client(owner_user_id=OWNER), sign_for(OWNER))}
     sizes = {name: len(compact(tools[name])) for name in ("what_is_logged", "get_data")}
@@ -1203,8 +1221,8 @@ def many(uid: int, n: int) -> None:
                               dedupe_key="k", logged_by="web"))
             s.add(FoodEntry(user_id=uid, date=day, meal="lunch", description="Roti", kcal=120, source="saved_food",
                             estimated=False, saved_food_id=roti.id, servings=1, dedupe_key="k", logged_by="web"))
-            s.add(measured(user_id=uid, date=ago(i // 9), kind=list(rules.MEASUREMENTS)[i % 9], value=1,
-                              unit=list(rules.MEASUREMENTS.values())[i % 9][0], dedupe_key="k", logged_by="web"))
+            kind, (unit, least, *_) = list(rules.MEASUREMENTS.items())[i % 9]
+            s.add(measured(user_id=uid, date=ago(i // 9), kind=kind, value=least, unit=unit, dedupe_key="k", logged_by="web"))
             if i < 700:
                 s.add(weigh_in(user_id=uid, date=day, kg=80, dedupe_key="k", logged_by="web"))
     goal(uid, kind="bodyweight", target_value=75)

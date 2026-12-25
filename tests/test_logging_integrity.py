@@ -1,9 +1,10 @@
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import pytest
 from sqlalchemy import func, select
 
-from app import db, log_shape, services, users
+from app import db, log_shape, models, services, users, weight_store
 from tests.live import Bodyweight, LiftSet
 from app.services import body
 
@@ -18,6 +19,8 @@ def _append(person, session, *positions, weight=80, **options):
 
 
 def _count(model):
+    if model is Bodyweight and not weight_store.active():
+        model = models.Bodyweight  # a test of the old side
     with db.new_session() as s:
         return s.scalar(select(func.count()).select_from(model))
 
@@ -70,6 +73,34 @@ def test_unclear_weigh_in_never_writes_even_without_a_baseline(make_user):
     assert _count(Bodyweight) == 0
 
 
+def test_an_unusual_weight_waits_for_its_own_proposal_the_person_s_and_in_time(make_user, monkeypatch):
+    """The live side's proposal (rebirth.md, stage 2; can-and-cant-switched.md, "Unusual weights"): the weight that
+    waits is kept by Spotter, so a yes can carry no other; it is the person's own, lasts 5 minutes and is used once."""
+    instant = datetime(2026, 12, 18, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr(db, "utcnow", lambda: instant)
+    person, other = make_user(time_zone="UTC"), make_user(time_zone="UTC")
+    assert services.log_bodyweight(person.id, {"kg": 75}, "web")["weigh_in"]["kg"] == 75
+
+    def ask() -> dict:
+        asked = services.log_bodyweight(person.id, {"kg": 85, "mode": "reading", "confirm": True}, "claude")
+        assert asked["error"] == "ask_first" and _count(Bodyweight) == 1
+        return {"action": "confirm", "proposal": asked["proposal"]}
+
+    yes = ask()
+    assert services.log_bodyweight(person.id, {**yes, "kg": 86}, "claude")["error"] == "invalid_confirmation"
+    instant += timedelta(minutes=6)
+    assert "error" in services.log_bodyweight(person.id, yes, "claude")
+    assert _count(Bodyweight) == 1
+
+    yes = ask()
+    assert "error" in services.log_bodyweight(other.id, yes, "claude")  # another person's yes: it still waits
+    assert services.log_bodyweight(person.id, yes, "claude")["weigh_in"]["kg"] == 85
+    assert "error" in services.log_bodyweight(person.id, yes, "claude")
+    assert _count(Bodyweight) == 2
+
+
+# The live side is the test above: its confirmation is a proposal it keeps, not a signed token.
+@pytest.mark.old_side
 def test_unusual_weight_requires_first_party_payload_and_live_state_confirmation(make_user, monkeypatch):
     instant = datetime(2026, 12, 18, 12, tzinfo=timezone.utc)
     monkeypatch.setattr(db, "utcnow", lambda: instant)

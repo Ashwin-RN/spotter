@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import select
 
 from app import db, metrics, services
-from tests.live import LiftSession
+from tests.live import LiftSession, brought_in
 from app.services import trends
 from evals.sixteen_weeks import sixteen_weeks
 
@@ -195,7 +195,7 @@ def test_an_imported_session_counts_by_its_own_date(uid):
     lift(uid, TODAY)
     row = {"kind": "lift_session", "date": week(1, 3).isoformat(),
            "sets": [{"exercise": "Back Squat", "weight": 100, "reps": 5}]}
-    done = services.import_entries(uid, {"rows": [row], "dry_run": False, "weight_unit": "kg"}, "claude")
+    done = brought_in(uid, {"rows": [row], "weight_unit": "kg"})
     assert done["row_outcomes"]["written"] == 1, done
     with db.new_session() as s:
         assert s.scalars(select(LiftSession.logged_by).where(LiftSession.user_id == uid)).all().count("import") == 1
@@ -330,7 +330,7 @@ def test_the_check_and_the_line_are_trends_own_and_read_dates_alone(uid):
 def reads(statements) -> tuple[int, int]:
     """The streak's two reads among a call's statements: the week's check, and the dates read."""
     flat = [" ".join(x.split()) for x in statements]
-    return (sum(x.startswith("SELECT (EXISTS (SELECT * FROM lift_session") for x in flat),
+    return (sum(x.startswith("SELECT (EXISTS (SELECT * FROM activity_session") for x in flat),
             sum(" UNION ALL " in x for x in flat))
 
 
@@ -341,7 +341,10 @@ def test_the_dates_are_read_only_when_the_week_was_empty_each_read_one_statement
     first, said = count_queries(lambda: lift(uid, TODAY))
     second, again = count_queries(lambda: lift(uid, TODAY))
     assert FIRST in first["summary"] and FIRST not in second["summary"]
-    assert reads(said) == (1, 1) and reads(again) == (1, 0) and len(said) == len(again) + 1
+    # With the dates go the days the person said they trained (figures-phase-1.md, 1a), read twice.
+    of_days = lambda ran: sum(" FROM day_fact " in " ".join(x.split()) for x in ran)  # noqa: E731
+    assert reads(said) == (1, 1) and reads(again) == (1, 0) and of_days(said) == of_days(again) + 2
+    assert len(said) == len(again) + 3
     moved, said = count_queries(lambda: cardio(uid, TODAY, minutes=20))
     assert FIRST not in moved["summary"] and reads(said) == (1, 0)
     added, said = count_queries(lambda: lift(uid, TODAY, new_session=False))
@@ -394,6 +397,12 @@ def test_the_sixteen_week_seed(make_user, monkeypatch, today):
 OUTPUT_SCHEMA = "6f43e6dd7a656872dd45ade99a50f878ff568f69b0fe2cc18571738a82bdb9dd"
 
 
+def test_the_published_function_says_the_weeks(make_client):
+    assert ("the Monday-to-Sunday weeks in a row with a workout and how many of the last 12 had one"
+            in registered_tools(make_client())["get_trends"]["description"])
+
+
+@pytest.mark.old_side  # the live schema has more; test_rebirth_agent_surface.py pins the live list whole
 def test_the_published_function_says_the_weeks_and_its_output_schema_is_unmoved(make_client):
     tool = registered_tools(make_client())["get_trends"]
     assert ("the Monday-to-Sunday weeks in a row with a workout and how many of the last 12 had one"
