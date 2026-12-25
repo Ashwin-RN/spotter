@@ -171,6 +171,14 @@ def test_a_list_of_health_data_names_each_thing_a_person_can_say_of_a_day(name):
     assert "a workout you give no details of" in named
 
 
+@pytest.mark.parametrize("name", ["privacy.html", "health_data.html"])
+def test_a_list_of_health_data_names_each_detail_a_person_can_say(name):
+    page = (config.ROOT / "app" / "templates" / name).read_text(encoding="utf-8")
+    [said] = re.findall(r"What you say of a set, a workout, cardio or a climb: ([^.]*)[.]", page)
+    assert [row.name for row in shapes.DETAILS if row.of != ("climb",) and row.label.lower() not in said] == []
+    assert "or a climb: " in page and "style" in said  # a climb's name is what the sentence starts with
+
+
 def test_the_nevada_heading_carries_its_id(filled):
     page = filled.get("/privacy").text
     assert re.findall(r'<h2 id="nevada">([^<]*)</h2>', page) == ["If you live in Nevada"]

@@ -2753,8 +2753,8 @@ CONSENT_BOXES = (
     {"name": "health",
      "line": (("I agree that Spotter keeps and uses the health data I log for these purposes. It keeps my fitness log, "
                "shows it to me, works out my progress, stops double entries and fixes faults.", None),),
-     "under": "This covers weight, measurements, steps, sleep, water, heart rate, food, lifts, cardio, climbs, what I say "
-              "of a day, goals, targets, routines and a program. It also covers the results Spotter works out from "
+     "under": "This covers weight, measurements, steps, sleep, water, heart rate, food, lifts, cardio and climbs. It covers "
+              "what I say of a day, of a workout and of what happened, and goals, targets, routines and a program. It also covers the results Spotter works out from "
               "them, and health details in my notes, imports and feedback. Spotter's hosting provider stores it for "
               "Spotter. I can take this back on Settings, which erases my log.",
      "link": ("/health-data", "Consumer health data privacy policy")},
