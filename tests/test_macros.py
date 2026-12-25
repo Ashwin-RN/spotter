@@ -8,7 +8,7 @@ import json
 import pytest
 from sqlalchemy import func, select
 
-from app import calllog, config, db, rules, services
+from app import calllog, config, db, mcp_schemas, rules, services
 from app.mcp_schemas import (FoodEntryIn, LOG_ARGUMENTS, LOG_FOOD_DESCRIPTION, LOG_FOOD_MACROS, LogFoodResult,
                              SavedFood as SavedFoodModel)
 from app.models import CallLog, UsdaFood
@@ -341,6 +341,7 @@ def test_through_mcp_the_day_with_a_goal_fits_the_published_shape(http):
     tools = registered_tools(http)
     # log publishes no output schema (log-and-guide.md, N6): its food answer is held to LogFoodResult (Wrapper.call).
     food_out = LogFoodResult.model_json_schema()
+    mcp_schemas.untitled(food_out)  # as every published schema is (figures-phase-2.md, note on 2m)
     left = food_out["$defs"]["MacroDay"]["properties"]["left_g"]
     assert left["description"] == "The goal minus g, with g as 0 while null; below 0 when over. Null without a goal."
     assert tools["get_log"]["outputSchema"]["$defs"]["MacroDay"] == food_out["$defs"]["MacroDay"]

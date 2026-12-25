@@ -133,7 +133,7 @@ def _count(n: int, one: str, many: str) -> str:
 COUNTED = {many.split(" ")[-1]: one.split(" ")[-1] for one, many in (area.noun for area in fields.AREAS.values())} | {
     **formatting.ONE_OF, "climbs": "climb", "workouts": "workout", "lifts": "lift", "exercises": "exercise",
     "bests": "best", "goals": "goal", "servings": "serving", "values": "value", "times": "time", "floors": "floor",
-    "rounds": "round", "watts": "watt", "minutes": "minute", "hours": "hour", "weeks": "week"}
+    "rounds": "round", "attempts": "attempt", "watts": "watt", "minutes": "minute", "hours": "hour", "weeks": "week"}
 
 
 def _figure(shown: str, unit: str | None) -> str:

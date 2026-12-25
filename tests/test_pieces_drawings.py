@@ -404,7 +404,7 @@ SYMBOLS = {row[1] for table in (formatting._TABLE, *formatting._SHOWN_IN.values(
     unit for unit, *_ in rules.MEASUREMENTS.values()} | {unit for table in rules.UNITS.values() for unit in table} | {
     f.unit for area in fields.AREAS.values() for f in area.fields if f.unit not in ("weight", "distance", "speed", "pace")
 } | {"ms", "m/s"}  # the last two are kept nowhere yet: a symbol no table knows is left whole too
-SYMBOLS -= {None, "steps"}
+SYMBOLS -= {None, "steps", "reps"}  # words for a thing counted: COUNTS holds them
 
 
 @pytest.mark.parametrize("unit", sorted(SYMBOLS))

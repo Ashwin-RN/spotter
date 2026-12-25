@@ -56,7 +56,7 @@ from app.fitness_store import PlanGoal as Goal
 from app.mcp_schemas import NEAR_CUTOFF
 from app.models import User
 from app.services import goals as goal_reads
-from app.services import log
+from app.services import lifts, log
 from app.services import targets as targets_held
 from app.services.common import no_account, own
 from app.services.days import Counted

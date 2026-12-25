@@ -20,7 +20,7 @@ from sqlalchemy import select
 from app import db, mcp_server, rules, services, web
 from app.formatting import KG_KM, Units
 from app.log_shape import said_names
-from app.mcp_schemas import LOG_ARGUMENTS, LogSetIn, SetIn
+from app.mcp_schemas import LOG_ARGUMENTS, LogSetIn, SetIn, untitled
 from app.models import User
 from tests.live import EntryVersion, Goal, Routine, brought_in
 from app.services import lifts
@@ -506,6 +506,7 @@ def test_log_lifts_takes_its_own_set_model_and_edit_entry_takes_set_in_with_the_
     http, token, account = writer
     tools = registered_tools(http)
     logged = LOG_ARGUMENTS["log_lifts"].model_json_schema()
+    untitled(logged)  # as every published schema is (figures-phase-2.md, note on 2m)
     edit = tools["edit_entry"]["inputSchema"]
     assert "NumberedSetIn" in logged["$defs"] and "SetIn" not in logged["$defs"]
     assert list(LogSetIn.model_fields) == [*SetIn.model_fields, "exact"] and list(SetIn.model_fields) == [
