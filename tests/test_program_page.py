@@ -208,7 +208,7 @@ def test_delete_deletes_at_once_and_the_strip_s_undo_brings_it_back(client, me):
     restored = client.get(location(back)).text
     assert '<p class="ok">Program restored.</p>' in restored and card(restored)["id"] == made
     assert [(r.function, r.caller, r.tried) for r in rows()[-2:]] == [
-        ("delete_entry", "web", "entry_id kind=program"), ("restore_entry", "web", "entry_id kind=program")]
+        ("delete_entry", "web", "entry_id kind=program revision"), ("restore_entry", "web", "entry_id kind=program revision")]
 
 
 def test_with_deleting_off_the_person_s_own_delete_still_deletes_as_a_routine_s_does(client, me):
