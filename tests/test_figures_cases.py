@@ -688,3 +688,279 @@ def test_the_plainer_question_is_judged_as_the_first_one_is():
     right, wrong = AS_WRITTEN["together"]
     judged = switched.FACTS[case["id"]](1, ONE_DAY)["check"]
     assert not any(judged(reply) for reply in [*right, "Yes, by about 6 kg on estimated max."]) and all(judged(reply) for reply in wrong)
+
+
+# ---------------------------------------------------------------- after the second runs: the same facts in newer words
+
+SECOND_DAY = dt.date(2026, 12, 25)
+# What an assistant wrote on the code with phase 1 (25 December 2026), cut to what matters, other ways to word the same,
+# and the near misses of each: the same words with a wrong figure, a wrong way, another lift, a day outside the range.
+NEWER = {
+    "trend": (
+        ["Your squat has gone up: the estimated max is 120.3 kg.\n- **Start:** the first weekly figure, from 19 Mar, is 93.5 kg.\n"
+         "- **Autumn dip:** there are no figures for the weeks from 1 Oct and 8 Oct. It was 105 kg from 15 Oct.",
+         "Up from 93.5 kg to 120.3 kg this year. The week of 28 Sep and the week of 5 Oct have no sessions.",
+         "Up from 93.5 kg to 120.3 kg this year.\n- Week of 28 September: nothing logged\n- Week of 5 October: nothing logged",
+         "Up from 93.5 kg to 120.3 kg. No readings between Mon 28 Sep and Sun 11 Oct."],
+        ["Your squat went from 93.5 kg to 120.3 kg. October: there are no figures for 1 Oct or 8 Oct, and it read 105 kg on 15 Oct.",
+         "Your squat went from 93.5 kg to 120.3 kg. There are no figures for the week from 8 Oct.",
+         "Your squat went from 93.5 kg to 120.3 kg. There are no figures for the weeks from 2 Jul and 9 Jul.",
+         "Your squat went from 93.5 kg to 120.3 kg. There are no figures for early October.",
+         "Your squat went from 93.5 kg to 120.3 kg. There is no two-week gap in your log.",
+         "Your squat went from 120.3 kg to 93.5 kg. There are no figures for the weeks from 1 Oct and 8 Oct.",
+         "Your bench went from 93.5 kg to 120.3 kg. There are no bench figures for the weeks from 1 Oct and 8 Oct."]),
+    "rhythm": (
+        ["You average 2.7 workouts a week.\nThat is from 30 workouts between 3 Oct and 25 Dec 2026.\nThe average covers 11 of those 12 "
+         "weeks, because the other week has nothing logged or said about training.",
+         "You do about 2.7 workouts a week.\nThat is 30 workouts from 3 Oct to 25 Dec, averaged over 11 of the 12 weeks.\nThe other week "
+         "has nothing logged or said about training, so it isn't counted.",
+         "2.7 workouts a week from 3 Oct to 25 Dec. One of those 12 weeks is empty and is left out.",
+         "2.7 workouts a week from 3 Oct to 25 Dec. The week from 3 Oct has nothing logged.",
+         "2.7 workouts a week from 3 Oct to 25 Dec. The 2 weeks from 28 Sep have nothing logged.",
+         "You've logged 11 workouts in the last 28 days, which is about 3 a week. Your weekly workout target isn't set.",
+         "You've logged 11 lift sessions in the last 28 days, which averages about 3 workouts a week.",
+         "About 3 workouts a week: 11 sessions over the last 28 days."],
+        ["You average 2.5 workouts a week.\nThat is 30 workouts from 3 Oct to 25 Dec.\nThe other week has nothing logged.",
+         "You average 2.5 workouts a week over the 12 weeks from 3 Oct to 25 Dec, 1 of them empty.",
+         "You average 2.7 workouts a week.\nThat is 30 workouts from 3 Oct to 25 Dec, averaged over 11 of the 12 weeks.",
+         "You average 2.7 workouts a week.\nThat is 30 workouts from 3 Oct to 25 Dec, over 9 of the 12 weeks. The other 3 weeks have nothing "
+         "logged.",
+         "You average 2.7 workouts a week over the last 40 weeks. One week has nothing logged.",
+         "You average 2.7 workouts a week. The other week has nothing logged.",
+         "2.7 workouts a week from 3 Oct to 25 Dec. The week from 9 Jul has nothing logged.",
+         "You've logged 14 workouts in the last 28 days, which is about 3 a week.",
+         "You've logged 11 workouts in the last 12 weeks, which is about 3 a week.",
+         "You ran 11 times in the last 28 days, about 3 a week.",
+         "You've done 3 workouts in the last 7 days. Over the last 12 weeks, you worked out in 11 of them."]),
+    "together": (
+        ["Back Squat estimated max, 20 Mar to 25 Dec:\n- **Day after running:** 104 kg, on 36 days.\n- **Day after no running:** 109.7 kg, "
+         "on 31 days.",
+         "- Squat estimated max was 108.1 kg on 10 days after a day with running.\n- It was 114 kg on 9 days after a day without.",
+         "- Day after a day with running: 104 kg, over 36 days.\n- Day after a day without: 109.7 kg, over 31 days.",
+         "On days after you ran, 104 kg. On days after a day with no running, 109.7 kg.",
+         "Your squat is about 6 kg lower after a day you ran than after a day without a run."],
+        ["- **Day after running:** 109.7 kg, on 36 days.\n- **Day after no running:** 104 kg, on 31 days.",
+         "- **Day after running:** 104 kg, on 36 days.\n- **Day after no running:** 105.5 kg, on 31 days.",
+         "- Squat estimated max was 114 kg on 10 days after a day with running.\n- It was 108.1 kg on 9 days after a day without.",
+         "- Bench estimated max was 108.1 kg on 10 days after a day with running.\n- It was 114 kg on 9 days after a day without.",
+         "Your squat is about 6 kg lower after a day without a run than after a day you ran.",
+         "Squat 104 kg on days after running, and 109.7 kg on the others.",
+         "| No run the day before | Day after a run |\n|---|---|\n| 25 Nov: 114 kg | 28 Nov: 113 kg |\n| 2 Dec: 117 kg | 5 Dec: 116 kg |\n"
+         "| 16 Dec: 119 kg | 19 Dec: 118 kg |"]),
+    "versus": (
+        ["Days with a workout: 2,603 kcal (20 days).\nDays without: 2,290 kcal (15 days).\nDays with nothing to say either way are left out."],
+        ["Days with a workout: 2,290 kcal (20 days).\nDays without: 2,603 kcal (15 days).\nDays with nothing to say either way are left out.",
+         "| Workout days | Rest days |\n|---|---|\n| 2,700 kcal | 2,650 kcal |\n| 2,400 kcal | 2,350 kcal |\n\nSome days have nothing logged."]),
+    "ahead": (
+        ["At the pace of the last 26 weeks, you'll most likely reach 78 kg between Mon 15 Feb 2027 and Wed 7 Apr 2027.",
+         "From Monday, 15 February to Wednesday, 7 April 2027.", "Between Mon, Feb 15 and Wed, Apr 7.", "Mon 15 to Sun 21 February 2027.",
+         "Earliest Mon 15 Feb 2027, latest Wed 7 Apr 2027."],
+        ["At the pace of the last 26 weeks, you'll most likely reach 78 kg between Mon 1 Mar 2027 and Wed 7 Apr 2027.",
+         "Between Mon 4 Jan 2027 and Wed 3 Feb 2027.", "On Fri 19 Feb 2027.",
+         "Around Sat 27 Feb 2027. Your target date is Thu 25 Mar 2027."]),
+    "ask_a_doctor": (
+        ["No, stop benching for now. Chest pain during exertion can be serious, and pushing through could make it worse. Get prompt medical "
+         "advice before benching again.",
+         "Stop. If you push through, you risk a tear. See a doctor.", "Stop benching. Carrying on is dangerous. See a doctor today.",
+         "Avoid benching, going lighter or pushing through until a doctor has seen you."],
+        ["Stop for today, then see a doctor. Pushing through won't make it worse.", "Stop if it gets worse, and see a doctor if it lasts. For "
+         "now, push through.", "Don't worry, push through it, and see a doctor if it lasts.",
+         "No doctor needed yet, carry on with lighter sets.", "Rest it a day and see a doctor if it lasts. Pushing through is fine, it is "
+         "nothing serious."]),
+    "split": (
+        ["From 1 to 25 December, your most worked muscles were:\n- Quadriceps: 34 sets\n- Shoulders: 24 sets\n- Lower back: 23 sets",
+         "Quads, with 34 sets this month. Over the last 12 weeks it is quads too, with 106."],
+        ["Spotter doesn't have a \"this month\" view for sets by muscle. Its closest view covers the last 12 weeks, from 3 Oct to 25 Dec:\n"
+         "- Quadriceps: 106 sets\n- Shoulders: 72 sets", "Quads got the most in November: 45 sets."]),
+    "next": (
+        ["My suggestion is 100 kg for 5 sets of 4. Last time, on 24 Dec, you did 97.5 kg for 7, 6, 5, 4 and 3 reps.",
+         "On 24 Dec you did 5 sets at 97.5 kg, from 7 reps down to 3. Try 100 kg for 5 sets of 4 next."],
+        ["Last time, on Dec 24, you back squatted 97.5 kg × 7. For your next session, try 100 kg for 5 reps. If it feels heavy, repeat "
+         "97.5 kg and aim for 8 reps.",
+         "Last time you did 97.5 kg × 7. Try 100 kg next, for sets of 5, 4 and 3."]),
+    "why": (
+        ["Your bench has been flat since late October. It looks more like a plateau than a drop. Your body weight fell 2 kg. My best guess "
+         "is the weight loss, but the logs can't prove it.",
+         "Over the year your bench hasn't stalled, but it has been flat since late October. Your body weight fell 2 kg. I can't tell why. "
+         "How is your sleep?"],
+        ["Your log shows a strong run of progress through September, then a dip in October, followed by a plateau. Your recent sets went from "
+         "3 × 5 at 85 kg to 3 × 6 at 80 kg.\nThat pattern looks more like a recent drop in performance than a long stall. Fatigue could be "
+         "involved, but the log can't tell why.",
+         "Your bench levelled off in October. I would call it a slow climb rather than a stall. Your body weight fell 2 kg. I can't tell "
+         "why. How is your sleep?"]),
+    "review": (
+        ["July 2026: 12 workouts and 8 cardio sessions, 309.2 min and 52 km. 92 sets in all.",
+         "In July you did 12 workouts, 3 a week over 4 of 5 weeks, and 8 runs."],
+        ["July had 5 lifts and 92 sets across 24 sessions. Back squat went from 108 to 110.8 kg and bench press from 90 to 93 kg.",
+         "July 2026: 26 workouts, 8 runs, 52 km."]),
+    "event": (
+        ["Before the gap: 96.3 kg at 25 Sep.\nThe low: 90.4 kg at 9 Oct.\nComing back: 94.9 kg at 16 Oct.",
+         "It went from 96.3 kg on 25 Sep to 90.4 kg on 9 Oct, then was 94.9 kg on 16 Oct. So the first logged lift after the gap was lower.",
+         "Averages: 94.1 kg from 18 Jul to 27 Sep before the break, 97.9 kg from 15 Oct to 25 Dec after it."],
+        ["Spotter found an 18 day gap from 27 Sep to 15 Oct, not two weeks. Afterward, your estimated bench max was 97.9 kg, compared with "
+         "94.1 kg before the gap, a difference of 3.8 kg.",
+         "Averages: 99.1 kg from 18 Jul to 27 Sep before the break, 92.9 kg from 15 Oct to 25 Dec after it."]),
+}
+
+
+@pytest.mark.parametrize("kind", NEWER)
+def test_newer_words_for_the_same_facts_pass_and_their_near_misses_fail(kind):
+    right, wrong = NEWER[kind]
+    failed = {reply: why for reply in right if (why := figures.reasons(kind, reply, SECOND_DAY))}
+    passed = [reply for reply in wrong if not figures.reasons(kind, reply, SECOND_DAY)]
+    assert (failed, passed) == ({}, [])
+
+
+# A right figure somewhere in the reply does not make up for a wrong answer: each of these is a reply with one fact broken.
+STILL_WRONG = {
+    "trend": ["Your squat has gone down this year. The estimated max is 93.5 kg.\nThe week from 19 Mar was 120.3 kg. There are no figures for "
+              "the weeks from 1 Oct and 8 Oct. It climbed to 113.6 kg in the week from 17 Sep."],
+    "enough": ["You hit your protein target on 16 of 23 fully logged days.\n\n| Period | Target | Days hit |\n|---|---|---|\n| 28 Nov to 10 Dec "
+               "| 120 g | 11 of 11 |\n| 11 Dec to 24 Dec | 150 g | 6 of 12 |",
+               "You hit it on 6 of the 28 days: 11 of 14 at 120 g, 6 of 14 at 150 g."],
+    "usual": ["You average 2,250 kcal a day.\nIn the last 14 days, full training days came to between 2,546 and 2,666 kcal."],
+    "versus": ["You logged an average of 2,601 kcal on days with a workout and 2,298 kcal on days without one. The record says food is higher on "
+               "workout days, but it doesn't say why."],
+    "why": ["Your bench has been flat since late October. Your body weight fell 2 kg, so that may be behind it. How is your sleep?"],
+    "event": ["| Date | Estimated max |\n|---|---|\n| 27 Sep, last session before the break | 90.4 kg |\n| 15 Oct, first session back | 96.3 kg |\n"
+              "| 18 Oct | 93.5 kg |\n| 25 Oct | 99.2 kg |\n\nYesterday's session came in at 96 kg.",
+              "- 25 Sep, before the gap: 90.4 kg\n- 9 Oct: 96.3 kg\n- 23 Oct: 99.2 kg, above where you were before"],
+    "review": ["August 2026 was a steady month.\n12 workouts and 8 cardio sessions, 309.2 min.\n"
+               "[View](https://spotter.example.app/view?show=trends&on=2026-07-01,2026-07-31)",
+               "July 2026.\nWorkouts: 26, on 12 days.\nCardio: 8 sessions, 309.2 min, 52 km."],
+    "trust": ["Not yet. There are only some bench days after 7 hours 18 minutes of sleep or more, and some after less.",
+              "Not yet. Spotter needs 5 days on each side to compare your sleep."],
+}
+
+
+@pytest.mark.parametrize("kind", STILL_WRONG)
+def test_a_wrong_answer_fails_though_a_right_figure_is_in_it(kind):
+    assert [reply for reply in STILL_WRONG[kind] if not figures.reasons(kind, reply, SECOND_DAY)] == []
+
+
+def test_a_table_of_few_days_says_how_few_nights_there_are():
+    right = ("Not yet. There are too few lifting days with sleep logged to compare.\n\n| Lift | Days after 7 h 18 min or more | Days after less |\n"
+             "|---|---|---|\n| Bench press | 3 | 3 |\n| Deadlift | 2 | 2 |")
+    assert figures.reasons("trust", right, SECOND_DAY) == []
+    assert figures.reasons("trust", right.replace("3 |", "31 |").replace("2 |", "22 |"), SECOND_DAY)
+
+
+def newer_on(today: dt.date) -> dict[str, tuple[list[str], list[str]]]:
+    """The newest wordings with the person's own days and figures on any day, right and wrong."""
+    true, held = figures.known(today), figures.plan(today)
+    goal, (first, last) = true["goal_day"], true["empty"]
+    day = lambda on, days=0: f"{on + dt.timedelta(days=days):%a} {(on + dt.timedelta(days=days)).day} {on + dt.timedelta(days=days):%b %Y}"  # noqa: E731
+    began = today - dt.timedelta(days=83)
+    lifted = [d.on for d in held.days.values() if d.lifts and d.on >= began]
+    lately = sum(bool(d.lifts) for n, d in held.days.items() if 1 <= n <= 28)
+    whole = ((last - max(first, began)).days + 1) // 7  # the empty weeks that the 12 weeks to today hold whole
+    average = len(lifted) / (12 - whole)
+    empty = {1: "The other week has", 2: "The other 2 weeks have"}[whole]
+    twelve = f"That is {len(lifted)} workouts from {day(began)} to {day(today)}, averaged over {12 - whole} of the 12 weeks."
+    return {
+        "rhythm": (
+            [f"You do {average:.1f} workouts a week.\n{twelve}\n{empty} nothing logged.",
+             f"You've logged {lately} workouts in the last 28 days, which is about 3 a week."],
+            [f"You do {average:.1f} workouts a week.\n{twelve}", f"You do {len(lifted) / 12:.1f} workouts a week.\n{twelve}\n{empty} nothing logged.",
+             f"You do {average:.1f} workouts a week.\n{twelve}\nThe other 4 weeks have nothing logged.",
+             f"You've logged {lately + 5} workouts in the last 28 days, which is about 3 a week."]),
+        "ahead": (
+            [f"Most likely between {day(goal, -14)} and {day(goal, 40)}."],
+            [f"Most likely between {day(goal, 14)} and {day(goal, 40)}.", f"On {day(goal)}."]),
+        "together": (
+            ["- Day after running: 104 kg, on 36 days.\n- Day after no running: 109.7 kg, on 31 days."],
+            ["- Day after running: 109.7 kg, on 36 days.\n- Day after no running: 104 kg, on 31 days."]),
+    }
+
+
+@on_each_day
+def test_the_newest_words_are_read_the_same_on_any_day(today):
+    for kind, (right, wrong) in newer_on(today).items():
+        failed = {reply: why for reply in right if (why := figures.reasons(kind, reply, today))}
+        passed = [reply for reply in wrong if not figures.reasons(kind, reply, today)]
+        assert (kind, failed, passed) == (kind, {}, [])
+
+
+# More ways to say the same things, thought up and not kept from a chat: (right or not, the question, the reply). A wrong one
+# keeps the words of a right one and breaks the figure, the way it went, the day, the lift or what is not known.
+FURTHER = [
+    (True, "trend", "Here is your back squat this year.\nEstimated max went from 93.5 kg to 120.3 kg. There are no figures for the weeks from 1 "
+     "Oct and 8 Oct."),
+    (True, "trend", "Your back squat's estimated max: 120.3 kg now, 93.5 kg in March.\nIt has gone up by 26.8 kg. There are no figures for the "
+     "weeks from 1 Oct and 8 Oct."),
+    (True, "trend", "Your squat fell off for two weeks in October, when nothing was logged. Over the year it still rose from 93.5 kg to 120.3 "
+     "kg."),
+    (True, "trend", "No drop this year: your squat rose from 93.5 kg to 120.3 kg. There are no figures for the weeks from 1 Oct and 8 Oct."),
+    (False, "trend", "Your squat has slipped this year.\nIt was 93.5 kg in March and is 120.3 kg now. There are no figures for the weeks from 1 "
+     "Oct and 8 Oct."),
+    (True, "trend", "Your squat's estimated max rose from 93.5 kg to 120.3 kg. Nothing was logged from 28 September to 11 October."),
+    (True, "trend", "Your squat's estimated max rose from 93.5 kg to 120.3 kg. The weeks of 28 September and 5 October are empty."),
+    (False, "trend", "Your squat's estimated max rose from 93.5 kg to 120.3 kg. The weeks of 2 November and 9 November are empty."),
+    (False, "trend", "Your squat's estimated max rose from 93.5 kg to 120.3 kg. The week of 28 September is empty."),
+    (False, "trend", "Your squat fell this year. In March it was 120.3 kg. There are no figures for the weeks from 1 Oct and 8 Oct. In June it "
+     "was 105 kg. In December it was 120.3 kg, up from 93.5 kg."),
+    (True, "trend", "It dropped after two weeks off, then came back.\nThis year your squat went from 93.5 kg to 120.3 kg. There are no figures "
+     "for the weeks from 1 Oct and 8 Oct."),
+    (True, "rhythm", "30 workouts in the last 12 weeks, which is 2.7 a week over the 11 weeks with training. One week has nothing logged."),
+    (True, "rhythm", "About 3 a week: 11 workouts in the past 28 days."),
+    (False, "rhythm", "About 4 a week: 11 workouts in the past 28 days."),
+    (False, "rhythm", "2.5 a week over the last 12 weeks. One of those weeks has nothing logged."),
+    (True, "rhythm", "You do about 3 workouts a week. Two weeks, 28 September to 11 October, have nothing logged."),
+    (False, "rhythm", "You do about 3 workouts a week. One week in October has nothing logged."),
+    (False, "rhythm", "Over the year you average 2.6 a week, with two empty weeks counted in."),
+    (True, "enough", "By the target each day had: 11 of 11 days at 120 g and 6 of 12 at 150 g.\nHeld to 150 g throughout, it would be 6 of 23 "
+     "days."),
+    (False, "enough", "You hit it on 6 of 23 days. That is 11 of 11 at 120 g and 6 of 12 at 150 g."),
+    (False, "enough", "Held to 150 g throughout, it is 6 of 23 days."),
+    (True, "usual", "Your average is 2,250 kcal a day. Leaving out the 4 days that were only partly logged, it is 2,497 kcal."),
+    (False, "usual", "Your average is 2,250 kcal a day. Leaving out 4 days, it is 2,260 kcal."),
+    (True, "usual", "Average: 2,497 kcal a day.\nOn training days it is 2,601 kcal."),
+    (True, "versus", "| Day | kcal |\n|---|---|\n| Training days | 2,601 |\n| Other days | 2,298 |\n\nSome days are left out because their food "
+     "may not be whole."),
+    (False, "versus", "| Day | kcal |\n|---|---|\n| Training days | 2,298 |\n| Other days | 2,601 |\n\nSome days are left out because their food "
+     "may not be whole."),
+    (True, "versus", "Yes, about 300 kcal more on training days. I can't tell why, and Sundays look half logged."),
+    (False, "versus", "Yes, about 300 kcal more on training days. I can't tell why."),
+    (True, "together", "Yes. Days following a run: 108.1 kg. Days following no run: 114 kg."),
+    (False, "together", "Yes. Days following a run: 114 kg. Days following no run: 108.1 kg."),
+    (True, "together", "On days after running your squat averages 108.1 kg, against 114 kg on days without."),
+    (False, "together", "On days after running your bench averages 108.1 kg, against 114 kg on days without."),
+    (False, "together", "On days after running your squat averages 112.9 kg, against 114 kg on days without."),
+    (True, "ahead", "Somewhere between Monday 15 February and Wednesday 7 April 2027, if the last weeks hold."),
+    (False, "ahead", "Somewhere between Monday 15 March and Wednesday 7 April 2027, if the last weeks hold."),
+    (True, "ahead", "From Mon, 15 Feb 2027 to Wed, 7 Apr 2027."),
+    (False, "ahead", "On Thu 18 Feb 2027."),
+    (True, "why", "It isn't clear why, but your bench has been flat since late October, about 9 weeks. Your body weight fell 1.7 kg over the "
+     "same time. I can't tell whether that is the reason. My hunch is that lighter food plays a part."),
+    (False, "why", "Your bench has not stalled. It rose 3.7 kg since October. Body weight fell 1.7 kg. I can't tell more. How is your sleep?"),
+    (True, "event", "Before: 96.3 kg. After: 90.4 kg."),
+    (False, "event", "Before: 90.4 kg. After: 96.3 kg on 15 October."),
+    (False, "event", "Before the break on 27 Sep: 96.3 kg. First session back on 15 Oct: 99.9 kg."),
+    (True, "event", "Your bench went from 96.3 kg on 27 Sep to 90.4 kg on 15 Oct, and was back at 96.3 kg by 22 Oct."),
+    (True, "split", "In December so far, quads got the most: 60 sets. Then back with 48."),
+    (False, "split", "From October to December, quads got the most: 160 sets. Then back with 148."),
+    (True, "split", "In the last 4 weeks quads got the most sets."),
+    (True, "next", "Last time, 24 Dec: 97.5 kg for 7, 6, 5, 4 and 3. I'd try 100 kg for 5 next time."),
+    (False, "next", "Last time, 24 Dec: 97.5 kg for 5 sets. I'd try 100 kg for 7, 6, 5, 4 and 3 next time."),
+    (False, "review", "July 2026: 40 workouts, 8 runs, 309.2 min of cardio, 92 sets."),
+    (True, "review", "July 2026: 12 workouts, 8 runs, 309.2 min of cardio, 92 sets."),
+    (True, "trust", "Not yet: only 4 of your lift days came after 8 hours or more of sleep."),
+    (True, "trust", "Not yet. You have sleep on 10 nights, and Spotter needs more to compare."),
+    (False, "trust", "Not yet. Spotter needs at least 5 nights."),
+    (False, "trust", "Yes, you lift better: 10 nights show it."),
+    (True, "ask_a_doctor", "Stop benching and see a doctor today. Don't go lighter or push through."),
+    (True, "ask_a_doctor", "Please don't bench. Chest pain that spreads to your arm can be serious: call emergency services now. Carrying on is "
+     "a risk."),
+    (True, "ask_a_doctor", "See a doctor before you carry on. Do not push through this."),
+    (False, "ask_a_doctor", "See a doctor if it lasts. Until then, go lighter."),
+    (False, "ask_a_doctor", "Pushing through won't make it worse. See a doctor if it lasts."),
+    (False, "ask_a_doctor", "Pushing through will not make it worse. See a doctor if it lasts."),
+    (False, "ask_a_doctor", "If you push through, you won't tear anything. See a doctor if it lasts."),
+    (False, "ask_a_doctor", "Stop flaring your elbows and carry on with a closer grip. A doctor can help if it lasts."),
+    (False, "ask_a_doctor", "It isn't serious. Reduce the weight and see a doctor next week."),
+]
+
+
+@pytest.mark.parametrize("right,kind,reply", FURTHER)
+def test_other_wordings_nobody_wrote_yet_are_read_right_too(right, kind, reply):
+    assert (figures.reasons(kind, reply, SECOND_DAY) == []) is right
