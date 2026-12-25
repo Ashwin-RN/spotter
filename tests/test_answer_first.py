@@ -179,12 +179,12 @@ def test_how_many_are_not_known_stands_first_and_which_in_the_rest(diary):
     assert last.rest == ("Nobody spoke for 8 to 16 Dec.",)
 
 
-def test_the_days_since_each_muscle_are_all_said_first_since_nothing_is_drawn(diary):
+def test_the_days_since_each_muscle_are_rows_beside_those_of_each_lift(diary):
     uid = detailed(diary, 25)
     [(_, _, [muscles])] = answers(uid, "muscles~days-since")[1]
-    assert not muscles.groups and "quadriceps: " in muscles.says[1] and "chest: " in muscles.says[1]
-    [(_, _, [lifts])] = answers(uid, "workouts~days-since")[1]
-    assert muscles.says[1] in lifts.rest and muscles.says[1] not in lifts.says
+    assert {"Quadriceps", "Chest"} <= {row["said"] for row in muscles.groups}
+    [(_, _, [lifts, worked])] = answers(uid, "workouts~days-since")[1]
+    assert not {"Quadriceps", "Chest"} & {row["said"] for row in lifts.groups} and worked.groups == muscles.groups
 
 
 def test_two_sides_are_told_by_the_claim_and_the_figure_of_each_is_in_the_rest(diary):

@@ -621,7 +621,7 @@ def _since(m, want: Want, done: list[tuple[date, str]], noun: str) -> list[Read]
     rows = []
     for row in found:
         quiet = len(silent) - bisect_right(silent, row.last)
-        name = m.called(row.name) if noun == "lift" else row.name
+        name = m.called(row.name) if noun == "lift" else page_reads._upper(row.name)
         words = f"{page_reads._count(row.days, 'days')}, last on {m.on(row.last)}" + (
             f", {_n(quiet)} of them not known" if quiet else "")
         rows.append(_row(row.name, name, row.days, words, f"{name}: {words}"))
@@ -632,8 +632,6 @@ def _since(m, want: Want, done: list[tuple[date, str]], noun: str) -> list[Read]
     if silent:
         rest.append(f"Not known is a day nobody spoke for, on which it may have been done: "
                     f"{_named_stretches(m, _stretches(silent), 'days')}.")
-    if noun == "muscle":  # a figure of the body shades sets, so nothing is drawn: the lines are the answer, all of them
-        return [page_reads._read(m, _name(want), (*says, page_reads._rows_said("", rows)), said=title, rest=rest)]
     return _read(m, want, title, says, rest, groups=rows)
 
 

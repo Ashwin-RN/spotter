@@ -401,9 +401,11 @@ def test_the_days_since_each_lift_and_muscle_longest_first_with_the_days_nobody_
         "Not known is a day nobody spoke for, on which it may have been done: 22 Nov and 9 to 10 Dec.")
     text = says(uid, LIFTS)
     assert "Deadlift: 40 days, last on 7 Nov, 3 of them not known; Bench Press: 10 days, last on 7 Dec, 2 of them not known." in text
-    [muscles] = [x for x in text if "chest: 10 days" in x]
-    assert "lower back: 20 days" in muscles  # the squat of the 27th worked it too
-    assert muscles == says(uid, MUSCLES)[1]
+    [muscles] = [x for x in text if "Chest: 10 days" in x]
+    assert "Lower back: 20 days" in muscles  # the squat of the 27th worked it too
+    assert muscles in says(uid, MUSCLES)
+    [read] = _reads(uid, MUSCLES)
+    assert "Lower back" in [row["said"] for row in read.groups] and pieces._picture(read) == "bars"  # days, not sets: no body
 
 
 def test_a_lift_done_twice_is_one_short(diary):

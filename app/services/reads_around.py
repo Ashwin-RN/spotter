@@ -53,7 +53,7 @@ CHANGED_MOST = 3       # things that changed around that day, in the answer: eve
 GONE = "This is not in the record."
 NO_LEVEL = "This is looked at for a lift, body weight or a tape."
 RATHER_FEW = "Too few days to tell. That takes {} on each side, in {} separate spells."
-ONE_EACH = f"No claim is made, since that takes {chance.SPELLS} spells on each side."
+ONE_EACH = f"No claim is made, since that takes {chance.SPELLS} times on each side."
 NO_LEAST = "There is no claim, since Spotter has no least difference that matters for this."
 
 _DAY = timedelta(days=1)

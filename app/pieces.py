@@ -2396,8 +2396,9 @@ def _runs(read: Read) -> bool:
 
 
 def _picture(read: Read) -> str | None:
-    if read.groups:
-        return "figure" if read.piece.along == "body" or (read.which or "").endswith("~muscle") or read.muscles else "bars"
+    if read.groups:  # the body shades how many sets a muscle has: what is set out by anything else has its rows
+        by = (read.which or "").rpartition("~")[2] if "~" in (read.which or "") else None
+        return "figure" if read.muscles or by == "muscle" or by is None and read.piece.along == "body" else "bars"
     return "strips" if _runs(read) else "entries" if read.entries else None
 
 
