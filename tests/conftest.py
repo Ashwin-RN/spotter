@@ -13,6 +13,7 @@ A test marked old_side is about the stores of before the move. It gets the file 
 nothing switched, and goes with the code it is about (docs/contracts/figures-phase-2.md, S2 to S5).
 """
 
+import asyncio
 import itertools
 import json
 import logging
@@ -358,16 +359,29 @@ def provider() -> FakeProvider:
     return FakeProvider()
 
 
+def started(client: TestClient) -> TestClient:
+    """The client once its app's start-up retry has ended (main.finish_deletes_at_start). Until then an account a test
+    marks for deletion can be finished under it."""
+    task = client.app.state.delete_retry
+
+    async def done() -> None:
+        await asyncio.wait_for(asyncio.shield(task), 10)
+
+    client.portal.call(done)
+    return client
+
+
 @pytest.fixture
 def make_client(provider):
-    """Builds a running app (lifespan started) from settings; closes every one at the end of the test."""
+    """Builds a running app (lifespan started, its start-up retry over) from settings; closes every one at the end of
+    the test."""
     opened: list[TestClient] = []
 
     def make(**overrides: Any) -> TestClient:
         client = TestClient(create_app(settings(**overrides), fetch=provider.fetch))
         client.__enter__()
         opened.append(client)
-        return client
+        return started(client)
 
     yield make
     for client in opened:

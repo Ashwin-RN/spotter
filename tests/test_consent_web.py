@@ -23,7 +23,7 @@ from tests.live import Bodyweight, FoodEntry, SavedFood
 from app.services import account as account_checks, common, consent, owner as owner_service
 
 from . import text_rules as tr
-from .conftest import claims, settings, sign
+from .conftest import claims, settings, sign, started
 from .test_mcp import failed, ok
 from .test_policy_pages import FILLED
 from .test_web import (  # noqa: F401 - fixtures
@@ -55,7 +55,7 @@ def web_client(provider, seam):
                            raise_server_exceptions=raise_server_exceptions)
         built.__enter__()
         opened.append(built)
-        return built
+        return started(built)
 
     yield make
     for built in opened:
