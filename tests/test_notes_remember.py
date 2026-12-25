@@ -87,6 +87,7 @@ def test_a_surface_not_folded_has_none_of_it(mixed):
     assert RULE not in json.dumps(out)
 
 
+@pytest.mark.old_side
 def test_with_nothing_switched_whoami_has_none_of_it(make_user):
     out = who(make_user(time_zone="UTC").id)
     assert "notes_note" not in out and set(out["links"]) == {"settings", "home", "hi_there"}

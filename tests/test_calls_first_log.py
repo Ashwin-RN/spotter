@@ -298,5 +298,6 @@ def test_a_surface_not_folded_refuses_a_note_in_details_for_every_kind(mixed):
     refused_as_before(mixed)
 
 
+@pytest.mark.old_side
 def test_with_the_switch_off_a_note_in_details_is_refused_for_every_kind(off):
     refused_as_before(off)

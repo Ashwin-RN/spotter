@@ -389,7 +389,9 @@ def test_through_mcp_the_function_takes_search_and_answers_as_the_service_does(w
     assert tool["description"] == (
         "Exercise names, with each lift's equipment and how its weight is logged. Left bare: the person's own, the "
         "usual lifts and every cardio activity, and how many Spotter knows. search finds the rest. log also "
-        "takes the person's own words for a lift; every other function takes a name as written here.")
+        "takes the person's own words for a lift, and a plain word such as walk or run for an activity. Every other "
+        "function takes a name as written here. A name not here is refused, and its fix says how to keep it as the "
+        "person's own when they say so.")  # docs/rebirth.md, Stage 9, package PX-B, and Stage 10, fewer calls
     props = tool["inputSchema"]["properties"]
     assert list(props) == ["kind", "category", "search"]
     assert props["kind"]["description"] == "lift or cardio: every exercise of that kind."
@@ -414,8 +416,11 @@ def test_through_mcp_the_function_takes_search_and_answers_as_the_service_does(w
         f["description"] for f in (*item.values(), *out["properties"].values())]
     for text in texts:
         assert tr.check(text, tr.CLAUDE) == [], text
-    assert ok(http, token, "list_exercises") == services.list_exercises(account_id)
-    assert ok(http, token, "list_exercises", {"search": "row"}) == services.list_exercises(account_id, search="row")
+    # Through /mcp every answer has a summary (docs/rebirth.md, Stage 8): here, how many the answer lists.
+    bare, row = services.list_exercises(account_id), services.list_exercises(account_id, search="row")
+    assert ok(http, token, "list_exercises") == {**bare, "summary": f"{len(bare['exercises'])} exercises listed."}
+    assert ok(http, token, "list_exercises", {"search": "row"}) == {
+        **row, "summary": f"{len(row['exercises'])} exercises listed."}
     assert ok(http, token, "list_exercises", {"kind": "lift", "search": "hip thrust"})["count"] == 4
     assert failed(http, token, "list_exercises", {"search": "."})["error"] == "invalid_field"
 
@@ -455,7 +460,7 @@ def test_each_answer_s_size_is_printed_for_the_hand_over(uid, make_user, capsys)
         session = LiftSession(user_id=full, date=NOW.date(), logged_by="claude", dedupe_key="size")
         s.add(session)
         s.flush()
-        s.add_all(LiftSet(session_id=session.id, exercise_id=ids[n], set_number=1, weight_kg=0, reps=5)
+        s.add_all(LiftSet(user_id=full, session_id=session.id, exercise_id=ids[n], set_number=1, weight_kg=0, reps=5)
                   for n in LIFTS)
     every = services.list_exercises(full)
     assert len(every["exercises"]) == 267 and names(every) == ORDER

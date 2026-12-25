@@ -25,7 +25,7 @@ from app import db, formatting, mcp_server, rules, services, users, web
 from app.log_shape import DETAIL_FIELDS, KIND_FUNCTIONS, LOG_FUNCTIONS
 from app.mcp_schemas import LOG_ARGUMENTS
 from app.models import Base, CallLog, Feedback, User
-from tests.live import Goal
+from tests.live import Goal, revision_of
 from app.services import common, feedback, goals, owner, usda
 from evals import judge
 
@@ -119,6 +119,7 @@ def model_schemas() -> dict[str, dict]:
     return {name: LOG_ARGUMENTS[name].model_json_schema() for name in LOG_FUNCTIONS}
 
 
+@pytest.mark.old_side
 def test_the_published_list_differs_only_by_additional_properties_and_the_three_descriptions(make_client):
     # data-on-request.md added what_is_logged and get_data after get_routines: the old names are compared as before.
     tools = [t for t in owner_tools(make_client) if t["name"] in BEFORE_INPUTS]
@@ -159,9 +160,14 @@ LIBRARY_WORDS = ("validation error", "pydantic", "Input should")
 COUNTED = [t for t in Base.metadata.sorted_tables if t.name not in ("call_log", "write_key")]
 
 
-def rows_held() -> int:
-    """Every row of every table but the call log and the key claims: one statement."""
-    total = " + ".join(f"(SELECT count(*) FROM {t.name})" for t in COUNTED)
+# An import's preview keeps its batch, staged, and the proposal its token answers to, and writes no entry
+# (docs/rebirth.md, Stage 9, package P1).
+STAGED = ("import_batch", "weight_proposal")
+
+
+def rows_held(but: tuple = ()) -> int:
+    """Every row of every table but the call log, the key claims and those named in but: one statement."""
+    total = " + ".join(f"(SELECT count(*) FROM {t.name})" for t in COUNTED if t.name not in but)
     with db.session_scope() as s:
         return s.execute(sql(f"SELECT {total}")).scalar()
 
@@ -260,7 +266,19 @@ def bases(user: User, ids: dict) -> dict:
         "what_is_logged": {},  # data-on-request.md: its two, so the sweep's values reach get_data's fields
         "get_data": {"area": "lift_sets", "fields": ["reps"], "filters": {"exercise": "Back Squat"},
                      "from_date": day(10), "to_date": day(1), "order": "-reps", "limit": 5},
+        "get_figures": {"show": "back squat", "from_date": day(10), "to_date": day(1)},  # docs/rebirth.md, Stage 10
     }
+
+
+def as_read(client, token: str, name: str, arguments: dict) -> dict:
+    """A base call as an assistant sends it once it has read what it needs: a change of an entry with the revision the
+    entry has, an import with its preview's token (docs/rebirth.md, Stage 8 and Stage 9, package P1)."""
+    if name in ("edit_entry", "delete_entry", "restore_entry"):
+        return {**arguments, "revision": revision_of(arguments["kind"], arguments["entry_id"])}
+    if name == "import_entries":
+        shown = tool_call(client, token, name, {**arguments, "dry_run": True})["structuredContent"]
+        return {**arguments, "token": shown["token"]}
+    return arguments
 
 
 def kind_bases(user: User) -> dict:
@@ -288,9 +306,9 @@ def test_every_base_call_succeeds_and_names_every_function(owner_person, monkeyp
     before = list(BEFORE_INPUTS)  # log-and-guide.md: log and guide after list_exercises, as registered
     # C5c: save_program right after save_routine
     assert list(calls) == [*before[:2], "log", "guide", *before[2:16], "save_program", *before[16:17], "what_is_logged",
-                           "get_data", *before[17:]]
+                           "get_data", *before[17:], "get_figures"]
     for name, arguments in [*calls.items(), *(("log", base) for base in kind_bases(user).values())]:
-        result = tool_call(client, token, name, arguments)
+        result = tool_call(client, token, name, as_read(client, token, name, arguments))
         assert result["isError"] is False, (name, result)
         clear_call_log()
 
@@ -370,8 +388,9 @@ def date_values(function: str, field: str, today: date) -> list[str]:
     week = yesterday.isocalendar()
     out = [yesterday.strftime("%Y%m%d"), f"{week.year}-W{week.week:02d}-{week.weekday}", yesterday.strftime("%Y/%m/%d"),
            f"{today.year}-02-30", "0001-01-01", "9999-12-31"]
-    if function in ENTRY_DATES:
-        out += [(today + timedelta(days=1)).isoformat(), (today - timedelta(days=rules.OLDEST_DAYS + 1)).isoformat()]
+    if function in ENTRY_DATES:  # a bound import goes back to 1 January 1900 (docs/rebirth.md, Stage 9, package P1)
+        oldest = date(1900, 1, 1) if function == "import_entries" else today - timedelta(days=rules.OLDEST_DAYS)
+        out += [(today + timedelta(days=1)).isoformat(), (oldest - timedelta(days=1)).isoformat()]
     if field == "target_date":
         out += [today.isoformat(), (rules.goal_latest(today) + timedelta(days=1)).isoformat()]
     return out
@@ -430,7 +449,8 @@ def put(arguments: dict, path: tuple, value, items: dict) -> dict:
 
 ITEMS = {"sets": {"exercise": "Back Squat", "weight_kg": 100, "reps": 5}, "entries": {"description": "Dal", "kcal": 180},
          "parts": {"movement": "Back Squat", "weight_kg": 100, "reps": 5},
-         "lifts": {"exercise": "Bench Press", "sets": 3, "reps": 8}}
+         "lifts": {"exercise": "Bench Press", "sets": 3, "reps": 8},
+         "items": {"kind": "bodyweight", "details": {"kg": 80}}}  # log's items (docs/rebirth.md, Stage 10, fewer calls)
 
 
 def row_path(arguments: dict, path: tuple) -> tuple:
@@ -448,6 +468,15 @@ TAKEN = [
      "A confirm code that does not match returns the preview again: delete_entry's design."),
     (lambda f, field, v: f == "set_goal" and field == "measurement_kind" and isinstance(v, str),
      "A goal field of another kind is left out with a warning in the result (goals.py), not silently."),
+    # Of the surface with every store switched.
+    (lambda f, field, v: field in ("items", "parts") and v in ({}, []),
+     "An empty items or parts is one not sent: it holds no entry, and the call's own fields are read."),
+    (lambda f, field, v: f in ("set_goal", "save_program") and field == "revision" and v > 2 ** 31 - 1,
+     "A first program, or a goal held already as it was sent, changes nothing a revision could guard."),
+    (lambda f, field, v: f == "import_entries" and field == "token" and isinstance(v, str),
+     "A preview takes no token: it shows the rows again, and writes nothing."),
+    (lambda f, field, v: f == "get_figures" and field == "over" and isinstance(v, str),
+     "A period get_figures cannot read is named in the answer's note, with those it can."),
 ]
 
 
@@ -498,7 +527,9 @@ def test_the_sweep_through_mcp(owner_person, monkeypatch):
     for kind, base in kind_bases(user).items():
         targets.append((f"log {kind}", "log", kind_schema(schemas["log"], kind), base, ("details",)))
     # The import's rows are written once first, so a call with one bad row writes nothing: its other rows are there.
-    assert tool_call(client, token, "import_entries", calls["import_entries"])["isError"] is False
+    written = tool_call(client, token, "import_entries", as_read(client, token, "import_entries", calls["import_entries"]))
+    assert written["isError"] is False
+    calls["import_entries"].pop("dry_run")
     clear_call_log()
     findings, sent, started, used = [], 0, time.monotonic(), set()
     for label, function, schema, base, into in targets:
@@ -510,20 +541,23 @@ def test_the_sweep_through_mcp(owner_person, monkeypatch):
             keys = ["zz_unknown", *NEAR_KEYS.get(near, ())]
             cases += [((*path, key), 1) for key in keys if key not in taken]
         if kind:  # each kind's own fields only: details, the top fields as that kind's service takes them, the parts
-            cases = [(path, value) for path, value in cases if path and path[0] != "kind"
+            cases = [(path, value) for path, value in cases if path and path[0] not in ("kind", "items")
                      and (path[0] != "parts" or kind == "cardio")]
         cases = [(path, value, False) for path, value in cases]
         if kind == "food":
             cases += [(path, value, True) for path, good in no_id.items() for value in (good, *NUMBER_VALUES)]
         for path, value, plain in cases:
             path = row_path(base, path)
+            if function in ("edit_entry", "delete_entry", "restore_entry"):  # as it stands: a call taken moved it on
+                base = as_read(client, token, function, base)
             if kind == "food" and path[-1] in entry_for and path[:2] == ("details", "entries") and not plain:
                 arguments = put({**base, "details": {"entries": [entry_for[path[-1]]]}}, path, value, ITEMS)
-            else:
-                arguments = put(base, path, value, ITEMS)
-            before = rows_held()
+            else:  # log's items go with nothing beside them, so each of their values is judged on its own
+                arguments = put({} if function == "log" and path[0] == "items" else base, path, value, ITEMS)
+            but = STAGED if function == "import_entries" else ()
+            before = rows_held(but)
             result = tool_call(client, token, function, arguments)
-            after = rows_held()
+            after = rows_held(but)
             clear_call_log()
             sent += 1
             field = next(p for p in reversed(path) if isinstance(p, str))
@@ -549,6 +583,8 @@ def test_the_sweep_through_mcp(owner_person, monkeypatch):
             why = taken_on_purpose(function, field, value)
             if why is None:
                 findings.append(f"{where}: taken ({text[:120]})")
+            if function == "restore_entry":  # it is live again: deleted, for the next value to be judged on
+                assert "error" not in services.delete_entry(user.id, base["kind"], base["entry_id"], "web")
             used.add(why)
     took = time.monotonic() - started
     assert not findings, "\n".join(findings)
@@ -574,6 +610,9 @@ NOT_DATA = {
 FORM_TAKEN = [
     (lambda address, field, v: field == "add_back_exercise_kcal",
      "A checkbox sends its value when ticked and nothing when not: any other value reads as not ticked."),
+    # A change sent with a revision that is not the entry's is refused: tests/test_rebirth_web_revisions.py.
+    (lambda address, field, v: field == "revision" and address.endswith("/edit"),
+     "An edit that sends every value as it stands changes nothing: the page says so, whatever its revision."),
 ]
 UNPOSTED = {"/sign-out", "/settings/export",  # they write nothing through a service, as test_idempotency names them
             "/owner/accounts/status",  # the owner's alone, swept in tests/test_account_status.py (owner-accounts.md)
@@ -682,7 +721,12 @@ def form_base(address: str, fields: list[dict], today: date) -> dict:
     # The drawn key and updated_at are left out: a page drawn before an earlier post would answer entry_changed.
     data = {f["name"]: f["value"] for f in fields
             if f["value"] is not None and f["name"] not in ("csrf_token", "key", "updated_at")}
-    typed = {"/weigh-in": {"kg": "80"}, "/measurement": {"kind": "waist", "value": "84"},
+    # A page sends the revision it was drawn with, and an earlier post may have moved the entry on: here, as it stands.
+    entry = re.match(r"/entries/([a-z_]+)/(\d+)/", address) or re.match(r"/(foods)/(\d+)/", address)
+    if "revision" in data and entry:
+        kind = "saved_food" if entry[1] == "foods" else entry[1]
+        data["revision"] = str(revision_of(kind, int(entry[2])))
+    typed = {"/weigh-in": {"kg": "80"}, "/measurement": {"kind": "waist", "value": "84", "mode": ""},  # a size is one a day
              "/food": {"description": "Poha", "kcal": "250"}, "/cardio": {"exercise": "Outdoor Walk", "minutes": "30"},
              "/foods": {"name": "Upma", "serving_label": "1 bowl", "kcal_per_serving": "200"},
              "/goals": {"target_value": "70", "start_value": "80", "distance_km": "5",
@@ -715,9 +759,11 @@ def test_the_sweep_through_every_form(client, monkeypatch):
         for action, fields in drawn_forms(r.text):
             forms.setdefault(form_id(action, fields), (action, fields))
     # The undo strips: drawn after a delete and after an edit.
-    for path, data in ((f"/entries/bodyweight/{ids['spare']}/delete", {}),
-                       (f"/entries/bodyweight/{ids['entries']['bodyweight']}/edit", {"kg": "79", "date": ids["on"]})):
-        r = post(client, path, **data)
+    for entry, action, data in ((ids["spare"], "delete", {}),
+                                (ids["entries"]["bodyweight"], "edit", {"kg": "79", "date": ids["on"]})):
+        path = f"/entries/bodyweight/{entry}/{action}"
+        # Every page sends the revision it was drawn with (docs/rebirth.md, "What a switched entry has").
+        r = post(client, path, **data, revision=revision_of("bodyweight", entry))
         assert r.status_code == 303, (path, r.text[:200])
         for action, fields in drawn_forms(client.get(r.headers["location"]).text):
             forms.setdefault(form_id(action, fields), (action, fields))
@@ -869,15 +915,27 @@ ITEM_CALLS = {  # an item's list: the call around it, the item, its place's word
     "entry": ("log", lambda item: {"kind": "food", "details": {"entries": [item]}},
               {"description": "Dal", "kcal": 180}, "details.entries[0]", "a food entry",
               "Use: description, meal, kcal, estimated, portion, protein_g, carbs_g, fat_g, macros_estimated, "
-              "saved_food_id, servings, usda_fdc_id, grams. source is decided by the server."),  # macros-and-asking.md
+              "saved_food_id, servings, usda_fdc_id, grams, notes. source is decided by the server."),
+    # macros-and-asking.md, and a food's own note (docs/rebirth.md, Stage 10, notes)
 }
+# With every store switched these say one thing, so they are read as the field they mean (docs/rebirth.md, Stage 10,
+# fewer calls), and the refusal is the old side's: test_a_name_that_says_one_thing_is_read_as_its_field, below.
+READ_NOW = {("log_measurement", "unit"), ("log_cardio", "distance"), ("edit_entry", "distance"),
+            ("entry", "calories"), ("entry", "kcals"),
+            *(("set", key) for key in ("weight", "weight_lbs", "lbs", "lb", "kg", "weight_kgs")),
+            *((where, key) for where in ("log_bodyweight", "edit_entry")
+              for key in ("weight", "weight_kg", "weight_lb", "lbs"))}
 
 
-@pytest.mark.parametrize("where, key, sentence", NEAR_CASES, ids=[f"{w}-{k}" for w, k, _ in NEAR_CASES])
+@pytest.mark.parametrize("where, key, sentence", [
+    pytest.param(*case, id=f"{case[0]}-{case[1]}", marks=[pytest.mark.old_side] if case[:2] in READ_NOW else [])
+    for case in NEAR_CASES])
 def test_each_near_miss_names_the_field_meant(person, where, key, sentence):
     """Decisions 2 and 3: the key named in the services' words, and the near miss's sentence after the fix."""
     if where in ITEM_CALLS:
         function, around, item, place, what, fix = ITEM_CALLS[where]
+        if where == "entry" and (where, key) in READ_NOW:  # the old side's food has no note of its own
+            fix = fix.replace("grams, notes.", "grams.")
         out = refused(person, function, around({**item, key: 1}))
         assert (out["error"], out["message"], out["fix"]) == (
             "invalid_field", f"{place}: '{key}' is not a field of {what}.", f"{fix} {sentence}")
@@ -893,6 +951,59 @@ def test_each_near_miss_names_the_field_meant(person, where, key, sentence):
         assert (out["error"], out["message"], out["fix"]) == (
             "invalid_field", f"'{key}' is not a field of {where}.",
             f"{where} takes: {fields_taken(person, where)}. {sentence}")
+    assert tr.check(out["message"], tr.MESSAGE) == [] and tr.check(out["fix"], tr.MESSAGE) == []
+
+
+LB = 0.45359237
+RUN = {"movement": "Outdoor Run", "minutes": 30}
+SET = {"movement": "Back Squat", "reps": 5}
+# (the kind, where the key goes, the item it goes in, the key, what is sent, the field it means, what is kept)
+READ_AS = [
+    *(("lifts", "parts", SET, key, 100, "weight_kg", kept) for key, kept in (
+        ("weight", 100), ("kg", 100), ("weight_kgs", 100), ("lb", 100 * LB), ("lbs", 100 * LB), ("weight_lbs", 100 * LB))),
+    *(("bodyweight", "details", {}, key, sent, "kg", kept) for key, sent, kept in (
+        ("weight", 80, 80), ("weight_kg", 80, 80), ("weight_lb", 176, 176 * LB), ("lbs", 176, 176 * LB))),
+    ("food", "entries", {"description": "Dal"}, "calories", 250, "kcal", 250),
+    ("food", "entries", {"description": "Dal"}, "kcals", 250, "kcal", 250),
+    ("cardio", "details", {}, "distance", 5, "distance_km", 5),
+    ("measurement", "details", {"kind": "waist", "value": 33}, "unit", "in", "value", 33 * 2.54),
+]
+
+
+@pytest.mark.parametrize("kind, place, item, key, sent, field, kept", READ_AS, ids=[f"{r[0]}-{r[3]}" for r in READ_AS])
+def test_a_name_that_says_one_thing_is_read_as_its_field(person, kind, place, item, key, sent, field, kept):
+    """docs/rebirth.md, Stage 10, fewer calls: a number under a name that says one field is that field, with no unit in
+    the person's own, and what is kept is the number that was meant."""
+    one = {**item, key: sent}
+    call = {"parts": [one]} if place == "parts" else {"details": {"entries": [one]} if place == "entries" else one}
+    out = taken(person, "log", {"kind": kind, **({"parts": [RUN]} if kind == "cardio" else {}), **call})
+    held = {"lifts": lambda: out["session"]["sets"][0], "bodyweight": lambda: out["weigh_in"],
+            "food": lambda: out["entries"][0], "cardio": lambda: out["entry"],
+            "measurement": lambda: out["measurement"]}[kind]()
+    assert held[field] == pytest.approx(kept, abs=0.005)
+
+
+@pytest.mark.parametrize("key, sent, kept", [("weight", 79, 79), ("weight_kg", 79, 79), ("weight_lb", 174, 174 * LB),
+                                             ("lbs", 174, 174 * LB), ("distance", 6, 6)])
+def test_an_edit_reads_the_same_names(person, key, sent, kept):
+    if key == "distance":
+        made, kind, field = taken(person, "log", {"kind": "cardio", "parts": [RUN]}), "cardio_entry", "distance_km"
+    else:
+        made, kind, field = taken(person, "log", {"kind": "bodyweight", "details": {"kg": 80}}), "bodyweight", "kg"
+    out = taken(person, "edit_entry", {"kind": kind, "entry_id": made["id"], "revision": made["revision"], key: sent})
+    assert out["after"][field] == pytest.approx(kept, abs=0.005)
+
+
+@pytest.mark.parametrize("call", [
+    {"kind": "lifts", "parts": [{**SET, "weight_kg": 100, "kg": 1}]},
+    {"kind": "lifts", "parts": [{**SET, "weight_kg": 100, "lbs": 1}]},
+    {"kind": "bodyweight", "details": {"kg": 80, "weight_kg": 81}},
+    {"kind": "food", "details": {"entries": [{"description": "Dal", "kcal": 180, "calories": 250}]}},
+], ids=["set-kg", "set-lbs", "bodyweight-weight_kg", "food-calories"])
+def test_one_thing_sent_with_two_values_is_refused_and_writes_nothing(person, call):
+    before = rows_held()
+    out = refused(person, "log", call)
+    assert out["error"] == "invalid_field" and rows_held() == before
     assert tr.check(out["message"], tr.MESSAGE) == [] and tr.check(out["fix"], tr.MESSAGE) == []
 
 
@@ -915,7 +1026,8 @@ def test_an_item_s_unknown_key_reads_as_the_service_s_own_refusal(person):
 def test_a_key_near_no_field_by_the_table_gets_the_nearest_by_spelling_or_none(person):
     # A weigh-in's fields are log's details since L6 (log-and-guide.md): route names them as sent.
     takes = "In details, bodyweight takes: kg, lb. guide with topic bodyweight gives each."
-    near = refused(person, "log", {"kind": "bodyweight", "details": {"kgs": 80}})
+    # kgs says kg and is read as it (docs/rebirth.md, Stage 10, fewer calls): a slip of the hand is near it, and is not.
+    near = refused(person, "log", {"kind": "bodyweight", "details": {"kgz": 80}})
     assert near["fix"] == f"{takes} The nearest field is details.kg."
     far = refused(person, "log", {"kind": "bodyweight", "details": {"kg": 80, "zz_unknown": 1}})
     assert far["fix"] == takes
@@ -992,7 +1104,10 @@ def test_the_boundary_table(make_user):
     saved = services.save_food(uid, {"name": "Roti", "serving_label": "1 roti", "kcal_per_serving": 100}, "claude")
     servings = services.log_food(uid, {"entries": [{"saved_food_id": saved["id"], "servings": 0.125}]}, "claude")
     assert servings["entries"][0]["servings"] == 0.13
-    assert services.log_bodyweight(uid, {"lb": 881.849}, "claude")["weigh_in"]["kg"] == 400
+    # 881.849 x 0.45359237 = 399.99997789213: inside 400 kg, and a weigh-in is kept unrounded
+    # (docs/can-and-cant-switched.md, "Units").
+    heaviest = services.log_bodyweight(uid, {"lb": 881.849}, "claude")["weigh_in"]["kg"]
+    assert heaviest == pytest.approx(399.99997789213, abs=1e-9) and round(heaviest, 2) == 400
     assert (rules.keep(2.5, 0), rules.keep(-2.5, 0), rules.keep(0.125, 2), rules.keep(80.125, 2)) == (3, -3, 0.13, 80.13)
     assert rules.keep(1e30, 2) == 1e30 and rules.keep(2 ** 53 + 0.0, 2) == 2 ** 53  # too large to hold a fraction
 
@@ -1004,6 +1119,13 @@ def test_the_bounded_fix_says_a_round_field_takes_any_number(make_user):
         assert tr.check(line, tr.MESSAGE) == [], line
 
 
+def today_line(user) -> str:
+    """The person's day as a refusal of a date says it, worked out here from their own today."""
+    today = users.today_for(user)
+    names = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+    return f"Today is {names[today.weekday()]} {today.isoformat()} for the person."
+
+
 # Decision 7: a date is YYYY-MM-DD only.
 def test_a_date_in_another_form_is_refused_in_chat_in_the_import_and_on_the_pages(person):
     _, _, user = person
@@ -1011,14 +1133,17 @@ def test_a_date_in_another_form_is_refused_in_chat_in_the_import_and_on_the_page
     week = yesterday.isocalendar()
     for sent in (yesterday.strftime("%Y%m%d"), f"{week.year}-W{week.week:02d}-{week.weekday}"):
         out = refused(person, "log", {"kind": "bodyweight", "details": {"kg": 80}, "date": sent})
-        assert (out["error"], out["message"], out["fix"]) == (
-            "invalid_date", f"date '{sent}' is not a date.", "Give the date as YYYY-MM-DD, or leave it out for today.")
+        # A day may be said in words too, and the refusal gives the person's day (docs/rebirth.md, Stage 10, fewer calls).
+        said = ("invalid_date", f"date '{sent}' does not say one day.",
+                f"{today_line(user)} Send the day as YYYY-MM-DD, or say today, yesterday, 3 days ago, or a weekday other "
+                "than today's.")
+        assert (out["error"], out["message"], out["fix"]) == said
         out = refused(person, "get_log", {"date": sent})
-        assert (out["error"], out["message"]) == ("invalid_date", f"date '{sent}' is not a date.")
+        assert (out["error"], out["message"], out["fix"]) == said
         out = refused(person, "set_goal", {"kind": "bodyweight", "target_value": 70, "start_value": 80,
                                            "target_date": sent})
         assert (out["error"], out["message"], out["fix"]) == (
-            "invalid_date", f"target_date '{sent}' is not a date.", "Give the date as YYYY-MM-DD.")
+            "invalid_date", f"target_date '{sent}' is not a date.", f"Give the date as YYYY-MM-DD. {today_line(user)}")
         preview = taken(person, "import_entries", {"rows": [{"kind": "bodyweight", "date": sent, "weight": 80}],
                                                    "weight_unit": "kg"})
         assert [(f["row"], f["error"]) for f in preview["failed"]] == [(1, "invalid_date")]
@@ -1039,7 +1164,7 @@ def test_get_log_refuses_a_date_before_the_oldest_day_the_account_can_hold(perso
     out = refused(person, "get_log", {"date": "2024-11-13"})
     assert (out["error"], out["message"], out["fix"]) == (
         "date_too_old", "date 2024-11-13 is before 2024-11-14, the oldest day this account can hold.",
-        "Give a date from 2024-11-14 to today, or leave it out for today.")
+        f"Give a date from 2024-11-14 to today, or leave it out for today. {today_line(user)}")
     out = refused(person, "get_log", {"date": "0001-01-01", "days": 7})
     assert out["message"] == "date 0001-01-01 is before 2024-11-14, the oldest day this account can hold."
     assert tr.check(out["message"], tr.MESSAGE) == [] and tr.check(out["fix"], tr.MESSAGE) == []
@@ -1214,7 +1339,8 @@ def test_the_lift_session_notes_line_on_the_edit_page(client):
     sign_in(client)
     uid = only_user().id
     session = services.log_lifts(uid, {"sets": [{"exercise": "Back Squat", "weight_kg": 60, "reps": 5}]}, "claude")
-    r = post(client, f"/entries/lift_session/{session['id']}/edit", notes="x" * (rules.TEXT_MAX + 1))
+    r = post(client, f"/entries/lift_session/{session['id']}/edit", notes="x" * (rules.TEXT_MAX + 1),
+             revision=revision_of("lift_session", session["id"]))
     assert r.status_code == 400 and "Those notes were not saved: keep them to 2,000 characters or fewer." in r.text
 
 

@@ -29,8 +29,9 @@ import subprocess
 import sys
 
 import pytest
+from sqlalchemy import select
 
-from app import guide, log_shape, mcp_schemas, mcp_server, models, rules, services, web
+from app import agent_text, db, guide, log_shape, mcp_schemas, mcp_server, models, rules, services, web
 from app.auth import JwksTokenVerifier, UserinfoClient
 from app.config import ROOT
 from app.log_shape import KINDS, route, said_as_sent
@@ -41,7 +42,8 @@ from . import text_rules as tr
 from .conftest import FakeProvider, claims, settings, sign, whoami
 from .test_feedback import INSTRUCTIONS_AS_BUILT, PUBLISHED, compact
 from .test_calllog import MARKER, rows
-from .test_mcp import call, failed, one_user, registered_tools, set_switch, spy_on_services, tool_list
+from .live import ENTRIES, LiftSession, LiftSet, revision_of
+from .test_mcp import STEP_TELLS, call, failed, one_user, registered_tools, set_switch, spy_on_services, tool_list
 
 FIVE = ("log_lifts", "log_bodyweight", "log_measurement", "log_food", "log_cardio")
 OWNER = "user_01OWNER"
@@ -85,6 +87,7 @@ WORDS = {
 }
 
 
+@pytest.mark.old_side
 def test_the_published_hashes_and_the_instructions_are_unmoved(http):
     tools = registered_tools(http)
     hashes = {name: hashlib.sha256(compact(tool).encode()).hexdigest() for name, tool in tools.items()}
@@ -96,8 +99,9 @@ def test_registered_tools_is_the_owner_s_list_entry_for_entry(make_client):
     client = make_client(owner_user_id=OWNER)
     listed = tool_list(client, sign(claims(sub=OWNER)))
     # L1b: the owner's list is every registered function, entry for entry; since L6 the five are not among them.
+    # get_figures came with the page a link opens (docs/rebirth.md, Stage 10): a read that needs no level.
     assert list(registered_tools(client).values()) == listed
-    assert set(registered_tools(client)) == set(mcp_server.NEEDS)  # every registered function
+    assert set(registered_tools(client)) == {*mcp_server.NEEDS, "get_figures"}  # every registered function
 
 
 def test_each_of_the_five_s_argument_models_carries_its_named_constants():
@@ -276,8 +280,8 @@ MISFIT_REFUSALS = [
     [  # 24: log_food
         ('invalid_field', "Entry 1: 'calories' is not a field of a food entry.",
          'Use: description, meal, kcal, estimated, portion, protein_g, carbs_g, fat_g, macros_estimated, '
-         'saved_food_id, servings, usda_fdc_id, grams. source is decided by the server. For the calories, send '
-         'kcal.'),
+         'saved_food_id, servings, usda_fdc_id, grams, notes. source is decided by the server. For the calories, '
+         'send kcal.'),  # notes: a food keeps its own (docs/rebirth.md, Stage 10, notes)
     ],
     [  # 25: log_food
         ('invalid_field', "'meal' is not a field of log_food.",
@@ -446,6 +450,14 @@ STEP_CASES = [(name, sent, logged, data) for name, every in STEPS.items()
               for (sent, data), logged in zip(every, STEPS_AS_LOG[name], strict=True)]
 
 
+def service_input(name: str, account: int, sent: dict, data: dict) -> tuple:
+    """What the kind's service receives through log: the step's data, and what log tells the service besides
+    (test_mcp.STEP_TELLS). Each weigh-in is a reading of its own, and a measurement keeps the number as it was sent
+    (docs/rebirth.md, Stage 10, fewer calls; docs/can-and-cant-switched.md, Units)."""
+    more = {"log_bodyweight": {"mode": "reading"}, "log_measurement": {"value": sent.get("value")}}.get(name, {})
+    return (account, {**data, **more}, "claude"), STEP_TELLS.get(name, {})
+
+
 @pytest.mark.parametrize(("name", "sent", "logged", "data"), STEP_CASES,
                          ids=[f"{n}-{i}" for i, (n, _, _, _) in enumerate(STEP_CASES)])
 def test_each_step_gives_the_service_the_data_the_body_did(http, monkeypatch, name, sent, logged, data):
@@ -454,7 +466,7 @@ def test_each_step_gives_the_service_the_data_the_body_did(http, monkeypatch, na
     account = one_user().id
     received = spy_on_services(monkeypatch)
     failed(http, token, "log", logged)  # through /mcp, as log (L6: was the decorated function)
-    assert received.pop(name) == ((account, data, "claude"), {})
+    assert received.pop(name) == service_input(name, account, sent, data)
     arguments = dict(read_arguments(LOG_ARGUMENTS[name], sent))
     LOG_STEPS[name](account, **arguments)  # the step alone, from the argument model
     assert received.pop(name) == ((account, data, "claude"), {})
@@ -462,9 +474,26 @@ def test_each_step_gives_the_service_the_data_the_body_did(http, monkeypatch, na
     assert received.pop(name) == ((account, data, "claude"), {})
 
 
+# What a kind's step is given on the site besides the fields of its argument model, for a call that sends none of them:
+# a weigh-in's and a measurement's commands, a set's session, a cardio time, notes on every kind (docs/rebirth.md, "What
+# a switched entry has" and Stage 10), and what log tells its service.
+STEP_GAINS = {
+    "log_lifts": {"session_id": None, "no_load": True},
+    "log_bodyweight": {"intent": None, "mode": "reading", "action": None, "proposal": None, "occurred_at": None,
+                       "notes": None},
+    "log_measurement": {"mode": None, "unit": None, "occurred_at": None, "notes": None},
+    "log_food": {"notes": None, "foods": {}},
+    "log_cardio": {"occurred_at": None, "plain": True}}
+
+
+def as_said(value):
+    """A step's argument with its sets or foods as plain fields, those left out not there."""
+    return [x.model_dump(exclude_none=True) for x in value] if isinstance(value, list) else value
+
+
 def test_log_runs_each_kind_s_step_with_every_field(http, monkeypatch):
     """Was: each decorated function runs its step. The five are no longer registered (L6): log runs each kind's step
-    from LOG_STEPS, with every field of the kind's argument model."""
+    from LOG_STEPS, with every field of the kind's argument model, and STEP_GAINS on the stores the site uses."""
     seen = {}
     for name in FIVE:
         def step(account, _name=name, **arguments):
@@ -480,8 +509,10 @@ def test_log_runs_each_kind_s_step_with_every_field(http, monkeypatch):
         key = f"key-{name}-01"  # a key of each call's own: one key on two is key_reused
         failed(http, token, "log", {**logged, "key": key})
         model = LOG_ARGUMENTS[name]
-        assert seen[name] == (account, dict(read_arguments(model, {**sent, "key": key}))), name
-        assert set(seen[name][1]) == set(model.model_fields), name
+        asked, given = seen[name]
+        assert asked == account and set(given) == {*model.model_fields, *STEP_GAINS[name]}, name
+        assert {k: as_said(v) for k, v in given.items()} == {
+            **{k: as_said(v) for k, v in read_arguments(model, {**sent, "key": key})}, **STEP_GAINS[name]}, name
 
 
 # ================================================================ L1a: log's shape and guide, as plain code
@@ -811,8 +842,9 @@ def test_the_two_nulls_through_log_write_the_right_entry(http):
     sleep = answer_of(http, token, "log", {"kind": "sleep", "details": {"kind": None, "value": 7}})
     assert (sleep["kind"], sleep["measurement"]["kind"], sleep["measurement"]["value"]) == ("measurement",
                                                                                             "sleep_hours", 7)
-    as_today = answer_of(http, token, "log", {"kind": "measurement", "details": {"kind": None, "value": 80}})
-    assert as_today["message"] == "details.kind must be text, not null."
+    # A null is a field left out (app/reading.py, without_nulls). Was: "details.kind must be text, not null."
+    none = answer_of(http, token, "log", {"kind": "measurement", "details": {"kind": None, "value": 80}})
+    assert (none["error"], none["message"]) == ("missing_field", "details.kind is missing.")
 
 
 # ---------------------------------------------------------------- details.kind takes a measurement's word (B)
@@ -1133,8 +1165,8 @@ SERVICE_REFUSALS = [
      "Use one of: waist, hips, chest, arm, thigh, steps, sleep_hours, resting_hr, water_ml."),
     ({"kind": "waist", "details": {"value": 900}}, "waist 900 cm is outside 30 to 300.", "Give waist in cm, 30 to 300."),
     ({"kind": "food", "details": {"entries": [{"description": "Dal", "kcal": 180}, {"description": "Rice"}]}},
-     "details.entries[1]: kcal is missing.",
-     "Give kcal as a number from 0 to 5,000 on details.entries[1]: it is kept as a whole number."),
+     "details.entries[1]: kcal is missing.",  # what to do with no number comes first (tests/test_calls_first_chats.py)
+     f"{agent_text.NO_KCAL} Give kcal as a number from 0 to 5,000 on details.entries[1]: it is kept as a whole number."),
     # macros-and-asking.md: the portion refusal names its entry as sent (note of 2026-11-22, point 1).
     ({"kind": "food", "details": {"entries": [{"description": "Dal", "kcal": 180},
                                               {"description": "Rice", "kcal": 200, "estimated": True}]}},
@@ -1202,7 +1234,7 @@ SCHEMA_REFUSALS = [
     ({"kind": "food", "details": {"entries": [{"description": "Dal", "calories": 180}]}},
      "details.entries[0]: 'calories' is not a field of a food entry.",
      "Use: description, meal, kcal, estimated, portion, protein_g, carbs_g, fat_g, macros_estimated, saved_food_id, "
-     "servings, usda_fdc_id, grams. source is decided by the server. " + mcp_schemas.NEAR_MISSES["entry"]["calories"]),
+     "servings, usda_fdc_id, grams, notes. source is decided by the server. " + mcp_schemas.NEAR_MISSES["entry"]["calories"]),
     ({"kind": "lifts", "parts": [{**SET, "weight_kg": True}]}, "parts[0]: weight_kg must be a number, not true.",
      "Give weight_kg on parts[0] as a number."),
 ]
@@ -1569,8 +1601,15 @@ def plain(value):
 
 
 def tables_of(user_id: int) -> dict:
-    from evals.run import person_rows
-    return plain(person_rows(user_id))
+    """The person's rows, deleted ones too, in every store of the site, a session's sets in their order beside it."""
+    with db.session_scope() as s:
+        def rows_of(model, query):
+            return [{c.key: getattr(row, c.key) for c in model.__table__.columns} for row in s.scalars(query)]
+        found = {kind: rows_of(model, select(model).where(model.user_id == user_id).order_by(model.id))
+                 for kind, model in ENTRIES.items()}
+        found["lift_set"] = rows_of(LiftSet, select(LiftSet).join(LiftSession, LiftSet.session_id == LiftSession.id)
+                                    .where(LiftSession.user_id == user_id).order_by(LiftSet.session_id, LiftSet.set_number))
+    return plain(found)
 
 
 def days_ago(n: int) -> str:
@@ -1605,15 +1644,39 @@ def noon(monkeypatch):
 def own_answer(account: int, function: str, own: dict) -> dict:
     """The kind's own answer to a call in its function's own shape, run in process as the registered function ran it
     before L6: its argument model's refusal (misfit_model, schema_refusal), else its step and service (LOG_STEPS). No
-    call row and no key: the five are no longer registered, so no call of one reaches /mcp."""
+    call row and no key: the five are no longer registered, so no call of one reaches /mcp. The step is given what log
+    gives it (service_input), and a name it does not know is offered to keep, as log offers it (docs/rebirth.md, Stage
+    9, package PX-B)."""
     model = LOG_ARGUMENTS[function]
     found = misfit_model(model, own)
     if found is not None:
         return schema_refusal(function, model.model_json_schema(), own, *found)
-    return LOG_STEPS[function](account, **dict(read_arguments(model, own)))
+    arguments = dict(read_arguments(model, own))
+    if function == "log_bodyweight":
+        arguments["mode"] = "reading"
+    if function == "log_measurement":
+        arguments["value"] = own["value"]
+    tells = STEP_TELLS.get(function, {})
+    if "usda_fdc_id" in json.dumps(own):  # no lookup went before it here: the service makes its own
+        tells = {}
+    with rules.offering(agent_text.OWN_LOG_FIELD if function in ("log_lifts", "log_cardio") else None):
+        return LOG_STEPS[function](account, **arguments, **tells)
 
 
-def the_same_through_both(client, seed: list, sent: dict, function: str, own: dict, n: int):
+def as_answered(account: int, answer: dict, own: dict, first: bool) -> dict:
+    """The kind's own answer as log gives it: a weight to 0.01 kg (docs/can-and-cant-switched.md, Units), the revision
+    of the one entry it is about (docs/rebirth.md, "What a switched entry has"), and, on an account's first entry, what
+    else Spotter holds. account and answer are log's: its entry's own row says the revision."""
+    def said(value):
+        if isinstance(value, dict):
+            return {k: round(v, 2) if k == "kg" and isinstance(v, float) else said(v) for k, v in value.items()}
+        return [said(v) for v in value] if isinstance(value, list) else value
+    ids = answer.get("ids", [answer.get("id")])
+    revision = {"revision": revision_of(answer["kind"], ids[0])} if len(ids) == 1 else {}
+    return {**said(own), **revision, **({"first_log": agent_text.FIRST_LOG} if first else {})}
+
+
+def the_same_through_both(client, seed: list, sent: dict, function: str, own: dict, n: int, writes: bool = True):
     """The same entry, through log for one person and through the kind's own model and step for another (own_answer,
     since L6), each seeded the same through /mcp: (log's answer, the kind's own answer), after the two people's rows
     are found the same."""
@@ -1626,6 +1689,9 @@ def the_same_through_both(client, seed: list, sent: dict, function: str, own: di
     through_log = answer_of(client, first, "log", filled(sent, seeded[first]))
     through_own = own_answer(ids[1], function, filled(own, seeded[second]))
     assert tables_of(ids[0]) == tables_of(ids[1]), (sent, own)
+    assert any(tables_of(ids[0]).values()) is writes
+    if writes:
+        through_own = as_answered(ids[0], through_log, through_own, not seed or seed[0][0] == "save_food")
     return through_log, through_own
 
 
@@ -1758,9 +1824,13 @@ REFUSED_BOTH = [
 @pytest.mark.parametrize(("n", "sent", "function", "own"), [(100 + i, *r[1:]) for i, r in enumerate(REFUSED_BOTH)],
                          ids=[r[0] for r in REFUSED_BOTH])
 def test_a_refusal_through_log_is_the_function_s_own_said_as_sent(http, noon, n, sent, function, own):
-    through_log, through_own = the_same_through_both(http, [], sent, function, own, n)
+    through_log, through_own = the_same_through_both(http, [], sent, function, own, n, writes=False)
     kind = log_shape.resolve_kind(sent["kind"])[0]
-    assert "error" in through_own and through_log == said_as_sent(through_own, kind)
+    said = said_as_sent(through_own, kind)
+    if through_own["error"] == "date_in_future":  # log says the person's day with it (docs/rebirth.md, Stage 10)
+        today = " Today is Tuesday 2026-11-17 for the person."
+        said = {**said, "fix": said["fix"] + today, "errors": [{**e, "fix": e["fix"] + today} for e in said["errors"]]}
+    assert "error" in through_own and through_log == said
     assert not FIVE_NAMES.search(json.dumps(through_log))
 
 
@@ -1797,34 +1867,42 @@ def test_pick_lift_through_log_is_the_matcher_s_question_and_exact_answers_it_on
         assert "error" not in picked and picked["kind"] == "lift_session"
 
 
-def test_notes_on_a_kind_that_takes_none_a_null_is_dropped_and_text_refused_through_log(http):
+def test_notes_through_log_a_null_is_dropped_and_text_is_kept_on_every_kind(http):
+    """Was: text refused, "food takes no notes." A note is on every kind (docs/rebirth.md, Stage 10, notes)."""
     token = person(301)
+    account = account_of(http, token)
     assert "error" not in answer_of(http, token, "log", {"kind": "bodyweight", "details": {"kg": 80}, "notes": None})
-    refused = answer_of(http, token, "log", {"kind": "food", "details": {"entries": [{"description": "Dal",
-                                                                                    "kcal": 1}]}, "notes": "x"})
-    assert (refused["error"], refused["message"]) == ("invalid_field", "food takes no notes.")
+    for kind in KINDS:
+        assert "error" not in answer_of(http, token, "log", {"kind": kind, **ENTRY[kind], "notes": f"note on {kind}",
+                                                            "allow_repeat": True}), kind
+    kept = tables_of(account)
+    assert [r["notes"] for r in kept["bodyweight"]] == ["", "note on bodyweight"]
+    assert {kind: [r["notes"] for r in kept[log_shape.table_word(kind)]] for kind in KINDS if kind != "bodyweight"} == {
+        kind: [f"note on {kind}"] for kind in KINDS if kind != "bodyweight"}
 
 
 # ---------------------------------------------------------------- the order of checks
 
 def test_a_field_log_does_not_take_is_refused_by_misfit_as_log_and_its_row_is_log_s(http, capsys):
+    """Was: kg at the top and weight on a part. Each is read now, as the one thing it can mean (docs/rebirth.md, Stage
+    10, fewer calls), so a name no field has stands in for them; items and a part's new fields are of that stage too."""
     token = person(310)
-    top = answer_of(http, token, "log", {"kind": "bodyweight", "kg": 80})
-    assert top["error"] == "invalid_field" and top["message"] == "'kg' is not a field of log."
-    assert top["fix"] == ("log takes: kind, parts, details, date, notes, allow_repeat, key. A kind's own fields go in "
-                          "details, as guide gives them.")
+    read = answer_of(http, token, "log", {"kind": "bodyweight", "kg": 80})
+    assert read["weigh_in"]["kg"] == 80 and rows()[-1].tried == "kg kind"
+    top = answer_of(http, token, "log", {"kind": "bodyweight", "colour": 80})
+    assert top["error"] == "invalid_field" and top["message"] == "'colour' is not a field of log."
+    assert top["fix"] == "log takes: kind, items, parts, details, date, notes, allow_repeat, key."
     row = rows()[-1]
     assert (row.function, row.outcome, row.notes, row.tried) == ("log", "refused", "kind=bodyweight word=bodyweight",
-                                                                 "kg kind")
+                                                                 "kind other[1]")
     # A part's field LogPartIn does not take, and a part's wrong type: misfit, before route, its part as "Part n".
-    part = answer_of(http, token, "log", {"kind": "lifts", "parts": [SET, {"movement": "Back Squat", "weight": 100,
+    part = answer_of(http, token, "log", {"kind": "lifts", "parts": [SET, {"movement": "Back Squat", "colour": 100,
                                                                           "reps": "five"}]})
     by_message = {e["message"]: e["fix"] for e in part["errors"]}
-    assert set(by_message) == {"Part 2: 'weight' is not a field of a part.",
+    assert set(by_message) == {"Part 2: 'colour' is not a field of a part.",
                                "Part 2: reps must be a whole number, not 'five'."}
-    assert by_message["Part 2: 'weight' is not a field of a part."] == (
-        f"Use: {', '.join(mcp_schemas.LogPartIn.model_fields)}. Send the weight in weight_kg or weight_lb, in the "
-        "unit the person said.")
+    assert by_message["Part 2: 'colour' is not a field of a part."] == (
+        f"Use: {', '.join(mcp_schemas.LogPartIn.model_fields)}, set_number, weight, distance.")
     typed = "Part 2: reps must be a whole number, not 'five'."
     assert rows()[-1].notes == "kind=lifts word=lifts"
     # A part refused by the kind's own model, after route: said as sent, its part as parts[n].
@@ -1878,13 +1956,15 @@ def test_the_list_holds_log_and_guide_where_log_lifts_stood_and_none_of_the_five
     # L6: RETIRING went with the five, which are now neither registered nor in NEEDS.
     assert not hasattr(mcp_server, "RETIRING") and FIVE == log_shape.LOG_FUNCTIONS
     assert not set(FIVE) & set(registered_tools(client)) and not set(FIVE) & set(mcp_server.NEEDS)
-    assert len(everyone) == 22 == web.FUNCTION_COUNT  # routines-and-programs.md: save_program
+    # routines-and-programs.md: save_program is the 22nd. get_figures is offered with them (docs/rebirth.md, Stage 11).
+    assert len(everyone) == 23 == web.FUNCTION_COUNT + 1 and "get_figures" in everyone
 
 
 # log's and guide's published entries, as compact JSON: name, title, description, schemas and annotations.
 SIZES = {"log": 6252, "guide": 2103}
 
 
+@pytest.mark.old_side
 def test_log_publishes_no_output_schema_and_guide_its_result_and_each_size_is_pinned(http, capsys):
     tools = registered_tools(http)
     log, guide_entry = tools["log"], tools["guide"]
@@ -1924,7 +2004,11 @@ def test_guide_kind_s_words_keep_the_text_rules():
 def test_guide_answers_each_topic_its_row_noting_the_topic(http, sent, topic):
     token = person(330)
     answer = answer_of(http, token, "guide", sent)
-    assert answer == guide.ANSWERS[topic]
+    # The site's own words, app/agent_text.py (docs/rebirth.md, Stage 8), with a summary as every answer there has.
+    assert answer.pop("summary") == f"How to use {topic}, as this answer gives it."
+    assert answer == json.loads(json.dumps(agent_text.guide_answer({"topic": topic}, True, True,
+                                                                   mcp_server._guide_file, True)))
+    assert answer["topic"] == topic and set(guide.ANSWERS[topic]) <= set(answer)  # nothing of the old answer is gone
     mcp_schemas.GuideResult.model_validate(answer)
     row = rows()[-1]
     assert (row.function, row.outcome, row.notes) == ("guide", "read", f"topic={topic}")
@@ -2028,9 +2112,8 @@ def test_a_key_on_log_gives_the_first_answer_again_and_on_another_log_call_is_ke
     assert lifted["isError"] is False
     crossed = answer_of(http, token, "log", {"kind": "bodyweight", "details": {"kg": 81}, "key": "crossed001"})
     assert crossed["error"] == "key_reused" and not FIVE_NAMES.search(json.dumps(crossed))
-    from evals.run import person_rows
-    assert len(person_rows(account)["lift_set"]) == 1  # nothing written by the second
-    assert len(person_rows(account)["bodyweight"]) == 1
+    assert len(tables_of(account)["lift_set"]) == 1  # nothing written by the second
+    assert len(tables_of(account)["bodyweight"]) == 1
 
 
 @pytest.mark.parametrize("setting", sorted(models.CLAUDE_CAN))
@@ -2043,15 +2126,17 @@ def test_both_settings_allow_log_and_guide(http, setting):
 
 # ---------------------------------------------------------------- no refusal of log names one of the five
 
+# kg at the top, exercise on a part and weight in details are read now (docs/rebirth.md, Stage 10, fewer calls): a name no
+# field has stands in for each.
 EVERY_REFUSAL = [
-    {"kind": "bodyweight", "kg": 80},  # misfit: a field log does not take
+    {"kind": "bodyweight", "colour": 80},  # misfit: a field log does not take
     {"kind": 5},  # misfit: a wrong type
     {"parts": [SET]},  # misfit: no kind
-    {"kind": "lifts", "parts": [{"exercise": "Back Squat", "weight_kg": 100, "reps": 5}]},  # misfit: a part's field
+    {"kind": "lifts", "parts": [{**SET, "colour": 1}]},  # misfit: a part's field
     {"kind": "yoga"},  # route: no such kind
     {"kind": "lifts"},  # route: no parts
     {"kind": "cardio", "parts": [WALK, WALK]},  # route: two sessions
-    {"kind": "bodyweight", "details": {"weight": 80}},  # route: a details key the kind does not take
+    {"kind": "bodyweight", "details": {"colour": 80}},  # route: a details key the kind does not take
     {"kind": "bodyweight", "details": {"kg": 80}, "parts": [SET]},  # route: parts on a kind that takes none
     {"kind": "lifts", "parts": [{"movement": "plank", "minutes": 1.005}]},  # route: short of a whole second
     {"kind": "lifts", "parts": [{"movement": "plank", "minutes": 1, "time_s": 60}]},  # route: two forms

@@ -2,6 +2,7 @@
 functions and two resources of stage 2 (stage 1 contract items 1 to 4, 6, 9 to 13, 15; stage 2's MCP surface)."""
 
 import asyncio
+import contextlib
 import itertools
 import json
 import logging
@@ -18,16 +19,18 @@ from mcp.server.mcpserver import MCPServer
 from sqlalchemy import func, select
 from starlette.testclient import TestClient
 
-from app import db, guide, links, log_shape, mcp_schemas, mcp_server, services
+from app import agent_text, config, db, guide, links, log_shape, mcp_schemas, mcp_server, services, weight_store
 from app.config import Settings
 from app.log_shape import LOG_FUNCTIONS
 from app.main import create_app
 from app.mcp_schemas import LOG_ARGUMENTS, RESULTS
 from app.mcp_server import CAN_AND_CANT, REQUIRED_SCOPES, SCOPES
 from app.models import CallLog, User
-from tests.live import Bodyweight, LiftSession
+from tests.live import Bodyweight, LiftSession, revision_of
 
-from .conftest import DOMAIN, HEADERS, ISSUER, OTHER_KEY, RESOURCE, SIGNING_KEY, TEST_DIR, claims, rpc, sign, whoami
+from .conftest import (
+    DOMAIN, HEADERS, ISSUER, OTHER_KEY, RESOURCE, SIGNING_KEY, TEST_DIR, claims, rpc, settings, sign, whoami,
+)
 from .test_auth import hs256_with_public_key, unsigned
 from .test_docs import NUMBER
 
@@ -309,7 +312,10 @@ OWN_SERVICE = [name for name in CALLABLE if name not in ("log", "guide")]
 # Every service a call reaches, so spy_on_services replaces each: those, and the five's, which log reaches.
 SERVED = [*OWN_SERVICE, *LOG_FUNCTIONS]
 READS = {"whoami", "list_exercises", "guide", "get_progress", "get_log", "find_food", "get_trends", "get_goals",
-         "get_routines", "what_is_logged", "get_data"}
+         "get_routines", "what_is_logged", "get_data", "get_figures"}
+# What the site lists: those, and get_figures after them (docs/rebirth.md, Stage 10 and Stage 11). FUNCTIONS stays the
+# 22 of mcp_server.NEEDS and web.FUNCTION_COUNT; tests/test_calls_surface.py holds get_figures itself.
+LISTED = [*FUNCTIONS, "get_figures"]
 READ_HINTS = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
 WRITE_HINTS = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False}
 SETTING_HINTS = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
@@ -364,6 +370,12 @@ def registered_tools(client: TestClient) -> dict[str, dict]:
     return {tool["name"]: tool for tool in tools}
 
 
+@pytest.fixture
+def zoneless(make_user) -> User:
+    """The default token's person, before any time zone is known."""
+    return make_user(subject="user_01TEST", time_zone=None)
+
+
 def one_user() -> User:
     with db.session_scope() as session:
         rows = session.scalars(select(User)).all()
@@ -385,10 +397,35 @@ def squat_parts(weight: float, reps: int = 5, sets: int = 3) -> list[dict]:
     return [{"movement": "Back Squat", "weight_kg": weight, "reps": reps} for _ in range(sets)]
 
 
-def every_result(client: TestClient, token: str) -> dict[str, list[dict]]:
-    """One of every result shape each function has, through MCP."""
+def as_it_is(kind: str, entry_id: int, **more) -> dict:
+    """The arguments of an edit, a delete or a restore of this entry, with its revision as it stands."""
+    return {"kind": kind, "entry_id": entry_id, "revision": revision_of(kind, entry_id), **more}
+
+
+@contextlib.contextmanager
+def models_held():
+    """The result model the wrapper held each call to, in the order of the calls: the site's are built with the server
+    (mcp_server.build_server), so no table names them."""
+    held: list[type] = []
+    whole_call = mcp_server.Wrapper._call
+
+    def noting(wrapper, function, model, *rest):
+        held.append(model)
+        return whole_call(wrapper, function, model, *rest)
+
+    with mock.patch.object(mcp_server.Wrapper, "_call", noting):
+        yield held
+
+
+def every_result(client: TestClient, token: str) -> dict[str, list[tuple[dict, type]]]:
+    """One of every result shape each function has, through MCP, each with the model the wrapper held it to."""
+    with models_held() as held:
+        return _every_result(client, token, held)
+
+
+def _every_result(client: TestClient, token: str, held: list[type]) -> dict[str, list[tuple[dict, type]]]:
     # log's answers are its kinds' own, kept under the kind's function, whose result model they are held to.
-    seen: dict[str, list[dict]] = {name: [] for name in [*CALLABLE, *LOG_FUNCTIONS] if name != "log"}
+    seen: dict[str, list[tuple[dict, type]]] = {name: [] for name in [*CALLABLE, *LOG_FUNCTIONS] if name != "log"}
 
     def keep(name: str, arguments: dict | None = None, as_token: str = token, into: str | None = None) -> dict:
         """into: the result model's row a log answer is kept under, its kind's function's (log has none)."""
@@ -396,10 +433,11 @@ def every_result(client: TestClient, token: str) -> dict[str, list[dict]]:
         assert result["isError"] is False, result
         assert [c["type"] for c in result["content"]] == ["text"]
         assert result["content"][0]["text"] == compact(result["structuredContent"])  # the same dict, as JSON
-        seen[into or name].append(result["structuredContent"])
+        seen[into or name].append((result["structuredContent"], held[-1]))
         return result["structuredContent"]
 
     who = keep("whoami")  # no time zone yet: carries time_zone_note
+    keep("update_settings", {"time_zone": "UTC"})  # and nothing is logged before one is set
     today = date.fromisoformat(who["today"])
     keep("what_is_logged")  # data-on-request.md: nothing logged, its note
     keep("get_data", {"area": "food"})  # empty rows, its note and range_note
@@ -432,7 +470,7 @@ def every_result(client: TestClient, token: str) -> dict[str, list[dict]]:
          into="log_bodyweight")
     keep("log", {"kind": "bodyweight", "details": {"kg": 80.4}}, into="log_bodyweight")
     keep("log", {"kind": "bodyweight", "details": {"kg": 80.4}}, into="log_bodyweight")  # duplicate: note
-    keep("log", {"kind": "bodyweight", "details": {"kg": 80.1}}, into="log_bodyweight")  # replaces today's: note
+    keep("log", {"kind": "bodyweight", "details": {"kg": 80.1}}, into="log_bodyweight")  # a second of the day
     target_date = (today + timedelta(days=60)).isoformat()
     lift_goal = keep("set_goal", {"kind": "lift", "exercise": "Back Squat", "target_value": 140,
                                   "target_date": target_date, "text": "A big squat"})
@@ -451,17 +489,17 @@ def every_result(client: TestClient, token: str) -> dict[str, list[dict]]:
     keep("get_log")
     log = keep("get_log", {"days": 14})
     session_id = next(s["id"] for day in log["days"] for s in day["sessions"])
-    keep("edit_entry", {"kind": "lift_session", "entry_id": session_id, "notes": "Edited"})  # a session: note
-    keep("edit_entry", {"kind": "measurement", "entry_id": second["id"], "value": 83})
+    keep("edit_entry", as_it_is("lift_session", session_id, notes="Edited"))  # a session: note
+    keep("edit_entry", as_it_is("measurement", second["id"], value=83))
     undo = {"kind": "measurement", "entry_id": second["id"], "undo_edit": True}
-    keep("restore_entry", undo)  # the edit undone: undone, before, summary
-    keep("restore_entry", undo)  # the same undo again: duplicate, and its note
+    keep("restore_entry", as_it_is(**undo))  # the edit undone: undone, before, summary
+    keep("restore_entry", as_it_is(**undo))  # the same undo again: duplicate, and its note
     set_switch(who["account_id"], "log_delete")
     assert "error" not in services.set_delete_in_chat(who["account_id"], "chat")  # 2026-12-15, delete by link
-    preview = keep("delete_entry", {"kind": "measurement", "entry_id": second["id"]})  # switch: a preview first
-    keep("delete_entry", {"kind": "measurement", "entry_id": second["id"], "confirm": preview["confirm"]})
-    keep("restore_entry", {"kind": "measurement", "entry_id": second["id"]})  # nothing in its place
-    keep("restore_entry", {"kind": "measurement", "entry_id": first["id"]})  # swaps: replaced and note
+    preview = keep("delete_entry", as_it_is("measurement", second["id"]))  # switch: a preview first
+    keep("delete_entry", as_it_is("measurement", second["id"], confirm=preview["confirm"]))
+    keep("restore_entry", as_it_is("measurement", second["id"]))  # nothing in its place
+    keep("restore_entry", as_it_is("measurement", first["id"]))  # swaps: replaced and note
     roti = keep("save_food", {"name": "Roti", "serving_label": "1 roti", "kcal_per_serving": 120})  # created
     keep("save_food", {"name": "roti", "serving_label": "1 roti", "kcal_per_serving": 110, "grams_per_serving": 40})
     keep("save_food", {"name": "Usual lunch", "items": [{"saved_food_id": roti["id"], "servings": 2},
@@ -474,8 +512,8 @@ def every_result(client: TestClient, token: str) -> dict[str, list[dict]]:
     cardio = keep("log", {"kind": "cardio", "parts": [{"movement": "Treadmill Run", "minutes": 25, "distance_km": 4.5}],
                           "details": {"machine_kcal": 280}, "notes": "Intervals"},
                   into="log_cardio")  # an estimate and a pace
-    keep("edit_entry", {"kind": "food_entry", "entry_id": estimate["ids"][1], "kcal": 150})  # becomes you_said
-    keep("edit_entry", {"kind": "cardio_entry", "entry_id": cardio["id"], "minutes": 30})  # re-estimated
+    keep("edit_entry", as_it_is("food_entry", estimate["ids"][1], kcal=150))  # becomes you_said
+    keep("edit_entry", as_it_is("cardio_entry", cardio["id"], minutes=30))  # re-estimated
     keep("get_log", {"days": 14})
     keep("get_progress", {"exercise": "Treadmill Run"})  # a cardio activity
     keep("get_trends")  # weigh-ins 30 days apart and food: a rate and calories, no maintenance yet
@@ -494,14 +532,15 @@ def every_result(client: TestClient, token: str) -> dict[str, list[dict]]:
                       "totals": {"estimated_max_kg": ["max"]}}, as_token=full_token)  # goals and totals
     keep("get_data", {"area": "food", "limit": 1}, as_token=full_token)  # more
     # One of its goals dropped: the closed list then holds it.
-    full_goal = seen["get_goals"][-1]["goals"][0]["goal_id"]
+    full_goal = seen["get_goals"][-1][0]["goals"][0]["goal_id"]
     keep("set_goal", {"goal_id": full_goal, "status": "dropped"}, as_token=full_token)
     keep("get_goals", {"include_closed": True}, as_token=full_token)
     # A third person with one weigh-in: get_trends has no rate, and its note says why.
     one_token = sign(claims(sub="user_01ONE", email="one@example.com", name="One"))
     keep("log", {"kind": "bodyweight", "details": {"kg": 80}}, as_token=one_token, into="log_bodyweight")
     keep("get_trends", as_token=one_token)
-    assert seen["get_trends"][-1]["note"] and seen["get_trends"][-1]["bodyweight"]["rate_per_week"] is None
+    trends = seen["get_trends"][-1][0]
+    assert trends["note"] and trends["bodyweight"]["rate_per_week"] is None
     keep("send_feedback", {"text": "The chart is confusing.", "topic": "pages"})  # saved (feedback.md decision 2)
     keep("send_feedback", {"text": "The chart is confusing.", "topic": "pages"})  # the same note again: duplicate
     keep("get_routines")  # none saved: the note (routines.md)
@@ -526,12 +565,12 @@ def every_result(client: TestClient, token: str) -> dict[str, list[dict]]:
     weighed = keep("log", {"kind": "bodyweight", "details": {"lb": 185}}, as_token=lb_token, into="log_bodyweight")
     keep("log", {"kind": "cardio", "parts": [{"movement": "Outdoor Run", "minutes": 27, "distance_mi": 3}]},
          as_token=lb_token, into="log_cardio")
-    keep("edit_entry", {"kind": "bodyweight", "entry_id": weighed["id"], "lb": 184}, as_token=lb_token)
+    keep("edit_entry", as_it_is("bodyweight", weighed["id"], lb=184), as_token=lb_token)
     keep("set_goal", {"kind": "bodyweight", "target_value": 175, "weight_unit": "lb",
                       "target_date": (today + timedelta(days=60)).isoformat()}, as_token=lb_token)
     keep("save_routine", {"name": "Pull day", "lifts": [{"exercise": "Barbell Row", "sets": 3, "reps": 8,
                                                          "weight_lb": 135}]}, as_token=lb_token)
-    keep("delete_entry", {"kind": "bodyweight", "entry_id": weighed["id"]}, as_token=lb_token)
+    keep("delete_entry", as_it_is("bodyweight", weighed["id"]), as_token=lb_token)
     # log and guide (log-and-guide.md), for a fifth person: each kind through log, its answer held to its kind's
     # model; guide's topic log, a kind with parts and measurement's note, so every GuideResult field is used.
     log_token = sign(claims(sub="user_01LOG", email="log@example.com", name="Log"))
@@ -548,10 +587,12 @@ def every_result(client: TestClient, token: str) -> dict[str, list[dict]]:
          into="log_cardio")
     # import_entries, last, so no read above sees its rows: a preview, the real run, the same rows again, and a
     # run whose every row fails (no date passed: from, to and the day link are null or absent).
-    keep("import_entries", {"rows": import_rows(today), **IMPORT_UNITS})  # dry_run left out: by_row, a null id
-    keep("import_entries", {"rows": import_rows(today), "dry_run": False, **IMPORT_UNITS})  # day taken by id
+    def bring(sent: dict) -> None:
+        """The rows shown, dry_run left out, then written with the token the preview gave."""
+        keep("import_entries", {**sent, "dry_run": False, "token": keep("import_entries", sent)["token"]})
+    bring({"rows": import_rows(today), **IMPORT_UNITS})
     again = import_rows(today)
-    keep("import_entries", {"rows": [again[1], *again[3:8]], "dry_run": False, **IMPORT_UNITS})  # nothing new
+    bring({"rows": [again[1], *again[3:8]], **IMPORT_UNITS})  # nothing new
     keep("import_entries", {"rows": [{"kind": "bodyweight", "date": "soon", "weight": 80},
                                      {"kind": "weight", "date": "later"}], "dry_run": True, "weight_unit": "kg"})
     # Food alone needs no unit, so its result's units name none (fix round on 7e95ee9).
@@ -581,9 +622,28 @@ def import_rows(today: date) -> list[dict]:
             {"kind": "lift_session", "date": ago(40), "sets": [{"exercise": "Squat (Barbell)", "weight": 225, "reps": 5}]}]
 
 
+# The fields a result gained on the stores the site uses (docs/rebirth.md): the one answer shape (Stage 8: a write's id,
+# revision and summary, a read's summary), the reads folded in (Stage 8), the bound import (Stage 9), notes, items, the
+# standing and the link (Stage 10), and the questions setting and earlier targets (figures-phase-1.md, 1n and 1b).
+CONTEXT_FIELDS = {"context", "context_complete", "context_cursor", "context_filters"}
+GAINED = {
+    "whoami": {"notes_note", "suggest_questions", "summary"}, "list_exercises": {"summary"}, "guide": {"summary"},
+    "set_goal": {"revision", "summary"}, "get_progress": {"review", "climbing", *CONTEXT_FIELDS},
+    "get_log": {"before", "complete", "import_note", "standing"},
+    "edit_entry": {"revision", "day", "undo", "proposal", "expires_at", "results", "held"},
+    "restore_entry": {"revision", "day", "undo", "proposal", "expires_at", "results"},
+    "delete_entry": {"revision"}, "find_food": {"repeat"}, "save_food": {"revision"}, "save_routine": {"revision"},
+    "save_program": {"revision"}, "get_trends": {"import_note", "not_known", *CONTEXT_FIELDS},
+    "get_goals": CONTEXT_FIELDS,
+    "import_entries": {"token", "expires_at", "batch", "changed", "more_changed", "accepted", "weight_review"},
+    "get_data": {"view", "markdown", "returned", "complete", "cursor", "exercises", "relevant", "unread_constraints",
+                 "earlier_targets", "results"},
+}
+
+
 def test_the_function_list_is_exactly_the_twelve(http):
     tools = tool_list(http, sign())
-    assert [t["name"] for t in tools] == FUNCTIONS
+    assert [t["name"] for t in tools] == LISTED
     for tool in tools:
         assert tool["title"] and tool["description"], tool["name"]
         hints = (READ_HINTS if tool["name"] in READS else SETTING_HINTS if tool["name"] in SETTINGS
@@ -598,7 +658,10 @@ def test_the_function_list_is_exactly_the_twelve(http):
             continue
         out = tool["outputSchema"]
         assert out["type"] == "object" and out["properties"] and out["additionalProperties"] is False, tool["name"]
-        assert set(out["properties"]) == wire_fields(RESULTS[tool["name"]])
+        if tool["name"] == "get_figures":  # new with the switch, so in no RESULTS: its own fields
+            assert set(out["properties"]) == wire_fields(mcp_schemas.Figures)
+            continue
+        assert set(out["properties"]) == wire_fields(RESULTS[tool["name"]]) | GAINED.get(tool["name"], set())
 
 
 def test_every_result_field_is_described(http):
@@ -615,30 +678,35 @@ def test_the_arguments_are_typed_parameters(http):
     schemas = {name: t["inputSchema"] for name, t in registered_tools(http).items()}
     # The five are no longer registered (L6): their argument models' schemas, which log's kinds and guide read.
     schemas.update({name: LOG_ARGUMENTS[name].model_json_schema() for name in LOG_FUNCTIONS})
-    assert list(schemas["log"]["properties"]) == ["kind", "parts", "details", "date", "notes", "allow_repeat", "key"]
-    assert schemas["log"]["required"] == ["kind"]
-    assert list(schemas["log"]["$defs"]["LogPartIn"]["properties"]) == [
+    # docs/rebirth.md, Stage 10, fewer calls: items, so kind is asked for by the answer, not the schema.
+    assert list(schemas["log"]["properties"]) == ["kind", "items", "parts", "details", "date", "notes", "allow_repeat",
+                                                  "key"]
+    assert not schemas["log"].get("required")
+    assert set(schemas["log"]["$defs"]["SaidNumberedPartIn"]["properties"]) == {
         "movement", "weight_kg", "weight_lb", "reps", "time_s", "distance_m", "exact", "minutes", "distance_km",
-        "distance_mi"]
-    assert schemas["log"]["$defs"]["LogPartIn"]["additionalProperties"] is False
-    assert schemas["log"]["properties"]["details"]["anyOf"][0] == {"additionalProperties": True, "type": "object"}
+        "distance_mi", "set_number", "weight", "distance"}  # Stage 8's numbered set, Stage 10's said numbers
+    assert schemas["log"]["$defs"]["SaidNumberedPartIn"]["additionalProperties"] is False
+    details = schemas["log"]["properties"]["details"]["anyOf"][0]
+    assert (details["additionalProperties"], details["type"]) == (True, "object")  # its fields are listed besides
     assert list(schemas["guide"]["properties"]) == ["topic", "kind"] and not schemas["guide"].get("required")
     assert list(schemas["log_lifts"]["properties"]) == ["sets", "date", "notes", "allow_repeat", "new_session", "key"]
     assert schemas["log_lifts"]["required"] == ["sets"]
     assert list(schemas["log_bodyweight"]["properties"]) == ["kg", "lb", "date", "allow_repeat", "key"]  # units.md
     assert list(schemas["set_goal"]["properties"]) == ["kind", "exercise", "measurement_kind", "distance_km",
                                                        "distance_mi", "target_value", "target_date", "text",
-                                                       "start_value", "weight_unit", "goal_id", "status", "key"]
+                                                       "start_value", "weight_unit", "goal_id", "status", "revision", "key"]
     assert not schemas["set_goal"].get("required")
-    assert schemas["get_trends"]["properties"] == {}
-    assert list(schemas["get_goals"]["properties"]) == ["include_closed"]
+    assert list(schemas["get_trends"]["properties"]) == ["context"]  # docs/rebirth.md, Stage 8: context with a read
+    assert list(schemas["get_goals"]["properties"]) == ["include_closed", "context"]
     assert schemas["get_goals"]["properties"]["include_closed"]["type"] == "boolean"
-    assert list(schemas["get_progress"]["properties"]) == ["exercise"]
+    assert list(schemas["get_progress"]["properties"]) == ["exercise", "plan", "recovery_gap", "from_date", "to_date",
+                                                           "scale", "context"]  # Stage 8: the pilot's reads folded in
     assert list(schemas["update_settings"]["properties"]) == [
         "time_zone", "calorie_target_kcal", "protein_target_g", "carbs_target_g", "fat_target_g",
         "target_sessions_per_week", "target_cardio_minutes_per_week",
-        "add_back_exercise_kcal", "weight_unit", "distance_unit", "key"]  # macros-and-asking.md P3: the daily goals
-    assert list(schemas["find_food"]["properties"]) == ["query", "limit"]
+        "add_back_exercise_kcal", "weight_unit", "distance_unit",
+        "suggest_questions", "key"]  # macros-and-asking.md P3: the daily goals; figures-phase-1.md 1n: the questions
+    assert list(schemas["find_food"]["properties"]) == ["query", "limit", "repeat", "food_id", "servings"]
     assert list(schemas["log_food"]["properties"]) == ["entries", "date", "allow_repeat", "key"]
     assert list(schemas["log_food"]["$defs"]["FoodEntryIn"]["properties"]) == [
         "description", "meal", "kcal", "estimated", "portion", "protein_g", "carbs_g", "fat_g", "macros_estimated",
@@ -658,21 +726,46 @@ def test_the_arguments_are_typed_parameters(http):
     assert set(one_set["required"]) == {"exercise"}
 
 
-def test_every_real_result_validates_and_its_keys_are_the_models(http):
+# The fields that came with the stores the site uses and that no plain call of every_result meets, by what brings each:
+# their own tests hold an answer with each of them to its published schema.
+NOTES_ASKED = {"context", "context_complete", "context_cursor", "context_filters"}  # test_rebirth_context_on_request.py
+BIG_CHANGE = {"proposal", "expires_at"}  # a weigh-in that waits for a yes: test_calls_items.py, test_calls_runner.py
+SEVERAL = {"results", "undo"}  # items: test_calls_items.py
+OFFERED_ONCE = {"ask"}  # test_asks.py
+MET_ELSEWHERE = {
+    "get_progress": {"climbing", "review", *NOTES_ASKED},  # test_rebirth_folded.py
+    "get_log": {"import_note"},  # an import still being written: test_import_parts_readers.py
+    "get_trends": {"import_note", *NOTES_ASKED}, "get_goals": NOTES_ASKED,
+    "edit_entry": {*BIG_CHANGE, *SEVERAL, "held"}, "restore_entry": {*BIG_CHANGE, *SEVERAL},  # held: test_asks.py
+    "find_food": {"repeat"},  # test_rebirth_folded.py
+    "import_entries": {"accepted", "weight_review"},  # test_import_parts.py, test_rebirth_import_batch.py
+    # queries: test_rebirth_folded.py; area context: test_rebirth_memory.py; earlier_targets: test_targets_held.py
+    "get_data": {"results", "view", "markdown", "returned", "complete", "cursor", "exercises", "relevant",
+                 "unread_constraints", "earlier_targets"},
+    # first_log comes with an account's first entry alone: test_calls_first_log.py
+    "log_lifts": {"held", *OFFERED_ONCE}, "log_bodyweight": OFFERED_ONCE, "log_cardio": OFFERED_ONCE,
+    "log_measurement": {"first_log", *OFFERED_ONCE}, "log_food": {"first_log", *OFFERED_ONCE},
+}
+
+
+def test_every_real_result_validates_and_its_keys_are_the_models(http, zoneless):
     seen = every_result(http, sign())
     for name, results in seen.items():
-        model = RESULTS[name]
         keys: set[str] = set()
-        for result in results:
+        fields: set[str] = set()
+        for result, model in results:
             model.model_validate(result)
             keys |= set(result)
-        assert keys == wire_fields(model), (name, keys ^ wire_fields(model))  # every field used, no key unmodelled
+            fields |= wire_fields(model)
+        fields -= MET_ELSEWHERE.get(name, set())
+        assert keys == fields, (name, keys ^ fields)  # every field used, no key unmodelled
 
 
 def unmodelled(value: Any, model, path: str) -> set[str]:
     """Every key in a result, at any depth, that its model has no field for. Nested models ignore extras when they
     validate, so a key they lack would pass silently and go unpublished; this finds it. Fields typed as a plain dict
-    (an entry with every stored column) are not walked."""
+    (an entry with every stored column) are not walked, nor the other keys of a model that says it is open. Of a field that holds one of several models (a day of weight or of
+    a measurement), the one that fits best is the one it is."""
     import typing
 
     from pydantic import BaseModel
@@ -682,6 +775,10 @@ def unmodelled(value: Any, model, path: str) -> set[str]:
             return [annotation]
         return [m for arg in typing.get_args(annotation) for m in models(arg)]
 
+    def open_dict(annotation) -> bool:
+        return dict in (annotation, typing.get_origin(annotation)) or any(
+            open_dict(arg) for arg in typing.get_args(annotation) if not isinstance(arg, (str, int)))
+
     if isinstance(value, list):
         return set().union(set(), *(unmodelled(v, model, path) for v in value))
     if not isinstance(value, dict):
@@ -690,17 +787,24 @@ def unmodelled(value: Any, model, path: str) -> set[str]:
     found = set()
     for key, inner in value.items():
         if key not in fields:
-            found.add(f"{path}.{key}")
-        elif nested := models(fields[key].annotation):
-            found |= unmodelled(inner, nested[0], f"{path}.{key}")
+            found |= set() if model.model_config.get("extra") == "allow" else {f"{path}.{key}"}
+        elif (nested := models(fields[key].annotation)) and not open_dict(fields[key].annotation):
+            found |= min((unmodelled(inner, one, f"{path}.{key}") for one in nested), key=len)
     return found
 
 
-def test_every_key_of_every_real_result_is_modelled_at_every_depth(http):
+# What a weigh-in and a measurement gained in their stores (docs/rebirth.md, What a switched entry has), in log's answers
+# only: log publishes no output schema (log-and-guide.md N6), so nothing here goes unpublished that a reader could look up.
+LOG_GAINS = {f"log_bodyweight.weigh_in.{f}" for f in ("revision", "zone", "occurred_at", "original_time",
+                                                      "original_value", "original_unit")} | {
+    f"log_measurement.{entry}.{f}" for entry in ("measurement", "replaced") for f in ("zone", "original_time")}
+
+
+def test_every_key_of_every_real_result_is_modelled_at_every_depth(http, zoneless):
     seen = every_result(http, sign())
-    missing = set().union(*(unmodelled(r, RESULTS[name], name) for name, results in seen.items() for r in results))
-    assert missing == set()
-    assert any(e["saved_food_name"] for r in seen["get_log"] for d in r["days"]
+    missing = set().union(*(unmodelled(r, model, name) for name, results in seen.items() for r, model in results))
+    assert missing == LOG_GAINS
+    assert any(e["saved_food_name"] for r, _ in seen["get_log"] for d in r["days"]
                for meal in d["food"]["meals"].values() for e in meal)  # the saved roti is in there to be walked
 
 
@@ -713,11 +817,21 @@ def test_results_are_the_services_own_dicts(http):
     token = sign()
     ok(http, token, "log", {"kind": "lifts", "parts": squat_parts(100)})
     account = one_user().id
-    assert ok(http, token, "list_exercises") == services.list_exercises(account)
-    assert ok(http, token, "get_progress") == services.get_progress(account)
-    assert ok(http, token, "get_progress", {"exercise": "back squat"}) == services.get_progress(account, "back squat")
-    who = ok(http, token, "whoami")
-    assert {k: v for k, v in who.items() if k != "sign_in"} == services.whoami(account, mcp_server.NEEDS)
+    listed = services.list_exercises(account)
+    # The one answer shape (docs/rebirth.md, Stage 8): a read says itself in one line, summary.
+    assert ok(http, token, "list_exercises") == {**listed, "summary": f"{len(listed['exercises'])} exercises listed."}
+    # Stage 10, the page a link opens: the read's own links give way to the one link that draws it.
+    assert ok(http, token, "get_progress") == {**services.get_progress(account), "links": drawn("progress")}
+    assert ok(http, token, "get_progress", {"exercise": "back squat"}) == {
+        **services.get_progress(account, "back squat"), "links": drawn("lift:back-squat")}
+    who, own = ok(http, token, "whoami"), services.whoami(account, mcp_server.NEEDS)
+    assert {k: v for k, v in who.items() if k != "sign_in"} == {
+        **own, "summary": f"Today for the person is {own['today']}."}
+
+
+def drawn(show: str) -> dict:
+    """The links of one of the four reads: the page that draws it (docs/rebirth.md, Stage 10, the page a link opens)."""
+    return {"view": f"https://spotter.example.app/view?show={show}"}
 
 
 def test_an_error_is_flagged_and_carries_the_fix_as_structure_and_text(http):
@@ -774,7 +888,7 @@ def test_whoami_user_id_is_the_tokens_sub_and_account_id_is_the_row(http):
     assert who["claude_can"] == "log_delete"  # switch decision 2: was log
 
 
-def test_whoami_notes_the_time_zone_until_one_is_set(http):
+def test_whoami_notes_the_time_zone_until_one_is_set(http, zoneless):
     token = sign()
     first = whoami(http, token)
     assert first["time_zone"] is None and "time zone" in first["time_zone_note"]
@@ -860,7 +974,8 @@ def test_a_new_subject_is_refused_whatever_the_cap(make_client):
 
 def test_a_database_that_cannot_be_reached_is_database_unavailable(make_client, logs):
     missing = TEST_DIR / "absent-mcp" / "none.db"
-    client = make_client(database_url=f"sqlite:///{missing.as_posix()}")
+    client = make_client()  # a process starts only on a database it can check (docs/rebirth.md): this one is lost after
+    config.use_settings(settings(database_url=f"sqlite:///{missing.as_posix()}"))
     try:
         result = call(client, sign(), "whoami")
     finally:
@@ -929,7 +1044,7 @@ def test_the_two_resources_are_listed_and_read_back(http):
     assert {r["uri"]: r["mimeType"] for r in listed} == {"spotter://can-and-cant": "text/markdown",
                                                           "spotter://exercises": "application/json"}
     doc = read_resource(http, token, "spotter://can-and-cant")
-    assert doc["mimeType"] == "text/markdown" and doc["text"] == CAN_AND_CANT.read_text(encoding="utf-8")
+    assert doc["mimeType"] == "text/markdown" and doc["text"] == agent_text.CAN_AND_CANT.read_text(encoding="utf-8")
     exercises = read_resource(http, token, "spotter://exercises")
     assert exercises["mimeType"] == "application/json"
     # exercise-list.md R8: the resource is every row; the bare call is the person's own, the usual lifts and cardio.
@@ -966,6 +1081,7 @@ def test_can_and_cant_states_the_limit_the_delete_consent_and_that_an_edit_keeps
     assert "An edit keeps the values from before it: `restore_entry` with `undo_edit` brings them back." in text
 
 
+@pytest.mark.old_side
 def test_the_instructions_say_how_to_use_spotter(http):
     init = rpc(http, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                                     "clientInfo": {"name": "test", "version": "0"}}, token=sign())
@@ -1034,35 +1150,51 @@ OPTIONAL_ARGUMENTS = {
     "guide": {"topic": "food", "kind": "food"},
     "set_goal": {"kind": "lift", "exercise": "Back Squat", "measurement_kind": "waist", "distance_km": 5.5,
                  "distance_mi": 3.4, "target_value": 150.5, "target_date": "2099-01-01", "text": "Text",
-                 "start_value": 100.5, "weight_unit": "lb", "goal_id": 7, "status": "open"},
-    "get_progress": {"exercise": "Back Squat"},
+                 "start_value": 100.5, "weight_unit": "lb", "goal_id": 7, "status": "open", "revision": 3},
+    "get_progress": {"exercise": "Back Squat", "plan": True, "recovery_gap": "sleep", "from_date": "2026-01-02",
+                     "to_date": "2026-01-03", "scale": "V", "context": True},
     "update_settings": {"time_zone": "Asia/Kolkata", "calorie_target_kcal": 2200, "target_sessions_per_week": 4,
                         "protein_target_g": 150, "carbs_target_g": 250, "fat_target_g": 70,  # macros-and-asking.md
                         "target_cardio_minutes_per_week": 150, "add_back_exercise_kcal": True, "weight_unit": "lb",
-                        "distance_unit": "mi"},
+                        "distance_unit": "mi", "suggest_questions": False},
     "get_log": {"date": "2026-01-02", "days": 7},
-    "edit_entry": {"date": "2026-01-02", "notes": "Notes", "sets": squat(105), "kg": 80.5, "lb": 177.5, "value": 84.5,
+    "edit_entry": {"revision": 3, "date": "2026-01-02", "notes": "Notes", "sets": squat(105), "kg": 80.5, "lb": 177.5, "value": 84.5,
                    "meal": "lunch", "description": "Dal", "kcal": 150.0, "exercise": "Treadmill Walk", "minutes": 30.0,
                    "distance_km": 3.5, "distance_mi": 2.2, "incline_pct": 2.0, "speed_kmh": 7.0, "speed_mph": 4.3,
                    "avg_hr": 130, "machine_kcal": 210, "protein_g": 30.5, "carbs_g": 40.5, "fat_g": 10.5,
-                   "portion": "a bowl"},  # macros-and-asking.md
-    "restore_entry": {"undo_edit": True},
-    "delete_entry": {"confirm": "0123456789ab"},  # switch decision 7: the second call's code
+                   "portion": "a bowl",  # macros-and-asking.md
+                   "scale": "V", "grade": "V5", "attempts": 3, "completed": True},  # Stage 8: a climb's
+    "restore_entry": {"undo_edit": True, "revision": 3},
+    "delete_entry": {"confirm": "0123456789ab", "revision": 3},  # switch decision 7: the second call's code
     "find_food": {"limit": 5},
     "save_food": {"serving_label": "1 roti", "kcal_per_serving": 120.0, "grams_per_serving": 40.0,
                   "protein_g_per_serving": 3.5, "carbs_g_per_serving": 18.5, "fat_g_per_serving": 0.5,
                   "items": [{"description": "Dal", "kcal": 180.0}, {"saved_food_id": 7, "servings": 2.0}]},
-    "get_trends": {},
-    "get_goals": {"include_closed": True},
-    "import_entries": {"dry_run": False, "weight_unit": "lb", "distance_unit": "mi", "length_unit": "in"},
+    "get_trends": {"context": True},
+    "get_goals": {"include_closed": True, "context": True},
+    "import_entries": {"dry_run": False, "weight_unit": "lb", "distance_unit": "mi", "length_unit": "in",
+                       "token": "0123456789ab", "source": "Old app", "own": ["Zercher Squat"]},
     "send_feedback": {"doing": "Doing", "expected": "Expected", "happened": "Happened", "topic": "pages"},
-    "save_routine": {},  # routines.md: name and lifts are required, and a lift's weight_kg sits inside lifts
-    "save_program": {"start_on": "2026-01-05"},  # routines-and-programs.md: name and blocks are required
+    "save_routine": {"revision": 3},  # routines.md: name and lifts are required, a lift's weight_kg sits inside lifts
+    "save_program": {"start_on": "2026-01-05", "revision": 3},  # routines-and-programs.md: name and blocks are required
     "get_routines": {},
     "what_is_logged": {},  # data-on-request.md: no arguments
     "get_data": {"fields": ["kcal"], "filters": {"meal": "lunch"}, "from_date": "2026-01-02", "to_date": "2026-01-03",
                  "group_by": ["week"], "totals": {"kcal": ["sum"]}, "order": "-kcal_sum", "limit": 5,
                  "cursor": "c1.x"},
+}
+# Published too, but for a call of another shape, which the table's one call cannot also be: what each does is held in
+# the file named.
+OF_ANOTHER_CALL = {
+    "log": {"items"},  # tests/test_calls_items.py
+    "edit_entry": {"items",  # tests/test_calls_items.py
+                   "weight", "distance",  # in place of kg, lb, distance_km and distance_mi: tests/test_calls_reading.py
+                   "text", "state", "until", "note_kind", "subject", "body_region",
+                   "for_date"},  # a note's alone, taken only with notes on: tests/test_notes_surface.py
+    "restore_entry": {"items"},  # tests/test_calls_items.py
+    "get_log": {"before"},  # in place of date: tests/test_rebirth_folded.py
+    "find_food": {"repeat", "food_id", "servings"},  # another service's: tests/test_rebirth_folded.py
+    "get_data": {"queries", "view"},  # in place of area, and of area context alone: tests/test_rebirth_folded.py
 }
 REQUIRED = {"log": {"kind": "lifts"},
             "edit_entry": {"kind": "lift_session", "entry_id": 7},
@@ -1095,33 +1227,45 @@ def spy_on_services(monkeypatch) -> dict[str, tuple]:
             return {"error": "spy", "message": "Recorded.", "fix": "None."}
 
         monkeypatch.setattr(services, name, spy, raising=False)
+        for module, function in ((mcp_server.progress, "review"), (mcp_server.log_service, "get_log_page")):
+            if name == {"review": "get_progress", "get_log_page": "get_log"}[function]:  # what the site's read runs
+                monkeypatch.setattr(module, function, spy)
     return received
+
+
+# What log's step tells its kind's service besides: a set with no load is a refusal there to answer (Stage 9, fix job F),
+# a plain walk or run is said as one, and the USDA foods were looked up before the lock (Stage 10, fewer calls).
+STEP_TELLS = {"log_lifts": {"no_load": True}, "log_cardio": {"plain": True}, "log_food": {"foods": {}}}
 
 
 def service_input(name: str, account: int, arguments: dict) -> tuple:
     """What the service should receive for these arguments: (positional, keyword)."""
     if name == "log_lifts":  # allow_repeat is taken and read by nothing, so it is not passed on (gym-logging.md 3)
-        return (account, {k: v for k, v in arguments.items() if k != "allow_repeat"}, "claude"), {}
+        return (account, {k: v for k, v in arguments.items() if k != "allow_repeat"}, "claude"), STEP_TELLS[name]
+    if name == "log_bodyweight":  # each weigh-in is a reading of its own (docs/rebirth.md, Stage 10, fewer calls)
+        return (account, {**arguments, "mode": "reading"}, "claude"), {}
     if name in DATA_WRITES:
-        return (account, arguments, "claude"), {}
+        return (account, arguments, "claude"), STEP_TELLS.get(name, {})
     if name == "list_exercises":
         return (account, arguments.get("kind"), arguments.get("category"), arguments.get("search")), {}
     if name == "get_progress":
-        return (account, arguments.get("exercise")), {}
+        return (account, arguments.get("exercise")), {
+            "plan": arguments.get("plan", False),
+            **{k: arguments.get(k) for k in ("recovery_gap", "scale", "from_date", "to_date")}}
     if name == "find_food":
         return (account, arguments["query"]), {k: v for k, v in arguments.items() if k == "limit"}
     if name == "get_log":
-        return (account,), {k: v for k, v in arguments.items() if k in ("date", "days")}
+        return (account,), {"climbs": True, "date": None, "before": None, **arguments}
     if name == "get_goals":
         return (account,), {k: v for k, v in arguments.items() if k == "include_closed"}
     if name == "edit_entry":
         changes = {k: v for k, v in arguments.items() if k not in ("kind", "entry_id")}
         return (account, arguments["kind"], arguments["entry_id"], changes, "claude"), {}
     if name == "restore_entry":  # who calls, for the version an undo keeps, and undo_edit only when sent
-        flags = {k: v for k, v in arguments.items() if k == "undo_edit"}
+        flags = {k: v for k, v in arguments.items() if k in ("undo_edit", "revision")}
         return (account, arguments["kind"], arguments["entry_id"], "claude"), flags
     if name == "delete_entry":  # who calls, so a delete takes two calls (switch decision 7), and confirm when sent
-        flags = {k: v for k, v in arguments.items() if k == "confirm"}
+        flags = {k: v for k, v in arguments.items() if k in ("confirm", "revision")}
         # and the wrapper's check of the switch, for the service to run again under the lock (hardening D1)
         return (account, arguments["kind"], arguments["entry_id"], "claude"), {**flags,
                                                                              "may_delete": mcp_server.DELETE_CHECK}
@@ -1139,8 +1283,16 @@ def test_the_argument_table_lists_every_optional_argument(http):
         # Every write function also takes key (idempotency.md decision 10). It is no service's argument, so it is
         # not in the table: tests/test_idempotency.py sends it to every write function and holds that it stops here.
         keyed = {"key"} if tool["name"] in services.WRITE_FUNCTIONS else set()
-        assert optional == set(OPTIONAL_ARGUMENTS[tool["name"]]) | keyed, tool["name"]
-        assert set(schema.get("required", [])) == set(REQUIRED.get(tool["name"], {})), tool["name"]
+        name = tool["name"]
+        if name == "get_figures":  # its one service takes them as they are named: tests/test_calls_surface.py
+            assert (optional, schema["required"]) == ({"over", "from_date", "to_date"}, ["show"])
+            continue
+        assert not set(OPTIONAL_ARGUMENTS[name]) & OF_ANOTHER_CALL.get(name, set()), name
+        # With items or queries in their place, a kind, an entry_id or an area is asked for by the answer, not the
+        # schema (docs/rebirth.md, Stage 10, fewer calls).
+        asked = set(REQUIRED.get(name, {})) if {"items", "queries"} & OF_ANOTHER_CALL.get(name, set()) else set()
+        assert optional == set(OPTIONAL_ARGUMENTS[name]) | OF_ANOTHER_CALL.get(name, set()) | asked | keyed, name
+        assert set(schema.get("required", [])) == set(REQUIRED.get(name, {})) - asked, name
 
 
 # The five's services, which log reaches (L6: the five are no longer registered): for each, (log's call, the same
@@ -1199,17 +1351,39 @@ def test_every_argument_sent_through_log_reaches_the_kind_s_service_and_no_other
         assert received.pop(name) == service_input(name, account, own), logged
 
 
+# The fields an edit of each kind takes.
+EDITED = {
+    "lift_session": ["date", "notes", "sets"], "bodyweight": ["date", "kg", "lb"], "measurement": ["date", "value"],
+    "food_entry": ["date", "meal", "description", "kcal", "protein_g", "carbs_g", "fat_g", "portion"],
+    "cardio_entry": ["date", "notes", "exercise", "minutes", "distance_km", "distance_mi", "incline_pct", "speed_kmh",
+                     "speed_mph", "avg_hr", "machine_kcal"],
+    "climb": ["date", "scale", "grade", "attempts", "completed"],
+}
+
+
+def fewest_of(name: str) -> dict:
+    """The fewest arguments a call reaches its service with: a change of an entry needs its revision, without which it is
+    answered with the entry as it stands (docs/rebirth.md, What a switched entry has)."""
+    return {**REQUIRED.get(name, {}), **({"revision": 3} if name in ("edit_entry", "restore_entry", "delete_entry")
+                                         else {})}
+
+
 @pytest.mark.parametrize("name", OWN_SERVICE)
 def test_every_argument_sent_reaches_the_service_and_no_other(http, monkeypatch, name):
     token = sign()
     whoami(http, token)
     account = one_user().id
     received = spy_on_services(monkeypatch)
-    every = {**REQUIRED.get(name, {}), **OPTIONAL_ARGUMENTS[name]}
+    every = [{**REQUIRED.get(name, {}), **OPTIONAL_ARGUMENTS[name]}]
+    if name == "edit_entry":  # an edit takes its own kind's fields: a call that mixes them is asked what it means
+        every = [{"kind": kind, "entry_id": 7, "revision": 3, **{f: every[0][f] for f in fields}}
+                 for kind, fields in EDITED.items()]
+        assert {f for sent in every for f in sent} - {"kind", "entry_id"} == set(OPTIONAL_ARGUMENTS[name])
     set_switch(account, "log_delete")  # every function allowed, so every service is reached
-    failed(http, token, name, every)
-    assert received[name] == service_input(name, account, every)
-    fewest = REQUIRED.get(name, {})
+    for sent in every:
+        failed(http, token, name, sent)
+        assert received.pop(name) == service_input(name, account, sent)
+    fewest = fewest_of(name)
     failed(http, token, name, fewest)
     assert received[name] == service_input(name, account, fewest)  # what was not sent is left out
 
@@ -1367,7 +1541,7 @@ def _local_dates(zone: str) -> set[str]:
     return {datetime.now(ZoneInfo(zone)).date().isoformat()}
 
 
-def test_claude_sets_the_time_zone_and_the_note_goes(http):
+def test_claude_sets_the_time_zone_and_the_note_goes(http, zoneless):
     token = sign()
     first = whoami(http, token)
     assert first["time_zone"] is None and "time_zone_note" in first
@@ -1384,7 +1558,7 @@ def test_claude_sets_the_time_zone_and_the_note_goes(http):
 
 
 @pytest.mark.parametrize("zone", ["IST", "+05:30", "UTC+5:30", "Kolkata"])
-def test_an_abbreviation_or_an_offset_is_refused_with_a_fix(http, zone):
+def test_an_abbreviation_or_an_offset_is_refused_with_a_fix(http, zoneless, zone):
     token = sign()
     whoami(http, token)
     result = call(http, token, "update_settings", {"time_zone": zone})
@@ -1401,7 +1575,8 @@ def test_the_permission_switch_cannot_be_set_through_update_settings(http, monke
     assert "claude_can" not in schema["properties"] and set(schema["properties"]) == {
         "time_zone", "calorie_target_kcal", "target_sessions_per_week", "target_cardio_minutes_per_week",
         "add_back_exercise_kcal", "weight_unit", "distance_unit", "key",  # units.md decision 3
-        "protein_target_g", "carbs_target_g", "fat_target_g"}  # macros-and-asking.md P3
+        "protein_target_g", "carbs_target_g", "fat_target_g",  # macros-and-asking.md P3
+        "suggest_questions"}  # figures-phase-1.md 1n
     assert not any("claude_can" in t["inputSchema"].get("properties", {}) for t in tool_list(http, sign()))
     # And in practice: an extra claude_can is refused before the service (inputs.md D1: was dropped); the stored
     # switch is unchanged.
@@ -1415,7 +1590,9 @@ def test_the_permission_switch_cannot_be_set_through_update_settings(http, monke
     assert "update_settings" not in received  # the service is never called
 
 
-def test_one_persons_time_zone_never_changes_anothers(http):
+def test_one_persons_time_zone_never_changes_anothers(http, make_user):
+    for subject in ("user_01ZONE_A", "user_01ZONE_B"):
+        make_user(subject=subject, time_zone=None)
     a, b = sign(claims(sub="user_01ZONE_A")), sign(claims(sub="user_01ZONE_B"))
     whoami(http, a)
     whoami(http, b)
@@ -1471,6 +1648,7 @@ def sentences(text: str) -> list[str]:
     return [s for s in re.split(r"(?<=[.!?:])\s+|\s-\s", flat) if s]
 
 
+@pytest.mark.old_side
 def test_nothing_the_model_reads_sends_the_person_to_a_page_but_the_permission_switch(http):
     token = sign()
     texts = model_texts(http, token)
@@ -1527,9 +1705,11 @@ def test_every_registered_function_has_a_level_and_every_level_a_function(http):
     # OWNER_FUNCTIONS, the owner's three, are the owner's alone, at read, in no one else's list (trace.md 16,
     # feedback.md 8).
     # The five are no longer registered (log-and-guide.md, L6): in no list and with no level.
-    assert registered == set(mcp_server.NEEDS)
-    assert set(registered_tools(http)) == set(CONTRACT_NEEDS) == set(CALLABLE)
-    assert registered == set(FUNCTIONS) and not set(LOG_FUNCTIONS) & set(mcp_server.NEEDS)
+    # get_figures, a read, is the one function besides (docs/rebirth.md, Stage 10, the page a link opens).
+    assert registered == set(mcp_server.NEEDS) | set(mcp_server.FIGURES_READS)
+    assert mcp_server.FIGURES_READS == ("get_figures",) and "get_figures" in mcp_server.ALL_READS
+    assert set(registered_tools(http)) == {*CONTRACT_NEEDS, "get_figures"} == {*CALLABLE, "get_figures"}
+    assert registered == set(LISTED) and not set(LOG_FUNCTIONS) & set(mcp_server.NEEDS)
     assert not hasattr(mcp_server, "RETIRING")
     assert mcp_server.NEEDS == CONTRACT_NEEDS
 
@@ -1551,7 +1731,7 @@ def test_the_switch_gates_every_function_as_the_contract_says(http, monkeypatch,
     received = spy_on_services(monkeypatch)
     for name in OWN_SERVICE:  # log and guide by both settings: tests/test_log_and_guide.py
         received.pop(name, None)
-        error = failed(http, token, name, REQUIRED.get(name, {}))
+        error = failed(http, token, name, fewest_of(name))
         if CONTRACT_NEEDS[name] in ALLOWS[level]:
             assert error["error"] == "spy" and name in received, (level, name)  # the service ran
         else:
@@ -1586,10 +1766,10 @@ def test_delete_is_refused_at_log_and_the_entry_stays(http):
         assert session.get(Bodyweight, logged["id"]).deleted_at is None
     set_switch(one_user().id, "log_delete")
     assert "error" not in services.set_delete_in_chat(one_user().id, "chat")  # 2026-12-15, delete by link: chat mode
-    preview = ok(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": logged["id"]})  # switch decision 7
-    assert ok(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": logged["id"],
-                                            "confirm": preview["confirm"]})["deleted"] is True
-    assert ok(http, token, "restore_entry", {"kind": "bodyweight", "entry_id": logged["id"]})["restored"] is True
+    preview = ok(http, token, "delete_entry", as_it_is("bodyweight", logged["id"]))  # switch decision 7
+    assert ok(http, token, "delete_entry", as_it_is("bodyweight", logged["id"], confirm=preview["confirm"]))["deleted"] \
+        is True
+    assert ok(http, token, "restore_entry", as_it_is("bodyweight", logged["id"]))["restored"] is True
 
 
 def test_an_unknown_switch_value_counts_as_log():  # switch decision 4: was read
@@ -1623,7 +1803,7 @@ def test_the_instructions_say_what_to_do_on_not_allowed_and_how_to_look_back():
 def test_too_many_writes_reaches_claude_as_an_error_with_the_wait(http, monkeypatch):
     refusal = {"error": "too_many_writes", "message": "120 writes in the last 10 minutes.",
                "fix": "Wait 4 minutes, then retry.", "wait_minutes": 4}
-    monkeypatch.setattr(services, "log_lifts", lambda *a: refusal)
+    monkeypatch.setattr(services, "log_lifts", lambda *a, **k: refusal)
     result = call(http, sign(), "log", {"kind": "lifts", "parts": squat_parts(100)})
     assert result["isError"] is True and result["structuredContent"] == refusal
     with db.session_scope() as session:
@@ -1663,21 +1843,30 @@ def all_properties(schema: dict) -> set[str]:
 
 
 def test_source_is_an_argument_nowhere(http):
+    """But for import_entries', which names the app the rows came from (docs/rebirth.md, Stage 9, package P1): it is no
+    food's tag."""
     for tool in tool_list(http, sign()):
-        assert "source" not in all_properties(tool["inputSchema"]), tool["name"]
+        assert ("source" in all_properties(tool["inputSchema"])) is (tool["name"] == "import_entries"), tool["name"]
 
 
-@pytest.mark.parametrize("entry", [FULL_ENTRY, {"description": "Dal"}, {"saved_food_id": 7, "servings": 2.0},
-                                   {"usda_fdc_id": 1234, "grams": 80.0}],
-                         ids=["every field", "description only", "a saved food with no description",
-                              "a usda food with no description"])
-def test_every_food_entry_field_sent_reaches_the_service_and_no_other(http, monkeypatch, entry):
+@pytest.mark.parametrize("entry, looked_up", [
+    (FULL_ENTRY, []), ({"description": "Dal"}, []), ({"saved_food_id": 7, "servings": 2.0}, []),
+    ({"usda_fdc_id": 1234, "grams": 80.0}, [1234])],
+    ids=["every field", "description only", "a saved food with no description", "a usda food with no description"])
+def test_every_food_entry_field_sent_reaches_the_service_and_no_other(make_client, monkeypatch, entry, looked_up):
+    """A USDA food is looked up before the lock and handed on (docs/rebirth.md, Stage 10, fewer calls)."""
+    from .test_usda import KEY, banana, fake
+
+    fake(monkeypatch, banana(1234, shape="food"))
+    http = make_client(usda_api_key=KEY)
     token = sign()
     whoami(http, token)
     account = one_user().id
     received = spy_on_services(monkeypatch)
     failed(http, token, "log", {"kind": "food", "details": {"entries": [entry, {"description": "Tea", "kcal": 40}]}})
-    assert received["log_food"] == ((account, {"entries": [entry, {"description": "Tea", "kcal": 40.0}]}, "claude"), {})
+    given, told = received["log_food"]
+    assert given == (account, {"entries": [entry, {"description": "Tea", "kcal": 40.0}]}, "claude")
+    assert list(told) == ["foods"] and list(told["foods"]) == looked_up
 
 
 def test_a_source_sent_by_the_caller_never_reaches_the_service(http, monkeypatch):
@@ -1787,8 +1976,8 @@ def test_a_cardio_estimate_names_the_compendium(http):
     assert result["estimate"]["weight_kg"] == 80
 
 
-def test_the_real_results_include_the_null_cases_and_the_filled_ones(http):
-    seen = every_result(http, sign())
+def test_the_real_results_include_the_null_cases_and_the_filled_ones(http, zoneless):
+    seen = {name: [r for r, _ in results] for name, results in every_result(http, sign()).items()}
     days = [r["day"] for r in seen["log_food"]]
     assert any(d["target_kcal"] is None and d["remaining_kcal"] is None and d["net_kcal"] is None for d in days)
     assert any(d["target_kcal"] == 2200 and d["remaining_kcal"] is not None and d["net_kcal"] is not None
@@ -1929,7 +2118,7 @@ def cardio(http) -> tuple[str, int]:
 def test_a_cardio_extra_sent_as_null_is_cleared_and_the_rest_are_kept(http, cardio, field):
     token, entry_id = cardio
     before = cardio_now(entry_id)
-    result = ok(http, token, "edit_entry", {"kind": "cardio_entry", "entry_id": entry_id, field: None})
+    result = ok(http, token, "edit_entry", as_it_is("cardio_entry", entry_id, **{field: None}))
     assert field in result["changed"]
     after = cardio_now(entry_id)
     assert after[field] in (None, "")  # notes clear to empty text
@@ -1942,9 +2131,9 @@ def test_a_null_speed_is_worked_out_from_distance_and_minutes(http):
     token = sign()
     entry_id = ok(http, token, "log", {"kind": "cardio", "parts": [{"movement": "Treadmill Run", "minutes": 30}],
                                        "details": {"speed_kmh": 9}})["id"]
-    ok(http, token, "edit_entry", {"kind": "cardio_entry", "entry_id": entry_id, "distance_km": 5})
+    ok(http, token, "edit_entry", as_it_is("cardio_entry", entry_id, distance_km=5))
     assert cardio_now(entry_id)["speed_kmh"] == 9  # the stated speed is kept
-    result = ok(http, token, "edit_entry", {"kind": "cardio_entry", "entry_id": entry_id, "speed_kmh": None})
+    result = ok(http, token, "edit_entry", as_it_is("cardio_entry", entry_id, speed_kmh=None))
     assert result["changed"] == ["speed_kmh"]
     assert cardio_now(entry_id)["speed_kmh"] == pytest.approx(5.0 / 30 * 60, abs=0.01)  # 10 km/h, from the distance
 
@@ -1952,14 +2141,14 @@ def test_a_null_speed_is_worked_out_from_distance_and_minutes(http):
 def test_fields_left_out_of_a_cardio_edit_are_untouched(http, cardio):
     token, entry_id = cardio
     before = cardio_now(entry_id)
-    ok(http, token, "edit_entry", {"kind": "cardio_entry", "entry_id": entry_id, "minutes": 40})
+    ok(http, token, "edit_entry", as_it_is("cardio_entry", entry_id, minutes=40))
     after = cardio_now(entry_id)
     assert {k: after[k] for k in CARDIO_EXTRAS} == {k: before[k] for k in CARDIO_EXTRAS}
 
 
 def test_a_cardio_edit_with_nothing_sent_is_nothing_to_change(http, cardio):
     token, entry_id = cardio
-    error = failed(http, token, "edit_entry", {"kind": "cardio_entry", "entry_id": entry_id})
+    error = failed(http, token, "edit_entry", as_it_is("cardio_entry", entry_id))
     assert error["error"] == "nothing_to_change"
 
 
@@ -1968,9 +2157,9 @@ def test_edit_nulls_reach_the_service_only_for_the_cardio_extras_and_notes(http,
     whoami(http, token)
     received = spy_on_services(monkeypatch)
     nulls = {name: None for name in ("distance_km", "incline_pct", "speed_kmh", "avg_hr", "machine_kcal", "notes")}
-    failed(http, token, "edit_entry", {"kind": "cardio_entry", "entry_id": 7, **nulls,
+    failed(http, token, "edit_entry", {"kind": "cardio_entry", "entry_id": 7, "revision": 3, **nulls,
                                        "kcal": None, "meal": None, "date": None, "minutes": None})
-    assert received["edit_entry"][0][3] == nulls  # food's fields, date and minutes sent as null are not passed
+    assert received["edit_entry"][0][3] == {"revision": 3, **nulls}  # food's fields, date and minutes sent as null are not passed
 
 
 def test_the_cardio_extras_say_what_null_does_and_publish_no_default(http):
@@ -2145,8 +2334,8 @@ def test_the_new_fields_are_published(http):
     for tool in registered_tools(http).values():
         assert "sample" not in json.dumps(tool).casefold(), tool["name"]
     assert "sample" not in json.dumps(guide.ANSWERS).casefold()  # the five's words, which guide gives since L6
-    for name in ("set_goal", "get_goals", "get_progress"):
-        assert GOAL_NUMBER_KEYS == set(out[name]["$defs"]["GoalNumbers"]["properties"]), name
+    for name in ("set_goal", "get_goals", "get_progress"):  # and the goal's revision (docs/rebirth.md, Stage 8)
+        assert GOAL_NUMBER_KEYS | {"revision"} == set(out[name]["$defs"]["RevisedGoalNumbers"]["properties"]), name
 
 
 # ---------------------------------------------------------------- stage 6 step 3: the plan line's five fields
@@ -2216,12 +2405,12 @@ def test_goal_numbers_without_the_plan_line_still_validate_and_a_wrong_type_does
 def test_the_plan_line_fields_are_published_optional_and_described(http):
     out = {t["name"]: t.get("outputSchema") for t in tool_list(http, sign())}
     for name in ("set_goal", "get_goals", "get_progress"):
-        goal = out[name]["$defs"]["GoalNumbers"]
+        goal = out[name]["$defs"]["RevisedGoalNumbers"]
         assert PLAN_LINE_KEYS <= set(goal["properties"]), name
         assert not PLAN_LINE_KEYS & set(goal.get("required", [])), name
         for key in PLAN_LINE_KEYS:
             assert goal["properties"][key]["description"], (name, key)
-    words = out["get_goals"]["$defs"]["GoalNumbers"]["properties"]
+    words = out["get_goals"]["$defs"]["RevisedGoalNumbers"]["properties"]
     assert all(w in words["vs_plan"]["description"] for w in ("ahead", "on the line", "behind"))
     assert "say as written" in words["plan_line"]["description"]
     assert "one more decimal" in words["plan_line"]["description"]
@@ -2255,16 +2444,41 @@ def test_can_and_cant_names_the_plan_line_its_fields_and_the_rounded_cardio_weig
         assert words in text, words
 
 
-@pytest.mark.parametrize("name, result", PLANNED_RESULTS[-3:], ids=PLANNED_IDS[-3:])
-def test_a_goal_read_with_the_plan_line_answers_through_the_wrapper(http, monkeypatch, name, result):
-    monkeypatch.setattr(services, name, lambda *args, **kwargs: result)
+def as_stored(result: dict) -> dict:
+    """An invented answer of the contract's shape as the plan store gives it: each goal with its revision, which the
+    result models of the site ask for (docs/rebirth.md, What a switched entry has)."""
+    def revised(goal):
+        return goal if goal is None else {**goal, "revision": 3}
+
+    out = dict(result)
+    for key in ("goal", "progress"):
+        if key in out:
+            out[key] = revised(out[key])
+    if "goals" in out:
+        out["goals"] = [revised(g) for g in out["goals"]]
+    if "closed" in out:
+        out["closed"] = [revised(g) for g in out["closed"]]
+    if "lift" in out:
+        out["lift"] = as_stored(out["lift"])
+    return out
+
+
+@pytest.mark.parametrize("name, result, show", [
+    (*case, show) for case, show in zip(PLANNED_RESULTS[-3:], ("goals", "progress", "lift:back-squat"))],
+    ids=PLANNED_IDS[-3:])
+def test_a_goal_read_with_the_plan_line_answers_through_the_wrapper(http, monkeypatch, name, result, show):
+    result = as_stored(result)
+    module, function = (mcp_server.progress, "review") if name == "get_progress" else (services, name)
+    monkeypatch.setattr(module, function, lambda *args, **kwargs: result)
     arguments = {"exercise": "Back Squat"} if "lift" in result else None
-    assert ok(http, sign(), name, arguments) == result  # the wrapper's check and the library's both pass it
+    # the wrapper's check and the library's both pass it, and its links give way to the page that draws it (Stage 10)
+    assert ok(http, sign(), name, arguments) == {**result, "links": drawn(show)}
 
 
 @pytest.mark.parametrize("name, result", [s for s in NEW_SHAPES if s[0] != "set_goal"],
                          ids=[i for i in NEW_SHAPE_IDS if not i.startswith("set_goal")])
 def test_a_new_read_answers_through_the_wrapper_nulls_and_all(http, monkeypatch, name, result):
+    result = as_stored(result)
     received = []
 
     def fake(*args, **kwargs):
@@ -2273,17 +2487,20 @@ def test_a_new_read_answers_through_the_wrapper_nulls_and_all(http, monkeypatch,
 
     monkeypatch.setattr(services, name, fake, raising=False)
     token = sign()
-    assert ok(http, token, name) == result  # the wrapper's check and the library's both pass it
+    # the wrapper's check and the library's both pass it, and its links give way to the page that draws it (Stage 10)
+    assert ok(http, token, name) == {**result, "links": drawn(name.removeprefix("get_"))}
     assert received == [((one_user().id,), {})]
 
 
 @pytest.mark.parametrize("goal", EVERY_KIND, ids=[n["kind"] for n in EVERY_KIND])
 def test_set_goal_of_every_kind_answers_through_the_wrapper(http, monkeypatch, goal):
     received = []
-    monkeypatch.setattr(services, "set_goal", lambda account, data, by: received.append(data) or set_goal_result(goal))
+    answer = as_stored(set_goal_result(goal))
+    monkeypatch.setattr(services, "set_goal", lambda account, data, by: received.append(data) or answer)
     arguments = {"kind": goal["kind"], "target_value": goal["target_value"], "target_date": goal["target_date"],
                  **{k: goal[k] for k in ("exercise", "measurement_kind", "distance_km") if goal[k] is not None}}
-    assert ok(http, sign(), "set_goal", arguments) == set_goal_result(goal)
+    # the one answer shape: the entry's revision beside its id, and a summary (docs/rebirth.md, Stage 8)
+    assert ok(http, sign(), "set_goal", arguments) == {**answer, "revision": 3, "summary": "Goal saved."}
     assert received == [arguments]  # every argument sent, and nothing left out sent as null
 
 
@@ -2415,7 +2632,7 @@ def test_the_estimate_sentence_leaves_room_for_the_food_rule():
 
 def test_the_descriptions_carry_the_same_sentences(http):
     tools = registered_tools(http)
-    assert mcp_server.TRENDS_RULE in tools["get_trends"]["description"]
+    assert agent_text.OVERALL_RULE in tools["get_trends"]["description"]  # the site's own words (Stage 8 and 10)
     assert mcp_server.GOALS_RULE in tools["get_goals"]["description"]
     for name in ("get_trends", "get_goals"):
         assert "Quote these numbers" in tools[name]["description"], name
@@ -2523,7 +2740,8 @@ def test_set_goal_of_every_kind_through_mcp(http):
     for arguments, unit, direction in cases:
         result = ok(http, token, "set_goal", {**arguments, "target_date": by})
         progress = result["progress"]
-        assert set(progress) == GOAL_NUMBER_KEYS, arguments["kind"]  # the five plan-line keys included
+        # the five plan-line keys included, and its revision (docs/rebirth.md, What a switched entry has)
+        assert set(progress) == GOAL_NUMBER_KEYS | {"revision"}, arguments["kind"]
         assert (progress["kind"], progress["unit"], progress["direction"]) == (arguments["kind"], unit, direction)
         assert progress["measurement_kind"] == arguments.get("measurement_kind")
         assert progress["distance_km"] == arguments.get("distance_km")
@@ -2558,9 +2776,11 @@ def test_the_new_reads_are_the_services_own_dicts(http):
     ok(http, token, "log", {"kind": "bodyweight", "details": {"kg": 80}})
     ok(http, token, "set_goal", {"kind": "bodyweight", "target_value": 75, "target_date": a_year_on(http, token)})
     account = one_user().id
-    assert ok(http, token, "get_trends") == services.get_trends(account)
-    assert ok(http, token, "get_goals") == services.get_goals(account)
-    assert ok(http, token, "get_goals", {"include_closed": True}) == services.get_goals(account, include_closed=True)
+    # but for their links, which give way to the page that draws each (docs/rebirth.md, Stage 10, the page a link opens)
+    assert ok(http, token, "get_trends") == {**services.get_trends(account), "links": drawn("trends")}
+    assert ok(http, token, "get_goals") == {**services.get_goals(account), "links": drawn("goals")}
+    assert ok(http, token, "get_goals", {"include_closed": True}) == {
+        **services.get_goals(account, include_closed=True), "links": drawn("goals&closed=1")}
 
 # ================================================================ import_entries through MCP (import pass B)
 
@@ -2605,23 +2825,28 @@ def test_import_entries_publishes_named_fields_and_a_strict_dry_run_with_no_defa
     from app.services import imports
 
     schema = {t["name"]: t["inputSchema"] for t in tool_list(http, sign())}["import_entries"]
-    assert list(schema["properties"]) == ["rows", "dry_run", "weight_unit", "distance_unit", "length_unit", "key"]
+    # docs/rebirth.md, Stage 9: the token a preview gives and the app the rows came from (P1), own names (PX-B).
+    assert list(schema["properties"]) == ["rows", "dry_run", "weight_unit", "distance_unit", "length_unit", "key",
+                                          "token", "source", "own"]
     # key is the wrapper's, never the service's (idempotency.md decision 10): the service still takes its five.
-    assert set(schema["properties"]) - {"key"} == set(imports.CALL_FIELDS) and schema["required"] == ["rows"]
+    assert set(schema["properties"]) - {"key", "token", "source", "own"} == set(imports.CALL_FIELDS)
+    assert schema["required"] == ["rows"]
     dry = schema["properties"]["dry_run"]
     assert dry["type"] == "boolean" and "default" not in dry and "anyOf" not in dry  # left out is the preview
     rows = schema["properties"]["rows"]
-    assert (rows["minItems"], rows["maxItems"]) == (1, 200) and rows["items"] == {"$ref": "#/$defs/ImportRowIn"}
+    assert (rows["minItems"], rows["maxItems"]) == (1, 200) and rows["items"] == {"$ref": "#/$defs/BoundImportRow"}
     # Named fields for every kind: each row, set and food entry is an object, never a positional list.
-    row, one_set, one_food = (schema["$defs"][n] for n in ("ImportRowIn", "ImportSetIn", "ImportFoodIn"))
+    row, one_set, one_food = (schema["$defs"][n] for n in ("BoundImportRow", "BoundSetIn", "BoundFoodIn"))
     assert list(row["properties"]) == ["kind", "date", "sets", "notes", "weight", "measurement_kind", "value",
                                        "entries", "exercise", "minutes", "distance", "incline_pct", "speed", "avg_hr",
-                                       "machine_kcal"]
+                                       "machine_kcal", "source"]
     assert row["required"] == ["kind", "date"]
-    assert set(row["properties"]) - {"kind", "date"} == {f for fields in imports.ROW_FIELDS.values() for f in fields}
-    assert set(one_set["properties"]) == set(imports.SET_FIELDS)
-    assert set(one_set["required"]) == {"exercise", "weight", "reps"}
-    assert set(one_food["properties"]) == set(imports.FOOD_FIELDS) == set(one_food["required"])
+    assert set(row["properties"]) - {"kind", "date", "source"} == {f for fields in imports.ROW_FIELDS.values() for f in fields}
+    # Stage 9, fix job F: a set of reps, a time or a distance; a food's macros and portion; Stage 10: its notes.
+    assert set(one_set["properties"]) == {*imports.SET_FIELDS, "time_s", "distance"}
+    assert set(one_set["required"]) == {"exercise", "weight"}
+    assert set(one_food["properties"]) == {*imports.FOOD_FIELDS, "protein_g", "carbs_g", "fat_g", "portion", "notes"}
+    assert set(one_food["required"]) == set(imports.FOOD_FIELDS)
     assert {"speed_kmh", "distance_km", "kg"}.isdisjoint(row["properties"])
     assert "distance_unit an hour" in row["properties"]["speed"]["description"]
     # No unit has a default (fix round on 7e95ee9): each says a call without it is refused, none "leave out for kg".
@@ -2630,7 +2855,8 @@ def test_import_entries_publishes_named_fields_and_a_strict_dry_run_with_no_defa
         assert "a call without it is refused" in spec["description"] and "Leave out" not in spec["description"], unit
         assert spec["default"] is None  # left out is not sent: the service refuses a quantity without it
     description = {t["name"]: t["description"] for t in tool_list(http, sign())}["import_entries"]
-    assert "never assumes a unit" in description and "without its unit is refused, a preview too" in description
+    assert "never assumes a unit" in description
+    assert "a call without one its rows need is refused, a preview too" in description
 
 
 def test_import_entries_is_annotated_as_the_log_functions_are(http):
@@ -2651,11 +2877,13 @@ def test_who_logged_it_names_import_wherever_a_result_says(http):
             for prop, spec in obj.get("properties", {}).items() if prop == "logged_by"}
     # Session was published only in log_lifts' output schema; log publishes none (log-and-guide.md N6), so since L6
     # no published schema holds it.
-    assert {owner for _, owner in said} == {"WeighIn", "MeasurementOut", "LogSession"}
+    # Each now with its notes and its events (docs/rebirth.md, What a switched entry has, and Stage 10, notes).
+    assert {owner for _, owner in said} == {"WithNotesReading", "WithNotesMeasureEvent", "WithNotesMeasureLine",
+                                            "ActivityLogSession"}
     assert set(said.values()) == {"Who logged it: claude, web or import."}
 
 
-@pytest.mark.parametrize("value", ["false", "no", 0, 1, "true", "off", "", None],
+@pytest.mark.parametrize("value", ["false", "no", 0, 1, "true", "off", "", pytest.param(None, marks=pytest.mark.old_side)],
                          ids=["'false'", "'no'", "0", "1", "'true'", "'off'", "blank", "null"])
 def test_a_dry_run_that_is_not_a_bool_is_refused_before_the_service_and_writes_nothing(http, value):
     """pydantic's default reads "no", "off" and 0 as false. Strict, the schema refuses each, so a loose value
@@ -2672,6 +2900,19 @@ def test_a_dry_run_that_is_not_a_bool_is_refused_before_the_service_and_writes_n
     assert entry_rows() == 0
 
 
+def test_a_dry_run_of_null_is_one_left_out_the_preview(http):
+    """A client that sends every field, null where nothing was said, sends nothing by it (app/reading.py, without_nulls):
+    the call is the preview, and nothing is written. Before the move it was refused beside the values above."""
+    token, today = import_person(http)
+    row = {"kind": "bodyweight", "date": (today - timedelta(days=3)).isoformat(), "weight": 80}
+    shown = ok(http, token, "import_entries", {"rows": [row], "weight_unit": "kg", "dry_run": None})
+    assert shown["dry_run"] is True and shown["summary"].startswith("Preview, nothing written.")
+    assert entry_rows() == 0
+
+
+SHOWN_ROWS = {"import_batch", "import_item", "weight_proposal"}
+
+
 def test_dry_run_true_false_or_left_out(http):
     token, today = import_person(http)
     row = {"kind": "bodyweight", "date": (today - timedelta(days=3)).isoformat(), "weight": 80}
@@ -2679,10 +2920,16 @@ def test_dry_run_true_false_or_left_out(http):
         before = every_table()
         preview = ok(http, token, "import_entries", {**arguments, "weight_unit": "kg"})
         assert preview["dry_run"] is True and preview["summary"].startswith("Preview, nothing written.")
-        assert every_table() == before  # was entry_rows() == 0: now every table, row by row, but the call log
-    written = ok(http, token, "import_entries", {"rows": [row], "dry_run": False, "weight_unit": "kg"})
+        # was entry_rows() == 0: now every table, row by row, but the call log, and what holds the rows shown for the
+        # yes to them (docs/rebirth.md, Stage 9, package P1: the preview's staged batch, under its token)
+        assert {t: rows for t, rows in every_table().items() if t not in SHOWN_ROWS} == {
+            t: rows for t, rows in before.items() if t not in SHOWN_ROWS}
+    unseen = failed(http, token, "import_entries", {"rows": [row], "dry_run": False, "weight_unit": "kg"})
+    assert unseen["error"] == "missing_field" and entry_rows() == 0  # a write is of rows shown: the token says which
+    written = ok(http, token, "import_entries", {"rows": [row], "dry_run": False, "weight_unit": "kg",
+                                                 "token": preview["token"]})
     assert written["dry_run"] is False and written["row_outcomes"]["written"] == 1 and entry_rows() == 1
-    assert import_calls() == 3  # one call-log row a call, a preview too: each is one write of the limit
+    assert import_calls() == 4  # one call-log row a call, a preview too: each is one write of the limit
 
 
 def test_the_wrapper_passes_the_fields_sent_and_a_row_as_sent(http, monkeypatch):
@@ -2794,6 +3041,7 @@ def test_the_import_rule_is_in_the_instructions_after_the_cardio_rule():
     assert not [s for s in sentences(rule) if sends_to_a_page(s)]
 
 
+@pytest.mark.old_side
 def test_the_import_description_carries_what_the_long_rule_said(http):
     """Every sentence the long rule held, moved to the function's description, where a model reads it while it
     calls the function. The words of each are the old assertion's, under its old test."""
@@ -2874,26 +3122,31 @@ def test_an_imported_row_of_every_kind_reads_back_through_mcp_as_import(http):
                                                              "times": 3}]},
             {"kind": "food_entry", "date": on[2], "entries": [{"description": "Oats", "kcal": 350, "meal": "breakfast"}]},
             {"kind": "cardio_entry", "date": on[1], "exercise": "Treadmill Walk", "minutes": 30, "distance": 2.5}]
-    assert ok(http, token, "import_entries", {"rows": rows, "dry_run": False, "weight_unit": "kg", "distance_unit": "km",
-                                              "length_unit": "cm"})["row_outcomes"]["written"] == 5
+    brought = {"rows": rows, "weight_unit": "kg", "distance_unit": "km", "length_unit": "cm"}
+    shown = ok(http, token, "import_entries", brought)  # a write is of rows shown (docs/rebirth.md, Stage 9, P1)
+    assert ok(http, token, "import_entries", {**brought, "dry_run": False, "token": shown["token"]})[
+        "row_outcomes"]["written"] == 5
     seen: list[tuple[str, dict]] = []
 
     def read(name: str, arguments: dict | None = None) -> dict:
-        result = ok(http, token, name, arguments)
-        RESULTS[name].model_validate(result)
-        assert unmodelled(result, RESULTS[name], name) == set(), name
+        with models_held() as held:
+            result = ok(http, token, name, arguments)
+        [model] = held
+        model.model_validate(result)
+        assert unmodelled(result, model, name) == set(), name
         seen.append((name, result))
         return result
 
     log = read("get_log", {"days": 14})
     day = {d["date"]: d for d in log["days"]}
     assert [s["logged_by"] for s in day[on[3]]["sessions"]] == ["import"]
-    assert day[on[2]]["weigh_in"]["logged_by"] == "import"
+    [weighed] = day[on[2]]["readings"]  # a day keeps each weigh-in (docs/rebirth.md, What a switched entry has)
+    assert weighed["logged_by"] == "import"
     assert [m["logged_by"] for m in day[on[2]]["measurements"]] == ["import"]
     assert [c["logged_by"] for c in day[on[1]]["cardio"]] == ["import"]
     food = day[on[2]]["food"]["meals"]["breakfast"]
     assert [(e["description"], e["source"], e["estimated"]) for e in food] == [("Oats", "you_said", False)]
-    ids = {"lift_session": day[on[3]]["sessions"][0]["id"], "bodyweight": day[on[2]]["weigh_in"]["id"],
+    ids = {"lift_session": day[on[3]]["sessions"][0]["id"], "bodyweight": weighed["id"],
            "measurement": day[on[2]]["measurements"][0]["id"], "food_entry": food[0]["id"],
            "cardio_entry": day[on[1]]["cardio"][0]["id"]}
     assert read("get_trends")["bodyweight"]["now"] == 80.5
@@ -2908,11 +3161,11 @@ def test_an_imported_row_of_every_kind_reads_back_through_mcp_as_import(http):
     changes = {"lift_session": {"notes": "Edited"}, "bodyweight": {"kg": 81}, "measurement": {"value": 85},
                "food_entry": {"kcal": 360}, "cardio_entry": {"minutes": 31}}
     for kind, entry_id in ids.items():
-        edited = read("edit_entry", {"kind": kind, "entry_id": entry_id, **changes[kind]})
-        code = read("delete_entry", {"kind": kind, "entry_id": entry_id})["confirm"]  # switch decision 7: two calls
+        edited = read("edit_entry", as_it_is(kind, entry_id, **changes[kind]))
+        code = read("delete_entry", as_it_is(kind, entry_id))["confirm"]  # switch decision 7: two calls
         entries = [edited["before"], edited["after"],
-                   read("delete_entry", {"kind": kind, "entry_id": entry_id, "confirm": code})["entry"],
-                   read("restore_entry", {"kind": kind, "entry_id": entry_id})["entry"]]
+                   read("delete_entry", as_it_is(kind, entry_id, confirm=code))["entry"],
+                   read("restore_entry", as_it_is(kind, entry_id))["entry"]]
         # A food entry's shape carries no logged_by anywhere (FoodEntryOut, food.entry_dict): its tag says who
         # supplied the number instead. Every other kind says import, before and after the edit, deleted and back.
         want = [None] * 4 if kind == "food_entry" else ["import"] * 4
@@ -2976,18 +3229,19 @@ def test_can_and_cant_states_the_import_as_built():
 
 def test_the_row_date_says_what_a_timestamp_takes(http):
     """V1: "A timestamp keeps its own date." was false for one in UTC, which takes the person's own date."""
-    row = {t["name"]: t["inputSchema"] for t in tool_list(http, sign())}["import_entries"]["$defs"]["ImportRowIn"]
+    row = {t["name"]: t["inputSchema"] for t in tool_list(http, sign())}["import_entries"]["$defs"]["BoundImportRow"]
     date_text = row["properties"]["date"]["description"]
     for words in ("A timestamp with a non-zero offset keeps its own date.",
                   "One in UTC, ending Z or +00:00, is moved to the person's own date in their time zone.",
-                  "At most 2 years back."):
+                  "Any number of years back, never after today."):  # docs/rebirth.md, Stage 9, package P1
         assert words in date_text, words
     assert "A timestamp keeps its own date." not in date_text
 
 
 def test_the_import_cap_holds_through_mcp(http):
-    """10,000 imported rows in any 24 hours: at 9,999 held, a preview of two says the real run would be refused, the
-    real run is refused with nothing written, and one row still goes in."""
+    """50,000 imported rows in any 24 hours (docs/rebirth.md, Stage 9, P6 package C). At 49,999 held a preview of two
+    says the yes writes what fits now and the rest later, and one row still goes in. The yes to two past it is accepted
+    whole: nothing is written in the call."""
     from sqlalchemy import insert
 
     from app.models import IMPORTED
@@ -2998,15 +3252,21 @@ def test_the_import_cap_holds_through_mcp(http):
     at = db.utcnow()
     with db.session_scope() as session:
         session.execute(insert(FoodEntry), [
-            {"user_id": account, "date": today - timedelta(days=600), "meal": "snack", "description": f"x{i}", "kcal": 1,
+            {"id": new_id, "revision": 1, "zone": "Asia/Kolkata", "user_id": account,
+             "date": today - timedelta(days=600), "meal": "snack", "description": f"x{i}", "kcal": 1,
              "source": "you_said", "estimated": False, "logged_by": IMPORTED, "dedupe_key": "k", "created_at": at,
-             "updated_at": at, "deleted_at": at if i % 2 else None} for i in range(9_999)])
-    two = [{"kind": "bodyweight", "date": (today - timedelta(days=n)).isoformat(), "weight": 80} for n in (1, 2)]
-    preview = ok(http, token, "import_entries", {"rows": two, "weight_unit": "kg"})
-    assert (preview["imported_last_24h"], preview["within_import_limit"]) == (9_999, False)
-    assert "would be refused" in preview["note"]
+             "updated_at": at, "deleted_at": at if i % 2 else None}
+            for i, new_id in enumerate(weight_store.allocate_many(session, "food_entry", 49_999))])
+    rows = [{"kind": "bodyweight", "date": (today - timedelta(days=n)).isoformat(), "weight": 80} for n in (1, 2, 3)]
+
+    def write(rows: list, token_of: dict) -> dict:
+        return ok(http, token, "import_entries", {"rows": rows, "weight_unit": "kg", "dry_run": False,
+                                                  "token": token_of["token"]})
+    preview = ok(http, token, "import_entries", {"rows": rows[:2], "weight_unit": "kg"})
+    assert (preview["imported_last_24h"], preview["within_import_limit"]) == (49_999, False)
+    assert "on a yes, Spotter writes what fits now and the rest by itself later" in preview["note"]
     held = entry_rows()
-    refused = failed(http, token, "import_entries", {"rows": two, "weight_unit": "kg", "dry_run": False})
-    assert refused["error"] == "too_many_imported" and refused["wait_hours"] >= 1 and entry_rows() == held
-    one = ok(http, token, "import_entries", {"rows": two[:1], "weight_unit": "kg", "dry_run": False})
+    one = write(rows[2:], ok(http, token, "import_entries", {"rows": rows[2:], "weight_unit": "kg"}))
     assert one["within_import_limit"] is True and one["row_outcomes"]["written"] == 1 and entry_rows() == held + 1
+    accepted = write(rows[:2], ok(http, token, "import_entries", {"rows": rows[:2], "weight_unit": "kg"}))
+    assert accepted["accepted"] is True and accepted["within_import_limit"] is False and entry_rows() == held + 1

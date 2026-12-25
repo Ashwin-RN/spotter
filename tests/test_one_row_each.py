@@ -71,6 +71,7 @@ def test_every_kind_has_a_row_wherever_kinds_are_told_apart(site):  # noqa: F811
         assert not web.revised_kind(word) and not web.deletes_kind(word)
 
 
+@pytest.mark.old_side
 def test_with_no_store_switched_a_page_acts_on_the_edited_kinds(client):  # noqa: F811
     assert web.kept_kinds() == web.page_kinds() == tuple(web.EDIT_FIELDS)
     for kind in web.PAGE_KINDS:
@@ -166,6 +167,7 @@ def test_a_setting_is_checked_kept_read_and_said_by_its_row(site):  # noqa: F811
         assert refused["error"] == row.check({"a": 1})[1]["error"]
 
 
+@pytest.mark.old_side
 def test_with_no_store_switched_there_is_no_setting_for_the_questions(client):  # noqa: F811
     assert set(account.SETTABLE) - set(account.settable()) == {"suggest_questions"}
 
@@ -176,6 +178,7 @@ def test_every_area_is_in_the_one_list_and_says_when_it_is_there(site):  # noqa:
     assert list(data._areas()) == list(fields.AREAS) and [n for n, a in fields.AREAS.items() if not a.here()] == []
 
 
+@pytest.mark.old_side
 def test_with_no_store_switched_the_days_said_are_not_there(client):  # noqa: F811
     assert [n for n in fields.AREAS if n not in data._areas()] == ["days_said"]
 

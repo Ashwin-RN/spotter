@@ -24,8 +24,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import select
 
-from app import db, formatting, services
-from tests.live import Bodyweight, CardioEntry, FoodEntry, LiftSession, Measurement, SavedFood
+from app import db, formatting, services, weight_store
+from tests.live import Bodyweight, CardioEntry, FoodEntry, LiftSession, Measurement, SavedFood, brought_in
 from app.services import goals as goal_service
 from app.services import lifts
 from evals import four_weeks as seed
@@ -181,8 +181,8 @@ def refusals(seen: Seen, user_id: int):
          ("EST", 799, 2.5, "colour")),
         ("update_settings none", lambda: services.update_settings(user_id, {}, "claude"), ()),
         ("edit_entry kind", lambda: services.edit_entry(user_id, "goal", 1, {"x": 1}, "claude"), ()),
-        ("edit_entry fields", lambda: services.edit_entry(user_id, "bodyweight", 1, {"notes": "x"}, "claude"),
-         ("notes",)),
+        ("edit_entry fields", lambda: services.edit_entry(user_id, "bodyweight", 1, {"minutes": 30}, "claude"),
+         ("minutes",)),  # was notes: every kind takes them now (docs/rebirth.md, Stage 10, notes)
         ("edit_entry missing", lambda: services.edit_entry(user_id, "bodyweight", 999999, {"kg": 80}, "claude"), ()),
         ("delete_entry", lambda: services.delete_entry(user_id, "goal", 1), ()),
         ("restore_entry", lambda: services.restore_entry(user_id, "food_entry", 999999), ()),
@@ -251,7 +251,7 @@ def every_read(seen: Seen, user_id: int, widened: bool = False):
 # ---------------------------------------------------------------- the three accounts
 
 def test_an_empty_account(make_user):
-    user = make_user()
+    user = make_user(time_zone=None)
     seen = Seen()
     every_read(seen, user.id)
     refusals(seen, user.id)
@@ -334,16 +334,18 @@ def test_an_edge_case_account(make_user):
         {"description": "Biryani", "kcal": 1450}, {"description": "Kulfi", "kcal": 980, "estimated": True, "portion": "1"}]},
         "claude"), "Biryani", "Kulfi")
     assert day["day"]["remaining_kcal"] == -430 and "430 kcal over" in day["summary"] and "2,430" in day["summary"]
-    # Every measurement kind, each logged twice on one day so the second replaces the first.
+    # Every measurement kind, each logged twice on one day so the second replaces the first. Water and steps are kept as
+    # events in a day, a total setting the day's running value (docs/rebirth.md, "What a switched entry has").
     for kind in KINDS:
         seen.add(f"log_measurement {kind}", services.log_measurement(user.id, {"kind": kind, "value": VALUES[kind]},
                                                                      "claude"))
         seen.add(f"log_measurement {kind} again", services.log_measurement(
             user.id, {"kind": kind, "value": VALUES[kind] + 1}, "claude"))
     # The kind's word from measurements.KIND_WORDS: it never repeats the unit beside the figure.
-    assert {"Water 2,501 ml on Tue 10 Nov. Replaced 2,500 ml.", "Resting heart rate 59 bpm on Tue 10 Nov. Replaced "
-            "58 bpm.", "Sleep 8.5 h on Tue 10 Nov. Replaced 7.5 h.", "Steps 12,346 on Tue 10 Nov. Replaced 12,345."} \
-        <= seen.texts()
+    assert {"Water 2,501 ml on Tue 10 Nov: the day's total was 2,500 ml and is now 2,501 ml.",
+            "Resting heart rate 59 bpm on Tue 10 Nov. Replaced 58 bpm.",
+            "Sleep 8.5 h on Tue 10 Nov. Replaced 7.5 h.",
+            "Steps 12,346 on Tue 10 Nov: the day's total was 12,345 and is now 12,346."} <= seen.texts()
     assert not [t for t in seen.texts() if re.search(r"Water ml|Resting hr|Sleep hours|water ml|resting hr", t)]
     # A cardio time goal, and goals in cm and bpm.
     for minutes, days in ((31.25, 20), (30.5, 13), (29.75, 6), (29.5, 1)):
@@ -381,9 +383,10 @@ def test_an_edge_case_account(make_user):
     seen.assert_clean()
 
 
-def test_the_other_paths(make_user):
+def other_paths(make_user) -> Seen:
     """The branches the three accounts do not reach: replacing, duplicates, no-op edits, every kind of edit
-    part, a saved food, no weigh-in, first sessions, the rate gaps, a settings no-op, a restore swap."""
+    part, a saved food, no weigh-in, first sessions, the rate gaps, a settings no-op, a restore swap. Each sentence
+    both sides give alike is held here; the ones told in other words, in the two tests after it."""
     user = make_user()
     seen = Seen()
     say = lambda name, result, *entered, **kw: seen.add(name, result, *entered, **kw)  # noqa: E731
@@ -493,23 +496,45 @@ def test_the_other_paths(make_user):
             {"weekday": "Monday", "routine": "Push day"}]}]}, "claude"), "pul day", "weds", 60)
     every_read(seen, user.id)
     texts_seen = seen.texts()
-    assert any(t.startswith("Replaced the ") and "weigh-in of 80.5 kg" in t for t in texts_seen)
     assert any(t.startswith("Added Back Squat 1 × 12 at 60 kg to the session on ") for t in texts_seen)
     assert "The session on Mon 9 Nov has 2 sets; 59 more would make 61, and a session holds at most 60." in texts_seen
     assert "The session's notes would be 2,010 characters; the most is 2,000." in texts_seen
-    assert "Weigh-in: nothing changed. Every value given is already stored." in texts_seen
     assert "Roti" in str(roti["summary"]) and ", 40 g a serving." in roti["summary"]
     assert "1 saved food, 1 deleted." in texts_seen
-    # The program on the file's fixed Tue 10 Nov: running, a rest day, the next routine named (routines-and-programs.md)
-    assert any(t.startswith("PPL, week 1 of 8. Today is a rest day. Next: Push day on Mon 16 Nov.") for t in texts_seen)
     assert ("Cardio entry changed: distance_km set to 4. avg_hr set to 118. speed_kmh set to 5.3, worked out from "
             "distance and minutes.") in texts_seen   # filled where it was empty: never Python's None
-    assert "Measurement changed: value from 84.25 cm to 84.34 cm." in texts_seen
     assert "Brought back and replaced Push day: Bench Press 3 × 8 at 62.5 kg and Dip 3 × 10 at 0 kg." in texts_seen
     assert "This account holds 20 routines, the most it keeps." in texts_seen
     assert any(t.startswith("Waist 84.26 cm on ") and t.endswith(" Replaced 84.34 cm.") for t in texts_seen)
     assert {"summary", "note", "maintenance_note"} <= seen.keys()
     seen.assert_clean()
+    return seen
+
+
+@pytest.mark.old_side
+def test_the_other_paths_before_the_move(make_user):
+    texts_seen = other_paths(make_user).texts()
+    # The program on the file's fixed Tue 10 Nov: running, a rest day, the next routine named (routines-and-programs.md)
+    assert any(t.startswith("PPL, week 1 of 8. Today is a rest day. Next: Push day on Mon 16 Nov.") for t in texts_seen)
+    assert any(t.startswith("Replaced the ") and "weigh-in of 80.5 kg" in t for t in texts_seen)
+    assert "Weigh-in: nothing changed. Every value given is already stored." in texts_seen
+    assert "Measurement changed: value from 84.25 cm to 84.34 cm." in texts_seen
+
+
+def test_the_other_paths(make_user):
+    """The weigh-in and the measurement have their own services on the site, and their own sentences."""
+    texts_seen = other_paths(make_user).texts()
+    # The program's last save is undone there (docs/rebirth.md, "What a switched entry has"): back to 4 weeks and 1.
+    assert any(t.startswith("PPL, week 1 of 5. Today is a rest day. Next: Push day on Mon 16 Nov.") for t in texts_seen)
+    assert "Nothing changed." in texts_seen
+    assert "Measurement changed: waist 84.25 cm to 84.34 cm." in texts_seen
+    # As /mcp and the day page send it, a weigh-in is a reading: it takes no other's place (docs/rebirth.md, "What a
+    # switched entry has"), so there is no sentence of one replaced.
+    user = make_user()
+    for kg in (80.5, 81.25):
+        out = services.log_bodyweight(user.id, {"kg": kg, "date": ago(2), "mode": "reading"}, "claude")
+        assert (out["replaced"], out["summary"]) == (None, f"Weigh-in {kg} kg on Sun 8 Nov.")
+    assert [r["kg"] for r in services.get_log(user.id, date=ago(2))["days"][0]["readings"]] == [80.5, 81.25]
 
 
 def test_the_walk_finds_nested_texts():
@@ -629,9 +654,10 @@ def test_the_import(make_user):
     user = make_user(time_zone="UTC")
     seen = Seen()
     # kg, km and cm unless a call names its units: the defaults the service had before the fix round on 7e95ee9.
-    imp = lambda rows, dry=False, **units: services.import_entries(  # noqa: E731
-        user.id, {"rows": rows, "dry_run": dry, "weight_unit": "kg", "distance_unit": "km", "length_unit": "cm",
-                  **units}, "claude")
+    # A write is of rows shown: its preview first, then the preview's token (docs/rebirth.md, Stage 9, package P1).
+    def imp(rows, dry=False, **units):
+        sent = {"rows": rows, "weight_unit": "kg", "distance_unit": "km", "length_unit": "cm", **units}
+        return services.import_entries(user.id, {**sent, "dry_run": True}, "claude") if dry else brought_in(user.id, sent)
     services.log_bodyweight(user.id, {"kg": 79, "date": ago(5)}, "web")
     rows = [{"kind": "bodyweight", "date": ago(400), "weight": 176.8}, {"kind": "bodyweight", "date": ago(5), "weight": 180},
             {"kind": "bodyweight", "date": ago(1), "weight": 179.5},
@@ -754,11 +780,13 @@ def test_the_import(make_user):
     seen.add("import beside four weeks", services.import_entries(full_user.id, {"rows": rows}, "claude"))
     with db.session_scope() as s:
         s.execute(insert(FoodEntry), [
-            {"user_id": user.id, "date": TODAY, "meal": "snack", "description": "x", "kcal": 1, "source": "you_said",
-             "estimated": False, "logged_by": IMPORTED, "dedupe_key": "k", "created_at": NOW - timedelta(hours=2),
-             "updated_at": NOW} for _ in range(imports.IMPORT_LIMIT)])
-    limited = seen.add("import over the limit", imp(rows[:1]))
-    assert limited["error"] == "too_many_imported"
+            {"id": new_id, "revision": 1, "zone": "UTC", "user_id": user.id, "date": TODAY, "meal": "snack",
+             "description": "x", "kcal": 1, "source": "you_said", "estimated": False, "logged_by": IMPORTED,
+             "dedupe_key": "k", "created_at": NOW - timedelta(hours=2), "updated_at": NOW}
+            for new_id in weight_store.allocate_many(s, "food_entry", imports.FOLDED_IMPORT_LIMIT)])
+    # 50,000 rows in 24 hours, and a yes past it is accepted and written later (docs/rebirth.md, Stage 9, P6 package C).
     over = seen.add("import over the limit, preview", imp(rows[:1], True))
-    assert "would be refused" in over["note"]
+    assert "on a yes, Spotter writes what fits now and the rest by itself later" in over["note"]
+    limited = seen.add("import over the limit", imp(rows[:1]))
+    assert limited["accepted"] is True and "error" not in limited
     seen.assert_clean()
