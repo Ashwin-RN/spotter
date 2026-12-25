@@ -154,8 +154,7 @@ def test_a_miss_gives_a_time_back_in_words():
     assert read("nonsense vs last month")[1][0]["name"] == "nonsense against 2026-11-01 to 2026-11-30"
     [miss] = read("bench to 120 kg by 1 March")[1]
     assert miss["why"] == "Ask for one of the two: bench to 120 kg, or the same thing by 2027-03-01 with no figure."
-    [miss] = read("bench on 1 December", over="this month vs last month")[1]  # 2 times of its own
-    assert miss["name"] == "bench 2026-12-01 against 2026-11-01 to 2026-11-30"
+    assert read("bench on 1 December", over="this month vs last month") == (["lift:bench-press:2026-12-01"], [])  # it keeps its own
 
 
 # ================================================================ a thing is asked for as itself

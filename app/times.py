@@ -18,8 +18,8 @@ named(show, over, on, whole, *, today) -> (show, over, on, missed)
     What an assistant sent, each period in it as app.pieces takes one, so that pieces.named reads the rest: a period in
     over, and one that stands in show. A name with a time of its own, which is days it is set against, a day to come or one
     day it is asked of, is a pieces.Timed: what is left of the name, and those days. A call has one period: a name with
-    another is a miss that says so. whole(text): whether a text is a name as it stands, which always wins ("Glute Bridge
-    March").
+    another is a miss that says so. What over sets the period against is for every name, and one with a time of its own keeps
+    it (pieces.Timed.shared). whole(text): whether a text is a name as it stands, which always wins ("Glute Bridge March").
 asked(show, over, on, find_for, *, today, pounds=False) -> (Ask, missed)
     What an assistant sent as an ask, and what in it could not be read: named, then pieces.named with what named left. The one
     reader of show, for the app and for whoever reads a call again. find_for(on) gives pieces.named's find for the days asked
@@ -286,7 +286,7 @@ def ahead(text: str, today: date) -> tuple[str, date | None]:
 # What a text ends with has to say that it is a time: "food by month" has none, nor has "Glute Bridge March", "carry 40 m" or
 # "food over 2000".
 _NOT_SAID = re.compile(rf"(?:the |a |my )?(?:{'|'.join(_UNIT)}|{'|'.join(_MONTH)}|{'|'.join(_DAYS)}|weekend|all|ever|fortnight)|"
-                       rf"(?:(?:on|over|for|within|across) )?{_Y}|[0-9]+ ?(?!w)[a-z]{{1,3}}")
+                       rf"(?:(?:on|over|for|within|across) )?{_Y}|[0-9]+ ?(?!w|{_M}$)[a-z]{{1,3}}")
 _DATE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
 _OWN_DAY = re.compile(rf"(?:on )?(?:today|yesterday|{_DATE})")  # pieces reads it, but where it is set against another time
 _COMPARE = re.compile(r"compar(?:e|ing) (?:my )?")
@@ -422,11 +422,10 @@ def named(show, over, on: tuple[date, date] | None, whole: Callable[[str], bool]
         if (over is not None or on is not None) and period != (given[0], on or given[1]):
             missed.append({"field": "over", "name": rules.as_sent(over if over is not None else "from_date"), "nearest": [],
                            "why": "show names a time of its own, and that one is used."})
+            other = None
         given, on = period, None
     if other is not None:
-        words = [name.words if isinstance(name, pieces.Timed) else name for name in out]
-        out = [_set_against(said, other) if isinstance(said, str) and " against " not in said and " by " not in said else name
-               for name, said in zip(out, words)]
+        out = [replace(_set_against(name, other), shared=True) if isinstance(name, str) else name for name in out]
     if shown is not None and not out:  # a time alone: what was done in it
         out, given, on = ["day"], (None, None), (shown.first or rules.EARLIEST, shown.last)
     over, days = given

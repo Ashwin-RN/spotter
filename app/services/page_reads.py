@@ -49,14 +49,12 @@ import logging
 import re
 from bisect import bisect_left, bisect_right
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from fractions import Fraction
 from functools import cached_property, partial
-
-from sqlalchemy import select
 
 from app import chance, day_rules, db, exercises, finish, formatting, links, metrics, pieces, rules, shapes, times, users
 from app.models import User
@@ -81,6 +79,9 @@ SAID_MOST = 30       # days listed of what was said of them
 HOLES_NAMED = 2      # the longest stretches of a line with no figure that are named by their days; the others are counted
 TARGETS_NAMED = 3    # the latest values of one target that are named; the others are counted
 SPAN_WORDS = {1: ("on", "days", ""), 7: ("in", "weeks", " a week")}  # by how many days a target is for
+# How a target stands while its day or week is not over, by its side and how many of the one figure are on it.
+TARGET_SO_FAR = {("or more", 1): "and the target is met", ("or more", 0): "{} short of the target",
+                 ("or less", 1): "with {} of the target left", ("or less", 0): "over the target already"}
 MARK_DAYS = {"day": 1, "week": 7, "month": 31}
 NOTES_LINE = "Read notes with get_data, area context."
 MEASURE_WORDS = {"estimated_max": "estimated max", "heaviest_weight": "heaviest set", "most_reps": "most reps",
@@ -186,11 +187,7 @@ class _Moment:
     @cached_property
     def start(self) -> date:
         """The first day of the period; for all there is, of the record."""
-        if self.first is not None:
-            return self.first
-        firsts = [self.s.scalar(select(model.date).where(model.user_id == self.user.id, model.deleted_at.is_(None))
-                                .order_by(model.date).limit(1)) for model in log.LIVE_DATED]
-        return min([d for d in firsts if d is not None and d <= self.last] or [self.last])
+        return self.first or min(fields.first_day(self.s, self.user, today=self.today) or self.last, self.last)
 
     @property
     def days(self) -> int:
@@ -313,9 +310,9 @@ class _Moment:
         """How many of the period's days that leaves out since their food may not be whole."""
         return len(self._amount(name)[1]) - (self.open_figure(name) is not None)
 
-    def open_figure(self, name: str) -> Decimal | None:
-        """Today's figure where that leaves it out, as the day is not over."""
-        return self._amount(name)[1].get(self.today) if name in self._growing else None
+    def open_figure(self, name: str, *span: date) -> Decimal | None:
+        """Today's figure where that leaves it out, as the day is not over. span: as figures has it."""
+        return self._amount(name, *span)[1].get(self.today) if name in self._growing else None
 
     @cached_property
     def _growing(self) -> frozenset[str]:
@@ -324,6 +321,13 @@ class _Moment:
     def so_far(self, name: str, on: date) -> str:
         """The words after a figure of one day: " so far" while it can still grow, else none."""
         return " so far" if on == self.today and name in self._growing else ""
+
+    def is_over(self, name: str, last: date) -> bool:
+        """Whether nothing more can come to a target's figure of the days up to last: that day has ended, or it is today and the
+        person said that no more is to come, of its food or of its training. A workout said or logged leaves room for another."""
+        if pieces.done(pieces.piece(name)):
+            return last < self.today or self.told.get(last) in (days.REST, days.MISSED)
+        return last < self.today or name not in self._growing
 
     @cached_property
     def _blocks(self) -> dict:
@@ -473,15 +477,16 @@ class _Moment:
         self.holes[name] = day_rules.holes(days, MARK_DAYS[unit] * size)
         self.began[name] = min((*own, self.began.get(name, self.last)))
 
-    def marks(self, name: str, by_day: dict[date, Decimal], say: Callable, *, total: bool, gaps: bool = False,
-              so_far: tuple | None = None, breaks: Iterable[date] = ()) -> tuple:
+    def marks(self, name: str, by_day: Mapping[date, Decimal], say: Callable, *, total: bool, gaps: bool = False,
+              so_far: tuple | None = None, breaks: Iterable[date] = (), whole: Collection[date] = ()) -> tuple:
         """The marks of a line, each with its figure or why it has none: one a day, or one a mark of pieces.grain when they are
         more than its MARKS, or are added up over a span of weeks. say(value) gives (the number to plot, the figure in words).
         gaps: a mark with nothing logged has no figure, and is not simply left out. total: of what is done on some days, so a
         mark with none is 0, or not known. so_far: today's own, where by_day leaves today out: it is one of them where each is
-        a day, and in none of several days. breaks: day_rules.breaks of its record."""
-        cut = self.cut(len(by_day) + bool(so_far), total)
-        self.seek(name, by_day, self._spoken_days(name, by_day, cut) if total else (*by_day, *(so_far or ())[:1]), cut)
+        a day, and in none of several days. breaks: day_rules.breaks of its record. whole: the days of all of the thing, where
+        this line is of a part of it, as a grade is of climbs: what goes with the line is said of the thing."""
+        cut, own = self.cut(len(by_day) + bool(so_far), total), whole or by_day
+        self.seek(name, own, self._spoken_days(name, own, cut) if total else (*own, *(so_far or ())[:1]), cut)
         if cut is None:
             return _one_line((*((day, *say(value)) for day, value in by_day.items()), *([so_far] if so_far else ())), breaks)
         out = []
@@ -778,14 +783,16 @@ def _narrower(read: Read) -> bool:
 def _met_words(m: _Moment, name: str, *span: date, when: str = "") -> tuple[str, ...]:
     """On how many days, or in how many weeks, of the period a thing met its target: "Protein target met on 17 of 23
     days: 120 g or more from 2 Oct, then 150 g or more from 11 Dec." One rule for the six (targets.OF). It goes by the days
-    the average goes by, and by the weeks a thing is known for, each by the target it had. One that is not whole, or not over,
-    is in no count and is said; with none that counts, or no target, nothing is. span: the first and last of other days, and
-    when: those in words."""
+    the average goes by, and by the weeks a thing is known for, each by the target it had. One that is not over is in no count,
+    since a count of those that are met already would be too good, and is said for what it is (_so_far_words), by itself too.
+    One of fewer days is in none, and is said beside a count. With no target nothing is. span: the first and last of other
+    days, and when: those in words."""
     target = targets.OF.get(name)
     if target is None:
         return ()
     first, last = span or (m.begins(m.figures(name)), m.last)
-    figures = m.figures(name, first, last)
+    so_far = m.open_figure(name, first, last)
+    figures = {**m.figures(name, first, last), **({} if so_far is None else {m.today: so_far})}
     trained, told, unsure = (m.trained, days.said(m.s, m.user.id, first, last).get(days.TRAINING, {}), compare.unsure(
         name, m.trained)) if pieces.done(pieces.piece(name)) else (
         (), figures, ())  # who speaks for a day: the training on it, or its own figure
@@ -793,16 +800,19 @@ def _met_words(m: _Moment, name: str, *span: date, when: str = "") -> tuple[str,
     for day, value in figures.items():
         at = (day - first).days // target.days
         totals[at] = totals.get(at, Fraction(0)) + Fraction(value)
-    whole, part = {}, []
+    whole, short, still = {}, [], []
     for a, b in trends.known(trained, told, first, last, target.days, figures, unsure):
         total = totals.get((a - first).days // target.days, Fraction(0))
-        if (b - a).days + 1 == target.days and (b < m.today or b in told):
-            whole[b] = compare.seen(name, float(total), m.units)  # as it is printed, so the count agrees with the figures
+        if (b - a).days + 1 < target.days:
+            short.append(f"{formatting.days(a, b, m.today)} is in no count, as it is not {target.days} whole days: "
+                         f"{m.shown(name, total)}.")
+        elif not m.is_over(name, b):
+            still += _so_far_words(m, name, a, b, total)
         else:
-            part.append((a, b, total))
+            whole[b] = compare.seen(name, float(total), m.units)  # as it is printed, so the count agrees with the figures
     met, judged, without = m.held.met(name, whole)
     if not judged:
-        return ()
+        return tuple(still)
     on, spans, each = SPAN_WORDS[target.days]
     held = [("none" if value is None else f"{m.shown(name, value)} {target.side}{each}") + (
         f" from {m.on(since)}" if since else ", start not known") for value, since in m.held.of(name, whole)]
@@ -810,8 +820,21 @@ def _met_words(m: _Moment, name: str, *span: date, when: str = "") -> tuple[str,
     return (f"{target.word} met {on} {formatting.show(met, 'count')} of {_count(judged, spans)}{when}"
             + (f", with no target {on} the other {formatting.show(without, 'count')}" if without else "")
             + f": {', then '.join(held[-TARGETS_NAMED:])}" + (f", after {_count(others, 'others')}." if others > 0 else "."),
-            *(f"{formatting.days(a, b, m.today)} is in no count, as it is not {target.days} whole days: {m.shown(name, total)}."
-              for a, b, total in part))
+            *short, *still)
+
+
+def _so_far_words(m: _Moment, name: str, first: date, last: date, total: Fraction) -> list[str]:
+    """A day or a week of a target that is not over, for what it is: "11 to 17 Dec is not over yet: 2 workouts so far, 1 short of
+    the target." More can come to it, so what is said for good is a target of so much or more that is met, and one of so much
+    or less that is passed. None with no target."""
+    target = targets.OF[name]
+    aim, quantity = m.held.on(last)[target.column], compare.quantity(name)
+    if aim is None:
+        return []
+    met, *_ = m.held.met(name, {last: compare.seen(name, float(total), m.units)})
+    away = m.number(abs(m.apart(aim, total, quantity)), quantity)
+    return [f"{formatting.days(first, last, m.today)} is not over yet: {m.shown(name, total)} so far, "
+            f"{TARGET_SO_FAR[target.side, met].format(away)}."]
 
 
 def _hole_words(m: _Moment, read: Read) -> tuple[str, ...]:
@@ -847,7 +870,7 @@ def _climbs(m: _Moment) -> Read:
     ranked = sorted(grades, key=lambda g: (-sum(x[1] for x in grades[g]), g))
     says = [f"{said}: {sum(r[4] for r in held)} completed of {sum(r[3] for r in held)}, on "
             f"{_count(len({r[0] for r in held}), 'days')}, {m.dates}."]
-    series, parts = [], []
+    series, parts, every = [], [], {r[0] for r in held}
     for scale, grade in ranked[:GROUPS_MOST]:
         label = grade if len(scales) == 1 else f"{grade} ({scale})"
         climbed, done = ({}, {})
@@ -857,7 +880,8 @@ def _climbs(m: _Moment) -> Read:
 
         def plain(value):
             return int(value), str(int(value))
-        both = zip(m.marks("climbs", done, plain, total=True), m.marks("climbs", climbed, plain, total=True))
+        both = zip(m.marks("climbs", done, plain, total=True, whole=every),
+                   m.marks("climbs", climbed, plain, total=True, whole=every))
         series.append((label, tuple(a if a[1] is None else (a[0], a[1], f"{a[1]} of {b[1]}" if b[1] else "none")
                                     for a, b in both)))
     more = len(ranked) - GROUPS_MOST
@@ -1508,14 +1532,13 @@ def _days_said(m: _Moment, on: date | None) -> Read:
                  for day, row, clash in every if day == on]
         said = () if lines else (f"Nothing said of {formatting.day(on, m.today)}.",)
         return _read(m, name, said, entries=lines, said=called)
-    start = min(m.start, every[0][0]) if m.first is None else m.start
-    held = [x for x in every if start <= x[0] <= m.last]
-    says, told = [], days.said(m.s, m.user.id, start, m.last)
+    held = [x for x in every if m.start <= x[0] <= m.last]
+    says, told = [], days.said(m.s, m.user.id, m.start, m.last)
     for kind in dict.fromkeys(row.name for _, row, _ in held):
         words = Counter(shapes.shown(kind, word) for _, word in sorted(told[kind].items()))
-        left = (m.last - start).days + 1 - words.total()
+        left = m.days - words.total()
         said = getattr(shapes.named(kind), "label", kind)
-        says.append(f"{said}, {formatting.days(start, m.last, m.today)}: "
+        says.append(f"{said}, {m.dates}: "
                     + ", ".join(f"{shown} on {_count(n, 'days')}" for shown, n in words.items()) + "."
                     + (f" Nothing said of the other {_count(left, 'days')}." if left else ""))
     lines = [_entry(f"{formatting.day(day, m.today)}: {day_facts.sentence(row, clash)}", day_facts.KIND, day_facts.view(row))

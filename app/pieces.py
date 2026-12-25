@@ -447,12 +447,14 @@ class Want:
 class Timed:
     """A name of show with the time app.times read in it, as days and never as words again. words: the two together, for a
     miss and for the names near it. text: the name without it. One of: against, the first and last of the days it is set
-    against, or BEFORE; to, a day to come; on, one day it is asked of."""
+    against, or BEFORE; to, a day to come; on, one day it is asked of. shared: the time was said for every name of the call, so
+    one that says a time of its own, or what it is set beside, keeps that."""
     words: str
     text: str
     against: tuple[date, date] | str | None = None
     to: date | None = None
     on: date | None = None
+    shared: bool = False
 
 
 @dataclass(frozen=True)
@@ -1264,7 +1266,8 @@ class _Reader:
             if sent.on:
                 return self.dated(text, sent.on)
             by = BEFORE if sent.against == BEFORE else "on:{}.{}".format(*sent.against)
-            return [replace(m, by=by) for m in self.measures(text)]
+            return [replace(m, by=by) for m in self.measures(text)] or (
+                self.one(text) if sent.shared and not self.plain(text) else [])
         return self.each(_folded(sent.text) or "", self.one, with_it)
 
     def off(self, text: str) -> list:
