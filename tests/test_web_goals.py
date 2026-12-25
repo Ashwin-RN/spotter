@@ -2245,7 +2245,7 @@ def test_the_behind_line_holds_no_label_and_no_figure_in_every_state_that_shows_
         assert card["parts"][card["parts"].index(("dl", ["goal-facts"])) + 1] == ("p", ["goal-ask"])
         assert g["label"] not in ASK and not re.search(r"\d", ASK)
         assert "gap" not in ASK and "track" not in ASK
-    assert any(g["status"] == "behind" for g in goals) == (state == "edge")
+    assert any(g["status"] == "behind" for g in goals) == (state in ("edge", "line ended"))
     assert page.count('class="goal-ask"') == sum(g["status"] == "behind" for g in goals)
 
 

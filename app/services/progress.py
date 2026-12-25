@@ -580,8 +580,6 @@ def lift_chart(lift_history: dict, numbers: list[dict], lift: str | None = None,
         if not pts:
             return None
     projected = goal["projection"]["projected"] if goal is not None and goal["projection"] else None
-    if goal is not None and goal["status"] == "not enough data":  # no line ahead where the goal's own chart draws none
-        projected = None
     if since is not None and goal is not None and goal["target_date"] is not None \
             and (date.fromisoformat(str(goal["target_date"])[:10]) - today).days > (today - since).days + 1:
         projected = None
@@ -592,7 +590,7 @@ def lift_chart(lift_history: dict, numbers: list[dict], lift: str | None = None,
         "breaks": lift_history.get("breaks", {}).get(lift, []),
         "goal": None if goal is None else {
             "target_kg": goal["target_value"], "target_date": goal["target_date"], "status": goal["status"],
-            "projected": projected},
+            "projected": projected, "projected_date": goal["projected_date"], "projected_range": goal["projected_range"]},
     }
 
 
