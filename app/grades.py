@@ -15,7 +15,7 @@ place in an order, not an amount: never average steps or draw their distances.
 
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import total_ordering
@@ -110,9 +110,14 @@ def place(scale: str, grade: str) -> Place:
     return Place(name, Fraction(sum(steps), len(steps)))
 
 
+def in_order(held: Iterable, at: Callable, name: Callable) -> list:
+    """The one order of grades: the hardest first, then those that can not be read, by name. at: where one stands, the higher
+    the harder, None for one that can not be read. name: its text."""
+    by_name = sorted(held, key=lambda one: (name(one).casefold(), name(one)))
+    return sorted((one for one in by_name if at(one) is not None), key=at, reverse=True) + [
+        one for one in by_name if at(one) is None]
+
+
 def hardest_first(scale: str, grades: Iterable[str]) -> list[str]:
-    """The grades of one scale, each as it was written: the hardest first, then those that can not be read, by name."""
-    def key(grade):
-        step = place(scale, grade).step
-        return step is None, -(step or 0), grade.casefold(), grade
-    return sorted(grades, key=key)
+    """The grades of one scale, each as it was written, in that order."""
+    return in_order(grades, lambda grade: place(scale, grade).step, str)

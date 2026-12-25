@@ -791,7 +791,8 @@ SHOW_WORDS = (
     "by sleep, squat the day after running, food by bests, food by weekday, volume by muscle. Training days against the "
     "others: food by workouts. A limit: bench by sleep under 6 hours, squat by protein over 150 g. Two times: food this "
     "month vs last month. After a break: bench since the break. What is ahead: "
-    "bench to 120 kg, weight in 8 weeks. food today is the day's own; no food leaves it out. For any "
+    "bench to 120 kg, weight in 8 weeks. food today is the day's own; no food leaves it out. Or training load, "
+    "climbs by grade, run by gear, first time bench 100 kg, days since each lift, weeks kept up running. For any "
     "other question, an object of get_data's fields.")
 OVER_WORDS = ("With show, the time: 4w, 12w, 1y, all, this month, last week, June 2026, since 1 June, or the first day as "
               "YYYY-MM-DD. Left out: the last 12 weeks for most. Certain days go in from_date and to_date.")

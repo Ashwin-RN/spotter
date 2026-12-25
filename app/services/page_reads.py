@@ -60,7 +60,7 @@ from app import chance, day_rules, db, exercises, finish, formatting, links, met
 from app.models import User
 from app.pieces import Ask, Piece, Read, Want
 from app.services import (areas, body, common, compare, context_activity, data, day_facts, days, fields, goals, lifts, log,
-                          reads_around, reads_worked, spells, targets, trends)
+                          reads_around, reads_labels, reads_worked, spells, targets, trends)
 from app.services.context_queries import _snapshot
 from app.services.days import Counted
 
@@ -1955,7 +1955,8 @@ def readers() -> dict[str, Callable[[_Moment, Want], list[Read]]]:
     """The reader of each answer of its own, by its name in pieces.ANSWERS: reader(m, want) -> [Read]. A module of readers has
     its own table of them, and takes m as it is handed in. Asked for in an answer, never as this module is read, since
     those of them that use its words import it."""
-    return {"times": _times, "break": _times, "ahead": _ahead, **reads_worked.READERS, **reads_around.READERS}
+    return {"times": _times, "break": _times, "ahead": _ahead, **reads_worked.READERS, **reads_around.READERS,
+            **reads_labels.READERS}
 
 
 def _no_break(m: _Moment, measure: str, off: dict) -> str:
@@ -2671,6 +2672,8 @@ def finder(s, user, *, today: date, on: tuple[date, date] | None = None) -> piec
 
     def find(word: str) -> list[str]:
         try:
+            if word.startswith(pieces.LABEL):
+                return reads_labels.named(s, user.id, word.removeprefix(pieces.LABEL), today)
             return spell(word.removeprefix(pieces.SPELL)) if word.startswith(pieces.SPELL) else look(word)
         except Exception as error:  # noqa: BLE001 - as _gather: whatever it was, the other names are still read
             log_.error("A name could not be looked up: %s.", type(error).__name__)

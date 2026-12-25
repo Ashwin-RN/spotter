@@ -156,6 +156,9 @@ def _daily(s, user, name: str, first: date | None, last: date, today: date, span
         for on, _, _, climbed, _ in context_activity.climbs_over_time(s, user.id, first, areas.until(last, today)):
             day = metrics.on_or_before(on, today)
             out[day] = out.get(day, Decimal(0)) + climbed
+    elif thing == "effort-minutes":
+        from app.services import reads_labels  # at the call: it imports this module
+        out = reads_labels.load_by_day(s, user, first, last, today)
     else:
         value_of = _field(name).value
         held: dict[date, list[Decimal]] = {}

@@ -32,7 +32,7 @@ from itertools import count
 from statistics import median
 from typing import NamedTuple
 
-from app import chance, day_rules, details, formatting, metrics, rules
+from app import chance, day_rules, details, formatting, grades, metrics, rules
 
 NEAR = 3               # reps left or fewer: a set near failure. Spotter's own number
 ENDS = 3               # workouts at each end of a line, or on a side, whose middle one is its figure
@@ -401,10 +401,9 @@ def by_grade(climbs: Iterable, place: Callable[[str, str], object | None]) -> li
         held.setdefault(rules.name_key(x.scale), {}).setdefault(
             (at is not None, x.grade.strip().casefold() if at is None else at), []).append(x)
     out = []
-    for _, grades in sorted(held.items()):
-        read = sorted((key for key in grades if key[0]), reverse=True)
-        for key in read + sorted(key for key in grades if not key[0]):
-            some = grades[key]
+    for _, by_place in sorted(held.items()):
+        for some in grades.in_order(by_place.values(), lambda some: place(some[-1].scale, some[-1].grade),
+                                    lambda some: some[-1].grade.strip()):
             done, first = [x for x in some if x.completed], sum(x.completed and x.attempts == 1 for x in some)
             tries, n = sum(x.attempts for x in some), len(some)
             out.append(Grade(some[-1].scale, some[-1].grade, n, len(done), first, tries,

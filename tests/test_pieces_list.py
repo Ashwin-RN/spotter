@@ -97,7 +97,8 @@ def test_every_piece_has_its_source_its_empty_sentence_and_its_place():
         assert isinstance(p.edits, tuple), p
     held = {p.name for p in pieces.PIECES}
     assert {"food", "protein", "carbs", "fat", "workouts", "sets", "volume", "cardio", "activity", "climbs", "weight", "lift",
-            "goal", "muscles", "area", "notes", "days-said", "sleep", "water", "steps", "resting-heart-rate", *exercises.TAPE} == held
+            "goal", "muscles", "area", "notes", "days-said", "sleep", "water", "steps", "resting-heart-rate", "effort-minutes",
+            *exercises.TAPE} == held
     # A measurement kind of Spotter's is a piece by being one: none is listed by hand.
     assert sum("measurements" in p.source.split(" | ")[0] for p in pieces.PIECES) == len(rules.MEASUREMENTS)
 
@@ -1003,7 +1004,7 @@ def test_a_read_with_no_name_or_about_no_name_of_spotters_is_a_fault():
 def test_it_reads_no_database_no_request_and_no_clock():
     tree = ast.parse((ROOT / "app" / "pieces.py").read_text(encoding="utf-8"))
     held = {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module == "app" for a in n.names}
-    assert held == {"exercises", "formatting", "links", "rules"}
+    assert held == {"exercises", "formatting", "links", "rules", "shapes"}
     others = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} | {
         a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     assert others <= {"app", "collections.abc", "dataclasses", "datetime", "difflib", "functools", "re", "urllib.parse"}

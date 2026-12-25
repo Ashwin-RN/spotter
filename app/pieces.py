@@ -22,6 +22,8 @@ A link's name for a thing is one text, used everywhere in this module and handed
     activity:run~at:25-over-5  the days on which it may take 25 minutes over 5 km
     weight~to-2027-03-01       the figure it may get to by a day
     protein~per-kilo           an answer of its own about one thing: a row of ANSWERS adds one
+    activity:run~gear          by the words said of its entries (shapes.DETAILS); gear:cardio-812, by those of one entry
+    lift:bench-press~first-last:from-100kg   the first and the last time, by a limit with its unit after it
     -food                      left out
 
 A lift or an activity goes by its key on Spotter's list, which never changes once it is there, or by its id when it is
@@ -37,7 +39,7 @@ from difflib import get_close_matches
 from functools import lru_cache, partial
 from urllib.parse import unquote
 
-from app import exercises, formatting, links, rules
+from app import exercises, formatting, links, rules, shapes
 
 PERIODS: dict[str, int | None] = {"1w": 7, "4w": 28, "12w": 84, "1y": 364, "all": None}
 MARKS, NAMES_MAX, LINK_MAX, PICKED = 60, 10, 480, 4  # PICKED: the strips a ready page picks
@@ -112,6 +114,9 @@ PIECES: tuple[Piece, ...] = (
           "No cardio logged yet.", unit="min", by_unit=True, part=0.1),
     Piece("activity", "activity", "time", "get_log cardio | get_data cardio minutes", "amount", ("cardio_entry",),
           "None of it logged yet.", unit="min", part=0.1, ahead="min"),
+    # Worked out from what was said of workouts and cardio entries, so it is changed in those: it has no entry of its own.
+    Piece("effort-minutes", "person", "time", "none | reads_labels.load_by_day", "amount", (),
+          "No effort and length said of a workout yet.", part=0.15, plural=True),
     Piece("climbs", "activity", "time", "get_log climbs | context_activity.climbs_over_time", "happens", ("climb",),
           "No climbs logged yet.", plural=True),
     Piece("weight", "person", "time", "get_log weigh_in, readings, mean_kg | body.current", "level", ("bodyweight",),
@@ -240,8 +245,9 @@ ALSO: dict[str, tuple[str, ...]] = {
 AS_WRITTEN = {"weights": "workouts"}
 SEVERAL = {"macros": ("protein", "carbs", "fat")}
 # A plain word for every activity of one of the list's categories.
-CATEGORIES = {"run": ("run", "running", "jog", "jogging"), "walk": ("walk", "walking"),
-              "cycle": ("cycle", "cycling", "bike", "biking", "bike ride", "bike rides"), "swim": ("swim",)}
+CATEGORIES = {"run": ("run", "running", "jog", "jogging", "ran"), "walk": ("walk", "walking"),
+              "cycle": ("cycle", "cycling", "bike", "biking", "bike ride", "bike rides", "rode"),
+              "swim": ("swim", "swam")}
 # Places people name, beside the areas and the 17 muscles.
 PLACES = {"quads": "thighs", "hams": "thighs", "abs": "waist", "core": "waist", "calf": "calves"}
 
@@ -804,6 +810,114 @@ _MOVING = r"(?:moving|moved|going up|coming down|going down|improving|improved)"
 _LEVEL = rf"(?:level|flat|stuck|the same|stall(?:ed|ing)?|plateau(?:ed|ing)?|stopped {_MOVING})"
 _NO_SPELL = "No event, program or target goes by that name in the record. To set one thing by another, send bench by sleep."
 
+# ---------------------------------------------------------------- by the words of an entry, and when it was done
+
+LABEL = "label:"  # before a label's name and a word said of it, asked of the record as an entry that has that word
+LABEL_ALSO = {"gear": ("shoe", "bike"), "route": ("course", "loop")}  # other words for a label
+_AND_LOST = r"(?:[:,]? (?:won|wins|lost|losses|drew|draws|and|or),?)*"
+LABEL_ASKED = {  # and other ways to ask by one
+    "gear": (r"(?:my |which )?shoes",),
+    "match": (r"(?:my )?(?:match(?:es)?|games?|record|results?) (?:against|versus|vs\.?) (?P<word>.+?)" + _AND_LOST,
+              r"how often (?:do|did|have) i (?:beat|beaten|lose to|lost to) (?P<word>.+)"),
+    "result": (r"match(?:es)? (?:i )?(?:won|lost)" + _AND_LOST, r"(?:my )?wins and losses")}
+
+
+def entry_of(name: str) -> str | None:
+    """What one entry of a thing is, as shapes.LEVELS names it: a set, a workout, a cardio entry, a climb. None for a thing
+    that is none of these."""
+    held = _words().pieces.get(name)
+    if held is None or not held.daily or not in_sessions(held) or held.name == "volume":
+        return None
+    return "set" if held.edits[0] == "lift_session" and held.name != "workouts" else held.edits[0]
+
+
+def label_ref(level: str) -> str:
+    """What stands before the id of an entry whose words are meant: cardio-812. "" for a set, which has no id that lasts."""
+    return "" if level == "set" else level.partition("_")[0]
+
+
+def label_word(row: shapes.Detail) -> str:
+    """What a label is of an entry, from how it is said that nobody gave it: gear, route, and the name of a climb."""
+    return row.missing.removeprefix("no ").removesuffix(" said")
+
+
+def _by_label(row: shapes.Detail) -> Answer:
+    """The answer by the words of one label, made from its row, so that one more kind of label is asked for by its name."""
+    noun = rf"(?P<noun>{'|'.join(dict.fromkeys((row.name, label_word(row), *LABEL_ALSO.get(row.name, ()))))})(?:e?s)?"
+    asked = [rf"OF,? by (?:my |the |which )?{noun}"]
+    if row.name not in shapes.LEVELS and not row.states:  # "climb" by itself is the entries, and "result" could be of any
+        asked += [rf"(?:my |which )?(?P<noun>{row.name})(?:e?s)?",
+                  r"(?:(?:how (?:many|much|far|often|long)|kms?|kilomet(?:re|er)s|miles|mileage|distance|times?|minutes|hours) )+"
+                  r"(?:(?:do|did|have) i )?(?:(?:run|ran|ride|ridden|go|gone|been|do|done|put) )?(?:in|on|with|per|for|along) "
+                  rf"(?:each |my |the )?(?:(?P<word>.+?) )?{noun}"]
+
+    def fits(name: str, by: str) -> bool:
+        level, (label, colon, ref) = entry_of(name), by.partition(":")
+        entry, _, number = ref.rpartition("-")
+        return label == row.name and level in row.of and (
+            not colon or bool(entry) and entry == label_ref(level) and _id(number))
+
+    def side(found: re.Match, reader: "_Reader") -> str:
+        said = found.groupdict()
+        word, noun_ = said.get("word"), said.get("noun")
+        own = f"{row.name}:{label_ref(row.of[-1])}-"  # the entries of the thing it is asked of when none is said
+        for text in filter(None, (word and noun_ and f"{word} {noun_}", word)):
+            refs = [ref for ref in reader.looked(f"{LABEL}{row.name}:{text}") if ref.startswith(own)] if len(
+                text) <= shapes.WORD_MAX else []
+            if refs:
+                return refs[0]
+        return row.name
+    return Answer("by-label", fits, f"{{}} by {label_word(row)}", _phrases(*asked, *LABEL_ASKED.get(row.name, ())), side,
+                  next(p.name for p in PIECES if entry_of(p.name) == row.of[-1]), over="all")
+
+
+FIRST_LAST = "first-last"
+ENTRY_UNITS = {"set": ("kg", "reps"), "cardio_entry": ("km", "min", "h")}  # what an entry is asked by; else a day's figure
+_FIRST = re.compile(rf"{FIRST_LAST}(?::({'|'.join(WAYS)})-((?:0|[1-9][0-9]{{0,6}})(?:\.[0-9]{{0,3}}[1-9])?)([a-z]+))?", re.ASCII)
+_ENTRY_UNITS_SAID = {**dict.fromkeys(("km", "kms", "k", "kilometre", "kilometres", "kilometer", "kilometers"), ("km", 1)),
+                     **dict.fromkeys(("mi", "mile", "miles"), ("km", formatting.MI)), **dict.fromkeys(("rep", "reps"), ("reps", 1))}
+
+
+def first_limit(by: str) -> tuple[str, str, str] | None:
+    """The limit of a side that asks for the first and the last time: a word of WAYS, the number and its unit."""
+    found = _FIRST.fullmatch(by)
+    return found.groups() if found and found[1] else None
+
+
+def _first_fits(name: str, by: str) -> bool:
+    cut = first_limit(by)
+    return bool(_FIRST.fullmatch(by) and _daily(name)) and (
+        cut is None or cut[2] in (ENTRY_UNITS.get(entry_of(name)) or (unit_of(name),)))
+
+
+def _first_said(found: re.Match, reader: "_Reader") -> str | None:
+    """The first time at 100 kg or more, unless they say under. A lift's number with no unit is in the person's own."""
+    said = found.groupdict()
+    if not said.get("n"):
+        return FIRST_LAST
+    unit = said["unit"] or ("km" if said["k"] else None)
+    kept, times = _ENTRY_UNITS_SAID.get(unit) or _UNITS.get(unit, (None, 1)) if unit else (
+        "kg", formatting.LB if reader.pounds else 1)
+    number = float(said["n"].replace(",", "")) * (1000 if said["k"] and said["unit"] else 1)
+    by = f"{FIRST_LAST}:{_WAY_OF[said['way']] if said['way'] else 'from'}-{_kept(number, times)}{kept}"
+    return by if first_limit(by) else None
+
+
+_AT = (r"(?:,? (?:at|with|of|for))?(?: (?P<way>under|below|less than|over|above|more than|at least|at most))? "
+       r"(?P<n>[0-9][0-9,]*(?:\.[0-9]+)?)(?: ?(?P<k>k)\b)?(?: ?(?P<unit>[a-z]+))?")
+_TIME = r"(?:when (?:was|is) )?MY(?:first|last|latest|first and last) (?:time|day) (?:i )?(?:(?:did|do|went|of|for|with) )?"
+_SINCE = r"(?:how (?:long|many days) (?:is it |has it been )?|days |time )?since "
+_HELD = r"(?:have not|haven'?t|did not|didn'?t|not|never)"  # what has not been done
+
+
+def _undone(what: str) -> tuple[str, ...]:
+    """How people ask what they did longest ago. what: the word for one, without its s."""
+    return (rf"{_SINCE}(?:i (?:last )?(?:did|trained) )?(?:each|every) (?:{what})",
+            rf"(?:what|which|the)? ?(?:{what})s? (?:that |do |have )?(?:i )?(?:have )?{_HELD} (?:i )?(?:done|do|trained|train|hit)"
+            r"(?: (?:in|for) (?:a while|the longest|ages)| lately| recently)?",
+            rf"(?:most )?neglected (?:{what})s?")
+
+
 ANSWERS: tuple[Answer, ...] = (
     # Other days: some that are named, or as long a time just before.
     Answer("times", lambda name, by: by == BEFORE and _daily(name), "{} against the time before"),
@@ -874,6 +988,37 @@ ANSWERS: tuple[Answer, ...] = (
         r"what (?:did|does|has) SPELL (?:do|done) (?:to|for) OF",
         r"(?:how )?(?:did|has|does) SPELL (?:change|changed|affect|affected|hit|hurt|help|helped) OF"),
         _around_said("around"), needs=_NO_SPELL, over="all"),
+    # What a person said of an entry, and when it was done (services/reads_labels.py; contract figures-phase-2, 2h).
+    Answer("load", lambda name, by: name == "workouts" and by == "load", "{}, effort x minutes a week", _phrases(
+        r"(?:my )?(?:(?:weekly|total) )?(?:training|workout) load(?:,? (?:a|per|by|each|every) week)?", r"(?:my )?weekly load",
+        r"(?:session )?(?:effort|rpe) (?:x|times|by|multiplied by) (?:minutes|duration|length|time)(?:,? (?:a|per|by|each) week)?",
+        r"how hard (?:have i been|was i|am i) training(?:,? (?:a|per|by|each) week)?"), "load", "workouts"),
+    Answer("grade", lambda name, by: name == "climbs" and by == "grade", "{} by grade", _phrases(
+        r"OF,? by grades?", r"(?:my )?(?:climbing )?grades", r"(?:my )?hardest climbs", r"OF,? hardest first",
+        r"(?:how many )?(?:tries|attempts) (?:per|for each|for every|a) (?:climb|grade|send)",
+        r"(?:my )?(?:flash(?:es|ed)?|first try)(?: climbs)?(?: by grade| rate)?"), "grade", "climbs"),
+    Answer("never-done", lambda name, by: name == "climbs" and by == "never-done", "{} tried and never done", _phrases(
+        r"(?:my )?(?:open |climbing )?projects", r"(?:my )?unfinished climbs",
+        r"(?:my |which )?climbs?(?:,? (?:that )?(?:i )?(?:have )?(?:tried|attempted)(?: (?:and|but))?)? (?:that )?(?:i )?(?:have )?"
+        r"(?:never|not) (?:yet )?(?:done|did|sent|finished|completed|topped)(?: yet)?"), "never-done", "climbs", over="all"),
+    *(_by_label(row) for row in shapes.DETAILS if row.kept == shapes.LABEL),
+    Answer("days-since", lambda name, by: name == "workouts" and by == "days-since", "{}, days since each", _phrases(
+        *_undone("lift|exercise|movement"), rf"what (?:have )?(?:i )?{_HELD} (?:i )?(?:done|trained) (?:in a while|lately|for a while)"),
+        "days-since", "workouts", over="all"),
+    Answer("days-since", lambda name, by: name == "muscles" and by == "days-since", "{}, days since each", _phrases(
+        *_undone("muscle|muscle group|body part")), "days-since", "muscles", over="all"),
+    Answer("weeks-kept", lambda name, by: by == "weeks-kept" and done_on_a_day(name), "{}, weeks kept up", _phrases(
+        r"weeks (?:i )?(?:kept up|keeping up|with|held) OF", r"OF,? (?:weeks )?kept up",
+        r"(?:have|did|do|am) i (?:kept|keep|keeping|stuck|stick|sticking) (?:up |to )?(?:with )?OF(?: up)?",
+        r"how (?:consistent|regular|steady) (?:am i|have i been|i am) (?:with|at|in|on) OF",
+        r"(?:my )?OF (?:consistency|regularity|habit)"), "weeks-kept", over="all"),
+    # The words said are of the thing itself, so an ending of the past is taken off: benched, squatted, cycled.
+    Answer(FIRST_LAST, _first_fits, "{}, first and last time", _phrases(*(
+        text.replace("OF", f"OF(?:{end})") for end in ("", "ed", "ted", "d") for text in (
+            rf"{_TIME}OF(?:{_AT})?", rf"when did i (?:first|last) (?:(?:do|go|hit) )?OF(?:{_AT})?",
+            rf"{_SINCE}(?:i (?:last )?(?:did |went )?)?MY(?:last )?OF(?:{_AT})?")),
+        r"when (?:was|is) MY(?:first|last|latest) OF", rf"(?:when (?:was|is) )?MY(?:first|last|latest) OF{_AT}"),
+        _first_said, over="all"),
 )
 
 

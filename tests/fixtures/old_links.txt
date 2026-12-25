@@ -77,6 +77,24 @@
 /view?show=sleep~lift:own:41
 /view?show=water~workouts&over=4w
 
+# Weeks, climbs, labels and habits
+/view?show=workouts~load
+/view?show=effort-minutes~sleep
+/view?show=climbs~grade
+/view?show=climbs~grade&scale=V
+/view?show=climbs~never-done
+/view?show=activity:run~gear
+/view?show=cardio~gear:cardio-812
+/view?show=cardio~match&over=1y
+/view?show=climbs~style
+/view?show=lift:bench-press~technique
+/view?show=lift:bench-press~first-last
+/view?show=lift:bench-press~first-last:from-102.06kg
+/view?show=activity:run~first-last:over-2h
+/view?show=workouts~days-since
+/view?show=muscles~days-since
+/view?show=lift:own:41~weeks-kept
+
 # A question of the assistant's own
 /view?q=food,by:meal,total:kcal:sum:share
 /view?q=lift_sets,by:week,total:volume_kg:sum,only:exercise:back-squat,only:muscle:lower-back:quadriceps
