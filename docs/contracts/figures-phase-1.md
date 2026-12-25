@@ -175,6 +175,21 @@ Two outside readers gave 46 findings on the joined code; each was tried on made-
 - `m` is never months. Two ends said from now are both read from now. A day said with no year is the nearest one there is on the side asked for: before today for the past, after today for what is to come.
 - Every line over time breaks at a silence and stands on a height of at least 4 small changes: the small ones on the pages too.
 
+### 1q. The code made general (added 2026-12-25)
+
+The code of phase 1 was read for branches, lists and second paths that stand for one case. What a person or an assistant reads stays the same, but for the two marked lines. Each becomes one rule:
+
+- What a thing is, is said in its own row: its unit, its least change, its plural, whether it is of a night, which figure of it has a least change. No list of names beside the table.
+- "The day after", "two days after" and "the next session" are one row each: the days between and the words.
+- A sentence is written once by the one that knows what differs. None is mended after, and no number is read back out of a sentence.
+- What a line has at each mark, a figure or the reason there is none, is one list, read by the sentence, the picture and the links.
+- Points, pace and unit are asked for by thing. Nothing is dressed as a goal to be let in.
+- A span of days is handed on as days, not written out and read again.
+- A setting's row holds how it is checked, read, written and said. A question's row says what answers it. A kind's row says its key for a day and who edits it.
+- An area of data says itself when it is there. One list.
+- The export has the same columns for everyone. (Read by people: `account.csv` says `suggest_questions` for all.)
+- The other names of a field stand in the one table of such names. (Read by assistants: a name taken before is still taken.)
+
 ## C. The database: one change, 0036
 
 | Table | Columns |
@@ -205,6 +220,8 @@ Built apart, each in its own worktree from the commit that holds this contract, 
 | P10 the set that waits | 1p, first part | `services/slips`, `lifts`, `entries`, `weight`, `mcp_server`, `agent_text`, `day.html`, 0036's way down |
 | P11 days | 1p, second and third part | `day_rules`, `services/compare`, `trends`, `progress`, `data`, `food`, `log`, `account`, `days`, the pages' words |
 | P12 ahead and limits | 1p, last part | `finish`, `chance`, `charts`, `times`, `pieces`, `services/goals`, `data`, `page_reads` |
+| P13 made general: figures | 1q, first six | `pieces`, `services/page_reads`, `goals`, `trends`, `charts`, `chance`, `times`, after P11 and P12 |
+| P14 made general: the joins | 1q, last four | `services/fields`, `data`, `export`, `account`, `asks`, `entries`, `web`, `mcp_server`, `reading` |
 | The lead | the join, the fingerprints, the can-and-cant pages, the first instructions, the privacy pages, dated notes in older contracts, the rule pages in `library/` | |
 
 ## E. Tests
