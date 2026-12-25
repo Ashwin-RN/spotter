@@ -13,22 +13,25 @@ import pytest
 
 from app import db, services
 from app.log_shape import LOG_FUNCTIONS
-from app.mcp_schemas import LOG_ARGUMENTS
+from app.mcp_schemas import LOG_ARGUMENTS, SHAPE_ARGUMENTS, CardioCommand, LiftsAnswered
 from app.models import User
-from tests.live import Goal, SavedFood
 from app.services.common import row_dict
+from app.services.context_activity import record_climb
+from tests.live import ENTRIES, Goal, SavedFood, revision_of
 
 from .conftest import claims, sign
 from .test_mcp import call, failed, ok, registered_tools, squat, tool_list
 
 A, B = "user_01ALICE", "user_01BOB"
 MISSING_ID = 2_000_000_000
-ENTRY_KINDS = ("lift_session", "bodyweight", "measurement", "food_entry", "cardio_entry")
+ENTRY_KINDS = ("lift_session", "bodyweight", "measurement", "food_entry", "cardio_entry", "climb")
 EDITS = {"lift_session": {"notes": "A's edit", "sets": squat(10)}, "bodyweight": {"kg": 70},
          "measurement": {"value": 70}, "food_entry": {"kcal": 999, "description": "A's edit"},
-         "cardio_entry": {"minutes": 99, "notes": "A's edit"}}
-# Id-shaped arguments that point at no person's rows: the USDA table is shared and public.
+         "cardio_entry": {"minutes": 99, "notes": "A's edit"}, "climb": {"attempts": 99, "notes": "A's edit"}}
+# Id-shaped arguments that point at no person's rows: the USDA table is shared and public. An import row's source id
+# is the other app's own: test_bs_source_id_matches_nothing_of_as holds two people who send the same one apart.
 SHARED_IDS = {"usda_fdc_id"}
+SOURCE_IDS = {"import_entries": {"id"}}
 
 # (function, its id argument, the kind of B's row it is pointed at, the other arguments a real call sends)
 ID_CALLS = [
@@ -39,6 +42,8 @@ ID_CALLS = [
     ("log", "saved_food_id", "saved_food", {}),  # inside a food entry, in log's details: see food_call below
     ("save_food", "saved_food_id", "saved_food", {}),  # inside a meal's item (macros-and-asking.md): see meal_call
 ]
+# Two more, whose answer to an id that is not the person's is not not_found: each has a test of its own below.
+OTHER_IDS = {"log": "session_id", "find_food": "food_id"}
 
 
 def token(subject: str) -> str:
@@ -68,17 +73,20 @@ def bob(http) -> dict:
     weigh_in = ok(http, t, "log", {"kind": "bodyweight", "details": {"kg": 91.5}})
     measurement = ok(http, t, "log", {"kind": "measurement", "details": {"kind": "waist", "value": 97.25}})
     gone = ok(http, t, "log", {"kind": "measurement", "details": {"kind": "hips", "value": 103.75}})
-    code = ok(http, t, "delete_entry", {"kind": "measurement", "entry_id": gone["id"]})["confirm"]  # switch: two calls
-    ok(http, t, "delete_entry", {"kind": "measurement", "entry_id": gone["id"], "confirm": code})
+    gone_now = {"kind": "measurement", "entry_id": gone["id"], "revision": gone["revision"]}
+    code = ok(http, t, "delete_entry", gone_now)["confirm"]  # switch: two calls
+    ok(http, t, "delete_entry", {**gone_now, "confirm": code})
     goal = ok(http, t, "set_goal", {"kind": "lift", "exercise": "Back Squat", "target_value": 180,
                                     "target_date": (today + timedelta(days=90)).isoformat(), "text": "Bob's goal"})
     saved = ok(http, t, "save_food", {"name": "Bob's roti", "serving_label": "1 roti", "kcal_per_serving": 123})
     food = ok(http, t, "log", {"kind": "food", "details": {"entries": [{"description": "Bob's dal", "kcal": 321}]}})
     cardio = ok(http, t, "log", {"kind": "cardio", "parts": [{"movement": "Treadmill Walk", "minutes": 47}],
                                  "notes": "Bob's walk"})
+    climb = record_climb(account, on=today, scale="V", grade="V4", attempts=3, completed=True, key="bobs-climb-01",
+                         approved=True)  # a climb is logged on its page: log takes none
     return {"account": account, "goal": goal["id"], "lift_session": session["id"], "bodyweight": weigh_in["id"],
             "measurement": measurement["id"], "deleted_measurement": gone["id"], "saved_food": saved["id"],
-            "food_entry": food["ids"][0], "cardio_entry": cardio["id"]}
+            "food_entry": food["ids"][0], "cardio_entry": cardio["id"], "climb": climb["id"]}
 
 
 def snapshot(account: int, kind: str, entry_id: int) -> dict:
@@ -88,7 +96,7 @@ def snapshot(account: int, kind: str, entry_id: int) -> dict:
             return row_dict(session.get(Goal if kind == "goal" else SavedFood, entry_id))
     found = services.get_entry(account, kind, entry_id)
     if found.get("error") == "not_found":  # a deleted row: read it directly
-        model = services.entry_kinds()[kind]
+        model = ENTRIES[kind]
         with db.session_scope() as session:
             return row_dict(session.get(model, entry_id))
     return found["entry"]
@@ -104,13 +112,18 @@ def id_arguments(schema: dict) -> set[str]:
 
 def test_every_function_that_takes_an_id_is_in_the_table(http):
     # log's ids are inside details, an open object its schema does not spell out (log-and-guide.md): they are the ids
-    # of the five's own argument models, which log routes to. A food entry's saved_food_id is the table's log row.
+    # of the kinds' own argument models, which log routes to. A food entry's saved_food_id is the table's log row.
     taking_ids = {name: id_arguments(t["inputSchema"]) for name, t in registered_tools(http).items()
                   if name not in ("owner_calls", "owner_feedback", "owner_delete_feedback")}
-    taking_ids["log"] = set().union(*(id_arguments(LOG_ARGUMENTS[name].model_json_schema()) for name in LOG_FUNCTIONS))
+    models = {**LOG_ARGUMENTS, "log_lifts": LiftsAnswered, "log_cardio": CardioCommand}
+    taking_ids["log"] = set().union(*(id_arguments(model.model_json_schema()) for model in (
+        *(models[name] for name in LOG_FUNCTIONS), *SHAPE_ARGUMENTS.values())))
+    taking_ids = {name: props - SOURCE_IDS.get(name, set()) for name, props in taking_ids.items()}
     taking_ids = {name: props for name, props in taking_ids.items() if props}
     expected: dict[str, set[str]] = {}
     for function, argument, _, _ in ID_CALLS:
+        expected.setdefault(function, set()).add(argument)
+    for function, argument in OTHER_IDS.items():
         expected.setdefault(function, set()).add(argument)
     assert taking_ids == expected
 
@@ -170,6 +183,9 @@ def test_bs_id_gets_a_the_same_not_found_as_a_missing_id(http, bob, function, ar
         else:
             theirs = failed(http, t, function, {argument: theirs_id, **others})
             missing = failed(http, t, function, {argument: MISSING_ID, **others})
+            if function in ("edit_entry", "delete_entry", "restore_entry"):  # B's own revision opens nothing either
+                now = revision_of(kind, theirs_id)
+                assert failed(http, t, function, {argument: theirs_id, **others, "revision": now}) == theirs
         assert theirs["error"] == "not_found", (function, kind, theirs)
         assert theirs == missing  # word for word: nothing says the id exists
         # an entry's place, not an id: log names it as sent (log-and-guide.md)
@@ -178,6 +194,36 @@ def test_bs_id_gets_a_the_same_not_found_as_a_missing_id(http, bob, function, ar
         assert snapshot(bob["account"], kind, theirs_id) == before
     if function == "save_food":  # nothing of A's was saved either
         assert ok(http, t, "find_food", {"query": "A's lunch"})["saved"] == []
+
+
+def test_bs_session_id_takes_no_set_of_as(http, bob):
+    """A set can be sent to a session by its id: B's session of today answers A as one that does not exist does."""
+    t = token(A)
+    theirs_id = ok(http, token(B), "log", {"kind": "lifts", "parts": [
+        {"movement": "Deadlift", "weight_kg": 150, "reps": 3}]})["id"]
+    before = snapshot(bob["account"], "lift_session", theirs_id)
+
+    def sent(session_id):
+        return failed(http, t, "log", {"kind": "lifts", "details": {"session_id": session_id}, "parts": [
+            {"movement": "Deadlift", "weight_kg": 60, "reps": 5, "set_number": 1}]})
+    theirs = sent(theirs_id)
+    assert theirs["error"] == "invalid_session_reference" and theirs == sent(MISSING_ID)
+    assert snapshot(bob["account"], "lift_session", theirs_id) == before
+    assert ok(http, t, "get_log")["totals"]["sessions"] == 0
+
+
+def test_bs_food_id_repeats_nothing_for_a(http, bob):
+    """find_food's repeat of a food by its id: B's roti, eaten by B, answers A as one that does not exist does."""
+    eaten = {"kind": "food", "details": {"entries": [{"saved_food_id": bob["saved_food"], "servings": 2}]}}
+    ok(http, token(B), "log", eaten)
+
+    def repeat(who, food_id):
+        return ok(http, token(who), "find_food", {"query": "Bob's roti", "repeat": True, "food_id": food_id,
+                                                  "servings": 3})
+    assert "369" in str(repeat(B, bob["saved_food"])["repeat"])  # 3 of 123 kcal: B's own answer
+    theirs = repeat(A, bob["saved_food"])
+    assert theirs == repeat(A, MISSING_ID) and theirs["saved"] == [] and theirs["recent"] == []
+    assert "123" not in str(theirs) and "246" not in str(theirs) and "369" not in str(theirs)
 
 
 @pytest.mark.parametrize("kind", ENTRY_KINDS)
@@ -249,6 +295,12 @@ def test_bs_goal_of_any_kind_gets_a_the_same_not_found(http, bob, bobs_goals, ki
 
 # ---------------------------------------------------------------- import pass B: an import through MCP
 
+def brought(http, t: str, sent: dict) -> dict:
+    """An import as an assistant makes one: shown, then written with the token its preview gave."""
+    shown = ok(http, t, "import_entries", {**sent, "dry_run": True})
+    return ok(http, t, "import_entries", {**sent, "dry_run": False, "token": shown["token"]})
+
+
 def test_as_import_of_bs_own_entries_on_bs_days_writes_as_and_leaves_bs_alone(http, bob):
     """A sends, through MCP, the very entries B logged, on B's days. None of B's rows is already there for A or
     takes A's day: every row is A's to write. B's rows, his deleted measurement too, are unchanged."""
@@ -266,9 +318,9 @@ def test_as_import_of_bs_own_entries_on_bs_days_writes_as_and_leaves_bs_alone(ht
     kinds = (*ENTRY_KINDS, "deleted_measurement")
     before = {k: snapshot(bob["account"], "measurement" if k == "deleted_measurement" else k, bob[k]) for k in kinds}
     totals = ok(http, token(B), "get_log", {"days": 14})["totals"]
-    for dry in (True, False):
-        r = ok(http, t, "import_entries", {"rows": rows, "dry_run": dry, "weight_unit": "kg", "length_unit": "cm"})
-        assert r["row_outcomes"] == {"written": 6, "already_there": 0, "day_taken": 0, "failed": 0}, dry
+    sent = {"rows": rows, "weight_unit": "kg", "length_unit": "cm"}
+    for r in (ok(http, t, "import_entries", {**sent, "dry_run": True}), brought(http, t, sent)):
+        assert r["row_outcomes"] == {"written": 6, "already_there": 0, "day_taken": 0, "failed": 0, "changed": 0}, r
         assert r["day_taken"] == [] and r["imported_last_24h"] == 0
     assert {k: snapshot(bob["account"], "measurement" if k == "deleted_measurement" else k, bob[k])
             for k in kinds} == before
@@ -287,12 +339,32 @@ def test_bs_imported_row_held_by_its_key_is_never_held_for_a_through_mcp(http, b
     today = date.fromisoformat(ok(http, tb, "whoami")["today"])
     row = {"kind": "measurement", "date": (today - timedelta(days=5)).isoformat(), "measurement_kind": "thigh",
            "value": 61.25}
-    sent = {"rows": [row], "length_unit": "cm", "dry_run": False}
-    assert ok(http, tb, "import_entries", sent)["row_outcomes"]["written"] == 1
+    sent = {"rows": [row], "length_unit": "cm"}
+    assert brought(http, tb, sent)["row_outcomes"]["written"] == 1
     day = ok(http, tb, "get_log", {"date": row["date"]})["days"][0]
     [thigh] = [m for m in day["measurements"] if m["kind"] == "thigh"]
     moved = (today - timedelta(days=6)).isoformat()
-    ok(http, tb, "edit_entry", {"kind": "measurement", "entry_id": thigh["id"], "date": moved})  # held by key alone
-    mine = ok(http, t, "import_entries", sent)
-    assert mine["row_outcomes"] == {"written": 1, "already_there": 0, "day_taken": 0, "failed": 0}
-    assert ok(http, tb, "import_entries", sent)["row_outcomes"]["already_there"] == 1
+    ok(http, tb, "edit_entry", {"kind": "measurement", "entry_id": thigh["id"], "date": moved,
+                                 "revision": revision_of("measurement", thigh["id"])})  # held by key alone
+    mine = brought(http, t, sent)
+    assert mine["row_outcomes"] == {"written": 1, "already_there": 0, "day_taken": 0, "failed": 0, "changed": 0}
+    assert brought(http, tb, sent)["row_outcomes"]["already_there"] == 1
+
+
+def test_bs_source_id_matches_nothing_of_as(http, bob):
+    """Two people of one app can hold the same source id. B's never makes A's row already there, or changed."""
+    t, tb = token(A), token(B)
+    on = date.fromisoformat(ok(http, t, "whoami")["today"]) - timedelta(days=20)
+
+    def sent(value):
+        return {"rows": [{"kind": "measurement", "date": on.isoformat(), "measurement_kind": "thigh", "value": value,
+                          "source": {"id": "x1"}}], "source": "hevy", "length_unit": "cm"}
+    assert brought(http, tb, sent(55))["row_outcomes"]["written"] == 1
+    theirs = ok(http, tb, "import_entries", {**sent(56), "dry_run": True})
+    assert theirs["row_outcomes"]["changed"] == 1  # the same id with another value: B's own row is found by it
+    for value in (55, 56):
+        mine = ok(http, t, "import_entries", {**sent(value), "dry_run": True})
+        assert mine["row_outcomes"] == {"written": 1, "already_there": 0, "day_taken": 0, "failed": 0, "changed": 0}
+        assert mine["changed"] == [] and mine["day_taken"] == []
+    assert brought(http, t, sent(56))["row_outcomes"]["written"] == 1
+    assert ok(http, tb, "import_entries", {**sent(55), "dry_run": True})["row_outcomes"]["already_there"] == 1

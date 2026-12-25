@@ -141,6 +141,7 @@ def test_the_legacy_export_has_no_such_file_and_its_readme_does_not_name_it(pers
     assert NAME not in files and NAME not in files["README.txt"]
 
 
+@pytest.mark.old_side
 def test_with_the_rebuild_off_there_is_no_such_file(make_user):
     uid = make_user().id
     put_row(uid)

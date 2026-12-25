@@ -10,13 +10,22 @@ import pytest
 from app import db, services
 from app.models import Base, user_tables
 from evals.four_weeks import four_weeks
+from tests.live import brought_in
 
 NOW = datetime(2026, 11, 10, 8, 30, tzinfo=timezone.utc)
 BOM = "\ufeff"
 FILES = ["account.csv", "lift_sessions.csv", "lift_sets.csv", "bodyweight.csv", "measurements.csv", "goals.csv",
          "saved_foods.csv", "routines.csv", "programs.csv", "food_entries.csv", "cardio_entries.csv",
-         "entry_versions.csv", "feedback.csv", "README.txt"]  # routines.md decision 14: routines.csv after
-# saved_foods.csv; routines-and-programs.md decision 20: programs.csv after routines.csv
+         "entry_versions.csv", "feedback.csv",  # routines.md decision 14: routines.csv after
+         # saved_foods.csv; routines-and-programs.md decision 20: programs.csv after routines.csv
+         # What the stores of today add (docs/rebirth.md, "Stage 9, package P5"): each entry's zone, time and revision,
+         # its earlier versions, the plan's changes, the person's own exercises, imports, and what was said of a day.
+         "weight_metadata.csv", "weight_revisions.csv", "measurement_events.csv", "measurement_revisions.csv",
+         "lift_session_metadata.csv", "cardio_metadata.csv", "climb_metadata.csv", "food_entry_metadata.csv",
+         "saved_food_metadata.csv", "goal_metadata.csv", "routine_metadata.csv", "program_metadata.csv",
+         "fitness_revisions.csv", "plan_changes.csv", "own_exercises.csv", "import_batches.csv", "import_mappings.csv",
+         "day_facts.csv", "target_changes.csv", "README.txt", "manifest.csv"]
+CSVS = [name for name in FILES if name.endswith(".csv")]
 
 
 @pytest.fixture(autouse=True)
@@ -63,12 +72,18 @@ def test_every_table_and_every_file(make_user):
                      protein_target_g=150)  # macros-and-asking.md P3: the daily goals after the calorie target
     ids = one_of_everything(user.id)
     r = services.export_data(user.id)
-    assert list(r["files"]) == FILES and list(r["rows"]) == FILES[:-1]
-    assert r["rows"] == {"account.csv": 1, "lift_sessions.csv": 1, "lift_sets.csv": 2, "bodyweight.csv": 2,
-                         "measurements.csv": 2, "goals.csv": 1, "saved_foods.csv": 1, "routines.csv": 1,
-                         "programs.csv": 1, "food_entries.csv": 2, "cardio_entries.csv": 1, "entry_versions.csv": 1,
-                         "feedback.csv": 1}
-    assert r["summary"] == "17 rows in 13 CSV files, deleted rows included, times in UTC."
+    assert list(r["files"]) == FILES and list(r["rows"]) == CSVS
+    # A weigh-in's edit and the other's delete each kept a version, now in weight_revisions.csv.
+    assert {name: count for name, count in r["rows"].items() if count} == {
+        "account.csv": 1, "lift_sessions.csv": 1, "lift_sets.csv": 2, "bodyweight.csv": 2, "measurements.csv": 2,
+        "goals.csv": 1, "saved_foods.csv": 1, "routines.csv": 1, "programs.csv": 1, "food_entries.csv": 2,
+        "cardio_entries.csv": 1, "feedback.csv": 1, "weight_metadata.csv": 2, "weight_revisions.csv": 2,
+        "measurement_events.csv": 2, "lift_session_metadata.csv": 1, "cardio_metadata.csv": 1,
+        "food_entry_metadata.csv": 2, "saved_food_metadata.csv": 1, "goal_metadata.csv": 1, "routine_metadata.csv": 1,
+        "program_metadata.csv": 1, "manifest.csv": 33}  # the manifest: a row for each of the 33 other files
+    assert r["summary"] == "63 rows in 33 CSV files, deleted rows included, times in UTC."  # 16, 14 and the 33
+    assert [(m["file"], m["rows"]) for m in table(r["files"]["manifest.csv"])] == [
+        *((name, str(r["rows"][name])) for name in CSVS[:-1]), ("README.txt", "")]
     account = table(r["files"]["account.csv"])
     assert account == [{"account_id": str(user.id), "email": "asha@example.com", "name": "Asha",
                         "time_zone": "Asia/Kolkata", "weight_unit": "", "distance_unit": "",  # units.md R19
@@ -76,7 +91,8 @@ def test_every_table_and_every_file(make_user):
                         "fat_target_g": "", "target_sessions_per_week": "",
                         "target_cardio_minutes_per_week": "", "add_back_exercise_kcal": "false", "claude_can": "log_delete",
                         "delete_in_chat": "false",  # 2026-12-15, delete by link
-                        "created_at": account[0]["created_at"]}]
+                        "created_at": account[0]["created_at"],
+                        "suggest_questions": "true"}]  # figures-phase-1.md: the same columns for everyone
     sets = table(r["files"]["lift_sets.csv"])
     # time_s and distance_m after reps, blank on a set of reps (exercise-list.md R15).
     assert sets == [{"session_id": str(ids["session"]), "exercise": "Back Squat", "set_number": "1",
@@ -97,7 +113,7 @@ def test_deleted_rows_are_in_with_their_time_and_times_are_utc(make_user):
     assert weigh_ins[str(ids["weigh_in"])]["deleted_at"] == ""
     assert weigh_ins[str(ids["weigh_in"])]["created_at"] == "2026-11-10T08:30:00+00:00"
     assert set(weigh_ins[str(ids["weigh_in"])]) == {"id", "date", "kg", "logged_by", "created_at", "updated_at",
-                                                    "deleted_at"}
+                                                    "deleted_at", "notes"}  # Stage 10: a note on every entry
 
 
 def test_names_not_ids_and_the_tags(make_user):
@@ -125,13 +141,13 @@ def test_imported_rows_say_import_and_the_readme_says_what_it_means(make_user):
     """Import pass B: every row import_entries writes is marked import in logged_by, and the README says so."""
     user = make_user(time_zone="Asia/Kolkata")
     services.log_bodyweight(user.id, {"kg": 80, "date": "2026-11-01"}, "web")
-    r = services.import_entries(user.id, {"dry_run": False, "rows": [
+    r = brought_in(user.id, {"rows": [
         {"kind": "bodyweight", "date": "2026-11-02", "weight": 80.5},
         {"kind": "measurement", "date": "2026-11-02", "measurement_kind": "waist", "value": 84},
         {"kind": "lift_session", "date": "2026-11-03", "sets": [{"exercise": "Back Squat", "weight": 100, "reps": 5}]},
         {"kind": "food_entry", "date": "2026-11-03", "entries": [{"description": "Oats", "kcal": 350, "meal": "breakfast"}]},
         {"kind": "cardio_entry", "date": "2026-11-04", "exercise": "Outdoor Run", "minutes": 30}],
-        "weight_unit": "kg", "length_unit": "cm"}, "claude")
+        "weight_unit": "kg", "length_unit": "cm"})
     assert r["row_outcomes"]["written"] == 5, r
     files = services.export_data(user.id)["files"]
     by = {name: [row["logged_by"] for row in table(files[name])]
@@ -164,8 +180,10 @@ def test_another_persons_rows_are_out(make_user):
     a, b = make_user(), make_user()
     one_of_everything(b.id)
     mine = services.export_data(a.id)
-    assert all(count == 0 for name, count in mine["rows"].items() if name != "account.csv")
-    assert all(len(table(mine["files"][name])) == 0 for name in FILES[1:-1])
+    own = ("account.csv", "manifest.csv")  # the manifest: A's own files, each with its count of rows
+    assert all(count == 0 for name, count in mine["rows"].items() if name not in own)
+    assert all(len(table(mine["files"][name])) == 0 for name in CSVS if name not in own)
+    assert {m["rows"] for m in table(mine["files"]["manifest.csv"]) if m["file"] != "account.csv"} == {"0", ""}
     assert table(mine["files"]["account.csv"])[0]["account_id"] == str(a.id)
     assert services.export_data(b.id)["rows"]["food_entries.csv"] == 2
 
@@ -199,7 +217,8 @@ def test_no_account():
 UNIT_PARTS = {"kg", "kcal", "km", "kmh", "pct", "bpm", "minutes", "grams", "g"}  # g: the daily goals (P3)
 # Number columns with no unit to name: ids, counts, and a value whose unit is in its row's unit column.
 UNITLESS = {"id", "account_id", "session_id", "entry_id", "saved_food_id", "usda_fdc_id", "set_number", "reps", "servings",
-            "target_sessions_per_week", "value", "start_value", "target_value"}
+            "target_sessions_per_week", "value", "start_value", "target_value", "original_value",  # original_unit's
+            "revision", "format_version", "rows"}
 NUMBER = re.compile(r"-?\d+(\.\d+)?")
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?\+00:00")
 
@@ -241,7 +260,7 @@ def test_headers_are_snake_case_with_a_unit_on_every_fixed_unit_number(make_user
         if not name.endswith(".csv"):
             continue
         rows = table(text)
-        header = list(rows[0])
+        header = next(csv.reader(io.StringIO(text.removeprefix(BOM))))  # a file with no row has one too
         assert all(re.fullmatch(r"[a-z][a-z0-9]*(_[a-z0-9]+)*", h) for h in header), (name, header)
         for column in header:
             cells = [r[column] for r in rows if r[column] != ""]

@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 
 from app import calllog, db, fitness_store, import_store, rules, services
 from app import weight_store as store
-from app.models import Exercise
+from app.models import Exercise, User
 from app.services import account, common, consent, import_file, import_undo, imports, lifts
 from tests import old_import_flow
 from tests.test_rebirth_import_batch import (  # noqa: F401 - fixtures among them
@@ -396,6 +396,8 @@ def test_on_a_mixed_surface_get_and_post_answer_and_store_as_at_d4013f0(mixed, r
     d4013f0), with this repository's virtual environment, and written to OLD_FLOW as {state: record}. A table d4013f0
     does not have (the imports' own, 0029 and 0030) must stay empty."""
     client, _, uid = mixed
+    with db.session_scope() as s:  # the record was made with no time zone set, as the sign-in leaves an account
+        s.get(User, uid).time_zone = None
     then = json.loads(OLD_FLOW.read_text(encoding="utf-8"))[request.node.callspec.params["mixed"]]
     now = json.loads(json.dumps(old_import_flow.record(client, uid), sort_keys=True))
     for step in then:
@@ -408,6 +410,7 @@ def test_on_a_mixed_surface_get_and_post_answer_and_store_as_at_d4013f0(mixed, r
     assert set(now) == set(then)
 
 
+@pytest.mark.old_side
 def test_with_the_rebuild_off_there_is_no_import_page_as_before(web_client):
     client = web_client()
     sign_in(client)

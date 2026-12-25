@@ -219,6 +219,7 @@ def test_import_route_takes_8_MiB_other_routes_1_MiB(site, engine):
     assert [b for b, _ in batches(uid)] == [batch]
 
 
+@pytest.mark.old_side
 def test_the_import_route_keeps_1_MiB_off_the_folded_surface(web_client):
     """With the rebuild off there is no import page, and a body past 1 MiB to its address is 413 naming 1 MiB."""
     client = web_client()
@@ -647,6 +648,7 @@ def test_lifespan_runner_only_with_import_runner(switched, engine):
         assert all(r.stopping and not r.thread.is_alive() for r in engine.started)  # closed: its thread joined
 
 
+@pytest.mark.old_side
 def test_the_runner_starts_only_folded(engine):
     """With import_runner set but the rebuild off, or the stores not all switched, no runner starts."""
     with TestClient(create_app(settings(**{**WEB, "import_runner": True}), fetch=_no_fetch)):

@@ -12,9 +12,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import func, insert, select
 
-from app import db, metrics, services
+from app import db, metrics, services, weight_store
 from app.models import IMPORTED, Base, CallLog, Exercise, User
-from tests.live import Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, LiftSet, Measurement
+from tests.live import Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, LiftSet, Measurement, brought_in
 from app.services import body, cardio, food, imports, lifts, measurements
 from app.services.common import WRITE_LIMIT
 from app.services.entries import SESSION_NOTE
@@ -76,18 +76,30 @@ UNITS = {"weight_unit": "kg", "distance_unit": "km", "length_unit": "cm"}
 
 
 def imp(user, *rows, dry=False, by="claude", **data):
-    """An import of these rows, in kg, km and cm unless data names a unit. dry=None leaves dry_run out."""
+    """An import of these rows, in kg, km and cm unless data names a unit. dry=None leaves dry_run out. A write
+    (dry False) is shown first and written with its preview's token, as an assistant makes one."""
     sent = {"rows": list(rows), **{k: v for k, v in {**UNITS, **data}.items() if v is not None}}
+    if dry is False and by == "claude":
+        return brought_in(user.id, sent, by)
     if dry is not None:
         sent["dry_run"] = dry
     return services.import_entries(user.id, sent, by)
 
 
+# What an import keeps of itself: its batch, an item for each entry it wrote, the token its preview gives
+# (docs/rebirth.md, "Stage 9, package P1"), and the rows of one accepted to be written later, in parts ("P6 package
+# C"). None is an entry of the person's.
+RECORD = ("import_batch", "import_item", "weight_proposal", "import_run", "import_rows", "import_part",
+          "import_run_exercise")
+
+
 def everything() -> dict:
-    """Every row of every table, every column: the database, to compare before and after."""
+    """Every row of every table but the import's own record, every column: to compare before and after."""
     out = {}
     with db.get_engine().connect() as c:
         for table in Base.metadata.sorted_tables:
+            if table.name in RECORD:
+                continue
             out[table.name] = [tuple(r) for r in c.execute(select(table).order_by(*table.primary_key.columns))]
     return out
 
@@ -177,7 +189,7 @@ def test_a_dry_run_writes_nothing_and_the_real_run_writes_exactly_what_it_counte
     assert everything() == before   # every row of every table, every column
     assert preview["dry_run"] is True and preview["summary"].startswith("Preview, nothing written.")
     assert_adds_up(preview)
-    assert preview["row_outcomes"] == {"written": 8, "already_there": 1, "day_taken": 1, "failed": 1}
+    assert preview["row_outcomes"] == {"written": 8, "already_there": 1, "day_taken": 1, "failed": 1, "changed": 0}
     real = imp(user, *mixed_rows(), dry=False)
     assert real["dry_run"] is False
     for key in ("counts", "row_outcomes", "failed", "unknown_names", "ranges", "from", "to"):
@@ -187,7 +199,7 @@ def test_a_dry_run_writes_nothing_and_the_real_run_writes_exactly_what_it_counte
     for kind, model in MODELS.items():
         added = len(after[model.__tablename__]) - len(before[model.__tablename__])
         assert added == real["counts"][kind]["written"], kind
-    assert len(after["lift_set"]) - len(before["lift_set"]) == 3
+    assert len(after[LiftSet.__tablename__]) - len(before[LiftSet.__tablename__]) == 3
 
 
 # Was: [None, True, "true", "yes", 1, ""] all previewed. Now only left out and true do (the lead's ruling).
@@ -219,7 +231,7 @@ def test_a_dry_run_that_is_neither_true_nor_false_is_refused_and_writes_nothing(
 # ---------------------------------------------------------------- 3, 4: the mark, and running it twice
 
 def test_each_kind_is_written_with_the_import_mark_and_its_own_kinds_key(user):
-    r = imp(user, *[KINDS[k]["row"](ago(1)) for k in KINDS], by="web")
+    r = imp(user, *[KINDS[k]["row"](ago(1)) for k in KINDS])
     assert "error" not in r and r["row_outcomes"]["written"] == 5
     for kind, model in MODELS.items():
         for row in rows_of(model, user.id):
@@ -256,7 +268,7 @@ def test_the_same_import_twice_writes_nothing_the_second_time(user, kind):
     before = everything()
     again = imp(user, *rows)
     assert everything() == before   # no new row, no new soft-deleted row
-    assert again["row_outcomes"] == {"written": 0, "already_there": 3, "day_taken": 0, "failed": 0}
+    assert again["row_outcomes"] == {"written": 0, "already_there": 3, "day_taken": 0, "failed": 0, "changed": 0}
     assert counted(again, kind)["written"] == 0
     assert again["summary"].startswith("Nothing new: all 3 rows from ")
 
@@ -295,7 +307,7 @@ def test_the_same_file_in_pounds_twice_matches(user):
     rows = [weigh(ago(n), 180.4 + n) for n in range(1, 6)] + [lift(ago(1), ("Deadlift", 315, 5, 3))]
     imp(user, *rows, weight_unit="lb")
     again = imp(user, *rows, weight_unit="LB ")
-    assert again["row_outcomes"] == {"written": 0, "already_there": 6, "day_taken": 0, "failed": 0}
+    assert again["row_outcomes"] == {"written": 0, "already_there": 6, "day_taken": 0, "failed": 0, "changed": 0}
 
 
 def test_kg_km_and_cm_are_stored_as_sent(user):
@@ -345,7 +357,7 @@ def test_an_edited_import_row_is_left_as_edited(user, kind):
     # Was: day taken, naming the edited entry:
     #     assert r["row_outcomes"]["day_taken"] == 1 and r["day_taken"][0]["entry_id"] == first
     # Now the edited row keeps the key it was imported under, so the row is already there.
-    assert r["row_outcomes"] == {"written": 0, "already_there": 1, "day_taken": 0, "failed": 0}
+    assert r["row_outcomes"] == {"written": 0, "already_there": 1, "day_taken": 0, "failed": 0, "changed": 0}
 
 
 @pytest.mark.parametrize("kind", list(KINDS))
@@ -398,7 +410,7 @@ def test_a_moved_import_row_is_never_written_again(user, kind):
     before = everything()
     for dry in (True, False):
         r = imp(user, ONE[kind](ago(3)), dry=dry)
-        assert r["row_outcomes"] == {"written": 0, "already_there": 1, "day_taken": 0, "failed": 0}, (kind, dry)
+        assert r["row_outcomes"] == {"written": 0, "already_there": 1, "day_taken": 0, "failed": 0, "changed": 0}, (kind, dry)
     assert everything() == before
 
 
@@ -465,12 +477,25 @@ def test_an_edit_of_an_imported_row_keeps_its_key(user):
 
 
 def test_bodyweight_a_second_row_for_the_same_day_in_one_call(user):
-    preview = imp(user, weigh(ago(1), 80), weigh(ago(1), 80), weigh(ago(1), 81), dry=True)
-    assert preview["row_outcomes"] == {"written": 1, "already_there": 1, "day_taken": 1, "failed": 0}
-    assert preview["day_taken"] == [{"row": 3, "kind": "bodyweight", "date": ago(1), "entry_id": None, "by_row": 1}]
-    real = imp(user, weigh(ago(1), 80), weigh(ago(1), 80), weigh(ago(1), 81))
-    [kept] = rows_of(Bodyweight, user.id)
-    assert kept.kg == 80 and real["day_taken"][0]["entry_id"] == kept.id and real["day_taken"][0]["by_row"] == 1
+    """Every weigh-in of a day is kept, two same ones too, and all of them are there when the rows are sent again."""
+    rows = [weigh(ago(1), 80), weigh(ago(1), 80), weigh(ago(1), 81)]
+    preview = imp(user, *rows, dry=True)
+    assert preview["row_outcomes"] == {"written": 3, "already_there": 0, "day_taken": 0, "failed": 0, "changed": 0}
+    assert preview["day_taken"] == [] and preview["repeated_rows"] == 1
+    imp(user, *rows)
+    assert [w.kg for w in rows_of(Bodyweight, user.id)] == [80, 80, 81]
+    assert imp(user, *rows)["row_outcomes"]["already_there"] == 3 and total(Bodyweight, user.id) == 3
+
+
+def test_measurement_a_second_row_for_the_same_day_in_one_call(user):
+    """A body size keeps one value a day: the first row of the call holds the day."""
+    rows = [measure(ago(1), "waist", 84), measure(ago(1), "waist", 84), measure(ago(1), "waist", 85)]
+    preview = imp(user, *rows, dry=True)
+    assert preview["row_outcomes"] == {"written": 1, "already_there": 1, "day_taken": 1, "failed": 0, "changed": 0}
+    assert preview["day_taken"] == [{"row": 3, "kind": "measurement", "date": ago(1), "entry_id": None, "by_row": 1}]
+    real = imp(user, *rows)
+    [kept] = rows_of(Measurement, user.id)
+    assert kept.value == 84 and real["day_taken"][0]["entry_id"] == kept.id and real["day_taken"][0]["by_row"] == 1
 
 
 def test_measurement_another_kind_on_a_held_day_is_written(user):
@@ -512,7 +537,7 @@ def test_food_a_held_day_is_taken_whole_unless_every_entry_matches(user):
     services.log_food(user.id, {"date": ago(1), "entries": [{"description": "Oats", "kcal": 350, "meal": "breakfast"}]},
                       "web")
     r = imp(user, meal(ago(1), ("oats ", 350, "Breakfast")), meal(ago(1), ("Oats", 350, "breakfast"), ("Tea", 40, "snack")))
-    assert r["row_outcomes"] == {"written": 0, "already_there": 1, "day_taken": 1, "failed": 0}
+    assert r["row_outcomes"] == {"written": 0, "already_there": 1, "day_taken": 1, "failed": 0, "changed": 0}
     assert r["counts"]["food_entry"] == {"written": 0, "already_there": 1, "day_taken": 2, "failed": 0}
     assert total(FoodEntry, user.id) == 1
 
@@ -571,7 +596,7 @@ def test_a_day_split_across_two_calls_comes_back_day_taken(user):
 def test_another_day_of_a_newer_export_is_written_and_the_old_days_are_already_there(user):
     imp(user, *[weigh(ago(n), 80 + n / 10) for n in range(3, 8)])
     r = imp(user, *[weigh(ago(n), 80 + n / 10) for n in range(1, 8)])
-    assert r["row_outcomes"] == {"written": 2, "already_there": 5, "day_taken": 0, "failed": 0}
+    assert r["row_outcomes"] == {"written": 2, "already_there": 5, "day_taken": 0, "failed": 0, "changed": 0}
 
 
 # ---------------------------------------------------------------- 14 to 16, 18, 19: refused rows
@@ -580,7 +605,7 @@ def test_a_bad_row_fails_alone_and_the_good_rows_are_written(user):
     r = imp(user, weigh(ago(3), 80), weigh(ago(2), 1234.5), {"kind": "weight", "date": ago(1)}, "not a row",
             meal(ago(1), ("Oats", 350, "brunch")), run(ago(1), "Outdoor Run", 30, 5),
             {"kind": "bodyweight", "weight": 80})
-    assert r["row_outcomes"] == {"written": 2, "already_there": 0, "day_taken": 0, "failed": 5}
+    assert r["row_outcomes"] == {"written": 2, "already_there": 0, "day_taken": 0, "failed": 5, "changed": 0}
     assert [(f["row"], f["error"]) for f in r["failed"]] == [
         (2, "invalid_field"), (3, "unknown_kind"), (4, "invalid_field"), (5, "invalid_field"), (7, "missing_field")]
     assert r["failed"][1]["message"] == "Row 3: 'weight' is not a kind of row."
@@ -688,7 +713,10 @@ def test_a_field_of_another_kind_fails_the_row_with_the_kinds_own_fields(user, k
     r = imp(user, row)
     [f] = r["failed"]
     assert f["error"] == "invalid_field" and f["message"] == f"Row 1: 'kg' is not a field of a {kind} row."
-    assert f["fix"] == f"A {kind} row takes: date, " + ", ".join(imports.ROW_FIELDS[kind]) + "."
+    takes = {"bodyweight": "weight, notes, source", "measurement": "measurement_kind, value, notes, source",
+             "lift_session": "sets, notes, source", "food_entry": "entries, source",
+             "cardio_entry": "exercise, minutes, distance, incline_pct, speed, avg_hr, machine_kcal, notes, source"}
+    assert f["fix"] == f"A {kind} row takes: date, {takes[kind]}."
 
 
 @pytest.mark.parametrize("field", ["saved_food_id", "usda_fdc_id", "estimated", "grams"])
@@ -706,9 +734,10 @@ def test_an_imported_food_entry_needs_its_meal(user):
     assert r["failed"][1]["fix"] == imports.MEAL_FIX and "clock" not in r["failed"][1]["fix"]
 
 
-@pytest.mark.parametrize("on,code", [(1, "date_in_future"), (-731, None), (-732, "date_too_old"),
+@pytest.mark.parametrize("on,code", [(1, "date_in_future"), (0, None), (-731, None), (-732, None),
+                                     ("1900-01-01", None), ("1899-12-31", "date_too_old"),
                                      ("soon", "invalid_date"), (None, "missing_field"), ("", "missing_field")])
-def test_the_date_must_be_there_and_in_the_two_years_up_to_today(user, on, code):
+def test_the_date_must_be_there_and_from_1900_up_to_today(user, on, code):
     sent = (TODAY + timedelta(days=on)).isoformat() if isinstance(on, int) else on
     r = imp(user, weigh(sent, 80))
     if code is None:
@@ -727,7 +756,7 @@ def test_a_date_that_is_not_text_fails_its_row(user, sent):
 
 
 def test_a_refused_date_is_not_in_the_range_or_the_link(user):
-    r = imp(user, weigh("2999-01-01", 80), weigh("2020-01-01", 80), weigh(ago(3), 80), weigh(ago(1), 80), dry=True)
+    r = imp(user, weigh("2999-01-01", 80), weigh("1899-12-31", 80), weigh(ago(3), 80), weigh(ago(1), 80), dry=True)
     assert (r["from"], r["to"]) == (ago(3), ago(1)) and r["links"]["day"].endswith("/day/" + ago(1))
     assert "4 rows from 7 to 9 Nov." in r["summary"]
 
@@ -841,13 +870,14 @@ WHOLE = [
      "Send fewer rows in this call, and the rest in the next."),
     ({"rows": [weigh(ago(1), 80)], "weight_unit": "stone"}, "invalid_unit",
      "weight_unit 'stone' is not a unit Spotter takes.",
-     "Use kg or lb for weight_unit, km or mi for distance_unit, cm or in for length_unit."),
+     "Use kg, lb, st or st_lb for weight_unit (st_lb: stones and pounds as one value, such as 12 st 4 lb), km or mi "
+     "for distance_unit, cm or in for length_unit."),
     ({"rows": [weigh(ago(1), 80)], "distance_unit": "miles"}, "invalid_unit",
      "distance_unit 'miles' is not a unit Spotter takes.", None),
     ({"rows": [weigh(ago(1), 80)], "length_unit": 2.54}, "invalid_unit", "length_unit '2.54' is not a unit Spotter takes.",
      None),
     ({"rows": [weigh(ago(1), 80)], "weight_units": "lb"}, "invalid_field", "'weight_units' is not a field of an import.",
-     "Use: rows, dry_run, weight_unit, distance_unit, length_unit."),
+     "Use: rows, dry_run, weight_unit, distance_unit, length_unit, token, source, own."),
 ]
 
 
@@ -864,6 +894,7 @@ def test_a_whole_call_refusal_writes_nothing(user, data, code, message, fix):
 # ---------------------------------------------------------------- the fix round on 7e95ee9: a unit is never assumed
 
 NO_UNIT = {"weight_unit": None, "distance_unit": None, "length_unit": None}   # every unit left out of the call
+TAKES = {"weight_unit": "kg or lb or st or st_lb", "distance_unit": "km or mi", "length_unit": "cm or in"}
 HOLDS = {"weight_unit": "a weight", "distance_unit": "a distance or a speed", "length_unit": "a body size"}
 
 
@@ -879,7 +910,7 @@ def test_a_quantity_without_its_unit_is_refused_whole_preview_or_not(user, row, 
     r = imp(user, row, meal(ago(2), ("Oats", 350, "breakfast")), dry=dry, **NO_UNIT)
     assert r == {"error": "missing_unit", "message": f"{unit} is missing, and 1 row holds {HOLDS[unit]}.",
                  # Was: "... {kg or lb}. Spotter never assumes a unit." Fix round 3: the fix says to ask, never guess.
-                 "fix": f"Send {unit} as the export writes it: {' or '.join(imports.UNITS[unit])}. If the export "
+                 "fix": f"Send {unit} as the export writes it: {TAKES[unit]}. If the export "
                         "does not say which unit, ask the person. Spotter never assumes a unit.",
                  "missing_units": [unit]}
     assert everything() == before
@@ -896,15 +927,15 @@ def test_two_or_three_units_missing_are_named_in_one_refusal(user):
     assert two == {"error": "missing_unit",
                    "message": "weight_unit is missing, and 2 rows hold a weight. distance_unit is missing, and 1 row "
                               "holds a distance or a speed.",
-                   "fix": "Send weight_unit and distance_unit as the export writes them: weight_unit kg or lb, "
-                          "distance_unit km or mi. If the export does not say which unit, ask the person. Spotter "
+                   "fix": "Send weight_unit and distance_unit as the export writes them: weight_unit kg or lb or st "
+                          "or st_lb, distance_unit km or mi. If the export does not say which unit, ask the person. Spotter "
                           "never assumes a unit.",
                    "missing_units": ["weight_unit", "distance_unit"]}
     three = imp(user, *rows, dry=True, **NO_UNIT)
     assert three["missing_units"] == ["weight_unit", "distance_unit", "length_unit"]
     assert three["message"].endswith(" length_unit is missing, and 1 row holds a body size.")
     assert three["fix"] == ("Send weight_unit, distance_unit and length_unit as the export writes them: weight_unit kg "
-                            "or lb, distance_unit km or mi, length_unit cm or in. If the export does not say which "
+                            "or lb or st or st_lb, distance_unit km or mi, length_unit cm or in. If the export does not say which "
                             "unit, ask the person. Spotter never assumes a unit.")
     assert everything() == before
 
@@ -939,7 +970,7 @@ def test_a_mixed_call_needs_the_units_its_rows_hold_and_only_those(user):
     assert refused["message"] == "distance_unit is missing, and 1 row holds a distance or a speed."
     assert everything() == before
     r = imp(user, *rows, **{**NO_UNIT, "weight_unit": "lb", "distance_unit": "mi"})   # no body size: no length_unit
-    assert r["row_outcomes"] == {"written": 5, "already_there": 0, "day_taken": 0, "failed": 0}
+    assert r["row_outcomes"] == {"written": 5, "already_there": 0, "day_taken": 0, "failed": 0, "changed": 0}
     assert r["units"] == {"weight": "lb", "distance": "mi"}
     assert rows_of(Bodyweight, user.id)[0].kg == 80.01 and rows_of(CardioEntry, user.id)[0].distance_km == 4.99
 
@@ -965,22 +996,41 @@ def test_a_missing_unit_is_refused_before_too_many_items(user):
     assert imp(user, *rows * 10, **NO_UNIT)["error"] == "rows_out_of_range"
 
 
+@pytest.mark.old_side
 def test_known_limit_utc_rows_sent_again_after_a_time_zone_change_are_written_again(user):
     """Not built in version 1, documented (the review's M1). A timestamp in UTC takes the person's date in the zone
     set when it is imported, and every key holds the date. After a change of zone the same rows can land on another
     date, and are written there again. A timestamp with its own offset, and a plain date, do not move."""
+    from app.models import Bodyweight, CardioEntry, LiftSession, Measurement
     utc = "2026-11-07T20:00:00Z"   # 8 Nov in Kolkata (01:30), 7 Nov in New York (15:00)
     rows = [weigh(utc, 80), run(utc, "Outdoor Run", 30, 5), lift("2026-11-07T20:00:00+00:00", ("Deadlift", 100, 5))]
     kept = [weigh("2026-11-05T20:00:00+05:30", 81), measure("2026-11-04", "waist", 84)]
-    first = imp(user, *rows, *kept)
+    first = imp(user, *rows, *kept, by="web")
     assert first["row_outcomes"]["written"] == 5 and first["from"] == "2026-11-04" and first["to"] == "2026-11-08"
     with db.session_scope() as s:
         s.get(User, user.id).time_zone = "America/New_York"
-    again = imp(user, *rows, *kept)
+    again = imp(user, *rows, *kept, by="web")
     assert again["row_outcomes"] == {"written": 3, "already_there": 2, "day_taken": 0, "failed": 0}
     weigh_ins = sorted((b.date.isoformat(), b.kg) for b in rows_of(Bodyweight, user.id, deleted_at=None))
     assert weigh_ins == [("2026-11-05", 81.0), ("2026-11-07", 80.0), ("2026-11-08", 80.0)]   # one row, twice
     assert total(CardioEntry, user.id) == 2 and total(LiftSession, user.id) == 2 and total(Measurement, user.id) == 1
+
+
+def test_utc_rows_sent_again_after_a_time_zone_change_are_already_there_on_the_date_they_were_written_on(user):
+    """The limit above, gone: a row in UTC is known by its moment (docs/can-and-cant-switched.md, "Sending the same
+    rows again")."""
+    utc = "2026-11-07T20:00:00Z"   # 8 Nov in Kolkata (01:30), 7 Nov in New York (15:00)
+    rows = [weigh(utc, 80), measure(utc, "waist", 84), meal(utc, ("Oats", 350, "breakfast")),
+            run(utc, "Outdoor Run", 30, 5), lift(utc, ("Deadlift", 100, 5))]
+    assert imp(user, *rows)["row_outcomes"]["written"] == 5
+    with db.session_scope() as s:
+        s.get(User, user.id).time_zone = "America/New_York"
+    before = everything()
+    again = imp(user, *rows)
+    assert again["row_outcomes"] == {"written": 0, "already_there": 5, "day_taken": 0, "failed": 0, "changed": 0}
+    assert everything() == before
+    for kind, model in MODELS.items():
+        assert [r.date.isoformat() for r in rows_of(model, user.id)] == ["2026-11-08"], kind
 
 
 def test_an_unknown_unit_is_refused_before_a_missing_one(user):
@@ -994,7 +1044,7 @@ def test_a_thousand_items_is_allowed(user):
 
 
 def test_no_time_zone_is_refused_whole(make_user):
-    user = make_user()
+    user = make_user(time_zone=None)
     before = everything()
     r = imp(user, weigh("2026-11-09", 80))
     assert r["error"] == "time_zone_not_set" and everything() == before
@@ -1031,59 +1081,56 @@ def imported_rows(user_id, n, hours_ago=1.0, deleted=False):
     at = NOW - timedelta(hours=hours_ago)
     with db.session_scope() as s:
         s.execute(insert(FoodEntry), [
-            {"user_id": user_id, "date": TODAY - timedelta(days=30), "meal": "snack", "description": "x", "kcal": 1,
+            {"id": new_id, "revision": 1, "zone": ZONE, "user_id": user_id, "date": TODAY - timedelta(days=30), "meal": "snack", "description": "x", "kcal": 1,
              "source": "you_said", "estimated": False, "logged_by": IMPORTED, "dedupe_key": "k", "created_at": at,
-             "updated_at": at, "deleted_at": at if deleted else None} for _ in range(n)])
+             "updated_at": at, "deleted_at": at if deleted else None}
+            for new_id in weight_store.allocate_many(s, "food_entry", n)])
 
 
-def test_the_cap_is_ten_thousand_rows_in_24_hours():
-    assert imports.IMPORT_LIMIT == 10_000 and imports.IMPORT_HOURS == 24
+def test_the_cap_is_fifty_thousand_rows_in_24_hours():
+    assert imports.FOLDED_IMPORT_LIMIT == 50_000 and imports.IMPORT_HOURS == 24
 
 
-def test_at_ten_thousand_the_next_real_call_is_refused_and_a_dry_run_says_it_would_be(user):
-    imported_rows(user.id, 9_000, hours_ago=20.5)
+def test_at_fifty_thousand_a_yes_is_accepted_and_written_later_and_a_dry_run_says_so(user):
+    imported_rows(user.id, 49_000, hours_ago=20.5)
     imported_rows(user.id, 1_000, hours_ago=2, deleted=True)   # deleted ones count: they were imported
     before = everything()
-    r = imp(user, weigh(ago(1), 80))
-    assert r == {"error": "too_many_imported",
-                 "message": "10,000 rows were imported in the last 24 hours. This call would take it past 10,000. "
-                            "Nothing was saved.",
-                 "fix": "Wait 4 hours, then send it again.", "wait_hours": 4}   # the 20.5-hour-old rows leave in 3.5
-    assert everything() == before
     preview = imp(user, weigh(ago(1), 80), dry=True)
-    assert preview["within_import_limit"] is False and preview["imported_last_24h"] == 10_000
-    assert preview["import_limit"] == 10_000
-    assert ("Sent to be written, this call would be refused: 10,000 rows were imported in the last 24 hours, "
-            "and the most is 10,000.") in preview["note"]
+    assert preview["within_import_limit"] is False and preview["imported_last_24h"] == 50_000
+    assert preview["import_limit"] == 50_000
+    assert ("Spotter imports at most 50,000 entries in any 24 hours, and 50,000 were imported in the last 24 hours: "
+            "on a yes, Spotter writes what fits now and the rest by itself later.") in preview["note"]
     assert everything() == before
+    r = imp(user, weigh(ago(1), 80))
+    assert "error" not in r and r["accepted"] is True and r["within_import_limit"] is False
+    assert everything() == before and total(Bodyweight, user.id) == 0
 
 
 def test_a_call_that_writes_nothing_new_passes_at_the_cap(user):
     imp(user, weigh(ago(1), 80))
-    imported_rows(user.id, 9_999)
+    imported_rows(user.id, 49_999)
     r = imp(user, weigh(ago(1), 80))
-    assert "error" not in r and r["row_outcomes"]["already_there"] == 1
+    assert "error" not in r and "accepted" not in r and r["row_outcomes"]["already_there"] == 1
 
 
 def test_the_cap_counts_what_this_call_would_add(user):
-    imported_rows(user.id, 9_998)
-    assert imp(user, weigh(ago(2), 80), weigh(ago(1), 80))["row_outcomes"]["written"] == 2
+    imported_rows(user.id, 49_998)
+    assert "accepted" not in imp(user, weigh(ago(2), 80), weigh(ago(1), 80)) and total(Bodyweight, user.id) == 2
     r = imp(user, weigh(ago(4), 80), weigh(ago(3), 80))
-    assert r["error"] == "too_many_imported" and r["wait_hours"] == 23
+    assert r["accepted"] is True and total(Bodyweight, user.id) == 2
 
 
-def test_the_wait_is_until_enough_rows_leave_for_this_call(user):
-    """One row 20 hours old and 9,999 two hours old: a call of two needs two to leave, so the wait is for the
-    second oldest, 22 hours, not the oldest's 4."""
+def test_the_wait_is_until_rows_leave_for_the_entries_past_the_limit(user):
+    """One row 20 hours old and 49,999 two hours old: a call of one is written when the oldest has left, 4 hours on."""
     imported_rows(user.id, 1, hours_ago=20)
-    imported_rows(user.id, 9_999, hours_ago=2)
-    r = imp(user, weigh(ago(2), 80), weigh(ago(1), 80))
-    assert r["error"] == "too_many_imported" and r["wait_hours"] == 22
-    assert imp(user, weigh(ago(1), 80))["wait_hours"] == 4
+    imported_rows(user.id, 49_999, hours_ago=2)
+    r = imp(user, weigh(ago(1), 80))
+    assert r["accepted"] is True and total(Bodyweight, user.id) == 0
+    assert "from about 10 Nov, 9:30 pm." in r["summary"], r["summary"]   # 17:30 and 4 hours
 
 
 def test_rows_older_than_24_hours_and_hand_logged_rows_do_not_count(user):
-    imported_rows(user.id, 10_000, hours_ago=24.5)
+    imported_rows(user.id, 50_000, hours_ago=24.5)
     services.log_bodyweight(user.id, {"kg": 79, "date": ago(9)}, "web")
     r = imp(user, weigh(ago(1), 80))
     assert r["row_outcomes"]["written"] == 1 and r["imported_last_24h"] == 0
@@ -1195,12 +1242,17 @@ def test_the_result_shape_and_its_summaries(user):
     assert set(preview) == {"kind", "dry_run", "rows", "from", "to", "units", "counts", "row_outcomes",
                             "repeated_rows", "ranges",
                             "day_taken", "failed", "unknown_names", "more_failed", "more_day_taken",
-                            "imported_last_24h", "import_limit", "within_import_limit", "summary", "note", "links"}
+                            "imported_last_24h", "import_limit", "within_import_limit", "summary", "note", "links",
+                            "token", "expires_at", "batch", "changed", "more_changed", "weight_review"}
     assert (preview["kind"], preview["from"], preview["to"]) == ("import", ago(400), ago(1))
     assert preview["summary"] == ("Preview, nothing written. 5 rows from 6 Oct 2025 to 9 Nov 2026. Would write 2 "
                                   "weigh-ins and 1 lift session. 1 row falls on days Spotter already holds. 1 row was "
                                   "refused. Weigh-ins run from 80 kg to 81.4 kg. The heaviest set is 140 kg.")
-    assert preview["note"] == SESSION_NOTE
+    # 81.4 is 3.04% above 79, the one weigh-in of its 7 days
+    assert preview["note"] == (SESSION_NOTE + " 1 weigh-in is more than 3% from the 7-day average before it: 81.4 kg on "
+                               "Mon 9 Nov against 79 kg. Nothing is saved until the person confirms.")
+    assert preview["weight_review"] == {"older": None, "unusual": [
+        {"row": 3, "date": ago(1), "kg": 81.4, "average_kg": 79.0}]}
     assert preview["links"]["day"].endswith("/day/" + ago(1)) and preview["links"]["progress"].endswith("/progress")
     real = imp(user, *rows)
     assert real["summary"] == ("Imported 3 of 5 rows from 6 Oct 2025 to 9 Nov 2026: 2 weigh-ins and 1 lift session. "
@@ -1216,11 +1268,11 @@ def test_the_result_shape_and_its_summaries(user):
 
 def test_the_service_needs_no_mcp_object_and_takes_plain_text_numbers(user):
     """A later upload page sends form text: numbers as strings reach the same checks."""
-    r = services.import_entries(user.id, {"rows": [
+    r = brought_in(user.id, {"rows": [
         {"kind": "bodyweight", "date": ago(1), "weight": "176.5"},
         {"kind": "lift_session", "date": ago(1), "sets": [{"exercise": "Deadlift", "weight": "225", "reps": "5",
                                                            "times": "3"}]}],
-        "dry_run": False, "weight_unit": "lb"}, "web")   # was "dry_run": "false", refused now
+        "weight_unit": "lb"})
     assert r["row_outcomes"]["written"] == 2 and rows_of(Bodyweight, user.id)[0].kg == 80.06
 
 
@@ -1332,7 +1384,7 @@ def test_rows_that_repeat_an_earlier_row_of_the_call_are_counted_and_said(user):
     assert preview["repeated_rows"] == 3 and "3 rows repeat an earlier row of this call." in preview["summary"]
     real = imp(user, *rows)
     assert real["repeated_rows"] == 3 and "3 rows repeated an earlier row of this call." in real["summary"]
-    assert total(LiftSession, user.id) == 2 and total(CardioEntry, user.id) == 2 and total(Bodyweight, user.id) == 1
+    assert total(LiftSession, user.id) == 2 and total(CardioEntry, user.id) == 2 and total(Bodyweight, user.id) == 2
     again = imp(user, *rows)
     assert again["summary"].endswith(" are already there. 3 rows repeated an earlier row of this call.")
     assert imp(user, rows[0], dry=True)["repeated_rows"] == 0
@@ -1357,10 +1409,12 @@ def test_session_notes_are_stored(user):
 
 
 def test_the_daily_cap_counts_food_entries_not_rows(user):
-    imported_rows(user.id, 9_998)
-    r = imp(user, meal(ago(1), ("Oats", 350, "breakfast"), ("Dal", 500, "lunch"), ("Tea", 40, "snack")))
-    assert r["error"] == "too_many_imported"   # 3 entries in 1 row: 10,001
-    assert "error" not in imp(user, meal(ago(1), ("Oats", 350, "breakfast"), ("Dal", 500, "lunch")))
+    imported_rows(user.id, 49_998)
+    three, two = (("Oats", 350, "breakfast"), ("Dal", 500, "lunch"), ("Tea", 40, "snack")), 2
+    assert imp(user, meal(ago(1), *three), dry=True)["within_import_limit"] is False   # 3 entries in 1 row: 50,001
+    assert imp(user, meal(ago(1), *three[:two]), dry=True)["within_import_limit"] is True
+    r = imp(user, meal(ago(1), *three[:two]))
+    assert "error" not in r and "accepted" not in r and total(FoodEntry, user.id) == 50_000
 
 
 def test_the_food_key_covers_the_entries_written_not_the_whole_row(user):
@@ -1376,7 +1430,7 @@ def test_the_food_key_covers_the_entries_written_not_the_whole_row(user):
 def test_two_identical_weigh_ins_on_a_held_day_are_both_already_there(user):
     services.log_bodyweight(user.id, {"kg": 80, "date": ago(1)}, "web")
     r = imp(user, weigh(ago(1), 80), weigh(ago(1), 80))
-    assert r["row_outcomes"] == {"written": 0, "already_there": 2, "day_taken": 0, "failed": 0}
+    assert r["row_outcomes"] == {"written": 0, "already_there": 2, "day_taken": 0, "failed": 0, "changed": 0}
     m = services.log_measurement(user.id, {"kind": "waist", "value": 84, "date": ago(1)}, "web")
     assert m["id"] and imp(user, measure(ago(1), "waist", 84), measure(ago(1), "waist", 84))["row_outcomes"][
         "already_there"] == 2
@@ -1411,7 +1465,7 @@ def test_two_identical_rows_each_moved_back_a_day_are_never_written_again(user, 
     before = everything()
     for dry in (True, False):
         r = imp(user, *rows, dry=dry)
-        assert r["row_outcomes"] == {"written": 0, "already_there": 2, "day_taken": 0, "failed": 0}, (kind, dry)
+        assert r["row_outcomes"] == {"written": 0, "already_there": 2, "day_taken": 0, "failed": 0, "changed": 0}, (kind, dry)
     assert everything() == before
 
 
@@ -1433,7 +1487,7 @@ def test_a_week_of_walks_each_moved_back_a_day_is_never_written_again(user):
         move(user, "cardio_entry", ago(n), ago(n + 1))
     before = everything()
     r = imp(user, *rows)
-    assert r["row_outcomes"] == {"written": 0, "already_there": 7, "day_taken": 0, "failed": 0}
+    assert r["row_outcomes"] == {"written": 0, "already_there": 7, "day_taken": 0, "failed": 0, "changed": 0}
     assert everything() == before
 
 
@@ -1459,7 +1513,7 @@ def test_a_key_match_takes_only_the_rows_own_import(user):
     [moved] = rows_of(CardioEntry, user.id)
     services.delete_entry(user.id, "cardio_entry", moved.id)
     r = imp(user, SAME["cardio_entry"](ago(3)), SAME["cardio_entry"](ago(2)))
-    assert r["row_outcomes"] == {"written": 1, "already_there": 1, "day_taken": 0, "failed": 0}
+    assert r["row_outcomes"] == {"written": 1, "already_there": 1, "day_taken": 0, "failed": 0, "changed": 0}
     assert [str(c.date) for c in rows_of(CardioEntry, user.id, deleted_at=None)] == [ago(3)]
     assert rows_of(CardioEntry, user.id, id=moved.id)[0].deleted_at is not None
 
@@ -1470,7 +1524,7 @@ def test_three_identical_rows_after_two_were_imported_and_moved_write_one(user, 
     imp(user, SAME[kind](ago(2)), SAME[kind](ago(2)))
     move(user, kind, ago(2), ago(3))
     r = imp(user, *[SAME[kind](ago(2))] * 3)
-    assert r["row_outcomes"] == {"written": 1, "already_there": 2, "day_taken": 0, "failed": 0}
+    assert r["row_outcomes"] == {"written": 1, "already_there": 2, "day_taken": 0, "failed": 0, "changed": 0}
     assert total(MODELS[kind], user.id) == 3
 
 
@@ -1498,15 +1552,16 @@ def test_a_moved_session_with_notes_is_never_written_again(user):
 
 
 @pytest.mark.parametrize("kind", ["bodyweight", "measurement"])
-def test_two_identical_one_a_day_rows_after_a_move_are_both_already_there(user, kind):
-    """A weigh-in's or measurement's key holder is not used up: a second row that day matches it too."""
+def test_two_identical_rows_after_a_move_match_the_one_that_was_imported(user, kind):
+    """A measurement's key holder is not used up: a second row that day matches it too. A weigh-in's is: two same
+    weigh-ins of a day are two entries, so the second is new."""
     row = weigh(ago(2), 80) if kind == "bodyweight" else measure(ago(2), "waist", 84)
     imp(user, row)
     move(user, kind, ago(2), ago(3))
-    before = everything()
+    new = 1 if kind == "bodyweight" else 0
     r = imp(user, row, row)
-    assert r["row_outcomes"] == {"written": 0, "already_there": 2, "day_taken": 0, "failed": 0}
-    assert everything() == before
+    assert r["row_outcomes"] == {"written": new, "already_there": 2 - new, "day_taken": 0, "failed": 0, "changed": 0}
+    assert total(MODELS[kind], user.id) == 1 + new
 
 
 @pytest.mark.parametrize("row,units,message", [

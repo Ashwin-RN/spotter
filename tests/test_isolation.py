@@ -4,8 +4,8 @@ Users A and B. B logs one entry of every kind and a goal. For each (kind, operat
 calls with B's id. The result must be not_found, the very same dict A gets for an id that does not
 exist, and every column of B's row (and of a session's sets) must be as it was.
 
-The guard test keeps the table honest: every table with a user_id is either in CASES or on the
-short EXEMPT list, so a new table without isolation coverage fails here.
+The guard test keeps the table honest: every table with a user_id is one a kind of CASES is kept in, on the EXEMPT
+list, or one of before the move, so a new table without isolation coverage fails here.
 """
 
 from datetime import timedelta
@@ -13,10 +13,13 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import select
 
-from app import db, services, users
-from app.models import (
-    Base, Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, LiftSet, Measurement, Program, Routine, SavedFood,
-    entry_models, user_tables,
+from app import db, services, users, weight_store
+from app.models import Base, user_tables
+from app.move import RETIRED
+from app.services.context_activity import record_climb
+from tests.live import (
+    ENTRIES, Bodyweight, CardioEntry, Climb, FoodEntry, Goal, LiftSession, LiftSet, Measurement, Program, Routine,
+    SavedFood, brought_in,
 )
 
 MISSING = 10 ** 9
@@ -32,6 +35,7 @@ CASES = {
     "goal": (Goal, ("read", "edit", "delete", "restore")),
     "food_entry": (FoodEntry, ("read", "edit", "delete", "restore")),
     "cardio_entry": (CardioEntry, ("read", "edit", "delete", "restore")),
+    "climb": (Climb, ("read", "edit", "delete", "restore")),
     # A saved food is changed only through save_food, by name: A's save_food never reaches B's (tested below).
     "saved_food": (SavedFood, ("read", "delete", "restore")),
     # A routine likewise, through save_routine by name: tests/test_routines.py holds that A's never reaches B's.
@@ -41,9 +45,9 @@ CASES = {
     "program": (Program, ("read", "delete", "restore")),
 }
 
-# Tables with a user_id that CASES cannot drive: no by-id function reaches them, or one reaches them only under a kind
-# of another name or with the weight store switched on, which world does not do. Each reason names the tests that
-# hold A away from B's rows. (The user table is the account itself: it has no user_id, so it never appears in
+# Tables with a user_id that CASES does not drive, or that other tests hold more deeply than it does (the kinds' own
+# tables: a weigh-in's every id state, over MCP and on the pages). Each reason names the tests that hold A away from
+# B's rows. (The user table is the account itself: it has no user_id, so it never appears in
 # user_tables().)
 EXEMPT = {
     # Stage 9 (0029 to 0032), reached only on the folded surface.
@@ -186,7 +190,7 @@ EXEMPT = {
 }
 
 # Tables with no user_id of their own, owned through a parent that has one.
-OWNED_THROUGH = {"lift_set": "lift_session"}
+OWNED_THROUGH = {"lift_set": "lift_session"}  # both of before the move; a set of today has its own user_id
 
 
 def snapshot(model, row_id) -> dict:
@@ -223,6 +227,8 @@ def world(make_user):
         {"exercise": "Bench Press", "sets": 3, "reps": 8, "weight_kg": 60}]}, "web")["id"]
     ids["program"] = services.save_program(b.id, {"name": "B's plan", "blocks": [{"weeks": 4, "days": [
         {"weekday": "monday", "routine": "B's push day"}]}]}, "web")["id"]
+    ids["climb"] = record_climb(b.id, on=today, scale="V", grade="V4", attempts=3, completed=True, key="b-climb-01",
+                                approved=True)["id"]
     return a, b, ids
 
 
@@ -246,6 +252,7 @@ EDITS = {
     "measurement": {"value": 70},
     "food_entry": {"kcal": 10, "description": "A was here", "meal": "snack"},
     "cardio_entry": {"exercise": "Hiking", "minutes": 5, "distance_km": 1, "machine_kcal": 1},
+    "climb": {"attempts": 9},
 }
 
 
@@ -348,12 +355,13 @@ def test_a_sees_none_of_bs_data_in_reads(world):
 
 def test_every_table_with_a_user_id_is_covered_or_exempt():
     tables = set(user_tables())
-    uncovered = tables - set(CASES) - set(EXEMPT)
+    driven = {model.__tablename__ for model, _ in CASES.values()}
+    uncovered = tables - driven - set(EXEMPT) - set(RETIRED)  # RETIRED: no write reaches those of before the move
     assert not uncovered, f"Add these tables to CASES (or, with a reason, to EXEMPT): {sorted(uncovered)}"
     assert set(EXEMPT) <= tables, "EXEMPT names a table that has no user_id: remove it"
-    assert set(CASES) <= tables, "CASES names a table that has no user_id"
-    for model in entry_models():
-        assert model.__tablename__ in CASES, f"{model.__tablename__} is an entry kind with no isolation row"
+    assert driven <= tables, "CASES names a table that has no user_id"
+    for kind, model in {**services.entry_kinds(), **ENTRIES}.items():
+        assert CASES[kind][0] is model, f"{kind} is an entry kind with no isolation row"
 
 
 def test_every_table_owned_through_a_parent_is_named():
@@ -466,9 +474,12 @@ def test_delete_account_empties_every_table_for_the_person_and_leaves_the_other(
     row_id = calllog.start("delete_account", started, b.id)       # as the web writes it, first
     calllog.start("get_log", started, b.id)
     r = services.delete_account(b.id)
-    assert r == {"deleted": True, "rows": {"user": 1, "lift_session": 1, "bodyweight": 1, "measurement": 1, "goal": 1,
-                                           "saved_food": 1, "food_entry": 1, "cardio_entry": 1, "routine": 1,
-                                           "program": 1, "lift_set": 2}}
+    assert set(r) == {"deleted", "rows"} and r["deleted"] is True
+    # The weigh-in's delete kept a version, and the climb's key has its receipt. The tables of before the move are empty.
+    assert {table: n for table, n in r["rows"].items() if n} == {
+        "user": 1, "activity_session": 1, "activity_set": 2, "activity_cardio": 1, "activity_climb": 1,
+        "weight_reading": 1, "weight_revision": 1, "fitness_receipt": 1, "measurement_event": 1, "plan_goal": 1,
+        "plan_routine": 1, "plan_program": 1, "food_saved": 1, "food_log": 1}
     calllog.finish(row_id, 12, True, None, 40)                     # its own row is still there to finish
     with db.new_session() as s:
         assert s.get(User, b.id) is None and s.get(User, a.id) is not None
@@ -549,17 +560,16 @@ def test_as_import_never_matches_blocks_or_touches_bs_rows_on_the_same_days(worl
             {"kind": "food_entry", "date": on, "entries": [
                 {"description": meal["description"], "kcal": meal["kcal"], "meal": meal["meal"]}]},
             {"kind": "cardio_entry", "date": on, "exercise": "Outdoor Run", "minutes": 30, "distance": 5}]
-    for dry in (True, False):
-        r = services.import_entries(a.id, {"rows": rows, "dry_run": dry, "weight_unit": "kg", "distance_unit": "km", "length_unit": "cm"}, "claude")
-        assert r["row_outcomes"] == {"written": 5, "already_there": 0, "day_taken": 0, "failed": 0}, r
+    sent = {"rows": rows, "weight_unit": "kg", "distance_unit": "km", "length_unit": "cm"}
+    for r in (services.import_entries(a.id, {**sent, "dry_run": True}, "claude"), brought_in(a.id, sent)):
+        assert r["row_outcomes"] == {"written": 5, "already_there": 0, "day_taken": 0, "failed": 0, "changed": 0}, r
         assert r["day_taken"] == []
     assert {kind: snapshot(model, ids[kind]) for kind, (model, _) in CASES.items()} == before
     assert services.get_log(b.id)["totals"] == {"sessions": 1, "weigh_ins": 1, "measurements": 1,
                                                 "food_entries": 1, "cardio_entries": 1}
     # B's own import of the same rows: B's held entries are already there or take the day, A's never count.
     _zoned(b)
-    mine = services.import_entries(b.id, {"rows": rows, "dry_run": True, "weight_unit": "kg", "distance_unit": "km", "length_unit": "cm"},
-                                   "web")["row_outcomes"]
+    mine = services.import_entries(b.id, {**sent, "dry_run": True}, "claude")["row_outcomes"]
     assert mine["written"] == 0 and mine["already_there"] + mine["day_taken"] == 5
 
 
@@ -572,11 +582,12 @@ def test_as_import_limit_counts_only_as_own_imported_rows(world):
     at = db.utcnow()
     with db.session_scope() as s:
         s.execute(insert(FoodEntry), [
-            {"user_id": b.id, "date": users.today_for(b), "meal": "snack", "description": "x", "kcal": 1,
+            {"id": new_id, "revision": 1, "zone": "UTC", "user_id": b.id, "date": users.today_for(b), "meal": "snack", "description": "x", "kcal": 1,
              "source": "you_said", "estimated": False, "logged_by": IMPORTED, "dedupe_key": "k", "created_at": at,
-             "updated_at": at} for _ in range(services.imports.IMPORT_LIMIT)])
-    r = services.import_entries(a.id, {"rows": [{"kind": "bodyweight", "date": users.today_for(a).isoformat(),
-                                                 "weight": 70}], "dry_run": False, "weight_unit": "kg"}, "claude")
+             "updated_at": at}
+            for new_id in weight_store.allocate_many(s, "food_entry", services.imports.FOLDED_IMPORT_LIMIT)])
+    r = brought_in(a.id, {"rows": [{"kind": "bodyweight", "date": users.today_for(a).isoformat(), "weight": 70}],
+                          "weight_unit": "kg"})
     assert r["imported_last_24h"] == 0 and r["within_import_limit"] is True and r["row_outcomes"]["written"] == 1
 
 
@@ -587,11 +598,11 @@ def test_bs_imported_rows_never_hold_their_key_for_a(world):
     _zoned(b)
     on = users.today_for(b).isoformat()
     row = {"kind": "measurement", "date": on, "measurement_kind": "hips", "value": 99}
-    services.import_entries(b.id, {"rows": [row], "dry_run": False, "length_unit": "cm"}, "web")
+    sent = {"rows": [row], "length_unit": "cm"}
+    assert brought_in(b.id, sent)["row_outcomes"]["written"] == 1
     with db.new_session() as s:
         hips = s.scalars(select(Measurement).where(Measurement.user_id == b.id, Measurement.kind == "hips")).one()
     moved = (users.today_for(b) - timedelta(days=1)).isoformat()
     assert services.edit_entry(b.id, "measurement", hips.id, {"date": moved}, "web")["changed"]  # held by key alone
-    r = services.import_entries(a.id, {"rows": [row], "dry_run": False, "length_unit": "cm"}, "claude")
-    assert r["row_outcomes"]["written"] == 1
-    assert services.import_entries(b.id, {"rows": [row], "length_unit": "cm"}, "web")["row_outcomes"]["already_there"] == 1
+    assert brought_in(a.id, sent)["row_outcomes"]["written"] == 1
+    assert services.import_entries(b.id, sent, "claude")["row_outcomes"]["already_there"] == 1

@@ -391,6 +391,7 @@ def test_a_file_without_weigh_ins_keeps_the_old_path(person):
 
 # ---------------------------------------------------------------- before the switch
 
+@pytest.mark.old_side
 def test_before_the_switch_an_import_keeps_its_own_rules(make_user, monkeypatch):
     monkeypatch.setattr(db, "utcnow", lambda: NOW)
     uid = make_user(time_zone="Asia/Kolkata").id

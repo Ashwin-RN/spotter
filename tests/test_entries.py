@@ -140,13 +140,13 @@ def test_editing_a_weigh_in_returns_before_after_and_a_one_line_summary(user):
     w = services.log_bodyweight(user.id, {"kg": 74.8}, "web")
     with db.session_scope() as s:  # an hour back: a clock that steps 1 to 2 ms gives a log and an edit one reading
         s.get(Bodyweight, w["id"]).updated_at -= timedelta(hours=1)
-    r = edit(user, "bodyweight", w["id"], kg=78.4)
+    r = edit(user, "bodyweight", w["id"], kg=76.4)  # within 3% of the day's own: a wider change is a question first
     assert set(r) == {"kind", "id", "changed", "before", "after", "summary", "links"}
     assert r["kind"] == "bodyweight" and r["id"] == w["id"] and r["changed"] == ["kg"]
-    assert r["before"]["kg"] == 74.8 and r["after"]["kg"] == 78.4
-    assert r["summary"] == "Weigh-in changed: kg from 74.8 to 78.4."   # the id is the result's id, not in words
+    assert r["before"]["kg"] == 74.8 and r["after"]["kg"] == 76.4
+    assert r["summary"] == "Weigh-in changed: kg from 74.8 to 76.4."   # the id is the result's id, not in words
     assert r["after"]["updated_at"] > r["before"]["updated_at"]
-    assert services.get_entry(user.id, "bodyweight", w["id"])["entry"]["kg"] == 78.4
+    assert services.get_entry(user.id, "bodyweight", w["id"])["entry"]["kg"] == 76.4
 
 
 def test_the_same_values_again_are_a_success_that_changes_nothing(user):
@@ -176,13 +176,25 @@ def test_an_edit_passes_the_same_checks_as_a_log(user):
 
 def test_fields_a_kind_has_no_business_with_are_refused(user):
     w = services.log_bodyweight(user.id, {"kg": 74.8}, "web")
-    r = edit(user, "bodyweight", w["id"], notes="x", value=3)
+    r = edit(user, "bodyweight", w["id"], meal="lunch", value=3)  # notes is a weigh-in's too now
     assert [e["error"] for e in r["errors"]] == ["invalid_field", "invalid_field"]
     assert "date, kg" in r["fix"]
     assert edit(user, "bodyweight", w["id"])["error"] == "nothing_to_change"
     assert services.edit_entry(user.id, "bodyweight", w["id"], None, "web")["error"] == "nothing_to_change"
     assert services.edit_entry(user.id, "bodyweight", w["id"], ["kg"], "web")["error"] == "invalid_field"
     assert services.edit_entry(user.id, "bodyweight", w["id"], {"kg": 70}, "robot")["error"] == "invalid_by"
+
+
+def test_every_field_that_is_wrong_is_named_at_once_and_an_edit_with_none_changes_nothing(user):
+    """As above, on a cardio entry: each wrong field has its own refusal in the one answer."""
+    walk = services.log_cardio(user.id, {"exercise": "Outdoor Walk", "minutes": 30}, "claude")["entry"]
+    stands = services.get_entry(user.id, "cardio_entry", walk["id"])
+    r = edit(user, "cardio_entry", walk["id"], meal="lunch", kg=3)
+    assert [e["error"] for e in r["errors"]] == ["invalid_field", "invalid_field"] and "date, exercise" in r["fix"]
+    both = edit(user, "cardio_entry", walk["id"], minutes="x", date="soon")
+    assert {e["error"] for e in both["errors"]} == {"invalid_field", "invalid_date"}
+    assert services.edit_entry(user.id, "cardio_entry", walk["id"], None, "web")["error"] == "nothing_to_change"
+    assert services.get_entry(user.id, "cardio_entry", walk["id"]) == stands
 
 
 def test_kinds_goal_and_unknown(user):
@@ -214,19 +226,22 @@ def test_sets_replace_the_whole_list_renumbered_per_exercise(user):
 
 
 def test_a_new_date_onto_a_taken_day_is_refused(user):
+    # A day keeps every weigh-in (stage-3.md, the note of 2026-12-24), so one moves onto a day that has another.
     first = services.log_bodyweight(user.id, {"kg": 80, "date": back(user, 1)}, "web")
     second = services.log_bodyweight(user.id, {"kg": 81}, "web")
-    r = edit(user, "bodyweight", second["id"], date=back(user, 1))
-    assert r["error"] == "day_taken" and r["entry_id"] == first["id"] and str(first["id"]) in r["fix"]
-    assert services.get_entry(user.id, "bodyweight", second["id"])["entry"]["date"] == back(user, 0)
+    assert edit(user, "bodyweight", second["id"], date=back(user, 1))["changed"] == ["date"]
+    for held in (first, second):
+        assert services.get_entry(user.id, "bodyweight", held["id"])["entry"]["date"] == back(user, 1)
     waist = services.log_measurement(user.id, {"kind": "waist", "value": 84, "date": back(user, 1)}, "web")
     hips = services.log_measurement(user.id, {"kind": "hips", "value": 95}, "web")
     other = services.log_measurement(user.id, {"kind": "waist", "value": 85}, "web")
-    assert edit(user, "measurement", other["id"], date=back(user, 1))["entry_id"] == waist["id"]
+    r = edit(user, "measurement", other["id"], date=back(user, 1))
+    assert r["error"] == "day_taken" and r["entry_id"] == waist["id"] and str(waist["id"]) in r["fix"]
+    assert services.get_entry(user.id, "measurement", other["id"])["entry"]["date"] == back(user, 0)
     moved = edit(user, "measurement", hips["id"], date=back(user, 1))   # another kind: the day is free
     assert moved["changed"] == ["date"] and moved["links"]["day"].endswith(f"/day/{back(user, 1)}")
-    services.delete_entry(user.id, "bodyweight", first["id"])            # a deleted row does not hold the day
-    assert edit(user, "bodyweight", second["id"], date=back(user, 1))["changed"] == ["date"]
+    services.delete_entry(user.id, "measurement", waist["id"])           # a deleted row does not hold the day
+    assert edit(user, "measurement", other["id"], date=back(user, 1))["changed"] == ["date"]
     # The message names the kind by its word (measurements.KIND_WORDS), never its unit.
     services.log_measurement(user.id, {"kind": "resting_hr", "value": 60, "date": back(user, 1)}, "web")
     later = services.log_measurement(user.id, {"kind": "resting_hr", "value": 61}, "web")
@@ -236,8 +251,8 @@ def test_a_new_date_onto_a_taken_day_is_refused(user):
 
 def test_an_edit_re_keys_so_a_repeat_of_the_new_content_is_a_duplicate(user):
     w = services.log_bodyweight(user.id, {"kg": 74.8, "date": back(user, 2)}, "web")
-    edit(user, "bodyweight", w["id"], kg=78.4)
-    again = services.log_bodyweight(user.id, {"kg": 78.4, "date": back(user, 2)}, "web")
+    edit(user, "bodyweight", w["id"], kg=76.4)
+    again = services.log_bodyweight(user.id, {"kg": 76.4, "date": back(user, 2)}, "web")
     assert again["duplicate"] is True and again["id"] == w["id"]
     m = services.log_measurement(user.id, {"kind": "waist", "value": 84}, "web")
     edit(user, "measurement", m["id"], value=83)
@@ -376,11 +391,11 @@ def test_editing_a_cardio_entry_re_estimates_it(user):
     services.log_bodyweight(user.id, {"kg": 80}, "web")
     walk = services.log_cardio(user.id, {"exercise": "Outdoor Walk", "minutes": 30, "distance_km": 3}, "claude")
     assert walk["estimate"]["kcal"] == 160 and walk["entry"]["speed_kmh"] == 6.0
-    services.log_bodyweight(user.id, {"kg": 90}, "web")          # body weight now moves: today's replaces 80
+    services.log_bodyweight(user.id, {"kg": 82}, "web")          # body weight now moves: today's replaces 80
     r = edit(user, "cardio_entry", walk["id"], minutes=45)
     assert r["changed"] == ["minutes", "speed_kmh"] and r["after"]["speed_kmh"] == 4.0
-    assert r["after"]["estimate"]["kcal"] == 269 and r["after"]["estimate"]["weight_kg"] == 90
-    assert r["after"]["estimated_kcal"] == 269 and "worked out again" in r["note"]
+    assert r["after"]["estimate"]["kcal"] == 245 and r["after"]["estimate"]["weight_kg"] == 82
+    assert r["after"]["estimated_kcal"] == 245 and "worked out again" in r["note"]
     assert r["after"]["pace"]["min_per_km"] == "15:00"
 
 
@@ -523,7 +538,7 @@ def test_a_delete_previewed_by_log_s_word_is_confirmed_by_the_table_word_and_the
 
 def test_log_s_words_are_taken_exactly_as_written_and_any_other_word_is_refused_as_before(user):
     made = log_weigh_in(user)
-    every = f"Use one of: {', '.join([*entry_kinds(), 'saved_food', 'routine', 'program'])}."  # C5c: program
+    every = f"Use one of: {', '.join([*entry_kinds(), 'saved_food', 'routine', 'program', 'climb', 'day'])}."  # C5c: program
     for kind in ("lift", "Lifts", "FOOD", " cardio", "weigh-in", "lifts "):
         for call in (services.delete_entry, services.restore_entry):
             refused = call(user.id, kind, made["id"])

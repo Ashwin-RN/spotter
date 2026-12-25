@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 
 from app import db, import_store, services
 from app import weight_store as store
+from app.models import User
 from app.services import export, import_file, import_history, import_parts, import_undo, imports
 from tests.test_rebirth_agent_surface import mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_memory import NOW, ok, person, site, switched  # noqa: F401 - fixtures
@@ -712,6 +713,12 @@ def unchanged_answers(client, auth, uid, monkeypatch, folded: bool) -> dict:
 GOLDEN = __import__("pathlib").Path(__file__).parent / "fixtures" / "import_parts_joined_golden.json"
 
 
+def no_zone(uid):
+    """The account as its sign-in makes it: the record of before was made with no time zone set."""
+    with db.session_scope() as s:
+        s.get(User, uid).time_zone = None
+
+
 def _golden(key: str) -> dict:
     return json.loads(GOLDEN.read_text(encoding="utf-8"))[key]
 
@@ -719,15 +726,18 @@ def _golden(key: str) -> dict:
 @pytest.mark.parametrize("mixed", ["weight only", "five, no notes", "notes, no food"], indirect=True)
 def test_in_a_mixed_state_every_entry_point_answers_as_c6b5f6f(mixed, monkeypatch, request):
     client, auth, uid = mixed  # the fixture's clock is the neighbours' NOW (tests.test_rebirth_memory._use)
+    no_zone(uid)
     state = request.node.callspec.params["mixed"]
     assert unchanged_answers(client, auth, uid, monkeypatch, False) == _golden(f"mixed: {state}")
 
 
+@pytest.mark.old_side
 def test_with_the_rebuild_off_every_entry_point_answers_as_c6b5f6f(web_client, monkeypatch):
     monkeypatch.setattr(db, "utcnow", lambda: NOW)
     client = web_client()
     sign_in(client)
     uid = only_user().id
+    no_zone(uid)
     assert unchanged_answers(client, None, uid, monkeypatch, False) == _golden("off")
 
 

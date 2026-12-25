@@ -627,6 +627,7 @@ def _as_before(uid, by="claude"):
 NEW_KEYS = {"token", "expires_at", "batch", "changed", "more_changed"}
 
 
+@pytest.mark.old_side
 def test_with_the_rebuild_off_an_import_answers_and_stores_as_before(make_user):
     uid = make_user(time_zone="UTC").id
     shown, done = _as_before(uid)
@@ -651,6 +652,7 @@ def recorded(uid):
         s.add(import_store.Stage(user_id=uid, batch_id=batch.id, position=1, payload="{}", expires_at=NOW))
 
 
+@pytest.mark.old_side
 def test_with_the_rebuild_off_purge_names_no_table_of_0029_and_still_erases_them(make_user):
     uid = make_user(time_zone="UTC").id
     recorded(uid)

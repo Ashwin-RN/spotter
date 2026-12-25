@@ -11,8 +11,9 @@ import io
 import json
 import re
 import tempfile
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 from alembic import command
@@ -22,17 +23,20 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import event, inspect, select, update
 from sqlalchemy.exc import OperationalError
 
-from app import calllog, db, log_shape, mcp_server, services, web
+from app import agent_text, calllog, db, log_shape, mcp_server, measure_store, models, services, web, weight_store
 from app.db import make_engine
-from app.mcp_schemas import RestoreEntryResult
+from app.mcp_schemas import MeasureRestoreResult, RestoreEntryResult
 from app.models import Base, CallLog, WriteKey
-from tests.live import Bodyweight, CardioEntry, EntryVersion, FoodEntry, LiftSession, LiftSet, Measurement, SavedFood
+from tests.live import (
+    Bodyweight, CardioEntry, EntryVersion, FoodEntry, LiftSession, LiftSet, Measurement, SavedFood, brought_in,
+    revision_of,
+)
 from app.services import common, entries, export
 
 from . import text_rules as tr
 from .conftest import TEST_DIR, alembic_config, sign
 from .test_calllog import MARKER, rows
-from .test_idempotency import K, age, count, day, drawn_key, writer  # noqa: F401
+from .test_idempotency import K, count, day, drawn_key, writer  # noqa: F401
 from .test_mcp import call, failed, ok, tool_list
 from .test_pages_text import Rendered, entered_text, error_page_findings, page_findings
 from .test_trace import tools_call
@@ -42,6 +46,9 @@ from .test_hardening_schema import before_0012
 MODELS = {"lift_session": LiftSession, "bodyweight": Bodyweight, "measurement": Measurement,
           "food_entry": FoodEntry, "cardio_entry": CardioEntry, "saved_food": SavedFood}
 KINDS = sorted(MODELS)
+# log's five words, each with the table word edit_entry, delete_entry and restore_entry read it as.
+LOG_WORDS = {"lifts": "lift_session", "bodyweight": "bodyweight", "measurement": "measurement", "food": "food_entry",
+             "cardio": "cardio_entry"}
 NOT_KEPT = {"id", "user_id", "created_at", "deleted_at"}
 ROTI = {"name": "Roti", "serving_label": "1 roti", "kcal_per_serving": 120, "grams_per_serving": 40}
 
@@ -65,7 +72,7 @@ def make(kind: str, uid: int) -> int:
         assert "error" not in services.log_bodyweight(uid, {"kg": 80, "date": day(-1)}, "claude")
         made = services.log_cardio(uid, {"exercise": "Outdoor Run", "minutes": 30, "distance_km": 5, "notes": "Easy"},
                                    "claude")
-        assert made["estimate"] and "error" not in services.log_bodyweight(uid, {"kg": 90}, "claude")
+        assert made["estimate"] and "error" not in services.log_bodyweight(uid, {"kg": 82}, "claude")
         return made["id"]
     return services.save_food(uid, ROTI, "claude")["id"]
 
@@ -92,8 +99,15 @@ def undo(uid: int, kind: str, entry_id) -> dict:
     return services.restore_entry(uid, kind, entry_id, "claude", undo_edit=True)
 
 
-def stored(kind: str, row_id: int, but: tuple = ("updated_at",)) -> dict:
-    """Every stored column of the row, read fresh, updated_at aside; for a session, its sets too."""
+def as_it_stands(kind: str, entry_id: int, **more) -> dict:
+    """A change over chat: the entry, with its revision as the last answer or read gave it (docs/rebirth.md, "The
+    switched surface"). kind may be log's word."""
+    return {"kind": kind, "entry_id": entry_id, "revision": revision_of(LOG_WORDS.get(kind, kind), entry_id), **more}
+
+
+def stored(kind: str, row_id: int, but: tuple = ("updated_at", "revision")) -> dict:
+    """Every stored column of the row, read fresh, but when it last changed and its revision, which every change moves
+    on; for a session, its sets too."""
     with db.new_session() as s:
         row = s.get(MODELS[kind], row_id)
         out = {c.name: getattr(row, c.key) for c in row.__table__.columns if c.name not in but}
@@ -103,10 +117,49 @@ def stored(kind: str, row_id: int, but: tuple = ("updated_at",)) -> dict:
         return out
 
 
-def versions(uid: int | None = None) -> list[EntryVersion]:
+class Kept(NamedTuple):
+    """A version an edit or an undo kept, wherever its kind's versions are."""
+    created_at: datetime
+    user_id: int
+    kind: str
+    entry_id: int
+    by: str
+    why: str
+    before: str
+    request_id: str | None
+    where: tuple  # its row: the table, and what names the row there
+
+    @property
+    def id(self) -> tuple:
+        return self.where[1:]
+
+
+# Where each kind's versions are: a weigh-in's and a measurement's in tables of their own, every other's in one.
+PRIOR = {"bodyweight": weight_store.history, "measurement": measure_store.history}
+
+
+def versions(uid: int | None = None) -> list[Kept]:
+    """What each edit and undo kept, oldest first. A weigh-in and a measurement keep one at a delete and a restore too:
+    those are not listed here."""
+    found = []
     with db.session_scope() as s:
-        found = select(EntryVersion).order_by(EntryVersion.id)
-        return list(s.scalars(found if uid is None else found.where(EntryVersion.user_id == uid)))
+        for v in s.scalars(select(EntryVersion)):
+            found.append(Kept(v.created_at, v.user_id, v.kind, v.entry_id, v.by, v.why, v.before, v.request_id,
+                              (EntryVersion.__table__, v.id)))
+        for kind, table in PRIOR.items():
+            for v in s.execute(select(table).where(table.c.action.in_(("edit", "undo")))):
+                found.append(Kept(v.at, v.user_id, kind, v.entry_id, v.actor, v.action, v.snapshot, None,
+                                  (table, v.user_id, v.entry_id, v.revision)))
+    return sorted((v for v in found if uid in (None, v.user_id)), key=lambda v: (v.created_at, v.id))
+
+
+def older(version: Kept, **ago) -> None:
+    """Make a version this old."""
+    table = version.where[0]
+    when = {"at" if "at" in table.c else "created_at": db.utcnow() - timedelta(**ago)}
+    with db.session_scope() as s:
+        s.execute(update(table).where(*(column == value for column, value in zip(
+            table.primary_key.columns, version.id, strict=True))).values(when))
 
 
 def shown(uid: int, kind: str, entry_id: int) -> dict:
@@ -141,8 +194,8 @@ def test_an_edit_then_its_undo_puts_every_stored_column_back_and_the_undo_again_
     assert "error" not in edit(kind, uid, entry)
     edited, as_edited = stored(kind, entry), shown(uid, kind, entry)
     changed = {name for name in first if first[name] != edited[name]}
-    assert {"lift_session": {"date", "notes", "sets", "dedupe_key"}, "bodyweight": {"date", "kg", "dedupe_key"},
-            "measurement": {"date", "value", "dedupe_key"},
+    assert {"lift_session": {"date", "notes", "sets", "dedupe_key"}, "bodyweight": {"date", "kg", "original_value", "dedupe_key"},
+            "measurement": {"date", "value", "original_value", "dedupe_key"},  # the number as it was said
             # the kcal took the link to the saved food with it, and the tag
             "food_entry": {"date", "meal", "description", "kcal", "source", "saved_food_id", "servings", "dedupe_key"},
             # the estimate was worked out again, from the body weight at the edit
@@ -169,7 +222,7 @@ def test_an_edit_then_its_undo_puts_every_stored_column_back_and_the_undo_again_
     assert flags(third) == (True, False) and stored(kind, entry) == first
     assert [v.why for v in versions()] == ["edit", "undo", "edit", "undo"]
     for result in (undone, again, third):
-        RestoreEntryResult.model_validate(result)
+        MeasureRestoreResult.model_validate(result)  # with day, a measurement's
         text = result["summary"]
         assert tr.check(text, tr.SUMMARY) == [] and text.startswith(common.KIND_LABELS[kind][0].capitalize() + ": ")
 
@@ -182,7 +235,13 @@ def test_a_version_holds_every_stored_column_but_four_the_hidden_one_too_and_a_s
     edit(kind, uid, entry)
     [version] = versions()
     held = json.loads(version.before)
+    if kind in PRIOR:  # a weigh-in's and a measurement's version is the entry as it was shown, its revision with it
+        assert held == common.row_dict(MODELS[kind](**first)) and version.created_at >= first["updated_at"]
+        assert {"kg", "original_value"} <= set(held) or {"value", "original_value"} <= set(held)
+        return  # the hidden column is worked out again: the test above holds that an undo puts it back as it was
     columns = {c.name for c in MODELS[kind].__table__.columns} - NOT_KEPT
+    if first.get("notes") == "":  # an entry with no note keeps none (docs/rebirth.md, "Stage 10, notes")
+        columns -= {"notes"}
     assert set(held) == columns | ({"sets"} if kind == "lift_session" else set())
     assert {"dedupe_key"} <= set(held) or kind == "saved_food"  # the hidden column: an undo puts it back as it was
     for name in columns:
@@ -227,12 +286,12 @@ def test_a_session_s_sets_come_back_in_the_order_they_were_logged(make_user):
 
 
 def sets_written(fn) -> tuple[object, int]:
-    """fn's result, and how many INSERTs into lift_set it sent. On SQLite a set list written again can take the ids of
+    """fn's result, and how many INSERTs into the sets' table it sent. On SQLite a set list written again can take the ids of
     the old one, which goes first (hardening D9), so the writes are counted, not the ids compared."""
     inserts = []
 
     def keep(conn, cursor, statement, parameters, context, executemany):
-        if statement.startswith("INSERT INTO lift_set"):
+        if statement.startswith(f"INSERT INTO {LiftSet.__tablename__}"):
             inserts.append(statement)
 
     engine = db.get_engine()
@@ -260,14 +319,13 @@ def test_an_undo_of_an_edit_that_left_the_sets_alone_leaves_them_alone_too(make_
 def test_an_undo_of_an_imported_entry_s_edit_gives_it_back_the_key_it_was_imported_under(make_user):
     uid = make_user(time_zone="UTC").id
     row = {"kind": "measurement", "date": day(-3), "measurement_kind": "hips", "value": 99}
-    assert services.import_entries(uid, {"rows": [row], "dry_run": False, "length_unit": "cm"}, "web")[
-        "row_outcomes"]["written"] == 1
+    assert brought_in(uid, {"rows": [row], "length_unit": "cm"})["row_outcomes"]["written"] == 1
     with db.new_session() as s:
         hips = s.scalars(select(Measurement).where(Measurement.user_id == uid)).one().id
     first = stored("measurement", hips)
     assert services.edit_entry(uid, "measurement", hips, {"value": 98, "date": day(-2)}, "claude")["changed"]
     assert undo(uid, "measurement", hips)["undone"] is True and stored("measurement", hips) == first
-    again = services.import_entries(uid, {"rows": [row], "length_unit": "cm"}, "web")["row_outcomes"]
+    again = services.import_entries(uid, {"rows": [row], "length_unit": "cm"}, "claude")["row_outcomes"]
     assert first["logged_by"] == "import" and again["already_there"] == 1
 
 
@@ -275,12 +333,16 @@ def test_an_undo_of_an_imported_entry_s_edit_gives_it_back_the_key_it_was_import
 
 def test_an_edit_that_changes_nothing_or_is_refused_keeps_no_version(make_user):
     uid = make_user().id
-    weigh_in, other = make("bodyweight", uid), services.log_bodyweight(uid, {"kg": 70, "date": day(-1)}, "web")["id"]
+    weigh_in, other = make("bodyweight", uid), services.log_bodyweight(uid, {"kg": 79, "date": day(-1)}, "web")["id"]
     same = services.edit_entry(uid, "bodyweight", weigh_in, {"kg": 80}, "claude")
     assert same["changed"] == [] and versions() == []
-    for changes in ({}, {"kg": 5}, {"kg": 81, "date": "soon"}, {"kg": 81, "date": day(-1)}, {"value": 1}):
+    for changes in ({}, {"kg": 5}, {"kg": 81, "date": "soon"}, {"kg": 90}, {"value": 1}):  # 90: a question first
         refused = services.edit_entry(uid, "bodyweight", weigh_in, changes, "claude")
-        assert "error" in refused and versions() == [], changes  # day_taken among them: checked before it is kept
+        assert "error" in refused and versions() == [], changes
+    waist = make("measurement", uid)  # a kind kept once a day: day_taken is checked before anything is kept
+    assert "error" not in services.log_measurement(uid, {"kind": "waist", "value": 85, "date": day(-1)}, "web")
+    taken = services.edit_entry(uid, "measurement", waist, {"value": 83, "date": day(-1)}, "claude")
+    assert taken["error"] == "day_taken" and versions() == []
     assert services.edit_entry(uid, "bodyweight", 10 ** 9, {"kg": 81}, "claude")["error"] == "not_found"
     assert services.edit_entry(uid, "bodyweight", other, {"kg": 71}, "bot")["error"] == "invalid_by"
     assert versions() == []
@@ -330,35 +392,45 @@ def test_a_deleted_food_brought_back_keeps_a_version_only_when_the_save_also_cha
 
 # ---------------------------------------------------------------- decision 5: an undo sent twice is run once
 
-def test_an_undo_sent_twice_runs_once_at_any_age_and_its_second_row_reads_duplicate(writer):
+@pytest.mark.parametrize("kind, label", [("bodyweight", "Weigh-in"), ("measurement", "Measurement"),
+                                         ("food_entry", "Food entry")])
+def test_an_undo_sent_twice_runs_once_at_any_age_and_its_second_row_reads_duplicate(writer, kind, label):
+    """The same undo sent again carries the revision from before it, and is refused as old. One sent with the entry's
+    revision as it stands finds the edit undone already: neither changes anything."""
     http, token, account = writer
-    entry = make("bodyweight", account)
-    edit("bodyweight", account, entry)
-    sent = {"kind": "bodyweight", "entry_id": entry, "undo_edit": True}
+    entry = make(kind, account)
+    edit(kind, account, entry)
+    sent = as_it_stands(kind, entry, undo_edit=True)
     first = ok(http, token, "restore_entry", sent)
-    after = stored("bodyweight", entry, but=())
-    again = ok(http, token, "restore_entry", sent)
-    assert first["undone"] is True and stored("bodyweight", entry, but=()) == after and len(versions()) == 2
-    nothing = {"kind": "bodyweight", "id": entry, "restored": True, "entry": first["entry"], "replaced": [],
-               "undone": False, "duplicate": True,
-               "summary": "Weigh-in: the last edit was already undone, so nothing changed.",
+    after = stored(kind, entry, but=())
+    assert first["undone"] is True and first["summary"] == f"{label}: the edit was undone."
+    assert failed(http, token, "restore_entry", sent)["error"] == "stale_revision"
+    again = ok(http, token, "restore_entry", as_it_stands(kind, entry, undo_edit=True))
+    assert stored(kind, entry, but=()) == after and len(versions()) == 2
+    nothing = {"kind": kind, "id": entry, "restored": True, "entry": first["entry"], "replaced": [],
+               "undone": False, "duplicate": True, "revision": first["revision"],
+               "summary": f"{label}: the last edit was already undone, so nothing changed.",
                "note": "There is nothing more to undo. To change it, use edit_entry."}
-    assert again == nothing
-    assert [(r.function, r.outcome, r.ok, r.tried) for r in rows()[-2:]] == [
-        ("restore_entry", "written", True, "entry_id kind=bodyweight undo_edit"),
-        ("restore_entry", "duplicate", True, "entry_id kind=bodyweight undo_edit")]
+    assert {k: v for k, v in again.items() if k != "day"} == nothing  # day: a measurement's, the day's value
+    tried = f"entry_id kind={kind} other[1] undo_edit"  # other: revision, a name the call log does not hold
+    assert [(r.function, r.outcome, r.ok, r.tried) for r in rows()[-3:]] == [
+        ("restore_entry", "written", True, tried), ("restore_entry", "refused", False, tried),
+        ("restore_entry", "duplicate", True, tried)]
     assert tr.check(again["note"], tr.SUMMARY) == [] and tr.check(again["summary"], tr.SUMMARY) == []
     # At any age: no 10 minutes here. An undo is never undone, 11 minutes on, a day on or 89 days on.
     for ago in ({"minutes": 11}, {"days": 1}, {"days": 89}):
-        age(EntryVersion, versions()[-1].id, **ago)
-        assert ok(http, token, "restore_entry", sent) == nothing and rows()[-1].outcome == "duplicate"
-    assert stored("bodyweight", entry, but=()) == after and [v.why for v in versions()] == ["edit", "undo"]
+        older(versions()[-1], **ago)
+        assert ok(http, token, "restore_entry", as_it_stands(kind, entry, undo_edit=True)) == again
+        assert rows()[-1].outcome == "duplicate"
+    assert stored(kind, entry, but=()) == after and sorted(v.why for v in versions()) == ["edit", "undo"]
     # An edit after the undo keeps a version as any edit does, so the next undo runs.
-    assert ok(http, token, "edit_entry", {"kind": "bodyweight", "entry_id": entry, "kg": 82})["changed"] == ["kg"]
-    plain = ok(http, token, "restore_entry", sent)
-    assert (flags(plain), plain["entry"]["kg"]) == ((True, False), 80)
-    assert plain["summary"] == "Weigh-in: the edit was undone."
-    assert [v.why for v in versions()] == ["edit", "undo", "edit", "undo"] and rows()[-1].outcome == "written"
+    change = {"bodyweight": {"kg": 82}, "measurement": {"value": 83}, "food_entry": {"kcal": 300}}[kind]
+    assert ok(http, token, "edit_entry", as_it_stands(kind, entry, **change))["changed"] == list(change)
+    plain = ok(http, token, "restore_entry", as_it_stands(kind, entry, undo_edit=True))
+    assert flags(plain) == (True, False) and stored(kind, entry) == {
+        k: v for k, v in after.items() if k not in ("updated_at", "revision")}
+    assert plain["summary"] == f"{label}: the edit was undone."
+    assert sorted(v.why for v in versions()) == ["edit", "edit", "undo", "undo"] and rows()[-1].outcome == "written"
 
 
 def test_restore_entry_takes_no_allow_repeat_and_one_sent_anyway_is_refused(writer):
@@ -370,12 +442,12 @@ def test_restore_entry_takes_no_allow_repeat_and_one_sent_anyway_is_refused(writ
     assert "allow_repeat" not in tool["inputSchema"]["properties"]
     entry = make("bodyweight", account)
     edit("bodyweight", account, entry)  # 80 to 81.5
-    sent = {"kind": "bodyweight", "entry_id": entry, "undo_edit": True, "allow_repeat": True}
+    sent = as_it_stands("bodyweight", entry, undo_edit=True, allow_repeat=True)
     refused = call(http, token, "restore_entry", sent)
     assert refused["isError"] is True
     assert refused["structuredContent"]["message"] == "'allow_repeat' is not a field of restore_entry."
     assert [(r.outcome, r.tried) for r in rows()[-1:]] == [
-        ("refused", "allow_repeat entry_id kind=bodyweight undo_edit")]
+        ("refused", "allow_repeat entry_id kind=bodyweight other[1] undo_edit")]
     assert stored("bodyweight", entry)["kg"] == 81.5 and [v.why for v in versions()] == ["edit"]
     with pytest.raises(TypeError):
         services.restore_entry(account, "bodyweight", entry, "claude", undo_edit=True, allow_repeat=True)
@@ -385,7 +457,7 @@ def test_an_undo_sent_twice_with_one_key_runs_once_and_its_second_row_reads_repe
     http, token, account = writer
     entry = make("lift_session", account)
     edit("lift_session", account, entry)
-    sent = {"kind": "lift_session", "entry_id": entry, "undo_edit": True, "key": K}
+    sent = as_it_stands("lift_session", entry, undo_edit=True, key=K)
     first = call(http, token, "restore_entry", sent)
     after = stored("lift_session", entry, but=())
     assert call(http, token, "restore_entry", sent) == first and first["isError"] is False  # the first answer again
@@ -414,8 +486,9 @@ def test_an_entry_never_edited_has_nothing_to_undo(make_user, kind):
 
 def test_nothing_to_undo_reads_refused_at_the_check_on_its_call_s_row(writer):
     http, token, account = writer
-    entry = make("bodyweight", account)
-    assert failed(http, token, "restore_entry", {"kind": "bodyweight", "entry_id": entry, "undo_edit": True}) == NOTHING
+    entry = make("lift_session", account)
+    refused = failed(http, token, "restore_entry", as_it_stands("lift_session", entry, undo_edit=True))
+    assert {k: refused[k] for k in NOTHING} == NOTHING
     row = rows()[-1]
     assert (row.ok, row.error_code, row.outcome, row.step) == (False, "nothing_to_undo", "refused", "check")
 
@@ -436,11 +509,6 @@ def test_an_undo_on_a_deleted_entry_answers_as_an_edit_does_and_restores_nothing
 
 
 # ---------------------------------------------------------------- log's kind words (log-and-guide.md, decision 52)
-
-# log's five words, each with the table word edit_entry, delete_entry and restore_entry read it as.
-LOG_WORDS = {"lifts": "lift_session", "bodyweight": "bodyweight", "measurement": "measurement", "food": "food_entry",
-             "cardio": "cardio_entry"}
-
 
 def said(result: dict) -> dict:
     """What an answer says, its ids and stamps aside: two people's same call answers alike in these."""
@@ -475,27 +543,31 @@ def test_through_mcp_log_s_word_and_the_table_word_reach_the_same_entry_and_the_
     http, token, account = writer
     assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     entry = make("lift_session", account)
-    preview = ok(http, token, "delete_entry", {"kind": "lifts", "entry_id": entry})
+    preview = ok(http, token, "delete_entry", as_it_stands("lifts", entry))
     assert (preview["kind"], preview["dry_run"]) == ("lift_session", True)
-    done = ok(http, token, "delete_entry", {"kind": "lift_session", "entry_id": entry, "confirm": preview["confirm"]})
+    done = ok(http, token, "delete_entry", as_it_stands("lift_session", entry, confirm=preview["confirm"]))
     assert (done["kind"], done["deleted"]) == ("lift_session", True)
-    assert ok(http, token, "restore_entry", {"kind": "lifts", "entry_id": entry})["restored"] is True
-    assert ok(http, token, "edit_entry", {"kind": "lifts", "entry_id": entry, "notes": "Light"})["changed"] == ["notes"]
-    refused = failed(http, token, "edit_entry", {"kind": "lift", "entry_id": entry, "notes": "Light"})
+    assert ok(http, token, "restore_entry", as_it_stands("lifts", entry))["restored"] is True
+    assert ok(http, token, "edit_entry", as_it_stands("lifts", entry, notes="Light"))["changed"] == ["notes"]
+    refused = failed(http, token, "edit_entry", {**as_it_stands("lifts", entry, notes="Light"), "kind": "lift"})
     assert refused["error"] == "unknown_kind" and "lifts" not in refused["fix"]  # any other word, as before
     assert [(r.function, r.outcome, r.tried) for r in rows()[-5:]] == [
-        ("delete_entry", "preview", "entry_id kind=lift_session"),
-        ("delete_entry", "written", "confirm entry_id kind=lift_session"),
-        ("restore_entry", "written", "entry_id kind=lift_session"),
-        ("edit_entry", "written", "entry_id kind=lift_session notes"),
-        ("edit_entry", "refused", "entry_id kind notes")]
+        ("delete_entry", "preview", "entry_id kind=lift_session other[1]"),
+        ("delete_entry", "written", "confirm entry_id kind=lift_session other[1]"),
+        ("restore_entry", "written", "entry_id kind=lift_session other[1]"),
+        ("edit_entry", "written", "entry_id kind=lift_session notes other[1]"),
+        ("edit_entry", "refused", "entry_id kind notes other[1]")]
     for text in (mcp_server.KIND_DESCRIPTION, mcp_server.ENTRY_ID_DESCRIPTION):
         assert tr.check(text, tr.CLAUDE) == [], text
 
 
-def test_an_undo_on_a_goal_or_an_unknown_kind_answers_as_a_plain_restore_does(make_user):
+def test_an_undo_on_an_unknown_kind_answers_as_a_plain_restore_does_and_a_goal_s_change_is_undone(make_user):
     uid = make_user().id
-    for kind in ("goal", "meal", None, 7):  # food is log's word for food_entry now (log-and-guide.md, decision 52)
+    # A goal keeps each change as a version, so the last one is undone (docs/rebirth.md, "What a switched entry has").
+    # It is still never restored.
+    assert undo(uid, "goal", 1) == common.not_found("goal")
+    assert services.restore_entry(uid, "goal", 1)["error"] == "unknown_kind"
+    for kind in ("meal", None, 7):  # food is log's word for food_entry now (log-and-guide.md, decision 52)
         assert undo(uid, kind, 1) == services.restore_entry(uid, kind, 1)
         assert undo(uid, kind, 1)["error"] == "unknown_kind"
     assert undo(10 ** 9, "bodyweight", 1) == common.no_account()
@@ -513,33 +585,48 @@ def test_an_undo_with_no_caller_named_is_refused_and_a_plain_restore_needs_none(
 
 
 def test_a_plain_restore_answers_with_the_fields_it_always_had_and_no_others(make_user):
-    """Statement for statement it is what it was: SP's restore_statements.py compared them before and after."""
+    """A waist measurement, kept once a day. It carries one field more, day: the day's value after it. A weigh-in's day
+    keeps every one, so its restore swaps none: tests/test_rebirth_weight.py."""
     uid = make_user().id
-    first = services.log_bodyweight(uid, {"kg": 80}, "claude")["id"]
-    second = services.log_bodyweight(uid, {"kg": 81}, "claude")["id"]  # replaces the first
-    edit("bodyweight", uid, second)  # a kept version changes nothing for a plain restore
-    assert services.delete_entry(uid, "bodyweight", second)["deleted"] is True
-    alone = services.restore_entry(uid, "bodyweight", second)
-    assert list(alone) == ["kind", "id", "restored", "entry", "replaced"] and alone["replaced"] == []
-    services.edit_entry(uid, "bodyweight", second, {"date": stored("bodyweight", first)["date"].isoformat()}, "claude")
-    swapped = services.restore_entry(uid, "bodyweight", first)
-    assert list(swapped) == ["kind", "id", "restored", "entry", "replaced", "note"]
+    first = services.log_measurement(uid, {"kind": "waist", "value": 80}, "claude")["id"]
+    second = services.log_measurement(uid, {"kind": "waist", "value": 81}, "claude")["id"]  # replaces the first
+    edit("measurement", uid, second)  # a kept version changes nothing for a plain restore
+    assert services.delete_entry(uid, "measurement", second)["deleted"] is True
+    alone = services.restore_entry(uid, "measurement", second)
+    assert list(alone) == ["kind", "id", "restored", "entry", "replaced", "day"] and alone["replaced"] == []
+    services.edit_entry(uid, "measurement", second, {"date": stored("measurement", first)["date"].isoformat()}, "claude")
+    swapped = services.restore_entry(uid, "measurement", first)
+    assert set(swapped) == {"kind", "id", "restored", "entry", "replaced", "note", "day"}
+    assert [r["id"] for r in swapped["replaced"]] == [second]
     assert swapped["note"] == ("Restored. It took the place of the live entry for the same day, which is now deleted: "
                                "restore_entry with that id swaps them back.")
-    assert services.restore_entry(uid, "bodyweight", first) == {
+    session = make("lift_session", uid)
+    assert services.restore_entry(uid, "lift_session", session) == {
         "error": "not_deleted", "message": "This entry is not deleted, so there is nothing to restore.",
         "fix": "Nothing to do: it is live. get_log shows it on its day. To undo its last edit, send undo_edit true."}
+    assert services.restore_entry(uid, "measurement", first)["error"] == "not_deleted"
     for result in (alone, swapped):
-        RestoreEntryResult.model_validate(result)
-    assert [name for name, field in RestoreEntryResult.model_fields.items() if field.is_required()] == [
+        MeasureRestoreResult.model_validate(result)
+    assert [name for name, field in MeasureRestoreResult.model_fields.items() if field.is_required()] == [
         "kind", "id", "restored", "entry", "replaced"]
 
 
 # ---------------------------------------------------------------- decision 7: an undo never replaces another entry
 
+def test_an_undo_of_a_weigh_in_onto_a_day_that_holds_another_puts_it_beside_that_one(make_user):
+    """A day keeps every weigh-in (stage-3.md, the note of 2026-12-24), so the undo runs, and replaces nothing."""
+    uid = make_user().id
+    moved = services.log_bodyweight(uid, {"kg": 80, "date": day(-3)}, "claude")["id"]
+    assert services.edit_entry(uid, "bodyweight", moved, {"date": day(-2)}, "claude")["changed"] == ["date"]
+    there = services.log_bodyweight(uid, {"kg": 81, "date": day(-3)}, "claude")["id"]
+    held = stored("bodyweight", there, but=())
+    undone = undo(uid, "bodyweight", moved)
+    assert flags(undone) == (True, False) and undone["replaced"] == [] and undone["entry"]["date"] == day(-3)
+    assert stored("bodyweight", there, but=()) == held and held["deleted_at"] is None
+    assert [v.why for v in versions()] == ["edit", "undo"]
+
+
 @pytest.mark.parametrize("kind, log, what", [
-    ("bodyweight", lambda uid, value, on: services.log_bodyweight(uid, {"kg": value, "date": on}, "claude"),
-     "a weigh-in"),
     ("measurement", lambda uid, value, on: services.log_measurement(
         uid, {"kind": "waist", "value": value, "date": on}, "claude"), "a waist measurement")])
 def test_an_undo_onto_a_day_that_holds_another_is_refused_and_nothing_is_kept(make_user, kind, log, what):
@@ -575,24 +662,25 @@ def test_an_undo_onto_a_day_that_holds_another_is_refused_and_nothing_is_kept(ma
 
 
 def test_the_kinds_asked_about_a_taken_day_are_the_ones_with_a_unique_index_on_live_rows():
-    """An edit, an undo and the web's restore each ask _day_taken for the kinds in ONE_A_DAY. A later table
-    with such an index and no place there would let an undo run into the index."""
+    """An undo and the web's restore each ask DAY_TAKEN about the kinds with such an index. A later table with one and
+    no place there would let an undo run into the index. Today that is what is said of a day. A measurement's store has
+    no such index: its own undo and restore ask (the tests here, and tests/test_rebirth_measures.py)."""
     indexed = {kind for kind, model in entries._deletable().items() if entries._live_unique(model)}
-    assert indexed == set(entries.ONE_A_DAY) == {"bodyweight", "measurement"}
+    assert indexed == set(entries.FACTS) == {"day"} and indexed <= set(entries.DAY_TAKEN)
 
 
 def test_an_undo_refused_for_its_day_through_mcp_names_the_entry_in_the_way_and_its_row_reads_refused(writer):
     http, token, account = writer
-    moved = services.log_bodyweight(account, {"kg": 80, "date": day(-3)}, "claude")["id"]
-    assert services.edit_entry(account, "bodyweight", moved, {"date": day(-2)}, "claude")["changed"] == ["date"]
-    there = services.log_bodyweight(account, {"kg": 70, "date": day(-3)}, "claude")["id"]
-    refused = failed(http, token, "restore_entry", {"kind": "bodyweight", "entry_id": moved, "undo_edit": True})
+    moved = services.log_measurement(account, {"kind": "waist", "value": 80, "date": day(-3)}, "claude")["id"]
+    assert services.edit_entry(account, "measurement", moved, {"date": day(-2)}, "claude")["changed"] == ["date"]
+    there = services.log_measurement(account, {"kind": "waist", "value": 70, "date": day(-3)}, "claude")["id"]
+    refused = failed(http, token, "restore_entry", as_it_stands("measurement", moved, undo_edit=True))
     assert (refused["error"], refused["entry_id"]) == ("day_taken", there)
     row = rows()[-1]
     assert (row.function, row.ok, row.error_code, row.outcome, row.step) == (
         "restore_entry", False, "day_taken", "refused", "check")
-    assert stored("bodyweight", there)["deleted_at"] is None
-    assert stored("bodyweight", moved)["date"].isoformat() == day(-2)
+    assert stored("measurement", there)["deleted_at"] is None
+    assert stored("measurement", moved)["date"].isoformat() == day(-2)
     assert [v.why for v in versions()] == ["edit"]
 
 
@@ -603,9 +691,9 @@ def test_the_eleventh_version_drops_the_oldest_and_no_other_entry_s_or_person_s(
     entry, beside = make("bodyweight", uid), make("measurement", uid)
     services.edit_entry(uid, "measurement", beside, {"value": 83}, "claude")
     theirs = make("bodyweight", other)
-    services.edit_entry(other, "bodyweight", theirs, {"kg": 60}, "claude")
-    with db.session_scope() as s:  # another person's version that names this very entry: never counted, never dropped
-        s.add(EntryVersion(user_id=other, kind="bodyweight", entry_id=entry, by="web", why="edit", before="{}"))
+    services.edit_entry(other, "bodyweight", theirs, {"kg": 79}, "claude")
+    # Another person's version of this very entry cannot be there: its row is held to a weigh-in of that person's.
+    assert [c.name for c in next(iter(PRIOR["bodyweight"].foreign_key_constraints)).columns] == ["user_id", "entry_id"]
     for kg in range(81, 91):
         services.edit_entry(uid, "bodyweight", entry, {"kg": kg}, "claude")
     mine = [v for v in versions(uid) if v.kind == "bodyweight"]
@@ -614,7 +702,7 @@ def test_the_eleventh_version_drops_the_oldest_and_no_other_entry_s_or_person_s(
     mine = [v for v in versions(uid) if v.kind == "bodyweight"]
     assert [json.loads(v.before)["kg"] for v in mine] == list(range(81, 91))  # the oldest went, in the edit itself
     assert [(v.kind, v.entry_id) for v in versions(uid) if v.kind != "bodyweight"] == [("measurement", beside)]
-    assert [(v.kind, v.entry_id) for v in versions(other)] == [("bodyweight", theirs), ("bodyweight", entry)]
+    assert [(v.kind, v.entry_id) for v in versions(other)] == [("bodyweight", theirs)]
 
 
 def test_a_refused_eleventh_edit_drops_nothing(make_user):
@@ -626,46 +714,102 @@ def test_a_refused_eleventh_edit_drops_nothing(make_user):
     assert [json.loads(v.before)["kg"] for v in versions()] == list(range(80, 90))
 
 
-def plant(uid: int, entry: int, **ago) -> int:
-    """A version of this person's weigh-in, this old."""
+def plant(uid: int, entry: int, **ago) -> tuple:
+    """A version of this person's session, this old."""
     with db.session_scope() as s:
-        row = EntryVersion(user_id=uid, kind="bodyweight", entry_id=entry, by="web", why="edit",
-                           before=json.dumps({"kg": 70.0}), created_at=db.utcnow() - timedelta(**ago))
+        row = EntryVersion(user_id=uid, kind="lift_session", entry_id=entry, by="web", why="edit",
+                           before=json.dumps({"notes": "Planted"}), created_at=db.utcnow() - timedelta(**ago))
+        s.add(row)
+        s.flush()
+        return (row.id,)
+
+
+def plant_old(uid: int, entry: int, **ago) -> int:
+    """The same in the table of before the move."""
+    with db.session_scope() as s:
+        row = models.EntryVersion(user_id=uid, kind="lift_session", entry_id=entry, by="web", why="edit",
+                                  before=json.dumps({"notes": "Planted"}), created_at=db.utcnow() - timedelta(**ago))
         s.add(row)
         s.flush()
         return row.id
 
 
+def old_versions() -> list:
+    with db.session_scope() as s:
+        return list(s.scalars(select(models.EntryVersion).order_by(models.EntryVersion.id)))
+
+
 def test_a_version_over_90_days_old_is_never_put_back_swept_or_not(make_user):
     uid = make_user().id
-    entry = make("bodyweight", uid)
+    entry = make("lift_session", uid)
     old = plant(uid, entry, days=90, minutes=1)
-    assert undo(uid, "bodyweight", entry) == NOTHING and [v.id for v in versions()] == [old]  # there, and not used
+    assert undo(uid, "lift_session", entry) == NOTHING and [v.id for v in versions()] == [old]  # there, and not used
     kept = plant(uid, entry, days=89, hours=23)
-    assert undo(uid, "bodyweight", entry)["entry"]["kg"] == 70 and kept in {v.id for v in versions()}
+    assert undo(uid, "lift_session", entry)["entry"]["notes"] == "Planted" and kept in {v.id for v in versions()}
     assert (calllog.VERSION_DAYS, common.VERSION_DAYS) == (90, 90)
 
 
+@pytest.mark.parametrize("kind", sorted(PRIOR))
+def test_a_weigh_in_s_and_a_measurement_s_version_over_90_days_old_is_never_put_back_either(make_user, kind):
+    uid = make_user().id
+    entry = make(kind, uid)
+    edit(kind, uid, entry)
+    [version] = versions()
+    held = stored(kind, entry, but=())
+    older(version, days=90, minutes=1)
+    assert undo(uid, kind, entry)["error"] == "nothing_to_undo" and stored(kind, entry, but=()) == held
+    older(version, days=89, hours=23)
+    assert undo(uid, kind, entry)["undone"] is True
+
+
+@pytest.mark.old_side
 def test_the_sweep_deletes_a_version_91_days_old_keeps_one_89_days_old_and_runs_on_the_call_log_s_daily_clock(
         make_user, monkeypatch):
     uid = make_user().id
-    entry = make("bodyweight", uid)
-    old, kept = plant(uid, entry, days=91), plant(uid, entry, days=89)
-    young = plant(uid, entry, days=80)
+    entry = make("lift_session", uid)
+    old, kept = plant_old(uid, entry, days=91), plant_old(uid, entry, days=89)
+    young = plant_old(uid, entry, days=80)
     monkeypatch.setattr(calllog, "_swept", None)  # as on the first finished call after the process starts
     monkeypatch.setattr(calllog, "_swept_keys", db.utcnow())
     calllog.sweep()
-    assert [v.id for v in versions()] == [kept, young] and old not in (kept, young)
-    again = plant(uid, entry, days=91)
+    assert [v.id for v in old_versions()] == [kept, young] and old not in (kept, young)
+    again = plant_old(uid, entry, days=91)
     calllog.sweep()
-    assert again in {v.id for v in versions()}  # within the day: no sweep
+    assert again in {v.id for v in old_versions()}  # within the day: no sweep
     later = db.utcnow() + timedelta(hours=24, minutes=1)
     monkeypatch.setattr(db, "utcnow", lambda: later)
     calllog.sweep()  # a day on: the one that was 89 days old is over 90 now, and goes with the planted one
-    assert [v.id for v in versions()] == [young] and calllog.SWEEP_HOURS == 24
+    assert [v.id for v in old_versions()] == [young] and calllog.SWEEP_HOURS == 24
 
 
-@pytest.mark.parametrize("failing, what, left", [("entry_version", "entry versions", (1, 0, 0)),
+@pytest.mark.parametrize("table, kind", [(EntryVersion.__table__, "lift_session"), (PRIOR["bodyweight"], "bodyweight"),
+                                         (PRIOR["measurement"], "measurement")])
+def test_the_sweep_deletes_a_version_91_days_old_of_each_kind_and_keeps_one_89_days_old(make_user, monkeypatch, table,
+                                                                                        kind):
+    """The versions of today's stores go with the write keys, once an hour, not once a day: none stays longer."""
+    uid = make_user().id
+    entry = make(kind, uid)
+    edit(kind, uid, entry)
+    services.edit_entry(uid, kind, entry, {"bodyweight": {"kg": 81}, "measurement": {"value": 82},
+                                           "lift_session": {"notes": "Heavy again"}}[kind], "claude")
+    old, kept = versions()
+    assert old.where[0] is table
+    older(old, days=91)
+    older(kept, days=89)
+    monkeypatch.setattr(calllog, "_swept", db.utcnow())  # the call log's daily clock has just run
+    monkeypatch.setattr(calllog, "_swept_keys", None)
+    calllog.sweep()
+    assert [v.id for v in versions()] == [kept.id]
+    older(kept, days=91)
+    calllog.sweep()
+    assert [v.id for v in versions()] == [kept.id]  # within the hour: no sweep
+    later = db.utcnow() + timedelta(minutes=61)
+    monkeypatch.setattr(db, "utcnow", lambda: later)
+    calllog.sweep()
+    assert versions() == [] and calllog.KEY_SWEEP_HOURS == 1
+
+
+@pytest.mark.parametrize("failing, what, left", [("fitness_revision", "switched entry versions", (1, 0, 0)),
                                                  ("call_log", "call log", (0, 1, 0)),
                                                  ("write_key", "write keys", (0, 0, 1))])
 def test_one_delete_of_the_sweep_that_fails_never_costs_the_other_two(make_user, monkeypatch, logs, failing, what,
@@ -700,8 +844,8 @@ def test_one_delete_of_the_sweep_that_fails_never_costs_the_other_two(make_user,
 def test_restore_entry_publishes_undo_edit_and_no_allow_repeat_and_the_instructions_do_not_change(http):
     [tool] = [t for t in tool_list(http, sign()) if t["name"] == "restore_entry"]
     schema = tool["inputSchema"]
-    assert list(schema["properties"]) == ["kind", "entry_id", "undo_edit", "key"]  # one undo, and no way back
-    assert schema["required"] == ["kind", "entry_id"]
+    assert list(schema["properties"]) == ["kind", "entry_id", "items", "undo_edit", "revision", "key"]  # one undo, no way back
+    assert "required" not in schema  # with items, each carries its own kind and entry_id
     assert {k: v for k, v in schema["properties"]["undo_edit"].items() if k != "description"} == {
         "default": False, "title": "Undo Edit", "type": "boolean"}
     assert schema["properties"]["undo_edit"]["description"] == (
@@ -710,50 +854,65 @@ def test_restore_entry_publishes_undo_edit_and_no_allow_repeat_and_the_instructi
     # Its entry_id has words of its own too: where a saved food's id comes from.
     ids = {t["name"]: t["inputSchema"]["properties"]["entry_id"]["description"] for t in tool_list(http, sign())
            if "entry_id" in t["inputSchema"]["properties"]}
-    assert ids == {"edit_entry": mcp_server.ENTRY_ID_DESCRIPTION,
-                   **dict.fromkeys(("restore_entry", "delete_entry"),  # switch, ruling 1: delete_entry takes these
-                                   mcp_server.ENTRY_ID_DESCRIPTION + " A saved food's id comes from save_food or "
-                                                                     "find_food, a routine's from save_routine or "
-                                                                     "get_routines, the program's from save_program or "
-                                                                     "get_routines.")}  # routines.md; C5c
+    itself = mcp_server.ENTRY_ID_DESCRIPTION
+    more = itself + (" A saved food's id comes from save_food or find_food, a routine's from save_routine or "
+                     "get_routines, the program's from save_program or get_routines.")  # routines.md; C5c
+    # switch, ruling 1: delete_entry takes restore_entry's. Two of the three take several with items (docs/rebirth.md).
+    assert ids == {"edit_entry": itself + " Leave out with items.", "restore_entry": more + " Leave out with items.",
+                   "delete_entry": more}
     # restore_entry's kind has words of its own: an undo takes a saved food too. The other two keep the shared ones,
     # which name log's five kind words beside the table words (log-and-guide.md, decision 52).
     kinds = {t["name"]: t["inputSchema"]["properties"]["kind"]["description"] for t in tool_list(http, sign())
              if "kind" in t["inputSchema"]["properties"] and t["name"].endswith("_entry")}
     shared = "lift_session or lifts, bodyweight, measurement, food_entry or food, cardio_entry or cardio."
-    assert kinds == {"edit_entry": shared, "delete_entry": shared + " Or saved_food, routine or program.",  # and C5c
+    # A climb and what was said of a day are entries like any other, and a goal's last change can be undone.
+    assert kinds == {"edit_entry": shared + " Or climb. Or day. Leave out with items.",
+                     "delete_entry": shared + " Or saved_food, routine or program. Or climb. Or day.",  # and C5c
                      "restore_entry": shared + " With undo_edit, saved_food too. Or routine or program, to bring back "
-                                               "a deleted one."}
+                                               "a deleted one. Or climb. Or day. With undo_edit, goal, routine or "
+                                               "program too: it undoes the last change. A goal's id comes from set_goal "
+                                               "or get_goals. Leave out with items."}
     assert tool["description"] == (
-        "Brings back a deleted or replaced entry. If the day already has a live one of the same kind, the two swap: "
-        "the live one is set aside and can itself be restored. With undo_edit true it undoes the last edit of a live "
-        "entry instead: every value from before that edit comes back, a session's sets, a food entry's saved or USDA "
-        "food and a cardio estimate among them. It undoes one edit: sent again, it changes nothing.")
+        "Brings back a deleted or replaced entry, saved food, routine, program or note. If that would put two of a "
+        "kind on a day that keeps one, the two swap: the live one is set aside and can itself be restored. With "
+        "undo_edit true it undoes the last edit of a live entry instead, or the last change of a goal, routine or "
+        "program: every value from before it comes back. It undoes one edit: sent again, it changes nothing. Send the "
+        "kind and id as a read or an answer gave them, with the revision it gave. With none, or an old one, nothing "
+        "changes and the answer is the entry as it stands: send the change again with its revision if it still fits. "
+        "Never send an undo again. A deleted one's revision is the one its delete answer gave.")
+    results = tool["outputSchema"]["properties"]
     texts = [tool["description"], *(p["description"] for p in schema["properties"].values()),
-             *(p["description"] for p in tool["outputSchema"]["properties"].values())]
+             *(p["description"] for p in results.values())]
     assert all(tr.check(text, tr.CLAUDE) == [] for text in texts)
     optional = {name for name, field in RestoreEntryResult.model_fields.items() if not field.is_required()}
     # No result gains a required field.
     assert optional == {"note", "undone", "duplicate", "before", "summary"}
-    results = tool["outputSchema"]["properties"]
+    assert "required" not in tool["outputSchema"] or not set(tool["outputSchema"]["required"]) - {
+        "kind", "id", "restored", "entry", "replaced"}
     assert "redone" not in results and results["duplicate"]["description"] == (
         "With undo_edit: true when the last edit was already undone, so nothing changed. Say so.")
     # switch decision 18. 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence.
     # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
     # 2026-12-15, delete by link: 4,084 before
     assert len(mcp_server.INSTRUCTIONS) == 4092 and "undo" not in mcp_server.INSTRUCTIONS
+    assert len(agent_text.INSTRUCTIONS) <= agent_text.INSTRUCTIONS_LIMIT == 4096  # those of today
+    assert "undo" not in agent_text.INSTRUCTIONS
     # No other function's arguments changed: the stale form's field is the web's alone.
     names = {name for t in tool_list(http, sign()) for name in t["inputSchema"]["properties"]}
     assert "undo_edit" in names and not {"updated_at", "drawn_at", "by"} & names
     assert "undo_edit" in calllog.KNOWN_NAMES and not {"updated_at", "drawn_at"} & calllog.KNOWN_NAMES
 
 
-def test_an_edit_and_its_undo_through_mcp_keep_versions_by_claude_with_the_request_s_id(writer):
+@pytest.mark.parametrize("kind, change", [("bodyweight", {"kg": 82}), ("measurement", {"value": 83}),
+                                          ("lift_session", {"notes": "Light"}), ("food_entry", {"kcal": 300}),
+                                          ("cardio_entry", {"minutes": 45})])
+def test_an_edit_and_its_undo_through_mcp_keep_versions_by_claude_with_the_request_s_id(writer, kind, change):
     http, token, account = writer
-    entry = make("bodyweight", account)
-    r, edited = tools_call(http, token, "edit_entry", {"kind": "bodyweight", "entry_id": entry, "kg": 82})
-    u, undone = tools_call(http, token, "restore_entry", {"kind": "bodyweight", "entry_id": entry, "undo_edit": True})
-    assert edited["isError"] is False and undone["structuredContent"]["entry"]["kg"] == 80
+    entry = make(kind, account)
+    before = stored(kind, entry)
+    r, edited = tools_call(http, token, "edit_entry", as_it_stands(kind, entry, **change))
+    u, undone = tools_call(http, token, "restore_entry", as_it_stands(kind, entry, undo_edit=True))
+    assert edited["isError"] is False and undone["isError"] is False and stored(kind, entry) == before
     assert undone["structuredContent"]["before"] == edited["structuredContent"]["after"]
     kept = [(v.by, v.why, v.request_id) for v in versions()]
     assert kept == [("claude", "edit", r.headers["x-request-id"]), ("claude", "undo", u.headers["x-request-id"])]
@@ -765,12 +924,11 @@ def test_a_saved_food_s_edit_is_undone_through_mcp_with_kind_saved_food(writer):
     http, token, account = writer
     roti = make("saved_food", account)
     assert ok(http, token, "save_food", {**ROTI, "kcal_per_serving": 130})["created"] is False
-    sent = {"kind": "saved_food", "entry_id": roti, "undo_edit": True}
-    undone = ok(http, token, "restore_entry", sent)
+    undone = ok(http, token, "restore_entry", as_it_stands("saved_food", roti, undo_edit=True))
     assert flags(undone) == (True, False) and undone["entry"]["kcal_per_serving"] == 120
     assert undone["summary"] == "Saved food: the edit was undone." and rows()[-1].tried == (
-        "entry_id kind=saved_food undo_edit")
-    again = ok(http, token, "restore_entry", sent)  # once: to get the edit back the food is saved again
+        "entry_id kind=saved_food other[1] undo_edit")
+    again = ok(http, token, "restore_entry", as_it_stands("saved_food", roti, undo_edit=True))  # once: to get the edit back the food is saved again
     assert flags(again) == (False, True) and stored("saved_food", roti)["kcal_per_serving"] == 120
     assert again["note"] == "There is nothing more to undo. To change it, use save_food."
 
@@ -836,16 +994,24 @@ def drawn_stamp(page: str) -> str:
     return stamp
 
 
+def drawn(page: str) -> dict:
+    """What an edit form carries of the entry as it was drawn: when it last changed, and its revision (docs/rebirth.md,
+    "What a switched entry has": every page sends one)."""
+    [revision] = re.findall(r'<input type="hidden" name="revision" value="([^"]+)">', page)
+    return {"updated_at": drawn_stamp(page), "revision": revision}
+
+
 def test_the_entry_edit_form_carries_updated_at_and_one_older_than_the_entry_is_refused_with_nothing_saved(client):
     uid = web_person(client)
     entry = make("bodyweight", uid)
     set_back("bodyweight", entry, hours=1)
     address = f"/entries/bodyweight/{entry}/edit"
-    stamp = drawn_stamp(client.get(address).text)
+    form = drawn(client.get(address).text)
+    stamp = form["updated_at"]
     assert stamp == services.get_entry(uid, "bodyweight", entry)["updated_at"]
     assert services.edit_entry(uid, "bodyweight", entry, {"kg": 82}, "claude")["changed"] == ["kg"]  # the assistant
     before = (stored("bodyweight", entry, but=()), len(versions()))
-    late = post(client, address, kg="85", date=day(), updated_at=stamp)  # the form as the old page drew it
+    late = post(client, address, kg="84", date=day(), **form)  # the form as the old page drew it
     assert late.status_code == 409 and (stored("bodyweight", entry, but=()), len(versions())) == before
     assert '<h1 class="title">Not saved</h1>' in late.text and "Reload" not in late.text
     for said in ("This entry changed since this page was drawn, so nothing was saved.",
@@ -853,13 +1019,16 @@ def test_the_entry_edit_form_carries_updated_at_and_one_older_than_the_entry_is_
         assert said in late.text and tr.check(said, tr.PAGE) == []
     row = rows()[-1]
     assert (row.function, row.caller, row.error_code, row.outcome, row.step) == (
-        "edit_entry", "web", "entry_changed", "refused", "check")
-    assert row.tried == "entry_id kg kind=bodyweight"  # the stamp is no part of what the call tried
+        "edit_entry", "web", "stale_revision", "refused", "check")
+    assert row.tried == "entry_id kg kind=bodyweight other[1]"  # other: the revision; the stamp is no part of what the call tried
     findings = error_page_findings(Rendered(address, late, True, user_id=uid))
     assert not findings, "\n".join(findings)
-    fresh = drawn_stamp(client.get(address).text)  # opened again
-    assert fresh != stamp and post(client, address, kg="85", date=day(), updated_at=fresh).status_code == 303
-    assert stored("bodyweight", entry)["kg"] == 85
+    # The stamp alone holds too: a form with the revision of now and a stamp from before is refused.
+    half = post(client, address, kg="84", date=day(), updated_at=stamp, revision=revision_of("bodyweight", entry))
+    assert half.status_code == 409 and rows()[-1].error_code == "entry_changed"
+    fresh = drawn(client.get(address).text)  # opened again
+    assert fresh["updated_at"] != stamp and post(client, address, kg="84", date=day(), **fresh).status_code == 303
+    assert stored("bodyweight", entry)["kg"] == 84
 
 
 def test_the_food_edit_form_carries_updated_at_and_one_older_than_the_food_is_refused_with_nothing_saved(client):
@@ -867,27 +1036,43 @@ def test_the_food_edit_form_carries_updated_at_and_one_older_than_the_food_is_re
     roti = make("saved_food", uid)
     set_back("saved_food", roti, hours=1)
     address = f"/foods/{roti}/edit"
-    stamp = drawn_stamp(client.get(address).text)
+    form = drawn(client.get(address).text)
+    stamp = form["updated_at"]
     assert stamp == services.get_entry(uid, "saved_food", roti)["updated_at"]
     assert services.save_food(uid, {**ROTI, "kcal_per_serving": 130}, "claude")["created"] is False  # the assistant
     before = (stored("saved_food", roti, but=()), len(versions()))
     fields = {"serving_label": "1 roti", "grams_per_serving": "40"}
-    # A refused field comes back with the stamp the form was sent with, never a newer one.
-    wrong = post(client, address, kcal_per_serving="lots", updated_at=stamp, **fields)
-    assert wrong.status_code == 400 and drawn_stamp(wrong.text) == stamp
-    late = post(client, address, kcal_per_serving="140", updated_at=stamp, **fields)
+    late = post(client, address, kcal_per_serving="140", **form, **fields)
     assert late.status_code == 409 and (stored("saved_food", roti, but=()), len(versions())) == before
     assert '<h1 class="title">Not saved</h1>' in late.text and "This entry" not in late.text
     for said in ("This food changed since this page was drawn, so nothing was saved.",
                  "Go back to Foods and open it again."):
         assert said in late.text and tr.check(said, tr.PAGE) == []
-    assert (rows()[-1].function, rows()[-1].error_code, rows()[-1].step) == ("save_food", "entry_changed", "check")
-    assert "updated_at" not in rows()[-1].tried and "other" not in rows()[-1].tried
     findings = error_page_findings(Rendered(address, late, True, user_id=uid))
     assert not findings, "\n".join(findings)
-    fresh = drawn_stamp(client.get(address).text)
-    assert post(client, address, kcal_per_serving="140", updated_at=fresh, **fields).status_code == 303
+    fresh = drawn(client.get(address).text)
+    # The stamp alone holds too: a form with the revision of now and a stamp from before is refused.
+    half = post(client, address, kcal_per_serving="140", updated_at=stamp, revision=fresh["revision"], **fields)
+    assert half.status_code == 409 and stored("saved_food", roti)["kcal_per_serving"] == 130
+    assert (rows()[-1].function, rows()[-1].error_code, rows()[-1].step) == ("save_food", "entry_changed", "check")
+    assert "updated_at" not in rows()[-1].tried and "other" not in rows()[-1].tried
+    # A refused field comes back with the stamp and the revision the form was sent with, never a newer one.
+    wrong = post(client, address, kcal_per_serving="lots", **fresh, **fields)
+    assert wrong.status_code == 400 and drawn(wrong.text) == fresh
+    assert post(client, address, kcal_per_serving="140", **fresh, **fields).status_code == 303
     assert stored("saved_food", roti)["kcal_per_serving"] == 140
+
+
+def test_a_food_save_refused_as_stale_leaves_its_row_in_the_call_log(client):
+    """As an entry's does: the owner can see that a save was turned away."""
+    uid = web_person(client)
+    roti = make("saved_food", uid)
+    address = f"/foods/{roti}/edit"
+    form = drawn(client.get(address).text)
+    assert services.save_food(uid, {**ROTI, "kcal_per_serving": 130}, "claude")["created"] is False
+    late = post(client, address, kcal_per_serving="140", serving_label="1 roti", grams_per_serving="40", **form)
+    assert late.status_code == 409
+    assert [(r.function, r.outcome, r.step) for r in rows()] == [("save_food", "refused", "check")]
 
 
 def test_a_save_that_lands_while_the_food_edit_page_is_drawn_is_never_overwritten_by_that_page(client, monkeypatch):
@@ -916,7 +1101,7 @@ def test_a_save_that_lands_while_the_food_edit_page_is_drawn_is_never_overwritte
     stamp = drawn_stamp(page)
     assert drawn_kcal == "130" and stamp != services.get_entry(uid, "saved_food", roti)["updated_at"]
     sent = post(client, f"/foods/{roti}/edit", serving_label="1 big roti", kcal_per_serving=drawn_kcal,
-                grams_per_serving="40", updated_at=stamp)  # the form as drawn, one field changed
+                grams_per_serving="40", **drawn(page))  # the form as drawn, one field changed
     assert sent.status_code == 409 and "This food changed since this page was drawn" in sent.text
     assert (stored("saved_food", roti)["kcal_per_serving"], stored("saved_food", roti)["serving_label"]) == (
         130, "1 roti")
@@ -955,10 +1140,11 @@ def test_an_entry_s_refused_field_comes_back_with_the_stamp_the_form_was_sent_wi
     uid = web_person(client)
     entry = make("bodyweight", uid)
     address = f"/entries/bodyweight/{entry}/edit"
-    stamp = drawn_stamp(client.get(address).text)
-    wrong = post(client, address, kg="heavy", date=day(), updated_at=stamp)
-    assert wrong.status_code == 400 and drawn_stamp(wrong.text) == stamp
-    none = post(client, address, kg="heavy", date=day())  # a form with no stamp is sent back with none
+    form = drawn(client.get(address).text)
+    wrong = post(client, address, kg="heavy", date=day(), **form)
+    assert wrong.status_code == 400 and drawn(wrong.text) == form
+    # A form with no stamp is sent back with none.
+    none = post(client, address, kg="heavy", date=day(), revision=form["revision"])
     assert none.status_code == 400 and 'name="updated_at"' not in none.text
 
 
@@ -970,9 +1156,9 @@ def test_a_second_click_of_save_lands_on_the_day_unchanged_though_the_first_made
     set_back("bodyweight", entry, hours=1)
     address = f"/entries/bodyweight/{entry}/edit"
     page = client.get(address).text
-    sent = {"kg": "82", "date": day(), "updated_at": drawn_stamp(page), "key": drawn_key(page, address)}
+    sent = {"kg": "82", "date": day(), **drawn(page), "key": drawn_key(page, address)}
     first, second = post(client, address, **sent), post(client, address, **sent)
-    assert first.headers["location"] == SITE + f"/day/{day()}?saved=bodyweight:{entry}"
+    assert first.headers["location"] == SITE + f"/day/{day()}?saved=bodyweight:{entry}:2"
     assert second.status_code == 303 and second.headers["location"] == SITE + f"/day/{day()}?saved=unchanged"
     assert len(versions()) == 1 and [r.outcome for r in rows() if r.function == "edit_entry"] == ["written"]
 
@@ -1007,12 +1193,12 @@ def test_after_an_edit_the_day_offers_undo_and_after_the_undo_a_plain_line(clien
     entry = make(kind, uid)
     first = stored(kind, entry)
     address = f"/entries/{kind}/{entry}/edit"
-    saved = post(client, address, date=day(), updated_at=drawn_stamp(client.get(address).text), **WEB_EDITS[kind])
-    assert saved.status_code == 303 and saved.headers["location"] == SITE + f"/day/{day()}?saved={kind}:{entry}"
+    saved = post(client, address, date=day(), **drawn(client.get(address).text), **WEB_EDITS[kind])
+    assert saved.status_code == 303 and saved.headers["location"] == SITE + f"/day/{day()}?saved={kind}:{entry}:2"  # its revision
     edited = stored(kind, entry)
     words, action, button, fields = strip_form(client, saved.headers["location"])
     assert (words, action, button) == (f"{WORDS[kind]} saved.", f"/entries/{kind}/{entry}/restore", "Undo")
-    assert {k: v for k, v in fields.items() if k != "key"} == {"undo_edit": "1"} and edited != first
+    assert {k: v for k, v in fields.items() if k != "key"} == {"undo_edit": "1", "revision": "2"} and edited != first
     undone = post(client, action, **fields)  # one click
     assert undone.status_code == 303 and undone.headers["location"] == SITE + f"/day/{day()}?restored={kind}:{entry}"
     assert stored(kind, entry) == first
@@ -1022,69 +1208,93 @@ def test_after_an_edit_the_day_offers_undo_and_after_the_undo_a_plain_line(clien
     assert '<div class="ok undo">' not in page and "/restore" not in page and "Redo" not in page
     findings = page_findings(landed, page, entered_text(uid), uid)
     assert not findings, "\n".join(findings)
-    assert [(v.by, v.why, v.request_id) for v in versions()] == [
-        ("web", why, r.headers["x-request-id"]) for why, r in (("edit", saved), ("undo", undone))]
+    assert [(v.by, v.why) for v in versions()] == [("web", "edit"), ("web", "undo")]
     row = rows()[-1]
     assert (row.function, row.caller, row.outcome, row.tried) == (
-        "restore_entry", "web", "written", f"entry_id key kind={kind} undo_edit")
+        "restore_entry", "web", "written", f"entry_id key kind={kind} other[1] undo_edit")
     for text in (f"{WORDS[kind]} edit undone.", "Undo"):
         assert tr.check(text, tr.PAGE) == []
+
+
+@pytest.mark.parametrize("kind", sorted(WEB_EDITS))
+def test_a_page_s_edit_and_its_undo_keep_versions_with_the_request_s_id(client, kind):
+    """edit-history.md, decision 14: an edit and its trace row can be joined."""
+    uid = web_person(client)
+    entry = make(kind, uid)
+    address = f"/entries/{kind}/{entry}/edit"
+    saved = post(client, address, date=day(), **drawn(client.get(address).text), **WEB_EDITS[kind])
+    _, action, _, fields = strip_form(client, saved.headers["location"])
+    undone = post(client, action, **fields)
+    assert [(v.why, v.request_id) for v in versions()] == [
+        ("edit", saved.headers["x-request-id"]), ("undo", undone.headers["x-request-id"])]
 
 
 def test_undo_runs_once_whether_clicked_twice_or_sent_from_a_page_drawn_again_at_any_age(client):
     uid = web_person(client)
     entry = make("bodyweight", uid)
     address = f"/entries/bodyweight/{entry}/edit"
-    saved = post(client, address, kg="82", date=day())
+    saved = post(client, address, kg="82", date=day(), **drawn(client.get(address).text))
     _, action, _, fields = strip_form(client, saved.headers["location"])
     first, second = post(client, action, **fields), post(client, action, **fields)  # a double click: one key
     assert second.headers["location"] == first.headers["location"] and stored("bodyweight", entry)["kg"] == 80
     for ago in ({}, {"minutes": 11}, {"days": 1}):  # the saved page again, at once and later: a new key each time
-        age(EntryVersion, versions()[-1].id, **ago)
+        older(versions()[-1], **ago)
         _, _, _, drawn_again = strip_form(client, saved.headers["location"])
         again = post(client, action, **drawn_again)
-        # Nothing changes, and it lands where the first undo did: the plain line, which is true.
-        assert again.headers["location"] == first.headers["location"] == SITE + (
-            f"/day/{day()}?restored=bodyweight:{entry}")
-    landed = client.get(again.headers["location"].removeprefix(SITE)).text
+        # That page's Undo is of the entry as the edit left it (docs/rebirth.md, "What a switched entry has"): the undo
+        # has changed it since, so nothing is changed and the page says why.
+        assert again.status_code == 409 and rows()[-1].error_code == "stale_revision"
+        assert "This entry changed since this page was drawn, so nothing was saved." in again.text
+    landed = client.get(first.headers["location"].removeprefix(SITE)).text
     assert '<p class="ok">Weigh-in edit undone.</p>' in landed and '<div class="ok undo">' not in landed
     assert stored("bodyweight", entry)["kg"] == 80
-    assert [r.outcome for r in rows() if r.function == "restore_entry"] == ["written", "repeat"] + ["duplicate"] * 3
-    assert [v.why for v in versions()] == ["edit", "undo"]
+    assert [r.outcome for r in rows() if r.function == "restore_entry"] == ["written", "repeat"] + ["refused"] * 3
+    assert sorted(v.why for v in versions()) == ["edit", "undo"]
 
 
 def test_undo_onto_a_day_that_holds_another_entry_says_so_and_changes_nothing(client):
+    """A waist measurement: a kind kept once a day."""
     uid = web_person(client)
-    moved = services.log_bodyweight(uid, {"kg": 80, "date": day(-3)}, "web")["id"]
-    address = f"/entries/bodyweight/{moved}/edit"
-    saved = post(client, address, kg="80", date=day(-2), updated_at=drawn_stamp(client.get(address).text))
-    assert saved.headers["location"] == SITE + f"/day/{day(-2)}?saved=bodyweight:{moved}"
-    there = services.log_bodyweight(uid, {"kg": 70, "date": day(-3)}, "web")["id"]  # the day it left is taken now
+    moved = services.log_measurement(uid, {"kind": "waist", "value": 80, "date": day(-3)}, "web")["id"]
+    address = f"/entries/measurement/{moved}/edit"
+    saved = post(client, address, value="80", date=day(-2), **drawn(client.get(address).text))
+    assert saved.headers["location"] == SITE + f"/day/{day(-2)}?saved=measurement:{moved}:2"
+    there = services.log_measurement(uid, {"kind": "waist", "value": 70, "date": day(-3)}, "web")["id"]  # taken now
     _, action, button, fields = strip_form(client, saved.headers["location"])
-    held = stored("bodyweight", moved, but=()), stored("bodyweight", there, but=()), len(versions())
+    held = stored("measurement", moved, but=()), stored("measurement", there, but=()), len(versions())
     r = post(client, action, **fields)
     assert button == "Undo" and r.status_code == 409 and '<h1 class="title">Nothing changed</h1>' in r.text
     for said in ("That would move the entry onto a day that has another one, so nothing was changed.",
                  "Edit or delete the other one first. Then edit this entry and set its date by hand."):
         assert said in r.text and tr.check(said, tr.PAGE) == []
     assert "try again" not in r.text  # no page offers this Undo again: the words name what a page does offer
-    assert (stored("bodyweight", moved, but=()), stored("bodyweight", there, but=()), len(versions())) == held
+    assert (stored("measurement", moved, but=()), stored("measurement", there, but=()), len(versions())) == held
     assert held[1]["deleted_at"] is None  # the other one is still live
     row = rows()[-1]
     assert (row.function, row.caller, row.error_code, row.outcome, row.step) == (
         "restore_entry", "web", "day_taken", "refused", "check")
     findings = error_page_findings(Rendered(action, r, True, user_id=uid))
     assert not findings, "\n".join(findings)
-    assert services.delete_entry(uid, "bodyweight", there)["deleted"] is True  # the other one out of the way
+    assert services.delete_entry(uid, "measurement", there)["deleted"] is True  # the other one out of the way
     _, action, _, fields = strip_form(client, saved.headers["location"])
     undone = post(client, action, **fields)
-    assert undone.headers["location"] == SITE + f"/day/{day(-3)}?restored=bodyweight:{moved}"
+    assert undone.headers["location"] == SITE + f"/day/{day(-3)}?restored=measurement:{moved}"
     assert [v.why for v in versions()] == ["edit", "undo"]
 
 
+def test_the_web_s_undo_of_a_weigh_in_s_delete_puts_it_back_beside_the_day_s_new_one(client):
+    """A day keeps every weigh-in (stage-3.md, the note of 2026-12-24): nothing is in the way, nothing is set aside."""
+    uid = web_person(client)
+    gone = services.log_bodyweight(uid, {"kg": 80, "date": day(-3)}, "web")["id"]
+    deleted = post(client, f"/entries/bodyweight/{gone}/delete", revision=1)
+    there = services.log_bodyweight(uid, {"kg": 81, "date": day(-3)}, "web")["id"]
+    said, action, button, fields = strip_form(client, deleted.headers["location"])
+    assert (said, action, button) == ("Weigh-in deleted.", f"/entries/bodyweight/{gone}/restore", "Undo")
+    assert post(client, action, **fields).status_code == 303
+    assert stored("bodyweight", gone)["deleted_at"] is None and stored("bodyweight", there)["deleted_at"] is None
+
+
 @pytest.mark.parametrize("kind, log, words, what", [
-    ("bodyweight", lambda uid, value, on: services.log_bodyweight(uid, {"kg": value, "date": on}, "web"),
-     "Weigh-in", "a weigh-in"),
     ("measurement", lambda uid, value, on: services.log_measurement(
         uid, {"kind": "waist", "value": value, "date": on}, "web"), "Measurement", "a waist measurement")])
 def test_the_web_s_undo_of_a_delete_onto_a_day_that_holds_another_is_refused_and_both_stay_as_they_were(
@@ -1093,12 +1303,12 @@ def test_the_web_s_undo_of_a_delete_onto_a_day_that_holds_another_is_refused_and
     page brings a set-aside entry back, so on the web a restore never replaces one."""
     uid = web_person(client)
     gone = log(uid, 80, day(-3))["id"]
-    deleted = post(client, f"/entries/{kind}/{gone}/delete")
-    assert deleted.headers["location"] == SITE + f"/day/{day(-3)}?deleted={kind}:{gone}"
+    deleted = post(client, f"/entries/{kind}/{gone}/delete", revision=1)
+    assert deleted.headers["location"] == SITE + f"/day/{day(-3)}?deleted={kind}:{gone}:2"
     there = log(uid, 70, day(-3))["id"]  # the day gains another live one while the Undo strip is on the page
     said, action, button, fields = strip_form(client, deleted.headers["location"])
     assert (said, action, button, set(fields)) == (
-        f"{words} deleted.", f"/entries/{kind}/{gone}/restore", "Undo", {"key"})
+        f"{words} deleted.", f"/entries/{kind}/{gone}/restore", "Undo", {"revision", "key"})
     held = stored(kind, gone, but=()), stored(kind, there, but=())
     r = post(client, action, **fields)
     assert r.status_code == 409 and '<h1 class="title">Nothing changed</h1>' in r.text
@@ -1110,8 +1320,8 @@ def test_the_web_s_undo_of_a_delete_onto_a_day_that_holds_another_is_refused_and
     assert (stored(kind, gone, but=()), stored(kind, there, but=())) == held
     assert held[0]["deleted_at"] is not None and held[1]["deleted_at"] is None  # deleted stays deleted, live stays live
     row = rows()[-1]
-    assert (row.function, row.caller, row.error_code, row.outcome, row.step, row.tried) == (
-        "restore_entry", "web", "day_taken", "refused", "check", f"entry_id key kind={kind}")
+    assert (row.function, row.caller, row.error_code, row.outcome, row.step) == (
+        "restore_entry", "web", "day_taken", "refused", "check")
     findings = error_page_findings(Rendered(action, r, True, user_id=uid))
     assert not findings, "\n".join(findings)
     # The refusal as the service gives it to the page: an edit's words, but for what to do next.
@@ -1128,26 +1338,37 @@ def test_the_web_s_undo_of_a_delete_onto_a_day_that_holds_another_is_refused_and
     assert stored(kind, gone)["deleted_at"] is None
 
 
+def test_the_row_of_the_web_s_undo_of_a_delete_names_only_what_was_sent(client):
+    """The strip of a delete asks for a plain restore: its form holds no undo_edit, and the call's row says none."""
+    uid = web_person(client)
+    gone = make("measurement", uid)
+    deleted = post(client, f"/entries/measurement/{gone}/delete", revision=1)
+    _, action, _, fields = strip_form(client, deleted.headers["location"])
+    assert set(fields) == {"revision", "key"} and post(client, action, **fields).status_code == 303
+    assert rows()[-1].tried == "entry_id key kind=measurement other[1]"
+
+
 def test_the_same_restore_through_mcp_still_swaps_and_names_the_one_set_aside(writer):
     http, token, account = writer
-    gone = services.log_bodyweight(account, {"kg": 80, "date": day(-3)}, "claude")["id"]
-    assert services.delete_entry(account, "bodyweight", gone)["deleted"] is True
-    there = services.log_bodyweight(account, {"kg": 70, "date": day(-3)}, "claude")["id"]
-    swapped = ok(http, token, "restore_entry", {"kind": "bodyweight", "entry_id": gone})
-    assert list(swapped) == ["kind", "id", "restored", "entry", "replaced", "note"]
+    gone = services.log_measurement(account, {"kind": "waist", "value": 80, "date": day(-3)}, "claude")["id"]
+    assert services.delete_entry(account, "measurement", gone)["deleted"] is True
+    there = services.log_measurement(account, {"kind": "waist", "value": 70, "date": day(-3)}, "claude")["id"]
+    swapped = ok(http, token, "restore_entry", as_it_stands("measurement", gone))
+    assert set(swapped) == {"kind", "id", "restored", "entry", "replaced", "note", "day", "revision", "summary"}
     assert [r["id"] for r in swapped["replaced"]] == [there] and swapped["entry"]["deleted_at"] is None
     assert swapped["note"] == ("Restored. It took the place of the live entry for the same day, which is now deleted: "
                                "restore_entry with that id swaps them back.")
-    assert stored("bodyweight", there)["deleted_at"] is not None and rows()[-1].outcome == "written"
+    assert stored("measurement", there)["deleted_at"] is not None and rows()[-1].outcome == "written"
     # And with no caller named, or the assistant named, the service swaps as it always did.
-    assert [r["id"] for r in services.restore_entry(account, "bodyweight", there)["replaced"]] == [gone]
-    assert [r["id"] for r in services.restore_entry(account, "bodyweight", gone, "claude")["replaced"]] == [there]
+    assert [r["id"] for r in services.restore_entry(account, "measurement", there)["replaced"]] == [gone]
+    assert [r["id"] for r in services.restore_entry(account, "measurement", gone, "claude")["replaced"]] == [there]
 
 
 def test_an_edit_that_saves_nothing_new_and_a_log_offer_no_undo(client):
     uid = web_person(client)
     entry = make("bodyweight", uid)
-    same = post(client, f"/entries/bodyweight/{entry}/edit", kg="80.004", date=day())  # stored as 80: no change
+    address = f"/entries/bodyweight/{entry}/edit"
+    same = post(client, address, kg="80.004", date=day(), **drawn(client.get(address).text))  # stored as 80: no change
     assert same.headers["location"] == SITE + f"/day/{day()}?saved=bodyweight" and versions() == []
     logged = post(client, f"/day/{day()}/measurement", kind="waist", value="84")
     assert logged.headers["location"] == SITE + f"/day/{day()}?saved=measurement#top"
@@ -1170,7 +1391,7 @@ def test_undo_from_a_page_for_an_entry_with_nothing_kept_says_so_on_its_own_page
                                   "so nothing was changed.", "Go back to the day to see it."),
                                  (f"/foods/{roti}/restore", "That food has no earlier values kept, so nothing was "
                                   "changed.", "Go back to Foods to see it.")):
-        r = post(client, address, undo_edit="1")
+        r = post(client, address, undo_edit="1", revision=1)
         assert r.status_code == 409 and '<h1 class="title">Nothing to undo</h1>' in r.text
         assert said in r.text and where in r.text and rows()[-1].error_code == "nothing_to_undo"
         findings = error_page_findings(Rendered(address, r, True, user_id=uid))
@@ -1183,7 +1404,7 @@ def test_the_foods_page_saved_over_a_name_with_the_grams_field_empty_clears_the_
     uid = web_person(client)
     roti = make("saved_food", uid)
     saved = post(client, "/foods", name="Roti", serving_label="1 roti", kcal_per_serving="120", grams_per_serving="")
-    assert saved.status_code == 303 and saved.headers["location"] == SITE + f"/foods?saved=saved_food:{roti}#top"
+    assert saved.status_code == 303 and saved.headers["location"] == SITE + f"/foods?saved=saved_food:{roti}:2#top"
     assert stored("saved_food", roti)["grams_per_serving"] is None
 
 
@@ -1193,11 +1414,11 @@ def test_after_a_food_s_edit_foods_offers_undo_and_after_the_undo_a_plain_line(c
     first = stored("saved_food", roti)
     address = f"/foods/{roti}/edit"
     saved = post(client, address, serving_label="2 rotis", kcal_per_serving="250", grams_per_serving="",
-                 updated_at=drawn_stamp(client.get(address).text))
-    assert saved.status_code == 303 and saved.headers["location"] == SITE + f"/foods?saved=saved_food:{roti}"
+                 **drawn(client.get(address).text))
+    assert saved.status_code == 303 and saved.headers["location"] == SITE + f"/foods?saved=saved_food:{roti}:2"
     words, action, button, fields = strip_form(client, saved.headers["location"])
     assert (words, action, button) == ("Saved food saved.", f"/foods/{roti}/restore", "Undo")
-    assert {k: v for k, v in fields.items() if k != "key"} == {"undo_edit": "1"}
+    assert {k: v for k, v in fields.items() if k != "key"} == {"undo_edit": "1", "revision": "2"}
     undone = post(client, action, **fields)
     assert undone.headers["location"] == SITE + f"/foods?restored=saved_food:{roti}"
     assert stored("saved_food", roti) == first
@@ -1205,10 +1426,10 @@ def test_after_a_food_s_edit_foods_offers_undo_and_after_the_undo_a_plain_line(c
     assert '<p class="ok">Saved food edit undone.</p>' in page
     assert '<div class="ok undo">' not in page and "Redo" not in page
     assert [(v.kind, v.by, v.why) for v in versions()] == [("saved_food", "web", why) for why in ("edit", "undo")]
-    assert rows()[-1].tried == "entry_id key kind=saved_food undo_edit"
+    assert rows()[-1].tried == "entry_id key kind=saved_food other[1] undo_edit"
     _, _, _, again = strip_form(client, saved.headers["location"])  # Undo from the saved page drawn again
-    assert post(client, action, **again).headers["location"] == undone.headers["location"]  # the same line
-    assert rows()[-1].outcome == "duplicate"
+    assert post(client, action, **again).status_code == 409  # of the food as the edit left it: nothing is changed
+    assert rows()[-1].error_code == "stale_revision"
     assert stored("saved_food", roti) == first and tr.check("Saved food edit undone.", tr.PAGE) == []
 
 
@@ -1219,7 +1440,7 @@ def test_saving_a_name_already_there_offers_undo_and_a_new_food_does_not(client)
     with db.new_session() as s:
         [roti] = s.scalars(select(SavedFood.id).where(SavedFood.user_id == uid)).all()
     over = post(client, "/foods", name="Roti", serving_label="1 roti", kcal_per_serving="210")
-    assert over.headers["location"] == SITE + f"/foods?saved=saved_food:{roti}#top"
+    assert over.headers["location"] == SITE + f"/foods?saved=saved_food:{roti}:2#top"
     _, action, button, fields = strip_form(client, over.headers["location"].removesuffix("#top"))
     assert (action, button) == (f"/foods/{roti}/restore", "Undo")
     assert post(client, action, **fields).status_code == 303 and stored("saved_food", roti)["kcal_per_serving"] == 120
@@ -1243,9 +1464,9 @@ def test_the_export_has_a_file_of_the_versions_with_the_values_as_json_and_no_hi
     edit("cardio_entry", uid, run)
     edit("food_entry", uid, dal)
     exported = services.export_data(uid)
-    assert list(exported["files"])[-3:] == ["entry_versions.csv", "feedback.csv", "README.txt"]  # feedback.md 11
-    assert exported["rows"]["entry_versions.csv"] == 5
-    kept = table(exported["files"]["entry_versions.csv"])
+    # Today's versions are in fitness_revisions.csv; entry_versions.csv, those of before the move, is still there.
+    assert exported["rows"]["entry_versions.csv"] == 0 and exported["rows"]["fitness_revisions.csv"] == 5
+    kept = table(exported["files"]["fitness_revisions.csv"])
     assert [list(row) for row in kept] == [["kind", "entry_id", "created_at", "by", "why", "before"]] * 5
     assert [(row["kind"], row["entry_id"], row["by"], row["why"]) for row in kept] == [
         ("lift_session", str(session), "claude", "edit"), ("saved_food", str(roti), "claude", "edit"),
@@ -1256,7 +1477,9 @@ def test_the_export_has_a_file_of_the_versions_with_the_values_as_json_and_no_hi
     assert not any({"user_id", "dedupe_key", "name_key", "id"} & set(v) for v in values)
     was = first["lift_session"]
     # Names, not ids, for what the shared lists hold: a set as lift_sets.csv gives it, the session's id aside.
+    # A version holds the entry's revision, zone and time too (docs/rebirth.md, "What a switched entry has").
     assert values[0] == {"date": was["date"].isoformat(), "notes": "Heavy", "logged_by": "claude",
+                         "revision": 1, "zone": "UTC", "occurred_at": None, "original_time": None,
                          "updated_at": was["updated_at"].isoformat(), "sets": [
                              {"exercise": "Back Squat", "set_number": 1, "weight_kg": 100.0, "reps": 5, **NO_TIME},
                              {"exercise": "Bench Press", "set_number": 1, "weight_kg": 60.0, "reps": 8, **NO_TIME},
@@ -1277,7 +1500,7 @@ def test_the_export_has_a_file_of_the_versions_with_the_values_as_json_and_no_hi
     # macros-and-asking.md: a saved food's macros a serving and a meal's items, null on a plain food with none.
     assert values[1] == {"name": "Roti", "serving_label": "1 roti", "kcal_per_serving": 120, "grams_per_serving": 40,
                          "protein_g_per_serving": None, "carbs_g_per_serving": None, "fat_g_per_serving": None,
-                         "items": None, "updated_at": first["saved_food"]["updated_at"].isoformat()}
+                         "items": None, "revision": 1, "updated_at": first["saved_food"]["updated_at"].isoformat()}
     assert values[2]["name"] == "roti" and values[2]["kcal_per_serving"] == 250
     assert json.loads(versions()[0].before)["dedupe_key"] == was["dedupe_key"]  # kept in the row, left out of the file
     readme = " ".join(exported["files"]["README.txt"].split())
@@ -1293,7 +1516,7 @@ def test_the_export_writes_a_person_s_own_letters_in_the_json_and_not_as_escapes
     session = services.log_lifts(
         uid, {"notes": note, "sets": [{"exercise": "Deadlift", "weight_kg": 100, "reps": 5}]}, "claude")["id"]
     assert services.edit_entry(uid, "lift_session", session, {"notes": "Light"}, "claude")["changed"] == ["notes"]
-    text = services.export_data(uid)["files"]["entry_versions.csv"]
+    text = services.export_data(uid)["files"]["fitness_revisions.csv"]
     assert "caf\u00e9, 5 \u00d7 5" in text and "\\u00" not in text
     assert json.loads(table(text)[0]["before"])["notes"] == note
 
@@ -1306,10 +1529,12 @@ def test_the_export_writes_null_for_an_exercise_id_that_names_no_exercise_and_do
     session, run = make("lift_session", uid), make("cardio_entry", uid)
     with db.session_scope() as s:
         s.add(EntryVersion(user_id=uid, kind="lift_session", entry_id=session, by="web", why="edit",
+                           created_at=db.utcnow(),
                            before=json.dumps({"notes": None, "sets": [[10 ** 6, 1, 50.0, 5]]})))
         s.add(EntryVersion(user_id=uid, kind="cardio_entry", entry_id=run, by="web", why="edit",
+                           created_at=db.utcnow(),
                            before=json.dumps({"exercise_id": 10 ** 6, "minutes": 20.0})))
-    kept = table(services.export_data(uid)["files"]["entry_versions.csv"])
+    kept = table(services.export_data(uid)["files"]["fitness_revisions.csv"])
     assert [json.loads(row["before"]) for row in kept] == [
         # A version of four items a set, from before time and distance, reads with both null (exercise-list.md R15).
         {"notes": None, "sets": [{"exercise": None, "set_number": 1, "weight_kg": 50.0, "reps": 5, **NO_TIME}]},
@@ -1341,27 +1566,35 @@ def test_one_person_can_never_undo_another_s_edit(two, kind):
 
 
 def test_one_person_s_version_is_never_read_for_another_person_s_entry(make_user):
-    """Every read of entry_version names the person: a row that names this entry under another account is not there."""
+    """Every read of a version names the person: a row that names this entry under another account is not there. A
+    weigh-in's and a measurement's version cannot be under another account at all: its row is held to the entry's."""
     a, b = make_user().id, make_user().id
-    entry = make("bodyweight", b)
+    entry = make("lift_session", b)
     with db.session_scope() as s:
-        s.add(EntryVersion(user_id=a, kind="bodyweight", entry_id=entry, by="web", why="edit",
-                           before=json.dumps({"kg": 20.0})))
-    assert undo(b, "bodyweight", entry) == NOTHING and stored("bodyweight", entry)["kg"] == 80
-    assert services.edit_entry(b, "bodyweight", entry, {"kg": 82}, "claude")["changed"] == ["kg"]
-    assert undo(b, "bodyweight", entry)["entry"]["kg"] == 80  # B's own version, never A's 20 kg
-    assert [(v.user_id, json.loads(v.before)["kg"]) for v in versions(a)] == [(a, 20.0)]
+        s.add(EntryVersion(user_id=a, kind="lift_session", entry_id=entry, by="web", why="edit",
+                           created_at=db.utcnow(), before=json.dumps({"notes": "A's own words"})))
+    assert undo(b, "lift_session", entry) == NOTHING and stored("lift_session", entry)["notes"] == "Heavy"
+    assert services.edit_entry(b, "lift_session", entry, {"notes": "Light"}, "claude")["changed"] == ["notes"]
+    assert undo(b, "lift_session", entry)["entry"]["notes"] == "Heavy"  # B's own version, never A's words
+    assert [(v.user_id, json.loads(v.before)["notes"]) for v in versions(a)] == [(a, "A's own words")]
     with db.new_session() as s:
-        row = s.get(Bodyweight, entry)
+        row = s.get(LiftSession, entry)
         assert common.newest_version(s, row).user_id == b
+    for kind, history in PRIOR.items():
+        [owner] = history.foreign_key_constraints
+        assert [c.name for c in owner.columns] == ["user_id", "entry_id"], kind
 
 
 def test_one_person_can_never_export_another_s_versions(two):
     a, b, theirs = two
     mine = services.export_data(a)
-    assert mine["rows"]["entry_versions.csv"] == 0 and table(mine["files"]["entry_versions.csv"]) == []
+    files = ("entry_versions.csv", "fitness_revisions.csv", "weight_revisions.csv", "measurement_revisions.csv")
+    assert all(mine["rows"][name] == 0 and table(mine["files"][name]) == [] for name in files)
     assert "Paratha" not in json.dumps(mine["files"]) and "Roti" not in json.dumps(mine["files"])
-    assert services.export_data(b)["rows"]["entry_versions.csv"] == len(KINDS) == len(versions(b))
+    # B's four kinds in one file, the measurement's version in its own, the weigh-in's in its own with that of
+    # the reading it replaced, one of the two the cardio entry was made with.
+    theirs = services.export_data(b)["rows"]
+    assert [theirs[name] for name in files] == [0, 4, 2, 1] and len(versions(b)) == len(KINDS)
 
 
 def test_deleting_the_account_deletes_its_versions_and_no_one_else_s(two):
@@ -1429,14 +1662,12 @@ def test_0007_adds_the_version_table_the_models_match_and_it_comes_down_again():
 
 
 def test_every_kind_s_table_name_fits_the_version_s_kind_column():
-    """entry_version.kind holds the entry's table name. A later table with a longer name would fail on Postgres
-    only, at its first edit: SQLite does not hold a text column to its length."""
+    """A version's kind column holds the entry's kind. A later kind with a longer name would fail on Postgres only, at
+    its first edit: SQLite does not hold a text column to its length."""
     width = EntryVersion.__table__.c.kind.type.length
-    names = [model.__tablename__ for model in entries._deletable().values()]
-    # A routine is deleted and restored by id but keeps no version (routines.md decision 6): its name fits too. The
-    # program likewise (routines-and-programs.md R12).
-    assert width == 16 and set(MODELS) | {"routine", "program"} == set(names) == set(entries._deletable())
-    assert all(len(name) <= width for name in names), names
+    kinds = {*entries._deletable(), "goal"}  # a goal, a routine and the program keep their versions too
+    assert kinds == set(MODELS) | {"goal", "routine", "program", "climb", "day"}
+    assert width == 16 and all(len(kind) <= width for kind in kinds), kinds
 
 
 # ---------------------------------------------------------------- decisions 13 and 15: what is said
