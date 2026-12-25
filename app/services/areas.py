@@ -20,17 +20,17 @@ readings(s, user_id, kind, first, last, *, today)
     than the period, (day, value) or None. change: the latest less the first of the points, from the stored figures, None
     with fewer than 2. It is rounded only where it is shown, so 84.01 to 84.04 cm is no change.
 sets(s, user, first, last, *, today)
-    The sets of the period, each as {day: its effective day, id, session_id, exercise}, from the one read of the lifts
-    (lifts.once), which says how each lift moved too.
+    The sets of the period, each as {day: its effective day, id, session_id, exercise, share: what it counts as by what
+    was said of it (lifting.share)}, from the one read of the lifts (lifts.once), which says how each lift moved too.
 counted(row, muscles)
-    What one set counts for a place: the most it counts for any one of its muscles, or 0.
+    What one set counts for a place: its share of the most it counts for any one of its muscles, or 0.
 
 A day is an entry's effective date: one dated after today counts as today's (metrics.on_or_before)."""
 from datetime import date
 from decimal import Decimal
 from fractions import Fraction
 
-from app import exercises, measure_store, metrics
+from app import details, exercises, measure_store, metrics
 from app.services import fields, lifts
 
 
@@ -50,13 +50,15 @@ def muscles_of(area: str) -> frozenset[str]:
 
 def sets(s, user, first: date | None, last: date, *, today: date) -> list[dict]:
     held = ((metrics.on_or_before(t.date, today), t) for t in lifts.once(s, user.id, today)["sessions"])
-    return [{"day": day, "id": x.id, "session_id": t.id, "exercise": x.exercise.name}
+    return [{"day": day, "id": x.id, "session_id": t.id, "exercise": x.exercise.name,
+             "share": fields.set_share(details.load(x.details))}
             for day, t in sorted(held, key=lambda at: at[1].id) if (first is None or day >= first) and day <= last
             for x in t.sets]
 
 
 def counted(row: dict, muscles: frozenset[str]) -> Fraction:
-    return max((Fraction(weight) for muscle, weight in fields._muscles(row) if muscle in muscles), default=Fraction(0))
+    most = max((Fraction(weight) for muscle, weight in fields._muscles(row) if muscle in muscles), default=Fraction(0))
+    return most * Fraction(row["share"])
 
 
 def readings(s, user_id: int, kind: str, first: date | None, last: date, *, today: date) -> dict:
@@ -76,7 +78,7 @@ def _by_lift(rows: list[dict]) -> list[dict]:
         if lift is None:
             lift = out[row["exercise"]] = {"name": row["exercise"], "sets": 0, "sessions": set(), "last": row["day"],
                                            "weights": {m: Fraction(w) for m, w in fields._muscles(row)}}
-        lift["sets"] += 1
+        lift["sets"] += row["share"]
         lift["sessions"].add(row["session_id"])
         lift["last"] = max(lift["last"], row["day"])
     return [{**lift, "sessions": len(lift["sessions"])}
@@ -85,7 +87,7 @@ def _by_lift(rows: list[dict]) -> list[dict]:
 
 def _total(held: list[tuple[dict, Fraction]]) -> int | float:
     """The sets of some lifts, each at what it counts: a whole number, or a half."""
-    n = sum((lift["sets"] * weight for lift, weight in held), Fraction(0))
+    n = sum((Fraction(lift["sets"]) * weight for lift, weight in held), Fraction(0))
     return int(n) if n.denominator == 1 else float(n)
 
 

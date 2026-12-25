@@ -550,7 +550,7 @@ class Changes(NamedTuple):
     those whose check is not every entry's. beside, check, settle: entries.Own's."""
     fields: tuple[str, ...]
     checks: dict[str, Callable]
-    beside: tuple[str, ...]
+    beside: tuple[tuple[str, str], ...]
     check: Callable
     settle: Callable
 
@@ -638,7 +638,7 @@ CHANGES = {
     EVENT: Changes(("date", "word", "until", "notes"), {
         "date": _new_first, "until": _new_last, "word": lambda e, value: _text_or_blank(value)}, (), _days_fit, _days_settled),
     NUMBER: Changes(("date", "word", "value", "moment", "method", "notes"), {
-        "word": _new_name, "value": _new_value, "moment": lambda e, value: _moment(value), "method": _new_method}, ("unit",),
+        "word": _new_name, "value": _new_value, "moment": lambda e, value: _moment(value), "method": _new_method}, (("unit", "value"),),
         _units_fit, _unit_settled)}
 
 

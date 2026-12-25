@@ -11,8 +11,21 @@ FIELD_COLUMNS, PERIOD_CELLS, TIME_GROUPS, SUMMARY_AREAS).
 A Row is a plain dict: date (the stored date), id, and each field's stored inputs. A loader takes (session, user,
 first day, last day), either end None for open, and returns the person's live rows, deleted ones left out, an entry
 dated after today counted as today's (metrics.on_or_before), in a fixed number of statements whatever the rows. Its
-reads are kept on the session (session.info) for the call (kept), so the days area and what_is_logged read each table once.
+reads are kept on the session (session.info) for the call (kept), so the days area reads each table once.
 first_day is where the record begins, for whatever goes over all there is.
+
+what_is_logged reads no row of what it only counts: an area's alike hook has the database count the rows that are one in all
+that is said of them, and gives one of each sort (Alike). The fields read those as they read a row, so whether a row holds a
+value, and by what name, is worked out in one place.
+
+What a person said of a set, a workout, a cardio entry or a climb is a field too, one for each row of shapes.DETAILS (_said_of),
+read from its entry's details. With nothing said its value is None, never 0 and never false. Such a field has its missing words:
+what_is_logged names it only for a person who has one, get_data shows it unasked only beside a row that has one, and an answer
+that rests on it says for how many rows it was given. A set counts by lifting.share: a warm-up is in no count of sets and no
+volume, and a set of one side is a half.
+
+Every number field takes a filter (filter_value): one figure, or from and to, in the unit of the name it is sent under, held to
+the number as it is shown.
 
 Every stored weight is kg and every distance km; a field's value is in stored units. Its column name follows the
 person's units (column): weight_kg or weight_lb, distance_km or distance_mi, speed_kmh or speed_mph, pace_per_km or
@@ -26,18 +39,21 @@ import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from types import MappingProxyType
+from functools import partial
+from types import MappingProxyType, SimpleNamespace
+from typing import NamedTuple
 
-from sqlalchemy import and_, case, func, select, union_all
+from sqlalchemy import BigInteger, String, and_, case, cast, exists, func, literal, or_, select, union_all
 from sqlalchemy.orm import Session
 
-from app import exercises, formatting, measure_store, metrics, rules, shape_store, shapes, users
+from app import day_rules, details, exercises, formatting, grades, lifting, measure_store, metrics, rules, shape_store, shapes, users
 from app.fitness_store import (
-    ActivityCardio as CardioEntry, ActivitySession as LiftSession, ActivitySet as LiftSet, FoodLog as FoodEntry,
-    FoodSaved as SavedFood,
+    ActivityCardio as CardioEntry, ActivityClimb as Climb, ActivitySession as LiftSession, ActivitySet as LiftSet,
+    FoodLog as FoodEntry, FoodSaved as SavedFood, PlanGoal as Goal,
 )
 from app.models import FOOD_SOURCES, MEALS, Exercise, UsdaFood, User
 from app.services import body, days, happened
+from app.services.common import own
 from app.services.goals import DAILY_AMOUNTS, KINDS as GOALS, KINDS_NOW
 from app.weight_store import Weight
 
@@ -50,7 +66,8 @@ FIELD_COLUMNS = ("field", "meaning", "unit", "from", "totals", "filter", "group"
 PERIOD_CELLS = ("days", "days_logged")
 TIME_GROUPS = ("day", "week", "month")
 # what_is_logged's summary counts these.
-SUMMARY_AREAS = ("lift_sessions", "cardio", "weigh_ins", "measurements", "food", "days_said", "events", "numbers")
+SUMMARY_AREAS = ("lift_sessions", "cardio", "climbs", "weigh_ins", "measurements", "food", "days_said", "events", "numbers")
+WINDOW = 28  # the days of a range left out, and what_is_logged's windows
 TOTALS = ("sum", "avg", "max", "min", "count", "per_day", "share")
 T = ("sum", "avg", "max", "min", "per_day", "share")  # every total beside count
 
@@ -85,7 +102,7 @@ class Field:
     # a fixed unit word (kcal, min, bpm, %, g), or None
     stored: bool              # stored, or derived at read time
     totals: tuple[str, ...]   # beside count, which every field takes
-    filter: bool
+    filter: bool              # a number field takes one whatever is said here, matched by _span (__post_init__)
     group: bool
     columns: tuple[str, ...]  # the stored columns it reads, "table.column": what the tie test checks
     value: Callable[[Row], object]   # the value on a row, in stored units (kg, km, minutes)
@@ -96,7 +113,7 @@ class Field:
     fan: Callable[[Row], list[tuple[str, float]]] | None = None   # several keys a row, each with its weight (R13)
     weighted: bool = False    # under a fanned group, sum and per_day multiply by the fan's weight, share of those
     match: Callable[[object], tuple[object, dict | None]] | None = None   # a filter value to its stored form
-    default: bool = True      # a default column with no fields sent
+    default: bool = True      # a default column with no fields sent, one of missing where a row here has it
     key: Callable[[Row], object] | None = None      # a group's key when it is not value
     shown: Callable[[list[Row]], object] | None = None   # a group's cell from its rows
     total_quantity: dict[str, str] = field(default_factory=dict)   # total to quantity; else the field's
@@ -107,6 +124,21 @@ class Field:
     # A filter's matched value narrowed by the person's own rows, all time, after the load (data._narrowed): a plain
     # word on family takes the families of the candidates this person logged (exercise-list.md R18).
     narrow: Callable[[object, list[Row]], object] | None = None
+    holds: Callable[[object, Row], bool] | None = None   # whether a row passes the matched filter, when not by value
+    rank: Callable[[Row], object] | None = None      # what a row stands by in an order, when it is not its value. A Last
+    # stands in none
+    ranked: Callable[[Sequence[Row]], str | None] | None = None   # what an answer in this field's order says of it
+    spelled: Callable[[list[Row], object], object] | None = None   # shown, for a fan: a key's cell from the rows that have it
+    # The rows its names are counted over, each with how many, when they are not the area's own (Area.alike).
+    named: Callable[[Session, User], list[tuple[Row, int]]] | None = None
+    missing: str = ""         # of what a person said (shapes.DETAILS): how it is said that nobody gave it
+    miles: tuple[str, float] | None = None   # for who reads miles: the unit's word, and how many of unit it holds
+    warm_ups: Callable[[Row], int] | None = None   # how many warm-ups of a row are not in the value
+
+    def __post_init__(self):
+        if is_number(self):
+            object.__setattr__(self, "filter", True)
+            object.__setattr__(self, "match", partial(_span, self))
 
 
 @dataclass(frozen=True)
@@ -129,32 +161,39 @@ class Area:
     counts: Callable[[Session, int, date, date, date], days.Counted] = lambda *_: days.Counted()
     shape: str | None = None   # the shape (shapes.py) its rows are of, where its table keeps several
     to_come: bool = False      # an entry dated after today is one to come, and is not today's
+    # Every live row there is, counted by the database, one of each sort. None: load gives few enough to count here.
+    alike: "Callable[[Session, User, date], list[Alike]] | None" = None
+    entry: Callable[[Row], bool] = lambda row: True   # whether a row is one of what_is_logged's entries
 
 
 # ---------------------------------------------------------------- names and units
 
 _SWAPS = {"weight": ("_kg", "_lb"), "distance": ("_km", "_mi"), "speed": ("_kmh", "_mph"),
           "pace": ("_per_km", "_per_mi")}
+OTHER_UNITS = formatting.Units("lb", "mi")  # those a field's other name is in
+
+
+def _swap(f: Field) -> tuple[str, str] | None:
+    """How the field's name ends in the units it is stored in, and in the other ones. None for a field with one name."""
+    ends = (f"_{f.unit}", f"_{f.miles[0]}") if f.miles else _SWAPS.get(f.unit)
+    return ends if ends and f.name.endswith(ends[0]) else None
 
 
 def _converted(f: Field, units) -> bool:
     if f.unit == "weight":
         return units.weight == "lb"
-    return f.unit in _SWAPS and units.distance == "mi"
+    return (f.unit in _SWAPS or f.miles is not None) and units.distance == "mi"
 
 
 def column(f: Field, units) -> str:
     """The field's name in the person's units: weight_lb on a lb account."""
-    if f.unit in _SWAPS and _converted(f, units) and f.name.endswith(_SWAPS[f.unit][0]):
-        return f.name[:-len(_SWAPS[f.unit][0])] + _SWAPS[f.unit][1]
-    return f.name
+    return names_of(f)[-1] if _converted(f, units) else f.name
 
 
 def names_of(f: Field) -> tuple[str, ...]:
     """Every name the field answers to: its base name and, for a field in units, the other unit's (R3)."""
-    if f.unit in _SWAPS and f.name.endswith(_SWAPS[f.unit][0]):
-        return f.name, f.name[:-len(_SWAPS[f.unit][0])] + _SWAPS[f.unit][1]
-    return (f.name,)
+    ends = _swap(f)
+    return (f.name,) if ends is None else (f.name, f.name[:-len(ends[0])] + ends[1])
 
 
 def field_named(area: Area, name) -> Field | None:
@@ -162,6 +201,12 @@ def field_named(area: Area, name) -> Field | None:
     if not isinstance(name, str):
         return None
     return next((f for f in area.fields if name in names_of(f)), None)
+
+
+def said_in(area: Area, rows: Sequence[Row]) -> list[Field]:
+    """The fields of what a person said (Field.missing) that one of these rows has."""
+    there = [row for row in rows if row.get("details")]
+    return [f for f in area.fields if f.missing and any(f.value(row) is not None for row in there)]
 
 
 def unit_word(f: Field, units) -> str | None:
@@ -172,12 +217,25 @@ def unit_word(f: Field, units) -> str | None:
         return formatting.unit_word(f.unit, units)
     if f.unit == "pace":
         return "m:ss per " + formatting.unit_word("distance", units)
-    return f.unit
+    return f.miles[0] if f.miles and _converted(f, units) else f.unit
 
 
 def is_pace(f: Field) -> bool:
     """A pace is text, m:ss, and sorts by its minutes."""
     return f.unit == "pace"
+
+
+def is_number(f: Field) -> bool:
+    return f.quantity is not None or f.row_quantity is not None
+
+
+def number(f: Field, value, quantity: str, units):
+    """A stored value of the field as a cell: at its step in these units, a pace as m:ss."""
+    if is_pace(f):
+        return formatting.show(value, quantity, unit=False, units=units)
+    if f.miles and _converted(f, units):
+        value /= f.miles[1]
+    return formatting.shown_number(value, quantity, units=units)
 
 
 # ---------------------------------------------------------------- filter values (the refusal table's words)
@@ -202,6 +260,102 @@ def as_sent(value) -> str:
     except (TypeError, ValueError):
         text = repr(value)
     return rules.quote(text)
+
+
+class Span(NamedTuple):
+    """What a filter holds a number field to: the name it was sent under, whose unit the figures are in, and the least and
+    the most, None for an open end. One figure is both. A pace's are in seconds."""
+    name: str
+    low: float | None
+    high: float | None
+
+
+def filter_value(f: Field, name: str, value) -> tuple[object, dict | None]:
+    """A filter's value, sent under this name of the field, as it is matched, or the refusal."""
+    return f.match(value, name) if is_number(f) else f.match(value)
+
+
+ENDS = ("from", "to")
+
+
+def _span(f: Field, value, name: str = "") -> tuple[Span | None, dict | None]:
+    """The one rule of every number field: a figure, or from and to, either left out for open. name: the one it was sent
+    under, when it is not the field's own."""
+    name = name or f.name
+    first, last = ('"5:00"', '"6:30"') if is_pace(f) else ("5", "8")
+    kind = "a time as m:ss" if is_pace(f) else "a number"
+
+    def refused(why: str) -> tuple[None, dict]:
+        return None, rules.error("invalid_field", f"filters.{name} {why}.", (
+            f"Send {name} as {kind}, such as {first}, or as {{\"from\": {first}, \"to\": {last}}} with either left out."))
+    sent = value if isinstance(value, dict) else dict.fromkeys(ENDS, value)
+    if any(key not in ENDS for key in sent):
+        return refused(f"takes from and to, not {as_sent(next(key for key in sent if key not in ENDS))}")
+    ends = []
+    for key in ENDS:
+        end = sent.get(key)
+        blank = end is None or isinstance(end, str) and not end.strip()
+        ends.append(None if blank else _seconds(end) if is_pace(f) else rules.to_float(end))
+        if not blank and ends[-1] is None:
+            return refused(f"takes {kind}, or from and to, not {as_sent(end)}")
+    low, high = ends
+    if low is None and high is None:
+        return refused("holds neither from nor to")
+    if low is not None and high is not None and low > high:
+        return refused(f"has from {as_sent(sent['from'])} above to {as_sent(sent['to'])}")
+    return Span(name, low, high), None
+
+
+def _seconds(text) -> int | None:
+    """A pace as it is shown, m:ss, in seconds, or None."""
+    minutes, _, seconds = text.strip().partition(":") if isinstance(text, str) else ("", "", "")
+    if not (minutes.isascii() and minutes.isdecimal() and len(minutes) < 6 and seconds.isascii() and seconds.isdecimal()
+            and len(seconds) == 2 and seconds < "60"):
+        return None
+    return int(minutes) * 60 + int(seconds)
+
+
+def outside(f: Field, held: Span) -> Callable[[Row], float | None]:
+    """How far a row's number is outside the span, 0 inside it and None with no number: judged on the number as it is shown in
+    the unit of the span's name, so that a figure read in an answer finds its own rows."""
+    units = OTHER_UNITS if held.name != f.name else formatting.KG_KM
+    low, high = (-float("inf") if held.low is None else held.low), (float("inf") if held.high is None else held.high)
+    known: dict[tuple, float] = {}
+    whole: dict[str, float] = {}  # a stored 1 of each quantity, in the shown unit
+
+    def far(row: Row) -> float | None:
+        value = f.value(row)
+        if value is None:
+            return None
+        quantity = f.row_quantity(row) if f.row_quantity else f.quantity
+        if quantity not in whole:
+            whole[quantity] = (f.miles and _converted(f, units) and 1 / f.miles[1]) or formatting.convert(
+                1, quantity, units) * (60 if is_pace(f) else 1)
+        about = value * whole[quantity]  # no field is shown at a step over 1, so past 1 from an end the shown one is there too
+        if low + 1 < about < high - 1:
+            return 0
+        if about < low - 1 or about > high + 1:
+            return max(low - about, about - high)
+        if (value, quantity) not in known:
+            shown = number(f, value, quantity, units)
+            shown = _seconds(shown) if is_pace(f) else shown
+            known[value, quantity] = max(low - shown, shown - high, 0)
+        return known[value, quantity]
+    return far
+
+
+def passes(f: Field, held) -> Callable[[Row], bool]:
+    """Whether a row passes a filter on this field, its value as filter_value matched it."""
+    if isinstance(held, Span):
+        far = outside(f, held)
+        return lambda row: far(row) == 0
+    if f.holds is not None:
+        return lambda row: f.holds(held, row)
+    if f.fan is not None:
+        return lambda row: any(key in held for key, _ in f.fan(row))
+    if isinstance(held, bool):
+        return lambda row: f.value(row) is held
+    return lambda row: (f.key or f.value)(row) in held
 
 
 def _sent_names(where: str, value) -> tuple[list[str] | None, dict | None]:
@@ -329,37 +483,46 @@ def first_day(s: Session, user: User, *, today: date) -> date | None:
     return first and metrics.on_or_before(first, today)
 
 
+def _live(model, user: User, start=None, end=None, today: date | None = None) -> tuple:
+    """The person's entries of a table, deleted ones left out, in a range or all there are."""
+    return (model.user_id == user.id, model.deleted_at.is_(None), *(_range(model.date, start, end, today) if today else ()))
+
+
 def _lifting(s: Session, user: User, start, end) -> Sequence[tuple]:
     """Every live session in range with its sets and lifts, in one statement: (session id, date, notes, set id, set
-    number, weight, reps, time_s, distance_m, lift, category), a session with no set once with nulls."""
+    number, weight, reps, time_s, distance_m, lift, category, the session's details, the set's), a session with no set once
+    with nulls."""
     today = users.today_for(user)
 
     def read():
         return list(s.execute(
             select(LiftSession.id, LiftSession.date, LiftSession.notes, LiftSet.id, LiftSet.set_number,
                    LiftSet.weight_kg, LiftSet.reps, LiftSet.time_s, LiftSet.distance_m, Exercise.name,
-                   Exercise.category)
+                   Exercise.category, LiftSession.details, LiftSet.details)
             .outerjoin(LiftSet, LiftSet.session_id == LiftSession.id)
             .outerjoin(Exercise, Exercise.id == LiftSet.exercise_id)
-            .where(LiftSession.user_id == user.id, LiftSession.deleted_at.is_(None),
-                   *_range(LiftSession.date, start, end, today))
+            .where(*_live(LiftSession, user, start, end, today))
             .order_by(LiftSession.id, LiftSet.id)))
     return kept(s, user, today, ("lifting", start, end), read)
 
 
 def load_sets(s: Session, user: User, start, end) -> list[Row]:
     return [{"date": d, "id": set_id, "session_id": sid, "exercise": lift, "category": category,
-             "set_number": number, "weight_kg": weight, "reps": reps, "time_s": time_s, "distance_m": distance_m}
-            for sid, d, _, set_id, number, weight, reps, time_s, distance_m, lift, category
+             "set_number": number, "weight_kg": weight, "reps": reps, "time_s": time_s, "distance_m": distance_m,
+             "details": details.load(said)}
+            for sid, d, _, set_id, number, weight, reps, time_s, distance_m, lift, category, _, said
             in _lifting(s, user, start, end) if set_id is not None]
 
 
 def load_sessions(s: Session, user: User, start, end) -> list[Row]:
+    """sets: (the lift, the weight, the reps, what it counts as) of each."""
     out: dict[int, Row] = {}
-    for sid, d, notes, set_id, _, weight, reps, _, _, lift, _ in _lifting(s, user, start, end):
-        row = out.setdefault(sid, {"date": d, "id": sid, "notes": notes, "sets": []})
+    for sid, d, notes, set_id, _, weight, reps, _, _, lift, _, said, of_set in _lifting(s, user, start, end):
+        row = out.get(sid)
+        if row is None:
+            row = out[sid] = {"date": d, "id": sid, "notes": notes, "sets": [], "details": details.load(said)}
         if set_id is not None:
-            row["sets"].append((lift, weight, reps))
+            row["sets"].append((lift, weight, reps, set_share(details.load(of_set))))
     return list(out.values())
 
 
@@ -370,36 +533,49 @@ def load_cardio(s: Session, user: User, start, end) -> Sequence[Row]:
     def read():
         return [{"date": d, "id": i, "activity": name, "category": category, "minutes": minutes, "distance_km": km,
                  "speed_kmh": kmh, "incline_pct": incline, "avg_hr": hr, "machine_kcal": machine,
-                 "estimated_kcal": estimate, "estimate_weight_kg": weight, "notes": notes}
-                for i, d, name, category, minutes, km, kmh, incline, hr, machine, estimate, weight, notes in s.execute(
+                 "estimated_kcal": estimate, "estimate_weight_kg": weight, "notes": notes, "details": details.load(said)}
+                for i, d, name, category, minutes, km, kmh, incline, hr, machine, estimate, weight, notes, said in s.execute(
                     select(c.id, c.date, Exercise.name, Exercise.category, c.minutes, c.distance_km, c.speed_kmh,
-                           c.incline_pct, c.avg_hr, c.machine_kcal, c.estimated_kcal, c.estimate_weight_kg, c.notes)
+                           c.incline_pct, c.avg_hr, c.machine_kcal, c.estimated_kcal, c.estimate_weight_kg, c.notes, c.details)
                     .join(Exercise, Exercise.id == c.exercise_id)
-                    .where(c.user_id == user.id, c.deleted_at.is_(None), *_range(c.date, start, end, today))
-                    .order_by(c.id))]
+                    .where(*_live(c, user, start, end, today)).order_by(c.id))]
     return kept(s, user, today, ("cardio", start, end), read)
+
+
+def load_climbs(s: Session, user: User, start, end) -> Sequence[Row]:
+    today, c = users.today_for(user), Climb
+
+    def read():
+        return [{"date": d, "id": i, "scale": scale, "grade": grade, "attempts": attempts, "completed": completed,
+                 "details": details.load(said)}
+                for i, d, scale, grade, attempts, completed, said in s.execute(
+                    select(c.id, c.date, c.scale, c.grade, c.attempts, c.completed, c.details)
+                    .where(*_live(c, user, start, end, today)).order_by(c.id))]
+    return kept(s, user, today, ("climbs", start, end), read)
 
 
 def load_weigh_ins(s: Session, user: User, start, end) -> Sequence[Row]:
     today = users.today_for(user)
 
     def read():
-        query = select(Weight.id, Weight.date, Weight.kg, Weight.occurred_at).where(
-            Weight.user_id == user.id, Weight.deleted_at.is_(None), *_range(Weight.date, start, end, today))
+        query = select(Weight.id, Weight.date, Weight.kg, Weight.occurred_at).where(*_live(Weight, user, start, end, today))
         return [{"date": d, "id": i, "kg": kg, "occurrence": (at is None, at)}
                 for i, d, kg, at in s.execute(query.order_by(Weight.id))]
     return kept(s, user, today, ("weigh_ins", start, end), read)
 
 
 def load_measurements(s: Session, user: User, start, end) -> Sequence[Row]:
-    """One row a kind a day, its value the one fold (measure_store.days); id is the deciding event's."""
+    """One row a kind a day, as measure_store.days has it, its value the one fold; id is the deciding event's."""
     today = users.today_for(user)
 
     def read():
-        found = measure_store.days(s, user.id, start=start, end=end if end is not None and end < today else None,
-                                   today=today)
-        return [{"date": d.date, "id": d.id, "kind": d.kind, "value": d.value, "unit": d.unit}
-                for d in sorted(found, key=lambda d: d.id)]
+        e, held = measure_store.Event, {}
+        for event in s.execute(select(e.id, e.date, e.kind, e.mode, e.value, e.unit, e.occurred_at).where(
+                *_live(e, user, start, end, today)).order_by(e.id)):
+            held.setdefault((metrics.on_or_before(event.date, today), event.kind), []).append(event)
+        found = [(max(events, key=measure_store.order), on, events) for (on, _), events in held.items()]
+        return [{"date": on, "id": last.id, "kind": last.kind, "value": measure_store.fold(events), "unit": last.unit}
+                for last, on, events in sorted(found, key=lambda x: x[0].id)]
     return kept(s, user, today, ("measurements", start, end), read)
 
 
@@ -420,8 +596,7 @@ def load_food(s: Session, user: User, start, end) -> Sequence[Row]:
                            e.carbs_g, e.fat_g, e.macros_estimated, e.portion)
                     .outerjoin(SavedFood, and_(SavedFood.id == e.saved_food_id, SavedFood.user_id == e.user_id))
                     .outerjoin(UsdaFood, UsdaFood.fdc_id == e.usda_fdc_id)
-                    .where(e.user_id == user.id, e.deleted_at.is_(None), *_range(e.date, start, end, today))
-                    .order_by(e.id))]
+                    .where(*_live(e, user, start, end, today)).order_by(e.id))]
     return kept(s, user, today, ("food", start, end), read)
 
 
@@ -456,9 +631,18 @@ def saved_food_days(s: Session, user: User, start, end) -> set[date]:
             if r["saved_food_id"] is not None}
 
 
-def load_days(s: Session, user: User, start, end) -> list[Row]:
+def food_days(s: Session, user_id: int, first: date, last: date, today: date) -> days.Counted:
+    """days.food's answer, read once a call for a range."""
+    return kept(s, s.get(User, user_id), today, ("food days", first, last), lambda: days.food(s, user_id, first, last, today))
+
+
+def load_days(s: Session, user: User, start, end) -> Sequence[Row]:
     """One row a day of the range, empty days included, from the other areas' loaders. Left open, the range runs
     from the first day there is (first_day) to today."""
+    return kept(s, user, users.today_for(user), ("days", start, end), lambda: _days(s, user, start, end))
+
+
+def _days(s: Session, user: User, start, end) -> list[Row]:
     today = users.today_for(user)
     first = first_day(s, user, today=today) if start is None else start
     last = today if end is None else end
@@ -466,9 +650,10 @@ def load_days(s: Session, user: User, start, end) -> list[Row]:
         return []
     out = {first + timedelta(days=n): {"date": first + timedelta(days=n), "id": None, "lift_sessions": 0,
                                        "lift_sets": 0, "volume_kg": 0, "cardio_entries": 0, "cardio_minutes": 0,
-                                       "food_entries": 0, "kcal": None, "weigh_in": None, "measurements": 0}
+                                       "food_entries": 0, "kcal": None, "weigh_in": None, "measurements": 0,
+                                       "warm_ups": 0}
            for n in range((last - first).days + 1)}
-    for nothing in days.food(s, user.id, first, last, today).nothing:
+    for nothing in food_days(s, user.id, first, last, today).nothing:
         out[nothing]["kcal"] = 0
 
     def day(row) -> Row | None:
@@ -477,16 +662,17 @@ def load_days(s: Session, user: User, start, end) -> list[Row]:
     for row in load_sessions(s, user, start, end):
         if (d := day(row)) is not None:
             d["lift_sessions"] += 1
-            d["lift_sets"] += len(row["sets"])
+            d["lift_sets"] += _sets_counted(row)
             d["volume_kg"] += _sets_volume(row)
+            d["warm_ups"] += _warm_ups_in(row)
     for row in load_cardio(s, user, start, end):
         if (d := day(row)) is not None:
             d["cardio_entries"] += 1
             d["cardio_minutes"] += row["minutes"]
-    for row in load_food(s, user, start, end):
-        if (d := day(row)) is not None:
+    for on, kcal in s.execute(select(FoodEntry.date, FoodEntry.kcal).where(*_live(FoodEntry, user, start, end, today))):
+        if (d := day({"date": on})) is not None:
             d["food_entries"] += 1
-            d["kcal"] = (d["kcal"] or 0) + int(row["kcal"])
+            d["kcal"] = (d["kcal"] or 0) + int(kcal)
     readings = sorted(load_weigh_ins(s, user, start, end), key=lambda r: metrics.order_key(r["date"], r["id"], today))
     for on, kg in body.series([(row["date"], row["kg"]) for row in readings], today):
         if (d := day({"date": on})) is not None:
@@ -505,6 +691,183 @@ def _any_entry(row: Row) -> bool:
 def entry_days(s: Session, user: User, start, end) -> set[date]:
     """The days with any entry, a day of nothing eaten among them."""
     return {r["date"] for r in load_days(s, user, start, end) if _any_entry(r)}
+
+
+# ---------------------------------------------------------------- every row there is, counted by the database
+
+class Alike(NamedTuple):
+    """Rows of an area that are one in all what_is_logged says of them: one of them, with the date and the id of the latest,
+    how many there are, their first and last date, and how many are of the 28 days ending today and of the 28 before."""
+    row: Row
+    n: int
+    first: date
+    last: date
+    recent: int
+    prior: int
+
+
+def every(s: Session, user: User, area: Area, today: date) -> list[Alike]:
+    """All the area's live rows there are, of all time, one of each sort."""
+    if area.alike is not None:
+        return area.alike(s, user, today)
+    return [_alone(row, today) for row in area.load(s, user, None, None)]
+
+
+def counts_on(row: Row, today: date) -> date:
+    """The day a row counts for. as_dated: of a thing that can be yet to come, which is on no day but its own."""
+    return row["date"] if row.get("as_dated") else metrics.on_or_before(row["date"], today)
+
+
+def _alone(row: Row, today: date) -> Alike:
+    age = (today - counts_on(row, today)).days
+    return Alike(row, 1, row["date"], row["date"], int(0 <= age < WINDOW), int(WINDOW <= age < 2 * WINDOW))
+
+
+_WIDE = 10 ** 12  # over every id, so that each is written with as many figures and the latest is the last as text
+
+
+def _sorts(s: Session, rows, today: date, to_come: bool = False, **same) -> list[Alike]:
+    """The rows of a statement with a column on, their date, a column id, and one for each thing that tells them apart: one of
+    each sort, with how many there are. same: what is one for all of them. A number that no answer shows is there as any that
+    has a value where it has one. to_come: Area's own, so that a day after today is in none of the 28."""
+    c = rows.subquery().c
+    apart = [column_ for column_ in c if column_.key not in ("on", "id")]
+    newer, older = today - timedelta(days=WINDOW), today - timedelta(days=2 * WINDOW)
+    latest = func.max(cast(c.on, String) + cast(literal(_WIDE, BigInteger) + c.id, String))
+    found = s.execute(select(*apart, latest, func.count(), func.min(c.on), func.max(c.on),
+                             func.sum(case((and_(c.on > newer, *([c.on <= today] if to_come else [])), 1), else_=0)),
+                             func.sum(case((and_(c.on > older, c.on <= newer), 1), else_=0))).group_by(*apart))
+    out = []
+    for *values, at, n, first, last, recent, prior in found:
+        if n:  # with nothing that tells them apart there is one row, of none too
+            row = dict(zip((column_.key for column_ in apart), values))
+            out.append(Alike({**same, **row, "date": last, "id": int(at[len(at) - len(str(_WIDE)):]) - _WIDE,
+                              "details": details.load(row.get("details"))}, n, first, last, recent, prior))
+    return out
+
+
+def _there(column_):
+    """1 where there is a value, else null."""
+    return case((column_.is_not(None), 1))
+
+
+def _lift_names(s: Session, user: User, today: date) -> dict[int, tuple[str, str]]:
+    """(name, category) of each exercise there is for this person, by its id."""
+    theirs = or_(Exercise.user_id.is_(None), Exercise.user_id == user.id)
+    return kept(s, user, today, ("exercises",), lambda: {i: (name, category) for i, name, category in s.execute(
+        select(Exercise.id, Exercise.name, Exercise.category).where(theirs))})
+
+
+def _named(found: list[Alike], names: dict[int, tuple[str, str]], word: str) -> list[Alike]:
+    for one in found:
+        one.row[word], one.row["category"] = names[one.row["exercise_id"]]
+    return found
+
+
+def alike_sets(s: Session, user: User, today: date) -> list[Alike]:
+    part, most = LiftSet, metrics.EPLEY_MAX_REPS
+    rows = select(LiftSession.date.label("on"), part.id, part.exercise_id, part.details, _there(part.time_s).label("time_s"),
+                  _there(part.distance_m).label("distance_m"),
+                  # a weight and reps that have an estimated max where the set's own have one
+                  case((part.weight_kg > 0, 1), else_=0).label("weight_kg"),
+                  case((part.reps > most, most + 1), (part.reps.is_not(None), 1)).label("reps")).join(LiftSession, LiftSession.id == part.session_id).where(*_live(LiftSession, user))
+    return _named(_sorts(s, rows, today, session_id=1, set_number=1), _lift_names(s, user, today), "exercise")
+
+
+def alike_sessions(s: Session, user: User, today: date) -> list[Alike]:
+    held = exists().where(LiftSet.session_id == LiftSession.id, LiftSet.user_id == LiftSession.user_id)
+    rows = select(LiftSession.date.label("on"), LiftSession.id, LiftSession.details,
+                  case((held, 1), else_=0).label("has_sets")).where(*_live(LiftSession, user))
+    found = _sorts(s, rows, today, notes="")
+    for one in found:  # a session with a set, of any lift: which there are is lifts_named's
+        one.row["sets"] = [("a lift", 0, None, 1)] if one.row["has_sets"] else []
+    return found
+
+
+def lifts_named(s: Session, user: User) -> list[tuple[Row, int]]:
+    """Each lift there is a set of, as a session of it alone, with how many sessions hold it."""
+    names = _lift_names(s, user, users.today_for(user))
+    return [({"sets": [(names[i][0], 0, None, 1)]}, n) for i, n in s.execute(
+        select(LiftSet.exercise_id, func.count(LiftSet.session_id.distinct()))
+        .join(LiftSession, LiftSession.id == LiftSet.session_id).where(*_live(LiftSession, user)).group_by(LiftSet.exercise_id))]
+
+
+def alike_cardio(s: Session, user: User, today: date) -> list[Alike]:
+    c = CardioEntry
+    rows = select(c.date.label("on"), c.id, c.exercise_id, c.details, *(_there(column_).label(column_.key) for column_ in (
+        c.distance_km, c.speed_kmh, c.incline_pct, c.avg_hr, c.machine_kcal, c.estimated_kcal, c.estimate_weight_kg))).where(
+        *_live(c, user))
+    return _named(_sorts(s, rows, today, minutes=1, notes=""), _lift_names(s, user, today), "activity")
+
+
+def alike_climbs(s: Session, user: User, today: date) -> list[Alike]:
+    c = Climb
+    rows = select(c.date.label("on"), c.id, c.scale, c.grade, c.completed, c.details).where(*_live(c, user))
+    return _sorts(s, rows, today, attempts=1)
+
+
+def alike_weigh_ins(s: Session, user: User, today: date) -> list[Alike]:
+    return _sorts(s, select(Weight.date.label("on"), Weight.id).where(*_live(Weight, user)), today, kg=1)
+
+
+def alike_measurements(s: Session, user: User, today: date) -> list[Alike]:
+    """One a kind a day with an entry, as measure_store.days has them: one dated after today is today's."""
+    e = measure_store.Event
+    days_with = select(e.kind, case((e.date > today, today), else_=e.date).label("on"), literal(1).label("id")).where(
+        *_live(e, user)).distinct()
+    return _sorts(s, days_with, today, value=1, unit="")
+
+
+def alike_food(s: Session, user: User, today: date) -> list[Alike]:
+    e = FoodEntry
+    rows = select(e.date.label("on"), e.id, e.meal, e.description, e.source, e.estimated, e.saved_food_id, e.usda_fdc_id,
+                  e.macros_estimated, *(_there(column_).label(column_.key) for column_ in (
+                      e.servings, e.grams, e.protein_g, e.carbs_g, e.fat_g, e.portion))).where(*_live(e, user))
+    found = _sorts(s, rows, today, kcal=1)
+    saved = dict(s.execute(select(SavedFood.id, SavedFood.name).where(SavedFood.user_id == user.id)).all())
+    usda = dict(s.execute(select(UsdaFood.fdc_id, UsdaFood.description).where(UsdaFood.fdc_id.in_(
+        select(e.usda_fdc_id).where(*_live(e, user), e.usda_fdc_id.is_not(None))))).all())
+    for one in found:
+        one.row["saved_name"], one.row["usda_name"] = saved.get(one.row["saved_food_id"]), usda.get(one.row["usda_fdc_id"])
+    return found
+
+
+def _nothing_eaten(s: Session, user: User, logged: set[date], today: date) -> set[date]:
+    """The days of nothing eaten there are, as days.food has them, from what was said to be one and what was said of today: no
+    other word makes a day one. logged: the days with food."""
+    said = shape_store.MODELS[shapes.DAY]
+    rows = s.execute(select(said.id, said.on_date, said.word, said.updated_at).where(
+        said.user_id == user.id, said.deleted_at.is_(None), said.name == days.FOOD,
+        or_(said.word == day_rules.NOTHING, said.on_date >= today)))
+    told = {metrics.on_or_before(row.on_date, today): row.word for row in days.in_turn(rows)}
+    return day_rules.food_days(logged, told, today) - logged
+
+
+def alike_days(s: Session, user: User, today: date) -> list[Alike]:
+    """The days from the first there is to today, empty ones too, by what each has."""
+    first = first_day(s, user, today=today)
+    if first is None:
+        return []
+    of = {"lift_sessions": LiftSession, "cardio_entries": CardioEntry, "kcal": FoodEntry, "weigh_in": Weight,
+          "measurements": measure_store.Event}
+    has: dict[date, set[str]] = {}
+    for what, day in s.execute(union_all(*(select(literal(what), model.date).where(*_live(model, user)).distinct()
+                                           for what, model in of.items()))):
+        has.setdefault(metrics.on_or_before(day, today), set()).add(what)
+    for day in _nothing_eaten(s, user, {day for day, what in has.items() if "kcal" in what}, today):
+        has.setdefault(day, set()).add("kcal")
+    sorts: dict[frozenset, list[date]] = {}
+    for n in range((today - first).days + 1):
+        day = first + timedelta(days=n)
+        sorts.setdefault(frozenset(has.get(day, ())), []).append(day)
+    out = []
+    for what, held in sorts.items():
+        row = {"date": held[-1], "id": None, "lift_sets": 0, "volume_kg": 0, "cardio_minutes": 0, "food_entries": 0,
+               "warm_ups": 0, **{key: 1 if key in what else None if key in ("kcal", "weigh_in") else 0 for key in of}}
+        ages = [(today - day).days for day in held]
+        out.append(Alike(row, len(held), held[0], held[-1], sum(age < WINDOW for age in ages),
+                         sum(WINDOW <= age < 2 * WINDOW for age in ages)))
+    return out
 
 
 # ---------------------------------------------------------------- the goals that ride with the data
@@ -605,13 +968,37 @@ def volume(lift: str | None, weight_kg, reps) -> float | None:
                               one_side=row is not None and row.sides == "each")
 
 
+def set_share(said: dict) -> int | float:
+    """What a set counts as, by what was said of it (lifting.share): 1, 0.5 for one side, 0 for a warm-up."""
+    share = lifting.share(SimpleNamespace(details=said))
+    return share.numerator if share.denominator == 1 else float(share)
+
+
+def _set_counted(row: Row) -> int | float | None:
+    """A set as it counts, None for a warm-up: it is in no count."""
+    return set_share(row["details"]) or None
+
+
 def _volume(row: Row) -> float | None:
-    return volume(row["exercise"], row["weight_kg"], row["reps"])
+    share, whole = set_share(row["details"]), volume(row["exercise"], row["weight_kg"], row["reps"])
+    return whole * share if share and whole is not None else None
+
+
+def _warm_up(row: Row) -> int:
+    return int(not set_share(row["details"]))
 
 
 def _sets_volume(row: Row) -> float:
     """A session's volume: its sets' by the rule, a set with none (a hold, a carry) adding nothing."""
-    return sum(v for v in (volume(lift, w, r) for lift, w, r in row["sets"]) if v is not None)
+    return sum(v * share for v, share in ((volume(lift, w, r), share) for lift, w, r, share in row["sets"]) if v is not None)
+
+
+def _sets_counted(row: Row) -> int | float:
+    return sum(share for _, _, _, share in row["sets"])
+
+
+def _warm_ups_in(row: Row) -> int:
+    return sum(not share for _, _, _, share in row["sets"])
 
 
 def _family(row: Row) -> str | None:
@@ -671,7 +1058,7 @@ def _region(row: Row) -> str | None:
 
 
 def _lifts_in(row: Row) -> list[str]:
-    return list(dict.fromkeys(lift for lift, _, _ in row["sets"]))
+    return list(dict.fromkeys(lift for lift, _, _, _ in row["sets"]))
 
 
 def _pace(row: Row) -> float | None:
@@ -690,9 +1077,13 @@ def _food_key(row: Row) -> tuple:
     return "text", " ".join(row["description"].split()).casefold()
 
 
+def _latest(rows: Sequence[Row]) -> Row:
+    return max(rows, key=lambda r: (r["date"], r["id"]))
+
+
 def _food_shown(rows: list[Row]) -> str:
     """The saved food's name, else the cached USDA description, else the description on the group's latest entry."""
-    latest = max(rows, key=lambda r: (r["date"], r["id"]))
+    latest = _latest(rows)
     return latest["saved_name"] or latest["usda_name"] or latest["description"]
 
 
@@ -710,6 +1101,109 @@ ADDED_UP = ("weight x reps, x 2 for a pair of weights, x 2 for one side at a tim
 CARDIO_NAMES = [name for name, _, _, _ in exercises.CARDIO]
 AVG = {"avg": "count_avg", "per_day": "count_avg"}
 SUM = {"sum": "count_avg", "per_day": "count_avg"}
+
+
+# ---------------------------------------------------------------- what a person said of an entry (shapes.DETAILS)
+
+ADDS_UP = ("s", "min", "m")  # the units of an amount of time or length, which adds up. Reps left and an effort do not
+
+
+def _said_of(level: str, column_: str) -> tuple[Field, ...]:
+    """A field for each detail of a set or an entry, kept in this column."""
+    return tuple(_detail_field(row, column_) for row in shapes.details_of(level))
+
+
+def _detail_field(row: shapes.Detail, column_: str) -> Field:
+    def said(entry: Row):
+        return entry["details"].get(row.name)
+
+    def words(entry: Row) -> list[tuple[str, float]]:
+        return [(details.label_key(word), 1.0) for word in said(entry) or ()]
+
+    def spelled(rows: list[Row], key) -> str:
+        """The spelling said last."""
+        return next(word for word in reversed(said(_latest([r for r in rows if key in dict(words(r))])))
+                    if details.label_key(word) == key)
+
+    def word(name: str):
+        if not row.states:
+            return details.label_key(name), None
+        state = shapes.state(row, name)
+        return (state.word if row.kept == shapes.CHOICE else details.label_key(state.word), None) if state else (
+            None, rules.error("invalid_field", f"{row.name} '{rules.quote(name)}' is not one of its words.",
+                              f"Use one of: {', '.join(one.word for one in row.states)}."))
+    common = {"stored": True, "columns": (column_,), "missing": row.missing}
+    miles = f", in {row.miles[0][0]} for who reads miles" if row.miles else ""
+    meaning = f"{row.meaning[0].upper()}{row.meaning[1:]}{miles}. Null: {row.missing}."
+    if row.kept == shapes.AMOUNT:
+        unit = next((name for name, size in row.shows if size == 1 and name), None)
+        return Field(row.name, meaning, row.quantity, unit, totals=T if unit in ADDS_UP else ("avg", "max", "min"), filter=True,
+                     group=False, value=said, per_day_by="rows", miles=row.miles[0] if row.miles else None,
+                     total_quantity={"avg": "count_avg"}, **common)
+    named = {"quantity": None, "unit": None, "totals": (), "filter": True, "group": True, **common}
+    if row.kept == shapes.FLAG:
+        return Field(row.name, meaning, value=said, match=true_or_false(row.name), **named)
+    most = len(row.states) or WORDS_ASKED
+    if row.kept == shapes.CHOICE:
+        return Field(row.name, meaning, value=said, match=_each(f"filters.{row.name}", word, most), **named)
+    return Field(row.name, meaning + " Grouped by, a row is in the group of each of its words.",
+                 value=lambda entry: ", ".join(said(entry) or ()) or None, fan=words, spelled=spelled,
+                 match=_each(f"filters.{row.name}", word, most), **named)
+
+
+WORDS_ASKED = 50  # the refusals of one filter of the person's own words, at most
+
+
+# ---------------------------------------------------------------- climbs: a grade stands in its own scale (app/grades.py)
+
+class Last(NamedTuple):
+    """What stands in no order: after the rest, whichever way the order goes, by its words."""
+    words: tuple[str, ...]
+
+
+def _scale_key(scale: str) -> str:
+    """One for every spelling of a scale that can be read, else its words."""
+    return grades.place(scale, "").scale or " ".join(scale.split()).casefold()
+
+
+def _scale_named(name: str):
+    return _scale_key(name), None
+
+
+def _grade_rank(row: Row):
+    place = grades.place(row["scale"], row["grade"])
+    return Last((row["scale"].casefold(), row["grade"].casefold())) if place.step is None else (place.scale, place.step)
+
+
+def _grade_text(row: Row) -> str:
+    """The grade with its scale, as the answer to a climb logged says it: French 6c."""
+    return f"{row['scale']} {row['grade']}"
+
+
+def _grade_named(name: str):
+    return " ".join(name.split()), None
+
+
+def _grade_holds(held: frozenset, row: Row) -> bool:
+    """Whether the grade is one of these, each read in the row's own scale, or one of them as a group names it."""
+    rank, grade = _grade_rank(row), row["grade"].casefold()
+    return any(name.casefold() in (grade, _grade_text(row).casefold())
+               or rank == _grade_rank({"scale": row["scale"], "grade": name}) for name in held)
+
+
+def _grades_ranked(rows: Sequence[Row]) -> str | None:
+    """What stands in no order, and that two scales have none between them."""
+    ranks = [_grade_rank(row) for row in rows]
+    scales = sorted({rank[0] for rank in ranks if not isinstance(rank, Last)})
+    unread = sorted({_grade_text(row) for row, rank in zip(rows, ranks) if isinstance(rank, Last)}, key=str.casefold)
+    says = [f"The grades are in order inside each scale alone: {', '.join(scales)}."] if len(scales) > 1 else []
+    if unread:
+        more = f" and {len(unread) - UNREAD_NAMED} more" if len(unread) > UNREAD_NAMED else ""
+        says.append(f"In no order Spotter knows, so last and by name: {', '.join(unread[:UNREAD_NAMED])}{more}.")
+    return " ".join(says) or None
+
+
+UNREAD_NAMED = 5
 
 
 # ---------------------------------------------------------------- the areas, in what_is_logged's order
@@ -754,11 +1248,13 @@ LIFT_SETS = Area(
         Field("estimated_max_kg", "Epley's estimated one-rep max: weight times 1 plus reps over 30. Null outside 1 to "
                                   "10 reps or at 0 kg.", "estimated_max", "weight", False, ("avg", "max", "min"),
               False, False, (), lambda row: metrics.epley(row["weight_kg"], row["reps"])),
-        Field("volume_kg", VOLUME, "volume", "weight", False, T, False, False, (), _volume, weighted=True),
+        Field("volume_kg", VOLUME, "volume", "weight", False, T, False, False, (), _volume, weighted=True, warm_ups=_warm_up),
+        *_said_of("set", "activity_set.details"),
         Field("sets", "One for each set: count it, or sum it for sets weighted by muscle.", "count", None, False,
-              ("sum", "per_day", "share"), False, False, (), _one, weighted=True, total_quantity=SUM),
+              ("sum", "per_day", "share"), False, False, (), _set_counted, weighted=True, total_quantity=SUM,
+              warm_ups=_warm_up),
     ),
-    goals=lift_goals, goal_kinds=LIFT_GOALS)
+    goals=lift_goals, goal_kinds=LIFT_GOALS, alike=alike_sets)
 
 LIFT_SESSIONS = Area(
     "lift_sessions", "One live lift session.", ("session", "sessions"), "sessions",
@@ -770,18 +1266,20 @@ LIFT_SESSIONS = Area(
         Field("exercises", "The lifts in it, in the order done. A filter keeps the sessions that hold any of them.",
               None, None, False, (), True, False, ("lift_set.exercise_id", "activity_set.exercise_id", "exercise.name"),
               lambda row: ", ".join(_lifts_in(row)) or None, fan=lambda row: [(n, 1.0) for n in _lifts_in(row)],
-              match=on_list("exercises", LIFT_NAMES)),
-        Field("sets", "Sets in it.", "count", None, False, ("sum", "avg", "max", "min", "per_day"), False, False,
-              ("lift_set.id", "activity_set.id"), lambda row: len(row["sets"]), total_quantity=AVG),
+              match=on_list("exercises", LIFT_NAMES), named=lifts_named),
+        Field("sets", "Sets in it.", "count_avg", None, False, ("sum", "avg", "max", "min", "per_day"), False, False,
+              ("lift_set.id", "activity_set.id"), _sets_counted, total_quantity=AVG, warm_ups=_warm_ups_in),
         Field("volume_kg", "Its sets' volume added up: " + ADDED_UP, "volume", "weight", False, T, False, False,
-              ("lift_set.weight_kg", "activity_set.weight_kg", "lift_set.reps", "activity_set.reps"), _sets_volume),
+              ("lift_set.weight_kg", "activity_set.weight_kg", "lift_set.reps", "activity_set.reps"), _sets_volume,
+              warm_ups=_warm_ups_in),
         Field("notes", "The person's notes.", None, None, True, (), False, False,
               ("lift_session.notes", "activity_session.notes"),
               _at("notes")),
+        *_said_of("lift_session", "activity_session.details"),
         Field("sessions", "One for each session: count it.", "count", None, False, ("share",), False, False, (), _one,
               total_quantity={"per_day": "count_avg"}),
     ),
-    goals=lift_goals, goal_kinds=LIFT_GOALS)
+    goals=lift_goals, goal_kinds=LIFT_GOALS, alike=alike_sessions)
 
 CARDIO = Area(
     "cardio", "One live cardio entry.", ("entry", "entries"), "entries",
@@ -820,10 +1318,34 @@ CARDIO = Area(
         Field("notes", "The person's notes.", None, None, True, (), False, False,
               ("cardio_entry.notes", "activity_cardio.notes"),
               _at("notes")),
+        *_said_of("cardio_entry", "activity_cardio.details"),
         Field("entries", "One for each entry: count it.", "count", None, False, ("per_day", "share"), False, False, (),
               _one, total_quantity={"per_day": "count_avg"}),
     ),
-    goals=cardio_goals, goal_kinds=CARDIO_GOALS)
+    goals=cardio_goals, goal_kinds=CARDIO_GOALS, alike=alike_cardio)
+
+CLIMBS = Area(
+    "climbs", "One live climb.", ("climb", "climbs"), "climbs", ("activity_climb",), load_climbs, (
+        Field("date", "The day.", None, None, True, (), False, False, ("activity_climb.date",), _at("date")),
+        Field("id", "The climb's id, for edit_entry with kind climb.", None, None, True, (), False, False,
+              ("activity_climb.id",), _at("id")),
+        Field("scale", "The grade's scale, as the person names it.", None, None, True, (), True, True,
+              ("activity_climb.scale",), _at("scale"), match=_each("filters.scale", _scale_named, WORDS_ASKED),
+              key=lambda row: _scale_key(row["scale"]), shown=lambda rows: _latest(rows)["scale"]),
+        Field("grade", "The grade, as the person writes it. Its order is of one scale alone: no grade is turned into another "
+                       "scale's. Grouped by, it is named with its scale first.", None, None, True, (), True, True,
+              ("activity_climb.grade",), _at("grade"), match=_each("filters.grade", _grade_named, WORDS_ASKED),
+              key=_grade_rank, shown=lambda rows: _grade_text(_latest(rows)), holds=_grade_holds, rank=_grade_rank,
+              ranked=_grades_ranked),
+        Field("attempts", "How many tries, whether or not it was done.", "count", None, True,
+              ("sum", "avg", "max", "min", "per_day"), False, False, ("activity_climb.attempts",), _at("attempts"),
+              total_quantity=AVG),
+        Field("completed", "true when it was done to the top.", None, None, True, (), True, True, ("activity_climb.completed",),
+              _at("completed"), match=true_or_false("completed")),
+        *_said_of("climb", "activity_climb.details"),
+        Field("climbs", "One for each climb: count it.", "count", None, False, ("per_day", "share"), False, False, (), _one,
+              total_quantity={"per_day": "count_avg"}),
+    ), alike=alike_climbs)
 
 WEIGH_INS = Area(
     "weigh_ins", "Individual readings, including repeats on one day.", ("weigh-in", "weigh-ins"), "weigh_ins", ("bodyweight", "weight_reading"),
@@ -835,7 +1357,7 @@ WEIGH_INS = Area(
               ("bodyweight.kg", "weight_reading.kg"), _at("kg")),
         Field("weigh_ins", "One for each weigh-in: count it.", "count", None, False, (), False, False, (), _one),
     ),
-    goals=weight_goals, goal_kinds=("bodyweight",), order=("-date", "-occurrence", "-id"))
+    goals=weight_goals, goal_kinds=("bodyweight",), order=("-date", "-occurrence", "-id"), alike=alike_weigh_ins)
 
 MEASUREMENTS = Area(
     "measurements", "One kind's value on one day: water and steps can come from several entries.",
@@ -861,7 +1383,7 @@ MEASUREMENTS = Area(
               ("measurement.unit", "measurement_event.unit"), _at("unit")),
         Field("values", "One for each measurement: count it.", "count", None, False, (), False, False, (), _one),
     ),
-    goals=measurement_goals, goal_kinds=("measurement",), counts=days.growing)
+    goals=measurement_goals, goal_kinds=("measurement",), counts=days.growing, alike=alike_measurements)
 
 FOOD = Area(
     "food", "One live food entry.", ("entry", "entries"), "entries",
@@ -910,7 +1432,7 @@ FOOD = Area(
         Field("entries", "One for each entry: count it.", "count", None, False, ("per_day", "share"), False, False, (),
               _one, total_quantity={"per_day": "count_avg"}, by_day=("per_day",)),
     ),
-    counts=days.food)
+    counts=food_days, alike=alike_food)
 
 SAVED_FOODS = Area(
     "saved_foods", "One live saved food. The range counts its use.", ("saved food", "saved foods"), "foods",
@@ -947,10 +1469,10 @@ DAYS = Area(
         Field("date", "The day.", None, None, False, (), False, False, (), _at("date")),
         Field("lift_sessions", "Lift sessions that day.", "count", None, False, ("sum", "avg", "max"), False, False,
               (), _at("lift_sessions"), total_quantity=AVG),
-        Field("lift_sets", "Sets that day.", "count", None, False, ("sum", "avg", "max"), False, False, (),
-              _at("lift_sets"), total_quantity=AVG),
+        Field("lift_sets", "Sets that day.", "count_avg", None, False, ("sum", "avg", "max"), False, False, (),
+              _at("lift_sets"), total_quantity=AVG, warm_ups=_at("warm_ups")),
         Field("volume_kg", "That day's sets' volume added up: " + ADDED_UP, "volume", "weight", False,
-              ("sum", "avg", "max"), False, False, (), _at("volume_kg")),
+              ("sum", "avg", "max"), False, False, (), _at("volume_kg"), warm_ups=_at("warm_ups")),
         Field("cardio_entries", "Cardio entries that day.", "count", None, False, ("sum", "avg", "max"), False, False,
               (), _at("cardio_entries"), total_quantity=AVG),
         Field("cardio_minutes", "Cardio minutes that day.", "minutes", "min", False, ("sum", "avg", "max"), False,
@@ -966,7 +1488,7 @@ DAYS = Area(
         Field("days", "One for each day: count it.", "count", None, False, (), False, False, (), _one),
     ),
     groups=("week", "month"), logged_days=entry_days, order=("-date",), goals=every_goal,
-    goal_kinds=KINDS_NOW, entries_are_days=True, counts=days.food)
+    goal_kinds=KINDS_NOW, entries_are_days=True, counts=food_days, alike=alike_days, entry=_any_entry)
 
 # ---------------------------------------------------------------- what a person says of a day (app/shapes.py)
 
@@ -979,6 +1501,12 @@ def load_days_said(s: Session, user: User, start, end) -> Sequence[Row]:
         return [{"date": d, "id": i, "about": name, "state": word}
                 for i, d, name, word in s.execute(query.order_by(Said.id))]
     return kept(s, user, today, ("days_said", start, end), read)
+
+
+def alike_days_said(s: Session, user: User, today: date) -> list[Alike]:
+    said = shape_store.MODELS[shapes.DAY]
+    return _sorts(s, select(said.on_date.label("on"), said.id, said.name.label("about"), said.word.label("state")).where(
+        said.user_id == user.id, said.deleted_at.is_(None)), today)
 
 
 def _state(name):
@@ -1003,7 +1531,23 @@ def _days_said() -> Area:
             Field("state", "What was said: " + " ".join(f"{kind.name} takes {shapes.takes(kind)}." for kind in kinds), None,
                   None, True, (), True, True, ("day_fact.word",), _at("state"),
                   match=_each("filters.state", _state, sum(len(kind.states) for kind in kinds))),
-            Field("days_said", "One for each: count it.", "count", None, False, (), False, False, (), _one)), shape=shapes.DAY)
+            Field("days_said", "One for each: count it.", "count", None, False, (), False, False, (), _one)), shape=shapes.DAY,
+        alike=alike_days_said)
+
+
+def alike_events(s: Session, user: User, today: date) -> list[Alike]:
+    said = shape_store.MODELS[shapes.EVENT]
+    return _sorts(s, select(
+        said.on_date.label("on"), said.id, said.name.label("about"), func.nullif(said.word, "").label("word"),
+        case((said.until.is_not(None), 1)).label("until")).where(said.user_id == user.id, said.deleted_at.is_(None)),
+        today, to_come=True, as_dated=True)
+
+
+def alike_numbers(s: Session, user: User, today: date) -> list[Alike]:
+    said = shape_store.MODELS[shapes.NUMBER]
+    return _sorts(s, select(
+        said.on_date.label("on"), said.id, said.name.label("about"), said.word, said.unit, said.moment, said.method,
+        case((said.value.is_not(None), 1)).label("value")).where(said.user_id == user.id, said.deleted_at.is_(None)), today)
 
 
 def _happened() -> tuple[Area, Area]:
@@ -1030,7 +1574,7 @@ def _happened() -> tuple[Area, Area]:
             an_id(shapes.EVENT), about(shapes.EVENT), text("word", "The person's own words.", "word", **by_name),
             text("until", "The last day, or null: none was said.", "until"),
             Field("events", "One for each: count it.", "count", None, False, (), False, False, (), _one)),
-        shape=shapes.EVENT, to_come=True), Area(
+        shape=shapes.EVENT, to_come=True, alike=alike_events), Area(
         "numbers", "The scores and tests the person gave. get_figures averages them.", ("number", "numbers"), "numbers", ("day_fact",),
         lambda *asked: happened.load_numbers(*asked), (
             Field("date", "The day.", None, None, True, (), False, False, ("day_fact.on_date",), _at("date")),
@@ -1040,15 +1584,16 @@ def _happened() -> tuple[Area, Area]:
             text("moment", "Before, during or after training, or null.", "moment",
                  match=one_of("moment", "moment", shapes.MOMENTS)),
             text("method", "How a test was done, or null.", "method"),
-            Field("numbers", "One for each: count it.", "count", None, False, (), False, False, (), _one)), shape=shapes.NUMBER)
+            Field("numbers", "One for each: count it.", "count", None, False, (), False, False, (), _one)), shape=shapes.NUMBER,
+        alike=alike_numbers)
 
 
-AREAS: dict[str, Area] = {a.name: a for a in (LIFT_SETS, LIFT_SESSIONS, CARDIO, WEIGH_INS, MEASUREMENTS, FOOD,
+AREAS: dict[str, Area] = {a.name: a for a in (LIFT_SETS, LIFT_SESSIONS, CARDIO, CLIMBS, WEIGH_INS, MEASUREMENTS, FOOD,
                                                SAVED_FOODS, DAYS, _days_said(), *_happened())}
 
 
 _ENTRY = ("user_id", "dedupe_key", "logged_by", "created_at", "updated_at", "deleted_at")
-# notes on the three that gained them with 0035: get_log gives an entry's note with the entry, and get_data has no field
+# notes on the four that gained them with 0035: get_log gives an entry's note with the entry, and get_data has no field
 # for it; a lift session's and a cardio entry's have been fields from the start.
 INTERNAL_COLUMNS: dict[str, tuple[str, ...]] = {
     "weight_reading": (*_ENTRY, "revision", "original_unit", "original_value", "original_time", "zone", "occurred_at",
@@ -1059,6 +1604,7 @@ INTERNAL_COLUMNS: dict[str, tuple[str, ...]] = {
     "lift_set": ("id",),
     "activity_session": (*_ENTRY, "revision", "zone", "occurred_at", "original_time"),
     "activity_cardio": (*_ENTRY, "revision", "zone", "occurred_at", "original_time"),
+    "activity_climb": (*_ENTRY, "revision", "zone", "occurred_at", "original_time", "notes"),
     "food_log": (*_ENTRY, "revision", "zone", "occurred_at", "original_time", "notes"),
     "activity_set": ("id", "user_id"),
     # What a person says (0036): an entry's own, its shape, which is its area, and place, which nothing writes.
@@ -1083,8 +1629,7 @@ OTHER_TABLES: dict[str, str] = {
     "athlete_context_record": "Memory is served only under the context permissions.",
     "athlete_context_version": "Prior notes are private.",
     "athlete_context_receipt": "Retry protection for notes.",
-    "context_climb": "Climbs are available through the activity service.",
-    "activity_climb": "Climbs are available through the activity service.",
+    "context_climb": "The climbs of before the move: activity_climb has them.",
     "fitness_revision": "Prior values available in the personal export.",
     "user": "The settings: whoami gives them.",
     "goal": "get_goals reads goals; the open ones ride along with the data.",

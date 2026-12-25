@@ -903,3 +903,6 @@ Line 178. On a row of 1 rep above 0 kg, `estimated_max_kg` is the weight, shown 
 The field keeps its own words under decision 2 of the new contract.
 
 2026-12-15: the bar is 7,550, the owner's word ("raise the cap to 7,550"), after each function's annotations gained its title for the Claude directory policy (5E). `get_data`'s entry measured 7,514. Every 7,500 above is the bar as it stood before this note.
+
+2026-12-25: the area `climbs`; a field for each detail; every number field takes a filter, a figure or `from` and `to`;
+`what_is_logged` is counted by the database. See `figures-phase-2.md`, 2f and 2h.

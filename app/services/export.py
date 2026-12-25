@@ -76,6 +76,13 @@ No file carries a private note, its versions or the two choices, unless notes is
 private notes on Settings): then context.json has them (memory.export: the choices, every note with its state and
 revision, deleted ones included, and the versions still kept), and README.txt names it.
 
+What a person said of a set, a workout, a cardio entry or a climb beside its numbers (app/details.py) is a column for each
+detail, by its name in shapes.DETAILS, last in the file of its kind (DETAILED): blank where nobody said it, an amount in the
+unit it is kept in, the words of a list with ; between them (_words). A file has these columns when any row of it has a detail,
+and else is as it was before there were any; README.txt then names them. The column of JSON they are kept in is in no file. The
+start of a workout is occurred_at in lift_session_metadata.csv and that of a cardio entry occurred_at in cardio_metadata.csv, by
+the entry's id, with original_time as it was said, each there always.
+
 What a person says of a day and the targets they had (migration 0036): day_facts.csv, deleted ones included, and
 target_changes.csv, always, and questions_asked.csv only when Spotter asked them something. A day's prior versions are in
 fitness_revisions.csv. account.csv's last column is suggest_questions.
@@ -92,6 +99,7 @@ import decimal
 import io
 import json
 import math
+import textwrap
 import zipfile
 from contextvars import ContextVar
 from datetime import date, datetime, timedelta
@@ -101,7 +109,7 @@ from pathlib import Path
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import aliased
 
-from app import fitness_store, import_store, measure_store, memory_store, shape_store
+from app import details, fitness_store, import_store, measure_store, memory_store, shape_store, shapes
 from app import weight_store as store
 from app import db, formatting
 from app.models import EntryVersion, Exercise, ExerciseAlias, Feedback, User
@@ -168,6 +176,11 @@ METADATA = {
     "program_metadata.csv": ("id", "revision"),
 }
 BESIDE = (*TIMED[1:], "original_value", "original_unit")  # so an entry's own file has none of these
+SAID = "details"  # the column of what was said of an entry, which no file has as it is
+CLIMBS_FILE_NAME = "context_climbs.csv"
+# file -> what its rows are, of shapes.LEVELS: the file whose rows carry what was said of them, a column a detail.
+DETAILED = {"lift_sets.csv": "set", "lift_session_metadata.csv": "lift_session", "cardio_entries.csv": "cardio_entry",
+            CLIMBS_FILE_NAME: "climb", "goals.csv": "goal"}
 BOM = "\ufeff"           # the byte-order mark each CSV starts with (D16)
 FORMULA_START = "=+-@"   # what a spreadsheet would read as the start of a formula
 SET_COLUMNS = ("session_id", "exercise", "set_number", "weight_kg", "reps", "time_s", "distance_m")
@@ -268,7 +281,6 @@ units the account shows. account.csv names the units chosen: weight_unit and dis
 when none was chosen.
 A blank cell means no value. Exercises, activities and saved foods are given by name.
 """
-CLIMBS_FILE_NAME = "context_climbs.csv"
 # The person's own exercises and their own names for exercises.
 OWN_FILE_NAME = "own_exercises.csv"
 OWN_COLUMNS = ("row", "name", "kind", "records", "linked_to", "hidden", "alias_for", "revision", "created_at",
@@ -367,7 +379,8 @@ NOTES_FILE = """  context.json        your private notes, here because you ticke
 
 
 def _readme(words: dict, held) -> str:
-    """README.txt for this export. words: FILE_WORDS as this export has them. held: the archive's files."""
+    """README.txt for this export. words: FILE_WORDS as this export has them, and the columns of what was said of entries
+    (_with_details). held: the archive's files."""
     return README + "".join(text for name, text in words.items() if name in held) + README_END
 
 
@@ -470,9 +483,41 @@ def _some(rows):
     return None if first is None else chain([first], rows)
 
 
-def _table(s, model, renamed: dict, user_id: int, names: dict, beside: tuple = ()) -> tuple[list[str], object]:
-    """(the header, the rows as lists), the rows read in batches as they are taken. beside: the columns another file has."""
-    columns = [c for c in model.__table__.columns if c.name not in LEFT_OUT + beside]
+def _words(words: list) -> str:
+    """The words of a list with ; between them, read back as a line of a CSV whose mark is ;: a word that holds one, or a
+    quote, stands in quotes."""
+    out = io.StringIO()
+    csv.writer(out, delimiter=";", lineterminator="").writerow(words)
+    return out.getvalue()
+
+
+def _with_details(s, name: str, model, user_id: int, words: dict, header: list[str], rows) -> tuple[str, list[str], object]:
+    """A file of DETAILED, from rows whose last item is the text their details are kept in: that item as a column for each
+    detail of its level and, after them, for each that the table of details no longer has. None where no row has any."""
+    kept, whose = model.__table__.c[SAID], model.__table__.c.user_id
+    every = select(kept).where(whose == user_id, kept.is_not(None)).distinct()
+    held = {key for (text,) in _batched(s, every) for key in details.load(text)}
+    if not held:
+        return name, header, (row[:-1] for row in rows)
+    level = DETAILED[name]
+    listed = [row.name for row in shapes.details_of(level)]
+    listed += sorted(held.difference(listed))
+    head = f"  {name}".ljust(22) if len(name) < 20 else f"  {name}\n{' ' * 22}"
+    words[name] = head + textwrap.fill(
+        f"{', '.join(listed)}: what you said of {shapes.LEVELS[level]}, blank where you said nothing. Several words in one "
+        "cell have ; between them, and a word that holds one is in quotes.", width=78).replace("\n", "\n" + " " * 22) + "\n"
+
+    def cells(text) -> list:
+        said = details.load(text)
+        return [_words(value) if isinstance(value, list) else value for value in map(said.get, listed)]
+    return name, [*header, *listed], ([*row[:-1], *cells(row[-1])] for row in rows)
+
+
+def _table(s, model, renamed: dict, user_id: int, names: dict, beside: tuple = (),
+           last: tuple = ()) -> tuple[list[str], object]:
+    """(the header, the rows as lists), the rows read in batches as they are taken. beside: the columns another file has.
+    last: those that go last in each row and are not in the header (_with_details)."""
+    columns = [c for c in model.__table__.columns if c.name not in (*LEFT_OUT, *beside, SAID)]
     header = [renamed.get(c.name, c.name) for c in columns]
     statement = select(model)
     eaten = model is fitness_store.FoodLog
@@ -495,9 +540,14 @@ def _table(s, model, renamed: dict, user_id: int, names: dict, beside: tuple = (
                     values.append(value)
                     value = food
                 values.append(value)
-            yield values
+            yield values + [getattr(row, name) for name in last]
 
     return header, rows()
+
+
+def _loaded(said) -> dict:
+    """A version's details, kept in it as the column has them or as the dict of them."""
+    return details.load(said) if said is None or isinstance(said, str) else said
 
 
 def _before(version, exercises: dict) -> str:
@@ -505,7 +555,9 @@ def _before(version, exercises: dict) -> str:
     values = {k: x for k, x in json.loads(version.before).items() if k not in LEFT_OUT}
     if "sets" in values:
         values["sets"] = [{"exercise": exercises.get(e), "set_number": n, "weight_kg": w, "reps": r, "time_s": t,
-                           "distance_m": d} for e, n, w, r, t, d in version_sets(values["sets"])]
+                           "distance_m": d, **(_loaded(said[0]) if said else {})}
+                          for e, n, w, r, t, d, *said in version_sets(values["sets"])]
+    values |= _loaded(values.pop(SAID, None))  # by their names, as the files have them; with none, nothing
     if version.kind in ("cardio_entry", "goal"):  # the activity or a goal's exercise by name, for the id
         values = {"exercise" if k == "exercise_id" else k: exercises.get(x) if k == "exercise_id" else x
                   for k, x in values.items()}
@@ -547,9 +599,10 @@ def _files(s, user: User, names: dict, climbs, words: dict):
         elif name == "lift_sets.csv":
             sessions, parts = fitness_store.ActivitySession, fitness_store.ActivitySet
             sets = (select(parts.session_id, parts.exercise_id, parts.set_number, parts.weight_kg, parts.reps,
-                           parts.time_s, parts.distance_m).join(sessions, sessions.id == parts.session_id)
+                           parts.time_s, parts.distance_m, parts.details).join(sessions, sessions.id == parts.session_id)
                     .where(sessions.user_id == user.id).order_by(parts.session_id, parts.id))
-            yield name, list(SET_COLUMNS), ([x[0], exercises.get(x[1]), *x[2:]] for x in _batched(s, sets))
+            yield _with_details(s, name, parts, user.id, words, list(SET_COLUMNS),
+                                ([x[0], exercises.get(x[1]), *x[2:]] for x in _batched(s, sets)))
         elif name == "entry_versions.csv":  # fitness_revisions.csv has the others'
             versions = select(EntryVersion).where(EntryVersion.user_id == user.id, EntryVersion.kind.in_(
                 OWN_VERSION_NAMES)).order_by(EntryVersion.id)
@@ -560,11 +613,18 @@ def _files(s, user: User, names: dict, climbs, words: dict):
                                                  for (n,) in _batched(s, notes))
         elif name == "measurements.csv":  # one row a kind and day, the one fold's value
             yield name, list(DAY_COLUMNS), ([getattr(d, c) for c in DAY_COLUMNS] for d in _measured_days(s, user.id))
+        elif name in DETAILED:
+            yield _with_details(s, name, TABLES[name][0], user.id, words,
+                                *_table(s, *TABLES[name], user.id, names, BESIDE, (SAID,)))
         else:
             yield (name, *_table(s, *TABLES[name], user.id, names, BESIDE))
     for name, columns in METADATA.items():
-        read = _snapshots if columns is SNAPSHOT_COLUMNS else _columns
-        yield (name, *read(s, TABLES[name][0], columns, user.id))
+        read, model = _snapshots if columns is SNAPSHOT_COLUMNS else _columns, TABLES[name][0]
+        if name in DETAILED:
+            _, rows = read(s, model, (*columns, SAID), user.id)
+            yield _with_details(s, name, model, user.id, words, list(columns), rows)
+        else:
+            yield (name, *read(s, model, columns, user.id))
     kept = fitness_store.Revision
     versions = select(kept).where(kept.user_id == user.id, kept.created_at >= _oldest_version()).order_by(kept.id)
     yield "fitness_revisions.csv", list(VERSION_COLUMNS), _versions(s, versions, exercises)
@@ -582,7 +642,9 @@ def _files(s, user: User, names: dict, climbs, words: dict):
     if s.scalar(select(asked.id).where(asked.user_id == user.id).limit(1)) is not None:
         yield (ASKED_FILE_NAME, *_table(s, asked, {"name": "question"}, user.id, names))
     if climbs:
-        yield CLIMBS_FILE_NAME, list(CLIMB_COLUMNS), (row.values() for row in climbs)
+        c = fitness_store.climbs.c
+        yield _with_details(s, CLIMBS_FILE_NAME, fitness_store.ActivityClimb, user.id, words, list(CLIMB_COLUMNS),
+                            _batched(s, _climbs_select(user.id, c[SAID])))
 
 
 def _columns(s, model, columns, user_id: int) -> tuple[list[str], object]:
@@ -612,10 +674,15 @@ def _snapshots(s, model, columns, user_id: int) -> tuple[list[str], object]:
 
 
 def _climbs(s, user_id: int):
-    """The person's climbs, deleted ones too, by day: context_climbs.csv's rows and athlete_context.json's."""
+    """The person's climbs, deleted ones too, by day: athlete_context.json's rows and, with what was said of each,
+    context_climbs.csv's."""
+    return _Read(s, _climbs_select(user_id))
+
+
+def _climbs_select(user_id: int, *more):
     c = fitness_store.climbs.c
-    return _Read(s, select(c.id, c.date.label("on_date"), c.scale, c.grade, c.attempts, c.completed).where(
-        c.user_id == user_id).order_by(c.date, c.id))
+    return select(c.id, c.date.label("on_date"), c.scale, c.grade, c.attempts, c.completed, *more).where(
+        c.user_id == user_id).order_by(c.date, c.id)
 
 
 def _measured_days(s, user_id: int):

@@ -183,7 +183,7 @@ def test_an_event_logged_through_log_is_found_by_bench_around_it(send, tell):
     out = ok(send("get_figures", show=["bench around Lisbon"]))
     [result] = out["results"]
     assert result["show"] == f"lift:bench-press~around:event-{trip['id']}" and "note" not in out
-    assert result["says"][0] == "Bench Press around away: Lisbon, 13 to 19 Nov."
+    assert result["says"][0] == "Bench Press around away: Lisbon, 13 to 19 Nov: 11.7 kg higher after than before."
     assert any("80 kg" in x or "93.3 kg" in x for x in result["says"])
     assert "Lisbon" not in json.dumps(out["links"])  # a link holds ids, never their words
     page = send.client.get(out["links"]["view"].partition("testserver")[2] or out["links"]["view"])
@@ -387,7 +387,7 @@ def test_the_call_log_names_the_fields_and_never_what_was_said(send, tell):
     with db.new_session() as s:
         tried = list(s.scalars(select(CallLog.tried).where(CallLog.function.in_(("log", "edit_entry"))).order_by(CallLog.id)))
     assert not re.search("flu|sore|grip", " ".join(tried))
-    assert tried == ["date details{about,word} kind notes", "entry_id kind revision until",
+    assert tried == ["date details{about,word} kind notes", "entry_id kind=event revision until",
                      "details{about,unit,value,word} kind"]
 
 

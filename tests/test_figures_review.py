@@ -28,6 +28,7 @@ def logs_all(diary, size=1, back=range(1, 6)):
     for n in back:
         diary.lift(ago(n), ("Back Squat", 100 * size, 5))
         diary.cardio(ago(n), "Outdoor Run", 20 * size)
+        diary.climb(ago(n), "V4", attempts=size)
         diary.weigh(ago(n), 70 + size)
         diary.measure(ago(n), "waist", 80 + size)
         diary.eat(ago(n), 1000 * size)

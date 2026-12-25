@@ -5,8 +5,9 @@ what_is_logged(user_id)
     the first and last dates, the rows in the 28 days ending today and the 28 before, each field as one list in
     FIELD_COLUMNS' order (its name in the person's units, meaning, unit word, stored or derived, its totals, filter,
     group, and the rows that hold a value, all time), and the names logged by field, most used first, at most
-    NAMES_MOST a field (a fanned field's keys; for muscle, by weighted sets). Then every open goal (OpenGoal: as
-    get_goals works it), the daily and weekly amounts as whoami gives them (targets), how get_data works out each
+    NAMES_MOST a field (a fanned field's keys; for muscle, by weighted sets). What a person may say of an entry
+    (Field.missing) is listed for one who has said it. The database counts the rows, and none is read (fields.every).
+    Then every open goal (OpenGoal: as get_goals works it), the daily and weekly amounts as whoami gives them (targets), how get_data works out each
     total (HOW), and a summary over fields.SUMMARY_AREAS.
 
 get_data(user_id, data)
@@ -16,7 +17,11 @@ get_data(user_id, data)
     a repeated problem reported once, and a list stops checking once its bad items reach the number of values it can
     name; group_by stops at its first repeat too (security part 2, D8). The range is both ends taken, left out the
     28 days ending today, never before log.oldest_day. Rows are lists under columns, in the person's units, the unit
-    in each column's name. With group_by, one row a group: its keys, a week's or month's days and days_logged, then each total.
+    in each column's name. A number field is filtered by one figure, or by from and to, held to the number as it is shown
+    in the unit of the name it was sent under; when nothing has it, the nearest there is is said. What a person said of an
+    entry is a column when a row here has it, and an answer that rests on it says for how many rows it was given. Warm-ups
+    are in no count of sets and no volume, and the answer says how many it left out. With group_by, one row a
+    group: its keys, a week's or month's days and days_logged, then each total.
     Totals are worked from the stored numbers (exact fractions), then converted once to the person's units and
     rounded once at the quantity's shown step (formatting.shown_number). Shares are a group's whole percent of the
     sum over every group, by largest remainder, before order and paging (R8). Under a fanned group (muscle), a
@@ -37,9 +42,10 @@ import dataclasses
 import difflib
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from datetime import date, timedelta
+from decimal import Context, Decimal, Inexact, localcontext
 from fractions import Fraction
 
 from sqlalchemy import select
@@ -50,13 +56,13 @@ from app.fitness_store import PlanGoal as Goal
 from app.mcp_schemas import NEAR_CUTOFF
 from app.models import User
 from app.services import goals as goal_reads
-from app.services import lifts, log
+from app.services import log
 from app.services import targets as targets_held
 from app.services.common import no_account, own
 from app.services.days import Counted
 from app.services.fields import (
-    AREAS, FIELD_COLUMNS, PERIOD_CELLS, ROW_KEYS, SUMMARY_AREAS, TIME_GROUPS, TOTALS, Area, Field, Query, as_sent,
-    column, field_named, is_pace, names_of, unit_word,
+    AREAS, FIELD_COLUMNS, PERIOD_CELLS, ROW_KEYS, SUMMARY_AREAS, TIME_GROUPS, TOTALS, WINDOW, Area, Field, Last, Query, Span,
+    as_sent, column, counts_on, every, field_named, filter_value, is_number, names_of, number, outside, passes, said_in, unit_word,
 )
 from app.services.imports import PROBLEMS_SHOWN
 
@@ -68,7 +74,6 @@ SUM, AVG, MAX, MIN, COUNT, PER_DAY, SHARE = TOTALS
 TAKES = ("area", "fields", "filters", "from_date", "to_date", "group_by", "totals", "order", "limit", "cursor")
 LIMIT = (1, 100, 300)       # the least, left out, the most
 CEILING = 30_000            # the answer's characters as compact JSON, at most (R7)
-WINDOW = 28                 # the range left out, and what_is_logged's windows
 NAMES_MOST = 50             # names a field in what_is_logged
 CURSOR = "c1."
 OPEN_GOAL = ("goal_id", "label", "status", "target_date", "plan_line")  # OpenGoal: GoalNumbers' fields of that name
@@ -114,9 +119,21 @@ def _plural(n: int, one: str, many: str) -> str:
     return f"{_count(n)} {one if n == 1 else many}"
 
 
+WHOLE = Fraction(1)  # the weight of a row in a group of its own
+
+
 def _exact(value) -> Fraction:
     """A stored number as an exact fraction of its shortest decimal, so sums and halves are what they read as."""
     return Fraction(value) if isinstance(value, int) else Fraction(repr(float(value)))
+
+
+def _total(values: list) -> Fraction:
+    """The sum of stored numbers, each as _exact has it, so nothing of it is lost."""
+    try:
+        with localcontext(Context(prec=200, traps=[Inexact])):
+            return Fraction(sum((Decimal(v) if isinstance(v, int) else Decimal(repr(float(v))) for v in values), Decimal(0)))
+    except Inexact:  # numbers too far apart for 200 figures
+        return sum(map(_exact, values), Fraction(0))
 
 
 def _compact(value) -> str:
@@ -187,41 +204,61 @@ def what_is_logged(user_id: int) -> dict:
 
 def _logged(s, user: User, area: Area, today: date, units) -> dict:
     """One area as what_is_logged gives it."""
-    rows = area.load(s, user, None, None)
-    dates = sorted(area.logged_days(s, user, None, None)) if area.entries_are_days else [r[DATE] for r in rows]
-    ages = [(today - d).days for d in ([metrics.on_or_before(d, today) for d in dates] if area.entries_are_days else
-                                       [_effective(r, today) for r in rows])]
-    out = {"area": area.name, "meaning": area.meaning, "entries": len(dates),
-           "first": min(dates).isoformat() if dates else None, "last": max(dates).isoformat() if dates else None,
-           "last_28d": sum(1 for a in ages if 0 <= a < WINDOW),
-           "prior_28d": sum(1 for a in ages if WINDOW <= a < 2 * WINDOW),
-           "fields": [[column(f, units), f.meaning, unit_word(f, units), "stored" if f.stored else "derived",
-                       ", ".join((COUNT, *f.totals)), f.filter, f.group,
-                       sum(1 for r in rows if f.value(r) is not None)] for f in area.fields]}
-    names = {f.name: _names(f, rows) for f in area.fields if f.filter or f.group}
+    rows = every(s, user, area, today)
+    held = [one for one in rows if area.entry(one.row)]
+    listed = []
+    for f in area.fields:
+        filled = sum(one.n for one in rows if f.value(one.row) is not None)
+        if filled or not f.missing:
+            listed.append([column(f, units), f.meaning, unit_word(f, units), "stored" if f.stored else "derived",
+                           ", ".join((COUNT, *f.totals)), f.filter, f.group, filled])
+    out = {"area": area.name, "meaning": area.meaning, "entries": sum(one.n for one in held),
+           "first": min(one.first for one in held).isoformat() if held else None,
+           "last": max(one.last for one in held).isoformat() if held else None,
+           "last_28d": sum(one.recent for one in held), "prior_28d": sum(one.prior for one in held), "fields": listed}
+    counted = [(one.row, one.n) for one in rows]
+    names = {f.name: _names(f, f.named(s, user) if f.named else counted) for f in area.fields
+             if (f.filter or f.group) and not is_number(f)}
     names = {name: held for name, held in names.items() if held}
     if names:
         out["names"] = names
     return out
 
 
-def _names(f: Field, rows: list) -> list[str]:
-    """A field's names logged, all time, most rows first (weighted for a fan), ties by name; text only."""
+def _names(f: Field, rows: list[tuple[dict, int]]) -> list[str]:
+    """A field's names logged, all time, most rows first (weighted for a fan), ties by name; text only. rows: each with how
+    many there are of it."""
     tally: dict = {}
     by_key: dict = {}
-    for r in rows:
-        if f.fan is not None:
-            for key, weight in f.fan(r):
-                tally[key] = tally.get(key, 0) + _exact(weight)
-            continue
-        key = f.key(r) if f.key else f.value(r)
-        if key is None or isinstance(key, bool):
-            continue
-        tally[key] = tally.get(key, 0) + 1
-        by_key.setdefault(key, []).append(r)
-    named = [(f.shown(by_key[k]) if f.shown and k in by_key else k, n) for k, n in tally.items()]
+    for r, n in rows:
+        for key, weight in _keys(f, r):
+            if key is not None and not isinstance(key, bool):
+                tally[key] = tally.get(key, 0) + (n if weight == 1 else n * _exact(weight))
+                by_key.setdefault(key, []).append(r)
+    named = [(_group_cell(f, key, by_key[key]), n) for key, n in tally.items()]
     named = [(name, n) for name, n in named if isinstance(name, str)]
     return [name for name, _ in sorted(named, key=lambda p: (-p[1], p[0]))[:NAMES_MOST]]
+
+
+def _once_a_row(f: Field) -> Field:
+    """The field, its value worked out once for each row of an answer, however many groups the row is in."""
+    known: dict[int, object] = {}
+
+    def value(row):
+        if id(row) not in known:
+            known[id(row)] = f.value(row)
+        return known[id(row)]
+    return dataclasses.replace(f, value=value)
+
+
+def _keys(f: Field, row: dict) -> list[tuple[object, float]]:
+    """The groups of the field a row is in, each with its weight."""
+    return f.fan(row) if f.fan is not None else [(f.key(row) if f.key else f.value(row), 1)]
+
+
+def _group_cell(f: Field, key, rows: list):
+    """A group's cell, from its key and its rows."""
+    return f.spelled(rows, key) if f.spelled else f.shown(rows) if f.shown else key
 
 
 def _logged_summary(areas: list[dict], goals: int, today: date) -> str:
@@ -409,7 +446,7 @@ def _filters(area: Area, data: dict, errors: list) -> dict:
             if bad >= len(taken):  # D8: no more bad names than the area has filters
                 break
         elif not _blank(value):
-            held, err = f.match(value)
+            held, err = filter_value(f, key, value)
             if err:
                 errors.extend(_expand(err))
             else:
@@ -614,36 +651,26 @@ def _plan(data: dict, today: date, floor: date, units) -> "Plan | dict":
                   tuple((f.name, total) for f, total in totals), start, end, today, units)
     return Plan(area=area, query=query, shown=shown, groups=groups, totals=totals, columns=columns, order=order,
                 limit=limit, offset=0 if held is None else held["o"], digest=digest,
-                from_left_out=start_sent is None, to_left_out=end_sent is None)
+                from_left_out=start_sent is None, to_left_out=end_sent is None, named=asked is not None)
 
 
 # ---------------------------------------------------------------- get_data: working it out
 
-def _effective(row: dict, today: date) -> date:
-    """The day a row counts for. as_dated: of a thing that can be yet to come, which is on no day but its own."""
-    return row[DATE] if row.get("as_dated") else metrics.on_or_before(row[DATE], today)
-
-
-def _passes(area: Area, query: Query, row: dict) -> bool:
-    for name, held in query.filters.items():
-        f = field_named(area, name)
-        if f.fan is not None:
-            if not {key for key, _ in f.fan(row)} & held:
-                return False
-        elif isinstance(held, bool):
-            if f.value(row) is not held:
-                return False
-        elif f.value(row) not in held:
-            return False
-    return True
+def _passes(area: Area, filters: dict) -> Callable[[dict], bool]:
+    """Whether a row passes every one of these filters."""
+    tests = [passes(field_named(area, name), held) for name, held in filters.items()]
+    return lambda row: all(test(row) for test in tests)
 
 
 def _sorted(items: list, keys: list) -> list:
-    """Stable sort by each (value of, largest first) in turn, the first deciding most; nulls last either way."""
+    """Stable sort by each (value of, largest first) in turn, the first deciding most; whichever way, what stands in no
+    order (Last) after the rest, then the nulls."""
     for value_of, desc in reversed(keys):
-        held = [i for i in items if value_of(i) is not None]
-        empty = [i for i in items if value_of(i) is None]
-        items = sorted(held, key=value_of, reverse=desc) + empty
+        held, last, empty = [], [], []
+        for item in items:
+            value = value_of(item)
+            (empty if value is None else last if isinstance(value, Last) else held).append(item)
+        items = sorted(held, key=value_of, reverse=desc) + sorted(last, key=value_of) + empty
     return items
 
 
@@ -659,12 +686,10 @@ def _cell(f: Field, value, row: dict, units):
     """A row's value as its cell: a number at its step in the person's units, a pace as m:ss, a date as text."""
     if value is None:
         return None
-    if is_pace(f):
-        return formatting.show(value, "pace", unit=False, units=units)
     quantity = _quantity(f, None, [row])
     if quantity is None:
         return value.isoformat() if isinstance(value, date) else value
-    return formatting.shown_number(value, quantity, units=units)
+    return number(f, value, quantity, units)
 
 
 def _raw(area: Area, f: Field, total: str, members: list, days: set[date], weighted: bool, today: date, counts: Counted):
@@ -672,39 +697,41 @@ def _raw(area: Area, f: Field, total: str, members: list, days: set[date], weigh
     nothing eaten among them. counts: Area.counts, whose days left out are in no total that goes by whole days
     (Field.by_day). With no value, a total is null, but over days of nothing eaten alone, where it is 0."""
     if total in f.by_day:
-        members = [(r, w) for r, w in members if not (_effective(r, today) in counts.left and f.grows(r))]
+        members = [(r, w) for r, w in members if not (counts_on(r, today) in counts.left and f.grows(r))]
         days = days - counts.left.keys()
     held = [(f.value(r), w, r) for r, w in members]
     held = [(v, w, r) for v, w, r in held if v is not None]
-    if total == COUNT:
-        return len(held)
+    if total == COUNT:  # a row counts as what its area's count field says of it
+        n = _total([v for v, _, _ in held]) if f.name == area.count_field else len(held)
+        return int(n) if n == int(n) else float(n)
     if total == AVG and f.ratio is not None:
         top, bottom = (field_named(area, name) for name in f.ratio)
         pairs = [(top.value(r), bottom.value(r)) for r, _ in members]
         pairs = [(a, b) for a, b in pairs if a is not None and b is not None]
-        under = sum((_exact(b) for _, b in pairs), Fraction(0))
-        return sum((_exact(a) for a, _ in pairs), Fraction(0)) / under if pairs and under else None
+        under = _total([b for _, b in pairs])
+        return _total([a for a, _ in pairs]) / under if pairs and under else None
     if not held:
         return Fraction(0) if total in (SUM, PER_DAY) and days and days <= counts.nothing else None
-    numbers = [_exact(v) for v, _, _ in held]
     if total in (SUM, PER_DAY, SHARE):
-        whole = sum((n * (w if weighted and f.weighted else 1) for n, (_, w, _) in zip(numbers, held)), Fraction(0))
+        by_weight: dict = {}  # a weight's own object is its key: there are few, and to compare fractions is slow
+        for v, w, _ in held:
+            w = w if weighted and f.weighted else WHOLE
+            by_weight.setdefault(id(w), (w, []))[1].append(v)
+        whole = sum((w * _total(values) for w, values in by_weight.values()), Fraction(0))
         if total != PER_DAY:
             return whole
         if f.per_day_by != "area":
-            days = {_effective(r, today) for _, _, r in held}
+            days = {counts_on(r, today) for _, _, r in held}
         return whole / len(days) if days else None
     if total == AVG:
-        return sum(numbers, Fraction(0)) / len(numbers)
-    return max(numbers) if total == MAX else min(numbers)
+        return _total([v for v, _, _ in held]) / len(held)
+    return _exact((max if total == MAX else min)(v for v, _, _ in held))
 
 
 def _total_cell(f: Field, total: str, value, rows: list, units):
     if value is None or total in (COUNT, SHARE):
         return value
-    if is_pace(f):
-        return formatting.show(float(value), "pace", unit=False, units=units)
-    return formatting.shown_number(float(value), _quantity(f, total, rows), units=units)
+    return number(f, float(value), _quantity(f, total, rows), units)
 
 
 def _monday(d: date) -> date:
@@ -753,21 +780,25 @@ class _Level:
         self.field = None if self.time else field_named(area, name)
         self.periods = _periods(name, query.start, query.end) if self.time else []
         self.only = query.filters.get(name) if self.field is not None and self.field.fan else None
+        self.weights: dict = {}
         self.names: dict = {}
-        if self.field is not None and self.field.shown is not None:
+        self.ranks: dict = {}  # what each key stands by in an order, when it is not its cell
+        if self.field is not None and (self.field.shown or self.field.spelled):
             rows_of: dict = {}
             for r in kept:
-                rows_of.setdefault(self.field.key(r), []).append(r)
-            self.names = {key: self.field.shown(rows) for key, rows in rows_of.items()}
+                for key, _ in _keys(self.field, r):
+                    rows_of.setdefault(key, []).append(r)
+            self.names = {key: _group_cell(self.field, key, rows) for key, rows in rows_of.items()}
+            if self.field.rank:
+                self.ranks = {key: self.field.rank(rows[0]) for key, rows in rows_of.items()}
 
     def keys(self, row: dict, today: date) -> list[tuple[object, Fraction]]:
         if self.time:
-            return [(_period_of(self.name, _effective(row, today)), Fraction(1))]
+            return [(_period_of(self.name, counts_on(row, today)), WHOLE)]
         f = self.field
-        if f.fan is not None:
-            keys = [(k, _exact(w)) for k, w in f.fan(row) if self.only is None or k in self.only]
-            return keys or [(None, Fraction(1))]
-        return [(f.key(row) if f.key else f.value(row), Fraction(1))]
+        keys = [(k, WHOLE if w == 1 else self.weights.setdefault(w, _exact(w))) for k, w in _keys(f, row)
+                if self.only is None or k in self.only]
+        return keys or [(None, WHOLE)]
 
     def cell(self, key):
         if key is None:
@@ -807,7 +838,7 @@ def _grouped(area: Area, plan: Plan, kept: list, logged: set[date], counted: set
         buckets: dict = {}
         for r, w in members:
             for key, weight in level.keys(r, query.today):
-                buckets.setdefault(key, []).append((r, w * weight))
+                buckets.setdefault(key, []).append((r, weight if w is WHOLE else w if weight is WHOLE else w * weight))
         if not buckets:
             return [(prefix + (None,) * (len(levels) - depth), [])] if depth else []
         f, total = first
@@ -821,24 +852,26 @@ def _grouped(area: Area, plan: Plan, kept: list, logged: set[date], counted: set
         return [item for key in sorted(buckets, key=rank) for item in build(buckets[key], depth + 1, prefix + (key,))]
 
     out = []
-    for keys, members in build([(r, Fraction(1)) for r in kept], 0, ()):
+    for keys, members in build([(r, WHOLE) for r in kept], 0, ()):
         rows = [r for r, _ in members]
         days = divisor(keys)
         cells = [level.cell(key) for level, key in zip(levels, keys)]
+        sorts = [level.ranks.get(key, cell) for level, key, cell in zip(levels, keys, cells)]
         if timed is not None and timed.name != DAY:
             span = _period_days(timed.name, keys[levels.index(timed)], query.start, query.end)
             cells += [len(span), len(span & counted)]
+            sorts += cells[-2:]
         raws = [_raw(area, f, total, members, days, fanned, query.today, counts) for f, total in plan.totals]
         weights = [_raw(area, f, SUM, members, days, fanned, query.today, counts) if total == SHARE else None
                    for f, total in plan.totals]
-        out.append({"cells": cells, "raws": raws, "weights": weights, "rows": rows})
+        out.append({"cells": cells, "sorts": sorts, "raws": raws, "weights": weights, "rows": rows})
     for i, (f, total) in enumerate(plan.totals):
         if total == SHARE:
             for row, share in zip(out, _shares([row["weights"][i] for row in out])):
                 row["raws"][i] = share
     for row in out:
         totals = [_total_cell(f, total, raw, row["rows"], units) for (f, total), raw in zip(plan.totals, row["raws"])]
-        row["sorts"] = row["cells"] + [None if raw is None else float(raw) for raw in row["raws"]]
+        row["sorts"] += [None if raw is None else float(raw) for raw in row["raws"]]
         row["cells"] = row["cells"] + totals
     return out
 
@@ -859,17 +892,16 @@ def _shares(sums: list) -> list:
     return shares
 
 
-def _plain(area: Area, plan: Plan, kept: list, units) -> list[dict]:
-    """One row a row of the area, in the area's default order."""
+def _plain(area: Area, plan: Plan, kept: list) -> list[dict]:
+    """One row a row of the area, in the area's default order, its cells not worked out yet (_Cells)."""
     keys = []
     for key in area.order:
         name = key.lstrip("-")
         f = field_named(area, name)
-        keys.append(((f.value if f else (lambda r, name=name: r.get(name))), key.startswith("-")))
+        keys.append(((f.rank or f.value if f else (lambda r, name=name: r.get(name))), key.startswith("-")))
     out = []
     for r in _sorted(kept, keys):
-        values = [f.value(r) for f in plan.shown]
-        out.append({"cells": [_cell(f, v, r, units) for f, v in zip(plan.shown, values)], "sorts": values})
+        out.append({"row": r, "sorts": [f.rank(r) if f.rank else f.value(r) for f in plan.shown]})
     return out
 
 
@@ -878,7 +910,7 @@ def _range_totals(area: Area, plan: Plan, kept: list, logged: set[date], units, 
     asked = [(f, total) for f, total in plan.totals if total != SHARE]
     if not asked:
         return None
-    members = [(r, Fraction(1)) for r in kept]
+    members = [(r, WHOLE) for r in kept]
     # A range total is one figure over every row: a field's guard is asked of the query with no groups, and where it
     # refuses (value over several kinds, say), the cell is null rather than a figure that mixes units.
     whole = dataclasses.replace(plan.query, groups=())
@@ -898,7 +930,7 @@ def _left_out(area: Area, plan: Plan, kept: list, logged: set[date], counts: Cou
 
     def of(f: Field, days: Callable[[date], bool]) -> set[date]:
         """Those of these days that this field has a figure of."""
-        return {on for r in kept if days(on := _effective(r, plan.query.today)) and f.grows(r) and f.value(r) is not None}
+        return {on for r in kept if days(on := counts_on(r, plan.query.today)) and f.grows(r) and f.value(r) is not None}
 
     def leaves(days: set[date]) -> dict[str, Field]:
         """The totals that leave out one of these days, by their columns."""
@@ -929,14 +961,52 @@ def _nothing(s, user: User, area: Area, query: Query, counts: Counted) -> str:
     if counts.nothing:
         return (f"Nothing was eaten on {_plural(len(counts.nothing), DAY, PERIOD_DAYS)} {span}: such a day is 0, with no entry "
                 "of its own.")
-    every = area.load(s, user, None, None)
-    held = {*(r[DATE] for r in every if _passes(area, query, r)),
+    rows = area.load(s, user, None, None)
+    held = {*(r[DATE] for r in filter(_passes(area, query.filters), rows)),
             *area.counts(s, user.id, rules.EARLIEST, query.today, query.today).nothing}
     if held and area.ranged:
         return f"Nothing in {area.name} {span}. The last one is on {formatting.day(max(held), query.today)}."
-    if every:
-        return f"Nothing in {area.name} matches these filters yet."
+    if rows:
+        return " ".join([f"Nothing in {area.name} matches these filters yet.", *_nearest(area, query, rows)])
     return f"Nothing is logged in {area.name} yet."
+
+
+def _nearest(area: Area, query: Query, rows: list) -> list[str]:
+    """For each number asked for, the nearest one there is, of the rows that pass the other filters: the latest of them."""
+    out = []
+    for name, held in query.filters.items():
+        if not isinstance(held, Span):
+            continue
+        f, others = field_named(area, name), {other: value for other, value in query.filters.items() if other != name}
+        far = outside(f, held)
+        there = [(off, r) for r in filter(_passes(area, others), rows) if (off := far(r)) is not None]
+        if there:
+            least = min(off for off, _ in there)
+            near = max((r for off, r in there if off == least), key=lambda r: (r[DATE], r.get(ID) or 0))
+            out.append(f"The nearest {column(f, query.units)}{' with the others' if others else ''} is "
+                       f"{_cell(f, f.value(near), near, query.units)}, on {formatting.day(near[DATE], query.today)}.")
+    return out
+
+
+def _told(area: Area, query: Query, used: list[Field], rows: list) -> str | None:
+    """For how many rows each thing here that a person may say of an entry was said, of those the other filters leave."""
+    said = list({f.name: f for f in used if f.missing}.values())
+    if not said:
+        return None
+    others = {name: held for name, held in query.filters.items() if not field_named(area, name).missing}
+    there = list(filter(_passes(area, others), rows))
+    if not there:
+        return None
+    (name, n), *more = [(column(f, query.units), sum(f.value(r) is not None for r in there)) for f in said]
+    return ", ".join([f"{name} was said for {_count(n)} of {_plural(len(there), *area.noun)}",
+                      *(f"{name} for {_count(n)}" for name, n in more)]) + "."
+
+
+def _warm_ups_out(used: list[Field], rows: list, units) -> str | None:
+    """How many warm-ups the counts of sets and the volumes here leave out."""
+    of = list({f.name: f for f in used if f.warm_ups}.values())
+    n = sum(of[0].warm_ups(r) for r in rows) if of else 0
+    return f"{_plural(n, 'warm-up', 'warm-ups')} left out of {', '.join(column(f, units) for f in of)}." if n else None
 
 
 def _counted(plan: Plan, total: int) -> str:
@@ -1010,9 +1080,9 @@ def _narrowed(s, user: User, area: Area, query: Query) -> Query:
     hooks = {name: f.narrow for name in query.filters if (f := field_named(area, name)) is not None and f.narrow}
     if not hooks:
         return query
-    every = area.load(s, user, None, None)
+    rows = area.load(s, user, None, None)
     return dataclasses.replace(query, filters={**query.filters,
-                                               **{name: narrow(query.filters[name], every)
+                                               **{name: narrow(query.filters[name], rows)
                                                   for name, narrow in hooks.items()}})
 
 
@@ -1021,17 +1091,30 @@ def _answer(s, user: User, plan: Plan, units) -> dict:
     area, query = plan.area, plan.query
     rows = area.load(s, user, query.start, query.end)
     logged = (area.logged_days(s, user, query.start, query.end) if area.logged_days
-              else {_effective(r, query.today) for r in rows})
+              else {counts_on(r, query.today) for r in rows})
     logged = {d for d in logged if query.start <= d <= query.end}
-    kept = [r for r in rows if _passes(area, query, r)]
+    kept = list(filter(_passes(area, query.filters), rows))
+    if not plan.groups and not plan.named:  # with no fields sent, what nobody said of an entry here is no column
+        said, by = said_in(area, kept), plan.shown[plan.order[0]] if plan.order else None
+        plan.shown = [f for f in plan.shown if not f.missing or f is by or f in said]
+        plan.columns = [column(f, units) for f in plan.shown]
+        plan.order = plan.order and (plan.shown.index(by), plan.order[1])
+    worked = {f.name: _once_a_row(f) for f, _ in plan.totals}
+    plan.totals = [(worked[f.name], total) for f, total in plan.totals]
+    used = [*(field_named(area, name) for name in query.filters), *(f for f, _ in plan.totals),
+            *(filter(None, (field_named(area, name) for name in plan.groups)) if plan.groups else plan.shown)]
     counts = area.counts(s, user.id, query.start, query.end, query.today)
     plan.of_today, counted = _left_out(area, plan, kept, logged, counts, units)
     logged = logged | counts.nothing
     table = [] if not kept and not counts.nothing else (
-        _grouped(area, plan, kept, logged, counted, units, counts) if plan.groups else _plain(area, plan, kept, units))
+        _grouped(area, plan, kept, logged, counted, units, counts) if plan.groups else _plain(area, plan, kept))
+    says = [_warm_ups_out(used, kept, units), _told(area, query, used, rows)]
     if plan.order is not None:
         at, desc = plan.order
         table = _sorted(table, [(lambda row: row["sorts"][at], desc)])
+        by = (field_named(area, plan.groups[at]) if at < len(plan.groups) else None) if plan.groups else plan.shown[at]
+        if by is not None and by.ranked:
+            says.append(by.ranked(kept))
     goals, more_goals = [], None
     if area.goal_kinds:
         riding = area.goals(_open_goals(s, user, query.today, units, area.goal_kinds, query.end), query)
@@ -1051,11 +1134,26 @@ def _answer(s, user: User, plan: Plan, units) -> dict:
         tail["totals"] = totals
     empty = _nothing(s, user, area, query, counts) if not kept else None
     earlier, left_out = _earlier(s, user, query)
-    more_goals = " ".join(filter(None, (plan.of_today, more_goals, left_out))) or None
-    return _paged(plan, head, {**tail, **earlier}, goals, _targets(user), [row["cells"] for row in table], empty, more_goals)
+    more_goals = " ".join(filter(None, (*says, plan.of_today, more_goals, left_out))) or None
+    return _paged(plan, head, {**tail, **earlier}, goals, _targets(user), _Cells(plan, table, units), empty, more_goals)
 
 
-def _paged(plan: Plan, head: dict, tail: dict, goals: list, targets: dict, cells: list, empty: str | None,
+class _Cells:
+    """The cells of an answer's rows, those of a plain row worked out when its page is taken."""
+
+    def __init__(self, plan: Plan, table: list, units) -> None:
+        self.plan, self.table, self.units = plan, table, units
+
+    def __len__(self) -> int:
+        return len(self.table)
+
+    def __getitem__(self, part: slice) -> list:
+        if self.plan.groups:
+            return [row["cells"] for row in self.table[part]]
+        return [[_cell(f, f.value(row["row"]), row["row"], self.units) for f in self.plan.shown] for row in self.table[part]]
+
+
+def _paged(plan: Plan, head: dict, tail: dict, goals: list, targets: dict, cells: Sequence, empty: str | None,
            more_goals: str | None = None) -> dict:
     """The answer at the page the cursor and limit give, cut while it passes CEILING (R7), never below one row, so
     more always moves on. more_goals: the note on today and on the open goals past GOALS_MOST, after any other note."""

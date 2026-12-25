@@ -52,7 +52,7 @@ INPUTS = {
     "cursor": "more from the last answer, as it came, with the same query.",
 }
 LIFT_SETS_FIELDS = ("date, session_id, exercise, family, category, region, muscle, set_number, weight_kg, reps, "
-                    "time_s, distance_m, estimated_max_kg, volume_kg, sets")
+                    "time_s, distance_m, estimated_max_kg, volume_kg, reps_left, warm_up, side, rest_s, technique, setup, sets")
 
 
 def ago(n: int) -> date:
@@ -221,7 +221,7 @@ def test_the_tie_test_every_table_and_every_column_is_read_or_named():
 
 
 def test_every_area_has_its_count_field_and_every_field_its_totals_among_the_seven():
-    assert list(AREAS) == ["lift_sets", "lift_sessions", "cardio", "weigh_ins", "measurements", "food", "saved_foods",
+    assert list(AREAS) == ["lift_sets", "lift_sessions", "cardio", "climbs", "weigh_ins", "measurements", "food", "saved_foods",
                            "days", "days_said", "events", "numbers"]
     for area in AREAS.values():
         names = [f.name for f in area.fields]
@@ -299,7 +299,7 @@ def test_data_py_names_no_area_and_no_field_as_a_whole_string_save_the_exempt_tw
     # The words data.py shares with a field live in fields.py.
     assert fields.ROW_KEYS == ("date", "id") and fields.PERIOD_CELLS == ("days", "days_logged")
     assert fields.TIME_GROUPS == ("day", "week", "month")
-    assert fields.SUMMARY_AREAS == ("lift_sessions", "cardio", "weigh_ins", "measurements", "food", "days_said", "events",
+    assert fields.SUMMARY_AREAS == ("lift_sessions", "cardio", "climbs", "weigh_ins", "measurements", "food", "days_said", "events",
                                     "numbers")
     assert fields.FIELD_COLUMNS == ("field", "meaning", "unit", "from", "totals", "filter", "group", "filled")
 
@@ -505,7 +505,7 @@ def test_deleted_entries_are_left_out_of_every_row_total_count_filled_and_entrie
     assert [r["name"] for r in table(data(person, area="saved_foods"))] == ["New"]
     logged = services.what_is_logged(person)
     counts = {a["area"]: a["entries"] for a in logged["areas"]}
-    assert counts == {"lift_sets": 1, "lift_sessions": 1, "cardio": 0, "weigh_ins": 1, "measurements": 0, "food": 1,
+    assert counts == {"lift_sets": 1, "lift_sessions": 1, "cardio": 0, "climbs": 0, "weigh_ins": 1, "measurements": 0, "food": 1,
                       "saved_foods": 1, "days": 1, "days_said": 0, "events": 0, "numbers": 0}
     assert field_row(area_of(logged, "food"), "kcal")[-1] == 1
     assert area_of(logged, "lift_sets")["names"] == {"exercise": ["Bench Press"], "family": ["Bench Press"],
@@ -567,7 +567,7 @@ def test_the_exercises_filter_keeps_whole_sessions(person):
 
 ERRORS = [
     ({"area": "lifts"}, ("invalid_field", "area 'lifts' is not an area Spotter reads.",
-                         "Use one of: lift_sets, lift_sessions, cardio, weigh_ins, measurements, food, saved_foods, "
+                         "Use one of: lift_sets, lift_sessions, cardio, climbs, weigh_ins, measurements, food, saved_foods, "
                          "days, days_said, events, numbers. The nearest is lift_sets.")),
     ({"area": "   "}, ("missing_field", "area is missing.", "Give area, as what_is_logged names it.")),
     ({"area": "lift_sets", "fields": []}, ("invalid_field", "fields holds no fields.",
@@ -584,9 +584,11 @@ ERRORS = [
     ({"area": "lift_sets", "filters": {"colour": "red"}}, (
         "invalid_field", "'colour' is not a filter of lift_sets.", "lift_sets filters on: exercise, family, category, "
                                                                    "region, "
-                                                                   "muscle.")),
-    ({"area": "weigh_ins", "filters": {"kind": "waist"}}, ("invalid_field", "weigh_ins takes no filters.",
-                                                           "Leave filters out for weigh_ins.")),
+                                                                   "muscle, set_number, weight_kg, reps, time_s, "
+                                                                   "distance_m, estimated_max_kg, volume_kg, reps_left, "
+                                                                   "warm_up, side, rest_s, technique, setup, sets.")),
+    ({"area": "weigh_ins", "filters": {"kind": "waist"}}, ("invalid_field", "'kind' is not a filter of weigh_ins.",
+                                                           "weigh_ins filters on: weight_kg, weigh_ins.")),
     ({"area": "lift_sets", "filters": {"exercise": []}}, (
         "invalid_field", "filters.exercise holds no names.",
         "Send one name or a list of names, or leave the filter out.")),
@@ -613,7 +615,8 @@ ERRORS = [
                                                      "Use one of: you_said, saved_food, usda, claude_estimate.")),
     ({"area": "lift_sets", "group_by": ["colour"]}, (
         "invalid_field", "'colour' is not a group of lift_sets.",
-        "lift_sets groups by: day, week, month, exercise, family, category, region, muscle.")),
+        "lift_sets groups by: day, week, month, exercise, family, category, region, muscle, warm_up, side, "
+        "technique, setup.")),
     ({"area": "lift_sets", "group_by": ["week", "month"]}, (
         "invalid_field", "group_by holds week and month: one of day, week and month at most.",
         "Keep one of day, week and month in group_by.")),
@@ -1095,7 +1098,7 @@ def test_what_is_logged_on_a_full_account(person):
     assert sets["names"]["exercise"] == ["Back Squat", "Bench Press", "Pull-Up", "Suitcase Carry"]
     assert field_row(sets, "weight_kg") == ["weight_kg", "The weight lifted: one hand's for a pair, a minus weight for "
                                             "help, 0 for bodyweight work.", "kg", "stored",
-                                            "count, avg, max, min", False, False, 6]
+                                            "count, avg, max, min", True, False, 6]
     assert field_row(sets, "muscle")[-1] == 6 and field_row(sets, "estimated_max_kg")[-1] == 3  # every lift has muscles
     assert field_row(sets, "time_s")[-1] == 1 and field_row(sets, "distance_m")[-1] == 1  # the carry's
     food = area_of(logged, "food")

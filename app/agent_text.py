@@ -545,9 +545,9 @@ EDIT_NOTES_WORDS = ("The new notes of a lift session, a weigh-in, a measurement,
 NOTE_KIND_WORDS = "A note's kind: fact, constraint, preference or intention. null clears it."
 NOTE_SUBJECT_WORDS = "A note's subject: aims, body, food, training, life or gaps. null clears it."
 DATA_FILTERS_WORDS = (
-    "Only rows that match, by a filter field of what_is_logged: a name, a list of names, or true or false, such as "
-    "{\"exercise\": \"Back Squat\"}. With area context: exercise, subject, on, history, or query, the words to find in "
-    "the notes, 1 to 200 characters."
+    "Only rows that match, by a filter field of what_is_logged: a name, a list of names, true or false, or for a number a "
+    "figure or from and to, such as {\"exercise\": \"Back Squat\", \"weight_kg\": {\"from\": 80}}. With area context: "
+    "exercise, subject, on, history, or query, the words to find in the notes, 1 to 200 characters."
 )
 DATA_FROM_WORDS = ("The first day, YYYY-MM-DD. Leave out with to_date for the last 28 days. With area context, only notes "
                    "dated from this day; left out, notes of any day.")
