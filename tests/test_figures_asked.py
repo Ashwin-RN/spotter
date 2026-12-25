@@ -37,7 +37,7 @@ def one(uid, show, over=None):
     ("bench by sleep under 390 minutes", "lift:bench-press~sleep:under-6.5"), ("bench when I slept less than six hours", "lift:bench-press~sleep:under-6"),
     ("food on days with 6 hours or more of sleep", "food~sleep:from-6"), ("bench on days with at most 2,000 calories", "lift:bench-press~calories:upto-2000"),
     ("food by steps over 10k", "food~steps:over-10000"), ("bench on days over 2 litres of water", "lift:bench-press~water:over-2000"),
-    ("bench by weight under 180 lb", "lift:bench-press~weight:under-81.6466"), ("food by protein over 150 g", "food~protein:over-150"),
+    ("bench by weight under 180 lb", "lift:bench-press~weight:under-81.65"), ("food by protein over 150 g", "food~protein:over-150"),
     ("lift:bench-press~sleep:under-6:day-after", "lift:bench-press~sleep:under-6:day-after"),
     ("bench since the break", "lift:bench-press~break"), ("squat before and after my two weeks off", "lift:back-squat~break"),
     ("bench now vs before the break", "lift:bench-press~break"), ("bench against the time before", "lift:bench-press~before"),
@@ -66,7 +66,7 @@ def test_no_other_form_of_a_link_opens(name):
 
 def test_a_weight_with_no_unit_is_in_the_persons_own():
     held = lambda **more: pieces.link_name(pieces.named(["bench by weight under 180"], None, None, OWNER, today=TODAY, **more)[0].wants[0])  # noqa: E731
-    assert held() == "lift:bench-press~weight:under-180" and held(pounds=True) == "lift:bench-press~weight:under-81.6466"
+    assert held() == "lift:bench-press~weight:under-180" and held(pounds=True) == "lift:bench-press~weight:under-81.65"
 
 
 # ================================================================ a limit

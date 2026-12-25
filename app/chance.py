@@ -60,8 +60,9 @@ def enough(points: Iterable[Point]) -> bool:
     return min(first, len(held) - first) >= JUDGED and spells(held) >= SPELLS
 
 
-def clear(points: Iterable[Point]) -> int:
-    """1 when the first side is higher by more than luck, -1 when it is lower, 0 when that can not be told.
+def clear(points: Iterable[Point], least: float | Fraction = 0) -> int:
+    """1 when the first side is higher by more than luck and by more than least, -1 when it is lower, 0 when that can not be
+    told.
 
     A straight line through time and one step between the sides are fitted by least squares, so a slow drift is not taken
     for a difference. How alike neighbouring days are is read from what is left over, at whatever gap they stand. The step
@@ -77,7 +78,7 @@ def clear(points: Iterable[Point]) -> int:
     weights, left = step
     gap, rest = sum(w * v for w, v in zip(weights, values)), left(values)
     size = _NIL * max(map(abs, values))
-    if abs(gap) <= size:
+    if abs(gap) <= max(size, least):
         return 0
     free, squares = len(held) - 3, sum(e * e for e in rest)
     if squares <= len(held) * size * size:  # each side is the same to the last figure: there is no luck in it
@@ -144,10 +145,12 @@ def _limit(free: float) -> float:
 
 def claim(points: Iterable[Point], small: float | Fraction | None) -> int | None:
     """What may be said of the difference: 1 the first side tends to be higher, -1 lower, 0 no clear difference, None too
-    few days or spells to tell. small: the least difference that matters for the thing. With none there is no claim."""
+    few days or spells to tell. small: the least difference that matters for the thing. With none there is no claim. The two
+    averages, which a person is shown, and the step once a drift is out both have to pass it, on the same side."""
     held = list(points)
     if small is None or not enough(held):
         return None
     sides = {side: [Fraction(value) for _, on, value in held if on is side] for side in (True, False)}
     gap = sum(sides[True]) / len(sides[True]) - sum(sides[False]) / len(sides[False])
-    return clear(held) if abs(gap) > small else 0
+    side = clear(held, small)
+    return side if side * gap > small else 0

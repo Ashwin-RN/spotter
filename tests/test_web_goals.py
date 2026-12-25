@@ -1926,7 +1926,7 @@ def fact_cells(g: dict, today: str) -> list[tuple]:
         cells.append((name, pace(value), [], []) if value is not None else (name, missing, [], ["words"]))
     if g["status"] == "reached":
         cells.append(("At this pace", "Reached", [], ["words"]))
-    elif g["projected_date"]:
+    elif g["projected_date"] or g.get("projected_range"):  # a first day alone has no middle day
         cells.append(("At this pace", g["projected_note"], [], []) if g.get("projected_note") else
                      ("At this pace", formatting.day(g["projected_date"], today), ["reached"], []))
     else:
@@ -2001,7 +2001,8 @@ def test_each_goal_chart_is_its_read_drawn_on_the_pages_today(signed, monkeypatc
             assert not drawn["projection"]
         if drawn["projection"]:
             [(x1, _, x2, y2)] = drawn["projection"]
-            assert g["fit"] is not None and today_x <= x1 < x2 and drawn["ends"] == [(x2, y2)]
+            assert g["fit"] is not None and today_x <= x1 < x2
+            assert drawn["ends"] == ([(x2, y2)] if g["projected_date"] else [])  # a dot is a day the words give
         else:
             assert drawn["ends"] == []
         assert goal_card(page, g["goal_id"])["legend"] == [legend_of(g, bool(drawn["projection"]))]
@@ -2065,7 +2066,7 @@ def test_a_chart_draws_no_projection_without_one_and_one_to_the_date_without_a_p
     assert goal_card(page, 1)["legend"] == [[LEGEND["plan"], LEGEND["line"], LEGEND["today"]]]
     assert goal_card(page, 2)["legend"] == [[LEGEND["plan"], LEGEND["line"], LEGEND["projection"], LEGEND["today"]]]
     [(_, _, plan_x2, _)] = to_date["plan"]
-    assert to_date["ends"][0][0] == plan_x2  # at the target date
+    assert to_date["projection"][0][2] == plan_x2 and to_date["ends"] == []  # to the target date, a day nobody gave
     for goal_id in (1, 2):
         assert goal_card(page, goal_id)["cells"][-1] == ("At this pace", "No date yet", [], ["words"])
         assert "At this pace it is reached" not in chart_marks(svg_of(page, goal_id))["desc"]
@@ -2080,9 +2081,9 @@ def test_a_projected_date_far_past_the_target_is_held_on_the_chart_and_said_in_f
     page = signed.get("/goals").text
     assert svg_of(page, 1) == str(charts.goal_svg(goal, "2026-11-10"))
     drawn = chart_marks(svg_of(page, 1))
-    [(end_x, _)] = drawn["ends"]
+    [(_, _, end_x, _)] = drawn["projection"]
     [(_, _, target_x, _)] = drawn["plan"]
-    assert target_x < end_x <= charts.GOAL_W
+    assert target_x < end_x <= charts.GOAL_W and drawn["ends"] == []  # held short of the day the words give
     assert drawn["desc"].endswith("At this pace it is reached on Fri 1 Jun 2029.")
     assert goal_card(page, 1)["cells"][-1] == ("At this pace", "Fri 1 Jun 2029", ["reached"], [])
 

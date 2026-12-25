@@ -72,8 +72,8 @@ def test_the_history_is_since_the_goal_at_least_6_weeks_and_at_most_26():
 
 def test_a_falling_goal_is_a_rising_one_turned_over():
     points = [(d, v + 0.4 * math.sin(i)) for i, (d, v) in enumerate(line(range(0, 120, 3)))]
-    for best in (False, True):
-        falls = finish.ahead(points, on(119), 70.0, True, best=best)
+    for best in (0, 1):  # the lowest of 28 days, turned over, is the highest
+        falls = finish.ahead(points, on(119), 70.0, True, best=-best)
         rises = finish.ahead(turned(points), on(119), -70.0, False, best=best)
         assert (falls.first, falls.middle, falls.last) == (rises.first, rises.middle, rises.last) != (None,) * 3
         assert falls.per_day == pytest.approx(-rises.per_day) and falls.now == pytest.approx(-rises.now)
@@ -139,7 +139,7 @@ def test_status_against_the_persons_own_date():
 @pytest.mark.parametrize("rule", ["never there", "far", "still"])
 def test_each_kind_of_goal_goes_by_its_own_rules(kind, never_there, far, still, rule):
     points = [(d, v + 0.8 * math.sin(i / 3)) for i, (d, v) in enumerate(line(range(0, 100, 2)))]  # an unsteady pace
-    today, best = on(99), kind in ("lift", "cardio_best")
+    today, best = on(99), -(kind in ("lift", "cardio_best"))  # the line falls, and the lowest of 28 days is the best
     found = finish.ahead(points, today, 70.0, True, best=best, since=D0)
     ahead = (found.middle - today).days
     a_little, a_lot = (today + timedelta(days=round(ahead / share)) for share in (1.4, 1.6))  # late by 0.4, by 0.6

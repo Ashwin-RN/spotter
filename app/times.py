@@ -5,8 +5,8 @@ Pure: no database, no clock. today is always handed in.
 read(text, today) -> Span | None
     What a text says, whole, or None: it is no period, it is still to come, or it could be more than one ("recently").
     A week is Monday to Sunday. "Last week" is the week before this one, and "the last week" the 7 days up to today; months,
-    quarters and years go by the same rule. A period not over yet ends today. A month with no year is the latest that has
-    begun.
+    quarters and years go by the same rule. A period not over yet ends today. What is said from now (last week, 2 months ago)
+    is counted from today, whichever end of a period it is. What is said without its year is the nearest there is (_nearest).
 split(text, today) -> (what is left, Span | None, Span | BEFORE | None)
     A name of show without its period, and what that is set against: "food this month vs last month" is food, this month
     and last month. BEFORE: as long a time, just before it.
@@ -29,7 +29,7 @@ from app import pieces, rules
 BEFORE = "the time before"
 UNITS = ("day", "week", "month", "quarter", "year")
 _UNIT = {**{word: unit for unit in UNITS for word in (unit, unit + "s")}, "d": "day", "w": "week", "wk": "week", "wks": "week",
-         "mo": "month", "mos": "month", "m": "month", "mth": "month", "mths": "month", "y": "year", "yr": "year", "yrs": "year"}
+         "mo": "month", "mos": "month", "mth": "month", "mths": "month", "y": "year", "yr": "year", "yrs": "year"}
 _NUMBER = {word: n for n, word in enumerate(
     ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"), 1)} | {
     "a": 1, "an": 1, "a couple of": 2, "couple of": 2, "couple": 2}
@@ -125,33 +125,41 @@ def _iso(text: str) -> date | None:
         return None
 
 
-def _day(text: str, today: date) -> date | None:
-    """One day: yesterday, a date, 1 June, June 1st 2026, a weekday, each the latest there has been."""
+def _nearest(dated: Callable[[int], date], near: date, ahead: bool = False) -> date | None:
+    """A day said without its year, by the day it is in a year: the latest up to near, or with ahead the first after it."""
+    for n in range(9):  # a 29 February is at most 8 years off
+        try:
+            day = dated(near.year + (n if ahead else -n))
+        except ValueError:
+            continue
+        if (day > near) == ahead:
+            return day
+    return None
+
+
+def _day(text: str, today: date, near: date, ahead: bool = False) -> date | None:
+    """One day: yesterday, a date, June 1st 2026, and by _nearest a weekday, 1 June."""
     if text in ("today", "yesterday"):
         return today - timedelta(days=text == "yesterday")
     if _iso(text):
         return _iso(text)
     weekday = re.fullmatch(rf"(?:last |this )?{_W}", text)
     if weekday:
-        back = (today.weekday() - _DAYS[weekday[1]]) % 7
-        return today - timedelta(days=back or 7 * text.startswith("last "))
+        back = (near.weekday() - _DAYS[weekday[1]]) % 7
+        return near - timedelta(days=back or 7 * text.startswith("last "))
     said = re.fullmatch(rf"([0-9]{{1,2}})(?:st|nd|rd|th)? (?:of )?{_M}(?:,? {_Y})?", text)
     month_first = re.fullmatch(rf"{_M} ([0-9]{{1,2}})(?:st|nd|rd|th)?(?:,? {_Y})?", text)
     if not (said or month_first):
         return None
     number, month, year = (said[1], said[2], said[3]) if said else (month_first[2], month_first[1], month_first[3])
-    for of in [int(year)] if year else [today.year, today.year - 1]:
-        try:
-            day = date(of, _MONTH[month], int(number))
-        except ValueError:
-            return None
-        if year or day <= today:
-            return day
-    return None
+
+    def dated(year: int) -> date:
+        return date(year, _MONTH[month], int(number))
+    return dated(int(year)) if year else _nearest(dated, near, ahead)
 
 
-def _point(text: str, today: date) -> Span | None:
-    """A period with an end of its own, or one day."""
+def _point(text: str, today: date, near: date) -> Span | None:
+    """A period with an end of its own, or one day. near: what is said without its year is the latest up to that day."""
     if text in ("this weekend", "last weekend", "weekend"):
         saturday = _start("week", today) + timedelta(days=5)
         if text == "last weekend" or text == "weekend" and saturday > today:
@@ -172,19 +180,15 @@ def _point(text: str, today: date) -> Span | None:
             return calendar("month", 12 * n, today)
         # "a year ago" is a day as often as a year, and "the week 2 months ago" is any of several.
         return None if (ago[1] or ("month" if unit == "year" else unit)) != unit else calendar(unit, n, today)
-    month = re.fullmatch(rf"{_M}(?: {_Y})?", text)
-    if month:
-        n = _MONTH[month[1]]
-        year = int(month[2]) if month[2] else today.year - (n > today.month)
-        return calendar("month", (today.year - year) * 12 + today.month - n, today)
-    quarter = re.fullmatch(rf"q([1-4])(?: {_Y})?", text)
-    if quarter:
-        now, n = (today.month - 1) // 3 + 1, int(quarter[1])
-        year = int(quarter[2]) if quarter[2] else today.year - (n > now)
-        return calendar("quarter", (today.year - year) * 4 + now - n, today)
+    named = re.fullmatch(rf"(?:{_M}|q([1-4]))(?: {_Y})?", text)
+    if named:
+        unit, n = ("month", _MONTH[named[1]]) if named[1] else ("quarter", int(named[2]) * 3 - 2)
+        first = date(int(named[3]), n, 1) if named[3] else _nearest(lambda year: date(year, n, 1), near)
+        months = (today.year - first.year) * 12 + _start(unit, today).month - n
+        return calendar(unit, months // (3 if unit == "quarter" else 1), today)
     if re.fullmatch(_Y, text):
         return calendar("year", today.year - int(text), today)
-    day = _day(text, today)
+    day = _day(text, today, near)
     return Span(day, day) if day else None
 
 
@@ -195,21 +199,21 @@ def _said(text: str, today: date) -> Span | None:
     ends = None if text.endswith(" to date") else re.fullmatch(
         r"(?:from |between )?(.+?)(?: (?:to|until|till|through|up to|and) |/|\.\.)(.+)", text)
     if ends and (between or " and " not in text):
-        last = _point(_LEAD.sub("", ends[2], count=1), today)
+        last = _point(_LEAD.sub("", ends[2], count=1), today, today)
         if last is None:
             return None
         first = ends[1]
         if re.fullmatch(r"[0-9]{1,2}(?:st|nd|rd|th)?", first):  # 1 to 15 June
             month = re.search(_M, ends[2])
             first = f"{first} {month[1]}" if month else first
-        start = _point(_LEAD.sub("", first, count=1), last.last)  # June to August: the June before that August
+        start = _point(_LEAD.sub("", first, count=1), today, last.last)  # June to August: the June before that August
         return Span(start.first, last.last) if start and start.first <= last.last else None
     if text.startswith(("since ", "from ")):
         start = _LEAD.sub("", text.partition(" ")[2], count=1)
         ago = _AGO.fullmatch(start)
         if ago and not ago[1]:  # since 2 months ago: that day
             return Span(_on(_UNIT[ago[3]], today, -_number(ago[2])), today)
-        point = _point(start, today)
+        point = _point(start, today, today)
         return Span(point.first, today) if point else None
     lead = _LEAD.match(text)
     text, whose = text[lead.end():], lead[1]
@@ -221,7 +225,7 @@ def _said(text: str, today: date) -> Span | None:
     counted = _COUNTED.fullmatch(text)
     if counted and _number(counted[1]):
         return _counted(_number(counted[1]), _UNIT[counted[2]], today)
-    return _point(text, today)
+    return _point(text, today, today)
 
 
 def read(text, today: date) -> Span | None:
@@ -252,16 +256,14 @@ def _to_come(text: str, today: date) -> date | None:
     if said[2]:  # the end of March, of this month, of next year
         month = re.fullmatch(rf"{_M}(?: {_Y})?", said[4])
         if month and not said[3]:
-            first = date(int(month[2]) if month[2] else today.year + (_MONTH[month[1]] < today.month), _MONTH[month[1]], 1)
-            return _on("month", first, 1) - timedelta(days=1)
+            def ends(year: int) -> date:
+                return _on("month", date(year, _MONTH[month[1]], 1), 1) - timedelta(days=1)
+            return ends(int(month[2])) if month[2] else _nearest(ends, today, True)
         unit = _UNIT.get(said[4].removeprefix("the "))
         return _on(unit, _start(unit, today), 1 + (said[3] == "next")) - timedelta(days=1) if unit else None
     if said[3] or said[4] in _DAYS:  # food by Monday is a comparison
         return None
-    day = _day(said[4], today)
-    if day and day <= today and said[1] == "by" and not re.search(_Y, said[4]) and re.search(_M, said[4]):
-        day = _on("year", day, 1)  # by 1 March: the next one
-    return day
+    return _day(said[4], today, today, ahead=said[1] == "by")
 
 
 def ahead(text: str, today: date) -> tuple[str, date | None]:
@@ -331,7 +333,7 @@ def split(text: str, today: date) -> tuple[str, Span | None, "Span | str | None"
 def _day_too(head: str, span: Span | None, today: date) -> tuple[str, Span | None]:
     """A day that a name ends with, as the period it is beside another: food today vs yesterday."""
     before, _, last = head.rpartition(" ")
-    day = _day(last, today) if span is None and before and (last in ("today", "yesterday") or _iso(last)) else None
+    day = _day(last, today, today) if span is None and before and (last in ("today", "yesterday") or _iso(last)) else None
     return (before, Span(day, day)) if day and day <= today else (head, span)
 
 

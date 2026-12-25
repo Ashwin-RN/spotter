@@ -38,6 +38,9 @@ SVG): show, with unit=False on an axis tick, and day. today is the person's own 
 form, and a point dated after it counts as today (section E1). A chart with too little to draw returns
 empty markup, and the page says why in its own words.
 
+A line over time is made by one function, _line, for every drawing here: it breaks where the record does, and its height
+holds at least LEAST_CHANGES of the least change that matters, so a small wobble looks small. A stretch of one day is a dot.
+
 Text never leaves the canvas. Each margin is worked out from the widest label it holds, at the text
 size the stylesheet sets on a phone (AXIS, SMALL_AXIS chart units), the largest a chart's text is
 drawn at in its own units. A label is placed by its estimated width, and labels that would collide give
@@ -51,7 +54,7 @@ from fractions import Fraction
 
 from markupsafe import Markup, escape
 
-from app import chance, exercises, formatting, pieces
+from app import chance, day_rules, exercises, formatting, pieces
 from app.services import fields, goals
 
 SVG_NS = "http://www.w3.org/2000/svg"
@@ -205,6 +208,46 @@ def _dates(first: date, last: date, left: float, right: float):
     return x
 
 
+LEAST_CHANGES = 4  # a line's height holds this many of its thing's least changes that matter
+
+
+def _covers(low, high, small) -> tuple:
+    """The two ends of a scale that holds at least LEAST_CHANGES of the least change that matters, with the figures in its
+    middle, so that a small wobble is never drawn as a large one."""
+    short = LEAST_CHANGES * float(small or 0) - float(high - low)
+    return (float(low) - short / 2, float(high) + short / 2) if short > 0 else (low, high)
+
+
+def _line(points, small=None, beside=()) -> tuple[list[list], tuple]:
+    """What every line over time is drawn by: the stretches between its gaps, and the two ends of its height (_covers).
+    points: (day, figure, ...) in order, a figure of None a gap. beside: the figures drawn with it, a goal's or a plan's."""
+    runs: list[list] = [[]]
+    for p in points:
+        if p[1] is None:
+            runs.append([])
+        else:
+            runs[-1].append(p)
+    figures = [p[1] for run in runs for p in run] + list(beside)
+    return [run for run in runs if run], _covers(min(figures), max(figures), small)
+
+
+def _broken(points: list) -> list:
+    """A line's points with a gap wherever its days break off (day_rules.runs)."""
+    starts, out = {run[0] for run in day_rules.runs(p[0] for p in points)[1:]}, []
+    for p in points:
+        if p[0] in starts:
+            starts.remove(p[0])
+            out.append((p[0], None))
+        out.append(p)
+    return out
+
+
+def _usual(points: list) -> Fraction:
+    """The usual figure of a line, which a least change that matters may be a part of (chance.small)."""
+    held = [Fraction(p[1]) for p in points if p[1] is not None]
+    return sum(held) / len(held)
+
+
 def _tick_labels(ticks: list[float], quantity: str, unit: str | None) -> list[str]:
     """Each tick's label at the quantity's shown step. The unit is named once, on the top tick."""
     labels = [formatting.show(v, quantity, unit=False) for v in ticks]
@@ -269,6 +312,11 @@ def _apart(a: tuple, b: tuple) -> bool:
 
 
 PAPER_MAX = 40  # a paper square is at most this tall, in chart units
+
+
+def _drawn(out: list[str], runs: list, cls: str = "series") -> None:
+    """A line of its own for each stretch, from the places of its points: a stretch of one has its dot alone."""
+    out += [f'<polyline class="{cls}" pathLength="1" points="{_points(run)}" />' for run in runs if len(run) > 1]
 
 
 def _paper(out: list[str], ticks: list, y, left: float, right: float) -> None:
@@ -377,9 +425,8 @@ def chart_svg(chart: dict | None, element_id: str = "progress-chart", today: dat
     first = pts[0][0]
     last = max([pts[-1][0]] + ([goal_date] if drawn else []))
     # The y-range comes from the sessions and the target; a wild projection is held inside it, not followed.
-    values = [v for _, v, _, _ in pts] + ([target] if target is not None else [])
-    lo, hi = min(values), max(values)
-    pad = max((hi - lo) * 0.1, 2.5)
+    runs, (lo, hi) = _line(_broken(pts), chance.small("lift", _usual(pts)), () if target is None else (target,))
+    pad = (hi - lo) * 0.1
     ticks = _ticks(max(0.0, lo - pad), hi + pad, LIFT_STEPS)
     labels = _tick_labels(ticks, "estimated_max", formatting.unit_word("weight", units))
     left, right = _margin(labels), LIFT_W - ROOM
@@ -416,8 +463,7 @@ def chart_svg(chart: dict | None, element_id: str = "progress-chart", today: dat
     if drawn:
         out.append(f'<line class="projection" x1="{_c(x(pts[-1][0]))}" y1="{_c(y(pts[-1][1]))}" '
                    f'x2="{_c(x(goal_date))}" y2="{_c(y(projected))}" stroke-dasharray="1 6" />')
-    if n > 1:
-        out.append(f'<polyline class="series" pathLength="1" points="{_points((x(d), y(v)) for d, v, _, _ in pts)}" />')
+    _drawn(out, [[(x(p[0]), y(p[1])) for p in run] for run in runs])
     for i, (d, v, real, stored) in enumerate(pts):
         kind, r = ("dot is-latest", 4) if i == n - 1 else ("dot", 3)
         out.append(f'<circle class="{kind}" cx="{_c(x(d))}" cy="{_c(y(v))}" r="{r}"><title>'
@@ -462,8 +508,9 @@ def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", tod
     stored_target = float(goal["target_kg"]) if goal and goal.get("target_kg") is not None else None
     target = shown(stored_target) if stored_target is not None else None
     first, last = pts[0][0], pts[-1][0]
-    values = [v for _, v, _, _ in pts] + [v for _, v, _ in smooth] + ([target] if target is not None else [])
-    ticks = _ticks(min(values), max(values), WHOLE_STEPS)
+    beside = [v for _, v, _, _ in pts] + ([target] if target is not None else [])
+    runs, ends = _line(_broken(smooth), chance.small("weight", _usual(pts)), beside)
+    ticks = _ticks(*ends, WHOLE_STEPS)
     labels = _tick_labels(ticks, "bodyweight_derived", formatting.unit_word("weight", units))
     left, right = _margin(labels), BW_W - ROOM
     y = _scale(ticks[0], ticks[-1], BW_TOP, BW_BOTTOM)
@@ -500,9 +547,7 @@ def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", tod
         out.append(f'<circle class="{kind}" cx="{_c(x(d))}" cy="{_c(y(v))}" r="{r}"><title>'
                    f'{formatting.day(real, today)}: {figure(stored, real)}'
                    '</title></circle>')
-    if len(smooth) > 1:
-        out.append(f'<polyline class="series smoothed" pathLength="1" '
-                   f'points="{_points((x(d), y(v)) for d, v, _ in smooth)}" />')
+    _drawn(out, [[(x(p[0]), y(p[1])) for p in run] for run in runs], "series smoothed")
     return _close(out)
 
 
@@ -524,10 +569,19 @@ def _weight_desc(line, today: date, units=None) -> str:
             f"{formatting.show(v2, 'bodyweight_derived', units=units)} on {formatting.day(d2, today)}.")
 
 
-def _area(line_xy: list[tuple[float, float]], base: float) -> str:
-    """The area under a line, down to base: decorative, the line above it carries the figures."""
-    (x0, _), (x1, _) = line_xy[0], line_xy[-1]
-    return f"M{_c(x0)},{_c(base)} " + " ".join(f"L{_c(x)},{_c(y)}" for x, y in line_xy) + f" L{_c(x1)},{_c(base)} Z"
+def _weight_line(out: list[str], runs: list, x, y, base: float, r: float) -> None:
+    """Today's smoothed weight: each stretch with the area under it, down to base (decorative: the line carries the
+    figures), a dot for a stretch of one, and the end dot, of radius r."""
+    placed = [[(x(p[0]), y(p[1])) for p in run] for run in runs]
+    for run in placed:
+        if len(run) > 1:
+            under = " ".join(f"L{_c(at)},{_c(up)}" for at, up in run)
+            out.append(f'<path class="area" d="M{_c(run[0][0])},{_c(base)} {under} L{_c(run[-1][0])},{_c(base)} Z" />')
+        elif run is not placed[-1]:
+            out.append(f'<circle class="dot" cx="{_c(run[0][0])}" cy="{_c(run[0][1])}" r="{_c(r / 2)}" />')
+    _drawn(out, placed, "series smoothed")
+    end = placed[-1][-1]
+    out.append(f'<circle class="dot end-dot" cx="{_c(end[0])}" cy="{_c(end[1])}" r="{_c(r)}" />')
 
 
 SMALL_W, SMALL_WEIGHT_H = 320, 132
@@ -546,17 +600,12 @@ def weight_small_svg(series: list | None, today: date, element_id: str = "chart-
     line = _smoothed(series, today, units)
     if len(line) < 2:
         return Markup("")
-    values = [v for _, v, _, _ in line]
-    lo, hi = min(values), max(values)
-    pad = max((hi - lo) * 0.12, 0.1)
-    y = _scale(lo - pad, hi + pad, 14, 110)
+    runs, ends = _line(_broken(line), chance.small("weight", _usual(line)))
+    y = _scale(*ends, 23, 101)
     x = _dates(line[0][0], line[-1][0], 8, SMALL_W - 8)
-    xy = [(x(d), y(v)) for d, v, _, _ in line]
     out = _svg_open(element_id, "Weight, last 4 weeks", _weight_desc(line, today, units), SMALL_W, SMALL_WEIGHT_H,
                     small=True)
-    out.append(f'<path class="area" d="{_area(xy, SMALL_WEIGHT_H - 4)}" />')
-    out.append(f'<polyline class="series smoothed" pathLength="1" points="{_points(xy)}" />')
-    out.append(f'<circle class="dot end-dot" cx="{_c(xy[-1][0])}" cy="{_c(xy[-1][1])}" r="7" />')
+    _weight_line(out, runs, x, y, SMALL_WEIGHT_H - 4, 7)
     return _close(out)
 
 
@@ -572,19 +621,16 @@ def weight_sheet_svg(series: list | None, today: date, element_id: str = "chart-
     line = _smoothed(series, today, units)
     if len(line) < 2:
         return Markup("")
-    values = [v for _, v, _, _ in line]
-    ticks = _three_ticks(min(values), max(values), KG_STEPS)
+    runs, ends = _line(_broken(line), chance.small("weight", _usual(line)))
+    ticks = _three_ticks(*ends, KG_STEPS)
     labels = _tick_labels(ticks, "bodyweight_derived", formatting.unit_word("weight", units))
     left, right = _margin(labels), SHEET_W - ROOM
     y = _scale(ticks[0], ticks[-1], SHEET_TOP, SHEET_BOTTOM)
     x = _dates(line[0][0], line[-1][0], left, right - 4)
-    xy = [(x(d), y(v)) for d, v, _, _ in line]
     out = _svg_open(element_id, "Weight, last 4 weeks", _weight_desc(line, today, units), SHEET_W, SHEET_WEIGHT_H)
     _grid(out, ticks, labels, y, left, right)
-    _end_dates(out, (line[0][0], xy[0][0]), (line[-1][0], xy[-1][0]), SHEET_WEIGHT_H - 6, SHEET_W, today)
-    out.append(f'<path class="area" d="{_area(xy, SHEET_BOTTOM)}" />')
-    out.append(f'<polyline class="series smoothed" pathLength="1" points="{_points(xy)}" />')
-    out.append(f'<circle class="dot end-dot" cx="{_c(xy[-1][0])}" cy="{_c(xy[-1][1])}" r="4" />')
+    _end_dates(out, *((day, x(day)) for day in (line[0][0], line[-1][0])), SHEET_WEIGHT_H - 6, SHEET_W, today)
+    _weight_line(out, runs, x, y, SHEET_BOTTOM, 4)
     return _close(out)
 
 
@@ -806,7 +852,7 @@ def goal_svg(goal: dict | None, today: date, element_id: str | None = None, unit
     target, the actual line with a dot per point, the now figure ringed at today, the dotted projection
     along the fit from today, the today line with "Today", a target tick with its
     value, labelled grid lines, the start and target dates. One point: the plan line, one ringed dot,
-    the today line. No projection without one.
+    the today line. No projection without one, and a dot at its end only for the day the goal's words give.
 
     goal: one of goals.goal_charts' goals, unrounded: {goal_id, label, kind, unit, start_date,
     start_value, target_date, target_value, latest, needed_per_week, actual_per_week, projected_date, projected_note,
@@ -837,9 +883,11 @@ def goal_svg(goal: dict | None, today: date, element_id: str | None = None, unit
         cap = max(target_date + timedelta(days=(target_date - first).days // 2), today + timedelta(days=1))
         end = min(end, cap)
     target = shown(float(goal["target_value"]))
-    values = [v for _, v in plan] + [shown(v) for _, v, _ in actual] + [target]
-    values += [shown(now)] if now is not None else []
-    ticks = _ticks(min(values), max(values), STEPS[quantity])
+    # The actual line: a point per date. A point at today takes the now figure, so the line meets the ring.
+    drawn = [(d, shown(now if d == today and now is not None else v), v, real) for d, v, real in actual]
+    beside = [v for _, v in plan] + [target] + ([shown(now)] if now is not None else [])
+    runs, ends = _line(_broken(drawn), goals.small(goal["kind"], goal.get("measurement_kind"), target), beside)
+    ticks = _ticks(*ends, STEPS[quantity])
     clip = None
     if end is not None:  # the fit from today to the end day, cut where it leaves the grid
         start_value = shown(goal["fit"]["today"])
@@ -876,16 +924,13 @@ def goal_svg(goal: dict | None, today: date, element_id: str | None = None, unit
         (x1, y1), (x2, y2) = [(_c(start_x + width * share), _c(y(start_value + change * share)))
                                for share in clip]
         out.append(f'<line class="projection" x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" />')
-        out.append(f'<circle class="dot proj-end" cx="{x2}" cy="{y2}" r="3.5" />')
-    # The actual line: a point per date. A point at today takes the now figure, so the line meets the ring.
-    drawn = [(d, now if (d == today and now is not None) else v, real) for d, v, real in actual]
-    if len(drawn) > 1:
-        out.append(f'<polyline class="series" pathLength="1" '
-                   f'points="{_points((x(d), y(shown(v))) for d, v, _ in drawn)}" />')
-    for d, v, real in drawn:
+        if goal.get("projected_date") and end == _date(goal["projected_date"]):  # a dot is a day the words give
+            out.append(f'<circle class="dot proj-end" cx="{x2}" cy="{y2}" r="3.5" />')
+    _drawn(out, [[(x(p[0]), y(p[1])) for p in run] for run in runs])
+    for d, at, v, real in drawn:
         if d == today and now is not None:
             continue  # the ring below stands for it
-        out.append(f'<circle class="dot" cx="{_c(x(d))}" cy="{_c(y(shown(v)))}" r="2.2"><title>'
+        out.append(f'<circle class="dot" cx="{_c(x(d))}" cy="{_c(y(at))}" r="2.2"><title>'
                    f'{formatting.day(real, today)}: {escape(formatting.show(v, quantity, units=units))}'
                    '</title></circle>')
     if now is not None:
@@ -930,8 +975,8 @@ def pace_svg(sessions: list | None, activity: str, today: date, element_id: str 
         return Markup("")
     per = formatting.unit_word("distance", units)
     drawn = [formatting.convert(v, "pace", units) for _, v in paced]  # each pace in the shown unit
-    values = drawn
-    ticks = _ticks(min(values), max(values), SECOND_STEPS, most=4)
+    runs, ends = _line(_broken([(d, v, n) for n, ((d, _), v) in enumerate(zip(paced, drawn))]))
+    ticks = _ticks(*ends, SECOND_STEPS, most=4)
     labels = _tick_labels(ticks, "pace", None)
     left, right = _margin(labels), PACE_W - ROOM
     y = _scale(ticks[0], ticks[-1], PACE_TOP, PACE_BOTTOM)
@@ -948,8 +993,7 @@ def pace_svg(sessions: list | None, activity: str, today: date, element_id: str 
     pace_boxes = [_box(t, x, PACE_W, bold=True, start=left) for t, x in zip(paces, xs)]
     for n in sorted(_give_way(day_boxes)):
         _label(out, "axis", days[n], day_boxes[n], PACE_H - 8)
-    out.append(f'<polyline class="series" pathLength="1" '
-               f'points="{_points((xs[n], y(v)) for n, v in enumerate(drawn))}" />')
+    _drawn(out, [[(xs[n], y(v)) for _, v, n in run] for run in runs])
     shown = _give_way(pace_boxes)
     for n, v in enumerate(drawn):
         kind, r = ("dot is-latest", 4.5) if n == len(paced) - 1 else ("dot", 3.5)
@@ -982,7 +1026,6 @@ SILENT_MOST = 20             # past this many marks a hollow one is smaller, and
 NOBODY = "Nothing logged or said"
 KEY_SIZE, KEY_LINE = 12, 14  # a key's text and the least from one line of it to the next, px on screen
 KEY_MAX = 96                 # a key wider than this goes on to a second line
-LEAST_CHANGES = 4            # a strip's height holds this many of its thing's least changes that matter
 FINE = 30                    # past this many dots they are drawn smaller, so they do not run together
 
 
@@ -1031,16 +1074,6 @@ def _strip_plan(points, first: date, last: date) -> list[tuple[date, float, str]
     return sorted(out, key=lambda p: p[0])
 
 
-def _runs(points: list) -> list[list]:
-    """The stretches of a line between its gaps."""
-    out: list[list] = [[]]
-    for p in points:
-        if p[1] is None:
-            out.append([])
-        else:
-            out[-1].append(p)
-    return [run for run in out if run]
-
 
 def _silent(points: list) -> list[date]:
     """Where the hollow marks go: at each mark nobody spoke for, or, where they would run together, one for each stretch."""
@@ -1080,22 +1113,15 @@ def _strip_keys(keys: list[tuple[float, list[str]]]) -> list[tuple[float, str]]:
     return [(top + KEY_LINE * n + half, text) for top, said in blocks for n, text in enumerate(said)]
 
 
-def _covers(low, high, small) -> tuple:
-    """The two ends of a scale that holds at least LEAST_CHANGES of the least change that matters, with the figures in its
-    middle, so that a small wobble is never drawn as a large one."""
-    short = LEAST_CHANGES * float(small or 0) - float(high - low)
-    return (float(low) - short / 2, float(high) + short / 2) if short > 0 else (low, high)
-
-
 def _strip(element_id: str, title: str, row: dict, first: date, last: date, today: date) -> tuple[list, str]:
     """One strip: its keys, not yet set in their column, and its picture."""
     known = [p for p in row["points"] if p[1] is not None]
     drawn = known + [p for plan in row["plans"] for p in plan]
     said = [p for p in drawn if p[2]] or drawn
     high, low = max(said, key=lambda p: p[1]), min(said, key=lambda p: p[1])
-    top, bottom = max(p[1] for p in drawn), min(p[1] for p in drawn)
-    flat = top == bottom or (len(said) == len(drawn) and len({p[2] for p in drawn}) == 1)  # alike as they are shown
-    scale = _scale(*_covers(bottom, top, row["small"]), STRIP_TOP, STRIP_BOTTOM)
+    flat = len({p[1] for p in drawn}) == 1 or (len(said) == len(drawn) and len({p[2] for p in drawn}) == 1)  # as shown
+    runs, ends = _line(row["points"], row["small"], [p[1] for plan in row["plans"] for p in plan])
+    scale = _scale(*ends, STRIP_TOP, STRIP_BOTTOM)
 
     def y(v: float) -> float:
         return STRIP_H / 2 if flat else scale(v)
@@ -1108,7 +1134,6 @@ def _strip(element_id: str, title: str, row: dict, first: date, last: date, toda
     def path(points) -> str:
         return " ".join(f"{'L' if n else 'M'}{_c(x(d))} {_c(y(v))}" for n, (d, v, _) in enumerate(points))
 
-    runs = _runs(row["points"])
     desc = []
     if len(known) == 1:
         desc.append(f"1 figure, {known[0][2]} on {formatting.day(known[0][0], today)}.")
@@ -1153,10 +1178,9 @@ def _strip(element_id: str, title: str, row: dict, first: date, last: date, toda
 
 def _small(read, points: list):
     """The least change of a line that matters, in the unit it is drawn in."""
-    held = [Fraction(p[1]) for p in points if p[1] is not None]
-    if read.small is not None or not held:
+    if read.small is not None or all(p[1] is None for p in points):
         return read.small
-    return chance.small(pieces.read_name(read), sum(held) / len(held))
+    return chance.small(pieces.read_name(read), _usual(points))
 
 
 def _strip_rows(reads: list, first: date, last: date) -> list[dict]:

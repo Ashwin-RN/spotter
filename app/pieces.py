@@ -626,6 +626,14 @@ def period(ask: Ask) -> str | date | None:
     return None if first.name == "goal" else READY.get(first.name, SPAN)
 
 
+def days_over(over: str | date, today: date) -> tuple[date | None, date]:
+    """The first and last day of a period, the first None for all there is."""
+    if isinstance(over, date):
+        return min(over, today), today
+    days = PERIODS[over] if over in PERIODS else int(over[:-1]) * 7
+    return (None if days is None else today - timedelta(days=days - 1)), today
+
+
 def grain(days: int) -> tuple[str, int]:
     """How a line of so many days is cut, at most MARKS marks: day, week or month, and how many of them a mark. The finest
     that fits. Weeks and months are both cut from the range's own first day, not from a Monday or a 1st."""
@@ -638,15 +646,18 @@ def grain(days: int) -> tuple[str, int]:
     return "month", -(-days // 1826)  # 60 months in a row are never fewer than 1,826 days
 
 
-def _settled(ask: Ask) -> Ask:
-    """The one form an ask has, so that a link and an ask are each other's reverse: a day alone keeps its date in on, a
-    period that is the subject's own is left out, and what goes with one page goes only with it."""
+def _settled(ask: Ask, today: date | None = None) -> Ask:
+    """The one form an ask has, so that a link and an ask are each other's reverse: a day alone keeps its date in on, and
+    the days of a period it is asked over, a period that is the subject's own is left out, and what goes with one page goes
+    only with it."""
     asked = [w for w in ask.wants if not w.out]
     if len(asked) == 1 and asked[0].name == "day" and asked[0].day and ask.on is None:
         ask = replace(ask, on=(asked[0].day,) * 2)
         ask = replace(ask, wants=tuple(replace(w, day=None) for w in ask.wants))
-    only_day = [w.name for w in asked] == ["day"] and not ask.questions
-    if ask.on is not None or only_day or ask.over == period(replace(ask, over=None)):
+    if [w.name for w in asked] == ["day"] and not ask.questions and ask.on is None and ask.over is not None and today:
+        first, last = days_over(ask.over, today)
+        ask = replace(ask, on=(first or rules.EARLIEST, last))
+    if ask.on is not None or ask.over == period(replace(ask, over=None)):
         ask = replace(ask, over=None)
     held = {w.name for w in asked}
     return replace(ask, closed=ask.closed and "goals" in held, scale=ask.scale if "climbs" in held else None)
@@ -843,7 +854,7 @@ def read_link(query: str, today: date | None) -> Ask | None:
     scale = next((s for s in SCALES if s.lower() == sent.get("scale")), None)
     dropped |= "scale" in sent and scale is None and any(w.name == "climbs" for w in wants)
     ask = _settled(Ask(tuple(wants), tuple(found), on, _over(sent.get("over"), today)[0], tuple(dict.fromkeys(less)),
-                       sent.get("closed") == "1", scale, dropped))
+                       sent.get("closed") == "1", scale, dropped), today)
     return ask if _fits(_text(ask)) else None
 
 
@@ -936,7 +947,8 @@ _UNITS = {word: (unit, times) for unit, times, words in (
     ("kcal", 1, ("kcal", "kcals", "cal", "cals", "calorie", "calories")), ("g", 1, ("g", "gram", "grams")),
     ("kg", 1, ("kg", "kgs", "kilo", "kilos")), ("kg", formatting.LB, ("lb", "lbs", "pound", "pounds")),
     ("steps", 1, ("steps", "step")), ("ml", 1, ("ml",)), ("ml", 1000, ("l", "litre", "litres", "liter", "liters")),
-    ("bpm", 1, ("bpm",)), ("cm", 1, ("cm",)), ("cm", 2.54, ("inch", "inches")), ("sets", 1, ("set", "sets"))) for word in words}
+    ("bpm", 1, ("bpm",)), ("cm", 1, ("cm",)), ("cm", rules.UNITS["length_unit"]["in"], ("inch", "inches")),
+    ("sets", 1, ("set", "sets"))) for word in words}
 _TIMES = {("min", "h"): 1 / 60, ("h", "min"): 60}
 _UNIT_SAYS = {"h": "sleep", "kcal": "calories", "steps": "steps", "ml": "water", "bpm": "resting-heart-rate", "sets": "sets",
               "kg": "weight", "min": "cardio"}  # the thing, when the unit alone says it
@@ -1122,9 +1134,9 @@ class _Reader:
             if (kept, unit) not in _TIMES:
                 return None
             times = _TIMES[kept, unit]
-        number = float(_NUMBERS.get(found["n"]) or found["n"].replace(",", "")) * (1000 if found["k"] else 1) * times
+        number = float(_NUMBERS.get(found["n"]) or found["n"].replace(",", "")) * (1000 if found["k"] else 1)
         way = _WAY_OF[held["way"]] if held.get("way") else "from" if held.get("more") else "upto"
-        cut = f"{thing}:{way}-{_kept(number)}"
+        cut = f"{thing}:{way}-{_kept(number, times)}"
         return cut if limit(cut) else None
 
     def limited(self, text: str) -> list:
@@ -1162,9 +1174,9 @@ class _Reader:
         text = text[when.end():] if when else text
         timed = _OVER_A_DISTANCE.fullmatch(text)
         if timed:
-            km = float(timed[2]) * (formatting.MI if timed[3].startswith("mi") else 1)
+            km = _kept(float(timed[2]), formatting.MI if timed[3].startswith("mi") else 1)
             minutes = int(timed[4]) + int(timed[5]) / 60 if timed[4] else float(timed[6])
-            return self.gets_to(timed[1], f"at:{_kept(minutes)}-over-{_kept(km)}")
+            return self.gets_to(timed[1], f"at:{_kept(minutes)}-over-{km}")
         found = _TO_GET_TO.fullmatch(text) or (_FIGURE_LAST.fullmatch(text) if when else None)
         if not found:
             return []
@@ -1175,7 +1187,7 @@ class _Reader:
             return []
         if kept is None and self.pounds and of == "kg":
             times = formatting.LB
-        return self.gets_to(found[1], f"at:{_kept(float(found[2].replace(',', '')) * times)}")
+        return self.gets_to(found[1], f"at:{_kept(float(found[2].replace(',', '')), times)}")
 
     def gets_to(self, what: str, by: str) -> list:
         """The one thing a text names, with what is ahead of it, or none when it can not be given for that thing."""
@@ -1355,9 +1367,10 @@ class _Reader:
         return tuple(out or [f"{said} by weekday"])[:rules.CLOSE_SHOWN]
 
 
-def _kept(number: float) -> str:
-    """A number as a link writes it."""
-    return str(round(float(number), 4)).removesuffix(".0")
+def _kept(number: float, times: float = 1) -> str:
+    """A number as a link writes it: turned into the unit its thing is kept in and rounded as an entry is, so that what is
+    asked for and what was logged in one unit are one figure."""
+    return str(rules.keep(float(rules.converted(number, times)), 2)).removesuffix(".0")
 
 
 @lru_cache(maxsize=1)
@@ -1558,7 +1571,7 @@ def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date, 
     if on is not None and not (on[0] <= on[1] and all(_held_day(day, today) for day in on)):
         miss("on", " to ".join(day.isoformat() for day in on))
         on = None
-    return _settled(Ask(tuple(wants), tuple(questions), on, kept_over, tuple(less), False, None, False)), missed
+    return _settled(Ask(tuple(wants), tuple(questions), on, kept_over, tuple(less), False, None, False), today), missed
 
 
 def plain(text: str, find: Find, today: date) -> list:
