@@ -7,14 +7,20 @@ changed(s, user, values)   update_settings', before it sets them: each target th
                            A second change on one day takes the place of the first. A target cleared changes to none.
 held(s, user) -> Held      what every target was: held.on(day) gives {target: value or None} for one day, and
                            held.earlier(first, last) the stretches of days that had others than those of now.
+                           held.met(name, figures) counts the days or weeks that met one, each by the target it had, and
+                           held.of(name, days) says what it was (contract 1o). OF: the six, by the thing each is about.
 
 Today and a day to come take the account's own row, which is the last change by its nature. A target nobody has changed
 since these rows are kept has no row, and reads as it is now on every day, as it did before.
 
 Kept once every store has switched (shape_store.active). With them not switched nothing is written, and every day reads
 the targets of now."""
+import operator
 from bisect import bisect_right
+from collections.abc import Iterable, Mapping
 from datetime import date, timedelta
+from itertools import groupby
+from typing import NamedTuple
 
 from sqlalchemy import select
 
@@ -22,6 +28,22 @@ from app import db, shape_store, users
 from app.models import User
 from app.shape_store import TargetChange
 from migrations.shapes_v1 import TARGETS  # account.TARGETS, as the table's own rule names them
+
+
+class Target(NamedTuple):
+    """column: where it is kept. word: its name. side: a figure on it or on this side of it meets it. days: how many days it
+    is for."""
+    column: str
+    word: str
+    side: str
+    days: int
+
+
+SIDES = {"or less": operator.le, "or more": operator.ge}
+OF = {thing: Target(column, *rest) for column, (thing, *rest) in zip(TARGETS, (
+    ("food", "Calorie target", "or less", 1), ("protein", "Protein target", "or more", 1),
+    ("carbs", "Carbs target", "or more", 1), ("fat", "Fat target", "or more", 1),
+    ("workouts", "Workout target", "or more", 7), ("cardio", "Cardio target", "or more", 7)), strict=True)}
 
 
 def changed(s, user: User, values: dict) -> None:
@@ -85,6 +107,27 @@ class Held:
             else:
                 out.append((start, end, other))
         return out
+
+    def met(self, name: str, figures: Mapping[date, float]) -> tuple[int, int, int]:
+        """(how many met the target, how many had one, how many had none) of these figures, each by the target of its day. A
+        figure of several days is given by the last of them."""
+        target = OF[name]
+        aims = [(figure, self.on(day)[target.column]) for day, figure in figures.items()]
+        judged = [SIDES[target.side](figure, aim) for figure, aim in aims if aim is not None]
+        return sum(judged), len(judged), len(aims) - len(judged)
+
+    def of(self, name: str, days: Iterable[date]) -> list[tuple[float | None, date | None]]:
+        """(the target, the day it was set) for each target these days had, in order. (None, the day) is one cleared. The
+        day is None where it is not known: before the first change that was kept."""
+        column = OF[name].column
+        held = ((self.on(day)[column], self._since(column, day)) for day in sorted(days))
+        each = [next(same) for _, same in groupby(held, key=operator.itemgetter(0))]
+        return [one for one in each if one != (None, None)]  # neither a target nor one cleared
+
+    def _since(self, column: str, day: date) -> date | None:
+        later = self._later.get(column, [])
+        at = bisect_right(later, day, key=lambda change: change[0]) if later and day < self.today else len(later)
+        return later[at - 1][0] if at else None
 
     def _then(self, name: str, day: date):
         later = self._later.get(name)

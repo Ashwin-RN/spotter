@@ -1,13 +1,15 @@
-"""Three rules every reader of days shares: where a record breaks off, which days of food count as whole, and that today is
-not over (contract figures-phase-1, 1m).
+"""Four rules every reader of days shares: where a record breaks off, which days of food count as whole, that today is not
+over (contract figures-phase-1, 1m), and where a line has a hole (1o).
 
 Pure: no database, no clock. A caller hands over days and gets days back."""
 from collections.abc import Iterable, Mapping
 from datetime import date, timedelta
-from statistics import median
+from statistics import median, median_low
 
 BREAK_DAYS = 21  # a gap is a break when it is longer than this
 BREAK_TIMES = 3  # and longer than this many times the person's usual gap for the same thing
+HOLE_DAYS = 7    # a hole in a line is no shorter than this
+HOLE_TIMES = 2   # and the figures on its two sides are this many times the usual gap apart, or more
 WHOLE_DAYS = 4   # in a Monday to Sunday week with this many days said to be whole, only those days count
 
 ALL, PART, NOTHING = "all", "part", "nothing"  # what a person says of a day's food
@@ -38,6 +40,17 @@ def current_run(days: Iterable[date], today: date) -> list[date]:
     if not held or (today - held[-1]).days > break_after(held):
         return []
     return runs(held)[-1]
+
+
+def holes(days: Iterable[date], mark: int = 1) -> list[tuple[date, date]]:
+    """(first day, last day) of each stretch of a line with no figure between two that have one, in order, where the thing
+    is usually there more often than that. days: those with a figure. mark: how many days one mark of the line is, for a
+    shorter stretch leaves none of them empty. It goes by the length and not by which marks are empty, so the stretches and
+    their days are the same however a period cuts its weeks."""
+    held = sorted(set(days))
+    gaps = [((b - a).days, a + timedelta(days=1), b - timedelta(days=1)) for a, b in zip(held, held[1:])]
+    usual = median_low([apart for apart, _, _ in gaps] or [0])
+    return [(first, last) for apart, first, last in gaps if apart > max(HOLE_DAYS, mark) and apart >= HOLE_TIMES * usual]
 
 
 def not_over(today: date | None, said: Mapping[date, str]) -> set[date]:

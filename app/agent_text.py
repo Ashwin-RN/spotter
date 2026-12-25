@@ -372,7 +372,8 @@ DESCRIPTIONS = {
     "get_progress": (
         "With an exercise: that lift over time, with its estimated max per session, best set, new bests, trend and "
         "open goals. Without: one line per lift logged, and every open goal. Each lift also says how it has moved "
-        "since the session that first reached its best, and over 12 weeks and a year. Quote these numbers. For one "
+        "since the session that first reached its best, and over 12 weeks and a year. When a lift may reach a figure "
+        "comes from get_figures, with show squat to 140 kg, and never from the trend. Quote these numbers. For one "
         "lift that has stopped going up, plan true adds review: the current program's coverage of the lift, the "
         "plateau guide's version, which guide with topic plateau gives, and the one question to ask before "
         "advising. recovery_gap sleep, when sleep may explain the stall, makes that question about sleep. exercise "
@@ -443,12 +444,14 @@ DESCRIPTIONS = {
         "calories a day over the last 7 and 28 days, lift sessions and cardio minutes this week against their "
         "targets, the Monday-to-Sunday weeks in a row with a workout and how many of the last 12 had one, and an "
         "estimate of their maintenance calories once enough food and weigh-ins are logged, else what it still "
-        "needs. " + OVERALL_RULE + " Quote these numbers." + CONTEXT_LINE
+        "needs. " + OVERALL_RULE + " When the weight may reach a figure comes from get_figures, with show weight to 78 "
+        "kg, and never from the rate. Quote these numbers." + CONTEXT_LINE
     ),
     "get_goals": (
         "Every open goal of the person's: where it started, where it is now, the target and its date, the pace it "
         "needs per week against the pace so far, when it may be reached at that pace, and its status (reached, on "
-        "track, behind or not enough data). " + GOALS_RULE + " Quote these numbers." + CONTEXT_LINE
+        "track, behind or not enough data). " + GOALS_RULE + " When a figure that is no goal may be reached comes from "
+        "get_figures. Quote these numbers." + CONTEXT_LINE
     ),
     "import_entries": IMPORT_DESCRIPTION,
     "send_feedback": (  # {cap} and {hours}: the dial's numbers, read when the server is built (descriptions)
@@ -777,10 +780,10 @@ def show_items(schema: dict) -> None:
 
 # get_figures stands outside DESCRIPTIONS, as the pilot three do: mcp_server registers it with these.
 FIGURES_DESCRIPTION = (
-    "Answers how one thing or several are going, or go together, and gives one link that draws them. show says what, in "
-    "a few words. Spotter picks the figures, works them out over one period and answers in sentences to quote. No other "
-    "call comes first. note says what Spotter does not keep. For what was done on a day, use get_log. For how the person "
-    "is doing as a whole, get_trends.")
+    "Answers how one thing or several are going, or go together, and when one may reach a figure, such as weight to 78 kg "
+    "or squat to 140 kg. Gives one link that draws them. show says what, in a few words. Spotter picks the figures, works "
+    "them out over one period and answers in sentences to quote. No other call comes first. note says what Spotter does "
+    "not keep. For what was done on a day, use get_log. For how the person is doing as a whole, get_trends.")
 SHOW_WORDS = (
     "What the question is about, 1 to 10 names, the main one first: a lift or activity, such as lunge; measurements (the "
     "whole body: tape, sets by muscle, how lifts moved); one area, such as chest area or legs; progress (every lift); "

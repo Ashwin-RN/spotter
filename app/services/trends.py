@@ -45,7 +45,7 @@ workout_dates(s, user_id), week_had_workout(s, user_id, today), first_workout_li
     A log whose row is dated in the current week checks week_had_workout before it writes, and only when the week
     held none does first_workout_line read every date for the run. A log dated in an earlier week reads neither.
 
-spoken_for(trained, told, first, last), week_blocks(trained, told, first, last)
+spoken_for(trained, told, first, last), week_blocks(trained, told, first, last), known(trained, told, first, last)
     Whether anybody spoke for some days of training, and the weeks of a period by it. The one count of weeks for every
     figure a week: get_trends', so the pages', and page_reads' (get_figures and /view).
 """
@@ -97,7 +97,9 @@ SWITCHED_HOW = (TRENDS_HOW.replace("the 7-day average, else the latest weigh-in"
 SPOKEN_HOW = SWITCHED_HOW.replace(
     "the per-week figures are the last 28 days divided by 4",
     "the per-week figures are averages over the last 4 stretches of 7 days, without a stretch that has no training logged "
-    "and a day the person said nothing of")
+    "and a day the person said nothing of").replace(
+    "rate_window names them. ", "rate_window names them. The rate gives no day ahead: when a weight may be reached comes from "
+    "get_figures, with show weight to 78 kg, or from get_goals when it is a goal. ")
 
 
 def spoken_for(trained: Collection[date], told: Collection[date], first: date, last: date) -> bool:
@@ -107,13 +109,20 @@ def spoken_for(trained: Collection[date], told: Collection[date], first: date, l
     return any(day in trained for day in span) or all(day in told for day in span)
 
 
+def known(trained: Collection[date], told: Collection[date], first: date, last: date,
+          size: int = WEEK_DAYS) -> list[tuple[date, date]]:
+    """The first and last day of each week from first to last that somebody spoke for. A week is 7 days from first; the last
+    can be shorter. size: another number of days to cut them in."""
+    cut = ((at, min(at + timedelta(days=size - 1), last))
+           for at in (first + timedelta(days=n) for n in range(0, (last - first).days + 1, size)))
+    return [(a, b) for a, b in cut if spoken_for(trained, told, a, b)]
+
+
 def week_blocks(trained: Collection[date], told: Collection[date], first: date, last: date) -> tuple[int, int, int]:
-    """(weeks from first to last, those spoken for, the days in these). A week is 7 days from first; the last can be
-    shorter. A figure a week is its total by the days spoken for: a week nobody spoke for is not a week of nothing."""
-    weeks = [(at, min(at + timedelta(days=WEEK_DAYS - 1), last))
-             for at in (first + timedelta(days=n) for n in range(0, (last - first).days + 1, WEEK_DAYS))]
-    known = [(a, b) for a, b in weeks if spoken_for(trained, told, a, b)]
-    return len(weeks), len(known), sum((b - a).days + 1 for a, b in known)
+    """(weeks from first to last, those spoken for, the days in these), of known. A figure a week is its total by the days
+    spoken for: a week nobody spoke for is not a week of nothing."""
+    held = known(trained, told, first, last)
+    return -(-((last - first).days + 1) // WEEK_DAYS), len(held), sum((b - a).days + 1 for a, b in held)
 
 
 def now_is_latest() -> bool:
