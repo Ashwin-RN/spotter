@@ -1429,11 +1429,11 @@ def titled_card_findings(s: Seen) -> list[str]:
     return out
 
 
-PILL_WORDS = {"is-lift": "lift session", "is-cardio": "cardio only", "is-none": "nothing trained"}
+PILL_WORDS = {"is-lift": "lift session", "is-cardio": "cardio only", "is-none": "no training logged"}
 
 
 def pill_state(day: dict) -> str:
-    """The state a get_days day calls for: a lift session, else cardio, else nothing trained."""
+    """The state a get_days day calls for: a lift session, else cardio, else no training logged."""
     return "is-lift" if day["lift_sessions"] else ("is-cardio" if day["cardio_entries"] else "is-none")
 
 

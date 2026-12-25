@@ -93,9 +93,9 @@
   {{ parts.glance_sheets(glance, today, "/progress#body-weight", "/progress#trends", units, training_weeks) }}
   {# The Last 28 days card: a pill a day, oldest first, each a link to its day. A day with a lift session is a
      lift day, with cardio, a climb or training said with no details and no lift session drawn as a cardio day and named
-     for what it holds, else nothing trained. The key names climbs, and no details, only when the 28 days hold one. The last is today. The
+     for what it holds, else no training logged. The key names climbs, and no details, only when the 28 days hold one. The last is today. The
      weekday letters sit over the columns from the first day shown, hidden from reading: each link says its day. #}
-  {% set pill_words = {"lift": "lift session", "cardio": "cardio only", "climb": "climbs only", "both": "cardio and climbs", "said": "trained, no details", "none": "nothing trained"} %}
+  {% set pill_words = {"lift": "lift session", "cardio": "cardio only", "climb": "climbs only", "both": "cardio and climbs", "said": "trained, no details", "none": "no training logged"} %}
   <section class="card daygrid" aria-labelledby="days-title">
     <div class="card-head">
       <h2 id="days-title">Last 28 days</h2>

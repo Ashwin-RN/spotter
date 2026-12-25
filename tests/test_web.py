@@ -5794,7 +5794,7 @@ def test_the_training_sentence_reads_this_week_and_the_four_week_figures_apart(c
 
 # ---------------------------------------------------------------- stage 6, step 4: the Last 28 days card and the pair
 
-PILL_WORDS = {"is-lift": "lift session", "is-cardio": "cardio only", "is-none": "nothing trained"}
+PILL_WORDS = {"is-lift": "lift session", "is-cardio": "cardio only", "is-none": "no training logged"}
 
 
 def daygrid_of(page: str) -> dict | None:
@@ -5820,7 +5820,7 @@ def daygrid_of(page: str) -> dict | None:
 
 
 def pill_kind(day: dict) -> str:
-    """The state get_days' day calls for: a lift session, else cardio, else nothing trained."""
+    """The state get_days' day calls for: a lift session, else cardio, else no training logged."""
     return "is-lift" if day["lift_sessions"] else ("is-cardio" if day["cardio_entries"] else "is-none")
 
 
@@ -5865,7 +5865,7 @@ def test_the_last_28_days_card_on_the_fixed_day(fixed_day):
         assert p["classes"] == ["pill", state] + (["is-today"] if n == 27 else []), d["date"]
     assert [p["href"] for p in pills if "is-today" in p["classes"]] == ["/day/2026-11-10"]
     # Each link's hidden words in its three forms, with ", today" after the date on the last only.
-    assert [p["words"] for p in pills[-3:]] == ["Sun 8 Nov: nothing trained", "Mon 9 Nov: lift session",
+    assert [p["words"] for p in pills[-3:]] == ["Sun 8 Nov: no training logged", "Mon 9 Nov: lift session",
                                                "Tue 10 Nov, today: cardio only"]
     for n, (p, d) in enumerate(zip(pills, days["days"])):
         today = ", today" if n == 27 else ""
@@ -5892,8 +5892,8 @@ def test_a_new_account_shows_28_days_of_nothing_and_0_lift_sessions(client):
     assert grid["head"][1] == ("span", ["aside"], None, "0 lift sessions")
     pills = grid["pills"]
     assert [p["classes"] for p in pills] == [["pill", "is-none"]] * 27 + [["pill", "is-none", "is-today"]]
-    assert pills[-1]["words"] == f"{formatting.day(today, today)}, today: nothing trained"
-    assert all(p["words"].endswith(": nothing trained") for p in pills)
+    assert pills[-1]["words"] == f"{formatting.day(today, today)}, today: no training logged"
+    assert all(p["words"].endswith(": no training logged") for p in pills)
     assert page_findings(f"/day/{today.isoformat()}", page, [], only_user().id) == []
 
 
@@ -5952,11 +5952,11 @@ def test_the_weekday_row_starts_at_the_weekday_of_the_first_day_shown(client, mo
     assert grid["pills"][0]["href"] == f"/day/{first.isoformat()}"
     assert grid["letters"] == [formatting.weekday_letter(first + timedelta(days=n)) for n in range(7)]
     assert grid["letters"][0] == formatting.weekday(first)[0]
-    assert grid["pills"][0]["words"] == f"{formatting.day(first, today)}: nothing trained"
-    assert grid["pills"][-1]["words"] == f"{formatting.day(today, today)}, today: nothing trained"
+    assert grid["pills"][0]["words"] == f"{formatting.day(first, today)}: no training logged"
+    assert grid["pills"][-1]["words"] == f"{formatting.day(today, today)}, today: no training logged"
     if first.year != today.year:  # across a year end: the year shows on the days before it, never on today
-        assert grid["pills"][0]["words"] == "Sun 6 Dec 2026: nothing trained"
-        assert grid["pills"][-1]["words"] == "Sat 2 Jan, today: nothing trained"
+        assert grid["pills"][0]["words"] == "Sun 6 Dec 2026: no training logged"
+        assert grid["pills"][-1]["words"] == "Sat 2 Jan, today: no training logged"
     assert glued(grid["node"]) == []
     assert page_findings(f"/day/{today.isoformat()}", page, [], only_user().id) == []
 
@@ -6296,7 +6296,7 @@ def test_two_reads_on_two_dates_are_read_again_and_the_glance_shows_one_date(cli
     r = client.get("/day/2026-11-10")  # the page's own date is read before midnight
     assert r.status_code == 200 and calls == {"trends": 2, "days": 2}
     pills = daygrid_of(r.text)["pills"]
-    assert pills[-1]["href"] == "/day/2026-11-11" and pills[-1]["words"] == "Wed 11 Nov, today: nothing trained"
+    assert pills[-1]["href"] == "/day/2026-11-11" and pills[-1]["words"] == "Wed 11 Nov, today: no training logged"
     assert "is-today" in pills[-1]["classes"] and pills[0]["href"] == "/day/2026-10-15"
 
 

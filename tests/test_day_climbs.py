@@ -35,7 +35,7 @@ def test_a_climb_alone_shows_on_today_its_day_and_the_grid(site):
     assert "Nothing logged yet" not in today and "Climbs logged" in today
     assert re.search(r'id="climbs-title">Climbs</h2>.*?V4 \(V scale\).*?3 attempts, completed', today, re.S)
     assert words(today, DAY) == ("is-cardio is-today", "climbs only") and "Cardio or climbs only" in today
-    assert words(today, BEFORE) == ("is-none", "nothing trained")
+    assert words(today, BEFORE) == ("is-none", "no training logged")
 
 
 def test_an_older_days_climbs_show_there_and_in_todays_grid(site):
