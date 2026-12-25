@@ -402,8 +402,10 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
                    "summary": note or _lift_words(only, history, today, units, whole=True, records=records,
                                                   same_weeks=raw, without=without),
                    "links": {"progress_lift": links.lift_page(only)}}
-            return _with_note({**_for_page(out, history, records, units), "food_without": without} if for_page
-                              else _bounded(out), note)
+            if not for_page:
+                return _with_note(_bounded(out), note)
+            return _with_note({**_for_page(out, history, records, units),
+                               **({"food_without": without} if without else {})}, note)
 
         if several is not None:
             numbers = [g for g in numbers if g.get("exercise") in several]
@@ -435,12 +437,13 @@ def _for_page(out: dict, history: dict, records: dict, units=None) -> dict:
     """The result with the page's extras (get_progress' for_page): best_sets and reps_only, and when any lift of
     another kind than standard is logged, records and best_words: {lift: each of its bests in words for a page, in
     the order of its bests}, naming where each stands (lifts.best_phrase), with a no-break space before each unit and no
-    lift name: a result's best text has both the other way. One lift has breaks: the last day before each break in all the
-    days it was done (day_rules.breaks), for its chart."""
+    lift name: a result's best text has both the other way. One lift has breaks, when there is one: the last day before each
+    in all the days it was done (day_rules.breaks), for its chart."""
     out = {**out, "best_sets": history["best_set"], "reps_only": history["reps_only"]}
     if out.get("lift"):
-        out["lift"] = {**out["lift"], "breaks": [day.isoformat() for day in day_rules.breaks(
-            on for on, _, _ in history.sets.get(out["lift"]["exercise"], ()))]}
+        broken = [day.isoformat() for day in day_rules.breaks(
+            on for on, _, _ in history.sets.get(out["lift"]["exercise"], ()))]
+        out["lift"] = {**out["lift"], **({"breaks": broken} if broken else {})}
     if records:
         out["records"] = records
         out["best_words"] = {lift: [lifts.best_phrase(b, units, page=True) for b in history["bests"].get(lift, [])]

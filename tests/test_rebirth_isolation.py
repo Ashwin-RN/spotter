@@ -422,7 +422,7 @@ def reads(uid: int) -> dict:
            "batch": get_data_batch(uid, [{"area": "weigh_ins"}, {"area": "lift_sets"}, {"area": "days"}]),
            "notes": (context.permissions(uid), context.list_records(uid), context.records_for_read(uid)),
            "get_days": services.get_days(uid), "bodyweight_view": progress.bodyweight_view(uid)}
-    for area in AREAS:
+    for area in (name for name, area in AREAS.items() if area.here()):
         out[f"get_data:{area}"] = services.get_data(uid, {"area": area})
     exported = export_data(uid)
     out["export"] = {name: text for name, text in exported["files"].items() if name != "account.csv"}
@@ -534,7 +534,7 @@ def test_mcp_reads_show_a_none_of_bs(world, mcp_a):
             ("review_context", dict(job="timeline", start="2026-11-20", end=DAY)),
             ("review_context", dict(job="climbing", start="2026-11-20", end=DAY)),
             ("query_context", dict(queries=[{"area": "weigh_ins"}, {"area": "days"}]))]
-    asks += [("get_data", {"area": area}) for area in AREAS]
+    asks += [("get_data", {"area": area}) for area in (name for name, area in AREAS.items() if area.here())]
     for tool, args in asks:
         mine, theirs = call(tool, **args), call_b(tool, **args)
         assert mine["isError"] is False and theirs["isError"] is False, (tool, args, mine)
@@ -566,7 +566,7 @@ def page_a(world, web_client):
 
 ENTRY_ROUTES = {
     "edit_get": ("GET", "edit", {}),
-    "edit_post": ("POST", "edit", {"kg": "70.5", "updated_at": "{updated_at}"}),
+    "edit_post": ("POST", "edit", {"kg": "70.5", "updated_at": "{updated_at}", "revision": "{revision}"}),
     "delete_get": ("GET", "delete", {}),
     "delete_post": ("POST", "delete", {"revision": "{revision}"}),
     "restore_post": ("POST", "restore", {"revision": "{revision}"}),  # 2026-12-19: the Undo strip sends it
