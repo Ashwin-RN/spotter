@@ -72,6 +72,7 @@ from collections.abc import Collection, Iterable, Mapping
 from datetime import date, timedelta
 from decimal import Decimal
 from fractions import Fraction
+from functools import lru_cache
 from operator import ge, gt, le, lt
 
 from app import day_rules, exercises, formatting, measure_store, metrics, pieces, rules, users
@@ -217,6 +218,7 @@ def spoken(s, user, by: str, first: date | None, last: date, *,
     return happened, without, other, may
 
 
+@lru_cache(1000)  # asked for each mark of a line, and the same for everybody
 def quantity(name: str, average: bool = False) -> str:
     thing = pieces.figure_of(name)
     source = thing and _source(thing)

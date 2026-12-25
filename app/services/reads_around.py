@@ -293,7 +293,7 @@ class _Around(NamedTuple):
 
 
 def _around(m, name: str, spell: Spell, length: int) -> _Around:
-    every, of = spells.compared(m.s, m.user, today=m.today), _record(m, name)
+    every, of = spells.compared(m.s, m.user, today=m.today), around.record(_record(m, name), m.today)
     by_ref, times = {(x.source, x.id): x for x in every}, _reach(around.times(every), m.today)
 
     def cut(time: around.Time) -> around.Cut:

@@ -10,12 +10,14 @@ times(spells) -> [Time], by first day
 cut(spell, others, days, today, length=28) -> Cut
     others: every other spell held, the spell itself among them or not. days: the days that have a figure of the thing, all
     there are and not only those near. A break is a silence longer than day_rules.break_after of them. It is counted from the
-    event's own first and last day, so a silence that is only as long as the event is none, and up to today.
+    event's own first and last day, so a silence that is only as long as the event is none, and up to today. For many events
+    of one thing, record(days, today) sorts them once and stands in for days.
 told(cuts, figures, small) -> Told
     cuts: one for each time it happened. figures: {day: figure} of the days that count, as the first of compare.amounts:
     a sum of today that can still grow is not among them. small: chance.small's, the least change that matters.
 falls(beside, today) -> str
     The sentence that names another thing in the same days. It is true of one that does not run all through them."""
+from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Mapping
 from datetime import date, timedelta
 from fractions import Fraction
@@ -69,6 +71,12 @@ class Stretch(NamedTuple):
 
     def shared(self, other: "Stretch") -> int:
         return Stretch(max(self.first, other.first), min(self.last, other.last)).days
+
+
+class Record(NamedTuple):
+    """The days that have a figure of a thing, in order and up to today, and the longest gap that is no break among them."""
+    days: list[date]
+    longest: float
 
 
 class Beside(NamedTuple):
@@ -137,7 +145,13 @@ def times(spells: Iterable) -> list[Time]:
     return sorted((t for same in held.values() for t in same), key=lambda t: (t.first, t.known, t.thing))
 
 
-def cut(spell, others: Iterable, days: Iterable[date], today: date, length: int = LENGTH) -> Cut:
+def record(days: Iterable[date], today: date) -> Record:
+    held = sorted({d for d in days if d <= today})
+    return Record(held, day_rules.break_after(held))
+
+
+def cut(spell, others: Iterable, days: Iterable[date] | Record, today: date, length: int = LENGTH) -> Cut:
+    held, longest = days if isinstance(days, Record) else record(days, today)
     every = times([spell, *others])
     [mine] = times([spell])
     own = next(t for t in every if t.thing == mine.thing and t.first <= mine.first <= t.known)
@@ -145,13 +159,11 @@ def cut(spell, others: Iterable, days: Iterable[date], today: date, length: int 
         return Cut(own, {}, AHEAD)
     later, start = (AFTER, own.known + _DAY) if own.ended else (SINCE, own.first)
     turn = min(own.known, today) if own.ended else own.first
-    held = sorted({d for d in days if d <= today})
-    longest = day_rules.break_after(held)
     again = [t for t in every if t.thing == own.thing and t != own]
     span = timedelta(days=length)
-    before = Stretch(max(own.first - span, _unbroken(own.first, [d for d in reversed(held) if d < own.first], longest),
+    before = Stretch(max(own.first - span, _unbroken(own.first, reversed(held[:bisect_left(held, own.first)]), longest),
                          *(t.known + _DAY for t in again if t.first < own.first)), own.first - _DAY)
-    after = Stretch(start, min(start + span - _DAY, _unbroken(turn, [*(d for d in held if d > turn), today], longest),
+    after = Stretch(start, min(start + span - _DAY, _unbroken(turn, [*held[bisect_right(held, turn):], today], longest),
                                *(t.first - _DAY for t in again if t.first > own.first)))
     short = {name: LEAST - side.days for name, side in ((BEFORE, before), (later, after)) if side.days < LEAST}
     if short:
