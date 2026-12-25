@@ -129,7 +129,8 @@ _EDITED = {**{table: kind for kind, table in log_shape.TABLE_WORDS.items()}, **{
 _EVERY = (("notes", "note"), ("entry_id", "id"))
 # For each kind, the names that mean one field: Spotter's own two names for it, the name an answer gives it among them,
 # or a word with that one meaning. Which of them a function takes is in its Shape. A unit in a name (weight_lbs, lbs) is
-# UNITS' to read. A weigh-in has one number, so a measurement's word for its number, value, is its weight.
+# UNITS' to read. A weigh-in has one number, so a measurement's word for its number, value, is its weight. figures is no
+# kind of entry: it is what get_figures takes, where a call names a period.
 NAMES = {
     "lifts": (("movement", "exercise"), *_EVERY),
     "cardio": (("movement", "exercise", "activity"), *_EVERY),
@@ -140,6 +141,7 @@ NAMES = {
     "day": _EVERY,
     "context": (("kind", "note_kind"), ("exercise", "movement"), ("text", "notes", "note"), ("date", "effective_on"),
                 ("entry_id", "id")),
+    "figures": (("over", "period", "time", "timeframe", "time_frame", "time_range", "date_range", "range", "since", "last"),),
 }
 # The names an answer gives an entry's fields that no call takes, each with why it is not read as another. kind.name is
 # one that another kind takes.

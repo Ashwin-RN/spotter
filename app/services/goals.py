@@ -518,12 +518,8 @@ def _so_far(g, found, charts: bool, units) -> float | None:
 def _small(g, at: float) -> float:
     """The least change of what the goal is about that matters (chance.small), for a figure of this size. A time over a
     distance is a best effort, as an estimated max is, so it goes by a lift's."""
-    name = {"bodyweight": "weight", "measurement": _link_word(g.measurement_kind)}.get(g.kind, "lift")
+    name = {"bodyweight": "weight", "measurement": g.measurement_kind and rules.link_name(g.measurement_kind)}.get(g.kind, "lift")
     return float(chance.small(name, at))
-
-
-def _link_word(measurement_kind: str | None) -> str:
-    return rules.KIND_WORDS.get(measurement_kind, "").lower().replace(" ", "-")
 
 
 def _reached_by(g, points: list, now: float, today: date, units) -> str | None:

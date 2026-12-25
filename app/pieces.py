@@ -65,7 +65,7 @@ LEVELS = ("cm", "bpm")  # a measurement in one of these is a level; in any other
 def _measured(kind: str) -> Piece:
     """A kind of measurement as a piece: a new kind in rules.MEASUREMENTS is one by being there."""
     word = rules.KIND_WORDS[kind].lower()
-    return Piece(word.replace(" ", "-"), "area" if kind in exercises.TAPE else "person", "time",
+    return Piece(rules.link_name(kind), "area" if kind in exercises.TAPE else "person", "time",
                  f"get_log measurements {kind} | get_data measurements {kind}",
                  "level" if rules.MEASUREMENTS[kind][0] in LEVELS else "amount", ("measurement",), f"No {word} logged yet.")
 
@@ -276,7 +276,7 @@ def unit_of(name: str) -> str | None:
     """The unit a thing's figure of a day is kept in: kg, g, kcal, min, sets, or a measurement's own. None for a lift,
     whose measure is the record's to say, and for what only happens."""
     name = NUMBERS.get(name, name).partition(":")[0]
-    kind = next((k for k, word in rules.KIND_WORDS.items() if word.lower().replace(" ", "-") == name), None)
+    kind = next((k for k in rules.KIND_WORDS if rules.link_name(k) == name), None)
     return rules.MEASUREMENTS[kind][0] if kind else {
         "food": "kcal", "protein": "g", "carbs": "g", "fat": "g", "weight": "kg", "volume": "kg", "cardio": "min",
         "activity": "min", "sets": "sets"}.get(name)
@@ -316,8 +316,8 @@ def _built(rows: tuple[Piece, ...]) -> _Words:
 
     for name in (*(n for n in held if n not in NAMED), *READY):
         say(name, name)
-    for kind, word in rules.KIND_WORDS.items():
-        say(kind, word.lower().replace(" ", "-"))
+    for kind in rules.KIND_WORDS:
+        say(kind, rules.link_name(kind))
     for name, words in ALSO.items():
         for word in words:
             say(word, name)
@@ -456,7 +456,7 @@ def _daily(name: str) -> str | None:
 @lru_cache(maxsize=1)
 def _tape_areas() -> dict[str, str]:
     """The piece of each tape measurement, with the area it is of."""
-    return {rules.KIND_WORDS[kind].lower().replace(" ", "-"): area for kind, area in exercises.TAPE.items()}
+    return {rules.link_name(kind): area for kind, area in exercises.TAPE.items()}
 
 
 def _trained(name: str) -> bool:

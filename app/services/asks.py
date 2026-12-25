@@ -38,6 +38,7 @@ from sqlalchemy import func, select
 
 from app import db, fitness_store, rules, shape_store, shapes, users
 from app.services import day_facts
+from app.services.days import TRAINED
 
 Asked, Choice = shape_store.QuestionAsked, shape_store.QuestionChoice
 FOOD, TRAINING = "food", "training"
@@ -54,10 +55,12 @@ HOW = ("An offer, not a step. If it fits the talk, ask it once at the end of you
 @dataclass(frozen=True)
 class Question:
     """name: the kind of day it is about (app/shapes.py), whose states are its answers. asks: the question, of a day.
-    finds(s, user, now): the day it would be about now, or None."""
+    finds(s, user, now): the day it would be about now, or None. logged: whether that day holds something of this part of the
+    record, so no answer the record denies is offered. Where it holds nothing, something logged for it since answers."""
     name: str
     asks: str
     finds: object
+    logged: bool
 
 
 def _live_days(s, user_id: int, part: str, first: date, last: date) -> set[date]:
@@ -88,7 +91,7 @@ def _training(s, user, now) -> date | None:
     today = now.date()
     first = today - timedelta(days=7 * WEEKS + 6)  # to see that the record began a whole WEEKS ago
     said = day_facts.said(s, user.id, first, today)[TRAINING]
-    trained = _live_days(s, user.id, TRAINING, first, today) | {day for day, state in said.items() if state == "trained"}
+    trained = _live_days(s, user.id, TRAINING, first, today) | {day for day, state in said.items() if state == TRAINED}
     usual = _usual(trained, today)
     for day in (today - timedelta(days=n) for n in range(1, BACK + 1)):
         if day.weekday() in usual and day not in trained and day not in said:
@@ -98,8 +101,8 @@ def _training(s, user, now) -> date | None:
     return None
 
 
-QUESTIONS = (Question(TRAINING, "Was {weekday} rest, or missed?", _training),
-             Question(FOOD, "Is that everything you ate today?", _food))
+QUESTIONS = (Question(TRAINING, "Was {weekday} rest, or missed?", _training, logged=False),
+             Question(FOOD, "Is that everything you ate today?", _food, logged=True))
 
 
 def choice(s, user_id: int) -> tuple[bool, datetime | None]:
@@ -125,9 +128,9 @@ def _last(s, user_id: int, name: str) -> list:
                           .order_by(Asked.id.desc()).limit(SKIPS)))
 
 
-def _answered(s, user_id: int, row) -> bool:
+def _answered(s, user_id: int, question: Question, row) -> bool:
     """Whether the record has answered it since: a workout logged for the day it was about."""
-    return row.name == TRAINING and bool(_live_days(s, user_id, TRAINING, row.about_date, row.about_date))
+    return not question.logged and bool(_live_days(s, user_id, question.name, row.about_date, row.about_date))
 
 
 def offer(s, user) -> dict | None:
@@ -151,7 +154,7 @@ def offer(s, user) -> dict | None:
         if about is None:
             continue
         if rows and rows[0].answered is None:
-            rows[0].answered = _answered(s, user.id, rows[0])
+            rows[0].answered = _answered(s, user.id, question, rows[0])
             if len(rows) == SKIPS and all(row.answered is False for row in rows):
                 continue
         s.add(Asked(user_id=user.id, name=question.name, about_date=about, asked_on=now.date(), created_at=at))
@@ -162,11 +165,10 @@ def offer(s, user) -> dict | None:
 
 def _shown(question: Question, about: date) -> dict:
     """The question as an assistant reads it: its words, its day, and the call of log for each answer."""
-    logged = question.name == FOOD  # asked only of a day with food, or with no training: no answer the record denies
     return {"question": question.asks.format(weekday=rules.WEEKDAYS[about.weekday()].title()), "date": about.isoformat(),
             "how": HOW, "answers": [{"when": f"{state.shown}, such as '{state.when}'", "log": {
                 "kind": shapes.DAY, "date": about.isoformat(), "details": {"about": question.name, "state": state.word}}}
-                for state in shapes.named(question.name).states if state.logged in (None, logged)]}
+                for state in shapes.named(question.name).states if state.logged in (None, question.logged)]}
 
 
 def said(s, user_id: int, name: str) -> None:

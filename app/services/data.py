@@ -44,7 +44,7 @@ from fractions import Fraction
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app import db, fitness_store, formatting, import_store, metrics, rules, shape_store, users
+from app import db, fitness_store, formatting, import_store, metrics, rules, users
 from app.mcp_schemas import NEAR_CUTOFF
 from app.models import Goal, User
 from app.services import goals as goal_reads
@@ -53,7 +53,7 @@ from app.services import targets as targets_held
 from app.services.common import no_account, own
 from app.services.fields import (
     AREAS, describe_area, FIELD_COLUMNS, PERIOD_CELLS, ROW_KEYS, SUMMARY_AREAS, TIME_GROUPS, TOTALS, Area, Field, Query, as_sent,
-    column, field_named, is_pace, names_of, said_areas, unit_word,
+    column, field_named, is_pace, names_of, unit_word,
 )
 from app.services.imports import PROBLEMS_SHOWN
 
@@ -118,8 +118,8 @@ def _compact(value) -> str:
 
 
 def _areas() -> dict[str, Area]:
-    """Every area this process reads: AREAS, and with every store switched what the person says of a day."""
-    return {**AREAS, **said_areas()} if shape_store.active() else AREAS
+    """Every area this process reads."""
+    return {name: area for name, area in AREAS.items() if area.here()}
 
 
 def _earlier(s, user: User, query: Query) -> tuple[dict, str | None]:
@@ -221,7 +221,7 @@ def _names(f: Field, rows: list) -> list[str]:
 
 def _logged_summary(areas: list[dict], goals: int, today: date) -> str:
     """'{entries} entries in {areas} areas, from {first day} to {last day}. {n} open goals.'"""
-    counted = [a for a in areas if a["area"] in (*SUMMARY_AREAS, *said_areas()) and a["entries"]]
+    counted = [a for a in areas if a["area"] in SUMMARY_AREAS and a["entries"]]
     entries = sum(a["entries"] for a in counted)
     goal_text = _plural(goals, "open goal", "open goals") + "." if goals else "No open goals."
     if not entries:

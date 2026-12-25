@@ -47,7 +47,8 @@ ROW_KEYS = ("date", "id")
 FIELD_COLUMNS = ("field", "meaning", "unit", "from", "totals", "filter", "group", "filled")
 PERIOD_CELLS = ("days", "days_logged")
 TIME_GROUPS = ("day", "week", "month")
-SUMMARY_AREAS = ("lift_sessions", "cardio", "weigh_ins", "measurements", "food")  # what_is_logged's summary counts
+# what_is_logged's summary counts these.
+SUMMARY_AREAS = ("lift_sessions", "cardio", "weigh_ins", "measurements", "food", "days_said")
 TOTALS = ("sum", "avg", "max", "min", "count", "per_day", "share")
 T = ("sum", "avg", "max", "min", "per_day", "share")  # every total beside count
 
@@ -124,6 +125,7 @@ class Area:
     entries_are_days: bool = False     # what_is_logged counts its days with any entry as its entries
     # Today, while what adds up through it can still grow (day_rules.not_over), else no day.
     not_over: Callable[[Session, int, date], set[date]] = lambda s, user_id, today: set()
+    here: Callable[[], bool] = lambda: True   # whether this process keeps what it reads
 
 
 # ---------------------------------------------------------------- names and units
@@ -985,10 +987,6 @@ def describe_area(area: Area) -> Area:
     return area
 
 
-AREAS: dict[str, Area] = {a.name: a for a in (LIFT_SETS, LIFT_SESSIONS, CARDIO, WEIGH_INS, MEASUREMENTS, FOOD,
-                                               SAVED_FOODS, DAYS)}
-
-
 # ---------------------------------------------------------------- what a person says of a day (app/shapes.py)
 
 def load_days_said(s: Session, user: User, start, end) -> list[Row]:
@@ -1013,26 +1011,23 @@ def _state(name):
 def _days_said() -> Area:
     kinds = shapes.of(shapes.DAY)
     return Area(
-        "days_said", "What the person said of a day: " + "; ".join(f"{kind.name}, {kind.meaning}" for kind in kinds)
-        + ". A day they said nothing of has no row, and is not known.", ("day marked", "days marked"), "days_said",
+        "days_said", "What the person said of a day: " + " ".join(f"{kind.name}, {kind.meaning}." for kind in kinds)
+        + " A day they said nothing of has no row, and is not known.", ("day marked", "days marked"), "days_said",
         ("day_fact",), load_days_said, (
             Field("date", "The day.", None, None, True, (), False, False, ("day_fact.on_date",), _at("date")),
             Field("id", "The entry's id, for edit_entry with kind day.", None, None, True, (), False, False,
                   ("day_fact.id",), _at("id")),
             Field("about", f"The kind of day: {', '.join(kind.name for kind in kinds)}.", None, None, True, (), True, True,
                   ("day_fact.name",), _at("about"), match=one_of("about", "kind of day", [kind.name for kind in kinds])),
-            Field("state", "What was said: " + "; ".join(f"{kind.name} {shapes.takes(kind)}" for kind in kinds) + ".", None,
+            Field("state", "What was said: " + " ".join(f"{kind.name} takes {shapes.takes(kind)}." for kind in kinds), None,
                   None, True, (), True, True, ("day_fact.word",), _at("state"),
                   match=_each("filters.state", _state, sum(len(kind.states) for kind in kinds))),
-            Field("days_said", "One for each: count it.", "count", None, False, (), False, False, (), _one)))
+            Field("days_said", "One for each: count it.", "count", None, False, (), False, False, (), _one)),
+        here=shape_store.active)
 
 
-DAYS_SAID = _days_said()
-
-
-def said_areas() -> dict[str, Area]:
-    """The areas beside AREAS, on the surface with every store switched alone: no other surface keeps what they read."""
-    return {DAYS_SAID.name: DAYS_SAID}
+AREAS: dict[str, Area] = {a.name: a for a in (LIFT_SETS, LIFT_SESSIONS, CARDIO, WEIGH_INS, MEASUREMENTS, FOOD,
+                                               SAVED_FOODS, DAYS, _days_said())}
 
 
 _ENTRY = ("user_id", "dedupe_key", "logged_by", "created_at", "updated_at", "deleted_at")
@@ -1051,6 +1046,9 @@ INTERNAL_COLUMNS: dict[str, tuple[str, ...]] = {
     "activity_cardio": (*_ENTRY, "revision", "zone", "occurred_at", "original_time"),
     "food_log": (*_ENTRY, "revision", "zone", "occurred_at", "original_time", "notes"),
     "activity_set": ("id", "user_id"),
+    # What a person says of a day (0036): the columns of the shapes that have no kind yet, and an entry's own.
+    "day_fact": (*_ENTRY, "revision", "zone", "occurred_at", "original_time", "notes", "shape", "until", "value", "unit",
+                 "moment", "place", "method"),
     # A saved meal's items: find_food and the Foods page show them (macros-and-asking.md).
     "saved_food": ("user_id", "name_key", "created_at", "updated_at", "deleted_at", "items"),
     "food_saved": ("user_id", "name_key", "created_at", "updated_at", "deleted_at", "items", "revision"),
@@ -1113,7 +1111,6 @@ OTHER_TABLES: dict[str, str] = {
     "consent_event": "Internal: the person's choices, each yes and take-back.",  # consent-and-policy.md, 0018
     "usda_search": "Internal: the USDA lookup's cache.",
     # What a person says of a day, the targets they had and what Spotter asked them (0036).
-    "day_fact": "Area days_said reads it, beside AREAS, once every store has switched (said_areas).",
     "target_change": "get_data gives the targets a past day had beside its rows, never as an area.",
     "question_asked": "Internal: what Spotter offered to ask the person, and whether they answered.",
     "question_choice": "whoami gives it as suggest_questions, and update_settings sets it.",

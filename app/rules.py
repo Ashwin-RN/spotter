@@ -123,6 +123,12 @@ KIND_WORDS = {
     "sleep_hours": "Sleep", "resting_hr": "Resting heart rate", "water_ml": "Water",
 }
 
+
+def link_name(kind: str) -> str:
+    """A measurement kind as a link and get_figures name it: resting-heart-rate."""
+    return KIND_WORDS[kind].lower().replace(" ", "-")
+
+
 # Food, cardio and the settings' targets: field -> (lowest, highest, how it is kept). "whole" refuses a
 # fraction; "round" keeps a whole number however it was sent; an int keeps that many decimals.
 NUMBERS = {

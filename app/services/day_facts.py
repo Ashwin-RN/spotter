@@ -234,14 +234,14 @@ def day_taken(s, row, on, then: str) -> dict | None:
                        entry_id=taken.id)
 
 
-def edit(s, user: User, entry_id, changes: dict, by: str) -> dict:
+def edit(s, user: User, entry_id, changes: dict, by: str, *, drawn_at=None) -> dict:
     """edit_entry's half: in the caller's locked transaction, after its write limit."""
     if not weight._allowed(s, user, by):
         return weight._refused()
     row = common.owned(s, Said, user.id, entry_id)
     if row is None:
         return common.not_found(KIND)
-    conflict = fitness_store.stale(row, changes.get("revision"))
+    conflict = fitness_store.stale(row, changes.get("revision")) or common.entry_changed(row, drawn_at)
     if conflict:
         return conflict
     fields = {k: v for k, v in changes.items() if k != "revision"}

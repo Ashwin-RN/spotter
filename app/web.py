@@ -152,9 +152,11 @@ import time
 import zipfile
 from collections import deque
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache, partial
 from pathlib import Path, PurePosixPath
+from typing import Callable
 from urllib.parse import quote as url_quote, urlencode, urlsplit, urlunsplit
 from xml.sax.saxutils import escape as xml_escape
 from zoneinfo import ZoneInfo
@@ -382,11 +384,29 @@ EDIT_FIELDS = {
     "cardio_entry": ("exercise", "minutes", "distance_km", "incline_pct", "speed_kmh", "avg_hr", "machine_kcal",
                      "notes", "date"),
 }
-# The entry kind's one spelling, from one table: "Weigh-in deleted." at the start of a line, "Edit weigh-in"
-# inside one.
-ENTRY_WORDS = {"bodyweight": "Weigh-in", "measurement": "Measurement", "lift_session": "Lift session",
-               "food_entry": "Food entry", "cardio_entry": "Cardio session"}
-KIND_NAMES = {kind: words.lower() for kind, words in ENTRY_WORDS.items()}
+
+
+@dataclass(frozen=True)
+class PageKind:
+    """One kind of entry on the pages. words: its one spelling, "Weigh-in deleted." at the start of a line and "Edit weigh-in"
+    inside one. switched: whether its store has, so its entries carry a revision, which the page's forms send back. view:
+    whether /view gives its lines a place and a Delete."""
+    words: str
+    switched: Callable[[], bool]
+    view: bool = True
+
+
+PAGE_KINDS = {
+    "bodyweight": PageKind("Weigh-in", weight_store.active),
+    "measurement": PageKind("Measurement", measure_store.active),
+    "lift_session": PageKind("Lift session", lambda: fitness_store.active("activity")),
+    "food_entry": PageKind("Food entry", lambda: fitness_store.active("food")),
+    "cardio_entry": PageKind("Cardio session", lambda: fitness_store.active("activity")),
+    "climb": PageKind("Climb", lambda: fitness_store.active("activity")),
+    "day": PageKind("Kind of day", shape_store.active, view=False),
+}
+ENTRY_WORDS = {kind: PAGE_KINDS[kind].words for kind in EDIT_FIELDS}
+KIND_NAMES = {kind: row.words.lower() for kind, row in PAGE_KINDS.items()}
 NUMBER_FIELDS = {"kg", "value", "kcal", "minutes", "distance_km", "incline_pct", "speed_kmh", "avg_hr",
                  "machine_kcal", "kcal_per_serving", "grams_per_serving", "calorie_target_kcal",
                  "target_sessions_per_week", "target_cardio_minutes_per_week", *rules.MACROS, "protein_target_g",
@@ -2646,15 +2666,15 @@ def card_error(result: dict, words: dict[str, str], general: str) -> str:
 def target_errors(result: dict, sent: dict) -> tuple[dict[str, str], list[str]]:
     """{field: the page's own line} for a refused targets post, and the lines for the top of the form.
     update_settings names no field in a refusal. So each field the form sent goes through update_settings' own check
-    for it (account.SETTABLE, the check the service ran on it): the fields it refuses, in the order sent, are the
+    for it (its row of account.SETTABLE): the fields it refuses, in the order sent, are the
     refusal's problems, in the order the service gives them. Each is placed by its code and that field, never by its
     message. When the two do not agree one for one, or a code has no line for its field, the general line goes at the
     top of the form."""
     problems = [e for e in result.get("errors") or [] if isinstance(e, dict)] or [result]
     refused = []
     for field, value in sent.items():
-        check = account_checks.SETTABLE.get(field)
-        _, err = check(value) if check is not None else (None, None)
+        row = account_checks.SETTABLE.get(field)
+        _, err = row.check(value) if row is not None else (None, None)
         if err:
             refused.append((field, err.get("error")))
     if [code for _, code in refused] != [p.get("error") for p in problems] or \
@@ -3513,22 +3533,20 @@ DAY_STRIPS = {("saved", "confirmed"): "Estimate confirmed.", ("saved", "sets"): 
               ("deleted", "sets"): "Those sets are not saved.", **written_strips(ENTRY_WORDS)}
 
 
-def page_kinds() -> tuple[str, ...]:
-    """The kinds of entry a page changes, deletes and brings back: those of EDIT_FIELDS, and a climb once every store has
-    switched."""
-    return (*EDIT_FIELDS, CLIMB) if folded() else tuple(EDIT_FIELDS)
-
-
 def kept_kinds() -> tuple[str, ...]:
-    """page_kinds, and what a person says of a day (app/shapes.py), which a page deletes and brings back and never
-    changes. Delete, restore, the Undo line and back all ask it."""
-    return (*page_kinds(), *entries.FACTS) if shape_store.active() else page_kinds()
+    """The kinds of entry a page brings back: those of EDIT_FIELDS, and the others once every store has switched. Restore,
+    the Undo line and back all ask it."""
+    return tuple(PAGE_KINDS) if folded() else tuple(EDIT_FIELDS)
+
+
+def page_kinds() -> tuple[str, ...]:
+    """Those of kept_kinds that /view acts on."""
+    return tuple(kind for kind in kept_kinds() if PAGE_KINDS[kind].view)
 
 
 def page_words() -> dict[str, str]:
     """Each kind of kept_kinds in the words its strip starts with."""
-    words = {**ENTRY_WORDS, CLIMB: CLIMB.capitalize(), **{k: common.KIND_LABELS[k][0].capitalize() for k in entries.FACTS}}
-    return {kind: words[kind] for kind in kept_kinds()}
+    return {kind: PAGE_KINDS[kind].words for kind in kept_kinds()}
 
 
 def revision_of(result: dict):
@@ -3628,19 +3646,14 @@ DAY_TAKEN_WORDS = {
 }
 
 
-# The kinds the switched activity and food stores keep (Stages 4 and 5), by the domain that switches them. Each such
-# entry carries its revision, which its page's forms send back.
-FITNESS_KINDS = {"lift_session": "activity", "cardio_entry": "activity", "climb": "activity", "food_entry": "food"}
-
-
 def revised_kind(kind: str) -> bool:
-    """Whether this kind's entries carry a revision the page sends back: a measurement once measurements have
-    switched, a session, cardio entry, climb or food entry once its store has, and what is said of a day always."""
-    if kind == "measurement":
-        return measure_store.active()
-    if kind in entries.FACTS:
-        return shape_store.active()
-    return kind in FITNESS_KINDS and fitness_store.active(FITNESS_KINDS[kind])
+    """Whether this kind's entries carry a revision the page sends back: once its store has switched."""
+    return kind in PAGE_KINDS and PAGE_KINDS[kind].switched()
+
+
+def deletes_kind(kind: str) -> bool:
+    """Whether a page deletes this kind of entry: those of EDIT_FIELDS, and the others once their store has switched."""
+    return kind in EDIT_FIELDS or revised_kind(kind)
 
 
 def event_words(entry: dict) -> str | None:
@@ -3921,8 +3934,7 @@ async def edit_page(request: Request) -> Response:
     exits = await exits_of(request, user, kind, found["id"])
     units = users.units_for(user)
     values, drawn_at = edit_values(kind, entry, units), found["updated_at"]
-    # Once measurements have switched (Stage 3) the page edits one event and sends its revision with it; so does an
-    # entry on the switched activity or food store (Stages 4 and 5).
+    # Once its store has switched, the page edits one entry and sends its revision with it.
     revision = entry.get("revision") if revised_kind(kind) else None
     if request.method == "POST":
         form = await posted_form(request)
@@ -4142,16 +4154,10 @@ async def delete_page(request: Request) -> Response:
     if kind == NOTE and fitness_store.active("memory"):  # a note's link page posts here too (Stage 7)
         from app.context_web import delete_note
         return await delete_note(request, user, entry_id)
-    climb = kind == CLIMB and fitness_store.active("activity")  # a climb's link page posts here too (Stage 4)
-    if kind not in kept_kinds() and not climb:
+    if not deletes_kind(kind):
         return not_found_page(request)
     exits = await exits_of(request, user, kind, entry_id)
     extra = ()
-    if weight_store.active() and kind == "bodyweight":
-        revision = (await request.form()).get("revision")
-        if revision is None or not plain_id(revision):
-            return changed_page(request, where=exits.where, back_href=exits.href)
-        extra = ("web", None, None, int(revision))
     if revised_kind(kind):
         revision = (await request.form()).get("revision")
         if revision is None or not plain_id(revision):
@@ -4168,7 +4174,7 @@ async def delete_page(request: Request) -> Response:
     if failed(result):
         return not_found_page(request)
     return exits.go(result["entry"]["date"], ("deleted", entry_mark(kind, result)),
-                    marked(CLIMBING_PAGE, "deleted", "1") if climb else None)
+                    marked(CLIMBING_PAGE, "deleted", "1") if kind == CLIMB else None)
 
 
 async def restore_page(request: Request) -> Response:
@@ -4182,7 +4188,7 @@ async def restore_page(request: Request) -> Response:
     form = await request.form()
     undo = undo_sent(form)
     # An entry of a switched store comes back, or loses its last edit, only as the strip that offered it saw it.
-    revision, missing = sent_revision(form, revised_kind(kind) or (kind == "bodyweight" and weight_store.active()))
+    revision, missing = sent_revision(form, revised_kind(kind))
     if missing:  # a strip drawn before the switch: nothing is written; another person's id is still not found
         mine = await _db(holds_entry, user.id, kind, entry_id)
         return (changed_page(request, where=exits.where, back_href=exits.href) if mine
@@ -4681,19 +4687,18 @@ async def program_restore_page(request: Request) -> Response:
 
 # ---------------------------------------------------------------- the delete page (BACKLOG DELETE-LINK)
 
+# A climb's link page and its delete go back to the climbing page, which has no Undo strip, so its note names the assistant.
+CLIMB = "climb"
+CLIMBING_PAGE = "/settings/climbing"
+CLIMB_DELETE_NOTE = "Delete hides it. Your assistant can bring it back."
 # The page a delete through the assistant links to (links.delete_page): one entry, saved food, routine or program,
 # and a Delete button. Its form posts to that kind's own Delete, so the delete, its token, its key, its redirect and the
 # Undo strip after it are the ones the day page, Foods and Routines already have. Each kind by its table word: (its
 # name inside a line, where Keep it goes back to). The page only reads: a GET or HEAD never deletes.
-DELETE_PAGE_KINDS = {**{kind: (name, "day") for kind, name in KIND_NAMES.items()},
+DELETE_PAGE_KINDS = {**{kind: (name, "day") for kind, name in KIND_NAMES.items()}, CLIMB: (KIND_NAMES[CLIMB], CLIMBING_PAGE),
                      SAVED_FOOD: (SAVED_FOOD_WORDS.lower(), "foods"), ROUTINE: (ROUTINE_WORDS.lower(), "routines"),
                      PROGRAM: (PROGRAM_WORDS.lower(), "routines")}
 DELETE_PAGE_NOTE = "Delete hides it. Undo on the next page brings it back."
-# A climb, once activities have switched (Stage 4): its link page and its delete go back to the climbing page, which
-# has no Undo strip, so its note names the assistant instead.
-CLIMB = "climb"
-CLIMBING_PAGE = "/settings/climbing"
-CLIMB_DELETE_NOTE = "Delete hides it. Your assistant can bring it back."
 # A private note, once memory has switched (Stage 7): its link page and its delete are the notes page's own
 # (context_web.note_delete_page and delete_note), and go back to it.
 NOTE = "context"
@@ -4745,14 +4750,12 @@ async def delete_entry_page(request: Request) -> Response:
     if kind == NOTE and fitness_store.active("memory"):
         from app.context_web import note_delete_page
         return await note_delete_page(request, user, entry_id)
-    kinds = {**DELETE_PAGE_KINDS, **({CLIMB: ("climb", CLIMBING_PAGE)} if fitness_store.active("activity") else {}),
-             **({fact: (common.KIND_LABELS[fact][0], "day") for fact in entries.FACTS} if shape_store.active() else {})}
-    if kind not in kinds or not plain_id(entry_id):
+    if kind not in DELETE_PAGE_KINDS or (kind in PAGE_KINDS and not deletes_kind(kind)) or not plain_id(entry_id):
         return not_found_page(request)
     found = await _db(services.entry_to_delete, user.id, kind, entry_id)
     if failed(found):
         return not_found_page(request)
-    name, back = kinds[kind]
+    name, back = DELETE_PAGE_KINDS[kind]
     today = users.today_for(user)
     line, items = delete_line(kind, found, today, users.units_for(user))
     exits = await exits_of(request, user, kind, found["id"])

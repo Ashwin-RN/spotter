@@ -23,7 +23,7 @@ Point = tuple[date, bool, float]
 # never claimed, and a chart's height covers at least 4 of them. A thing that is not here has none.
 SMALL: dict[str, Fraction | int] = {
     "food": 100, "protein": 10, "sleep": Fraction(1, 2), "steps": 1000, "resting-heart-rate": 3,
-    **{rules.KIND_WORDS[kind].lower().replace(" ", "-"): 1 for kind in exercises.TAPE}}
+    **{rules.link_name(kind): 1 for kind in exercises.TAPE}}
 SMALL_PART: dict[str, Fraction] = {"lift": Fraction(4, 100), "weight": Fraction(5, 1000), "volume": Fraction(1, 10),
                                    "cardio": Fraction(1, 10), "activity": Fraction(1, 10)}
 SMALL_SETS = 2  # sets a week, for one muscle or area

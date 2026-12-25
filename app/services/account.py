@@ -123,8 +123,9 @@ import threading
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import timedelta
-from typing import Iterator
+from typing import Callable, Iterator
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select, update
@@ -205,7 +206,7 @@ def whoami(user_id: int, offered=()) -> dict:
         if folded:
             from app import agent_text
             from app.services import memory
-            out[QUESTIONS] = asks.choice(s, user.id)[0]
+            out["suggest_questions"] = asks.choice(s, user.id)[0]
             keep = memory.choices(s, user.id)["keep"]
             out["links"]["notes"] = links.notes_page()
             out["notes_note"] = agent_text.NOTES_NOTES[keep]
@@ -317,15 +318,6 @@ def _time_zone(value) -> tuple[str | None, dict | None]:
                        closest=closest)
 
 
-def _target(field: str):
-    """A target in its range (rules.NUMBERS), or null to clear it: no target, no comparison."""
-    def check(value):
-        if value is None or (isinstance(value, str) and not value.strip()):
-            return None, None
-        return rules.bounded(field, value)
-    return check
-
-
 ON, OFF = ("1", "true", "yes", "on"), ("0", "false", "no", "off", "")
 
 
@@ -353,50 +345,53 @@ def _unit(field: str):
     return check
 
 
-def _goal_said(word: str):
-    """A daily goal's change in words: "Protein goal set to 150 g a day", or "Protein goal cleared"."""
-    return lambda v: (f"{word} goal set to {formatting.show(v, 'grams')} a day" if v is not None
-                      else f"{word} goal cleared")
+@dataclass(frozen=True)
+class Setting:
+    """One thing update_settings can set."""
+    name: str
+    check: Callable                           # what was sent -> (the value to keep, error)
+    said: Callable                            # the value kept, in words
+    read: Callable                            # (s, user) -> the value held
+    write: Callable                           # (s, user, value)
+    here: Callable[[], bool] = lambda: True   # whether this process keeps it
 
 
-# What update_settings can set: field -> its check, which returns (stored value, error).
-SETTABLE = {
-    "time_zone": _time_zone,
-    "calorie_target_kcal": _target("calorie_target_kcal"),
-    **{field: _target(field) for field in MACRO_TARGETS},
-    "target_sessions_per_week": _target("target_sessions_per_week"),
-    "target_cardio_minutes_per_week": _target("target_cardio_minutes_per_week"),
-    "add_back_exercise_kcal": _switch("add_back_exercise_kcal"),
-    "weight_unit": _unit("weight_unit"),
-    "distance_unit": _unit("distance_unit"),
-}
+def _column(name: str, check: Callable, said: Callable) -> Setting:
+    """A setting kept in the column of user of its own name."""
+    return Setting(name, check, said, lambda s, user: getattr(user, name),
+                   lambda s, user, value: setattr(user, name, value))
 
 
-QUESTIONS = "suggest_questions"  # the one setting that is no column of user: services/asks.py keeps it
+def _target(name: str, words: str, shown: Callable) -> Setting:
+    """A target in its range (rules.NUMBERS), or null to clear it: no target, no comparison."""
+    def check(value):
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None, None
+        return rules.bounded(name, value)
+    return _column(name, check, lambda v: f"{words} cleared" if v is None else f"{words} set to {shown(v)}")
 
 
-def settable() -> dict:
-    """SETTABLE, with suggest_questions where there are questions to suggest: once every store has switched."""
-    return {**SETTABLE, QUESTIONS: _switch(QUESTIONS)} if shape_store.active() else SETTABLE
+SETTABLE = {row.name: row for row in (
+    _column("time_zone", _time_zone, lambda v: f"Time zone set to {v}"),
+    _target("calorie_target_kcal", "Calorie target", lambda v: f"{formatting.show(v, 'kcal')} a day"),
+    *(_target(name, f"{word} goal", lambda v: f"{formatting.show(v, 'grams')} a day")
+      for name, word in MACRO_TARGETS.items()),
+    _target("target_sessions_per_week", "Weekly sessions target", lambda v: formatting.show(v, "count")),
+    _target("target_cardio_minutes_per_week", "Weekly cardio target",
+            lambda v: f"{formatting.show(v, 'week_minutes', unit=False)} minutes"),
+    _column("add_back_exercise_kcal", _switch("add_back_exercise_kcal"),
+            lambda v: f"Exercise calories are {'now' if v else 'no longer'} added back"),
+    _column("weight_unit", _unit("weight_unit"), lambda v: f"Weights now show in {v}"),
+    _column("distance_unit", _unit("distance_unit"), lambda v: f"Distances now show in {'miles' if v == 'mi' else v}"),
+    Setting("suggest_questions", _switch("suggest_questions"),
+            lambda v: "Spotter may suggest a question now and then" if v else "Spotter will not suggest questions",
+            lambda s, user: asks.choice(s, user.id)[0], lambda s, user, value: asks.choose(s, user.id, value),
+            here=shape_store.active))}
 
 
-SAID = {
-    "time_zone": lambda v: f"Time zone set to {v}",
-    "calorie_target_kcal": lambda v: (f"Calorie target set to {formatting.show(v, 'kcal')} a day" if v is not None
-                                      else "Calorie target cleared"),
-    **{field: _goal_said(word) for field, word in MACRO_TARGETS.items()},
-    "target_sessions_per_week": lambda v: (f"Weekly sessions target set to {formatting.show(v, 'count')}"
-                                           if v is not None else "Weekly sessions target cleared"),
-    "target_cardio_minutes_per_week": lambda v: (
-        f"Weekly cardio target set to {formatting.show(v, 'week_minutes', unit=False)} minutes" if v is not None
-        else "Weekly cardio target cleared"),
-    "add_back_exercise_kcal": lambda v: ("Exercise calories are now added back" if v
-                                         else "Exercise calories are no longer added back"),
-    "weight_unit": lambda v: f"Weights now show in {v}",
-    "distance_unit": lambda v: f"Distances now show in {'miles' if v == 'mi' else v}",
-    QUESTIONS: lambda v: ("Spotter may suggest a question now and then" if v
-                          else "Spotter will not suggest questions"),
-}
+def settable() -> dict[str, Setting]:
+    """What update_settings can set in this process."""
+    return {name: row for name, row in SETTABLE.items() if row.here()}
 
 
 def update_settings(user_id: int, data: dict | None, by: str) -> dict:
@@ -409,10 +404,10 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
     err = err or check_by(by)
     if err:
         return err
-    checks = settable()
+    rows = settable()
     if not data:
         return error("nothing_to_change", "No setting was given.",
-                     f"Give one of: {', '.join(checks)}, such as time_zone: Asia/Kolkata.")
+                     f"Give one of: {', '.join(rows)}, such as time_zone: Asia/Kolkata.")
     with db.session_scope() as s:
         user = lock_user(s, user_id)
         if user is None:
@@ -425,31 +420,27 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
             if field in NEVER_SETTABLE:
                 errors.append(error("not_allowed", f"{field} ({NEVER_SETTABLE[field]}) cannot be changed here.",
                                     "Only the person can change what Claude may do, on the Settings page."))
-            elif field in checks:
-                values[field], err = checks[field](value)
+            elif field in rows:
+                values[field], err = rows[field].check(value)
                 errors += [err] if err else []
             else:
                 errors.append(error("invalid_field", f"'{quote(field)}' is not a setting that can be changed.",
-                                    f"Settings that can be changed: {', '.join(checks)}."))
+                                    f"Settings that can be changed: {', '.join(rows)}."))
         if errors:
             return rules.combine(errors)
-        held = {field: asks.choice(s, user.id)[0] if field == QUESTIONS else getattr(user, field) for field in values}
-        changed = [field for field, value in values.items() if held[field] != value]
+        changed = [field for field, value in values.items() if rows[field].read(s, user) != value]
         targets.changed(s, user, values)  # what each target was, kept for the days it held
         if "time_zone" in changed:
             store.revoke(s, user.id)
-        for field in changed:
-            if field != QUESTIONS:
-                setattr(user, field, values[field])
+        for field, value in values.items():  # said again too, not only a change: see services/asks.py
+            rows[field].write(s, user, value)
         if changed:
             user.updated_at = db.utcnow()
-        if QUESTIONS in values:  # said again too, not only a change: see services/asks.py
-            asks.choose(s, user.id, values[QUESTIONS])
         s.flush()
         today = users.today_for(user)
         said = f"Today is {formatting.day(today, today)}."
         if changed:
-            summary = ". ".join(SAID[field](values[field]) for field in changed) + f". {said}"
+            summary = ". ".join(rows[field].said(values[field]) for field in changed) + f". {said}"
         else:
             summary = f"Nothing changed: every value given is already set. {said}"
         return {"time_zone": user.time_zone, "today": today.isoformat(), "changed": changed, "summary": summary,

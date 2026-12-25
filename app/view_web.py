@@ -31,7 +31,7 @@ WIDER = {"area": ("body",), "lift": ("progress", "body"), "activity": ("trends",
          "weight": ("trends", "body"), "food": ("trends",), "workouts": ("trends", "progress"), "goals": ("progress", "body"),
          "trends": ("progress", "body")}
 # A tape by its link name, and the area it is measured at.
-TAPES = {rules.KIND_WORDS[kind].lower().replace(" ", "-"): area for kind, area in exercises.TAPE.items()}
+TAPES = {rules.link_name(kind): area for kind, area in exercises.TAPE.items()}
 NO_YEAR_LEFT_OUT = date.min  # formatting leaves out today's year: with this one it leaves out none
 
 

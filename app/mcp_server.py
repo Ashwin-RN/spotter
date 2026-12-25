@@ -813,18 +813,15 @@ def _less_nothing(function: str, schema: dict, node: dict | None, value, call: d
             for name, one in value.items() if kept(name, one)}
 
 
-# What a period is called in a call of get_figures that has no such field: over.
-OVER_ALSO = ("period", "time", "timeframe", "time_frame", "time_range", "date_range", "range", "since", "last")
-
-
 def _figures_meant(sent: dict, takes) -> dict:
     """A call of get_figures by what it says: a period under another name is over, and by, beside one name with none of its
     own, is the rest of that name. A call that holds two of one thing goes on as it was."""
     out = dict(sent)
-    periods = [name for name in OVER_ALSO if name in out and name not in takes and isinstance(out[name], str)]
+    [names] = reading.NAMES["figures"]
+    periods = [name for name in names if name in out and name not in takes and isinstance(out[name], str)]
     if len(periods) == 1 and all(reading.nothing(out.get(name)) for name in ("over", "from_date", "to_date")):
-        said = out.pop(periods[0])
-        out["over"] = f"since {said}" if periods[0] == "since" else f"last {said}" if periods[0] == "last" else said
+        [name], said = periods, out.pop(periods[0])
+        out["over"] = f"{name} {said}" if name in ("since", "last") else said
     by = out.get("by")
     if "by" not in takes and isinstance(by, str) and by.strip():
         held = [name for name in out if name not in takes and name != "by"]
