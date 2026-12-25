@@ -2,6 +2,8 @@
 
 Note, 2026-12-24: on the new stores a body size may be sent in inches and a body weight in stones; both are still shown in cm, kg or lb; see `docs/can-and-cant-switched.md`.
 
+Note, 2026-12-25: decision 1's 2 decimals stand for sets, distances and body sizes. A weigh-in is kept as it was converted, not rounded (225 lb is 102.05828325 kg), with the number and the unit that were sent beside it, and is rounded only where it is shown.
+
 **Goal: a person who lifts in pounds and runs in miles says "bench 225 for 5" and "ran 3 miles in 27 minutes", and every reply, every page and every chart says 225 lb and 3 mi back. Spotter keeps kg and km underneath, as it always has.**
 
 Approved by the owner on 2026-11-15, with every pick of its card: ask once, after a person's first lb or mile log; two settings, weights (kg or lb) and distances (km or miles); inches for a body size later, not here; built after the push of gym logging, first day and routines, which has happened. It is built on `76df357`, after the tidy-ups package.

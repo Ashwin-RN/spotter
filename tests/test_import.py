@@ -288,7 +288,7 @@ def test_pounds_miles_and_inches_are_converted_and_kept_at_two_places(user):
             run(ago(1), "Outdoor Run", 30, 3.1), measure(ago(1), "waist", 32), measure(ago(1), "steps", 10000),
             weight_unit="lb", distance_unit="mi", length_unit="in")
     assert r["units"] == {"weight": "lb", "distance": "mi", "length": "in"}
-    assert [w.kg for w in rows_of(Bodyweight, user.id)] == [102.06]        # 225 x 0.45359237 = 102.058...
+    assert [w.kg for w in rows_of(Bodyweight, user.id)] == [102.05828325]  # 225 x 0.45359237: a weigh-in is not rounded
     with db.new_session() as s:
         assert [x.weight_kg for x in s.scalars(select(LiftSet).order_by(LiftSet.id))] == [61.23, 0.0]  # 61.234...
     assert [c.distance_km for c in rows_of(CardioEntry, user.id)] == [4.99]  # 3.1 x 1.609344 = 4.988...
@@ -972,7 +972,8 @@ def test_a_mixed_call_needs_the_units_its_rows_hold_and_only_those(user):
     r = imp(user, *rows, **{**NO_UNIT, "weight_unit": "lb", "distance_unit": "mi"})   # no body size: no length_unit
     assert r["row_outcomes"] == {"written": 5, "already_there": 0, "day_taken": 0, "failed": 0, "changed": 0}
     assert r["units"] == {"weight": "lb", "distance": "mi"}
-    assert rows_of(Bodyweight, user.id)[0].kg == 80.01 and rows_of(CardioEntry, user.id)[0].distance_km == 4.99
+    assert rows_of(Bodyweight, user.id)[0].kg == 80.013694068  # 176.4 x 0.45359237
+    assert rows_of(CardioEntry, user.id)[0].distance_km == 4.99
 
 
 def test_a_row_that_is_not_what_its_kind_takes_needs_no_unit_and_fails_as_before(user):
@@ -1273,7 +1274,7 @@ def test_the_service_needs_no_mcp_object_and_takes_plain_text_numbers(user):
         {"kind": "lift_session", "date": ago(1), "sets": [{"exercise": "Deadlift", "weight": "225", "reps": "5",
                                                            "times": "3"}]}],
         "weight_unit": "lb"})
-    assert r["row_outcomes"]["written"] == 2 and rows_of(Bodyweight, user.id)[0].kg == 80.06
+    assert r["row_outcomes"]["written"] == 2 and rows_of(Bodyweight, user.id)[0].kg == 80.059053305  # x 0.45359237
 
 
 def test_users_with_no_time_zone_are_refused_before_any_row_is_read(make_user):
