@@ -522,7 +522,7 @@ def _so_far(g, found, charts: bool, units) -> float | None:
 def small(kind: str, measurement_kind: str | None, at: float) -> float:
     """The least change of what a goal is about that matters (chance.small), for a figure of this size. A time over a
     distance is a best effort, as an estimated max is, so it goes by a lift's. 0: it has none."""
-    name = {"bodyweight": "weight", "measurement": measurement_kind and rules.link_name(measurement_kind)}.get(kind, "lift")
+    name = {"bodyweight": "weight", "measurement": rules.link_name(measurement_kind) if measurement_kind else ""}.get(kind, "lift")
     return float(chance.small(name, at) or 0)
 
 
