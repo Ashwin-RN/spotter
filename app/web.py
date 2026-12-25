@@ -2135,7 +2135,7 @@ ASSISTANT_NOTES = {
     "Claude apps": "Tried on the web. Desktop: from its docs. The phone apps use it once it is added on the web or "
                    "desktop. Free plans get one custom connector. On Team and Enterprise an owner adds it.",
     "Claude Code": "Tried with Spotter.",
-    "ChatGPT": "From its docs. Added on the web only. Full access needs Business, Enterprise or Edu. Pro can only read.",
+    "ChatGPT": "From its docs. Added on the web only. Full access needs Business, Enterprise or Edu.",
     "Gemini app": "From its docs. Added on the web only, then it works in the phone app too. US only, 18 or over, "
                   "personal account, English, History on.",
     "Grok": "From its docs.",
