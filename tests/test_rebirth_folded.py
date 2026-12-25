@@ -1,10 +1,5 @@
-"""Stage 8, package A: the pilot's three functions folded into the main ones, with every store switched. query_context
-is get_data's queries, review_context's plateau and climbing are get_progress' plan and exercise climbing, its
-repeat_food is find_food's repeat, its timeline paging is get_log's before, and record_precision's set and weigh-in
-are log's lifts and bodyweight. Each scenario runs through its new home and through the pilot's own service, asked
-directly, with the same result: Stage 11 took the three functions themselves off this surface. The new fields are
-published only with every store switched: the flag-off and
-mixed-state pins (tests/test_feedback.py, test_switch.py, test_inputs.py and the rest) still hold, by running them.
+"""Stage 8, package A: get_data's queries, get_progress' plan and exercise climbing, find_food's repeat, get_log's
+before, and the time and the unit of a set and a weigh-in in log's lifts and bodyweight.
 
 Privacy: a note leaves only through the Stage 7 gate. The two exits here, a queries entry of area context and the
 plateau adapter, are each held to the matrix: keep off, keep on and share off, both on with no note and with several,
@@ -16,27 +11,22 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import func, select
 
-from app import answer_shape, config, context_api, context_precision, db, weight_store
+from app import answer_shape, context_precision, db, weight_store
 from app import services
 from app.services import common, context_activity, context_queries, log as log_service, memory, progress
 from app.models import User
-from tests.conftest import claims, rpc, sign
+from tests.conftest import claims, sign
 from tests.test_rebirth_activity_surfaces import call, listed
 from tests.test_rebirth_memory import (  # noqa: F401 - fixtures
     DAY, DETAILS, SHOULDER, _use, choose, ok, person, raw, save, site, switched,
 )
-from tests.test_rebirth_plans import PROGRAM, PUSH, WRITERS as PLAN_WRITERS, _migrated, _switch
+from tests.test_rebirth_plans import PROGRAM, PUSH
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 REFUSAL = json.dumps(memory.not_allowed(), separators=(",", ":"), ensure_ascii=False)
 NEW_FIELDS = {"get_progress": {"plan", "recovery_gap", "from_date", "to_date", "scale"}, "get_log": {"before"},
               "find_food": {"repeat", "food_id", "servings"}, "get_data": {"queries"}}
 PILOT = {"review_context", "query_context", "record_precision"}
-
-
-def pilot_review(uid: int, **sent) -> dict:
-    """The pilot's review, from its own service, as its function answered it."""
-    return json.loads(json.dumps(context_api.review(uid, **sent)))
 
 
 def results(text: str) -> list:
@@ -76,45 +66,6 @@ def test_with_every_store_switched_the_folded_fields_are_published_and_the_pilot
     assert "before" in tools["get_log"]["outputSchema"]["properties"]
     assert "repeat" in tools["find_food"]["outputSchema"]["properties"]
     assert "results" in tools["get_data"]["outputSchema"]["properties"]
-
-
-def test_with_five_stores_switched_and_notes_not_none_of_the_folded_fields_is_published_or_taken(
-        tmp_path, monkeypatch, web_client):
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "five.db")
-    _switch(url)
-    try:
-        options, _ = _use(url, monkeypatch, PLAN_WRITERS)
-        client = web_client(**options)
-        sign_in(client)
-        token = sign(claims(sub=only_user().subject), seed=False)
-        tools = listed(client, token)
-        for name, fields in NEW_FIELDS.items():
-            assert not fields & set(tools[name]["inputSchema"]["properties"]), name
-        assert tools["get_data"]["inputSchema"]["required"] == ["area"]
-        assert PILOT <= set(tools)
-        refused = call(client, token, "get_data", area="food", queries=[{"area": "food"}])
-        assert refused["error"] == "invalid_field" and "queries" in refused["message"]
-        assert call(client, token, "get_log", before="x")["error"] == "invalid_field"
-        assert call(client, token, "find_food", query="roti", repeat=True)["error"] == "invalid_field"
-        assert call(client, token, "get_progress", plan=True)["error"] == "invalid_field"
-        assert set(call(client, token, "query_context", queries=[{"area": "food"}])) == {"results"}
-    finally:
-        db.dispose()
-        config.use_settings(previous)
-
-
-@pytest.mark.old_side
-def test_with_the_flag_off_none_of_the_folded_fields_is_published(http, token_for):
-    tools = {t["name"]: t for t in seam_tools(http, token_for())}
-    for name, fields in NEW_FIELDS.items():
-        assert not fields & set(tools[name]["inputSchema"]["properties"]), name
-    assert tools["get_data"]["inputSchema"]["required"] == ["area"]
-    assert not PILOT & set(tools)
-
-
-def seam_tools(client, token) -> list:
-    return rpc(client, "tools/list", token=token).json()["result"]["tools"]
 
 
 # ---------------------------------------------------------------- query_context into get_data's queries
@@ -309,30 +260,13 @@ def _program(uid, clock):
     bench(uid, "2026-12-03", "2026-12-10", "2026-12-14")
 
 
-def same_review(folded: dict, pilot: dict):
-    evidence = pilot["evidence"]
-    assert pilot["job"] == "plateau"
-    lift = folded["lift"]
-    assert (lift["exercise"], lift["sessions"], lift["current_estimated_max_kg"], lift["best_set"], lift["trend"],
-            lift["moved"], lift["same_weeks"]) == (
-        evidence["exercise"], evidence["evidence"]["sessions"], evidence["evidence"]["estimated_max_kg"],
-        evidence["evidence"]["best_set"], evidence["evidence"]["trend"], evidence["evidence"]["movement"],
-        evidence["evidence"]["same_weeks"])
-    assert folded["review"] == {"plan": evidence["evidence"]["plan"],
-                                "guide_version": "sha256:" + evidence["playbook_version"],
-                                "follow_up": evidence["follow_up"], "limit": evidence["limit"]}
-
-
-def test_plan_gives_what_the_plateau_review_gives_but_the_notes(site):
+def test_plan_gives_the_programs_coverage_and_the_question_to_ask(site):
     client, token, uid, clock = site
     _program(uid, clock)
     folded = call(client, token, "get_progress", exercise="Bench Press", plan=True)
-    pilot = pilot_review(uid, job="plateau", exercise="Bench Press")
-    same_review(folded, pilot)
     assert folded["review"]["plan"]["planned"] == 1 and folded["review"]["plan"]["days_with_lift"] == 1
     assert folded["review"]["follow_up"] is None
     asleep = call(client, token, "get_progress", exercise="bench", plan=True, recovery_gap="sleep")
-    same_review(asleep, pilot_review(uid, job="plateau", exercise="bench", recovery_gap="sleep"))
     assert asleep["review"]["follow_up"] == "How much did you sleep on average last week?"
     plain = call(client, token, "get_progress", exercise="Bench Press")
     assert "review" not in plain and {k: v for k, v in folded.items() if k != "review"} == plain
@@ -345,50 +279,39 @@ def test_plan_with_one_session_asks_for_another_and_refuses_without_one_lift(sit
     one = call(client, token, "get_progress", exercise="Bench Press", plan=True)
     assert one["review"]["follow_up"] == "Do you have another Bench Press session to compare?"
     assert one["review"]["plan"] is None
-    same_review(one, pilot_review(uid, job="plateau", exercise="Bench Press"))
     assert call(client, token, "get_progress", plan=True)["error"] == "invalid_field"
     assert call(client, token, "get_progress", exercise="Bench Press", recovery_gap="sleep")["error"] == \
         "invalid_field"
     assert call(client, token, "get_progress", exercise="Treadmill Running", plan=True)["error"] == "invalid_field"
 
 
-PLATEAU = dict(job="plateau", exercise="Bench Press")
-
-
 def test_plateau_matrix_keep_off_and_keep_on_share_off_carry_no_note_and_the_same_bytes(site):
     client, token, uid, _ = site
     bench(uid, "2026-12-10", "2026-12-15")
-    keep_off = (compact(pilot_review(uid, **PLATEAU)),
-                raw(client, token, "get_progress", exercise="Bench Press", plan=True))
-    assert json.loads(keep_off[0])["evidence"]["context"] == []
+    keep_off = raw(client, token, "get_progress", exercise="Bench Press", plan=True)
     choose(uid, True, False)
-    before = (compact(pilot_review(uid, **PLATEAU)),
-              raw(client, token, "get_progress", exercise="Bench Press", plan=True))
+    before = raw(client, token, "get_progress", exercise="Bench Press", plan=True)
     for i in range(3):
         assert save(uid, f"{SHOULDER} {i}", body_region="shoulders") == memory.saved_privately()
-    after = (compact(pilot_review(uid, **PLATEAU)),
-             raw(client, token, "get_progress", exercise="Bench Press", plan=True))
-    assert after == before and keep_off[1] == before[1]
-    assert json.loads(before[0]) == json.loads(keep_off[0])
-    assert SHOULDER not in "".join(after)
+    after = raw(client, token, "get_progress", exercise="Bench Press", plan=True)
+    assert after == before == keep_off
+    assert SHOULDER not in after
 
 
-def test_plateau_matrix_both_on_attaches_the_notes_only_to_the_adapter(site):
+def test_plateau_matrix_both_on_attaches_no_note_unasked(site):
     client, token, uid, _ = site
     bench(uid, "2026-12-10", "2026-12-15")
     choose(uid, True, True)
-    empty = pilot_review(uid, **PLATEAU)["evidence"]
-    assert empty["context"] == [] and empty["context_complete"] is True
     ok(save(uid, body_region="shoulders"))
     for i in range(4):
         ok(save(uid, f"Training note {i}.", kind="fact", subject="training"))
-    several = pilot_review(uid, **PLATEAU)["evidence"]
-    assert several["context"] == memory.relevant(uid, exercise="Bench Press")["relevant"]
-    assert len(several["context"]) == 5 and several["context"][0]["text"] == SHOULDER
+    asked = call(client, token, "get_progress", exercise="Bench Press", plan=True, context=True)
+    assert asked["context"] == memory.relevant(uid, exercise="Bench Press")["relevant"]
+    assert len(asked["context"]) == 5 and asked["context"][0]["text"] == SHOULDER
     folded = raw(client, token, "get_progress", exercise="Bench Press", plan=True)
     assert SHOULDER not in folded and "Training note" not in folded and "context" not in json.loads(folded)
     choose(uid, True, False)  # share off between two calls
-    assert pilot_review(uid, **PLATEAU)["evidence"]["context"] == []
+    assert "context" not in call(client, token, "get_progress", exercise="Bench Press", plan=True, context=True)
 
 
 # ---------------------------------------------------------------- review_context climbing into get_progress
@@ -399,15 +322,13 @@ def climb(uid, day, grade, attempts, completed, key):
     assert found["status"] == "recorded", found
 
 
-def test_climbing_through_get_progress_and_the_adapter(site):
+def test_climbing_through_get_progress(site):
     client, token, uid, _ = site
     climb(uid, DAY, "V3", 2, True, "climb-0001")
     climb(uid, DAY - timedelta(days=2), "V3", 1, True, "climb-0002")
     climb(uid, DAY - timedelta(days=40), "V4", 3, False, "climb-0003")
     start = (DAY - timedelta(days=60)).isoformat()
     folded = call(client, token, "get_progress", exercise="Climbing", from_date=start, to_date=DAY.isoformat())
-    pilot = pilot_review(uid, job="climbing", start=start, end=DAY.isoformat())
-    assert folded["climbing"] == pilot["evidence"]
     assert [(g["grade"], g["climbs"], g["first_attempt_completions"]) for g in folded["climbing"]["groups"]] == [
         ("V3", 2, 1), ("V4", 1, 0)]
     assert folded["summary"].startswith("3 climbs from ")
@@ -415,8 +336,6 @@ def test_climbing_through_get_progress_and_the_adapter(site):
     assert recent["climbing"]["start"] == (DAY - timedelta(days=27)).isoformat()
     assert [g["grade"] for g in recent["climbing"]["groups"]] == ["V3"]
     scaled = call(client, token, "get_progress", exercise="climbing", scale="Font", from_date=start)
-    assert scaled["climbing"] == pilot_review(uid, job="climbing", start=start, end=DAY.isoformat(),
-                                              scale="Font")["evidence"]
     assert scaled["climbing"]["groups"] == [] and scaled["summary"].startswith("No climbs")
     too_long = call(client, token, "get_progress", exercise="climbing", from_date="2025-01-01")
     assert too_long["error"] == "invalid_field"
@@ -425,25 +344,20 @@ def test_climbing_through_get_progress_and_the_adapter(site):
 
 # ---------------------------------------------------------------- review_context repeat_food into find_food
 
-def test_repeat_through_find_food_and_the_adapter(site):
+def test_repeat_through_find_food(site):
     client, token, uid, _ = site
     saved = ok(services.save_food(uid, {"name": "Paneer bowl", "serving_label": "1 bowl", "kcal_per_serving": 450},
                                   "claude"))
     ok(services.log_food(uid, {"date": (DAY - timedelta(days=3)).isoformat(),
                                "entries": [{"saved_food_id": saved["id"], "servings": 2}]}, "claude"))
-    window = dict(job="repeat_food", food="Paneer bowl", start=(DAY - timedelta(days=365)).isoformat(),
-                  end=DAY.isoformat())
     asked = call(client, token, "find_food", query="Paneer bowl", repeat=True)
-    assert asked["repeat"] == pilot_review(uid, **window)["evidence"]
     assert asked["repeat"]["status"] == "confirm_match"
     assert asked["repeat"]["options"][0]["food_id"] == str(saved["id"])
     plain = call(client, token, "find_food", query="Paneer bowl")
     assert {k: v for k, v in asked.items() if k != "repeat"} == plain
     ready = call(client, token, "find_food", query="Paneer bowl", repeat=True, food_id=saved["id"], servings=1)
-    pilot = pilot_review(uid, **window, food_id=str(saved["id"]), servings="1")
-    assert ready["repeat"] == pilot["evidence"]
     assert (ready["repeat"]["status"], ready["repeat"]["kcal"], ready["repeat"]["basis_amount"]) == (
-        "ready", "450.00", "2.0")  # the stored servings, as the pilot's read gives them
+        "ready", "450.00", "2.0")  # the stored servings
     none = call(client, token, "find_food", query="Rajma", repeat=True)
     assert none["repeat"]["status"] == "no_match"
     assert call(client, token, "find_food", query="Paneer bowl", food_id=saved["id"])["error"] == "invalid_field"
@@ -471,9 +385,6 @@ def test_before_pages_over_40_days_lose_and_repeat_no_entry(site):
     assert seen_days == expected and len(seen_days) == 56  # each day once, in order, no gap
     assert sorted(seen_ids) == sorted(logged) and len(seen_ids) == len(set(seen_ids)) == 40
     assert food_days == 14
-    timeline = pilot_review(uid, job="timeline", start=(DAY - timedelta(days=39)).isoformat(),
-                            end=DAY.isoformat(), kinds=["bodyweight"])["evidence"]
-    assert {e["id"] for e in timeline["entries"]} == logged  # the pilot's service keeps its own page, the same entries
 
 
 def test_a_before_is_bound_to_the_account_and_what_it_lets_claude_see(site, make_user):

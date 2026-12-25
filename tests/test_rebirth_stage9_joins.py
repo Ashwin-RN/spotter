@@ -20,7 +20,7 @@ from pathlib import Path
 
 from sqlalchemy import func, select
 
-from app import agent_text, db, mcp_server
+from app import agent_text, db
 from app import weight_store as store
 from app.models import Exercise
 from app.services import common, exercises_own, import_file, imports
@@ -70,7 +70,6 @@ def test_the_limit_is_50000_on_the_folded_surface_and_10000_everywhere_else():
     assert common.FOLDED_IMPORT_LIMIT == imports.FOLDED_IMPORT_LIMIT == 50_000
     assert "At most 50,000 imported rows in any 24 hours." in agent_text.IMPORT_DESCRIPTION.replace("\n", " ")
     assert "10,000" not in agent_text.IMPORT_DESCRIPTION
-    assert "At most 10,000 imported rows in any 24 hours." in mcp_server.IMPORT_DESCRIPTION  # the other surfaces'
     text = Path(ROOT_DOC).read_text(encoding="utf-8")
     assert "10,000" not in text and text.count("50,000") == 2
 

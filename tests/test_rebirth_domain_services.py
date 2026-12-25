@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from sqlalchemy import func, select
 
-from app import calllog, config, context_api, db, fitness_store, metrics, services
+from app import calllog, config, db, fitness_store, metrics, services
 from app.models import Base, Exercise, UsdaFood, User
 from app.services import consent, context_activity, context_plan, usda
 from tests.conftest import settings
@@ -216,9 +216,6 @@ def test_repeat_food_reads_the_new_store(person, make_user):
     answer = context_activity.repeat_food_history(person, **query, confirmed_food_id=food_id, amount=Decimal(1),
                                                   unit="servings")
     assert answer["kcal"] == "120.00" and (answer["source"], answer["estimated"]) == ("saved_food", False)
-    asked = dict(job="repeat_food", food="Roti", start="2026-12-01", end="2026-12-31")
-    assert context_api.review(person, **asked)["evidence"]["status"] == "confirm_match"
-    assert context_api.review(other, **asked)["evidence"]["status"] == "no_match"
 
 
 # ---------------------------------------------------------------- routines and the program

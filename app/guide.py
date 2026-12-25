@@ -1,11 +1,12 @@
 """guide (contract docs/contracts/log-and-guide.md): how to log each kind log takes, by topic.
 
-Each answer is built once, at import, from the five log functions' own words: each one's description constant and its
-argument model's schema (mcp_schemas.LOG_ARGUMENTS), which equals the input schema the function published until it was
-no longer registered (log-and-guide.md, L6). The words stayed: guide is where they reach a model now. For a kind:
-its own description; what its parts take, with each part field's own words and the line on the other forms Spotter
-converts; its details as a schema, with the five's own words, units and ranges; and the words of the fields at log's
-top. For topic log: every kind, its words, what it records, its parts and its details.
+Each kind's answer is built once, at import, from the kind's description and its argument model's schema
+(mcp_schemas.LOG_ARGUMENTS): its own description; what its parts take, with each part field's own words and the line on
+the other forms Spotter converts; its details as a schema, with their words, units and ranges; and the words of the
+fields at log's top. For topic log: every kind, its words, what it records, its parts and its details. app.agent_text
+adds to these the words an assistant is given beside them (agent_text.guide_answer).
+
+Three more topics are built when asked (memory_answer): context, guides and plateau.
 
 kind, the field log takes the word by, is read as topic (decision 44); both sent with two words is refused.
 
@@ -19,21 +20,16 @@ from typing import Any
 
 from app import rules
 from app.log_shape import (
-    ACTIVITY_COMMANDS, DETAIL_FIELDS, KIND_FUNCTIONS, KINDS, LOG_DESCRIPTION, MEASURE_COMMANDS, MEASURE_WORDS,
-    OPEN_WORDS, PART_MAP, TOP_FIELDS, fold, resolve_kind,
+    KIND_FUNCTIONS, KINDS, LOG_DESCRIPTION, MEASURE_WORDS, OPEN_WORDS, PART_MAP, TOP_FIELDS, fold, folded_details,
+    resolve_kind,
 )
 from app.mcp_schemas import (
     CONVERTS_LINE, LOG_ARGUMENTS, LOG_BODYWEIGHT_DESCRIPTION, LOG_CARDIO_DESCRIPTION, LOG_FOOD_DESCRIPTION,
-    LOG_LIFTS_DESCRIPTION, LOG_MEASUREMENT_DESCRIPTION, MEASURE_HOW, SET_NUMBER_DESCRIPTION, CardioCommand,
-    LiftsCommand, MeasureCommand,
+    LOG_LIFTS_DESCRIPTION, LOG_MEASUREMENT_DESCRIPTION,
 )
 
-# guide's own words (model-read).
-GUIDE_DESCRIPTION = (
-    "How to log one kind of entry: what its parts take, and the fields log takes in details for that kind, with "
-    "their units and rules. With topic log, every kind Spotter logs."
-)
-GUIDE_TOPIC_DESCRIPTION = "A kind, as log takes it, such as lifts or food. Or log, for every kind."
+GUIDE_TOPIC_DESCRIPTION = ("A kind, as log takes it, such as lifts or food. Or log, for every kind. "
+                           "Or context, guides or plateau.")
 
 TOPICS = ("log", *KINDS)
 # Each kind's function's own description, by the kind.
@@ -49,7 +45,7 @@ LOG_TOPIC_WORDS = ("log", "kinds", "logging")  # what reads as topic log, after 
 
 
 def _set_schema(schema: dict) -> dict:
-    """The schema of one item of log_lifts' sets, through the list's own $ref: mcp_schemas.LogSetIn."""
+    """The schema of one item of log_lifts' sets, through the list's own $ref: mcp_schemas.NumberedSetIn."""
     ref = schema["properties"]["sets"]["items"]["$ref"]
     return schema["$defs"][ref.rsplit("/", 1)[-1]]
 
@@ -66,7 +62,7 @@ def kind_answer(kind: str) -> dict:
     """guide's answer for one kind, from its function's description and argument model."""
     schema = LOG_ARGUMENTS[KIND_FUNCTIONS[kind]].model_json_schema()
     properties = schema["properties"]
-    own = {k: copy.deepcopy(properties[k]) for k in DETAIL_FIELDS[kind]}
+    own = {k: copy.deepcopy(properties[k]) for k in folded_details(kind) if k in properties}
     details = {"type": "object", "properties": own, "additionalProperties": False,
                "required": [k for k in schema.get("required", []) if k in own]}
     used = {name: node for name, node in schema.get("$defs", {}).items() if f"#/$defs/{name}" in json.dumps(own)}
@@ -86,15 +82,15 @@ def kind_answer(kind: str) -> dict:
 
 
 def log_answer(kinds: dict) -> dict:
-    """guide's answer for topic log: every kind with its words, the first sentence of its description, its parts and
-    its details."""
+    """guide's answer for topic log, from every kind's own: each with its words, the first sentence of its description,
+    its parts and its details."""
     words: dict[str, list] = {}
     for word, kind in OPEN_WORDS.items():
         words.setdefault(kind, []).append(word)
     words["measurement"] += sorted(MEASURE_WORDS)
     return {"topic": "log", "how": LOG_DESCRIPTION,
             "kinds": [{"kind": k, "words": words[k], "records": kinds[k]["how"].split(". ")[0] + ".",
-                       "parts": PARTS_TAKEN[k], "details": list(DETAIL_FIELDS[k])} for k in KINDS]}
+                       "parts": PARTS_TAKEN[k], "details": list(kinds[k]["details"]["properties"])} for k in KINDS]}
 
 
 def build() -> dict:
@@ -106,86 +102,61 @@ def build() -> dict:
 ANSWERS = build()
 
 
-def switched() -> dict:
-    """Every topic's answer once measurements have switched (Stage 3): measurement takes mode, unit and occurred_at
-    (mcp_schemas.MeasureCommand), and its how says the modes. Every other topic is ANSWERS' own."""
-    measured = copy.deepcopy(ANSWERS["measurement"])
-    properties = MeasureCommand.model_json_schema()["properties"]
-    fields = (*DETAIL_FIELDS["measurement"], *MEASURE_COMMANDS)
-    measured["details"]["properties"] = {k: copy.deepcopy(properties[k]) for k in fields}
-    measured["how"] = MEASURE_HOW
-    overview = copy.deepcopy(ANSWERS["log"])
-    for line in overview["kinds"]:
-        if line["kind"] == "measurement":
-            line["records"] = MEASURE_HOW.split(". ")[0] + "."
-            line["details"] = list(fields)
-    return {**ANSWERS, "log": overview, "measurement": measured}
-
-
-SWITCHED_ANSWERS = switched()
-
-# Once activities have switched (Stage 4): lifts take details.session_id and a part's set_number, and cardio takes
-# details.occurred_at (mcp_schemas.LiftsCommand, CardioCommand). Each by its argument model's own words.
-ACTIVITY_MODELS = {"lifts": LiftsCommand, "cardio": CardioCommand}
-
-
-def with_activities(answers: dict) -> dict:
-    """answers, with lifts and cardio as they are once activities have switched. Every other topic is the same."""
-    out = {**answers, "log": copy.deepcopy(answers["log"])}
-    for kind, model in ACTIVITY_MODELS.items():
-        answer = copy.deepcopy(answers[kind])
-        properties = model.model_json_schema()["properties"]
-        for field in ACTIVITY_COMMANDS[kind]:
-            answer["details"]["properties"][field] = copy.deepcopy(properties[field])
-        if kind == "lifts":
-            answer["parts"]["fields"]["set_number"] = SET_NUMBER_DESCRIPTION
-        out[kind] = answer
-    for line in out["log"]["kinds"]:
-        line["details"] = [*line["details"], *ACTIVITY_COMMANDS.get(line["kind"], ())]
-    return out
-
-
-ACTIVITY_ANSWERS = {False: with_activities(ANSWERS), True: with_activities(SWITCHED_ANSWERS)}
-
-
-# Once notes have switched (Stage 7), three more topics, each built when asked: context, how a note is saved and when
-# one is read, saved, edited or replaced; guides, the text of CONTEXT.md, the longer guides there are; plateau, the
-# plateau guide's own text (playbooks/plateau.md, the file the plateau review reads), with its version in note. A
-# changed file is a changed answer and version.
+# The three topics built when asked (Stage 7): context, how a note is saved and when one is read, saved, edited or
+# replaced; guides, the text of CONTEXT.md, the longer guides there are; plateau, the plateau guide's own text
+# (playbooks/plateau.md, the file the plateau review reads), with its version in note. A changed file is a changed
+# answer and version.
+WHERE_LINE = (
+    "Where each thing the person says belongs. A number to reach by a date, such as bench 100 kg by June: a goal, "
+    "with set_goal. A daily or weekly amount, such as 2,000 kcal a day or 3 sessions a week: a target, with "
+    "update_settings. A time zone or units: a setting, with update_settings. Something done or measured, with its "
+    "numbers: an entry, with log and its kind. Something about the person that will shape later advice, such as a "
+    "sore shoulder, training at home or a race in May: a note, with log, kind context, once they ask for it to "
+    "be remembered. One sentence can hold two: a goal to bench 100 kg for a meet in June is a goal, and the meet a note "
+    "if they ask."
+)
 CONTEXT_HOW = (
-    "Saves a note the person asked Spotter to keep: a fact, a constraint, a preference or an intention that changes "
-    "what good advice is for them. Never a number: weights, measurements, food and workouts are their own kinds. With "
-    "sharing off, the answer only says it was saved. Before advice about training, food or the body, read the notes "
-    "that fit with get_data, area context. Save a note only when the person asks you to keep something. If a note "
-    "was wrong, change that note with edit_entry. If something changed, save a new note with supersedes, the old "
-    "note's id. Set until only when the person gives a last day."
+    "Saves a note the person asked to be kept: a fact, a constraint, a preference or an intention about "
+    "themselves that changes what good advice is for them. A note is never a number: weights, measurements, food, "
+    "workouts and goals are their own kinds. Save one only when the person asks to remember something "
+    "about themselves that will matter later. A joke, a passing remark or a friend's injury stays out of notes. "
+    "A remark about an entry goes in that entry's notes. A remark on a day, when the person asks to keep it, is a note "
+    "with that date, today's too, with no kind or subject. A lasting fact is a note with a subject, so it stays with "
+    "advice after 14 days. "
+    "With sharing off, the answer only says it was saved. Before advice about training, food or the body, the "
+    "notes that fit come with context true on get_progress, get_trends or get_goals, when the person shares them; "
+    "get_data with area context reads them, and finds an older loose one by query or by dates. If a note was wrong, change that note with "
+    "edit_entry, with its revision. If something in the person's life changed, save a new note with supersedes, "
+    "the old note's id: the old one goes to history. Set until only when the person states a last day. "
+    + WHERE_LINE
 )
 CONTEXT_FIELDS = {
     "text": "The note in the person's words, 1 to 1,024 characters. A longer one is refused, never cut.",
-    "kind": "fact (when left out), constraint (something to work around, such as a sore shoulder), preference, or "
+    "kind": "Leave out unless the person's words give one: constraint (something to work around), fact, preference, or "
             "intention (something the person means to do).",
-    "subject": "aims, body, food, training, life, or gaps (what the logged data misses).",
+    # life is not offered: a new note under it is refused (memory.says_about).
+    "subject": "What a lasting fact is about: aims, body, food, training, or gaps (what the logged data misses).",
     "exercise": "The lift or activity the note is about, as list_exercises gives it. Leave out for a general note.",
     "body_region": "The part of the body it is about: a muscle, such as shoulders or lower back, or knee.",
     "for_date": "An intention's day, YYYY-MM-DD.",
     "until": "The note's last day, YYYY-MM-DD, only when the person gave one.",
     "supersedes": "The id of the person's note this one replaces: that one goes to history.",
 }
-CONTEXT_TOP = {"date": "The day the note became true, YYYY-MM-DD. Leave out for today.",
+CONTEXT_TOP = {"date": "The day the note became true, YYYY-MM-DD. Send it with a remark on a day, today's too. Otherwise leave "
+                       "out for today.",
                "allow_repeat": "true saves it even when the same note was saved in the last 10 minutes.",
                "key": "A new key for each new note. Sent again with the same note, nothing is saved twice."}
 
 
 def memory_answer(folded: str, read) -> dict | None:
-    """The answer of topic context, guides or plateau, once notes have switched; None for any other topic. read(name):
-    the bytes of guide name, plateau or guides (CONTEXT.md), read by the caller when asked (this module reads no file
-    of its own)."""
+    """The answer of topic context, guides or plateau; None for any other topic. read(name): the bytes of guide name,
+    plateau or guides (CONTEXT.md), read by the caller when asked (this module reads no file of its own)."""
     if folded == "context":
         properties = {name: {"type": "integer" if name == "supersedes" else "string", "description": words}
                       for name, words in CONTEXT_FIELDS.items()}
         return {"topic": "context", "how": CONTEXT_HOW, "top": dict(CONTEXT_TOP),
                 "details": {"type": "object", "properties": properties, "additionalProperties": False,
-                            "required": ["text", "subject"]}}
+                            "required": ["text"]}}
     if folded == "guides":
         try:
             listing = read("guides")
@@ -205,14 +176,9 @@ def _refusal(message: str, fix: str) -> dict:
     return rules.combine([rules.error("invalid_field", message, fix, field="topic")])
 
 
-def answer(arguments: Any, measures: bool = False, activities: bool = False, memory=None) -> dict:
+def answer(arguments: Any, read) -> dict:
     """guide's answer for a call's arguments as sent: a topic's answer, or a refusal. kind is read as topic; both sent
-    must fold to the same word. A copy, so a caller may change it. measures: measurements have switched, so the
-    answers are SWITCHED_ANSWERS'. activities: activities have switched, so lifts and cardio are ACTIVITY_ANSWERS'.
-    memory: notes have switched, so topics context, guides and plateau answer (memory_answer): the callable that
-    reads a guide's bytes by its name. None otherwise.
-    The caller says so: this module reads no store."""
-    answers = (ACTIVITY_ANSWERS[bool(measures)] if activities else SWITCHED_ANSWERS if measures else ANSWERS)
+    must fold to the same word. A copy, so a caller may change it. read: as memory_answer takes it."""
     arguments = arguments if isinstance(arguments, dict) else {}
     unknown = [k for k in arguments if k not in ("topic", "kind")]
     sent = [arguments[k] for k in ("topic", "kind") if k in arguments]
@@ -226,12 +192,12 @@ def answer(arguments: Any, measures: bool = False, activities: bool = False, mem
     folded = fold(topic)
     if folded.startswith("log ") and folded != "log":
         folded = folded[4:]
-    if memory is not None and (found := memory_answer(folded, memory)) is not None:
+    if (found := memory_answer(folded, read)) is not None:
         return found
     if folded in LOG_TOPIC_WORDS:
-        return copy.deepcopy(answers["log"])
+        return copy.deepcopy(ANSWERS["log"])
     found = resolve_kind(folded)
     if found is None:
         return _refusal(f"'{rules.quote(topic)}' is not a topic of guide.",
                         "Send a kind: lifts, bodyweight, measurement, food or cardio. Or log, for every kind.")
-    return copy.deepcopy(answers[found[0]])
+    return copy.deepcopy(ANSWERS[found[0]])

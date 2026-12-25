@@ -272,12 +272,11 @@ DAYS = {
     "get_progress": ("from_date", "to_date"), "get_figures": ("from_date", "to_date"),
     "get_data": ("from_date", "to_date", "queries[].from_date", "queries[].to_date"),
 }
-# Every other published day, passed on as sent: a day to come, a file's own date, and the pilot's reads.
+# Every other published day, passed on as sent: a day to come, and a file's own date.
 OTHER_DAYS = {
     "log": ("details.until", "details.for_date"), "edit_entry": ("until", "for_date"),
     "set_goal": ("target_date",), "save_program": ("start_on",),
-    "import_entries": ("rows[].date",), "review_context": ("start", "end"), "record_precision": ("on",),
-    "get_figures": ("over",),
+    "import_entries": ("rows[].date",), "get_figures": ("over",),
 }
 _CURSOR = ("get_log", "before")  # a day or the last answer's cursor: what is no day goes on as it is
 

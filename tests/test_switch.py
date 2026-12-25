@@ -33,13 +33,9 @@ from app.services import consent, entries
 from . import text_rules as tr
 from .conftest import TEST_DIR, alembic_config, lock_sql, sign
 from .test_calllog import MARKER, rows
-from .test_feedback import PUBLISHED, compact
-from .test_inputs import without_inputs
 from .test_idempotency import K, kept_as, keys, writer  # noqa: F401 - writer is a fixture
-from .test_mcp import (
-    CAN_AND_CANT, call, failed, model_texts, ok, one_user, registered_tools, set_switch, squat, tool_list,
-)
-from .test_trace import OWNER, sign_for
+from .test_mcp import CAN_AND_CANT, call, failed, model_texts, ok, one_user, set_switch, squat, tool_list
+from .test_trace import sign_for
 from .test_web import client, location, only_user, post, seam, sign_in, web_client  # noqa: F401
 from .test_hardening_schema import before_0012
 
@@ -573,49 +569,6 @@ def test_0009_s_statement_is_built_so_postgres_gets_user_quoted(monkeypatch):
 
 # ---------------------------------------------------------------- decisions 15 to 18 and 20: the words a model reads
 
-@pytest.mark.old_side
-def test_the_rule_is_in_the_instructions_and_the_description_and_the_published_words_are_the_contract_s(http):
-    assert mcp_server.DELETE_RULE == RULE and "Deleting: " + RULE + " " in mcp_server.INSTRUCTIONS
-    tool = {t["name"]: t for t in tool_list(http, sign())}["delete_entry"]
-    assert tool["description"] == DESCRIPTION
-    assert tool["annotations"]["destructiveHint"] is True  # decision 20
-    assert list(tool["inputSchema"]["properties"]) == ["kind", "entry_id", "confirm", "key"]
-    assert tool["inputSchema"]["required"] == ["kind", "entry_id"]
-    assert tool["inputSchema"]["properties"]["confirm"]["description"] == CONFIRM_WORDS
-    # Ruling round 1: kind and entry_id name a saved food too, and since routines.md a routine. edit_entry keeps the
-    # shared words.
-    assert tool["inputSchema"]["properties"]["kind"]["description"] == (  # and log's five words (log-and-guide.md, 52)
-        "lift_session or lifts, bodyweight, measurement, food_entry or food, cardio_entry or cardio. Or saved_food, "
-        "routine or program.")
-    assert tool["inputSchema"]["properties"]["entry_id"]["description"] == mcp_server.RESTORE_ID_DESCRIPTION == (
-        mcp_server.ENTRY_ID_DESCRIPTION + " A saved food's id comes from save_food or find_food, a routine's from "
-                                          "save_routine or get_routines, the program's from save_program or "
-                                          "get_routines.")
-    edit = {t["name"]: t for t in tool_list(http, sign())}["edit_entry"]["inputSchema"]["properties"]
-    assert (edit["kind"]["description"], edit["entry_id"]["description"]) == (
-        mcp_server.KIND_DESCRIPTION, mcp_server.ENTRY_ID_DESCRIPTION)
-    for words in (tool["inputSchema"]["properties"]["kind"]["description"],
-                  tool["inputSchema"]["properties"]["entry_id"]["description"]):
-        assert tr.check(words, tr.CLAUDE) == [], words
-    out = tool["outputSchema"]
-    assert set(out["required"]) == {"kind", "id", "deleted", "dry_run", "entry"}
-    words = {name: spec["description"] for name, spec in out["properties"].items()}
-    assert words == {
-        "kind": "The entry's kind.", "id": "The entry's id. restore_entry takes it, with the same kind.",
-        "deleted": "True: the entry is deleted. False: a preview, and nothing was deleted. A deleted entry is hidden.",
-        "dry_run": "True: a preview, and nothing was deleted. False: the entry was deleted.",
-        "entry": "The entry as it stands, with the fields of its kind.",
-        "confirm": "On a preview with no links.delete: the code to send back as confirm, with the same kind and id, "
-                   "once the person has said yes.",  # 2026-12-15, delete by link
-        "note": "What to do next on a preview, or how to undo a delete.",
-        "summary": "The entry in one line, in the person's units, to show the person before they say yes. Null for a "
-                   "measurement, a food entry or a saved food.",  # units.md R14
-        "links": "On a preview for an account that confirms deletes on a page: the page where the person deletes the "
-                 "entry. Put links last in a reply."}  # 2026-12-15, delete by link
-    who = {t["name"]: t for t in tool_list(http, sign())}["whoami"]
-    assert who["outputSchema"]["properties"]["claude_can"]["description"] == CLAUDE_CAN_WORDS
-
-
 def test_the_rule_is_in_the_words_the_site_serves_and_delete_entry_asks_for_the_revision(http):
     """The words of the stores the site uses (app/agent_text.py): the same rule, the same two calls, and the entry's
     revision with each (docs/rebirth.md, The switched surface)."""
@@ -638,35 +591,17 @@ def test_the_rule_is_in_the_words_the_site_serves_and_delete_entry_asks_for_the_
     assert tools["whoami"]["outputSchema"]["properties"]["claude_can"]["description"] == CLAUDE_CAN_WORDS
 
 
-def test_the_instructions_are_4084_characters_under_the_cap_and_still_end_with_the_plan_line_sentence():
-    text = mcp_server.INSTRUCTIONS
-    # data-on-request.md: DATA_RULE joined; exercise-list.md C4c
-    # 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence
-    # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-    assert len(text) == 4092 < 4096  # 2026-12-15, delete by link: 4,084 before
-    for words in (text, agent_text.INSTRUCTIONS):  # and the words the site serves
-        assert words.endswith("Where a goal carries plan_line, say it as written, and do not also quote latest, "
-                              "should_be_today or ahead_by.")
+def test_the_instructions_end_with_the_plan_line_sentence():
+    assert agent_text.INSTRUCTIONS.endswith("Where a goal carries plan_line, say it as written, and do not also quote "
+                                            "latest, should_be_today or ahead_by.")
 
 
 def test_the_instructions_name_settings_for_three_acts_only():
-    named = [s for s in re.split(r"(?<=[.:;])\s+", mcp_server.INSTRUCTIONS) if "Settings" in s]
-    assert named == ["If the person did not want it deleted, restore it, and say they can turn deleting off on "
-                     "Settings.",  # turning deleting off: the third act (decision 16)
-                     "Exporting the person's data and deleting their account are the person's own clicks on Settings:",
-                     "say they are on Settings."]
     served = [s for s in re.split(r"(?<=[.:;])\s+", agent_text.INSTRUCTIONS) if "Settings" in s]
-    assert served == [named[0],  # the words the site serves: the same three, and turning notes on or off
+    assert served == ["If the person did not want it deleted, restore it, and say they can turn deleting off on "
+                      "Settings.",  # turning deleting off: the third act (decision 16)
                       "Exporting data and deleting the account are the person's own clicks on Settings:",
                       "Only they turn notes on or off, on Private notes under Settings."]
-
-
-@pytest.mark.old_side
-def test_only_whoami_and_delete_entry_differ_in_the_published_list_and_owner_feedback_does_not(make_client):
-    client = make_client(owner_user_id=OWNER)
-    tools = {name: hashlib.sha256(compact(t).encode()).hexdigest() for name, t in registered_tools(client).items()}
-    moved = {name for name, sha in PUBLISHED.items() if tools[name] != sha}
-    assert moved == set()  # PUBLISHED holds the two new hashes: tests/test_feedback.py
 
 
 def test_every_new_text_keeps_the_text_rules():

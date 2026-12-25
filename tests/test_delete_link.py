@@ -243,8 +243,6 @@ def test_in_chat_mode_the_two_calls_stand_as_they_were(writer, kind):
 
 def test_one_rule_for_both_modes_in_the_instructions_and_the_description(make_client):
     assert mcp_server.DELETE_RULE == RULE
-    assert "Deleting: " + RULE + " " in mcp_server.INSTRUCTIONS
-    assert len(mcp_server.INSTRUCTIONS) == 4092 < 4096
     assert "Deleting: " + RULE + " " in agent_text.INSTRUCTIONS and len(agent_text.INSTRUCTIONS) < 4096  # as served
     from .test_mcp import registered_tools
 

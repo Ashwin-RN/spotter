@@ -10,15 +10,14 @@ from datetime import timedelta
 import jsonschema
 import pytest
 
-from app import answer_shape, config, context_precision, db
+from app import answer_shape, context_precision
 from app.mcp_schemas import GetDataResult, shaped, with_queries
 from app.services import memory, weight
-from tests.conftest import claims, sign
 from tests.test_rebirth_activity_surfaces import call, lifted, listed
 from tests.test_rebirth_memory import (  # noqa: F401 - fixtures
     DAY, DETAILS, SHOULDER, _use, choose, ok, person, raw, save, site, switched,
 )
-from tests.test_rebirth_plans import DAYS, PULL, PUSH, WRITERS as PLAN_WRITERS, _migrated, _switch
+from tests.test_rebirth_plans import DAYS, PULL, PUSH
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 ENTRIES = ("after", "entry", "session", "weigh_in", "measurement", "note", "goal", "food", "routine", "program")
@@ -203,33 +202,3 @@ def test_the_shape_models_add_only_optional_fields():
         assert all(not model.model_fields[name].is_required() for name in set(model.model_fields) - set(
             base.model_fields))
         assert shaped(model, write) is model
-
-
-def test_with_five_stores_switched_and_notes_not_no_answer_or_schema_changes(tmp_path, monkeypatch, web_client):
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "five-shapes.db")
-    _switch(url)
-    try:
-        options, _ = _use(url, monkeypatch, PLAN_WRITERS)
-        client = web_client(**options)
-        sign_in(client)
-        token = sign(claims(sub=only_user().subject), seed=False)
-        tools = listed(client, token)
-        assert "oneOf" not in tools["get_data"]["outputSchema"]
-        assert "summary" not in tools["set_goal"]["outputSchema"]["properties"]
-        for name in ("get_progress", "get_trends", "get_goals"):
-            assert "context" not in tools[name]["inputSchema"]["properties"], name
-            assert "context" not in tools[name]["outputSchema"]["properties"], name
-        assert "complete" not in tools["get_log"]["outputSchema"]["properties"]
-        goal = call(client, token, "set_goal", kind="bodyweight", target_value=75, target_date="2027-03-31",
-                    start_value=80)
-        assert "summary" not in goal and "revision" not in goal
-        meal = call(client, token, "log", kind="food", details={"entries": [{"description": "Dal", "kcal": 200}]})
-        assert "id" not in meal and "revision" not in meal
-        assert "complete" not in call(client, token, "get_log", days=7)
-        assert call(client, token, "get_trends", context=True)["error"] == "invalid_field"
-        item = call(client, token, "log", kind="lifts", parts=lifted(("Deadlift", 100, 5)))["id"]
-        assert "error" not in call(client, token, "edit_entry", kind="lift_session", entry_id=item, notes="x")
-    finally:
-        db.dispose()
-        config.use_settings(previous)

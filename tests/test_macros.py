@@ -707,12 +707,11 @@ def test_the_call_log_knows_every_new_name_and_writes_names_only(user):
 # ---------------------------------------------------------------- the model-read text
 
 def test_the_food_sentence_is_in_log_food_s_description_after_the_food_rule_and_its_words_keep_the_rules(http):
-    from app import mcp_server
+    from app import agent_text, mcp_server
     assert LOG_FOOD_MACROS == ("Send protein_g, carbs_g and fat_g when the person gave them or you can work them "
                                "out; an estimate needs its portion.")
     assert f"{mcp_server.FOOD_RULE} {LOG_FOOD_MACROS} " in LOG_FOOD_DESCRIPTION
-    # 2026-12-15, delete by link: 4,084 before
-    assert LOG_FOOD_MACROS not in mcp_server.INSTRUCTIONS and len(mcp_server.INSTRUCTIONS) == 4092
+    assert LOG_FOOD_MACROS not in agent_text.INSTRUCTIONS
     tools = registered_tools(http)
     # log_food is no longer registered (log-and-guide.md, deploy 2): its words from its description, its argument
     # model, whose schema is the one it published and guide's food topic gives, and its result model.

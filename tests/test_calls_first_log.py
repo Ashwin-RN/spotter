@@ -11,10 +11,8 @@ from sqlalchemy import select, update
 from app import agent_text, db, services
 from app.models import User
 from app.weight_store import Weight
-from tests.conftest import claims, sign
 from tests.test_calls_runner import everything
 from tests.test_rebirth_activity_surfaces import call
-from tests.test_rebirth_agent_surface import MIXED, mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_memory import DAY, choose, ok, raw, site, switched  # noqa: F401 - fixtures
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
@@ -263,41 +261,3 @@ def test_two_notes_that_differ_are_refused_and_so_is_one_in_a_foods_details(site
     else:
         assert out == call(client, token, "log", **noted(kind)) and "details.notes" in out["message"], out
     assert out["error"] == "invalid_field" and everything() == before
-
-
-@pytest.fixture
-def off(web_client):
-    """A signed-in account on the surface with the switch off: (client, token, user id)."""
-    client = web_client()
-    sign_in(client)
-    user = only_user()
-    return client, sign(claims(sub=user.subject), seed=False), user.id
-
-
-def refused_as_before(surface):
-    client, token, uid = surface
-    ok(services.update_settings(uid, {"time_zone": "UTC"}, "web"))
-    raw(client, token, "whoami")
-    before = everything()
-    old = {"lifts": {"parts": [{"movement": "bench press", "weight_kg": 60, "reps": 8}]},
-           "bodyweight": {"details": {"kg": 80}},
-           "cardio": {"parts": [{"movement": "Outdoor Run", "minutes": 30, "distance_km": 5}]}}
-    for kind in FIRST:
-        sent = {**noted(kind), **{k: v for k, v in old.get(kind, {}).items() if k == "parts"}}
-        if kind == "bodyweight":
-            sent["details"] = {"kg": 80, "notes": HEARD}
-        out = call(client, token, "log", **sent)
-        said = ("details.notes: notes goes at the top of log, beside kind." if kind in ("lifts", "cardio") else
-                f"'details.notes' is not a field {sent['kind'] if kind != 'measurement' else kind} takes in details.")
-        assert out["error"] == "invalid_field" and out["message"] == said, out
-    assert everything() == before
-
-
-@pytest.mark.parametrize("mixed", sorted(MIXED), indirect=True)
-def test_a_surface_not_folded_refuses_a_note_in_details_for_every_kind(mixed):
-    refused_as_before(mixed)
-
-
-@pytest.mark.old_side
-def test_with_the_switch_off_a_note_in_details_is_refused_for_every_kind(off):
-    refused_as_before(off)

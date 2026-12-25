@@ -2,7 +2,7 @@
 
 Package L0: the five log functions' words as named constants in app/mcp_schemas.py, an argument model for each,
 misfit's form for an argument model, and the step each function takes from its arguments to its service. Nothing
-published moves: tests/test_feedback.py's PUBLISHED hashes and INSTRUCTIONS_AS_BUILT hold as they are.
+published moves: tests/test_rebirth_agent_surface.py's hashes hold as they are.
 
 Package L1a: app/log_shape.py (the kinds, their words, route, the conversions of decision 51, said_as_sent, the kind
 map of decision 52, log's words) and app/guide.py (each topic's answer), with LogPartIn and GuideResult in
@@ -40,7 +40,7 @@ from app.mcp_server import LOG_STEPS, misfit_model, read_arguments, schema_refus
 
 from . import text_rules as tr
 from .conftest import FakeProvider, claims, settings, sign, whoami
-from .test_feedback import INSTRUCTIONS_AS_BUILT, PUBLISHED, compact
+from .test_feedback import compact
 from .test_calllog import MARKER, rows
 from .live import ENTRIES, LiftSession, LiftSet, revision_of
 from .test_mcp import STEP_TELLS, call, failed, one_user, registered_tools, set_switch, spy_on_services, tool_list
@@ -65,14 +65,19 @@ WORDS = {
     "log_lifts": (S.LOG_LIFTS_DESCRIPTION, {
         "sets": S.LIFTS_SETS_DESCRIPTION, "date": S.LIFTS_DATE_DESCRIPTION, "notes": S.LIFTS_NOTES_DESCRIPTION,
         "allow_repeat": S.LIFTS_ALLOW_REPEAT_DESCRIPTION, "new_session": S.LIFTS_NEW_SESSION_DESCRIPTION,
-        "key": S.KEY_DESCRIPTION}),
+        "key": S.KEY_DESCRIPTION, "session_id": S.SESSION_ID_DESCRIPTION}),
     "log_bodyweight": (S.LOG_BODYWEIGHT_DESCRIPTION, {
         "kg": S.BODYWEIGHT_KG_DESCRIPTION, "lb": S.BODYWEIGHT_LB_DESCRIPTION, "date": S.BODYWEIGHT_DATE_DESCRIPTION,
-        "allow_repeat": S.BODYWEIGHT_ALLOW_REPEAT_DESCRIPTION, "key": S.KEY_DESCRIPTION}),
+        "allow_repeat": S.BODYWEIGHT_ALLOW_REPEAT_DESCRIPTION, "key": S.KEY_DESCRIPTION,
+        "intent": "Use unclear for an ambiguous number.", "mode": "Use reading for a new observation.",
+        "action": "Confirm or cancel a proposed change.", "proposal": "The exact token returned with ask_first.",
+        "occurred_at": "The observation time with UTC offset."}),
     "log_measurement": (S.LOG_MEASUREMENT_DESCRIPTION, {
         "kind": S.MEASUREMENT_KIND_DESCRIPTION, "value": S.MEASUREMENT_VALUE_DESCRIPTION,
         "date": S.MEASUREMENT_DATE_DESCRIPTION, "allow_repeat": S.MEASUREMENT_ALLOW_REPEAT_DESCRIPTION,
-        "key": S.KEY_DESCRIPTION}),
+        "key": S.KEY_DESCRIPTION, "mode": S.MEASURE_MODE_DESCRIPTION,
+        "unit": "in for a body size given in inches. Leave out for cm.",
+        "occurred_at": "When it happened, with its UTC offset, on the same local day. Leave out when not known."}),
     "log_food": (S.LOG_FOOD_DESCRIPTION, {
         "entries": S.FOOD_ENTRIES_DESCRIPTION, "date": S.FOOD_DATE_DESCRIPTION,
         "allow_repeat": S.FOOD_ALLOW_REPEAT_DESCRIPTION, "key": S.KEY_DESCRIPTION}),
@@ -83,16 +88,8 @@ WORDS = {
         "speed_kmh": S.CARDIO_SPEED_KMH_DESCRIPTION, "speed_mph": S.CARDIO_SPEED_MPH_DESCRIPTION,
         "avg_hr": S.CARDIO_AVG_HR_DESCRIPTION, "machine_kcal": S.CARDIO_MACHINE_KCAL_DESCRIPTION,
         "notes": S.CARDIO_NOTES_DESCRIPTION, "allow_repeat": S.CARDIO_ALLOW_REPEAT_DESCRIPTION,
-        "key": S.KEY_DESCRIPTION}),
+        "key": S.KEY_DESCRIPTION, "occurred_at": S.CARDIO_OCCURRED_AT_DESCRIPTION}),
 }
-
-
-@pytest.mark.old_side
-def test_the_published_hashes_and_the_instructions_are_unmoved(http):
-    tools = registered_tools(http)
-    hashes = {name: hashlib.sha256(compact(tool).encode()).hexdigest() for name, tool in tools.items()}
-    assert {name: hashes[name] for name in PUBLISHED} == PUBLISHED
-    assert hashlib.sha256(mcp_server.INSTRUCTIONS.encode()).hexdigest() == INSTRUCTIONS_AS_BUILT
 
 
 def test_registered_tools_is_the_owner_s_list_entry_for_entry(make_client):
@@ -121,7 +118,7 @@ def test_the_moved_texts_live_in_mcp_schemas_and_read_back_under_their_names():
     assert S.CARDIO_RULE in S.CARDIO_EXERCISE_DESCRIPTION
     # macros-and-asking.md: the macros' sentence after FOOD_RULE, in log_food's description alone (model-read text 2).
     assert f" {S.FOOD_RULE} {S.LOG_FOOD_MACROS} {S.FOOD_NAME_RULE} " in S.LOG_FOOD_DESCRIPTION
-    assert S.LOG_FOOD_MACROS not in mcp_server.INSTRUCTIONS
+    assert S.LOG_FOOD_MACROS not in agent_text.INSTRUCTIONS
 
 
 def test_mcp_schemas_imports_only_app_rules_from_the_app():
@@ -165,7 +162,7 @@ MISFITS = {
     ],
     "log_measurement": [
         {"kind": "waist", "value": 81}, {}, {"kind": "waist", "value": "abc"}, {"kind": ["waist"], "value": 81},
-        {"kind": "waist", "value": 81, "unit": "cm"}, {"kind": "steps", "value": "nan"},
+        {"kind": "waist", "value": 81, "units": "cm"}, {"kind": "steps", "value": "nan"},
     ],
     "log_food": [
         {"entries": [{"description": "dal", "kcal": 300}]},
@@ -202,7 +199,7 @@ MISFIT_REFUSALS = [
     ],
     [  # 3: log_lifts
         ('invalid_field', "'kg' is not a field of log_lifts.",
-         'log_lifts takes: sets, date, notes, allow_repeat, new_session, key.'),
+         'log_lifts takes: sets, date, notes, allow_repeat, new_session, key, session_id.'),
         ('invalid_field', "Set 1: reps must be a whole number, not 'five'.",
          'Give reps on set 1 as a whole number.'),
     ],
@@ -240,8 +237,8 @@ MISFIT_REFUSALS = [
     ],
     [  # 13: log_bodyweight
         ('invalid_field', "'weight' is not a field of log_bodyweight.",
-         'log_bodyweight takes: kg, lb, date, allow_repeat, key. Send the body weight in kg or lb, in the unit '
-         'the person said.'),
+         'log_bodyweight takes: kg, lb, date, allow_repeat, key, intent, mode, action, proposal, occurred_at. Send '
+         'the body weight in kg or lb, in the unit the person said.'),
     ],
     [  # 14: log_bodyweight
         ('invalid_field', 'lb must be a number, not [180].',
@@ -267,9 +264,9 @@ MISFIT_REFUSALS = [
          'Give kind as text.'),
     ],
     [  # 20: log_measurement
-        ('invalid_field', "'unit' is not a field of log_measurement.",
-         "log_measurement takes: kind, value, date, allow_repeat, key. value is in the kind's own unit: cm for "
-         'waist, hips, chest, arm and thigh. Spotter takes no inches for a body size.'),
+        ('invalid_field', "'units' is not a field of log_measurement.",
+         "log_measurement takes: kind, value, date, allow_repeat, key, mode, unit, occurred_at. value is in the "
+         "kind's own unit: cm for waist, hips, chest, arm and thigh. Send unit in for a number said in inches."),
     ],
     [  # 21: log_measurement
         ('invalid_field', "value must be a number, not 'nan'.",
@@ -307,8 +304,8 @@ MISFIT_REFUSALS = [
     [  # 30: log_cardio
         ('invalid_field', "'distance' is not a field of log_cardio.",
          'log_cardio takes: exercise, minutes, date, distance_km, distance_mi, incline_pct, speed_kmh, '
-         'speed_mph, avg_hr, machine_kcal, notes, allow_repeat, key. Send distance_km or distance_mi, in the '
-         'unit the person said.'),
+         'speed_mph, avg_hr, machine_kcal, notes, allow_repeat, key, occurred_at. Send distance_km or '
+         'distance_mi, in the unit the person said.'),
     ],
     [  # 31: log_cardio
         ('missing_field', 'minutes is missing.',
@@ -329,8 +326,8 @@ MISFIT_REFUSALS = [
     [  # 34: log_cardio
         ('invalid_field', "'speed' is not a field of log_cardio.",
          'log_cardio takes: exercise, minutes, date, distance_km, distance_mi, incline_pct, speed_kmh, '
-         'speed_mph, avg_hr, machine_kcal, notes, allow_repeat, key. Send speed_kmh or speed_mph, in the unit '
-         'the person said.'),
+         'speed_mph, avg_hr, machine_kcal, notes, allow_repeat, key, occurred_at. Send speed_kmh or speed_mph, '
+         'in the unit the person said.'),
         ('invalid_field', 'exercise must be text, not 7.',
          'Give exercise as text.'),
     ],
@@ -588,8 +585,8 @@ def test_an_unknown_word_is_refused_with_the_closest(word, closest):
     answer = routed.refusal
     assert answer["error"] == "invalid_field" and answer["field"] == "kind"
     assert answer["message"] == f"'{word}' is not a kind Spotter logs."
-    assert answer["fix"] == ("Use lifts, bodyweight, measurement, food or cardio. guide with topic log lists every "
-                             f"kind. The closest: {closest}.")
+    assert answer["fix"] == ("Use lifts, bodyweight, measurement, food, cardio or day. guide with topic log lists "
+                             f"every kind. The closest: {closest}.")
 
 
 @pytest.mark.parametrize("word", ["yoga", 5, None, [1], {"kind": 2}, True, ""])
@@ -668,7 +665,7 @@ ROUTES = [
     ({"kind": "cardio", "parts": [{"movement": "Outdoor Walk", "minutes": 30, "distance_km": 3, "distance_mi": 2}]},
      {"exercise": "Outdoor Walk", "minutes": 30, "distance_km": 3, "distance_mi": 2}),  # the service's own refusal
     ({"kind": "bodyweight", "details": {"lb": 185}, "date": DAY, "notes": None},
-     {"lb": 185, "date": DAY}),  # a null notes on a kind that takes none is dropped
+     {"lb": 185, "date": DAY, "notes": None}),  # every kind takes notes, and a null with them
     ({"kind": "weigh-in", "details": {"kg": 80}, "parts": [], "key": None}, {"kg": 80, "key": None}),
     ({"kind": "food", "details": {"entries": [{"description": "Dal", "kcal": 180, "meal": "lunch"},
                                               {"saved_food_id": 4, "servings": 2}]}, "allow_repeat": True},
@@ -696,12 +693,13 @@ ROUTES = [
 def test_route_gives_the_kind_s_own_arguments_and_its_step_the_same_data(monkeypatch, sent, own):
     routed = route(sent)
     assert routed.refusal is None and routed.arguments == own
-    assert set(routed.arguments) <= set(routed.model.model_fields)  # nothing a model would drop unseen
-    assert misfit_model(routed.model, routed.arguments) is None
+    model = mcp_schemas.with_entry_notes(routed.model)  # as log reads them
+    assert set(routed.arguments) <= set(model.model_fields)  # nothing a model would drop unseen
+    assert misfit_model(model, routed.arguments) is None
     received = spy_on_services(monkeypatch)
-    LOG_STEPS[routed.function](7, **dict(read_arguments(routed.model, routed.arguments)))
+    LOG_STEPS[routed.function](7, **dict(read_arguments(model, routed.arguments)))
     by_log = received.pop(routed.function)
-    LOG_STEPS[routed.function](7, **dict(read_arguments(routed.model, own)))
+    LOG_STEPS[routed.function](7, **dict(read_arguments(model, own)))
     assert by_log == received.pop(routed.function)
     assert by_log[0][0] == 7 and by_log[0][2] == "claude"
 
@@ -712,8 +710,9 @@ def test_the_fields_of_the_shape_are_each_kind_s_own_fields_once():
         top = {f for f in log_shape.TOP_FIELDS if f in taken}
         own = (set(log_shape.PART_MAP["cardio"].values()) if kind == "cardio" else
                {"sets"} if kind == "lifts" else set())
-        assert own | set(log_shape.DETAIL_FIELDS[kind]) | top == taken, kind
-    assert set(log_shape.PART_MAP["lifts"].values()) == set(mcp_schemas.LogSetIn.model_fields)
+        assert set(log_shape.DETAIL_FIELDS[kind]) <= taken, kind
+        assert own | set(log_shape.folded_details(kind)) & taken | top == taken, kind
+    assert set(log_shape.PART_MAP["lifts"].values()) == set(mcp_schemas.NumberedSetIn.model_fields)
     assert log_shape.PART_FIELDS == tuple(mcp_schemas.LogPartIn.model_fields)
     assert set(log_shape.PART_TAKES["lifts"]) == set(log_shape.PART_FIELDS)
     assert log_shape.PART_TAKES["cardio"] == ("movement", "time_s", "distance_m", "minutes", "distance_km",
@@ -1015,15 +1014,15 @@ SHAPE_REFUSALS = [
      "Send the body weight in details.kg or details.lb, in the unit the person said."),
     ({"kind": "bodyweight", "details": {"kgs": 80}}, "details.kgs",
      "'details.kgs' is not a field bodyweight takes in details.", "The nearest field is details.kg."),
-    ({"kind": "waist", "details": {"value": 34, "unit": "in"}}, "details.unit",
-     "'details.unit' is not a field measurement takes in details.",
-     "details.value is in the kind's own unit: cm for waist, hips, chest, arm and thigh. Spotter takes no inches "
-     "for a body size."),
+    ({"kind": "waist", "details": {"value": 34, "units": "in"}}, "details.units",
+     "'details.units' is not a field measurement takes in details.",
+     "details.value is in the kind's own unit: cm for waist, hips, chest, arm and thigh. Send details.unit in for a "
+     "number said in inches."),
     ({"kind": "food", "details": {"entries": [{"description": "Dal", "kcal": 180}], "meal": "lunch"}},
      "details.meal", "'details.meal' is not a field food takes in details.",
      "In details, food takes: entries. guide with topic food gives each."),
     ({"kind": "bodyweight", "details": {"kg": 80, "notes": "after breakfast"}}, "details.notes",
-     "'details.notes' is not a field bodyweight takes in details.", "In details, bodyweight takes: kg, lb."),
+     "details.notes: notes goes at the top of log, beside kind.", "Send notes at the top of log, not in details."),
     ({"kind": "lifts", "parts": [{**SET, "tempo": 3}]}, "parts[0].tempo",
      "parts[0]: 'tempo' is not a field of a lifts part.", f"A lifts part takes: {LIFT_PART}."),
     ({"kind": "lifts", "parts": [{"movement": "Back Squat", "kg": 100, "reps": 5}]}, "parts[0].kg",
@@ -1049,11 +1048,6 @@ SHAPE_REFUSALS = [
      "Send one measurement's kind: as the kind, or in details.kind with kind measurement."),
     ({"kind": "sleep", "details": {"kind": 7, "value": 7}}, "details.kind", "kind sleep and details.kind 7 differ.",
      "Send one measurement's kind"),
-    ({"kind": "bodyweight", "details": {"kg": 80}, "notes": "after breakfast"}, "notes", "bodyweight takes no notes.",
-     "Leave notes out: only lifts and cardio take notes."),
-    ({"kind": "food", "details": ENTRY["food"]["details"], "notes": "at home"}, "notes", "food takes no notes.",
-     "Leave notes out"),
-    ({"kind": "sleep", "details": {"value": 7}, "notes": 5}, "notes", "measurement takes no notes.", "Leave notes out"),
 ]
 
 
@@ -1079,13 +1073,11 @@ def test_every_problem_of_the_shape_is_refused_at_once():
     assert answer["message"].startswith("5 problems. ")
 
 
-def test_notes_on_a_kind_that_takes_none_a_null_is_dropped_and_text_refused():
-    for kind in ("bodyweight", "food", "measurement"):
-        routed = route({"kind": kind, **ENTRY[kind], "notes": None})
-        assert routed.refusal is None and "notes" not in routed.arguments, kind
-        assert refused({"kind": kind, **ENTRY[kind], "notes": "felt good"})["field"] == "notes"
-    for kind in ("lifts", "cardio"):  # a kind that takes notes takes a null too, as its function does
-        assert route({"kind": kind, **ENTRY[kind], "notes": None}).arguments["notes"] is None
+def test_every_kind_takes_notes_and_a_null_with_them():
+    for kind in KINDS:
+        for notes in (None, "felt good"):
+            routed = route({"kind": kind, **ENTRY[kind], "notes": notes})
+            assert routed.refusal is None and routed.arguments["notes"] == notes, kind
 
 
 JUNK = [True, False, None, "", "abc", "2", -1, 0, 1e308, 10 ** 400, [], [1], {}, {"a": 1}, "\x00\n", "[1", "{"]
@@ -1282,12 +1274,6 @@ def test_log_s_words_are_the_contract_s():
     assert log_shape.LOG_KIND_DESCRIPTION == (
         "What is logged, in a word: lifts, bodyweight, measurement, food or cardio, or a measurement's own word, such "
         "as waist, sleep, steps, resting heart rate or water. guide with topic log names every kind.")
-    assert log_shape.LOG_PARTS_DESCRIPTION == (
-        "Lifts: one part a set, in order, 1 to 60, each with movement and what the lift records: a weight in "
-        "weight_kg or weight_lb and reps, a hold's time_s, or a carry's distance_m and time_s. Only sets not yet "
-        "logged: earlier sets of that date are already in its session. Cardio: exactly one part, the session, with "
-        "movement and minutes, and distance_km or distance_mi when the person gave a distance. Bodyweight, measurement "
-        "and food take no parts: leave it out.")
     assert log_shape.MOVEMENT_DESCRIPTION == (
         "The lift in the person's own words, such as squat, or a name from list_exercises. Cardio: the activity "
         "exactly as list_exercises gives it, such as Outdoor Walk or Treadmill Walk. " + mcp_schemas.CARDIO_RULE)
@@ -1298,8 +1284,6 @@ def test_log_s_words_are_the_contract_s():
         "distance_m": "A distance in metres, as the person said it." + line,
         "distance_km": "A distance in km, as the person said it, or with no unit and units.distance is km." + line,
         "distance_mi": "A distance in miles, as the person said it, or with no unit and units.distance is mi." + line}
-    assert log_shape.LOG_ROUTING == "Record an entry with log. Call guide with its kind before any details. "
-    assert log_shape.LOG_KEY_DESCRIPTION is mcp_schemas.KEY_DESCRIPTION
     assert log_shape.LOG_DESCRIPTION.startswith("Records one entry of a kind: lifts, bodyweight, measurement, food or ")
 
 
@@ -1331,13 +1315,12 @@ def _strings(value) -> list[str]:
 
 def every_model_read_text():
     """(the text, its surface): log's words, guide's, and route's and guide's own refusals."""
-    for name in ("LOG_DESCRIPTION", "LOG_KIND_DESCRIPTION", "LOG_PARTS_DESCRIPTION", "LOG_DETAILS_DESCRIPTION",
-                 "LOG_DATE_DESCRIPTION", "LOG_NOTES_DESCRIPTION", "LOG_REPEAT_DESCRIPTION", "LOG_ROUTING"):
+    for name in ("LOG_DESCRIPTION", "LOG_KIND_DESCRIPTION", "LOG_REPEAT_DESCRIPTION"):
         yield getattr(log_shape, name), tr.CLAUDE
     yield from ((text, tr.CLAUDE) for text in log_shape.PART_DESCRIPTIONS.values())
     yield from ((field.description, tr.CLAUDE) for field in mcp_schemas.GuideResult.model_fields.values())
-    yield from ((text, tr.CLAUDE) for text in (guide.GUIDE_DESCRIPTION, guide.GUIDE_TOPIC_DESCRIPTION,
-                                               guide.MEASURE_NOTE, *guide.PARTS_TAKEN.values()))
+    yield from ((text, tr.CLAUDE) for text in (guide.GUIDE_TOPIC_DESCRIPTION, guide.MEASURE_NOTE,
+                                               *guide.PARTS_TAKEN.values()))
     for answer in guide.ANSWERS.values():
         yield from ((text, tr.CLAUDE) for text in _strings(answer))
     others = [{"kind": "yoga"}, {"kind": "lifs"}, {}, {"kind": "lifts", "x": 1},
@@ -1347,7 +1330,7 @@ def every_model_read_text():
     for bad in [row[0] for row in SHAPE_REFUSALS] + others:
         yield from ((text, tr.MESSAGE) for text in texts_of(route(bad).refusal))
     for bad in ({}, {"topic": "food", "kind": "cardio"}, {"topic": "yoga"}):
-        yield from ((text, tr.MESSAGE) for text in texts_of(guide.answer(bad)))
+        yield from ((text, tr.MESSAGE) for text in texts_of(guided(bad)))
 
 
 def test_every_new_model_read_text_keeps_the_text_rules():
@@ -1359,17 +1342,20 @@ def test_every_new_model_read_text_keeps_the_text_rules():
 
 # ---------------------------------------------------------------- guide
 
-# L2: food's FoodEntryIn words lose "in a log_food call", 3639 to 3626 (row 6). macros-and-asking.md: food's description
-# gains the macros' sentence and FoodEntryIn its five fields, 3626 to 4885, as printed on the built server.
-GUIDE_SIZES = {"log": 1894, "lifts": 2884, "bodyweight": 1311, "measurement": 1404, "food": 4885, "cardio": 2864}
-# L6: each answer's words, as printed from the code at the fix round (the five's rows of PUBLISHED went with them).
+def guided(sent):
+    """guide's answer to what was sent, as the server asks for it."""
+    return guide.answer(sent, mcp_server._guide_file)
+
+
+# What guide gives on the site for each topic (agent_text.guide_answer): its size, and its words.
+GUIDE_SIZES = {"log": 2294, "lifts": 3883, "bodyweight": 3206, "measurement": 2275, "food": 5227, "cardio": 3042}
 GUIDE_HASHES = {
-    "log": "bf09af2418bf52b7b666b586d6c6345c66bede12b4d8613c5c8bbc8ba040b06a",
-    "lifts": "809ddaf5a9b1d33af3bc3cddd836d684bca78a28441e0dbbcc2abdc3b4f9e195",
-    "bodyweight": "e50a28a2c17c57ad1a154b7c16cd41f70dce452cca9d77b37dd8ea86dcfe6dfc",
-    "measurement": "29fee1a1f74202075e14f7e6916bf8d0dc1f85b49e4d8a5fbdf6e2f0bb08347a",
-    "food": "90cf98ca6a97cd8821e68867de4a1b7f08770f001dd1c81199d76f18ab33a63d",
-    "cardio": "2538e1e3c14030f25c66899db6ff642dec1ae7cd44cb75da548e80a9c5801e12",
+    "log": "4e06fe450fbd9e3201f013f393d923c2ac36c4925bee652a9dd1cede70edb91e",
+    "lifts": "d9761e4cb5e9ff3ff3a673cb85879f91d2704771f38e964e0856309dfe986a0f",
+    "bodyweight": "f0d320f10668ac3a5d01152632d348a0d4a2ffc3c3097a0ea25a270fdb52a6c4",
+    "measurement": "95e7f5218c45a6484a5c845ab395ee02a3b46edc68c10cade8c6aa04c42ebfa5",
+    "food": "baf9c7c4b379892faacab4bd20e40264665b56f26a37820d6755fa0f4bdb5fef",
+    "cardio": "35df57500ce5c4ebfa33a8d27c733a7af78c3a014b201944bce181a89fd807fb",
 }
 
 
@@ -1385,7 +1371,7 @@ def test_guide_has_an_answer_for_each_topic_and_each_is_a_guide_result():
 
 
 def test_each_guide_answer_s_size_is_pinned(capsys):
-    sizes = {topic: len(compact(answer)) for topic, answer in guide.ANSWERS.items()}
+    sizes = {topic: len(compact(agent_text.guide_answer({"topic": topic}, mcp_server._guide_file))) for topic in guide.TOPICS}
     with capsys.disabled():
         print("\nguide answer sizes, compact JSON characters:", sizes)
     assert sizes == GUIDE_SIZES
@@ -1395,7 +1381,8 @@ def test_each_guide_answer_s_words_are_pinned(capsys):
     """Since L6 the five publish nothing, so their words reach a model only through guide: the SHA-256 of each topic's
     answer as compact JSON, as tests/test_feedback.py's PUBLISHED pins a published function, so a change of a word
     that keeps the length is caught too."""
-    hashes = {topic: hashlib.sha256(compact(answer).encode()).hexdigest() for topic, answer in guide.ANSWERS.items()}
+    hashes = {topic: hashlib.sha256(compact(agent_text.guide_answer(
+        {"topic": topic}, mcp_server._guide_file)).encode()).hexdigest() for topic in guide.TOPICS}
     with capsys.disabled():
         print("\nguide answer hashes, SHA-256 of the compact JSON:", hashes)
     assert hashes == GUIDE_HASHES
@@ -1417,16 +1404,20 @@ KIND_WORDS_OF = {  # each kind's description and top-field words, as the constan
                                            "allow_repeat": S_.CARDIO_ALLOW_REPEAT_DESCRIPTION,
                                            "key": S_.KEY_DESCRIPTION}),
 }
-DETAIL_WORDS = {"lifts": {"new_session": S_.LIFTS_NEW_SESSION_DESCRIPTION},
-                "bodyweight": {"kg": S_.BODYWEIGHT_KG_DESCRIPTION, "lb": S_.BODYWEIGHT_LB_DESCRIPTION},
-                "measurement": {"kind": S_.MEASUREMENT_KIND_DESCRIPTION, "value": S_.MEASUREMENT_VALUE_DESCRIPTION},
+DETAIL_WORDS = {"lifts": {"new_session": S_.LIFTS_NEW_SESSION_DESCRIPTION, "session_id": S_.SESSION_ID_DESCRIPTION},
+                "bodyweight": {f: WORDS["log_bodyweight"][1][f] for f in ("kg", "lb", "intent", "mode", "action", "proposal",
+                                                                          "occurred_at")},
+                "measurement": {f: WORDS["log_measurement"][1][f] for f in ("kind", "value", "mode", "unit",
+                                                                            "occurred_at")},
                 "food": {"entries": S_.FOOD_ENTRIES_DESCRIPTION},
                 "cardio": {"incline_pct": S_.CARDIO_INCLINE_PCT_DESCRIPTION,
                            "speed_kmh": S_.CARDIO_SPEED_KMH_DESCRIPTION, "speed_mph": S_.CARDIO_SPEED_MPH_DESCRIPTION,
-                           "avg_hr": S_.CARDIO_AVG_HR_DESCRIPTION, "machine_kcal": S_.CARDIO_MACHINE_KCAL_DESCRIPTION}}
-SET_WORDS = {f: x.description for f, x in S_.LogSetIn.model_fields.items()}
+                           "avg_hr": S_.CARDIO_AVG_HR_DESCRIPTION, "machine_kcal": S_.CARDIO_MACHINE_KCAL_DESCRIPTION,
+                           "occurred_at": S_.CARDIO_OCCURRED_AT_DESCRIPTION}}
+SET_WORDS = {f: x.description for f, x in S_.NumberedSetIn.model_fields.items()}
 PART_WORDS = {"lifts": {"movement": SET_WORDS["exercise"],
-                        **{f: SET_WORDS[f] for f in ("weight_kg", "weight_lb", "reps", "time_s", "distance_m", "exact")}},
+                        **{f: SET_WORDS[f] for f in ("weight_kg", "weight_lb", "reps", "time_s", "distance_m", "exact",
+                                                    "set_number")}},
               "cardio": {"movement": S_.CARDIO_EXERCISE_DESCRIPTION, "minutes": S_.CARDIO_MINUTES_DESCRIPTION,
                          "distance_km": S_.CARDIO_DISTANCE_KM_DESCRIPTION,
                          "distance_mi": S_.CARDIO_DISTANCE_MI_DESCRIPTION}}
@@ -1447,7 +1438,7 @@ def test_each_guide_answer_is_its_kind_s_own_description_and_field_words(kind):
     assert parts["takes"] == guide.PARTS_TAKEN[kind] + (" " + S_.LIFTS_SETS_DESCRIPTION if kind == "lifts" else "")
     assert parts["fields"] == PART_WORDS.get(kind, {})
     assert parts.get("converted") == (S_.CONVERTS_LINE if kind in ("lifts", "cardio") else None)
-    assert parts.get("each") == (S_.LogSetIn.__doc__ if kind == "lifts" else None)
+    assert parts.get("each") == (S_.NumberedSetIn.__doc__ if kind == "lifts" else None)
     assert answer.get("note") == (guide.MEASURE_NOTE if kind == "measurement" else None)
     if kind == "food":  # the food rule and each entry field's own words reach guide food unchanged
         assert S_.FOOD_RULE in answer["how"] and S_.FOOD_NAME_RULE in answer["how"]
@@ -1483,7 +1474,7 @@ def test_guide_log_names_every_kind_with_its_words():
     for row in answer["kinds"]:
         kind = row["kind"]
         assert row["records"] == guide.ANSWERS[kind]["how"].split(". ")[0] + "."
-        assert row["parts"] == guide.PARTS_TAKEN[kind] and row["details"] == list(log_shape.DETAIL_FIELDS[kind])
+        assert row["parts"] == guide.PARTS_TAKEN[kind] and row["details"] == list(DETAIL_WORDS[kind])
         assert all(log_shape.resolve_kind(word)[0] == kind for word in row["words"]), kind
     every = [w for row in answer["kinds"] for w in row["words"]]
     assert sorted(every) == sorted(log_shape.KIND_WORDS)
@@ -1503,33 +1494,33 @@ def test_guide_names_none_of_the_five_but_where_food_entry_s_docstring_does():
                                    "Body weight", "sleep", "waist", "cardio_entry", "run", "log", "Log", "kinds",
                                    "logging"])
 def test_guide_reads_a_topic_as_log_reads_a_kind_and_kind_as_topic(topic):
-    by_topic = guide.answer({"topic": topic})
+    by_topic = guided({"topic": topic})
     folded = log_shape.fold(topic)
     expected = "log" if folded in guide.LOG_TOPIC_WORDS else log_shape.resolve_kind(folded.removeprefix("log "))[0]
     assert "error" not in by_topic and by_topic == guide.ANSWERS[expected]
-    assert guide.answer({"kind": topic}) == by_topic
-    assert guide.answer({"topic": topic, "kind": topic}) == by_topic
-    assert guide.answer({"topic": topic, "kind": folded}) == by_topic  # the same word, folded
+    assert guided({"kind": topic}) == by_topic
+    assert guided({"topic": topic, "kind": topic}) == by_topic
+    assert guided({"topic": topic, "kind": folded}) == by_topic  # the same word, folded
 
 
 def test_guide_refuses_two_topics_an_unknown_topic_and_any_other_field():
-    differ = guide.answer({"topic": "food", "kind": "cardio"})
+    differ = guided({"topic": "food", "kind": "cardio"})
     one = {"error": "invalid_field", "message": "guide takes one topic: topic 'food' and kind 'cardio' are not the same.",
            "fix": "Send topic alone, such as lifts or food, or log for every kind.", "field": "topic"}
     assert differ == {**one, "errors": [one]}
-    assert guide.answer({"topic": "food"})["topic"] == "food"  # the fix goes through
-    unknown = guide.answer({"kind": "yoga"})
+    assert guided({"topic": "food"})["topic"] == "food"  # the fix goes through
+    unknown = guided({"kind": "yoga"})
     assert unknown["message"] == "'yoga' is not a topic of guide." and unknown["field"] == "topic"
     assert unknown["fix"] == "Send a kind: lifts, bodyweight, measurement, food or cardio. Or log, for every kind."
     for bad in ({}, {"kind": 3}, {"topic": "food", "kind": None}, {"kind": "food", "sets": 1},
                 {"topic": "food", "kinds": "food"}, None, "food"):
-        assert guide.answer(bad)["message"] == "guide takes topic or kind, as text: a kind, or log.", bad
+        assert guided(bad)["message"] == "guide takes topic or kind, as text: a kind, or log.", bad
 
 
 def test_a_guide_answer_is_a_copy():
-    first = guide.answer({"topic": "food"})
+    first = guided({"topic": "food"})
     first["details"]["properties"].clear()
-    assert guide.answer({"topic": "food"})["details"]["properties"]
+    assert guided({"topic": "food"})["details"]["properties"]
 
 
 # ---------------------------------------------------------------- what the two modules import
@@ -1961,34 +1952,6 @@ def test_the_list_holds_log_and_guide_where_log_lifts_stood_and_none_of_the_five
 
 
 # log's and guide's published entries, as compact JSON: name, title, description, schemas and annotations.
-SIZES = {"log": 6252, "guide": 2103}
-
-
-@pytest.mark.old_side
-def test_log_publishes_no_output_schema_and_guide_its_result_and_each_size_is_pinned(http, capsys):
-    tools = registered_tools(http)
-    log, guide_entry = tools["log"], tools["guide"]
-    assert "outputSchema" not in log and "log" not in mcp_schemas.RESULTS
-    assert set(guide_entry["outputSchema"]["properties"]) == set(mcp_schemas.GuideResult.model_fields)
-    assert mcp_schemas.RESULTS["guide"] is mcp_schemas.GuideResult
-    assert (log["title"], log["description"]) == ("Log an entry", log_shape.LOG_DESCRIPTION)
-    assert (guide_entry["title"], guide_entry["description"]) == ("How to log", guide.GUIDE_DESCRIPTION)
-    assert log["annotations"]["readOnlyHint"] is False and guide_entry["annotations"]["readOnlyHint"] is True
-    words = {k: v["description"] for k, v in log["inputSchema"]["properties"].items()}
-    assert words == {"kind": log_shape.LOG_KIND_DESCRIPTION, "parts": log_shape.LOG_PARTS_DESCRIPTION,
-                     "details": log_shape.LOG_DETAILS_DESCRIPTION, "date": log_shape.LOG_DATE_DESCRIPTION,
-                     "notes": log_shape.LOG_NOTES_DESCRIPTION, "allow_repeat": log_shape.LOG_REPEAT_DESCRIPTION,
-                     "key": mcp_schemas.KEY_DESCRIPTION}
-    assert {k: v["description"] for k, v in guide_entry["inputSchema"]["properties"].items()} == {
-        "topic": guide.GUIDE_TOPIC_DESCRIPTION, "kind": mcp_server.GUIDE_KIND_DESCRIPTION}
-    sizes = {name: len(json.dumps(tools[name], separators=(",", ":"), ensure_ascii=False)) for name in SIZES}
-    bare = {name: len(json.dumps({k: tools[name][k] for k in ("name", "description", "inputSchema")},
-                                 separators=(",", ":"), ensure_ascii=False)) for name in SIZES}
-    with capsys.disabled():
-        print(f"\npublished entries: {sizes}; name, description and input schema: {bare}")
-    assert sizes == SIZES
-
-
 def test_guide_kind_s_words_keep_the_text_rules():
     assert tr.check(mcp_server.GUIDE_KIND_DESCRIPTION, tr.CLAUDE) == []
     for row in ("log", "part"):
@@ -2006,8 +1969,7 @@ def test_guide_answers_each_topic_its_row_noting_the_topic(http, sent, topic):
     answer = answer_of(http, token, "guide", sent)
     # The site's own words, app/agent_text.py (docs/rebirth.md, Stage 8), with a summary as every answer there has.
     assert answer.pop("summary") == f"How to use {topic}, as this answer gives it."
-    assert answer == json.loads(json.dumps(agent_text.guide_answer({"topic": topic}, True, True,
-                                                                   mcp_server._guide_file, True)))
+    assert answer == json.loads(json.dumps(agent_text.guide_answer({"topic": topic}, mcp_server._guide_file)))
     assert answer["topic"] == topic and set(guide.ANSWERS[topic]) <= set(answer)  # nothing of the old answer is gone
     mcp_schemas.GuideResult.model_validate(answer)
     row = rows()[-1]

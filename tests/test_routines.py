@@ -10,7 +10,6 @@ the real clock its placeholders read.
 """
 
 import csv
-import hashlib
 import json
 import re
 import tempfile
@@ -24,7 +23,7 @@ from alembic import command
 from alembic.script import ScriptDirectory
 from sqlalchemy import event, inspect, select, update
 
-from app import db, links, log_shape, mcp_schemas, mcp_server, rules, services, web
+from app import agent_text, db, links, mcp_schemas, mcp_server, rules, services, web
 from app.calllog import KNOWN_NAMES, TABLES
 from app.db import make_engine
 from app.mcp_schemas import GetRoutinesResult, RoutineLiftIn, SaveRoutineResult
@@ -38,13 +37,11 @@ from . import text_rules as tr
 from .conftest import TEST_DIR, alembic_config, lock_sql, sign
 from .test_calllog import rows
 from .test_evals import _lift_case, _lift_server, call as recorded
-from .test_feedback import compact
-from .test_inputs import without_inputs
 from .test_idempotency import K, keys, writer  # noqa: F401 - writer is a fixture
-from .test_mcp import call, failed, ok, registered_tools, set_switch, tool_list
+from .test_mcp import call, failed, ok, set_switch, tool_list
 from .test_page_rules import Seen, built_findings, follow, frame_findings, page_rule_findings, titled_card_findings
 from .test_pages_text import entered_notes, entered_text, names_of, page_findings, step_4_findings
-from .test_trace import OWNER, sign_for
+from .test_trace import sign_for
 from .test_web import client, location, only_user, post, seam, session_of, sign_in, web_client  # noqa: F401
 
 START = datetime(2026, 11, 10, 12, 0, tzinfo=timezone.utc)  # a Tuesday; the person has no zone, so today is its date
@@ -137,33 +134,6 @@ LAST_SET_WORDS = {"weight_kg": ("Weight in kg: one hand's for a pair, minus for 
                   "time_s": "A hold's or a carry's time in seconds, or null.",
                   "distance_m": ("A carry's or a sled's distance in metres, or null. Send it in distance_m as it is, "
                                  "never converted.")}
-# Every function as published at ec48cdb, the join's base, before this work: the SHA-256 of the tool as compact JSON
-# with sorted keys, read from the published list for the owner (it holds everyone's twenty and the owner's three).
-# Built at 3fe468b, the same but for whoami, which first day moved (setup).
-BEFORE = {
-    "whoami": "2afb942c1c4d04691599987f4df754cfc34e7ff424b1df1f43bbd6a813cb4ca9",
-    "list_exercises": "5c8162608e9e239073cc020cb7278ceace0ae3481a94944e28f8a736216c2e27",
-    "log_lifts": "9e95e0445afc3a57390021fcc57a0c9774146be42ff37d4447c51b1ac995fe18",
-    "log_bodyweight": "f6d2e5b9ad195b9256152099a072142fdd926c7e176e35fc561e036ff66654b7",
-    "set_goal": "266f24d8d1467cc4080c620386262b4f5108ce61c002c9975f830028eabc759f",
-    "get_progress": "e01a7b022248ac56d33d1d9a812e1c3b582187af14ee63bb7a6789bd0cd359e0",
-    "update_settings": "8c4f498c508107ef3610e2e735d5e839647aedd30dabefcaed87471c313355c1",
-    "get_log": "0f13ed202bfb439905e0c81120ab93ecf50031da8a720dac9e790916dd104169",
-    "log_measurement": "7456c5853a541df971d7b8ab8f382d835e82a6b1ca35c8ece0c60c985db12647",
-    "edit_entry": "3fbe15511d1b775980d1d89c5e24414a52b5cf4ccf1def94133f0b7d29673e7e",
-    "restore_entry": "387046ab52a01f54010b144d3e326d87ac8b36f75617c8fda446f9fb9e332fe4",
-    "delete_entry": "9f44f254de2d734c647c15921809df43fd2310a3ee9a914e307ad545c47a0143",
-    "find_food": "cf6cce7ada8d743d741108f84359140a7c0571d85ef43b0964b70cfbdc101189",
-    "log_food": "6ffc9850d580f531c6cf3bd6d961b186936aa00b5bf3b9af19198a3a8e7acd56",
-    "save_food": "0a8e5b4526af8bc103af661c711ad6719ab8588579dc64ceb4b6b4ed6cb218cc",
-    "log_cardio": "22bfeaeb1a13afa6438c365ba0d9b699a9eb1b4adf09cc38ae92ea5f4914f764",
-    "get_trends": "ffb7403c8b2029888d1c57e431059922e77c4884e21934b0632d0e68c063aa3e",
-    "get_goals": "ac0e1ea4076d1f304ef604f676d024b743ff07ffdd01615c84a1aa5702a70cbe",
-    "import_entries": "8e1bce9821e8547d62c9768c5b05b9a7c686c7437e2f34e80d8275a4a82d5ffd",
-    "send_feedback": "63bf4722f94c7863dcafce688f8864224c46cbf30868d971e5347475a0686184",
-}
-
-
 # ---------------------------------------------------------------- the clock and the helpers
 
 class Clock:
@@ -924,40 +894,8 @@ def test_the_kind_and_id_words_and_delete_entry_s_first_sentence_are_the_contrac
     assert edit["entry_id"]["description"] == mcp_server.ENTRY_ID_DESCRIPTION + " Leave out with items." and "routine" not in json.dumps(edit)
 
 
-@pytest.mark.old_side  # the old list; the live one is pinned in tests/test_rebirth_agent_surface.py
-def test_only_the_two_new_ones_delete_entry_and_restore_entry_differ_in_the_published_list(make_client):
-    client = make_client(owner_user_id=OWNER)
-    # log-and-guide.md: every registered function less log and guide, which are new. The five log functions are no
-    # longer registered (deploy 2), so they are left out of BEFORE's side too.
-    registered = registered_tools(client)
-    tools = [t for name, t in registered.items() if name not in ("log", "guide")]
-    names = [t["name"] for t in tools]
-    kept = [n for n in BEFORE if n not in log_shape.LOG_FUNCTIONS]
-    assert names == [*kept[:15], "save_routine", "save_program", "get_routines", "what_is_logged", "get_data",
-                     *kept[15:]]  # data-on-request.md: its two after get_routines; C5c: save_program
-    # inputs.md then moved every one: its changes are taken out here (tests/test_inputs.py diffs the two).
-    hashes = {t["name"]: hashlib.sha256(compact(without_inputs(t)).encode()).hexdigest() for t in tools}
-    # Routines moved delete_entry, restore_entry and whoami; units then moved its thirteen (units.md), of these.
-    units = {"whoami", "edit_entry", "set_goal", "update_settings", "get_progress", "get_goals", "get_log",
-             "delete_entry"}
-    # The exercise list (exercise-list.md, deploy 2) moved import_entries' names part and list_exercises (R8).
-    # log-and-guide.md L2 moved find_food and save_food too (rows 7 and 8), beside entries already here.
-    # log-and-guide.md L4 moved owner_calls: function, caller, all_accounts, and a call's account_id.
-    # workout-streak.md moved get_trends' description.
-    assert {n for n in kept if hashes[n] != BEFORE[n]} == {"delete_entry", "restore_entry", "whoami",
-                                                           "import_entries", "list_exercises", "find_food",
-                                                           "save_food", "get_trends"} | units
-    assert hashes["restore_entry"] != BEFORE["restore_entry"] and "restore_entry" not in units
-    everyone = [t["name"] for t in tool_list(make_client(), sign())]
-    assert everyone == list(registered)
-    assert len(everyone) == web.FUNCTION_COUNT == 22  # C5c: save_program
-
-
-def test_the_instructions_do_not_change_4084_characters():  # data-on-request.md: DATA_RULE; exercise-list.md C4c
-    # 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence
-    # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-    assert len(mcp_server.INSTRUCTIONS) == 4092  # 2026-12-15, delete by link: 4,084 before
-    assert "routine" not in mcp_server.INSTRUCTIONS
+def test_the_instructions_do_not_name_a_routine():
+    assert "routine" not in agent_text.INSTRUCTIONS
 
 
 def test_a_save_and_a_read_through_mcp_pass_their_models_and_the_trace_writes_lifts_and_nothing_else_new(writer):
@@ -1862,31 +1800,6 @@ def test_the_answer_s_size_typical_and_at_the_limits_is_measured_and_pinned(make
     assert len(read(limits.id)["routines"]) == rules.ROUTINES_MAX and len(read(limits.id)["routines"][0]["lifts"]) == items
     assert len(read(limits.id)["routines"][0]["lifts"][0]["last"]["sets"]) == most
     assert sizes == (TYPICAL_BYTES, LIMITS_BYTES)
-
-
-# ---------------------------------------------------------------- C5a: the published list and the setup text
-
-# get_routines and save_routine as published at 9950f13, before C5a: tests/test_feedback.py's PUBLISHED then. Built at
-# 3b2441e, C5a was rebased onto 9950f13, where log-and-guide is merged.
-AT_9950F13 = {"save_routine": "235aceb04e92e26d0d8f59f1e9e3cfb8d36e91ef77226646f4baeac03b41b1e2",
-              "get_routines": "5e02ce42a92ca0045b1d8e345018b69f90ce92ff12aab832b11e65faee3c8ff5"}
-
-
-@pytest.mark.old_side  # the old list; the live one is pinned in tests/test_rebirth_agent_surface.py
-def test_of_the_published_list_only_get_routines_and_save_routine_moved(make_client):
-    """Decision 2: sets and reps optional in two result models, last added, one sentence in get_routines. Every
-    other function's hash in tests/test_feedback.py's PUBLISHED is the one it held at 9950f13. The hashes are read
-    from the registered tools (log-and-guide.md, L0); the five log functions are no longer among them (deploy 2)."""
-    from .test_feedback import PUBLISHED
-    tools = registered_tools(make_client(owner_user_id=OWNER))
-    hashes = {name: hashlib.sha256(compact(t).encode()).hexdigest() for name, t in tools.items()}
-    assert {name: hashes[name] for name in PUBLISHED} == PUBLISHED
-    # C5c (the note of 2026-11-23) moved get_routines again, and delete_entry and restore_entry: tests/test_programs.py
-    assert {name for name in AT_9950F13 if hashes[name] != AT_9950F13[name]} == {"save_routine", "get_routines"}
-    getting = tools["get_routines"]
-    assert getting["outputSchema"]["$defs"]["LiftToLog"]["properties"]["last"]["anyOf"][0] == {
-        "$ref": "#/$defs/LastTime"}
-    test_the_instructions_do_not_change_4084_characters()  # the pin that already holds the setup text
 
 
 # ---------------------------------------------------------------- C5a: the two eval cases

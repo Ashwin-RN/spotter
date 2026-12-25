@@ -7,7 +7,6 @@ Epley on 102.06 kg x 5 is 119.07 kg, 262.5 lb.
 """
 
 import csv
-import hashlib
 import io
 import json
 import tempfile
@@ -19,8 +18,8 @@ from alembic import command
 from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, select
 
-from app import calllog, db, formatting, log_shape, mcp_server, metrics, rules, services, users, weight_store
-from app.mcp_schemas import LOG_ARGUMENTS, RESULTS
+from app import calllog, db, formatting, mcp_server, metrics, rules, services, users, weight_store
+from app.mcp_schemas import LOG_ARGUMENTS
 from app.db import make_engine
 from app.formatting import KG_KM, Units
 from app.models import User
@@ -31,44 +30,14 @@ from evals.run import LocalServer, dates_for, person_rows
 
 from . import text_rules as tr
 from .conftest import TEST_DIR, alembic_config, sign
-from .test_feedback import PUBLISHED, compact
-from .test_inputs import without_inputs
 from .test_mcp import failed, ok, read_resource, registered_tools, tool_list
-from .test_trace import OWNER, last, sign_for
+from .test_trace import last, sign_for
 
 TIMES = "×"
 LB, MI = Units("lb", "km"), Units("kg", "mi")
 LB_MI = Units("lb", "mi")
 WEIGHT_NOTE = common.WEIGHT_UNITS_NOTE
 DISTANCE_NOTE = common.DISTANCE_UNITS_NOTE
-# Every function as published at ee00eab, before this work (tests/test_feedback.py's PUBLISHED then).
-BEFORE_UNITS = {
-    "whoami": "e415c4054cff9ffc6565bc294b147b9868cd78d89694240de571bd926a3c0417",
-    "list_exercises": "5c8162608e9e239073cc020cb7278ceace0ae3481a94944e28f8a736216c2e27",
-    "log_lifts": "9e95e0445afc3a57390021fcc57a0c9774146be42ff37d4447c51b1ac995fe18",
-    "log_bodyweight": "f6d2e5b9ad195b9256152099a072142fdd926c7e176e35fc561e036ff66654b7",
-    "set_goal": "266f24d8d1467cc4080c620386262b4f5108ce61c002c9975f830028eabc759f",
-    "get_progress": "e01a7b022248ac56d33d1d9a812e1c3b582187af14ee63bb7a6789bd0cd359e0",
-    "update_settings": "8c4f498c508107ef3610e2e735d5e839647aedd30dabefcaed87471c313355c1",
-    "get_log": "0f13ed202bfb439905e0c81120ab93ecf50031da8a720dac9e790916dd104169",
-    "log_measurement": "7456c5853a541df971d7b8ab8f382d835e82a6b1ca35c8ece0c60c985db12647",
-    "edit_entry": "3fbe15511d1b775980d1d89c5e24414a52b5cf4ccf1def94133f0b7d29673e7e",
-    "restore_entry": "ea098328552576986f8c0a410757d424478eb0566b104e2eb76d3de4b24cf8a9",
-    "delete_entry": "197b142a4e73b004c557a70b3a39c5ae3d2b156114159a00929838e6df8246ee",
-    "find_food": "cf6cce7ada8d743d741108f84359140a7c0571d85ef43b0964b70cfbdc101189",
-    "log_food": "6ffc9850d580f531c6cf3bd6d961b186936aa00b5bf3b9af19198a3a8e7acd56",
-    "save_food": "0a8e5b4526af8bc103af661c711ad6719ab8588579dc64ceb4b6b4ed6cb218cc",
-    "log_cardio": "22bfeaeb1a13afa6438c365ba0d9b699a9eb1b4adf09cc38ae92ea5f4914f764",
-    "get_trends": "ffb7403c8b2029888d1c57e431059922e77c4884e21934b0632d0e68c063aa3e",
-    "get_goals": "ac0e1ea4076d1f304ef604f676d024b743ff07ffdd01615c84a1aa5702a70cbe",
-    "import_entries": "8e1bce9821e8547d62c9768c5b05b9a7c686c7437e2f34e80d8275a4a82d5ffd",
-    "save_routine": "d9733bb7c9c1e4438f050b425ba003514ba0b7bc7cc83823660186ac5f6809de",
-    "get_routines": "f40c07973f168e4a1f4462109f594893ac56e86aa8c53ebdede94257aad4aa3a",
-}
-THIRTEEN = {"whoami", "log_lifts", "log_bodyweight", "log_cardio", "edit_entry", "set_goal", "update_settings",
-            "get_progress", "get_goals", "get_log", "delete_entry", "save_routine", "get_routines"}
-
-
 @pytest.fixture
 def lb(make_user):
     """A person whose weights show in lb and distances in miles."""
@@ -705,38 +674,6 @@ def test_through_mcp_a_lb_person_logs_and_the_trace_writes_the_names_sent(http):
     assert {"lb", "distance_mi", "speed_mph"} <= calllog.KNOWN_NAMES and "weight_lb" in calllog.KNOWN_NAMES
     assert ok(http, token, "update_settings", {"weight_unit": "lb"})["changed"] == ["weight_unit"]
     assert ok(http, token, "whoami")["units"] == {"weight": "lb", "distance": "km"}
-
-
-@pytest.mark.old_side  # the old list; the live one is pinned in test_rebirth_agent_surface.py
-def test_of_the_published_list_exactly_the_thirteen_differ_and_the_instructions_are_4084(make_client):
-    client = make_client(owner_user_id=OWNER)
-    tools = list(registered_tools(client).values())  # the owner's list
-    hashes = {t["name"]: hashlib.sha256(compact(t).encode()).hexdigest() for t in tools}
-    # inputs.md moved every one after: with its changes taken out, exactly the thirteen differ from before units.
-    # The five log functions are no longer registered (log-and-guide.md, deploy 2): left out on both sides.
-    held = {t["name"]: hashlib.sha256(compact(without_inputs(t)).encode()).hexdigest() for t in tools}
-    # exercise-list.md's deploy 2 moved import_entries' names part and list_exercises (R8) too.
-    # log-and-guide.md L2: restore_entry's kind and id words, and find_food's and save_food's ids (rows 3, 7, 8, 52).
-    # log-and-guide.md L4: owner_calls' function, caller and all_accounts, and a call's account_id.
-    # workout-streak.md: get_trends' description.
-    five = set(log_shape.LOG_FUNCTIONS)
-    assert {name for name, sha in BEFORE_UNITS.items() if name not in five and held[name] != sha} == THIRTEEN - five | {
-        "import_entries", "list_exercises", "restore_entry", "find_food", "save_food", "get_trends"}
-    assert {name: hashes[name] for name in PUBLISHED} == PUBLISHED
-    # data-on-request.md: DATA_RULE; exercise-list.md C4c
-    # 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence
-    # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-    assert len(mcp_server.INSTRUCTIONS) == 4092  # 2026-12-15, delete by link: 4,084 before
-    who = next(t for t in tools if t["name"] == "whoami")
-    assert who["description"].endswith(
-        " It carries units: send each number in the field "
-        "of the unit the person said, and say weights and distances as Spotter's summaries give them.")
-    for name in THIRTEEN - {"whoami", "update_settings", "get_goals", "get_progress", "get_log", "delete_entry",
-                            "get_routines"}:
-        # One of the five: its result model, which Wrapper.call still holds log's answer of that kind to.
-        out = (RESULTS[name].model_json_schema() if name in five
-               else next(t for t in tools if t["name"] == name)["outputSchema"])
-        assert "units_note" in out["properties"] and "units_note" not in out.get("required", []), name
 
 
 def test_every_new_result_field_is_optional():

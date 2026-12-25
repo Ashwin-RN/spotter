@@ -14,9 +14,9 @@ import jsonschema
 import pytest
 from sqlalchemy import func, select
 
-from app import config, db, exercises, fitness_store, guide as guides, services
+from app import db, fitness_store, guide as guides, services
 from app.services import context_activity
-from tests.conftest import claims, rpc, settings, sign
+from tests.conftest import claims, rpc, sign
 from tests.test_rebirth_food import DAY, FLOORS, WRITERS, YESTERDAY, _migrated, _switch, switched  # noqa: F401
 from tests.test_rebirth_measure_surfaces import weight_only  # noqa: F401 - fixtures
 from tests.test_web import only_user, post, seam, sign_in, web_client  # noqa: F401 - fixtures
@@ -25,9 +25,8 @@ KEY = re.compile(r'<input type="hidden" name="key" value="([^"]*)">')
 REVISION = re.compile(r'<input type="hidden" name="revision" value="(\d+)">')
 CHANGED = "changed since this page was drawn"
 # Words only the switched activity and food surfaces publish.
-SWITCHED_WORDS = ("carry a revision too", "Or climb.", "a set sent again is written once",
-                  "Cardio takes details.occurred_at", "send that with the next change", "A climb's grade",
-                  "NumberedPartIn", "ActivityLogSession", "CardioEntryOut", "RevisedSavedFood")
+SURFACE_WORDS = ("Or climb.", "send that with the next change", "A climb's grade", "NumberedPartIn",
+                 "ActivityLogSession", "CardioEntryOut", "RevisedSavedFood")
 
 
 @pytest.fixture
@@ -83,90 +82,24 @@ def page_of(client, path):
 def test_switched_shapes_publish_revisions_numbered_sets_and_a_cardio_time(site):
     client, token, _, _ = site
     tools = listed(client, token)
-    assert "set_number" in tools["log"]["inputSchema"]["$defs"]["NumberedPartIn"]["properties"]
+    assert "set_number" in tools["log"]["inputSchema"]["$defs"]["SaidNumberedPartIn"]["properties"]
     defs = tools["get_log"]["outputSchema"]["$defs"]
     assert {"revision", "zone", "occurred_at", "original_time"} <= set(defs["ActivityLogSession"]["properties"])
     assert "revision" in defs["CardioEntryOut"]["required"]
-    assert "revision" in defs["RevisedLogFoodEntry"]["required"]
+    assert "revision" in defs["WithNotesRevisedLogFoodEntry"]["required"]
     assert "revision" in tools["save_food"]["outputSchema"]["$defs"]["RevisedSavedFood"]["required"]
     assert "revision" in tools["find_food"]["outputSchema"]["$defs"]["RevisedSavedFoodHit"]["required"]
     for name in ("edit_entry", "delete_entry", "restore_entry"):
         assert "revision" in tools[name]["inputSchema"]["properties"]
-        assert "carry a revision too" in tools[name]["description"]
+        assert "with the revision it gave" in tools[name]["description"]
         assert "Or climb." in tools[name]["inputSchema"]["properties"]["kind"]["description"]
     assert {"scale", "grade", "attempts", "completed"} <= set(tools["edit_entry"]["inputSchema"]["properties"])
-    for words in SWITCHED_WORDS[:6]:
+    for words in SURFACE_WORDS:
         assert words in json.dumps(tools), words
     lifts = call(client, token, "guide", topic="lifts")
     assert "session_id" in lifts["details"]["properties"] and "set_number" in lifts["parts"]["fields"]
     assert "occurred_at" in call(client, token, "guide", topic="cardio")["details"]["properties"]
-    assert "session_id" in guides.answer({"topic": "lifts"}, True, activities=True)["details"]["properties"]
-
-
-@pytest.mark.old_side
-def test_with_every_writer_unset_the_list_carries_none_of_the_switched_words(web_client):
-    client = web_client()
-    sign_in(client)
-    token = sign(claims(sub=only_user().subject), seed=False)
-    text = json.dumps(list(listed(client, token).values()))
-    for words in SWITCHED_WORDS:
-        assert words not in text, words
-    assert '"revision"' not in text and '"grade"' not in text
-    assert "session_id" not in call(client, token, "guide", topic="lifts")["details"]["properties"]
-    assert "occurred_at" not in call(client, token, "guide", topic="cardio")["details"]["properties"]
-
-
-def test_with_weight_alone_the_list_carries_none_of_the_switched_words(weight_only, web_client):
-    client = web_client(**weight_only)
-    sign_in(client)
-    token = sign(claims(sub=only_user().subject), seed=False)
-    text = json.dumps(list(listed(client, token).values()))
-    for words in SWITCHED_WORDS:
-        assert words not in text, words
-    assert "Current revision of the weigh-in." in text
-    numbered = [{**lifted(("Deadlift", 100, 5))[0], "set_number": 1}]
-    assert call(client, token, "log", kind="lifts", parts=numbered)["error"] == "invalid_field"
-    timed = call(client, token, "log", kind="cardio", parts=[{"movement": "Outdoor Run", "minutes": 30}],
-                 details={"occurred_at": f"{DAY}T07:10:00Z"})
-    assert timed["error"] == "invalid_field"
-    first = call(client, token, "log", kind="lifts", parts=lifted(("Deadlift", 100, 5)))
-    joined = call(client, token, "log", kind="lifts", parts=lifted(("Deadlift", 105, 5)),
-                  details={"session_id": first["id"]})
-    assert joined["error"] == "invalid_field" and "session_id" in joined["message"]
-
-
-@pytest.fixture
-def activities_only(tmp_path, web_client, monkeypatch):
-    """Activities switched and food not: a signed-in client and its token."""
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "activity-only.db")
-    _switch(url, food=False)
-    options = dict(database_url=url, rebuild_enabled=True, **{**WRITERS, "food_writer": None})
-    config.use_settings(settings(**options))
-    with db.session_scope() as s:
-        exercises.sync(s)
-    try:
-        client = web_client(**options)
-        sign_in(client)
-        user = only_user()
-        services.update_settings(user.id, {"time_zone": "UTC"}, "web")
-        yield client, sign(claims(sub=user.subject), seed=False)
-    finally:
-        db.dispose()
-        config.use_settings(previous)
-
-
-def test_activities_switch_on_their_own_and_food_keeps_its_shapes(activities_only):
-    client, token = activities_only
-    assert fitness_store.active("activity") and not fitness_store.active("food")
-    text = json.dumps(list(listed(client, token).values()))
-    assert "ActivityLogSession" in text and "Lift sessions, cardio and climbs carry a revision too" in text
-    assert "RevisedSavedFood" not in text and "RevisedLogFoodEntry" not in text
-    food = call(client, token, "save_food", name="Roti", serving_label="1 roti", kcal_per_serving=120)["food"]
-    assert "revision" not in food
-    listing = page_of(client, "/foods")
-    assert REVISION.search(listing) is None
-    assert post(client, f"/foods/{food['id']}/delete").status_code == 303
+    assert "session_id" in guides.ANSWERS["lifts"]["details"]["properties"]
 
 
 # ---------------------------------------------------------------- lift sessions
@@ -189,22 +122,6 @@ def test_a_session_continued_by_a_second_client_with_a_numbered_set(site, web_cl
     sets = call(client, token, "get_log", date=DAY)["days"][0]["sessions"][0]["sets"]
     assert [(s["set_number"], s["weight_kg"]) for s in sets] == [(1, 100), (2, 105)]
     assert count(fitness_store.ActivitySet, uid) == 2
-
-
-def test_record_precision_reaches_the_same_service_as_log(site):
-    client, token, uid, _ = site
-    first = call(client, token, "log", kind="lifts", parts=lifted(("Deadlift", 100, 5)))
-    by_log = call(client, token, "log", kind="lifts", details={"session_id": first["id"]},
-                  parts=[{**lifted(("Deadlift", 105, 5))[0], "set_number": 2}])
-    sent = dict(kind="set", on=DAY, exercise="Deadlift", session_id=first["id"], set_number=2, reps=5, kg=105)
-    by_precision = call(client, token, "record_precision", key="precision-retry-01", **sent)
-    assert by_precision["id"] == by_log["id"] and by_precision["duplicate"] is True
-    assert by_precision["session"]["sets"] == by_log["session"]["sets"]
-    third = dict(sent, set_number=3, kg=110)
-    once = call(client, token, "record_precision", key="precision-retry-02", **third)
-    retried = call(client, token, "record_precision", key="precision-retry-02", **third)  # a keyed retry
-    assert once["duplicate"] is False and retried["id"] == once["id"]
-    assert count(fitness_store.ActivitySet, uid) == 3
 
 
 def test_a_keyed_log_retry_writes_one_set(site):

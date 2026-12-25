@@ -5,7 +5,7 @@ A kind is open text that Spotter checks (OPEN_WORDS, MEASURE_WORDS), never a lis
 cardio share go in parts, one part a set or the one cardio session (mcp_schemas.LogPartIn); a kind's own fields go in
 details; date, notes, allow_repeat and key go at the top. route gives the kind, its function's name (a key of
 mcp_schemas.LOG_ARGUMENTS) and the arguments in that function's own shape, so the kind's argument model, its step and
-its service judge them as they judge the function's own call. route refuses only what the shape itself makes wrong:
+its service judge them. route refuses only what the shape itself makes wrong:
 a field in the wrong place, a key the kind does not take, the part counts, and a time or a distance it cannot convert.
 
 A time goes as time_s or minutes and a distance as distance_m, distance_km or distance_mi, as the person said it
@@ -22,8 +22,7 @@ such as "Lift 2", so the whole-second rule, the two-forms refusal and the as-sen
 range refusal are log's own. A place is a part's index for log, or such a name; log's own texts never change.
 
 It imports only app.mcp_schemas and app.rules from the app: the judge and the call log read it, so it never loads
-app.main, app.mcp_server or app.calllog. It reads the five's argument models and words, never a registered function,
-so it holds once the five are no longer registered.
+app.main, app.mcp_server or app.calllog. It reads the five's argument models and words, never a registered function.
 """
 
 import dataclasses
@@ -37,7 +36,7 @@ from typing import Any, Callable
 
 from app import rules
 from app.mcp_schemas import (
-    KEY_DESCRIPTION, LOG_ARGUMENTS, NEAR_CUTOFF, NEAR_MISSES, PART_DISTANCE_KM_DESCRIPTION, PART_DISTANCE_M_DESCRIPTION,
+    LOG_ARGUMENTS, NEAR_CUTOFF, NEAR_MISSES, PART_DISTANCE_KM_DESCRIPTION, PART_DISTANCE_M_DESCRIPTION,
     PART_DISTANCE_MI_DESCRIPTION, PART_MINUTES_DESCRIPTION, PART_MOVEMENT_DESCRIPTION, PART_TIME_S_DESCRIPTION, RESULTS,
     FoodEntryIn, LogPartIn,
 )
@@ -49,9 +48,9 @@ KIND_FUNCTIONS = {"lifts": "log_lifts", "bodyweight": "log_bodyweight", "measure
                   "food": "log_food", "cardio": "log_cardio"}
 KINDS = tuple(KIND_FUNCTIONS)
 LOG_FUNCTIONS = tuple(KIND_FUNCTIONS.values())
-# With every store switched log takes one kind more for each shape of app/shapes.py that has a kind: the shape's own
-# name, with these fields in details. The kinds of a shape and their words are data of shapes.py, checked by its
-# service; this module names only a shape's fields, so one more kind of a shape changes nothing here.
+# log takes one kind more for each shape of app/shapes.py that has a kind: the shape's own name, with these fields in
+# details. The kinds of a shape and their words are data of shapes.py, checked by its service; this module names only a
+# shape's fields, so one more kind of a shape changes nothing here.
 SHAPE_DETAILS = {"day": ("about", "state")}
 FOLDED_KINDS = (*KINDS, *SHAPE_DETAILS)
 
@@ -130,7 +129,7 @@ def shape_of(word: Any) -> str | None:
 PART_FIELDS = tuple(f for f in LogPartIn.model_fields if f != "set_number")  # movement, weight_kg, weight_lb, reps, time_s, distance_m, exact, ...
 # A part's fields each kind's function takes as they are, and the field each one is in that function.
 PART_MAP = {"lifts": {"movement": "exercise", "weight_kg": "weight_kg", "weight_lb": "weight_lb", "reps": "reps",
-                      "time_s": "time_s", "distance_m": "distance_m", "exact": "exact"},
+                      "time_s": "time_s", "distance_m": "distance_m", "exact": "exact", "set_number": "set_number"},
             "cardio": {"movement": "exercise", "minutes": "minutes", "distance_km": "distance_km",
                        "distance_mi": "distance_mi"}}
 # The other forms of a time or a distance each kind takes, and the column route converts each to (decision 51).
@@ -140,11 +139,19 @@ CONVERTED = {"lifts": {"minutes": "time_s", "distance_km": "distance_m", "distan
 PART_TAKES = {kind: tuple(f for f in PART_FIELDS if f in PART_MAP[kind] or f in CONVERTED[kind]) for kind in PART_MAP}
 FORMS = (("time_s", "minutes"), ("distance_m", "distance_km", "distance_mi"))  # the forms of one number
 TOP_FIELDS = ("date", "notes", "allow_repeat", "key")
-NOTES_KINDS = ("lifts", "cardio")  # the kinds whose function takes notes on every surface
+NOTES_KINDS = ("lifts", "cardio")  # the kinds whose own argument model holds notes; with_entry_notes gives the rest theirs
 LOG_FIELDS = ("kind", "parts", "details", *TOP_FIELDS)
 DETAIL_FIELDS = {"lifts": ("new_session",),
                  "cardio": ("incline_pct", "speed_kmh", "speed_mph", "avg_hr", "machine_kcal"),
                  "bodyweight": ("kg", "lb"), "food": ("entries",), "measurement": ("kind", "value")}
+# What a kind takes in details beside them, which a refusal's list of its fields does not name.
+MORE_DETAILS = {"lifts": ("session_id", "own", "action", "proposal"), "cardio": ("occurred_at", "own"),
+                "bodyweight": ("intent", "weight", "mode", "action", "proposal", "occurred_at"),
+                "measurement": ("mode", "unit", "occurred_at")}
+OWN_KINDS = ("lifts", "cardio")  # the kinds whose details.own keeps a name as the person's own exercise
+OWN_TYPES = [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]  # as exercises_own.sent_names reads it
+LIFT_ANSWER = ("action", "proposal")  # the person's answer to a set that waits (services/slips.py): sent with no parts
+NO_UNIT = ("weight", "distance")  # a number with no unit in its field's name: reading gives it one before route
 KNOWN_DETAILS = frozenset(f for fields in DETAIL_FIELDS.values() for f in fields)  # any kind's own detail field
 
 # Decision 51's conversions, in exact decimals, by (the form sent, the kind's column): a mile in km is rules' own.
@@ -172,31 +179,10 @@ LOG_KIND_DESCRIPTION = (
     "What is logged, in a word: lifts, bodyweight, measurement, food or cardio, or a measurement's own word, such as "
     "waist, sleep, steps, resting heart rate or water. guide with topic log names every kind."
 )
-LOG_PARTS_DESCRIPTION = (
-    "Lifts: one part a set, in order, 1 to 60, each with movement and what the lift records: a weight in weight_kg "
-    "or weight_lb and reps, a hold's time_s, or a carry's distance_m and time_s. Only sets not yet logged: earlier "
-    "sets of that date are already in its session. Cardio: exactly one part, the session, with movement and minutes, "
-    "and distance_km or distance_mi when the person gave a distance. Bodyweight, measurement and food take no parts: "
-    "leave it out."
-)
-LOG_DETAILS_DESCRIPTION = (
-    "The kind's own fields, as an object. Lifts: new_session, true only when the person says this is a separate "
-    "workout. Cardio: incline_pct, speed_kmh, speed_mph, avg_hr, machine_kcal. Bodyweight: kg, lb. Food: entries. "
-    "Measurement: kind, value. guide gives each with its units and rules: call it with the kind before sending "
-    "any. Leave details out when the entry needs none of them."
-)
-LOG_DATE_DESCRIPTION = "The day it happened, YYYY-MM-DD, at most 2 years back. Leave out for today."
-LOG_NOTES_DESCRIPTION = (
-    "Lifts and cardio only: how it went, in the person's words. Up to 2,000 characters. For lifts, on a later call "
-    "for the same date, they are added to the session's notes."
-)
 LOG_REPEAT_DESCRIPTION = (
     "true logs it even when it matches an entry of that kind from the last 10 minutes. Send it only when the "
     "person confirms it was a separate entry. Lifts need none: every call adds its sets."
 )
-LOG_KEY_DESCRIPTION = KEY_DESCRIPTION
-# The routing sentence of the instructions, for package L2 to place.
-LOG_ROUTING = "Record an entry with log. Call guide with its kind before any details. "
 # A part's words by field, as LogPartIn carries them: the five of a time or a distance are written once, in
 # mcp_schemas beside the model, and read back here under the same names.
 PART_DESCRIPTIONS = {name: field.description for name, field in LogPartIn.model_fields.items()}
@@ -212,8 +198,8 @@ MOVEMENT_DESCRIPTION = PART_MOVEMENT_DESCRIPTION
 class Routed:
     """One log call, routed. kind is one of KINDS, a shape of SHAPE_DETAILS (whose function is None), or None when the
     word resolved to none. function is the kind's function, a key of LOG_ARGUMENTS. arguments are in that function's own
-    shape, or None with a refusal. refusal is Spotter's answer for what the shape makes wrong, every problem at once, or None. word is the kind word as the call
-    row may keep it (note_word). converted holds each time or distance route converted, as (the part's index, the
+    shape, or None with a refusal. refusal is Spotter's answer for what the shape makes wrong, every problem at once, or
+    None. word is the kind word as the call row may keep it (note_word). converted holds each time or distance route converted, as (the part's index, the
     field sent, the value sent, the kind's column), so said_as_sent can say a refusal of it as sent."""
     kind: str | None
     function: str | None
@@ -281,7 +267,7 @@ def _near(kind: str, row: str, key: Any, taken) -> str:
 def _part_problem(kind: str, i: int, key: Any) -> dict | None:
     """A part's key the kind does not take there, or None."""
     at = f"parts[{i}].{key_shown(key)}"
-    if key in PART_TAKES[kind] or (kind == "lifts" and key == "set_number"):
+    if key in PART_TAKES[kind] or key in PART_MAP[kind]:
         return None
     if key in PART_FIELDS:  # another kind's part field: only a cardio part reaches here
         other = next(k for k in PART_MAP if k != kind)
@@ -301,61 +287,22 @@ def _part_problem(kind: str, i: int, key: Any) -> dict | None:
                   f"A {kind} part takes: {_words(kind)}." + _near(kind, row, key, PART_TAKES[kind]), at)
 
 
-# The details a weigh-in takes once weigh-ins have switched (mcp_schemas.WeightCommand), beyond kg and lb.
-WEIGHT_COMMANDS = ("mode", "action", "proposal", "occurred_at")
-# The details a kind takes on every surface that DETAIL_FIELDS does not offer.
-UNOFFERED = {"lifts": ("session_id",), "bodyweight": ("intent",)}
-# The details a measurement takes once measurements have switched (mcp_schemas.MeasureCommand), beyond kind and value.
-MEASURE_COMMANDS = ("mode", "unit", "occurred_at")
-# The details lifts and cardio take once activities have switched (mcp_schemas.LiftsCommand, CardioCommand). route
-# passes a lift's session_id and a part's set_number on whatever the flag: the kind's argument model refuses them
-# until activities have switched.
-ACTIVITY_COMMANDS = {"lifts": ("session_id",), "cardio": ("occurred_at",)}
-# On the folded surface only (Stage 9, package PX-B): lifts and cardio take details.own, the names the person said to
-# keep as their own exercises. mcp_server.log_work takes it out before the kind's own model reads the rest.
-OWN_COMMANDS = {"lifts": ("own",), "cardio": ("own",)}
-# The person's answer to a set that waits (services/slips.py), on that surface too: sent alone, with no parts.
-LIFT_ANSWER = ("action", "proposal")
-OWN_TYPES = [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]  # as exercises_own.sent_names reads it
-
-
 def folded_details(kind: str) -> tuple:
-    """Every field of a kind's details with every store switched, for app/reading.py: route's own, and the weight of a
-    weigh-in with no unit in its name, which reading turns into kg or lb before route."""
-    if kind in SHAPE_DETAILS:
-        return SHAPE_DETAILS[kind]
-    switched = {"bodyweight": ("weight", *WEIGHT_COMMANDS), "measurement": MEASURE_COMMANDS}
-    return tuple(dict.fromkeys((*DETAIL_FIELDS[kind], *UNOFFERED.get(kind, ()), *switched.get(kind, ()),
-                                *ACTIVITY_COMMANDS.get(kind, ()), *OWN_COMMANDS.get(kind, ()),
-                                *(LIFT_ANSWER if kind == "lifts" else ()))))
+    """Every field of a kind's details, for app/reading.py: route's own, and the weight of a weigh-in with no unit in
+    its name."""
+    return SHAPE_DETAILS[kind] if kind in SHAPE_DETAILS else (*DETAIL_FIELDS[kind], *MORE_DETAILS.get(kind, ()))
 
 
 def folded_row(kind: str) -> tuple:
-    """The same for one of the kind's list: a set, the one cardio session or a food entry; () for a kind with none.
-    weight and distance have no unit in their name, and reading gives them one."""
+    """The same for one of the kind's list: a set, the one cardio session or a food entry; () for a kind with none."""
     return {"lifts": (*PART_TAKES["lifts"], "set_number", "weight"), "cardio": (*PART_TAKES["cardio"], "distance"),
             "food": (*FoodEntryIn.model_fields, "notes")}.get(kind, ())
 
 
-def _noted(kind: str, every_kind_notes: bool) -> bool:
-    """Whether this kind takes notes at the top of log. every_kind_notes (the folded surface): every kind does, as
-    common.takes_notes says there; this module reads no service, so it is told."""
-    return every_kind_notes or kind in NOTES_KINDS
-
-
-def _detail_problem(kind: str, key: Any, weight_commands=False, measure_commands=False,
-                    activity_commands=False, own_commands=False, every_kind_notes=False) -> dict | None:
-    """A details key the kind does not take, or None. notes goes to the top only for a kind that takes notes."""
+def _detail_problem(kind: str, key: Any, **_) -> dict | None:
+    """A details key the kind does not take, or None."""
     at = f"details.{key_shown(key)}"
-    if weight_commands and kind == "bodyweight" and key in WEIGHT_COMMANDS:
-        return None
-    if measure_commands and kind == "measurement" and key in MEASURE_COMMANDS:
-        return None
-    if activity_commands and key in ACTIVITY_COMMANDS.get(kind, ()):
-        return None
-    if own_commands and (key in OWN_COMMANDS.get(kind, ()) or kind == "lifts" and key in LIFT_ANSWER):
-        return None
-    if key in DETAIL_FIELDS[kind] or key in UNOFFERED.get(kind, ()):
+    if key in folded_details(kind) and key not in NO_UNIT:
         return None
     takes = PART_TAKES.get(kind, ())
     if takes and (key in takes or key in ("exercise", "sets")):
@@ -364,7 +311,7 @@ def _detail_problem(kind: str, key: Any, weight_commands=False, measure_commands
         else:
             fix = f"Send it as parts[0].{'movement' if key == 'exercise' else key}."
         return _error("invalid_field", f"{at}: {'sets go' if key == 'sets' else key + ' goes'} in a part.", fix, at)
-    if key in TOP_FIELDS and (key != "notes" or _noted(kind, every_kind_notes)):
+    if key in TOP_FIELDS:
         return _error("invalid_field", f"{at}: {key} goes at the top of log, beside kind.",
                       f"Send {key} at the top of log, not in details.", at)
     return _error("invalid_field", f"'{at}' is not a field {kind} takes in details.",
@@ -485,16 +432,14 @@ def _route_shape(shape: str, arguments: dict, problems: list) -> Routed:
     return Routed(shape, None, {**details, **top}, None, shape)
 
 
-def route(arguments: Any, *, weight_commands=False, measure_commands=False, activity_commands=False,
-          own_commands=False, every_kind_notes=False, shapes=False) -> Routed:
+def route(arguments: Any, **_) -> Routed:
     """A log call as sent, routed to its kind's function (Routed). Every problem the shape makes is refused at once,
     with the kind when one resolved. A lift part is a set and the one cardio part the session, movement as exercise,
     each time and distance in the kind's own column; details are the kind's own fields; date, notes, allow_repeat and
-    key go on as sent, null included, but for a null notes on a kind that takes none. A null on a part field or a
-    detail field the kind does not take there is left out, as a null notes is; any other name is refused, null or
-    not. A measurement's own word as the kind fills in details.kind, a null details.kind included; under kind
-    measurement, details.kind takes the same words. every_kind_notes: notes at the top for every kind, not for lifts
-    and cardio alone. shapes: a shape of SHAPE_DETAILS is a kind too (every store switched). Never raises."""
+    key go on as sent, null included. A null on a part field or a detail field the kind does not take there is left
+    out; any other name is refused, null or not. A measurement's own word as the kind fills in details.kind, a null
+    details.kind included; under kind measurement, details.kind takes the same words. A shape of SHAPE_DETAILS is a kind
+    too. Never raises."""
     arguments = arguments if isinstance(arguments, dict) else {}
     word = arguments.get("kind")
     problems = []
@@ -508,15 +453,14 @@ def route(arguments: Any, *, weight_commands=False, measure_commands=False, acti
         problems.append(_error("missing_field", "log needs kind: what is logged.",
                                "Send kind, such as lifts or food. guide with topic log lists every kind.", "kind"))
         return Routed(None, None, None, rules.combine(problems), "other")
-    if shapes and (shape := shape_of(word)) is not None:
+    if (shape := shape_of(word)) is not None:
         return _route_shape(shape, arguments, problems)
     found = resolve_kind(word)
     if found is None:
         shown = word if isinstance(word, str) else _json(word)
         near = closest_word(word)
-        kinds = FOLDED_KINDS if shapes else KINDS
         problems.append(_error("invalid_field", f"'{rules.quote(shown)}' is not a kind Spotter logs.",
-                               f"Use {', '.join(kinds[:-1])} or {kinds[-1]}. guide with topic log lists every "
+                               f"Use {', '.join(FOLDED_KINDS[:-1])} or {FOLDED_KINDS[-1]}. guide with topic log lists every "
                                "kind." + (f" The closest: {near}." if near else ""), "kind"))
         return Routed(None, None, None, rules.combine(problems), note_word(word))
     kind, measure = found
@@ -533,7 +477,7 @@ def route(arguments: Any, *, weight_commands=False, measure_commands=False, acti
         problems.append(_error("invalid_field", "parts must be a list of parts.", fix, "parts"))
     details = dict(details) if isinstance(details, dict) else {}
     parts = parts if isinstance(parts, list) else ([] if parts is None else None)
-    answers = own_commands and kind == "lifts" and any(details.get(name) is not None for name in LIFT_ANSWER)
+    answers = kind == "lifts" and any(details.get(name) is not None for name in LIFT_ANSWER)
     if kind == "lifts" and not answers:
         details = {k: v for k, v in details.items() if v is not None or k not in LIFT_ANSWER}
     if answers and (parts or any(v not in (None, False) and k not in LIFT_ANSWER for k, v in details.items())
@@ -567,8 +511,6 @@ def route(arguments: Any, *, weight_commands=False, measure_commands=False, acti
         found_here = [p for p in (_part_problem(kind, i, key) for key in part) if p]
         problems += found_here
         row = {PART_MAP[kind][key]: value for key, value in part.items() if key in PART_MAP[kind]}
-        if kind == "lifts" and "set_number" in part:
-            row["set_number"] = part["set_number"]
         if not found_here:
             problems += _convert(kind, i, part, row, converted)
         rows.append(row)
@@ -580,8 +522,7 @@ def route(arguments: Any, *, weight_commands=False, measure_commands=False, acti
         # details.kind takes a measurement's own word as the kind does: sleep is sleep_hours either way.
         details["kind"] = MEASURE_WORDS.get(fold(details["kind"]), details["kind"])
     for key in details:
-        problem = _detail_problem(kind, key, weight_commands, measure_commands, activity_commands, own_commands,
-                                  every_kind_notes)
+        problem = _detail_problem(kind, key)
         if problem:
             problems.append(problem)
     same = isinstance(details.get("kind"), str) and MEASURE_WORDS.get(fold(details["kind"])) == measure
@@ -590,17 +531,12 @@ def route(arguments: Any, *, weight_commands=False, measure_commands=False, acti
         problems.append(_error("invalid_field", f"kind {rules.quote(word)} and details.kind {rules.quote(inner)} differ.",
                                "Send one measurement's kind: as the kind, or in details.kind with kind measurement.",
                                "details.kind"))
-    if not _noted(kind, every_kind_notes) and arguments.get("notes") is not None:
-        problems.append(_error("invalid_field", f"{kind} takes no notes.",
-                               "Leave notes out: only lifts and cardio take notes.", "notes"))
     if problems:
         return Routed(kind, function, None, rules.combine(problems), note_word(word))
     if measure is not None:
         details["kind"] = measure
-    # As sent, null included: the kind's own model takes or refuses a null as its function does. Not a null notes on
-    # a kind that takes none: log offers notes to every kind, and those functions take none.
-    top = {k: arguments[k] for k in TOP_FIELDS if k in arguments
-           and not (k == "notes" and arguments[k] is None and not _noted(kind, every_kind_notes))}
+    # As sent, null included: the kind's own model takes or refuses a null as its function does.
+    top = {k: arguments[k] for k in TOP_FIELDS if k in arguments}
     if kind == "lifts":
         routed = {**({} if answers else {"sets": rows}), **details, **top}
     elif kind == "cardio":

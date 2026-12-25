@@ -565,9 +565,9 @@ def test_your_say_is_the_landings_your_data_from_one_constant(client, monkeypatc
 
 
 def test_the_import_sentences_hold_to_the_import_rule_and_its_kinds():
-    assert "The first call is a preview" in mcp_server.IMPORT_RULE
-    assert "Write, with dry_run false, only when the person says yes." in mcp_server.IMPORT_RULE
-    assert "With dry_run true or left out, nothing is written" in mcp_server.IMPORT_DESCRIPTION
+    assert "Its first call is a preview" in agent_text.IMPORT_RULE
+    assert "write, with dry_run false, only on the person's yes." in agent_text.IMPORT_RULE
+    assert "With dry_run true or left out, nothing is written" in agent_text.IMPORT_DESCRIPTION
     assert sorted(imports.ORDER) == sorted(("bodyweight", "measurement", "lift_session", "food_entry", "cardio_entry"))
 
 

@@ -142,6 +142,12 @@ MARKED_CALLS = [
     # A number with no unit, which may be sent as text (docs/rebirth.md, Stage 10): refused, the marker is no number.
     ("log", {"kind": "lifts", "parts": [{"movement": "Back Squat", "weight": MARKER, "reps": 5}]}),
     ("log", {"kind": "cardio", "parts": [{"movement": "Outdoor Run", "distance": MARKER, "minutes": 30}]}),
+    # What a weigh-in, a body size and a session take beside the five's own fields: refused, the marker is no time.
+    ("log", {"kind": "bodyweight", "details": {"kg": 80, **{field: MARKER for field in (
+        "intent", "mode", "action", "proposal", "occurred_at")}}}),
+    ("log", {"kind": "waist", "details": {"value": 84, "mode": MARKER, "unit": MARKER, "occurred_at": MARKER}}),
+    ("log", {"kind": "cardio", "parts": [{"movement": "Outdoor Run", "minutes": 30}],
+             "details": {"occurred_at": MARKER}}),
     # The words the stores the site uses take beside these (docs/rebirth.md, stages 4 to 11): refused, but the import, a
     # preview with its one row refused.
     ("get_progress", {"exercise": MARKER, "scale": MARKER, "from_date": MARKER, "to_date": MARKER,
@@ -201,8 +207,9 @@ MARKED_CALLS = [
     # get_data's text arguments (data-on-request.md): refused, the marker is no area.
     ("get_data", {"area": MARKER, "from_date": MARKER, "to_date": MARKER, "order": MARKER, "cursor": MARKER}),
 ]
-REFUSED = 30  # the marked calls the services refuse. Was 17, before save_routine; 18 before get_data; 19 before log;
-# 22 before save_program; 23 before the words of the stores the site uses. The five's seven calls, through log
+REFUSED = 33  # the marked calls the services refuse. Was 17, before save_routine; 18 before get_data; 19 before log;
+# 22 before save_program; 23 before the words of the stores the site uses,
+# and 30 before the last three of them. The five's seven calls, through log
 # since L6, are refused as they were: five of them
 
 

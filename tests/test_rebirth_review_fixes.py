@@ -12,11 +12,11 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import event, func, select, text
 
-from app import config, db, fitness_store, guide as guides, mcp_server, memory_store, services, weight_store, web
+from app import config, db, fitness_store, mcp_server, memory_store, services, weight_store, web
 from app.context_models import ContextPermission, ContextReceipt, ContextRecord, ContextVersion
-from app.mcp_schemas import GetDataResult, with_notes
+from app.mcp_schemas import GetDataResult, MemoryGuideResult, with_queries
 from app.services import account, common, consent, memory, weight
-from tests.conftest import claims, settings, sign
+from tests.conftest import settings
 from tests.test_rebirth_activity_surfaces import call, listed, page_of
 from tests.test_rebirth_memory import (  # noqa: F401 - fixtures
     DAY, DETAILS, NOW, SHOULDER, WRITERS, _populated, _switch_memory, _use, choose, count, notes, ok, person, raw,
@@ -335,25 +335,6 @@ def test_edit_entry_takes_a_notes_fields_only_once_notes_have_switched(site, tmp
             edited["after"]["body_region"]) == ("constraint", "training", None, "knee")
 
 
-def test_without_the_memory_switch_edit_entry_publishes_none_of_the_new_note_fields(tmp_path, monkeypatch,
-                                                                                    web_client):
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "no-memory-fields.db")
-    _switch(url)
-    try:
-        options, _ = _use(url, monkeypatch, PLAN_WRITERS)
-        client = web_client(**options)
-        sign_in(client)
-        token = sign(claims(sub=only_user().subject), seed=False)
-        shown = listed(client, token)["edit_entry"]["inputSchema"]["properties"]
-        assert not {"note_kind", "subject", "body_region", "for_date"} & set(shown)
-        assert shown["exercise"]["description"] == "A cardio entry's activity, as list_exercises gives it."
-        assert shown["exercise"]["default"] is None
-    finally:
-        db.dispose()
-        config.use_settings(previous)
-
-
 def test_the_page_edits_a_notes_labels_and_a_replaced_notes_text(site):
     client, _, uid, _ = site
     choose(uid, True, False)
@@ -410,8 +391,7 @@ def test_topic_guides_gives_the_text_of_context_md(person):
     from pathlib import Path
     answer = mcp_server.guide_work({"topic": "guides"}, person)
     assert answer["how"] == (Path(mcp_server.__file__).resolve().parent.parent / "CONTEXT.md").read_text("utf-8")
-    assert "For guides" not in mcp_server.MemoryGuideResult.model_fields["note"].description
-    assert guides.answer({"topic": "guides"}, True, activities=True)["error"] == "invalid_field"  # memory off
+    assert "For guides" not in MemoryGuideResult.model_fields["note"].description
 
 
 def test_a_note_has_a_typed_shape_in_the_published_answers(site):
@@ -425,8 +405,8 @@ def test_a_note_has_a_typed_shape_in_the_published_answers(site):
     call(client, token, "edit_entry", kind="context", entry_id=saved["id"], revision=1, text="Changed.")
 
 
-def test_with_notes_still_needs_every_field_of_an_answer_that_is_not_about_notes():
-    noted = with_notes(GetDataResult)
+def test_with_queries_still_needs_every_field_of_an_answer_that_is_not_about_notes():
+    noted = with_queries(GetDataResult)
     with pytest.raises(ValidationError):
         noted.model_validate({"area": "food", "summary": "Nothing."})
     noted.model_validate({"area": "context", "summary": "1 note on this page.", "relevant": [], "returned": 0,

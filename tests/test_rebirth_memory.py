@@ -15,12 +15,12 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import func, inspect, select
 
-from app import config, context_api, context_pilot, db, exercises, fitness_store, guide as guides, mcp_server
+from app import config, context_pilot, db, exercises, fitness_store, mcp_server
 from app import services
 from app import memory_store, weight_store
 from app.context_models import ContextPermission, ContextReceipt, ContextRecord, ContextVersion
 from app.models import Base
-from app.services import consent, memory, weight
+from app.services import consent, memory, progress, weight
 from tests.conftest import alembic_config, claims, rpc, settings, sign
 from tests.test_rebirth_activity_surfaces import call, listed
 from tests.test_rebirth_plans import WRITERS as PLAN_WRITERS, _migrated, _switch
@@ -451,9 +451,9 @@ def test_a_pilot_note_from_before_the_switch_reaches_no_answer(tmp_path, monkeyp
         _bench(user.id)
         answers = [raw(client, token, f, **a) for f, a in READS] + [
             raw(client, token, "get_data", area="context"),
-            json.dumps(context_api.review(user.id, job="plateau", exercise="Bench Press"), separators=(",", ":"))]
+            raw(client, token, "get_progress", exercise="Bench Press", plan=True, context=True)]
         assert not [a for a in answers if "Pilot shoulder note" in a]
-        assert '"context":[]' in answers[-1] and count(ContextRecord.__table__, user.id) == 1
+        assert '"context"' not in answers[-1] and count(ContextRecord.__table__, user.id) == 1
     finally:
         db.dispose()
         config.use_settings(previous)
@@ -669,11 +669,7 @@ def test_23_guide_lists_plateau_and_gives_its_text_and_version(person, tmp_path,
     second = mcp_server.guide_work({"topic": "plateau"}, person)
     assert second["note"] != first["note"] and second["how"].endswith("Other words.\n")
     _bench(person)
-    old = context_api.review(person, job="plateau", exercise="Bench Press", version=first["note"])
-    assert old["error"] == "playbook_changed"
-    new = context_api.review(person, job="plateau", exercise="Bench Press", version=second["note"])
-    assert new["job"] == "plateau"
-    assert guides.answer({"topic": "plateau"}, True, activities=True)["error"] == "invalid_field"  # memory off
+    assert progress.review(person, "Bench Press", plan=True)["review"]["guide_version"] == second["note"]
 
 
 def test_24_with_notes_switched_the_plateau_review_takes_the_shoulder_constraint_whole(person):
@@ -684,11 +680,10 @@ def test_24_with_notes_switched_the_plateau_review_takes_the_shoulder_constraint
     ok(save(person, long, body_region="shoulders"))
     for i in range(8):
         ok(save(person, f"Training note {i}.", kind="fact", subject="training"))
-    review = ok(context_api.review(person, job="plateau", exercise="bench"))
-    context = review["evidence"]["context"]
+    context = memory.fitting(person, exercise="bench")["context"]
     assert context[0]["text"] == long and len(context) == 9
     choose(person, True, False)
-    assert ok(context_api.review(person, job="plateau", exercise="bench"))["evidence"]["context"] == []
+    assert memory.fitting(person, exercise="bench") == {}
 
 
 def test_25_eleven_edits_keep_ten_versions_one_past_90_days_goes_and_the_markdown_matches(switched, make_user):
@@ -713,33 +708,3 @@ def test_25_eleven_edits_keep_ten_versions_one_past_90_days_goes_and_the_markdow
     assert places == sorted(places)
     choose(person, True, False)
     assert memory.read(person, {"area": "context", "view": "markdown"}) == memory.not_allowed()
-
-
-# ---------------------------------------------------------------- with the switch off
-
-MEMORY_WORDS = tuple(words.strip() for words in (
-    mcp_server.MEMORY_LOG_LINE, mcp_server.MEMORY_EDIT_LINE, mcp_server.MEMORY_CHANGE_LINE, mcp_server.MEMORY_DATA_LINE,
-    mcp_server.MEMORY_TOPIC_LINE, mcp_server.MEMORY_STATE_WORDS))
-
-
-def test_without_the_memory_switch_nothing_of_notes_is_published_or_taken(tmp_path, monkeypatch, web_client):
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "no-memory.db")
-    _switch(url)
-    try:
-        options, _ = _use(url, monkeypatch, PLAN_WRITERS)
-        client = web_client(**options)
-        sign_in(client)
-        user = only_user()
-        token = sign(claims(sub=user.subject), seed=False)
-        tools = listed(client, token)
-        assert not {"text", "state", "until"} & set(tools["edit_entry"]["inputSchema"]["properties"])
-        assert "view" not in tools["get_data"]["inputSchema"]["properties"]
-        published = json.dumps(tools)
-        assert not [word for word in MEMORY_WORDS if word in published]
-        refused = call(client, token, "log", kind="context", details={"text": "x"})
-        assert refused["error"] == "invalid_field" and notes() == 0
-        assert call(client, token, "guide", topic="plateau")["error"] == "invalid_field"
-    finally:
-        db.dispose()
-        config.use_settings(previous)

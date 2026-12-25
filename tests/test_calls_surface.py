@@ -8,44 +8,17 @@ import json
 import pytest
 from sqlalchemy import select
 
-from app import db, pieces, services
+from app import db, pieces
 from app.models import CallLog
 from app.services import common, context_activity, memory, page_reads
 from tests.conftest import rpc
-from tests.test_calls_runner import everything, meal, on_the_rows, rice, rows_of, tape
+from tests.test_calls_runner import meal, on_the_rows, rice, rows_of, tape
 from tests.test_rebirth_activity_surfaces import call, listed
-from tests.test_rebirth_agent_surface import MIXED, mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_memory import DAY, choose, notes, ok, raw, site, switched  # noqa: F401 - fixtures
 from tests.test_web import client as web, only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 TODAY = DAY.isoformat()
 SECRET = "qxsecret knee"
-
-
-# ---------------------------------------------------------------- a store not switched (T6)
-
-LOG_TAKES = "log takes: kind, parts, details, date, notes, allow_repeat, key."
-
-
-@pytest.mark.parametrize("mixed", sorted(MIXED), indirect=True)
-def test_a_surface_not_folded_refuses_the_new_fields_as_unknown_ones(mixed):
-    client, token, uid = mixed
-    ok(services.update_settings(uid, {"time_zone": "UTC"}, "web"))
-    tools = listed(client, token)
-    assert "get_figures" not in tools
-    for function in ("log", "edit_entry", "restore_entry"):
-        assert "items" not in tools[function]["inputSchema"]["properties"]
-        out = call(client, token, function, items=[{"kind": "food"}])
-        assert f"'items' is not a field of {function}." in out["message"]
-    assert LOG_TAKES in call(client, token, "log", items=[])["fix"]
-    before = everything()
-    for sent, message in (
-            ({"kind": "bodyweight", "details": {"weight": 80}}, "'details.weight' is not a field"),
-            ({"kind": "lifts", "parts": [{"movement": "squat", "weight": 60, "reps": 5}]}, "'weight' is not a field"),
-            ({"kind": "cardio", "parts": [{"movement": "Outdoor Run", "minutes": 30, "distance": 5}]},
-             "'distance' is not a field")):
-        assert message in call(client, token, "log", **sent)["message"], sent
-    assert everything() == before
 
 
 # ---------------------------------------------------------------- every field has words

@@ -350,7 +350,7 @@ def test_the_door_the_reader_and_the_schemas_take_the_shapes_that_have_a_kind():
     assert tuple(mcp_schemas.SHAPE_RESULTS) == shapes.in_use()
     for shape, fields in log_shape.SHAPE_DETAILS.items():
         assert set(fields) <= set(mcp_schemas.SHAPE_ARGUMENTS[shape].model_fields)
-        assert agent_text.guide_answer({"topic": shape}, True, True, None, True)["topic"] == shape
+        assert agent_text.guide_answer({"topic": shape}, None)["topic"] == shape
     assert {kind.record for kind in shapes.of(shapes.DAY)} - {None} <= set(day_facts.RECORDS)
 
 

@@ -1,9 +1,7 @@
 """Stage 8, the review's fixes (findings 2 to 8, 11 and 12). Each test failed before its fix.
 
 2: a batch of queries sent as JSON text counts each query it runs, in memory and in the database. 3: after a restart
-the database counts each query of an earlier batch, from the batch's own row (its tried). 4: off the folded surface
-query_context counts as one read, as before Stage 8. 5: a field Stage 8 added, kept out of a surface's schema, is
-refused as any unknown field, whatever its value. 6: a note promoted while a page is picked never lets a held cursor
+the database counts each query of an earlier batch, from the batch's own row (its tried). 6: a note promoted while a page is picked never lets a held cursor
 skip it. 7: a batch measures notes in the bytes it sends. 8: a diagnostic label never changes an answer. 11: the
 switched eval checks fail the broken runs the review named. 12: the switched can-and-cant says what get_trends does
 with several weigh-ins a day. Synthetic data only; no network; in-process clients only."""
@@ -20,8 +18,7 @@ from app.services import common, context_queries, memory
 from evals import judge
 from evals import switched as switched_mode
 from tests.conftest import claims, sign
-from tests.test_rebirth_activity_surfaces import call, listed
-from tests.test_rebirth_agent_surface import MIXED, mixed  # noqa: F401 - fixture
+from tests.test_rebirth_activity_surfaces import call
 from tests.test_rebirth_memory import (  # noqa: F401 - fixtures
     DAY, SHOULDER, choose, ok, person, raw, save, site, switched,
 )
@@ -78,65 +75,6 @@ def test_the_database_count_reads_a_batch_from_its_row_and_nothing_else(person):
     over = common.check_reads(person, ("get_data", "get_log"), 9, batches=True)
     assert over["error"] == "too_many_reads" and over["message"].startswith("10 read calls")
     assert common.check_reads(person, ("get_data", "get_log"), 4) is None  # without batches: one a row, as before
-
-
-# ---------------------------------------------------------------- 4: query_context off the folded surface
-
-@pytest.mark.parametrize("mixed", list(MIXED), indirect=True)
-def test_off_the_folded_surface_query_context_counts_as_one_read(mixed, monkeypatch):
-    client, token, _ = mixed
-    monkeypatch.setattr(common, "READS_LIMIT", 6)
-    assert set(call(client, token, "query_context", queries=[FOOD] * 5)) == {"results"}
-    for _ in range(5):
-        assert "error" not in call(client, token, "get_data", area="food")
-    assert call(client, token, "get_data", area="food")["error"] == "too_many_reads"
-
-
-# ---------------------------------------------------------------- 5: a hidden field refused as an unknown one
-
-# Each field Stage 8 added that a surface other than the folded one keeps out of its schema, with a value it takes.
-HIDDEN = {"get_progress": {"plan": True, "recovery_gap": "sleep", "from_date": "2026-12-01", "to_date": "2026-12-10",
-                           "scale": "V", "context": True},
-          "get_log": {"before": "abc"}, "find_food": {"repeat": True, "food_id": 1, "servings": 2},
-          "get_trends": {"context": True}, "get_goals": {"context": True}}
-BASE = {"find_food": {"query": "roti"}}
-WRONG = {"get_progress": {"exercise": 5}, "get_log": {"days": "x"}, "find_food": {"limit": "x"},
-         "get_goals": {"include_closed": "x"}}
-BAD = ["invalid", 5, -1, 1.5, None, [], {}, [1, "a"], {"a": 1}, "[1, 2]", "", 10 ** 30]
-
-
-def hidden_fields_are_unknown_fields(client, token):
-    tools = listed(client, token)
-    for function, fields in HIDDEN.items():
-        assert not set(fields) & set(tools[function]["inputSchema"]["properties"]), function
-        for name, good in fields.items():
-            want = raw(client, token, function, **BASE.get(function, {}), **{name: good})
-            refusal = json.loads(want)
-            assert refusal["error"] == "invalid_field" and len(refusal["errors"]) == 1, want
-            assert refusal["message"] == f"'{name}' is not a field of {function}.", want
-            for value in BAD:
-                assert raw(client, token, function, **BASE.get(function, {}), **{name: value}) == want, (name, value)
-            if function in WRONG:
-                both = raw(client, token, function, **BASE.get(function, {}), **WRONG[function], **{name: good})
-                assert len(json.loads(both)["errors"]) == 2, both
-                for value in BAD[:4]:
-                    assert raw(client, token, function, **BASE.get(function, {}), **WRONG[function],
-                               **{name: value}) == both, (name, value)
-
-
-@pytest.mark.old_side
-def test_with_the_flag_off_a_hidden_field_is_an_unknown_field_whatever_its_value(http, token_for, monkeypatch):
-    monkeypatch.setattr(common, "READS_LIMIT", 100_000)
-    monkeypatch.setattr(common, "READ_LIMIT", 100_000)
-    hidden_fields_are_unknown_fields(http, token_for())
-
-
-@pytest.mark.parametrize("mixed", list(MIXED), indirect=True)
-def test_in_a_mixed_state_a_hidden_field_is_an_unknown_field_whatever_its_value(mixed, monkeypatch):
-    client, token, _ = mixed
-    monkeypatch.setattr(common, "READS_LIMIT", 100_000)
-    monkeypatch.setattr(common, "READ_LIMIT", 100_000)
-    hidden_fields_are_unknown_fields(client, token)
 
 
 # ---------------------------------------------------------------- 6: a note promoted while a page is picked

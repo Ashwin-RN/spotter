@@ -1,4 +1,4 @@
-"""Several entries in one call: log, edit_entry and restore_entry with items, once every store has switched.
+"""Several entries in one call: log, edit_entry and restore_entry with items.
 
 One call is one write: all of it is written, or none. The parts, in the order a call meets them:
 
@@ -31,6 +31,7 @@ from typing import Callable
 from sqlalchemy import func, select
 
 from app import db, fitness_store, formatting, log_shape, rules, shapes, users
+from app.fitness_store import ActivitySet as Set
 from app.models import User
 from app.services import body, cardio, common, day_facts, entries, food, lifts, measure, measurements, memory, slips, targets
 from app.services import trends
@@ -103,9 +104,8 @@ def _details(item: dict) -> dict:
 
 
 def _routed(item: dict) -> log_shape.Routed:
-    """A log item in its kind's own shape, as the surface with every store switched reads one."""
-    return log_shape.route(item, weight_commands=True, measure_commands=True, activity_commands=True,
-                           own_commands=True, every_kind_notes=True, shapes=True)
+    """A log item in its kind's own shape."""
+    return log_shape.route(item)
 
 
 def _food(routed: log_shape.Routed) -> dict | None:
@@ -305,7 +305,6 @@ def _passes(s, user_id: int, function: str, items: list, step) -> tuple[list[Don
     kind and its own question, for one of which nothing is written until the person's yes})."""
     kinds = [_kind(function, item) for item in items]
     left = sorted(range(len(items)), key=lambda i: kinds[i] != WEIGH_IN)  # stable: else in the order sent
-    Set = fitness_store.lifts()[1]
     done, refused, waiting, asked = [], {}, {}, {}
     while left:
         wrote, again = False, []
@@ -545,13 +544,13 @@ def _entry(e, today, units) -> str:
     if isinstance(e, measure.Event):
         added = " added" if e.mode == "increment" else ""
         return f"{measurements.kind_word(e.kind)} {measurements.shown(e.kind, e.value)}{added} on {on}."
-    if isinstance(e, fitness_store.FOOD_ENTRIES):
+    if isinstance(e, fitness_store.FoodLog):
         return f"{rules.quote(e.description)}, {_foods([e], today, count=False)}"
     if isinstance(e, day_facts.Said):
         return f"{on}: {shapes.shown(e.name, e.word)}."
     if isinstance(e, fitness_store.ActivityClimb):
         return f"{e.scale} {e.grade} on {on}, {_n(e.attempts, 'attempt')}."
-    if isinstance(e, fitness_store.CARDIO):
+    if isinstance(e, fitness_store.ActivityCardio):
         return cardio.summary(e, today, units)
     return f"{lifts.sets_text([_set(x) for x in sorted(e.sets, key=lambda x: x.id)], units)} on {on}."
 

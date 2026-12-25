@@ -8,9 +8,8 @@ import json
 
 import pytest
 
-from app import context_api, services
+from app import services
 from app.services import memory
-from tests.conftest import claims, sign
 from tests.test_rebirth_activity_surfaces import call
 from tests.test_rebirth_memory import (  # noqa: F401 - fixtures
     DAY, SHOULDER, _bench, choose, ok, person, raw, save, site, switched,
@@ -214,14 +213,6 @@ def test_without_context_true_no_answer_carries_a_note(site):
     for exit_name, (arguments, _) in EXITS.items():
         text = raw(client, token, function(exit_name), **arguments)
         assert SHOULDER not in text and AIM not in text and "context" not in json.loads(text), exit_name
-
-
-def test_the_review_context_adapter_keeps_its_own_notes(person):
-    _bench(person)
-    choose(person, True, True)
-    ok(save(person, SHOULDER, body_region="shoulders"))
-    review = ok(context_api.review(person, job="plateau", exercise="bench"))
-    assert [n["text"] for n in review["evidence"]["context"]] == [SHOULDER]
 
 
 def test_a_name_no_lift_matches_reads_the_training_notes_and_nothing_else(person):

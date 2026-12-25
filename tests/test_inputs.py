@@ -12,7 +12,6 @@ dates, and the boundary tests of decision 15 set the person's today at a seam.
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 import re
 import time
@@ -22,7 +21,7 @@ import pytest
 from sqlalchemy import func, select, text as sql, update
 
 from app import db, formatting, mcp_server, rules, services, users, web
-from app.log_shape import DETAIL_FIELDS, KIND_FUNCTIONS, LOG_FUNCTIONS
+from app.log_shape import DETAIL_FIELDS, KIND_FUNCTIONS
 from app.mcp_schemas import LOG_ARGUMENTS
 from app.models import Base, CallLog, Feedback, User
 from tests.live import Goal, revision_of
@@ -31,125 +30,10 @@ from evals import judge
 
 from . import text_rules as tr
 from .conftest import claims, rpc, sign
-from .test_feedback import compact
 from .test_idempotency import FORM, TEMPLATES
-from .test_mcp import registered_tools, set_switch
+from .test_mcp import CAN_AND_CANT, registered_tools, set_switch
 from .test_trace import OWNER, sign_for
 from .test_web import client, only_user, post, seam, sign_in, today_of, web_client  # noqa: F401 - fixtures
-
-# ---------------------------------------------------------------- the published list (decisions 1 and 17)
-
-# Each function as published at 194e7f0, before this work: the SHA-256 of the tool as compact JSON with sorted keys.
-# log_lifts and get_log: as published after exercise-list.md's deploy 1, where SetOut gained time_s and distance_m. Then
-# its package C4b moved log_lifts (LogSetIn), get_log (SetOut), edit_entry (SetIn), import_entries, save_routine and
-# get_routines (reps 1 to 100, the import's names part), C4d list_exercises (search, count, note), and C4e log_lifts,
-# get_log and get_progress (NewBest's and Best's kinds and units). On 2026-11-20 an outside review moved log_lifts and
-# edit_entry (a pair's weight) and get_progress (Best.text). log-and-guide.md L6: the five log functions' rows went
-# with their registrations; their argument models, which log routes to, are held to the same checks below.
-BEFORE_INPUTS = {
-    "whoami": "e5f0461a175faf6f9c03b03c29573ed0a265776379d7a75db672e560c2e1cd9b",  # C3: the daily goals in targets
-    "list_exercises": "5c4dace8b6b714d2523bc3e7a5f6ebb34b65753d7d4da2abb11f5c2bf12bbfa3",  # exercise list C4d: search; C4f: a side; log and guide: log takes the person's words
-    "set_goal": "3623269056b81722c36ceeb29e6ec0ec87c42fe43435fd0777f8e70eb234c81f",
-    "get_progress": "b12997b1a1142c4c64cd7f22addb24758767c63561c88c02ba1c20814942b9a4",  # exercise list C4e: Best; 2026-11-20: Best.text; plateau read: moved, same_weeks, the description; its fix round: same_weeks' null
-    "update_settings": "b0de26c1baebb38324461efd63dcd1d4de7bad9771f4bbbfc1b2f82852de97ea",  # C3: the daily goals
-    "get_log": "9e868d127ee56db380196a51a027872530f4758477f914076c09c29c917fcf62",  # exercise list: SetOut; C4e: NewBest; C3: a food entry's macros and portion, the day's macros, its goals
-    "edit_entry": "90bc76937f94a754a74d9c1da43e06811b3c373aaaf3035d752b84b693e3138c",  # exercise list: SetIn; C4f: a side; 2026-11-20: a pair's weight; log and guide: kind words, id words; C3: macros and portion; C3 fix: the mark when every macro held is sent
-    "restore_entry": "2fac8ff6f555fbc14a32ff5a102300a08d0bdf2d44c1415a1a3b7879ac4eb6f6",  # log and guide: kind words, id words; C5c: kind program, the program's id
-    "delete_entry": "f48403e082468b2570e1c5ef64a3d245fd331d6c3e2eaac422cb32c4c4297c6e",  # log and guide: kind words, id words; C5c: kind program, the program's id, the first sentence; consent and policy: the restore sentence, deleted's words; 2026-12-15, delete by link
-    "find_food": "604b2d990283e23b972257805fd8f662f738d6bb7d30e823a0ca8b77b67da6d8",  # log and guide: ids log takes; C3: macros a serving, a meal's items, USDA's a 100 g
-    "save_food": "bdebb114e62368d0f68373ecb2de872df8de6e6e2c79a0e45e1d48c25802da54",  # log and guide: ids log takes; C3: macros a serving, items; C3 fix: a macro left out is kept
-    "get_trends": "031bf414d4d577c618cc47f8252e8b59e573ea3c7284091f0568d42ba09072af",  # workout streak: the description
-    "get_goals": "7f018af5896e91dae9f9d44f5bc2d82a05ce5aefb3cfe24cf237d72c54a7797c",
-    "import_entries": "5bfa3ce4279e3aca8619fdcc0dbc987081ca9b27f79fa9a74dd836377bc865c5",  # exercise list
-    "send_feedback": "63bf4722f94c7863dcafce688f8864224c46cbf30868d971e5347475a0686184",
-    "save_routine": "4d81200fa0c288b0ee8a5a1c8bffcb38ec8016359e8ad31043541d5ef7b981a6",  # exercise list; C4c: help, band; C5a: sets and reps optional; C5b: holds, carries and cardio
-    "get_routines": "8adf0966e80851c4443f04d075bcbbebd117de809e4fb2be2d17299a47804a52",  # exercise list; C4c: exact true, help; log and guide: sets sent with log; C5a: last, same as last time; C5b: log_with, the kinds' plans, cardio's last, last's numbers as they are; C5c: the program, today's workout
-}
-# Decision 17: the three descriptions, (function, argument) -> (before, now).
-MONTH_END = mcp_server.MONTH_END_RULE
-DESCRIPTIONS = {
-    ("set_goal", "target_date"): (
-        "The date to reach it by, YYYY-MM-DD, after today. " + MONTH_END,
-        "The date to reach it by, YYYY-MM-DD, after today and at most 5 years on. " + MONTH_END),
-    ("set_goal", "target_value"): (
-        "The target, in the kind's unit. A lift: an estimated one-rep max in weight_unit, above 0 to 666.67 kg or "
-        "1,469.75 lb. Body weight: in weight_unit, 20 to 400 kg or 44.1 to 881.84 lb. A measurement: its own unit, cm "
-        "for a body size, bpm for resting_hr. A cardio_best: minutes for the distance, 1 to 600.",
-        "The target, in the kind's unit. A lift: an estimated one-rep max in weight_unit, above 0 to 666.67 kg or "
-        "1,469.75 lb. Body weight: in weight_unit, 20 to 400 kg or 44.1 to 881.84 lb. A measurement: its own unit, cm "
-        "for a body size, bpm for resting_hr. A cardio_best: minutes for the distance, 1 to 600, at a speed from 0.1 to "
-        "60 km/h."),
-    ("log_measurement", "value"): (
-        "The value in the kind's unit: cm for the body sizes, steps, hours of sleep, bpm, ml.",
-        "The value in the kind's unit: cm for the body sizes, steps, hours of sleep, bpm, ml. Spotter takes no inches."),
-}
-FORBIDDING = ("SetIn", "FoodEntryIn", "RoutineLiftIn",  # the three argument objects of decision 1
-              "LogSetIn",  # and log_lifts' own set model since exercise-list.md R3
-              "MealItemIn")  # and save_food's meal items since macros-and-asking.md
-
-
-def sha(tool: dict) -> str:
-    return hashlib.sha256(compact(tool).encode()).hexdigest()
-
-
-def without_inputs(tool: dict) -> dict:
-    """A published tool with this work's changes taken out: additionalProperties at its top level and on the three
-    argument objects, and the three old descriptions back. What it published before, when nothing else moved."""
-    out = copy.deepcopy(tool)
-    out.get("annotations", {}).pop("title", None)  # the directory policy: each title copied into its annotations
-    schema = out["inputSchema"]
-    schema.pop("additionalProperties", None)
-    for name in FORBIDDING:
-        schema.get("$defs", {}).get(name, {}).pop("additionalProperties", None)
-    for (function, argument), (before, now) in DESCRIPTIONS.items():
-        spec = schema["properties"].get(argument) if out["name"] == function else None
-        if spec is not None and spec.get("description") == now:
-            spec["description"] = before
-    return out
-
-
-def owner_tools(make_client) -> list[dict]:
-    """The owner's list: every registered function, in the order registered."""
-    return list(registered_tools(make_client(owner_user_id=OWNER)).values())
-
-
-def model_schemas() -> dict[str, dict]:
-    """The five log functions' own argument schemas (log-and-guide.md): no function publishes them since L6, and log
-    routes each kind's call to its model. misfit_model holds that each is the schema its function published."""
-    return {name: LOG_ARGUMENTS[name].model_json_schema() for name in LOG_FUNCTIONS}
-
-
-@pytest.mark.old_side
-def test_the_published_list_differs_only_by_additional_properties_and_the_three_descriptions(make_client):
-    # data-on-request.md added what_is_logged and get_data after get_routines: the old names are compared as before.
-    tools = [t for t in owner_tools(make_client) if t["name"] in BEFORE_INPUTS]
-    assert [t["name"] for t in tools] == list(BEFORE_INPUTS)
-    for tool in tools:  # every number and integer, every output schema and every other word as published before
-        assert sha(without_inputs(tool)) == BEFORE_INPUTS[tool["name"]], tool["name"]
-        schema = tool["inputSchema"]
-        assert schema["additionalProperties"] is False, tool["name"]
-        for name, spec in schema.get("$defs", {}).items():  # the import's three allow, as they did, for its preview
-            expected = False if name in FORBIDDING else True if name.startswith("Import") else None
-            assert spec.get("additionalProperties") is expected, (tool["name"], name)
-    models = model_schemas()
-    for function, schema in models.items():  # the five's models forbid what they did as published
-        assert schema["additionalProperties"] is False, function
-        for name, spec in schema.get("$defs", {}).items():
-            assert spec.get("additionalProperties") is (False if name in FORBIDDING else None), (function, name)
-    by_name = {t["name"]: t["inputSchema"] for t in tools} | models
-    for (function, argument), (_, now) in DESCRIPTIONS.items():
-        assert by_name[function]["properties"][argument]["description"] == now
-        assert tr.check(now, tr.CLAUDE) == [], now
-    defs = {name for schema in by_name.values() for name in schema.get("$defs", {})}
-    assert set(FORBIDDING) <= defs and {"ImportRowIn", "ImportSetIn", "ImportFoodIn"} <= defs  # those three allow
-
-
-def test_the_instructions_are_unchanged():
-    # data-on-request.md: DATA_RULE joined after; exercise-list.md C4c
-    # 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence
-    # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-    assert len(mcp_server.INSTRUCTIONS) == 4092  # 2026-12-15, delete by link: 4,084 before
-
 
 # ---------------------------------------------------------------- the person and the calls
 
@@ -303,7 +187,10 @@ def kind_bases(user: User) -> dict:
 def test_every_base_call_succeeds_and_names_every_function(owner_person, monkeypatch):
     client, token, user = owner_person
     calls = bases(user, seeded(user))
-    before = list(BEFORE_INPUTS)  # log-and-guide.md: log and guide after list_exercises, as registered
+    before = ["whoami", "list_exercises", "set_goal", "get_progress", "update_settings", "get_log",
+              "edit_entry", "restore_entry", "delete_entry", "find_food", "save_food", "get_trends",
+              "get_goals", "import_entries", "send_feedback", "save_routine", "get_routines"]
+    # log-and-guide.md: log and guide after list_exercises, as registered
     # C5c: save_program right after save_routine
     assert list(calls) == [*before[:2], "log", "guide", *before[2:16], "save_program", *before[16:17], "what_is_logged",
                            "get_data", *before[17:], "get_figures"]
@@ -853,7 +740,6 @@ def fields_taken(person, function: str) -> str:
 
 
 BODY_SIZE = "value is in the kind's own unit: cm for waist, hips, chest, arm and thigh."
-BODY_SIZE_CM = f"{BODY_SIZE} Spotter takes no inches for a body size."  # the old side's, which converts nothing
 BODY_SIZE_LOG = f"{BODY_SIZE} Send unit in for a number said in inches."
 BODY_SIZE_EDIT = (f"{BODY_SIZE} For a number said in inches, send log for that day with details.unit in: it takes the "
                   "place of the value there.")
@@ -861,50 +747,43 @@ SERVINGS = "For a saved food, send servings. For a USDA food, send grams."
 FOOD_KCAL = "For the calories, send kcal."
 MACHINE = "For the calories the machine or watch showed, send machine_kcal."
 EDIT_CAL = "For a food entry's calories, send kcal. For a cardio entry's machine number, send machine_kcal."
-DISTANCE = "Send distance_km or distance_mi, in the unit the person said."
 SPEED = "Send speed_kmh or speed_mph, in the unit the person said."
 MINUTES = "Send the time as minutes."
 HEART = "Send the average heart rate as avg_hr."
 INCLINE = "Send the incline as incline_pct."
 SET_WEIGHT = "Send the weight in weight_kg or weight_lb, in the unit the person said."
-BODY_WEIGHT = "Send the body weight in kg or lb, in the unit the person said."
 LENGTH = "Spotter keeps body sizes in cm: there is no length unit to set."
-# The contract's near-miss table, a row a key: (where, keys, the sentence).
+# The contract's near-miss table, a row a key: (where, keys, the sentence). A key that says one thing is read as that
+# field in its place: test_a_name_that_says_one_thing_is_read_as_its_field, below.
 NEAR_TABLE = [
-    (("log_measurement",), ("unit",), BODY_SIZE_CM), (("log_measurement",), ("units",), BODY_SIZE_LOG),
+    (("log_measurement",), ("units",), BODY_SIZE_LOG),
     (("edit_entry",), ("unit", "units"), BODY_SIZE_EDIT),
     (("entry",), ("serving", "serving_count", "qty", "quantity", "amount"), SERVINGS),
-    (("entry",), ("calories", "cal", "kcals"), FOOD_KCAL),
+    (("entry",), ("cal",), FOOD_KCAL),
     (("log_cardio",), ("calories", "cal", "kcal"), MACHINE),
     (("edit_entry",), ("calories", "cal"), EDIT_CAL),
-    (("log_cardio", "edit_entry"), ("distance",), DISTANCE),
     (("log_cardio", "edit_entry"), ("speed",), SPEED),
     (("log_cardio", "edit_entry"), ("duration", "time"), MINUTES),
     (("log_cardio", "edit_entry"), ("heart_rate", "hr"), HEART),
     (("log_cardio", "edit_entry"), ("incline",), INCLINE),
-    (("set", "lift"), ("weight", "weight_lbs", "lbs", "lb", "kg", "weight_kgs"), SET_WEIGHT),
-    (("log_bodyweight", "edit_entry"), ("weight", "weight_kg", "weight_lb", "lbs"), BODY_WEIGHT),
+    (("lift",), ("weight", "weight_lbs", "lbs", "lb", "kg", "weight_kgs"), SET_WEIGHT),
     (("update_settings",), ("length_unit",), LENGTH),
 ]
 NEAR_CASES = [(where, key, sentence) for places, keys, sentence in NEAR_TABLE for where in places for key in keys]
 TOP_BASE = {"edit_entry": {"kind": "bodyweight", "entry_id": 1}, "update_settings": {"time_zone": "UTC"}}
-# The three log functions whose near-miss rows (mcp_schemas.NEAR_MISSES) are at their own top level: since L6 their
+# The two log functions whose near-miss rows (mcp_schemas.NEAR_MISSES) are at their own top level: since L6 their
 # fields are log's details of that kind, and route refuses a key there in log's words, the row's sentence said as
 # log was sent (log-and-guide.md, model-read rows 9 and 10): (the kind, its details, the rest of the call).
 LOG_TOP = {"log_measurement": ("measurement", {"kind": "waist", "value": 84}, {}),
-           "log_cardio": ("cardio", {}, {"parts": [{"movement": "Outdoor Run", "minutes": 30}]}),
-           "log_bodyweight": ("bodyweight", {"kg": 80}, {})}
+           "log_cardio": ("cardio", {}, {"parts": [{"movement": "Outdoor Run", "minutes": 30}]})}
 # Each row's sentence as route says it, in the names log was sent (log_shape.said).
 AS_SENT = {
-    BODY_SIZE_CM: f"details.{BODY_SIZE_CM}",
     BODY_SIZE_LOG: f"details.{BODY_SIZE} Send details.unit in for a number said in inches.",
     MACHINE: "For the calories the machine or watch showed, send details.machine_kcal.",
-    DISTANCE: "Send parts[0].distance_km or parts[0].distance_mi, in the unit the person said.",
     SPEED: "Send details.speed_kmh or details.speed_mph, in the unit the person said.",
     MINUTES: "Send the time as parts[0].minutes.",
     HEART: "Send the average heart rate as details.avg_hr.",
     INCLINE: "Send the incline as details.incline_pct.",
-    BODY_WEIGHT: "Send the body weight in details.kg or details.lb, in the unit the person said.",
 }
 ITEM_CALLS = {  # an item's list: the call around it, the item, its place's words, the service's own fix
     # log-and-guide.md: a set is a lift part of log since L6, and log's own schema names it (misfit, ITEM_WORDS).
@@ -922,24 +801,12 @@ ITEM_CALLS = {  # an item's list: the call around it, the item, its place's word
               "saved_food_id, servings, usda_fdc_id, grams, notes. source is decided by the server."),
     # macros-and-asking.md, and a food's own note (docs/rebirth.md, Stage 10, notes)
 }
-# With every store switched these say one thing, so they are read as the field they mean (docs/rebirth.md, Stage 10,
-# fewer calls), and the refusal is the old side's: test_a_name_that_says_one_thing_is_read_as_its_field, below.
-READ_NOW = {("log_measurement", "unit"), ("log_cardio", "distance"), ("edit_entry", "distance"),
-            ("entry", "calories"), ("entry", "kcals"),
-            *(("set", key) for key in ("weight", "weight_lbs", "lbs", "lb", "kg", "weight_kgs")),
-            *((where, key) for where in ("log_bodyweight", "edit_entry")
-              for key in ("weight", "weight_kg", "weight_lb", "lbs"))}
-
-
 @pytest.mark.parametrize("where, key, sentence", [
-    pytest.param(*case, id=f"{case[0]}-{case[1]}", marks=[pytest.mark.old_side] if case[:2] in READ_NOW else [])
-    for case in NEAR_CASES])
+    pytest.param(*case, id=f"{case[0]}-{case[1]}") for case in NEAR_CASES])
 def test_each_near_miss_names_the_field_meant(person, where, key, sentence):
     """Decisions 2 and 3: the key named in the services' words, and the near miss's sentence after the fix."""
     if where in ITEM_CALLS:
         function, around, item, place, what, fix = ITEM_CALLS[where]
-        if where == "entry" and (where, key) in READ_NOW:  # the old side's food has no note of its own
-            fix = fix.replace("grams, notes.", "grams.")
         out = refused(person, function, around({**item, key: 1}))
         assert (out["error"], out["message"], out["fix"]) == (
             "invalid_field", f"{place}: '{key}' is not a field of {what}.", f"{fix} {sentence}")
@@ -1447,7 +1314,7 @@ CAN_AND_CANT_LINES = [
 
 
 def test_can_and_cant_says_the_input_rules():
-    text = mcp_server.CAN_AND_CANT.read_text(encoding="utf-8").replace("\r\n", "\n")
+    text = CAN_AND_CANT.read_text(encoding="utf-8").replace("\r\n", "\n")
     for line in CAN_AND_CANT_LINES:
         assert line in text, line
         assert tr.check(" ".join(line.split()), tr.DOC) == [], line

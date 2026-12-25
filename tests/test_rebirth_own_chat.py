@@ -7,14 +7,12 @@ network; the clock is frozen at the neighbours' NOW."""
 
 import json
 
-import pytest
 from sqlalchemy import select
 
 from app import agent_text, db, rules
 from app.models import Exercise, ExerciseAlias
 from app.services import exercises_own as own_ex
 from tests.test_rebirth_activity_surfaces import call, listed
-from tests.test_rebirth_agent_surface import mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_memory import ok, site, switched  # noqa: F401 - fixtures
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
@@ -154,18 +152,6 @@ def test_import_entries_publishes_own_with_its_words(site):
     tool = listed(client, token)["import_entries"]
     assert tool["inputSchema"]["properties"]["own"]["description"] == agent_text.IMPORT_OWN_WORDS
     assert "keep it as their own exercise" in tool["description"]
-
-
-@pytest.mark.parametrize("mixed", ["five, no notes"], indirect=True)
-def test_off_the_folded_surface_nothing_of_it_is_published_or_taken(mixed):
-    client, token, uid = mixed
-    tool = listed(client, token)["import_entries"]
-    assert "own" not in tool["inputSchema"]["properties"]
-    out = call(client, token, "log", kind="lifts", parts=lifted((SLED, 60, 8)), details={"own": SLED})
-    assert out["error"] == "invalid_field" and "own exercise" not in json.dumps(out)
-    plain = call(client, token, "log", kind="lifts", parts=lifted((SLED, 60, 8)))
-    assert plain["error"] == "unknown_exercise" and "own" not in plain and "own exercise" not in json.dumps(plain)
-    assert owned(uid) == []
 
 
 def test_the_offer_is_gone_once_the_call_is_over():

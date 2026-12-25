@@ -1,8 +1,6 @@
-"""The words an assistant reads once every store has switched (Stage 8, package C, app/agent_text.py): the server's
-instructions, one description per function, guide's switched answers and the second can-and-cant file. Pinned as a
-SHA-256 per tool, as tests/test_feedback.py pins the surface with the flag off. Every other surface, the flag off and
-each mixed state, keeps the old words: checked against the existing pins' own values, imported. Synthetic data only;
-no network; in-process clients only."""
+"""The words an assistant reads (Stage 8, package C, app/agent_text.py): the server's instructions, one description per
+function, guide's answers and the can-and-cant file. Pinned as a SHA-256 per tool. Synthetic data only; no network;
+in-process clients only."""
 
 import hashlib
 import json
@@ -15,10 +13,8 @@ from app.memory_store import MemoryChoice
 from app.services import memory
 from tests import text_rules as tr
 from tests.conftest import claims, rpc, sign
-from tests.test_feedback import INSTRUCTIONS_AS_BUILT, PUBLISHED, compact
-from tests.test_mcp import (
-    CAN_AND_CANT, PAGE_SEND_EXCEPTION, model_texts, read_resource, registered_tools, sends_to_a_page, sentences,
-)
+from tests.test_feedback import compact
+from tests.test_mcp import PAGE_SEND_EXCEPTION, model_texts, read_resource, sends_to_a_page, sentences
 from tests.test_rebirth_activity_surfaces import call, listed
 from tests.test_rebirth_memory import _use, ok, raw, site, switched  # noqa: F401 - fixtures
 from tests.test_rebirth_plans import ACTIVITY, FOOD, PLAN, _migrated
@@ -177,8 +173,6 @@ def test_nothing_on_the_switched_surface_sends_the_person_to_a_page_but_the_perm
 def test_every_input_packages_a_and_b_added_is_named_in_its_functions_description(site):
     client, token, _, _ = site
     tools = listed(client, token)
-    # What the two packages added: the folded fields, popped on every other surface, and get_data's queries.
-    assert agent_text.NEW_INPUTS == {**mcp_server.FOLDED_FIELDS, "get_data": ("queries",)}
     for name, fields in agent_text.NEW_INPUTS.items():
         for field in fields:
             assert field in tools[name]["inputSchema"]["properties"], (name, field)
@@ -293,38 +287,7 @@ def test_a_change_without_its_revision_changes_nothing_as_the_words_say(site):
                    revision=1))["revision"] == 2
 
 
-# ---------------------------------------------------------------- every other surface keeps the old words
-
-@pytest.mark.old_side
-def test_with_the_flag_off_the_published_surface_is_the_pinned_one(make_client, http, token_for):
-    hashes = {name: sha(compact(tool)) for name, tool in registered_tools(make_client()).items()}
-    assert {name: hashes[name] for name in PUBLISHED} == PUBLISHED
-    published = json.dumps(registered_tools(make_client()), ensure_ascii=False)
-    assert not [words for words in AGENT_ONLY if json.dumps(words)[1:-1] in published]
-    token = token_for()
-    assert sha(initialized(http, token)["instructions"]) == INSTRUCTIONS_AS_BUILT
-    assert read_resource(http, token, "spotter://can-and-cant")["text"] == CAN_AND_CANT.read_text(encoding="utf-8")
-
-
 # Words only agent_text has: none of them reaches a surface with fewer than six stores switched.
-AGENT_ONLY = (agent_text.CHANGE_LINE, agent_text.CONTEXT_LINE.strip(), agent_text.NOTES_RULE,
-              agent_text.REVISION_RULE, agent_text.IMPORT_RULE, agent_text.SETTINGS_RULE, agent_text.BODYWEIGHT_HOW,
-              agent_text.WHERE_LINE, "The person's notes are not among its areas", "For older days, send the before")
-
-
-@pytest.mark.parametrize("mixed", sorted(MIXED), indirect=True)
-def test_each_mixed_state_keeps_the_old_words(mixed):
-    client, token, uid = mixed
-    assert sha(initialized(client, token)["instructions"]) == INSTRUCTIONS_AS_BUILT
-    assert read_resource(client, token, "spotter://can-and-cant")["text"] == CAN_AND_CANT.read_text(encoding="utf-8")
-    published = json.dumps(listed(client, token), ensure_ascii=False)
-    assert not [words for words in AGENT_ONLY if json.dumps(words)[1:-1] in published]
-    assert call(client, token, "guide", topic="bodyweight")["how"] != agent_text.BODYWEIGHT_HOW
-    context = rpc(client, "tools/call", {"name": "guide", "arguments": {"topic": "context"}}, token=token).json()
-    how = context["result"]["structuredContent"].get("how")
-    assert how != agent_text.CONTEXT_HOW and (how is None or how == guides.CONTEXT_HOW)
-
-
 def test_each_change_that_takes_a_revision_says_so(site):
     client, token, _, _ = site
     tools = listed(client, token)

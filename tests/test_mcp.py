@@ -24,7 +24,7 @@ from app.config import Settings
 from app.log_shape import LOG_FUNCTIONS
 from app.main import create_app
 from app.mcp_schemas import LOG_ARGUMENTS, RESULTS
-from app.mcp_server import CAN_AND_CANT, REQUIRED_SCOPES, SCOPES
+from app.mcp_server import REQUIRED_SCOPES, SCOPES
 from app.models import CallLog, User
 from tests.live import Bodyweight, LiftSession, revision_of
 
@@ -35,6 +35,7 @@ from .test_auth import hs256_with_public_key, unsigned
 from .test_docs import NUMBER
 
 METADATA_PATH = "/.well-known/oauth-protected-resource/mcp"
+CAN_AND_CANT = agent_text.ROOT / "docs" / "can-and-cant.md"
 SCOPE_PARAM = re.compile(r'(?:^Bearer |, )scope=')  # an RFC 6750 scope= parameter, not "insufficient_scope"
 
 
@@ -689,9 +690,11 @@ def test_the_arguments_are_typed_parameters(http):
     details = schemas["log"]["properties"]["details"]["anyOf"][0]
     assert (details["additionalProperties"], details["type"]) == (True, "object")  # its fields are listed besides
     assert list(schemas["guide"]["properties"]) == ["topic", "kind"] and not schemas["guide"].get("required")
-    assert list(schemas["log_lifts"]["properties"]) == ["sets", "date", "notes", "allow_repeat", "new_session", "key"]
+    assert list(schemas["log_lifts"]["properties"]) == ["sets", "date", "notes", "allow_repeat", "new_session", "key",
+                                                        "session_id"]
     assert schemas["log_lifts"]["required"] == ["sets"]
-    assert list(schemas["log_bodyweight"]["properties"]) == ["kg", "lb", "date", "allow_repeat", "key"]  # units.md
+    assert list(schemas["log_bodyweight"]["properties"]) == ["kg", "lb", "date", "allow_repeat", "key", "intent", "mode",
+                                                             "action", "proposal", "occurred_at"]
     assert list(schemas["set_goal"]["properties"]) == ["kind", "exercise", "measurement_kind", "distance_km",
                                                        "distance_mi", "target_value", "target_date", "text",
                                                        "start_value", "weight_unit", "goal_id", "status", "revision", "key"]
@@ -717,10 +720,10 @@ def test_the_arguments_are_typed_parameters(http):
     assert schemas["save_food"]["required"] == ["name"]  # serving_label and kcal_per_serving: a relaxation only
     assert list(schemas["log_cardio"]["properties"]) == [
         "exercise", "minutes", "date", "distance_km", "distance_mi", "incline_pct", "speed_kmh", "speed_mph", "avg_hr",
-        "machine_kcal", "notes", "allow_repeat", "key"]
+        "machine_kcal", "notes", "allow_repeat", "key", "occurred_at"]
     assert list(schemas["list_exercises"]["properties"]) == ["kind", "category", "search"]  # exercise-list.md R8
     assert schemas["whoami"]["properties"] == {}
-    one_set = schemas["log_lifts"]["$defs"]["LogSetIn"]  # exercise-list.md R3: log_lifts' own set model
+    one_set = schemas["log_lifts"]["$defs"]["NumberedSetIn"]  # exercise-list.md R3: log_lifts' own set model
     assert one_set["properties"]["reps"]["anyOf"][0]["type"] == "integer"
     # units.md R9: weight_kg or weight_lb. exercise-list.md R6: reps, a time or a distance, by the lift.
     assert set(one_set["required"]) == {"exercise"}
@@ -1081,23 +1084,6 @@ def test_can_and_cant_states_the_limit_the_delete_consent_and_that_an_edit_keeps
     assert "An edit keeps the values from before it: `restore_entry` with `undo_edit` brings them back." in text
 
 
-@pytest.mark.old_side
-def test_the_instructions_say_how_to_use_spotter(http):
-    init = rpc(http, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                                    "clientInfo": {"name": "test", "version": "0"}}, token=sign())
-    instructions = init.json()["result"]["instructions"]
-    assert instructions == mcp_server.INSTRUCTIONS
-    for words in ("Call whoami first", "list_exercises", "time_zone_note", "update_settings", "which city",
-                  "Never send the person to a page", "fix", "allow_repeat", "links last"):
-        assert words in instructions
-    # Settings is named for three acts: export and deleting the account are the person's own clicks there, and
-    # deleting can be turned off there (switch decision 16: the last was added).
-    naming = [s for s in sentences(instructions) if "Settings" in s]
-    off = "If the person did not want it deleted, restore it, and say they can turn deleting off on Settings."
-    assert off in sentences(mcp_server.DELETE_RULE)
-    assert naming and set(naming) <= set(sentences(mcp_server.SETTINGS_ONLY_RULE)) | {off}, naming
-
-
 # ---------------------------------------------------------------- tools/mcp_call.py
 
 def _mcp_call_module():
@@ -1243,7 +1229,7 @@ def service_input(name: str, account: int, arguments: dict) -> tuple:
     if name == "log_lifts":  # allow_repeat is taken and read by nothing, so it is not passed on (gym-logging.md 3)
         return (account, {k: v for k, v in arguments.items() if k != "allow_repeat"}, "claude"), STEP_TELLS[name]
     if name == "log_bodyweight":  # each weigh-in is a reading of its own (docs/rebirth.md, Stage 10, fewer calls)
-        return (account, {**arguments, "mode": "reading"}, "claude"), {}
+        return (account, {"mode": "reading", **arguments}, "claude"), {}
     if name in DATA_WRITES:
         return (account, arguments, "claude"), STEP_TELLS.get(name, {})
     if name == "list_exercises":
@@ -1299,19 +1285,25 @@ def test_the_argument_table_lists_every_optional_argument(http):
 # arguments in the kind's own shape), every field first and the fewest second, as REQUIRED and OPTIONAL_ARGUMENTS held
 # them for the five before.
 DAY_SENT = "2026-01-02"
+AT_SENT = "2026-01-02T07:30:00+00:00"
+WEIGH_IN_SAID = {"intent": "unclear", "mode": "reading", "action": "confirm", "proposal": "p", "occurred_at": AT_SENT}
+MEASURE_SAID = {"mode": "total", "unit": "in", "occurred_at": AT_SENT}
 THROUGH_LOG = {
     "log_lifts": [
         ({"kind": "lifts", "parts": squat_parts(100), "date": DAY_SENT, "notes": "Notes", "allow_repeat": True,
-          "details": {"new_session": True}},
-         {"sets": squat(100), "date": DAY_SENT, "notes": "Notes", "allow_repeat": True, "new_session": True}),
+          "details": {"new_session": True, "session_id": 7}},
+         {"sets": squat(100), "date": DAY_SENT, "notes": "Notes", "allow_repeat": True, "new_session": True,
+          "session_id": 7}),
         ({"kind": "lifts", "parts": squat_parts(100)}, {"sets": squat(100)})],
-    "log_bodyweight": [  # units.md: kg or lb
-        ({"kind": "bodyweight", "details": {"kg": 80.5, "lb": 177.5}, "date": DAY_SENT, "allow_repeat": True},
-         {"kg": 80.5, "lb": 177.5, "date": DAY_SENT, "allow_repeat": True}),
+    "log_bodyweight": [  # units.md: kg or lb. An answer to a weigh-in that waits needs a key, which stops at the wrapper
+        ({"kind": "bodyweight", "details": {"kg": 80.5, "lb": 177.5, **WEIGH_IN_SAID}, "date": DAY_SENT,
+          "allow_repeat": True, "key": "weigh-in-1"},
+         {"kg": 80.5, "lb": 177.5, **WEIGH_IN_SAID, "date": DAY_SENT, "allow_repeat": True}),
         ({"kind": "bodyweight"}, {})],
     "log_measurement": [
-        ({"kind": "measurement", "details": {"kind": "waist", "value": 84.5}, "date": DAY_SENT, "allow_repeat": True},
-         {"kind": "waist", "value": 84.5, "date": DAY_SENT, "allow_repeat": True}),
+        ({"kind": "measurement", "details": {"kind": "waist", "value": 84.5, **MEASURE_SAID}, "date": DAY_SENT,
+          "allow_repeat": True},
+         {"kind": "waist", "value": 84.5, **MEASURE_SAID, "date": DAY_SENT, "allow_repeat": True}),
         ({"kind": "measurement", "details": {"kind": "waist", "value": 84.5}}, {"kind": "waist", "value": 84.5})],
     "log_food": [
         ({"kind": "food", "details": {"entries": [{"description": "Dal", "kcal": 180.0}]}, "date": DAY_SENT,
@@ -1322,11 +1314,12 @@ THROUGH_LOG = {
     "log_cardio": [
         ({"kind": "cardio", "parts": [{"movement": "Treadmill Walk", "minutes": 30.0, "distance_km": 3.5,
                                        "distance_mi": 2.2}],
-          "details": {"incline_pct": 2.0, "speed_kmh": 7.0, "speed_mph": 4.3, "avg_hr": 130, "machine_kcal": 210},
+          "details": {"incline_pct": 2.0, "speed_kmh": 7.0, "speed_mph": 4.3, "avg_hr": 130, "machine_kcal": 210,
+                      "occurred_at": AT_SENT},
           "date": DAY_SENT, "notes": "Easy", "allow_repeat": True},
          {"exercise": "Treadmill Walk", "minutes": 30.0, "date": DAY_SENT, "distance_km": 3.5, "distance_mi": 2.2,
           "incline_pct": 2.0, "speed_kmh": 7.0, "speed_mph": 4.3, "avg_hr": 130, "machine_kcal": 210, "notes": "Easy",
-          "allow_repeat": True}),
+          "allow_repeat": True, "occurred_at": AT_SENT}),
         ({"kind": "cardio", "parts": [{"movement": "Treadmill Walk", "minutes": 30.0}]},
          {"exercise": "Treadmill Walk", "minutes": 30.0})],
 }
@@ -1648,20 +1641,6 @@ def sentences(text: str) -> list[str]:
     return [s for s in re.split(r"(?<=[.!?:])\s+|\s-\s", flat) if s]
 
 
-@pytest.mark.old_side
-def test_nothing_the_model_reads_sends_the_person_to_a_page_but_the_permission_switch(http):
-    token = sign()
-    texts = model_texts(http, token)
-    set_switch(one_user().id, "log")  # switch decision 14: the one refusal left is delete_entry at log
-    refused = failed(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": 1})  # the not_allowed answer
-    texts["not_allowed message"], texts["not_allowed fix"] = refused["message"], refused["fix"]
-    sending = [(where, s) for where, text in texts.items() for s in sentences(text) if sends_to_a_page(s)]
-    assert sending == [("not_allowed fix", PAGE_SEND_EXCEPTION)]  # the permission switch, and nothing else
-    for where in ("instructions", "spotter://can-and-cant"):
-        naming = [s for s in sentences(texts[where]) if "update_settings" in s and ZONE_WORDS.search(s)]
-        assert naming, f"{where} does not say that update_settings sets the time zone"
-
-
 def test_the_page_check_allows_settings_mentioned_for_other_reasons():
     fine = ["The Settings page shows the same number.", "The Settings page: the person's account details.",
             "Never send the person to a page for it.", "Set the time zone with update_settings.",
@@ -1794,7 +1773,7 @@ def test_whoami_explains_the_two_switch_values(http):  # switch decisions 1 and 
 
 
 def test_the_instructions_say_what_to_do_on_not_allowed_and_how_to_look_back():
-    text = mcp_server.INSTRUCTIONS
+    text = agent_text.INSTRUCTIONS
     assert "not_allowed" in text and "do not retry" in text and "get_log" in text
 
 
@@ -1932,7 +1911,7 @@ def test_a_meal_left_out_is_picked_by_the_server_not_asked(http):
 
 
 def test_the_tag_rule_and_the_meal_rule_are_in_the_instructions():
-    text = mcp_server.INSTRUCTIONS
+    text = agent_text.INSTRUCTIONS
     for words in ("estimated false", "estimated true, always", "say in your reply that it is an estimate",
                   "by its id with servings or grams, and no kcal", "you may estimate, and must say so",
                   "Never ask which meal"):
@@ -2078,7 +2057,7 @@ DELETE_WORDS = ("Delete only the entry the person named", "ask which first", "ne
 
 def test_the_instructions_say_log_the_activity_dont_ask_and_never_delete_on_a_guess():
     for words in CARDIO_WORDS + DELETE_WORDS:
-        assert words in mcp_server.INSTRUCTIONS, words
+        assert words in agent_text.INSTRUCTIONS, words
 
 
 def test_log_cardio_and_delete_entry_carry_the_same_rules(http):
@@ -2213,7 +2192,7 @@ def numbers(goal_id: int, kind: str, label: str, unit: str, line: bool = True, *
             "status": "on track" if line else "not enough data", "needed_per_week": -0.26 if line else None,
             "actual_per_week": -0.3 if line else None, "projected_date": "2027-01-02" if line else None,
             "projection": projection if line else None,
-            "note": None if line else "A line needs 4 points in the last 6 weeks; there is 1."}
+            "note": None if line else "A line needs 4 points in the last 6 weeks; there is 1.", "revision": 1}
 
 
 EVERY_KIND = [
@@ -2259,7 +2238,8 @@ GOALS_EMPTY = {"today": "2026-11-10", "goals": [], "closed": [], "how": "How.",
 GOALS_FULL = {
     **GOALS_EMPTY, "goals": EVERY_KIND,
     "closed": [{"goal_id": 9, "label": "Bench Press 80 kg", "kind": "lift", "status": "dropped",
-                "closed_at": "2026-11-01T10:00:00+00:00", "target_value": 80.0, "target_date": "2027-02-01"}],
+                "closed_at": "2026-11-01T10:00:00+00:00", "target_value": 80.0, "target_date": "2027-02-01",
+                "revision": 2}],
     "summary": "Four open goals.",
 }
 
@@ -2271,7 +2251,7 @@ def goal_row(n: dict) -> dict:
             "unit": n["unit"], "start_value": n["start_value"], "start_date": n["start_date"],
             "direction": n["direction"], "target_value": n["target_value"], "target_date": n["target_date"],
             "status": "open", "text": "", "created_at": "2026-11-01T10:00:00+00:00",
-            "updated_at": "2026-11-01T10:00:00+00:00", "closed_at": None}
+            "updated_at": "2026-11-01T10:00:00+00:00", "closed_at": None, "revision": n["revision"]}
 
 
 def set_goal_result(n: dict) -> dict:
@@ -2391,15 +2371,15 @@ def test_the_plan_line_fields_are_modelled_at_every_depth_nulls_and_all(name, re
 
 
 def test_goal_numbers_without_the_plan_line_still_validate_and_a_wrong_type_does_not():
-    from app.mcp_schemas import GoalNumbers
+    from app.mcp_schemas import RevisedGoalNumbers
 
-    for n in EVERY_KIND:  # today's services: no plan-line keys at all
-        parsed = GoalNumbers.model_validate(n)
+    for n in EVERY_KIND:  # no plan-line keys at all
+        parsed = RevisedGoalNumbers.model_validate(n)
         assert all(getattr(parsed, k) is None for k in PLAN_LINE_KEYS), n["kind"]
     for key, wrong in (("should_be_today", "80 kg"), ("ahead_by", "ahead"), ("days_ahead", 2.5), ("vs_plan", 1),
                        ("plan_line", ["a", "b"])):
         with pytest.raises(ValueError):
-            GoalNumbers.model_validate({**PLANNED[0], key: wrong})
+            RevisedGoalNumbers.model_validate({**PLANNED[0], key: wrong})
 
 
 def test_the_plan_line_fields_are_published_optional_and_described(http):
@@ -2516,43 +2496,28 @@ def test_the_new_reads_run_at_both_settings(http, monkeypatch, level):  # switch
 
 # ---------------------------------------------------------------- stage 5: the sentences Claude reads
 
-STAGE_5_WORDS = ("To answer how the person is doing, call get_trends", "whether the person is on track, call get_goals",
-                 "takes that month's last day as target_date", "the next such day after today",
-                 "the person's own clicks on Settings", "no function does either", "Never offer to do them",
-                 "the count goes in servings or grams, never in the description", "send the food's name")
-
-
-# 2026-11-20: the sleep routing sentence and the shorter Goals sentence. The instructions carry the
-# month-end rule's short form; set_goal's description and its target_date keep MONTH_END_RULE word for word.
-# log-and-guide.md L2: log's routing sentence takes the sleep sentence's place, as a new chat lists no
-# log_measurement. log's kind words name sleep, steps, resting heart rate and water instead.
+# The instructions carry the month-end rule's short form; set_goal's description and its target_date keep MONTH_END_RULE
+# word for word. log's kind words name sleep, steps, resting heart rate and water.
 GOALS_SENTENCE = ("Goals: a goal by the end of a month takes that month's last day as target_date, the next such day "
                   "after today.")
-SLEEP_SENTENCE = "Log sleep, steps, resting heart rate and water with log_measurement."
-ROUTING_SENTENCE = "Record an entry with log. Call guide with its kind before any details."
+ROUTING_SENTENCE = "Record entries with log: what one message holds goes in one call, as items."
 
 
 def test_every_stage_5_sentence_is_in_the_instructions():
-    text = mcp_server.INSTRUCTIONS
-    for rule in (mcp_server.TRENDS_RULE, mcp_server.GOALS_RULE, mcp_server.SETTINGS_ONLY_RULE,
-                 mcp_server.FOOD_NAME_RULE):
+    text = agent_text.INSTRUCTIONS
+    for rule in (agent_text.OVERALL_RULE, mcp_server.GOALS_RULE, agent_text.SETTINGS_RULE, mcp_server.FOOD_NAME_RULE):
         assert rule in text, rule
-    for words in STAGE_5_WORDS:
-        assert words in text, words
     assert mcp_server.GOALS_MONTH_END == GOALS_SENTENCE
-    assert mcp_server.DATA_RULE + " " + GOALS_SENTENCE + " Food: " in text  # where the long rule sat
+    assert " " + GOALS_SENTENCE + " Food: " in text  # where the long rule sat
     assert mcp_server.MONTH_END_RULE not in text and text.count("Goals: ") == 1
 
 
 def test_the_instructions_send_every_entry_to_log_after_the_sentence_on_lift_names_and_name_none_of_the_five():
-    text = mcp_server.INSTRUCTIONS
-    lift = "Log a lift in the person's own words, such as squat or bench: Spotter picks the lift."
-    assert (lift + " Use other names as list_exercises gives them. " + ROUTING_SENTENCE
-            + " Leave the date out for something done today") in text
-    # Where the sleep sentence stood: from 544, past the first 512 characters; "Spotter picks the lift." keeps its place.
-    assert text.index(ROUTING_SENTENCE) == 544 and text.index(lift) + len(lift) == 497
-    assert SLEEP_SENTENCE not in text and not [name for name in LOG_FUNCTIONS if name in text]
-    assert len(text) == 4092 < 4096 and text.endswith(PLAN_LINE_SENTENCE)  # 2026-12-15, delete by link: 4,084 before
+    text = agent_text.INSTRUCTIONS
+    lift = "Name a lift or activity in the person's own words, such as squat or walk: Spotter picks it."
+    assert lift + " " + ROUTING_SENTENCE in text
+    assert not [name for name in LOG_FUNCTIONS if name in text]
+    assert len(text) < 4096 and text.endswith(PLAN_LINE_SENTENCE)
     assert text.count("Goals: ") == 1 and mcp_server.GOALS_MONTH_END in text and mcp_server.MONTH_END_RULE not in text
     for word in ("sleep", "steps", "resting heart rate", "water"):  # what the sleep sentence named, now in log's kind
         assert word in log_shape.LOG_KIND_DESCRIPTION, word
@@ -2578,7 +2543,7 @@ MEAL_DOC = ("**The meal.** Claude passes the meal the person named for a food, a
 
 def test_the_meal_rule_leads_with_sending_the_meal_the_person_named(http):
     from . import text_rules as tr
-    text = mcp_server.INSTRUCTIONS
+    text = agent_text.INSTRUCTIONS
     assert mcp_server.FOOD_NAME_RULE + " " + MEAL_SENTENCE + " Cardio: " in text
     assert "Leave the meal out unless" not in text and text.count("which meal") == 1
     # log_food is no longer registered (L6): its words as mcp_schemas holds them, which guide food gives.
@@ -2610,21 +2575,21 @@ ESTIMATE_SENTENCE = "Quote Spotter's numbers; never estimate your own, except a 
 
 def test_the_instructions_carry_the_reply_paragraph():
     assert mcp_server.REPLY_RULE == REPLY_PARAGRAPH
-    assert REPLY_PARAGRAPH in mcp_server.INSTRUCTIONS
+    assert REPLY_PARAGRAPH in agent_text.INSTRUCTIONS
 
 
 def test_the_plan_line_sentence_ends_the_reply_paragraph_and_names_a_modelled_field():
     # Step 2 held plan_line out of the instructions; step 3 models it, so the paragraph ends with it.
     assert mcp_server.REPLY_RULE.endswith(" " + PLAN_LINE_SENTENCE)
-    assert mcp_server.INSTRUCTIONS.endswith(" " + PLAN_LINE_SENTENCE)  # the last sentence of the instructions
-    assert mcp_server.INSTRUCTIONS.count("plan_line") == 1
+    assert agent_text.INSTRUCTIONS.endswith(" " + PLAN_LINE_SENTENCE)  # the last sentence of the instructions
+    assert agent_text.INSTRUCTIONS.count("plan_line") == 1
     from app.mcp_schemas import GoalNumbers
 
     assert "plan_line" in GoalNumbers.model_fields  # the instructions never name a field no result carries
 
 
 def test_the_estimate_sentence_leaves_room_for_the_food_rule():
-    text = mcp_server.INSTRUCTIONS
+    text = agent_text.INSTRUCTIONS
     assert ESTIMATE_SENTENCE in text
     assert "never estimate your own. " not in text  # the old sentence, with no exception, is gone
     assert "you may estimate, and must say so" in mcp_server.FOOD_RULE and mcp_server.FOOD_RULE in text
@@ -2883,8 +2848,8 @@ def test_who_logged_it_names_import_wherever_a_result_says(http):
     assert set(said.values()) == {"Who logged it: claude, web or import."}
 
 
-@pytest.mark.parametrize("value", ["false", "no", 0, 1, "true", "off", "", pytest.param(None, marks=pytest.mark.old_side)],
-                         ids=["'false'", "'no'", "0", "1", "'true'", "'off'", "blank", "null"])
+@pytest.mark.parametrize("value", ["false", "no", 0, 1, "true", "off", ""],
+                         ids=["'false'", "'no'", "0", "1", "'true'", "'off'", "blank"])
 def test_a_dry_run_that_is_not_a_bool_is_refused_before_the_service_and_writes_nothing(http, value):
     """pydantic's default reads "no", "off" and 0 as false. Strict, the schema refuses each, so a loose value
     never reaches the service as a bool: nothing written. inputs.md D11 and D12: the refusal is Spotter's own, and
@@ -3011,85 +2976,31 @@ def test_squat_barbell_is_read_as_back_squat(http):
         {"kind": "lift_session", "date": (today - timedelta(days=3)).isoformat(),
          "sets": [{"exercise": "Squat (Barbell)", "weight": 100, "reps": 5}]}], "weight_unit": "kg"})
     assert r["unknown_names"] == [] and r["failed"] == [] and r["row_outcomes"]["written"] == 1
-    for text in (mcp_server.IMPORT_RULE, mcp_server.IMPORT_DESCRIPTION):
+    for text in (agent_text.IMPORT_RULE, agent_text.IMPORT_DESCRIPTION):
         assert "Back Squat" not in text and "Barbell Row" not in text
 
 
-# Fix round 2 on 9052e73: the long import rule ran the instructions past what Claude Code delivers. The rule keeps the
-# five guards a model needs before it picks the function; the rest moved to import_entries' own description.
+# Fix round 2 on 9052e73: the long import rule ran the instructions past what Claude Code delivers. The rule sends a
+# model to import_entries' own description, which holds the guards.
 IMPORT_RULE_MOST = 550  # characters: the ruling aims at 450
 
 
 def test_the_import_rule_is_in_the_instructions_after_the_cardio_rule():
     from . import text_rules as tr
 
-    text, rule = mcp_server.INSTRUCTIONS, mcp_server.IMPORT_RULE
+    text, rule = agent_text.INSTRUCTIONS, agent_text.IMPORT_RULE
     assert "Importing: " + rule + " Deleting: " in text
     assert text.index(mcp_server.CARDIO_RULE) < text.index(rule) < text.index(mcp_server.DELETE_RULE)
     assert len(rule) <= IMPORT_RULE_MOST, len(rule)
-    # The five guards, each in the rule itself.
-    for words in ("send it with import_entries, after reading that function's description",
-                  "The first call is a preview: show the person what would be written, what is already there and "
-                  "what was refused",
-                  "Write, with dry_run false, only when the person says yes",
-                  "Send numbers as the export writes them and name the unit of each: never convert one, never "
-                  "assume one",
-                  "Use names only from list_exercises", "Ask the person about any other name: never guess"):
+    for words in ("Read import_entries' description first", "Its first call is a preview: show it",
+                  "write, with dry_run false, only on the person's yes"):
         assert words in rule, words
+    for words in ("send the same rows with dry_run false and that token", "never converted, and name the unit",
+                  "Search list_exercises for each lift and activity", "never pick one on a guess"):
+        assert words in agent_text.IMPORT_DESCRIPTION, words
     assert "Claude" not in rule and ";" not in rule and "Settings" not in rule
     assert tr.check(rule, tr.CLAUDE) == []
     assert not [s for s in sentences(rule) if sends_to_a_page(s)]
-
-
-@pytest.mark.old_side
-def test_the_import_description_carries_what_the_long_rule_said(http):
-    """Every sentence the long rule held, moved to the function's description, where a model reads it while it
-    calls the function. The words of each are the old assertion's, under its old test."""
-    from . import text_rules as tr
-
-    description = {t["name"]: t["description"] for t in tool_list(http, sign())}["import_entries"]
-    assert description == mcp_server.IMPORT_DESCRIPTION
-    for words in ("Up to 200 rows and up to 1,000 sets and food entries a call",
-                  "the 1,000 sets and food entries run out before the 200 rows", "send times for sets that repeat",
-                  # V6: true only above 5 sets a session, so said so.
-                  "for lifting with one item a set and more than 5 sets a session",
-                  "With dry_run true or left out, nothing is written",
-                  "Show the person that, and the units the preview names",  # V7
-                  "When the export does not say which unit it uses, ask the person: never guess.",  # V2
-                  "One call names one unit for each quantity: rows in another unit go in a separate call.",  # V3
-                  "When one day's sessions, or one session, mix units, ask the person.",  # N1, before the merge
-                  # V4
-                  "Send a food entry's calories only as the export gives them: never estimate one for an import.",
-                  "A food entry with no calories is left out: tell the person how many.",
-                  # V5
-                  "For an import only, when the export gives only a day's total, ask the person once which meal "
-                  "such totals go under, and use it for every such row: logging food still never asks.",
-                  "send the same rows with dry_run false only when they say yes",
-                  "never convert them yourself", "A row's speed is in the call's distance unit an hour",
-                  "Send the unit of every weight, distance and body size the rows hold, in weight_unit, "
-                  "distance_unit and length_unit",
-                  "without its unit is refused, a preview too",
-                  "Send each row's timestamp with its offset when the export gives one, or its date",
-                  "Leave out rows more than 2 years old, and say how many were left out",
-                  "Search list_exercises for each lift and activity the export names",  # exercise-list.md
-                  "A hold, a carry or a sled is refused: an import takes sets of reps.",
-                  "ask the person once per name", "The closest names the result gives can be wrong",
-                  "Never pick one on a guess", "never leave a lift out without saying so",
-                  "From a phone's health store, send one value a day",
-                  "Send each food entry's meal as the export names it",
-                  "send it as one entry described as that total, such as Breakfast from the old app",
-                  "An import never replaces an entry",
-                  # M1. Was "Sent again, the same rows write nothing that is already there" and "One food case is
-                  # the exception: the can-and-cant resource names it."
-                  "Sent again with the same time zone set, the same rows write nothing that is already there",
-                  "an imported entry the person edited, moved or deleted counts as already there",
-                  "Two cases are the exception, both named in the can-and-cant resource: one food case, and rows "
-                  "stamped in UTC after the person's time zone changed."):
-        assert words in description, words
-    assert "Sent again, the same rows" not in description  # no "nothing" without the limit
-    assert "Claude" not in description and ";" not in description and "Settings" not in description
-    assert tr.check(description, tr.CLAUDE) == []
-    assert not [s for s in sentences(description) if sends_to_a_page(s)]
 
 
 # Claude Code's documented cap: "Claude Code cuts a tool description or server instructions that run past these

@@ -24,10 +24,10 @@ Last of all, web.fallback at "/": /mcp, /.well-known and anything under them go 
 and every other path no route answered gets the designed 404 page with the page header.
 
 Around the whole app, BodyLimit: a request body over MAX_BODY_BYTES is answered 413 before any route reads
-it. The largest real body, an import_entries call of 200 rows, is far under it. The import page's send on the folded
-surface takes IMPORT_BODY_BYTES (P6: 8 MiB of rows), and at most 2 such large sends are read at once (web.LargeSends).
+it. The largest real body, an import_entries call of 200 rows, is far under it. The import page's send takes
+IMPORT_BODY_BYTES (P6: 8 MiB of rows), and at most 2 such large sends are read at once (web.LargeSends).
 
-On the folded surface, with import_runner set, the lifespan also starts this process's import runner
+With import_runner set, the lifespan also starts this process's import runner
 (import_parts.start), which writes accepted imports in parts, and closes it at shutdown.
 
 Both arms share one lifespan (consent-and-policy.md, decision 25): at start it finishes, in a task of its own, every
@@ -70,7 +70,7 @@ from app.services import account, common
 ALL_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 MAX_BODY_BYTES = 1024 * 1024  # 1 MiB
 TOO_LARGE = "That request is larger than Spotter takes (1 MiB)."
-# P6: the import page's send on the folded surface takes up to 8 MiB of rows (import_parts.ROWS_BYTES) and 64 KiB of
+# P6: the import page's send takes up to 8 MiB of rows (import_parts.ROWS_BYTES) and 64 KiB of
 # form around them; import_file.posted refuses rows past 8 MiB with their size. Every other body keeps 1 MiB.
 IMPORT_PATH = web.IMPORT_PATH
 IMPORT_BODY_BYTES = web.IMPORT_PART_BYTES
@@ -124,8 +124,7 @@ class BodyLimit:
     the refused request's, and is not raised again. If the app had already started its answer, nothing can
     replace it, and the receive simply raises.
 
-    A POST to the import page on the folded surface (P6) takes IMPORT_BODY_BYTES instead, and its 413 names that
-    limit; with the rebuild off or in a mixed state it is 1 MiB as everywhere.
+    A POST to the import page (P6) takes IMPORT_BODY_BYTES instead, and its 413 names that limit.
     """
 
     def __init__(self, app: ASGIApp, limit: int = MAX_BODY_BYTES) -> None:
@@ -135,9 +134,7 @@ class BodyLimit:
     def _limit_for(self, scope: Scope) -> tuple[int, str]:
         """(the most this request's body may hold, the 413's words for it)."""
         if scope.get("method") == "POST" and scope.get("path") == IMPORT_PATH:
-            from app import import_store
-            if import_store.folded():
-                return IMPORT_BODY_BYTES, TOO_LARGE_IMPORT
+            return IMPORT_BODY_BYTES, TOO_LARGE_IMPORT
         return self.limit, TOO_LARGE
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -592,14 +589,12 @@ def lifespan_for(server=None, admission: common.Admission | None = None):
     at shutdown too. Both start with the app's Admission in their context (common.ADMISSION, security part 2, D1), as
     a call's work has it.
 
-    P6: with import_runner set, the folded surface on (import_store.folded) and a database there (_no_database), the
-    import runner is started on its own thread (import_parts.start, with the app's Admission), held on
-    app.state.import_runner (None otherwise), and closed at shutdown in a worker thread (Runner.close joins it for up
-    to import_parts.JOIN_SECONDS)."""
+    P6: with import_runner set and a database there (_no_database), the import runner is started on its own thread
+    (import_parts.start, with the app's Admission), held on app.state.import_runner (None otherwise), and closed at
+    shutdown in a worker thread (Runner.close joins it for up to import_parts.JOIN_SECONDS)."""
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
-        from app import import_store
         chosen = config.get_settings()
         await asyncio.to_thread(_may_start, chosen)
         web.clear_exports()  # security part 2, D11: an export file left by a process that stopped mid-send
@@ -610,7 +605,7 @@ def lifespan_for(server=None, admission: common.Admission | None = None):
         finally:
             common.ADMISSION.reset(held)
         runner = None
-        if chosen.import_runner and import_store.folded() and not _no_database():
+        if chosen.import_runner and not _no_database():
             from app.services import import_parts
             runner = import_parts.start(admission)
         app.state.delete_retry, app.state.sweep_timer, app.state.import_runner = task, timer, runner

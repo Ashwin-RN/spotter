@@ -9,13 +9,13 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import select
 
-from app import config, db, guide as guides, services
+from app import db, guide as guides
 from app.models import CallLog
 from app.services import context_activity, owner
 from evals import judge
 from tests.conftest import claims, sign
 from tests.test_rebirth_activity_surfaces import call, listed, page_of
-from tests.test_rebirth_agent_surface import MIXED, initialized, mixed  # noqa: F401 - a fixture
+from tests.test_rebirth_agent_surface import initialized
 from tests.test_rebirth_memory import DAY, choose, ok, site, switched  # noqa: F401 - fixtures
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
@@ -114,18 +114,6 @@ def test_a_measurements_number_is_kept_as_sent_with_a_note_beside_it(talk, value
     log = ok(talk("get_log", days=2))
     [first], [second] = (day_rows(log, on)["measurement"] for on in (YESTERDAY, TODAY))
     assert first["value"] == second["value"] == value and "notes" not in first and second["notes"] == NOTE
-
-
-@pytest.mark.parametrize("mixed", sorted(MIXED), indirect=True)
-@pytest.mark.parametrize("kind", NEW)
-def test_mixed_log_refuses_a_note_in_the_words_it_always_had(mixed, kind):
-    client, token, uid = mixed
-    ok(services.update_settings(uid, {"time_zone": "UTC"}, "web"))
-    out = call(client, token, "log", kind=kind, notes=NOTE, **LOGS[kind])
-    assert (out["error"], out["message"], out["fix"], out["field"]) == (
-        "invalid_field", f"{kind} takes no notes.", "Leave notes out: only lifts and cardio take notes.", "notes")
-    out = ok(call(client, token, "log", kind=kind, **LOGS[kind]))
-    assert "notes" not in json.dumps(out)
 
 
 # ---------------------------------------------------------------- an edit
@@ -239,14 +227,6 @@ def test_no_folded_model_needs_a_notes_kind_or_subject_as_text(talk):
     assert held >= 5  # get_data, get_progress, get_trends, get_goals and an edit
 
 
-@pytest.mark.parametrize("mixed", ["notes, no food"], indirect=True)
-def test_a_mixed_surface_publishes_a_note_as_it_was(mixed):
-    client, token, _ = mixed
-    seen = [m["properties"] for t in listed(client, token).values() for m in models(t.get("outputSchema"))
-            if {"text", "kind", "subject", "effective_on"} <= set(m["properties"])]
-    assert seen and not any(may_be_null(p["kind"]) or may_be_null(p["subject"]) for p in seen)
-
-
 # ---------------------------------------------------------------- guide and the instructions
 
 def test_the_guide_says_where_notes_go_with_each_kind(talk):
@@ -268,22 +248,12 @@ def test_the_guide_says_where_notes_go_with_each_kind(talk):
         "What a lasting fact is about: aims, body, food, training, or gaps (what the logged data misses).")
 
 
-@pytest.mark.parametrize("mixed", ["notes, no food", "five, no notes"], indirect=True)
-def test_mixed_the_guide_answers_as_it_did(mixed):
-    client, token, _ = mixed
-    for kind in NEW:
-        assert "notes" not in ok(call(client, token, "guide", topic=kind))["top"], kind
-    if config.get_settings().memory_writer:
-        context = ok(call(client, token, "guide", topic="context"))
-        assert set(context["details"]["required"]) >= {"text", "subject"}
-
-
 def test_building_a_folded_answer_changes_no_shared_one(talk):
-    before = json.dumps(guides.answer("bodyweight", measures=True, activities=True, memory=True), sort_keys=True)
+    before = json.dumps(guides.ANSWERS, sort_keys=True)
     ok(talk("guide", topic="bodyweight"))
     ok(talk("guide", topic="food"))
     ok(talk("guide", topic="context"))
-    assert json.dumps(guides.answer("bodyweight", measures=True, activities=True, memory=True), sort_keys=True) == before
+    assert json.dumps(guides.ANSWERS, sort_keys=True) == before
 
 
 def test_the_folded_instructions_fit(talk):

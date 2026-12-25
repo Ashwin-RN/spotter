@@ -27,27 +27,14 @@ from app.services.fields import AREAS, Area, Field
 
 from . import text_rules as tr
 from .conftest import claims, rpc, sign
-from .test_feedback import compact
 from .test_mcp import call, failed, ok, tool_list
 from .test_trace import OWNER, sign_for
 
 NOW = datetime(2026, 11, 16, 9, 0, tzinfo=timezone.utc)
 TODAY = NOW.date()  # a Monday
-SIZE_BAR = 7550  # 2026-12-15, the owner's word: 7,500 until the titles in annotations
 FLOOR = "2024-11-14"  # log.oldest_day of an account made today: 2 years and 2 days back
 LIFT_NAMES = [name for name, _ in exercises.LIFTS]
 CARDIO_NAMES = [name for name, _, _, _ in exercises.CARDIO]
-GET_DATA_DESCRIPTION = (
-    "One query over the person's own entries, for a question the other reads do not answer. Name an area, fields, "
-    "filters, group_by and totals by the names what_is_logged gives. Spotter works out every total: quote them, never "
-    "work out your own. Left out, the range is the last 28 days. Rows are lists under columns. Unlike the other "
-    "functions, its numbers are in the person's units, and each column's name says which. When more is given, send "
-    "it as cursor with the same query for the next rows.")
-WHAT_IS_LOGGED_DESCRIPTION = (
-    "What Spotter can hold and what this person has logged: each area get_data reads, with its fields, what each "
-    "means, its unit, and the totals, filters and groups it takes, how many entries it holds and when, the names "
-    "logged, and every open goal with its plan line. Call it before get_data, for a question the other reads do not "
-    "answer. Quote these numbers.")
 INPUTS = {
     "area": "An area, as what_is_logged names it, such as lift_sets or food.",
     "fields": "The fields to show, as what_is_logged names them. Leave out for every field. Not with group_by.",
@@ -64,7 +51,6 @@ INPUTS = {
     "limit": "The most rows: 1 to 300. Leave out for 100.",
     "cursor": "more from the last answer, as it came, with the same query.",
 }
-READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
 LIFT_SETS_FIELDS = ("date, session_id, exercise, family, category, region, muscle, set_number, weight_kg, reps, "
                     "time_s, distance_m, estimated_max_kg, volume_kg, sets")
 
@@ -1122,48 +1108,6 @@ def test_what_is_logged_on_a_full_account(person):
 
 
 # ---------------------------------------------------------------- through /mcp
-
-@pytest.mark.old_side  # the words of the old list; the live list's are pinned in test_rebirth_agent_surface.py
-def test_both_are_published_with_their_words_arguments_and_the_read_only_hints(http):
-    tools = {t["name"]: t for t in tool_list(http, sign())}
-    names = list(tools)
-    assert names[-3:] == ["get_routines", "what_is_logged", "get_data"]
-    for name, title, words in (("what_is_logged", "What is logged", WHAT_IS_LOGGED_DESCRIPTION),
-                               ("get_data", "Get data", GET_DATA_DESCRIPTION)):
-        tool = tools[name]
-        assert (tool["title"], tool["description"], tool["annotations"]) == (title, words, {**READ_ONLY, "title": title})
-        assert tr.check(words, tr.CLAUDE) == [], name
-    assert (len(WHAT_IS_LOGGED_DESCRIPTION), len(GET_DATA_DESCRIPTION)) == (355, 490)
-    assert tools["what_is_logged"]["inputSchema"]["properties"] == {}
-    schema = tools["get_data"]["inputSchema"]
-    assert list(schema["properties"]) == list(INPUTS) and schema["required"] == ["area"]
-    assert {n: p["description"] for n, p in schema["properties"].items()} == INPUTS
-    group_by = mcp_server._node(schema, schema["properties"]["group_by"])
-    assert (group_by["minItems"], group_by["maxItems"]) == (1, 2)
-    limit = mcp_server._node(schema, schema["properties"]["limit"])
-    assert (limit["minimum"], limit["maximum"]) == (1, 300)
-    for name in ("what_is_logged", "get_data"):
-        out = tools[name]["outputSchema"]
-        for obj in [out, *out.get("$defs", {}).values()]:
-            for prop, spec in obj.get("properties", {}).items():
-                assert spec.get("description"), (name, prop)
-                assert tr.check(spec["description"], tr.CLAUDE) == [], (name, prop)
-    assert mcp_server.INSTRUCTIONS.count(mcp_server.DATA_RULE) == 1
-    assert mcp_server.GOALS_RULE + " " + mcp_server.DATA_RULE + " " in mcp_server.INSTRUCTIONS
-    # exercise-list.md C4c: the sentence on a person's own words
-    # 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence
-    # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-    assert len(mcp_server.INSTRUCTIONS) == 4092 < 4096  # 2026-12-15, delete by link: 4,084 before
-    assert mcp_server.INSTRUCTIONS.endswith("do not also quote latest, should_be_today or ahead_by.")
-
-
-@pytest.mark.old_side  # the live list's bound is a client's 5,000 bytes: test_calls_first_chats.py
-def test_each_new_entry_is_at_most_7500_characters(make_client):
-    tools = {t["name"]: t for t in tool_list(make_client(owner_user_id=OWNER), sign_for(OWNER))}
-    sizes = {name: len(compact(tools[name])) for name in ("what_is_logged", "get_data")}
-    print("SIZES", sizes)
-    assert all(size <= SIZE_BAR for size in sizes.values()), sizes
-
 
 def test_a_null_input_is_taken_as_left_out(http):
     token = sign()

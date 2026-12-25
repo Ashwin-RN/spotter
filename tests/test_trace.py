@@ -22,13 +22,13 @@ from alembic.migration import MigrationContext
 from sqlalchemy import inspect, insert, select
 from sqlalchemy.exc import OperationalError
 
-from app import calllog, db, main, mcp_server, rules, services, web
+from app import calllog, db, log_shape, main, mcp_server, rules, services, web
 from app.config import load_settings
 from app.log_shape import LOG_FUNCTIONS
 from app.mcp_schemas import LOG_ARGUMENTS
 from app.db import make_engine
 from app.main import MAX_BODY_BYTES
-from app.models import Base, Bodyweight, CallLog, User
+from app.models import Base, CallLog, User
 from tests.live import revision_of
 from app.services import log as log_service, progress, usda
 
@@ -244,7 +244,12 @@ def test_the_known_names_are_every_name_in_the_published_tool_schemas(make_clien
     tools = rpc(client, "tools/list", token=sign_for(OWNER)).json()["result"]["tools"]
     # log-and-guide.md: the published names, and the five's own argument schemas, which log routes to and the web's
     # rows under the five's names still send. Since L6 no function publishes those: they are read from the models.
-    five = [LOG_ARGUMENTS[name].model_json_schema() for name in LOG_FUNCTIONS]
+    # What a kind takes in details beside its own fields (MORE_DETAILS) is no name of theirs: its row says other.
+    five = []
+    for kind, function in log_shape.KIND_FUNCTIONS.items():
+        schema = LOG_ARGUMENTS[function].model_json_schema()
+        beside = log_shape.MORE_DETAILS.get(kind, ())
+        five.append({**schema, "properties": {f: n for f, n in schema["properties"].items() if f not in beside}})
     published = set()
     for schema in [*(tool["inputSchema"] for tool in tools), *five]:
         for obj in [schema, *schema.get("$defs", {}).values()]:
@@ -273,23 +278,6 @@ def test_each_outcome(http, monkeypatch):
         ("whoami", "read"), ("log", "written"), ("log", "duplicate"),
         ("import_entries", "refused"), ("update_settings", "written"), ("import_entries", "preview"),
         ("get_trends", "failed")]
-
-
-@pytest.mark.old_side
-def test_a_write_that_landed_and_failed_in_its_reply_reads_written(http, monkeypatch):
-    real = services.log_bodyweight
-
-    def unsendable(*args):
-        return {**real(*args), "summary": chr(0xD83D)}  # a lone surrogate: the reply cannot be sent
-
-    monkeypatch.setattr(services, "log_bodyweight", unsendable)
-    r, result = tools_call(http, sign(), "log", WEIGH_IN)
-    assert result["structuredContent"]["error"] == "internal_error"
-    row = last()
-    assert (row.ok, row.error_code, row.outcome, row.step) == (False, "internal_error", "written", "reply")
-    assert re.fullmatch(r"mcp_server\.py:\d+ (call|_json_text)", row.frame)  # the reply, past the work
-    with db.session_scope() as s:
-        assert s.query(Bodyweight).count() == 1  # it was written
 
 
 def test_each_step(make_client, monkeypatch, usda_reply):

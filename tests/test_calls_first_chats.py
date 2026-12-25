@@ -13,7 +13,6 @@ from app import agent_text, exercises, log_shape, mcp_server, reading, rules, se
 from app.services import common, exercises_own, memory
 from tests.test_calls_runner import everything, meal, rice, tape
 from tests.test_rebirth_activity_surfaces import call, listed
-from tests.test_rebirth_agent_surface import MIXED, mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_memory import DAY, choose, ok, raw, site, switched  # noqa: F401 - fixtures
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
@@ -469,25 +468,6 @@ def test_a_call_sent_again_gives_its_first_answer_and_the_key_goes_with_what_was
     assert raw(send.client, send.token, "log", **sent) == first and everything() == before
     plain = {"items": [{"kind": "cardio", "date": "yesterday", "parts": [{"minutes": 30, "movement": "run"}]}]}
     assert send("log", **plain, key="run-key-0001")["error"] == "key_reused"
-
-
-@pytest.mark.parametrize("mixed", sorted(MIXED), indirect=True)
-def test_a_surface_not_folded_answers_as_before(mixed):
-    client, token, uid = mixed
-    ok(services.update_settings(uid, {"time_zone": "UTC"}, "web"))
-    raw(client, token, "whoami")
-    before = everything()
-    said = call(client, token, "log", kind="cardio", parts=[{"movement": "run", "minutes": 30}])
-    assert said["error"] == "unknown_exercise" and "Use a name exactly as list_exercises gives it." in said["fix"]
-    assert "movement is missing" in call(client, token, "log", kind="run", parts=[{"minutes": 30}])["message"]
-    assert "'nonsense' is not a field of get_log." in call(client, token, "get_log", nonsense=None)["message"]
-    assert "'measurement' is not a field of log." in call(client, token, "log", kind="measurement", measurement="sleep")["message"]
-    food = call(client, token, "log", kind="food", details={"entries": [{"description": "eggs"}]})
-    assert food["error"] == "missing_field" and "estimate" not in food["fix"]
-    assert "'food' is not a field of find_food." in call(client, token, "find_food", food="banana")["message"]
-    assert everything() == before
-    details = listed(client, token)["log"]["inputSchema"]["properties"]["details"]
-    assert not [option for option in details["anyOf"] if "properties" in option]
 
 
 # ---------------------------------------------------------------- the calls the chats sent

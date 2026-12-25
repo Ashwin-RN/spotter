@@ -37,7 +37,7 @@ from . import text_rules as tr
 from .conftest import TEST_DIR, alembic_config, sign
 from .test_calllog import MARKER, rows
 from .test_idempotency import K, count, day, drawn_key, writer  # noqa: F401
-from .test_mcp import call, failed, ok, tool_list
+from .test_mcp import CAN_AND_CANT, call, failed, ok, tool_list
 from .test_pages_text import Rendered, entered_text, error_page_findings, page_findings
 from .test_trace import tools_call
 from .test_web import SITE, client, only_user, post, seam, session_of, sign_in, web_client  # noqa: F401
@@ -856,10 +856,6 @@ def test_restore_entry_publishes_undo_edit_and_no_allow_repeat_and_the_instructi
         "kind", "id", "restored", "entry", "replaced"}
     assert "redone" not in results and results["duplicate"]["description"] == (
         "With undo_edit: true when the last edit was already undone, so nothing changed. Say so.")
-    # switch decision 18. 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence.
-    # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-    # 2026-12-15, delete by link: 4,084 before
-    assert len(mcp_server.INSTRUCTIONS) == 4092 and "undo" not in mcp_server.INSTRUCTIONS
     assert len(agent_text.INSTRUCTIONS) <= agent_text.INSTRUCTIONS_LIMIT == 4096  # those of today
     assert "undo" not in agent_text.INSTRUCTIONS
     # No other function's arguments changed: the stale form's field is the web's alone.
@@ -1638,7 +1634,7 @@ def test_every_kind_s_table_name_fits_the_version_s_kind_column():
 # ---------------------------------------------------------------- decisions 13 and 15: what is said
 
 def test_can_and_cant_says_an_edit_is_kept_that_its_undo_is_one_step_and_how_to_get_it_back():
-    text = " ".join(mcp_server.CAN_AND_CANT.read_text(encoding="utf-8").split())
+    text = " ".join(CAN_AND_CANT.read_text(encoding="utf-8").split())
     assert ("An edit keeps the values from before it: `restore_entry` with `undo_edit` brings them back. The newest "
             "10 are kept per entry, for 90 days. It undoes the last edit, once: sent again it changes nothing and "
             "comes back with `duplicate` true. To get an edit back, edit the entry again. A saved food that "

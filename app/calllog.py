@@ -62,7 +62,7 @@ from sqlalchemy import delete, exists, select, tuple_, update
 
 from app import db
 from app.log_shape import table_word
-from app.models import CallLog, EntryVersion, Feedback, FoodEntry, UsdaFood, UsdaSearch, User, WriteKey
+from app.models import CallLog, EntryVersion, Feedback, UsdaFood, UsdaSearch, User, WriteKey
 
 log = logging.getLogger("spotter.calllog")
 
@@ -276,30 +276,24 @@ def sweep() -> None:
 
 
 def _delete_expired(now: datetime) -> list[bool]:
-    """The switched stores' part of the hourly group: what has ended, and the versions older than VERSION_DAYS. Each
+    """The stores' part of the hourly group: what has ended, and the versions older than VERSION_DAYS. Each
     clean-up stands alone: one that fails is named in the log by its error's type and costs no other its turn. True for
     each that finished. The ended imports go first, one account at a time in the order cancel takes its locks (the
     account, its batches, then their proposals and staged rows): what a preview made is taken back, then its batch goes.
     Then the questions whose time is over, before the proposals they ask about. A question a person was offered goes at
     its own age, and the last of each stay (asks.over)."""
-    from app import fitness_store, measure_store, memory_store, shape_store, weight_store
+    from app import fitness_store, measure_store, memory_store, weight_store
+    from app.services import asks  # here: the services import this module
 
-    if not weight_store.active():
-        return []
     versions = now - timedelta(days=VERSION_DAYS)
     tables = [("proposals", weight_store.pending, weight_store.pending.c.expires_at <= now),
               ("receipts", weight_store.receipts, weight_store.receipts.c.expires_at <= now),
-              ("weigh-in versions", weight_store.history, weight_store.history.c.at <= versions)]
-    if measure_store.active():  # its table is there only from 0024
-        tables.append(("measurement versions", measure_store.history, measure_store.history.c.at <= versions))
-    if any(fitness_store.active(domain) for domain in fitness_store.DOMAINS):  # there from 0025
-        kept = fitness_store.revisions  # every switched kind's versions; plan_change is never swept
-        tables.append(("switched entry versions", kept, kept.c.created_at <= versions))
-    if fitness_store.active("memory"):  # a note's versions, there from 0028; a note itself never
-        tables.append(("note versions", memory_store.revisions, memory_store.revisions.c.at <= versions))
-    if shape_store.active():  # there from 0036
-        from app.services import asks  # here: the services import this module
-        tables.append(("questions asked", asks.Asked, asks.over(now - timedelta(days=asks.KEPT_DAYS))))
+              ("weigh-in versions", weight_store.history, weight_store.history.c.at <= versions),
+              ("measurement versions", measure_store.history, measure_store.history.c.at <= versions),
+              # The versions of every other kind of entry; plan_change is never swept, and neither is a note itself.
+              ("switched entry versions", fitness_store.revisions, fitness_store.revisions.c.created_at <= versions),
+              ("note versions", memory_store.revisions, memory_store.revisions.c.at <= versions),
+              ("questions asked", asks.Asked, asks.over(now - timedelta(days=asks.KEPT_DAYS)))]
     return [_end_imports(), _close_questions(now), *(_delete_batches(*each) for each in tables)]
 
 
@@ -396,8 +390,7 @@ def _delete_food_caches(now: datetime) -> list[bool]:
     from app import fitness_store
 
     before = now - timedelta(days=usda.CACHE_DAYS)
-    eaten = fitness_store.pick(FoodEntry)  # the entries of the store in use name the foods
-    named = exists().where(eaten.usda_fdc_id == UsdaFood.fdc_id)
+    named = exists().where(fitness_store.FoodLog.usda_fdc_id == UsdaFood.fdc_id)
     return [_delete_cache("food searches", UsdaSearch.query_key, UsdaSearch.fetched_at, before),
             _delete_cache("foods", UsdaFood.fdc_id, UsdaFood.fetched_at, before, ~named)]
 
@@ -452,7 +445,7 @@ def note(key: str, word: str) -> None:
 # first 8 hex of a guide's sha256 version (the plateau guide's); ctx: asked, when an answer was asked for its fitting
 # notes, never whether any went out (that would tell a person has notes); q: how many queries one get_data batched;
 # cursor: first or next page of a read that pages. No note text, id or count of notes. Written only when the
-# setting is on (Settings.diagnostic_labels) and every store is switched (mcp_server.Wrapper.diagnostics).
+# setting is on (Settings.diagnostic_labels).
 LABELS = {"guide": lambda word: len(word) == 8 and all(c in "0123456789abcdef" for c in word),
           "ctx": lambda word: word == "asked",
           "q": lambda word: word in ("1", "2", "3", "4", "5"),

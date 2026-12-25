@@ -25,7 +25,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import event, inspect, select, update
 from sqlalchemy.exc import OperationalError
 
-from app import calllog, db, mcp_server, models, services, web
+from app import agent_text, calllog, db, mcp_server, models, services, web
 from app.db import make_engine
 from app.log_shape import LOG_FUNCTIONS
 from app.models import FEEDBACK_TOPICS, Base, CallLog, EntryVersion, Feedback, WriteKey
@@ -93,10 +93,6 @@ PUBLISHED = {
     "save_program": "ac69d49052f6274101b866363533c2c41ccbb69f4c6abdfa3cacafa647f9101b",  # C5c: new; S1: start_on left out keeps the program's start
     "get_routines": "4edf36e8d6ce73ffa03558a9541842f866bd26ecaab929d0c9ac48da190aeb76",  # routines: new, R18's words; units; inputs; exercise list: reps; the matcher: exact true; C4c: help; log and guide: sets sent with log; C5a: last, same as last time, sets and reps optional; C5b: log_with, the kinds' plans, cardio's last, last's numbers as they are; C5c: the program, today's workout
 }
-# switch decision 18; data-on-request.md: DATA_RULE after GOALS_RULE; exercise-list.md C4c: a lift in the person's
-# own words. 2026-11-20: the sleep routing sentence and the shorter Goals sentence; the meal sentence leads with
-# sending the meal the person named. log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-INSTRUCTIONS_AS_BUILT = "0658583c651d15de1f77536b1f5edb8642e4448e871e13d096572a72d5abe4fa"  # 2026-12-15, delete by link
 
 
 def notes() -> list[Feedback]:
@@ -365,8 +361,8 @@ def test_the_dial_is_a_whole_number_of_at_least_1():
 def test_the_cap_s_number_is_typed_once_in_the_code():
     source = (Path(feedback.__file__)).read_text(encoding="utf-8")
     assert len(re.findall(r"^NOTES_PER_DAY = \d+$", source, re.M)) == 1
-    server = Path(mcp_server.__file__).read_text(encoding="utf-8")
-    assert "{feedback.n_notes(feedback.NOTES_PER_DAY)}" in server and not re.search(r"At most \d+ note", server)
+    words = Path(agent_text.__file__).read_text(encoding="utf-8")
+    assert "cap=feedback.n_notes(feedback.NOTES_PER_DAY)" in words and not re.search(r"At most \d+ note", words)
 
 
 def test_can_and_cant_and_the_privacy_card_state_no_number_of_notes(web_client):
@@ -933,9 +929,8 @@ def test_every_new_text_keeps_the_text_rules():
         assert tr.check(feedback._summary(*counts), tr.SUMMARY) == [], counts
 
 
-def test_the_instructions_do_not_change_by_a_character():  # but for the switch's rule on deleting (decision 18)
-    assert hashlib.sha256(mcp_server.INSTRUCTIONS.encode()).hexdigest() == INSTRUCTIONS_AS_BUILT
-    assert "feedback" not in mcp_server.INSTRUCTIONS.lower()
+def test_the_instructions_do_not_name_feedback():
+    assert "feedback" not in agent_text.INSTRUCTIONS.lower()
 
 
 # ---------------------------------------------------------------- decision 16: the eval cases
