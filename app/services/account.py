@@ -435,23 +435,21 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
             return rules.combine(errors)
         held = {field: asks.choice(s, user.id)[0] if field == QUESTIONS else getattr(user, field) for field in values}
         changed = [field for field, value in values.items() if held[field] != value]
-        targets.changed(s, user, values)  # what each target was, kept for the days it held
         if "time_zone" in changed:
             store.revoke(s, user.id)
+            user.time_zone = values["time_zone"]  # first of all: what follows is dated by the person's day in it
+        targets.changed(s, user, values)  # what each target was, kept for the days it held
         for field in changed:
             if field != QUESTIONS:
                 setattr(user, field, values[field])
         if changed:
             user.updated_at = db.utcnow()
-        if QUESTIONS in values:  # said again too, not only a change: see services/asks.py
-            asks.choose(s, user.id, values[QUESTIONS])
+        again = QUESTIONS in values and asks.choose(s, user.id, values[QUESTIONS])  # said again too, not only a change
         s.flush()
         today = users.today_for(user)
         said = f"Today is {formatting.day(today, today)}."
-        if changed:
-            summary = ". ".join(SAID[field](values[field]) for field in changed) + f". {said}"
-        else:
-            summary = f"Nothing changed: every value given is already set. {said}"
+        told = [f"{SAID[field](values[field])}." for field in changed] + ([asks.AGAIN] if again else [])
+        summary = " ".join([*(told or ["Nothing changed: every value given is already set."]), said])
         return {"time_zone": user.time_zone, "today": today.isoformat(), "changed": changed, "summary": summary,
                 "links": {"settings": links.page("settings")}}
 

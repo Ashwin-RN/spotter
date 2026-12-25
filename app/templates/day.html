@@ -52,9 +52,9 @@
   {% if has_food %}
   <p class="big">{{ rolling(food.total_kcal|show("kcal", unit=False)) }}&nbsp;<span class="unit">kcal</span></p>
   {% else %}
-  <p class="big words">No food{{ yet }}</p>
+  <p class="big words">{{ "Not known" if food and food.not_known else "Nothing eaten" if nothing_eaten else "No food" ~ yet }}</p>
   {% endif %}
-  <p class="figure-label">{% if not food or food.target_kcal is none %}No calorie target set{% else %}{{ food.target_kcal|show("kcal") }} target, {{ food.remaining_kcal|show("kcal_left") }}{% endif %}</p>
+  <p class="figure-label">{% if not food or food.target_kcal is none %}No calorie target set{% else %}{{ food.target_kcal|show("kcal") }} target{% if food.remaining_kcal is not none %}, {{ food.remaining_kcal|show("kcal_left") }}{% endif %}{% endif %}</p>
   <ul class="chips" aria-label="{{ "Logged today" if on_today else "Logged on this day" }}">
     {% if day.weigh_in %}
     <li class="chip chip-weight"><span class="chip-label">Weigh-in</span> <b>{{ day.weigh_in.kg|show("weigh_in") }}</b></li>
@@ -63,6 +63,8 @@
     {% endif %}
     {% if day.sessions %}
     <li class="chip chip-lifts">Lifts logged</li>
+    {% elif no_details %}
+    <li class="chip chip-lifts">Trained, no details</li>
     {% else %}
     <li class="chip chip-lifts is-missing">No lifts{{ yet }}</li>
     {% endif %}
@@ -90,27 +92,27 @@
   </div>
   {{ parts.glance_sheets(glance, today, "/progress#body-weight", "/progress#trends", units, training_weeks) }}
   {# The Last 28 days card: a pill a day, oldest first, each a link to its day. A day with a lift session is a
-     lift day, with cardio or a climb and no lift session drawn as a cardio day and named for what it holds, else
-     nothing trained. The key names climbs only when the 28 days hold one. The last is today. The
+     lift day, with cardio, a climb or training said with no details and no lift session drawn as a cardio day and named
+     for what it holds, else nothing trained. The key names climbs, and no details, only when the 28 days hold one. The last is today. The
      weekday letters sit over the columns from the first day shown, hidden from reading: each link says its day. #}
-  {% set pill_words = {"lift": "lift session", "cardio": "cardio only", "climb": "climbs only", "both": "cardio and climbs", "none": "nothing trained"} %}
+  {% set pill_words = {"lift": "lift session", "cardio": "cardio only", "climb": "climbs only", "both": "cardio and climbs", "said": "trained, no details", "none": "nothing trained"} %}
   <section class="card daygrid" aria-labelledby="days-title">
     <div class="card-head">
       <h2 id="days-title">Last 28 days</h2>
-      <span class="aside">{{ grid.lift_sessions_28d|show("count") }} {{ "lift session" if grid.lift_sessions_28d == 1 else "lift sessions" }}</span>
+      <span class="aside">{{ grid.lift_sessions_28d|show("count") }} {{ "lift session" if grid.lift_sessions_28d == 1 else "lift sessions" }}{% if grid.no_details_28d %}, {{ grid.no_details_28d|show("count") }} with no details{% endif %}</span>
     </div>
     <div class="week-head" aria-hidden="true">
       {% for d in grid.days[:7] %}<span>{{ d.date|weekday_letter }}</span>{% if not loop.last %}
       {% endif %}{% endfor %}
     </div>
     <ol class="days">
-      {% for d in grid.days %}{% set kind = "lift" if d.lift_sessions else (("both" if d.climbs else "cardio") if d.cardio_entries else ("climb" if d.climbs else "none")) %}
-      <li><a class="pill is-{{ "cardio" if kind in ("climb", "both") else kind }}{% if loop.last %} is-today{% endif %}" href="/day/{{ d.date }}"><span class="sr">{{ d.date|day(today) }}{% if loop.last %}, today{% endif %}: {{ pill_words[kind] }}</span></a></li>
+      {% for d in grid.days %}{% set kind = "lift" if d.lift_sessions else (("both" if d.climbs else "cardio") if d.cardio_entries else ("climb" if d.climbs else "said" if d.no_details else "none")) %}
+      <li><a class="pill is-{{ "cardio" if kind in ("climb", "both", "said") else kind }}{% if loop.last %} is-today{% endif %}" href="/day/{{ d.date }}"><span class="sr">{{ d.date|day(today) }}{% if loop.last %}, today{% endif %}: {{ pill_words[kind] }}</span></a></li>
       {% endfor %}
     </ol>
     <ul class="legend" aria-label="Key">
       <li><span class="key is-lift" aria-hidden="true"></span>Lift session</li>
-      <li><span class="key is-cardio" aria-hidden="true"></span>{{ "Cardio or climbs only" if grid.days|selectattr("climbs", "defined")|list else "Cardio only" }}</li>
+      <li><span class="key is-cardio" aria-hidden="true"></span>{{ "Cardio or climbs only" if grid.days|selectattr("climbs", "defined")|list else "Cardio only" }}{{ ", or no details" if grid.no_details_28d }}</li>
       <li><span class="key is-none" aria-hidden="true"></span>Nothing trained</li>
       <li><span class="key is-today" aria-hidden="true"></span>Today</li>
     </ul>
@@ -126,10 +128,10 @@
                         "One weigh-in in the last 28 days. The chart starts from the second one." if bw and bw.weigh_ins_28d == 1
                         else bw.weigh_ins_28d|show("count") ~ " weigh-ins in the last 28 days, all on one day. The chart starts from the second day." if bw and bw.series|length == 1
                         else "No weigh-ins in the last 28 days.") }}
-    {{ parts.chart_card("calories", "eaten-card-title", "Eaten a day", "Average, 7 days" ~ (", without today" if grid.food_not_over else ""),
+    {{ parts.chart_card("calories", "eaten-card-title", "Eaten a day", "Average, 7 days" ~ (", without " ~ grid.food_without[7] if (grid.food_without or {})[7] else ""),
                         glance.eaten_small if eaten_drawn else none,
                         cal.avg_7d|show("kcal", unit=False) if eaten_drawn else none, "kcal",
-                        "Only today has food so far, so there is no average yet." if grid.food_not_over else "No food logged in the last 7 days.") }}
+                        grid.food_only[7] ~ ", so there is no average yet." if (grid.food_only or {})[7] else "No food logged in the last 7 days.") }}
   </div>
 </div>
 {% endif %}

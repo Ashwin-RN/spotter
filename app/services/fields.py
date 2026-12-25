@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session
 from app import fitness_store, import_store, measure_store, shape_store, shapes
 from app import weight_store as store
 from app.services import body, days
-from app import day_rules, exercises, formatting, metrics, rules, users
+from app import exercises, formatting, metrics, rules, users
 from app.models import (
     FOOD_SOURCES, MEALS, Bodyweight, CardioEntry, Exercise, FoodEntry, LiftSession, LiftSet, Measurement, SavedFood,
     UsdaFood, User,
@@ -97,8 +97,8 @@ class Field:
     key: Callable[[Row], object] | None = None      # a group's key when it is not value
     shown: Callable[[list[Row]], object] | None = None   # a group's cell from its rows
     total_quantity: dict[str, str] = field(default_factory=dict)   # total to quantity; else the field's
-    # The totals that go by whole days of what adds up through a day: today is out of them until it is over
-    # (Area.not_over). grows: whether a row is of such a thing, for a field that holds several.
+    # The totals that go by whole days of what adds up through a day: some days are out of them (Area.counts). grows:
+    # whether a row is of such a thing, for a field that holds several.
     by_day: tuple[str, ...] = ()
     grows: Callable[[Row], bool] = lambda row: True
     # A filter's matched value narrowed by the person's own rows, all time, after the load (data._narrowed): a plain
@@ -122,8 +122,8 @@ class Area:
     goals: Callable[[list[dict], Query], list[dict]] = lambda numbers, query: []
     goal_kinds: tuple[str, ...] = ()   # the goal kinds its goals hook can give: no other goal is read for it
     entries_are_days: bool = False     # what_is_logged counts its days with any entry as its entries
-    # Today, while what adds up through it can still grow (day_rules.not_over), else no day.
-    not_over: Callable[[Session, int, date], set[date]] = lambda s, user_id, today: set()
+    # The days out of the totals that go by whole days (Field.by_day), and those of nothing eaten: days.food's answer.
+    counts: Callable[[Session, int, date, date, date], days.Counted] = lambda *_: days.Counted()
 
 
 # ---------------------------------------------------------------- names and units
@@ -468,6 +468,8 @@ def load_days(s: Session, user: User, start, end) -> list[Row]:
                                        "lift_sets": 0, "volume_kg": 0, "cardio_entries": 0, "cardio_minutes": 0,
                                        "food_entries": 0, "kcal": None, "weigh_in": None, "measurements": 0}
            for n in range((last - first).days + 1)}
+    for nothing in days.food(s, user.id, first, last, today).nothing:
+        out[nothing]["kcal"] = 0
 
     def day(row) -> Row | None:
         return out.get(metrics.on_or_before(row["date"], today))
@@ -852,8 +854,7 @@ MEASUREMENTS = Area(
               ("measurement.unit", "measurement_event.unit"), _at("unit")),
         Field("values", "One for each measurement: count it.", "count", None, False, (), False, False, (), _one),
     ),
-    goals=measurement_goals, goal_kinds=("measurement",),
-    not_over=lambda s, user_id, today: day_rules.not_over(today, {}) if import_store.folded() else set())
+    goals=measurement_goals, goal_kinds=("measurement",), counts=days.growing)
 
 FOOD = Area(
     "food", "One live food entry.", ("entry", "entries"), "entries",
@@ -902,7 +903,7 @@ FOOD = Area(
         Field("entries", "One for each entry: count it.", "count", None, False, ("per_day", "share"), False, False, (),
               _one, total_quantity={"per_day": "count_avg"}, by_day=("per_day",)),
     ),
-    not_over=days.food_not_over)
+    counts=days.food)
 
 SAVED_FOODS = Area(
     "saved_foods", "One live saved food. The range counts its use.", ("saved food", "saved foods"), "foods",
@@ -949,8 +950,8 @@ DAYS = Area(
               False, (), _at("cardio_minutes")),
         Field("food_entries", "Food entries that day.", "count", None, False, ("sum", "avg", "max"), False, False, (),
               _at("food_entries"), total_quantity=AVG, by_day=("avg",)),
-        Field("kcal", "Calories that day, or null with no food.", "kcal", "kcal", False, ("sum", "avg", "max", "min"),
-              False, False, (), _at("kcal"), by_day=("avg", "min")),
+        Field("kcal", "Calories that day, 0 when nothing was eaten, or null with no food.", "kcal", "kcal", False,
+              ("sum", "avg", "max", "min"), False, False, (), _at("kcal"), by_day=("avg", "min")),
         Field("weight_kg", "The day's weigh-in, or null.", "weigh_in", "weight", False, ("avg", "max", "min"), False,
               False, (), _at("weigh_in")),
         Field("measurements", "Measurements that day.", "count", None, False, ("sum",), False, False, (),
@@ -958,7 +959,7 @@ DAYS = Area(
         Field("days", "One for each day: count it.", "count", None, False, (), False, False, (), _one),
     ),
     groups=("week", "month"), logged_days=entry_days, order=("-date",), goals=every_goal,
-    goal_kinds=KINDS_NOW, entries_are_days=True, not_over=days.food_not_over)
+    goal_kinds=KINDS_NOW, entries_are_days=True, counts=days.food)
 
 # The measurements area once its store has switched: a row is a day's value of a kind, and one entry's id is beside it.
 MEASURED_DAY = "One kind's value on one day: water and steps can come from several entries."

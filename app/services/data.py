@@ -37,6 +37,7 @@ import dataclasses
 import difflib
 import hashlib
 import json
+from collections.abc import Callable
 from contextlib import nullcontext
 from datetime import date, timedelta
 from fractions import Fraction
@@ -44,13 +45,14 @@ from fractions import Fraction
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app import db, fitness_store, formatting, import_store, metrics, rules, shape_store, users
+from app import day_rules, db, fitness_store, formatting, import_store, metrics, rules, shape_store, users
 from app.mcp_schemas import NEAR_CUTOFF
 from app.models import Goal, User
 from app.services import goals as goal_reads
 from app.services import log
 from app.services import targets as targets_held
 from app.services.common import no_account, own
+from app.services.days import Counted
 from app.services.fields import (
     AREAS, describe_area, FIELD_COLUMNS, PERIOD_CELLS, ROW_KEYS, SUMMARY_AREAS, TIME_GROUPS, TOTALS, Area, Field, Query, as_sent,
     column, field_named, is_pace, names_of, said_areas, unit_word,
@@ -86,7 +88,8 @@ HOW = (
 # What how adds with everything switched, where today is out of what goes by whole days until it is over.
 TODAY_HOW = (" Today's food, water and steps can still grow: until the day is over they are in no per_day, nor in the avg and "
              "min of a day's own figure. days_logged beside those is without today too, and get_data's note says so. Today's "
-             "food counts once the person says it is all they ate.")
+             "food counts once the person says it is all they ate. A day whose food may not be whole, by what the person said "
+             "of it or of its week, is out of them the same way, and a day of nothing eaten is in them as 0.")
 
 
 # ---------------------------------------------------------------- small pieces
@@ -651,12 +654,13 @@ def _cell(f: Field, value, row: dict, units):
     return formatting.shown_number(value, quantity, units=units)
 
 
-def _raw(area: Area, f: Field, total: str, members: list, days: set[date], weighted: bool, today: date, growing: set[date]):
-    """A total of these (row, weight) members, exact, before units and rounding. days: those per_day divides by. growing: the
-    day that is not over, out of each total that goes by whole days (Field.by_day)."""
+def _raw(area: Area, f: Field, total: str, members: list, days: set[date], weighted: bool, today: date, counts: Counted):
+    """A total of these (row, weight) members, exact, before units and rounding. days: those per_day divides by, a day of
+    nothing eaten among them. counts: Area.counts, whose days left out are in no total that goes by whole days
+    (Field.by_day). With no value, a total is null, but over days of nothing eaten alone, where it is 0."""
     if total in f.by_day:
-        members = [(r, w) for r, w in members if not (_effective(r, today) in growing and f.grows(r))]
-        days = days - growing
+        members = [(r, w) for r, w in members if not (_effective(r, today) in counts.left and f.grows(r))]
+        days = days - counts.left.keys()
     held = [(f.value(r), w, r) for r, w in members]
     held = [(v, w, r) for v, w, r in held if v is not None]
     if total == COUNT:
@@ -668,7 +672,7 @@ def _raw(area: Area, f: Field, total: str, members: list, days: set[date], weigh
         under = sum((_exact(b) for _, b in pairs), Fraction(0))
         return sum((_exact(a) for a, _ in pairs), Fraction(0)) / under if pairs and under else None
     if not held:
-        return None
+        return Fraction(0) if total in (SUM, PER_DAY) and days and days <= counts.nothing else None
     numbers = [_exact(v) for v, _, _ in held]
     if total in (SUM, PER_DAY, SHARE):
         whole = sum((n * (w if weighted and f.weighted else 1) for n, (_, w, _) in zip(numbers, held)), Fraction(0))
@@ -761,16 +765,16 @@ class _Level:
 
 
 def _grouped(area: Area, plan: Plan, kept: list, logged: set[date], counted: set[date], units,
-             growing: set[date]) -> list[dict]:
+             counts: Counted) -> list[dict]:
     """One row a group, in the default order (R8's shares worked over them all): {cells, sorts, rows}. counted: the days a
-    week's or month's days_logged is of. growing: as _raw takes it, but in a group of one day, whose figure is that day's
-    own."""
+    week's or month's days_logged is of. counts: as _raw takes it, but in a group of one day, whose figure is that day's
+    own, none is left out."""
     query = plan.query
     levels = [_Level(area, name, query, kept) for name in plan.groups]
     fanned = any(level.field is not None and level.field.fan is not None for level in levels)
     timed = next((level for level in levels if level.time), None)
     first = plan.totals[0]
-    growing = set() if timed is not None and timed.name == DAY else growing
+    counts = Counted(counts.nothing) if timed is not None and timed.name == DAY else counts
 
     def divisor(prefix: tuple) -> set[date]:
         if timed is None:
@@ -797,7 +801,7 @@ def _grouped(area: Area, plan: Plan, kept: list, logged: set[date], counted: set
         lead = SUM if total == SHARE else total
 
         def rank(key):
-            value = _raw(area, f, lead, buckets[key], divisor(prefix), fanned, query.today, growing)
+            value = _raw(area, f, lead, buckets[key], divisor(prefix), fanned, query.today, counts)
             text = level.cell(key)
             return (value is None, -(value or 0), text is None, str(text or ""))
 
@@ -811,8 +815,8 @@ def _grouped(area: Area, plan: Plan, kept: list, logged: set[date], counted: set
         if timed is not None and timed.name != DAY:
             span = _period_days(timed.name, keys[levels.index(timed)], query.start, query.end)
             cells += [len(span), len(span & counted)]
-        raws = [_raw(area, f, total, members, days, fanned, query.today, growing) for f, total in plan.totals]
-        weights = [_raw(area, f, SUM, members, days, fanned, query.today, growing) if total == SHARE else None
+        raws = [_raw(area, f, total, members, days, fanned, query.today, counts) for f, total in plan.totals]
+        weights = [_raw(area, f, SUM, members, days, fanned, query.today, counts) if total == SHARE else None
                    for f, total in plan.totals]
         out.append({"cells": cells, "raws": raws, "weights": weights, "rows": rows})
     for i, (f, total) in enumerate(plan.totals):
@@ -856,7 +860,7 @@ def _plain(area: Area, plan: Plan, kept: list, units) -> list[dict]:
     return out
 
 
-def _range_totals(area: Area, plan: Plan, kept: list, logged: set[date], units, growing: set[date]) -> dict | None:
+def _range_totals(area: Area, plan: Plan, kept: list, logged: set[date], units, counts: Counted) -> dict | None:
     """The totals over the whole range, each row once, every total but share (R12: none asked, none given)."""
     asked = [(f, total) for f, total in plan.totals if total != SHARE]
     if not asked:
@@ -866,35 +870,44 @@ def _range_totals(area: Area, plan: Plan, kept: list, logged: set[date], units, 
     # refuses (value over several kinds, say), the cell is null rather than a figure that mixes units.
     whole = dataclasses.replace(plan.query, groups=())
     raws = [None if f.guard is not None and f.guard(total, whole) is not None
-            else _raw(area, f, total, members, logged, False, plan.query.today, growing) for f, total in asked]
+            else _raw(area, f, total, members, logged, False, plan.query.today, counts) for f, total in asked]
     return {"columns": [f"{column(f, plan.query.units)}_{total}" for f, total in asked],
             "values": [_total_cell(f, total, raw, kept, units) for (f, total), raw in zip(asked, raws)]}
 
 
-def _of_today(area: Area, plan: Plan, kept: list, logged: set[date], growing: set[date], units) -> tuple[str | None, set[date]]:
-    """(what an answer says of today while it is not over: which totals leave it out, and that a figure of today alone is so
-    far, or None when no figure here goes by the days of what adds up through one; the days that days_logged counts, which
-    are those its totals rest on)."""
+def _left_out(area: Area, plan: Plan, kept: list, logged: set[date], counts: Counted, units) -> tuple[str | None, set[date]]:
+    """(what an answer says of the days its totals leave out: of today while it is not over, and that a figure of today
+    alone is so far, then of those whose food may not be whole; None when no figure here goes by whole days of what adds up
+    through one. The days that days_logged counts, which are those its totals rest on)."""
+    nothing = counts.nothing if any(total in f.by_day for f, total in plan.totals) else set()
     if not kept:
-        return None, logged
-    today = [r for r in kept if _effective(r, plan.query.today) in growing]
-    whole = [r for r in kept if _effective(r, plan.query.today) not in growing]
+        return None, logged | nothing
+    today = {day for day, why in counts.left.items() if why == day_rules.NOT_OVER}
 
-    def of(f: Field, rows: list) -> bool:
-        return any(f.grows(r) and f.value(r) is not None for r in rows)
-    left = [(f, f"{column(f, units)}_{total}") for f, total in plan.totals if total in f.by_day and (
-        of(f, today) or total == PER_DAY and f.per_day_by == "area" and growing & logged)]
-    own_row = any(f.by_day and of(f, today) for f, _ in plan.totals) if DAY in plan.groups else (
-        area.entries_are_days and not plan.groups and any(f.by_day and of(f, today) for f in plan.shown))
-    says = ["its own row is so far"] if own_row else []
+    def of(f: Field, days: Callable[[date], bool]) -> set[date]:
+        """Those of these days that this field has a figure of."""
+        return {on for r in kept if days(on := _effective(r, plan.query.today)) and f.grows(r) and f.value(r) is not None}
+
+    def leaves(days: set[date]) -> dict[str, Field]:
+        """The totals that leave out one of these days, by their columns."""
+        return {f"{column(f, units)}_{total}": f for f, total in plan.totals if total in f.by_day and (
+            of(f, days.__contains__) or total == PER_DAY and f.per_day_by == "area" and days & logged)}
+    own_row = any(f.by_day and of(f, today.__contains__) for f, _ in plan.totals) if DAY in plan.groups else (
+        area.entries_are_days and not plan.groups and any(f.by_day and of(f, today.__contains__) for f in plan.shown))
+    says, left, notes = ["its own row is so far"] if own_row else [], leaves(today), []
+    others = {day for day in counts.left.keys() - today if day in logged}
     if left:
-        names = ", ".join(name for _, name in left)
-        says.append(f"{names}{' in totals' if own_row else ''} and days_logged leave it out")
-    if not says:
-        return None, logged
-    alone = " There is no other day to average: ask for sum to have today so far." if left and not any(
-        of(f, whole) for f, _ in left) else ""
-    return f"Today is not over yet: {', and '.join(says)}.{alone}", logged - growing if left else logged
+        says.append(f"{', '.join(left)}{' in totals' if own_row else ''} and days_logged leave it out")
+    if says:
+        notes.append(f"Today is not over yet: {', and '.join(says)}.")
+    if left and not counts.nothing and not any(of(f, lambda on: on not in counts.left) for f in left.values()):
+        notes.append("There is no other day to average: ask for sum to have today so far.")
+    if more := leaves(others):
+        notes.append(f"{', '.join(more)}{' in totals' if DAY in plan.groups else ''} and days_logged leave out "
+                     f"{_plural(len(others), DAY, PERIOD_DAYS)} of food that may not be whole.")
+    if left or more:
+        logged = logged - counts.left.keys()
+    return " ".join(notes) or None, logged | nothing
 
 
 def _nothing(s, user: User, area: Area, query: Query) -> str:
@@ -995,9 +1008,10 @@ def _answer(s, user: User, plan: Plan, units) -> dict:
               else {_effective(r, query.today) for r in rows})
     logged = {d for d in logged if query.start <= d <= query.end}
     kept = [r for r in rows if _passes(area, query, r)]
-    growing = area.not_over(s, user.id, query.today)
-    plan.of_today, counted = _of_today(area, plan, kept, logged, growing, units)
-    table = [] if not kept else (_grouped(area, plan, kept, logged, counted, units, growing) if plan.groups
+    counts = area.counts(s, user.id, query.start, query.end, query.today)
+    plan.of_today, counted = _left_out(area, plan, kept, logged, counts, units)
+    logged = logged | counts.nothing
+    table = [] if not kept else (_grouped(area, plan, kept, logged, counted, units, counts) if plan.groups
                                  else _plain(area, plan, kept, units))
     if plan.order is not None:
         at, desc = plan.order
@@ -1016,7 +1030,7 @@ def _answer(s, user: User, plan: Plan, units) -> dict:
     head.update({"days_in_range": (query.end - query.start).days + 1, "days_logged": len(counted),
                  "columns": plan.columns})
     tail = {}
-    totals = _range_totals(area, plan, kept, logged, units, growing)
+    totals = _range_totals(area, plan, kept, logged, units, counts)
     if totals is not None:
         tail["totals"] = totals
     empty = _nothing(s, user, area, query) if not kept else None

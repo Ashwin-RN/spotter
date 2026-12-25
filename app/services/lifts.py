@@ -68,6 +68,7 @@ Every write here locks the user row first (common.lock_user), then checks the wr
 (common.check_write_limit: 120 writes in 10 minutes), before any other read or work.
 """
 
+from collections.abc import Iterable
 from datetime import date
 from functools import cached_property
 
@@ -566,17 +567,22 @@ def _top(kind: str, sets: list[tuple]) -> dict | None:
     return None
 
 
-def by_day(history: History, name: str, first: date | None, last: date) -> dict:
+def by_day(history: History, name: str, first: date | None, last: date, spans: Iterable[tuple] = ()) -> dict:
     """One lift's figure for each day it was done from first (None: the first there is) to last, for its line and for a
     comparison: {measure, unit, better, estimated, terms, days: {effective date: value}, others}.
 
     One measure under the same terms throughout, so that the days can be compared: the first of its kind's own (MEASURED)
-    that any day has, and of its terms those that most days hold, the better figure on a tie. others: the days it was done
-    with no figure in that. A help is a plain number of kg. days is empty for a lift not done."""
-    rows = [row for row in history.sets.get(name, ()) if (first is None or row[0] >= first) and row[0] <= last]
-    kind = best_kind(name)
-    measure, terms, days = MEASURED[kind][0][0], None, {}
-    for measure, figure in MEASURED[kind]:
+    that any day has, and of its terms those that most days hold, the better figure on a tie. spans: the (first, last) of
+    each stretch to be compared, in place of the one from first to last: no day outside them is read, and what the most of
+    them hold comes first. others: the days it was done with no figure in that. A help is a plain number of kg. days is
+    empty for a lift not done."""
+    spans = list(spans) or [(first, last)]
+
+    def held_by(days_: Iterable[date]) -> int:
+        return sum(any((a is None or on >= a) and on <= b for on in days_) for a, b in spans)
+    rows = [row for row in history.sets.get(name, ()) if held_by(row[:1])]
+    kind, choices = best_kind(name), []
+    for order, (measure, figure) in enumerate(MEASURED[kind]):
         term, at = TERMS.get(measure, (None, 0))
         found: dict = {}
         for on, _, sets in rows:
@@ -585,10 +591,9 @@ def by_day(history: History, name: str, first: date | None, last: date) -> dict:
                 if value is not None:
                     held = found.setdefault(x[at] or None if term else None, {})
                     held[on] = max(held.get(on, value), value)
-        if found:
-            holds, days = max(found.items(), key=lambda f: (len(f[1]), max(f[1].values())))
-            terms = {term: holds} if holds else None
-            break
+        choices += [((held_by(held), -order, len(held), max(held.values())), measure, {term: holds} if holds else None, held)
+                    for holds, held in found.items()]
+    _, measure, terms, days = max(choices, key=lambda c: c[0], default=(None, MEASURED[kind][0][0], None, {}))
     unit, better = MOVES[measure]
     return {"measure": measure, "unit": unit, "better": better, "estimated": measure == "estimated_max", "terms": terms,
             "days": {on: abs(v) if measure == "least_help" else v for on, v in sorted(days.items())},

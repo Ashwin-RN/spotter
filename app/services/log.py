@@ -35,8 +35,9 @@ get_log(user_id, date=None, days=1, climbs=False)
     summary; the answer's summary counts them when there is any. A day with none, and totals, are as without it.
 
     With every store switched, a day the person spoke of carries kind_of_day, each thing they said of it (day_facts), and
-    its summary says it. A set of the day that waits for the person's yes is in the day's held (slips), with what to ask
-    and to send, and nowhere else. A day is judged by the targets it had (targets.held), and today by the targets of now.
+    its summary says it. One said to have all its food logged with none there has no figure of it (food.day_numbers). A set
+    of the day that waits for the person's yes is in the day's held (slips), with what to ask and to send, and nowhere
+    else. A day is judged by the targets it had (targets.held), and today by the targets of now.
 
     On the folded surface, while an import is still being written for a day the answer covers
     (import_history.span_note), it
@@ -60,9 +61,10 @@ from sqlalchemy.orm import selectinload
 from app import fitness_store, import_store, measure_store
 from app import weight_store as store
 from app.services import body, weight
-from app import db, formatting, links, metrics, rules, users
+from app import day_rules, db, formatting, links, metrics, rules, users
 from app.models import MEALS, MEASUREMENT_KINDS, CardioEntry, FoodEntry, Measurement, User
 from app.services import cardio, day_facts, food, goals, lifts, slips, targets, trends
+from app.services import days as days_
 from app.services.common import no_account, row_dict
 
 DAYS = (1, 14)
@@ -237,6 +239,8 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
             day_climbs = [row_dict(c) for c in climbed if on(c) == day]
             day_waits = [row for of, row in waits if of == day]
             day_said = [(row, clash) for row, clash in said if on(row) == day]
+            words = {row.name: row.word for row in days_.in_turn(row for row, _ in day_said)}
+            whole = day_rules.left_out([day] if food_rows else [], {day: words.get(days_.FOOD)}).get(day)
             out_days.append({
                 "date": day.isoformat(),
                 "sessions": [{**lifts.session_dict(t), "new_bests": bests.get(t.id, [])} for t in day_sessions],
@@ -244,7 +248,8 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
                 "weigh_in": row_dict(weighed[-1]) if weighed else None,
                 "measurements": [m.as_dict() if measure_store.active() else row_dict(m)
                                  for m in measured if on(m) == day],
-                "food": {"meals": meals, **food.day_numbers(user, food_rows, cardio_rows, held.on(day))},
+                "food": {"meals": meals, **food.day_numbers(user, food_rows, cardio_rows, held.on(day),
+                                                            known=whole != day_rules.NONE_LOGGED)},
                 "cardio": [cardio.cardio_dict(c) for c in cardio_rows],
                 **({"climbs": day_climbs} if day_climbs else {}),
                 **({"kind_of_day": [day_facts.shown_of(*pair) for pair in day_said]} if day_said else {}),
@@ -305,13 +310,14 @@ def invalid_cursor() -> dict:
 
 
 def standing(s, user: User, today: calendar_day) -> dict:
-    """Where the person stands today, for the end of a day's log: {as_of, sessions, cardio, trend, goals [{goal_id,
-    label, plan_line, status}], nearest {goal_id, line} or None}. sessions, cardio and trend (its summary) are
-    trends.get_trends' own, the goals get_goals' own, by id, and nearest goals.nearest's. No note, no series. A read, in
-    the caller's session."""
+    """Where the person stands today, for the end of a day's log: {as_of, sessions, cardio[, not_known], trend, goals
+    [{goal_id, label, plan_line, status}], nearest {goal_id, line} or None}. sessions, cardio, not_known and trend (its
+    summary) are trends.get_trends' own, the goals get_goals' own, by id, and nearest goals.nearest's. No note, no series.
+    A read, in the caller's session."""
     now = trends.get_trends(user.id, today=today, session=s)
     numbers = goals.open_numbers(s, user, today)
-    return {"as_of": today.isoformat(), "sessions": now["sessions"], "cardio": now["cardio"], "trend": now["summary"],
+    return {"as_of": today.isoformat(), **{part: now[part] for part in ("sessions", "cardio", "not_known") if part in now},
+            "trend": now["summary"],
             "goals": [{k: g[k] for k in ("goal_id", "label", "plan_line", "status")} for g in numbers],
             "nearest": goals.nearest(numbers)}
 

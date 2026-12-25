@@ -13,6 +13,9 @@ HOLE_TIMES = 2   # and the figures on its two sides are this many times the usua
 WHOLE_DAYS = 4   # in a Monday to Sunday week with this many days said to be whole, only those days count
 
 ALL, PART, NOTHING = "all", "part", "nothing"  # what a person says of a day's food
+# Why a day's food is in no average, in the words an answer gives.
+NOT_OVER, NONE_LOGGED, NOT_SAID = "not over yet", "nothing logged", "not said to be whole"
+WHY = {PART: "only part logged", NOTHING: "food logged on a day said to be of nothing eaten"}
 
 
 def break_after(days: Iterable[date]) -> float:
@@ -57,8 +60,8 @@ def not_over(today: date | None, said: Mapping[date, str]) -> set[date]:
     """Today, while its sum can still grow, else no day. It is asked of what adds up through a day: food with everything in
     it, water and steps. Any other entry is whole when it is logged. today: the person's own date, or None for a reader
     that takes every day as over. said: what the person said of a day's food; nothing is ever said of water or steps.
-    Food said to be all is over. So is a day of nothing eaten, which food_days counts before it asks."""
-    return set() if today is None or said.get(today) == ALL else {today}
+    Food said to be all is over, and so is a day of nothing eaten."""
+    return set() if today is None or said.get(today) in (ALL, NOTHING) else {today}
 
 
 def food_days(logged: Iterable[date], said: Mapping[date, str], today: date | None = None) -> set[date]:
@@ -66,15 +69,24 @@ def food_days(logged: Iterable[date], said: Mapping[date, str], today: date | No
     today: as not_over takes it. The same rule gives the days of water and of steps, of which nothing is said.
 
     A day said to be part is never one. A day said to be all needs food logged on it: with none, its figure is not known.
-    A day of nothing eaten counts, as 0, unless food is logged on it. A day nobody spoke of counts when food is logged,
-    but not in a week that holds WHOLE_DAYS or more days said to be whole, and not while it is not over."""
+    A day of nothing eaten counts, as 0, and with food logged on it nobody can call it whole: it is none. A day nobody
+    spoke of counts when food is logged, but not in a week that holds WHOLE_DAYS or more days said to be whole, and not
+    while it is not over."""
     logged = set(logged)
     whole = {d for d in logged if said.get(d) == ALL} | {d for d, word in said.items() if word == NOTHING and d not in logged}
     weeks: dict[date, int] = {}
     for day in whole:
         weeks[_monday(day)] = weeks.get(_monday(day), 0) + 1
-    unsaid = {d for d in logged if said.get(d) not in (ALL, PART)} - not_over(today, said)
+    unsaid = logged - said.keys() - not_over(today, said)
     return whole | {d for d in unsaid if weeks.get(_monday(d), 0) < WHOLE_DAYS}
+
+
+def left_out(logged: Iterable[date], said: Mapping[date, str], today: date | None = None) -> dict[date, str]:
+    """{day: why}, in order: the days food_days leaves out of those somebody logged food on or said to be all of it."""
+    logged, open_ = set(logged), not_over(today, said)
+    others = (logged | {d for d, word in said.items() if word == ALL}) - food_days(logged, said, today)
+    return {day: NOT_OVER if day in open_ else NONE_LOGGED if day not in logged else WHY.get(said.get(day), NOT_SAID)
+            for day in sorted(others)}
 
 
 def _monday(day: date) -> date:
