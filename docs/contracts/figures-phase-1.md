@@ -10,7 +10,7 @@ Approved by the owner on 24 December 2026, with the plan's numbered list. The li
 2. Every number is worked out in Spotter's code. An answer that lacks something names it, so that the assistant knows what to ask the person.
 3. No result field is removed, renamed or made required. A field with a wrong value gets the right one; new facts go in new fields that are null by default.
 4. A sentence and the picture beside it come from one working.
-5. The cause is fixed, not the case. A special case is listed with its reason in the hand-over.
+5. The cause is fixed, not the case: one rule that is true of every record, in one place, that lets the case come out right by itself. Code that catches one case and mends it is not built. Where no such rule is found, the hand-over says so and the owner decides (his word, 2026-12-25; it holds for what was built before too).
 6. Shared rules live once: `app/day_rules.py` says where a record breaks off (over 21 days and over 3 times the usual gap) and which food days count.
 7. Code that runs with no store switched is run by nobody now. It is touched only where both sides share a file, and stays right.
 
@@ -172,7 +172,7 @@ Two outside readers gave 46 findings on the joined code; each was tried on made-
 - The picture draws a last day only where the sentence gives one.
 - A look back at an earlier year gives the year, speaks of the past, and uses the names of then. `get_data` over days that are gone carries the goals as they stood, as `get_figures` does (1f).
 - A distance or a weight asked for in a person's unit is met by an entry that says the same in that unit.
-- `m` is never months. Two ends said from now are both read from now. 29 February, and the end of a month on its last day, are read.
+- `m` is never months. Two ends said from now are both read from now. A day said with no year is the nearest one there is on the side asked for: before today for the past, after today for what is to come.
 - Every line over time breaks at a silence and stands on a height of at least 4 small changes: the small ones on the pages too.
 
 ## C. The database: one change, 0036
