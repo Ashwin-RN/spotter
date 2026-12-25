@@ -57,7 +57,7 @@ from sqlalchemy.orm import selectinload
 
 from app import fitness_store
 from app import weight_store as store
-from app import db, finish, formatting, links, metrics, rules, users
+from app import db, finish, formatting, import_store, links, metrics, rules, users
 from app.models import Exercise, FoodEntry, Goal, User
 from app.services import body, cardio, days, lifts, trends
 from app.services.common import exercises, no_account
@@ -81,6 +81,13 @@ HOW = ("estimated max = Epley, from sets of 1 to 10 reps; one point per session 
        f"{finish.LEAST_DAYS // 7} to {finish.MOST_DAYS // 7} weeks, so it can differ from the trend: say the weeks "
        "with each. When the target may be reached is in projected_note: say it as written. " + MOVED_HOW +
        "Quote these numbers; do not work out your own.")
+# And with every store switched, where get_figures is there to ask.
+AHEAD_HOW = (" The trend gives no day ahead: when a lift may reach a figure comes from get_figures, with show squat to 140 kg, "
+             "or from projected_note when it is a goal.")
+
+
+def _how() -> str:
+    return HOW + (AHEAD_HOW if import_store.folded() else "")
 
 
 # The most characters an answer to an assistant holds, as compact JSON. Measured on made-up records, trained 3 times a
@@ -388,7 +395,7 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
             one["same_weeks"] = None if raw is None else raw if exact else {
                 **raw, "bodyweight_change_kg": None if raw["bodyweight_change_kg"] is None
                 else formatting.rounded(raw["bodyweight_change_kg"], "bodyweight_derived")}
-            out = {"today": today.isoformat(), "lift": one, "how": HOW + (trends.TODAY_HOW if growing else ""),
+            out = {"today": today.isoformat(), "lift": one, "how": _how() + (trends.TODAY_HOW if growing else ""),
                    "summary": note or _lift_words(only, history, today, units, whole=True, records=records,
                                                   same_weeks=raw, growing=growing),
                    "links": {"progress_lift": links.lift_page(only)}}
@@ -406,7 +413,7 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
                          "slope_per_week": one["trend"]["slope_per_week"] if one["trend"] else None,
                          "goal_status": one["goal"]["status"] if one["goal"] else None, "moved": one["moved"]})
         note = None if rows else "No lift sessions logged yet."
-        out = {"today": today.isoformat(), "lifts": rows, "goals": numbers, "how": HOW,
+        out = {"today": today.isoformat(), "lifts": rows, "goals": numbers, "how": _how(),
                "summary": note or "\n".join(_lift_words(r["exercise"], history, today, units, whole=False,
                                                          records=records) for r in rows),
                "links": {"progress": links.page("progress")}}
