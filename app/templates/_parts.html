@@ -136,9 +136,9 @@
 
 {# The Weight, Calories and Training sheets, from the same glance. today is the page's date, for the dates'
    words. Each sheet ends with Open Progress to weight_link or trends_link when given: a Progress sheet has
-   none. Weight's sheet is drawn with any weigh-in, Calories' with food in the last 7 days, Training's always. #}
-{% macro glance_sheets(glance, today, weight_link=none, trends_link=none, units=none) %}
-{%- set averaged_weeks = not glance.training_weeks or glance.training_weeks.known -%}
+   none. weeks: trends.training_weeks, what a weekly average leaves out. Weight's sheet is drawn with any weigh-in, Calories' with food in the last 7 days, Training's always. #}
+{% macro glance_sheets(glance, today, weight_link=none, trends_link=none, units=none, weeks=none) %}
+{%- set averaged_weeks = not weeks or weeks.known -%}
 {%- set trends, grid = glance.trends, glance.days -%}
 {%- set weight = unit_word("weight", units) -%}
 {%- set bw, cal, ses, car = trends.bodyweight, trends.calories, trends.sessions, trends.cardio -%}
@@ -192,7 +192,7 @@
   {% endif %}
   {% call sheet("sheet-training", "Last 7 days", ses.this_week|show("count"), "Lift session" if ses.this_week == 1 else "Lift sessions", link=trends_link) %}
   <p class="sentence">{% if averaged_weeks %}{{ ses.per_week_4w|show("count_avg") }} a week over the last 4 weeks. {% endif %}Cardio came to {{ car.minutes_this_week|show("week_minutes") }} in the last 7 days{% if averaged_weeks %}, and {{ car.minutes_per_week_4w|show("week_minutes") }} a week over 4 weeks{% endif %}.{% if ses.target_per_week is not none %} The session target is {{ ses.target_per_week|show("count") }} a week.{% endif %}{% if car.target_minutes is not none %} The cardio target is {{ car.target_minutes|show("week_minutes") }} a week.{% endif %}{% if ses.target_per_week is none and car.target_minutes is none %} No session or cardio target is set.{% endif %}</p>
-  {% if glance.training_weeks and glance.training_weeks.note %}<p class="small">{{ glance.training_weeks.note }}</p>
+  {% if weeks and weeks.note %}<p class="small">{{ weeks.note }}</p>
   {% endif %}
   <div class="table-wrap">
     <table>

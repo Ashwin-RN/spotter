@@ -88,7 +88,7 @@
   <div class="tiles">
     {{ parts.glance_tiles(glance, "/progress#body-weight", "/progress#trends", units) }}
   </div>
-  {{ parts.glance_sheets(glance, today, "/progress#body-weight", "/progress#trends", units) }}
+  {{ parts.glance_sheets(glance, today, "/progress#body-weight", "/progress#trends", units, training_weeks) }}
   {# The Last 28 days card: a pill a day, oldest first, each a link to its day. A day with a lift session is a
      lift day, with cardio or a climb and no lift session drawn as a cardio day and named for what it holds, else
      nothing trained. The key names climbs only when the 28 days hold one. The last is today. The
@@ -313,7 +313,7 @@
   <h2 id="held-title">Is this right?</h2>
   <ul class="entries">
     {% for held in day.held %}
-    <li class="entry-line noted">
+    <li class="entry-line asks">
       <div class="entry-main">
         <span class="entry-name">{{ held.what }}</span>
         <span class="entry-figures">Not saved</span>

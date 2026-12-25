@@ -3264,6 +3264,8 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
                 folded=import_store.folded(),
                 said_label=lambda about: getattr(shapes.named(about), "label", about),  # what was said of the day
                 glance=glance,
+                # Which weeks a weekly average leaves out: beside the glance, whose reads come as they are.
+                training_weeks=await _db(trend_rules.training_weeks, user.id, today) if glance else None,
                 cardio_pace=cardio_pace,
                 prev_day=prev_day, next_day=next_day,
                 strip=day_strip(request.query_params), form_error=form_error or {},
@@ -3324,7 +3326,6 @@ async def glance_of(user_id: int, units=None) -> dict | None:
     series = (trends.get("bodyweight") or {}).get("series")
     target = (trends.get("calories") or {}).get("target_kcal")
     return {"trends": trends, "days": days, "basis": weight_now_label(trends), "rate_words": rate_note(trends),
-            "training_weeks": await _db(trend_rules.training_weeks, user_id, today),
             "weight_chart": charts.weight_sheet_svg(series, today, units=units),
             "eaten_chart": charts.eaten_sheet_svg(days["days"], today),
             "weight_small": charts.weight_small_svg(series, today, units=units),
@@ -4858,7 +4859,7 @@ async def progress_page(request: Request) -> Response:
                 time_frame=span, framed=framed,
                 weight_frames=frame_links("/progress", "weight", "body-weight", span, WEIGHT_FRAME),
                 today=today, trends=None if failed(trends) else trends, activities=activities,
-                training_weeks=glance["training_weeks"] if glance else await _db(trend_rules.training_weeks, user.id, today),
+                training_weeks=await _db(trend_rules.training_weeks, user.id, today),
                 fastest=fastest_in_miles(activities, units),
                 weight_now_label=weight_now_label, rate_note=rate_note)
 

@@ -21,7 +21,7 @@
     {{ parts.tile("maintenance", "Maintenance: ", "Not enough logged yet", empty=true) }}
     {% endif %}
   </div>
-  {{ parts.glance_sheets(glance, today, units=units) }}
+  {{ parts.glance_sheets(glance, today, units=units, weeks=training_weeks) }}
   {% if m %}
   {% call parts.sheet("sheet-maintenance", m.from|days(m.to, today), m.kcal|show("maintenance", unit=False), "Maintenance, a day", unit="kcal", tag=("estimate", "estimate")) %}
   <p class="sentence">About {{ m.kcal|show("maintenance") }} a day, worked out from {{ m.days_logged|show("count") }} logged days. Over that window intake averaged {{ m.intake_avg_kcal|show("kcal") }} a day and the 7-day average weight moved {{ m.weight_change_kg|show("weight_change") }}.</p>

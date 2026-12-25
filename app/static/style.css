@@ -830,6 +830,9 @@ p.entry-note { white-space: pre-line; }
 .entry-line.noted { grid-template-rows: auto 1fr; }
 .entry-tags { grid-column: 2; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; padding-top: 3px; }
 .entry-actions { grid-column: 2; display: flex; justify-content: flex-end; margin-right: -10px; }
+/* A question with its reason: its answers go under it, so the words keep the width. */
+.entry-line.asks { grid-template-columns: minmax(0, 1fr); }
+.entry-line.asks .entry-actions { grid-column: 1; justify-content: flex-start; margin: 4px 0 0 -10px; }
 .entry-big { font-size: 24px; font-weight: 700; letter-spacing: -.02em; white-space: nowrap; }
 .entry-big .unit { font-size: 14px; }
 .entry-line > strong { white-space: nowrap; }
@@ -1117,7 +1120,9 @@ dl.goal-facts dt, dl.goal-facts dd { padding: 9px 0; border-top: 1px solid var(-
 dl.goal-facts dt { color: var(--text-2); font-size: 15px; }
 dl.goal-facts dd { padding-left: 16px; font-weight: 600; text-align: right; white-space: nowrap; }
 dl.goal-facts dd.words { color: var(--text-2); font-weight: 500; white-space: normal; }
-dl.goal-facts dd:last-of-type { white-space: normal; }
+/* At this pace, the last of them, is a sentence: under its name and over the whole width. */
+dl.goal-facts dt:last-of-type { grid-column: 1 / -1; padding-bottom: 0; }
+dl.goal-facts dd:last-of-type { grid-column: 1 / -1; padding: 2px 0 9px; border-top: 0; font-weight: 500; text-align: left; white-space: normal; }
 dl.goal-facts .sub { display: block; color: var(--text-3); font-size: 13px; font-weight: 500; }
 
 .goal-chart .legend { margin-top: 8px; gap: 6px 14px; font-size: 12px; }

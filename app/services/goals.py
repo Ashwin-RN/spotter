@@ -567,7 +567,7 @@ def _ahead(g, points: list, now: float | None, should: float, today: date, units
     return {"found": found, "status": status, "needed": needed, "projected_date": middle, "projected_note": said,
             "projected_range": first and {"from": first, "to": last, "days_of_history": found.history},
             "projection": projection,
-            "note": (metrics.projection_gap(points, today) or said) if status == "not enough data" else None,
+            "note": said if status == "not enough data" else None,
             "fit": None if found.per_day is None else {"today": found.now, "per_day": found.per_day}}
 
 
