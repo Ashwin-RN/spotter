@@ -402,10 +402,10 @@ def test_the_pages_say_that_today_is_left_out(site):
     same_days(Diary(uid), HOURS["breakfast"])
     today = words(client.get(f"/day/{DAY}"))
     assert "Eaten today so far 400" in today and "2,000 kcal eaten a day last 7 days" in today
-    assert "Average, 7 days, without today" in today and "Today is not over yet, so its food is in no average." in today
+    assert "Average, 7 days" in today and "The food of the last 28 days is without today, which is not over yet." in today
     page = words(client.get("/progress"))
-    assert "Last 7 days, 6 logged, without today, which is not over yet" in page
-    assert "Last 28 days, 27 logged, without today" in page and "20 logged days, 27 Nov to 17 Dec, without today" in page
+    assert "Last 7 days, 6 logged" in page and "Last 28 days, 27 logged" in page and "20 logged days, 27 Nov to 17 Dec" in page
+    assert "The food of the last 28 days is without today, which is not over yet." in page
     lift = words(client.get("/progress/bench-press"))
     assert "Eaten: 2,000 kcal a day on 83 days logged, without today, which is not over yet" in lift
     say(uid, "all")

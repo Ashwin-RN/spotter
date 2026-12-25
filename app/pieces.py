@@ -1405,7 +1405,8 @@ class _Reader:
         of, _, last = text.rpartition(" ")
         if last in ("sets", "reps", "volume", "tonnage") and any(
                 isinstance(t, Want) and t.name == "lift" for t in self.whole(of)):
-            return f"The {last} of one lift come from get_data, area lift_sets, with that lift as a filter."
+            return (f"Send {of}: it has its last workouts, set by set. Older ones come from get_data, area lift_sets, with that "
+                    "lift as a filter, and date and set_number in fields.")
         return elsewhere(text)
 
     def nearest(self, text: str) -> tuple[str, ...]:

@@ -176,7 +176,7 @@
   {% endif %}
   {% if eaten_week %}
   {% call sheet("sheet-calories", "Last 7 days", cal.avg_7d|show("kcal", unit=False), "Eaten a day, on average", unit="kcal", link=trends_link) %}
-  <p class="sentence">Over the last 28 days it is {{ cal.avg_28d|show("kcal") }} a day, and {{ cal.estimated_share_pct_28d|show("percent") }} of it is estimates. {% if cal.target_kcal is not none %}The calorie target is {{ cal.target_kcal|show("kcal") }} a day.{% else %}No calorie target is set.{% endif %}{% if grid.food_not_over %} Today is not over yet, so its food is in no average.{% endif %}</p>
+  <p class="sentence">Over the last 28 days it is {{ cal.avg_28d|show("kcal") }} a day, and {{ cal.estimated_share_pct_28d|show("percent") }} of it is estimates. {% if cal.target_kcal is not none %}The calorie target is {{ cal.target_kcal|show("kcal") }} a day.{% else %}No calorie target is set.{% endif %}{% if without[28] %} The food of the last 28 days is without {{ without[28] }}.{% endif %}</p>
   <div class="panel">
     <p class="panel-title">Each day</p>
     {% if glance.eaten_chart %}{{ glance.eaten_chart }}{% else %}<p class="muted">No food logged in the last 7 days.</p>{% endif %}
@@ -185,8 +185,8 @@
     <table>
       <thead><tr><th scope="col">Quantity</th><th scope="col" class="num">Value</th><th scope="col">Remark</th></tr></thead>
       <tbody>
-        <tr><td>Eaten a day</td><td class="num">{{ cal.avg_7d|show("kcal") }}</td><td class="remark">Last 7 days, {{ cal.days_logged_7d|show("count") }} logged{% if without[7] %}, without {{ without[7] }}{% endif %}</td></tr>
-        <tr><td>Eaten a day</td><td class="num">{{ cal.avg_28d|show("kcal") }}</td><td class="remark">Last 28 days, {{ cal.days_logged_28d|show("count") }} logged{% if without[28] %}, without {{ without[28] }}{% endif %}</td></tr>
+        <tr><td>Eaten a day</td><td class="num">{{ cal.avg_7d|show("kcal") }}</td><td class="remark">Last 7 days, {{ cal.days_logged_7d|show("count") }} logged</td></tr>
+        <tr><td>Eaten a day</td><td class="num">{{ cal.avg_28d|show("kcal") }}</td><td class="remark">Last 28 days, {{ cal.days_logged_28d|show("count") }} logged</td></tr>
         <tr><td>From estimates</td><td class="num">{{ cal.estimated_share_pct_28d|show("percent") }}</td><td class="remark">Last 28 days</td></tr>
         <tr><td>Calorie target</td><td class="num">{% if cal.target_kcal is not none %}{{ cal.target_kcal|show("kcal") }}{% endif %}</td><td class="remark">{% if cal.target_kcal is none %}Not set. Set one on <a href="/settings">Settings</a>.{% endif %}</td></tr>
       </tbody>

@@ -160,6 +160,15 @@ def test_every_place_a_refusal_names_is_there():
             assert link is None and missed[0]["why"], word  # none of them is a name that show takes
 
 
+@pytest.mark.parametrize("word", ["squat reps", "squat sets", "squat volume"])
+def test_the_sets_of_a_lift_are_sent_for_with_the_lift_and_older_ones_with_the_day_of_each(word):
+    """The hint for squat reps led to a list of reps with no day, where no workout can be told from another (real)."""
+    from app.services import fields
+    link, [miss] = read(word)
+    assert link is None and "Send squat:" in miss["why"] and read("squat")[1] == []
+    assert "date and set_number in fields" in miss["why"] and {"date", "set_number"} <= {f.name for f in fields.LIFT_SETS.fields}
+
+
 # ================================================================ through the door
 
 @pytest.fixture

@@ -128,7 +128,7 @@
                         "One weigh-in in the last 28 days. The chart starts from the second one." if bw and bw.weigh_ins_28d == 1
                         else bw.weigh_ins_28d|show("count") ~ " weigh-ins in the last 28 days, all on one day. The chart starts from the second day." if bw and bw.series|length == 1
                         else "No weigh-ins in the last 28 days.") }}
-    {{ parts.chart_card("calories", "eaten-card-title", "Eaten a day", "Average, 7 days" ~ (", without " ~ grid.food_without[7] if (grid.food_without or {})[7] else ""),
+    {{ parts.chart_card("calories", "eaten-card-title", "Eaten a day", "Average, 7 days",
                         glance.eaten_small if eaten_drawn else none,
                         cal.avg_7d|show("kcal", unit=False) if eaten_drawn else none, "kcal",
                         grid.food_only[7] ~ ", so there is no average yet." if (grid.food_only or {})[7] else "No food logged in the last 7 days.") }}
