@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, urlparse
 import itsdangerous
 import jwt
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import InterfaceError, OperationalError
 from starlette.testclient import TestClient
 
@@ -148,7 +148,23 @@ def start(client: TestClient, keep: bool = False) -> str:
     return parse_qs(urlparse(location).query)["state"][0]
 
 
-def sign_in(client: TestClient, code: str = CODE, agree: bool = True, keep: bool = False):
+def sign_in(client: TestClient, code: str = CODE, agree: bool = True, keep: bool = False, zone: str | None = "UTC"):
+    """Sign a person in, with the three boxes ticked. One whose account this makes has a time zone too, as one who has
+    been to Settings has: without it the stores take no entry. zone None leaves the account as the sign-in made it."""
+    held = _accounts()
+    answer = _signed_in(client, code, agree, keep)
+    if zone is not None:
+        with db.session_scope() as session:
+            session.execute(update(User).where(User.id.in_(_accounts() - held)).values(time_zone=zone))
+    return answer
+
+
+def _accounts() -> set[int]:
+    with db.session_scope() as session:
+        return set(session.scalars(select(User.id)))
+
+
+def _signed_in(client: TestClient, code: str, agree: bool, keep: bool):
     state = start(client, keep)
     r = client.get("/auth/callback", params={"code": code, "state": state})
     if not agree or r.status_code != 303 or urlparse(r.headers["location"]).path != "/consent":

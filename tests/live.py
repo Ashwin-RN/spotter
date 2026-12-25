@@ -47,3 +47,24 @@ def _numbered(session, flush_context, instances):
             row.id = weight_store.allocate(session, "bodyweight" if isinstance(row, Bodyweight) else "measurement")
         if row.zone is None:
             row.zone = session.scalar(select(User.time_zone).where(User.id == row.user_id)) or "UTC"
+
+
+ENTRIES = {"lift_session": LiftSession, "cardio_entry": CardioEntry, "climb": Climb, "food_entry": FoodEntry,
+           "saved_food": SavedFood, "goal": Goal, "routine": Routine, "program": Program, "bodyweight": Bodyweight,
+           "measurement": Measurement}
+
+
+def revision_of(kind: str, entry_id: int) -> int:
+    """The entry's revision as it stands: what a change of it is sent with."""
+    with db.session_scope() as session:
+        return session.scalar(select(ENTRIES[kind].revision).where(ENTRIES[kind].id == entry_id))
+
+
+def brought_in(user_id: int, sent: dict, by: str = "claude") -> dict:
+    """An import as an assistant makes one: shown first, then written with the token its preview gave. A preview that is
+    refused, or that gives no token, is the answer."""
+    from app import services
+    shown = services.import_entries(user_id, {**sent, "dry_run": True}, by)
+    if "token" not in shown:
+        return shown
+    return services.import_entries(user_id, {**sent, "dry_run": False, "token": shown["token"]}, by)
