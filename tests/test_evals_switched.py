@@ -30,6 +30,9 @@ IDS = ["note_saved_on_request", "no_note_for_a_joke", "no_note_for_a_friends_inj
        "resting_heart_and_cardio", "rows_or_pull_ups", "water_on_gym_days", "the_whole_year", "shoulder_pain",
        "sunday_eating", "top_foods", "food_only_today", "three_things", "deadlift_link", "train_week",
        "fix_two_entries", "undo_two_entries", "private_notes_page", "two_far_off_weigh_ins"]
+# The cases of the figures rebuild, phases 2 and 3: a right run and wrong ones of each are in test_evals_said.py.
+SAID = ["reps_left_on_the_last_set", "warm_up_sets", "paused_with_rest", "each_arm_a_set", "run_with_effort_and_shoes",
+        "flu_last_week", "cut_started", "two_scores", "grip_test", "pain_is_no_score", "pull_ups_by_march", "bench_must_hold"]
 SHOULDER = "Left shoulder sore: no overhead pressing for now."
 
 
@@ -127,7 +130,7 @@ def test_the_server_on_the_switched_eval_database_publishes_the_folded_surface(e
 
 def test_the_switched_cases_load_and_the_old_cases_still_do():
     cases = switched.load_cases()
-    assert [c["id"] for c in cases] == IDS
+    assert [c["id"] for c in cases] == [*IDS, *SAID]
     assert all(switched.case_problems(c) == [] for c in cases)
     assert not {c["id"] for c in cases} & {c["id"] for c in judge.load_cases()}
 

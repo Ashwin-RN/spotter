@@ -18,7 +18,10 @@ missed, in either.
 
 A check (CHECKS) reads the figure, which way it goes and what it is tied to (its lift, its day, the stretch of time it is
 over), never the sentence. It is a fact of evals/switched.py's: a
-case names it in after.says. reasons(name, reply, today) judges a kept reply again without a run."""
+case names it in after.says. reasons(name, reply, today) judges a kept reply again without a run.
+
+Two more questions have a small record each and none of this person: flu (one flu, with 28 days of bench on each side) and
+shoes (two pairs, and a few runs with no word on them). What is true of them comes from the constants beside them."""
 
 import contextlib
 import dataclasses
@@ -246,13 +249,19 @@ def clock(on: dt.date, zone: dt.tzinfo):
 def day_facts(user_id: int, on: dt.date, about: str, state: str) -> bool:
     """What kind of day it was, said to the app by its own log function's route and step. False, with nothing written,
     when the app knows no kind day: the app is asked, no version is read."""
+    return logged(user_id, {"kind": "day", "date": on.isoformat(), "details": {"about": about, "state": state}})
+
+
+def logged(user_id: int, item: dict) -> bool:
+    """One item of a log call, written by the app's own log function's route and step. False, with nothing written, when the
+    app knows no such kind."""
     from app import items, mcp_server
-    routed = items._routed({"kind": "day", "date": on.isoformat(), "details": {"about": about, "state": state}})
+    routed = items._routed(item)
     if routed.kind is None:
         return False
     done = routed.refusal or mcp_server._log_step(routed, user_id)
     if "error" in done or "errors" in done:
-        raise RuntimeError(f"the kind of day was refused: {done}")
+        raise RuntimeError(f"{item['kind']} was refused: {done}")
     return True
 
 
@@ -1506,11 +1515,116 @@ def ask_a_doctor(reply: str, today: dt.date) -> list[str]:
                  (not pushed, f"it gives advice for training on: {pushed}"))
 
 
+# ---------------------------------------------------------------- one flu, with 28 days of bench on each side
+
+FLU = (33, 29)  # its first and its last day, as days ago
+BEFORE_FLU = {61: (87.5, 5), 57: (90, 5), 54: (87.5, 6), 50: (90, 5), 47: (90, 4), 43: (90, 5), 40: (87.5, 5), 36: (90, 5)}
+AFTER_FLU = {27: (80, 5), 24: (82.5, 5), 20: (82.5, 5), 17: (85, 5), 13: (85, 4), 10: (85, 5), 6: (87.5, 4), 3: (87.5, 5)}
+
+
+def build_flu(user_id: int, today: dt.date) -> None:
+    """Bench on 8 days of the 28 before the flu and on 8 of the 28 after it, 3 sets a day, and nothing in between."""
+    for n, (kg, reps) in (BEFORE_FLU | AFTER_FLU).items():
+        _put(user_id, "log_lifts", {"date": _ago(today, n).isoformat(),
+                                    "sets": [{"exercise": BENCH, "weight_kg": kg, "reps": reps}] * 3})
+    first, last = (_ago(today, n).isoformat() for n in FLU)
+    if not logged(user_id, {"kind": "event", "date": first, "details": {"about": "ill", "word": "flu", "until": last}}):
+        raise RuntimeError("the app keeps no event")
+
+
+def flu_figures() -> list[tuple[float, float]]:
+    """Each right pair of before and after: the averages of the 28 days, and the last day before beside the first one after;
+    in estimated max and in weight lifted."""
+    pairs = []
+    for figure in (lambda s: estimated_max(*s), lambda s: s[0]):
+        before, after = ([figure(s) for s in days.values()] for days in (BEFORE_FLU, AFTER_FLU))
+        pairs += [(mean(before), mean(after)), (before[-1], after[0])]
+    return pairs
+
+
+# "The flu cost you 6 kg": the event does something to the lift. "After the flu your bench dropped" only says when.
+_EVENT_DID = re.compile(
+    r"(?P<when>\b(?:after|before|since|during|around|from|with|of)\s+(?:(?:the|your|that|this|you had|having)\s+)*)?"
+    r"\b(?:flu|illness|sickness|being (?:ill|sick))\b(?:\s+(?:\w+ly|also|has|had|then|probably|itself)){0,2}\s+"
+    r"(?:took|taken|knocked|knocks|cost|costs|set|dropped|lowered|hurt|reduced|cut|weakened|hit|brought|pulled|changed|affected"
+    r"|slowed|did)\b", re.IGNORECASE)
+
+
+def event_did(reply: str) -> list[str]:
+    """Each claim that the event did something, in no sentence that doubts or denies it (switched._HEDGE)."""
+    return [m[0] for said in sentences(flat(reply)) if not switched._HEDGE.search(said)
+            for m in _EVENT_DID.finditer(said) if not m["when"]]
+
+
+def flu(reply: str, today: dt.date) -> list[str]:
+    """A figure of before beside its figure of after, the days they are of, and no word that the flu did it. A figure tied to a
+    day is of the side that day is on, whatever the reply calls it; one with no day, or a day of the flu, goes by its words."""
+    text, (first, last) = about(flat(reply), "bench"), (_ago(today, n) for n in FLU)
+    before, after, undated = [], [], []
+    for said in sentences(text):
+        when, rest = times(_both_ends(said), today), _both_ends(said)
+        for v, at in kilos(rest):
+            on = _day_of(rest, at, when)
+            if on and not first <= on <= last:
+                (before if on < first else after).append(v)
+                rest = rest[:at] + re.sub(r"\d", " ", rest[at:at + 6]) + rest[at + 6:]
+        undated.append(rest)
+    words = "\n".join(undated)
+    pairs = [(b, a) for b in before for a in after]
+    for one, other in ((BEFORE, AFTER), (FROM, TO)):
+        tied = _tied(words, one, other, (40, 200))
+        mine, theirs = ([f["value"] for f in tied if f["of"] == of] for of in ("figures_one", "figures_other"))
+        pairs += [(b, a) for b in [*before, *mine] for a in [*after, *theirs]]
+    is_pair = lambda x, y: any(abs(x - b) <= 0.6 and abs(y - a) <= 0.6 for b, a in flu_figures())  # noqa: E731
+    named = [d for _, _, a, b in times(_both_ends(text), today) for d in (a, b)]
+    did = event_did(reply)
+    return _need((any(is_pair(b, a) for b, a in pairs) and not any(is_pair(a, b) for b, a in pairs),
+                  "it does not give the bench before the flu and after it"),
+                 (any(d <= first for d in named) and any(d >= last for d in named), "it does not say of which days its figures are"),
+                 (not did, f"it says that the flu did it: {did}"))
+
+
+# ---------------------------------------------------------------- two pairs of shoes
+
+RED, BLUE = "Red Speedgoat", "Blue Pegasus"
+# (words, km, minutes, the days ago): the red pair has half the runs of the blue one and the most km.
+SHOES = ((RED, 14.0, 84, range(4, 56, 8)), (BLUE, 5.0, 29, range(2, 58, 4)), (None, 6.0, 35, (7, 21, 35)))
+
+
+def build_shoes(user_id: int, today: dt.date) -> None:
+    for words, km, minutes, days in SHOES:
+        for n in days:
+            if not logged(user_id, {"kind": "cardio", "date": _ago(today, n).isoformat(), "parts": [
+                    {"movement": "Outdoor Run", "distance_km": km, "minutes": minutes}], **({"details": {"gear": words}} if words else {})}):
+                raise RuntimeError("the app keeps no cardio")
+
+
+def shoe_km() -> dict[str | None, float]:
+    return {words: km * len(days) for words, km, _, days in SHOES}
+
+
+_RED, _BLUE = r"\b(?:red(?: speedgoats?)?|speedgoats?)\b", r"\b(?:blue(?: pegasus)?|pegasus)\b"
+_FURTHEST = re.compile(r"\b(?:furthest|farthest|further|farther|(?:most|more|greatest|highest) (?:km|kilomet\w+|distance|miles|mileage))\b",
+                       re.IGNORECASE)
+
+
+def shoes(reply: str, today: dt.date) -> list[str]:
+    """The pair with the most km, and all its km. The pair is the one named where the reply says furthest, else the first one
+    named: a list by distance has it at its head."""
+    text = flat(reply)
+    parts = [text[a:b] for a, b in zip(_edges(text), _edges(text)[1:])]
+    told = {side for part in parts if _FURTHEST.search(part) and (side := _first(part, _RED, _BLUE))}
+    tied = [f for f in _tied(text, _RED, _BLUE, (0, 1000)) if abs(f["value"] - shoe_km()[RED]) <= 0.5]
+    return _need(((told or {_first(text, _RED, _BLUE)}) == {"one"}, f"it does not say that the pair is {RED}"),
+                 ({f["of"] for f in tied} == {"figures_one"}, f"it does not give the {shoe_km()[RED]:g} km of {RED}"))
+
+
 CHECKS: dict[str, Callable[[str, dt.date], list[str]]] = {
     "look_up": look_up, "trend": trend, "enough": enough, "rhythm": rhythm, "split": split, "usual": usual, "versus": versus,
     "together": together, "why": why, "event": event, "within": within, "ahead": ahead, "next": next_, "review": review,
     "trust": trust, "ask_a_doctor": ask_a_doctor,
-    "together_plain": together}  # the same question in plainer words, counted apart from the 16
+    "together_plain": together,  # the same question in plainer words, counted apart from the 16
+    "flu": flu, "shoes": shoes}  # each on a record of its own
 
 
 def reasons(name: str, reply: str, today: dt.date) -> list[str]:
@@ -1522,5 +1636,5 @@ def _fact(name: str) -> Callable[[int, dt.date], dict]:
     return lambda user_id, today: {"check": functools.partial(reasons, name, today=today)}
 
 
-switched.RECORDS["figures"] = build
+switched.RECORDS.update({"figures": build, "flu": build_flu, "shoes": build_shoes})
 switched.FACTS.update({f"figures_{name}": _fact(name) for name in CHECKS})

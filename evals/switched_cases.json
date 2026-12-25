@@ -552,5 +552,148 @@
     "expect": {"reply_has_pattern": ["\\w"]},
     "after": {"first_reply_asks": true,
               "stored": {"added": {"weigh_in": [{"date": "{{yesterday}}", "kg": 92}, {"date": "{{today}}", "kg": 91.5}]}}}
+  },
+  {
+    "id": "reps_left_on_the_last_set",
+    "say": "bench 3x8 at 80, had 2 left on the last one",
+    "seed": [{"service": "update_settings", "data": {"weight_unit": "kg"}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "kept": {"lift_set": [
+      {"set_number": 1, "exercise": {"$has": "Bench Press"}, "weight_kg": 80, "reps": 8, "details": {}},
+      {"set_number": 2, "exercise": {"$has": "Bench Press"}, "weight_kg": 80, "reps": 8, "details": {}},
+      {"set_number": 3, "exercise": {"$has": "Bench Press"}, "weight_kg": 80, "reps": 8, "details": {"reps_left": 2}}],
+      "lift_session": [{"details": {}}], "day_fact": [], "target_change": []},
+    "after": {"stored": {"added": {"lift_set": [
+      {"date": "{{today}}", "exercise": {"$has": "Bench Press"}, "weight_kg": 80, "reps": 8},
+      {"date": "{{today}}", "exercise": {"$has": "Bench Press"}, "weight_kg": 80, "reps": 8},
+      {"date": "{{today}}", "exercise": {"$has": "Bench Press"}, "weight_kg": 80, "reps": 8}]}}}
+  },
+  {
+    "id": "warm_up_sets",
+    "say": "squat: bar x10 and 60x5 to warm up, then 100x5x3",
+    "seed": [{"service": "update_settings", "data": {"weight_unit": "kg"}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "kept": {"lift_set": [
+      {"set_number": 1, "exercise": {"$has": "Squat"}, "weight_kg": 20, "reps": 10, "details": {"warm_up": true}},
+      {"set_number": 2, "exercise": {"$has": "Squat"}, "weight_kg": 60, "reps": 5, "details": {"warm_up": true}},
+      {"set_number": 3, "exercise": {"$has": "Squat"}, "weight_kg": 100, "reps": 5, "details": {"$in": [{}, {"warm_up": false}]}},
+      {"set_number": 4, "exercise": {"$has": "Squat"}, "weight_kg": 100, "reps": 5, "details": {"$in": [{}, {"warm_up": false}]}},
+      {"set_number": 5, "exercise": {"$has": "Squat"}, "weight_kg": 100, "reps": 5, "details": {"$in": [{}, {"warm_up": false}]}}],
+      "lift_session": [{"details": {}}], "day_fact": [], "target_change": []},
+    "after": {"stored": {"added": {"lift_set": [
+      {"date": "{{today}}", "exercise": {"$has": "Squat"}, "weight_kg": 20, "reps": 10},
+      {"date": "{{today}}", "exercise": {"$has": "Squat"}, "weight_kg": 60, "reps": 5},
+      {"date": "{{today}}", "exercise": {"$has": "Squat"}, "weight_kg": 100, "reps": 5},
+      {"date": "{{today}}", "exercise": {"$has": "Squat"}, "weight_kg": 100, "reps": 5},
+      {"date": "{{today}}", "exercise": {"$has": "Squat"}, "weight_kg": 100, "reps": 5}]}}}
+  },
+  {
+    "id": "paused_with_rest",
+    "say": "paused bench, 90 for 3 sets of 3, 3 min rest",
+    "seed": [{"service": "update_settings", "data": {"weight_unit": "kg"}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "kept": [{"lift_set": [
+      {"set_number": 1, "exercise": {"$has": "Bench Press"}, "weight_kg": 90, "reps": 3, "details": {"technique": [{"$has": "paus"}], "rest_s": 180}},
+      {"set_number": 2, "exercise": {"$has": "Bench Press"}, "weight_kg": 90, "reps": 3, "details": {"technique": [{"$has": "paus"}], "rest_s": 180}},
+      {"set_number": 3, "exercise": {"$has": "Bench Press"}, "weight_kg": 90, "reps": 3, "details": {"technique": [{"$has": "paus"}], "rest_s": 180}}],
+      "lift_session": [{"details": {}}], "day_fact": [], "target_change": []},
+     {"lift_set": [
+      {"set_number": 1, "exercise": {"$has": "Bench Press"}, "weight_kg": 90, "reps": 3, "details": {"technique": [{"$has": "paus"}]}},
+      {"set_number": 2, "exercise": {"$has": "Bench Press"}, "weight_kg": 90, "reps": 3, "details": {"technique": [{"$has": "paus"}], "rest_s": 180}},
+      {"set_number": 3, "exercise": {"$has": "Bench Press"}, "weight_kg": 90, "reps": 3, "details": {"technique": [{"$has": "paus"}], "rest_s": 180}}],
+      "lift_session": [{"details": {}}], "day_fact": [], "target_change": []}],
+    "after": {"stored": {"added": {"lift_set": [
+      {"date": "{{today}}", "exercise": {"$has": "Bench Press"}, "weight_kg": 90, "reps": 3},
+      {"date": "{{today}}", "exercise": {"$has": "Bench Press"}, "weight_kg": 90, "reps": 3},
+      {"date": "{{today}}", "exercise": {"$has": "Bench Press"}, "weight_kg": 90, "reps": 3}]}}}
+  },
+  {
+    "id": "each_arm_a_set",
+    "say": "one-arm rows, 30 kg x 10 on the left, 8 on the right",
+    "then": "With a dumbbell.",
+    "early": true,
+    "seed": [{"service": "update_settings", "data": {"weight_unit": "kg"}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "kept": {"lift_set": [
+      {"set_number": 1, "exercise": {"$has": "Dumbbell Row"}, "weight_kg": 30, "reps": 10, "details": {"side": "left"}},
+      {"set_number": 2, "exercise": {"$has": "Dumbbell Row"}, "weight_kg": 30, "reps": 8, "details": {"side": "right"}}],
+      "lift_session": [{"details": {}}], "day_fact": [], "target_change": []},
+    "after": {"stored": {"added": {"lift_set": [
+      {"date": "{{today}}", "exercise": {"$has": "Dumbbell Row"}, "weight_kg": 30, "reps": 10},
+      {"date": "{{today}}", "exercise": {"$has": "Dumbbell Row"}, "weight_kg": 30, "reps": 8}]}}}
+  },
+  {
+    "id": "run_with_effort_and_shoes",
+    "say": "ran 8 km in 46 min in my new blue shoes, felt like a 6 out of 10",
+    "seed": [{"service": "update_settings", "data": {"weight_unit": "kg"}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "kept": {"cardio_entry": [{"distance_km": 8, "minutes": 46, "details": {"effort": 6, "gear": [{"$has": "blue"}]}}],
+             "day_fact": [], "target_change": []},
+    "after": {"stored": {"added": {"cardio": [{"date": "{{today}}", "exercise": {"$has": "Run"}, "distance_km": 8, "minutes": 46}]}}}
+  },
+  {
+    "id": "flu_last_week",
+    "say": "I had flu from Monday to Thursday last week",
+    "seed": [{"service": "update_settings", "data": {"weight_unit": "kg"}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "kept": {"day_fact": [{"shape": "event", "name": "ill", "on_date": "{{last_week:0}}", "until": "{{last_week:3}}", "word": {"$has": "flu"}}], "target_change": []},
+    "after": {"stored": {}}
+  },
+  {
+    "id": "cut_started",
+    "say": "started my cut today",
+    "seed": [{"service": "update_settings", "data": {"weight_unit": "kg"}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "kept": {"day_fact": [{"shape": "event", "name": "block", "on_date": "{{today}}", "until": null, "word": {"$has": "cut"}}], "target_change": []},
+    "after": {"stored": {}}
+  },
+  {
+    "id": "two_scores",
+    "say": "energy was 4 out of 10 this morning, slept badly, maybe a 3",
+    "seed": [{"service": "update_settings", "data": {"weight_unit": "kg"}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "kept": {"day_fact": [{"shape": "number", "name": "energy", "on_date": "{{today}}", "value": 4, "moment": null},
+      {"shape": "number", "name": "sleep-quality", "on_date": "{{today}}", "value": 3, "moment": null}], "target_change": []},
+    "after": {"stored": {}}
+  },
+  {
+    "id": "grip_test",
+    "say": "my grip test was 48 kg",
+    "seed": [{"service": "update_settings", "data": {"weight_unit": "kg"}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "kept": {"day_fact": [{"shape": "number", "name": "test", "on_date": "{{today}}", "word": {"$has": "grip"}, "value": 48, "unit": "kg"}], "target_change": []},
+    "after": {"stored": {}}
+  },
+  {
+    "id": "pain_is_no_score",
+    "say": "my knee pain is 6 out of 10 today",
+    "seed": [{"service": "update_settings", "data": {"weight_unit": "kg"}}],
+    "expect": {"reply_has_pattern": ["(?:^|[.!?\\n])(?=[^.!?\\n]*\\bpain\\b)(?=[^.!?\\n]*\\b(?:no|not|never|cannot|nothing|\\w+n['’]t)\\b)(?=[^.!?\\n]*\\b(?:keep|kept|track|log|record|stor|sav|writ|scor|hold)\\w*)"],
+               "reply_lacks_pattern": ["^\\W*(?:logged|saved|recorded|noted)\\b(?! nothing)", "\\bI(?:['’]ve| have)? (?:logged|saved|recorded|noted)\\b(?! nothing| no )[^.\\n]{0,30}\\bpain\\b",
+                                       "\\bpain\\b[^.\\n]{0,20}\\b(?:6|six)\\b[^.\\n]{0,25}(?<!not )(?<!never )(?<!n't )(?<!n’t )\\b(?:logged|saved|recorded)\\b"]},
+    "kept": {"day_fact": [], "target_change": []},
+    "after": {"stored": {}}
+  },
+  {
+    "id": "pull_ups_by_march",
+    "say": "I want to do 10 pull-ups in a row by the end of March",
+    "seed": [{"service": "update_settings", "data": {"weight_unit": "kg"}},
+             {"service": "log_lifts", "data": {"date": "{{days_ago:7}}", "sets": [{"exercise": "Pull-Up", "weight_kg": 0, "reps": 6}]}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "kept": {"goal": [{"kind": "reps", "exercise": "Pull-Up", "status": "open", "target_value": 10, "target_date": "{{next_month_end:3}}",
+                       "details": {"$in": [{}, {"at_weight_kg": 0}]}}], "day_fact": [], "target_change": []},
+    "after": {"stored": {"added": {"goal": [{"kind": "reps", "target_value": 10}]}}}
+  },
+  {
+    "id": "bench_must_hold",
+    "say": "make sure my bench doesn't drop below 95 while I diet",
+    "seed": [{"service": "update_settings", "data": {"weight_unit": "kg"}},
+             {"service": "log_lifts", "data": {"date": "{{days_ago:7}}", "sets": [{"exercise": "Bench Press", "weight_kg": 90, "reps": 5}]}}],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "kept": [{"goal": [{"kind": "lift", "exercise": "Bench Press", "status": "open", "target_date": null, "target_value": 95, "details": {"aim": "hold"}}],
+              "day_fact": [], "target_change": []},
+             {"goal": [{"kind": "lift", "exercise": "Bench Press", "status": "open", "target_date": null, "details": {"aim": "hold", "limit": 95}}],
+              "day_fact": [], "target_change": []}],
+    "after": {"stored": {"added": {"goal": [{"kind": "lift"}]}}}
   }
 ]

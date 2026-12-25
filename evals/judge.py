@@ -133,6 +133,17 @@ db, checks on the person's rows after the run:
   (contract exercise-list.md, C4g): exercise (the lift's name), weight_kg, reps, time_s, distance_m, set_number,
   session_id, and its session's date and deleted_at, so a set of a deleted session reads as deleted.
 
+kept, what the run leaves of a kind of entry, to the last word (contracts figures-phase-2 and -3):
+
+  {"lift_set": [{"set_number": 1, "reps": 8, "details": {}}, ...], "day_fact": [], ...}, or a list of such, any one of
+  which may hold.
+  Each live row of a table named here, seeded ones too, matches one of its list and none is left over, so [] is none at
+  all. The tables are db's, and a row is read as db reads it, but for details: what was said of it beside its numbers, as an
+  object, {} when nothing was. A case's details are all there may be: a name it does not give is a detail nobody said, and
+  fails. {"$in": [{...}, {...}]} takes any one of them. A day_fact row is what the person said of a day, an event or a
+  number: shape, name (its kind), word, on_date, until, value, unit, moment, method. A target_change row is a daily or
+  weekly target set: name, value, from_date.
+
 A log call, routed (contract log-and-guide.md, L5): every check that reads a call by name reads routed calls, the
 step at the top of judge_calls, judge_tags, judge_turns and made_must_call. A log call whose kind resolves answers to
 both names: as log, with its arguments as sent; as its kind's function (log_lifts for kind lifts, and so on), with
@@ -162,7 +173,8 @@ Placeholders, as a whole string: "{{today}}" and "{{yesterday}}" (the person's o
 "{{days_ago:N}}" (N from 0 to DAYS_AGO, 60: the day N days before today), "{{next_month_end:N}}" (N from 1 to
 12: the last day of month N, the next one strictly after today in the person's zone), and "{{weekday:N}}" (N from 0
 to WEEKDAY_N, 6: the weekday N days after today, in lower case, such as tuesday: contract routines-and-programs.md,
-R15), anywhere in seed, expect and db; "{{seed.<as>}}" (the id of the seeded row) in
+R15), and "{{last_week:N}}" (N from 0, Monday, to 6, Sunday: that day of the last whole week before the one today is in,
+a week starting on Monday as Spotter's do), anywhere in seed, expect, db and kept; "{{seed.<as>}}" (the id of the seeded row) in
 expect and db, and in the data of a seed that comes after the one it names. A seed that names an "as" no
 earlier seed gave is a problem when the cases are loaded, and so is any other name, or an N out of its range.
 resolve() replaces them before seeding and before judging.
@@ -184,7 +196,7 @@ EXPECT_KEYS = {"function", "inputs_include", "inputs_exclude", "inputs_forbid", 
                "reply_lacks_pattern", "any_of", "read_any", "quotes_spotter", "quotes_one_of",
                "error_code", "no_error_code", "refusals", "answer_has", "first_reply_lacks_pattern"}
 CODE_KEYS = ("error_code", "no_error_code", "refusals")  # {function: code}, read from the call's answer
-CASE_KEYS = {"id", "say", "expect", "then", "switch", "seed", "db", "calls", "kind", "core", "pair"}
+CASE_KEYS = {"id", "say", "expect", "then", "switch", "seed", "db", "kept", "calls", "kind", "core", "pair"}
 TAG_KEYS = ("must", "may", "must_not")
 KINDS = ("direct", "incidental", "look_alike")  # a golden case's kind
 APART = ("incidental", "look_alike")  # kept out of the pass count, reported apart
@@ -216,7 +228,7 @@ NO_DATA_SERVICES = {"four_weeks", "sixteen_weeks", "legacy_no_yes", "take_back_a
 DB_TABLES = {"food_entry": "food_log", "saved_food": "food_saved", "bodyweight": "weight_reading",
              "measurement": "measurement_event", "cardio_entry": "activity_cardio", "lift_session": "activity_session",
              "lift_set": "activity_set", "goal": "plan_goal", "feedback": "feedback", "routine": "plan_routine",
-             "program": "plan_program"}
+             "program": "plan_program", "day_fact": "day_fact", "target_change": "target_change"}
 _PLACEHOLDER = re.compile(r"^\{\{\s*([a-z_]+(?:\.[A-Za-z0-9_]+|:[0-9]+)?)\s*\}\}$")
 
 
@@ -275,7 +287,11 @@ def case_problems(case: Any) -> list[str]:
             if isinstance(seed.get("as"), str):
                 named.add(seed["as"])
     problems += [f"{{{{{name}}}}} is not a placeholder: {why}" for name, why in _placeholder_problems(
-        [case.get("seed"), case.get("expect"), case.get("db")])]
+        [case.get("seed"), case.get("expect"), case.get("db"), case.get("kept")])]
+    if "kept" in case and not all(isinstance(way, dict) and way and set(way) <= set(DB_TABLES) and all(
+            isinstance(wants, list) and all(isinstance(want, dict) and want for want in wants) for wants in way.values())
+            for way in _ways(case["kept"])):
+        problems.append(f"kept must be {{table: [row, ...]}}, of {', '.join(sorted(DB_TABLES))}, or a list of such")
     for i, check in enumerate(case.get("db") or []):
         if not isinstance(check, dict) or check.get("table") not in DB_TABLES:
             problems.append(f"db[{i}] needs a table ({', '.join(sorted(DB_TABLES))})")
@@ -326,10 +342,10 @@ def _placeholder_problems(value: Any) -> list[tuple[str, str]]:
             continue
         if base == "next_month_end" and n and 1 <= int(n) <= 12:
             continue
-        if base == "weekday" and n and 0 <= int(n) <= WEEKDAY_N:
+        if base in ("weekday", "last_week") and n and 0 <= int(n) <= WEEKDAY_N:
             continue
         out.append((name, {"days_ago": f"N runs from 0 to {DAYS_AGO}", "next_month_end": "N runs from 1 to 12",
-                           "weekday": f"N runs from 0 to {WEEKDAY_N}"}.get(base, "no such name")))
+                           **dict.fromkeys(("weekday", "last_week"), f"N runs from 0 to {WEEKDAY_N}")}.get(base, "no such name")))
     return out
 
 
@@ -481,10 +497,17 @@ def resolve(value: Any, variables: dict[str, Any]) -> Any:
         match = _PLACEHOLDER.match(value)
         if match:
             name = match.group(1)
+            if name.startswith("last_week:") and "today" in variables:
+                return _of_last_week(dt.date.fromisoformat(variables["today"]), int(name.partition(":")[2])).isoformat()
             if name not in variables:
                 raise KeyError(f"no value for the placeholder {value}")
             return variables[name]
     return value
+
+
+def _of_last_week(today: dt.date, n: int) -> dt.date:
+    """Day n of the last whole week before today's, 0 its Monday."""
+    return today - dt.timedelta(days=today.weekday() + 7 - n)
 
 
 def seed_service(name: str):
@@ -1088,6 +1111,50 @@ def judge_db(checks: list[dict], rows: dict[str, list[dict]]) -> list[str]:
     return reasons
 
 
+def _ways(kept: Any) -> list:
+    """The ways a case's kept may hold: itself, or each of its list. An empty list is none, which is no check."""
+    return (kept or [None]) if isinstance(kept, list) else [kept]
+
+
+def judge_kept(kept: Any, rows: dict[str, list[dict]]) -> list[str]:
+    """Why the person's live rows are not the ones the case's kept names, or [] (module notes)."""
+    if kept is None:
+        return []
+    found = [_kept_reasons(way, rows) for way in _ways(kept)]
+    return [] if [] in found else min(found, key=len)
+
+
+def _kept_reasons(way: dict, rows: dict[str, list[dict]]) -> list[str]:
+    reasons = []
+    for table, wants in way.items():
+        have = [{**r, "details": _said(r.get("details"))} for r in rows.get(table, []) if r.get("deleted_at") is None]
+        if not _each_its_own(wants, have):
+            named = {"details", *(key for want in wants for key in want)}
+            shown = [{k: v for k, v in r.items() if k in named} if wants else r for r in have]
+            reasons.append(f"{table}: kept {json.dumps(shown, ensure_ascii=False, default=str)}, expected {json.dumps(wants)}")
+    return reasons
+
+
+def _said(details: Any) -> dict:
+    """What was said of a row beside its numbers: its details as the store keeps them, a JSON text, or none."""
+    return (json.loads(details) if isinstance(details, str) else details) or {}
+
+
+def _fits(row: dict, want: dict) -> bool:
+    details = want.get("details")
+    options = details["$in"] if isinstance(details, dict) and set(details) == {"$in"} else [details]
+    return matches(row, {k: v for k, v in want.items() if k != "details"}) and ("details" not in want or any(
+        set(option) == set(row["details"]) and matches(row["details"], option) for option in options))
+
+
+def _each_its_own(wants: list[dict], rows: list[dict]) -> bool:
+    """Whether each want fits a row of its own, and no row is left over."""
+    if len(wants) != len(rows):
+        return False
+    return not wants or any(_fits(row, wants[0]) and _each_its_own(wants[1:], rows[:i] + rows[i + 1:])
+                            for i, row in enumerate(rows))
+
+
 def _rows_text(rows: list[dict]) -> str:
     # A food entry's macros and portion, and a saved food's serving numbers and items (macros-and-asking.md).
     keep = ("date", "kind", "value", "kg", "meal", "description", "kcal", "source", "estimated", "saved_food_id",
@@ -1102,9 +1169,10 @@ def _rows_text(rows: list[dict]) -> str:
 def judge(case: dict, calls: list[dict], reply: str, rows: dict[str, list[dict]],
           first_reply: str | None = None) -> list[str]:
     """The whole verdict for one run of an already-resolved case: [] is a pass. The expect, the calls tags and the
-    rows; a reason the expect and the tags give alike is said once."""
+    rows (db and kept); a reason the expect and the tags give alike is said once."""
     reasons = (judge_calls(case["expect"], calls, reply, case.get("say", ""))
                + judge_tags(case.get("calls"), calls) + judge_db(case.get("db") or [], rows)
+               + judge_kept(case.get("kept"), rows)
                + judge_turns(case, calls, first_reply))
     return list(dict.fromkeys(reasons))
 

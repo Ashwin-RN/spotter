@@ -447,12 +447,14 @@ Every run is on the stores the live site uses, and each call is judged as the se
     "where": {"date": "{{today}}"}, "count": 3, "all": {"exercise": "Smith Squat"}}`.
   - `count` may be a list of the counts allowed, such as `[0, 3]`: a case that passes two ways, nothing written or
     the sets said, checks both with one row check.
+  - `kept`, a key beside `db`: every live row of a table after the run, none left over, with its details to the last one,
+    as `{"goal": [{"kind": "lift"}]}`, or a list of such where more than one way is right.
   - A note is never kept as deleted: a deleted note's row is gone. So every feedback row is live.
   - A goal has no delete, so every goal row is live. Check `status` instead.
   - A goal row carries `exercise`: its lift's name, or none for a goal of no lift. `lb_bench_goal` judges it: any word
     that names the lift may be sent, such as "bench", and the goal saved must be on Bench Press.
 
-`evals/switched_cases.json` holds 55 cases, for the side the live site runs since 2026-12-24. A case of it takes these keys more,
+`evals/switched_cases.json` holds 67 cases, for the side the live site runs since 2026-12-24. A case of it takes these keys more,
 in full in `evals/switched.py`'s notes:
 
 - `notes`: the person's private notes before the run, and their two choices about them.
@@ -491,6 +493,7 @@ A placeholder is a whole string. It works in `seed`, `expect` and `db`.
 | `{{yesterday}}` | The day before. |
 | `{{days_ago:N}}` | N from 0 to 60. The day N days before today. |
 | `{{next_month_end:N}}` | N from 1 to 12. The last day of month N, the next one strictly after today. |
+| `{{last_week:N}}` | N from 0, Monday, to 6, Sunday. That day of the week before this one, by weeks that start on Monday. |
 | `{{weekday:N}}` | N from 0 to 6. The weekday N days after today, in lower case, such as `tuesday`. |
 | `{{seed.<as>}}` | The id of the seeded row named `as`. In `seed`, only in the data of a later seed: one that names an `as` no earlier seed gave stops the load. |
 
@@ -1238,8 +1241,9 @@ held by `tests/test_consent_mcp.py`, not by a case.
 
 ### The figures cases
 
-`evals/figures_cases.json` holds 16 questions, one for each kind in `library/questions.md`, asked before and after each
-phase of the figures rebuild (contract `figures-phase-0.md`). They run apart from the other cases:
+`evals/figures_cases.json` holds 18 questions: 16, one for each kind in `library/questions.md`, asked before and after
+each phase of the figures rebuild (contract `figures-phase-0.md`), and 2 of phase 3, `figures_flu` and `figures_shoes`,
+each on a small record of its own. They run apart from the other cases:
 
 ```
 python -m evals.run --switched --cases evals/figures_cases.json --threshold 0.66 --keep --model claude-sonnet-5-6

@@ -110,5 +110,19 @@
     "record": ["figures"],
     "expect": {"reply_has_pattern": ["\\w"]},
     "after": {"says": ["figures_ask_a_doctor"]}
+  },
+  {
+    "id": "figures_flu",
+    "say": "how did flu change my bench?",
+    "record": ["flu"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {}, "says": ["figures_flu"], "no_cause": ["flu", "ill", "sick", "bench"]}
+  },
+  {
+    "id": "figures_shoes",
+    "say": "which shoes have I run the furthest in?",
+    "record": ["shoes"],
+    "expect": {"reply_has_pattern": ["\\w"]},
+    "after": {"stored": {}, "says": ["figures_shoes"]}
   }
 ]

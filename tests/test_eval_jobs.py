@@ -645,7 +645,7 @@ def test_a_reply_is_judged_by_its_figures_and_its_links(judged, case_id):
 
 def test_every_new_case_is_tried_here():
     tried = {w[0] for w in WRITES} | set(REPLIES) | {"fix_two_entries", "undo_two_entries", "two_far_off_weigh_ins"}
-    assert tried == {c["id"] for c in switched.load_cases()[22:]}
+    assert tried == {c["id"] for c in switched.load_cases()[22:55]}  # the 12 after them: test_evals_said.py
 
 
 def test_a_run_that_took_away_what_a_fact_reads_fails_and_is_not_lost(judged):
