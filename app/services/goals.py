@@ -594,7 +594,7 @@ def _ahead(g, points: list, now: float | None, should: float, today: date, units
     found = finish.ahead(points, today, g.target_value, lower, best=finish.BEST.get(g.kind, 0), since=g.start_date)
     needed = None if now is None else metrics.needed_per_week(now, g.target_value, g.target_date, today, lower)
     days = (None,) * 3
-    projected = None if found.per_day is None else found.now + found.per_day * (g.target_date - today).days
+    projected = finish.stands(found, today, g.target_date, g.target_value, lower)
     if reached(now, g.target_value, lower):
         status, said = "reached", _reached_by(g, points, now, today, units, asked)
     else:
@@ -609,7 +609,7 @@ def _ahead(g, points: list, now: float | None, should: float, today: date, units
     projection = None
     if found.per_day is not None:
         projection = {"slope_per_week": round(found.per_day * 7, 2) + 0.0,
-                      "projected": round(projected, 2),
+                      "projected": None if projected is None else round(projected, 2),
                       "projected_date": middle, "status": status, "points_used": found.points, "latest": now,
                       "weeks_left": metrics.weeks_left(g.target_date, today), "needed_per_week": needed}
     return {"found": found, "status": status, "needed": needed, "projected_date": middle, "projected_note": said,

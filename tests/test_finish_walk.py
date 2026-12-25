@@ -124,9 +124,9 @@ def test_the_days_and_the_status_are_one_chance():
 
 @pytest.mark.parametrize("lower", [True, False])
 @pytest.mark.parametrize("best", [0, 1, -1])
-def test_a_line_that_is_flat_or_goes_away_is_never_on_track(lower, best):
-    """Whatever it has swung and however far off the date is: 300 lines, a third of them falling, whose own pace does not
-    lead to the target."""
+def test_a_measure_that_is_flat_or_goes_away_is_never_on_track(lower, best):
+    """Whatever it has swung and however far off the date is: 300 lines, a third of them falling, that stand no nearer the
+    target ahead than today."""
     r, away = random.Random(f"away {lower} {best}"), 0
     for _ in range(300):
         per_day, sd = r.choice((-0.05, 0.0, 0.01)), r.choice((0.1, 1.0, 4.0))
@@ -135,10 +135,84 @@ def test_a_line_that_is_flat_or_goes_away_is_never_on_track(lower, best):
         if found.why != "away":
             continue
         away += 1
-        assert found.walk is None and ends(found) == ("away", None, None, None)
+        assert ends(found) == ("away", None, None, None)
         for left in (0, 30, 300, 3000):
             assert finish.status(found, on(99), on(99 + left), D0, True) == "behind"
     assert away > 60
+
+
+def lift(levels, target, left, sd=0.0, seed="lift"):
+    """A lift on every 7th day at these levels, asked on the last of them: (the working, its status for a date that far off)."""
+    r = random.Random(seed)
+    points, today = [(on(7 * n), v + r.gauss(0, sd)) for n, v in enumerate(levels)], on(7 * (len(levels) - 1))
+    found = finish.ahead(points, today, target, False, best=1, since=D0)
+    return found, finish.status(found, today, today + timedelta(days=left), D0, True)
+
+
+RISE = [80 + 4.5 * n for n in range(9)]  # to 116 in 8 weeks
+
+
+@pytest.mark.parametrize("since, target, left", [([116.0] * 8, 122, 84), ([116 - 0.5 * n for n in range(1, 9)], 130, 183),
+                                                 ([116 - 0.5 * n for n in range(1, 9)], 130, 548)])
+def test_a_rise_that_ended_is_not_moving_towards_the_target_though_the_straight_line_rises(since, target, left):
+    """Flat or sliding for 8 weeks: flat or away is where the measure stands ahead against where it stands today."""
+    found, word = lift(RISE + since, target, left)
+    assert found.per_day > 0.25 and found.why == "away" and word == "behind"
+
+
+def test_a_slide_that_turned_is_moving_towards_the_target_though_the_straight_line_falls():
+    found, _ = lift([130 - 5.0 * n for n in range(9)] + [90 + 2.0 * n for n in range(1, 9)], 120, 120)
+    assert found.per_day < 0 and found.why is None and found.first < found.middle
+
+
+@pytest.mark.parametrize("since", [[116.0] * 8, [116 - 0.5 * n for n in range(1, 9)]])
+def test_a_best_is_measured_against_the_level_of_its_own_day(since):
+    """With no swing at all, a best stands next to nothing above the level, whatever way it has gone. Against a straight line
+    the middle of this rise stood 7 kg over."""
+    found, _ = lift(RISE + since, 140, 84)
+    off = [y for _, y in found.walk.stories[1][1].off]
+    assert max(off) < 1.5 and abs(140 - found.walk.aim) < 1.5
+
+
+def test_a_best_of_swinging_lifts_is_as_far_off_as_their_swing():
+    """The best of 8 readings that swing by 2.5 kg stands 3.6 kg over their level as a rule (1.42 swings)."""
+    r, off = random.Random("best"), []
+    for _ in range(60):
+        points = [(on(d), 100 + d / 12 + r.gauss(0, 2.5)) for d in range(0, 183, 3) if r.random() < 6 / 7]
+        off.append(200 - finish.ahead(points, on(182), 200, False, best=1, since=D0).walk.aim)
+    assert sum(off) / 60 == pytest.approx(1.42 * 2.5, abs=0.5)
+
+
+@pytest.mark.parametrize("per_day", [0.2, 0.0, -0.2])
+def test_slower_is_never_the_more_hopeful_way(per_day):
+    story = finish.Story(100.0, per_day, (1.0, 0.0, 0.0001), 0.0, 0.01, 1.0, 0.0, ())
+    walk = finish.Walk(((1.0, story),), 0, 110.0)
+    for h in (1, 30, 200):
+        at = 100 + per_day * h
+        plain, slow = walk.chance(h, at), walk.chance(h, at, finish.SLOWER)
+        assert slow < plain if per_day else slow == plain
+
+
+@pytest.mark.parametrize("points", [[], falling([1]), falling(range(0, 18, 2)), falling(range(0, 100, 2)),
+                                    falling(range(0, 100, 2), per_day=0.05)])
+@pytest.mark.parametrize("set_on", [0, 90])
+def test_a_date_that_is_past_is_behind_whatever_there_is_to_go_by(points, set_on):
+    """It is a fact, no forecast: with no entries, few, a goal days old, or on the way."""
+    found = finish.ahead(points, on(99), 70.0, True, since=on(set_on))
+    word = finish.status(found, on(99), on(98), on(set_on), False)
+    assert word == "behind" and "too early to call it" not in finish.said(found, on(99), word)
+    assert finish.stands(found, on(99), on(98), 70.0, True) is None
+
+
+@pytest.mark.parametrize("kind", ["lift", "bodyweight"])
+def test_where_the_measure_stands_ahead_is_of_the_same_working_as_the_days(kind):
+    """At the target on the middle day, and for a lift that stalled close to where it stands today, not on up the line."""
+    found, target, lower = slowing(kind, 1.0)
+    assert finish.stands(found, on(182), found.middle, target, lower) == pytest.approx(target, abs=0.2)
+    assert finish.stands(found, on(182), on(182), target, lower) == found.now
+    stalled, _ = lift(RISE + [116.0] * 8, 122, 84)
+    assert finish.stands(stalled, on(112), on(196), 122, False) == pytest.approx(stalled.now, abs=8)
+    assert stalled.now + stalled.per_day * 84 > 140
 
 
 # ---------------------------------------------------------------- the shapes of a record

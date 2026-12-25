@@ -471,14 +471,13 @@ def test_a_lift_with_no_chart_point_draws_no_control_on_any_frame(client, person
 
 
 def test_a_short_frame_leaves_the_projection_out_and_keeps_the_goal_line(client, person):
-    """four_weeks' Back Squat goal is 120 kg by today + 84: 1W and 1M are shorter than that, so no projection; 3M,
-    1Y and All draw it. The goal line is drawn on every frame."""
+    """four_weeks' Back Squat goal is 120 kg by today + 84. Its own card gives no day yet and draws no line ahead, so the
+    lift page draws none on any frame. The goal line is drawn on every one."""
     assert "error" not in four_weeks(person)
     for key in DAYS:
         svg = svg_of(client.get(f"/progress/back-squat?range={key}").text, "progress-chart")
         assert '<line class="goal"' in svg, key
-        assert ('<line class="projection"' in svg) == (key in ("3m", "1y", "all")), key
-        assert (", projected " in svg) == (key in ("3m", "1y", "all")), key
+        assert '<line class="projection"' not in svg and ", projected " not in svg, key
 
 
 @pytest.mark.parametrize("ahead, drawn", [(90, True), (91, True), (92, False)])
@@ -486,7 +485,7 @@ def test_the_projection_rule_at_its_edge(ahead, drawn):
     """3M is 91 days: a goal 91 days ahead keeps its projection, 92 days ahead does not. Without since, always."""
     history = {"points": {"Back Squat": [(ago(10), 100.0), (ago(3), 102.0)]}}
     goal = [{"exercise": "Back Squat", "target_value": 120, "target_date": (TODAY + timedelta(days=ahead)).isoformat(),
-             "status": "on_track", "projection": {"projected": 118.0}}]
+             "status": "on_track", "projection": {"projected": 118.0}, "projected_date": None, "projected_range": None}]
     framed = progress_data.lift_chart(history, goal, "Back Squat", since=ago(90), today=TODAY)
     assert framed["goal"]["projected"] == (118.0 if drawn else None)
     assert framed["goal"]["target_kg"] == 120

@@ -52,7 +52,8 @@ def weighed(kgs, days_back, goal=None) -> dict:
 
 
 def dated(target, days_ahead, projected) -> dict:
-    return {"target_kg": target, "target_date": ahead(days_ahead), "status": "behind", "projected": projected}
+    return {"target_kg": target, "target_date": ahead(days_ahead), "status": "behind", "projected": projected,
+            "projected_date": None, "projected_range": {"from": ahead(1), "to": None, "days_of_history": 42}}
 
 
 PAST = {"target_kg": 120, "target_date": ago(40), "status": "behind", "projected": None}  # its date has gone by

@@ -195,7 +195,7 @@ def test_too_few_entries_are_on_track_or_too_little_and_never_behind(days):
     points = line(days)
     assert status(points, on(99), 70.0, on(300), D0, arrives=True) == "on track"
     assert status(points, on(99), 70.0, on(300), D0, arrives=False) == "not enough data"
-    assert status(points, on(99), 70.0, on(98), D0, arrives=True) == "not enough data"  # a date already past
+    assert status(points, on(99), 70.0, on(98), D0, arrives=True) == "behind"  # a date already past is a fact
     assert status(points[:3], on(99), 70.0, on(300), D0, arrives=True) == "not enough data"  # no line
 
 

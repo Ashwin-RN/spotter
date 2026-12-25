@@ -393,8 +393,8 @@ def chart_svg(chart: dict | None, element_id: str = "progress-chart", today: dat
     page's chart card. units: the person's; the chart is drawn in its weight unit.
 
     chart: {lift, points [{date, value}], latest {date, value}, breaks [date], goal {target_kg, target_date, status,
-    projected} | None}, or None (renders nothing). A goal date already passed draws no projection, and
-    then the desc names none. A projection far outside the data is held inside the plot instead of
+    projected, projected_date, projected_range} | None}, or None (renders nothing). It draws a projection where the goal's
+    card does (_projection_end), and with none the desc names none. A projection far outside the data is held inside the plot instead of
     stretching it; the desc keeps its figure.
     """
     if not chart or not chart.get("points"):
@@ -411,9 +411,9 @@ def chart_svg(chart: dict | None, element_id: str = "progress-chart", today: dat
     goal_date = _date(goal["target_date"]) if goal and goal.get("target_date") else None
     projected = shown(float(goal["projected"])) if goal and goal.get("projected") is not None else None
 
-    if goal_date is not None and goal_date <= pts[-1][0]:
-        projected = None  # the goal date has passed: nothing left to project
-    drawn = projected is not None and goal_date is not None
+    # A line only where the goal's own card draws one, and only with a day of it past the latest session.
+    drawn = projected is not None and goal_date is not None and goal_date > pts[-1][0] \
+        and _projection_end(goal, today, goal_date) is not None
     first = pts[0][0]
     last = max([pts[-1][0]] + ([goal_date] if drawn else []))
     # The y-range comes from the sessions and the target; a wild projection is held inside it, not followed.

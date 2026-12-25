@@ -24,7 +24,8 @@ CHART = {"lift": "Bench <Press>", "choices": ["Bench <Press>"],
          "points": [{"date": "2026-10-01", "value": 50.0}, {"date": "2026-10-08", "value": 52.5},
                     {"date": "2026-10-15", "value": 53.0}],
          "latest": {"date": "2026-10-15", "value": 53.0},
-         "goal": {"target_kg": 60.0, "target_date": "2026-12-01", "status": "behind", "projected": 57.4}}
+         "goal": {"target_kg": 60.0, "target_date": "2026-12-01", "status": "behind", "projected": 57.4, "projected_date": None,
+                  "projected_range": {"from": "2026-11-28", "to": None, "days_of_history": 42}}}
 
 
 def lines(root):
@@ -165,8 +166,33 @@ def test_the_lift_chart_follows_the_goal_lift_and_draws(make_user):
     assert chart["goal"]["target_kg"] == 100 and chart["goal"]["projected"] is not None
     assert lift_chart(history, numbers, "Bench Press")["goal"] is None
     root = ET.fromstring(str(chart_svg(chart)))
-    assert "Goal 100 kg" in [t.text for t in root.iter(f"{SVG}text")] and "projection" in lines(root)
+    assert "Goal 100 kg" in [t.text for t in root.iter(f"{SVG}text")] and "projection" not in lines(root)  # 4 days of entries
     assert lift_chart({"points": {}}, []) is None
+
+
+@pytest.mark.parametrize("what, level, target, due, drawn", [
+    ("on the way", lambda w: 80 + 1.8 * w, 125, 84, True), ("stalled", lambda w: 80 + 4.5 * min(w, 8), 140, 84, False),
+    ("sliding", lambda w: 120 - 1.2 * w, 140, 84, False), ("reached", lambda w: 100 + 3 * w, 140, 84, False)])
+def test_the_lift_page_draws_a_line_ahead_only_where_the_goals_card_does(make_user, what, level, target, due, drawn):
+    """And to where the days say the lift stands by then: a stalled lift is not drawn on up its straight line."""
+    user = make_user()
+    for week in range(17):
+        for d in (0, 3):
+            services.log_lifts(user.id, {"date": day(user, d - 3 - 7 * (16 - week)), "sets": [
+                {"exercise": "Back Squat", "weight_kg": round(level(week) / 2.5) * 2.5, "reps": 1}]}, "claude")
+    assert "error" not in services.set_goal(user.id, {"kind": "lift", "exercise": "Back Squat", "target_value": 200,
+                                                      "target_date": day(user, due)}, "claude")
+    with db.new_session() as s:  # set 16 weeks ago, whatever it is now
+        goal = s.scalar(select(Goal).where(Goal.user_id == user.id))
+        goal.target_value, goal.start_date, goal.start_value = target, date.fromisoformat(day(user, -112)), level(0)
+        s.commit()
+    history, _, _, [found], today = numbers_for(user)
+    [card] = services.goal_charts(user.id)["goals"]
+    on_card, on_page = (lines(ET.fromstring(str(svg))) for svg in (
+        charts.goal_svg(card, today), chart_svg(lift_chart(history, [found]), today=today)))
+    assert ("projection" in on_card, "projection" in on_page) == (drawn, drawn), found["projected_note"]
+    if what == "stalled":
+        assert found["status"] == "behind" and abs(found["projection"]["projected"] - 116) < 5
 
 
 def test_the_bodyweight_chart_for_a_weight_loss_goal(make_user):
@@ -820,7 +846,9 @@ WIDE_LABELS = {
                                                                {"date": "2026-11-03", "value": 101.0}],
                                            "latest": {"date": "2026-11-03", "value": 101.0},
                                            "goal": {"target_kg": 102.5, "target_date": "2027-02-02",
-                                                    "status": "on track", "projected": 104.0}}, today=TODAY),
+                                                    "status": "on track", "projected": 104.0, "projected_date": None,
+                                                    "projected_range": {"from": "2026-12-01", "to": None,
+                                                                        "days_of_history": 42}}}, today=TODAY),
     "body weight to 105 kg": lambda: bodyweight_svg({"points": [{"date": "2025-12-29", "kg": 104.2, "smoothed": 104.2},
                                                                 {"date": "2026-11-10", "kg": 98.7, "smoothed": 99.95}],
                                                      "latest": {"date": "2026-11-10", "kg": 98.7},

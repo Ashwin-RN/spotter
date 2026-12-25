@@ -71,17 +71,17 @@ Approved by the owner on 24 December 2026, with the plan's numbered list. The li
 ### 1g. The day a goal is reached
 
 - `app/finish.py`, pure. From the readings since the last break (`day_rules.current_run`), at most the last 26 weeks and at least 42 days where there are that many.
-- The days and the status are one chance: how likely the person is to stand at the target by a day. The first day is where it is 1 in 10, the middle where it is even, the last where it is 9 in 10 at a pace 10% slower.
+- The days and the status are one chance: how likely the person is to stand at the target by a day. The first day is where it is 1 in 10, the middle where it is even, the last where it is 9 in 10 with 10% of the pace taken off the way to the target, whichever way the pace goes.
 - The chance comes from a local linear trend: a level that wanders, moved on by a pace that can itself move, each reading a swing off the level. The equations are on the page of [statsmodels' UnobservedComponents](https://www.statsmodels.org/stable/generated/statsmodels.tsa.statespace.structural.UnobservedComponents.html), opened 25 December 2026, which names Durbin and Koopman, Time Series Analysis by State Space Methods, 2nd edition, 2012.
 - It is told as two stories, one in which the pace holds and one in which it is free to move. Each counts by how well it told every reading from the ones before it. That is Spotter's own step: the page works out one size of move by fitting it. The two sizes were picked on made-up people, and the figures below are from others.
 - It took the place of a random walk over stretches of the history on 25 December 2026. That one held a pace that had changed, and stayed changed, for chance: a squat up from 81.7 to 116.7 kg in 9 weeks and flat for the 7 since was "on track" for 150 kg in 12 weeks (`tests/test_sixteen_weeks.py`).
-- For a lift the range aims at the best of 28 days, as "reached" does, and its first day at the furthest a best has stood above the line.
+- For a lift the range aims at the best of 28 days, as "reached" does, and its first day at the furthest a best has stood above the level. Each reading is measured against the level looked for on its own day, so a rise that slowed or a slide is not taken for a swing.
 - No day at all with fewer than 6 readings, or readings over less than 4 weeks, or when the record has gone silent. No day further off than twice the history. A last day for a lift only after 12 weeks.
 - New on each goal: `projected_range` {`from`, `to` (null: no last day can be given), `days_of_history`} and `projected_note`, the sentence. `projected_date` stays: the middle, or null.
-- `status`: `behind` when the chance to be there by the person's date is under 1 in 4, the same chance the days are read from. One rule for every kind of goal. A pace that is flat or moves away has no chance, nor has a date that is past. In a goal's first 4 weeks never `behind`: `not enough data`. No new word for `status`. It took the place of rules by kind of goal (`LATE`) on 25 December 2026.
+- `status`: `behind` when the chance to be there by the person's date is under 1 in 4, the same chance the days are read from. One rule for every kind of goal. A date that is past is asked first: not reached, it is `behind`, whatever the goal's age and however few the entries. Flat or moving away has no chance: the working puts the measure no nearer the target twice the history ahead than it is today. In a goal's first 4 weeks, its date still to come, never `behind`: `not enough data`. No new word for `status`. It took the place of rules by kind of goal (`LATE`) on 25 December 2026.
 - A first day with no last day is not said when it is nearer than a third of the way to the middle day: it narrows nothing. The sentence says that no day can be given yet, and `projected_range` and `projected_date` are null. The status still reads that first day.
-- The pace on a card is the straight line through the entries: what has been. The days do not rest on it, but for one thing: a line that is flat or goes away gives no day. So their sentence does not name a pace. It opens "Going by the entries so far", or "Going by the last 16 weeks" (`finish.going_by`).
-- The dotted line of a goal's chart is of the same working (`finish.line_to`): it meets the target on the middle day, and with no middle day given it runs to the goal's date, to where the measure is as likely above as below. The card says "Going by your entries, the target is likely reached by the date" when the middle day is by that date. On track with a later middle day, or none, it says that the target can still be reached.
+- The pace on a card is the straight line through the entries: what has been. The days do not rest on it at all. So their sentence does not name a pace. It opens "Going by the entries so far", or "Going by the last 16 weeks" (`finish.going_by`).
+- The dotted line of a goal's chart is of the same working (`finish.line_to`): it meets the target on the middle day, and with no middle day given it runs to the goal's date, to where the measure is as likely above as below. The card says "Going by your entries, the target is likely reached by the date" when the middle day is by that date. On track with a later middle day, or none, it says that the target can still be reached. `projection.projected` is where the same working puts the measure on the goal's date (`finish.stands`), null once that date is past. A lift's page draws a line only where the goal's card does (`charts._projection_end`), to that figure.
 - "Reached" for a lift stays one session at the target, and the answer names that session and its day.
 - Words on the Goals page, the goal chart, `/hi`, the home page's example, both can-and-cant pages and the functions' own.
 - Marks: the true day before the first day in at most 10 in 100 (lifts 15); from halfway on, inside at least 80 in 100 of the ranges with both ends (lifts: goals of 1 year). People exactly on pace told `behind`: at most 10 in 100 for body weight, 15 for lifts, times and measurements. 3 years: the share that gets a day at all, as it is.
@@ -121,7 +121,45 @@ Approved by the owner on 24 December 2026, with the plan's numbered list. The li
   - Standing still in a goal of 1 year: 95 in 100 weights are told at halfway (100 before), 96 lifts at two thirds (99).
   - A slow wave in the readings can read as a new pace, and the days then stand far from where the card's pace points.
   - Flat readings from before the goal was set read as a pace that has changed. With 10 weeks of them, on pace told `behind` at worst: weight 40 (27 before), lift 22 (22), time 52 (55), waist 34 (27).
-- What is in bold misses its mark. No mark covers a goal at a third of the way or one of 3 years, and both days hold less there: 39 in 100 weights in a goal of 3 months (56 people), 44 in one of 1 year (109).
+- Changed the same day, after an outside review: what is flat or goes away, what a best is measured against, what slower means, `projected`, and a date that is past. Beside the rule before it, on new made-up people. The tables above are from before.
+
+| Before, after | Weight | Lift | Time |
+|---|---|---|---|
+| Told `behind`: 2 months, on pace, half | 7, 8 | 10, 10 | 7, 7 |
+| two thirds | 11, 11 | 23, 21 | 24, 23 |
+| 2 months, still, half | 42, 42 | 14, 14 | 16, 14 |
+| two thirds | 66, 66 | 34, 34 | 36, 35 |
+| 2 months, late, half | 31, 31 | 13, 13 | 11, 12 |
+| two thirds | 41, 41 | 30, 29 | 26, 25 |
+| 1 year, on pace, half | 2, 2 | 12, 7 | 10, 6 |
+| two thirds | 2, 2 | 18, 9 | 14, 7 |
+| 1 year, still, half | 94, 94 | 94, 93 | 87, 86 |
+| two thirds | 98, 98 | 96, 96 | 97, 98 |
+| 1 year, late, half | 100, 100 | 88, **84** | 77, **71** |
+| two thirds | 100, 100 | 89, **80** | 78, **68** |
+| True day before the first | 2.4, 2.4 | 1.4, 1.0 | 0.1, 0.1 |
+| True day inside, both given | 84.2, 84.2 | 94.2, **90.8** | 97.6, **90.9** |
+| Both days given | 17.8, 17.8 | 3.3, 3.6 | 0.5, 0.6 |
+
+- A fast start, 36 kg in 8 weeks for a lift, and then no move, with real swings, the date 12 weeks off. Told `behind`, before and after, 500 a case; the other kinds in the same proportion:
+
+| Before, after | Weight | Lift | Time | Waist |
+|---|---|---|---|---|
+| 4 flat weeks, 2 kg short | 2, 58 | 2, 49 | 1, 28 | 3, 28 |
+| 6 kg | 4, 61 | 7, 54 | 3, 35 | 3, 27 |
+| 12 kg | 10, 61 | 12, 56 | 6, 38 | 3, 25 |
+| 6 flat weeks, 2 kg short | 1, 55 | 3, 51 | 2, 42 | 5, 39 |
+| 6 kg | 5, 54 | 6, 55 | 4, 48 | 9, 39 |
+| 12 kg | 13, 52 | 19, 61 | 11, 50 | 16, 38 |
+| 8 flat weeks, 2 kg short | 2, 51 | 4, 50 | 3, 39 | 10, 39 |
+| 6 kg | 5, 50 | 9, 54 | 5, 50 | 15, 44 |
+| 12 kg | 19, 52 | 20, 53 | 13, 51 | 20, 46 |
+| 8 weeks sliding, 6 months to go | 5, 79 | 9, 78 | 5, 74 | 19, 58 |
+| 18 months to go | 0, 80 | 1, 81 | 1, 75 | 14, 57 |
+
+- What these leave open. About half of those who stand still after a fast start are still "on track": with real swings a flat stretch reads as a small rise as often as a small fall, and the pace that is free to move leaves a wide chance 12 weeks on. A lift said to be possible "today" though it stood 6 kg short for 8 weeks: 84 in 100 before, 6 now.
+- What gets worse: in bold. Goals of 1 year with a lift or a time: late is told less often, by 4 to 10 in 100, and on pace is wrongly told `behind` less often, by 4 to 9. A straight line under a level that wanders put a lift's best too low, 2.5 kg where it stood 3.5 on made-up lifts that swing by 2.5, and so asked too much of everyone. It is 3.3 now.
+- What is in bold in the first table misses its mark. No mark covers a goal at a third of the way or one of 3 years, and both days hold less there: 39 in 100 weights in a goal of 3 months (56 people), 44 in one of 1 year (109).
 
 ### 1h. Calories that keep weight steady
 
@@ -209,8 +247,8 @@ Two outside readers gave 46 findings on the joined code; each was tried on made-
 - Two periods are compared by a measure both hold. Days outside them choose nothing.
 
 **Days ahead and limits**
-- A line that is flat or goes away is `behind`, with no day, also where its readings have touched the target.
-- A lift's best stands above its line whichever way the line goes.
+- A measure that is flat or goes away (1g) is `behind`, with no day, also where its readings have touched the target.
+- A lift's best stands above its level whichever way the level goes.
 - The picture draws a last day only where the sentence gives one.
 - A look back at an earlier year gives the year, speaks of the past, and uses the names of then. `get_data` over days that are gone carries the goals as they stood, as `get_figures` does (1f).
 - A distance or a weight asked for in a person's unit is met by an entry that says the same in that unit.
@@ -232,7 +270,7 @@ The code of phase 1 was read for branches, lists and second paths that stand for
 - The export has the same columns for everyone. (Read by people: `account.csv` says `suggest_questions` for all.)
 - The other names of a field stand in the one table of such names. (Read by assistants: a name taken before is still taken.)
 
-No general rule was found for four, and the owner kept them (25 December 2026). One has since been found for "behind" by kind of goal, which was `LATE` in `app/finish.py`: one chance for every kind (1g). Three are left: a very near first day with no last day held back (`tells_nothing`), the phrases that name nothing here with where to go (`ELSEWHERE` in `app/pieces.py`), and the patterns that judge the 16 questions (`evals/figures.py`). `tells_nothing` was tried again on the new days: it holds back 13 in 100 body weights, 43 lifts, 62 times and 16 waists, and in 91 to 99 of 100 of those the true day was over twice as far off.
+No general rule was found for four, and the owner kept them (25 December 2026). One has since been found for "behind" by kind of goal, which was `LATE` in `app/finish.py`: one chance for every kind (1g). Three are left: a very near first day with no last day held back (`tells_nothing`), the phrases that name nothing here with where to go (`ELSEWHERE` in `app/pieces.py`), and the patterns that judge the 16 questions (`evals/figures.py`). `tells_nothing` was tried again on the new days: it holds back 12 in 100 body weights, 41 lifts, 57 times and 16 waists, and in 92 to 99 of 100 of those the true day was over twice as far off.
 
 ## C. The database: one change, 0036
 
