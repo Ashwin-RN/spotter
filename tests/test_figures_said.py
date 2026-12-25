@@ -14,13 +14,15 @@ from evals import judge
 from tests.test_figures_compared import said, says  # noqa: F401 - said is a fixture
 from tests.test_days_that_count import send, told as log_days  # noqa: F401 - send is a fixture
 from tests.test_figures_weeks import by_class, heights, reads, strips
+from tests.test_pages_text import parse
 from tests.test_pieces_areas import Diary, ago, diary, switched  # noqa: F401 - fixtures
-from tests.test_pieces_review import figures  # noqa: F401 - a fixture
+from tests.test_pieces_review import figures, opened  # noqa: F401 - figures is a fixture
 from tests.test_rebirth_memory import DAY, person, site  # noqa: F401 - fixtures
 from tests.test_web import client, seam, web_client  # noqa: F401 - fixtures
 
 FIRST = ago(83)
-MORE = "more workout"
+NARROW = ["running", "cardio", "climbs", "sets", "volume", "back squat", "area:thighs", "muscles", "progress"]
+BROAD = ["workouts", "food", "sleep", "weight", "goals", "body", "days said"]
 
 
 def day(week: int, n: int) -> date:
@@ -40,25 +42,105 @@ def every_week(diary, weeks=range(12)):
     diary.save()
 
 
-def told(uid, *show, over="12w") -> list[str]:
+def told(uid, *show, over="12w", on=None) -> list[str]:
     """Every sentence of an answer on a workout with no details."""
-    return [x for held in says(uid, *show, over=over) for x in held if "no details" in x]
+    return [x for held in says(uid, *show, over=over, on=on) for x in held if "no details" in x]
+
+
+def uncounted(n: int) -> str:
+    return f"Not counted: {n} {'workout' if n == 1 else 'workouts'} with no details."
 
 
 # ================================================================ the workouts with no details
 
-@pytest.mark.parametrize("show", ["running", "cardio", "climbs", "sets", "volume", "back squat"])
+@pytest.mark.parametrize("show", NARROW)
 def test_an_answer_says_how_many_workouts_of_its_days_have_no_details(diary, said, show):
     every_week(diary)
     said(training={day(week, 6): "trained" for week in (2, 4, 6, 8)})
-    assert told(diary.uid, show) == ["4 more workouts in that time have no details."]
+    assert told(diary.uid, show) == [uncounted(4)]
 
 
-@pytest.mark.parametrize("show", ["workouts", "food", "sleep", "weight"])
+@pytest.mark.parametrize("show", NARROW)
+def test_it_says_so_with_none_of_the_thing_in_those_days_too(diary, said, show):
+    every_week(diary, range(6))
+    said(training={day(3, 6): "trained", day(9, 6): "trained", day(11, 2): "trained"})
+    [held] = says(diary.uid, show, over="4w")
+    assert re.search("none|no sets|nothing logged|last done on 1 Nov", held[0], re.I), held[0]
+    assert told(diary.uid, show, over="4w") == [uncounted(2)]
+    assert told(diary.uid, show, over=None, on=(day(6, 0), day(8, 6))) == []  # and nothing where those days hold none
+
+
+@pytest.mark.parametrize("over, n", [("4w", 2), ("12w", 3), ("all", 4)])
+@pytest.mark.parametrize("show", NARROW)
+def test_it_says_so_of_a_thing_never_logged_at_all(diary, said, show, over, n):
+    diary.weigh(day(1, 0), 80)
+    diary.save()
+    said(training={FIRST - timedelta(days=9): "trained", **{day(week, 6): "trained" for week in (3, 9, 10)}})
+    [held] = says(diary.uid, show, over=over)
+    assert re.search(r"\bno\b.* logged yet|nothing logged|none of it logged", held[0], re.I), held[0]
+    assert held[1:] == [uncounted(n)]
+
+
+def test_a_thing_never_logged_still_has_its_name_before_it(diary, said):
+    diary.weigh(day(1, 0), 80)
+    diary.save()
+    said(training={day(9, 6): "trained"})
+    assert says(diary.uid, "back squat")[0] == ["Back Squat: No sets of it logged yet.", uncounted(1)]
+
+
+@pytest.mark.parametrize("show", BROAD)
 def test_what_no_workout_holds_and_workouts_themselves_have_no_such_sentence(diary, said, show):
-    every_week(diary)
+    diary.weigh(day(1, 0), 80)
+    diary.save()
     said(training={day(week, 6): "trained" for week in (2, 4, 6, 8)})
     assert told(diary.uid, show) == []
+    if show != "body":  # it shows the sets of each muscle, once there are any
+        every_week(diary)
+        assert told(diary.uid, show) == []
+
+
+@pytest.mark.parametrize("show", ["food by running", "running by sleep", "sleep by back squat", "food by bests", "food by sets",
+                                  "climbs against the time before", "running since the break"])
+def test_a_comparison_with_a_thing_that_was_never_logged_says_it_once(diary, said, show):
+    for week in range(12):
+        diary.eat(day(week, 0), 2000)
+        diary.measure(day(week, 0), "sleep_hours", 7)
+    diary.save()
+    said(training={day(week, 6): "trained" for week in (2, 4)})
+    assert len(told(diary.uid, show)) == 1
+
+
+@pytest.mark.parametrize("show", ["food by sleep", "food by workouts", "sleep by food", "food against the time before",
+                                  "steps by sets"])  # no steps were ever logged, and that is all it says
+def test_a_comparison_of_what_no_workout_holds_says_nothing_of_it(diary, said, show):
+    every_week(diary)
+    said(training={day(week, 6): "trained" for week in (2, 4)})
+    assert told(diary.uid, show) == []
+
+
+@pytest.mark.parametrize("show, called", [("running", "Running"), ("climbs", "Climbs"), ("back squat", "Back Squat")])
+def test_a_day_of_one_is_not_known_whether_or_not_the_thing_was_ever_logged(diary, said, show, called):
+    diary.weigh(day(1, 0), 80)
+    diary.save()
+    said(training={DAY: "trained"})
+    day_of_it = {"running": "running 2026-12-11", "climbs": "climbs 2026-12-15", "back squat": "back squat 2026-12-13"}[show]
+    unknown = [[f"{called}: not known on Thu 17 Dec, a day of training said with no details."]]
+    assert says(diary.uid, show, on=(DAY, DAY)) == unknown and told(diary.uid, show, over=None, on=(ago(1), ago(1))) == []
+    every_week(diary, range(4))
+    assert says(diary.uid, show, on=(DAY, DAY)) == unknown
+    assert len(told(diary.uid, "area:thighs", show, over=None, on=(DAY, DAY))) == 1
+    every_week(diary, [11])
+    assert told(diary.uid, day_of_it, over=None) == []  # that day alone was asked about, and it is known
+
+
+def test_with_the_days_trained_unread_a_lift_is_still_answered(diary, monkeypatch):
+    every_week(diary)
+
+    def broken(*sent, **named):
+        raise RuntimeError("the days trained cannot be read")
+    monkeypatch.setattr(page_reads.days, "trained", broken)
+    [held] = says(diary.uid, "back squat")
+    assert held[0].startswith("Back Squat: estimated max") and not any("could not be read" in x or "details" in x for x in held)
 
 
 def test_what_may_have_been_done_on_a_day_of_no_known_kind_goes_by_the_row_of_the_thing():
@@ -78,15 +160,17 @@ def test_a_sentence_that_has_said_it_is_not_said_again(diary, said):
     assert "60 min a week over 10 of 12 weeks, with training said with no details in the other 2" in sentence
     said(training={day(4, 6): "trained", day(8, 5): "trained", day(8, 6): "trained", day(9, 6): "trained"})
     sentence, note = told(diary.uid, "running")  # 3 of them in the 2 weeks the sentence speaks of, and 1 beside a run
-    assert "no details in the other 2" in sentence and note == "1 more workout in that time has no details."
+    assert "no details in the other 2" in sentence and note == uncounted(1)
 
 
 def test_each_is_spoken_of_once_in_an_answer(diary, said):
     every_week(diary)
     said(training={day(week, 6): "trained" for week in (2, 4, 6, 8)})
-    assert sum(MORE in x for x in told(diary.uid, "running", "back squat", "climbs")) == 1
-    compared = told(diary.uid, "food by running")  # the days by what is known of them, then the 2 lines
-    assert len(compared) == 1 and "4 with training said with no details" in compared[0]
+    assert told(diary.uid, "running", "back squat", "climbs") == told(diary.uid, "muscles", "area:thighs") == [uncounted(4)]
+    assert told(diary.uid, "swimming", "running", "bench press") == [uncounted(4)]  # the first of them never logged
+    for show in (["food by running"], ["climbs", "food by running"]):  # a sentence that says it is enough, wherever it stands
+        compared = told(diary.uid, *show)
+        assert len(compared) == 1 and "4 with training said with no details" in compared[0]
 
 
 def test_a_comparison_of_two_times_has_said_it_too(diary, said):
@@ -97,22 +181,42 @@ def test_a_comparison_of_two_times_has_said_it_too(diary, said):
     said(training={day(8, 6): "trained", day(10, 6): "trained"})  # beside a squat both, and the first in a week with no run
     [sentence, note] = told(diary.uid, "running against the time before", "back squat", over="6w")
     assert "with training said with no details in 1 of 6 weeks" in sentence
-    assert note == "1 more workout in that time has no details."
+    assert note == uncounted(1)
 
 
 def test_the_days_it_counts_are_those_the_line_is_of(diary, said):
+    diary.weigh(day(0, 0), 80)  # the record is older than its first squat
     every_week(diary, range(6, 12))
     said(training={day(2, 6): "trained", day(8, 6): "trained", DAY: "trained"})
-    assert told(diary.uid, "back squat", over="all") == ["2 more workouts in that time have no details."]  # none before the first
-    assert told(diary.uid, "back squat", over="12w") == ["3 more workouts in that time have no details."]
-    assert told(diary.uid, "back squat", over="2w") == ["1 more workout in that time has no details."]
+    for show in ("back squat", "area:thighs"):
+        assert told(diary.uid, show, over="all") == [uncounted(2)], show  # none before the first
+    assert told(diary.uid, "back squat", over="12w") == [uncounted(3)]
+    assert told(diary.uid, "back squat", over="2w") == [uncounted(1)]
+    diary.climb(day(1, 0), "V4")
+    diary.save()
+    assert told(diary.uid, "back squat", "climbs", over="all") == [uncounted(3)]  # of all of them, in 1 sentence
 
 
 def test_the_page_has_it_under_the_line(figures, said):
     d = Diary(figures.uid)
     every_week(d)
     said(training={day(week, 6): "trained" for week in (2, 4, 6, 8)})
-    assert figures.page("show=lift:back-squat&over=12w").count("4 more workouts in that time have no details.") == 1
+    assert figures.page("show=lift:back-squat&over=12w").count(uncounted(4)) == 1
+    assert "no details" not in figures.page("show=food&over=12w")
+
+
+def test_the_page_has_it_with_the_sentence_where_no_line_is_drawn(figures, said):
+    d = Diary(figures.uid)
+    d.lift(day(10, 0), ("Bench Press", 60, 5))  # 1 session is a sentence and no line, and so is a run before these weeks
+    d.cardio(ago(100), "Outdoor Run", 60)
+    d.save()
+    said(training={day(week, 6): "trained" for week in (2, 4, 6, 8)})
+    for show in ("activity:run", "cardio", "climbs", "lift:back-squat", "lift:bench-press", "muscles", "area:thighs", "progress"):
+        assert figures.page(f"show={show}&over=12w").count(uncounted(4)) == 1, show
+    assert figures.page("show=activity:run,lift:back-squat&over=12w").count("no details") == 1
+    page = parse(opened(figures.client, "/view?show=muscles&over=12w"))  # beside the figure, not in the fold-out of its words
+    [drawn] = [n for n in page.find_all("div") if n.attrs.get("id") == "muscles"]
+    assert "Not counted" in drawn.text() and not any("Not counted" in n.text() for n in page.find_all("details"))
     assert "no details" not in figures.page("show=food&over=12w")
 
 
@@ -120,8 +224,8 @@ def test_days_logged_as_trained_are_named_by_an_assistants_answer_and_the_page(s
     """The whole way: 12 weekly runs, squats and climbs, and 4 other days logged as trained, through the app's own calls."""
     every_week(send.record)
     log_days(send, "trained", *((DAY - day(week, 6)).days for week in (2, 4, 6, 8)))
-    more = "4 more workouts in that time have no details."
-    for show in ("running", "cardio", "climbs", "sets", "back squat"):
+    more = uncounted(4)
+    for show in (*NARROW, "swimming", "bench press"):
         assert send.said(show, over="12w")[0].count(more) == 1, show
     assert "60 min a week, " in send.said("running", over="12w")[0] and send.page("/view?show=cardio&over=12w").count(more) == 1
     assert "no details" not in send.said("food", over="12w")[0]

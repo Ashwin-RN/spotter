@@ -47,8 +47,8 @@ class Piece:
     """name: the link's name for it, for good (OLD holds what one was called before). about: person, area, lift, activity,
     goal or day. along: time, body, groups or nothing. source: "where a day's own comes from | where a period's does", none
     for a half it does not have. daily: what a comparison can do with its number a day: level (averaged), amount (added up
-    in a day), happens (counted, on the days it is there), or None. edits: the entry kinds changed in it. empty: its
-    sentence when nothing was ever logged.
+    in a day), happens (counted, on the days it is there), or None. edits: the entry kinds changed in it, its main one
+    first: what is worked out from sets is changed by lift_session. empty: its sentence when nothing was ever logged.
 
     What else is true of a thing, each with what holds for one that says nothing of it:
     unit: what its figure of a day is kept in. None: it is only counted, or, a lift's, the record says what it goes by.
@@ -120,8 +120,9 @@ PIECES: tuple[Piece, ...] = (
     _measured("resting_hr", by_unit=True, least=3),
     _measured("water_ml", by_unit=True),
     Piece("goal", "goal", "time", "none | goals.goal_numbers", None, (), "No open goals yet."),
-    Piece("muscles", "person", "body", "none | get_data lift_sets muscle", None, (), "No sets logged yet."),
-    Piece("area", "area", "body", "none | areas.areas", None, (), "Nothing logged for it yet."),
+    Piece("muscles", "person", "body", "none | get_data lift_sets muscle", None, ("lift_session",),
+          "No sets logged yet."),
+    Piece("area", "area", "body", "none | areas.areas", None, ("lift_session", "measurement"), "Nothing logged for it yet."),
     Piece("days-said", "person", "nothing", "get_log kind_of_day | get_data days_said", None, ("day",),
           "No days said yet to be a rest day, or any other kind."),
     Piece("notes", "person", "nothing", "memory.own_notes | memory.own_notes", None, (), "No private notes yet."),
@@ -133,7 +134,10 @@ READY: dict[str, str | None] = {"day": None, "body": "12w", "progress": "12w", "
 TITLES = {"day": "Today", "body": "Body", "progress": "Every lift", "goals": "Goals",
           "trends": "Weight, food, workouts and cardio"}
 # A read that no piece holds: a ready page's own sentences, which lead it, and a question of the assistant's own.
-LEADS = {name: Piece(name, "person", "nothing", "none | none", None, (), "Nothing logged yet.") for name in READY}
+LEADS = {name: Piece(name, "person", "nothing", "none | none", None, edits, "Nothing logged yet.") for name, edits in {
+    "day": ("food_entry", "lift_session", "cardio_entry", "climb", "bodyweight", "measurement"),
+    "body": ("measurement", "bodyweight", "lift_session"), "progress": ("lift_session",), "goals": (),
+    "trends": ("bodyweight", "food_entry", "lift_session", "cardio_entry")}.items()}
 QUESTION = Piece("question", "person", "nothing", "none | get_data", None, (), "Nothing logged that answers this.")
 
 # What Spotter does not hold, each with its sentence. The only list of its kind: a page may say this in fixed words alone.
@@ -346,10 +350,17 @@ def in_sessions(thing: Piece) -> bool:
     return bool(thing.edits) and thing.edits[0] in SESSIONS
 
 
+def narrower(name: str) -> bool:
+    """Whether a thing, by its link name, is of less than a whole workout, so that one with no details may have held some of
+    it. New bests are, which no piece has (figure_of)."""
+    thing = figure_of(name) or LEADS.get(name)
+    return name == "bests" if thing is None else thing.name != "workouts" and in_sessions(thing)
+
+
 def done(thing: Piece) -> bool:
     """Whether a thing is what is done on some days. A time with none of it is a 0, not a gap, when somebody spoke for that
     time. How well a lift goes is none of it: that is a level."""
-    return thing.daily != "level" and in_sessions(thing)
+    return thing.daily in ("amount", "happens") and in_sessions(thing)
 
 
 def grows(thing: Piece) -> bool:

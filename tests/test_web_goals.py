@@ -22,6 +22,16 @@ from .test_web import (  # noqa: F401 - fixtures
 
 
 
+# When a goal may be reached, in the shapes goal_charts gives: a range of days with its sentence (numbers), no day and why,
+# too few entries, whose sentence is the goal's note too, and reached, which has no day ahead.
+BETWEEN = "Going by the entries so far it is most likely reached between Sun 20 Dec and Wed 20 Jan 2027."
+NO_DAY = {"projected_date": None, "projected_range": None,
+          "projected_note": "Going by the entries so far no day can be given: it is not moving towards the target."}
+TOO_FEW = {**NO_DAY, "status": "not enough data",
+           **dict.fromkeys(("note", "projected_note"), "A projection needs 4 points in the last 6 weeks.")}
+REACHED = {**NO_DAY, "status": "reached", "projected_note": None}
+
+
 def numbers(goal_id: int, **values) -> dict:
     """One goal-numbers row, the contract's shape, as goal_charts gives it: with the plan line's five fields, path,
     now_basis, line_ended and fit."""
@@ -30,6 +40,7 @@ def numbers(goal_id: int, **values) -> dict:
             "start_date": "2026-11-01", "direction": "up", "target_value": 100.0, "target_date": "2027-02-02",
             "latest": 85.0, "status": "on track", "needed_per_week": 1.25, "actual_per_week": 2.5,
             "projected_date": "2027-01-04", "projection": None, "note": None,
+            "projected_range": {"from": "2026-12-20", "to": "2027-01-20", "days_of_history": 42}, "projected_note": BETWEEN,
             "should_be_today": 82.0, "ahead_by": 3.0, "days_ahead": 14, "vs_plan": "ahead",
             "plan_line": "85 kg now against 82 kg on the plan line today: 3 kg ahead.",
             "path": {"plan": [], "actual": []}, "now_basis": "best_28d", "line_ended": False,
@@ -43,16 +54,15 @@ FOUR = [
     numbers(1),
     numbers(2, label="Body weight 75 kg", kind="bodyweight", exercise=None, start_value=80.4, latest=79.6,
             direction="down", target_value=75.0, needed_per_week=-0.42, actual_per_week=-0.3, status="behind",
-            projected_date=None, should_be_today=79.0, ahead_by=-0.6, days_ahead=-5, vs_plan="behind",
+            should_be_today=79.0, ahead_by=-0.6, days_ahead=-5, vs_plan="behind", **NO_DAY,
             plan_line="79.6 kg now against 79 kg on the plan line today: 0.6 kg behind.", now_basis="average_7d",
             fit={"today": 79.5, "per_day": -0.3 / 7}),
     numbers(3, label="Waist 80 cm", kind="measurement", exercise=None, measurement_kind="waist", unit="cm",
             start_value=88.0, direction="down", target_value=80.0, needed_per_week=None,
-            actual_per_week=None, status="not enough data", projected_date=None, should_be_today=87.2,
-            note="A projection needs 4 points in the last 6 weeks.", **NOTHING_LOGGED),
+            actual_per_week=None, should_be_today=87.2, **TOO_FEW, **NOTHING_LOGGED),
     numbers(4, label="Outdoor Run 5 km in 27:00", kind="cardio_best", exercise="Outdoor Run", distance_km=5.0,
             unit="min", start_value=31.0, latest=29.5, direction="down", target_value=27.0, needed_per_week=-0.5,
-            actual_per_week=-0.75, status="reached", projected_date="2026-12-01", should_be_today=30.2,
+            actual_per_week=-0.75, should_be_today=30.2, **REACHED,
             ahead_by=0.7, days_ahead=9, plan_line="29:30 now against 30:12 on the plan line today: 42 seconds ahead.",
             now_basis="latest", fit={"today": 29.25, "per_day": -2.25 / 21}),
 ]
@@ -129,11 +139,12 @@ def test_goals_shows_every_kind_with_its_numbers_and_buttons(signed, fake_goals)
     assert "<dt>Plan line today</dt><dd>82\u00a0kg</dd>" in lift
     assert '<span class="big">85&nbsp;<span class="unit">kg</span></span>' in lift
     assert "<dd>+1.25&nbsp;kg a week</dd>" in lift and "<dd>+2.5&nbsp;kg a week</dd>" in lift
-    assert '<dd>Mon 4 Jan 2027<span class="sub">reached</span></dd>' in lift
+    assert "<dt>When</dt><dd>Going by the entries so far it is most likely reached between Sun 20 Dec and Wed 20 Jan 2027.</dd>" in lift
     weight = goal_item(page, 2)
     assert "tag-behind" in weight and "<dd>-0.42&nbsp;kg a week</dd>" in weight
     assert "<dd>-0.3&nbsp;kg a week</dd>" in weight
-    assert '<dd class="words">No date yet</dd>' in weight
+    assert ('<dt>When</dt><dd class="words">Going by the entries so far no day can be given: it is not moving towards the '
+            'target.</dd>') in weight
     waist = goal_item(page, 3)
     assert "Waist 80 cm" in waist and '<dd>88\u00a0cm<span class="sub">Sun 1 Nov</span></dd>' in waist
     assert "Nothing logged yet" in waist
@@ -144,7 +155,7 @@ def test_goals_shows_every_kind_with_its_numbers_and_buttons(signed, fake_goals)
     run = goal_item(page, 4)
     assert "Outdoor Run 5 km in 27:00" in run and '<dd>31:00<span class="sub">Sun 1 Nov</span></dd>' in run
     assert '<span class="big">29:30</span>' in run and "<dd>-30\u00a0seconds a week</dd>" in run and ">Reached<" in run
-    assert '<dt>At this pace</dt><dd class="words">Reached</dd>' in run
+    assert '<dt>When</dt><dd class="words">Reached</dd>' in run
     for goal_id in (1, 2, 3, 4):
         item = goal_item(page, goal_id)
         for status, label, button in (("hit", "Hit", "secondary"), ("dropped", "Drop", "link")):
@@ -1642,12 +1653,11 @@ def test_on_the_plan_line_the_card_shows_the_figure_the_heading_and_plan_line_on
                     vs_plan="on the line", plan_line="On the plan line today, at 82 kg.")
     assert card["now"] == f"82{NB}kg" and card["heading"] == "On the plan line today"
     assert card["plan_lines"] == ["On the plan line today, at 82 kg."]
-    assert "Plan line today" not in card["facts"] and card["facts"] == ["Started", "Needed", "So far", "At this pace"]
+    assert "Plan line today" not in card["facts"] and card["facts"] == ["Started", "Needed", "So far", "When"]
 
 
 def test_a_goal_with_nothing_logged_says_so_in_now_and_in_the_plan_box(signed, fake_goals):
-    card = one_card(signed, fake_goals, status="not enough data",
-                    note="A projection needs 4 points in the last 6 weeks.", **NOTHING_LOGGED)
+    card = one_card(signed, fake_goals, **TOO_FEW, **NOTHING_LOGGED)
     assert card["now"] is None and card["now_words"] == ["Nothing logged yet"]
     assert (card["plan_plain"], card["heading"], card["plan_lines"]) == (True, "Nothing logged yet", [])
     assert card["tag"] == (["tag", "tag-status", "tag-nodata"], "Not enough data")
@@ -1666,8 +1676,7 @@ TAG_WORDS = {"reached": "Reached", "on track": "On track", "behind": "Behind", "
 def test_by_projection_shows_the_tag_once_and_what_it_means(signed, fake_goals, status, tag, means):
     """Each of the four tags with its meaning. Not enough data means the goal's own note. Only Behind adds the line
     after the facts, which names no figure of its own."""
-    note = "A projection needs 4 points in the last 6 weeks." if status == "not enough data" else None
-    fake_goals([numbers(1, status=status, note=note)])
+    fake_goals([numbers(1, **{"status": status, **{"not enough data": TOO_FEW, "reached": REACHED}.get(status, {})})])
     page = signed.get("/goals").text
     card = goal_card(page, 1)
     assert card["tag"] == (tag, TAG_WORDS[status]) and card["means"] == means
@@ -1901,9 +1910,6 @@ PATH = {"plan": [{"date": "2026-11-01", "value": 80.0}, {"date": "2026-11-10", "
                  {"date": "2027-02-02", "value": 100.0}],
         "actual": [{"date": "2026-11-01", "value": 80.0}, {"date": "2026-11-05", "value": 83.0},
                    {"date": "2026-11-10", "value": 84.0}]}
-# When it may be reached, as goal_charts gives it with numbers' projected_date: the chart draws its line from the range.
-ARRIVES = {"projected_range": {"from": "2026-12-20", "to": "2027-01-20", "days_of_history": 42},
-           "projected_note": "At this pace it is reached on Mon 4 Jan 2027."}
 LEGEND = {"plan": (["key", "line", "plan"], "Plan line"), "line": (["key", "line"], "Actual"),
           "dot": (["key", "dot-key"], "Actual"), "projection": (["key", "line", "projection"], "Projection"),
           "today": (["key", "line", "today"], "Today")}
@@ -1912,7 +1918,8 @@ LEGEND = {"plan": (["key", "line", "plan"], "Plan line"), "line": (["key", "line
 def fact_cells(g: dict, today: str) -> list[tuple]:
     """The facts list a goal card holds, worked out here from goal_charts' own fields: (label, value, the line under
     it, the dd's classes). Plan line today prints what plan_line prints (rule 2) and is left out on the line (rule 3);
-    each missing fact has its own words; a reached goal's At this pace says so."""
+    each missing fact has its own words; When is projected_note as written, in the quieter class with no day to give, and
+    a reached goal's says so."""
     q = web.goal_quantity(g)
     wide = g["latest"] is not None and formatting.widen([g["latest"], g["should_be_today"]], q)
 
@@ -1928,12 +1935,9 @@ def fact_cells(g: dict, today: str) -> list[tuple]:
                                  ("So far", g["actual_per_week"], "Not enough data yet")):
         cells.append((name, pace(value), [], []) if value is not None else (name, missing, [], ["words"]))
     if g["status"] == "reached":
-        cells.append(("At this pace", "Reached", [], ["words"]))
-    elif g["projected_date"] or g.get("projected_range"):  # a first day alone has no middle day
-        cells.append(("At this pace", g["projected_note"], [], []) if g.get("projected_note") else
-                     ("At this pace", formatting.day(g["projected_date"], today), ["reached"], []))
+        cells.append(("When", "Reached", [], ["words"]))
     else:
-        cells.append(("At this pace", g.get("projected_note") or "No date yet", [], ["words"]))
+        cells.append(("When", g["projected_note"], [], [] if g["projected_range"] else ["words"]))
     return cells
 
 
@@ -2061,7 +2065,7 @@ def test_a_chart_draws_no_projection_without_one_and_one_to_the_date_without_a_p
     date, and its line runs to the target date at the projected value (the contract's goal path rules), so the legend
     names it."""
     soonest = "The soonest is Sun 10 Jan 2027."
-    fake_goals([numbers(1, path=PATH, projected_date=None, projection=None, status="behind", fit=None),
+    fake_goals([numbers(1, path=PATH, projection=None, status="behind", fit=None, **NO_DAY),
                 numbers(2, path=PATH, projected_date=None, projection={"projected": 95.0}, status="behind",
                         fit={"today": 84.5, "per_day": 0.125}, projected_note=soonest,
                         projected_range={"from": "2027-01-10", "to": None, "days_of_history": 42})])
@@ -2072,15 +2076,16 @@ def test_a_chart_draws_no_projection_without_one_and_one_to_the_date_without_a_p
     assert goal_card(page, 2)["legend"] == [[LEGEND["plan"], LEGEND["line"], LEGEND["projection"], LEGEND["today"]]]
     [(_, _, plan_x2, _)] = to_date["plan"]
     assert to_date["projection"][0][2] == plan_x2 and to_date["ends"] == []  # to the target date, a day nobody gave
-    for goal_id, cell in ((1, ("At this pace", "No date yet", [], ["words"])), (2, ("At this pace", soonest, [], []))):
+    no_day = "Going by the entries so far no day can be given: it is not moving towards the target."
+    for goal_id, cell in ((1, ("When", no_day, [], ["words"])), (2, ("When", soonest, [], []))):
         assert goal_card(page, goal_id)["cells"][-1] == cell
-        assert "At this pace it is reached" not in chart_marks(svg_of(page, goal_id))["desc"]
+        assert "most likely reached" not in chart_marks(svg_of(page, goal_id))["desc"]
 
 
 def test_a_projected_date_far_past_the_target_is_held_on_the_chart_and_said_in_full(signed, fake_goals):
     """A projected date years past the target: the chart holds the line at half the plan's length past the target,
-    inside the drawing, and the desc and At this pace keep the real day."""
-    said = "At this pace it is reached on Fri 1 Jun 2029."
+    inside the drawing, and the desc and When keep the real day."""
+    said = "Going by the entries so far it is most likely reached on Fri 1 Jun 2029."
     goal = numbers(1, path=PATH, projected_date="2029-06-01", status="behind", fit={"today": 84.5, "per_day": 0.05},
                    projected_range={"from": "2028-01-01", "to": "2031-01-01", "days_of_history": 42}, projected_note=said)
     fake_goals([goal])
@@ -2091,7 +2096,7 @@ def test_a_projected_date_far_past_the_target_is_held_on_the_chart_and_said_in_f
     [(_, _, target_x, _)] = drawn["plan"]
     assert target_x < end_x <= charts.GOAL_W and drawn["ends"] == []  # held short of the day the words give
     assert drawn["desc"].endswith(said)
-    assert goal_card(page, 1)["cells"][-1] == ("At this pace", said, [], [])
+    assert goal_card(page, 1)["cells"][-1] == ("When", said, [], [])
 
 
 def test_the_legend_is_a_p_of_spans_in_the_chart_block_hidden_from_a_reader(signed, fake_goals):
@@ -2099,7 +2104,7 @@ def test_the_legend_is_a_p_of_spans_in_the_chart_block_hidden_from_a_reader(sign
     figure.goal-chart after the svg, aria-hidden: the desc says it all. No li in the card."""
     from .test_pages_text import parse  # noqa: PLC0415
 
-    fake_goals([numbers(1, path=PATH, **ARRIVES)])
+    fake_goals([numbers(1, path=PATH)])
     page = signed.get("/goals").text
     [figure] = parse(page).find_all("figure", "goal-chart")
     assert [(n.tag, n.classes) for n in figure.elements()] == [("svg", ["chart"]), ("p", ["legend"])]
@@ -2112,7 +2117,7 @@ def test_the_legend_is_a_p_of_spans_in_the_chart_block_hidden_from_a_reader(sign
 
 def test_a_stand_in_read_with_no_plan_draws_no_chart_and_no_legend():
     assert web.goal_chart(numbers(1), "2026-11-10") == {"svg": "", "legend": []}
-    assert web.goal_chart(numbers(1, path=PATH, **ARRIVES), "2026-11-10")["legend"] == [
+    assert web.goal_chart(numbers(1, path=PATH), "2026-11-10")["legend"] == [
         (" ".join(LEGEND[k][0]), LEGEND[k][1]) for k in ("plan", "line", "projection", "today")]
 
 
@@ -2125,10 +2130,10 @@ def test_the_chart_takes_the_pages_one_today(signed, monkeypatch):
 
 
 FACT_STATES = {
-    "lift": {}, "behind no date": {"status": "behind", "projected_date": None},
-    "nothing worked out": {"needed_per_week": None, "actual_per_week": None, "projected_date": None,
-                           "status": "not enough data"},
-    "reached": {"status": "reached"}, "reached no date": {"status": "reached", "projected_date": None},
+    "lift": {}, "behind no date": {"status": "behind", **NO_DAY},
+    "nothing worked out": {"needed_per_week": None, "actual_per_week": None, **TOO_FEW},
+    "reached": REACHED, "reached in one session": {
+        **REACHED, "projected_note": "Reached on Mon 9 Nov, in one session: an estimated max of 100 kg."},
     "weight widened": {**WEIGHT, "latest": 79.01, "should_be_today": 78.9566, "vs_plan": "behind",
                        "needed_per_week": -0.25, "actual_per_week": -0.29},
     "weight plain": {**WEIGHT, "latest": 79.01, "should_be_today": 78.5, "vs_plan": "behind"},
@@ -2137,15 +2142,14 @@ FACT_STATES = {
     "waist": {**WAIST, "vs_plan": "behind"}, "heart": {**HEART, "vs_plan": "ahead"},
     "on the line": {"latest": 82.0, "should_be_today": 82.0, "ahead_by": 0.0, "days_ahead": 0,
                     "vs_plan": "on the line"},
-    "nothing logged": {"status": "not enough data", "note": "A projection needs 4 points in the last 6 weeks.",
-                       **NOTHING_LOGGED},
+    "nothing logged": {**TOO_FEW, **NOTHING_LOGGED},
 }
 
 
 @pytest.mark.parametrize("state", sorted(FACT_STATES))
 def test_each_fact_is_its_reads_field_cell_by_cell(signed, fake_goals, state):
     """The facts list, cell by cell, against the read's own fields: Started with its day under it, Plan line today
-    (rule 2's figure, left out on the line), Needed and So far a week, At this pace with "reached" under it, and each
+    (rule 2's figure, left out on the line), Needed and So far a week, When as projected_note says it, and each
     missing fact's words."""
     values = FACT_STATES[state]
     card = one_card(signed, fake_goals, **values)
@@ -2156,13 +2160,15 @@ def test_the_facts_words_for_each_missing_fact_and_a_reached_goal(signed, fake_g
     card = one_card(signed, fake_goals, **FACT_STATES["nothing worked out"])
     assert [(c[0], c[1], c[3]) for c in card["cells"][2:]] == [("Needed", "Not worked out yet", ["words"]),
                                                                ("So far", "Not enough data yet", ["words"]),
-                                                               ("At this pace", "No date yet", ["words"])]
-    for values in (FACT_STATES["reached"], FACT_STATES["reached no date"]):
+                                                               ("When", "A projection needs 4 points in the last 6 weeks.",
+                                                                ["words"])]
+    for values in (FACT_STATES["reached"], FACT_STATES["reached in one session"]):
         card = one_card(signed, fake_goals, **values)
-        assert card["cells"][-1] == ("At this pace", "Reached", [], ["words"])
+        assert card["cells"][-1] == ("When", "Reached", [], ["words"])
     card = one_card(signed, fake_goals)
     assert card["cells"][0] == ("Started", f"80{NB}kg", ["Sun 1 Nov"], [])
-    assert card["cells"][-1] == ("At this pace", "Mon 4 Jan 2027", ["reached"], [])
+    assert card["cells"][-1] == (
+        "When", "Going by the entries so far it is most likely reached between Sun 20 Dec and Wed 20 Jan 2027.", [], [])
 
 
 def test_plan_line_today_prints_the_figure_plan_line_prints_widened_and_not(signed, fake_goals):
@@ -2198,10 +2204,10 @@ def test_plan_line_today_on_the_real_page_is_the_plan_figure_plan_line_says(sign
 
 def test_rule_3_leaves_out_plan_line_today_on_the_line_only(signed, fake_goals):
     on = one_card(signed, fake_goals, **FACT_STATES["on the line"])
-    assert on["facts"] == ["Started", "Needed", "So far", "At this pace"]
+    assert on["facts"] == ["Started", "Needed", "So far", "When"]
     for vs_plan in ("ahead", "behind"):
         off = one_card(signed, fake_goals, vs_plan=vs_plan)
-        assert off["facts"] == ["Started", "Plan line today", "Needed", "So far", "At this pace"], vs_plan
+        assert off["facts"] == ["Started", "Plan line today", "Needed", "So far", "When"], vs_plan
 
 
 def test_a_passed_target_date_makes_plan_line_today_the_target(signed, monkeypatch):
@@ -2214,7 +2220,7 @@ def test_a_passed_target_date_makes_plan_line_today_the_target(signed, monkeypat
     assert card["cells"] == [("Started", f"80{NB}kg", ["Tue 10 Nov"], []), ("Plan line today", f"75{NB}kg", [], []),
                              ("Needed", "Not worked out yet", [], ["words"]),
                              ("So far", "Not enough data yet", [], ["words"]),
-                             ("At this pace", "Too early to give a day. It takes entries on 6 days over 4 weeks: so far there is 1 day.", [], ["words"])]
+                             ("When", "Too early to give a day. It takes entries on 6 days over 4 weeks: so far there is 1 day.", [], ["words"])]
 
 
 @pytest.mark.parametrize("state", GOAL_STATES)

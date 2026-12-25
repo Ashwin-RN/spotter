@@ -63,7 +63,7 @@
         {% if g.vs_plan != "on the line" %}<dt>Plan line today</dt><dd>{{ g.should_be_today|show(q, w.widened) }}</dd>{% endif %}
         <dt>Needed</dt>{% if g.needed_per_week is not none %}<dd>{{ pace(g, g.needed_per_week) }}</dd>{% else %}<dd class="words">Not worked out yet</dd>{% endif %}
         <dt>So far</dt>{% if g.actual_per_week is not none %}<dd>{{ pace(g, g.actual_per_week) }}</dd>{% else %}<dd class="words">Not enough data yet</dd>{% endif %}
-        <dt>At this pace</dt>{% if g.status == "reached" %}<dd class="words">Reached</dd>{% elif g.projected_range %}<dd>{{ g.projected_note }}</dd>{% else %}<dd class="words">{{ g.projected_note }}</dd>{% endif %}
+        <dt>When</dt>{% if g.status == "reached" %}<dd class="words">Reached</dd>{% elif g.projected_range %}<dd>{{ g.projected_note }}</dd>{% else %}<dd class="words">{{ g.projected_note }}</dd>{% endif %}
       </dl>
       {% if g.status == "behind" %}<p class="goal-ask">Ask your assistant how to reach this target by its date.</p>{% endif %}
       <div class="goal-actions">
