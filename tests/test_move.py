@@ -22,7 +22,7 @@ from app import config, db, exercises, fitness_store, measure_store, move, servi
 from app.config import ROOT, load_settings
 from app.models import Base
 from app.services import consent, context_activity
-from tests.conftest import alembic_config, claims, settings, sign
+from tests.conftest import alembic_config, claims, new_database, settings, sign
 from tests.test_rebirth_activity_surfaces import call
 
 NOW = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
@@ -63,7 +63,7 @@ def made(tmp_path_factory):
     """One bare database at the last migration, with the exercise list, and one with an entry of each kind in ROWS."""
     folder = tmp_path_factory.mktemp("move")
     bare, filled = folder / "bare.db", folder / "filled.db"
-    command.upgrade(alembic_config(address(bare)), "head")
+    new_database(address(bare))
     engine = db.make_engine(address(bare))
     with db.sessionmaker(engine)() as s:
         exercises.sync(s)

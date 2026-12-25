@@ -31,7 +31,7 @@ from app.db import make_engine
 from app.models import Base, CallLog, Exercise, FoodEntry, Routine, SavedFood, UsdaFood, UsdaSearch, User, WriteKey
 from app.services import usda
 
-from .conftest import TEST_DIR, alembic_config, settings
+from .conftest import TEST_DIR, alembic_config, new_database, settings
 from .test_web import client, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 NOW = datetime(2026, 11, 10, 8, 30, tzinfo=timezone.utc)
@@ -1181,7 +1181,7 @@ def after_0028() -> frozenset:
     found = []
     for revision in ("0028", "head"):
         address = _sqlite_at(f"at-{revision}.db")
-        command.upgrade(alembic_config(address), revision)
+        new_database(address, revision)
         engine = make_engine(address)
         try:
             found.append({_entry(d) for d in _agree(engine)})

@@ -9,14 +9,13 @@ import csv
 import io
 from datetime import date, datetime, timedelta, timezone
 
-from alembic import command
 from sqlalchemy import func, select
 
 from app import close_account, config, db, exercises, fitness_store, services
 from app.models import Base, Exercise, User
 from app.services import account, context_queries, context_timeline, export, imports, owner
 from app.services.context_activity import record_climb
-from tests.conftest import alembic_config, settings
+from tests.conftest import new_database, settings
 from tests.test_rebirth_food import DAY, WRITERS, YESTERDAY, _switch, person, switched  # noqa: F401 - fixtures
 
 ON, BEFORE = date.fromisoformat(DAY), date.fromisoformat(YESTERDAY)
@@ -333,7 +332,7 @@ def test_rows_from_before_the_switch_stay_in_the_legacy_export_alone_and_go_with
     previous = config.get_settings()
     old = (datetime.now(timezone.utc).date() - timedelta(days=3)).isoformat()
     url = "sqlite:///" + (tmp_path / "before.db").as_posix()
-    command.upgrade(alembic_config(url), "head")
+    new_database(url)
     try:
         config.use_settings(settings(database_url=url))
         with db.session_scope() as s:

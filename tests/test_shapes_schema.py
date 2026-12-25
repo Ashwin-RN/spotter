@@ -18,7 +18,7 @@ from app import config, db, services, shape_store, shapes, weight_store
 from app.models import Base
 from app.services import account
 from migrations import shapes_v1
-from tests.conftest import alembic_config, settings
+from tests.conftest import alembic_config, new_database, settings
 
 NOW = "2026-12-24 08:00:00.000000"
 NEW = {"day_fact", "target_change", "question_asked", "question_choice"}
@@ -41,7 +41,7 @@ def made(tmp_path):
     """(alembic's settings, an engine) for a database at 0036 with one person and a session's kept version."""
     url = "sqlite:///" + (tmp_path / "made.db").as_posix()
     cfg, engine = alembic_config(url), create_engine(url)
-    command.upgrade(cfg, "0035")
+    new_database(url, "0035")
     with engine.begin() as c:
         _insert(c, "user", id=1, provider="workos", subject="s1", claude_can="log", add_back_exercise_kcal=0,
                 protein_target_g=150, created_at=NOW, updated_at=NOW, last_seen_at=NOW)
@@ -118,7 +118,7 @@ def test_one_choice_a_person_with_both_its_parts_and_gone_with_them(made):
 def test_an_account_made_with_the_orm_on_a_database_at_0035_is_read_and_written(tmp_path, make_user):
     """Every request reads User, so a column of it would ask this revision of every older database."""
     previous, url = config.get_settings(), "sqlite:///" + (tmp_path / "at-0035.db").as_posix()
-    command.upgrade(alembic_config(url), "0035")
+    new_database(url, "0035")
     try:
         config.use_settings(settings(database_url=url))
         uid = make_user(time_zone="UTC").id

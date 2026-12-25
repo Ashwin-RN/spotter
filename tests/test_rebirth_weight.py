@@ -9,7 +9,7 @@ import pytest
 from app import config, db, exercises, services
 from app.services import account, consent, export
 from app import weight_store as store
-from tests.conftest import alembic_config, claims, sign, rpc, settings
+from tests.conftest import alembic_config, claims, new_database, sign, rpc, settings
 from tests.test_web import only_user, post, seam, sign_in, web_client
 
 NOW = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
@@ -21,7 +21,7 @@ YESTERDAY = "2026-12-16"
 def switched(tmp_path, monkeypatch):
     previous = config.get_settings()
     url = "sqlite:///" + (tmp_path / "generation.db").as_posix()
-    command.upgrade(alembic_config(url), "head")
+    new_database(url)
     engine = db.make_engine(url)
     try:
         store.activate(engine, writer="candidate", historical_max=500)

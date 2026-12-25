@@ -8,12 +8,11 @@ list carries none of the switched words. Synthetic data only; no network; in-pro
 import json
 import re
 
-from alembic import command
 import pytest
 from sqlalchemy import func, select
 
 from app import config, db, exercises, formatting, measure_store, services, weight_store
-from tests.conftest import alembic_config, claims, rpc, settings, sign
+from tests.conftest import claims, new_database, rpc, settings, sign
 from tests.test_rebirth_measures import DAY, FLOOR, drink, live, measure, person, switched  # noqa: F401 - fixtures
 from tests.test_web import only_user, post, seam, session_of, sign_in, web_client  # noqa: F401 - fixtures
 
@@ -382,7 +381,7 @@ def test_the_delete_account_page_counts_the_new_store(site):
 def weight_only(tmp_path):
     previous = config.get_settings()
     url = "sqlite:///" + (tmp_path / "weight-only.db").as_posix()
-    command.upgrade(alembic_config(url), "head")
+    new_database(url)
     engine = db.make_engine(url)
     weight_store.activate(engine, writer="candidate", historical_max=500)
     engine.dispose()

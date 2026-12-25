@@ -5,13 +5,12 @@ not need either, the saved food an old food entry points to included. On SQLite;
 """
 from datetime import datetime, timedelta, timezone
 
-from alembic import command
 from sqlalchemy import select
 
 from app import config, db, exercises
 from app.models import Exercise, User
 from app.services import account
-from tests.conftest import alembic_config, settings
+from tests.conftest import new_database, settings
 from tests.test_rebirth_activity_readers import count
 from tests.test_rebirth_food import WRITERS, _switch
 
@@ -23,7 +22,7 @@ def test_deleting_an_account_with_rows_from_before_the_switch_leaves_none(tmp_pa
     previous = config.get_settings()
     old = (datetime.now(timezone.utc).date() - timedelta(days=3)).isoformat()
     url = "sqlite:///" + (tmp_path / "old-rows.db").as_posix()
-    command.upgrade(alembic_config(url), "head")
+    new_database(url)
     try:
         config.use_settings(settings(database_url=url))
         with db.session_scope() as s:

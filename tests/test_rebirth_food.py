@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 
 from app import config, db, exercises, fitness_store, measure_store, services, weight_store
 from app.services import account, consent, export
-from tests.conftest import alembic_config, settings
+from tests.conftest import alembic_config, new_database, settings
 
 NOW = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
 DAY = "2026-12-17"
@@ -24,7 +24,7 @@ WRITERS = dict(weight_writer="candidate", measure_writer="candidate", activity_w
 
 def _migrated(tmp_path, name="food.db"):
     url = "sqlite:///" + (tmp_path / name).as_posix()
-    command.upgrade(alembic_config(url), "head")
+    new_database(url)
     return url
 
 
