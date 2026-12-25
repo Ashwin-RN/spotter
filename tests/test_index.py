@@ -18,6 +18,7 @@ from tests.conftest import whoami
 from tests.test_day_people import PEOPLE, crosses_zones, nothing, say
 from tests.test_pieces_areas import Diary, ago, diary, switched  # noqa: F401 - fixtures
 from tests.test_rebirth_memory import DAY, NOW, SHOULDER, choose, ok, person, save, site  # noqa: F401 - fixtures
+from tests.test_spells import happened
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
 LONGEST = "\N{FLEXED BICEPS}" * rules.ROUTINE_NAME_MAX  # 4 bytes a character, the most there are
@@ -113,6 +114,14 @@ def test_each_area_has_its_first_and_last_day_and_the_days_of_the_last_28(diary)
                   "food": [ago(50).isoformat(), ago(50).isoformat(), 0],
                   "days_said": [ago(2).isoformat(), ago(2).isoformat(), 1]},
         "measurements": ["waist", "steps"]}
+
+
+def test_what_is_kept_in_one_table_is_told_apart_and_an_event_to_come_has_the_day_it_has(diary):
+    diary.save()
+    say(diary.uid, "rest", 2)
+    happened(diary.uid, "ill", "flu", ago(9), ago(7)), happened(diary.uid, "race", "10K", ago(-30))
+    assert of(diary.uid) == {"areas": {"days_said": [ago(2).isoformat(), ago(2).isoformat(), 1],
+                                       "events": [ago(9).isoformat(), ago(-30).isoformat(), 1]}}
 
 
 def test_an_entry_dated_after_today_is_todays_and_one_taken_out_is_not_there(diary):

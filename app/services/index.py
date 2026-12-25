@@ -4,8 +4,9 @@ look before it asks for anything. It says that something is there and on which d
 of(s, user, today)
     {index: {...}}, or {} for an account with nothing in it. In it, each part only when there is any of it:
     areas         {area: [first day, last day, days with an entry in the 28 ending today]}, for each area of fields.AREAS
-                  that keeps a day of its own. An entry dated after today is today's. days and saved_foods keep none: a
-                  day of the one is the other areas' days, and a saved food has no day.
+                  that keeps a day of its own. An entry dated after today is today's, but in an area whose entries can be
+                  to come: its last day is then the day it has, and none after today is counted. days and saved_foods keep
+                  no day: a day of the one is the other areas' days, and a saved food has none.
     measurements  the kinds of measurement they have, in rules' order.
     details       the names of the details they give, in shapes.DETAILS' order: never a value, a label's words least of all.
     goals         what each open goal is about, the first SHOWN in get_goals' order. Its target is not said: for body
@@ -23,7 +24,7 @@ import json
 from datetime import date, timedelta
 from functools import cache
 
-from sqlalchemy import Date, bindparam, case, distinct, exists, func, literal, select, union_all
+from sqlalchemy import Date, bindparam, case, distinct, exists, func, literal, null, select, union_all
 from sqlalchemy.orm import Session
 
 from app import fitness_store, formatting, measure_store, rules, shapes, users, weight_store
@@ -67,10 +68,10 @@ def _read(area):
         return None
     rows, column = found
     entry = column.table
-    live = (entry.c.user_id == USER, entry.c.deleted_at.is_(None))
+    live = (entry.c.user_id == USER, entry.c.deleted_at.is_(None), *([entry.c.shape == area.shape] if area.shape else []))
     whole = entry if rows is entry else entry.join(rows)
     held = live if rows is entry else (*live, exists().where(whole.onclause))
-    recent = func.count(distinct(case((column > TODAY, TODAY), else_=column)))
+    recent = func.count(distinct(case((column > TODAY, null() if area.to_come else TODAY), else_=column)))
     kinds = details = literal("")
     if rows is measure_store.Event.__table__:
         kinds = _found((kind, exists().where(*live, rows.c.kind == kind)) for kind in KINDS)
@@ -128,8 +129,8 @@ def of(s: Session, user: User, today: date) -> dict:
                       for text in (lambda row: row.kinds, lambda row: row.details))
     names = {"goals": _goals(s, user), "routines": [name for name, _ in programs.live_routines(s, user.id)]}
     program = programs.live_program(s, user.id)
-    out = {"areas": {row.area: [min(row.first, today).isoformat(), min(row.last, today).isoformat(), row.days]
-                     for row in rows},
+    out = {"areas": {row.area: [*(day.isoformat() if AREAS[row.area].to_come else min(day, today).isoformat()
+                                  for day in (row.first, row.last)), row.days] for row in rows},
            "measurements": [kind for kind in KINDS if kind in kinds],
            "details": [name for name in DETAILS if name in details],
            "program": program and program.name}

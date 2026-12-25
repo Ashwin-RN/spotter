@@ -127,6 +127,8 @@ class Area:
     entries_are_days: bool = False     # what_is_logged counts its days with any entry as its entries
     # The days out of the totals that go by whole days (Field.by_day), and those of nothing eaten: days.food's answer.
     counts: Callable[[Session, int, date, date, date], days.Counted] = lambda *_: days.Counted()
+    shape: str | None = None   # the shape (shapes.py) its rows are of, where its table keeps several
+    to_come: bool = False      # an entry dated after today is one to come, and is not today's
 
 
 # ---------------------------------------------------------------- names and units
@@ -1001,7 +1003,7 @@ def _days_said() -> Area:
             Field("state", "What was said: " + " ".join(f"{kind.name} takes {shapes.takes(kind)}." for kind in kinds), None,
                   None, True, (), True, True, ("day_fact.word",), _at("state"),
                   match=_each("filters.state", _state, sum(len(kind.states) for kind in kinds))),
-            Field("days_said", "One for each: count it.", "count", None, False, (), False, False, (), _one)))
+            Field("days_said", "One for each: count it.", "count", None, False, (), False, False, (), _one)), shape=shapes.DAY)
 
 
 def _happened() -> tuple[Area, Area]:
@@ -1027,7 +1029,8 @@ def _happened() -> tuple[Area, Area]:
             Field("date", "The first day.", None, None, True, (), False, False, ("day_fact.on_date",), _at("date")),
             an_id(shapes.EVENT), about(shapes.EVENT), text("word", "The person's own words.", "word", **by_name),
             text("until", "The last day, or null: none was said.", "until"),
-            Field("events", "One for each: count it.", "count", None, False, (), False, False, (), _one))), Area(
+            Field("events", "One for each: count it.", "count", None, False, (), False, False, (), _one)),
+        shape=shapes.EVENT, to_come=True), Area(
         "numbers", "The scores and tests the person gave. get_figures averages them.", ("number", "numbers"), "numbers", ("day_fact",),
         lambda *asked: happened.load_numbers(*asked), (
             Field("date", "The day.", None, None, True, (), False, False, ("day_fact.on_date",), _at("date")),
@@ -1037,7 +1040,7 @@ def _happened() -> tuple[Area, Area]:
             text("moment", "Before, during or after training, or null.", "moment",
                  match=one_of("moment", "moment", shapes.MOMENTS)),
             text("method", "How a test was done, or null.", "method"),
-            Field("numbers", "One for each: count it.", "count", None, False, (), False, False, (), _one)))
+            Field("numbers", "One for each: count it.", "count", None, False, (), False, False, (), _one)), shape=shapes.NUMBER)
 
 
 AREAS: dict[str, Area] = {a.name: a for a in (LIFT_SETS, LIFT_SESSIONS, CARDIO, WEIGH_INS, MEASUREMENTS, FOOD,

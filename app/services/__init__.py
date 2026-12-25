@@ -13,6 +13,7 @@ One module per area, so each later stage adds its own:
                 list_saved_foods (the Foods page)
   cardio        log_cardio, get_cardio (the web only: an activity's sessions and bests)
   goals         set_goal, get_goals, goal_charts (the Goals page only)
+  index         what a person has, by area and by name: whoami's index
   trends        get_trends, get_days (the web only: the 28-day grid)
   progress      get_progress
   log           get_log
