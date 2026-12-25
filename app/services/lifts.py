@@ -4,7 +4,12 @@ log_lifts(user_id, data, by)
     data: date (YYYY-MM-DD; blank = the person's today; never after today, at most two years back),
     sets [{exercise, weight_kg or weight_lb, reps or time_s or distance_m and time_s, exact?}] (1 to 60; what a set
     takes is its lift's, rules.check_session), notes (optional, up to 2,000 characters),
-    new_session (optional). allow_repeat is read by nothing: an old client may still send it. A weight_lb is
+    new_session (optional), details (optional, of a set in it and of the whole workout beside date), occurred_at.
+    What was said of a set or of the workout beside its numbers (shapes.DETAILS) comes under one name, details, and is
+    checked by details.check. A set's go where its weight goes: it is the last of its items (common.set_row). A workout's
+    are its row's own. An add's go over those the session has, as an edit's do. occurred_at, when it started, is an ISO
+    time with its UTC offset on the session's day, as a cardio entry's is. An add that names one keeps the earlier.
+    allow_repeat is read by nothing: an old client may still send it. A weight_lb is
     kept in kg (rules.check_session); the summary and every best's text are in the person's units
     (contract units.md), and a set sent in lb while the person has not chosen carries units_note.
     Which session (contract gym-logging.md): the person's live session with that date as stored, the
@@ -20,7 +25,9 @@ log_lifts(user_id, data, by)
     fit the set (rules.check_session with logging, the history from last_logged): none of those logged, the first
     that fits; one, that one; two or more, the call is refused as pick_lift and nothing is written. A set with exact
     true is taken as written.
-    There is no duplicate guard: a set said again is added, and duplicate is always false.
+    There is no duplicate guard: a set said again is added, and duplicate is false but for a numbered set sent again.
+    That one is a repeat and writes nothing. What was said of it that the kept one lacks is named in the summary, with
+    the edit_entry that adds it (not_added).
     A set with no reps (a hold, a carry) has no estimated max and no heaviest weight: metrics.epley and
     metrics.max_weight count only sets of reps, so history and _prior read it and Epley skips it. A lift of another
     kind (best_kind: help, band, hold, carry) takes its own bests instead (contract exercise-list.md, "Bests";
@@ -70,20 +77,23 @@ Every write here locks the user row first (common.lock_user), then checks the wr
 
 from collections import namedtuple
 from collections.abc import Collection, Iterable
-from datetime import date
+from datetime import date, datetime, timezone
+from itertools import groupby
+from types import SimpleNamespace
 from typing import NamedTuple
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from app import calllog, db, formatting, links, metrics, rules, users, weight_store
+from app import calllog, db, details, formatting, lifting, links, metrics, rules, users, weight_store
 from app.exercises import BY_NAME as LISTED, FAMILIES
 from app.fitness_store import ActivitySession as LiftSession, ActivitySet as LiftSet, PlanGoal
 from app.models import IMPORTED, Exercise
 from app.services import slips, trends, weight
 from app.services.common import (
-    check_by, check_data, check_write_limit, dedupe_key, exercises, keep_version, lock_user, no_account, own,
-    row_dict, sent, truthy, with_units_note,
+    SET_FIELDS, check_by, check_data, check_write_limit, dedupe_key, details_sent, exercises, keep_version, lacking,
+    lock_user, new_set, no_account, own, row_dict, said_after, said_left_out, sent, set_row, set_said, stated_time, truthy,
+    with_details, with_units_note,
 )
 
 KIND = "lift_session"
@@ -313,6 +323,25 @@ def _set_words(name: str, w, r, t, d, units=None) -> tuple:
 
 
 def sets_text(sets: list[tuple], units=None) -> str:
+    """_numbers_text's words of (exercise, weight, reps[, time_s, distance_m[, details]]), with what was said of a set
+    after its numbers: "Back Squat 2 \u00d7 5 at 100 kg; 1 \u00d7 5 at 100 kg, 2 reps left, paused". Sets of a lift that
+    read alike, one after the other, are said once. With nothing said of any, the numbers alone."""
+    if not any(x[5:] and x[5] for x in sets):
+        return _numbers_text(sets, units)
+    by_lift: dict[str, list] = {}
+    for x in sets:
+        by_lift.setdefault(x[0], []).append((details.words(x[5], units) if x[5:] else "", x[:5]))
+    lines = []
+    for name, rows in by_lift.items():
+        texts = []
+        for (said, _), run in groupby(rows, key=lambda row: (row[0], row[0] and row[1])):
+            numbers = _numbers_text([x for _, x in run], units)
+            texts.append(", ".join(filter(None, (numbers.removeprefix(f"{name} ") if texts else numbers, said))))
+        lines.append("; ".join(texts))
+    return ". ".join(lines)
+
+
+def _numbers_text(sets: list[tuple], units=None) -> str:
     """'Back Squat 3 \u00d7 5 at 80 kg and Bench Press 60 kg \u00d7 5, 60 kg \u00d7 4' from (exercise,
     weight, reps[, time_s, distance_m]), in order: one part a lift, joined as a list. Sets are grouped by their shown
     words (R8), so two sets that read 225 lb \u00d7 5 read "2 \u00d7 5 at 225 lb" whatever kg they hold. In kg shown
@@ -348,30 +377,30 @@ def _mixed(done: str, weight, after, of_reps: bool) -> str:
 
 
 def session_dict(t: LiftSession) -> dict:
-    """A session with its sets, in the order they were logged. time_s and distance_m are null on a set of reps."""
-    out = row_dict(t)
-    out["sets"] = [{"exercise": x.exercise.name, "set_number": x.set_number, "weight_kg": x.weight_kg,
-                    "reps": x.reps, "time_s": x.time_s, "distance_m": x.distance_m}
+    """A session with its sets, in the order they were logged. time_s and distance_m are null on a set of reps. What was
+    said of the workout and of a set is in its details, there only when there is any."""
+    out = with_details(row_dict(t), t.details)
+    out["sets"] = [with_details({"exercise": x.exercise.name, **{f: getattr(x, f) for f in SET_FIELDS[1:]}}, x.details)
                    for x in sorted(t.sets, key=lambda x: x.id)]
     return out
 
 
 def number_sets(sets: list[dict], by_name: dict, after: dict | None = None) -> list[tuple]:
-    """(exercise_id, set_number, weight_kg, reps, time_s, distance_m) for checked sets, numbered per exercise in the
+    """The items (common.SET_FIELDS, then its details when it has any) of checked sets, numbered per exercise in the
     order given, from 1 or on from after {exercise_id: highest set number held}. Logging, editing and the import use
-    it. The six items are a set as a version and the duplicate key hold it (exercise-list.md R15)."""
+    it. The first six are a set as the duplicate key holds it (exercise-list.md R15)."""
     counts = dict(after or {})
     keyed = []
     for x in sets:
         ex_id = by_name[x["exercise"]].id
         counts[ex_id] = counts.get(ex_id, 0) + 1
-        keyed.append((ex_id, counts[ex_id], x["weight_kg"], x["reps"], x.get("time_s"), x.get("distance_m")))
+        keyed.append(_items(ex_id, counts[ex_id], x))
     return keyed
 
 
-def set_row(x: LiftSet) -> tuple:
-    """A stored set as number_sets gives one: (exercise_id, set_number, weight_kg, reps, time_s, distance_m)."""
-    return (x.exercise_id, x.set_number, x.weight_kg, x.reps, x.time_s, x.distance_m)
+def _items(ex_id: int, number: int, x: dict) -> tuple:
+    """A checked set as its items."""
+    return (ex_id, number, *_full(x), *([x["details"]] if x.get("details") else ()))
 
 
 def set_rows(session: LiftSession | None) -> list[tuple]:
@@ -387,23 +416,48 @@ def highest(rows: list[tuple]) -> dict[int, int]:
     return top
 
 
-def new_set(keyed) -> LiftSet:
-    """A set to store, from number_sets' six items."""
-    e, n, w, r, t, d = keyed
-    return LiftSet(exercise_id=e, set_number=n, weight_kg=w, reps=r, time_s=t, distance_m=d)
+def with_said(row: tuple, said: dict) -> tuple:
+    """A set's items with these details over those it has, None clearing one."""
+    now = details.load(details.dump({**set_said(row), **said}))
+    return (*row[:len(SET_FIELDS)], *([now] if now else ()))
+
+
+def set_words(w, r, t, d, units=None) -> str:
+    """A set by its weight, "100 kg", or by what was done where it has none above 0: "8 reps", "60 s"."""
+    if w is not None and w > 0:
+        return formatting.show(w, "weight_kg", units=units)
+    return _mixed(*_set_words("", w, r, t, d, units))
 
 
 def text_rows(sets: list[dict]) -> list[tuple]:
-    """Checked sets as sets_text reads them: (exercise, weight, reps, time_s, distance_m)."""
-    return [(x["exercise"], x["weight_kg"], x["reps"], x.get("time_s"), x.get("distance_m")) for x in sets]
+    """Checked sets as sets_text reads them: (exercise, weight, reps, time_s, distance_m, details)."""
+    return [(x["exercise"], *_full(x), x.get("details") or {}) for x in sets]
+
+
+def stored_text(session: LiftSession, units=None) -> str:
+    """sets_text of the sets a session holds."""
+    return sets_text([(x.exercise.name, *set_row(x)[2:]) for x in sorted(session.sets, key=lambda x: x.id)], units)
+
+
+def counted_text(rows: list[tuple]) -> str:
+    """How many sets these are, from their items, by the one rule of what a set counts for (lifting.share): "12 sets",
+    "4.5 sets, 2 warm-ups left out"."""
+    sets = [SimpleNamespace(details=set_said(row)) for row in rows]
+
+    def many(n, noun: str) -> str:
+        shown = formatting.show(float(n), "count_avg")
+        return f"{shown} {noun}{'' if shown == '1' else 's'}"
+
+    warm = lifting.warm_ups(sets)
+    return many(lifting.counted(sets), "set") + (f", {many(warm, 'warm-up')} left out" if warm else "")
 
 
 def session_key(on: date, notes: str, keyed: list[tuple]) -> str:
     """What makes two sessions the same: the date, the notes and the set list (order across lifts
     does not matter; the numbering within a lift does). A set with a time or a distance counts its six items, so two
     holds that differ only in time are two sets (exercise-list.md R15); a set of reps alone counts its first four, so
-    its key is the key it had before time and distance."""
-    return dedupe_key(on, notes, sorted(tuple(x[:4]) if all(v is None for v in x[4:]) else tuple(x) for x in keyed))
+    its key is the key it had before time and distance. What was said of a set is in no key."""
+    return dedupe_key(on, notes, sorted(tuple(x[:4]) if all(v is None for v in x[4:6]) else tuple(x[:6]) for x in keyed))
 
 
 def _links(on: date, lifts: list[str]) -> dict:
@@ -913,7 +967,7 @@ def _with_hand_check(out: dict, check: tuple[str | None, list[str]]) -> dict:
 
 
 def _add(s: Session, session: LiftSession, sets: list[dict], whole: list[tuple], notes: str, by_name: dict, by: str,
-         today: date, units=None) -> dict:
+         today: date, units=None, said: dict | None = None, start: str | None = None) -> dict:
     """The call's sets added to the date's session, as an edit of it (see the module notes): whole is its list with them.
     Refused past rules.SESSION_SETS[1] sets or rules.TEXT_MAX characters of notes, before anything is kept or written."""
     on, held = session.date, set_rows(session)
@@ -938,7 +992,7 @@ def _add(s: Session, session: LiftSession, sets: list[dict], whole: list[tuple],
     prior = _prior(s, session.user_id, {by_name[x["exercise"]].id for x in sets}, name_of, on, today, before=session.id)
     new_bests, firsts = [], []
     for lift in dict.fromkeys(x["exercise"] for x in sets):
-        was = [(w, r, t, d) for ex_id, _, w, r, t, d in held if name_of.get(ex_id) == lift]
+        was = [row[2:6] for row in held if name_of.get(row[0]) == lift]
         now = was + [_full(x) for x in sets if x["exercise"] == lift]
         if not prior.get(lift):
             firsts.append(first_text(lift, now, units))
@@ -955,45 +1009,74 @@ def _add(s: Session, session: LiftSession, sets: list[dict], whole: list[tuple],
     session.sets.extend(new_set(k) for k in whole[len(session.sets):])
     if notes:
         session.notes = joined
+    if said:
+        session.details = details.dump({**details.load(session.details), **said})
+    if start and (session.occurred_at is None or datetime.fromisoformat(start) < session.occurred_at):
+        _began(session, start)
     if session.logged_by != IMPORTED:  # an imported session keeps the key it was imported under, as an edit does
         session.dedupe_key = session_key(on, session.notes, whole)
     s.flush()
     summary = (f"Added {sets_text(text_rows(sets), units)} to the "
                "session on "
-               f"{formatting.day(on, today)}. It now has {_count(len(whole))} sets.")
+               f"{formatting.day(on, today)}. It now has {counted_text(whole)}.")
+    summary = said_after(summary, said or {}, units, OF_ALL)
     lifts = list(dict.fromkeys(name_of.get(ex_id) for ex_id, *_ in whole))
     return {"kind": KIND, "id": session.id, "duplicate": False, "session": session_dict(session),
             "new_bests": new_bests, "summary": summary + _tail(new_bests, firsts), "links": _links(on, lifts)}
 
 
+OF_ALL = "The workout"  # its own words stand after its sets', so whose they are is said
+
+
+def _began(session: LiftSession, start: str) -> None:
+    """When a workout started: kept in UTC, as the store reads it back, and as it was sent beside it."""
+    session.occurred_at, session.original_time = datetime.fromisoformat(start).astimezone(timezone.utc), start
+
 
 def _referenced_sets(stored: list[tuple], said: list[tuple], rows: list[dict], rows_sent: list[dict],
-                     by_name: dict) -> tuple[list[tuple], dict | None]:
-    """([(a set not there yet, its row by the number it was sent with)], a refusal). stored: the session's sets. said:
-    those and the ones that wait (slips.whole), whose numbers are taken: one of them sent again goes on waiting."""
-    seen, top = {row[:2]: row[2:] for row in stored}, highest(said)
+                     by_name: dict) -> tuple[list[tuple], list[dict], dict | None]:
+    """([(a set not there yet, its row by the number it was sent with)], what was said of those that are there and they
+    do not have, as edit_entry's set_details takes it, a refusal). stored: the session's sets. said: those and the ones
+    that wait (slips.whole), whose numbers are taken: one of them sent again goes on waiting."""
+    seen, top = {row[:2]: row for row in stored}, highest(said)
     waits = {row[:2] for row in said} - set(seen)
-    fresh = []
+    fresh, lacks = [], []
     for row, raw in zip(rows, rows_sent, strict=True):
         set_number = raw.get("set_number")
         if type(set_number) is not int or not 1 <= set_number <= rules.SESSION_SETS[1]:
-            return [], rules.error("invalid_set_reference", "Every targeted set needs a whole set number.",
-                                   "Use the lift's next set number, or its original number to repeat a request.")
+            return [], [], rules.error("invalid_set_reference", "Every targeted set needs a whole set number.",
+                                       "Use the lift's next set number, or its original number to repeat a request.")
         movement = by_name[row["exercise"]].id
         key = movement, set_number
-        value = _full(row)
+        one = _items(*key, row)
         if key in seen:
-            if seen[key] != value:
-                return [], rules.error("set_reference_conflict", "That set number already has different values.",
-                                       "Read the session and edit the existing set if it needs a correction.")
+            if seen[key][2:6] != one[2:6]:
+                return [], [], rules.error("set_reference_conflict", "That set number already has different values.",
+                                           "Read the session and edit the existing set if it needs a correction.")
+            if lack := lacking(set_said(seen[key]), set_said(one)):
+                lacks.append({"exercise": row["exercise"], "set_number": set_number, **lack})
             continue
         if key not in waits and set_number != top.get(movement, 0) + 1:
-            return [], rules.error("invalid_set_reference", "That set is not the next set for this lift.",
-                                   "Read the current session and use the next set number.")
+            return [], [], rules.error("invalid_set_reference", "That set is not the next set for this lift.",
+                                       "Read the current session and use the next set number.")
         top[movement] = max(top.get(movement, 0), set_number)
-        seen[key] = value
-        fresh.append((row, (*key, *value)))
-    return fresh, None
+        seen[key] = one
+        fresh.append((row, one))
+    return fresh, lacks, None
+
+
+def not_added(entry: dict, sets: list[dict], said: dict, units=None, when: str = "To add it") -> str:
+    """The end of a repeat's summary: what it said of these sets, and of the whole workout, that is not kept, with the
+    call that adds it (common.said_left_out). entry: the id and the revision that call names. sets: as edit_entry's
+    set_details takes them."""
+    words = [f"{x['exercise']} set {x['set_number']}, "
+             + details.words({k: v for k, v in x.items() if k not in WHICH_SET}, units) for x in sets]
+    words += [f"{OF_ALL}: {details.words(said, units)}"] if said else []
+    return said_left_out(words, {"kind": KIND, **entry, **({"set_details": sets} if sets else {}),
+                                 **({"details": said} if said else {})}, when)
+
+
+WHICH_SET = ("exercise", "set_number")  # what names a set in a row of set_details: all else in it was said of the set
 
 
 def _referenced_session(s: Session, user_id: int, session_id, on: date, today: date, data: dict, notes: str):
@@ -1008,10 +1091,21 @@ def _referenced_session(s: Session, user_id: int, session_id, on: date, today: d
     return session, None
 
 
-def _set_replay(session: LiftSession) -> dict:
+def _set_replay(session: LiftSession, lacks: list[dict], said: dict, units) -> dict:
     lifts = list(dict.fromkeys(item.exercise.name for item in session.sets))
+    left = not_added({"entry_id": session.id, "revision": session.revision}, lacks,
+                     lacking(details.load(session.details), said), units)
     return {"kind": KIND, "id": session.id, "duplicate": True, "session": session_dict(session),
-            "new_bests": [], "summary": "Those sets are already logged.", "links": _links(session.date, lifts)}
+            "new_bests": [], "summary": "Those sets are already logged." + left, "links": _links(session.date, lifts)}
+
+
+def sets_sent(rows, checked: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(checked, rules.check_session's sets, each with what its row as sent said of it in details, errors, which are found
+    whether the numbers passed or not)."""
+    rows = [row if isinstance(row, dict) else {} for row in rows[:rules.SESSION_SETS[1]]] if isinstance(rows, list) else []
+    found = [details_sent("set", row.get("details"), where=f"Set {n}") for n, row in enumerate(rows, 1)]
+    return ([{**x, "details": said} if said else x for x, (said, _) in zip(checked, found)],
+            [err for _, errors in found for err in errors])
 
 
 def log_lifts(user_id: int, data: dict | None, by: str, no_load: bool = False) -> dict:
@@ -1039,9 +1133,16 @@ def log_lifts(user_id: int, data: dict | None, by: str, no_load: bool = False) -
                                             logging=not referenced,
                                             last_logged=lambda names: last_logged(s, user.id, names),
                                             no_load=no_load)
+        sets, set_errs = sets_sent(data.get("sets"), sets)
+        whole_said, said_errs = details_sent(KIND, data.get("details"))
         notes, notes_err = rules.text(data.get("notes"), "notes")
-        if err or notes_err:
-            return rules.combine((err["errors"] if err else []) + ([notes_err] if notes_err else []))
+        if err or set_errs or said_errs or notes_err:
+            return rules.combine((err["errors"] if err else []) + set_errs + said_errs + ([notes_err] if notes_err else []))
+        instant, err = stated_time(user, data.get("occurred_at"), on)
+        if err:
+            return err
+        start = instant.isoformat() if instant is not None else None
+        lacks = []
 
         session_id, rows, apart = data.get("session_id"), data["sets"], truthy(data.get("new_session"))
         if session_id is not None:
@@ -1050,11 +1151,11 @@ def log_lifts(user_id: int, data: dict | None, by: str, no_load: bool = False) -
                 return err
             stored = set_rows(target)
             said = slips.whole(s, user.id, session_id, stored)
-            fresh, err = _referenced_sets(stored, said, sets, rows, by_name)
+            fresh, lacks, err = _referenced_sets(stored, said, sets, rows, by_name)
             if err:
                 return err
             if not fresh:
-                return _set_replay(target)
+                return _set_replay(target, lacks, whole_said, users.units_for(user))
         elif any(row.get("set_number") is not None for row in rows):
             return rules.error("invalid_session_reference", "Numbered sets need an existing session id.",
                                "Read today's session id, or leave out set numbers for ordinary logging.")
@@ -1066,14 +1167,24 @@ def log_lifts(user_id: int, data: dict | None, by: str, no_load: bool = False) -
         said = [*said, *(row for _, row in fresh)]
         waits = slips.doubts(s, user, by, said, on, len(said) - len(fresh))
         part = {"date": on.isoformat(), "rows": said, "waits": waits}
+
+        def left(revision: int) -> str:
+            """What was said of the sets that are there already and is not kept."""
+            return not_added({"entry_id": session_id, "revision": revision}, lacks, {}, users.units_for(user))
         if len(waits) == len(fresh):  # nothing else to write: the notes wait too, and a session it starts has its id
             session_id = session_id or weight_store.allocate(s, KIND)
-            return slips.asked(slips.ask(s, user, by, [{**part, "session": session_id, "apart": apart, "notes": notes}]))
+            part |= {"session": session_id, "apart": apart, "notes": notes, **({"details": whole_said} if whole_said else {}),
+                     **({"occurred_at": start} if start else {})}
+            out = slips.asked(slips.ask(s, user, by, [part]))
+            return {**out, "message": out["message"] + left(target.revision)} if lacks else out
         places = {place for place, *_ in waits}
         fresh = [one for place, one in enumerate(fresh, len(said) - len(fresh)) if place not in places]
         sets = [x for x, _ in fresh]
         check = hand_check(s, user.id, sets, by_name, users.units_for(user))  # before any write, so against earlier sets
-        out = write_sets(s, user, target, session_id, on, sets, stored + [row for _, row in fresh], notes, by_name, by, today)
+        out = write_sets(s, user, target, session_id, on, sets, stored + [row for _, row in fresh], notes, by_name, by, today,
+                         whole_said, start)
+        if lacks and "error" not in out:
+            out["summary"] += left(out["session"]["revision"])
         if waits and "error" not in out:
             out = slips.beside(out, slips.ask(s, user, by, [{**part, "session": out["id"], "apart": False, "notes": ""}]))
         return with_units_note(_with_hand_check(out, check), user, _sent_lb(data.get("sets")), False)
@@ -1091,12 +1202,14 @@ def session_of(s: Session, user_id: int, on: date) -> tuple[LiftSession | None, 
 
 
 def write_sets(s: Session, user, target: LiftSession | None, session_id: int | None, on: date, sets: list[dict],
-               whole: list[tuple], notes: str, by_name: dict, by: str, today: date) -> dict:
+               whole: list[tuple], notes: str, by_name: dict, by: str, today: date, said: dict | None = None,
+               start: str | None = None) -> dict:
     """Checked sets written, whole being the session's list with them: added to target, or as a new session of that day,
-    by session_id when an id is kept for it. log_lifts' own, and the yes to sets that waited (slips)."""
+    by session_id when an id is kept for it. log_lifts' own, and the yes to sets that waited (slips). said: the workout's
+    own details. start: when it began."""
     units = users.units_for(user)
     if target is not None:
-        return _add(s, target, sets, whole, notes, by_name, by, today, units)
+        return _add(s, target, sets, whole, notes, by_name, by, today, units, said, start)
     key = session_key(on, notes, whole)
     lifts = list(dict.fromkeys(x["exercise"] for x in sets))
     prior = _prior(s, user.id, {k[0] for k in whole}, {e.id: name for name, e in by_name.items()}, on, today)
@@ -1110,12 +1223,15 @@ def write_sets(s: Session, user, target: LiftSession | None, session_id: int | N
     # week reads neither the check nor the dates.
     this_week = metrics.week_start(metrics.on_or_before(on, today)) == metrics.week_start(today)
     first_of_week = this_week and not trends.week_had_workout(s, user.id, today)
-    session = LiftSession(id=session_id, user_id=user.id, date=on, notes=notes, logged_by=by, dedupe_key=key)
+    session = LiftSession(id=session_id, user_id=user.id, date=on, notes=notes, logged_by=by, dedupe_key=key,
+                          details=details.dump(said))
+    if start:
+        _began(session, start)
     session.sets = [new_set(k) for k in whole]
     s.add(session)
     s.flush()
 
-    summary = f"{sets_text(text_rows(sets), units)} on {formatting.day(on, today)}."
+    summary = said_after(f"{sets_text(text_rows(sets), units)} on {formatting.day(on, today)}.", said or {}, units, OF_ALL)
     firsts = [first_text(lift, lift_sets, units) for lift, lift_sets in grouped.items() if not prior.get(lift)]
     week = trends.first_workout_line(s, user.id, on, today) if first_of_week else ""
     return {"kind": KIND, "id": session.id, "duplicate": False, "session": session_dict(session),

@@ -99,6 +99,12 @@ revision_asked(user_id, function, kind, entry_id[, undo_edit, may_delete])
   to each other as they were sent, before one that is stored already is left out as no change. What a table's entries
   have of their own, such as a cardio entry's speed or a day of water as it will stand, is its row in EDITS. A date that
   moves takes the entry's time of day with it, and its zone is then the person's own at the edit.
+- What was said of an entry or of a set beside its numbers (contract figures-phase-2.md, 2a and 2b; app/details.py). An
+  edit takes details, for each kind that has any: a name sent replaces that one, a null clears it, the others stay. One
+  that can not pass a number of the entry (moving_min, minutes) is checked again when the number moves. sets keeps the
+  details of every set it does not name any for, by details.carried, whose set each is told by its set_number where that
+  is sent, and what went with a set is said. set_details changes what was said of the sets it names and touches no number:
+  [{exercise, set_number, details}], or the names beside those two.
 - What a person says of a day (kind day, shapes.py) is changed, deleted, restored and undone here as every entry is.
   A day holds one live answer of each kind, by the rules of the one-a-day kinds above; day_facts.day_taken says which
   one is there. A day of measurements is judged as it will stand (measure.judged): its range and its one value.
@@ -113,7 +119,7 @@ from typing import NamedTuple
 
 from sqlalchemy import Index, or_, select
 
-from app import db, fitness_store, formatting, links, metrics, rules, shapes, users
+from app import db, details, fitness_store, formatting, links, metrics, rules, shapes, users
 from app.fitness_store import (
     ActivityCardio as CardioEntry, ActivityClimb as Climb, ActivitySession as LiftSession, FoodLog as FoodEntry,
     FoodSaved as SavedFood, PlanGoal as Goal, PlanProgram as Program, PlanRoutine as Routine,
@@ -128,8 +134,8 @@ from app.services import (
 )
 from app.services.common import (
     KIND_LABELS, check_by, check_data, check_write_limit, dedupe_key, entry_changed, exercises, keep_version, lock_user,
-    move_on, newest_version, no_account, not_found, owned, pair, put_back, read_version, row_dict, sent, takes_notes,
-    truthy, with_units_note,
+    move_on, newest_version, no_account, not_found, own as own_lifts, owned, pair, put_back, read_version, row_dict, sent,
+    set_said, takes_notes, truthy, with_details, with_units_note,
 )
 from app.services.goals import goal_dict
 from app.services.lifts import session_dict
@@ -137,12 +143,12 @@ from app.weight_store import Weight
 
 # What an edit may change, per kind. Every other field is refused.
 EDITABLE = {
-    "lift_session": ("date", "notes", "sets"),
+    "lift_session": ("date", "notes", "sets", "set_details", "details"),
     "bodyweight": ("date", "kg"),
     "measurement": ("date", "value"),
     "food_entry": ("date", "meal", "description", "kcal", "protein_g", "carbs_g", "fat_g", "portion"),
     "cardio_entry": ("date", "exercise", "minutes", "distance_km", "incline_pct", "speed_kmh", "avg_hr",
-                     "machine_kcal", "notes"),
+                     "machine_kcal", "notes", "details"),
 }
 # Two more, with their fields. A refusal of a kind does not name them.
 OWN_EDIT = {"climb": context_activity.CLIMB_FIELDS, day_facts.KIND: day_facts.CAN_CHANGE,
@@ -150,9 +156,11 @@ OWN_EDIT = {"climb": context_activity.CLIMB_FIELDS, day_facts.KIND: day_facts.CA
 
 
 def editable(kind: str) -> tuple:
-    """The fields an edit of this kind may change: its own, and its notes where it takes them (common.takes_notes)."""
+    """The fields an edit of this kind may change: its own, its notes where it takes them (common.takes_notes), and its
+    details where there are any of its kind (shapes.LEVELS)."""
     fields = {**EDITABLE, **OWN_EDIT}[kind]
-    return fields if "notes" in fields or not takes_notes(kind) else (*fields, "notes")
+    more = [name for name, takes in (("notes", takes_notes(kind)), ("details", kind in shapes.LEVELS)) if takes]
+    return (*fields, *(name for name in more if name not in fields))
 
 
 SESSION_NOTE = "Bests are worked out from history: get_progress shows them."
@@ -231,7 +239,7 @@ def entry_dict(row) -> dict:
         return {**routines.routine_dict(row), "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
     if isinstance(row, Program):
         return {**programs.program_dict(row), "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
-    return row_dict(row)
+    return with_details(row_dict(row), getattr(row, "details", None))
 
 
 def _links(row) -> dict:
@@ -364,8 +372,7 @@ def entry_lines(row, today, units=None) -> list[str] | None:
     if isinstance(row, LiftSession):
         groups: dict[str, list[tuple]] = {}
         for x in sorted(row.sets, key=lambda x: x.id):
-            groups.setdefault(x.exercise.name, []).append((x.exercise.name, x.weight_kg, x.reps, x.time_s,
-                                                           x.distance_m))
+            groups.setdefault(x.exercise.name, []).append((x.exercise.name, *lifts.set_row(x)[2:]))
         return [f"Lift session on {formatting.day(row.date, today)}."] + [lifts.sets_text(sets, units)
                                                                          for sets in groups.values()]
     if isinstance(row, CardioEntry):
@@ -378,9 +385,7 @@ def entry_words(row, today, units=None) -> str | None:
     """The entry in one line, in the person's units (R14), for delete_entry: a session, a weigh-in, a cardio entry,
     a routine, the program and what a person said of a day. None for any other kind."""
     if isinstance(row, LiftSession):
-        sets = [(x.exercise.name, x.weight_kg, x.reps, x.time_s, x.distance_m)
-                for x in sorted(row.sets, key=lambda x: x.id)]
-        return f"Lift session on {formatting.day(row.date, today)}: {lifts.sets_text(sets, units)}."
+        return f"Lift session on {formatting.day(row.date, today)}: {lifts.stored_text(row, units)}."
     if isinstance(row, Weight):
         return body.weigh_in_text(row.kg, row.date, today, units)
     if isinstance(row, CardioEntry):
@@ -636,6 +641,7 @@ class Edit:
     new: dict = made(default_factory=dict)  # {field: the value it is to have}
     changed: list = made(default_factory=list)
     worked_out: set = made(default_factory=set)  # the changed fields nobody sent
+    gone: list = made(default_factory=list)  # the sets taken out that had details (details.Set)
     note: str | None = None
     ends: str | None = None  # a sentence after the summary
 
@@ -680,6 +686,13 @@ def _sets_wait(e: Edit) -> dict | None:
     return slips.asked(slips.ask(e.s, e.user, e.by, [{
         "session": e.row.id, "date": on.isoformat(), "rows": e.new["sets"], "waits": waits,
         "changes": {**e.sent, "revision": e.row.revision}}])) if waits else None
+
+
+def _went(e: Edit) -> None:
+    """What was said of a set goes with it, so it is named: an undo brings both back."""
+    units = users.units_for(e.user)
+    e.ends = " ".join(f"The set of {lifts.set_words(*row[2:6], units)} with {details.words(row.details, units)} was taken out."
+                      for row in e.gone) or None
 
 
 def _cardio_key(row) -> str:
@@ -764,7 +777,7 @@ def _day_said(e: Edit) -> None:
 # Every table an entry is edited in. The key a food is logged under is its whole set's (of_set): an edit that leaves what
 # the food is, such as its notes or portion, leaves the key too, so the same set sent again is still found.
 EDITS = {
-    LiftSession: Own("sessions", _session_key, check=_sets_wait, note=SESSION_NOTE),
+    LiftSession: Own("sessions", _session_key, check=_sets_wait, settle=_went, note=SESSION_NOTE),
     CardioEntry: Own("cardio sessions", _cardio_key, check=_speed, settle=_estimated),
     FoodEntry: Own("meals", _food_key, of_set=_food_key, confirms=_confirmed, settle=_marks),
     Weight: Own("weigh-ins", lambda row: body.weigh_in_key(row.date, row.kg), check=weight.waits, settle=weight.note_sent),
@@ -782,11 +795,79 @@ EDITS = {
 def _sets(e: Edit, value) -> tuple:
     by_name = {x.name: x for x in exercises(e.s, "lift", e.row.user_id)}
     _, checked, err = rules.check_session(None, value, list(by_name), e.today)
-    if err:
-        return None, err
-    new, had = lifts.number_sets(checked, by_name), e.old["sets"]
+    said, errors = _said_of_sets(value)
+    if err or errors:
+        return None, rules.combine([*(err["errors"] if err else []), *errors])
+    had, sent_sets = e.old["sets"], lifts.number_sets(checked, by_name)
+    kept = details.carried([(*row[:6], set_said(row)) for row in had],
+                           [(row[0], raw.get("set_number"), *row[2:], of) for row, raw, of in zip(sent_sets, value, said)])
+    e.gone = kept.gone
+    new = lifts.number_sets([{**x, "details": of} for x, of in zip(checked, kept.details)], by_name)
     same = [(lift, *of) for lift, _, *of in new] == [(lift, *of) for lift, _, *of in had]
     return (had if same else new), None  # the same sets in the same order: a gap in their numbers is no change
+
+
+def _said_of_sets(rows) -> tuple[list[dict], list[dict]]:
+    """(what each set of an edit's list says beside its numbers, None in it for what it clears, errors)."""
+    rows = [row if isinstance(row, dict) else {} for row in rows[:rules.SESSION_SETS[1]]] if isinstance(rows, list) else []
+    found = [details.check("set", row.get("details"), where=f"Set {n}") for n, row in enumerate(rows, 1)]
+    return [said for said, _ in found], [one for _, err in found if err for one in err.get("errors", [err])]
+
+
+def _set_details(e: Edit, value) -> tuple:
+    """The session's sets with what the edit says of those it names, by lift and number as Spotter's answers give them.
+    Every other set, and every number, stays."""
+    if "sets" in e.sent:
+        return None, error("invalid_field", "sets and set_details were both sent.",
+                           "Send what was said of a set in its row of sets, or send set_details alone.")
+    if not isinstance(value, list) or not 1 <= len(value) <= rules.SESSION_SETS[1]:
+        return None, error("invalid_field", f"set_details is not a list of 1 to {rules.SESSION_SETS[1]} sets.",
+                           "Send a row for each set: exercise, set_number, and what was said of it.")
+    own_lifts(e.s, e.row.user_id)  # the person's own names, for find_exercise
+    by_name = {x.exercise.name: x.exercise_id for x in e.row.sets}  # a word is of the session's own lifts
+    rows, errors, named = {row[:2]: row for row in e.old["set_details"]}, [], set()
+    for n, sent_row in enumerate(value, 1):
+        sent_row, where = sent_row if isinstance(sent_row, dict) else {}, f"set_details row {n}"
+        lift, number = (sent_row.get(field) for field in lifts.WHICH_SET)
+        said = {k: v for k, v in sent_row.items() if k not in lifts.WHICH_SET}  # by their names, or as one dict, details
+        name, _, candidates = rules.find_exercise(lift, list(by_name))
+        name = name or (candidates[0] if len(candidates) == 1 else None)
+        which = (by_name.get(name), number) if type(number) is int else None
+        if which not in rows:
+            errors.append(error("invalid_set_reference", f"{where}: the session has no {quote(lift)} set {quote(number)}.",
+                                "Send exercise and set_number as the session's sets give them."))
+            continue
+        if which in named:
+            errors.append(error("invalid_field", f"{where}: {name} set {number} is in two rows.", "Send one row a set."))
+            continue
+        named.add(which)
+        found, err = details.check("set", said["details"] if set(said) == {"details"} else said, where=where)
+        errors += err.get("errors", [err]) if err else []
+        rows[which] = lifts.with_said(rows[which], found)
+    return (None, rules.combine(errors)) if errors else ([*rows.values()], None)
+
+
+def _details(e: Edit, value) -> tuple:
+    """The details the entry will have: those it has, with each name sent replaced, or cleared by a null."""
+    kind = fitness_store.kind_of(e.row)
+    found, err = details.check(kind, value, _beside(e, kind))
+    return (None, err) if err else (details.load(details.dump({**e.old["details"], **found})), None)
+
+
+def _beside(e: Edit, kind: str) -> dict:
+    """The numbers of the entry as it will stand that a detail of its kind can not pass (Detail.at_most)."""
+    return {name: e.new.get(name, getattr(e.row, name)) for name in {x.at_most for x in shapes.details_of(kind)} - {""}}
+
+
+def _still_fits(e: Edit, kind: str) -> dict | None:
+    """The refusal when a number the edit moves leaves a detail the entry keeps past it: a time moving over the minutes."""
+    if not set(e.changed) & set(_beside(e, kind)):
+        return None
+    kept = e.new.get("details", details.load(e.row.details))
+    _, err = details.check(kind, {x.name: kept[x.name] for x in shapes.details_of(kind) if x.at_most and x.name in kept},
+                           _beside(e, kind))
+    return rules.combine([{**one, "fix": f"{one['fix']} In details of the same edit, or null there to clear it."}
+                          for one in err.get("errors", [err])]) if err else None
 
 
 def _attempts(e: Edit, value) -> tuple:
@@ -817,6 +898,8 @@ CHECKS = {
     "date": _date,
     "notes": lambda e, value: rules.text(value, "notes"),  # null or a blank clears it
     "sets": _sets,
+    "set_details": _set_details,
+    "details": _details,
     "kg": lambda e, value: body.stored_kg(value),
     "value": lambda e, value: measure.changed_value(e.row, e.sent),
     "meal": lambda e, value: rules.match_meal(value),
@@ -838,8 +921,10 @@ def _number(field: str, value) -> tuple:
 
 def _held(row, field: str):
     """The value an entry has for a field, as its check gives a new one."""
-    if field == "sets":
+    if field in ("sets", "set_details"):
         return lifts.set_rows(row)
+    if field == "details":
+        return details.load(row.details)
     return int(row.kcal) if field == "kcal" else getattr(row, COLUMN.get(field, field))
 
 
@@ -957,9 +1042,11 @@ def _as_it_stands(user_id: int, function: str, kind, entry_id, undo: bool, may_d
 
 def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str, drawn_at=None, approved=False) -> dict:
     """Change one entry in place. changes holds only the fields to change:
-    lift_session {date?, notes?, sets?}, bodyweight {date?, kg?}, measurement {date?, value?}, and notes for every
-    kind (editable): null or a blank clears a note, a call without it leaves it.
-    sets, when given, replace the whole set list, numbered per exercise in the order given.
+    lift_session {date?, notes?, sets?, set_details?}, bodyweight {date?, kg?}, measurement {date?, value?}, notes for
+    every kind and details for a session, a cardio entry and a climb (editable): null or a blank clears a note, a call
+    without it leaves it.
+    sets, when given, replace the whole set list, numbered per exercise in the order given. Each keeps the details of the
+    set it was. set_details, sent without sets, changes what was said of the sets it names. See the module notes.
 
     Returns {kind, id, changed [fields whose stored value differs], before, after, summary,
     links {day}[, note]} or {error, message, fix}. The same values again are a success with
@@ -1042,7 +1129,7 @@ def _edit(s, user: User, kind: str, row, changes: dict, by: str, approved=False)
         # the time of day was of the day it left
         times = {"occurred_at": None, "original_time": None, "zone": user.time_zone} if "date" in e.changed else {}
         refused = _no_room(s, row, kind, e.new.get("date", row.date), {**e.new, **times}, "or choose another date")
-        refused = refused or own.check(e)
+        refused = refused or _still_fits(e, kind) or own.check(e)
         if refused:
             return refused
         parts, was = [_said(e, field) for field in e.changed], own.of_set(row)
@@ -1073,6 +1160,11 @@ def _set(e: Edit, times: dict) -> None:
             row.sets = []
             e.s.flush()
             row.sets = [lifts.new_set(k) for k in e.new["sets"]]
+        elif field == "set_details":  # in their place: no number of a set moves
+            for x, now in zip(sorted(row.sets, key=lambda x: x.id), e.new[field], strict=True):
+                x.details = details.dump(set_said(now))
+        elif field == "details":
+            row.details = details.dump(e.new[field])
         elif field == "exercise":
             row.exercise_id, row.exercise = e.new["exercise"].id, e.new["exercise"]
         else:
@@ -1082,14 +1174,19 @@ def _set(e: Edit, times: dict) -> None:
 def _said(e: Edit, field: str) -> str:
     """One changed field in the summary's words: what it was and what it is."""
     old, new, units = e.old[field], e.new[field], users.units_for(e.user)
-    if field == "sets":
+    if field in ("sets", "set_details"):
         name_of = dict(e.s.execute(select(Exercise.id, Exercise.name).where(  # a retired lift too
             or_(Exercise.user_id.is_(None), Exercise.user_id == e.row.user_id))).all())
 
         def written(rows):  # "Back Squat 3 × 5 @ 60 kg", cut to a sane length
-            return quote(lifts.sets_text([(name_of.get(x, "?"), w, r, t, d) for x, _, w, r, t, d in rows], units))
+            return quote(lifts.sets_text([(name_of.get(x[0], "?"), *x[2:]) for x in rows], units))
 
-        return f"sets from {written(old)} to {written(new)}"
+        if field == "sets":
+            return f"sets from {written(old)} to {written(new)}"
+        return "; ".join(_said_now(f"{name_of.get(now[0], '?')} set {now[1]}", set_said(was), set_said(now), units)
+                         for was, now in zip(old, new) if was != now)
+    if field == "details":
+        return _said_now("details", old, new, units)
     if field == "notes":
         return "notes changed"
     if field == "exercise":
@@ -1116,6 +1213,12 @@ def _said(e: Edit, field: str) -> str:
     else:
         was, now = _change(field, old, new, e.row, e.today)
     return f"{name} from {was} to {now}{how}"
+
+
+def _said_now(what: str, old: dict, new: dict, units) -> str:
+    """What was said of a set or of the whole, before and after, in words."""
+    was, now = (quote(details.words(said, units)) for said in (old, new))
+    return f"{what} from {was} to {now}" if old and new else f"{what} set to {now}" if new else f"{what} {was} cleared"
 
 
 def _cardio_speed(row: CardioEntry, new: dict, changed: list) -> tuple[dict, dict | None]:

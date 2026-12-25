@@ -1241,6 +1241,19 @@ def _sets_text(m: _Moment, n) -> str:
     return _noun(m.number(n, "count_avg"), "sets")
 
 
+def _sets_by_lift(m: _Moment) -> tuple[dict, int]:
+    """({a lift done in the period: its sets, by what each counts for}, the warm-ups left out)."""
+    n, warm = {}, 0
+    for row in areas.sets(m.s, m.user, m.first, m.last, today=m.today):
+        n[row["exercise"]] = n.get(row["exercise"], 0) + row["share"]
+        warm += not row["share"]
+    return n, warm
+
+
+def _no_warm_ups(warm: int) -> str:
+    return f"{_count(warm, 'warm-ups')} left out. " if warm else ""
+
+
 def _tape_kinds(m: _Moment, row: dict) -> list[dict]:
     """The tapes of an area's row that have ever been measured by the period's end, without one the ask leaves out."""
     return [t for t in row["tape"] if (t["points"] or t["before"]) and not m.left_out(rules.link_name(t["kind"]))]
@@ -1293,7 +1306,7 @@ def _set_notes(m: _Moment, *, body_page: bool) -> tuple[str, ...]:
     if body_page and done:
         none = [a["area"] for a in held["areas"] if not a["sets"] and a["area"] != "neck"]
         says.append((f"No sets logged for {_list(none)}. " if none else "") + "One set can count for more than one of these.")
-    says += _sets_in_none(m)
+    says += [*_sets_in_none(m), *filter(None, [_no_warm_ups(held["warm_ups"]).strip()])]
     if any(x["moved"]["now"] and x["moved"]["then"] for a in done for x in a["lifts"]):
         says.append(_windows_words(m))
     return tuple(says)
@@ -2245,10 +2258,8 @@ def _picked(m: _Moment, want: Want) -> list[str]:
     if want.name == "trends":
         return [name for name in ("weight", "food", "workouts", "cardio") if m.every(name)]
     if want.name == "progress":
-        n = {x: 0 for x in m.history.sets}
-        for x, rows in m.history.sets.items():
-            n[x] = sum(len(sets) for on, _, sets in rows if m.start <= on <= m.last)
-        return [m.lift(x) for x in sorted((x for x in n if n[x]), key=lambda x: (-n[x], x))]
+        n, _ = _sets_by_lift(m)
+        return [m.lift(x) for x in sorted(n, key=lambda x: (-n[x], x))]
     held = m.areas()
     shown = [a for a in held["areas"] if a["sets"] or _tape_kinds(m, a)]
     tapes = [t for a in held["areas"] for t in a["tape"] if len({d for d, _ in t["points"]}) > 1]
@@ -2294,9 +2305,10 @@ def _ready(m: _Moment, want: Want, page: bool) -> list[Read]:
                 area = f"area:{exercises.TAPE[_KINDS[name]]}" if name in _KINDS else None
                 inside.append(_read(m, name, series=m.weight_line() if name == "weight" else m.line(name), of=area))
     elif want.name == "progress":
-        done = sum(len(sets) for name in names for on, _, sets in m.history.sets[m.exercise(name)] if m.start <= on <= m.last)
+        n, warm = _sets_by_lift(m)
+        done = sum(n[m.exercise(name)] for name in names)
         if names:
-            lead = (f"{_count(len(names), 'lifts')}, {_count(done, 'sets')}, {m.dates}, the most sets first. "
+            lead = (f"{_count(len(names), 'lifts')}, {_sets_text(m, float(done))}, {m.dates}, the most sets first. {_no_warm_ups(warm)}"
                     f"{_windows_words(m)}",)
         for at, name in enumerate(names):
             exercise = m.exercise(name)

@@ -30,11 +30,11 @@ from typing import Callable
 
 from sqlalchemy import func, select
 
-from app import db, fitness_store, formatting, log_shape, rules, shapes, users
+from app import db, details, fitness_store, formatting, log_shape, rules, shapes, users
 from app.fitness_store import ActivitySet as Set
 from app.models import User
 from app.services import body, cardio, common, day_facts, entries, food, happened, lifts, measure, measurements, memory, slips, targets
-from app.services import log as log_service, trends
+from app.services import trends
 from app.services import usda, weight
 
 ITEMS_MAX = common.COUNTED["log"]["items"]  # items in one call
@@ -58,7 +58,7 @@ BESIDE_TOTAL = ("Leave out an amount that the day's total holds already. One tha
 @dataclasses.dataclass
 class Done:
     """An item that ran: its place in the list as sent, its table word, its step's own answer, and for a lifts item
-    the sets it added, as services.log.sets_said reads them."""
+    the sets it added, as lifts.sets_text reads them."""
     item: int
     kind: str
     out: dict
@@ -521,7 +521,7 @@ def _said(d: Done, held: list, today, units) -> str:
         return ("The edit was undone: " if d.out.get("undone") else "Restored: ") + _entry(held[0], today, units)
     if d.kind == lifts.KIND:
         if d.again:
-            return "Those sets are already logged."
+            return d.out["summary"]
         return _workout(d.sets, held[0], today, units)
     text = _foods(held, today) if d.kind == food.KIND else _entry(held[0], today, units)
     replaced = d.out.get("replaced")
@@ -530,7 +530,7 @@ def _said(d: Done, held: list, today, units) -> str:
     elif replaced:
         text += f" It took the place of {measurements.shown(replaced['kind'], replaced['value'])}, id {replaced['id']}."
     if d.again:
-        left_out = common.NOTE_LEFT_OUT if d.out["summary"].endswith(common.NOTE_LEFT_OUT) else ""
+        left_out = common.left_out(d.out["summary"])
         text = f"Already logged: {text}{left_out}"
     return text
 
@@ -550,19 +550,20 @@ def _entry(e, today, units) -> str:
     if isinstance(e, happened.ROWS):
         return happened.sentence(e, today)
     if isinstance(e, fitness_store.ActivityClimb):
-        return log_service.said_after(f"{e.scale} {e.grade} on {on}, {_n(e.attempts, 'attempt')}.", e, units)
+        return common.said_after(f"{e.scale} {e.grade} on {on}, {_n(e.attempts, 'attempt')}.", details.load(e.details), units)
     if isinstance(e, fitness_store.ActivityCardio):
-        return log_service.said_after(cardio.summary(e, today, units), e, units)
+        return common.said_after(cardio.summary(e, today, units), details.load(e.details), units)
     return _workout([_set(x) for x in sorted(e.sets, key=lambda x: x.id)], e, today, units)
 
 
-_set = log_service.set_row
+def _set(x) -> tuple:
+    return x.exercise.name, *lifts.set_row(x)[2:]
 
 
 def _workout(sets: list, session, today, units) -> str:
     """Sets of a session and its day, with what was said of each, and of the whole workout."""
-    return log_service.said_after(f"{log_service.sets_said(sets, units)} on {formatting.day(session.date, today)}.", session,
-                                  units, log_service.OF_A_WORKOUT)
+    return common.said_after(f"{lifts.sets_text(sets, units)} on {formatting.day(session.date, today)}.",
+                             details.load(session.details), units, lifts.OF_ALL)
 
 
 def _foods(held: list, today, count=True) -> str:
@@ -655,7 +656,8 @@ def _wholes(s, user, logged: list[Done], rows: dict, first_of_week: bool, today,
     sessions = {d.ids[0]: rows[d.kind, d.ids[0]] for d in logged if d.kind == lifts.KIND}
     for entry, session in sessions.items():
         if any(len(session.sets) > len(d.sets) for d in logged if d.kind == lifts.KIND and d.ids[0] == entry):
-            lines.append(f"The session on {formatting.day(session.date, today)} now has {_n(len(session.sets), 'set')}.")
+            lines.append(f"The session on {formatting.day(session.date, today)} now has "
+                         f"{lifts.counted_text(lifts.set_rows(session))}.")
     totals = dict.fromkeys((e.kind, e.date) for d in logged for e in [rows[d.kind, d.ids[0]]]
                            if d.kind == measure.KIND and e.kind in measure.ADDING)
     for kind, on in totals:

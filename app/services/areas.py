@@ -2,7 +2,7 @@
 the record; body.py is the weigh-in service.
 
 areas(s, user, first, last, *, today, area=None)
-    {muscles, areas, no_muscle}. first None is everything there is.
+    {muscles, areas, no_muscle, warm_ups: how many sets were left out as such}. first None is everything there is.
     muscles    {name: sets} for each of the 17: get_data's own numbers, a set counting 1 for a primary muscle and 0.5 for
                a secondary one.
     areas      one row for each of exercises.AREAS in their order, or for the one asked for, a word of exercises.WIDER
@@ -92,10 +92,11 @@ def _total(held: list[tuple[dict, Fraction]]) -> int | float:
 
 
 def areas(s, user, first: date | None, last: date, *, today: date, area: str | None = None) -> dict:
-    done = _by_lift(sets(s, user, first, last, today=today))
+    held = sets(s, user, first, last, today=today)
+    done, warm = _by_lift(held), sum(not row["share"] for row in held)
     history = lifts.once(s, user.id, today)
     out = {"muscles": {m: _total([(x, x["weights"][m]) for x in done if m in x["weights"]]) for m in exercises.MUSCLE_NAMES},
-           "areas": [], "no_muscle": [{"name": x["name"], "sets": x["sets"]} for x in done if not x["weights"]]}
+           "areas": [], "warm_ups": warm, "no_muscle": [{"name": x["name"], "sets": x["sets"]} for x in done if not x["weights"]]}
     for name in exercises.AREAS if area is None else (area,):
         muscles = muscles_of(name)
         held = [(x, max(x["weights"][m] for m in x["weights"].keys() & muscles)) for x in done

@@ -28,8 +28,8 @@ get_log(user_id, date=None, days=1, climbs=False)
     Each entry carries its revision, which a change of it names.
 
     What was said of a set, a workout, a cardio entry or a climb beside its numbers is in its details, a dict by the names of
-    shapes.DETAILS, there only when there is any (with_details), and in the day's summary, in words after its numbers
-    (sets_said, said_after).
+    shapes.DETAILS, there only when there is any (common.with_details), and in the day's summary, in words after its numbers
+    (lifts.sets_text, common.said_after).
 
     A note on an entry goes with it: a weigh-in's, a food entry's and a climb's on the row, a measurement's on its line,
     or on each event of a day of water or steps; no key when there is none.
@@ -56,7 +56,6 @@ import hmac
 import json
 from contextlib import nullcontext
 from datetime import date as calendar_day, timedelta
-from itertools import groupby
 
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -68,7 +67,7 @@ from app.fitness_store import (
 from app.models import MEALS, MEASUREMENT_KINDS, User
 from app.services import body, cardio, day_facts, food, goals, happened, lifts, slips, targets, trends, weight
 from app.services import days as days_
-from app.services.common import no_account, row_dict
+from app.services.common import no_account, row_dict, said_after, with_details
 from app.weight_store import Weight
 
 DAYS = (1, 14)
@@ -89,64 +88,14 @@ def oldest_day(user: User, s=None):
     return min([first for first in firsts if first is not None] + [floor])  # an import may carry any past date
 
 
-def with_details(entry: dict, row) -> dict:
-    """An entry, or a set, as an answer holds it, with what was said of it in details, there only when there is any."""
-    said = said_details.load(row.details)
-    return {**entry, "details": said} if said else entry
-
-
-def session_dict(session) -> dict:
-    """lifts.session_dict, with what was said of the workout and of each set."""
-    out = lifts.session_dict(session)
-    rows = sorted(session.sets, key=lambda x: x.id)
-    return with_details({**out, "sets": [with_details(x, row) for x, row in zip(out["sets"], rows, strict=True)]}, session)
-
-
-def set_row(x) -> tuple:
-    """A stored set as sets_said reads it."""
-    return x.exercise.name, x.weight_kg, x.reps, x.time_s, x.distance_m, said_details.load(x.details)
-
-
-def sets_said(sets: list[tuple], units=None) -> str:
-    """lifts.sets_text's words, with what was said of a set after its numbers: "Back Squat 2 \u00d7 5 at 100 kg; 1 \u00d7 5 at
-    100 kg, 2 reps left, paused". Sets of a lift that read alike, one after the other, are said once. sets: (exercise, weight,
-    reps, time_s, distance_m[, details]) each. With nothing said of any, sets_text's own words."""
-    sets = [x if len(x) > 5 else (*x, {}) for x in sets]
-    if not any(x[5] for x in sets):
-        return lifts.sets_text([x[:5] for x in sets], units)
-    by_lift: dict[str, list] = {}
-    for x in sets:
-        by_lift.setdefault(x[0], []).append((said_details.words(x[5], units), x[:5]))
-    lines = []
-    for name, rows in by_lift.items():
-        runs = [(said, [numbers for _, numbers in run])
-                for (said, _), run in groupby(rows, key=lambda row: (row[0], row[0] and row[1]))]
-        texts = [lifts.sets_text(run, units) for _, run in runs]
-        lines.append("; ".join(", ".join(filter(None, (text if n == 0 else text.removeprefix(f"{name} "), said)))
-                               for n, (text, (said, _)) in enumerate(zip(texts, runs))))
-    return ". ".join(lines)
-
-
-def said_after(text: str, row, units=None, of: str = "") -> str:
-    """A sentence about an entry, with what was said of all of it after its own words, or after of, in a sentence of its
-    own."""
-    said = said_details.words(said_details.load(row.details), units)
-    if not said:
-        return text
-    return f"{text} {of}: {said}." if of else f"{text.removesuffix('.')}, {said}."
-
-
-OF_A_WORKOUT = "The workout"  # its own words stand after its sets', so whose they are is said
-
-
 def _day_summary(day_sessions: list, weigh_in, cardio_rows: list, today, units, climbed: int = 0) -> str:
     """A day's lift sessions, weigh-in, cardio and number of climbs in words (R14), in the person's units; "" for a
     day with none."""
-    parts = [said_after(sets_said([set_row(x) for x in sorted(t.sets, key=lambda x: x.id)], units) + ".", t, units,
-                        OF_A_WORKOUT) for t in day_sessions if t.sets]
+    parts = [said_after(f"{lifts.stored_text(t, units)}.", said_details.load(t.details), units, lifts.OF_ALL)
+             for t in day_sessions if t.sets]
     if weigh_in is not None:
         parts.append(f"Weigh-in {formatting.show(weigh_in.kg, 'weigh_in', units=units)}.")
-    parts += [said_after(cardio.summary(c, today, units), c, units) for c in cardio_rows]
+    parts += [said_after(cardio.summary(c, today, units), said_details.load(c.details), units) for c in cardio_rows]
     if climbed:
         parts.append(f"{_plural(climbed, 'climb')}.")
     return " ".join(parts)
@@ -266,21 +215,21 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
             meals = {meal: [{**food.entry_dict(f), **food.saved_parts(f)} for f in food_rows
                             if f.meal == meal] for meal in MEALS}
             day_sessions = [t for t in sessions if on(t) == day]
-            day_climbs = [with_details(row_dict(c), c) for c in climbed if on(c) == day]
+            day_climbs = [with_details(row_dict(c), c.details) for c in climbed if on(c) == day]
             day_waits = [row for of, row in waits if of == day]
             day_said = [(row, clash) for row, clash in said if on(row) == day]
             words = {row.name: row.word for row in days_.in_turn(row for row, _ in day_said)}
             whole = day_rules.left_out([day] if food_rows else [], {day: words.get(days_.FOOD)}).get(day)
             out_days.append({
                 "date": day.isoformat(),
-                "sessions": [{**session_dict(t), "new_bests": bests.get(t.id, [])} for t in day_sessions],
+                "sessions": [{**lifts.session_dict(t), "new_bests": bests.get(t.id, [])} for t in day_sessions],
                 "readings": [row_dict(row) for row in weighed],
                 "mean_kg": weight.daily([(day, row.kg) for row in weighed])[0][1] if weighed else None,
                 "weigh_in": row_dict(weighed[-1]) if weighed else None,
                 "measurements": [m.as_dict() for m in measured if on(m) == day],
                 "food": {"meals": meals, **food.day_numbers(user, food_rows, cardio_rows, held.on(day),
                                                             known=whole != day_rules.NONE_LOGGED)},
-                "cardio": [with_details(cardio.cardio_dict(c), c) for c in cardio_rows],
+                "cardio": [cardio.cardio_dict(c) for c in cardio_rows],
                 **({"climbs": day_climbs} if day_climbs else {}),
                 **({"kind_of_day": [day_facts.shown_of(*pair) for pair in day_said]} if day_said else {}),
                 **{noun: [happened.shown_of(row, today) for row in some] for shape, noun in happened.NOUNS.items()

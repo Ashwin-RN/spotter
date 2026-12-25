@@ -3,7 +3,7 @@
 log_cardio(user_id, data, by)
     data: exercise (a cardio name from the exercise list, matched like a lift name), minutes (1 to
     600, one decimal), date?, distance_km?, incline_pct?, speed_kmh?, avg_hr?, machine_kcal?, notes?,
-    allow_repeat?, occurred_at?
+    allow_repeat?, occurred_at?, details? (what was said of it beside its numbers, by the names of shapes.DETAILS)
     - A write refuses without authority (weight._allowed). occurred_at is an ISO time with a UTC offset whose day in
       the person's zone is the entry's date, else invalid_date. It is kept in UTC, and as sent in original_time, as a
       weigh-in's is.
@@ -20,7 +20,8 @@ log_cardio(user_id, data, by)
     - When other activities share the logged one's first word (Treadmill Walk, Treadmill Run), the
       note says which was logged and what the others' estimates would be (or, with no weigh-in, their
       METs), so the person can correct it with edit_entry. A duplicate's note, and the no-weigh-in note, come first.
-    - The duplicate guard: the same date, activity and numbers within 10 minutes is a duplicate.
+    - The duplicate guard: the same date, activity and numbers within 10 minutes is a duplicate. Details are no part of
+      it: what a repeat says that the kept entry lacks is named in the summary, with the edit_entry that adds it.
     - An entry that is the current Monday-to-Sunday week's first workout ends its summary with the weeks in a row
       with a workout (contract workout-streak.md; trends.week_had_workout, then trends.first_workout_line). A
       duplicate wrote nothing, so it never does, and an entry dated in an earlier week reads neither.
@@ -65,14 +66,15 @@ from fractions import Fraction
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app import db, formatting, links, metrics, rules, users
+from app import db, details, formatting, links, metrics, rules, users
 from app.exercises import ACTIVITY_WORDS, COMPENDIUM
 from app.fitness_store import ActivityCardio as CardioEntry
 from app.models import User
 from app.services import body, trends, weight
 from app.services.common import (
-    check_by, check_data, check_write_limit, dedupe_key, duplicate_note, exercises, find_duplicate,
-    lock_user, no_account, note_left_out, row_dict, sent, stated_time, truthy, with_units_note,
+    check_by, check_data, check_write_limit, dedupe_key, details_sent, duplicate_note, exercises, find_duplicate, lacking,
+    lock_user, no_account, note_left_out, row_dict, said_after, said_left_out, sent, stated_time, truthy, with_details,
+    with_units_note,
 )
 
 KIND = "cardio_entry"
@@ -80,7 +82,8 @@ NUMBER_FIELDS = ("minutes", "distance_km", "incline_pct", "speed_kmh", "avg_hr",
 FIELDS = ("exercise", "date", "notes", "allow_repeat", *NUMBER_FIELDS, "occurred_at")
 # A number sent in miles (decision 4): (its km field, its mile field, the quantity its range is shown at, its unit).
 MILE_FIELDS = (("distance_km", "distance_mi", "km", None), ("speed_kmh", "speed_mph", "speed", "mph"))
-ACCEPTED = (*FIELDS, *(m for _, m, _, _ in MILE_FIELDS))  # what a call may send; the refusal still lists FIELDS
+# What a call may send. The refusal still lists FIELDS.
+ACCEPTED = (*FIELDS, *(m for _, m, _, _ in MILE_FIELDS), "details")
 MILES = formatting.Units("kg", "mi")
 # A person's own activity (Stage 9) has no MET, and never borrows one: no estimate, said so.
 OWN_NO_ESTIMATE = "No calorie estimate: an estimate needs an activity on Spotter's list."
@@ -119,8 +122,8 @@ def cardio_dict(entry: CardioEntry) -> dict:
     if entry.estimated_kcal is not None:
         est = {"kcal": int(entry.estimated_kcal), "weight_kg": weight, "met": ex.met,
                "source": source(ex.compendium_code)}
-    return {**row_dict(entry), "estimate_weight_kg": weight, "exercise": ex.name, "pace": pace_of(entry),
-            "estimate": est, "machine_kcal": entry.machine_kcal}
+    return {**with_details(row_dict(entry), entry.details), "estimate_weight_kg": weight, "exercise": ex.name,
+            "pace": pace_of(entry), "estimate": est, "machine_kcal": entry.machine_kcal}
 
 
 def cardio_key(on, exercise_id: int, values: dict) -> str:
@@ -346,6 +349,8 @@ def log_cardio(user_id: int, data: dict | None, by: str, plain: bool = False) ->
         errors += [err] if err else []
         notes, err = rules.text(data.get("notes"), "notes")
         errors += [err] if err else []
+        said, errs = details_sent(KIND, data.get("details"), values)
+        errors += errs
         if not errors:
             values, err = with_speed(values)
             errors += [in_miles(err, raw, values) if err and sent_miles else err] if err else []
@@ -369,7 +374,7 @@ def log_cardio(user_id: int, data: dict | None, by: str, plain: bool = False) ->
             est = estimate(s, user, exercise, values["minutes"], today)
             row = CardioEntry(user_id=user.id, date=on, exercise_id=exercise.id, notes=notes or "", logged_by=by,
                               dedupe_key=key, estimated_kcal=est["kcal"] if est else None,
-                              estimate_weight_kg=est["weight_kg"] if est else None,
+                              estimate_weight_kg=est["weight_kg"] if est else None, details=details.dump(said),
                               **{f: values[f] for f in NUMBER_FIELDS})
             if instant is not None:  # kept in UTC, as the store reads it back, and as sent beside it
                 row.occurred_at, row.original_time = instant.astimezone(timezone.utc), instant.isoformat()
@@ -382,16 +387,19 @@ def log_cardio(user_id: int, data: dict | None, by: str, plain: bool = False) ->
             sibling = sibling_note(s, exercise, est, values["minutes"], user.id)
             if sibling:
                 note = f"{note} {sibling}" if note else sibling
-        shown = cardio_dict(row)
+        shown, kept, units = cardio_dict(row), details.load(row.details), users.units_for(user)
         out = {"kind": KIND, "id": row.id, "duplicate": first is not None,
                "entry": {k: v for k, v in shown.items() if k not in ("pace", "estimate")},
                "pace": shown["pace"], "estimate": shown["estimate"], "machine_kcal": row.machine_kcal,
                "week": week_minutes(s, user, today),
-               "summary": ("Already logged: " if first is not None else "") + summary(row, today,
-                                                                                    users.units_for(user)) + week,
+               "summary": ("Already logged: " if first is not None else "") + said_after(
+                   summary(row, today, units), kept, units) + week,
                "links": {"day": links.page("day", date=row.date), "progress": links.page("progress")}}
         if first is not None:
             out["summary"] += note_left_out([(key, notes)], [(key, row.notes)])
+            if lack := lacking(kept, said):
+                out["summary"] += said_left_out([details.words(lack, units)], {
+                    "kind": KIND, "entry_id": row.id, "revision": row.revision, "details": lack})
         if note:
             out["note"] = note
         return with_units_note(out, user, False, bool(sent_miles))

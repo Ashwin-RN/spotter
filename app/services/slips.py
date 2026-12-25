@@ -148,11 +148,35 @@ def ask(s, user, by: str, parts: list[dict]) -> dict:
     question that holds it. Called when the rest of the call is written, so a call refused keeps none.
 
     A part: {session: its id, date, rows: its sets as lifts.number_sets gives them, waits: doubts' own}; a log's with
-    notes, when they wait too, and apart, when it is to be a session of its own; an edit's with changes, as edit_entry
-    takes them, revision included; and item, its place in a call of several."""
+    notes, details (the workout's own) and occurred_at, when they wait too, and apart, when it is to be a session of its
+    own; an edit's with changes, as edit_entry takes them, revision included; and item, its place in a call of several."""
     said = set(map(_same, parts))
     again = next((one for one in _standing(s, user.id) if said <= set(map(_same, one[1]["parts"]))), None)
-    return _keep(s, user, by, parts) if again is None else {**_shown(s, user, *again), "note": AGAIN + _second(parts)}
+    if again is None:
+        return _keep(s, user, by, parts)
+    return {**_shown(s, user, *again), "note": AGAIN + _second(parts) + _lacking(s, user, parts, again[1]["parts"])}
+
+
+def _lacking(s, user, parts: list[dict], waiting: list[dict]) -> str:
+    """What an entry said again tells of its sets, or of the whole workout, that the one that waits does not have: a
+    repeat writes nothing, so it is said, with the edit that adds it after a yes."""
+    from app.services import lifts
+    names, held, out = _names(s, parts), {_same(part): part for part in waiting}, ""
+    for part in parts:
+        kept, sets = held[_same(part)], []
+        for (place, *_), (was, *_) in zip(part["waits"], kept["waits"]):
+            now, row = part["rows"][place], kept["rows"][was]
+            if lack := common.lacking(common.set_said(row), common.set_said(now)):
+                sets.append({"exercise": names[row[0]], "set_number": row[1], **lack})
+        out += lifts.not_added({"entry_id": kept["session"]}, sets, common.lacking(
+            kept.get("details") or {}, part.get("details") or {}), users.units_for(user), "After a yes to it")
+    return out
+
+
+def _names(s, parts: list[dict]) -> dict[int, str]:
+    """{an exercise: its name}, for the sets of these parts that wait."""
+    ids = {part["rows"][place][0] for part in parts for place, *_ in part["waits"]}
+    return dict(s.execute(select(Exercise.id, Exercise.name).where(Exercise.id.in_(ids))).all())
 
 
 def _keep(s, user, by: str, parts: list[dict], took: tuple[str, ...] = ()) -> dict:
@@ -164,10 +188,10 @@ def _keep(s, user, by: str, parts: list[dict], took: tuple[str, ...] = ()) -> di
 
 
 def _same(part: dict) -> str:
-    """What makes two parts one: what was said, not the number a set fell on or the set it was judged by. A session of its
-    own is any that is: each call that asks for one is given another id."""
+    """What makes two parts one: the numbers, not the place a set fell on, the set it was judged by or what was said of it
+    beside them. A session of its own is any that is: each call that asks for one is given another id."""
     return json.dumps([None if part.get("apart") else part["session"], part["date"], part.get("notes"), part.get("changes"),
-                       [(row[0], *row[2:]) for row in (part["rows"][place] for place, *_ in part["waits"])]], sort_keys=True)
+                       [(row[0], *row[2:6]) for row in (part["rows"][place] for place, *_ in part["waits"])]], sort_keys=True)
 
 
 def _second(parts: list[dict]) -> str:
@@ -210,8 +234,7 @@ def _shown(s, user, token: str, data: dict) -> dict:
     from app.services import lifts
     today, units = users.today_for(user), users.units_for(user)
     waits = [(part, [(part["rows"][place], top, day) for place, top, day in part["waits"]]) for part in data["parts"]]
-    names = dict(s.execute(select(Exercise.id, Exercise.name).where(
-        Exercise.id.in_({row[0] for _, some in waits for row, *_ in some}))).all())
+    names = _names(s, data["parts"])
     each = {lift: name in LISTED and LISTED[name].load_type == "per_hand" for lift, name in names.items()}
 
     def shown(kg) -> str:
@@ -359,10 +382,11 @@ def _part(s, user, part: dict, by: str) -> tuple[list[tuple], dict]:
     if not {row[0] for row in rows} <= set(names):
         return closed("The lift is no longer on the person's list")
     row = s.get(Session, part["session"])
-    sets = [dict(zip(("exercise", "weight_kg", "reps", "time_s", "distance_m"), (names[lift], *more))) for lift, _, *more in rows]
+    sets = [dict(zip(("exercise", "weight_kg", "reps", "time_s", "distance_m", "details"), (names[lift], *more)))
+            for lift, _, *more in rows]
     last, now = {}, []
     for lift, number, *more in placed(lifts.set_rows(row), part):  # its own number, or the next where that is taken
         last[lift] = max(number, last.get(lift, 0) + 1)
         now.append((lift, last[lift], *more))
     return lifts.text_rows(sets), lifts.write_sets(s, user, row, part["session"], on, sets, now, part["notes"], by_name, by,
-                                                   users.today_for(user))
+                                                   users.today_for(user), part.get("details"), part.get("occurred_at"))

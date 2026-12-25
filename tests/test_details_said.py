@@ -19,7 +19,7 @@ from app import agent_text, db, details, log_shape, pieces, reading, rules, serv
 from app.config import ROOT
 from app.fitness_store import ActivityCardio, ActivityClimb, ActivitySession
 from app.models import CallLog
-from app.services import exercises_own, log as log_service
+from app.services import exercises_own
 from tests.conftest import rpc
 from tests.test_day_climbs import climb
 from tests.test_rebirth_activity_surfaces import call, listed, page_of
@@ -308,9 +308,10 @@ def test_get_log_says_them_in_words_and_under_one_key_there_only_when_there_are_
 def test_the_words_of_sets_with_nothing_said_are_the_words_there_were():
     from app.services import lifts
     sets = [("Back Squat", 100, 5, None, None), ("Back Squat", 90, 6, None, None), ("Plank", 0, None, 60, None)]
-    assert log_service.sets_said([(*x, {}) for x in sets]) == log_service.sets_said(sets) == lifts.sets_text(sets)
+    assert lifts.sets_text([(*x, {}) for x in sets]) == lifts.sets_text(sets) == (
+        "Back Squat 100 kg × 5, 90 kg × 6 and Plank 60 s")
     warm = [("Bench Press", 60, 8, None, None, {"warm_up": True})] * 2 + [("Bench Press", 80, 8, None, None, {})] * 3
-    assert log_service.sets_said([*warm, ("Plank", 0, None, 60, None, {})]) == (
+    assert lifts.sets_text([*warm, ("Plank", 0, None, 60, None, {})]) == (
         "Bench Press 2 × 8 at 60 kg, warm-up; 3 × 8 at 80 kg. Plank 60 s")
 
 

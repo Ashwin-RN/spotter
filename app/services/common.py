@@ -100,7 +100,7 @@ from typing import NamedTuple
 from sqlalchemy import Date, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app import db, fitness_store, formatting, measure_store, rules, users, weight_store
+from app import db, details, fitness_store, formatting, measure_store, rules, users, weight_store
 from app.calllog import KEY_HOURS, REQUEST_ID, VERSION_DAYS
 from app.fitness_store import ActivitySession as LiftSession, ActivitySet as LiftSet
 from app.models import CALLERS, STATUSES, CallLog, Exercise, ExerciseAlias, User, WriteKey
@@ -1046,6 +1046,80 @@ def row_dict(row, hidden=HIDDEN_COLUMNS) -> dict:
     return out
 
 
+# ---------------------------------------------------------------- what was said beside an entry's numbers
+
+SAID_LEFT_OUT = " Not added to what was there already: "
+
+
+def with_details(out: dict, text: str | None) -> dict:
+    """An entry or a set as an answer holds it, with its details by their names, there only when there are any. text: as
+    its column keeps them."""
+    said = details.load(text)
+    return {**out, "details": said} if said else out
+
+
+def details_sent(level: str, sent, entry: dict | None = None, where: str = "") -> tuple[dict, list[dict]]:
+    """(the details a new entry or a new set is written with, errors): details.check's, without the names that say
+    nothing."""
+    found, err = details.check(level, sent, entry, where)
+    return {name: value for name, value in found.items() if value is not None}, err.get("errors", [err]) if err else []
+
+
+def said_after(text: str, said: dict, units=None, of: str = "") -> str:
+    """A sentence about an entry with what was said of it after its own words, or after of, in a sentence of its own."""
+    words = details.words(said, units)
+    if not words:
+        return text
+    return f"{text} {of}: {words}." if of else f"{text.removesuffix('.')}, {words}."
+
+
+def lacking(kept: dict, sent: dict) -> dict:
+    """What a repeat says that the kept one does not have so."""
+    return {name: value for name, value in sent.items() if kept.get(name) != value}
+
+
+def said_left_out(words: list[str], edit: dict, when: str = "To add it") -> str:
+    """The sentence that ends a repeat's summary when it brought details the kept one lacks: a repeat writes nothing, so
+    what is not there is named, with the edit_entry that adds it. words: each of them, "" with none."""
+    if not words:
+        return ""
+    return (f"{SAID_LEFT_OUT}{'; '.join(words)}. {when}, send edit_entry with "
+            f"{json.dumps(edit, ensure_ascii=False, separators=(', ', ': '))}.")
+
+
+def left_out(summary: str) -> str:
+    """What a repeat's summary says was not added, a note or details, or "": for an answer of several entries."""
+    return summary[min((at for at in map(summary.find, (NOTE_LEFT_OUT, SAID_LEFT_OUT)) if at >= 0), default=len(summary)):]
+
+
+# ---------------------------------------------------------------- a set
+
+# A set is these, in this order, and after them what was said of it (its details), there only when there is any. So it is
+# held in a version, a question that waits and an import, and so it is read from the store and written to it.
+SET_FIELDS = ("exercise_id", "set_number", "weight_kg", "reps", "time_s", "distance_m")
+
+
+def set_row(x) -> tuple:
+    """A stored set as its items."""
+    said = details.load(x.details)
+    return (*(getattr(x, name) for name in SET_FIELDS), *([said] if said else ()))
+
+
+def set_said(row) -> dict:
+    """What was said of a set, from its items."""
+    return row[len(SET_FIELDS)] if len(row) > len(SET_FIELDS) else {}
+
+
+def set_values(row) -> dict:
+    """{column: value} of a set to store, from its items."""
+    return {**dict(zip(SET_FIELDS, row)), "details": details.dump(set_said(row))}
+
+
+def new_set(row) -> LiftSet:
+    """A set to store, from its items: the one place that makes one."""
+    return LiftSet(**set_values(row))
+
+
 # ---------------------------------------------------------------- an entry's note
 
 NOTED = ("lift_session", "cardio_entry", "bodyweight", "measurement", "food_entry", "climb", "day", "event", "number")
@@ -1086,8 +1160,8 @@ ADDED_IN_0015 = {"food_entry": ("protein_g", "carbs_g", "fat_g", "macros_estimat
 
 def version_of(row) -> dict:
     """A row as a version holds it: every stored column but NOT_KEPT, the hidden ones too, and a lift session's
-    sets as [exercise id, set number, weight, reps, time_s, distance_m] in the order they were logged (exercise-list.md
-    R15). One shape for every kind."""
+    sets as their items (SET_FIELDS, then the details of one that has any) in the order they were logged
+    (exercise-list.md R15). One shape for every kind."""
     out = row_dict(row, NOT_KEPT)
     if isinstance(row, LiftSession):
         out["sets"] = _sets(row)
@@ -1095,14 +1169,13 @@ def version_of(row) -> dict:
 
 
 def _sets(row: LiftSession) -> list:
-    return [[x.exercise_id, x.set_number, x.weight_kg, x.reps, x.time_s, x.distance_m]
-            for x in sorted(row.sets, key=lambda x: x.id)]
+    return [list(set_row(x)) for x in sorted(row.sets, key=lambda x: x.id)]
 
 
 def version_sets(sets: list) -> list:
-    """A version's sets, each as six items: one kept before exercise-list.md's deploy 2 holds four (exercise id, set
-    number, weight, reps), and reads with no time and no distance."""
-    return [list(x) + [None] * (6 - len(x)) for x in sets]
+    """A version's sets, each as its items: six, and a seventh when it had details. One kept before exercise-list.md's
+    deploy 2 holds four (exercise id, set number, weight, reps), and reads with no time and no distance."""
+    return [list(x) + [None] * (len(SET_FIELDS) - len(x)) for x in sets]
 
 
 # The two stores that keep their versions in a table of their own: one row for each revision an entry has left, whole,
@@ -1219,8 +1292,7 @@ def put_back(s: Session, row, values: dict) -> None:
     if kept is not None and kept != _sets(row):  # old first (hardening D9), as edit_entry replaces them
         row.sets = []
         s.flush()
-        row.sets = [LiftSet(exercise_id=e, set_number=n, weight_kg=w, reps=r, time_s=t, distance_m=d)
-                    for e, n, w, r, t, d in kept]
+        row.sets = [new_set(x) for x in kept]
     s.flush()
     s.expire(row)  # what the row is joined to (its activity, its saved food, its sets) is read again
 

@@ -10,7 +10,7 @@ from app.models import User
 from app.services import common, consent, weight
 
 _MAX_ROWS = 1000
-CLIMB_FIELDS = ("date", "scale", "grade", "attempts", "completed")
+CLIMB_FIELDS = ("date", "scale", "grade", "attempts", "completed", "details")
 
 
 def _window(start, end):

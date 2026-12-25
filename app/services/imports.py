@@ -2527,8 +2527,7 @@ def _timed_row(user_id: int, zone, **values) -> dict:
 
 def _session_rows(user_id: int, zone, on: date, v: dict, entry_id: int) -> tuple[dict, list[dict]]:
     session = _timed_row(user_id, zone, id=entry_id, date=on, notes=v["notes"], dedupe_key=v["dedupe_key"])
-    sets = [dict(user_id=user_id, session_id=entry_id, exercise_id=e, set_number=n, weight_kg=w, reps=reps, time_s=t,
-                 distance_m=d) for e, n, w, reps, t, d in v["sets"]]
+    sets = [{"user_id": user_id, "session_id": entry_id, **common.set_values(x)} for x in v["sets"]]
     return session, sets
 
 
