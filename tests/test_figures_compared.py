@@ -23,7 +23,7 @@ def said(monkeypatch):
     """What the person said of their days, as the store of it will give it: said(training={day: word}, food={day: word})."""
     held: dict = {}
 
-    def read(s, user_id, first, last):
+    def read(s, user_id, first, last, today=None):
         return {subject: {d: word for d, word in told.items() if first <= d <= last} for subject, told in held.items()}
     monkeypatch.setattr(days, "said", read)
     return lambda **told: held.update(told)

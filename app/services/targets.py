@@ -11,7 +11,9 @@ held(s, user) -> Held      what every target was: held.on(day) gives {target: va
                            held.of(name, days) says what it was (contract 1o). OF: the six, by the thing each is about.
 
 Today and a day to come take the account's own row, which is the last change by its nature. A target nobody has changed
-since these rows are kept has no row, and reads as it is now on every day, as it did before.
+since these rows are kept has no row, and reads as it is now on every day, as it did before. A change dated after the
+person's today, for one who has moved west since, is today's (metrics.on_or_before). One put back on its own day is no
+change.
 
 Kept once every store has switched (shape_store.active). With them not switched nothing is written, and every day reads
 the targets of now."""
@@ -24,7 +26,7 @@ from typing import NamedTuple
 
 from sqlalchemy import select
 
-from app import db, shape_store, users
+from app import db, metrics, shape_store, users
 from app.models import User
 from app.shape_store import TargetChange
 from migrations.shapes_v1 import TARGETS  # account.TARGETS, as the table's own rule names them
@@ -80,9 +82,11 @@ class Held:
         self.now = {name: getattr(user, name) for name in TARGETS}
         self.today = today
         self._first = {row.name: row.value for row in rows if row.from_date is None}
-        self._later: dict[str, list] = {}
+        dated: dict[str, dict[date, float | None]] = {}
         for row in sorted((r for r in rows if r.from_date is not None), key=lambda r: r.from_date):
-            self._later.setdefault(row.name, []).append((row.from_date, row.value))
+            dated.setdefault(row.name, {})[metrics.on_or_before(row.from_date, today)] = row.value
+        self._later = {name: [change for change, before in zip(days.items(), [self._first.get(name), *days.values()])
+                              if change[1] != before] for name, days in dated.items()}
 
     def on(self, day: date) -> dict:
         """{target: its value that day, or None for no target}."""
@@ -117,16 +121,15 @@ class Held:
         return sum(judged), len(judged), len(aims) - len(judged)
 
     def of(self, name: str, days: Iterable[date]) -> list[tuple[float | None, date | None]]:
-        """(the target, the day it was set) for each target these days had, in order. (None, the day) is one cleared. The
-        day is None where it is not known: before the first change that was kept."""
+        """(the target, the day it was set) for each target these days had, in order, each change its own. (None, the day)
+        is one cleared. The day is None where it is not known: before the first change that was kept."""
         column = OF[name].column
-        held = ((self.on(day)[column], self._since(column, day)) for day in sorted(days))
-        each = [next(same) for _, same in groupby(held, key=operator.itemgetter(0))]
-        return [one for one in each if one != (None, None)]  # neither a target nor one cleared
+        held = groupby((self.on(day)[column], self._since(column, day)) for day in sorted(days))
+        return [one for one, _ in held if one != (None, None)]  # neither a target nor one cleared
 
     def _since(self, column: str, day: date) -> date | None:
         later = self._later.get(column, [])
-        at = bisect_right(later, day, key=lambda change: change[0]) if later and day < self.today else len(later)
+        at = bisect_right(later, day, key=lambda change: change[0])
         return later[at - 1][0] if at else None
 
     def _then(self, name: str, day: date):

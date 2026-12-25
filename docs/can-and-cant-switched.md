@@ -165,13 +165,15 @@ Every goal has a start, a target, a date and a direction, and comes back in the 
   says that today is all logged, or that they ate nothing. Today's own figure is always given, as so far.
   A weigh-in, a night's sleep and a workout count as soon as they are logged.
 - **Sessions and cardio** are the last 7 days against the weekly targets, and the weekly average over
-  the last 4 weeks. A week with nothing logged and nothing said is left out of the average, and the
-  answer says how many were: it can be a week off, or a week nobody logged. A number nobody can speak for
-  is named in `not_known`, and the 0 in its place is not a figure.
+  the last 4 weeks. `sessions` counts workouts: each lift session, and each day the person says they trained
+  with no details. Beside each count it says how many of them have no details, over the same days. A week
+  with nothing logged and nothing said is left out of the average, and the answer says how many were: it can
+  be a week off, or a week nobody logged. A number nobody can speak for is named in `not_known`, and the 0 in
+  its place is not a figure.
 - **Days trained.** A day counts with a lift session, cardio or a climb logged on it, or when the person says
   they trained. The weeks in a row, the first workout of a week and the comparisons all read these same days.
-  Trained with no details is one workout, never a lift session: what was done is not known, so neither are
-  the cardio minutes of that week when none are logged.
+  Trained with no details is one workout: what was done is not known, so neither are the cardio minutes of
+  that week when none are logged.
 - **The maintenance estimate** needs food logged on at least 14 of the last 21 days, and weigh-ins in
   the last 7 days and around 21 days ago. It is the average intake on the logged days, less the
   weight change at 7,700 kcal a kg spread over the 21 days. Until then a note says what it still
@@ -285,9 +287,11 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
 - **A lift far above the person's heaviest.** A set Claude sends, new or by an edit, waits when its weight is
   over 1.5 times the heaviest of that lift in the last 365 days. The other sets are saved. An edit with such
   a set is not made at all until the yes. All that waits of one call is one question with one answer: `held`
-  says what waits, what to ask, and what to send for a yes and for a no. It waits until it is answered, here or on the page of its day, and no figure, best, goal, chart or export reads
-  it before a yes. A first session of a lift, help on an assisted lift, reps, times, imports and the person's
-  own pages are not checked.
+  says what waits, what to ask, and what to send for a yes and for a no. A set waits in one question only: said
+  again in a later call beside others that wait, it goes into that call's question, which takes the place of the
+  first. It waits until it is answered, here or on the page of its day, and no figure, best, goal, chart or
+  export reads it before a yes. A first session of a lift, help on an assisted lift, reps, times, imports and
+  the person's own pages are not checked.
 - **One question a day.** `ask` in the answer to `log` offers Claude one question about what is missing:
   whether today's food is all logged, from 20:00 by the person's clock, or whether a usual training day with
   nothing logged was rest or missed. It is an offer: nothing waits for it. A question left without an answer
@@ -602,8 +606,9 @@ Each answer holds after a change of time zone too.
   across them, and `days_said`, what the person said of a day. Goals and routines stay with `get_goals` and `get_routines`.
 - **Totals** are Spotter's: sum, avg, max, min, count, per_day and share. per_day divides by the days
   with an entry in the area, or for a measurement by the days with that kind. Today's food, water and steps
-  are in no per_day, nor in the avg and min of a day's own figure, until the day is over. `days_logged`
-  beside those is without today too, and the note says so. A share is a whole percent,
+  are in no per_day, nor in the avg and min of a day's own figure, until the day is over. A day whose food may
+  not be whole is out of them too, and a day of nothing eaten is in them as 0. `days_logged` beside those is
+  the days they rest on, and the note says what is left out. A share is a whole percent,
   and the shares sum to 100. A pace over a range is total minutes over total distance.
 - **Ranges.** Left out, the last 28 days. Weeks run Monday to Sunday and months are calendar months.
 - **Size.** 100 rows by default, at most 300, and an answer of at most 30,000 characters. `more` gives

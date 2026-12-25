@@ -170,12 +170,12 @@ def _daily(s, user, name: str, first: date | None, last: date, today: date, span
     return dict(sorted(out.items()))
 
 
-def _told(s, user, subject: str, first: date | None, last: date) -> dict[date, str]:
-    return days.said(s, user.id, first or rules.EARLIEST, last).get(subject, {})
+def _told(s, user, subject: str, first: date | None, last: date, today: date) -> dict[date, str]:
+    return days.said(s, user.id, first or rules.EARLIEST, last, today).get(subject, {})
 
 
 def growing(s, user, *, today: date) -> frozenset[str]:
-    return GROWS if day_rules.not_over(today, _told(s, user, days.FOOD, today, today)) else GROWS.difference(FOODS)
+    return GROWS if day_rules.not_over(today, _told(s, user, days.FOOD, today, today, today)) else GROWS.difference(FOODS)
 
 
 def amounts(s, user, name: str, first: date | None, last: date, *, today: date,
@@ -205,7 +205,7 @@ def unsure(name: str, trained: Mapping[date, Collection[str]]) -> set[date]:
 
 def spoken(s, user, by: str, first: date | None, last: date, *,
            today: date) -> tuple[set[date], set[date], set[date], set[date]]:
-    trained, told = days.trained(s, user.id, first, last, today), _told(s, user, days.TRAINING, first, last)
+    trained, told = days.trained(s, user.id, first, last, today), _told(s, user, days.TRAINING, first, last, today)
     happened = days_of(s, user, by, first, last, today=today)
     without = {day for day, word in told.items() if word in (days.REST, days.MISSED)} - trained.keys()
     may = unsure(by, trained) - happened
@@ -379,7 +379,7 @@ def times(s, user, measure: str, spans: list[tuple[date, date]], *, today: date)
     done = pieces.done(pieces.piece(measure.partition(":")[0]))
     by_week = done and all((b - a).days >= trends.WEEK_DAYS for a, b in spans)
     held = days.trained(s, user.id, first, last, today) if done else {}
-    told = _told(s, user, days.TRAINING, first, last) if done else {}
+    told = _told(s, user, days.TRAINING, first, last, today) if done else {}
     out = []
     for a, b in spans:
         so_far = a == b == today and open_ is not None  # today by itself has its own figure, and no average to spoil

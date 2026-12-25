@@ -12,7 +12,7 @@ from datetime import timedelta
 import pytest
 from starlette.testclient import TestClient
 
-from app import calllog, config, db, formatting, links, web
+from app import calllog, config, db, formatting, links, shapes, web
 from app.main import create_app
 from app.models import User
 from app.services import common, consent, owner as owner_service
@@ -160,6 +160,15 @@ def test_each_date_is_the_policy_date(filled, path, count):
 def test_the_long_date_form_is_the_old_privacy_pages():
     assert drawn_date() == f"{formatting.day(consent.POLICY_DATE, consent.POLICY_DATE)} {consent.POLICY_DATE.year}"
     assert re.fullmatch(r"(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} [A-Z][a-z]{2} \d{4}", drawn_date())
+
+
+@pytest.mark.parametrize("name", ["privacy.html", "health_data.html"])
+def test_a_list_of_health_data_names_each_thing_a_person_can_say_of_a_day(name):
+    page = (config.ROOT / "app" / "templates" / name).read_text(encoding="utf-8")
+    [said] = re.findall(r"What you say of a day: ([^.]*)[.]", page)
+    named = re.split(r",? or |, ", said)
+    assert len(named) == sum(len(kind.states) for kind in shapes.of(shapes.DAY)), named
+    assert "a workout you give no details of" in named
 
 
 def test_the_nevada_heading_carries_its_id(filled):

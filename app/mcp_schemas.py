@@ -2725,15 +2725,21 @@ SHAPE_RESULTS = {"day": LogDayResult}
 
 @functools.cache
 def with_earlier_targets(base: type[BaseModel], words: str) -> type[BaseModel]:
-    """get_data's result with every store switched: the targets past days of the range had, when they were others."""
+    """get_data's result with every store switched: the targets past days of the range had, when they were others, and the
+    days its totals rest on, where a figure goes by whole days (data._left_out)."""
     return create_model(f"Dated{base.__name__}", __base__=base, earlier_targets=(
-        list[dict] | None, Field(default=None, description=words)))
+        list[dict] | None, Field(default=None, description=words)), days_logged=(int, Field(
+            description="Days in the range with an entry in the area, whatever the filters. Beside a total by whole days, the "
+                        "days it rests on: not today until it is over, nor a day whose food may not be whole, and a day of "
+                        "nothing eaten too.")), note=(str | None, Field(
+            default=None, description="Present when nothing is in range, a total leaves out today or a day whose food may not "
+                                      "be whole, a figure is of today so far, the rows stop at the size limit, or more open "
+                                      "goals or earlier targets match than ride along.")))
 
 
 NOT_KNOWN_WORDS = ("The numbers here that nobody can speak for, such as sessions.per_week_4w: each is 0 only because a number "
                    "has to be there. Say it is not known, never 0. Absent when all are known.")
-NO_DETAILS_WORDS = ("How many of this_week the person said they trained with nothing logged: workouts, not lift sessions. "
-                    "Absent with none.")
+NO_DETAILS_WORDS = "How many of {count} have no details. Absent with none."
 FOOD_NOT_KNOWN_WORDS = ("total_kcal, on a day said to have all its food logged with none there: it is 0 only because a number "
                         "has to be there. Say it is not known, never 0. Absent otherwise.")
 
@@ -2747,9 +2753,12 @@ class SwitchedCaloriesTrends(CaloriesTrends):
 
 
 class SwitchedSessionsTrends(SessionsTrends):
-    this_week: int = Field(description="Lift sessions in the 7 days ending today, and days said to be trained with nothing "
-                                       "logged.")
-    no_details: int | None = Field(default=None, description=NO_DETAILS_WORDS)
+    this_week: int = Field(description="Workouts in the 7 days ending today: lift sessions, and days the person said they "
+                                       "trained, with no details.")
+    per_week_4w: float = Field(description="The same workouts, as an average a week over the last 4 weeks.")
+    no_details: int | None = Field(default=None, description=NO_DETAILS_WORDS.format(count="this_week"))
+    no_details_4w: int | None = Field(default=None, description=NO_DETAILS_WORDS.format(
+        count="the workouts per_week_4w is of"))
 
 
 @functools.cache
@@ -2762,7 +2771,8 @@ def with_left_out(base: type[BaseModel], words: str) -> type[BaseModel]:
         counted | None, copy.copy(base.model_fields["maintenance"])), calories=(SwitchedCaloriesTrends | None, Field(
             description="Calories a day over the last 7 and 28 days, or null when the food of no day of the 28 counts: "
                         "summary then says why.")),
-        sessions=(SwitchedSessionsTrends, copy.copy(base.model_fields["sessions"])),
+        sessions=(SwitchedSessionsTrends, Field(
+            description="Workouts of the last 7 days against the weekly target, those with no details too.")),
         not_known=(list[str] | None, Field(default=None, description=NOT_KNOWN_WORDS)))
 
 
@@ -3281,7 +3291,7 @@ class HeldSets(BaseModel):  # built by services/slips.py
     ask: str = Field(description="What to ask the person, and what to send after their answer.")
     log_if_yes: dict = Field(description="The whole call of log to send when the person says it is right.")
     log_if_no: dict = Field(description="The whole call of log to send when the person says it is wrong.")
-    note: str | None = Field(default=None, description="Present when the same call was waiting already.")
+    note: str | None = Field(default=None, description="Present when all or some of it was waiting already.")
 
 
 @functools.cache
@@ -3375,7 +3385,8 @@ class Standing(BaseModel):
     model_config = TOP
 
     as_of: str = Field(description="Today for the person, YYYY-MM-DD.")
-    sessions: SwitchedSessionsTrends = Field(description="Lift sessions of the last 7 days against the weekly target.")
+    sessions: SwitchedSessionsTrends = Field(
+        description="Workouts of the last 7 days against the weekly target, those with no details too.")
     cardio: CardioTrends = Field(description="Cardio minutes of the last 7 days against the weekly target.")
     not_known: list[str] | None = Field(default=None, description=NOT_KNOWN_WORDS)
     trend: str = Field(description="How the person is doing as a whole, in a few lines, ready to quote.")

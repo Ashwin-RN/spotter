@@ -176,6 +176,104 @@ def test_over_one_and_a_half_times_is_the_whole_rule(send, had, sent, waits):
     assert (log(send, sets(sent, lift="Lateral Raise")).get("error") == "ask_first") is waits
 
 
+# ---------------------------------------------------------------- a set waits in one question
+
+@pytest.fixture
+def both(squats):
+    """A person with a bench press of 80 kg too, whose 171 kg squat waits; .first is the question of it."""
+    ok(log(squats, sets(80, lift="bench"), 5))
+    squats.first = log(squats, sets(171), key="the-first-call")["held"][0]
+    return squats
+
+
+def with_a_bench(send, **more):
+    """That squat said again, in one call with a bench press that must wait too: the one question of the call."""
+    [held] = ok(send("log", items=[{"kind": "lifts", "parts": sets(171)}, {"kind": "lifts", "parts": sets(140, lift="bench")}],
+                     **more))["held"]
+    return held
+
+
+SAVED = [("", [*squat((1, 171)), ("Bench Press", 1, 140)])]
+
+
+def test_a_set_said_again_beside_a_new_one_waits_in_the_one_question_of_both(both):
+    held = with_a_bench(both)
+    assert "171 kg" in held["what"] and "140 kg" in held["what"] and "after their yes" in held["note"]
+    [day] = ok(both("get_log", date=ago(0)))["days"]
+    page = both.client.get(f"/day/{ago(0)}")
+    assert waiting(both.uid) == 1 and [row["log_if_yes"] for row in day["held"]] == [held["log_if_yes"]]
+    assert page.text.count("Yes, save it") == 1 and form(page)[1] == held["log_if_yes"]["details"]["proposal"]
+    ok(yes(both, held))
+    assert today(both.uid) == SAVED and yes(both, both.first)["error"] == "proposal_expired"
+    assert today(both.uid) == SAVED and waiting(both.uid) == 0
+
+
+@pytest.mark.parametrize("answer", [yes, no])
+def test_an_answer_to_the_question_that_was_taken_in_writes_nothing_and_gives_the_one_that_holds_its_set(both, answer):
+    held = with_a_bench(both)
+    old = answer(both, both.first)
+    assert old["error"] == "ask_first" and "part of a later one" in old["message"] and "140 kg" in old["fix"]
+    assert old["held"][0]["log_if_yes"] == held["log_if_yes"] and today(both.uid) == [] and waiting(both.uid) == 1
+    ok(yes(both, old["held"][0]))
+    assert today(both.uid) == SAVED and waiting(both.uid) == 0
+    ok(answer(both, both.first))  # its kept answer now says what became of the set
+    assert today(both.uid) == SAVED
+
+
+def test_the_first_call_sent_again_asks_the_question_of_both_and_then_says_it_is_saved(both):
+    held = with_a_bench(both)
+    again = log(both, sets(171), key="the-first-call")
+    assert again["error"] == "ask_first" and again["held"][0]["log_if_yes"] == held["log_if_yes"] and waiting(both.uid) == 1
+    ok(yes(both, again["held"][0]))
+    after = ok(log(both, sets(171), key="the-first-call"))
+    assert "held" not in after and "171 kg" in json.dumps(after, ensure_ascii=False) and today(both.uid) == SAVED
+
+
+def test_the_page_drawn_before_says_the_set_still_waits(both):
+    address, token = form(both.client.get(f"/day/{ago(0)}"))
+    with_a_bench(both)
+    late = post(both.client, address, proposal=token, action="confirm")
+    assert late.status_code == 400 and "still waits" in words(late) and "answered already" not in words(late)
+    assert today(both.uid) == [] and waiting(both.uid) == 1
+
+
+def test_a_set_of_a_question_of_several_said_alone_is_still_in_that_question(both):
+    held = with_a_bench(both)
+    for parts in (sets(171), sets(140, lift="bench")):
+        [again] = log(both, parts)["held"]
+        assert again["log_if_yes"] == held["log_if_yes"] and "already waiting" in again["note"]
+    assert waiting(both.uid) == 1
+
+
+def test_two_that_wait_apart_and_are_said_together_are_one_question_from_then_on(both):
+    log(both, sets(140, lift="bench"))
+    assert waiting(both.uid) == 2
+    held = with_a_bench(both)
+    assert waiting(both.uid) == 1 and with_a_bench(both)["log_if_yes"] == held["log_if_yes"]
+    done = ok(yes(both, held))
+    assert today(both.uid) == SAVED and len(done["results"]) == 2
+
+
+def test_the_same_set_in_two_entries_of_one_call_is_two_sets(squats):
+    sent = {"items": [{"kind": "lifts", "parts": sets(171)}, {"kind": "lifts", "parts": sets(171)}]}
+    first, again = ok(squats("log", **sent))["held"][0], ok(squats("log", **sent))["held"][0]
+    assert again["log_if_yes"] == first["log_if_yes"] and waiting(squats.uid) == 1
+    ok(yes(squats, first))
+    assert today(squats.uid) == [("", squat((1, 171), (2, 171)))]
+
+
+def test_an_edit_that_waits_said_again_beside_another_is_in_the_one_question_of_both(squats):
+    first, second = ok(log(squats, sets(60))), ok(log(squats, sets(65), 1))
+
+    def change(was, kg):
+        return {"kind": "lift_session", "entry_id": was["id"], "revision": was["session"]["revision"], "sets": as_sets(kg)}
+    [old] = edit(squats, first, as_sets(171))["held"]
+    [held] = ok(squats("edit_entry", items=[change(first, 171), change(second, 180)]))["held"]
+    assert waiting(squats.uid) == 1 and yes(squats, old)["held"][0]["log_if_yes"] == held["log_if_yes"]
+    ok(yes(squats, held))
+    assert [kg for *_, rows in sessions(squats.uid)[1:] for *_, kg in rows] == [180, 171] and waiting(squats.uid) == 0
+
+
 # ---------------------------------------------------------------- a log: its number, its place, its session
 
 def test_a_set_that_waits_keeps_the_number_and_the_place_it_was_said_in(squats):
