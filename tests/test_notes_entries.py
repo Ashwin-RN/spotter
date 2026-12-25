@@ -517,10 +517,10 @@ def test_takes_notes_and_route_agree_on_every_kind_folded(person):
     assert set(TABLE) == set(log_shape.KINDS) and all(common.takes_notes(kind) for kind in (*TABLE.values(), "climb"))
     assert not any(common.takes_notes(kind) for kind in ("saved_food", "goal", "routine", "program", "context", None))
     for kind, call in CALLS.items():
-        routed = log_shape.route({"kind": kind, **call, "notes": NOTE}, every_kind_notes=True)
+        routed = log_shape.route({"kind": kind, **call, "notes": NOTE})
         assert routed.refusal is None and routed.arguments["notes"] == NOTE, kind
         details = {**call.get("details", {}), "notes": NOTE}
-        inside = log_shape.route({"kind": kind, **call, "details": details}, every_kind_notes=True).refusal
+        inside = log_shape.route({"kind": kind, **call, "details": details}).refusal
         assert inside["message"] == "details.notes: notes goes at the top of log, beside kind."
         assert inside["fix"] == "Send notes at the top of log, not in details."
 
