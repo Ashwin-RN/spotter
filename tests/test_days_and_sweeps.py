@@ -47,7 +47,7 @@ def test_every_reader_gives_one_total_a_day_after_a_time_zone_change(west):
     [row] = [r for r in rows_of(data(west)) if r["kind"] == "steps"]
     assert (row["date"], row["value"], row["id"]) == (TODAY, 3000, out["id"])
     summed = ok(data(west, filters={"kind": "steps"}, totals={"value": ["sum", "avg"]}))
-    assert summed["totals"]["values"] == [3000, 3000]
+    assert summed["totals"]["values"] == [3000, None]
     [day] = [r for r in rows_of(data(west, "days")) if r["date"] == TODAY]
     assert day["measurements"] == 2  # steps and the waist, not three
     with db.new_session() as s:

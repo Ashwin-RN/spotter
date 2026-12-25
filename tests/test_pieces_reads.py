@@ -130,7 +130,7 @@ def test_the_pages_figures_are_the_other_reads_own(diary):
     full(diary)
     uid = diary.uid
     day = log.get_log(uid)["days"][0]["food"]
-    assert f"{day['total_kcal']:,} kcal, {day['remaining_kcal']:,} kcal left." in said(page_reads.answer(uid, ask(uid, "day")))
+    assert f"{day['total_kcal']:,} kcal so far, {day['remaining_kcal']:,} kcal left." in said(page_reads.answer(uid, ask(uid, "day")))
     text = said(page_reads.answer(uid, ask(uid, "goals")))
     assert all(g["plan_line"] in text for g in goals.get_goals(uid)["goals"])
     assert page_reads.answer(uid, ask(uid, "trends"))["summary"] == trends.get_trends(uid)["summary"]
@@ -446,8 +446,8 @@ def test_a_day_holds_what_was_logged_and_nothing_else(diary, make_user):
     assert lead == "Back Squat done: 1 workout this week." and says[1] == "Back Squat: 3 \u00d7 5 at 80 kg."
     assert names == ["workouts"]
     says, lead, names = one(lambda d: (d.eat(DAY, 300), d.eat(DAY, 200, "Roti", "dinner")))
-    assert lead == "500 kcal." and names == ["food"] and says[1:] == [
-        "Food: 500 kcal.", "Lunch: Dal, 300 kcal.", "Dinner: Roti, 200 kcal."]
+    assert lead == "500 kcal so far." and names == ["food"] and says[1:] == [
+        "Food: 500 kcal so far.", "Lunch: Dal, 300 kcal.", "Dinner: Roti, 200 kcal."]
     says, lead, names = one(lambda d: d.climb(DAY, "V4", attempts=3))
     assert names == ["climbs"] and says[-1] == "Climbs: V4, completed, 3 attempts."
     says, lead, names = one(lambda d: None)

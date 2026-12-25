@@ -161,10 +161,10 @@ def test_every_weekday_across_a_year_end(diary):
 
 
 def test_a_weekday_with_nothing_logged_has_no_average(diary):
-    diary.eat(DAY, 1000)
+    diary.eat(ago(1), 1000)
     diary.save()
     got = told(sides(diary.uid, "food", "weekday", ago(6)))
-    assert [k for k, (_, n, _) in got.items() if n] == ["thursday"] and got["monday"] == (1, 0, None)
+    assert [k for k, (_, n, _) in got.items() if n] == ["wednesday"] and got["monday"] == (1, 0, None)
 
 
 # ================================================================ what a thing holds inside a day
@@ -216,7 +216,7 @@ def test_nothing_of_the_measure_and_nothing_of_the_other(diary):
 def test_all_there_is_runs_from_the_first_day_of_either(diary):
     diary.lift(ago(900), ("Bench Press", 60, 5))
     diary.eat(ago(890), 1000)
-    diary.eat(DAY, 2000)
+    diary.eat(ago(1), 2000)
     diary.save()
     assert told(sides(diary.uid, "food", "workouts", None)) == {
         "with": (1, 0, None), "without": (0, 0, None), "other": (0, 0, None), "unknown": (900, 2, 1500)}

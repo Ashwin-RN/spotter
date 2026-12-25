@@ -304,7 +304,7 @@ def test_two_of_one_day_count_as_the_store_counts_two(diary):
     diary.weigh(DAY, 81)
     diary.save()
     held = answered(diary.uid, "day")["results"][0]["says"]
-    assert held[0] == "800 kcal." and "Food: 800 kcal." in held and len([x for x in held if x.startswith("Food: ")]) == 1
+    assert held[0] == "800 kcal so far." and "Food: 800 kcal so far." in held and len([x for x in held if x.startswith("Food: ")]) == 1
     assert "Waist: 85 cm." in held and "Waist: 84 cm." not in held and "Sleep: 7 hours." in held
     assert "Weight: 80.5 kg, the mean of 2 weigh-ins." in held
     assert answered(diary.uid, "waist")["summary"].startswith("Waist 85 cm on 17 Dec. One measurement so far")
@@ -375,9 +375,9 @@ def test_a_note_is_in_what_is_said_and_on_the_page_and_never_in_the_summary(figu
     d.lift(DAY, ("Zorb Press", 40, 5), notes=NOTE)
     d.lift(DAY, notes=NOTE)
     d.save()
-    for show, first in (("weight today", "Weight: 80 kg."), ("waist today", "Waist: 84 cm."), ("food today", "Food: 500 kcal."),
+    for show, first in (("weight today", "Weight: 80 kg."), ("waist today", "Waist: 84 cm."), ("food today", "Food: 500 kcal so far."),
                         ("climbs today", "Climbs: V4, completed, 1 attempt."), ("running today", "Outdoor Run: 30:00"),
-                        ("workouts today", "Zorb Press: 1 × 5 at 40 kg"), ("day", "500 kcal.")):
+                        ("workouts today", "Zorb Press: 1 × 5 at 40 kg"), ("day", "500 kcal so far.")):
         out = figures(show)
         assert out["summary"].startswith(first) and NOTE not in out["summary"], out["summary"]
         assert NOTE in said(out), show
