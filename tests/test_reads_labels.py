@@ -157,8 +157,9 @@ def test_training_a_week_is_effort_times_minutes_of_workouts_and_cardio_added_up
     text = says(diary.save().uid, LOAD, over="5w")
     assert text[:3] == [
         "Training a week, effort x minutes: 790 on average over 4 weeks, from 600 to 1,240, 9 Nov to 13 Dec.",
-        "The latest whole week it is known for, 7 to 13 Dec, had 1,240.", "14 to 17 Dec is not a whole week yet: 120 so far."]
-    assert "Both were said for 10 of 10, counting workouts and cardio entries." in text and "Not known: 9 to 15 Nov." in text
+        "Both were said for 10 of 10, counting workouts and cardio entries.",
+        "The latest whole week it is known for, 7 to 13 Dec, had 1,240."]
+    assert "14 to 17 Dec is not a whole week yet: 120 so far." in text and "Not known: 9 to 15 Nov." in text
 
 
 def test_3_weeks_are_one_short_and_the_weeks_that_lack_it_are_named(diary):
@@ -200,7 +201,8 @@ def test_a_workout_with_no_details_counts_as_one_that_lacks_it_and_climbs_are_le
         say(uid, ago(n), "training", "trained")
     text = says(uid, LOAD, over="4w")
     assert "there are 3." in text[0]
-    assert text[1] == "Both were said for 8 of 10, counting workouts and cardio entries. 2 workouts of them were said with no details."
+    assert text[1:3] == ["Both were said for 8 of 10, counting workouts and cardio entries.",
+                         "2 of the workouts were said with no details."]
     assert text[-1] == "Climbs on 1 day are not in it, since they have no effort."
 
 
@@ -232,7 +234,7 @@ def test_two_scales_are_never_in_one_order_and_say_which_they_are(diary):
         climb(diary, 3, grade, scale=scale)
     [read] = _reads(diary.save().uid, GRADE)
     assert [row["said"] for row in read.groups] == ["6A (Font)", "blue (House)", "V4 (V)", "V2 (V)"]
-    assert "The hardest grade is first in each scale." in read.says
+    assert "The hardest grade is first in each scale." in read.rest
 
 
 def test_climbs_with_a_name_and_none_done(diary):
@@ -299,7 +301,7 @@ def test_past_30_words_the_others_are_counted_and_the_row_of_none_stays(diary):
     run(diary, 2, 5)
     [read] = _reads(diary.save().uid, "activity:run~gear")
     assert len(read.groups) == 31 and read.groups[0]["said"] == "shoe 39" and read.groups[-1]["said"] == "No gear said"
-    assert "10 more words not listed." in read.says
+    assert "10 more words not listed." in read.rest
 
 
 def test_matches_by_who_they_were_against_with_won_and_lost(diary):
@@ -347,7 +349,7 @@ def test_the_first_and_the_last_time_at_a_weight(diary):
     assert says(uid, "lift:bench-press~first-last:from-100kg") == [
         "Bench Press at 100 kg or more: the first time on 20 Feb, 1 \u00d7 1 at 100 kg, the last on 18 Oct, 1 \u00d7 2 at 102.5 kg, "
         "60 days ago. It was on 2 days in all.",
-        "Nobody said what was done on 3 days of the 60 since: 17 Nov and 26 to 27 Nov."]
+        "Nobody said what was done on 3 days of the 60 since.", "Nobody spoke for 17 Nov and 26 to 27 Nov."]
     assert says(uid, "lift:bench-press~first-last:from-140kg")[-1] == "The most is 1 \u00d7 2 at 102.5 kg on 18 Oct."
     assert says(uid, "lift:bench-press~first-last:under-96kg")[0].startswith("Bench Press under 96 kg: the first time on 20 Feb")
     assert says(uid, "lift:bench-press~first-last", on=(ago(500), ago(100)))[0] == (
@@ -394,14 +396,14 @@ def test_the_days_since_each_lift_and_muscle_longest_first_with_the_days_nobody_
     lift(diary, 20, ("Back Squat", 100, 5))
     uid = diary.save().uid
     rest(uid, *(n for n in range(1, 40) if n not in (30, 20, 10, 25, 8, 7)))
-    assert _reads(uid, LIFTS)[0].says[1:] == (
+    assert _reads(uid, LIFTS)[0].rest[:2] == (
         "1 lift done on fewer than 3 days is not listed.",
         "Not known is a day nobody spoke for, on which it may have been done: 22 Nov and 9 to 10 Dec.")
     text = says(uid, LIFTS)
     assert "Deadlift: 40 days, last on 7 Nov, 3 of them not known; Bench Press: 10 days, last on 7 Dec, 2 of them not known." in text
     [muscles] = [x for x in text if "chest: 10 days" in x]
     assert "lower back: 20 days" in muscles  # the squat of the 27th worked it too
-    assert muscles == says(uid, MUSCLES)[-1]
+    assert muscles == says(uid, MUSCLES)[1]
 
 
 def test_a_lift_done_twice_is_one_short(diary):
@@ -423,8 +425,9 @@ def test_the_weeks_kept_up_of_the_last_12_and_the_first_12(diary):
             say(uid, monday - timedelta(weeks=20 - week) + timedelta(days=n), "training", "rest")
     assert says(uid, RUNS_KEPT) == [
         "Running, weeks kept up: 10 of the last 12 weeks, 21 Sep to 13 Dec, and 11 of the first 12 weeks, 27 Jul to 18 Oct.",
-        "Of the last 12, 1 without it and 1 not known, since nobody spoke for 2 days of it: 19 to 20 Nov.",
-        "Of the first 12, none without it and 1 not known, since nobody spoke for 7 days of it: 10 to 16 Aug."]
+        "Of the last 12, 1 without it and 1 not known.", "Of the first 12, none without it and 1 not known.",
+        "Of the last 12, nobody spoke for 2 days of the week not known: 19 to 20 Nov.",
+        "Of the first 12, nobody spoke for 7 days of the week not known: 10 to 16 Aug."]
 
 
 def test_11_weeks_are_one_short_of_a_first_and_a_last_12(diary):
@@ -446,11 +449,12 @@ def test_a_week_of_other_training_with_silence_in_it_is_not_a_week_without(diary
     uid = diary.save().uid
     assert says(uid, RUNS_KEPT) == [
         "Running, weeks kept up: 3 of the last 4 weeks, 16 Nov to 13 Dec.",
-        "Of the last 4, none without it and 1 not known, since nobody spoke for 6 days of it: 23 Nov and 25 to 29 Nov.",
-        "That is all there is: the first 12 weeks are set beside the last from 12 weeks on."]
+        "Of the last 4, none without it and 1 not known.",
+        "That is all there is: the first 12 weeks are set beside the last from 12 weeks on.",
+        "Of the last 4, nobody spoke for 6 days of the week not known: 23 Nov and 25 to 29 Nov."]
     rest(uid, 24, 22, 21, 20, 19)
     say(uid, ago(18), "training", "trained")  # with nothing said of what
-    assert "nobody spoke for 1 day of it: 29 Nov." in says(uid, RUNS_KEPT)[1]
+    assert "nobody spoke for 1 day of the week not known: 29 Nov." in says(uid, RUNS_KEPT)[3]
     say(uid, ago(18), "training", "rest")
     assert len(says(uid, RUNS_KEPT)) == 2  # now it is a week without
 
@@ -532,7 +536,7 @@ def test_each_of_the_people_is_answered_in_plain_words_with_its_counts(diary, wh
         if "~gear" in link and who not in ("logs nothing", "has 1 entry"):
             assert re.search(r"said for [\d,]+ of [\d,]+ (?:entries|workouts)", whole), text
     if who == "forgets a third of workouts":
-        assert "not known" in " ".join(says(uid, LIFTS)) and "not known, since nobody spoke for" in " ".join(says(uid, BENCH_KEPT))
+        assert "not known" in " ".join(says(uid, LIFTS)) and re.search(r"nobody spoke for \d+ days? of the weeks? not known", " ".join(says(uid, BENCH_KEPT)))
 
 
 def test_every_answer_is_drawn_with_the_figures_its_words_have(diary):

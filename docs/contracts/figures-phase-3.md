@@ -277,3 +277,4 @@ Phase 2 alone owns the set and workout details, warm-ups, left and right, and la
 - **3e.7, what else was going on** is one sentence, each thing once with its dates. What covers the same days, or ran all through them, has its own.
 - **3g, metres per heartbeat** says that heat, hills and wind are not counted in, in place of "the record does not hold": metres climbed are kept since phase 2.
 - **3g, a time that the rule sets** (the usual range, before and after an event, a race time and the like) is not offered in other lengths on its page: the answer names its days.
+- **3e.7, what stands above the picture,** is one rule for every answer of its own, those of phases 1 and 2 too (two times, a break, what is ahead, details, labels): what was asked, then how few it stands on and what is not known, up to 3 sentences and 200 characters. The rest is behind "more". Of two things that start on one day, one sentence says that the record can not tell them apart.

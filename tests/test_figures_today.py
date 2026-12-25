@@ -183,11 +183,11 @@ def test_the_day_after_is_judged_by_a_day_that_is_over(diary):
 def test_a_stretch_against_another_leaves_today_out_of_its_average(diary):
     uid = same_days(diary, HOURS["breakfast"]).uid
     held = says(uid, "food against before", over="1w")[0]
-    assert held[0].startswith("Food: 2,000 kcal on 6 of 7 days from 11 to 17 Dec, 2,000 kcal on 7 days from 4 to 10 Dec.")
-    assert held[1] == "That is the same as from 4 to 10 Dec."
+    assert held[2].startswith("Food: 2,000 kcal on 6 of 7 days from 11 to 17 Dec, 2,000 kcal on 7 days from 4 to 10 Dec.")
+    assert held[0] == "Food against the time before: the same as from 4 to 10 Dec."
     assert held[-1] == "Food against the time before leaves out today, which is not over yet: 400 kcal so far."
     steps = says(uid, "steps against before", over="1w")[0]
-    assert "8,000 steps on 6 of 7 days" in steps[0] and steps[-1].endswith("which is not over yet: 1,600 steps so far.")
+    assert "8,000 steps on 6 of 7 days" in steps[2] and steps[-1].endswith("which is not over yet: 1,600 steps so far.")
 
 
 def test_today_against_yesterday_is_todays_own_figure_so_far(diary):
@@ -196,11 +196,11 @@ def test_today_against_yesterday_is_todays_own_figure_so_far(diary):
     for thing, so_far, whole in (("food", "400 kcal", "2,000 kcal"), ("water", "500 ml", "2,500 ml"),
                                  ("steps", "1,600 steps", "8,000 steps")):
         held = says(uid, f"{thing} against {yesterday}", on=(DAY, DAY))[0]
-        assert held[0] == f"{thing.capitalize()}: {so_far} so far on 17 Dec, {whole} on 16 Dec."
+        assert held[2] == f"{thing.capitalize()}: {so_far} so far on 17 Dec, {whole} on 16 Dec."
         assert "Today is not over yet." in held and not any("leaves out" in line for line in held)
     say(uid, "all")
     held = says(uid, f"food against {yesterday}", on=(DAY, DAY))[0]
-    assert held[0] == "Food: 400 kcal on 17 Dec, 2,000 kcal on 16 Dec." and "Today is not over yet." not in held
+    assert held[1] == "Food: 400 kcal on 17 Dec, 2,000 kcal on 16 Dec." and "Today is not over yet." not in held
 
 
 def test_today_asked_for_alone_is_so_far(diary):

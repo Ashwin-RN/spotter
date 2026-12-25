@@ -158,9 +158,9 @@ def test_this_month_against_last_has_the_days_of_both(diary):
     out = answered(diary.uid, "food this month vs last month")
     assert (out["from"], out["to"]) == ("2026-12-01", "2026-12-17") and out["links"]["view"].endswith("/view?show=food~on:2026-11-01.2026-11-30&over=2026-12-01")
     assert out["results"][0]["says"] == [
-        "Food: 2,000 kcal on 16 of 17 days from 1 to 17 Dec, 2,500 kcal on 20 of 30 days from 1 to 30 Nov.",
-        "That is 500 kcal lower than from 1 to 30 Nov.",
+        "Food against 1 to 30 Nov: 500 kcal lower than from 1 to 30 Nov.",
         "No claim is made of it: each time is 1 spell of days, and a claim takes 4 on each side.",
+        "Food: 2,000 kcal on 16 of 17 days from 1 to 17 Dec, 2,500 kcal on 20 of 30 days from 1 to 30 Nov.",
         "Food against 1 to 30 Nov leaves out today, which is not over yet: 2,000 kcal so far."]
 
 
@@ -169,8 +169,9 @@ def test_a_change_under_the_least_that_matters_counts_as_none(diary):
         diary.eat(ago(n), 2000 if n < 17 else 2100)  # 100 kcal is the least for food, and more than it is asked for
     diary.save()
     held = one(diary.uid, "food this month vs last month")
-    assert held[1:] == ["That is 100 kcal lower than from 1 to 30 Nov.", "A change this small counts as none for food.",
-                        "Food against 1 to 30 Nov leaves out today, which is not over yet: 2,000 kcal so far."]
+    assert [*held[:2], *held[3:]] == [
+        "Food against 1 to 30 Nov: 100 kcal lower than from 1 to 30 Nov.", "A change this small counts as none for food.",
+        "Food against 1 to 30 Nov leaves out today, which is not over yet: 2,000 kcal so far."]
 
 
 def test_a_side_of_a_time_with_fewer_than_five_days_gives_no_average(diary):
@@ -188,8 +189,8 @@ def test_a_day_against_a_day_is_the_two_figures(diary):
     diary.eat(ago(1), 2100)
     diary.save()
     assert one(diary.uid, "food today vs yesterday") == [
-        "Food: 1,800 kcal so far on 17 Dec, 2,100 kcal on 16 Dec.", "That is 300 kcal lower than on 16 Dec.",
-        "Today is not over yet."]
+        "Food against 16 Dec: 300 kcal lower than on 16 Dec.", "Today is not over yet.",
+        "Food: 1,800 kcal so far on 17 Dec, 2,100 kcal on 16 Dec."]
 
 
 def test_what_is_done_is_a_week_over_the_weeks_somebody_spoke_for(diary, said):
@@ -198,9 +199,9 @@ def test_what_is_done_is_a_week_over_the_weeks_somebody_spoke_for(diary, said):
     diary.lift(ago(15), ("Bench Press", 60, 5))  # the week before that has 1, and the one before it nobody spoke for
     diary.save()
     held = one(diary.uid, "workouts vs the time before", over="2w")
-    assert held[0] == ("Workouts: 3 workouts a week from 4 to 17 Dec, 6 workouts in all; 1 workout a week from 20 Nov to 3 Dec, 1 workout in all, "
+    assert held[2] == ("Workouts: 3 workouts a week from 4 to 17 Dec, 6 workouts in all; 1 workout a week from 20 Nov to 3 Dec, 1 workout in all, "
                        "with nothing logged or said of training in 1 of 2 weeks.")
-    assert held[1] == "That is 2 workouts a week more than from 20 Nov to 3 Dec."
+    assert held[0] == "Workouts against the time before: 2 workouts a week more than from 20 Nov to 3 Dec."
     assert all(g["days"] is None for g in groups(diary.uid, "workouts vs the time before", over="2w").groups)
 
 
@@ -209,14 +210,15 @@ def test_a_week_against_a_week_is_the_totals_with_their_days(diary):
         diary.lift(ago(n), ("Bench Press", 60, 5))
     diary.save()
     assert one(diary.uid, "workouts this week vs last week")[:2] == [
-        "Workouts: 2 workouts in 4 days from 14 to 17 Dec, 4 workouts in 7 days from 7 to 13 Dec.", "That is 2 workouts fewer than from 7 to 13 Dec."]
+        "Workouts against 7 to 13 Dec: 2 workouts fewer than from 7 to 13 Dec.",
+        "No claim is made of it: each time is 1 spell of days, and a claim takes 4 on each side."]
 
 
 def test_a_time_nobody_spoke_for_is_not_a_time_of_nothing(diary):
     diary.lift(ago(0), ("Bench Press", 60, 5))
     diary.save()
     held = one(diary.uid, "workouts this week vs last week")
-    assert "nothing logged or said of training in 7 days from 7 to 13 Dec" in held[0] and not any("That is" in x for x in held)
+    assert "nothing logged or said of training in 7 days from 7 to 13 Dec" in held[0] and not any("than from" in x for x in held)
 
 
 def test_a_time_that_is_known_to_hold_nothing_is_nought(diary, said):
@@ -224,7 +226,8 @@ def test_a_time_that_is_known_to_hold_nothing_is_nought(diary, said):
     diary.save()
     said(training={date(2026, 12, 7) + timedelta(days=n): "rest" for n in range(7)})
     held = one(diary.uid, "workouts this week vs last week")
-    assert "0 workouts in 7 days from 7 to 13 Dec" in held[0] and held[1] == "That is 1 workout more than from 7 to 13 Dec."
+    assert "0 workouts in 7 days from 7 to 13 Dec" in held[2] and held[0] == (
+        "Workouts against 7 to 13 Dec: 1 workout more than from 7 to 13 Dec.")
 
 
 def test_part_logged_food_is_in_neither_time(diary, said):
@@ -233,8 +236,8 @@ def test_part_logged_food_is_in_neither_time(diary, said):
     diary.save()
     said(food={ago(2): "part", ago(20): "part"})
     held = one(diary.uid, "food this month vs last month")
-    assert held[0] == "Food: 2,000 kcal on 15 of 17 days from 1 to 17 Dec, 2,000 kcal on 29 of 30 days from 1 to 30 Nov."
-    assert held[1] == "That is the same as from 1 to 30 Nov." and "leaves out 2 days of food" in held[-2]
+    assert held[2] == "Food: 2,000 kcal on 15 of 17 days from 1 to 17 Dec, 2,000 kcal on 29 of 30 days from 1 to 30 Nov."
+    assert held[0] == "Food against 1 to 30 Nov: the same as from 1 to 30 Nov." and "leaves out 2 days of food" in held[-2]
     assert held[-1] == "Food against 1 to 30 Nov leaves out today, which is not over yet: 2,000 kcal so far."
 
 
@@ -251,7 +254,7 @@ def test_the_time_before_moves_on_with_the_calendar(diary):
     slept(diary)
     ask, _ = page_reads.asked(diary.uid, ["food vs the time before"], "4w")
     assert pieces.query(ask) == "show=food~before&over=4w"
-    assert "from 20 Nov to 17 Dec" in one(diary.uid, "food vs the time before", over="4w")[0]
+    assert "from 20 Nov to 17 Dec" in one(diary.uid, "food vs the time before", over="4w")[2]
     assert "from 23 Oct to 19 Nov" in one(diary.uid, "food vs the time before", over="4w")[0]
 
 
@@ -263,7 +266,7 @@ def test_pounds_agree_with_each_other(diary):
         s.get(User, diary.uid).weight_unit = "lb"
         s.commit()
     held = one(diary.uid, "weight this month vs last month")
-    now, then, gap = (float(re.search(rf"{at}([\d.]+) lb", " ".join(held))[1]) for at in ("Weight: ", "Dec, ", "That is "))
+    now, then, gap = (float(re.search(rf"{at}([\d.]+) lb", " ".join(held))[1]) for at in ("Weight: ", "Dec, ", "Nov: "))
     assert (now, then) == (176.4, 181.4) and gap == round(then - now, 1)
 
 
@@ -281,11 +284,12 @@ def broke(diary, name="Bench Press"):
 def test_since_a_break_stands_against_as_long_before_it_and_against_all_before_it(diary):
     broke(diary)
     held = one(diary.uid, "bench since the break")
-    assert held[0] == ("Bench Press before and after a break. The break was 39 days, 18 Oct to 25 Nov, with no Bench Press logged.")
-    assert held[1] == ("Bench Press, estimated max: 70 kg on 8 days from 26 Nov to 17 Dec, 91.9 kg on 8 days from 26 Sep to 17 Oct, "
+    assert held[2] == "The break was 39 days, 18 Oct to 25 Nov, with no Bench Press logged."
+    assert held[3] == ("Bench Press, estimated max: 70 kg on 8 days from 26 Nov to 17 Dec, 91.9 kg on 8 days from 26 Sep to 17 Oct, "
                        "84.4 kg on 30 days from 22 Jul to 17 Oct.")
-    assert held[2] == "That is 21.9 kg lower than from 26 Sep to 17 Oct, and 14.4 kg lower than from 22 Jul to 17 Oct."
-    assert held[3].startswith("No claim is made of it")
+    assert held[0] == ("Bench Press before and after a break: 21.9 kg lower than from 26 Sep to 17 Oct, and 14.4 kg lower than from 22 "
+                       "Jul to 17 Oct.")
+    assert held[1].startswith("No claim is made of it")
     drawn = groups(diary.uid, "bench since the break")
     assert [g["key"] for g in drawn.groups] == ["since", "as-long", "before"]
     assert [g["days"] for g in drawn.groups] == [8, 8, 30]
@@ -300,7 +304,7 @@ def test_a_record_with_no_break_says_its_longest_gap_and_how_to_ask_about_it(dia
                                             "7 to 19 Nov.")
     [text, first] = re.search(r"send (.+), with from_date (\S+)\.$", out["note"]).groups()
     told = answered(diary.uid, text, on=(date.fromisoformat(first), DAY))
-    assert "Bench Press, estimated max: 70 kg on 10 days from 20 Nov to 17 Dec, 70 kg on" in told["results"][0]["says"][0]
+    assert "Bench Press, estimated max: 70 kg on 10 days from 20 Nov to 17 Dec, 70 kg on" in told["results"][0]["says"][2]
 
 
 def test_a_break_that_is_not_over_has_nothing_after_it(diary):

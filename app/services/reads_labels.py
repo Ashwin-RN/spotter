@@ -19,7 +19,8 @@ named(s, user_id, text, today) -> [side]
 The rows are read as columns, and only those of the thing and the period asked about: _sets, _cardio, _climbs and _workouts.
 "Now" is the last day of the period, so one that ended is read as it stood then. What nobody said is counted beside each
 figure that rests on it. A day nobody spoke for is one with no training logged and none said, or, for what is narrower than a
-workout, one with training said and no details: it is named, and is never a day without."""
+workout, one with training said and no details: it is named, and is never a day without. What stands first in an answer, and
+what is its rest, is page_reads' rule: how many are not known stands first, and which days they are in the rest."""
 from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
@@ -159,8 +160,11 @@ def _name(want: Want) -> str:
     return f"{_thing(want)}~{want.by}"
 
 
-def _read(m, want: Want, title: str, says: Iterable[str], **more) -> list[Read]:
-    return [page_reads._read(m, _name(want), says, said=title, **more)]
+def _read(m, want: Want, title: str, says: Iterable[str], rest: Iterable[str] = (), *, groups=None, **more) -> list[Read]:
+    """says: in the order they are needed (page_reads._first). The line of each row is in the rest."""
+    first, left = page_reads._first(title, says)
+    return [page_reads._read(m, _name(want), first, said=title, groups=groups, rest=page_reads._rest(first, [*left, *rest], groups),
+                             **more)]
 
 
 def _never(m, want: Want, title: str) -> list[Read]:
@@ -260,9 +264,9 @@ def load(m, want: Want) -> list[Read]:
                 monday <= day < monday + WEEK for day in m.trained):
             known[monday] = Fraction(0)  # rest was said of each of its days
     both, of = (sum(week.said[n] for week in (*whole, *now)) for n in (0, 1))
-    counts = f"Both were said for {_n(both)} of {_n(of)}, counting workouts and cardio entries."
+    counts = [f"Both were said for {_n(both)} of {_n(of)}, counting workouts and cardio entries."]
     if vague := sum(x.entry == NO_ENTRY for x in lifted):
-        counts += f" {_many(vague, 'workouts')} of them {'was' if vague == 1 else 'were'} said with no details."
+        counts.append(f"{_n(vague)} of the workouts {'was' if vague == 1 else 'were'} said with no details.")
     lack = [monday for monday in mondays if monday not in known]
     lacks = f"Not known: {_named_stretches(m, _stretches(lack, 7), 'weeks', 7)}." if lack else ""
     climbed = sum("climb" in kinds and start <= day <= m.last for day, kinds in m.trained.items())
@@ -271,17 +275,17 @@ def load(m, want: Want) -> list[Read]:
         have = sum(week.load is not None for week in whole)
         return _read(m, want, title, (
             f"{title}: no figure yet. It takes {lifting.WEEKS_SAID} whole weeks with an effort and a length for 3 of 4 workouts "
-            f"and cardio entries, and there {'is' if have == 1 else 'are'} {_n(have)}.", counts, lacks, climbs))
+            f"and cardio entries, and there {'is' if have == 1 else 'are'} {_n(have)}.", *counts), (lacks, climbs))
     average = sum(known.values()) / len(known)
     show = lambda value: formatting.show(float(value), "count")  # noqa: E731
-    says = [f"{title}: {show(average)} on average over {page_reads._count(len(known), 'weeks')}, from "
-            f"{show(min(known.values()))} to {show(max(known.values()))}, {_span(m, mondays[0], mondays[-1] + 6 * _DAY)}."]
+    answer = [f"{title}: {show(average)} on average over {page_reads._count(len(known), 'weeks')}, from "
+              f"{show(min(known.values()))} to {show(max(known.values()))}, {_span(m, mondays[0], mondays[-1] + 6 * _DAY)}.", *counts]
     latest = max(known)
-    says.append(f"The latest whole week it is known for, {_span(m, latest, latest + 6 * _DAY)}, had {show(known[latest])}.")
-    says += [f"{_span(m, week.monday, min(week.monday + 6 * _DAY, m.last))} is not a whole week yet: {show(week.load)} so far."
+    rest = [f"The latest whole week it is known for, {_span(m, latest, latest + 6 * _DAY)}, had {show(known[latest])}."]
+    rest += [f"{_span(m, week.monday, min(week.monday + 6 * _DAY, m.last))} is not a whole week yet: {show(week.load)} so far."
              for week in now if week.load is not None]
-    says += ["An effort of 7 for 60 min is 420.", counts, lacks, climbs]
-    return _read(m, want, title, says, series=(("", _load_marks(mondays, known, show)),), small=float(LOAD_LEAST * average))
+    rest += ["An effort of 7 for 60 min is 420.", lacks, climbs]
+    return _read(m, want, title, answer, rest, series=(("", _load_marks(mondays, known, show)),), small=float(LOAD_LEAST * average))
 
 
 def load_by_day(s, user, first: date | None, last: date, today: date) -> dict[date, Decimal]:
@@ -347,14 +351,14 @@ def grade(m, want: Want) -> list[Read]:
     rows, more = _capped(rows, "more grades")
     unread = [row.grade for row in found if _place(row.scale, row.grade) is None]
     says = [f"{title}: {_n(sum(row.done for row in found))} done of {_n(len(held))} climbed, "
-            f"{_n(sum(row.first_try for row in found))} at the first try, {m.dates}.",
-            "The hardest grade is first in each scale." if several else "The hardest grade is first."]
+            f"{_n(sum(row.first_try for row in found))} at the first try, {m.dates}."]
+    rest = ["The hardest grade is first in each scale." if several else "The hardest grade is first."]
     if any(row.climbed < lifting.GRADE for row in found):
-        says.append(f"A grade gets a share from {lifting.GRADE} climbs.")
+        rest.append(f"A grade gets a share from {lifting.GRADE} climbs.")
     if unread:
         others = [f"{_n(len(unread) - STRETCHES)} more"] if len(unread) > STRETCHES else []
-        says.append(f"In no order Spotter knows, so last: {page_reads._list([*unread[:STRETCHES], *others])}.")
-    return _read(m, want, title, (*says, more), groups=rows)
+        rest.append(f"In no order Spotter knows, so last: {page_reads._list([*unread[:STRETCHES], *others])}.")
+    return _read(m, want, title, says, (*rest, more), groups=rows)
 
 
 def never_done(m, want: Want) -> list[Read]:
@@ -376,7 +380,7 @@ def never_done(m, want: Want) -> list[Read]:
         rows.append(_row(row.name, row.name, row.tries, words, f"{row.name}: {words}"))
     rows, more = _capped(rows, "more climbs")
     says = f"{title}: {_many(len(found), 'climbs')} with a name, the latest first."
-    return _read(m, want, title, (says, counts, more), groups=rows)
+    return _read(m, want, title, (says, counts), (more,), groups=rows)
 
 
 # ================================================================ by the words said of an entry
@@ -452,7 +456,7 @@ def by_label(m, want: Want) -> list[Read]:
     counts, warm = f"said for {_n(many(given))} of {_many(many(rows), noun)}", (
         f"{page_reads._count(left, 'warm-ups')} left out." if left else "")
     if not given:
-        return _read(m, want, title, (f"{title}: none said yet, for {_many(many(rows), noun)}, {m.dates}.", warm))
+        return _read(m, want, title, (f"{title}: none said yet, for {_many(many(rows), noun)}, {m.dates}.",), (warm,))
     sums = _sums(m, level, label, rows)
     ranked, *others = [lifting.by_label((x.day, _number(one.of(x)), words(x)) for x in rows) for one in sums]
     beside = [{row.word: row for row in some} for some in others]
@@ -475,7 +479,7 @@ def by_label(m, want: Want) -> list[Read]:
     none = out[-1:] if out and ranked[-1].word is None and wanted is None else []  # the row of none is never one left out
     out, more = _capped(out[:len(out) - len(none)], "more words")
     says = f"{title}, {counts}, {m.dates}."
-    return _read(m, want, title, (says, warm, more, "" if out else f"None of them has that {pieces.label_word(detail)}."),
+    return _read(m, want, title, (says, "" if out else f"None of them has that {pieces.label_word(detail)}."), (warm, more),
                  groups=[*out, *none])
 
 
@@ -591,15 +595,13 @@ def first_last(m, want: Want) -> list[Read]:
         f"{page_reads._count(ago, 'days')} {'before ' + now if m.past else 'ago'}")
     says = [f"{m.said(thing)}{at}: the first time on {when(first)}, the last on {when(last)}, {since}. It was on "
             f"{page_reads._count(on, 'days')} in all." if on > 1 else f"{m.said(thing)}{at}: on one day, {when(last)}, {since}."]
+    rest = []
     if pieces.done_on_a_day(thing) or level == "set":
         silent = _silent(m, thing, last.day + _DAY, m.last)
-        says += [_not_known(m, silent, ago)] if silent else []
-    return _read(m, want, title, says)
-
-
-def _not_known(m, silent: list[date], of: int) -> str:
-    return (f"Nobody said what was done on {page_reads._count(len(silent), 'days')} of the {_n(of)} since: "
-            f"{_named_stretches(m, _stretches(silent), 'days')}.")
+        if silent:
+            says.append(f"Nobody said what was done on {page_reads._count(len(silent), 'days')} of the {_n(ago)} since.")
+            rest.append(f"Nobody spoke for {_named_stretches(m, _stretches(silent), 'days')}.")
+    return _read(m, want, title, says, rest)
 
 
 # ================================================================ the days since each
@@ -613,7 +615,7 @@ def _since(m, want: Want, done: list[tuple[date, str]], noun: str) -> list[Read]
     listed = (f"{_many(few, noun + 's')} done on fewer than {lifting.TIMES} days {'is' if few == 1 else 'are'} not listed."
               if few else "")
     if not found:
-        return _read(m, want, title, (f"{title}: none was done on {lifting.TIMES} days yet.", listed))
+        return _read(m, want, title, (f"{title}: none was done on {lifting.TIMES} days yet.",), (listed,))
     silent = _silent(m, "lift", min(row.last for row in found) + _DAY, m.last)
     rows = []
     for row in found:
@@ -624,13 +626,14 @@ def _since(m, want: Want, done: list[tuple[date, str]], noun: str) -> list[Read]
         rows.append(_row(row.name, name, row.days, words, f"{name}: {words}"))
     rows, more = _capped(rows, f"more {noun}s")
     says = [f"{title}{f', as of {m.on(m.last)}' if m.past else ''}, the longest ago first, of those done on {lifting.TIMES} days "
-            "or more.", listed, more]
+            "or more."]
+    rest = [listed, more]
     if silent:
-        says.append(f"Not known is a day nobody spoke for, on which it may have been done: "
+        rest.append(f"Not known is a day nobody spoke for, on which it may have been done: "
                     f"{_named_stretches(m, _stretches(silent), 'days')}.")
-    if noun == "muscle":  # a figure of the body shades sets, so these stand in words alone
-        return _read(m, want, title, (*says, "; ".join(row["text"] for row in rows) + "."))
-    return _read(m, want, title, says, groups=rows)
+    if noun == "muscle":  # a figure of the body shades sets, so nothing is drawn: the lines are the answer, all of them
+        return [page_reads._read(m, _name(want), (*says, page_reads._rows_said("", rows)), said=title, rest=rest)]
+    return _read(m, want, title, says, rest, groups=rows)
 
 
 def since(m, want: Want) -> list[Read]:
@@ -657,7 +660,7 @@ def weeks_kept(m, want: Want) -> list[Read]:
     unknown = {metrics.week_start(day) for day in silent}
     first, last = lifting.weeks_kept(done, {
         monday for n in range((now - start).days // 7 + 1) if (monday := start + n * WEEK) not in unknown}, now)
-    enough, says, rows = first is not None, [], []
+    enough, says, rest, rows = first is not None, [], [], []
 
     def of(some, which: str) -> str:
         words = f"{_n(some.held)} of the {which} {_n(some.of)}"
@@ -668,13 +671,14 @@ def weeks_kept(m, want: Want) -> list[Read]:
         if some.unknown:
             without = some.of - some.held - some.unknown
             says.append(f"Of the {which} {_n(some.of)}, {_n(without) if without else 'none'} without it and {_n(some.unknown)} not "
-                        f"known, since nobody spoke for {page_reads._count(len(inside), 'days')} of "
-                        f"{'it' if some.unknown == 1 else 'them'}: {_named_stretches(m, _stretches(inside), 'days')}.")
+                        "known.")
+            rest.append(f"Of the {which} {_n(some.of)}, nobody spoke for {page_reads._count(len(inside), 'days')} of the "
+                        f"{'week' if some.unknown == 1 else 'weeks'} not known: {_named_stretches(m, _stretches(inside), 'days')}.")
         return rows[-1]["text"]
     texts = [of(last, "last")] + ([of(first, "first")] if enough and first.monday != last.monday else [])
     if not enough:
         says.append(f"That is all there is: the first {lifting.KEPT} weeks are set beside the last from {lifting.KEPT} weeks on.")
-    return _read(m, want, title, (f"{title}: {', and '.join(texts)}.", *says), groups=rows)
+    return _read(m, want, title, (f"{title}: {', and '.join(texts)}.", *says), rest, groups=rows)
 
 
 # By the names of pieces.ANSWERS.

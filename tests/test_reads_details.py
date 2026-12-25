@@ -140,9 +140,9 @@ def test_a_workout_is_said_set_by_set_with_what_was_said_of_each(diary):
             (95, 4, {"reps_left": 0, "rest_s": 100}), (95, 3))
     uid = diary.save().uid
     assert says(uid, f"{BENCH}~inside") == [
-        "Bench Press, set by set, 15 Dec: 5 sets.", "Warm-up: set 1.",
+        "Bench Press, set by set, 15 Dec: 5 sets.",
         "100 kg in the first set that is no warm-up, 95 kg in the last.", "5 reps in the first set that is no warm-up, 3 reps in the last.",
-        "Reps left said for 2 of 5 sets.", "Rest said for 2 of 5 sets.",
+        "Warm-up: set 1.", "Reps left said for 2 of 5 sets.", "Rest said for 2 of 5 sets.",
         "set 1: 5 reps at 60 kg, warm-up; set 2: 5 reps at 100 kg, 2 reps left; set 3: 5 reps at 100 kg, 3 min rest; set 4: 4 reps at "
         "95 kg, 0 reps left, 100 s rest; set 5: 3 reps at 95 kg."]
     read = drawn(uid, f"{BENCH}~inside")
@@ -191,15 +191,17 @@ def sides(diary, left, right, days=(8, 5, 2)):
 def test_left_against_right_is_the_middle_of_the_last_3_of_each(diary):
     sides(diary, [30, 32, 31], [28, 27, 29])
     assert says(diary.save().uid, f"{BENCH}~left-right") == [
-        "Bench Press, estimated max: left 31 kg, right 28 kg, each the middle of its last 3 workouts, in the 12 weeks up to 17 Dec.",
-        "The right is 3 kg under the left: about the same.",
-        "Too few workouts to tell. That takes 10 on each side, in 4 separate spells.", "A side said for 3 of 3 sets."]
+        "Bench Press, left against right: the right is 3 kg under the left, about the same.",
+        "Too few workouts to tell. That takes 10 on each side, in 4 separate spells.", "A side said for 3 of 3 sets.",
+        "Bench Press, estimated max: left 31 kg, right 28 kg, each the middle of its last 3 workouts, in the 12 weeks up to 17 Dec."]
 
 
 def test_a_side_far_under_is_said_by_how_much_and_each_against_its_own_start(diary):
     sides(diary, [30] * 12, [20] * 6 + [24] * 6, days=range(36, 0, -3))
-    assert says(diary.save().uid, f"{BENCH}~left-right")[1:5] == [
-        "The right is 6 kg under the left, 20% less.", "The left tends to be stronger. The record does not say why.",
+    found = says(diary.save().uid, f"{BENCH}~left-right")
+    assert [*found[:2], *found[4:]] == [
+        "Bench Press, left against right: the right is 6 kg under the left, 20% less.",
+        "The left tends to be stronger. The record does not say why.",
         "Left was 30 kg in its first 3 workouts, and is about the same now.",
         "Right was 20 kg in its first 3 workouts, and is up 4 kg."]
 
@@ -225,7 +227,7 @@ def test_the_two_figures_tell_stronger_from_closer_to_failure(diary):
     assert says(uid, f"{BENCH}~reps-left") == [
         "Bench Press, stronger or closer to failure: the estimated max was 116.7 kg, then 122.5 kg, up 5.8 kg. With the reps left counted in it "
         "was 126.7 kg, then 122.5 kg, about the same.",
-        "Each is the middle of 3 workouts: 23 to 29 Nov, and 8 to 14 Dec.", "3 reps left or fewer said for 6 of 7 workouts.",
+        "3 reps left or fewer said for 6 of 7 workouts.", "Each is the middle of 3 workouts: 23 to 29 Nov, and 8 to 14 Dec.",
         "Reps left count as reps done, by the one rule of an estimated max, in sets with 3 left or fewer and 10 reps or fewer in all."]
     assert [label for label, _ in drawn(uid, f"{BENCH}~reps-left").series] == ["", "with the reps left counted in"]
 
@@ -250,13 +252,16 @@ def test_reps_by_rest_are_two_averages_and_a_claim_from_10_a_side_in_4_spells(di
     rested(diary, 3, 3)
     uid = diary.save().uid
     assert says(uid, f"{BENCH}~rest:over-120") == [
+        "Bench Press, reps by rest: too few sets to tell. That takes 10 on each side, in 4 separate spells.",
+        "Rest said for 12 of 14 sets at 100 kg.",
         "Bench Press at 100 kg, reps by the rest before a set: 8 reps on 6 sets after over 2 min rest, and 6 reps on 6 sets after 2 min "
-        "rest or less, 25 Sep to 17 Dec.", "Too few sets to tell. That takes 10 on each side, in 4 separate spells.",
-        "Rest said for 12 of 14 sets at 100 kg."]
+        "rest or less, 25 Sep to 17 Dec."]
     rested(diary, 3, 3, days=(30, 27, 24, 21))
     diary.save()
-    assert says(uid, f"{BENCH}~rest")[1:3] == [
-        "Reps tend to be higher after 3 min rest or more. The record does not say why.", "The two sides are cut at your middle rest."]
+    found = says(uid, f"{BENCH}~rest")
+    assert [found[0], found[-1]] == [
+        "Bench Press, reps by rest: reps tend to be higher after 3 min rest or more. The record does not say why.",
+        "The two sides are cut at your middle rest."]
 
 
 def test_4_sets_on_a_side_are_counted_with_no_average(diary):
@@ -283,23 +288,25 @@ def test_a_lift_by_the_time_the_workout_began(diary):
     workout(diary, ago(30), (90, 1))
     uid = diary.save().uid
     assert says(uid, f"{BENCH}~start:over-18") == [
+        "Bench Press by when the workout began: too few workouts to tell. That takes 10 on each side, in 4 separate spells.",
+        "A start said for 10 of 11 workouts.",
         "Bench Press, estimated max: 100 kg on 5 workouts begun after 18:00, and 95 kg on 5 workouts begun at 18:00 or earlier, 25 Sep to "
-        "17 Dec.", "Too few workouts to tell. That takes 10 on each side, in 4 separate spells.", "A start said for 10 of 11 workouts."]
+        "17 Dec."]
     assert "begun after 18:30: too few" not in " ".join(says(uid, f"{BENCH}~start:over-18:30"))
     assert says(uid, f"{BENCH}~start:over-18:30")[0].startswith(
-        "Bench Press, estimated max: 0 workouts begun after 18:30, and 10 workouts begun at 18:30 or earlier: too few workouts to average")
-    assert "begun at 18:30 or later" in says(uid, f"{BENCH}~start")[0]
+        "Bench Press by when the workout began: 0 workouts begun after 18:30, and 10 workouts begun at 18:30 or earlier: too few workouts to average")
+    assert "begun at 18:30 or later" in says(uid, f"{BENCH}~start")[2]
     assert says(uid, "workouts~start") == [
-        "Workouts, by the hour they began, 25 Sep to 17 Dec: 7:00 to 7:59, 5 workouts; 18:00 to 18:59, 5 workouts.",
-        "A start said for 10 of 11 workouts."]
+        "Workouts, by the hour they began, 25 Sep to 17 Dec.", "A start said for 10 of 11 workouts.",
+        "7:00 to 7:59, 5 workouts; 18:00 to 18:59, 5 workouts."]
 
 
 def test_from_10_a_side_the_time_of_day_is_claimed(diary):
     r = random.Random(1)
     for n in range(24):
         workout(diary, ago(3 * n + 1), (105 + r.random() if n % 2 else 90 + r.random(), 1), start=(19, 0) if n % 2 else (7, 0))
-    assert says(diary.save().uid, f"{BENCH}~start:over-12")[1] == (
-        "Bench Press, estimated max tends to be higher in workouts begun after 12:00. The record does not say why.")
+    assert says(diary.save().uid, f"{BENCH}~start:over-12")[0] == (
+        "Bench Press by when the workout began: estimated max tends to be higher in workouts begun after 12:00. The record does not say why.")
 
 
 def test_the_hours_take_5_workouts_and_no_start_is_said(diary):
@@ -326,7 +333,7 @@ NEW_YORK = {"start": datetime(2026, 12, 11, 23, 30, tzinfo=timezone.utc), "zone"
 def test_the_clock_is_the_one_where_they_trained(diary, how, hour):
     for n in range(5):
         workout(diary, ago(6), (100, 1), **how)
-    assert f"{hour}:00 to {hour}:59, 5 workouts" in says(diary.save().uid, "workouts~start")[0]
+    assert f"{hour}:00 to {hour}:59, 5 workouts" in says(diary.save().uid, "workouts~start")[-1]
 
 
 # ================================================================ how long, and what fits
@@ -337,11 +344,11 @@ def test_the_length_of_workouts_and_what_fits_at_that_pace(diary):
     workout(diary, ago(1), (100, 5))
     uid = diary.save().uid
     first = "Workouts, how long they take: 30 min in the middle of 5 workouts, from 20 min to 40 min, 25 Sep to 17 Dec. The latest was 20 min on 12 Dec."
-    assert says(uid, "workouts~length") == [first, "Your pace is about 3 min a set, the middle of the last 5 workouts.",
-                                            "A length said for 5 of 6 workouts."]
+    assert says(uid, "workouts~length") == [first, "A length said for 5 of 6 workouts.",
+                                            "Your pace is about 3 min a set, the middle of the last 5 workouts."]
     assert says(uid, "workouts~length:45") == [
-        "45 min is about 15 sets at your pace: about 3 min a set, the middle of the last 5 workouts.", first,
-        "A length said for 5 of 6 workouts."]
+        "45 min is about 15 sets at your pace: about 3 min a set, the middle of the last 5 workouts.",
+        "A length said for 5 of 6 workouts.", first]
     assert [mark[1] for mark in drawn(uid, "workouts~length").series[0][1]] == [30, 30, 30, 40, 20]
 
 
@@ -370,12 +377,12 @@ def test_sets_near_failure_a_week_by_muscle_beside_the_others(diary):
     uid, fortnight = diary.save().uid, (ago(13), DAY)
     found = says(uid, "sets~near-failure", on=fortnight)
     assert found[0] == "Sets by reps left, a week, 4 to 17 Dec."
-    assert found[1].startswith("With 3 or fewer: chest 2, 1 with more left, 1 with nothing said; ")
-    assert "triceps 1, 0.5 with more left, 0.5 with nothing said" in found[1] and "quadriceps 0.5 with nothing said" in found[1]
-    assert found[3:] == ["Reps left said for 6 of 9 sets.", "1 warm-up left out."]
+    assert found[2].startswith("With 3 or fewer: chest 2, 1 with more left, 1 with nothing said; ")
+    assert "triceps 1, 0.5 with more left, 0.5 with nothing said" in found[2] and "quadriceps 0.5 with nothing said" in found[2]
+    assert [found[1], *found[4:]] == ["Reps left said for 6 of 9 sets.", "1 warm-up left out."]
     bars = {g["key"]: (g["value"], g["words"]) for g in drawn(uid, "sets~near-failure", on=fortnight).groups}
     assert bars["chest"] == (2, "2 a week") and bars["quadriceps"] == (None, "nobody said")  # never 0
-    assert says(uid, "sets~near-failure:chest", on=fortnight)[1] == "With 3 or fewer: chest 2, 1 with more left, 1 with nothing said."
+    assert says(uid, "sets~near-failure:chest", on=fortnight)[2] == "With 3 or fewer: chest 2, 1 with more left, 1 with nothing said."
     assert says(uid, "sets~near-failure:neck", on=fortnight) == ["Sets by reps left, neck: no sets for it from 4 to 17 Dec."]
 
 
@@ -387,15 +394,15 @@ def test_with_no_reps_left_said_there_are_counts_and_one_set_is_enough(diary):
     workout(diary, ago(1), (100, 5, {"reps_left": 1}), lift="My Odd Lift")
     diary.save()
     found = says(uid, "sets~near-failure", on=(ago(6), DAY))
-    assert "chest 2 with nothing said" in found[1] and found[2] == "In none of these: 1 set of lifts with no muscle listed."
+    assert "chest 2 with nothing said" in found[2] and found[3] == "In none of these: 1 set of lifts with no muscle listed."
 
 
 def test_a_week_nobody_spoke_for_is_in_no_figure_a_week(diary):
     workout(diary, ago(20), *[(100, 5, {"reps_left": 1})] * 3)
     workout(diary, ago(2), *[(100, 5, {"reps_left": 1})] * 3)
     found = says(diary.save().uid, "sets~near-failure:chest", on=(ago(20), DAY))
-    assert found[:2] == ["Sets by reps left, chest, a week, 27 Nov to 17 Dec, over the 2 of 3 weeks that somebody spoke for.",
-                         "With 3 or fewer: chest 3."]
+    assert [found[0], found[2]] == ["Sets by reps left, chest, a week, 27 Nov to 17 Dec, over the 2 of 3 weeks that somebody spoke for.",
+                                    "With 3 or fewer: chest 3."]
 
 
 # ================================================================ the next weight

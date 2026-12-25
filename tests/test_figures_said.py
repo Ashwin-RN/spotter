@@ -245,7 +245,7 @@ def test_a_break_is_counted_and_dated_as_the_hole_in_its_line_is(diary):
     stretch = "39 days, 18 Oct to 25 Nov"
     assert day_rules.between(ago(61), ago(21)) == (ago(60), ago(22)) and (ago(22) - ago(60)).days + 1 == 39
     [held] = says(diary.uid, "bench since the break")
-    assert f"The break was {stretch}, with no Bench Press logged." in held[0]
+    assert f"The break was {stretch}, with no Bench Press logged." in held[2]
     [held] = says(diary.uid, "bench", over="12w")
     assert f"Bench Press: no figure for {stretch}." in held
 
@@ -414,7 +414,7 @@ def test_the_gap_is_that_of_the_two_as_they_are_said(diary, show, log, gap):
         log(diary, n, n < 14)
     diary.save()
     held = " ".join(says(diary.uid, f"{show} against {ago(27)} to {ago(14)}", over="2w")[0])
-    assert re.search(rf"That is [\d.]* ?{re.escape(gap)} from 20 Nov to 3 Dec\.", held), held
+    assert re.search(rf": [\d.]* ?{re.escape(gap)} from 20 Nov to 3 Dec\.", held), held
 
 
 # ================================================================ what is left of the old rule for a goal's date

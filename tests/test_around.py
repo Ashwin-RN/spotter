@@ -181,14 +181,6 @@ def test_a_time_with_no_last_day_is_said_so_and_goes_on_up_to_the_next():
     assert beside(FLU, spell("30 10", None, id=2)) == [("Flu", ("before",), False, False)]  # it may not have been over
 
 
-def test_the_sentence_that_names_it():
-    flu = around.cut(spell("10 11", "14 11", "Lisbon"), [spell(*FLU, id=2)], RECORD, TODAY).beside[0]
-    assert around.falls(flu, TODAY) == "Flu, 8 to 12 Nov, falls inside the same days."
-    race, nights = around.cut(spell(*FLU), [spell("7 11", "7 11", "Race", 2), spell("9 11", None, "Nights", 3)], RECORD, TODAY).beside[::-1]
-    assert around.falls(race, TODAY) == "Race, 7 Nov, falls inside the same days."
-    assert around.falls(nights, date(2027, 1, 2)) == "Nights, 9 Nov 2026, no last day said, falls inside the same days."
-
-
 # ---------------------------------------------------------------- 3f: what may be said
 
 ONCE = ("It has happened once, so the record can not say whether it was this.",
@@ -347,7 +339,7 @@ def test_no_sentence_gives_a_reason():
     docs = {ast.get_docstring(n, clean=False) for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef))}
     texts = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value not in docs]
     never = re.compile(r"\b(because|caused?|cost|helped|hurt|due to|effect|thanks to|worked)\b", re.I)
-    assert len(texts) > 20 and [t for t in texts if never.search(t)] == []
+    assert len(texts) > 15 and [t for t in texts if never.search(t)] == []
 
 
 def test_the_numbers_are_the_contract_s():

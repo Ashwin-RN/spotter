@@ -18,7 +18,8 @@ session. want is a pieces.Want whose by names the answer, with what the person n
 A reader hands plain sets to the sum in app/lifting.py and says what comes back. _workouts is the one read of the record, as
 columns, of the lift or the days that are asked about. "Now" is the last day of the period, so one that ended is read as it
 stood then. A detail nobody gave is not known: every answer says for how many it was said, and never takes silence for 0 or
-for no. Too few is a Read with the counts in its sentence. Nothing is given a cause.
+for no. Too few is a Read with the counts in its sentence. Nothing is given a cause. What stands first in
+an answer, and what is its rest, is page_reads' rule.
 
 page_reads can not be imported by name here, since it imports the readers: it is asked as they answer."""
 from collections.abc import Callable, Iterable, Mapping
@@ -35,8 +36,8 @@ from app import chance, day_rules, details, exercises, formatting, lifting, metr
 from app.fitness_store import ActivitySession as Session, ActivitySet, PlanRoutine
 from app.models import Exercise
 from app.pieces import Read, Want
-from app.services import compare, fields, lifts, page_reads, routines, slips, trends
-from app.services.reads_worked import _as_of, _group, _never, _read, _thing
+from app.services import compare, fields, lifts, page_reads, reads_worked, routines, slips, trends
+from app.services.reads_worked import _as_of, _group, _never, _thing
 
 WARM_UPS = "Warm-ups alone."
 NO_CAUSE = "The record does not say why."
@@ -103,6 +104,12 @@ def _clock(instant: datetime | None, sent: str | None, zone: str | None) -> time
 
 # ================================================================ what every one of them says
 
+def _read(want: Want, title: str, says: Iterable[str], rest: Iterable[str] = (), *, groups=None, **more) -> list[Read]:
+    """says: in the order they are needed (page_reads._first). The line of each row is in the rest."""
+    first, left = page_reads._first(title, says)
+    return reads_worked._read(want, title, first, page_reads._rest(first, [*left, *rest], groups), groups=groups, **more)
+
+
 def _title(m, want: Want) -> str:
     return pieces.answer(want.name, want.by).words.format(m.said(_thing(want)))
 
@@ -112,9 +119,9 @@ def _count(n, many: str) -> str:
     return page_reads._noun(formatting.show(float(n), "count_avg"), many)
 
 
-def _drawn(want: Want, title: str, says: Iterable[str], groups, small) -> list[Read]:
+def _drawn(want: Want, title: str, says: Iterable[str], rest: Iterable[str], groups, small) -> list[Read]:
     """An answer with rows, on a scale that holds 4 of the least change that matters, in the unit it is drawn in."""
-    [read] = _read(want, title, says, groups=groups)
+    [read] = _read(want, title, says, rest, groups=groups)
     return [replace(read, small=float(small or 0))]
 
 
@@ -126,9 +133,9 @@ def _said(what: str, said: lifting.Said, many: str, where: str = "") -> str:
     return f"{what} said for {given} of {_count(said.of, many)}{where}."
 
 
-def _nobody(m, want: Want, title: str, said: str, more: str = "") -> list[Read]:
+def _nobody(m, want: Want, title: str, said: str, more: str = "", rest: Iterable[str] = ()) -> list[Read]:
     """The answer where nobody said what it goes by, for none of so many (_said)."""
-    return _read(want, title, (f"{title}: {page_reads._lower(said)[:-1]}, {m.dates}.", more))
+    return _read(want, title, (f"{title}: {page_reads._lower(said)[:-1]}, {m.dates}.", more), rest)
 
 
 def _bar(key: str, said: str, value, words: str, text: str) -> dict:
@@ -200,10 +207,11 @@ def _dots(m, points: Iterable[tuple[date, bool, float]], figure: Callable, quant
                     for day, some in sorted(by_day.items())] for first, by_day in held.items()}
 
 
-def _two(m, cut: lifting.Cut, head: str, words: tuple[str, str], figure: Callable, quantity: str, dots: Mapping[bool, list],
-         many: str, claim: str) -> tuple[list[str], list[dict]]:
-    """(the sentences, the rows of the picture) of lifting's two sides. words: the sides. dots: _dots'. many: what is counted
-    on a side."""
+def _two(m, cut: lifting.Cut, title: str, head: str, words: tuple[str, str], figure: Callable, quantity: str,
+         dots: Mapping[bool, list], many: str, claim: str) -> tuple[str, list[str], list[dict]]:
+    """(the answer, its rest, the rows of the picture) of lifting's two sides: what may be said of them, and the figure of each
+    in the rest, or, with too few for a figure, how many there are of each. head: the name with what the figures are of. words:
+    the sides. dots: _dots'. many: what is counted on a side."""
     on, off = cut.two.on, cut.two.off
     enough = None not in (on.average, off.average)
     groups = []
@@ -212,9 +220,10 @@ def _two(m, cut: lifting.Cut, head: str, words: tuple[str, str], figure: Callabl
         groups.append(_group(key, page_reads._upper(said), dots[key == "inside"],
                              m.plotted(half.average, quantity) if enough else None,
                              figure(half.average) if enough else f"too few {many}" if half.count else "none", text))
-    few = "" if enough else f": too few {many} to average, which takes {chance.SHOWN} a side"
-    says = [f"{head}: {', and '.join(g['text'] for g in groups)}{few}, {m.dates}."]
-    return [*says, *([claim] if enough else [])], groups
+    sides = ", and ".join(g["text"] for g in groups)
+    if not enough:
+        return f"{title}: {sides}: too few {many} to average, which takes {chance.SHOWN} a side, {m.dates}.", [], groups
+    return f"{title}: {page_reads._lower(claim)}", [f"{head}: {sides}, {m.dates}."], groups
 
 
 # ================================================================ one workout
@@ -269,17 +278,18 @@ def inside(m, want: Want) -> list[Read]:
                       "none" if value is None else _figure(m, course.up, value), f"set {x.number}: {_set_words(m, exercise, x)}"),
                "under": _under(m, x, course.up, change)} for x, value in zip(sets, course.values)]
     warm = [str(x.number) for x in sets if not lifting.share(x)]
-    says = [f"{head}.", later, f"{'Warm-up' if len(warm) == 1 else 'Warm-ups'}: set {page_reads._list(warm)}." if warm else ""]
+    says = [f"{head}.", later]
     for name in change:
         ends = [value for x in sets if lifting.share(x) and (value := getattr(x, name)) is not None]
         if len(ends) > 1:
             first, last = (_figure(m, name, value) for value in (ends[0], ends[-1]))
             says.append(f"{first} in the first set{' that is no warm-up' if warm else ''}, "
                         f"{'and' if first == last else last} in the last.")
-    says += [f"Every set had {page_reads._list(same)}." if same else "", _said("Reps left", course.reps_left, "sets"),
-             _said("Rest", course.rest_s, "sets")]
+    says.append(f"Every set had {page_reads._list(same)}." if same else "")
+    rest = [f"{'Warm-up' if len(warm) == 1 else 'Warm-ups'}: set {page_reads._list(warm)}." if warm else "",
+            _said("Reps left", course.reps_left, "sets"), _said("Rest", course.rest_s, "sets")]
     least = {"weight_kg": lifting.PLATES[m.units.weight], "reps": lifting.LEAST_REPS}.get(course.up, 0)
-    return _drawn(want, title, says, groups, float(least) * formatting.convert(1, quantity, m.units))
+    return _drawn(want, title, says, rest, groups, float(least) * formatting.convert(1, quantity, m.units))
 
 
 # ================================================================ two sides
@@ -304,19 +314,18 @@ def left_right(m, want: Want) -> list[Read]:
             said or f"No sets of it {span}."))
     apart = m.apart(max(two.left.now, two.right.now), min(two.left.now, two.right.now), quantity)
     stronger, weaker = ("left", "right") if two.left.now > two.right.now else ("right", "left")
-    under = f"{figure(abs(apart))} under the {stronger}"
     share = formatting.show(float(two.gap) * 100, "count_avg")
-    says = [f"{head}: left {figure(two.left.now)}, right {figure(two.right.now)}, each the middle of its last "
-            f"{lifting.ENDS} workouts, {span}.",
-            f"The {weaker} is {under}{': about the same' if two.same else f', {share}% less'}." if apart else
-            "The two sides are the same.",
+    says = [f"{title}: the {weaker} is {figure(abs(apart))} under the {stronger}, "
+            f"{'about the same' if two.same else f'{share}% less'}." if apart else f"{title}: the two sides are the same.",
             _claimed(two.claim, 1, "The right tends to be stronger.", "The left tends to be stronger.", "workouts")]
-    says += [f"{name} was {figure(side.start)} in its first {lifting.ENDS} workouts, and is "
+    rest = [f"{head}: left {figure(two.left.now)}, right {figure(two.right.now)}, each the middle of its last "
+            f"{lifting.ENDS} workouts, {span}."]
+    rest += [f"{name} was {figure(side.start)} in its first {lifting.ENDS} workouts, and is "
              f"{_moved(m, side.start, side.now, figure, quantity, lift['measure'], thing)}."
              for name, side in sides if side.start is not None]
     groups = [_bar(name.lower(), name, m.plotted(side.now, quantity), figure(side.now), f"{name.lower()} {figure(side.now)}")
               for name, side in sides]
-    return _read(want, title, (*says, said), groups=groups)
+    return _read(want, title, (*says, said), rest, groups=groups)
 
 
 def _moved(m, then: float, now: float, figure: Callable, quantity: str, measure: str, thing: str) -> str:
@@ -358,7 +367,7 @@ def strength(m, want: Want) -> list[Read]:
     series = (("", line(1)), *([("with the reps left counted in", counted_in)] if counted_in else []))
     if beside.start is None:
         few = f"{title}: too few workouts to tell, {m.dates}. It takes {lifting.ENDS} with the reps left at each end."
-        return _read(want, title, (few, said, how), series=series)
+        return _read(want, title, (few, said), (how,), series=series)
     start, now = beside.start, beside.now
 
     def course(then: float, last: float) -> str:
@@ -366,9 +375,9 @@ def strength(m, want: Want) -> list[Read]:
         return f"{shown(then)}, then {shown(last)}, {moved.removesuffix(' now')}"
     return _read(want, title, (
         f"{title}: the estimated max was {course(start.plain, now.plain)}. With the reps left counted in it was "
-        f"{course(start.with_left, now.with_left)}.",
+        f"{course(start.with_left, now.with_left)}.", said), (
         f"Each is the middle of {lifting.ENDS} workouts: {formatting.days(start.first, start.last, m.today)}, and "
-        f"{formatting.days(now.first, now.last, m.today)}.", said, how), series=series)
+        f"{formatting.days(now.first, now.last, m.today)}.", how), series=series)
 
 
 def _keeps(limit: tuple[str, int] | None) -> lifting.Limit | None:
@@ -407,10 +416,10 @@ def by_rest(m, want: Want) -> list[Read]:
     first = keeps or (lambda number: number >= cut.at)
     dots = _dots(m, [(day, first(seconds), x.reps) for day, x, seconds in told], figure, "count_avg")
     more, less = (f"Reps tend to be {way} {words[0]}." for way in ("higher", "lower"))
-    sentences, groups = _two(m, cut, head, words, figure, "count_avg", dots, "sets",
-               _claimed(cut.two.claim, lifting.LEAST_REPS, less, more, "sets"))
-    return _drawn(want, title, (*sentences, _middle_words(cut, [s for *_, s in told], "rest", limit), said,
-                                _left_out(x for _, x in sets)), groups, lifting.LEAST_REPS)
+    answer, sides, groups = _two(m, cut, title, head, words, figure, "count_avg", dots, "sets",
+                                 _claimed(cut.two.claim, lifting.LEAST_REPS, less, more, "sets"))
+    return _drawn(want, title, (answer, said), (*sides, _middle_words(cut, [s for *_, s in told], "rest", limit),
+                                                _left_out(x for _, x in sets)), groups, lifting.LEAST_REPS)
 
 
 def _middle_words(cut: lifting.Cut, numbers: list, what: str, limit) -> str:
@@ -456,10 +465,12 @@ def by_start(m, want: Want) -> list[Read]:
     words = tuple(f"begun {side.format(_at(at))}" for side in BEFORE_IT[way])
     told = [(w.day, w.began.hour + Fraction(w.began.minute, 60), v) for w, v in figures if w.began is not None]
     dots = _dots(m, [(day, compare.WITHIN[way](hour, at), v) for day, hour, v in told], figure, quantity)
-    more, less = (f"{head} tends to be {side} in workouts {words[0]}." for side in ("higher", "lower"))
-    sentences, groups = _two(m, cut, head, words, figure, quantity, dots, "workouts", _claimed(cut.two.claim, small, less, more, "workouts"))
-    return _drawn(want, title, (*sentences, _middle_words(cut, [hour for _, hour, _ in told], "start", limit), said),
-                  groups, float(small or 0) * formatting.convert(1, quantity, m.units))
+    of_it = head.removeprefix(f"{m.said(thing)}, ")  # the title has the name
+    more, less = (f"{of_it} tends to be {side} in workouts {words[0]}." for side in ("higher", "lower"))
+    answer, sides, groups = _two(m, cut, title, head, words, figure, quantity, dots, "workouts",
+                                 _claimed(cut.two.claim, small, less, more, "workouts"))
+    return _drawn(want, title, (answer, said), (*sides, _middle_words(cut, [hour for _, hour, _ in told], "start", limit)), groups,
+                  float(small or 0) * formatting.convert(1, quantity, m.units))
 
 
 def start_hours(m, want: Want) -> list[Read]:
@@ -472,7 +483,7 @@ def start_hours(m, want: Want) -> list[Read]:
         return _nobody(m, want, title, said, f"It takes {lifting.HOURS} to say anything of the hours.")
     groups = [_bar(str(hour), span, n, page_reads._count(n, "workouts"), f"{span}, {page_reads._count(n, 'workouts')}")
               for hour, n in hours.items() for span in (f"{hour}:00 to {hour}:59",)]
-    return _read(want, title, (f"{title}, {m.dates}: {'; '.join(g['text'] for g in groups)}.", said), groups=groups)
+    return _read(want, title, (f"{title}, {m.dates}.", said), groups=groups)
 
 
 # ================================================================ how long a workout takes
@@ -500,18 +511,18 @@ def length(m, want: Want) -> list[Read]:
         return m.number(minutes, "minutes")
     values = [minutes for _, minutes in found.minutes]
     day, latest = found.minutes[-1]
-    says = [f"{title}: {shown(median(values))} in the middle of {page_reads._count(len(values), 'workouts')}, from "
+    took = (f"{title}: {shown(median(values))} in the middle of {page_reads._count(len(values), 'workouts')}, from "
             f"{shown(min(values))} to {shown(max(values))}, {m.dates}. The latest was {shown(latest)} on {m.on(day)}."
-            if len(values) > 1 else f"{title}: {shown(latest)} on {m.on(day)}, the one with a length said, {m.dates}."]
+            if len(values) > 1 else f"{title}: {shown(latest)} on {m.on(day)}, the one with a length said, {m.dates}.")
     if found.a_set is None:
         paced = page_reads._count(found.paced, "workouts")
-        says.append(f"There is no pace for a set yet: {paced} with a length and sets that count, and it takes {lifting.PACE}.")
+        at_pace = f"There is no pace for a set yet: {paced} with a length and sets that count, and it takes {lifting.PACE}."
     else:
         pace = f"about {shown(found.a_set)} a set, the middle of the last {page_reads._count(found.paced, 'workouts')}"
-        says.append(f"Your pace is {pace}." if fill is None else
-                    f"{shown(fill)} is about {page_reads._count(float(found.fits(fill)), 'sets')} at your pace: {pace}.")
-    says = says[::-1] if fill else says  # what was asked comes first
-    return _read(want, title, (*says, said), series=(("", _marks(m, want, found.minutes, shown)),))
+        at_pace = f"Your pace is {pace}." if fill is None else (
+            f"{shown(fill)} is about {page_reads._count(float(found.fits(fill)), 'sets')} at your pace: {pace}.")
+    answer, beside = (at_pace, took) if fill else (took, at_pace)
+    return _read(want, title, (answer, said), (beside,), series=(("", _marks(m, want, found.minutes, shown)),))
 
 
 def _marks(m, want: Want, points: list[tuple[date, Fraction]], shown: Callable) -> tuple:
@@ -546,7 +557,7 @@ def near_failure(m, want: Want) -> list[Read]:
         for muscle, hard in week.items():
             by_muscle[muscle] = [a + b for a, b in zip(by_muscle.get(muscle, (0, 0, 0)), hard)]
     if not found.said.given:
-        return _nobody(m, want, title, said or WARM_UPS, warm)
+        return _nobody(m, want, title, said or WARM_UPS, rest=[warm])
     known, weeks, days = _weeks(m, held)
 
     def a_week(n) -> str:
@@ -564,11 +575,11 @@ def near_failure(m, want: Want) -> list[Read]:
     head = f"{title}, a week, {m.dates}"
     if known < weeks:
         head += f", over the {formatting.show(known, 'count')} of {_count(weeks, 'weeks')} that somebody spoke for"
-    says = [f"{head}.", *([f"With {lifting.NEAR} or fewer: {'; '.join(g['text'] for g in groups)}."] if groups else [])]
+    rest = [f"With {lifting.NEAR} or fewer: {'; '.join(g['text'] for g in groups)}."] if groups else []
     if None in by_muscle:
-        says.append(f"In none of these: {_count(sum(by_muscle[None]), 'sets')} of lifts with no muscle listed.")
-    says.append("A set counts in full for a muscle it works most, and at half for the others.")
-    return _read(want, title, (*says, said, warm), groups=groups)
+        rest.append(f"In none of these: {_count(sum(by_muscle[None]), 'sets')} of lifts with no muscle listed.")
+    rest.append("A set counts in full for a muscle it works most, and at half for the others.")
+    return _read(want, title, (f"{head}.", said), (*rest, warm), groups=groups)
 
 
 class Near(NamedTuple):
@@ -657,10 +668,10 @@ def next_weight(m, want: Want) -> list[Read]:
         large = f"The step of {m.number(rule.step_kg, 'weight_kg')} is a large one, over 10%." if rule.large else ""
         return _read(want, title, (
             f"{title}: the usual rule, of 2009, says {weight} next: you did {done}, and each last set had 1 rep more than "
-            f"{formatting.show(aim, 'reps')}, or 1 or more left.", large, from_))
+            f"{formatting.show(aim, 'reps')}, or 1 or more left.", large), (from_,))
     lacks = "; ".join(_lacks(m, lack, aim) for lack in rule.lacks)
-    return _read(want, title, (f"{title}: the usual rule, of 2009, says {weight} again: {lacks}.", f"It goes by {done}.",
-                               from_))
+    return _read(want, title, (f"{title}: the usual rule, of 2009, says {weight} again: {lacks}.",),
+                 (f"It goes by {done}.", from_))
 
 
 def _done(m, exercise: str, read: Iterable[tuple[date, int, Set]]) -> str:

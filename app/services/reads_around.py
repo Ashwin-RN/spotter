@@ -661,10 +661,17 @@ def side_by_side(m, want) -> list:
             (d, m.plotted(v, thing.quantity), thing.figure(v, False)) for d, v in inside.items()],
             lines=[(called_, [(*mark, True) for mark in line])], end=(w.time.said, _from(m, w.time))), "text": text})
     small = None if None in averages else thing.least(sum(averages) / len(averages))
-    gaps = [] if None in averages else [averages[0] - other for other in averages[1:]]
-    # Each by its day, since its name can be the other's too and stands beside its line.
-    answer = _against(m, thing, zip([f"{'before' if before else 'from'} {m.on(t.first)}" for t in times], averages))
-    rest += _leaves_out(m, thing, [(w.spans[0][0], w.spans[-1][1]) for w in held])
+    # A side is a day and the weeks from it, or before it: a name can be the other's too, and stands beside its line. So two
+    # spells of one day are one side, with nothing between them, and that is said.
+    sides = {f"{'before' if before else 'from'} {m.on(t.first)}": average for t, average in zip(times, averages)}
+    first, *others = sides.values()
+    gaps = [] if None in averages else [first - other for other in others]
+    named = [[t.said for t in times if t.first == day] for day in dict.fromkeys(t.first for t in times)]
+    answers = [_against(m, thing, sides.items())] if others else []
+    answers += [f"{page_reads._list(some)} have the same weeks, {on}, so the record can not tell them apart"
+                for on, some in zip(sides, named) if len(some) > 1]
+    answer, *shared = answers
+    rest = [*(f"{text}." for text in shared), *rest, *_leaves_out(m, thing, [(w.spans[0][0], w.spans[-1][1]) for w in held])]
     return [page_reads._read(m, _name(name, by), [f"{title}: {answer}.", *_counts(thing, gaps, small), ONE_EACH],
                              groups=groups, said=title, small=_least(m, thing, small), rest=rest)]
 

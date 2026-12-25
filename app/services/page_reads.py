@@ -43,7 +43,12 @@ best by then, and the goals of it (goals.as_they_stood). Both are cut where the 
 
 Sentences quote the services' figures. Each names its thing and its dates, since it may stand alone. None gives a cause.
 What the page prints and an answer does not hold: the points of the lines inside a ready page, shades' ranges, and the
-person's private notes."""
+person's private notes.
+
+What stands first in an answer of its own (pieces.ANSWERS), by one rule for every reader: what was asked, then what keeps it
+from being read wrong, which is how few it stands on and what is not known, as far as FIRST and LETTERS go. How it was counted,
+the line of each group, what was left out and what the picture's words mean are its rest (_first, _rest). Where nothing is
+drawn the lines are the answer."""
 import json
 import logging
 import re
@@ -70,6 +75,7 @@ DAY_BY_DAY = 14      # days drawn each on its own; a longer stretch runs along t
 FOOD_BEFORE = 28     # days before today in which food makes a day without any say so
 SHOWN = 3            # lifts named in an area's line of the body, and in a day's lead
 SESSIONS = 3         # a lift's last sessions
+FIRST, LETTERS = 3, 200  # sentences that stand first in an answer, and their characters without the title: 6 lines on a phone
 GROUPS_MOST = 30     # groups of one comparison, and grades of climbs, before "and 9 more"
 ROWS = 100           # rows of a question
 WEEKS_FROM = 14      # days from which what is done on some days is added up by the week
@@ -628,6 +634,34 @@ def _read(m: _Moment, name: str, says: Iterable[str] = (), *, series=None, group
                 state, said or m.said(name), of, muscles, small, figure, tuple(x for x in rest if x))
 
 
+def _first(title: str, says: Iterable[str]) -> tuple[list[str], list[str]]:
+    """(what stands first in an answer, what is left for its rest). says: in the order they are needed. The first always
+    stands, and each other as long as all before it do and they are at most FIRST sentences and LETTERS characters."""
+    says = [x for x in says if x]
+    at = 1
+    while at < len(says):
+        text = " ".join(says[:at + 1]).removeprefix(title)
+        if len(_SENTENCE.findall(text)) > FIRST or len(text) > LETTERS:
+            break
+        at += 1
+    return says[:at], says[at:]
+
+
+_SENTENCE = re.compile(r"[.?](?= |$)")
+
+
+def _rows_said(said: str, groups: Iterable[Mapping] | None) -> str:
+    """The line of each row of a picture that the sentences do not have, as one sentence."""
+    texts = [g["text"] for g in groups or () if g["text"] not in said]
+    return "; ".join(texts) + "." if texts else ""
+
+
+def _rest(says: Iterable[str], rest: Iterable[str], groups: Iterable[Mapping] | None) -> list[str]:
+    """The rest of an answer, with the line of each of its rows last."""
+    rest = [x for x in rest if x]
+    return [*rest, *filter(None, [_rows_said(" ".join([*says, *rest]), groups)])]
+
+
 def _empty(m: _Moment, name: str, **more) -> Read:
     return _read(m, name, (pieces.piece(name.partition(":")[0]).empty,), state="empty", **more)
 
@@ -767,6 +801,16 @@ def _with(m: _Moment, read: Read, notes: tuple[str, ...], page: bool) -> Read:
     if pieces.answer(read.piece.name, pieces.read_name(read).partition("~")[2]):
         return replace(read, rest=(*read.rest, *notes))
     return replace(read, says=(*read.says, *notes)) if notes else read
+
+
+def _in_one(reads: list[Read]) -> list[Read]:
+    """An answer of its own and what comes with it: what is said of that is its rest, so one answer stands first."""
+    if not reads or not pieces.answer(reads[0].piece.name, pieces.read_name(reads[0]).partition("~")[2]):
+        return reads
+    first, *beside = reads
+    said = [text for read in beside for text in (*read.says, *read.rest)]
+    return [replace(first, rest=tuple(dict.fromkeys((*first.rest, *said)))),
+            *(replace(read, says=(), rest=()) for read in beside if read.series or read.groups)]
 
 
 def _vague_noted(m: _Moment, answers: list[list[Read]], page: bool) -> None:
@@ -1809,7 +1853,7 @@ def _times(m: _Moment, want: Want) -> list[Read]:
     ever = exercise in m.lifts_ever(exercise).sets if want.name == "lift" else bool(m.every(measure))
     if not ever:
         return [_read(m, name, (pieces.piece(want.name).empty,), state="empty", said=title)]
-    first, says = (m.start, m.last), []
+    first, rest = (m.start, m.last), []
     if want.by == pieces.BREAK:
         off = compare.around_break(m.s, m.user, measure, m.last, today=m.today)
         runs, half = off["runs"], _half(m, measure)
@@ -1821,7 +1865,7 @@ def _times(m: _Moment, want: Want) -> list[Read]:
         first, ended = (since[0], m.last), before[-1]
         as_long = ended - (first[1] - first[0])
         spans = [first, *([(as_long, ended)] if as_long > before[0] else []), (before[0], ended)]
-        says.append(f"{title}. The break was {_stretch(m, *day_rules.between(ended, since[0]))}, with no {m.inside(measure)} "
+        rest.append(f"The break was {_stretch(m, *day_rules.between(ended, since[0]))}, with no {m.inside(measure)} "
                     "logged.")
     else:
         whole, days_ = [], m.days
@@ -1886,7 +1930,7 @@ def _times(m: _Moment, want: Want) -> list[Read]:
     if not any(g["days_with"] or g["left_out"] for g in held) and today is None and not done:
         return [_read(m, name, (f"{m.said(measure)}: none logged {' or '.join(when(g) for g in held)}.",), said=title), *whole]
     few = "" if averages else f", {FEW}, which takes {chance.SHOWN} a side"
-    says.append(f"{head}{few}: {('; ' if by_week else ', ').join(g['text'] for g in groups)}.")
+    says = [f"{head}{few}: {('; ' if by_week else ', ').join(g['text'] for g in groups)}."]
     small, gaps = None, []
     more, less = ("more", "fewer" if compare.quantity(measure) == "count" else "less") if done else ("higher", "lower")
     if averages and value(held[0]) is not None:
@@ -1900,17 +1944,20 @@ def _times(m: _Moment, want: Want) -> list[Read]:
             gaps.append((gap, (f"{figure(abs(apart), not done or by_week)}{' a week' if by_week else ''} "
                                f"{more if apart > 0 else less} than" if apart else "the same as") + f" {when(g)}"))
         if gaps:
-            says.append(f"That is {', and '.join(text for _, text in gaps)}.")
+            rest += says
+            says = [f"{title}: {', and '.join(text for _, text in gaps)}."]
             if small is not None and all(abs(gap) <= small for gap, _ in gaps):
                 says.append(f"A change this small counts as none for {m.inside(measure)}.")
             elif not alone:
                 says.append(ONE_SPELL)
-    says += [text for g in held for text in _met_words(m, measure, g["first"], g["last"], when=f" {when(g)}")]
-    says += _leaves_out(measure, title, held[0]["left_out"] + held[-1]["left_out"], today is not None,
-                        None if today is None else figure(Fraction(today), False))
     if any(g["so_far"] for g in held):
         says.append("Today is not over yet.")
-    return [_read(m, name, says, groups=groups, said=title, small=float(small or 0) * m.plotted(1, quantity)), *whole]
+    rest += [text for g in held for text in _met_words(m, measure, g["first"], g["last"], when=f" {when(g)}")]
+    rest += _leaves_out(measure, title, held[0]["left_out"] + held[-1]["left_out"], today is not None,
+                        None if today is None else figure(Fraction(today), False))
+    says, more = _first(title, says)
+    return [_read(m, name, says, groups=groups, said=title, small=float(small or 0) * m.plotted(1, quantity), rest=[*more, *rest]),
+            *whole]
 
 
 def _ahead(m: _Moment, want: Want) -> list[Read]:
@@ -1925,7 +1972,8 @@ def _ahead(m: _Moment, want: Want) -> list[Read]:
     half = _half(m, measure) if m.every(measure) else None
 
     def only(*says: str, state: str = "ready") -> list[Read]:
-        return [_read(m, name, says, state=state, said=title), *([half] if half else [])]
+        first, rest = _first(title, (part for text in says for part in _APART.split(text)))
+        return [_read(m, name, (" ".join(first),), state=state, said=title, rest=(" ".join(rest),)), *([half] if half else [])]
     if not points:
         if not m.every(measure) and not (best and m.lifts_ever(exercise)["last"].get(exercise)):
             return only(pieces.piece(want.name).empty, state="empty")
@@ -1941,6 +1989,9 @@ def _ahead(m: _Moment, want: Want) -> list[Read]:
     if found.why != "silent" and goals.reached(now, target, lower):
         return only(f"{title}: there already{f', in the last {metrics.RECENT_BEST_DAYS} days' if best else ''}.")
     return only(f"{title}. {finish.said(found, m.today)}")
+
+
+_APART = re.compile(r"(?<=\.) (?=[A-Z])")  # between two sentences
 
 
 def _by_then(m: _Moment, day: date, now: float, reach: Callable, points: list, quantity: str) -> str:
@@ -2433,6 +2484,7 @@ def _gather(m: _Moment, page: bool) -> list[tuple[str, bool, list[Read]]]:
             held = _left_in(m, _failed(m, name, error))
         out.append((name, ready, held))
     _vague_noted(m, [held for _, _, held in out], page)
+    out = [(name, ready, _in_one(held)) for name, ready, held in out]
     for strip, notes in m.notes.items():
         if text := " ".join(dict.fromkeys((*([m.under[strip]] if strip in m.under else []), *notes))):
             m.under[strip] = text
@@ -2546,10 +2598,8 @@ def lines(read: Read, today: date, *, points: bool, notes: bool = True) -> tuple
     entries' own, in the person's words."""
     says = list(read.says) or ([pieces.FAILED if read.state == "failed" else read.piece.empty] if read.state != "ready" else [])
     says += read.rest
-    said = " ".join(says)
-    texts = [g["text"] for g in read.groups or () if g["text"] not in said]
-    if texts:
-        says.append("; ".join(texts) + ".")
+    if rows := _rows_said(" ".join(says), read.groups):
+        says.append(rows)
     for e in read.entries or ():
         words = noted(e["text"], e.get("note") if notes else None)
         if words:

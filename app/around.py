@@ -14,16 +14,14 @@ cut(spell, others, days, today, length=28) -> Cut
     of one thing, record(days, today) sorts them once and stands in for days.
 told(cuts, figures, small) -> Told
     cuts: one for each time it happened. figures: {day: figure} of the days that count, as the first of compare.amounts:
-    a sum of today that can still grow is not among them. small: chance.small's, the least change that matters.
-falls(beside, today) -> str
-    The sentence that names another thing in the same days. It is true of one that does not run all through them."""
+    a sum of today that can still grow is not among them. small: chance.small's, the least change that matters."""
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Mapping
 from datetime import date, timedelta
 from fractions import Fraction
 from typing import NamedTuple
 
-from app import chance, day_rules, formatting, shapes
+from app import chance, day_rules, shapes
 
 LENGTH = 28  # days before, and after, when the person names no other number
 LEAST = 7    # days each before there is a comparison
@@ -196,12 +194,6 @@ def _beside(own: Time, stretches: dict[str, Stretch], every: list[Time], today: 
             held = Beside(time, inside, (time.first, time.last) == (own.first, own.last), reach.shared(whole) == whole.days)
             found.append((held.throughout, -reach.shared(whole), held))
     return tuple(held for *_, held in sorted(found, key=lambda f: f[:2]))
-
-
-def falls(beside: Beside, today: date) -> str:
-    time = beside.time
-    on = formatting.days(time.first, time.known if time.ended else time.first, today)
-    return f"{time.said}, {on}, {'' if time.ended else NO_LAST + ', '}falls inside the same days."
 
 
 def told(cuts: Iterable[Cut], figures: Mapping[date, object], small: float | Fraction | None) -> Told:
