@@ -40,8 +40,10 @@ def one(uid, show, over=None):
     ("bench by weight under 180 lb", "lift:bench-press~weight:under-81.65"), ("food by protein over 150 g", "food~protein:over-150"),
     ("lift:bench-press~sleep:under-6:day-after", "lift:bench-press~sleep:under-6:day-after"),
     ("bench since the break", "lift:bench-press~break"), ("squat before and after my two weeks off", "lift:back-squat~break"),
-    ("bench now vs before the break", "lift:bench-press~break"), ("bench against the time before", "lift:bench-press~before"),
-    ("food against 2026-11-01 to 2026-11-30", "food~on:2026-11-01.2026-11-30")])
+    ("bench now vs before the break", "lift:bench-press~break"),
+    (pieces.Timed("bench against the time before", "bench", against=pieces.BEFORE), "lift:bench-press~before"),
+    (pieces.Timed("food against 2026-11-01 to 2026-11-30", "food", against=(date(2026, 11, 1), date(2026, 11, 30))),
+     "food~on:2026-11-01.2026-11-30")])
 def test_what_is_asked_is_one_name_and_opens_as_it_was(text, name):
     assert names(text) == [name]
     got = pieces.read_link(f"show={name}", TODAY)

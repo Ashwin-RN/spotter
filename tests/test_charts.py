@@ -427,7 +427,11 @@ def goal_like(**over) -> dict:
                                 {"date": "2026-10-28", "value": 79.4}, {"date": "2026-11-04", "value": 79.2},
                                 {"date": "2026-11-10", "value": 79.0123}]}}
     goal.update(over)
-    return goal
+    # The range and the sentence a service gives with these: a day and the last one, or a first day alone.
+    day = goal["projected_date"]
+    ahead = day or goal["projection"]
+    return {"projected_range": {"from": "2026-12-01", "to": day, "days_of_history": 42} if ahead else None,
+            "projected_note": f"At this pace it is reached on {formatting.day(day, TODAY)}." if day else None, **goal}
 
 
 def at(el, a, b) -> tuple[float, float]:
@@ -642,12 +646,12 @@ def test_the_grid_cuts_the_projection_along_its_slope(fitted, per_day, start_day
         assert float(line.get("y1")) == start_edge
     if end_edge is not None:
         assert float(line.get("y2")) == end_edge
-    bare = parsed(charts.goal_svg({**goal, "fit": None}, TODAY))
+    bare = parsed(charts.goal_svg({**goal, "projected_range": None}, TODAY))
     assert texts(root, "end") == texts(bare, "end") and grid_ys(root) == grid_ys(bare)
 
 
 @pytest.mark.parametrize("over", [
-    {"fit": None},
+    {"projected_range": None},
     {"target_date": "2026-11-09"},
     {"projected_date": "2026-11-10"},
     {"target_date": "2026-11-10", "projected_date": None},
@@ -675,7 +679,7 @@ def test_a_projection_wholly_outside_the_grid_leaves_the_chart_as_it_is_with_no_
     every mark sits where it does with no fit at all."""
     hidden = goal_like(projected_date="2028-06-01", fit={"today": 82.0, "per_day": -0.01})
     root = parsed(charts.goal_svg(hidden, TODAY))
-    bare = parsed(charts.goal_svg({**hidden, "fit": None}, TODAY))
+    bare = parsed(charts.goal_svg({**hidden, "projected_range": None}, TODAY))
     assert not of_class(root, "line", "projection") and not of_class(root, "circle", "proj-end")
     assert xs_of(root) == xs_of(bare)
 
@@ -973,7 +977,8 @@ def test_every_number_in_a_chart_comes_from_the_formatter(monkeypatch):
         monkeypatch.setattr(charts, "formatting", recorder)
         root = ET.fromstring(str(draw()))
         monkeypatch.setattr(charts, "formatting", formatting)
-        said = sorted(recorder.said | {goal_like()["plan_line"]}, key=len, reverse=True)  # the service's text
+        said = sorted(recorder.said | {goal_like()[key] for key in ("plan_line", "projected_note")}, key=len,
+                      reverse=True)  # the service's text
         words = [t.text for t in root.iter(f"{SVG}text")] + [t.text for t in root.iter(f"{SVG}title")]
         for text in words + [root.find(f"{SVG}desc").text]:
             rest = FIXED_WORDS.sub("", text)

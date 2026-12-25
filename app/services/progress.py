@@ -57,7 +57,7 @@ from sqlalchemy.orm import selectinload
 
 from app import fitness_store
 from app import weight_store as store
-from app import db, finish, formatting, import_store, links, metrics, rules, users
+from app import day_rules, db, finish, formatting, import_store, links, metrics, rules, users
 from app.models import Exercise, FoodEntry, Goal, User
 from app.services import body, cardio, days, lifts, trends
 from app.services.common import exercises, no_account
@@ -432,8 +432,12 @@ def _for_page(out: dict, history: dict, records: dict, units=None) -> dict:
     """The result with the page's extras (get_progress' for_page): best_sets and reps_only, and when any lift of
     another kind than standard is logged, records and best_words: {lift: each of its bests in words for a page, in
     the order of its bests}, naming where each stands (lifts.best_phrase), with a no-break space before each unit and no
-    lift name: a result's best text has both the other way."""
+    lift name: a result's best text has both the other way. One lift has breaks: the last day before each break in all the
+    days it was done (day_rules.breaks), for its chart."""
     out = {**out, "best_sets": history["best_set"], "reps_only": history["reps_only"]}
+    if out.get("lift"):
+        out["lift"] = {**out["lift"], "breaks": [day.isoformat() for day in day_rules.breaks(
+            on for on, _, _ in history.sets.get(out["lift"]["exercise"], ()))]}
     if records:
         out["records"] = records
         out["best_words"] = {lift: [lifts.best_phrase(b, units, page=True) for b in history["bests"].get(lift, [])]
@@ -543,6 +547,8 @@ def _cardio(s, user, activity, today, units=None) -> dict:
 def lift_chart(lift_history: dict, numbers: list[dict], lift: str | None = None, *, since: date | None = None,
                today: date | None = None) -> dict | None:
     """Data for chart_svg: estimated max over time for one lift, its goal and projection. None with no points.
+    lift_history: lifts.history's points, and the breaks of each lift when they are known (get_progress' for_page): by all
+    its days, never by the frame's.
 
     lift: shown if it has points; else the first goal lift with points; else the lift with the most points.
     since and today (a time frame, contract time-frames.md): only the sessions whose effective date
@@ -577,6 +583,7 @@ def lift_chart(lift_history: dict, numbers: list[dict], lift: str | None = None,
         "lift": lift,
         "points": [{"date": d.isoformat(), "value": v} for d, v in pts],
         "latest": {"date": pts[-1][0].isoformat(), "value": pts[-1][1]},
+        "breaks": lift_history.get("breaks", {}).get(lift, []),
         "goal": None if goal is None else {
             "target_kg": goal["target_value"], "target_date": goal["target_date"], "status": goal["status"],
             "projected": projected},
@@ -595,8 +602,9 @@ def bodyweight_chart(weigh_ins: list, goals: list[Goal], today: date, since: dat
     one order and labelled with its real date (a day that holds entries of two dates, with the day itself); with
     since, only those whose effective date is on or after it.
     smoothed is metrics.ewma over every weigh-in, the window's or not (the line get_trends reports). None with
-    fewer than 2 weigh-ins drawn. With weight switched a point is a day's, and one that averages several weigh-ins says
-    how many (weigh_ins). exact: smoothed unrounded, as get_trends' exact gives it, for a page in lb."""
+    fewer than 2 weigh-ins drawn. breaks: the last day before each break in every weigh-in (day_rules.breaks). With weight
+    switched a point is a day's, and one that averages several weigh-ins says how many (weigh_ins). exact: smoothed
+    unrounded, as get_trends' exact gives it, for a page in lb."""
     shown = (lambda v: v) if exact else _derived  # noqa: E731
     ordered = metrics.in_order([(b.date, b.kg) for b in weigh_ins], today)
     own = {}  # each day a weigh-in counts on -> the date its entries have, when they share one
@@ -617,6 +625,7 @@ def bodyweight_chart(weigh_ins: list, goals: list[Goal], today: date, since: dat
                     **({"weigh_ins": counts[d]} if store.active() and counts[d] > 1 else {})} for (d, kg), sm in drawn],
         "latest": ({"date": weigh_ins[-1].date.isoformat(), "kg": weigh_ins[-1].kg} if store.active() else
                    {"date": pts[-1][0].isoformat(), "kg": pts[-1][1]}),
+        "breaks": [day.isoformat() for day in day_rules.breaks(own)],
         **({"daily": True} if store.active() else {}),
         "goal": None if goal is None else {
             "target_kg": goal.target_value, "target_date": goal.target_date.isoformat() if goal.target_date else None},

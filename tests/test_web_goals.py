@@ -1901,6 +1901,9 @@ PATH = {"plan": [{"date": "2026-11-01", "value": 80.0}, {"date": "2026-11-10", "
                  {"date": "2027-02-02", "value": 100.0}],
         "actual": [{"date": "2026-11-01", "value": 80.0}, {"date": "2026-11-05", "value": 83.0},
                    {"date": "2026-11-10", "value": 84.0}]}
+# When it may be reached, as goal_charts gives it with numbers' projected_date: the chart draws its line from the range.
+ARRIVES = {"projected_range": {"from": "2026-12-20", "to": "2027-01-20", "days_of_history": 42},
+           "projected_note": "At this pace it is reached on Mon 4 Jan 2027."}
 LEGEND = {"plan": (["key", "line", "plan"], "Plan line"), "line": (["key", "line"], "Actual"),
           "dot": (["key", "dot-key"], "Actual"), "projection": (["key", "line", "projection"], "Projection"),
           "today": (["key", "line", "today"], "Today")}
@@ -2054,12 +2057,14 @@ def test_a_chart_with_nothing_logged_draws_the_plan_line_and_today_only(signed, 
 
 
 def test_a_chart_draws_no_projection_without_one_and_one_to_the_date_without_a_projected_date(signed, fake_goals):
-    """No projection and no projected date: no projection line, and the legend has no Projection. A projection
-    without a projected date runs to the target date at the projected value (the contract's goal path rules), so
-    the legend names it."""
+    """No range of days: no projection line, and the legend has no Projection. A range with no last day has no projected
+    date, and its line runs to the target date at the projected value (the contract's goal path rules), so the legend
+    names it."""
+    soonest = "The soonest is Sun 10 Jan 2027."
     fake_goals([numbers(1, path=PATH, projected_date=None, projection=None, status="behind", fit=None),
                 numbers(2, path=PATH, projected_date=None, projection={"projected": 95.0}, status="behind",
-                        fit={"today": 84.5, "per_day": 0.125})])
+                        fit={"today": 84.5, "per_day": 0.125}, projected_note=soonest,
+                        projected_range={"from": "2027-01-10", "to": None, "days_of_history": 42})])
     page = signed.get("/goals").text
     none, to_date = chart_marks(svg_of(page, 1)), chart_marks(svg_of(page, 2))
     assert none["projection"] == none["ends"] == [] and len(to_date["projection"]) == 1
@@ -2067,16 +2072,17 @@ def test_a_chart_draws_no_projection_without_one_and_one_to_the_date_without_a_p
     assert goal_card(page, 2)["legend"] == [[LEGEND["plan"], LEGEND["line"], LEGEND["projection"], LEGEND["today"]]]
     [(_, _, plan_x2, _)] = to_date["plan"]
     assert to_date["projection"][0][2] == plan_x2 and to_date["ends"] == []  # to the target date, a day nobody gave
-    for goal_id in (1, 2):
-        assert goal_card(page, goal_id)["cells"][-1] == ("At this pace", "No date yet", [], ["words"])
+    for goal_id, cell in ((1, ("At this pace", "No date yet", [], ["words"])), (2, ("At this pace", soonest, [], []))):
+        assert goal_card(page, goal_id)["cells"][-1] == cell
         assert "At this pace it is reached" not in chart_marks(svg_of(page, goal_id))["desc"]
 
 
 def test_a_projected_date_far_past_the_target_is_held_on_the_chart_and_said_in_full(signed, fake_goals):
     """A projected date years past the target: the chart holds the line at half the plan's length past the target,
     inside the drawing, and the desc and At this pace keep the real day."""
-    goal = numbers(1, path=PATH, projected_date="2029-06-01", status="behind",
-                   fit={"today": 84.5, "per_day": 0.05})
+    said = "At this pace it is reached on Fri 1 Jun 2029."
+    goal = numbers(1, path=PATH, projected_date="2029-06-01", status="behind", fit={"today": 84.5, "per_day": 0.05},
+                   projected_range={"from": "2028-01-01", "to": "2031-01-01", "days_of_history": 42}, projected_note=said)
     fake_goals([goal])
     page = signed.get("/goals").text
     assert svg_of(page, 1) == str(charts.goal_svg(goal, "2026-11-10"))
@@ -2084,8 +2090,8 @@ def test_a_projected_date_far_past_the_target_is_held_on_the_chart_and_said_in_f
     [(_, _, end_x, _)] = drawn["projection"]
     [(_, _, target_x, _)] = drawn["plan"]
     assert target_x < end_x <= charts.GOAL_W and drawn["ends"] == []  # held short of the day the words give
-    assert drawn["desc"].endswith("At this pace it is reached on Fri 1 Jun 2029.")
-    assert goal_card(page, 1)["cells"][-1] == ("At this pace", "Fri 1 Jun 2029", ["reached"], [])
+    assert drawn["desc"].endswith(said)
+    assert goal_card(page, 1)["cells"][-1] == ("At this pace", said, [], [])
 
 
 def test_the_legend_is_a_p_of_spans_in_the_chart_block_hidden_from_a_reader(signed, fake_goals):
@@ -2093,7 +2099,7 @@ def test_the_legend_is_a_p_of_spans_in_the_chart_block_hidden_from_a_reader(sign
     figure.goal-chart after the svg, aria-hidden: the desc says it all. No li in the card."""
     from .test_pages_text import parse  # noqa: PLC0415
 
-    fake_goals([numbers(1, path=PATH)])
+    fake_goals([numbers(1, path=PATH, **ARRIVES)])
     page = signed.get("/goals").text
     [figure] = parse(page).find_all("figure", "goal-chart")
     assert [(n.tag, n.classes) for n in figure.elements()] == [("svg", ["chart"]), ("p", ["legend"])]
@@ -2106,7 +2112,7 @@ def test_the_legend_is_a_p_of_spans_in_the_chart_block_hidden_from_a_reader(sign
 
 def test_a_stand_in_read_with_no_plan_draws_no_chart_and_no_legend():
     assert web.goal_chart(numbers(1), "2026-11-10") == {"svg": "", "legend": []}
-    assert web.goal_chart(numbers(1, path=PATH), "2026-11-10")["legend"] == [
+    assert web.goal_chart(numbers(1, path=PATH, **ARRIVES), "2026-11-10")["legend"] == [
         (" ".join(LEGEND[k][0]), LEGEND[k][1]) for k in ("plan", "line", "projection", "today")]
 
 

@@ -492,7 +492,8 @@ def get_days(user_id: int) -> dict:
     kcal | null, weighed, climbs only on a day that holds one, once activities have switched, target_kcal | null, the
     calorie target the day had, only when it changed in these days}]
     (28, oldest first), weeks [{to, lift_sessions, cardio_minutes}] (4, oldest first), weight {latest, high, low} | null (each {date, kg}), lift_sessions_28d, lift_days_28d,
-    cardio_days_28d} or {error, message, fix}. Web only: no MCP function returns it. A read: no lock, no
+    cardio_days_28d, weight_breaks [the last day before each break in all the weigh-ins there are (day_rules.breaks), for the
+    line of these days]} or {error, message, fix}. Web only: no MCP function returns it. A read: no lock, no
     write limit."""
     _, FoodEntry = fitness_store.foods()
     LiftSession, _ = fitness_store.lifts()
@@ -504,7 +505,8 @@ def get_days(user_id: int) -> dict:
         today = users.today_for(user)
         start = today - timedelta(days=WINDOW_DAYS - 1)
         on = lambda row: metrics.on_or_before(row.date, today)  # noqa: E731
-        weighed = [b for b in body.weigh_ins(s, user.id, today) if on(b) >= start]
+        weigh_ins = body.weigh_ins(s, user.id, today)
+        weighed = [b for b in weigh_ins if on(b) >= start]
         eaten = list(s.scalars(select(FoodEntry).where(
             FoodEntry.user_id == user.id, FoodEntry.deleted_at.is_(None), FoodEntry.date >= start)))
         trained = list(s.scalars(select(LiftSession).where(
@@ -541,5 +543,6 @@ def get_days(user_id: int) -> dict:
                           "cardio_minutes": round(sum((c.minutes for c in moved if inside(c)), 0.0), 1)})
         return {"today": today.isoformat(), "from": start.isoformat(), "to": today.isoformat(), "days": days,
                 **({"food_not_over": True} if days[-1]["kcal"] is not None and food_not_over(s, user.id, today) else {}),
-                "weeks": weeks, "weight": _weight(weighed), "lift_sessions_28d": len(trained),
+                "weeks": weeks, "weight": _weight(weighed),
+                "weight_breaks": [d.isoformat() for d in day_rules.breaks(map(on, weigh_ins))], "lift_sessions_28d": len(trained),
                 "lift_days_28d": len({on(t) for t in trained}), "cardio_days_28d": len({on(c) for c in moved})}

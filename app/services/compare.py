@@ -32,7 +32,7 @@ sides(s, user, measure, by, first, last, *, today) -> {middle, true_middle, grou
     more than a century of them. first None is the first day of measure or by. days_with: those with a figure of measure.
     average: over days_with, None for a group. total and share, a whole percent: for a group alone. The figures are exact
     fractions, for the one rounding where they are shown. points: (day, figure) of each of days_with, none for a group.
-    A side some days after (pieces.AFTER) is what by was that many days before. With next-session a day of measure takes
+    A side some days after (pieces.LAGS) is what by was that many days before. With next-session a day of measure takes
     the days since the one before it: with when by happened on any of them, without when each is known to be without, else
     unknown; days are then those of measure alone.
     left_out: how many days of food, measure's or by's, are in no average since they may not be whole, when there are any.
@@ -73,8 +73,7 @@ BODY_WEIGHT = "get_data weigh_ins weight_kg"  # its piece names body.current, wh
 MEASURES = "measurements"
 FOODS = tuple(pieces.FOOD_NAMES)
 TRAINING = ("workouts", "cardio", "climbs")
-# What adds up through a day, so today's figure is no whole day's yet. Anything else is whole when it is logged.
-GROWS = frozenset((*FOODS, *map(rules.link_name, measure_store.ADDING)))
+GROWS = frozenset(p.name for p in pieces.PIECES if pieces.grows(p))
 WITHIN = {"under": lt, "over": gt, "from": ge, "upto": le}  # a limit, by its word of pieces.WAYS
 
 
@@ -215,13 +214,14 @@ def spoken(s, user, by: str, first: date | None, last: date, *, today: date) -> 
 
 
 def quantity(name: str, average: bool = False) -> str:
-    thing = pieces.NUMBERS.get(name, name).partition(":")[0]
-    if thing == "climbs" or name == "bests":
+    thing = pieces.figure_of(name)
+    source = thing and _source(thing)
+    if source is None:  # no field holds a figure of it, so it is counted: climbs, new bests
         kind = "count"
-    elif (source := _source(pieces.piece(thing)))[0].name == MEASURES:
-        kind = rules.UNIT_QUANTITIES[rules.MEASUREMENTS[source[1]][0]]
+    elif source[0].name == MEASURES:
+        kind = rules.UNIT_QUANTITIES[thing.unit]
     else:
-        kind = _field(thing).quantity
+        kind = _field(thing.name).quantity
     if average:
         return {"count": "count_avg", "weigh_in": "bodyweight_derived"}.get(kind, kind)
     return kind
@@ -304,8 +304,8 @@ def _since(s, user, measure: str, by: str, first: date | None, last: date, today
 
 def sides(s, user, measure: str, by: str, first: date | None, last: date, *, today: date) -> dict:
     out = {"middle": None, "true_middle": True, "groups": [], "unmatched": 0}
-    by, then = pieces.after(by)
-    later = timedelta(days=pieces.AFTER[then] or 0 if then else 0)
+    by, lag = pieces.after(by)
+    later = timedelta(days=lag.days or 0)
     how = pieces.grouping(measure.partition(":")[0], by)
     if how == "group":
         return {**out, "groups": _grouped(s, user, measure, by, first, last, today)}
@@ -335,7 +335,7 @@ def sides(s, user, measure: str, by: str, first: date | None, last: date, *, tod
             at, out["middle"], out["true_middle"] = _middle(other, shown)
             both = {"upper": {d for d in shown if shown[d] >= at}, "lower": {d for d in shown if shown[d] < at}}
         told = {key: (len(days), days & figures.keys()) for key, days in both.items() if days}
-    elif then and not later:
+    elif lag.days is None:
         told = {key: (len(held), held & figures.keys()) for key, held in _since(s, user, measure, by, first, last, today).items()}
     else:
         three = [{day + later for day in held} for held in spoken(

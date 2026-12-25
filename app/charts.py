@@ -218,9 +218,11 @@ def _covers(low, high, small) -> tuple:
     return (float(low) - short / 2, float(high) + short / 2) if short > 0 else (low, high)
 
 
-def _line(points, small=None, beside=()) -> tuple[list[list], tuple]:
+def _line(points, small=None, beside=(), breaks=()) -> tuple[list[list], tuple]:
     """What every line over time is drawn by: the stretches between its gaps, and the two ends of its height (_covers).
-    points: (day, figure, ...) in order, a figure of None a gap. beside: the figures drawn with it, a goal's or a plan's."""
+    points: (day, figure, ...) in order, a figure of None a gap. beside: the figures drawn with it, a goal's or a plan's.
+    breaks: the last day before each break in its record, as the services hand them on (day_rules.breaks): the days drawn
+    here cannot say it, since they may be a few of the record's."""
     runs: list[list] = [[]]
     for p in points:
         if p[1] is None:
@@ -228,18 +230,8 @@ def _line(points, small=None, beside=()) -> tuple[list[list], tuple]:
         else:
             runs[-1].append(p)
     figures = [p[1] for run in runs for p in run] + list(beside)
-    return [run for run in runs if run], _covers(min(figures), max(figures), small)
-
-
-def _broken(points: list) -> list:
-    """A line's points with a gap wherever its days break off (day_rules.runs)."""
-    starts, out = {run[0] for run in day_rules.runs(p[0] for p in points)[1:]}, []
-    for p in points:
-        if p[0] in starts:
-            starts.remove(p[0])
-            out.append((p[0], None))
-        out.append(p)
-    return out
+    ends = [_date(day) for day in breaks]
+    return [part for run in runs for part in day_rules.parted(run, ends)], _covers(min(figures), max(figures), small)
 
 
 def _usual(points: list) -> Fraction:
@@ -400,7 +392,7 @@ def chart_svg(chart: dict | None, element_id: str = "progress-chart", today: dat
     projection as a dotted line from the latest point to the projected value at the goal date. A lift
     page's chart card. units: the person's; the chart is drawn in its weight unit.
 
-    chart: {lift, points [{date, value}], latest {date, value}, goal {target_kg, target_date, status,
+    chart: {lift, points [{date, value}], latest {date, value}, breaks [date], goal {target_kg, target_date, status,
     projected} | None}, or None (renders nothing). A goal date already passed draws no projection, and
     then the desc names none. A projection far outside the data is held inside the plot instead of
     stretching it; the desc keeps its figure.
@@ -425,7 +417,8 @@ def chart_svg(chart: dict | None, element_id: str = "progress-chart", today: dat
     first = pts[0][0]
     last = max([pts[-1][0]] + ([goal_date] if drawn else []))
     # The y-range comes from the sessions and the target; a wild projection is held inside it, not followed.
-    runs, (lo, hi) = _line(_broken(pts), chance.small("lift", _usual(pts)), () if target is None else (target,))
+    runs, (lo, hi) = _line(pts, chance.small("lift", _usual(pts)), () if target is None else (target,),
+                           chart.get("breaks") or ())
     pad = (hi - lo) * 0.1
     ticks = _ticks(max(0.0, lo - pad), hi + pad, LIFT_STEPS)
     labels = _tick_labels(ticks, "estimated_max", formatting.unit_word("weight", units))
@@ -483,8 +476,8 @@ def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", tod
     """A red dot per weigh-in, the latest larger, the smoothed trend as a line, labelled grid lines in whole kg (or whole lb),
     the first and last date, and a horizontal goal line at the target. Progress' Body weight card.
 
-    chart: progress.bodyweight_chart: {points [{date, kg, smoothed[, weigh_ins]}], latest {date, kg}, goal {target_kg,
-    target_date} | None}, or None. Renders nothing under two weigh-ins. The line joins each point's
+    chart: progress.bodyweight_chart: {points [{date, kg, smoothed[, weigh_ins]}], latest {date, kg}, breaks [date], goal
+    {target_kg, target_date} | None}, or None. Renders nothing under two weigh-ins. The line joins each point's
     smoothed value; points without one are left out of the line, and a line needs two. A point with weigh_ins is the
     average of that many, and is said as one: the count in the desc is of weigh-ins, never of days.
     """
@@ -509,7 +502,7 @@ def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", tod
     target = shown(stored_target) if stored_target is not None else None
     first, last = pts[0][0], pts[-1][0]
     beside = [v for _, v, _, _ in pts] + ([target] if target is not None else [])
-    runs, ends = _line(_broken(smooth), chance.small("weight", _usual(pts)), beside)
+    runs, ends = _line(smooth, chance.small("weight", _usual(pts)), beside, chart.get("breaks") or ())
     ticks = _ticks(*ends, WHOLE_STEPS)
     labels = _tick_labels(ticks, "bodyweight_derived", formatting.unit_word("weight", units))
     left, right = _margin(labels), BW_W - ROOM
@@ -587,7 +580,8 @@ def _weight_line(out: list[str], runs: list, x, y, base: float, r: float) -> Non
 SMALL_W, SMALL_WEIGHT_H = 320, 132
 
 
-def weight_small_svg(series: list | None, today: date, element_id: str = "chart-weight-4w", units=None) -> Markup:
+def weight_small_svg(series: list | None, today: date, element_id: str = "chart-weight-4w", units=None,
+                     breaks=()) -> Markup:
     """The Today chart card "Weight": the smoothed line over the last 28 days, the area under it and
     the end dot. No axis.
 
@@ -595,12 +589,13 @@ def weight_small_svg(series: list | None, today: date, element_id: str = "chart-
     oldest first. Empty under two smoothed points: the page says "No weigh-ins in the last 28 days."
     or "One weigh-in in the last 28 days. The chart starts from the second one.", or of several on one day,
     "2 weigh-ins in the last 28 days, all on one day. The chart starts from the second day."
+    breaks: get_days' weight_breaks.
     """
     today = _date(today)
     line = _smoothed(series, today, units)
     if len(line) < 2:
         return Markup("")
-    runs, ends = _line(_broken(line), chance.small("weight", _usual(line)))
+    runs, ends = _line(line, chance.small("weight", _usual(line)), breaks=breaks)
     y = _scale(*ends, 23, 101)
     x = _dates(line[0][0], line[-1][0], 8, SMALL_W - 8)
     out = _svg_open(element_id, "Weight, last 4 weeks", _weight_desc(line, today, units), SMALL_W, SMALL_WEIGHT_H,
@@ -614,14 +609,14 @@ SHEET_TOP, SHEET_BOTTOM = 16, 146
 
 
 def weight_sheet_svg(series: list | None, today: date, element_id: str = "chart-weight-sheet",
-                     units=None) -> Markup:
+                     units=None, breaks=()) -> Markup:
     """The Weight sheet's "Smoothed weight": the same line and area, three labelled grid lines, the
-    first and last date. series and the empty case as weight_small_svg."""
+    first and last date. series, breaks and the empty case as weight_small_svg."""
     today = _date(today)
     line = _smoothed(series, today, units)
     if len(line) < 2:
         return Markup("")
-    runs, ends = _line(_broken(line), chance.small("weight", _usual(line)))
+    runs, ends = _line(line, chance.small("weight", _usual(line)), breaks=breaks)
     ticks = _three_ticks(*ends, KG_STEPS)
     labels = _tick_labels(ticks, "bodyweight_derived", formatting.unit_word("weight", units))
     left, right = _margin(labels), SHEET_W - ROOM
@@ -817,23 +812,16 @@ def _goal_desc(goal: dict, today: date, units=None) -> str:
         said.append(f"So far {_goal_rate(goal['actual_per_week'], goal, units)}.")
     if goal.get("projected_note"):
         said.append(goal["projected_note"])
-    elif goal.get("projected_date"):
-        said.append(f"At this pace it is reached on {formatting.day(goal['projected_date'], today)}.")
     return " ".join(said)
 
 
 def _projection_end(goal: dict, today: date, target_date: date) -> date | None:
-    """The future end date before the cap and grid cuts, if there is a line to draw."""
-    if goal.get("fit") is None or target_date < today:
+    """The future end date before the cap and grid cuts, if there is a line to draw: the middle of the goal's range of
+    days, or its own date where that range has no last day. With no range, once reached or when no day can be given, there
+    is no line."""
+    if not goal.get("projected_range") or target_date < today:
         return None
-    if "projected_note" in goal and not goal.get("projected_range"):
-        return None  # reached, or the sentence gives no day: the chart draws no line to one
-    if goal.get("projected_date"):
-        end = _date(goal["projected_date"])
-    elif (goal.get("projection") or {}).get("projected") is not None:
-        end = target_date
-    else:
-        return None
+    end = _date(goal["projected_date"]) if goal.get("projected_date") else target_date
     return end if end > today else None
 
 
@@ -855,9 +843,9 @@ def goal_svg(goal: dict | None, today: date, element_id: str | None = None, unit
     the today line. No projection without one, and a dot at its end only for the day the goal's words give.
 
     goal: one of goals.goal_charts' goals, unrounded: {goal_id, label, kind, unit, start_date,
-    start_value, target_date, target_value, latest, needed_per_week, actual_per_week, projected_date, projected_note,
-    projection {projected} | None, fit {today, per_day} | None, plan_line,
-    path {plan [{date, value}], actual [{date, value}]}}.
+    start_value, target_date, target_value, latest, needed_per_week, actual_per_week, projected_date, projected_range,
+    projected_note, fit {today, per_day} | None, plan_line,
+    path {plan [{date, value}], actual [{date, value}], breaks [date]}}.
     "Now" is the goal's latest, at today: path.actual has a point per date that has one, so it can end
     before today. The desc says the goal's plan_line as written; its own figures go through show,
     never widened. A projected date far past the target date is held at half the plan's length beyond
@@ -886,7 +874,8 @@ def goal_svg(goal: dict | None, today: date, element_id: str | None = None, unit
     # The actual line: a point per date. A point at today takes the now figure, so the line meets the ring.
     drawn = [(d, shown(now if d == today and now is not None else v), v, real) for d, v, real in actual]
     beside = [v for _, v in plan] + [target] + ([shown(now)] if now is not None else [])
-    runs, ends = _line(_broken(drawn), goals.small(goal["kind"], goal.get("measurement_kind"), target), beside)
+    runs, ends = _line(drawn, goals.small(goal["kind"], goal.get("measurement_kind"), target), beside,
+                       goal["path"].get("breaks") or ())
     ticks = _ticks(*ends, STEPS[quantity])
     clip = None
     if end is not None:  # the fit from today to the end day, cut where it leaves the grid
@@ -958,7 +947,7 @@ def _give_way(boxes: list[tuple[float, float]]) -> set[int]:
 
 
 def pace_svg(sessions: list | None, activity: str, today: date, element_id: str = "chart-pace",
-             units=None) -> Markup:
+             units=None, breaks=()) -> Markup:
     """An activity's Pace card: a dot per session with its pace above it, joined by a line, the latest
     ringed, grid lines in m:ss, a date under each dot. Lower on the chart is faster. Sessions sit evenly
     spaced, oldest at the left. A label is placed by its width and held inside the canvas; where labels
@@ -966,7 +955,8 @@ def pace_svg(sessions: list | None, activity: str, today: date, element_id: str 
     pace.
 
     sessions: cardio.get_cardio(activity) sessions, [{date, pace_min_per_km | null, ...}], newest first.
-    Empty under 2 sessions with a distance: the card says why. units: the person's; in miles, a pace per mi.
+    Empty under 2 sessions with a distance: the card says why. units: the person's; in miles, a pace per mi. breaks: as
+    _line takes them.
     """
     today = _date(today)
     paced = [(_date(s["date"]), float(s["pace_min_per_km"])) for s in reversed(sessions or [])
@@ -975,7 +965,7 @@ def pace_svg(sessions: list | None, activity: str, today: date, element_id: str 
         return Markup("")
     per = formatting.unit_word("distance", units)
     drawn = [formatting.convert(v, "pace", units) for _, v in paced]  # each pace in the shown unit
-    runs, ends = _line(_broken([(d, v, n) for n, ((d, _), v) in enumerate(zip(paced, drawn))]))
+    runs, ends = _line([(d, v, n) for n, ((d, _), v) in enumerate(zip(paced, drawn))], breaks=breaks)
     ticks = _ticks(*ends, SECOND_STEPS, most=4)
     labels = _tick_labels(ticks, "pace", None)
     left, right = _margin(labels), PACE_W - ROOM

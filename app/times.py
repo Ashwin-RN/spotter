@@ -16,17 +16,18 @@ sent(span, today) -> (over, on)
     A Span as app.pieces takes a period: over, or the first and last of certain days, the other None.
 named(show, over, on, whole, *, today) -> (show, over, on, missed)
     What an assistant sent, each period in it as app.pieces takes one, so that pieces.named reads the rest: a period in
-    over, one that stands in show, and one time against another, written "food against 2026-11-01 to 2026-11-30" or "food
-    against the time before", and a day to come "weight ahead to 2027-03-01". A call has one period: a name with another is
-    a miss that says so. whole(text): whether a text is a name as it stands, which always wins ("Glute Bridge March")."""
+    over, and one that stands in show. A name with a time of its own, which is days it is set against, a day to come or one
+    day it is asked of, is a pieces.Timed: what is left of the name, and those days. A call has one period: a name with
+    another is a miss that says so. whole(text): whether a text is a name as it stands, which always wins ("Glute Bridge
+    March")."""
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from app import pieces, rules
 
-BEFORE = "the time before"
+BEFORE = pieces.BEFORE
 UNITS = ("day", "week", "month", "quarter", "year")
 _UNIT = {**{word: unit for unit in UNITS for word in (unit, unit + "s")}, "d": "day", "w": "week", "wk": "week", "wks": "week",
          "mo": "month", "mos": "month", "mth": "month", "mths": "month", "y": "year", "yr": "year", "yrs": "year"}
@@ -279,28 +280,32 @@ def ahead(text: str, today: date) -> tuple[str, date | None]:
 
 
 # What a text ends with has to say that it is a time: "food by month" has none, nor has "Glute Bridge March", "carry 40 m" or
-# "food over 2000". Today, yesterday and a date are a day of its own, which pieces reads.
+# "food over 2000".
 _NOT_SAID = re.compile(rf"(?:the |a |my )?(?:{'|'.join(_UNIT)}|{'|'.join(_MONTH)}|{'|'.join(_DAYS)}|weekend|all|ever|fortnight)|"
-                       rf"(?:(?:on|over|for|within|across) )?{_Y}|[0-9]+ ?(?!w)[a-z]{{1,3}}|"
-                       r"(?:on )?(?:today|yesterday|[0-9]{4}-[0-9]{2}-[0-9]{2})")
+                       rf"(?:(?:on|over|for|within|across) )?{_Y}|[0-9]+ ?(?!w)[a-z]{{1,3}}")
+_DATE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+_OWN_DAY = re.compile(rf"(?:on )?(?:today|yesterday|{_DATE})")  # pieces reads it, but where it is set against another time
 _COMPARE = re.compile(r"compar(?:e|ing) (?:my )?")
 
 
-def _ending(text: str, today: date) -> tuple[str, Span | None]:
-    """A text without the period it ends with, the longest that reads. A day of its own stays, as a date."""
+def _ending(text: str, today: date, side: bool = False) -> tuple[str, Span | None]:
+    """A text without the period it ends with, the longest that reads. side: of a text set against another time, where a day
+    of its own is one too: food today vs yesterday."""
     at = [m.start() for m in re.finditer(r"(?<=\s)\S|^\S", text)]
     for n in at:
         said = text[n:]
         if _NOT_SAID.fullmatch(said) and not (n == 0 and re.fullmatch(rf"{_M}|{_Y}", said)):  # June alone is June
             continue
-        span = read(said, today)
-        if span is None:
+        if _OWN_DAY.fullmatch(said) and not (side and n):
             continue
-        head = text[:n].strip(" ,")
-        if span.unit is None and span.first == span.last and head:
-            return f"{head} {span.first.isoformat()}", None
-        return head, span
+        span = read(said, today)
+        if span is not None:
+            return text[:n].strip(" ,"), span
     return text, None
+
+
+def _one_day(span: Span | None) -> bool:
+    return span is not None and span.unit is None and span.first == span.last
 
 
 def split(text: str, today: date) -> tuple[str, Span | None, "Span | str | None"]:
@@ -313,12 +318,13 @@ def split(text: str, today: date) -> tuple[str, Span | None, "Span | str | None"
         return found if found[2] is not None else (text, None, None)
     for mark in _SET.finditer(text):
         left, right = text[:mark.start()], text[mark.end():]
-        other = None if _NOT_SAID.fullmatch(right) and mark[0].strip(" ,") in ("by", "and") else read(right, today)
-        head, span = _day_too(*_ending(left, today), today)
+        bare = _NOT_SAID.fullmatch(right) or _OWN_DAY.fullmatch(right)
+        other = None if bare and mark[0].strip(" ,") in ("by", "and") else read(right, today)
+        head, span = _ending(left, today, side=True)
         if other is None and _BEFORE.fullmatch(right):
             other = BEFORE
         if other is None:  # food this month vs food last month
-            again, other = _day_too(*_ending(right, today), today)
+            again, other = _ending(right, today, side=True)
             other = other if again == head else None
         if other is None or mark[0].strip(" ,") == "and" and span is None:
             continue
@@ -328,13 +334,6 @@ def split(text: str, today: date) -> tuple[str, Span | None, "Span | str | None"
             span = calendar(other.unit, 0, today)
         return head, span, other
     return (*_ending(text, today), None)
-
-
-def _day_too(head: str, span: Span | None, today: date) -> tuple[str, Span | None]:
-    """A day that a name ends with, as the period it is beside another: food today vs yesterday."""
-    before, _, last = head.rpartition(" ")
-    day = _day(last, today, today) if span is None and before and (last in ("today", "yesterday") or _iso(last)) else None
-    return (before, Span(day, day)) if day and day <= today else (head, span)
 
 
 def sent(span: Span, today: date) -> tuple[str | date | None, tuple[date, date] | None]:
@@ -349,6 +348,27 @@ def sent(span: Span, today: date) -> tuple[str | date | None, tuple[date, date] 
 
 
 ONE_TIME = "A call has one period: ask for this in a call of its own."
+# A name with the time that is read in it, as a miss gives it back. Sent in these words, it is read too where a name is not
+# looked into for a period, as a link's own is not: "lift:own:41 against 2026-11-01 to 2026-11-30".
+_AS_GIVEN = re.compile(rf"(.+) (?:against (?:the time before|({_DATE}) to ({_DATE}))|ahead to ({_DATE}))", re.ASCII)
+
+
+def _set_against(name: str, other: Span | str) -> pieces.Timed:
+    """A name set against other days, or against as long a time before it. All there is is no other time than that one."""
+    if other == BEFORE or other.first is None:
+        return pieces.Timed(f"{name} against the time before", name, against=BEFORE)
+    return pieces.Timed(f"{name} against {other.first} to {other.last}", name, against=(other.first, other.last))
+
+
+def _as_given(name: str, today: date) -> pieces.Timed | str:
+    found = _AS_GIVEN.fullmatch(" ".join(name.casefold().split()).strip(" ?!."))
+    if not found:
+        return name
+    text, first, last, to = found.groups()
+    if to:
+        return pieces.Timed(name, text, to=_iso(to)) if _iso(to) else name
+    other = read(f"{first} to {last}", today) if first else BEFORE
+    return replace(_set_against(text, other), words=name) if other else name
 
 
 def named(show, over, on: tuple[date, date] | None, whole: Callable[[str], bool], *, today: date):
@@ -360,33 +380,39 @@ def named(show, over, on: tuple[date, date] | None, whole: Callable[[str], bool]
         left, held, other = split(over, today)
         if left or held is None:
             held, other = read(over, today), None
-        if held and other is None and re.search(_M, _clean(over)) and held.first == held.last and held.unit is None:
+        if other is None and _one_day(held) and re.search(_M, _clean(over)):
             held = Span(held.first, today)  # 1 June in over is the first day, as a date is
     given = sent(held, today) if held else (over, None)
 
     out: list = []
     shown = None  # the period that show says
     for name in names:
-        if not isinstance(name, str) or len(name) > rules.NAME_MAX or not name.isprintable() or "~" in name or ":" in name:
+        if not isinstance(name, str):
             out.append(name)
+            continue
+        if len(name) > rules.NAME_MAX or not name.isprintable() or "~" in name or ":" in name:
+            out.append(_as_given(name, today))
             continue
         what, day = (name, None) if whole(_clean(name)) else ahead(name, today)
         if day:
-            out.append(f"{what} ahead to {day.isoformat()}")
+            out.append(pieces.Timed(f"{what} ahead to {day}", what, to=day))
             continue
         head, span, against = split(name, today)
-        alone = not head and span is not None and span.unit is None and span.first == span.last  # a day's own page
-        if alone or (span is None and against is None and head == _clean(name)) or (head and whole(_clean(name))):
+        if span is None and against is None and head == _clean(name):
+            out.append(_as_given(name, today))
+            continue
+        if not head and _one_day(span) or head and whole(_clean(name)):  # a day's own page, or a name as it stands
             out.append(name)
+            continue
+        if _one_day(span) and against is None:
+            out.append(pieces.Timed(f"{head} {span.first}", head, on=span.first))
             continue
         if span is not None and shown not in (None, span):
             missed.append({"field": "show", "name": rules.as_sent(name), "nearest": [], "why": ONE_TIME})
             continue
         shown = span or shown
-        if isinstance(against, Span):
-            against = BEFORE if against.first is None else f"{against.first.isoformat()} to {against.last.isoformat()}"
         if head or against:
-            out.append(f"{head} against {against}" if against else head)
+            out.append(_set_against(head, against) if against else head)
     if shown is not None:
         period = sent(shown, today)
         if (over is not None or on is not None) and period != (given[0], on or given[1]):
@@ -394,12 +420,9 @@ def named(show, over, on: tuple[date, date] | None, whole: Callable[[str], bool]
                            "why": "show names a time of its own, and that one is used."})
         given, on = period, None
     if other is not None:
-        if other == BEFORE or other.first is None:
-            text = BEFORE
-        else:
-            text = f"{other.first.isoformat()} to {other.last.isoformat()}"
-        out = [f"{name} against {text}" if isinstance(name, str) and " against " not in name and " by " not in name else name
-               for name in out]
+        words = [name.words if isinstance(name, pieces.Timed) else name for name in out]
+        out = [_set_against(said, other) if isinstance(said, str) and " against " not in said and " by " not in said else name
+               for name, said in zip(out, words)]
     if shown is not None and not out:  # a time alone: what was done in it
         out, given, on = ["day"], (None, None), (shown.first or rules.EARLIEST, shown.last)
     over, days = given
