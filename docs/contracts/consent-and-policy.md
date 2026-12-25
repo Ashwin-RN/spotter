@@ -833,7 +833,7 @@ If Spotter moves to a company run by the same person, your data moves with it un
 
 This section is Spotter's consumer health data privacy policy under Nevada law. It is in effect from [DATE].
 
-**The health data Spotter collects.** Body weight. Body measurements: waist, hips, chest, arm and thigh. Steps, sleep and water. Resting heart rate, and heart rate in cardio. Food with its kcal, protein, carbs and fat. Lifts, cardio and climbs. What you say of a day: food logged in full or in part, nothing eaten, a rest day, a missed workout. Goals, targets, routines and a program for any of these. Health details you put in private notes, in notes on an entry and in feedback. The results Spotter works out from them: trends, bests, estimated maxes, goal pace, cardio calories, meal totals, how each lift has moved and your weeks in a row with a workout.
+**The health data Spotter collects.** Body weight. Body measurements: waist, hips, chest, arm and thigh. Steps, sleep and water. Resting heart rate, and heart rate in cardio. Food with its kcal, protein, carbs and fat. Lifts, cardio and climbs. What you say of a day: food logged in full or in part, nothing eaten, a rest day, a missed workout, or a workout you give no details of. Goals, targets, routines and a program for any of these. Health details you put in private notes, in notes on an entry and in feedback. The results Spotter works out from them: trends, bests, estimated maxes, goal pace, cardio calories, meal totals, how each lift has moved and your weeks in a row with a workout.
 
 **Why, and how it is used.** To keep your log, to show it back to you and to the AI assistant you connect, to work out those results, to stop an entry being saved twice, and to find and fix faults. It is shared with your assistant so that the assistant can log for you and answer you about your own log.
 
@@ -863,7 +863,7 @@ This section is Spotter's consumer health data privacy policy under Nevada law. 
 
 #### The health data Spotter collects, and why
 
-Body weight. Body measurements: waist, hips, chest, arm and thigh. Steps, sleep and water. Resting heart rate, and heart rate in cardio. Food with its kcal, protein, carbs and fat. Lifts, cardio and climbs. What you say of a day: food logged in full or in part, nothing eaten, a rest day, a missed workout. Goals, targets, routines and a program for any of these. Health details you put in private notes, in notes on an entry and in feedback.
+Body weight. Body measurements: waist, hips, chest, arm and thigh. Steps, sleep and water. Resting heart rate, and heart rate in cardio. Food with its kcal, protein, carbs and fat. Lifts, cardio and climbs. What you say of a day: food logged in full or in part, nothing eaten, a rest day, a missed workout, or a workout you give no details of. Goals, targets, routines and a program for any of these. Health details you put in private notes, in notes on an entry and in feedback.
 
 The results Spotter works out from them: trends, bests, estimated maxes, goal pace, cardio calories, meal totals, how each lift has moved and your weeks in a row with a workout.
 

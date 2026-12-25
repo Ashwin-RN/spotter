@@ -131,6 +131,20 @@ def test_a_page_says_which_weeks_its_weekly_averages_leave_out(figures):
     assert all("leave out" not in read(path) and "1 a week" in read(path) for path in none)
 
 
+def test_a_page_says_how_many_workouts_of_the_weekly_average_have_no_details(figures):
+    d, read = Diary(figures.uid), lambda path: " ".join(main_of(opened(figures.client, path)).text().split())
+    for n in (1, 8, 15, 22):
+        d.lift(ago(n), ("Bench Press", 60, 5))
+    d.save()
+    today = f"/day/{DAY.isoformat()}"
+    assert "1 a week over the last 4 weeks. " in read(today) and "no details" not in read(today) + read("/progress")
+    for n in (10, 17):  # none in the last 7 days
+        assert "error" not in figures.call("log", kind="day", date=ago(n).isoformat(), about="training", state="trained")
+    assert figures.call("get_trends")["sessions"]["no_details_4w"] == 2
+    assert "1.5 a week over the last 4 weeks, 2 with no details. " in read(today)
+    assert "4-week average, 2 with no details" in read("/progress")
+
+
 def test_with_nothing_logged_there_is_no_weekly_figure(diary):
     diary.lift(ago(50), ("Bench Press", 60, 5))
     diary.save()
