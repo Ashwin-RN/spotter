@@ -169,8 +169,11 @@ class FakeProvider:
 
 
 def settings(**overrides: Any) -> Settings:
+    """The settings of a test's app: the stores as its database has them. A test that names any of the switches or
+    writers names every one its own database has: none is added to them."""
+    stores = {} if LIVE.keys() & overrides.keys() else _side
     values = {"authkit_domain": DOMAIN, "mcp_resource_url": RESOURCE, "auth_debug": False,
-              "database_url": TEST_DATABASE_URL, **_side}
+              "database_url": TEST_DATABASE_URL, **stores}
     values.update(overrides)
     return Settings(**values)
 
