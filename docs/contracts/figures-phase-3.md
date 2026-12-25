@@ -254,3 +254,21 @@ Phase 2 alone owns the set and workout details, warm-ups, left and right, and la
 - Events on a form, an event made from a note, a readiness score, any forecast of illness or injury.
 - **What good weeks share.** 3 questions (27, 71, 77). With many things looked at, one differs by luck: an answer with no claim that still sounds like one.
 - First to go if the phase must be smaller: 3h.
+
+## Notes from the build, 2026-12-25
+
+- **3f, how often a true step is found.** The rule and its limits stand. The worst sort of made-up record gave a false claim in 7.0 of 100, over 256 sorts of 300 records each. A step as large as the usual day-to-day scatter is found as often as 3f asks, 60 of 100 with 4 times and 85 with 6, where the record has no slow wave of its own and a day keeps at most half of the day before's difference. The lowest found in 100:
+
+| How alike two days are | No slow wave: 4 times, 6 | A slow wave, up and down in 120 days: 4 times, 6 |
+|---|---|---|
+| 0 | 96.7, 100 | 47.7, 85.0 |
+| 0.3 | 88.3, 98.7 | 31.7, 65.7 |
+| 0.5 | 72.3, 94.3 | 20.3, 58.0 |
+| 0.8 | 47.7, 68.0 | 17.3, 39.0 |
+
+  So "no clear difference" on a record that drifts says little. No claim went the wrong way round.
+- **3g, race time.** The runs it is worked out from are 5 km to 21.1 km, judged to 0.1 km, and with none it says so: "No run of 5 km to 21.1 km in 12 weeks." For a distance under 5 km it gives no time: the shortest race of the study is 5 km.
+- **3g, weekend against the week** takes the same days as the steady figure beside it, so both sides are of one period.
+- **3d, a program that was deleted** and followed by another comes back as one that was on: `plan_change` holds no line for the delete.
+- **3f, a time off.** "Bench before and after my two weeks off" stays phase 1's answer, before and after the last break. "What did my two weeks off do to my bench" is 3f's.
+- **3g, before the record goes quiet, level and a time off** are read over the whole record, whatever time is asked for.

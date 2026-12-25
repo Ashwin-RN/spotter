@@ -342,3 +342,10 @@ The rule, from the American College of Sports Medicine: add 2 to 10% when the we
 
 - "Changed since workouts got shorter" needs nothing of its own: it is a lift by workout length, a limit.
 - **First to go if the phase must be smaller:** time of day (1 question), reps by rest (1), then `times_weight` and `climb` in 2j.
+
+## Notes from the build, 2026-12-25
+
+- **2i, the smallest step used:** a step counts when it is 2 to 10% of the weight, or no bigger than the plate step, 2.5 kg or 5 lb. With none that counts, the next is the plate step. Written as "2% or more" alone, one jump from 40 to 60 kg gave 80 kg as the next weight.
+- **2b, near numbers:** a set with the very same numbers comes before one that is only shown the same, since 176.4 lb is both 80 kg and 80.01 kg.
+- **2f, two scales with no order:** WI and M grades are kept and shown by name, and stand in no order.
+- **E, 0037:** `weight_revision` and `measurement_revision` gain `request_id`, null for every version there is, which decision 1 of `edit-history.md` asks for.
