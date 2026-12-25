@@ -22,7 +22,7 @@ def read(text, today=TODAY):
 @pytest.mark.parametrize("text, name", [
     ("bench to 120 kg", "lift:bench-press~at:120"), ("when will I bench 120 kg?", "lift:bench-press~at:120"),
     ("how long until I bench 100 kg", "lift:bench-press~at:100"), ("when will I weigh 75 kg", "weight~at:75"),
-    ("weight to 165 lb", "weight~at:74.8427"), ("waist to 80 cm", "waist~at:80"),
+    ("weight to 165 lb", "weight~at:74.84"), ("waist to 80 cm", "waist~at:80"),
     ("running 5 km in 25 minutes", "activity:run~at:25-over-5"), ("run 5k in 24:30", "activity:run~at:24.5-over-5"),
     ("weight in 8 weeks", "weight~to-2027-02-16"), ("weight on 2027-03-01", "weight~to-2027-03-01"),
     ("weight by 1 March", "weight~to-2027-03-01"), ("bench by the end of March", "lift:bench-press~to-2027-03-31"),
@@ -49,7 +49,7 @@ def test_a_thing_with_nothing_ahead_says_what_has(text):
 
 
 def test_a_figure_with_no_unit_is_in_the_persons_own():
-    for text, pounds, name in (("bench to 225", True, "lift:bench-press~at:102.0583"), ("bench to 225 kg", True, "lift:bench-press~at:225"),
+    for text, pounds, name in (("bench to 225", True, "lift:bench-press~at:102.06"), ("bench to 225 kg", True, "lift:bench-press~at:225"),
                                ("bench to 225", False, "lift:bench-press~at:225"), ("waist to 80", True, "waist~at:80")):
         ask, missed = pieces.named([text], None, None, OWNER, today=TODAY, pounds=pounds)
         assert not missed and pieces.query(ask) == f"show={name}", text
@@ -186,8 +186,9 @@ def test_looking_back_a_goal_says_what_it_said_that_day(diary, clock):
     weigh(27, 0, .1)
     [today] = goals.get_goals(diary.uid, today=DAY)["goals"]
     back = then(diary.uid, f"goal:{goal}", (ago(60), ago(30)))
-    assert held["projected_note"] in back and today["projected_note"] not in back
-    assert back[back.index(held["projected_note"]) - 1].endswith(" on 17 Nov.")
+    was, now = (f"As of Tue 17 Nov: {g['projected_note'][0].lower()}{g['projected_note'][1:]}" for g in (held, today))
+    assert was in back and now not in back
+    assert back[back.index(was) - 1].endswith(" on 17 Nov.")
 
 
 def test_a_goal_reached_names_the_session_that_reached_it_then_and_now(diary, clock):

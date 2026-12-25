@@ -179,10 +179,7 @@ class _Moment:
             over = pieces.SPAN
             if since:
                 over = min(*since, self.today - timedelta(days=int(over[:-1]) * 7 - 1))
-        if isinstance(over, date):
-            return min(over, self.today), self.today
-        days = pieces.PERIODS[over] if over in pieces.PERIODS else int(over[:-1]) * 7
-        return (None if days is None else self.today - timedelta(days=days - 1)), self.today
+        return pieces.days_over(over, self.today)
 
     @cached_property
     def start(self) -> date:
@@ -363,6 +360,15 @@ class _Moment:
         """The same for a Read, for a lift that has left the list too: a name no link is made of."""
         return self.link(exercise) or f"lift:{links.slug(exercise)}"
 
+    @cached_property
+    def _names_then(self) -> dict[int, str]:
+        return goals.names_on(self.s, self.user, self.last) if self.past else {}
+
+    def called(self, exercise: str) -> str:
+        """An exercise's name as it is said: the one it had on the period's last day."""
+        own = self.own.rows.get(exercise)
+        return exercise if own is None else self._names_then.get(own.id, exercise)
+
     def exercise(self, name: str) -> str | None:
         """The one exercise a lift's or an activity's link name stands for, or None."""
         which = name.partition(":")[2]
@@ -377,7 +383,8 @@ class _Moment:
         if which in pieces.CATEGORIES:
             return pieces.CATEGORIES[which][:2][-1].capitalize()
         if thing in ("lift", "activity"):
-            return self.exercise(name) or "An exercise of your own"
+            exercise = self.exercise(name)
+            return self.called(exercise) if exercise else "An exercise of your own"
         if thing == "area":
             return which.capitalize()
         if thing == "goal" and (g := next((g for g in self.goal_numbers if str(g["goal_id"]) == which), None)):
@@ -849,7 +856,7 @@ def _set_words(m: _Moment, exercise: str, rows: list[tuple]) -> str:
 def _lift_sentence(m: _Moment, exercise: str) -> str:
     moved = lifts.moved(m.history, exercise, m.first, m.last)
     n = _sessions_in(m, exercise)
-    return f"{exercise}: {_moved_words(m, exercise, moved)}" + (f", {_count(n, 'sessions')} {m.within}." if n else ".")
+    return f"{m.called(exercise)}: {_moved_words(m, exercise, moved)}" + (f", {_count(n, 'sessions')} {m.within}." if n else ".")
 
 
 def _lift(m: _Moment, name: str) -> Read:
@@ -1016,7 +1023,7 @@ def _goal_first(m: _Moment, name: str) -> list[Read]:
 def _in_none(m: _Moment, text: str, one: bool, lift: str) -> str:
     """What a lift with no muscle listed has, said where it is in no sum. text: how much, one: whether that is one of it."""
     whose = "an exercise of your own" if lift in m.own.rows else "a lift"
-    return f"{text} of {lift}, {whose}, {'has no muscle listed, so it is' if one else 'have no muscle listed, so they are'} in none."
+    return f"{text} of {m.called(lift)}, {whose}, {'has no muscle listed, so it is' if one else 'have no muscle listed, so they are'} in none."
 
 
 def _sets_in_none(m: _Moment) -> tuple[str, ...]:
@@ -1069,11 +1076,11 @@ def _area_words(m: _Moment, row: dict, *, whole: bool) -> str:
     if not whole:
         lifted = [x for x in row["lifts"] if not m.left_out(m.lift(x["name"]))]
         shown = lifted[:SHOWN]
-        parts += [f"{x['name']}, {_moved_words(m, x['name'], x['moved'])}." for x in shown]
+        parts += [f"{m.called(x['name'])}, {_moved_words(m, x['name'], x['moved'])}." for x in shown]
         more = len(lifted) - len(shown)
         parts += [f"{_count(more, 'more lifts')}."] if more else []
     elif row["half"]:
-        parts.append(f"Counted at half: {', '.join(x['name'] for x in row['half'])}.")
+        parts.append(f"Counted at half: {', '.join(m.called(x['name']) for x in row['half'])}.")
     return " ".join(parts)
 
 
@@ -1134,8 +1141,8 @@ def _area(m: _Moment, name: str) -> list[Read]:
         weeks = 0 if m.days < WEEKS_FROM else {"day": 1, "week": size}.get(unit, Fraction(size * 365, 84))
         points = m.spoken(f"sets:{name}", m.marks(dict(sorted(by_day.items())), say, total=True))
         out.append(_read(m, f"sets:{name}", series=(("", points),), said="Sets", of=name, small=float(chance.SMALL_SETS * weeks)))
-    moved = [_read(m, m.lift(x["name"]), (_lift_sentence(m, x["name"]),), series=m.lift_line(x["name"])[1], said=x["name"],
-                   of=name) for x in row["lifts"]]
+    moved = [_read(m, m.lift(x["name"]), (_lift_sentence(m, x["name"]),), series=m.lift_line(x["name"])[1],
+                   said=m.called(x["name"]), of=name) for x in row["lifts"]]
     if any(x["moved"]["now"] and x["moved"]["then"] for x in row["lifts"]):
         out[0] = replace(out[0], says=(*out[0].says, _windows_words(m)))
     return out + moved
@@ -1193,7 +1200,7 @@ def _day_workouts(m: _Moment, on: date, block: dict, exercise: str | None = None
         for x in rows:
             best = [b["text"].removeprefix(f"{x} ").rstrip(".") for b in t["new_bests"] if b["exercise"] == x]
             entries.append(_entry(_set_words(m, x, by_lift[x]) + (f". New best: {'; '.join(best)}" if best else ""),
-                                  "lift_session", {k: t.get(k) for k in ("id", "revision", "date")}, x))
+                                  "lift_session", {k: t.get(k) for k in ("id", "revision", "date")}, m.called(x)))
         if rows and t.get("notes"):
             entries.append(_entry("", "lift_session", {k: t.get(k) for k in ("id", "revision", "date", "notes")}))
         elif not t["sets"] and exercise is None:
@@ -1214,7 +1221,8 @@ def _day_cardio(m: _Moment, on: date, block: dict, wanted: frozenset | None = No
             parts.append(f"about {m.number(c['estimate']['kcal'], 'kcal')} estimated")
         if c["machine_kcal"] is not None:
             parts.append(f"the machine said {m.number(c['machine_kcal'], 'kcal')}")
-        entries.append(_entry(", ".join(parts), "cardio_entry", {**c, "source": MET if c["estimate"] else None}, c["exercise"]))
+        entries.append(_entry(", ".join(parts), "cardio_entry", {**c, "source": MET if c["estimate"] else None},
+                              m.called(c["exercise"])))
     return ([], entries) if entries else (None, None)
 
 
@@ -1285,7 +1293,7 @@ def _day_lead(m: _Moment, on: date) -> tuple[str, ...]:
         left = food["remaining_kcal"]
         says.append(m.number(food["total_kcal"], "kcal") + m.so_far("food", on) + (
             f", {m.number(left, 'kcal_left')}" if left is not None else "") + ".")
-    done = list(dict.fromkeys(x["exercise"] for t in sessions for x in t["sets"]))
+    done = list(dict.fromkeys(m.called(x["exercise"]) for t in sessions for x in t["sets"]))
     if sessions and not m.left_out("workouts"):
         names = [*done[:SHOWN], *([f"{len(done) - SHOWN} more"] if len(done) > SHOWN else [])]
         text = f"{_list(names)} done" if names else "A workout done"
@@ -1714,11 +1722,12 @@ def _ahead(m: _Moment, want: Want) -> list[Read]:
     lower = bool(km) or (not best and target is not None and target < now)
 
     def reach(figure: float, lower: bool, points=points) -> finish.Ahead:  # the one call to finish
-        return finish.ahead(points, m.today, figure, lower, best=best, since=m.today - timedelta(days=finish.MOST_DAYS))
+        return finish.ahead(points, m.today, figure, lower, best=finish.BEST.get(shaped[0].kind, 0),
+                            since=m.today - timedelta(days=finish.MOST_DAYS))
     if day:
         return only(f"{title}. {_by_then(m, day, now, reach, points, shaped[0])}")
     found = reach(target, lower)
-    if found.why != "silent" and metrics.reached(now, target, lower):
+    if found.why != "silent" and goals.reached(now, target, lower):
         return only(f"{title}: there already{f', in the last {metrics.RECENT_BEST_DAYS} days' if best else ''}.")
     return only(f"{title}. {finish.said(found, m.today)}")
 

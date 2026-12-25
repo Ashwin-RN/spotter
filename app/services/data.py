@@ -25,7 +25,7 @@ get_data(user_id, data)
     The page: limit rows (100, at most 300) from the cursor's offset, cut further while the answer as compact JSON
     passes CEILING (R7); more is then a cursor: "c1." and base64url of {q: the query's hash, f, t: the range of the
     first page, o: the rows given before}. No state is kept between calls. The open goals the query is about ride
-    along (the area's goals hook), with the daily and weekly amounts.
+    along (the area's goals hook), with the daily and weekly amounts: over days that are gone, the goals of their last day.
 
 Both are reads: no lock, no write limit, nothing written. Neither names an area or a field: every such word is in
 app/services/fields.py, so a later area or field is an entry there, never a branch here (R9).
@@ -48,7 +48,7 @@ from app import db, fitness_store, formatting, import_store, metrics, rules, sha
 from app.mcp_schemas import NEAR_CUTOFF
 from app.models import Goal, User
 from app.services import goals as goal_reads
-from app.services import log
+from app.services import lifts, log
 from app.services import targets as targets_held
 from app.services.common import no_account, own
 from app.services.fields import (
@@ -142,8 +142,12 @@ def _targets(user: User) -> dict:
             "target_cardio_minutes_per_week": user.target_cardio_minutes_per_week}
 
 
-def _open_goals(s, user: User, today: date, units, kinds=None) -> list[dict]:
-    """The open goals' numbers, as get_goals reads them (goal_numbers, then rounded_numbers), of these kinds."""
+def _open_goals(s, user: User, today: date, units, kinds=None, day: date | None = None) -> list[dict]:
+    """The open goals' numbers, as get_goals reads them (goal_numbers, then rounded_numbers), of these kinds. day: the last
+    day asked about. When it is over, they are all the goals of its end, as get_figures has them (goals.as_they_stood)."""
+    if day is not None and day < today and fitness_store.active("plan"):
+        held, _ = goal_reads.as_they_stood(s, user, day, today=today, history=lifts.history(s, user.id, today, day))
+        return goal_reads.rounded_numbers(held)
     Goal, Routine, Program = fitness_store.plans()
     query = (select(Goal).where(Goal.user_id == user.id, Goal.status == "open").order_by(Goal.id)
              .options(selectinload(Goal.exercise)))
@@ -1004,11 +1008,11 @@ def _answer(s, user: User, plan: Plan, units) -> dict:
         table = _sorted(table, [(lambda row: row["sorts"][at], desc)])
     goals, more_goals = [], None
     if area.goal_kinds:
-        riding = area.goals(_open_goals(s, user, query.today, units, area.goal_kinds), query)
+        riding = area.goals(_open_goals(s, user, query.today, units, area.goal_kinds, query.end), query)
         goals = [_open_goal(n) for n in riding[:GOALS_MOST]]
         if len(riding) > GOALS_MOST:
-            past = _plural(len(riding) - GOALS_MOST, "more open goal", "more open goals")
-            more_goals = f"{past}: get_goals has them all."
+            more = _plural(len(riding) - GOALS_MOST, "more open goal", "more open goals")
+            more_goals = f"{more} then." if query.end < query.today else f"{more}: get_goals has them all."
     head = {"area": area.name, "from": query.start.isoformat(), "to": query.end.isoformat()}
     note = _range_note(plan)
     if note:

@@ -362,7 +362,7 @@ def test_the_small_weight_chart_is_the_line_the_area_and_the_end_dot():
 def test_the_weight_sheet_chart_has_three_labelled_grid_lines_and_its_two_dates():
     root = parsed(charts.weight_sheet_svg(SERIES, TODAY.isoformat()))
     assert len(grid_ys(root)) == 3
-    assert [t for t in texts(root) if t[0].isdigit()] == ["79", "79.5", "80 kg"]  # even, at the shown step
+    assert [t for t in texts(root) if t[0].isdigit()] == ["78", "80", "82 kg"]  # even, and room for 4 least changes
     assert {"Wed 14 Oct", "Tue 10 Nov"} <= set(texts(root))
     [line] = of_class(root, "polyline", "series")
     inside_grid(root, [float(p.split(",")[1]) for p in line.get("points").split()])
@@ -575,8 +575,8 @@ def projection_values(root, goal, units=None):
     [plan] = of_class(root, "line", "plan")
     [today] = of_class(root, "line", "today-line")
     [line] = of_class(root, "line", "projection")
-    [dot] = of_class(root, "circle", "proj-end")
-    assert at(dot, "cx", "cy") == at(line, "x2", "y2")
+    dots = of_class(root, "circle", "proj-end")
+    assert [at(dot, "cx", "cy") for dot in dots] in ([], [at(line, "x2", "y2")])
     plan_x1, plan_y1 = at(plan, "x1", "y1")
     plan_x2, plan_y2 = at(plan, "x2", "y2")
     plan_days = (date.fromisoformat(goal["target_date"]) - date.fromisoformat(goal["start_date"])).days
@@ -585,8 +585,11 @@ def projection_values(root, goal, units=None):
     start = formatting.convert(goal["start_value"], quantity, units)
     target = formatting.convert(goal["target_value"], quantity, units)
     value_per_y = (target - start) / (plan_y2 - plan_y1)
-    return [((x - float(today.get("x1"))) * days_per_x, start + (y - plan_y1) * value_per_y)
+    ends = [((x - float(today.get("x1"))) * days_per_x, start + (y - plan_y1) * value_per_y)
             for x, y in (at(line, "x1", "y1"), at(line, "x2", "y2"))]
+    given = goal["projected_date"] and (date.fromisoformat(goal["projected_date"]) - TODAY).days
+    assert bool(dots) == (given is not None and abs(ends[1][0] - given) < 0.5)  # a dot is the day the words give
+    return ends
 
 
 @pytest.mark.parametrize("kind, unit, units, start, target, latest, fitted, per_day", [

@@ -7,21 +7,23 @@ pace(points, today, since=None) -> Pace | None
     A straight line through the readings held() gives. Since the day a goal was set it is the goal's pace, what its card
     says and what ahead() works from; with no since it is the last 6 weeks, a lift's trend. None with fewer than 4
     readings, or all on 1 day.
-ahead(points, today, target, lower, *, best=False, since=None) -> Ahead
+ahead(points, today, target, lower, *, best=0, since=None) -> Ahead
     When that pace arrives. first and last are meant to hold 8 in 10, middle is between them. why says what no day rests on:
       nothing   nothing logged
       silent    nothing logged for longer than a break (day_rules.break_after)
       few       entries on fewer than 6 days, or over less than 4 weeks
       bunched   enough entries, but no two stretches of them that each show a pace
-      away      the pace is flat, or goes the other way
+      away      the pace is flat, or goes the other way, however near the target its readings have come
       far       the middle day is further off than twice the history. first may still be given
-    best: the measure is the best of 28 days (a lift, a time over a distance), so one good day reaches the target.
+    best: the measure is the best of 28 days (a lift, a time over a distance), so one good day reaches the target: the side
+    of its line a best stands on, as BEST has it for a kind of goal. 0: no best.
 status(found, today, by, set_on, short, small, *, kind, arrives, lately) -> str
     on track, behind or not enough data for a target not yet reached. LATE holds which rules a kind of goal goes by.
 tells_nothing(found, today) -> bool
     True for a first day alone that comes too near to narrow anything: no day is said. The status still reads it.
-said(found, today, state=None) -> str
-    The answer in one sentence. A pace over more than 6 weeks is said with its weeks.
+said(found, today, state=None, asked=None) -> str
+    The answer in one sentence. A pace over more than 6 weeks is said with its weeks. asked: the day it is read on, when that
+    is later than today: the days are written as they are on that one.
 lately(points, today, found, lower, small) -> str | None
     One more sentence, for a goal whose last 6 weeks tell another story than its pace: flat, away or towards the target.
 
@@ -73,6 +75,11 @@ LATE = {
     "bodyweight": Late(far=True, still=False),    # 7.3% of 3,000. With still: 12.2%
     "measurement": Late(far=False, still=False),  # 7.5% of 3,000, a waist once a week. With far: 23.0%. With both: 27.9%
 }
+
+
+# The kinds that go by a best of 28 days, and the side of the line it stands on, whichever way the line goes: 1 the highest, -1
+# the lowest.
+BEST = {"lift": 1, "cardio_best": -1}
 
 
 @dataclass(frozen=True)
@@ -128,7 +135,7 @@ def _pace(readings, today: date) -> Pace | None:
     return Pace(slope, intercept + slope * (today - x0).days, len(ys))
 
 
-def ahead(points: Sequence[tuple[date, float]], today: date, target: float, lower: bool, *, best: bool = False,
+def ahead(points: Sequence[tuple[date, float]], today: date, target: float, lower: bool, *, best: int = 0,
           since: date | None = None) -> Ahead:
     points = list(points)
     if not points:
@@ -151,11 +158,11 @@ def ahead(points: Sequence[tuple[date, float]], today: date, target: float, lowe
     # Worked out as if every goal points up: one that points down is turned over, and turned back at the end.
     up = -1 if lower else 1
     xy = [((d - readings[0][0]).days, up * v) for d, v in readings]
-    return _days_ahead(found, xy, up * line.per_day, up * target, up, today, best)
+    return _days_ahead(found, xy, up * line.per_day, up * target, up, today, up * best)
 
 
 def _days_ahead(found: Ahead, xy: list[tuple[int, float]], per_day: float, target: float, up: int, today: date,
-                best: bool) -> Ahead:
+                best: int) -> Ahead:
     long, limit = found.history, TIMES_AHEAD * found.history
     size, parts = _stretches(xy, long)
     if not parts:
@@ -187,20 +194,18 @@ def _days_ahead(found: Ahead, xy: list[tuple[int, float]], per_day: float, targe
                 return h
         return None
 
-    # A best of 28 days stands past the line. The middle day aims at how far it does as a rule, the first day at the
-    # furthest it has.
-    past = _bests_past(xy, long) if best else [0.0]
-    aim, soonest_aim = target - max(0.0, mean(past)), target - max(0.0, max(past))
+    # A best of 28 days stands off the line, on its own side. The middle day aims at how far it does as a rule, the first
+    # day at the most helpful it has been.
+    past = _bests_past(xy, long, best)
+    aim, soonest_aim = (target - best * max(0.0, best * off) for off in (mean(past), max(past)))
     found = replace(found, now=up * (now + target - aim))
-    there, forward = now >= aim, per_day > 0 and round(per_day * 7, 2) != 0
-    if not there and not forward:
+    if round(per_day * 7, 2) <= 0:
         return replace(found, why="away")
-
     first = 0 if now >= soonest_aim else arrives(1, per_day, soonest_aim)
-    middle = 0 if there else math.ceil(round((aim - now) / per_day, 6))
+    middle = max(0, math.ceil(round((aim - now) / per_day, 6)))
     if middle > limit:
         return replace(found, why="far", first=None if first is None else today + timedelta(days=first))
-    late = arrives(-1, per_day * (1 - SLOWER) if per_day > 0 else per_day, aim)
+    late = arrives(-1, per_day * (1 - SLOWER), aim)
     lately = _fit(parts[0])[0]
     alone = (target - now) / lately if lately > 1e-9 else math.inf  # the day the last stretch's own pace gives
     first = middle if first is None else min(first, middle)
@@ -241,14 +246,14 @@ def _stretches(points: list[tuple[int, float]], long: int) -> tuple[int, list]:
     return 0, []
 
 
-def _bests_past(points: list[tuple[int, float]], long: int) -> list[float]:
-    """How far the best of 28 days has stood past the line, once a week through the history."""
+def _bests_past(points: list[tuple[int, float]], long: int, side: int) -> list[float]:
+    """How far off the line the best of 28 days has stood, once a week through the history. side: the best's own."""
     b, mx, my, _ = _fit(points)
     out = []
     for n in range(points[0][0] + metrics.RECENT_BEST_DAYS - 1, long + 1, 7):
         near = [y for x, y in points if n - metrics.RECENT_BEST_DAYS < x <= n]
         if near:
-            out.append(max(near) - (my + b * (n - mx)))
+            out.append(side * max(side * y for y in near) - (my + b * (n - mx)))
     return out or [0.0]
 
 
@@ -301,17 +306,17 @@ def tells_nothing(found: Ahead, today: date) -> bool:
     return (found.first - today).days < NEAR * middle
 
 
-def said(found: Ahead, today: date, state: str | None = None) -> str:
+def said(found: Ahead, today: date, state: str | None = None, asked: date | None = None) -> str:
     """The range in one sentence, or why there is none. state: status()'s word, for a goal. Where that is not enough data
     and there are days enough, the goal is in its first 4 weeks, and a second sentence says so."""
-    words = _said(found, today, state)
+    words = _said(found, today, state, asked or today)
     if state == "not enough data" and found.why in (None, "far"):
         words += f" This goal is under {YOUNG_DAYS // 7} weeks old: too early to call it on track or behind."
     return words
 
 
-def _said(found: Ahead, today: date, state: str | None) -> str:
-    day = lambda d: formatting.day(d, today)  # noqa: E731
+def _said(found: Ahead, today: date, state: str | None, asked: date) -> str:
+    day = lambda d: formatting.day(d, asked)  # noqa: E731
     pace = "so far" if found.history <= LEAST_DAYS else f"of the last {_n(round(found.history / 7), 'week', 'weeks')}"
     if found.why == "nothing":
         return "Nothing logged yet, so no day can be given."
