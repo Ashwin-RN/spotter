@@ -245,7 +245,7 @@ def test_the_context_guide_places_a_sentence_and_draws_the_line_on_notes(site):
 def test_the_plateau_guide_is_unchanged(site):
     client, token, _, _ = site
     answer = call(client, token, "guide", topic="plateau")
-    plateau = (mcp_server.ROOT / "playbooks" / "plateau.md").read_bytes()
+    plateau = (mcp_server.ROOT / "playbooks" / "plateau.md").read_bytes().replace(b"\r\n", b"\n")
     assert answer["how"] == plateau.decode("utf-8") and answer["note"] == "sha256:" + hashlib.sha256(
         plateau).hexdigest()
 
