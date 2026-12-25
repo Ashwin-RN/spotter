@@ -178,7 +178,6 @@ IN_OTHER_UNITS = {"bodyweight": (("kg", "lb"),),
 OTHER_RANGES = {"lb": (rules.BODYWEIGHT_KG, "weigh_in", None),
                 "distance_mi": (rules.NUMBERS["distance_km"][:2], "km", None),
                 "speed_mph": (rules.NUMBERS["speed_kmh"][:2], "speed", "mph")}
-FACTS = (day_facts.KIND, *happened.KINDS)  # what a person says (shapes.py). Of a day, one a day and kind
 # A delete through an assistant: the preview's two notes (contract switch, "A delete, call by call").
 PREVIEW_NOTE = ("Nothing was deleted. Show the person this entry and ask. Send the same kind and id with this confirm "
                 "only when they say yes.")

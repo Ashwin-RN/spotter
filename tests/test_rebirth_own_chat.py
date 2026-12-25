@@ -7,6 +7,7 @@ network; the clock is frozen at the neighbours' NOW."""
 
 import json
 
+import pytest
 from sqlalchemy import select
 
 from app import agent_text, db, rules
@@ -199,3 +200,13 @@ def test_keep_named_takes_names_already_kept(site):
     again = ok(own_ex.keep_named(uid, [(SLED, "lift", "reps", None)]))
     assert len(first["made"]) == 1 and again == {"made": [], "said": []}
     assert names_of(uid) == []
+
+
+@pytest.mark.parametrize(("said", "lift"), [("paused bench", "Bench Press"), ("slow eccentric squat", "Back Squat"),
+                                            ("bench press paused", "Bench Press"), ("tempo RDL", "Romanian Deadlift")])
+def test_a_name_with_a_word_of_how_it_was_done_is_told_its_lift_first_and_where_the_word_goes(site, said, lift):
+    client, token, uid, _ = site
+    out = call(client, token, "log", kind="lifts", parts=lifted((said, 60, 8)))
+    assert out["error"] == "unknown_exercise" and out["errors"][0]["closest"][0] == lift
+    assert out["fix"].startswith(f"Closest names: {lift}") and agent_text.HOW_DONE in out["fix"]
+    assert owned(uid) == []

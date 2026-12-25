@@ -7,7 +7,7 @@ import random
 import pytest
 
 from app import grades
-from app.grades import hardest_first, place
+from app.grades import in_order, place
 
 # Each scale from its easiest grade to its hardest, written out by hand and not made by the code's own rule.
 LADDERS = {
@@ -20,6 +20,10 @@ LADDERS = {
             "XII- XII",
     "Ewbank": " ".join(str(n) for n in range(1, 40)),
 }
+
+
+def hardest_first(scale, grades) -> list:
+    return in_order(grades, lambda grade: place(scale, grade).step, str)
 
 
 @pytest.mark.parametrize("scale", LADDERS)

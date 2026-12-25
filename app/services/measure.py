@@ -207,7 +207,8 @@ def record(s, user, data, by):
     kind, error = rules.match_kind(data.get("kind"))
     value = sent = sent_in = mode = None
     if error:
-        errors.append(error)
+        from app import agent_text
+        errors.append({**error, "fix": f"{agent_text.NO_SUCH_KIND} {error['fix']}"})
     else:
         value, sent, sent_in, error = _value(kind, data)
         if error:

@@ -59,7 +59,7 @@ NO_LEAST = "There is no claim, since Spotter has no least difference that matter
 _DAY = timedelta(days=1)
 
 
-Side, asked = pieces.AroundSide, pieces.around_side  # a side of these as a link writes it
+asked = pieces.around_side  # a side of these, as a link writes it
 
 
 # ================================================================ a thing's figures

@@ -129,8 +129,3 @@ def reached_from(scale: str, grade: str) -> Place:
     held = SCALES[at.scale]
     number, *more = PATTERNS[at.scale].fullmatch(_plain(grade)).groups()
     return at if any(more) or not held.letters else Place(at.scale, _step(held, number, held.letters[0], "-"))
-
-
-def hardest_first(scale: str, grades: Iterable[str]) -> list[str]:
-    """The grades of one scale, each as it was written, in that order."""
-    return in_order(grades, lambda grade: place(scale, grade).step, str)

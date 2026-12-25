@@ -1154,7 +1154,7 @@ SERVICE_REFUSALS = [
     ({"kind": "bodyweight", "details": {"lb": 9000}}, "details.lb 9000 is outside 44.1 to 881.84 lb.",
      "Give details.lb from 44.1 to 881.84 lb."),
     ({"kind": "measurement", "details": {"kind": "inch", "value": 3}}, "'inch' is not a kind of measurement.",
-     "Use one of: waist, hips, chest, arm, thigh, steps, sleep_hours, resting_hr, water_ml."),
+     f"{agent_text.NO_SUCH_KIND} Use one of: waist, hips, chest, arm, thigh, steps, sleep_hours, resting_hr, water_ml."),
     ({"kind": "waist", "details": {"value": 900}}, "waist 900 cm is outside 30 to 300.", "Give waist in cm, 30 to 300."),
     ({"kind": "food", "details": {"entries": [{"description": "Dal", "kcal": 180}, {"description": "Rice"}]}},
      "details.entries[1]: kcal is missing.",  # what to do with no number comes first (tests/test_calls_first_chats.py)

@@ -71,7 +71,7 @@ def around(low, high, flu=None, last=60, first=1):
     ("beside:event-1", None), ("beside:event-1.event-2.event-3.event-4", None), ("around:", None), ("around:flu", None),
     ("around:event-41:0d", None), ("around:Event-41", None), ("sleep", None), ("off:", None), ("level:3d", None)])
 def test_a_side_is_read_whole_or_not_at_all(by, side):
-    assert reads_around.asked(by) == (side and reads_around.Side(*side))
+    assert reads_around.asked(by) == (side and pieces.AroundSide(*side))
 
 
 # ================================================================ before and after one spell

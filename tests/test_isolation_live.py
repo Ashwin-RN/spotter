@@ -29,22 +29,27 @@ import pytest
 from sqlalchemy import Engine, MetaData, event, select
 from starlette.routing import Mount
 
-from app import db, fitness_store, services, web, web_auth, weight_store
+from app import db, fitness_store, pieces, services, shapes, web, web_auth, weight_store
 from app.models import Base
-from app.services import common, exercises_own, import_file, import_history, import_parts
+from app.services import common, exercises_own, import_file, import_history, import_parts, page_reads
 from app.services.fields import AREAS
 from tests.conftest import TEST_DIR, claims, rpc, sign
 from tests.test_web import seam, session_of, sign_in, web_client  # noqa: F401 - seam and web_client are fixtures
 
 NOW = datetime(2026, 12, 17, 21, 30, tzinfo=timezone.utc)  # an evening, when Spotter may ask of the day's food
 STEM = {"A": "wkmja", "B": "qzvxb", "C": "vhgjc"}  # each word a person types begins with theirs, and no other word does
-KINDS = ("bodyweight", "lift_session", "cardio_entry", "measurement", "food_entry", "day", "context")  # what log takes
+KINDS = ("bodyweight", "lift_session", "cardio_entry", "measurement", "food_entry", *shapes.SHAPES, "context")  # what log takes
 STATES = ("live", "edited", "gone")
 PAGE = "/settings/import"
 
 
 def ago(days: int) -> str:
     return (NOW - timedelta(days=days)).date().isoformat()
+
+
+def days_ago(kind: str, state: str = "live") -> int:
+    """How long ago the entry of a kind in a state is: a day of its own."""
+    return 1 + 3 * KINDS.index(kind) + STATES.index(state)
 
 
 # ---------------------------------------------------------------- a person, and what they do
@@ -134,21 +139,27 @@ class Person:
 def said(p: Person, kind: str, state: str) -> dict:
     """log's arguments for an entry of this kind: its words and its numbers are the person's own."""
     w, k, n = p.word, STATES.index(state), p.number_of
-    lift = f"{w}hidden" if state == "edited" else f"{w}press"
+    lift, days = f"{w}hidden" if state == "edited" else f"{w}press", days_ago(kind, state)
     more = {
-        "lift_session": lambda: {"parts": [{"movement": "squat", "weight_kg": n(110 + k), "reps": 5},
-                                           {"movement": lift, "weight_kg": n(104 + k), "reps": 5}]},
-        "cardio_entry": lambda: {"parts": [{"movement": f"{w}glide", "minutes": 41 + k, "distance_km": n(11 + k)}]},
+        "lift_session": lambda: {"parts": [
+            {"movement": "squat", "weight_kg": n(110 + k), "reps": 5, "reps_left": 2, "rest_s": 180, "technique": [f"{w}slow"],
+             "setup": [f"{w}belt"]}, {"movement": lift, "weight_kg": n(104 + k), "reps": 5},
+            *({"movement": "Dumbbell Row", "weight_kg": n(41 + k), "reps": 9 + (side == "left"), "side": side}
+              for side in ("left", "right"))],
+            "details": {"effort": 7, "minutes": 60 + p.number, "gear": [f"{w}shoe"], "occurred_at": f"{ago(days)}T18:05"}},
+        "cardio_entry": lambda: {"parts": [{"movement": f"{w}glide", "minutes": 41 + k, "distance_km": n(11 + k)}],
+                                 "details": {"gear": [f"{w}bike"], "route": [f"{w}loop"], "effort": 6}},
         "bodyweight": lambda: {"details": {"kg": n(181 + k)}},
         "measurement": lambda: {"details": {"kind": "waist", "value": n(121 + k)}},
         "food_entry": lambda: {"details": {"entries": [{"description": f"{w}dal{state}", "kcal": 1111 + 13 * p.number + k,
                                                         "estimated": True, "portion": f"{w}bowl{state}"}]}},
         "day": lambda: {"details": {"about": "training", "state": "rest"}},
+        "event": lambda: {"details": {"about": "ill", "word": f"{w}flu{state}", "until": ago(days)}},
+        "number": lambda: {"details": {"about": "test", "word": f"{w}grip", "value": n(151 + k), "unit": "kg"}},
         "context": lambda: {"details": {"text": f"{w}note{state} of a shoulder", "kind": "fact", "subject": "body",
                                         "exercise": f"{w}press"}},
     }[kind]()
     noted = {} if kind in ("context", "food_entry") else {"notes": f"{w}{kind.replace('_', '')}{state}"}
-    days = 1 + 3 * KINDS.index(kind) + k
     dated = {} if kind == "context" else {"date": ago(days)}
     return {"kind": kind, **dated, **noted, **more, "key": f"{w}-key-{kind}-{state}"}
 
@@ -158,7 +169,7 @@ def changed(p: Person, kind: str) -> dict:
     w, n = p.word, p.number_of
     return {"lift_session": {"notes": f"{w}sessionchanged"}, "cardio_entry": {"minutes": 47, "notes": f"{w}cardiochanged"},
             "bodyweight": {"kg": n(183)}, "measurement": {"value": n(127)}, "food_entry": {"kcal": 1777 + p.number},
-            "day": {"notes": f"{w}daychanged"}, "context": {"text": f"{w}notechanged of a shoulder"}}[kind]
+            "day": {"notes": f"{w}daychanged"}, "event": {"word": f"{w}fluchanged"}, "number": {"value": n(157)}, "context": {"text": f"{w}notechanged of a shoulder"}}[kind]
 
 
 def rows_sent(p: Person, *rows, **more) -> str:
@@ -210,6 +221,10 @@ def fill(p: Person, owner, monkeypatch) -> None:
             p.keep(kind, state, p.say("log", **said(p, kind, state)))
         p.keep(kind, "edited", p.say("edit_entry", **p.entry(kind, "edited"), **changed(p, kind)))
     p.send("/settings/exercises", action="hide", exercise=str(p.held["exercise_hidden"]))
+    p.say("log", items=[one for k in range(4) for on in [ago(40 + 3 * k)] for one in (  # what two people both do and call the same
+        {"kind": "cardio_entry", "date": on, "parts": [{"movement": "run", "minutes": 50 + k, "distance_km": 10}],
+         "details": {"effort": 5 + k, "avg_hr": 140 + p.number + k}},
+        {"kind": "number", "date": on, "details": {"about": "energy", "value": 2 + (k + p.number) % 5}})])
     for state, grade in zip(STATES, ("one", "two", "three")):  # a climb is logged on its page alone
         p.send("/settings/climbing", date=ago(50), scale=f"{w}scale", grade=f"{w}grade{grade}", attempts="3", completed="yes",
                confirmed="yes")
@@ -365,6 +380,7 @@ def world(web_client, seam, make_user, monkeypatch):  # noqa: F811
         """The provider's own delete, which no test reaches."""
 
     monkeypatch.setattr(web_auth, "delete_identity", gone)
+    monkeypatch.setattr(common, "WRITE_LIMIT", 1000)  # all that a person has is said in one moment here
     for module, name in ((common, "admission_clock"), (web, "page_clock"), (web, "export_clock")):
         monkeypatch.setattr(module, name, lambda: time.monotonic() + World.clock)
     client = web_client(operator_name="Asha Example", operator_city="Testpur", operator_state="Teststate",
@@ -531,6 +547,29 @@ def every(b: Person, *states: str, kinds=(*KINDS, "climb")) -> list[dict]:
     return [b.entry(kind, state) for kind in kinds for state in states]
 
 
+def asked(b: Person) -> dict[str, str]:
+    """{a reader of an answer of its own (page_reads.readers): what is asked of it}: of what people call the same, so that a
+    row of anybody's would count, and of a word of B's where it takes one."""
+    ill = f"{b.word}flulive"
+    return {
+        "times": "food this month vs last month", "break": "food since the break", "ahead": "squat in 8 weeks",
+        "usual-range": "food usual range", "rate": "food to gain 0.25 kg a week", "weekend-and-week": "weekend against the week",
+        "per-kilo": "protein per kg", "per-beat": "run metres per heartbeat", "race": "10 km race time",
+        "each": "squat around every illness", "off": "what did a week off do to my squat", "quiet": "food before I go quiet",
+        "level": "why is my squat stuck", "beside": f"squat during {ill} vs {b.word}fluchanged", "around": f"squat around {ill}",
+        "load": "training load", "grade": "climbs by grade", "never-done": "climbing projects", "by-label": "squat by technique",
+        "days-since": "days since each lift", "weeks-kept": "workouts kept up", "first-last": "when did I last squat",
+        "inside": "squat set by set", "left-right": "dumbbell row left against right",
+        "reps-left": "am I stronger on squat, or closer to failure", "rest": "squat by rest", "start": "squat by start time",
+        "start-hours": "workout start times", "length": "workout length", "near-failure": "chest sets close to failure",
+        "next": "next weight for squat"}
+
+
+# a thing that a question names one of, beside the things that go by their own name
+ONE_OF = {"lift": ("squat", "{}press"), "activity": ("run", "{}glide"), "goal": ("goals",), "area": ("chest area", "legs"),
+          "test": ("{}grip",), "days-said": ("rest days",)}
+
+
 def also(sent: dict, own: str) -> Call:
     """A call of B's that does not do what its function does for a call of its kind: own says what comes of it."""
     return Call("", sent, own)
@@ -544,6 +583,8 @@ CALLS = {
     "log": lambda b: [
         *(also(said(b, kind, "live"), "answers") for kind in KINDS),  # said a second time with its key: B's own first answer
         {"kind": "food_entry", "details": {"entries": [{"saved_food_id": b.at("saved_food"), "servings": 3}]}},
+        # B's test in other letters and another unit: it goes by B's name and unit for B alone
+        {"kind": "number", "details": {"about": "test", "word": f"{b.word}Grip", "value": 100, "unit": "lb"}},
         *({"kind": kind, "details": {"action": action, "proposal": b.held[name]}, "key": f"answer-{action}"}
           for action in ("confirm", "cancel") for kind, name in (("lift_session", "chat_sets"), ("bodyweight", "chat_weight"))),
         {"kind": "context", "details": {"text": f"{b.word}notelive of a shoulder", "kind": "fact", "subject": "training"}}],
@@ -590,8 +631,9 @@ CALLS = {
     "get_data": lambda b: [{"area": area} for area in AREAS]
         + [{"area": "weigh_ins", "limit": 1, "cursor": b.held["cursor"]},
            {"area": "lift_sets", "filters": {"exercise": f"{b.word}press"}, "from_date": ago(300)}],
-    "get_figures": lambda b: [{"show": [name], "over": "all"} for name in
-                              ("weight", "food", "progress", "goals", "climbs", "cardio", "waist", f"{b.word}press")],
+    "get_figures": lambda b: [{"show": [name.format(b.word)], "over": "all"} for name in (
+        "progress", "trends", "day", *(name for piece in pieces.PIECES for name in ONE_OF.get(piece.name, (piece.name,))),
+        *asked(b).values())],
 }
 WRITES = "log set_goal update_settings edit_entry restore_entry delete_entry save_food import_entries send_feedback " \
          "save_routine save_program".split()
@@ -620,7 +662,7 @@ PAGES = {
         "/favicon.ico", "/robots.txt", "/sitemap.xml", "/consent")},
     "GET /auth/callback": lambda b: [go("/auth/callback", "refused", query={"code": "code-1", "state": b.held["cursor"]})],
     "GET /settings/context": lambda b: [go("/settings/context"), go("/settings/context", query={"view": "markdown"})],
-    "GET /day/{date}": lambda b: [go(f"/day/{ago(days)}") for days in (1, 5, 8, 50, 110)] + [
+    "GET /day/{date}": lambda b: [go(f"/day/{ago(days)}") for days in (1, 5, 8, 50, 110, *map(days_ago, shapes.SHAPES))] + [
         go(f"/day/{ago(1)}", query={"deleted": f"{kind}-{b.at(kind, 'gone')}", "saved": f"{kind}-{b.at(kind)}"})
         for kind in OWN],
     "GET /view": lambda b: [go(urlparse(b.held["view"]).path, query=dict(parse_qsl(urlparse(b.held["view"]).query)))] + [
@@ -753,6 +795,19 @@ def test_every_function_and_every_page_has_a_row(world):
     assert sorted({f"{method} {route.path}" for route in routes for method in route.methods - {"HEAD"}}) == sorted(PAGES)
     # the files that ship with the site, and the door the functions stand behind
     assert [route.path for route in world.a.client.app.routes if isinstance(route, Mount)] == ["/static", ""]
+
+
+def test_every_answer_of_its_own_is_asked_for(world, monkeypatch):
+    """A new reader has a question in asked, and the question gets to it."""
+    world.stand("beside")
+    reached, readers = [], page_reads.readers()
+    monkeypatch.setattr(page_reads, "readers", lambda: {
+        name: lambda *sent, name=name: reached.append(name) or readers[name](*sent) for name in readers})
+    questions = asked(world.b)
+    for name, question in questions.items():
+        world.b.tool("get_figures", {"show": [question], "over": "all"})
+        assert reached[-1:] == [name], (name, question, reached)
+    assert set(questions) == set(readers)
 
 
 def test_a_resource_holds_nothing_of_anybodys(world):

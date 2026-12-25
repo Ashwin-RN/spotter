@@ -9,6 +9,7 @@ from typing import NamedTuple
 import pytest
 
 from app import chance, exercises, formatting, lifting, metrics
+from app.services import fields
 
 START = date(2026, 3, 2)  # a Monday
 HALF = Fraction(1, 2)
@@ -33,6 +34,11 @@ class Climb(NamedTuple):
 
 def of(kg, reps, lift="Bench Press", **details) -> Set:
     return Set(lift, kg, reps, None, None, details)
+
+
+def volume(x: Set) -> float | None:
+    """A set's volume, by the one rule there is of it: its lift's (fields.volume), by its share."""
+    return fields._volume(x._asdict())
 
 
 def day(n: int) -> date:
@@ -67,13 +73,14 @@ def test_a_warm_up_counts_nothing_one_side_a_half_and_silence_a_whole():
 def test_three_sets_a_side_are_the_same_said_as_3_rows_or_as_6(pair, one_side):
     whole, parts = sets("20x10 20x10 20x10"), sets("20x10L 20x10R 20x10L 20x10R 20x10L 20x10R")
     assert lifting.counted(whole) == lifting.counted(parts) == 3
-    volumes = [sum(lifting.volume(x, pair, one_side) for x in some) for some in (whole, parts)]
+    lift = next(x.name for x in exercises.MOVEMENTS if x.kind == "lift" and (x.load_type == "per_hand", x.sides == "each") == (pair, one_side))
+    volumes = [sum(volume(x._replace(exercise=lift)) for x in some) for some in (whole, parts)]
     assert volumes[0] == volumes[1] == 600 * (1 + pair) * (1 + one_side)
 
 
 def test_a_warm_up_has_no_volume_and_a_set_without_reps_none():
-    assert lifting.volume(sets("w60x5")[0]) == 0 and lifting.volume(sets("60x5")[0]) == 300
-    assert lifting.volume(of(20, None)) is None
+    assert volume(sets("w60x5")[0]) is None and volume(sets("60x5")[0]) == 300
+    assert volume(of(20, None)) is None
 
 
 # ---------------------------------------------------------------- left against right

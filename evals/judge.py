@@ -676,8 +676,8 @@ def _refused_arguments(log_shape, arguments: dict, kind: str, folded: bool = Fal
     if takes:
         clean["parts"] = [{k: v for k, v in p.items() if k in takes or (folded and (kind, k) == ("lifts", "set_number"))}
                           for p in parts if isinstance(p, dict)]
-    clean["details"] = {k: v for k, v in details.items() if k in log_shape.DETAIL_FIELDS[kind] or (
-        folded and log_shape._detail_problem(kind, k) is None)}
+    clean["details"] = {k: v for k, v in details.items() if k in log_shape.DETAIL_FIELDS.get(kind, ()) or (
+        folded and k in log_shape.folded_details(kind))}
     again = log_shape.route(clean)
     if again.refusal is None:
         return again.arguments

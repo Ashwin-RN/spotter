@@ -9,7 +9,6 @@ it is never 0 and never "no", so each answer has a Said, for how many it was giv
 
 What a set counts for
   share(x)            0 for a warm-up, a half for one side, else 1. The one home of both rules
-  volume(x, ...)      its volume, by that share
   counted(sets)       how many sets these are
 Two sides, each by phase 1's rule for a claim (app.chance)
   left_right(workouts, today, of)             left against right, and each against its own start
@@ -72,12 +71,6 @@ def share(x) -> Fraction:
     a half when it is said to be of one side, so that left and right are one set together, else 1. One of which nothing was
     said counts whole. A best is no count: a weight lifted was lifted."""
     return Fraction(0) if x.details.get("warm_up") else Fraction(1, 2) if x.details.get("side") else Fraction(1)
-
-
-def volume(x, pair: bool = False, one_side: bool = False) -> float | None:
-    """A set's volume by its share. pair, one_side: of its lift, as metrics.set_volume takes them."""
-    whole = metrics.set_volume(x.weight_kg, x.reps, pair, one_side)
-    return None if whole is None else float(share(x)) * whole
 
 
 def counted(sets: Iterable) -> Fraction:

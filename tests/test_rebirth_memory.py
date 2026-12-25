@@ -180,6 +180,12 @@ def test_0028_comes_down_neither_as_offline_sql_nor_once_notes_have_switched(tmp
         engine.dispose()
 
 
+@pytest.mark.parametrize("blank", ["", "  ", "\u200b", "\u3164 \u2060"])
+def test_a_note_with_nothing_to_read_in_it_is_refused(person, blank):
+    choose(person, True, True)
+    assert save(person, blank)["error"] in ("invalid_field", "missing_field") and notes(person) == 0
+
+
 def test_note_versions_never_reach_the_table_the_default_export_reads(person):
     choose(person, True, True)
     note = ok(save(person))

@@ -689,10 +689,24 @@ def _closest(name, names: list[str]) -> list[str]:
 
 @functools.lru_cache(maxsize=1024)
 def _close_to(key: str, names: tuple[str, ...]) -> tuple[str, ...]:
-    """_closest's search, kept for a name sent again: an import or a session may send one name many times."""
-    close = _lookup(names).close
-    found = difflib.get_close_matches(key, list(close), n=CLOSE_SHOWN * 4, cutoff=0.5)
-    return tuple(dict.fromkeys(close[c] for c in found))[:CLOSE_SHOWN]
+    """_closest's search, kept for a name sent again: an import or a session may send one name many times. The lift that
+    some of its words name comes first ("paused bench"), then those written nearly the same."""
+    look = _lookup(names)
+    found = difflib.get_close_matches(key, list(look.close), n=CLOSE_SHOWN * 4, cutoff=0.5)
+    return tuple(dict.fromkeys([*_named_within(key, look), *(look.close[c] for c in found)]))[:CLOSE_SHOWN]
+
+
+def _named_within(key: str, look: _Lookup) -> list[str]:
+    """The lift that the longest run of its words names, less than all of them, a plain word's default for a plain word;
+    of two as long the later one, since the lift is said last. [] when none does."""
+    words = re.split(r"[ /-]+", key)
+    for size in range(len(words) - 1, 0, -1):
+        for start in range(len(words) - size, -1, -1):
+            run = name_key(" ".join(words[start:start + size]))
+            hit = look.names.get(run) or look.aliases.get(run) or next(iter(look.words.get(run, ("", ()))[1]), None)
+            if hit:
+                return [hit]
+    return []
 
 
 def either(items) -> str:
@@ -753,6 +767,7 @@ def unknown_exercise(name, names: list[str], where: str = "", logging: bool = Fa
     kept = keepable(name) if OFFER.get() is not None and OWN.get().user_id is not None else None
     if kept is not None:
         from app import agent_text  # the folded surface's words: OFFER is set only there
+        hint = f"{hint} {agent_text.HOW_DONE}" if logging else hint
         return error("unknown_exercise", f"{where}'{quote(name)}' is not on the exercise list.",
                      agent_text.OWN_OFFER.format(hint=hint, name=kept, field=OFFER.get().format(name=kept)),
                      closest=close, own=kept)

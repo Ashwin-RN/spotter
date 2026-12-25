@@ -565,6 +565,27 @@ def test_under_the_lock_a_lost_answer_over_60_seconds_old_is_already_done_with_n
     assert count(LiftSession) == 0 and [k.id for k in older_keys()] == [row]
 
 
+@pytest.mark.parametrize("then", ["answered", "refused"])
+def test_under_the_lock_a_young_row_is_read_again_until_the_first_send_is_done(make_user, monkeypatch, then):
+    """The first send of a form that works outside the lock has its row and no answer yet. The second reads the row again
+    every 100 ms: it gets the first one's answer, or, once that one is refused and its row has gone, runs its own work."""
+    user = make_user()
+    first = common.new_claim("log_lifts", K, "f" * 64) | {"row": plant(user.id, K, answer=None, seconds=1)}
+    slept = []
+
+    def sleep(seconds: float) -> None:  # the first send is done while the second waits a second time
+        slept.append(seconds)
+        if len(slept) == 2:
+            common.settle(user.id, first, {} if then == "answered" else {"error": "too_many_writes"}, '{"first": true}')
+
+    monkeypatch.setattr(common, "time", SimpleNamespace(monotonic=time.monotonic, sleep=sleep))
+    claim = common.new_claim("log_lifts", K, "f" * 64)
+    kept = common._kept(user.id, K)
+    assert common._answer(claim, kept) is None  # nothing to answer with yet
+    assert common._waited(user.id, claim, kept) == ((None, '{"first": true}') if then == "answered" else None)
+    assert slept == [common.ANSWER_EVERY] * 2
+
+
 def test_a_lost_answer_asks_usda_nothing(make_client, monkeypatch):
     http = make_client(usda_api_key=USDA_KEY)
     token = sign()

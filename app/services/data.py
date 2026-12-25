@@ -51,7 +51,7 @@ from fractions import Fraction
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app import day_rules, db, formatting, metrics, rules, users
+from app import day_rules, db, formatting, rules, users
 from app.fitness_store import PlanGoal as Goal
 from app.mcp_schemas import NEAR_CUTOFF
 from app.models import User

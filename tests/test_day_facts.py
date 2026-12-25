@@ -346,8 +346,8 @@ def test_a_blank_date_is_refused_through_the_call_and_the_service(send, blank):
 # ---------------------------------------------------------------- the one list
 
 def test_the_door_the_reader_and_the_schemas_take_the_shapes_that_have_a_kind():
-    assert tuple(log_shape.SHAPE_DETAILS) == shapes.in_use() == tuple(mcp_schemas.SHAPE_ARGUMENTS) == entries.FACTS
-    assert tuple(mcp_schemas.SHAPE_RESULTS) == shapes.in_use()
+    assert tuple(log_shape.SHAPE_DETAILS) == shapes.in_use() == tuple(mcp_schemas.SHAPE_ARGUMENTS)
+    assert tuple(mcp_schemas.SHAPE_RESULTS) == shapes.in_use() and set(shapes.in_use()) <= set(entries._deletable())
     for shape, fields in log_shape.SHAPE_DETAILS.items():
         assert set(fields) <= set(mcp_schemas.SHAPE_ARGUMENTS[shape].model_fields)
         assert agent_text.guide_answer({"topic": shape}, None)["topic"] == shape

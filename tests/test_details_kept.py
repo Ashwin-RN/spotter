@@ -14,7 +14,7 @@ from sqlalchemy import select, update
 from app import db, details, fitness_store, lifting, services
 from app.config import ROOT
 from app.models import Base
-from app.services import account, common, exercises_own, imports, lifts, log, weight
+from app.services import account, common, exercises_own, fields, imports, lifts, log, weight
 from tests.live import Climb, EntryVersion, LiftSession, LiftSet, brought_in
 
 BENCH, SQUAT, ROW = "Bench Press", "Back Squat", "Barbell Row"
@@ -448,11 +448,11 @@ def test_a_workout_keeps_when_it_started_and_an_add_keeps_the_earlier(uid):
 # ---------------------------------------------------------------- the counts of 2c
 
 def sums(uid, entry) -> tuple:
-    """The sets and the volume of a stored session, by the one rule, on the sum of a lift done one side at a time."""
+    """The sets and the volume of a stored session, by the one rule."""
     with db.new_session() as s:
-        held = [SimpleNamespace(weight_kg=x.weight_kg, reps=x.reps, details=details.load(x.details)) for x in s.scalars(
-            select(LiftSet).where(LiftSet.session_id == entry).order_by(LiftSet.id))]
-    return lifting.counted(held), sum(lifting.volume(x, one_side=True) for x in held)
+        held = [SimpleNamespace(exercise=x.exercise.name, weight_kg=x.weight_kg, reps=x.reps, details=details.load(x.details))
+                for x in s.scalars(select(LiftSet).where(LiftSet.session_id == entry).order_by(LiftSet.id))]
+    return lifting.counted(held), sum(fields._volume(vars(x)) for x in held)
 
 
 def test_three_sets_a_side_are_three_sets_however_they_are_written(uid):

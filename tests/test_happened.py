@@ -403,7 +403,7 @@ def test_one_more_kind_of_either_shape_is_one_more_row(person, monkeypatch):
 
 
 def test_the_door_the_reader_and_the_schemas_take_both_shapes():
-    assert set(log_shape.SHAPE_DETAILS) == set(shapes.SHAPES) == set(mcp_schemas.SHAPE_ARGUMENTS) == set(entries.FACTS)
+    assert set(log_shape.SHAPE_DETAILS) == set(shapes.SHAPES) == set(mcp_schemas.SHAPE_ARGUMENTS) == set(shapes.SHAPES) & set(entries._deletable())
     for shape in happened.KINDS:
         assert set(log_shape.SHAPE_DETAILS[shape]) <= set(mcp_schemas.SHAPE_ARGUMENTS[shape].model_fields)
         assert set(happened.CHANGES[shape].fields) == set(entries.editable(shape))

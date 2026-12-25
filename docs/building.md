@@ -80,6 +80,7 @@ and changes nothing: the pre-deploy step fails and the old build goes on.
 | Pre-deploy stops at 0038, "rows of them are not in the new stores" | Nothing changed. The database was moved in place, or never, and still holds entries of before | Keep them first: a copy of that database is the only place they are |
 | `/ready` says `migration`, or the log says "Not starting" and a revision | The database is not at the code's last migration | Look at the pre-deploy log |
 | `/ready` says `stores` | A kind of entry has no counter in `fitness_writer`, or has one this code does not know; the log names it | Go back to the build that fits the database |
+| `/ready` says `database` | The database is not set, or can not be reached; the log says which | Look at the database, then at `/ready` again: no new deploy is needed |
 | `/ready` says `rights` | The site's database role may not do something it needs; the log names each | Grant what is named |
 
 ## Text rules, in full

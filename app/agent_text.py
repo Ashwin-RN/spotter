@@ -285,6 +285,9 @@ IMPORT_CHANGED_LINE = "{rows} carry a source id imported before with other conte
 OWN_OFFER = ("{hint} Ask the person which listed name it is, or whether to keep '{name}' as one of their own "
              "exercises. Never pick one on a guess. Only when they say to keep it, send the same call again with {field}: "
              "Spotter makes it, and its bests stay its own.")
+# Said first of it for a lift that is logged: how it was done is no part of its name.
+HOW_DONE = ("A word for how it was done goes apart from the listed name, in the part: technique, such as paused, or side, left "
+            "or right.")
 OWN_LOG_FIELD = "details.own '{name}'"
 OWN_IMPORT_FIELD = "'{name}' in own"
 IMPORT_WEIGHT_UNIT_WORDS = ("kg, lb, st or st_lb: the unit of every weight in these rows, a weigh-in's or a set's, as "
@@ -353,8 +356,7 @@ DESCRIPTIONS = {
         "nothing was written, and the answer names it. The answer gives each entry's id and revision, which "
         "edit_entry, delete_entry and restore_entry take. ask_first, a proposal beside results, or held, means "
         "that much waits for the person's yes: ask once, then send what the answer says. For weigh-ins that is kind "
-        "bodyweight with only details.action and details.proposal, and a new key. For a set, held has the whole call. "
-        "guide gives a kind's ranges and rules."
+        "bodyweight with only details.action and details.proposal, and a new key. For a set, held has the whole call."
     ),
     "guide": (
         "How to log one kind of entry: what its parts take, and the fields log takes in details for that kind, with "
@@ -597,19 +599,22 @@ LOG_ITEMS_WORDS = (
     "none is written. Two of the same thing: send allow_repeat true in the second item, beside its kind. Two glasses of "
     "water are {\"kind\": \"water\", \"details\": {\"value\": 250, \"mode\": \"increment\"}} twice, the second with "
     "allow_repeat.")
-LOG_KIND_WORDS = (f"{LOG_KIND_DESCRIPTION} Or day, what the person says of a day. {DAY_KINDS} Or event, such as an illness or a "
-                  f"trip, or number, a score or a test: guide has both.{WITH_ITEMS}")
+LOG_KIND_WORDS = (f"{LOG_KIND_DESCRIPTION} Or day, what the person says of a day. {DAY_KINDS} Or event: illness, trip, race or cut. "
+                  f"Or number: a score or grip test. guide has both.{WITH_ITEMS}")
+# Said first when a measurement of another name is refused (measure.record).
+NO_SUCH_KIND = "A score out of 10, or a test of their own, such as grip, is logged as number: guide with topic number says how."
 GUIDED = ("event", "number")  # the kinds whose fields guide alone gives, so log's schema grows by none of them
 SHOWN_KINDS = tuple(kind for kind in FOLDED_KINDS if kind not in GUIDED)
 LOG_PARTS_WORDS = (
-    "Lifts: one part a set, in order, 1 to 60, each with movement and what the lift records: a weight and reps, a "
+    "Lifts: one part a set, in order, 1 to 60, what was said of one set in that set's part alone, each with movement and "
+    "what the lift records: a weight and reps, a "
     "hold's time_s, or a carry's distance_m and time_s. Only sets not yet logged: earlier sets of that date are "
     "already in its session. Cardio: exactly one part, the session, with movement and minutes, and a distance when the "
     "person gave one. No other kind takes parts: leave it out."
 )
 # What log names of what may be said of a set (shapes.DETAILS): guide has the rest (_said_of).
 TOLD_IN_LOG = ("reps_left", "warm_up")
-LOG_DETAILS_WORDS = ("The kind's own fields: each one here says which kind it is for. Leave out when none is needed. guide "
+LOG_DETAILS_WORDS = ("The kind's own fields: each one here says which kind it is for. guide "
                      "gives a kind's ranges and rules, and what else can be said, such as rest or gear.")
 # A part's lift or activity: here an activity is named in the person's words too (exercises.ACTIVITY_WORDS).
 MOVEMENT_WORDS = ("The lift or the cardio activity in the person's own words, such as squat, walk or run, or a name from "
