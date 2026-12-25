@@ -7,7 +7,8 @@ nothing writes these until every store has switched. Old code refuses this revis
 The downgrade drops target_change, question_asked and question_choice: an older build has no reader of any and suggests
 no question, and the account keeps the targets it has now. It refuses, before any change, with counts and no text, while
 a day fact is held, live or deleted, or a kept version of one: those are what the person said, and no other place holds
-them.
+them. It refuses too while a lift waits for the person's yes: it is kept in a table there was before, where an older build
+would never ask it again and never end it.
 
 Stop every process first, for the upgrade and for the downgrade: a connection admitted before skips the check of the
 revision. Never edit this file once it has run on the host."""
@@ -39,8 +40,11 @@ def downgrade():
     facts = bind.scalar(sa.select(sa.func.count()).select_from(sa.table("day_fact")))
     kept = bind.scalar(sa.select(sa.func.count()).select_from(sa.table("fitness_revision")).where(
         sa.column("kind").in_(SHAPES)))  # a version's kind is its entry's shape
-    if facts or kept:
-        raise RuntimeError(f"Cannot downgrade: what a person said of a day would be lost. Found {facts} rows of "
-                           f"day_fact and {kept} kept versions of one. Nothing was changed.")
+    waits = bind.scalar(sa.select(sa.func.count()).select_from(sa.table("weight_proposal")).where(
+        sa.column("payload").like('{"operation":"lifts",%')))  # as services/slips.py writes one
+    if facts or kept or waits:
+        raise RuntimeError(f"Cannot downgrade: what a person said of a day would be lost, or a lift left waiting. Found "
+                           f"{facts} rows of day_fact, {kept} kept versions of one and {waits} lifts that wait for a yes. "
+                           "Nothing was changed.")
     for table in reversed(definitions()):
         op.drop_table(table.name)

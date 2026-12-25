@@ -558,8 +558,8 @@ IMPORT_FOOD_NOTES_WORDS = "What the export says about this food in words: its no
 # The answers' new fields (mcp_schemas).
 ENTRY_NOTES_WORDS = "What the person said about it, in their words. Absent when there is nothing."
 CLIMBS_WORDS = "The day's climbs, each with its id and revision. Absent on a day with none."
-HELD_WORDS = ("Sets that are not saved: each is far above everything lifted before and waits for the person's yes. Each says "
-              "what to ask, and the whole call of log for a yes and for a no. Absent when none waits.")
+HELD_WORDS = ("Sets, or a whole edit, not saved: a weight in it is far above everything lifted before, so it waits for the "
+              "person's yes. Each says what to ask, and the whole call of log for a yes and for a no. Absent when none waits.")
 SUGGEST_QUESTIONS_WORDS = ("Whether Spotter may suggest a question, the ask in an answer to log. false when the person says "
                            "not to ask such things, true when they say you can ask again. Leave it out otherwise.")
 ASK_WORDS = ("Present at most once a day: one question Spotter offers you to ask the person, with what to send for each "
@@ -923,9 +923,12 @@ def _bodyweight(answer: dict) -> dict:
 
 
 # What a lift's guide says of a set that waits (app/services/slips.py).
-SET_WAITS = (f" A set over {slips.TIMES} times the heaviest of its lift in the last {slips.DAYS} days, and more than "
-             f"{slips.SMALL_KG} kg above it, is not saved with the rest: held says what to ask the person, and what to send "
-             "for their yes and for their no.")
+SET_WAITS = (f" A set over {slips.TIMES} times the heaviest of its lift in the last {slips.DAYS} days is not saved with the "
+             "rest, and an edit with one is not made at all: held says what to ask the person, and what to send for their yes "
+             "and for their no.")
+# The two fields of a lift's details that carry that answer: held's own calls hold them.
+SET_ANSWER = {"action": "The person's answer to a set that waits: confirm saves it, cancel drops it. Only with proposal.",
+              "proposal": "The proposal in held's log_if_yes and log_if_no, as it came. Only with action."}
 
 
 def _unit_named(value):
@@ -994,7 +997,11 @@ def guide_answer(sent, measures: bool, activities: bool, memory, weights: bool) 
         answer["parts"]["fields"] |= PARTS_SAID[topic]
     if topic == "lifts":
         answer["how"] += SET_WAITS
+        properties = LiftsAnswered.model_json_schema()["properties"]
+        answer["details"]["properties"] |= {name: {**properties[name], "description": words} for name, words in SET_ANSWER.items()}
     if topic == "log":
+        for line in answer["kinds"]:
+            line["details"] += SET_ANSWER if line["kind"] == "lifts" else ()
         answer["kinds"] += [{"kind": shape, "words": [shape], "records": f"What the person says of a day itself. {DAY_KINDS}",
                              "parts": NO_PARTS, "details": list(folded_details(shape))} for shape in shapes.in_use()]
     if not weights:

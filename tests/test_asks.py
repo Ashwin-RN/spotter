@@ -170,7 +170,7 @@ def test_the_first_entry_and_a_refused_log_ask_nothing(send, monkeypatch):
 def test_two_logs_at_once_and_a_key_sent_again_ask_once(send, clock):
     clock()
     one = eat(send, key="the-same-log")
-    assert eat(send, key="the-same-log") == one and "ask" in one
+    assert "ask" in one and eat(send, key="the-same-log") == {k: v for k, v in one.items() if k != "ask"}
     assert "ask" not in eat(send) and len(asked(send.uid)) == 1
 
 

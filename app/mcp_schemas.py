@@ -3256,7 +3256,7 @@ class ItemsResult(BaseModel):
 
 
 class HeldSets(BaseModel):  # built by services/slips.py
-    """One lift's sets that wait for the person's yes."""
+    """A call that waits for the person's yes."""
 
     model_config = TOP
 
@@ -3265,7 +3265,7 @@ class HeldSets(BaseModel):  # built by services/slips.py
     ask: str = Field(description="What to ask the person, and what to send after their answer.")
     log_if_yes: dict = Field(description="The whole call of log to send when the person says it is right.")
     log_if_no: dict = Field(description="The whole call of log to send when the person says it is wrong.")
-    note: str | None = Field(default=None, description="Present when the same sets were waiting already.")
+    note: str | None = Field(default=None, description="Present when the same call was waiting already.")
 
 
 @functools.cache

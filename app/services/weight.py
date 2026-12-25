@@ -90,6 +90,15 @@ def close(s, *where) -> int:
     return len(picked)
 
 
+def put_right(s, user_id, token, to) -> None:
+    """Each kept answer of this account that asks a question of no end, now answered, as to(answer) makes it: the call
+    that asked, sent again, is then told what became of it (slips.answered)."""
+    asks = receipts.c.user_id == user_id, receipts.c.answer.contains(token, autoescape=True)
+    for row in s.execute(select(receipts.c.key, receipts.c.answer).where(*asks)).all():
+        s.execute(update(receipts).where(receipts.c.user_id == user_id, receipts.c.key == row.key)
+                  .values(answer=_json(to(json.loads(row.answer)))))
+
+
 def invalidate(s, user_id):
     close(s, receipts.c.user_id == user_id)  # so a call that wrote something then answers already_done, never "again"
     s.execute(delete(pending).where(pending.c.user_id == user_id, pending.c.expires_at < NO_END))  # one that waits stays
@@ -163,9 +172,6 @@ def atomic(user_id, operation, key, sent, work, *, validate=None, by="claude", l
                 if result.get("proposal") and not s.scalar(select(pending.c.token).where(
                         pending.c.user_id == user_id, pending.c.token == result["proposal"], pending.c.expires_at > now)):
                     return Kept(closed(result)) if wrote else _expired()
-                if result.get("held"):  # sets that wait: only the questions still open are asked again
-                    from app.services import slips
-                    result = slips.still(s, user_id, result)
                 return Kept(result)
         if lookup_only:
             return None
@@ -178,10 +184,10 @@ def atomic(user_id, operation, key, sent, work, *, validate=None, by="claude", l
             result = work()
             if "error" not in result and "errors" not in result and validate:
                 validate(result)
-            text = _json(result)
+            text = _json({k: v for k, v in result.items() if k != "ask"})  # asks.py's question is the first answer's alone
             size = len(text.encode("utf-8"))
             held = "proposal" in result and (result.get("error") == "ask_first" or "results" in result)
-            done = not ("error" in result or "errors" in result or result.get("dry_run"))
+            done = "held" in result or not ("error" in result or "errors" in result or result.get("dry_run"))
             if key is not None and (done or held):
                 s.execute(receipts.insert().values(user_id=user_id, key=key, operation=operation,
                     authority=_authority(s, user), fingerprint=fingerprint,
@@ -254,7 +260,7 @@ def _expired():
 def pend(s, user, by, payload, evidence, *, duration=HOLD):
     """One single-use proposal bound to the account, its authority and the evidence it was judged against, held for
     duration: (its token, when it ends). hold's for a weigh-in, and an import's preview on the folded surface. duration
-    None: until it is answered (NO_END), as a lift that waits is held (slips.hold)."""
+    None: until it is answered (NO_END), as a lift that waits is held (slips.ask)."""
     token = token_urlsafe(24)
     now = db.utcnow()
     ends = NO_END if duration is None else now + duration
@@ -332,7 +338,8 @@ def _operation(s, user_id, token) -> str | None:
 
 def resolve(user_id, token, action, by, kind=KIND):
     """The person's yes or no to one question. kind: what the answer was sent as, a weigh-in's or a lift's. Each kind's
-    yes answers its own alone: one sent as the other changes nothing, and the question waits on."""
+    yes answers its own alone: one sent as the other changes nothing, and the question waits on. Run inside atomic, as
+    both doors do: the yes to an edit is that edit made again, in this same transaction."""
     if action not in ("confirm", "cancel") or not isinstance(token, str):
         return _expired()
     with db.session_scope() as s:
