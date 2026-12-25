@@ -91,7 +91,7 @@
    "written": 7
   },
   "rows": 7,
-  "summary": "Preview, nothing written. 7 rows from 1 to 5 Dec. Would write 2 weigh-ins, 1 measurement, 1 lift session, 4 food entries and 1 cardio session. 1 row was refused. Weigh-ins run from 80.2 kg to 80.4 kg. Every body size is 84.5 cm. The heaviest set is 100 kg. The longest distance is 5 km.",
+  "summary": "Preview, nothing written. 7 rows from 1 to 5 Dec. Would write 2 weigh-ins, 1 measurement, 1 lift session, 4 food entries and 1 cardio session. 1 food in 1 row was refused, not the whole row: the others would go in. To bring in what was refused too, correct it and preview again. Weigh-ins run from 80.2 kg to 80.4 kg. Every body size is 84.5 cm. The heaviest set is 100 kg. The longest distance is 5 km.",
   "to": "2026-12-05",
   "token": "<token>",
   "units": {
@@ -193,7 +193,7 @@
    "written": 7
   },
   "rows": 7,
-  "summary": "Imported 7 of 7 rows from 1 to 5 Dec: 2 weigh-ins, 1 measurement, 1 lift session, 4 food entries and 1 cardio session. 1 was refused. Nothing was replaced.",
+  "summary": "Imported 7 of 7 rows from 1 to 5 Dec: 2 weigh-ins, 1 measurement, 1 lift session, 4 food entries and 1 cardio session. 1 food in 1 row was refused, not the whole row: the others went in. To add what was refused, correct it and log it for its date. Nothing was replaced.",
   "to": "2026-12-05",
   "units": {
    "distance": "km",
@@ -311,7 +311,7 @@
    "written": 0
   },
   "rows": 7,
-  "summary": "Preview, nothing written. 7 rows from 1 to 5 Dec. Would write nothing. 7 rows are already there. 1 row was refused. Weigh-ins run from 80.2 kg to 80.4 kg. Every body size is 84.5 cm. The heaviest set is 100 kg. The longest distance is 5 km.",
+  "summary": "Preview, nothing written. 7 rows from 1 to 5 Dec. Would write nothing. 7 rows are already there. 1 food in 1 row was refused, not the whole row: the others are already there. To bring in what was refused too, correct it and preview again. Weigh-ins run from 80.2 kg to 80.4 kg. Every body size is 84.5 cm. The heaviest set is 100 kg. The longest distance is 5 km.",
   "to": "2026-12-05",
   "token": "<token>",
   "units": {
@@ -412,7 +412,7 @@
    "written": 0
   },
   "rows": 7,
-  "summary": "Nothing new: all 7 rows from 1 to 5 Dec are already there.",
+  "summary": "Nothing new: all 7 rows from 1 to 5 Dec are already there. 1 food in 1 row was refused, not the whole row: the others are already there. To add what was refused, correct it and log it for its date.",
   "to": "2026-12-05",
   "units": {
    "distance": "km",

@@ -1428,10 +1428,10 @@ def test_the_food_key_covers_the_entries_written_not_the_whole_row(user):
     assert tea.dedupe_key == food.entry_key(tea.date, [food.entry_tuple(tea)])
 
 
-def test_two_identical_weigh_ins_on_a_held_day_are_both_already_there(user):
+def test_two_identical_rows_on_a_held_day_take_the_one_entry_there_and_the_second_weigh_in_is_left_out(user):
     services.log_bodyweight(user.id, {"kg": 80, "date": ago(1)}, "web")
     r = imp(user, weigh(ago(1), 80), weigh(ago(1), 80))
-    assert r["row_outcomes"] == {"written": 0, "already_there": 2, "day_taken": 0, "failed": 0, "changed": 0}
+    assert r["row_outcomes"] == {"written": 0, "already_there": 1, "day_taken": 1, "failed": 0, "changed": 0}
     m = services.log_measurement(user.id, {"kind": "waist", "value": 84, "date": ago(1)}, "web")
     assert m["id"] and imp(user, measure(ago(1), "waist", 84), measure(ago(1), "waist", 84))["row_outcomes"][
         "already_there"] == 2
@@ -1439,7 +1439,10 @@ def test_two_identical_weigh_ins_on_a_held_day_are_both_already_there(user):
 
 def test_a_failed_food_row_counts_its_entries(user):
     r = imp(user, meal(ago(1), ("Oats", 350, "breakfast"), ("Dal", "lots", "lunch"), ("Tea", 40, "snack")))
-    assert r["counts"]["food_entry"]["failed"] == 3 and r["row_outcomes"]["failed"] == 1
+    food = r["counts"]["food_entry"]  # the good ones go in, the one refused is named
+    assert (food["written"], food["failed"]) == (2, 1)
+    assert (r["row_outcomes"]["written"], r["row_outcomes"]["failed"]) == (1, 1)
+    assert sorted(e.description for e in rows_of(FoodEntry, user.id)) == ["Oats", "Tea"]
 
 
 # ---------------------------------------------------------------- fix round 2
