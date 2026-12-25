@@ -155,7 +155,7 @@ class _Moment:
         self.under: dict[str, str] = {}  # Shown.under: _lift notes its own where the sentence is written, _gather the rest
         self.holes: dict[str, list[tuple[date, date]]] = {}  # the stretches of a thing's line with no figure, and
         self.began: dict[str, date] = {}  # the first day it has one of, by the thing's name, both noted where the line is made
-        self.notes: dict[str, list[str]] = {}  # for a page, what goes with each strip's line (_with_notes)
+        self.notes: dict[str, list[str]] = {}  # for a page, what goes with each strip's line (_noted)
         self.told_of: set[date] = set()  # the workouts with no details that a sentence has spoken of, by their days
         self.pairs: dict[str, _Pair] = {}  # each comparison, worked out once
         self.hints: list[str] = []  # what to send for what could not be shown, for an answer's note and no page
@@ -438,10 +438,10 @@ class _Moment:
 
     # ------------------------------------------------ lines
 
-    @cached_property
+    @property
     def trained(self) -> dict[date, frozenset[str]]:
         """Every day with any training, logged or said, and the kinds logged on it."""
-        return days.trained(self.s, self.user.id, today=self.today)
+        return self._once("trained", lambda: days.trained(self.s, self.user.id, today=self.today))
 
     @cached_property
     def eaten(self) -> Counted:
@@ -741,19 +741,51 @@ def _done_words(m: _Moment, name: str, held: dict) -> tuple[str, ...]:
     return tuple(out)
 
 
-# ------------------------------------------------ over a period: what goes with a line
+# ------------------------------------------------ over a period: what goes with what was asked for
 
-def _with_notes(m: _Moment, read: Read, page: bool) -> Read:
-    """A Read with what goes with its line: on how many of the days its target was met, where the line has a hole, and how
-    many workouts of its days have no details. A page has them under the line, as Shown.under."""
-    name = pieces.read_name(read)
-    if not read.series:
-        return read
-    notes = (*_met_words(m, name), *_hole_words(m, read), *_vague_words(m, read))
-    if page:
+def _noted(m: _Moment, reads: list[Read], page: bool) -> list[Read]:
+    """The Reads of one thing asked for, each with what goes with its line: on how many of the days its target was met, and
+    where the line has a hole."""
+    return [_with(m, read, (*_met_words(m, pieces.read_name(read)), *_hole_words(m, read)), page) if read.series else read
+            for read in reads]
+
+
+def _with(m: _Moment, read: Read, notes: tuple[str, ...], page: bool) -> Read:
+    """A Read with sentences that go with it. A page has them under what it draws of the thing, as Shown.under, and with
+    nothing drawn they are its own."""
+    if page and pieces._picture(read):
         m.notes.setdefault(pieces.strip_of(read), []).extend(notes)
         return read
-    return replace(read, says=(*read.says, *notes))
+    return replace(read, says=(*read.says, *notes)) if notes else read
+
+
+def _vague_noted(m: _Moment, answers: list[list[Read]], page: bool) -> None:
+    """Says once, of all that was asked for, how many workouts of its days have no details, when any of it is of less than a
+    workout: there may have been more of that than is said, and none logged is no better known. Those that a sentence has
+    spoken of already are left out (told_of). It goes with the first such thing, with its line where it has one. With no
+    first day asked for, the days are those since the first of any of their lines, or all there are when one of them was
+    never logged."""
+    narrow = [[(reads, n) for n, read in enumerate(reads) if _narrower(read)] for reads in answers]
+    narrow = [[(reads, n) for reads, n in some if any(marks for _, marks in reads[n].series or ())] or some[:1]
+              for some in narrow if some]
+    if not narrow:
+        return
+    since = m.first or min(date.min if reads[n].state == "empty" else m.began.get(pieces.read_name(reads[n]), m.start)
+                           for some in narrow for reads, n in some)
+    left = {day for day in days.unsure(m.known("trained", {})) if since <= day <= m.last} - m.told_of
+    if left:
+        reads, n = narrow[0][0]
+        reads[n] = _with(m, reads[n], (f"Not counted: {_count(len(left), 'workouts')} with no details.",), page)
+
+
+def _narrower(read: Read) -> bool:
+    """Whether what a Read is of, or is compared by, is of less than a whole workout. A line is of its strip's thing, and one
+    with nothing ever logged says so of its own thing alone. A Read of one day is not asked: it says itself that the day is
+    not known (_on_day)."""
+    measure, _, by = (pieces.strip_of(read) if read.series else pieces.read_name(read)).partition("~")
+    by = pieces.after(by)[0]
+    held = (measure, *(() if read.state == "empty" else (pieces.limit(by) or (by,))[:1]))
+    return pieces._day_of(read) is None and any(map(pieces.narrower, held))
 
 
 def _met_words(m: _Moment, name: str, *span: date, when: str = "") -> tuple[str, ...]:
@@ -808,19 +840,6 @@ def _hole_words(m: _Moment, read: Read) -> tuple[str, ...]:
 def _stretch(m: _Moment, first: date, last: date) -> str:
     """Days with none of a thing, by how many they are and which: 17 days, 28 Sep to 14 Oct. A break is said as a hole is."""
     return f"{_count((last - first).days + 1, 'days')}, {formatting.days(first, last, m.today)}"
-
-
-def _vague_words(m: _Moment, read: Read) -> tuple[str, ...]:
-    """How many workouts of a line's days have no details, for anything narrower than a workout (compare.unsure): there may have
-    been more of it than its figures say. One that has been spoken of already in the answer is not again (told_of)."""
-    began = m.began.get(pieces.read_name(read))
-    if began is None:  # a question's line is of no thing
-        return ()
-    first = m.begins((began,))
-    left = {day for day in compare.unsure(pieces.strip_of(read), m.trained) if first <= day <= m.last} - m.told_of
-    m.told_of |= left
-    have = "has" if len(left) == 1 else "have"
-    return (f"{_count(len(left), 'more workouts')} in that time {have} no details.",) if left else ()
 
 
 def _climbs(m: _Moment) -> Read:
@@ -1421,16 +1440,14 @@ def _on_day(m: _Moment, name: str, on: date, *, named: bool, first: date | None 
         return _read(m, dated_name, (pieces.piece("food").empty,), said=m.said(name))
     if not named:
         return None
-    if not compare.days_of(m.s, m.user, name, None, m.today, today=m.today):
+    if on in compare.unsure(name, m.trained):
+        m.told_of.add(on)
+        known = f"not known on {formatting.day(on, m.today)}, a day of training said with no details."
+    elif compare.days_of(m.s, m.user, name, None, m.today, today=m.today):
+        known = f"none on {formatting.day(on, m.today)}."
+    else:
         return _read(m, dated_name, (pieces.piece(thing).empty,), state="empty", said=m.said(name))
-    known = f"none on {formatting.day(on, m.today)}." if not _trains(name) or on not in compare.unsure(name, m.trained) else (
-        f"not known on {formatting.day(on, m.today)}, a day of training said with no details.")
     return _read(m, dated_name, (f"{m.said(name)}: {known}",), said=m.said(name))
-
-
-def _trains(name: str) -> bool:
-    """Whether a thing is training: what is logged of it is a session."""
-    return pieces.piece(name.partition(":")[0]).edits[0] in pieces.SESSIONS
 
 
 def _day_lead(m: _Moment, on: date) -> tuple[str, ...]:
@@ -2354,10 +2371,11 @@ def _gather(m: _Moment, page: bool) -> list[tuple[str, bool, list[Read]]]:
         try:
             with m.s.begin_nested():
                 held = _for_page(m, [r for r in reads() if r is not None]) if page else reads()
-                held = [_with_notes(m, r, page) for r in _left_in(m, held)]
+                held = _noted(m, _left_in(m, held), page)
         except Exception as error:  # noqa: BLE001 - whatever it was, the other things are still drawn
             held = _left_in(m, _failed(m, name, error))
         out.append((name, ready, held))
+    _vague_noted(m, [held for _, _, held in out], page)
     for strip, notes in m.notes.items():
         if text := " ".join(dict.fromkeys((*([m.under[strip]] if strip in m.under else []), *notes))):
             m.under[strip] = text
@@ -2452,10 +2470,10 @@ def _named(m: _Moment, asked_: str, read: Read) -> Read:
     if read.state == "failed" and not read.says and pieces.read_name(read) != asked_:
         return replace(read, says=(f"{read.said}: {pieces.FAILED}",))
     empty = read.piece.empty
-    if read.says != (empty,) or read.piece.name in pieces.READY:
+    if read.says[:1] != (empty,) or read.piece.name in pieces.READY:
         return read
     name = _thing(m, pieces.read_name(read)) if "~" in (read.which or "") else read.said
-    return read if name.casefold() in empty.casefold() else replace(read, says=(f"{name}: {empty}",))
+    return read if name.casefold() in empty.casefold() else replace(read, says=(f"{name}: {empty}", *read.says[1:]))
 
 
 def _summary(m: _Moment, name: str, reads: list[Read], first: str) -> str:

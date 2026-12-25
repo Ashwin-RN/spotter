@@ -1120,7 +1120,7 @@ dl.goal-facts dt, dl.goal-facts dd { padding: 9px 0; border-top: 1px solid var(-
 dl.goal-facts dt { color: var(--text-2); font-size: 15px; }
 dl.goal-facts dd { padding-left: 16px; font-weight: 600; text-align: right; white-space: nowrap; }
 dl.goal-facts dd.words { color: var(--text-2); font-weight: 500; white-space: normal; }
-/* At this pace, the last of them, is a sentence: under its name and over the whole width. */
+/* When, the last of them, is a sentence: under its name and over the whole width. */
 dl.goal-facts dt:last-of-type { grid-column: 1 / -1; padding-bottom: 0; }
 dl.goal-facts dd:last-of-type { grid-column: 1 / -1; padding: 2px 0 9px; border-top: 0; font-weight: 500; text-align: left; white-space: normal; }
 dl.goal-facts .sub { display: block; color: var(--text-3); font-size: 13px; font-weight: 500; }
