@@ -551,8 +551,8 @@
   var SHAPES = [
     { id: "hevy_workouts", app: "Hevy", source: "hevy", verified: true, kind: "lift", format: "dmy_text",
       test: function (h) { return all(h, ["title", "start_time", "exercise_title", "set_index", "set_type", "reps"]) && some(h, ["weight_kg", "weight_lbs"]); },
-      fields: { title: "workout", start_time: "date", description: "notes", exercise_title: "exercise", set_type: "set_type", weight_kg: "weight", weight_lbs: "weight", reps: "reps", distance_km: "distance", distance_miles: "distance", duration_seconds: "seconds",
-        superset_id: "keep_note", exercise_notes: "keep_note", rpe: "keep_note" },
+      fields: { title: "workout", start_time: "start", end_time: "end", description: "notes", exercise_title: "exercise", set_type: "set_type", weight_kg: "weight", weight_lbs: "weight", reps: "reps", distance_km: "distance", distance_miles: "distance", duration_seconds: "seconds",
+        superset_id: "keep_note", exercise_notes: "keep_note", rpe: "rpe" },
       options: { warmups: true } },
     { id: "hevy_measurements", app: "Hevy", source: "hevy", verified: true, kind: "body", format: "dmy_text",
       test: function (h) { return h[0] === "date" && some(h, ["weight_kg", "weight_lbs"]) && h.indexOf("fat_percent") >= 0; },
@@ -648,13 +648,15 @@
       fields: { id: "source_id", date: "date", kind: "metric", value: "amount", unit: "unit", deleted_at: "deleted" }, prefix: "measurement" },
     { id: "spotter_lift_sessions", app: "Spotter", source: "spotter", verified: true, kind: "none", sessions: true,
       test: function (h) { return all(h, ["id", "date", "notes", "logged_by", "deleted_at"]) && h.indexOf("kg") < 0 && h.indexOf("meal") < 0 && h.indexOf("exercise") < 0; },
+      fields: { effort: "effort", minutes: "workout_min", gear: "gear" }, // the details of a whole workout, read with its sets
       reason: "Spotter's sessions file: its dates and notes go with the sets in lift_sets.csv",
       said: "Used with lift_sets.csv: each session's date and notes go with its sets, in the same folder" },
     // lift_sets.csv: its session_id is shown as used (the session field), never as left out: it finds each set's date
     // and notes in lift_sessions.csv of its own folder, and is sent as the session's id in the app.
     { id: "spotter_lift_sets", app: "Spotter", source: "spotter", verified: true, kind: "lift", units: { weight_unit: "kg" },
       test: function (h) { return all(h, ["session_id", "exercise", "set_number", "weight_kg", "reps"]); },
-      fields: { session_id: "session", exercise: "exercise", weight_kg: "weight", reps: "reps", time_s: "seconds", distance_m: "distance_m" }, joined: true },
+      fields: { session_id: "session", exercise: "exercise", weight_kg: "weight", reps: "reps", time_s: "seconds", distance_m: "distance_m",
+        reps_left: "reps_left", warm_up: "warmup", side: "side", rest_s: "rest_s", technique: "technique", setup: "setup" }, joined: true },
     { id: "spotter_food", app: "Spotter", source: "spotter", verified: true, kind: "food", format: "iso",
       test: function (h) { return all(h, ["id", "date", "meal", "description", "kcal", "deleted_at"]); },
       fields: { date: "date", meal: "meal", description: "description", kcal: "kcal", deleted_at: "deleted",
@@ -664,13 +666,15 @@
       test: function (h) { return all(h, ["id", "date", "exercise", "minutes", "distance_km", "deleted_at"]); },
       fields: { id: "source_id", date: "date", exercise: "exercise", minutes: "minutes", distance_km: "distance", incline_pct: "incline_pct", speed_kmh: "speed",
         avg_hr_bpm: "avg_hr", machine_kcal: "machine_kcal", notes: "notes", deleted_at: "deleted",
-        estimated_kcal: "estimated_kcal", estimate_weight_kg: "estimate_weight_kg" }, prefix: "cardio_entry" },
+        estimated_kcal: "estimated_kcal", estimate_weight_kg: "estimate_weight_kg",
+        effort: "effort", moving_min: "moving_min", climbed_m: "climbed_m", gear: "gear", route: "route", match: "match", result: "result" }, prefix: "cardio_entry" },
     { id: "spotter_other", app: "Spotter", source: "spotter", verified: true, kind: "none",
       test: function (h) { return all(h, ["account_id", "email", "time_zone"]) || all(h, ["kind", "entry_id", "why", "before"]) || all(h, ["topic", "text", "doing"]) || all(h, ["name", "serving_label", "kcal_per_serving"]) || all(h, ["name", "lifts", "saved_on"]) || all(h, ["name", "start_on", "blocks"]) || all(h, ["kind", "start_value", "target_value", "direction"]); },
       reason: "Spotter's account, goals, saved foods, routines, programs, versions and feedback: an import brings entries only" },
     { id: "strava_activities", app: "Strava", source: "strava", verified: false, kind: "cardio", format: "mdy_text", zone: "utc",
       test: function (h) { return all(h, ["activity id", "activity date", "activity type", "elapsed time", "distance"]); },
-      fields: { "activity id": "source_id", "activity date": "date", "activity type": "exercise", "elapsed time": "seconds", distance: "distance", "average heart rate": "avg_hr" } }
+      fields: { "activity id": "source_id", "activity date": "start", "activity type": "exercise", "elapsed time": "seconds", distance: "distance", "average heart rate": "avg_hr",
+        "activity gear": "gear", "moving time": "moving_s", "elevation gain": "climbed_m" } }
   ];
 
   // The newest Spotter export format this page reads (export.FORMAT_VERSION). The pilot's export, with no
@@ -863,6 +867,140 @@
     "kcal", "protein_g", "carbs_g", "fat_g", "waist", "hips", "chest", "arm", "thigh", "steps", "sleep_hours", "resting_hr", "water_ml",
     "amount", "estimated_kcal", "estimate_weight_kg", "servings", "grams", "weight_lb"];
   var WHOLE = { steps: true, reps: true, sets: true };
+
+  // ------------------------------------------------------------ details: how a set, a workout or a cardio entry went
+  // One row a field a column can be given. of: what it is a detail of, for each kind of file (a set, or the whole workout
+  // or entry). as: the name it is sent by, where that is not the field's own. unit: what its number is kept in, turned as
+  // every other field's is. read(text, at, values): the value sent, "" where the cell says nothing, or null where it does
+  // not read: then the cell stays in the entry's note as the file writes it, and the page says so with takes. join: how a
+  // workout's rows make its one value, where they need not all say the same. A row here is all a new detail needs.
+  function within(lo, hi, step) {
+    return function (text) { var n = number(text); return n === null || n < lo || n > hi || (step && n % step) ? null : n; };
+  }
+  function minutesFrom(text, per) { var n = number(text); return n !== null && per === 60 ? n : n === null && clockSeconds(text) === null ? null : timeIn(text, per) / 60; }
+  function movingIn(per) { // more than none of the entry's own minutes, and no more than all of them
+    return function (text, at) { var n = minutesFrom(text, per); return n !== null && n > 0 && n <= at.minutes ? n : null; };
+  }
+  function lengthIn(n) { return n !== null && n >= 1 && n <= 600 ? n : null; }
+  function oneOf(words) { return function (text) { return own(words, norm(text)); }; }
+  // The person's own words, several with ; between them: 5 at most, each of 64 characters at most. Two spellings of one
+  // word (nameKey) are one.
+  var LABELS = 5, LABEL_LENGTH = 64;
+  function together(lists) {
+    var out = [];
+    lists.forEach(function (list) { list.forEach(function (w) { if (!out.some(function (o) { return nameKey(o) === nameKey(w); })) out.push(w); }); });
+    return out.length <= LABELS ? out : null;
+  }
+  function labels(text) {
+    var words = String(text).split(";").map(keptName).filter(Boolean);
+    return words.length && words.every(function (w) { return codepoints(w).length <= LABEL_LENGTH && /[\p{L}\p{N}]/u.test(w); }) ? together([words]) : null;
+  }
+  function resultOf(text) { var r = own({ won: "won", win: "won", lost: "lost", loss: "lost", drew: "drew", draw: "drew" }, norm(text)); return r ? [r] : null; }
+  function earliest(starts) { return starts.reduce(function (a, b) { return Date.parse(b) < Date.parse(a) ? b : a; }); }
+  function agreed(values) { return values.every(function (v) { return same(v, values[0]); }) ? values[0] : null; }
+  function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  var SET = { lift: "set" }, WORKOUT = { lift: "whole" }, ENTRY = { cardio: "whole" }, EITHER = { lift: "whole", cardio: "whole" };
+  var LABEL_TAKES = LABELS + " words of your own at most, with ; between them, each of " + LABEL_LENGTH + " characters at most";
+  var DETAILS = {
+    reps_left: { of: SET, words: "Reps left in the set, 0 to 10", takes: "0 to 10, in halves", number: true, read: within(0, 10, 0.5) },
+    // the scale counts reps left from 7 up: 10 is none left, 9 is 1. Under 7 it gives a span, never a count
+    rpe: { of: SET, as: "reps_left", words: "RPE of the set, kept as reps left", takes: "7 to 10, in halves", number: true,
+      read: function (text) { var n = within(7, 10, 0.5)(text); return n === null ? null : 10 - n; } },
+    warmup: { of: SET, as: "warm_up", takes: "true or false, or yes or no",
+      read: oneOf({ "true": true, yes: true, y: true, "1": true, "false": false, no: false, n: false, "0": false }) },
+    side: { of: SET, words: "Side, left or right", takes: "left or right", read: oneOf({ left: "left", l: "left", right: "right", r: "right", both: "" }) },
+    rest_s: { of: SET, words: "Rest before the set, in seconds", takes: "0 to 3,600 seconds", unit: "s",
+      read: function (text) { var n = timeIn(text, 1); return n === null ? null : within(0, 3600)(n); } },
+    technique: { of: SET, words: "How the set was done, such as paused", takes: LABEL_TAKES, read: labels, join: together },
+    setup: { of: SET, words: "Set-up, such as seat 4 or pin 12", takes: LABEL_TAKES, read: labels, join: together },
+    start: { of: EITHER, words: "When it started, with the date or beside it", takes: "a time of day, or a date with one", join: earliest,
+      read: function (text, at) { return at.moment(text); } },
+    workout_min: { of: WORKOUT, as: "minutes", words: "Length of the whole workout, in minutes", takes: "1 to 600 minutes", unit: "min",
+      read: function (text) { return lengthIn(minutesFrom(text, 60)); } },
+    end: { of: WORKOUT, as: "minutes", words: "When the workout ended, for its length", takes: "a time 1 to 600 minutes after the start",
+      read: function (text, at, values) {
+        var ended = at.moment(text);
+        return ended ? (values.start ? lengthIn((Date.parse(ended) - Date.parse(values.start.value)) / 60000) : null) : ended;
+      } },
+    effort: { of: EITHER, words: "How hard all of it was, 0 to 10", takes: "0 to 10, in halves", number: true, read: within(0, 10, 0.5) },
+    moving_min: { of: ENTRY, words: "Moving time, in minutes", takes: "a time above 0, no longer than the entry's own", unit: "min", read: movingIn(60) },
+    moving_s: { of: ENTRY, as: "moving_min", words: "Moving time, in seconds", takes: "a time above 0, no longer than the entry's own", unit: "s", read: movingIn(1) },
+    climbed_m: { of: ENTRY, words: "Height climbed, in metres", takes: "0 to 20,000 metres", unit: "m", read: within(0, 20000) },
+    gear: { of: EITHER, words: "Gear, such as shoes or a bike", takes: LABEL_TAKES, read: labels, join: together },
+    route: { of: ENTRY, words: "Route, such as river loop", takes: LABEL_TAKES, read: labels, join: together },
+    match: { of: ENTRY, words: "Match: who or what it was, such as doubles", takes: LABEL_TAKES, read: labels, join: together },
+    result: { of: ENTRY, words: "Result of the match: won, lost or drew", takes: "won, lost or drew", read: resultOf }
+  };
+  // A word of a set type that says a detail, as the field and the cell that say the same. Any other word (a drop set)
+  // stays in the note.
+  var TYPE_SAYS = { warmup: ["warmup", "yes"], failure: ["reps_left", "0"] };
+  function typeSays(text) { return /warm/.test(norm(text)) ? TYPE_SAYS.warmup : own(TYPE_SAYS, norm(text)); }
+  // Each row of the table put in the lists every field is in: the choices of its kinds (before the units and the notes),
+  // its words, its unit, and the numbers whose comma or dot is read by their column.
+  Object.keys(DETAILS).forEach(function (f) {
+    var row = DETAILS[f];
+    Object.keys(row.of).forEach(function (kind) { if (FIELDS[kind].indexOf(f) < 0) FIELDS[kind].splice(FIELDS[kind].indexOf("unit"), 0, f); });
+    if (row.words) FIELD_WORDS[f] = row.words;
+    if (row.unit) FIXED[f] = row.unit;
+    if (row.unit || row.number) NUMERIC.push(f);
+  });
+  function isDetail(f) { return own(DETAILS, f) !== null; }
+  // The details a file row gives of a set or of the whole (level): {values: {name: {value, label, text}}, kept: [[label,
+  // text, why]]}. kept: each cell for the note, one that does not read, or that says a detail otherwise than a field before
+  // it in the table did.
+  function detailsOf(entry, kind, level, raw, cells, at, said) {
+    var out = { values: Object.create(null), kept: [] }, type = level === "set" ? typeSays(cells.set_type) : null;
+    Object.keys(DETAILS).forEach(function (f) {
+      var row = DETAILS[f], name = row.as || f, given = [];
+      if (row.of[kind] !== level) return;
+      if (cells[f]) given.push([cells[f], cells.colOf[f]]);
+      if (type && type[0] === f) given.push([type[1], cells.colOf.set_type]);
+      given.forEach(function (g) {
+        var label = labelOf(entry.table, g[1]), text = String(raw[g[1]]).trim(), made = { turned: Object.create(null) };
+        var value = row.read(row.unit ? inOwnUnit(entry, { units: [] }, f, g[0], g[1], made) : g[0], at, out.values);
+        if (value === "") return;
+        if (value === null) { out.kept.push([label, text, "It takes " + row.takes + "."]); return; }
+        Object.keys(made.turned).forEach(function (k) { said.turned[k] = (said.turned[k] || 0) + made.turned[k]; });
+        if (!out.values[name]) out.values[name] = { value: value, label: label, text: text };
+        else if (!same(out.values[name].value, value)) out.kept.push([label, text, "Another column of the row says it otherwise."]);
+      });
+    });
+    return out;
+  }
+  function putDetails(onto, values) { Object.keys(values).forEach(function (name) { onto[name] = values[name].value; }); }
+  function joinOf(name) { return Object.keys(DETAILS).filter(function (f) { return (DETAILS[f].as || f) === name; }).map(function (f) { return DETAILS[f].join; })[0] || agreed; }
+  // A workout's own details, from those its rows give. Where its rows do not make one value, none is sent: each stays in
+  // the note beside its set.
+  function wholeOf(sets) {
+    var given = Object.create(null), out = Object.create(null);
+    sets.forEach(function (x) { Object.keys(x.whole).forEach(function (name) { (given[name] = given[name] || []).push([x, x.whole[name]]); }); });
+    Object.keys(given).forEach(function (name) {
+      var value = joinOf(name)(given[name].map(function (g) { return g[1].value; }));
+      if (value !== null) out[name] = { value: value };
+      else given[name].forEach(function (g) { g[0].keep.push([g[1].label, g[1].text, "The rows of one workout do not agree on it."]); });
+    });
+    return out;
+  }
+  // What the page says of the cells kept in a note because no detail could be sent for them: one line a column and reason.
+  var NOTED_SAID = 3; // lines named one by one: the server takes 10 lines of how a file was read
+  function tellKept(said, kept) {
+    kept.forEach(function (k) {
+      if (!k[2]) return; // a column the person keeps as a note
+      var key = k[0] + "\u0000" + k[2], x = said.noted[key] || (said.noted[key] = { label: k[0], text: k[1], why: k[2], rows: 0 });
+      x.rows++;
+    });
+  }
+  function notedWords(said) {
+    var all = Object.keys(said.noted).map(function (k) { return said.noted[k]; });
+    var out = all.slice(0, NOTED_SAID).map(function (x) {
+      var short = function (text, n) { return cleanNote(text).replace(/\s+/g, " ").slice(0, n); };
+      return short(x.label, 60) + ": " + count(x.rows, "row keeps", "rows keep") + " it in the note as written, such as " + short(x.text, 40) + ". " + x.why;
+    });
+    if (all.length > NOTED_SAID) out.push(count(all.length - NOTED_SAID, "other column", "other columns") + " like these: what does not read is in the note as written.");
+    return out;
+  }
+  // The column a file's dates are in: the one given the date, else the one given the start, which can hold both.
+  function dateColOf(fields) { var at = fields.indexOf("date"); return at < 0 ? fields.indexOf("start") : at; }
   function numberPart(v) { return /^([-+]?)(\d[\d.,]*)(.*)$/.exec(String(v == null ? "" : v).trim()); }
   function marksOf(token) { // plain, english (1,250.5 or 82.5), euro (82,5 or 1.250,5), comma (1,250), dot (1.250), or bad
     if (!/[.,]/.test(token)) return "plain";
@@ -1856,6 +1994,24 @@
     render();
   }
 
+  // The field a shape gives each column, the first of two with one name, or "skip".
+  function shapeFields(table, shape) {
+    var taken = Object.create(null);
+    return table.headers.map(function (header) {
+      var h = norm(header), f = own(shape.fields || {}, h);
+      if (!f || taken[h]) return "skip";
+      taken[h] = true;
+      return f;
+    });
+  }
+  // A mapping of a known shape, saved before the page read details (its options hold no mark of them): each column the
+  // shape now reads as a detail, and that mapping left out, kept as a note or read for its date alone, takes the shape's
+  // field. A column the person gave another field keeps it, and a mapping saved since is used as it is.
+  function withDetails(fields, shaped, options) {
+    if (options.details) return fields;
+    return fields.map(function (f, col) { return isDetail(shaped[col]) && ["skip", "keep_note", "date"].indexOf(f) >= 0 ? shaped[col] : f; });
+  }
+
   // A file's entry on the page: its kind, each column's field, its dates' format and zone, its options, units and
   // what is asked; from a saved mapping of its columns, its shape, or the first guess.
   function entryOf(table) {
@@ -1866,23 +2022,18 @@
         // A file with no header row is matched by its columns' places and kinds only: the saved fields are offered,
         // for the person to check; its dates' format and its units are read from this file again (rule 7).
         kind = memo.kind || "body"; fields = memo.fields.slice(); suggested = true;
-        format = guessFormat(columnValues(table, fields.indexOf("date"))); zone = memo.zone || "local";
+        format = guessFormat(columnValues(table, dateColOf(fields))); zone = memo.zone || "local";
         Object.keys(memo.options || {}).forEach(function (k) { options[k] = memo.options[k]; });
       } else if (memo && (!shape || memo.shape === shape.id)) {
         kind = memo.kind || "body"; fields = memo.fields.slice(); format = memo.date_format === undefined ? "iso" : memo.date_format; zone = memo.zone || "local";
         // the saved options are copied: a change on the page never changes the mapping it started from
         Object.keys(memo.options || {}).forEach(function (k) { options[k] = memo.options[k]; });
         savedUnits = memo.units && typeof memo.units === "object" ? memo.units : null;
+        if (shape && kind === shape.kind) fields = withDetails(fields, shapeFields(table, shape), options);
       } else if (shape) {
         kind = shape.kind;
-        var taken = Object.create(null);
-        fields = table.headers.map(function (header) {
-          var h = norm(header), f = own(shape.fields || {}, h);
-          if (!f || taken[h]) return "skip";
-          taken[h] = true;
-          return f;
-        });
-        format = shape.format || guessFormat(columnValues(table, fields.indexOf("date")));
+        fields = shapeFields(table, shape);
+        format = shape.format || guessFormat(columnValues(table, dateColOf(fields)));
         zone = shape.zone || "local";
         Object.keys(shape.options || {}).forEach(function (k) { options[k] = shape.options[k]; });
       } else {
@@ -1894,9 +2045,10 @@
           kind = "none";
         }
         if (fields.indexOf("warmup") >= 0) options.warmups = true;
-        format = guessFormat(columnValues(table, fields.indexOf("date")));
+        format = guessFormat(columnValues(table, dateColOf(fields)));
         zone = "local";
       }
+      if (shape && shapeFields(table, shape).some(isDetail)) options.details = true; // saved with the mapping (withDetails)
       var used = memo && (!shape || memo.shape === shape.id) ? memo : null;
       var entry = { table: table, shape: shape, kind: kind, fields: fields, format: format, zone: zone, options: options, memo: !!used, saved: used,
         suggested: suggested, confirmed: !suggested, remember: true, savedUnits: savedUnits, chosen: Object.create(null), colUnits: Object.create(null),
@@ -2044,7 +2196,7 @@
     box.appendChild(el("div", { class: "field-row" }, [
       el("div", { class: "field" }, [el("label", { for: formatId, text: "Dates are written like" }), format]),
       el("div", { class: "field" }, [el("label", { for: zoneId, text: "Times in the file are" }), zone])]));
-    var dateCol = entry.fields.indexOf("date");
+    var dateCol = dateColOf(entry.fields);
     if (dateCol >= 0 && !entry.format) {
       box.appendChild(el("p", { class: "warn-line", text: "These dates could be day first (29/04) or month first (04/29), and they give other days each way. Choose how they are written." }));
     } else if (dateCol >= 0) {
@@ -2615,7 +2767,7 @@
   // cups): the row is left out with its reason, never read in another unit.
   var UNIT_SAID = "A measure in a unit Spotter does not take for it";
   function strangeUnit(entry, cells) {
-    var fields = cells.metric !== undefined ? [metricOf(cells.metric)] : entry.fields.filter(measured);
+    var fields = cells.metric !== undefined ? [metricOf(cells.metric)] : entry.fields.filter(function (f) { return measured(f) && !isDetail(f); });
     if (!fields[0]) return false; // nothing with a unit, or a measure Spotter does not keep: its own reason says so
     return (cells.units || []).some(function (u) { return !fields.some(function (f) { return rowUnit({ units: [u] }, f); }); });
   }
@@ -2755,7 +2907,7 @@
     var label = function (col) { return labelOf(entry.table, col).replace(/\s+/g, " ").slice(0, 60); };
     var pairs = (cells.body || []).map(function (p) { return [p[0], p[1], p[3]]; }); // a weigh-in's or a body size's
     Object.keys(cells.colOf).forEach(function (f) {
-      if (f === "sets" || (NUMERIC.indexOf(f) < 0 && !TIMES[f])) return;
+      if (f === "sets" || isDetail(f) || (NUMERIC.indexOf(f) < 0 && !TIMES[f])) return;
       if (f === "amount") { // read in its metric's unit; a row of a metric Spotter does not keep is left out for that
         var metric = cells.metric === undefined ? null : metricOf(cells.metric);
         if (metric) pairs.push([f, cells[f], cells.colOf[f], metric]);
@@ -2855,7 +3007,7 @@
 
   function build() {
     var rows = [], left = new Left(), notes = [], missing = Object.create(null), tooMany = false, setsMade = 0;
-    var said = { zero: 0, dropped: 0, cut: 0, cutChars: 0, tooManySets: false, turned: Object.create(null), summed: 0, byTime: false, apart: 0, over: 0 }, found = [], foundAt = Object.create(null), unchosen = [];
+    var said = { zero: 0, dropped: 0, cut: 0, cutChars: 0, tooManySets: false, turned: Object.create(null), noted: Object.create(null), rides: 0, summed: 0, byTime: false, apart: 0, over: 0 }, found = [], foundAt = Object.create(null), unchosen = [];
     var call = { weight_unit: sendUnit("weight_unit"), distance_unit: sendUnit("distance_unit"), length_unit: sendUnit("length_unit") };
     // A set made with no weight column (a pull-up's reps) is sent at 0: with no weight column anywhere, 0 kg, and no
     // unit is asked for a number that is not there (rule 8).
@@ -2887,7 +3039,8 @@
       if (e.shape.sessions) {
         var byId = sessionsIn[folder] || (sessionsIn[folder] = Object.create(null));
         e.table.rows.forEach(function (r) {
-          byId[r[h.indexOf("id")]] = { date: r[h.indexOf("date")], notes: r[h.indexOf("notes")], deleted: String(r[h.indexOf("deleted_at")] || "").trim() };
+          var its = detailsOf(e, "lift", "whole", r, cellsOf(e, r), null, said);
+          byId[r[h.indexOf("id")]] = { whole: its, date: r[h.indexOf("date")], notes: r[h.indexOf("notes")], deleted: String(r[h.indexOf("deleted_at")] || "").trim() };
         });
       }
       // the number and unit each weigh-in was written with, sent in place of bodyweight.csv's kg, so one logged in
@@ -2981,7 +3134,7 @@
         return picked === null ? null : inOwnUnit(entry, cells, "distance_m", picked + (q.unit ? " " + q.unit : ""), cells.colOf.distance_m, said);
       }
       var mapped = entry.fields.map(function (f, col) { return f === "skip" ? -1 : col; }).filter(function (c) { return c >= 0; });
-      var dateCol = entry.fields.indexOf("date"), timeCol = entry.fields.indexOf("time");
+      var dateCol = dateColOf(entry.fields), startCol = entry.fields.indexOf("start"), timeCol = entry.fields.indexOf("time");
       // A date with the time of day of its own column after it, read as one: 2026-12-10 7:30 AM.
       function withTime(dateText, r) {
         var t = timeCol >= 0 ? String(r[timeCol] == null ? "" : r[timeCol]).trim() : "";
@@ -2989,10 +3142,17 @@
       }
       // A weigh-in's time as written in the person's own time is kept, unless every time in the file is midnight: a
       // date written with a time it does not hold.
+      function hasTime(d) { return !!d && d.length > 10 && !/^T00:00:00(?![.])/.test(d.slice(10)); }
       var timed = kind === "body" && entry.zone === "local" && dateCol >= 0 && table.rows.some(function (r) {
-        var d = parseDate(withTime(r[dateCol], r), entry.format, "utc");
-        return !!d && d.length > 10 && !/^T00:00:00(?![.])/.test(d.slice(10));
+        return hasTime(parseDate(withTime(r[dateCol], r), entry.format, "utc"));
       });
+      // A moment a cell gives, with its zone: its own date and time, or a time of day on the row's day. "" where it
+      // holds no time, as when every start in the file is midnight; null where it does not read.
+      function momentOf(text, day, zone) { return parseDate(text, entry.format, zone, true) || parseDate(day + " " + String(text).trim(), "iso", zone, true); }
+      var clocked = startCol >= 0 && table.rows.some(function (r) { return hasTime(momentOf(r[startCol], "2000-01-01", "utc")); });
+      function onDay(date, minutes) {
+        return { minutes: minutes, moment: function (text) { var d = momentOf(text, date.slice(0, 10), entry.zone); return d && (!clocked || d.length <= 10) ? "" : d; } };
+      }
       // sessions and days of food, each with the file lines of the rows it is made of (sessionLines, foodLines: G3)
       var lifted = []; // each row of lift sets, before the workouts are told
       var sessions = Object.create(null), sessionOrder = [], foods = Object.create(null), foodOrder = [], keepers = Object.create(null);
@@ -3024,7 +3184,7 @@
           left.add("A row with a cell longer than " + count(LIMITS.cellChars, "character", "characters"));
           return;
         }
-        var cells = cellsOf(entry, raw), dateRaw = withTime(cells.date, raw), notesText = cells.notes;
+        var cells = cellsOf(entry, raw), dateRaw = withTime(cells.date === undefined ? cells.start : cells.date, raw), notesText = cells.notes;
         if (entry.shape && entry.shape.joined) {
           // a Spotter set's date and notes are its session's, found in lift_sessions.csv of its own folder by the
           // session column the page shows as used; with that column left out, the set has no date
@@ -3077,7 +3237,7 @@
         }
         // every other number kept in one unit (a time, a heart rate, a food's grams), in that unit
         Object.keys(cells.colOf).forEach(function (f) {
-          if (f !== "distance_m" && own(FIXED, f)) cells[f] = inOwnUnit(entry, cells, f, cells[f], cells.colOf[f], said);
+          if (f !== "distance_m" && own(FIXED, f) && !isDetail(f)) cells[f] = inOwnUnit(entry, cells, f, cells[f], cells.colOf[f], said);
         });
         if (kind === "food") {
           var meal = own(MEALS, norm(cells.meal)) || state.meals[cells.meal];
@@ -3121,6 +3281,10 @@
             cardio.estimated_kcal = "";
             cardio.estimate_weight_kg = "";
           }
+          var its = detailsOf(entry, "cardio", "whole", raw, cells, onDay(date, number(minutes)), said);
+          putDetails(cardio, its.values);
+          cells.keep = (cells.keep || []).concat(its.kept);
+          tellKept(said, cells.keep);
           withKept(cardio, [cells.notes], keptOf(cells), said);
           if (cells.source_id) cardio.source = { id: entry.shape && entry.shape.prefix ? entry.shape.prefix + ":" + cells.source_id : cells.source_id };
           if (unitsHere) cardio.units = unitsHere;
@@ -3143,6 +3307,8 @@
         if (setsMade + times > LIMITS.sets) { said.tooManySets = true; left.add("A set past the " + count(LIMITS.sets, "set", "sets") + " the page reads at once"); return; }
         var distance = cells.distance ? { distance: cells.distance } : cells.distance_m ? { distance_m: cells.distance_m } : null;
         if (!cells.weight && !cells.reps && !seconds && !distance) { left.add("An empty set"); return; }
+        var ofSet = detailsOf(entry, "lift", "set", raw, cells, null, said);
+        var ofWhole = session ? session.whole : detailsOf(entry, "lift", "whole", raw, cells, onDay(date), said);
         if (!cells.weight && !cells.reps && !timedLift(cells.exercise, cells)) {
           // a set of only a time or a distance, of no timed lift: cardio, with its distance, notes and every column
           // kept as a note (rule 4). A distance in metres is sent in km.
@@ -3164,6 +3330,12 @@
             rideUnits = call.distance_unit === BASE.distance_unit ? null : { distance_unit: BASE.distance_unit };
           }
           if (rideUnits && done.distance) done.units = rideUnits;
+          // a cardio entry has no set: what the row says of one stays in its note (a mark of no says nothing). The start,
+          // the length and the rest of the whole workout are not this entry's own, so none is sent with it, and it is said
+          var ofSets = Object.keys(ofSet.values).map(function (name) { return ofSet.values[name]; }).filter(function (v) { return v.value !== false; });
+          cells.keep = (cells.keep || []).concat(ofSets.map(function (v) { return [v.label, v.text]; }), ofSet.kept, ofWhole.kept);
+          tellKept(said, cells.keep);
+          if (Object.keys(ofWhole.values).length) said.rides++;
           withKept(done, [cells.notes], keptOf(cells), said);
           rows.push(done);
           rowFile.set(done, entry);
@@ -3194,20 +3366,26 @@
         // sets of one workout on one date go together, whether their time is in a column of its own or in the date's
         // cell: which sets are one workout is told once every row is read (workoutsOf)
         var keptHere = (cells.keep || []).slice(); // a set type other than normal is kept too, never dropped unsaid
-        if (cells.set_type && norm(cells.set_type) !== "normal") keptHere.unshift([cells.typeLabel || "set_type", cells.set_type]);
+        if (cells.set_type && norm(cells.set_type) !== "normal" && !typeSays(cells.set_type)) keptHere.unshift([cells.typeLabel || "set_type", cells.set_type]);
+        putDetails(set, ofSet.values);
+        keptHere = keptHere.concat(ofSet.kept, ofWhole.kept);
         var stamp = parseDate(dateRaw, entry.format, entry.zone, true) || "";
-        lifted.push({ workout: cells.workout || "", day: dayOf(date), date: date, at: stamp.length > 10 ? Date.parse(stamp) : NaN,
+        if (stamp.length <= 10 && ofWhole.values.start) stamp = ofWhole.values.start.value; // its time in a column of its own
+        lifted.push({ workout: cells.workout || "", day: dayOf(date), date: date, whole: ofWhole.values, at: stamp.length > 10 ? Date.parse(stamp) : NaN,
           set: set, times: times, line: line, exercise: cells.exercise, keep: keptHere, notes: notesText || "" });
       });
       workoutsOf(entry, lifted, said).forEach(function (workout) {
         // A session holds at most 60 sets, times counted: a longer workout goes in as several, as a long day of food does.
-        var key = null, room = 0, made = 0;
+        // What is said of the whole of it goes on the first of them, as its notes do.
+        var key = null, room = 0, made = 0, whole = wholeOf(workout.sets);
+        workout.sets.forEach(function (x) { tellKept(said, x.keep); });
         workout.sets.forEach(function (x) {
           var kept = false, n = x.times;
           while (n > 0) {
             if (!room) {
               key = String(sessionOrder.length);
               sessions[key] = { kind: "lift_session", date: workout.date, sets: [], notes: made ? "" : workout.sets[0].notes };
+              if (!made) putDetails(sessions[key], whole);
               if (!made && /^spotter:/.test(x.workout)) sessions[key].source = { id: "lift_session:" + x.workout.slice(8) };
               sessionOrder.push(key);
               keepers[key] = noteKeeper(); sessionLines[key] = []; sessionSets[key] = [];
@@ -3251,6 +3429,8 @@
     // How the file was read, where a rule of the page's own decided it: said here, and sent, for the preview to say too
     var how = [];
     if (turnedWords(said)) how.push(turnedWords(said));
+    if (said.rides) how.push(count(said.rides, "cardio entry comes", "cardio entries come") + " from a workout's sets: the workout's own start, length, effort and gear are not sent with " + (said.rides === 1 ? "it." : "them."));
+    how = how.concat(notedWords(said));
     if (said.byTime) how.push("These sets name no workout, so the times of the sets tell them apart: the sets of one day are one workout, and a gap of more than " + GAP_HOURS + " hours starts another.");
     if (said.apart) how.push(count(said.apart, "day holds", "days hold") + " more than one workout, told apart by a gap of more than " + GAP_HOURS + " hours.");
     if (said.over) how.push(count(said.over, "workout has", "workouts have") + " more than " + SESSION_SETS + " sets, the most Spotter keeps in one session: every set is sent, in sessions of " + SESSION_SETS + " or fewer.");
@@ -3268,10 +3448,9 @@
   // A set added to a session, times over: with the last item where it is the same set, 20 at most an item.
   function addSets(sets, set, times) {
     var last = sets[sets.length - 1];
-    var same = last && ["exercise", "weight", "reps", "time_s", "distance", "distance_m"].every(function (k) { return last[k] === set[k]; }) &&
-      JSON.stringify(last.units || null) === JSON.stringify(set.units || null);
+    var alike = !!last && same(Object.assign({}, last, { times: undefined }), Object.assign({}, set, { times: undefined }));
     while (times > 0) {
-      if (same && (last.times || 1) < 20) {
+      if (alike && (last.times || 1) < 20) {
         var more = Math.min(times, 20 - (last.times || 1));
         last.times = (last.times || 1) + more;
         times -= more;
@@ -3279,7 +3458,7 @@
         var item = Object.assign({}, set), take = Math.min(times, 20);
         if (take > 1) item.times = take;
         sets.push(item);
-        last = item; same = true; times -= take;
+        last = item; alike = true; times -= take;
       }
     }
   }
@@ -3291,8 +3470,9 @@
   // whatever its times. A set with no time goes with the set before it in the file.
   var SESSION_SETS = 60, GAP_HOURS = 3; // rules.SESSION_SETS
   function workoutsOf(entry, lifted, said) {
-    function header(f) { var c = entry.fields.indexOf(f); return c < 0 || entry.table.headerless ? "" : inEnglish(entry.table.headers[c]) || norm(entry.table.headers[c]); }
-    var starts = /^(workout[ _])?(start|started|start[ _]time|started[ _]at)$/.test(header("date")) && !/(^|[ _])(id|number|no)$/.test(header("workout"));
+    function header(c) { return c < 0 || entry.table.headerless ? "" : inEnglish(entry.table.headers[c]) || norm(entry.table.headers[c]); }
+    var starts = (entry.fields.indexOf("start") >= 0 || /^(workout[ _])?(start|started|start[ _]time|started[ _]at)$/.test(header(entry.fields.indexOf("date")))) &&
+      !/(^|[ _])(id|number|no)$/.test(header(entry.fields.indexOf("workout")));
     var groups = Object.create(null), order = [], out = [];
     lifted.forEach(function (x) {
       var key = x.workout + "|" + x.day;
@@ -3512,7 +3692,7 @@
       return;
     }
     if (built.unchosen.length) { fail("Choose a Spotter exercise for each name, or leave its rows out: " + built.unchosen.slice(0, 5).join(", ") + "."); return; }
-    var unformatted = state.entries.filter(function (e) { return !leftOutFile(e) && !e.format && e.fields.indexOf("date") >= 0; });
+    var unformatted = state.entries.filter(function (e) { return !leftOutFile(e) && !e.format && dateColOf(e.fields) >= 0; });
     if (unformatted.length) { fail("Choose how the dates of " + unformatted.map(function (e) { return e.table.name; }).join(", ") + " are written first."); return; }
     var kept = namesKept(built.found);
     // An archive of only the person's own exercises and names has no row: it is sent with none, and its preview
