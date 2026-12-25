@@ -98,7 +98,7 @@ KEEPS = (f"Lifts. {count(len(exercises.LIFTS))} lifts by name, each session with
          f"{listed(measurements.kind_word(k) for k in models.MEASUREMENT_KINDS)}.",
          f"Food. What you ate, by meal: {listed(models.MEALS)}.",
          f"Goals. {count(len(SET_GOAL_KINDS))} kinds: {listed(words for _, words in web.GOAL_KINDS)}.")
-SAY = ("Am I on track for my goals?", "Each goal against its plan line, and when you could reach it at this pace.",
+SAY = ("Am I on track for my goals?", "Each goal against its plan line, and when you could reach it.",
        "How am I doing?", "Your weight trend, calories a day, lift sessions, cardio and maintenance.",
        "Lunch was two rotis and dal.",
        "Asks how much dal, then logs the meal. Each number is tagged: you said, saved food, USDA or estimate.")
@@ -479,7 +479,7 @@ PARENT_SAY_FIRST = [
     '  <h2 id="say-title">Things to say first</h2>',
     '  <ul class="say">',
     '    <li><q>Am I on track for my goals?</q> <span class="does">Each goal against its plan line, and when you '
-    'could reach it at this pace.</span></li>',
+    'could reach it.</span></li>',
     '    <li><q>How am I doing?</q> <span class="does">Your weight trend, calories a day, lift sessions, cardio and '
     'maintenance.</span></li>',
     '    <li><q>Lunch was two rotis and dal.</q> <span class="does">Asks how much dal, then logs the meal. Each '

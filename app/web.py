@@ -2173,7 +2173,7 @@ LANDING_PICTURE = {"src": "/static/landing-goals.svg", "width": 340, "height": 3
                    "alt": "The Goals card the assistant quoted, on an example account"}
 # The landing's Things to say first, which the hi there page says too: (what to say, what it does). The first is the
 # exchange's own question. Then the Everyday logging lines, a no-break space before each unit.
-SAY_FIRST = ((LANDING_EXCHANGE["question"], "Each goal against its plan line, and when you could reach it at this pace."),
+SAY_FIRST = ((LANDING_EXCHANGE["question"], "Each goal against its plan line, and when you could reach it."),
              ("How am I doing?", "Your weight trend, calories a day, lift sessions, cardio and maintenance."),
              ("Lunch was two rotis and dal.",
               "Asks how much dal, then logs the meal. Each number is tagged: you said, saved food, USDA or estimate."))
@@ -5131,10 +5131,10 @@ PLAN_HEADINGS = {
 }
 # By projection: the tag for each status, and what it means. Not enough data means the goal's own note.
 STATUS_TAGS = {"reached": "Reached", "on track": "On track", "behind": "Behind", "not enough data": "Not enough data"}
-STATUS_MEANS = {"reached": "The target is reached.", "on track": "At this pace the target is reached by the date.",
-                "behind": "At this pace the target is not reached by the date."}
-# On track says that the target can still be reached by the date. When the pace so far does not get there by then, the
-# page says no more than that.
+STATUS_MEANS = {"reached": "The target is reached.", "on track": "Going by your entries, the target is likely reached by the date.",
+                "behind": "Going by your entries, the target is not likely reached by the date."}
+# On track says that the target can still be reached by the date. Where the middle of the days given is later than that, or
+# no day is given, the page says no more than that.
 STILL_MEANS = "The target can still be reached by the date."
 
 
@@ -5184,13 +5184,12 @@ def goal_words(goal: dict, units=None) -> dict:
 def status_means(goal: dict) -> str | None:
     """What a goal's tag means, in one line: not enough data says the goal's own note, and a lift or a time that is
     reached the session that reached it (projected_note)."""
-    status, projected = goal.get("status"), (goal.get("projection") or {}).get("projected")
+    status, middle = goal.get("status"), goal.get("projected_date")
     if status == "not enough data":
         return goal.get("note")
     if status == "reached" and goal.get("projected_note"):
         return goal["projected_note"]
-    if status == "on track" and projected is not None and not metrics.reached(
-            projected, goal["target_value"], goal["direction"] == "down"):
+    if status == "on track" and not (middle and middle <= goal["target_date"]):
         return STILL_MEANS
     return STATUS_MEANS.get(status)
 

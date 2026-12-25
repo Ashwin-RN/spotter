@@ -256,3 +256,34 @@ def test_the_days_hold_the_true_one_and_few_on_pace_are_told_behind(kind):
     assert both >= 10 and inside / both >= 0.80
     assert behind / steady <= {"bodyweight": 0.10, "cardio_best": 0.25}.get(kind, 0.15)
     assert told / late > behind / steady                                      # a date that is too soon is found out more often
+
+
+def slowing(kind, share, swing=1.0) -> tuple[finish.Ahead, float, bool]:
+    """Half a year on the way to a goal of a year, the pace down to this share of itself after 90 days."""
+    r, (start, whole, sd, _) = random.Random(f"line {kind}"), IN_STEP[kind]
+    points = [(on(d), start + whole * (min(d, 90) + share * max(0, d - 90)) / 365 + r.gauss(0, sd * swing)) for d in range(0, 183, 3)]
+    target, lower = start + 0.75 * whole, whole < 0
+    return finish.ahead(points, on(182), target, lower, best=BEST.get(kind, 0), since=D0), target, lower
+
+
+@pytest.mark.parametrize("share", [1.0, 0.6])
+@pytest.mark.parametrize("kind", IN_STEP)
+def test_the_line_ahead_meets_the_target_on_the_middle_day(kind, share):
+    """The line a chart draws is of the same working as the days (piece 1g), whether or not the pace has changed: at the
+    target on the middle day, and short of it on a day before."""
+    found, target, lower = slowing(kind, share)
+    left = (found.middle - on(182)).days
+    a_day = finish.line_to(found, on(182), found.middle, target, lower)
+    assert found.now + a_day * left == pytest.approx(target, abs=abs(a_day) + 1e-6)
+    early = on(182 + left // 2)
+    assert (found.now + finish.line_to(found, on(182), early, target, lower) * (left // 2) > target) is lower
+
+
+def test_the_straight_line_of_a_lift_that_slowed_down_would_pass_the_target_weeks_before_the_day_the_words_give():
+    found, target, lower = slowing("lift", 0.6, swing=0.25)
+    assert (target - found.now) / found.per_day < (found.middle - on(182)).days - 60
+
+
+def test_with_no_days_ahead_the_line_is_the_straight_one():
+    found = finish.ahead([(on(d), 80 - d / 10) for d in range(0, 12, 3)], on(9), 70.0, True, since=D0)
+    assert found.walk is None and finish.line_to(found, on(9), on(200), 70.0, True) == found.per_day

@@ -20,6 +20,8 @@ ahead(points, today, target, lower, *, best=0, since=None) -> Ahead
 status(found, today, by, set_on, arrives) -> str
     on track, behind or not enough data for a target not yet reached: behind when the chance to be there by the person's
     date is under 1 in 4. One rule for every kind of goal.
+line_to(found, today, day, target, lower) -> float | None
+    What the line a chart draws to that day moves by a day. It meets the target on the middle day.
 tells_nothing(found, today) -> bool
     True for a first day alone that comes too near to narrow anything: no day is said.
 going_by(history) -> str
@@ -118,6 +120,15 @@ class Walk:
             wide = math.sqrt(a + 2 * n * b + n * n * c + told.moves * n ** 3 / 3 + told.wanders * n)
             out += share * NormalDist(line, wide).cdf(aim)
         return 1 - out
+
+    def at(self, h: int) -> float:
+        """Where the level stands h days ahead, as likely above as below."""
+        lines = [told.level + told.per_day * (self.since + h) for _, told in self.stories]
+        low, high = min(lines), max(lines)
+        for _ in range(40):
+            mid = (low + high) / 2
+            low, high = (mid, high) if self.chance(h, mid) > 0.5 else (low, mid)
+        return (low + high) / 2
 
 
 @dataclass(frozen=True)
@@ -281,6 +292,15 @@ def status(found: Ahead, today: date, by: date, set_on: date, arrives: bool) -> 
     if walk and left >= 0 and walk.chance(left, walk.aim) >= BEHIND[0] / BEHIND[1]:
         return "on track"
     return "not enough data" if (today - set_on).days < YOUNG_DAYS else "behind"
+
+
+def line_to(found: Ahead, today: date, day: date, target: float, lower: bool) -> float | None:
+    """What the line a chart draws ahead moves by a day, on its way to where the measure stands on that day, as likely above
+    as below: on the middle day that is the target. The straight line's own where no days ahead were worked out."""
+    left, walk = (day - today).days, found.walk
+    if walk is None or left < 1:
+        return found.per_day
+    return (target + (-1 if lower else 1) * (walk.at(left) - walk.aim) - found.now) / left
 
 
 def going_by(history: int) -> str:

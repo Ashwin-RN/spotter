@@ -131,7 +131,8 @@ Every goal has a start, a target, a date and a direction, and comes back in the 
 - **When a goal may be reached** is a first day and, with enough history, a last day, meant to hold the true
   day 8 times in 10. `projected_note` says them, or why there are none: entries on under 6 days or over
   under 4 weeks, a long silence, a pace that is flat or points away, or a day further off than twice the
-  history. Claude says it as written, and never one day alone. `projected_date` is the middle day.
+  history. A pace that has changed lately counts in it, so it need not follow the pace so far. Claude says it
+  as written, and never one day alone. `projected_date` is the middle day.
 - **The plan line** is a straight line from the goal's start to its target, by their dates. Each open
   goal says where that line is today (`should_be_today`), how far ahead or behind it the person is
   (`ahead_by`, and `days_ahead` in days), the word for it (`vs_plan`: ahead, on the line or behind),

@@ -2888,7 +2888,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         title="Get goals",
         description=(
             "Every open goal of the person's: where it started, where it is now, the target and its date, the pace "
-            "it needs per week against the pace so far, when it may be reached at that pace, and its status "
+            "it needs per week against the pace so far, when it may be reached, and its status "
             "(reached, on track, behind or not enough data). " + GOALS_RULE + " Quote these numbers."
         ),
         annotations=READ_ONLY,

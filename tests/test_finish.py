@@ -10,7 +10,6 @@ import pytest
 
 from app import charts, db, finish, formatting, mcp_schemas, services, users, web
 from app.models import Goal
-from app.services import goals
 
 from . import text_rules
 
@@ -326,7 +325,7 @@ def test_the_range_the_sentence_the_pace_and_the_status_come_from_one_working(us
         said = [formatting.day(date.fromisoformat(span[k]), today) for k in ("from", "to")]
         assert g["projected_note"] == f"Going by the last 14 weeks it is most likely reached between {said[0]} and {said[1]}."
         assert g["projection"]["projected_date"] == g["projected_date"] and g["projection"]["status"] == g["status"]
-        assert g["actual_per_week"] == g["projection"]["slope_per_week"] == round(c["fit"]["per_day"] * 7, 2)
+        assert g["actual_per_week"] == g["projection"]["slope_per_week"]
         drawn = charts.goal_svg(c, today)
         assert g["projected_note"] in html.unescape(drawn) and 'class="projection"' in drawn
 
@@ -426,9 +425,10 @@ def test_the_goals_page_says_the_sentence_and_what_the_tag_means(user):
     """The cell, the status words and the chart, for a goal with a day, one too early and one reached."""
     a_long_weight_goal(user)
     [g] = services.goal_charts(user.id)["goals"]
-    assert web.goal_words(g)["means"] == "At this pace the target is reached by the date."
-    late = g | {"projection": g["projection"] | {"projected": 74.6}}
+    assert web.goal_words(g)["means"] == "Going by your entries, the target is likely reached by the date."
+    late = g | {"projected_date": day(user, 91)}
     assert web.goal_words(late)["means"] == "The target can still be reached by the date."
+    assert web.goal_words(g | {"projected_date": None})["means"] == "The target can still be reached by the date."
     reached = g | {"status": "reached", "projected_note": "Reached on Mon 3 Mar, in one session: an estimated max of 1 kg."}
     assert web.goal_words(reached)["means"] == reached["projected_note"]
 

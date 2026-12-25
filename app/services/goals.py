@@ -166,7 +166,8 @@ GOALS_HOW = (
     f"({metrics.PROJECTION_MIN_POINTS} points needed); both are in the goal's unit, signed. A lift's trend in "
     f"get_progress is the last {finish.LEAST_DAYS // 7} weeks only, so the two can differ: say the weeks with each. "
     "projected_note says when "
-    "that pace reaches the target, as a range: say it as written, and never one day alone. projected_range holds its "
+    "the target may be reached, going by the entries, as a range: say it as written, and never one day alone. A pace that "
+    "has changed lately counts in it, so it need not follow actual_per_week. projected_range holds its "
     "first and last day, meant to hold the true day 8 times in 10; to is null when no last day can be given. "
     "projected_date is the middle, null without a last day. Both are null when no day can be given, and projected_note then "
     "says why: entries "
@@ -174,7 +175,7 @@ GOALS_HOW = (
     "points away, or a day further off than twice the history. So is a first day "
     "alone that comes too near to tell anything. status: reached; on track (the target can still be "
     f"reached by the date); behind (the chance to reach it by the date is under {finish.BEHIND[0]} in {finish.BEHIND[1]}, going "
-    "by the pace so far and how much it varies; a pace that is flat or points away has no chance); or not "
+    "by the entries and how much they vary; a pace that is flat or points away has no chance); or not "
     f"enough data, which a goal in its first {finish.YOUNG_DAYS // 7} weeks says in place of behind. Quote these "
     "numbers; do not work out your own.")
 
@@ -592,7 +593,7 @@ def _ahead(g, points: list, now: float | None, should: float, today: date, units
     lower = g.direction == "down"
     found = finish.ahead(points, today, g.target_value, lower, best=finish.BEST.get(g.kind, 0), since=g.start_date)
     needed = None if now is None else metrics.needed_per_week(now, g.target_value, g.target_date, today, lower)
-    first = middle = last = None
+    days = (None,) * 3
     projected = None if found.per_day is None else found.now + found.per_day * (g.target_date - today).days
     if reached(now, g.target_value, lower):
         status, said = "reached", _reached_by(g, points, now, today, units, asked)
@@ -604,7 +605,7 @@ def _ahead(g, points: list, now: float | None, should: float, today: date, units
         if asked > today:
             said = f"As of {formatting.day(today, asked)}: {said[0].lower()}{said[1:]}"
         days = (None,) * 3 if finish.tells_nothing(found, today) else (found.first, found.last and found.middle, found.last)
-        first, middle, last = (None if d is None else d.isoformat() for d in days)
+    first, middle, last = (None if d is None else d.isoformat() for d in days)
     projection = None
     if found.per_day is not None:
         projection = {"slope_per_week": round(found.per_day * 7, 2) + 0.0,
@@ -615,7 +616,8 @@ def _ahead(g, points: list, now: float | None, should: float, today: date, units
             "projected_range": first and {"from": first, "to": last, "days_of_history": found.history},
             "projection": projection,
             "note": said if status == "not enough data" else None,
-            "fit": None if found.per_day is None else {"today": found.now, "per_day": found.per_day}}
+            "fit": None if found.per_day is None else {"today": found.now, "per_day": finish.line_to(
+                found, today, days[1] or g.target_date, g.target_value, lower)}}
 
 
 def goal_numbers(goals: list, loaded: dict, today: date, charts: bool = False, units=None, *, asked: date | None = None,
