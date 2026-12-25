@@ -24,7 +24,8 @@ from sqlalchemy import func, select, text as sql, update
 from app import db, formatting, mcp_server, rules, services, users, web
 from app.log_shape import DETAIL_FIELDS, KIND_FUNCTIONS, LOG_FUNCTIONS
 from app.mcp_schemas import LOG_ARGUMENTS
-from app.models import Base, CallLog, Feedback, Goal, User
+from app.models import Base, CallLog, Feedback, User
+from tests.live import Goal
 from app.services import common, feedback, goals, owner, usda
 from evals import judge
 

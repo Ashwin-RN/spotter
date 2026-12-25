@@ -29,7 +29,8 @@ from starlette.testclient import TestClient
 from app import calllog, close_account, config, db, services, users, web, web_auth
 from app.db import make_engine
 from app.main import create_app
-from app.models import Feedback, FoodEntry, Goal, OwnerAction, UsdaFood, UsdaSearch, User, WriteKey
+from app.models import Feedback, OwnerAction, UsdaFood, UsdaSearch, User, WriteKey
+from tests.live import FoodEntry, Goal
 from app.services import common, consent, food, goals, imports, usda
 
 from . import test_import as ti

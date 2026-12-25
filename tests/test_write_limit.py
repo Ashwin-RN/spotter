@@ -11,9 +11,8 @@ import pytest
 from sqlalchemy import delete, func, select
 
 from app import db, log_shape, mcp_server, services
-from app.models import (
-    Bodyweight, CallLog, CardioEntry, Feedback, FoodEntry, Goal, LiftSession, Measurement, SavedFood, User,
-)
+from app.models import CallLog, Feedback, User
+from tests.live import Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, Measurement, SavedFood
 from app.services.common import WRITE_FUNCTIONS, WRITE_LIMIT, WRITE_WINDOW_MINUTES
 
 NOW = datetime(2026, 11, 10, 12, 0, tzinfo=timezone.utc)

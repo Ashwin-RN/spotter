@@ -20,7 +20,7 @@ from sqlalchemy import text
 from app import db, formatting, log_shape, mcp_schemas, mcp_server, rules, services
 from app.exercises import BY_NAME
 from app.mcp_schemas import GetRoutinesResult, SaveRoutineResult
-from app.models import CardioEntry, Routine
+from tests.live import CardioEntry, Routine
 from app.services import cardio, routines
 from evals import judge
 

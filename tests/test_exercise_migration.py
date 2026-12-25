@@ -21,7 +21,8 @@ from sqlalchemy.exc import IntegrityError
 from app import config, db, exercises, mcp_schemas, services
 from app.config import ROOT
 from app.db import make_engine
-from app.models import Exercise, LiftSession, LiftSet
+from app.models import Exercise
+from tests.live import LiftSession, LiftSet
 from app.services import common, lifts
 
 from .conftest import alembic_config, new_database, settings

@@ -13,7 +13,8 @@ import pytest
 from sqlalchemy import select
 
 from app import charts, db, formatting, links, services, web
-from app.models import Bodyweight, Exercise, LiftSession, LiftSet
+from app.models import Exercise
+from tests.live import Bodyweight, LiftSession, LiftSet, weigh_in
 from app.services import body, lifts
 from app.services import progress as progress_data
 from evals.four_weeks import four_weeks
@@ -547,7 +548,7 @@ def inside(root) -> None:
 def weigh_daily(uid: int, days: int) -> None:
     """A weigh-in every day for days, ending today, written as rows: logging takes the last 2 years only."""
     with db.session_scope() as s:
-        s.add_all([Bodyweight(user_id=uid, date=ago(n), kg=80 + (n % 30) / 10, logged_by="claude",
+        s.add_all([weigh_in(user_id=uid, date=ago(n), kg=80 + (n % 30) / 10, logged_by="claude",
                               dedupe_key=body.weigh_in_key(ago(n), 80 + (n % 30) / 10)) for n in range(days)])
 
 

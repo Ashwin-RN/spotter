@@ -26,7 +26,8 @@ from starlette.testclient import TestClient
 from app import config, db, formatting, links, mcp_server, rules, services, users, web, web_auth
 from app.config import Settings
 from app.main import create_app
-from app.models import Bodyweight, CallLog, CardioEntry, FoodEntry, LiftSession, Measurement, SavedFood, User
+from app.models import CallLog, User
+from tests.live import Bodyweight, CardioEntry, FoodEntry, LiftSession, Measurement, SavedFood
 from evals.four_weeks import four_weeks
 
 from . import text_rules as tr
@@ -4763,7 +4764,7 @@ def test_measurement_labels_are_gone_and_no_template_holds_a_kinds_word(client):
 def test_servings_whose_saved_food_is_gone_are_counted(client):
     """An entry logged against a saved food keeps its servings when the food's row goes for good (the link is set
     to null, as migration 0004 does for a sample food). Line two counts them in words."""
-    from app.models import SavedFood  # noqa: PLC0415
+    from tests.live import SavedFood  # noqa: PLC0415
     sign_in(client)
     uid = only_user().id
     assert "error" not in four_weeks(uid)

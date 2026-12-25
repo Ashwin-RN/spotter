@@ -6,7 +6,8 @@ import pytest
 from sqlalchemy import select
 
 from app import config, db, services, users
-from app.models import Bodyweight, LiftSession, LiftSet, Measurement, entry_models
+from app.models import entry_models
+from tests.live import Bodyweight, LiftSession, LiftSet, Measurement, measured
 from app.services import usda
 from app.services.common import MAX_ID, entry_id
 from app.services.entries import EDITABLE, entry_kinds
@@ -109,7 +110,7 @@ def test_every_entry_table_is_a_kind_with_no_new_code(user):
     assert set(entry_kinds()) == {m.__tablename__ for m in entry_models()}
     # A table no stage 2 function writes yet still reads, deletes and restores by id.
     with db.session_scope() as s:
-        row = Measurement(user_id=user.id, date=db.utcnow().date(), kind="waist", value=82.5, unit="cm",
+        row = measured(user_id=user.id, date=db.utcnow().date(), kind="waist", value=82.5, unit="cm",
                           logged_by="web", dedupe_key="0" * 64)
         s.add(row)
     assert services.get_entry(user.id, "measurement", row.id)["entry"]["value"] == 82.5

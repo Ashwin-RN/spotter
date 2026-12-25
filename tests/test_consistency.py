@@ -21,8 +21,8 @@ from sqlalchemy import func, select
 
 from app import db, links, services, users
 from app.formatting import day, day_utc, days, field, show, widen
-from app.models import (Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, Measurement, Program, Routine, SavedFood,
-                        User)
+from app.models import User
+from tests.live import Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, Measurement, Program, Routine, SavedFood
 from app.services import lifts
 
 from . import text_rules as tr

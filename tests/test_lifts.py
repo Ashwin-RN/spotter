@@ -12,7 +12,7 @@ from sqlalchemy.dialects import postgresql, sqlite
 
 from app import db, services, users
 from app.metrics import epley
-from app.models import LiftSession, LiftSet
+from tests.live import LiftSession, LiftSet
 from app.services.common import lock_statement
 from tests.conftest import RESOURCE, lock_sql
 

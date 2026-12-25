@@ -27,7 +27,8 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from app import calllog, db, log_shape, mcp_server, rules, services, web, web_auth
 from app.db import make_engine
 from app.mcp_schemas import SetGoalResult
-from app.models import Base, Bodyweight, CallLog, FoodEntry, Goal, LiftSession, UsdaFood, User, WriteKey
+from app.models import Base, CallLog, UsdaFood, User, WriteKey
+from tests.live import Bodyweight, FoodEntry, Goal, LiftSession
 from app.services import common, goals, lifts, usda
 
 from . import text_rules as tr

@@ -7,7 +7,8 @@ from sqlalchemy import delete, select
 
 from app import db, exercises, formatting, services, users
 from app.metrics import cardio_kcal
-from app.models import CallLog, CardioEntry, Exercise, User
+from app.models import CallLog, Exercise, User
+from tests.live import CardioEntry
 from app.services.cardio import NO_WEIGH_IN
 from app.services.common import WRITE_LIMIT
 from tests.conftest import lock_sql

@@ -595,7 +595,7 @@ def test_a_retired_lift_s_page_reads_its_history_and_get_progress_still_refuses_
 
 def test_a_lift_that_left_the_list_keeps_its_page_its_bests_and_its_data(client):
     """A row whose key the list no longer holds (R2): retired by sync, and in none of the code's views."""
-    from app.models import LiftSession, LiftSet
+    from tests.live import LiftSession, LiftSet
     person = _pages(client)
     assert "error" not in services.update_settings(person, {"time_zone": "UTC"}, "web")
     with db.session_scope() as s:

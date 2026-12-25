@@ -18,9 +18,9 @@ from sqlalchemy.exc import IntegrityError
 
 from app import calllog, db, exercises, mcp_schemas, mcp_server, rules, services
 from app.mcp_schemas import RESULTS
-from app.models import (
-    Base, Bodyweight, CallLog, CardioEntry, Exercise, FoodEntry, LiftSession, LiftSet, Measurement, SavedFood,
-    UsdaFood,
+from app.models import Base, CallLog, Exercise, UsdaFood
+from tests.live import (
+    Bodyweight, CardioEntry, FoodEntry, LiftSession, LiftSet, Measurement, SavedFood, measured, weigh_in,
 )
 from app.services import common, data as data_service, fields
 from app.services.fields import AREAS, Area, Field
@@ -110,7 +110,7 @@ def lift(uid: int, day: date, sets: list[tuple], notes: str = "", deleted: bool 
 
 def weigh(uid: int, day: date, kg: float, deleted: bool = False) -> int:
     with db.session_scope() as s:
-        row = Bodyweight(user_id=uid, date=day, kg=kg, dedupe_key="k", logged_by="web",
+        row = weigh_in(user_id=uid, date=day, kg=kg, dedupe_key="k", logged_by="web",
                          deleted_at=NOW if deleted else None)
         s.add(row)
         s.flush()
@@ -119,7 +119,7 @@ def weigh(uid: int, day: date, kg: float, deleted: bool = False) -> int:
 
 def measure(uid: int, day: date, kind: str, value: float, deleted: bool = False) -> int:
     with db.session_scope() as s:
-        row = Measurement(user_id=uid, date=day, kind=kind, value=value, unit=rules.MEASUREMENTS[kind][0],
+        row = measured(user_id=uid, date=day, kind=kind, value=value, unit=rules.MEASUREMENTS[kind][0],
                           dedupe_key="k", logged_by="web", deleted_at=NOW if deleted else None)
         s.add(row)
         s.flush()
@@ -1203,10 +1203,10 @@ def many(uid: int, n: int) -> None:
                               dedupe_key="k", logged_by="web"))
             s.add(FoodEntry(user_id=uid, date=day, meal="lunch", description="Roti", kcal=120, source="saved_food",
                             estimated=False, saved_food_id=roti.id, servings=1, dedupe_key="k", logged_by="web"))
-            s.add(Measurement(user_id=uid, date=ago(i // 9), kind=list(rules.MEASUREMENTS)[i % 9], value=1,
+            s.add(measured(user_id=uid, date=ago(i // 9), kind=list(rules.MEASUREMENTS)[i % 9], value=1,
                               unit=list(rules.MEASUREMENTS.values())[i % 9][0], dedupe_key="k", logged_by="web"))
             if i < 700:
-                s.add(Bodyweight(user_id=uid, date=day, kg=80, dedupe_key="k", logged_by="web"))
+                s.add(weigh_in(user_id=uid, date=day, kg=80, dedupe_key="k", logged_by="web"))
     goal(uid, kind="bodyweight", target_value=75)
     goal(uid, kind="lift", exercise="Back Squat", target_value=150)
 
@@ -1314,7 +1314,7 @@ def test_value_s_share_needs_one_kind_even_grouped_by_kind(person):
 def test_at_most_ten_goals_ride_and_a_page_always_moves_on(person):
     lift(person, ago(1), [("Back Squat", 100, 5), ("Back Squat", 100, 5)])
     squat = _exercise_ids()["Back Squat"]
-    from app.models import Goal  # noqa: PLC0415
+    from tests.live import Goal  # noqa: PLC0415
     with db.session_scope() as s:
         s.add_all(Goal(user_id=person, kind="lift", exercise_id=squat, unit="kg", start_value=100, start_date=TODAY,
                        direction="up", target_value=150 + i, target_date=TODAY + timedelta(days=60 + i),

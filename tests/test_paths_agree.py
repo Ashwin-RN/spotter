@@ -18,7 +18,8 @@ import pytest
 from sqlalchemy import inspect, select
 
 from app import db, services
-from app.models import Bodyweight, CardioEntry, Exercise, FoodEntry, LiftSession, Measurement
+from app.models import Exercise
+from tests.live import Bodyweight, CardioEntry, FoodEntry, LiftSession, Measurement
 from app.services import cardio, food
 
 NOW = datetime(2026, 11, 10, 12, 0, tzinfo=timezone.utc)

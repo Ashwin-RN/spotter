@@ -7,7 +7,8 @@ import pytest
 from sqlalchemy import func, select
 
 from app import config, db, services, users
-from app.models import CallLog, EntryVersion, FoodEntry, SavedFood, User
+from app.models import CallLog, User
+from tests.live import EntryVersion, FoodEntry, SavedFood
 from app.services import food, usda
 from app.services.common import WRITE_LIMIT
 from tests.conftest import lock_sql, settings as make_settings
@@ -199,7 +200,7 @@ def test_net_appears_only_with_add_back_on(make_user):
     walk = services.log_cardio(person.id, {"exercise": "Outdoor Walk", "minutes": 60}, "web")
     services.log_cardio(person.id, {"exercise": "Stationary Bike", "minutes": 10, "machine_kcal": 70}, "web")
     with db.session_scope() as s:  # the bike entry with no estimate: its machine number counts instead
-        from app.models import CardioEntry
+        from tests.live import CardioEntry
         bike = s.scalar(select(CardioEntry).where(CardioEntry.machine_kcal == 70))
         bike.estimated_kcal = None
     r = eat(person, {"description": "dal", "kcal": 900})

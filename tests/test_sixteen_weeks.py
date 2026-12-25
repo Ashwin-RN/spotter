@@ -16,9 +16,8 @@ import pytest
 from sqlalchemy import func, select
 
 from app import db, services
-from app.models import (
-    Bodyweight, CallLog, CardioEntry, Exercise, FoodEntry, Goal, LiftSession, LiftSet, Measurement, SavedFood, User,
-)
+from app.models import CallLog, Exercise, User
+from tests.live import Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, LiftSet, Measurement, SavedFood
 from app.services import common, lifts
 from evals import judge
 from evals import sixteen_weeks as seed

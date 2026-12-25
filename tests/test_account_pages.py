@@ -22,7 +22,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import calllog, db, services, users, web, web_auth
-from app.models import Bodyweight, OwnerAction, User
+from app.models import OwnerAction, User
+from tests.live import Bodyweight
 from app.services import account, common, consent, owner, usda
 
 from .test_account_status import OWNER, REASON, is_suspended_page, status_of, suspend, suspended_web  # noqa: F401

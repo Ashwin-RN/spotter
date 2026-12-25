@@ -18,7 +18,8 @@ from starlette.testclient import TestClient
 
 from app import calllog, db, services, web, web_auth
 from app.main import create_app
-from app.models import Bodyweight, CallLog, ConsentEvent, FoodEntry, SavedFood, User, WriteKey
+from app.models import CallLog, ConsentEvent, User, WriteKey
+from tests.live import Bodyweight, FoodEntry, SavedFood
 from app.services import account as account_checks, common, consent, owner as owner_service
 
 from . import text_rules as tr

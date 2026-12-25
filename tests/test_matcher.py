@@ -15,7 +15,8 @@ from sqlalchemy import select
 
 from app import db, exercises, mcp_server, rules, services
 from app.mcp_schemas import LOG_ARGUMENTS, LOG_LIFTS_DESCRIPTION, LogSetIn, SetIn
-from app.models import Exercise, LiftSession
+from app.models import Exercise
+from tests.live import LiftSession
 
 from . import text_rules as tr
 from .test_exercise_list import _said_equipment, norm

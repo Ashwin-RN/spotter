@@ -13,10 +13,8 @@ import pytest
 from sqlalchemy import func, insert, select
 
 from app import db, metrics, services
-from app.models import (
-    IMPORTED, Base, Bodyweight, CallLog, CardioEntry, Exercise, FoodEntry, Goal, LiftSession, LiftSet, Measurement,
-    User,
-)
+from app.models import IMPORTED, Base, CallLog, Exercise, User
+from tests.live import Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, LiftSet, Measurement
 from app.services import body, cardio, food, imports, lifts, measurements
 from app.services.common import WRITE_LIMIT
 from app.services.entries import SESSION_NOTE

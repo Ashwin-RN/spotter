@@ -9,7 +9,8 @@ from sqlalchemy import event, select
 
 from app import db, services, users
 from app.exercises import LIFTS
-from app.models import Exercise, LiftSession, LiftSet
+from app.models import Exercise
+from tests.live import LiftSession, LiftSet
 from tests.conftest import RESOURCE
 from tests.test_mcp import FUNCTIONS
 
@@ -516,7 +517,7 @@ def test_texts_from_the_offered_functions_name_no_other_function(user):
                 services.get_progress(user.id), services.get_progress(user.id, "Back Squat"),
                 services.get_progress(user.id, "Deadlift")]
     with db.session_scope() as s:  # a reopened goal whose date has passed
-        from app.models import Goal
+        from tests.live import Goal
         s.get(Goal, body_goal["id"]).status = "hit"
         s.get(Goal, body_goal["id"]).target_date = users.today_for(user) - timedelta(days=2)
     results.append(goal(goal_id=body_goal["id"], status="open"))

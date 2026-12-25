@@ -21,9 +21,8 @@ from sqlalchemy.exc import IntegrityError
 from app import config, db, exercises
 from app.config import DEFAULT_DATABASE_URL, NO_DATABASE, ROOT
 from app.db import make_engine
-from app.models import (
-    Base, Bodyweight, CallLog, Exercise, Goal, LiftSession, LiftSet, UtcDateTime, entry_models, user_tables,
-)
+from app.models import Base, CallLog, Exercise, UtcDateTime, entry_models, user_tables
+from tests.live import Bodyweight, Goal, LiftSession, LiftSet, weigh_in
 
 from .conftest import TEST_DATABASE_URL, TEST_DIR, alembic_config
 
@@ -104,7 +103,7 @@ def test_the_postgres_sql_is_portable():
 
 def _weigh_in(user_id: int, day: date, kg: float, deleted: bool = False) -> Bodyweight:
     now = db.utcnow()
-    return Bodyweight(user_id=user_id, date=day, kg=kg, dedupe_key=f"{day}:{kg}", logged_by="claude",
+    return weigh_in(user_id=user_id, date=day, kg=kg, dedupe_key=f"{day}:{kg}", logged_by="claude",
                       deleted_at=now if deleted else None)
 
 
@@ -360,7 +359,7 @@ def test_0002_applies_on_a_database_that_holds_rows():
         assert [tuple(r) for r in rows] == [("waist", 84, 0), ("waist", 85, 1), ("hips", 95, 1)]
         assert kept == 1
         from sqlalchemy.orm import Session
-        from app.models import Measurement
+        from tests.live import Measurement
         with Session(engine) as s:  # the time 0002 wrote reads back through the model as UTC
             gone = s.scalar(select(Measurement.deleted_at).where(Measurement.deleted_at.is_not(None)))
             assert gone.tzinfo is not None and gone.utcoffset() == timedelta(0)

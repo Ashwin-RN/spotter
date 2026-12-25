@@ -18,7 +18,8 @@ from sqlalchemy import delete, select, update
 
 from app import db, exercises, mcp_server, rules, services, web
 from app.mcp_schemas import ExerciseItem, ExercisesResult
-from app.models import CardioEntry, Exercise, LiftSession, LiftSet
+from app.models import Exercise
+from tests.live import CardioEntry, LiftSession, LiftSet
 from app.services import account
 
 from . import text_rules as tr

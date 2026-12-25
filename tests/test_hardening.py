@@ -19,9 +19,9 @@ from sqlalchemy.orm import selectinload
 from starlette.testclient import TestClient
 
 from app import calllog, db, formatting, links, mcp_server, metrics, rules, services, users, web
-from app.models import (
-    MEALS, MEASUREMENT_KINDS, Bodyweight, CallLog, CardioEntry, EntryVersion, Feedback, FoodEntry, Goal, LiftSession,
-    LiftSet, Measurement, User,
+from app.models import MEALS, MEASUREMENT_KINDS, CallLog, Feedback, User
+from tests.live import (
+    Bodyweight, CardioEntry, EntryVersion, FoodEntry, Goal, LiftSession, LiftSet, Measurement, measured, weigh_in,
 )
 from app.services import cardio, entries, export, food, lifts, routines
 from app.services import log as log_service
@@ -236,12 +236,12 @@ def generated(user_id: int, today: date, days: int, seed: int, extras: bool = Fa
                 rows.append(session)
             if extras:
                 kg = round(80 + rng.uniform(-2, 2), 1)
-                rows.append(Bodyweight(user_id=user_id, date=d, kg=kg, logged_by="web", dedupe_key=f"b{n}"))
+                rows.append(weigh_in(user_id=user_id, date=d, kg=kg, logged_by="web", dedupe_key=f"b{n}"))
                 rows.append(FoodEntry(user_id=user_id, date=d, meal=rng.choice(MEALS), description="Dal",
                                       kcal=float(rng.choice((180, 250, 400))), source="you_said", estimated=False,
                                       logged_by="web", dedupe_key=f"f{n}"))
                 if n % 3 == 0:
-                    rows.append(Measurement(user_id=user_id, date=d, kind="waist", value=90.0 - n / 100, unit="cm",
+                    rows.append(measured(user_id=user_id, date=d, kind="waist", value=90.0 - n / 100, unit="cm",
                                             logged_by="web", dedupe_key=f"m{n}"))
                 if n % 4 == 0:
                     rows.append(CardioEntry(user_id=user_id, date=d, exercise_id=run.id, minutes=30.0, distance_km=5.0,

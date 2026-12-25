@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import event, func, select
 
 from app import db, services, users
-from app.models import Bodyweight
+from tests.live import Bodyweight, weigh_in
 
 
 @pytest.fixture
@@ -101,7 +101,7 @@ def test_a_weigh_in_dated_after_today_is_still_shown(user):
     """A row can sit after today when the person moves their time zone back. It is their latest."""
     later = users.today_for(user) + timedelta(days=1)
     with db.session_scope() as s:
-        s.add(Bodyweight(user_id=user.id, date=later, kg=60, logged_by="web", dedupe_key="f" * 64))
+        s.add(weigh_in(user_id=user.id, date=later, kg=60, logged_by="web", dedupe_key="f" * 64))
     r = weigh(user, 80)
     # Both count as today's; the one logged just now is the latest, and each shows its real date.
     assert r["recent"] == [{"date": users.today_for(user).isoformat(), "kg": 80}, {"date": later.isoformat(), "kg": 60}]

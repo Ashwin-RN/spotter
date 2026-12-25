@@ -13,7 +13,8 @@ from sqlalchemy import select
 from starlette.testclient import TestClient
 
 from app import db, metrics, services
-from app.models import EntryVersion, User
+from app.models import User
+from tests.live import EntryVersion
 from app.services import common
 from app.main import create_app
 from evals import judge
@@ -1001,7 +1002,7 @@ def test_person_rows_gives_each_session_its_own_set_count_and_never_another_pers
         {"exercise": "Bench Press", "weight_kg": 60, "reps": 8}] * 2}, "claude")["id"]
     services.delete_entry(mine.id, "lift_session", gone)
     services.log_lifts(theirs.id, {"sets": [{"exercise": "Back Squat", "weight_kg": 50, "reps": 5}] * 7}, "claude")
-    from app.models import LiftSession
+    from tests.live import LiftSession
     with db.session_scope() as session:  # a session with no set reads 0
         empty = LiftSession(user_id=mine.id, date=dt.date(2026, 11, 1), notes="", logged_by="web", dedupe_key="e" * 64)
         session.add(empty)

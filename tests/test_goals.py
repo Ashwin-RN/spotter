@@ -8,7 +8,7 @@ from sqlalchemy import event
 
 from app import db, formatting, services, users
 from app.metrics import epley
-from app.models import Goal
+from tests.live import Goal
 from app.services import goals as goal_service
 
 

@@ -15,7 +15,8 @@ from datetime import date, timedelta
 import pytest
 
 from app import charts, db, formatting, rules, services, users, web
-from app.models import Bodyweight, CardioEntry, EntryVersion, Goal, User
+from app.models import User
+from tests.live import Bodyweight, CardioEntry, EntryVersion, Goal
 from app.services import cardio, goals, lifts
 from evals.four_weeks import four_weeks
 

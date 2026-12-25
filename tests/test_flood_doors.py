@@ -18,7 +18,8 @@ from starlette.testclient import TestClient
 
 from app import calllog, db, main, mcp_server, services, web, web_auth
 from app.main import MAX_BODY_BYTES
-from app.models import Bodyweight, CallLog, ConsentEvent, User, WriteKey
+from app.models import CallLog, ConsentEvent, User, WriteKey
+from tests.live import Bodyweight
 from app.services import common, consent, usda
 
 from .conftest import HEADERS, claims, rpc, settings, sign

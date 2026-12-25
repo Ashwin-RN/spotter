@@ -24,7 +24,8 @@ import pytest
 from sqlalchemy import func, select, update
 
 from app import db, services, web, web_auth
-from app.models import Bodyweight, ConsentEvent, Feedback, User
+from app.models import ConsentEvent, Feedback, User
+from tests.live import Bodyweight
 from app.services import account, consent, usda
 
 from .test_owner_accounts import OWNER, fixed  # noqa: F401 - fixture

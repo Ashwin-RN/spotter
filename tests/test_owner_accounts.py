@@ -13,7 +13,8 @@ from markupsafe import escape
 from sqlalchemy import func, select, update
 
 from app import calllog, db, models, services, web
-from app.models import Bodyweight, CallLog, Feedback, User
+from app.models import CallLog, Feedback, User
+from tests.live import Bodyweight
 from app.services import owner
 
 from .test_web import NO_WEB, only_user, seam, sign_in, web_client  # noqa: F401 - fixtures

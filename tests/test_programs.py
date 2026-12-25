@@ -26,7 +26,8 @@ from app import db, links, mcp_schemas, mcp_server, rules, services, web
 from app.calllog import KNOWN_NAMES
 from app.db import make_engine
 from app.mcp_schemas import GetRoutinesResult, SaveProgramResult
-from app.models import Program, User
+from app.models import User
+from tests.live import Program
 from app.services import common, entries, fields, programs
 from app.services.entries import PREVIEW_NOTE
 

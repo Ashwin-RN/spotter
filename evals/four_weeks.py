@@ -43,9 +43,14 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from app import db, metrics, rules, users
-from app.models import Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, LiftSet, Measurement, SavedFood, User
-from app.services import account, body, cardio, food, lifts, measurements
+from app.fitness_store import (
+    ActivityCardio as CardioEntry, ActivitySession as LiftSession, ActivitySet as LiftSet, FoodLog as FoodEntry,
+    FoodSaved as SavedFood, PlanGoal as Goal,
+)
+from app.models import User
+from app.services import account, cardio, food, lifts
 from app.services.common import exercises, no_account
+from evals import seed_rows
 
 SEED = 20261110
 DAYS = 28
@@ -173,14 +178,13 @@ def _cardio_rows(rng: random.Random, user_id: int, days: list, by_name: dict, kg
     return out
 
 
-def _measurement_rows(user_id: int, today) -> list[Measurement]:
+def _measurement_rows(today) -> list[tuple]:
     out = []
     for kind, values in (("waist", WAIST), ("resting_hr", RESTING_HR)):
         unit = rules.MEASUREMENTS[kind][0]
         for n, value in enumerate(values):
             d = today - timedelta(days=7 * (len(values) - 1 - n))
-            out.append(Measurement(user_id=user_id, date=d, kind=kind, value=value, unit=unit, logged_by=BY,
-                                   dedupe_key=measurements.measurement_key(d, kind, value)))
+            out.append((d, kind, value, unit))
     return out
 
 
@@ -224,8 +228,7 @@ def four_weeks(user_id: int) -> dict:
         rng = random.Random(SEED)
         by_name = {e.name: e for e in exercises(s)}
 
-        weighed = [Bodyweight(user_id=user.id, date=d, kg=kg, logged_by=BY, dedupe_key=body.weigh_in_key(d, kg))
-                   for d, kg in zip(days, _weights(rng, days))]
+        weighed = seed_rows.weigh_ins(s, user, list(zip(days, _weights(rng, days))), BY)
         menus = _menus(rng, days)
         saved = {name: SavedFood(user_id=user.id, name=name, name_key=name.casefold(), serving_label=label,
                                  kcal_per_serving=float(kcal))
@@ -236,7 +239,7 @@ def four_weeks(user_id: int) -> dict:
         sessions = _sessions(user.id, days, by_name)
         kg = metrics.bodyweight_now([(b.date, b.kg) for b in weighed], today)
         moved = _cardio_rows(rng, user.id, days, by_name, kg)
-        measured = _measurement_rows(user.id, today)
+        measured = seed_rows.measured(s, user, _measurement_rows(today), BY)
         squat = sessions[0]  # the first session is an A session, which opens with the squat
         squat_first = (squat.date, metrics.session_best([(x.weight_kg, x.reps) for x in squat.sets
                                                          if x.exercise_id == by_name["Back Squat"].id]))

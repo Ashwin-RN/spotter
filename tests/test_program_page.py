@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import select
 
 from app import db, services, web
-from app.models import Program
+from tests.live import Program
 
 from . import text_rules as tr
 from .test_calllog import rows

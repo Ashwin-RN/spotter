@@ -11,7 +11,8 @@ from sqlalchemy import func, select
 from app import calllog, config, db, rules, services
 from app.mcp_schemas import (FoodEntryIn, LOG_ARGUMENTS, LOG_FOOD_DESCRIPTION, LOG_FOOD_MACROS, LogFoodResult,
                              SavedFood as SavedFoodModel)
-from app.models import CallLog, EntryVersion, FoodEntry, SavedFood, UsdaFood
+from app.models import CallLog, UsdaFood
+from tests.live import EntryVersion, FoodEntry, SavedFood
 from app.services import common, food, usda
 from tests import text_rules as tr
 from tests.conftest import settings as make_settings

@@ -25,10 +25,8 @@ from sqlalchemy.exc import OperationalError
 from app import calllog, db, log_shape, mcp_server, services, web
 from app.db import make_engine
 from app.mcp_schemas import RestoreEntryResult
-from app.models import (
-    Base, Bodyweight, CallLog, CardioEntry, EntryVersion, FoodEntry, LiftSession, LiftSet, Measurement, SavedFood,
-    WriteKey,
-)
+from app.models import Base, CallLog, WriteKey
+from tests.live import Bodyweight, CardioEntry, EntryVersion, FoodEntry, LiftSession, LiftSet, Measurement, SavedFood
 from app.services import common, entries, export
 
 from . import text_rules as tr

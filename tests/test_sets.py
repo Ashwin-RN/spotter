@@ -20,7 +20,8 @@ from sqlalchemy import select
 from app import db, mcp_server, rules, services, web
 from app.formatting import KG_KM, Units
 from app.mcp_schemas import LOG_ARGUMENTS, LogSetIn, SetIn
-from app.models import EntryVersion, Exercise, Goal, LiftSession, Routine, User
+from app.models import Exercise, User
+from tests.live import EntryVersion, Goal, LiftSession, Routine
 from app.services import common, lifts
 
 from . import text_rules as tr

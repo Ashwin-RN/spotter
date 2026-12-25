@@ -20,9 +20,8 @@ from sqlalchemy import event, func, select
 from app import db, exercises, finish, formatting, links, mcp_schemas, mcp_server, metrics, models, rules, services, web
 from app import web_auth
 from app.mcp_schemas import SetIn, WhoamiResult
-from app.models import (
-    Bodyweight, CallLog, CardioEntry, FoodEntry, Goal, LiftSession, LiftSet, Measurement, SavedFood, User,
-)
+from app.models import CallLog, User
+from tests.live import Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, LiftSet, Measurement, SavedFood
 from app.services import account, goals as goal_rules, imports, lifts, measurements, progress, trends
 from app.services import log as log_service
 from evals import judge

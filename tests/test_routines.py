@@ -28,7 +28,8 @@ from app import db, links, log_shape, mcp_schemas, mcp_server, rules, services, 
 from app.calllog import KNOWN_NAMES, TABLES
 from app.db import make_engine
 from app.mcp_schemas import GetRoutinesResult, RoutineLiftIn, SaveRoutineResult
-from app.models import CallLog, LiftSession, Routine, User, user_tables
+from app.models import CallLog, User, user_tables
+from tests.live import LiftSession, Routine
 from app.services import common, entries, lifts, routines
 from evals import judge
 from evals.run import TABLES as RUN_TABLES, person_rows

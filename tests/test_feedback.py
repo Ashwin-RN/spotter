@@ -28,7 +28,8 @@ from sqlalchemy.exc import OperationalError
 from app import calllog, db, mcp_server, models, services, web
 from app.db import make_engine
 from app.log_shape import LOG_FUNCTIONS
-from app.models import FEEDBACK_TOPICS, Base, CallLog, EntryVersion, Feedback, WriteKey
+from app.models import FEEDBACK_TOPICS, Base, CallLog, Feedback, WriteKey
+from tests.live import EntryVersion
 from app.services import common, feedback
 
 from .test_web import CONTACT as FILLED_CONTACT, post, seam, sign_in, web_client  # noqa: F401 - fixtures

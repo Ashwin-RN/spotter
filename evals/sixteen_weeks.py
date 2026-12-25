@@ -37,9 +37,14 @@ from decimal import ROUND_HALF_UP, Decimal
 from sqlalchemy import select
 
 from app import db, metrics, rules, users
-from app.models import Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, LiftSet, Measurement, SavedFood, User
-from app.services import account, body, cardio, food, lifts, measurements
+from app.fitness_store import (
+    ActivityCardio as CardioEntry, ActivitySession as LiftSession, ActivitySet as LiftSet, FoodLog as FoodEntry,
+    FoodSaved as SavedFood, PlanGoal as Goal,
+)
+from app.models import User
+from app.services import account, cardio, food, lifts
 from app.services.common import exercises, no_account
+from evals import seed_rows
 
 BY = "web"
 DAYS = 112             # sixteen weeks: n = 111 down to 0
@@ -158,14 +163,13 @@ def _cardio_rows(user_id: int, days: list, today, by_name: dict, kg: float) -> l
     return out
 
 
-def _measurement_rows(user_id: int, today) -> list[Measurement]:
+def _measurement_rows(today) -> list[tuple]:
     unit = rules.MEASUREMENTS["waist"][0]
     out = []
     for week in range(WAIST_WEEKS):  # oldest first
         d = today - timedelta(days=7 * (WAIST_WEEKS - 1 - week))
         value = float(WAIST_FIRST - WAIST_STEP * week)
-        out.append(Measurement(user_id=user_id, date=d, kind="waist", value=value, unit=unit, logged_by=BY,
-                               dedupe_key=measurements.measurement_key(d, "waist", value)))
+        out.append((d, "waist", value, unit))
     return out
 
 
@@ -199,10 +203,8 @@ def sixteen_weeks(user_id: int) -> dict:
                                "names.", "Seed a new person.")
         by_name = {e.name: e for e in exercises(s)}
 
-        weighed = []
-        for n in range(WEIGH_DAYS - 1, -1, -1):
-            d, kg = today - timedelta(days=n), _kg(n)
-            weighed.append(Bodyweight(user_id=user.id, date=d, kg=kg, logged_by=BY, dedupe_key=body.weigh_in_key(d, kg)))
+        weighed = seed_rows.weigh_ins(
+            s, user, [(today - timedelta(days=n), _kg(n)) for n in range(WEIGH_DAYS - 1, -1, -1)], BY)
         saved = {name: SavedFood(user_id=user.id, name=name, name_key=name.casefold(), serving_label=label,
                                  kcal_per_serving=float(kcal))
                  for name, label, kcal in SAVED_FOODS}
@@ -213,7 +215,7 @@ def sixteen_weeks(user_id: int) -> dict:
         sessions = _sessions(user.id, days, by_name)
         kg = metrics.bodyweight_now([(b.date, b.kg) for b in weighed], today)
         moved = _cardio_rows(user.id, days, today, by_name, kg)
-        measured = _measurement_rows(user.id, today)
+        measured = seed_rows.measured(s, user, _measurement_rows(today), BY)
         goals = _goals(user.id, today, by_name)
         s.add_all([*eaten, *sessions, *moved, *measured, *goals])
         s.flush()

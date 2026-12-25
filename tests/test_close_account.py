@@ -7,7 +7,8 @@ import pytest
 from sqlalchemy import func, select
 
 from app import calllog, close_account, config, db, services, web_auth
-from app.models import Bodyweight, OwnerAction, User
+from app.models import OwnerAction, User
+from tests.live import Bodyweight
 
 from .conftest import settings
 

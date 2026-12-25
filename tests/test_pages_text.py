@@ -42,8 +42,8 @@ import pytest
 from sqlalchemy import select
 
 from app import db, formatting, rules, services, web
-from app.models import (Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, Measurement, Program, Routine, SavedFood,
-                        User)
+from app.models import User
+from tests.live import Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, Measurement, Program, Routine, SavedFood
 
 from . import text_rules as tr
 from .test_web import FIXED_NOW, client, only_user, seam, sign_in, today_of, web_client  # noqa: F401 - fixtures

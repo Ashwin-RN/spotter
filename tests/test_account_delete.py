@@ -22,7 +22,8 @@ from starlette.testclient import TestClient
 
 from app import calllog, config, db, services, users, web, web_auth
 from app.main import create_app
-from app.models import Bodyweight, CallLog, ConsentEvent, OwnerAction, User
+from app.models import CallLog, ConsentEvent, OwnerAction, User
+from tests.live import Bodyweight
 from app.services import account, consent
 
 from .conftest import TEST_DIR, settings

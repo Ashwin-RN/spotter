@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 
 from app import db
-from app.models import FoodEntry, SavedFood
+from tests.live import FoodEntry, SavedFood
 from app.services import consent
 from app.services.context_activity import climb_history, record_climb, repeat_food_history
 

@@ -4,9 +4,13 @@ No test touches the network: every app is built with FakeProvider.fetch in place
 and FakeProvider fails the test if anything asks it for an address outside the fake provider.
 
 The database is a temporary SQLite file for this pytest process, built once by running the migrations
-(never from the models). A test that needs a file of its own has one from new_database, a copy of what the
-migrations built. Every test starts with empty tables and the exercise list synced, and with
-the running settings pointing at that file.
+(never from the models) and moved to the stores the site uses, as the live one is. A test that needs a file of its
+own has one from new_database, a copy of what the migrations built, or from live_database, a copy of that one moved.
+Every test starts with empty tables and the exercise list synced, and with the running settings pointing at the
+process's file. tests/live.py has the rows of a record for a test that puts them in by hand.
+
+A test marked old_side is about the stores of before the move. It gets the file as the migrations built it, with
+nothing switched, and goes with the code it is about (docs/contracts/figures-phase-2.md, S2 to S5).
 """
 
 import itertools
@@ -27,7 +31,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import make_url, select
 from starlette.testclient import TestClient
 
-from app import calllog, config, db, exercises
+from app import calllog, config, db, exercises, fitness_store, weight_store
 from app.config import ROOT, Settings
 from app.main import create_app
 from app.models import Base, User
@@ -41,6 +45,15 @@ HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "app
 
 TEST_DIR = Path(tempfile.mkdtemp(prefix="spotter-test-"))
 TEST_DATABASE_URL = f"sqlite:///{(TEST_DIR / 'test.db').as_posix()}"
+
+WRITER = "candidate"  # the one writer the tests' databases are moved to
+LIVE = {"rebuild_enabled": True, **{setting: WRITER for _, _, setting in weight_store.DOMAINS}}
+BEFORE_THE_MOVE = {"rebuild_enabled": False, **{setting: None for _, _, setting in weight_store.DOMAINS}}
+_side = LIVE  # what settings() gives: BEFORE_THE_MOVE while a test marked old_side runs
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "old_side: about the stores of before the move; it goes with their code")
 
 
 class Key:
@@ -95,7 +108,7 @@ def _seed(sub: Any) -> None:
     if running.database_url != TEST_DATABASE_URL:
         return
     if _find(running.auth_provider, sub.strip()) is None:
-        _agree(_insert({"provider": running.auth_provider, "subject": sub.strip()}))
+        _agree(_insert({"provider": running.auth_provider, "subject": sub.strip(), "time_zone": "UTC"}))
 
 
 def _find(provider: str, subject: str) -> User | None:
@@ -157,7 +170,7 @@ class FakeProvider:
 
 def settings(**overrides: Any) -> Settings:
     values = {"authkit_domain": DOMAIN, "mcp_resource_url": RESOURCE, "auth_debug": False,
-              "database_url": TEST_DATABASE_URL}
+              "database_url": TEST_DATABASE_URL, **_side}
     values.update(overrides)
     return Settings(**values)
 
@@ -193,12 +206,50 @@ def new_database(database_url: str, revision: str = "head") -> None:
     path.write_bytes(_built[revision])
 
 
+def move(database_url: str) -> None:
+    """Every store of this database switched to WRITER, all at once, as app/move.py does. Each kind's numbers begin
+    at 1: nothing was in the old tables."""
+    engine = db.make_engine(database_url)
+    areas = fitness_store.areas()
+    try:
+        with weight_store.exclusive(engine, (weight_store.writer.name, *(t for a in areas for t in a.retired))) as c:
+            for area in areas:
+                weight_store.switch(c, area, WRITER, dict.fromkeys(area.old, 0))
+    finally:
+        engine.dispose()
+
+
+def live_database(database_url: str) -> None:
+    """new_database, moved to the stores the site uses. Moved once a process, then written from its bytes."""
+    if "live" not in _built:
+        with tempfile.TemporaryDirectory(dir=TEST_DIR, ignore_cleanup_errors=True) as folder:
+            file = Path(folder) / "moved.db"
+            url = f"sqlite:///{file.as_posix()}"
+            new_database(url)
+            move(url)
+            _built["live"] = file.read_bytes()
+    path = Path(make_url(database_url).database)
+    assert not path.exists() or path.stat().st_size == 0, f"{path.name} holds a database: live_database only makes one"
+    path.write_bytes(_built["live"])
+
+
+def _take_side(side: dict) -> None:
+    """The process's database file on this side: written again only when the last test was on the other."""
+    global _side
+    if side is _side:
+        return
+    _side = side
+    db.dispose()  # Windows keeps the file locked while a connection is open
+    (TEST_DIR / "test.db").unlink()
+    (live_database if side is LIVE else new_database)(TEST_DATABASE_URL)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _database():
-    """Build the test database once, by migration."""
+    """Build the test database once, by migration, and move it."""
     global _database_up
     config.use_settings(settings())
-    new_database(TEST_DATABASE_URL)
+    live_database(TEST_DATABASE_URL)
     _database_up = True
     yield
     _database_up = False
@@ -217,12 +268,16 @@ def _inline_sweep(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _empty_tables(_database):
-    """Every test starts from empty tables, the exercise list synced, and the test settings running."""
+def _empty_tables(_database, request):
+    """Every test starts from empty tables, each kind's numbers from 1, the exercise list synced, and the test
+    settings running."""
+    _take_side(BEFORE_THE_MOVE if request.node.get_closest_marker("old_side") else LIVE)
     config.use_settings(settings())
     with db.get_engine().begin() as connection:
         for table in reversed(Base.metadata.sorted_tables):
-            connection.execute(table.delete())
+            if table is not weight_store.writer:
+                connection.execute(table.delete())
+        connection.execute(weight_store.writer.update().values(last_id=0))
     with db.session_scope() as session:
         exercises.sync(session)
     yield
@@ -251,13 +306,14 @@ _subjects = itertools.count(1)
 @pytest.fixture
 def make_user():
     """make_user(subject=..., agreed=True, **fields) returns the subject's user row if it has one, else inserts one
-    and returns it. The subject defaults to a fresh one, with no lookup; the provider comes from the running settings.
+    and returns it. The subject defaults to a fresh one, with no lookup; the provider comes from the running settings
+    and the time zone is UTC: an entry of a person with none is refused.
     With agreed (consent-and-policy.md, seam edit 2), a row it inserts gets the three yeses through the consent
     service; agreed=False leaves it with none, for a refusal or a legacy account."""
 
     def make(subject: str | None = None, *, agreed: bool = True, **fields: Any) -> User:
         values = {"provider": config.get_settings().auth_provider,
-                  "subject": subject or f"user_{next(_subjects):04d}"}
+                  "subject": subject or f"user_{next(_subjects):04d}", "time_zone": "UTC"}
         values.update(fields)
         if subject:
             found = _find(values["provider"], values["subject"])

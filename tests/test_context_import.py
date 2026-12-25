@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app import db
-from app.models import Bodyweight, CardioEntry, FoodEntry, LiftSession
+from tests.live import Bodyweight, CardioEntry, FoodEntry, LiftSession
 from app.services import consent, context_import as upload
 
 

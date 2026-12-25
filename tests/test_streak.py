@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import select
 
 from app import db, metrics, services
-from app.models import LiftSession
+from tests.live import LiftSession
 from app.services import trends
 from evals.sixteen_weeks import sixteen_weeks
 

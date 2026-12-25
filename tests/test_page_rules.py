@@ -28,7 +28,7 @@ import pytest
 from sqlalchemy import event
 
 from app import db, formatting, services, web
-from app.models import Bodyweight, SavedFood
+from tests.live import Bodyweight, SavedFood
 from evals.four_weeks import four_weeks
 
 from . import text_rules as tr

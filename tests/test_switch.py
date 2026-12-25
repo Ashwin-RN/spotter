@@ -26,7 +26,8 @@ from sqlalchemy.exc import IntegrityError
 from app import calllog, db, links, mcp_server, models, services, web
 from app.config import ROOT
 from app.db import make_engine
-from app.models import CLAUDE_CAN, Base, CallLog, LiftSession, SavedFood, User
+from app.models import CLAUDE_CAN, Base, CallLog, User
+from tests.live import LiftSession, SavedFood
 from app.services import entries
 
 from . import text_rules as tr

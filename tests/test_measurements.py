@@ -6,7 +6,8 @@ import pytest
 from sqlalchemy import func, select
 
 from app import db, rules, services, users
-from app.models import MEASUREMENT_KINDS, Measurement
+from app.models import MEASUREMENT_KINDS
+from tests.live import Measurement
 from app.services.entries import _live_unique
 
 

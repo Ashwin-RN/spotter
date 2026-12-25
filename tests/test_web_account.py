@@ -23,7 +23,8 @@ from workos.user_management._resource import AsyncUserManagement
 from app import db, formatting, services, web, web_auth
 from app.services import account
 from app.formatting import show
-from app.models import Bodyweight, CallLog, SavedFood, User
+from app.models import CallLog, User
+from tests.live import Bodyweight, SavedFood
 
 from .conftest import settings
 from .test_pages_text import Node, parse, tables

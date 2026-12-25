@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 
 from app import db, services
 from app.context_pilot import ContextRecord, PlanCoverage, plateau
-from app.models import LiftSet
+from tests.live import LiftSet
 from app.services import consent
 
 

@@ -16,7 +16,7 @@ from sqlalchemy import event, func, select, update
 
 from app import db, formatting, services, users
 from app.mcp_schemas import LOG_ARGUMENTS, LOG_LIFTS_DESCRIPTION, LogLiftsResult
-from app.models import EntryVersion, LiftSession, LiftSet
+from tests.live import EntryVersion, LiftSession, LiftSet
 from app.services import lifts
 
 from . import text_rules as tr

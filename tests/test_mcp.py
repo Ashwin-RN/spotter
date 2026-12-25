@@ -24,7 +24,8 @@ from app.log_shape import LOG_FUNCTIONS
 from app.main import create_app
 from app.mcp_schemas import LOG_ARGUMENTS, RESULTS
 from app.mcp_server import CAN_AND_CANT, REQUIRED_SCOPES, SCOPES
-from app.models import Bodyweight, CallLog, LiftSession, User
+from app.models import CallLog, User
+from tests.live import Bodyweight, LiftSession
 
 from .conftest import DOMAIN, HEADERS, ISSUER, OTHER_KEY, RESOURCE, SIGNING_KEY, TEST_DIR, claims, rpc, sign, whoami
 from .test_auth import hs256_with_public_key, unsigned
@@ -2989,7 +2990,8 @@ def test_the_import_cap_holds_through_mcp(http):
     real run is refused with nothing written, and one row still goes in."""
     from sqlalchemy import insert
 
-    from app.models import IMPORTED, FoodEntry
+    from app.models import IMPORTED
+    from tests.live import FoodEntry
 
     token, today = import_person(http)
     account = one_user().id

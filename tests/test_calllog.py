@@ -379,7 +379,7 @@ def seed_writes(account: int, how_many: int) -> None:
 
 
 def measurements_saved() -> int:
-    from app.models import Measurement
+    from tests.live import Measurement
 
     with db.session_scope() as session:
         return len(session.scalars(select(Measurement)).all())

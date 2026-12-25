@@ -12,7 +12,8 @@ import pytest
 from markupsafe import escape
 
 from app import charts, db, formatting, rules, services, web
-from app.models import CallLog, Goal
+from app.models import CallLog
+from tests.live import Goal
 from app.services import goals as goal_rules
 
 from .test_web import (  # noqa: F401 - fixtures

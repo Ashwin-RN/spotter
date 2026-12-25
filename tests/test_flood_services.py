@@ -25,7 +25,8 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app import calllog, db, main, mcp_server, rules, services, web, web_auth
-from app.models import Bodyweight, CallLog, Exercise, Feedback, FoodEntry, LiftSession, LiftSet, SavedFood, WriteKey
+from app.models import CallLog, Exercise, Feedback, WriteKey
+from tests.live import Bodyweight, FoodEntry, LiftSession, LiftSet, SavedFood
 from app.services import account as account_checks, common, consent, data, export, feedback, fields, imports, usda
 
 from .conftest import claims, sign

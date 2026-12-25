@@ -28,7 +28,8 @@ from app.log_shape import LOG_FUNCTIONS
 from app.mcp_schemas import LOG_ARGUMENTS
 from app.db import make_engine
 from app.main import MAX_BODY_BYTES
-from app.models import Base, Bodyweight, CallLog, User
+from app.models import Base, CallLog, User
+from tests.live import Bodyweight
 from app.services import usda
 
 from . import text_rules as tr

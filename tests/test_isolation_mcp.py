@@ -14,7 +14,8 @@ import pytest
 from app import db, services
 from app.log_shape import LOG_FUNCTIONS
 from app.mcp_schemas import LOG_ARGUMENTS
-from app.models import Goal, SavedFood, User
+from app.models import User
+from tests.live import Goal, SavedFood
 from app.services.common import row_dict
 
 from .conftest import claims, sign

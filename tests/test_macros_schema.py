@@ -18,7 +18,8 @@ from sqlalchemy import Engine, inspect
 from app import db
 from app.config import ROOT
 from app.db import make_engine
-from app.models import FoodEntry, SavedFood, UsdaFood, User
+from app.models import UsdaFood, User
+from tests.live import FoodEntry, SavedFood
 
 from .conftest import alembic_config
 from .test_hardening_schema import (

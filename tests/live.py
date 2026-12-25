@@ -1,0 +1,49 @@
+"""The rows of a person's record, in the stores the site uses, by the short names the tests have for them.
+
+A test that puts a row in by hand gives what it is about, and the store gives the rest: fitness_store does so for a
+workout, cardio, food and plans, whoever makes the row. A weigh-in and a measurement are made whole by the function
+that writes them, so weigh_in and measured here make one whole for a test: its number, its first revision, the
+person's zone and the value as it was said."""
+from sqlalchemy import event, select
+from sqlalchemy.orm import Session
+
+from app import db, weight_store
+from app.fitness_store import (  # noqa: F401 - the names the tests take from here
+    ActivityCardio as CardioEntry, ActivityClimb as Climb, ActivitySession as LiftSession, ActivitySet as LiftSet,
+    FoodLog as FoodEntry, FoodSaved as SavedFood, PlanGoal as Goal, PlanProgram as Program, PlanRoutine as Routine,
+    Revision as EntryVersion,
+)
+from app.measure_store import Event as Measurement
+from app.models import User
+from app.weight_store import Weight as Bodyweight
+
+_by_hand: dict[int, object] = {}  # id(row): the row, from when a test makes it until it is written
+
+
+def _whole(row, **left_out):
+    now = db.utcnow()
+    for name, value in {"revision": 1, "created_at": now, "updated_at": now, **left_out}.items():
+        if getattr(row, name) is None:
+            setattr(row, name, value)
+    _by_hand[id(row)] = row
+    return row
+
+
+def weigh_in(**fields) -> Bodyweight:
+    row = Bodyweight(**fields)
+    return _whole(row, original_value=str(row.kg), original_unit="kg")
+
+
+def measured(**fields) -> Measurement:
+    row = Measurement(**fields)
+    return _whole(row, mode="total", original_value=str(row.value), original_unit=row.unit)
+
+
+@event.listens_for(Session, "before_flush")
+def _numbered(session, flush_context, instances):
+    """A row made here takes its number from its kind's counter, and the zone of its person."""
+    for row in [row for row in session.new if _by_hand.pop(id(row), None) is row]:
+        if row.id is None:
+            row.id = weight_store.allocate(session, "bodyweight" if isinstance(row, Bodyweight) else "measurement")
+        if row.zone is None:
+            row.zone = session.scalar(select(User.time_zone).where(User.id == row.user_id)) or "UTC"

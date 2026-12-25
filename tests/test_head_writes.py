@@ -12,7 +12,8 @@ from sqlalchemy import select
 from starlette.routing import Route
 
 from app import db, services
-from app.models import Base, Bodyweight, CallLog, Goal, SavedFood, User
+from app.models import Base, CallLog, User
+from tests.live import Bodyweight, Goal, SavedFood
 
 from .test_web import client, only_user, seam, session_of, sign_in, stock, today_of, user_count, web_client  # noqa: F401
 from .test_web_account import provider_delete, signed  # noqa: F401 - fixtures

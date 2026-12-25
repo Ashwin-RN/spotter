@@ -25,7 +25,7 @@ import pytest
 from sqlalchemy import select
 
 from app import db, formatting, services
-from app.models import Bodyweight, CardioEntry, FoodEntry, LiftSession, Measurement, SavedFood
+from tests.live import Bodyweight, CardioEntry, FoodEntry, LiftSession, Measurement, SavedFood
 from app.services import goals as goal_service
 from app.services import lifts
 from evals import four_weeks as seed

@@ -7,7 +7,8 @@ import pytest
 from sqlalchemy import event
 
 from app import db, services, users
-from app.models import Bodyweight, User
+from app.models import User
+from tests.live import Bodyweight
 from app.metrics import bodyweight_now, epley
 from app.services import account, body
 from app.services.progress import bodyweight_chart

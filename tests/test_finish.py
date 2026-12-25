@@ -9,7 +9,7 @@ from datetime import date, timedelta
 import pytest
 
 from app import charts, db, finish, formatting, mcp_schemas, services, users, web
-from app.models import Goal
+from tests.live import Goal
 
 from . import text_rules
 

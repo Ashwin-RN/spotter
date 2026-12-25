@@ -10,7 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from app import charts, db, formatting, metrics, services, users
 from app.charts import bodyweight_svg, chart_svg
-from app.models import Goal
+from tests.live import Goal
 from app.services import body, lifts
 from app.services.goals import goal_numbers, load_numbers
 from app.services.progress import bodyweight_chart, lift_chart

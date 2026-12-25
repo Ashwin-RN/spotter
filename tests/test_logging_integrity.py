@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from sqlalchemy import func, select
 
 from app import db, log_shape, services, users
-from app.models import Bodyweight, LiftSet
+from tests.live import Bodyweight, LiftSet
 from app.services import body
 
 

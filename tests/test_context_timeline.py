@@ -1,7 +1,8 @@
 from datetime import date
 
 from app import db
-from app.models import Bodyweight, CardioEntry, Exercise, FoodEntry, LiftSession, LiftSet, Measurement
+from app.models import Exercise
+from tests.live import Bodyweight, CardioEntry, FoodEntry, LiftSession, LiftSet, Measurement
 from app.services import consent
 from app.services.context_timeline import read_timeline
 from sqlalchemy import select

@@ -14,7 +14,8 @@ import pytest
 from sqlalchemy import func, select
 
 from app import config, db, services
-from app.models import Base, Bodyweight, CallLog, ConsentEvent, LiftSession, LiftSet, User, WriteKey, user_tables
+from app.models import Base, CallLog, ConsentEvent, User, WriteKey, user_tables
+from tests.live import Bodyweight, LiftSession, LiftSet, weigh_in
 from app.services import account, consent, usda
 from app.services.common import lock_user
 
@@ -301,7 +302,7 @@ def _hold_the_lock(user_id: int, held: threading.Event, release: threading.Event
         with db.session_scope() as s:
             assert lock_user(s, user_id) is not None
             now = db.utcnow()
-            s.add(Bodyweight(user_id=user_id, date=now.date(), kg=80, dedupe_key="race", logged_by="web",
+            s.add(weigh_in(user_id=user_id, date=now.date(), kg=80, dedupe_key="race", logged_by="web",
                              created_at=now, updated_at=now))
             s.flush()
             held.set()

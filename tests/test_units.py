@@ -23,7 +23,8 @@ from app import calllog, db, formatting, log_shape, mcp_server, metrics, rules, 
 from app.mcp_schemas import LOG_ARGUMENTS, RESULTS
 from app.db import make_engine
 from app.formatting import KG_KM, Units
-from app.models import Bodyweight, CardioEntry, EntryVersion, Goal, LiftSet, Routine, User
+from app.models import User
+from tests.live import Bodyweight, CardioEntry, EntryVersion, Goal, LiftSet, Routine
 from app.services import common, goals, lifts, progress, trends
 from evals import judge
 from evals.run import LocalServer, dates_for, person_rows
