@@ -1085,10 +1085,10 @@ def _goal(m: _Moment, name: str, *, line: str = "whole") -> list[Read]:
     says = [f"{g['label']} by {formatting.day(g['target_date'], m.today)}."]
     if g["status"] == "reached":
         says.append(f"Reached by {m.on(m.last)}." if m.past else "Reached.")
-    elif g["latest"] is not None:
+    elif g["latest"] is not None and g["should_be_today"] is not None:  # a grade has no distance left: its line says it
         left = abs(Decimal(str(g["target_value"])) - Decimal(str(g["latest"])))
-        says.append(f"{m.number(left, quantity)} left, from "
-                    f"{m.number(g['latest'], quantity)} {f'on {m.on(m.last)}' if m.past else 'now'}.")
+        says.append(f"{goals.figure(left, quantity, units=m.units)} left, from "
+                    f"{goals.figure(g['latest'], quantity, units=m.units)} {f'on {m.on(m.last)}' if m.past else 'now'}.")
     if g["projected_note"]:  # when it may be reached, or the session that reached it: of the period's last day, as all here is
         says.append(g["projected_note"])
     says.append(g["plan_line"] or (f"Where it stood on {m.on(m.last)}" if m.past else "Where it stands") + f": {g['status']}.")
@@ -1099,13 +1099,15 @@ def _goal(m: _Moment, name: str, *, line: str = "whole") -> list[Read]:
             day = date.fromisoformat(str(row["date"])[:10])
             value = row["value"]
             shown = value if quantity == "goal_time" else formatting.shown_number(value, quantity, units=m.units)
-            out.append((day, shown, m.number(value, quantity)))
+            out.append((day, shown, goals.figure(value, quantity, units=m.units)))
         return tuple(out)
     series = []
     if line == "whole":
         actual = [p for p in points(g["path"]["actual"]) if m.start <= p[0] <= m.last]
         series.append(("", m.stood(name, actual, map(date.fromisoformat, g["path"]["breaks"]))))
-    if line != "none":
+    if g["should_be_today"] is None:
+        series = []
+    elif line != "none":
         series.append(("plan", points(_plan(m, g))))
     return [_read(m, name, says, series=tuple(series) or None, said=m.said(about) if about else g["label"], of=about)]
 
@@ -1126,7 +1128,7 @@ def _about(m: _Moment, g: dict) -> str | None:
         return m.link(g["exercise"])
     if g["kind"] == "measurement":
         return rules.link_name(g["measurement_kind"])
-    return "weight"
+    return goals.KINDS[g["kind"]].of
 
 
 def _closed_goal(m: _Moment, name: str) -> Read:
@@ -1147,7 +1149,7 @@ def _closed_words(m: _Moment, g: dict) -> str:
 def _same_scale(m: _Moment, g: dict) -> bool:
     """Whether a goal's figures and the line of what it is about are in one measure, so one strip can hold both. A time
     over a distance is not minutes in all, and an estimated max is not a heaviest set."""
-    if g["kind"] == "cardio_best":
+    if not goals.KINDS[g["kind"]].on_line:
         return False
     return g["kind"] != "lift" or m.lifted(g["exercise"])["estimated"]
 
@@ -1164,7 +1166,7 @@ def _beside(m: _Moment, name: str, reads: Callable[[], list[Read]]) -> list[Read
 def _goals_about(m: _Moment, name: str) -> list[Read]:
     """The open goals about a thing asked for by itself, their plan on its line where one strip can hold both. Nothing is
     read for a thing no goal is ever about."""
-    if name.partition(":")[0] not in goals.KIND_OF:
+    if name.partition(":")[0] not in {*goals.KIND_OF, *(row.of for row in goals.KINDS.values())}:
         return []
     return _beside(m, "goals", lambda: [
         r for g in m.goal_numbers if _about(m, g) == name

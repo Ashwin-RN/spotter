@@ -2,7 +2,11 @@
 {% block title %}Goals · Spotter{% endblock %}
 {% block main %}
 {% import "_parts.html" as parts %}
-{% macro pace(g, value) %}{% if g.kind == "cardio_best" %}{{ value|show("time_pace") }}{% else %}{{ value|show("weight_rate" if g.kind in ("bodyweight", "lift") else "rate", units=units) }}&nbsp;{{ goal_unit(g) }} a week{% endif %}{% endmacro %}
+{#- A goal's unit word, and a figure with it: reps and times body weight have none of their own (goals.KINDS). A distance is
+   in the person's unit. #}
+{%- macro unit_of(g) %}{{ unit_word("distance", units) if g.unit == "km" else goal_unit(g) }}{% endmacro %}
+{%- macro figure(g, value, widened=False) %}{% set text = value|show(goal_quantity(g), widened) %}{{ text }}{% if g.unit in ("reps", "times") %}&nbsp;{{ "rep" if g.unit == "reps" and text == "1" else unit_of(g) }}{% endif %}{% endmacro %}
+{% macro pace(g, value) %}{% if g.kind == "cardio_best" %}{{ value|show("time_pace") }}{% elif g.unit == "km" %}{{ "+" if value > 0 }}{{ value|show("km") }} a week{% elif g.unit == "times" %}{{ value|show("rate", True) }}&nbsp;{{ unit_of(g) }} a week{% else %}{{ value|show("weight_rate" if g.kind in ("bodyweight", "lift") else "rate", units=units) }}&nbsp;{{ goal_unit(g) }} a week{% endif %}{% endmacro %}
 
 {% macro status_form(goal_id, status, label, button="link", revision=none) %}
 <form method="post" action="/goals/{{ goal_id }}/status" class="inline">
@@ -36,15 +40,15 @@
         </div>
       </div>
       {% if g.latest is not none %}
-      <p class="goal-now figure"><span class="big">{{ g.latest|show(q, w.widened, unit=False) }}{% if g.kind != "cardio_best" %}&nbsp;<span class="unit">{{ goal_unit(g) }}</span>{% endif %}</span> <span class="figure-label">{{ w.now }}</span></p>
+      <p class="goal-now figure"><span class="big">{% if g.latest_grade %}{{ g.latest_grade }}{% else %}{{ g.latest|show(q, w.widened, unit=False) }}{% if g.kind != "cardio_best" %}&nbsp;<span class="unit">{{ unit_of(g) }}</span>{% endif %}{% endif %}</span> <span class="figure-label">{{ w.now or "" }}</span></p>
       {% else %}
       <p class="goal-now figure"><span class="figure-label">Nothing logged yet</span></p>
       {% endif %}
       <dl class="standing">
         <div>
-          <dt>Against the plan line</dt>
+          <dt>{{ "Where it stands" if g.should_be_today is none else "Against the plan line" }}</dt>
           {% if g.latest is none %}<dd class="plain">Nothing logged yet</dd>
-          {% else %}<dd>{{ w.heading }}<span class="means">{{ g.plan_line }}</span>{% if w.days %}<span class="means">{{ w.days }}</span>{% endif %}</dd>
+          {% else %}<dd>{{ w.heading or "" }}<span class="means">{{ g.plan_line }}</span>{% if w.days %}<span class="means">{{ w.days }}</span>{% endif %}</dd>
           {% endif %}
         </div>
         <div>
@@ -59,10 +63,10 @@
       </figure>
       {% endif %}
       <dl class="goal-facts">
-        <dt>Started</dt><dd>{% if g.start_value is not none %}{{ g.start_value|show(q) }}{% endif %}<span class="sub">{{ g.start_date|day(today) }}</span></dd>
-        {% if g.vs_plan != "on the line" %}<dt>Plan line today</dt><dd>{{ g.should_be_today|show(q, w.widened) }}</dd>{% endif %}
+        <dt>Started</dt><dd>{% if g.start_value is not none and g.should_be_today is not none %}{{ figure(g, g.start_value) }}{% endif %}<span class="sub">{{ g.start_date|day(today) }}</span></dd>
+        {% if g.should_be_today is not none %}{% if g.vs_plan != "on the line" %}<dt>Plan line today</dt><dd>{{ figure(g, g.should_be_today, w.widened) }}</dd>{% endif %}
         <dt>Needed</dt>{% if g.needed_per_week is not none %}<dd>{{ pace(g, g.needed_per_week) }}</dd>{% else %}<dd class="words">Not worked out yet</dd>{% endif %}
-        <dt>So far</dt>{% if g.actual_per_week is not none %}<dd>{{ pace(g, g.actual_per_week) }}</dd>{% else %}<dd class="words">Not enough data yet</dd>{% endif %}
+        <dt>So far</dt>{% if g.actual_per_week is not none %}<dd>{{ pace(g, g.actual_per_week) }}</dd>{% else %}<dd class="words">Not enough data yet</dd>{% endif %}{% endif %}
         <dt>When</dt>{% if g.status == "reached" %}<dd class="words">Reached</dd>{% elif g.projected_range %}<dd>{{ g.projected_note }}</dd>{% else %}<dd class="words">{{ g.projected_note }}</dd>{% endif %}
       </dl>
       {% if g.status == "behind" and not g.line_ended %}<p class="goal-ask">Ask your assistant how to reach this target by its date.</p>{% endif %}
@@ -106,26 +110,30 @@
     {% for value, words in kinds %}<a href="/goals?kind={{ value }}#set-goal"{% if value == kind %} aria-current="true"{% endif %}>{{ words }}</a>
     {% endfor %}
   </nav>
-  {% set weight, distance = unit_word("weight", units), form_field("distance_km", units) %}{% set target_label = {"bodyweight": "Target weight (" ~ weight ~ ")", "lift": "Target estimated max (" ~ weight ~ ")", "cardio_best": "Target time (min)"}.get(kind, "Target") %}
-  {% set start_label = {"bodyweight": "Where you are now (" ~ weight ~ ")", "lift": "Where you are now (" ~ weight ~ ")", "cardio_best": "Where you are now (min)"}.get(kind, "Where you are now") %}
+  {% set weight, distance = unit_word("weight", units), form_field("distance_km", units) %}{% set target_label = {"bodyweight": "Target weight (" ~ weight ~ ")", "lift": "Target estimated max (" ~ weight ~ ")", "cardio_best": "Target time (min)", "reps": "Target reps in one set", "times_weight": "Target, as times your body weight"}.get(kind, "Target") %}
+  {% set start_label = {"bodyweight": "Where you are now (" ~ weight ~ ")", "lift": "Where you are now (" ~ weight ~ ")", "cardio_best": "Where you are now (min)", "reps": "Where you are now (reps)", "distance": "Where you are now (" ~ unit_word("distance", units) ~ ")", "times_weight": "Where you are now, as times your body weight"}.get(kind, "Where you are now") %}
   {% set minutes_hint = "Minutes, such as 27.5 for 27:30" if kind == "cardio_best" else none %}
   <form method="post" action="/goals#set-goal" class="goal-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="kind" value="{{ kind }}">{% if units.weight == "lb" %}
     <input type="hidden" name="{{ weight_unit }}" value="lb">{% endif %}
     {% if loose %}<div class="error">{% for words in loose %}<p>{{ words }}</p>{% endfor %}</div>{% endif %}
-    {% if kind == "lift" %}
-    {{ parts.field("goal-exercise", "exercise", "Lift", errors.get("exercise"), typed.get("exercise"), choices=lift_choices, empty="No lift") }}
-    {% elif kind == "cardio_best" %}
+    {% if kind in ("lift", "reps", "times_weight") %}
+    {{ parts.field("goal-exercise", "exercise", "Lift", errors.get("exercise"), typed.get("exercise"), choices=lift_choices, empty="No lift") }}{% if kind == "reps" %}
+    {{ parts.field("goal-weight", "at_weight", "At this weight or more (" ~ weight ~ ")", errors.get("at_weight"), typed.get("at_weight"), inputmode="decimal", hint="Leave it empty for a lift done with no weight added") }}{% endif %}
+    {% elif kind in ("cardio_best", "distance") %}
     {{ parts.field("goal-exercise", "exercise", "Activity", errors.get("exercise"), typed.get("exercise"), choices=activity_choices, empty="No activity") }}
-    {{ parts.field("goal-distance", distance, "Distance (" ~ unit_word("distance", units) ~ ")", errors.get(distance), typed.get(distance), inputmode="decimal") }}
+    {{ parts.field("goal-distance", distance, ("Distance (" if kind == "cardio_best" else "Target distance in one session (") ~ unit_word("distance", units) ~ ")", errors.get(distance), typed.get(distance), inputmode="decimal") }}
+    {% elif kind == "climb" %}
+    {{ parts.field("goal-scale", "scale", "Scale", errors.get("scale"), typed.get("scale"), choices=scale_choices, empty="No scale") }}
+    {{ parts.field("goal-grade", "grade", "Grade", errors.get("grade"), typed.get("grade")) }}
     {% elif kind == "measurement" %}
     {{ parts.field("goal-measurement", "measurement_kind", "Measurement", errors.get("measurement_kind"), typed.get("measurement_kind"), choices=measurement_choices, empty="No measurement") }}
     {% endif %}
     {% if shows_start %}
     {{ parts.field("goal-start", "start_value", start_label, errors.get("start_value"), typed.get("start_value"), inputmode="decimal", hint=minutes_hint) }}
     {% endif %}
-    {{ parts.field("goal-target", "target_value", target_label, errors.get("target_value"), typed.get("target_value"), inputmode="decimal", hint=minutes_hint) }}
+    {% if kind not in ("distance", "climb") %}{# their target is the distance and the grade #}{{ parts.field("goal-target", "target_value", target_label, errors.get("target_value"), typed.get("target_value"), inputmode="decimal", hint=minutes_hint) }}{% endif %}
     {{ parts.field("goal-date", "target_date", "By", errors.get("target_date"), typed.get("target_date"), type="date") }}
     {{ parts.field("goal-text", "text", "Notes", errors.get("text"), typed.get("text"), rows=2) }}
     {# The grey line only when Where you are now is not shown: beside it, the goal starts from the number given. #}

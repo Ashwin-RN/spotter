@@ -8,7 +8,8 @@ from datetime import date, timedelta
 
 import pytest
 
-from app import charts, day_rules, finish, pieces, view_web
+from app import charts, day_rules, db, finish, pieces, view_web
+from app.models import User
 from app.services import compare, goals, page_reads
 from evals import judge
 from tests.test_figures_compared import said, says  # noqa: F401 - said is a fixture
@@ -143,14 +144,18 @@ def test_with_the_days_trained_unread_a_lift_is_still_answered(diary, monkeypatc
     assert held[0].startswith("Back Squat: estimated max") and not any("could not be read" in x or "details" in x for x in held)
 
 
-def test_what_may_have_been_done_on_a_day_of_no_known_kind_goes_by_the_row_of_the_thing():
+def test_what_may_have_been_done_on_a_day_of_no_known_kind_goes_by_the_row_of_the_thing(diary):
     trained = {DAY: frozenset(), ago(1): frozenset({"lift_session"}), ago(2): frozenset({"cardio_entry"})}
-    vague = compare.unsure("bests", trained)
+    with db.new_session() as s:
+        user = s.get(User, diary.save().uid)
+        unsure = {name: compare.unsure(name, trained, s, user, today=DAY) for name in (
+            *(p.name for p in pieces.PIECES), "bests", "activity:run", "lift:back-squat", "calories")}
+    vague = unsure["bests"]
     assert vague == {DAY}
     for piece in pieces.PIECES:
-        assert compare.unsure(piece.name, trained) == (vague if pieces.in_sessions(piece) and piece.name != "workouts" else set())
-    assert compare.unsure("activity:run", trained) == compare.unsure("lift:back-squat", trained) == vague
-    assert compare.unsure("calories", trained) == set()
+        assert unsure[piece.name] == (vague if pieces.in_sessions(piece) and piece.name != "workouts" else set())
+    assert unsure["activity:run"] == unsure["lift:back-squat"] == vague
+    assert unsure["calories"] == set()
 
 
 def test_a_sentence_that_has_said_it_is_not_said_again(diary, said):

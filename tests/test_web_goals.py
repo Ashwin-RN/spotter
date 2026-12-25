@@ -14,7 +14,7 @@ from markupsafe import escape
 from app import charts, db, formatting, rules, services, web
 from app.models import CallLog
 from tests.live import Goal, revision_of
-from app.services import goals as goal_rules
+from app.services import context_activity, goals as goal_rules
 
 from .test_web import (  # noqa: F401 - fixtures
     CSP, FIXED_NOW, SITE, TOO_MANY, FakeSeam, body_weight_card, callouts_of, calls, client, only_user, post, rows,
@@ -312,7 +312,8 @@ FORM_FIELDS = {
 START_LABELS = {"bodyweight": "Where you are now (kg)", "lift": "Where you are now (kg)",
                 "cardio_best": "Where you are now (min)", "measurement": "Where you are now"}
 SEGMENTS = [("bodyweight", "Body weight"), ("lift", "Lift"), ("cardio_best", "Cardio time"),
-            ("measurement", "Measurement")]
+            ("measurement", "Measurement"), ("reps", "Reps"), ("distance", "Distance"), ("climb", "Climb"),
+            ("times_weight", "Times body weight")]
 GREY = "The goal starts from your 7-day average today."
 HINT = "Minutes, such as 27.5 for 27:30"
 # The Measurement choices, each named by web.kind_with_unit: its word, then its unit in brackets.
@@ -416,8 +417,13 @@ def filled(data: dict) -> dict:
 FORM_LIFT = {"kind": "lift", "exercise": "Back Squat", "target_value": "140", "target_date": "BY"}
 FORM_RUN = {"kind": "cardio_best", "exercise": "Outdoor Run", "distance_km": "5", "target_value": "27", "target_date": "BY"}
 FORM_WAIST = {"kind": "measurement", "measurement_kind": "waist", "target_value": "80", "target_date": "BY"}
+FORM_REPS = {"kind": "reps", "exercise": "Back Squat", "at_weight": "80", "target_value": "10", "target_date": "BY"}
+FORM_FAR = {"kind": "distance", "exercise": "Outdoor Run", "distance_km": "10", "target_date": "BY"}
+FORM_CLIMB = {"kind": "climb", "scale": "V", "grade": "V6", "target_date": "BY"}
+FORM_TIMES = {"kind": "times_weight", "exercise": "Back Squat", "target_value": "2", "target_date": "BY"}
 FORM_WEIGHT = {"kind": "bodyweight", "target_value": "75", "target_date": "BY"}
-KIND_LINE = "Choose a kind of goal above: Body weight, Lift, Cardio time or Measurement."
+KIND_LINE = ("Choose a kind of goal above: Body weight, Lift, Cardio time, Measurement, Reps, Distance, Climb or Times body "
+             "weight.")
 # The wrong-way lines (lane B's rewording, rev_b14 M1): true with the start inside its range and at its end.
 WRONG_WAY = {"lift": "A lift goal aims above your estimated max now, and this target is not above it.",
              "cardio_best": "A cardio time goal aims below your time now, and this target is not below it."}
@@ -528,11 +534,96 @@ ERROR_ROWS = [
      "Keep the notes to 2,000 characters or fewer, in plain text."),
     ("notes with a control character", {**FORM_LIFT, "text": "a\x01b"}, ("invalid_field", "text"), "lift", "text",
      "Keep the notes to 2,000 characters or fewer, in plain text."),
+    # The four kinds of contract figures-phase-2, 2j.
+    ("reps with no exercise", {**FORM_REPS, "exercise": ""},
+     ("missing_field", "exercise"), "reps", "exercise",
+     "Choose a lift from the list."),
+    ("reps of an exercise unknown", {**FORM_REPS, "exercise": "Moonwalk"},
+     ("unknown_exercise", "exercise"), "reps", "exercise",
+     "Choose a lift from the list."),
+    ("reps of the other sort of exercise", {**FORM_REPS, "exercise": "Outdoor Run"},
+     ("invalid_field", "exercise"), "reps", "exercise",
+     "Choose a lift from the list."),
+    ("times weight with no exercise", {**FORM_TIMES, "exercise": ""},
+     ("missing_field", "exercise"), "times_weight", "exercise",
+     "Choose a lift from the list."),
+    ("times weight of an exercise unknown", {**FORM_TIMES, "exercise": "Moonwalk"},
+     ("unknown_exercise", "exercise"), "times_weight", "exercise",
+     "Choose a lift from the list."),
+    ("times weight of the other sort of exercise", {**FORM_TIMES, "exercise": "Outdoor Run"},
+     ("invalid_field", "exercise"), "times_weight", "exercise",
+     "Choose a lift from the list."),
+    ("distance with no exercise", {**FORM_FAR, "exercise": ""},
+     ("missing_field", "exercise"), "distance", "exercise",
+     "Choose an activity from the list."),
+    ("distance of an exercise unknown", {**FORM_FAR, "exercise": "Moonwalk"},
+     ("unknown_exercise", "exercise"), "distance", "exercise",
+     "Choose an activity from the list."),
+    ("distance of the other sort of exercise", {**FORM_FAR, "exercise": "Back Squat"},
+     ("invalid_field", "exercise"), "distance", "exercise",
+     "Choose an activity from the list."),
+    ("reps with no target", {**FORM_REPS, "target_value": ""},
+     ("missing_field", "target_value"), "reps", "target_value",
+     "Give reps as a whole number, 1 to 100."),
+    ("reps not whole", {**FORM_REPS, "target_value": "8.5"},
+     ("invalid_field", "target_value"), "reps", "target_value",
+     "Give reps as a whole number, 1 to 100."),
+    ("reps start out of range", {**FORM_REPS, "start_value": "900"},
+     ("invalid_field", "start_value"), "reps", "start_value",
+     "Give reps as a whole number, 1 to 100."),
+    ("reps, nothing to start from", FORM_REPS, ("missing_field", "start_value"), "reps", "start_value",
+     "No set of this lift at this weight or more is logged yet: give the most reps you can do now, or log one first."),
+    ("reps under the start", {**FORM_REPS, "start_value": "12"},
+     ("wrong_direction", "target_value"), "reps", "target_value",
+     "A reps goal aims above the most you do now, and this target is not above it."),
+    ("reps with no weight", {**FORM_REPS, "at_weight": ""},
+     ("missing_field", "at_weight"), "reps", "at_weight",
+     "Give the weight the reps are at."),
+    ("reps at no weight there is", {**FORM_REPS, "at_weight": "5000"},
+     ("invalid_field", "at_weight"), "reps", "at_weight",
+     "Give a weight this lift takes, or leave it empty for a lift done with none added."),
+    ("times with no target", {**FORM_TIMES, "target_value": ""},
+     ("missing_field", "target_value"), "times_weight", "target_value",
+     "Give how many times your body weight, more than 0 and at most 10."),
+    ("times out of range", {**FORM_TIMES, "target_value": "40"},
+     ("invalid_field", "target_value"), "times_weight", "target_value",
+     "Give how many times your body weight, more than 0 and at most 10."),
+    ("times start out of range", {**FORM_TIMES, "start_value": "40"},
+     ("invalid_field", "start_value"), "times_weight", "start_value",
+     "Give how many times your body weight, more than 0 and at most 10."),
+    ("times, nothing to start from", FORM_TIMES, ("missing_field", "start_value"), "times_weight", "start_value",
+     "It takes a session of this lift and a weigh-in: log them first, or give where you are now."),
+    ("times under the start", {**FORM_TIMES, "start_value": "3"},
+     ("wrong_direction", "target_value"), "times_weight", "target_value",
+     "This goal aims above where you are now, and this target is not above it."),
+    ("a run of no distance", {**FORM_FAR, "distance_km": ""},
+     ("missing_field", "distance_km"), "distance", "distance_km",
+     "Give the distance you aim for, in km."),
+    ("a run start out of range", {**FORM_FAR, "start_value": "900"},
+     ("invalid_field", "start_value"), "distance", "start_value",
+     "Give the longest you can go now, as a distance."),
+    ("a run, nothing to start from", FORM_FAR, ("missing_field", "start_value"), "distance", "start_value",
+     "No session of this activity with a distance is logged yet: give the longest you can go now, or log one first."),
+    ("a run under the start", {**FORM_FAR, "start_value": "30"},
+     ("wrong_direction", "target_value"), "distance", "top",
+     "A distance goal aims above your longest session now, and this target is not above it."),
+    ("climb with no scale", {**FORM_CLIMB, "scale": ""},
+     ("missing_field", "scale"), "climb", "scale",
+     "Choose a scale from the list."),
+    ("climb in a scale unknown", {**FORM_CLIMB, "scale": "Moon"},
+     ("invalid_field", "scale"), "climb", "scale",
+     "Choose a scale from the list."),
+    ("climb with no grade", {**FORM_CLIMB, "grade": ""},
+     ("missing_field", "grade"), "climb", "grade",
+     "Give the grade you aim for, such as V6 or 6c+."),
+    ("climb of a grade that is none", {**FORM_CLIMB, "grade": "9z"},
+     ("invalid_field", "grade"), "climb", "grade",
+     "That is not a grade of this scale: give it as the scale writes it."),
 ]
 FREE_TEXT = ("text",)  # the form's one free-text field, drawn back as a textarea's text
 FIELD_IDS = {"exercise": "goal-exercise", "measurement_kind": "goal-measurement", "distance_km": "goal-distance",
              "target_value": "goal-target", "target_date": "goal-date", "start_value": "goal-start",
-             "text": "goal-text"}
+             "text": "goal-text", "at_weight": "goal-weight", "scale": "goal-scale", "grade": "goal-grade"}
 
 
 @pytest.mark.parametrize("data, key, kind, where, line", [row[1:] for row in ERROR_ROWS],
@@ -579,9 +670,21 @@ def test_the_rows_drive_every_line_of_the_table_and_no_other():
     """Each (code, field) of web.GOAL_ERROR_WORDS, and each kind of a line that differs by kind, is driven by a row
     above: no line goes unproved, and no row lands on a line the table lacks."""
     driven = {(key, kind) for _, _, key, kind, _, _ in ERROR_ROWS}
-    assert {key for key, _ in driven} | {("too_many_goals", None)} == set(web.GOAL_ERROR_WORDS)
+    logged_first = {("too_many_goals", None), ("wrong_direction", "grade")}  # each has a test of its own
+    assert {key for key, _ in driven} | logged_first == set(web.GOAL_ERROR_WORDS)
     by_kind = {(key, kind) for key, words in web.GOAL_ERROR_WORDS.items() if isinstance(words, dict) for kind in words}
     assert {(key, kind) for key, kind in driven if isinstance(web.GOAL_ERROR_WORDS[key], dict)} == by_kind
+
+
+def test_a_grade_done_already_is_said_under_its_field(signed, real_set_goal):
+    uid = only_user().id
+    context_activity.record_climb(uid, on=today_of(only_user()), scale="V", grade="V7", attempts=1, completed=True, key="climb-0001",
+                                  approved=True)
+    r = post(signed, "/goals", **filled(FORM_CLIMB))
+    assert r.status_code == 400
+    assert [(e["error"], e.get("field")) for e in problems(real_set_goal[0])] == [("wrong_direction", "grade")]
+    form = form_parts(r.text)
+    assert form["errors"]["grade"] == "You have done that grade already: give a harder one." and form["top"] == []
 
 
 # Each measurement the form's list offers: (its kind, a target inside its range, its two start lines). The lines name
@@ -703,22 +806,33 @@ SERVICE_REFUSALS = {
     ("_wrong_kind", "invalid_field", "exercise"): [("invalid_field", "exercise")],
     # exercise-list.md R10: a hold, a carry or a sled, and since its note of 2026-11-20 a band or an assisted lift,
     # refused for a lift goal, answered by the same line.
-    ("_identity", "invalid_field", "exercise"): [("invalid_field", "exercise")],
+    ("_lift", "invalid_field", "exercise"): [("invalid_field", "exercise")],
+    ("_lift", "<_at>", "exercise"): [("unknown_exercise", "exercise")],
+    ("_lift", "<unknown_exercise>", None): [("unknown_exercise", "exercise")],
+    # exercise-list.md note (bp): a plain word with two or more of its lifts logged. The picker sends a listed name.
+    ("_lift", "<goal_lift>", None): NOT_FROM_THE_FORM + ": the lift picker sends a listed name, never a plain word",
     ("_identity", "<match_cardio>", None): [("missing_field", "exercise"), ("unknown_exercise", "exercise")],
     ("_identity", "<dict>", "exercise"): [("missing_field", "exercise")],  # match_cardio's missing_field, renamed
     ("_identity", "missing_field", "exercise"): [("missing_field", "exercise")],
-    ("_identity", "<in_range>", None): [("invalid_field", "distance_km")],
-    ("_identity", "missing_field", "distance_km"): [("missing_field", "distance_km")],
     ("_identity", "<_at>", "exercise"): [("unknown_exercise", "exercise")],
-    ("_identity", "<_at>", "distance_km"): [("invalid_field", "distance_km")],
+    ("_distance", "<in_range>", None): [("invalid_field", "distance_km")],
+    ("_distance", "missing_field", "distance_km"): [("missing_field", "distance_km")],
+    ("_distance", "<_at>", "distance_km"): [("invalid_field", "distance_km")],
     # Units (units.md R12, R15): the form draws distance_km or distance_mi, by the person's units, and weight_unit lb as
     # a hidden field with weights in lb. Both of a pair, or another unit, it never sends.
-    ("_identity", "<one_of>", None): NOT_FROM_THE_FORM + ": the form draws distance_km or distance_mi, never both",
-    ("_identity", "<_at>", "distance_mi"): [("invalid_field", "distance_mi")],
+    ("_distance", "<one_of>", None): NOT_FROM_THE_FORM + ": the form draws distance_km or distance_mi, never both",
+    ("_distance", "<_at>", "distance_mi"): [("invalid_field", "distance_mi")],
     ("_weight_unit", "invalid_unit", "weight_unit"): NOT_FROM_THE_FORM + ": the form's hidden weight_unit is lb alone",
-    ("_identity", "<unknown_exercise>", None): [("unknown_exercise", "exercise")],
-    # exercise-list.md note (bp): a plain word with two or more of its lifts logged. The picker sends a listed name.
-    ("_identity", "<goal_lift>", None): NOT_FROM_THE_FORM + ": the lift picker sends a listed name, never a plain word",
+    ("_weight_of", "missing_field", "at_weight"): [("missing_field", "at_weight")],
+    ("_weight_of", "invalid_field", "at_weight"): [("invalid_field", "at_weight")],
+    ("_weight_of", "<in_range>", None): [("invalid_field", "at_weight")],
+    ("_weight_of", "<_at>", "at_weight"): [("invalid_field", "at_weight")],
+    ("_grade_of", "missing_field", "scale"): [("missing_field", "scale")],
+    ("_grade_of", "missing_field", "grade"): [("missing_field", "grade")],
+    ("_grade_of", "invalid_field", "scale"): [("invalid_field", "scale")],
+    ("_grade_of", "invalid_field", "grade"): [("invalid_field", "grade")],
+    ("_done_already", "wrong_direction", "grade"): [("wrong_direction", "grade")],
+    ("set_goal", "cannot_change_kind", "<?>"): NO_GOAL_ID,  # at_weight, scale or grade
     ("_no_start", "missing_field", "start_value"): [("missing_field", "start_value")],
     ("_wrong_way", "wrong_direction", "target_value"): [("wrong_direction", "target_value")],
     ("set_goal", "<check_data>", None): NOT_FROM_THE_FORM + ": the web always sends an object",
@@ -742,12 +856,11 @@ SERVICE_REFUSALS = {
     ("goal_charts", "<no_account>", None): NOT_FROM_THE_FORM + ": goal_charts, not set_goal",
 }
 # How many times each is built, where more than once: a second copy of one is a new refusal too.
-SERVICE_REFUSAL_COUNTS = {("_kind_error", "invalid_field", "kind"): 2, ("_wrong_kind", "invalid_field", "exercise"): 2,
-                          ("_identity", "<_at>", "exercise"): 2, ("_no_start", "missing_field", "start_value"): 4,
-                          ("_identity", "<_at>", "distance_km"): 2,  # units.md R6: one_of's both, and the range
+SERVICE_REFUSAL_COUNTS = {("_kind_error", "invalid_field", "kind"): 2,
+                          ("_distance", "<_at>", "distance_km"): 2,  # units.md R6: one_of's both, and the range
                           ("_wrong_way", "wrong_direction", "target_value"): 2,
                           ("set_goal", "invalid_field", "status"): 2,
-                          ("_identity", "invalid_field", "exercise"): 2}  # R10, and a band or help (2026-11-20)
+                          ("_lift", "invalid_field", "exercise"): 2}  # R10, and a band or help (2026-11-20)
 # The codes each function of app outside goals.py that set_goal's module calls can build, read from its source.
 OUTSIDE_CODES = {"check_by": {"invalid_by"}, "check_data": {"invalid_field"}, "check_write_limit": {"too_many_writes"},
                  "in_range": {"invalid_field"}, "match_cardio": {"missing_field", "unknown_exercise"},

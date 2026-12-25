@@ -179,7 +179,9 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from sqlalchemy import func, select
 
 from app import calllog, charts, csrf, db, exercises as exercise_list, formatting, links, mcp_server, rules, services
-from app import day_rules, finish, fitness_store, measure_store, metrics, pieces, shapes, users, web_auth, weight_store
+from app import (
+    day_rules, finish, fitness_store, grades, measure_store, metrics, pieces, shapes, users, web_auth, weight_store,
+)
 from app.services import weight as weight_service
 from app.config import LOCAL_HOSTS, ROOT, Settings, get_settings
 from app.models import (
@@ -591,11 +593,12 @@ TARGETS_ERROR_GENERAL = "The targets were not saved. Check each field and try ag
 # /goals?kind={kind}#set-goal. The kind in the address and in the form's hidden field is set_goal's own word for
 # it. (kind, the segment's words), in the segments' order.
 GOAL_KINDS = (("bodyweight", "Body weight"), ("lift", "Lift"), ("cardio_best", "Cardio time"),
-              ("measurement", "Measurement"))
+              ("measurement", "Measurement"), ("reps", "Reps"), ("distance", "Distance"), ("climb", "Climb"),
+              ("times_weight", "Times body weight"))
 GOAL_KIND_FIRST = "bodyweight"  # current when the address names no kind, or one the page does not know
 GOAL_MEASUREMENTS = ("waist", "hips", "chest", "arm", "thigh", "resting_hr")  # decision 2: states, not daily amounts
 GOAL_FIELDS = ("kind", "exercise", "measurement_kind", "distance_km", "target_value", "target_date", "start_value",
-               "text", "distance_mi", "weight_unit")
+               "text", "distance_mi", "weight_unit", "at_weight", "scale", "grade")
 # With weights in lb the form carries weight_unit lb as a hidden field, so its targets are read in lb; set_goal reads
 # a bare value from the web as kg, so a kg form carries none and is as it was. With distances in miles its distance
 # is drawn and posted as distance_mi (form_field).
@@ -605,7 +608,11 @@ GOAL_WEIGHT_UNIT = "weight_unit"
 GOAL_KIND_FIELDS = {"bodyweight": ("target_value", "target_date", "text"),
                     "lift": ("exercise", "target_value", "target_date", "text"),
                     "cardio_best": ("exercise", "distance_km", "target_value", "target_date", "text"),
-                    "measurement": ("measurement_kind", "target_value", "target_date", "text")}
+                    "measurement": ("measurement_kind", "target_value", "target_date", "text"),
+                    "reps": ("exercise", "at_weight", "target_value", "target_date", "text"),
+                    "distance": ("exercise", "distance_km", "target_date", "text"),
+                    "climb": ("scale", "grade", "target_date", "text"),
+                    "times_weight": ("exercise", "target_value", "target_date", "text")}
 # What the form says for each set_goal refusal a person can reach from it, in the page's own words, keyed by the
 # refusal's error code and its field: never by its message. A line that differs by kind is a {kind: line} table.
 # A measurement's range line names the measurement chosen: {what}, {unit}, {span} and {whole} are filled from
@@ -614,8 +621,13 @@ GOAL_KIND_FIELDS = {"bodyweight": ("target_value", "target_date", "text"),
 _BODYWEIGHT_SPAN = rules.span(*rules.BODYWEIGHT_KG, "goal_target")
 _LIFT_MOST = formatting.show(goal_rules.TARGETS["lift"][1], "goal_target", unit=False)
 _DISTANCE_SPAN = rules.span(*goal_rules.DISTANCE_KM, "goal_target")
-_KIND_LINE = "Choose a kind of goal above: Body weight, Lift, Cardio time or Measurement."
-_EXERCISE_LINE = {"lift": "Choose a lift from the list.", "cardio_best": "Choose an activity from the list."}
+_KIND_LINE = f"Choose a kind of goal above: {rules.either(words for _, words in GOAL_KINDS)}."
+_EXERCISE_LINE = {kind: {"lift": "Choose a lift from the list.", "cardio": "Choose an activity from the list."}[row.exercise]
+                  for kind, row in goal_rules.KINDS.items() if row.exercise}
+_NOW = {"reps": "No set of this lift at this weight or more is logged yet: give the most reps you can do now, or log one first.",
+        "distance": "No session of this activity with a distance is logged yet: give the longest you can go now, or log one first.",
+        "times_weight": "It takes a session of this lift and a weigh-in: log them first, or give where you are now."}
+_SPANS = {"reps": "Give reps as a whole number, 1 to 100.", "times_weight": "Give how many times your body weight, more than 0 and at most 10."}
 _MEASUREMENT_LINE = "Choose a measurement from the list."
 _DAILY = [measurements.kind_word(k).lower() for k in goal_rules.DAILY_AMOUNTS]  # steps, sleep, water: not goals
 _DAILY_WORDS = (", ".join(_DAILY[:-1]) + " and " + _DAILY[-1]).capitalize()
@@ -625,7 +637,7 @@ GOAL_ERROR_WORDS: dict[tuple[str, str], str | dict[str, str]] = {
     ("missing_field", "exercise"): _EXERCISE_LINE,
     ("unknown_exercise", "exercise"): _EXERCISE_LINE,
     ("invalid_field", "exercise"): _EXERCISE_LINE,
-    ("missing_field", "distance_km"): "Give the distance the time is for, in km.",
+    ("missing_field", "distance_km"): {"cardio_best": "Give the distance the time is for, in km.", "distance": "Give the distance you aim for, in km."},
     ("invalid_field", "distance_km"): f"Give the distance in km, from {_DISTANCE_SPAN}.",
     ("missing_field", "measurement_kind"): _MEASUREMENT_LINE,
     ("invalid_kind", "measurement_kind"): _MEASUREMENT_LINE,
@@ -635,18 +647,27 @@ GOAL_ERROR_WORDS: dict[tuple[str, str], str | dict[str, str]] = {
         "bodyweight": "Give the weight you aim for, in kg.",
         "lift": "Give the estimated max you aim for, in kg.",
         "cardio_best": "Give the time you aim for, in minutes.",
-        "measurement": "Give a target for your {what}, in {unit}."},
+        "measurement": "Give a target for your {what}, in {unit}.", **_SPANS},
     ("invalid_field", "target_value"): {
         "bodyweight": f"Give the weight you aim for in kg, from {_BODYWEIGHT_SPAN}.",
         "lift": f"Give the estimated max you aim for in kg, more than 0 and at most {_LIFT_MOST}.",
         "cardio_best": "Give the time you aim for in minutes, from {minutes}.",
-        "measurement": "Give a target for your {what} in {unit}, from {span}{whole}."},
+        "measurement": "Give a target for your {what} in {unit}, from {span}{whole}.", **_SPANS},
     # A new body weight or measurement goal takes its direction from the target, so only a lift or a cardio time
     # can point the wrong way from the form. Each line holds with the start inside its range and at its end, where
     # no target the other side can be set, so it tells no one to do what cannot be done.
     ("wrong_direction", "target_value"): {
         "lift": "A lift goal aims above your estimated max now, and this target is not above it.",
-        "cardio_best": "A cardio time goal aims below your time now, and this target is not below it."},
+        "cardio_best": "A cardio time goal aims below your time now, and this target is not below it.",
+        "reps": "A reps goal aims above the most you do now, and this target is not above it.",
+        "distance": "A distance goal aims above your longest session now, and this target is not above it.",
+        "times_weight": "This goal aims above where you are now, and this target is not above it."},
+    ("wrong_direction", "grade"): "You have done that grade already: give a harder one.",
+    ("missing_field", "scale"): "Choose a scale from the list.", ("invalid_field", "scale"): "Choose a scale from the list.",
+    ("missing_field", "grade"): "Give the grade you aim for, such as V6 or 6c+.",
+    ("invalid_field", "grade"): "That is not a grade of this scale: give it as the scale writes it.",
+    ("missing_field", "at_weight"): "Give the weight the reps are at.",
+    ("invalid_field", "at_weight"): "Give a weight this lift takes, or leave it empty for a lift done with none added.",
     ("target_is_start", "target_value"): "That target is where you are now: give one above or below it.",
     ("missing_field", "target_date"): "Choose the day you aim to reach it by.",
     ("invalid_date", "target_date"): "That is not a day: choose one after today.",
@@ -657,12 +678,13 @@ GOAL_ERROR_WORDS: dict[tuple[str, str], str | dict[str, str]] = {
         "lift": "No session of this lift is logged yet: give your estimated max now, or log a session first.",
         "cardio_best": "No session of this activity at this distance or longer is logged yet: give your time for it "
                        "now, or log one first.",
-        "measurement": "No {what} measurement is logged yet: give where you are now, or log one first."},
+        "measurement": "No {what} measurement is logged yet: give where you are now, or log one first.", **_NOW},
     ("invalid_field", "start_value"): {
         "bodyweight": f"Give your weight now in kg, from {_BODYWEIGHT_SPAN}.",
         "lift": f"Give your estimated max now in kg, more than 0 and at most {_LIFT_MOST}.",
         "cardio_best": "Give your time now in minutes, from {minutes}.",
-        "measurement": "Give your {what} measurement now, in {unit}, from {span}{whole}."},
+        "measurement": "Give your {what} measurement now, in {unit}, from {span}{whole}.", **_SPANS,
+        "distance": "Give the longest you can go now, as a distance."},
     # D37: a new goal past the cap on open goals; a reopen past it gets the same line on its own page (goal_status_page)
     ("too_many_goals", None): f"{goal_rules.GOALS_OPEN} goals are open, the most an account keeps: mark one hit or "
                               "dropped, then set this one.",
@@ -689,7 +711,8 @@ GOAL_ERROR_WORDS_IN = {
             "bodyweight": f"Give your weight now in lb, from {_LB_BODYWEIGHT_SPAN}.",
             "lift": f"Give your estimated max now in lb, more than 0 and at most {_LB_LIFT_MOST}."},
     },
-    "mi": {("missing_field", "distance_km"): "Give the distance the time is for, in miles."},
+    "mi": {("missing_field", "distance_km"): {"cardio_best": "Give the distance the time is for, in miles.",
+                                              "distance": "Give the distance you aim for, in miles."}},
 }
 # A line that names the measurement, when none the page knows is chosen: by (code, field). A line with none here
 # then shows the general line at the top.
@@ -4951,6 +4974,14 @@ NOW_WORDS = {
     ("cardio_best", "best_28d"): "now, the best {distance} time in 28 days",
     ("cardio_best", "latest"): "now, the latest {distance} time",
     ("measurement", "latest"): "now, the latest {measurement}",
+    ("reps", "best_28d"): "now, the most in one set in 28 days",
+    ("reps", "latest"): "now, the most in one set of the latest session",
+    ("distance", "best_28d"): "now, the longest session in 28 days",
+    ("distance", "latest"): "now, the latest session",
+    ("climb", "best_28d"): "now, the hardest done in 28 days",
+    ("climb", "latest"): "now, the hardest done on the latest day",
+    ("times_weight", "best_28d"): "now, the best estimated max in 28 days over your weight",
+    ("times_weight", "latest"): "now, the latest session's estimated max over your weight",
 }
 # The heading of Against the plan line, by vs_plan and line_ended: the plan line today while it runs, the target
 # once it has ended or has no length.
@@ -5054,7 +5085,7 @@ def goal_chart(goal: dict, today, units=None) -> dict:
 def goal_unit(goal: dict, units=None) -> str:
     """The unit word after a goal's now figure: the person's weight unit for a lift or body weight goal (its stored
     unit stays kg), else the goal's own (cm, bpm)."""
-    return formatting.unit_word("weight", units) if goal.get("kind") in ("bodyweight", "lift") else goal.get("unit")
+    return goal_rules.unit_word(goal.get("unit"), units)
 
 
 def goal_from_form(form) -> dict:
@@ -5192,9 +5223,12 @@ async def goals_view(request: Request, user: User, kind: str = GOAL_KIND_FIRST, 
                 closed=charted.get("closed") or [], errors=errors or {}, loose=loose or [], typed=typed or {},
                 saved=saved, kinds=GOAL_KINDS, kind=kind,
                 shows_start="start_value" in (errors or {}) or bool((typed or {}).get("start_value")),
-                lift_choices=[(n, n) for n in await exercise_names("lift") if rules.takes_lift_goal(n)]
-                if kind == "lift" else [],  # only the lifts set_goal takes (exercise-list.md, note (bo))
-                activity_choices=[(n, n) for n in await cardio_names()] if kind == "cardio_best" else [],
+                lift_choices=[(n, n) for n in await exercise_names("lift") if set(goal_rules.KINDS[kind].measures)
+                              <= set(rules.measures_of(n)) and (kind == "reps" or rules.takes_lift_goal(n))]
+                if goal_rules.KINDS[kind].exercise == "lift" else [],  # only the lifts set_goal takes (exercise-list.md, note (bo))
+                activity_choices=[(n, n) for n in await cardio_names()]
+                if goal_rules.KINDS[kind].exercise == "cardio" else [],
+                scale_choices=[(x, x) for x in grades.SCALES] if kind == "climb" else [],
                 measurement_choices=[(k, kind_with_unit(k)) for k in GOAL_MEASUREMENTS],
                 goal_quantity=goal_quantity, closed_words=CLOSED_WORDS,
                 today=today, zone=user.time_zone)

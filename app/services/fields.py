@@ -38,7 +38,7 @@ from app.fitness_store import (
 )
 from app.models import FOOD_SOURCES, MEALS, Exercise, UsdaFood, User
 from app.services import body, days
-from app.services.goals import DAILY_AMOUNTS, KINDS_NOW
+from app.services.goals import DAILY_AMOUNTS, KINDS as GOALS, KINDS_NOW
 from app.weight_store import Weight
 
 Row = dict
@@ -522,13 +522,16 @@ def _lift_passes(name: str | None, filters: dict) -> bool:
     return "muscle" not in filters or bool(set(exercises.MUSCLES.get(shared, {})) & filters["muscle"])
 
 
+LIFT_GOALS, CARDIO_GOALS = (tuple(kind for kind, row in GOALS.items() if row.exercise == of) for of in ("lift", "cardio"))
+
+
 def lift_goals(numbers: list[dict], query: Query) -> list[dict]:
-    return [n for n in numbers if n["kind"] == "lift" and _lift_passes(n["exercise"], query.filters)]
+    return [n for n in numbers if n["kind"] in LIFT_GOALS and _lift_passes(n["exercise"], query.filters)]
 
 
 def cardio_goals(numbers: list[dict], query: Query) -> list[dict]:
     f = query.filters
-    return [n for n in numbers if n["kind"] == "cardio_best"
+    return [n for n in numbers if n["kind"] in CARDIO_GOALS
             and ("activity" not in f or n["exercise"] in f["activity"])
             and ("category" not in f or CARDIO_CATEGORY.get(n["exercise"]) in f["category"])]
 
@@ -753,7 +756,7 @@ LIFT_SETS = Area(
         Field("sets", "One for each set: count it, or sum it for sets weighted by muscle.", "count", None, False,
               ("sum", "per_day", "share"), False, False, (), _one, weighted=True, total_quantity=SUM),
     ),
-    goals=lift_goals, goal_kinds=("lift",))
+    goals=lift_goals, goal_kinds=LIFT_GOALS)
 
 LIFT_SESSIONS = Area(
     "lift_sessions", "One live lift session.", ("session", "sessions"), "sessions",
@@ -776,7 +779,7 @@ LIFT_SESSIONS = Area(
         Field("sessions", "One for each session: count it.", "count", None, False, ("share",), False, False, (), _one,
               total_quantity={"per_day": "count_avg"}),
     ),
-    goals=lift_goals, goal_kinds=("lift",))
+    goals=lift_goals, goal_kinds=LIFT_GOALS)
 
 CARDIO = Area(
     "cardio", "One live cardio entry.", ("entry", "entries"), "entries",
@@ -818,7 +821,7 @@ CARDIO = Area(
         Field("entries", "One for each entry: count it.", "count", None, False, ("per_day", "share"), False, False, (),
               _one, total_quantity={"per_day": "count_avg"}),
     ),
-    goals=cardio_goals, goal_kinds=("cardio_best",))
+    goals=cardio_goals, goal_kinds=CARDIO_GOALS)
 
 WEIGH_INS = Area(
     "weigh_ins", "Individual readings, including repeats on one day.", ("weigh-in", "weigh-ins"), "weigh_ins", ("bodyweight", "weight_reading"),

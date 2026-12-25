@@ -7,6 +7,7 @@ there: it is never 0, never "no" and never worked out from another set.
   check(level, sent, entry, where)  what a call sent of one of shapes.LEVELS, as it is kept, or what is wrong with it
   load(text), dump(details)         the kept text and the dict of it
   carried(had, sent)                the details of each set of an edited list, by the one rule of whose they are
+  weight_shown(kg)                  a weight as it is told from another: the one rule of when two are the same
   label_key(word)                   what two spellings of one label have in common: the one rule of when two are one
   words(details, units)             "2 reps left, paused"
 
@@ -322,10 +323,14 @@ def _last_left(old: list[Set], found: dict[int, int], named: set[int]) -> dict[i
     return found | {j: i for numbers, places in taken.items() for j, i in zip(places, alike[numbers])}
 
 
+def weight_shown(kg: float) -> float:
+    """A weight as it reads in POUNDS: 80 kg said as 176.4 lb is 80 kg, and either is at the other or more."""
+    return formatting.shown_number(kg, "weight_kg", units=POUNDS)
+
+
 def _as_shown(row: Set) -> tuple:
     """A set's numbers as a person reads them back."""
-    weight = row.weight_kg
-    return (None if weight is None else formatting.shown_number(weight, "weight_kg", units=POUNDS), *row[3:6])
+    return (None if row.weight_kg is None else weight_shown(row.weight_kg), *row[3:6])
 
 
 def _apart(old: Set, new: Set) -> Decimal:

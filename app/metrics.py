@@ -60,11 +60,11 @@ Workouts a week
       Monday of the run's oldest trained week, and the weeks with a workout of the last 12.
 
 Goals and the plan line
-  goal_now(kind, points, today) -> float | None
-      Where the person is now on a goal of this kind: the one measure a goal starts from, its latest,
-      and its plan line's now.
-  goal_now_series(kind, points, today, since) -> [(date, value)]
-      goal_now as it stood on each date that has a point, from since on, oldest first.
+  goal_now(way, points, today) -> float | None
+      Where the person is now on a goal, by one of the 4 ways of NOWS: the one measure a goal starts from, its
+      latest, and its plan line's now.
+  goal_now_series(way, points, today, since, on=None) -> [(date, value)]
+      goal_now as it stood on each date that has a point, from since on, oldest first; on: of these dates instead.
   goal_path(start_date, start_value, target_date, target_value, actual, today, lower_is_better, quantity,
             *, now=None) -> {plan, actual, should_be_today, ahead_by, days_ahead, ended, vs_plan}
       The straight line from the start to the target, and where now sits against it.
@@ -80,8 +80,10 @@ Smoothed weight and what it says
 """
 
 import math
+from collections.abc import Callable, Iterable
 from datetime import date, timedelta
 from decimal import Context, Decimal, localcontext
+from functools import partial
 
 from app import formatting
 
@@ -466,8 +468,8 @@ def weeks_left(goal_date: date, today: date) -> float:
 
 
 def needed_per_week(current: float, target: float, goal_date: date, today: date,
-                    lower_is_better: bool = False) -> float | None:
-    """The steady change per week from `current` that reaches the target by goal_date, 2 dp, signed
+                    lower_is_better: bool = False, places: int = 2) -> float | None:
+    """The steady change per week from `current` that reaches the target by goal_date, at `places`, signed
     (a weight-loss goal gives a negative value). 0 when the target is already reached; None when
     the date is today or past. It says nothing about whether that pace is realistic."""
     if reached(current, target, lower_is_better):
@@ -475,7 +477,7 @@ def needed_per_week(current: float, target: float, goal_date: date, today: date,
     days = (goal_date - today).days
     if days <= 0:
         return None
-    return round((target - current) / (days / 7), 2) + 0.0
+    return round((target - current) / (days / 7), places) + 0.0
 
 
 def projection(points: list[tuple[date, float]], today: date, goal_target: float | None = None,
@@ -630,53 +632,55 @@ def bodyweight_trend(weigh_ins: list[tuple[date, float]], today: date) -> dict |
 
 # ---------------------------------------------------------------- goals and the plan line
 
-def goal_now(kind: str, points: list[tuple[date, float]], today: date) -> float | None:
-    """Where the person is now on a goal of this kind, the one measure a goal starts from and is
-    compared with. A lift: the best session in the last 28 days, else the latest (recent_best). Body
-    weight: the 7-day average, else the latest weigh-in (bodyweight_now). A cardio time: the lowest in
-    the last 28 days, else the latest. A measurement: the latest, in the one order. None with no points."""
-    if kind == "lift":
-        return recent_best(points, today)
-    if kind == "bodyweight":
-        return bodyweight_now(points, today)
-    if kind == "cardio_best":
-        return recent_best(points, today, lower_is_better=True)
+def _latest(points: list[tuple[date, float]], today: date) -> float | None:
     ordered = in_order(points, today)
     return ordered[-1][1] if ordered else None
 
 
-def goal_now_series(kind: str, points: list[tuple[date, float]], today: date,
-                    since: date) -> list[tuple[date, float]]:
-    """goal_now as it stood on each date that has a point, from `since` on, oldest first.
+# The ways to say where a person is now, each by the kind of goal that had it first: how it is worked out of the points, the
+# days it looks back over, and what it makes of the figures in them. With none in those days, and with no days, it is the
+# latest figure.
+NOWS: dict[str, tuple[Callable, int, Callable[[list[float]], float] | None]] = {
+    "lift": (recent_best, RECENT_BEST_DAYS, max),
+    "cardio_best": (partial(recent_best, lower_is_better=True), RECENT_BEST_DAYS, min),
+    "bodyweight": (bodyweight_now, BODYWEIGHT_AVG_DAYS, lambda held: round(sum(held) / len(held), 2)),
+    "measurement": (_latest, 0, None)}
+
+
+def goal_now(way: str, points: list[tuple[date, float]], today: date) -> float | None:
+    """Where the person is now on a goal, the one measure a goal starts from and is compared with, by one of NOWS. lift:
+    the highest of the last 28 days, else the latest (recent_best). cardio_best: the lowest of them, else the latest.
+    bodyweight: the 7-day average, else the latest weigh-in (bodyweight_now). measurement: the latest, in the one order.
+    None with no points."""
+    return NOWS[way][0](points, today)
+
+
+def goal_now_series(way: str, points: list[tuple[date, float]], today: date, since: date,
+                    on: Iterable[date] | None = None) -> list[tuple[date, float]]:
+    """goal_now as it stood on each date that has a point, from `since` on, oldest first. on: the dates to say it of in
+    their place, in order; one with no point on or before it has none.
 
     A point's date is its effective date (on_or_before), so one dated after today stands at today. On
     each date the figure reads that date's points and the earlier ones, as goal_now read them that day:
     a 7-day average or a 28-day best ending on that date. One (date, value) per date.
 
     One pass (hardening D7): the points sorted once, in the one order; each date's window found by two bounds that
-    only move forward. Each figure is goal_now's on that date: a 7-day average summed fresh over its window in the
-    order goal_now sums it, a 28-day best or lowest over its window, else the latest on or before the date. A point
-    on or before a date has the same effective date seen from that date as from today, so goal_now's own re-sort
-    keeps this order."""
+    only move forward: a 7-day average summed fresh over its window, a 28-day best or lowest over its window, else the
+    latest on or before the date. A point on or before a date has the same effective date seen from that date as from
+    today, so goal_now's own re-sort keeps this order."""
     ordered = [(on_or_before(d, today), v) for d, v in in_order(points, today)]
-    dates = sorted({d for d, _ in ordered if d >= since})
-    days = BODYWEIGHT_AVG_DAYS if kind == "bodyweight" else RECENT_BEST_DAYS
+    _, days, made = NOWS[way]
     out = []
     lo = hi = 0  # ordered[lo:hi]: the points of the window ending on the date; ordered[:hi]: those on or before it
-    for day in dates:
+    for day in sorted({d for d, _ in ordered if d >= since}) if on is None else on:
         while hi < len(ordered) and ordered[hi][0] <= day:
             hi += 1
         start = day - timedelta(days=days - 1)
         while lo < hi and ordered[lo][0] < start:
             lo += 1
-        window = [v for _, v in ordered[lo:hi]]
-        if kind in ("lift", "cardio_best") and window:
-            value = min(window) if kind == "cardio_best" else max(window)
-        elif kind == "bodyweight" and window:
-            value = round(sum(window) / len(window), 2)
-        else:
-            value = ordered[hi - 1][1]
-        out.append((day, value))
+        window = [v for _, v in ordered[lo:hi]] if made else []
+        if hi:
+            out.append((day, made(window) if window else ordered[hi - 1][1]))
     return out
 
 

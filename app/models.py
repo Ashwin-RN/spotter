@@ -64,7 +64,8 @@ OWNER_RECORDS = (*OWNER_ACTIONS, "close", "del_note")
 CONSENT_BOXES = ("terms", "health", "assistant")
 CONSENT_ACTIONS = ("yes", "take_back")  # what a consent_event row records
 EXERCISE_KINDS = ("lift", "cardio")
-GOAL_KINDS = ("bodyweight", "lift", "measurement", "cardio_best", "cardio_weekly", "calories", "sessions")
+GOAL_KINDS = ("bodyweight", "lift", "measurement", "cardio_best", "reps", "distance", "climb", "times_weight",
+              "cardio_weekly", "calories", "sessions")
 GOAL_DIRECTIONS = ("up", "down")
 GOAL_STATUSES = ("open", "hit", "dropped")
 MEASUREMENT_KINDS = ("waist", "hips", "chest", "arm", "thigh", "steps", "sleep_hours", "resting_hr", "water_ml")

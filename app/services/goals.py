@@ -1,7 +1,7 @@
-"""Goals: something to reach by a date. Four kinds, one shape.
+"""Goals: something to reach by a date. One table of kinds (KINDS), one shape for every kind.
 
 set_goal(user_id, data, by)
-    A new goal of one of four kinds (KINDS_NOW). Every kind needs target_value and target_date
+    A new goal of one of the kinds of KINDS. Every kind needs target_value and target_date
     (after today, and at most 5 years on: rules.goal_latest, else date_too_far); text is optional, up to 2,000
     characters. Every range is checked on the value as sent, then kept at its step, halves away from zero.
       lift         exercise (a lift name, of a lift that records reps: a hold, a carry or a sled is refused,
@@ -20,6 +20,13 @@ set_goal(user_id, data, by)
                    for that distance, 1 to 600, 1 dp, at a speed log_cardio takes (time_limits: 0.1 to
                    60 km/h), start_value too. A session counts when its distance is at or over
                    the goal's; its time for the goal distance is its pace x the goal distance.
+      reps         exercise (a lift that records reps) and at_weight, the weight they are at, in weight_unit: left out for a
+                   lift done with none added. target_value: the reps of one set, 1 to 100.
+      distance     exercise (a cardio activity). The target is distance_km or distance_mi, or target_value in the person's
+                   unit: 0.1 to 300 km in one session. Two sessions are never added up.
+      climb        scale and grade, one app.grades has the order of. The grade is the target, so it does not change. A grade
+                   with no letter, in a scale that has letters, is reached by any of them (grades.reached_from).
+      times_weight exercise, as a lift goal's. target_value: the estimated max over body weight, above 0 to 10.
     A weekly sessions or cardio minutes target is a setting (update_settings), not a goal, as is a daily calorie,
     protein, carbs or fat target.
 
@@ -36,12 +43,18 @@ set_goal(user_id, data, by)
                    body weight: the 7-day average, else the latest weigh-in (metrics.bodyweight_now).
                    a measurement: the latest live value of that kind, in the one order.
                    a cardio best: the best (lowest) qualifying time in the last 28 days, else the latest.
-                   With nothing logged yet, start_value must be given, in the goal's unit.
+                   reps, a distance: the most in one set, the longest one session, of the last 28 days, else the latest.
+                   a climb: the hardest done in the scale, by the same days, as its place in the order (_rank); 0 with none.
+                   times_weight: the estimated max now over body weight now, as the two goals of those have them.
+                   With nothing logged yet, start_value must be given, in the goal's unit, but for a climb.
       start_date   today.
-      direction    a lift: up, so the target must be above the start. A cardio best: down, so below it.
+      direction    a lift, reps, a distance, a climb and times_weight: up, so the target must be above the start. A cardio
+                   best: down, so below it.
                    Body weight and a measurement: down when the target is below the start, up when
                    above; a target equal to the start is refused.
-      unit         kg, cm or bpm (the measurement's own), or min.
+      unit         kg, cm or bpm (the measurement's own), min, reps, km, grade or times.
+      details      what no column holds: at_weight_kg of a reps goal, scale and grade of a climb (app.details). A name there
+                   that this table does not know is left as it is.
     The direction is never worked out again. An edit that would point the target the other way is
     refused: drop the goal and set a new one. A second open goal for the same thing (kind, exercise,
     measurement kind, distance) is warned about, not refused. The same goal again (the same thing, target,
@@ -50,7 +63,7 @@ set_goal(user_id, data, by)
     duplicate.
 
     With goal_id: one of the person's own goals. status (open, hit, dropped), target_value,
-    target_date and text change; kind, exercise, measurement_kind and distance_km cannot. Closing a
+    target_date and text change; kind, exercise, measurement_kind, distance_km, at_weight, scale and grade cannot. Closing a
     goal sets closed_at; reopening clears it.
 
     Open goals (security part 2, D37): with GOALS_OPEN open already, a new goal and a reopen are refused with
@@ -113,8 +126,9 @@ undoes a goal's last change, as another revision; an undo that would reopen a go
 """
 
 import json
+from collections.abc import Callable
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from fractions import Fraction
@@ -123,9 +137,9 @@ from types import SimpleNamespace
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
-from app import (calllog, chance, day_rules, db, finish, fitness_store, formatting, links, measure_store, metrics,
-                 rules, users)
-from app.fitness_store import ActivityCardio as CardioEntry, PlanChange, PlanGoal as Goal, Revision
+from app import (calllog, chance, day_rules, db, details, finish, fitness_store, formatting, grades, links, measure_store,
+                 metrics, rules, users)
+from app.fitness_store import ActivityCardio as CardioEntry, ActivityClimb as Climb, PlanChange, PlanGoal as Goal, Revision
 from app.models import GOAL_STATUSES, Exercise, User
 from app.services import body, cardio, lifts, measurements
 from app.services.common import (
@@ -134,25 +148,227 @@ from app.services.common import (
 )
 
 KIND = "goal"
-KINDS_NOW = ("lift", "bodyweight", "measurement", "cardio_best")
 # Weekly or daily amounts: settings, not goals. protein, carbs and fat: the daily goals in grams (macros-and-asking.md).
 SETTINGS_KINDS = ("sessions", "cardio_weekly", "calories", "protein", "carbs", "fat")
 GOAL_MEASUREMENTS = ("waist", "hips", "chest", "arm", "thigh", "resting_hr")
 DAILY_AMOUNTS = ("steps", "sleep_hours", "water_ml")
 # The highest estimated max the rules allow: the heaviest weight at the most reps Epley counts.
 LIFT_MAX = metrics.epley(rules.HARD_RULES["weight_kg"][1], metrics.EPLEY_MAX_REPS)
-TARGETS = {"lift": (0, LIFT_MAX), "bodyweight": rules.BODYWEIGHT_KG, "cardio_best": (1, 600)}  # a lift: above 0
-DISTANCE_KM = (0.1, 300)
-UNITS = {"lift": "kg", "bodyweight": "kg", "cardio_best": "min"}  # a measurement: its kind's own unit
+DISTANCE_KM = (0.1, 300)  # 10 times body weight, below, is a cap too, over twice the most ever lifted
 UNIT = "kg"
-WITH_EXERCISE = ("lift", "cardio_best")
+TIME_STEP = 0.01  # a cardio time goal's should_be_today and ahead_by: minutes at 2 dp, as its latest
+
+
+# ---------------------------------------------------------------- the kinds, one row each
+
+@dataclass(frozen=True)
+class Kind:
+    """A kind of goal: all that is its own. The rules after the table read it and know no kind by name.
+
+    name: what a message calls it. unit, quantity: what its values are kept in, and how they are shown (app.formatting).
+    sent_as: how a value a person sends is shown back. low to high: its range, low itself left out with above; whole: whole
+    numbers alone, else kept at places. given, missing: how its target is asked for. direction: which way it points, or ""
+    for the way its target lies from its start.
+
+    What it needs: exercise, the list its exercise is on (lift or cardio, "" for none), and measures, what a set of that lift
+    has to record; measured, a measurement_kind; distance, what the distance it takes is, "" for none, and far, whether that
+    is its target, and not what its time is for. asks: the fields sent for what no column holds. They are checked and turned
+    by takes(data, exercise, units) into what is kept in the row's details, whose names are held, and are the same when
+    key(details) is. aim(details): the target, where they say it and no target_value does.
+
+    Where its figures come from: reads, what load_numbers has to read; points(g, loaded, today), its own series; now, the way
+    of metrics.NOWS it says where the person is; stands(g, loaded, today), that figure where the points alone do not hold it,
+    with sessions, the series it is read off, and stood(g, loaded, today, since), how it stood on each day; small, the thing
+    whose least change is its own (chance.small), or that change; things: the names of the pieces it is the goal of, when one
+    is asked for with no goal; of, the piece it is about, where neither an exercise nor a measurement says it; on_line, whether
+    its figures are those of that thing's own line, so that one chart can hold both; none(g, loaded, units), what there is no entry of, when not every entry of its thing counts;
+    empty, where it starts with nothing logged, for a kind that has to be told nothing.
+
+    When it may be reached: amount, whether its figures can be added and taken away. Those of a grade are its place in an
+    order: they have no plan line, no pace and no day ahead. step: what one entry is logged in whole numbers of: a figure is
+    at the target when the person stands within half a step of it. trials(points, today): the entries that say something of
+    what the person can do, where not all of them do, and counts, what those are called.
+
+    How it is said: label(g, name, units); since, what its now is, by now_basis; nothing, the message and the fix with nothing
+    to start from; reached, what the session that reached it holds, "" when it takes more than one; word, what stands after its
+    figure when the quantity has no unit; shown(g, loaded, today), its now in words, when no figure says it; tells(g, loaded,
+    today, units, then), what its line says beside the plan; how, what get_goals says of it. rounds: its start and its
+    now are rounded in a result, to its quantity's step. paced: in another unit than it is kept in, a pace on a page is of the
+    figure before its 2 dp, so that it is rounded once. pace: the decimals a pace a week is kept at."""
+    name: str
+    unit: str
+    quantity: str
+    low: float
+    high: float
+    reads: tuple[str, ...]
+    points: Callable
+    now: str
+    small: str | float
+    label: Callable
+    since: dict[str, str]
+    nothing: tuple[str, str]
+    sent_as: str = "goal_target"
+    above: bool = False
+    whole: bool = False
+    places: int = 2
+    given: str = "in {unit}"
+    missing: str = ""
+    direction: str = ""
+    exercise: str = ""
+    measures: tuple[str, ...] = ()
+    measured: bool = False
+    distance: str = ""
+    far: bool = False
+    things: tuple[str, ...] = ()
+    of: str = ""
+    on_line: bool = False
+    reached: str = ""
+    rounds: bool = False
+    paced: bool = False
+    stands: Callable | None = None
+    asks: tuple[str, ...] = ()
+    held: tuple[str, ...] = ()
+    takes: Callable | None = None
+    key: Callable = lambda details: None
+    aim: Callable | None = None
+    sessions: Callable | None = None
+    stood: Callable | None = None
+    none: Callable | None = None
+    amount: bool = True
+    step: float = 0
+    trials: Callable | None = None
+    counts: str = "entries"
+    empty: float | None = None
+    word: str = ""
+    shown: Callable | None = None
+    tells: Callable | None = None
+    how: str = ""
+    pace: int = 2
+
+    @property
+    def over(self) -> bool:
+        """Whether its time is for a distance."""
+        return bool(self.distance) and not self.far
+
+    @property
+    def a(self) -> str:
+        return f"a {self.name} goal"
+
+    @property
+    def way(self) -> int:
+        """The side of its line a best of 28 days stands on (finish.BEST), 0 for one that goes by no best."""
+        return finish.BEST.get(self.now, 0)
+
+
+BEST_DAYS = f"in the last {metrics.RECENT_BEST_DAYS} days"
+KINDS: dict[str, Kind] = {
+    "lift": Kind(
+        "lift", UNIT, "estimated_max", 0, LIFT_MAX, ("lifts",),
+        lambda g, loaded, today: loaded["lifts"]["points"].get(g.exercise.name, []),
+        "lift", "lift", lambda g, name, units: f"{name} {_weight(g.target_value, units)}",
+        {"best_28d": f"the best session {BEST_DAYS}", "latest": "the latest session, on {on}"},
+        ("There is no logged {exercise} to start this goal from.", "Log a session with {exercise} first, or give start_value: "
+         "the person's current one-rep max in {unit}."),
+        sent_as="weight_target", above=True, direction="up", exercise="lift", measures=("weight", "reps"),
+        things=("lift",), on_line=True, reached="an estimated max of {}", rounds=True, paced=True),
+    "bodyweight": Kind(
+        "bodyweight", UNIT, "bodyweight_derived", *rules.BODYWEIGHT_KG, ("weigh_ins",),
+        lambda g, loaded, today: body.series([(b.date, b.kg) for b in loaded["weigh_ins"]], today),
+        "bodyweight", "weight", lambda g, name, units: f"Body weight {_weight(g.target_value, units)}",
+        {"average_7d": "the 7-day average", "latest_weigh_in": "the latest weigh-in, on {on}"},
+        ("There is no weigh-in to start this goal from.", "Log a weigh-in first, or give start_value: today's body weight in "
+         "{unit}."),
+        sent_as="weight_target", things=("weight",), of="weight", on_line=True, rounds=True,
+        stands=lambda g, loaded, today: body.current([(b.date, b.kg) for b in loaded["weigh_ins"]], today)),
+    # Its name, unit and range are the measurement's own (row_of).
+    "measurement": Kind(
+        "measurement", "", "", 0, 0, ("measurements",),
+        lambda g, loaded, today: [(m.date, m.value) for m in loaded["measurements"].get(g.measurement_kind, [])],
+        "measurement", "", lambda g, name, units: (f"{measurement_name(g.measurement_kind)} "
+                                                   f"{formatting.show(g.target_value, 'goal_target')} {g.unit}"),
+        {"latest": "the latest {name}, on {on}"},
+        ("There is no {name} measurement to start this goal from.", "Log one first, or give start_value: the person's {name} "
+         "now, in {unit}."),
+        measured=True, on_line=True, things=tuple(rules.link_name(kind) for kind in GOAL_MEASUREMENTS)),
+    # cardio.cardio_times is the one rule for a time at a distance (bests use it too): date and minutes.
+    "cardio_best": Kind(
+        "cardio_best", "min", "goal_time", 1, 600, ("cardio",),
+        lambda g, loaded, today: [(d, minutes) for d, minutes, _ in cardio.cardio_times(
+            loaded["cardio"].get(g.exercise_id, []), g.distance_km)],
+        # A time over a distance is a best effort, as an estimated max is, so its least change is a lift's.
+        "cardio_best", "lift", lambda g, name, units: (f"{name} {formatting.show(g.distance_km, 'km', units=units)} in "
+                                                       f"{formatting.show(g.target_value, 'goal_time')}"),
+        {"best_28d": f"the best time {BEST_DAYS}", "latest": "the latest time, on {on}"},
+        ("There is no {exercise} session of {distance} or more to start this goal from.", "Log one first, with its distance, or "
+         "give start_value: the person's time for {distance} now, in minutes."),
+        places=1, given="as the minutes for the goal's distance", missing="in minutes for the distance", direction="down",
+        exercise="cardio", distance="the distance the time is for", things=("activity",), reached="a time of {}"),
+    "reps": Kind(
+        "reps", "reps", "reps", *rules.HARD_RULES["reps"], ("lifts",),
+        lambda g, loaded, today: _most_reps(g, loaded), "lift", 1,  # no less than 1 rep can be logged
+        lambda g, name, units: " at ".join([f"{name} {figure(g.target_value, 'reps')}", *_at_weight(g, units)]),
+        {"best_28d": f"the most in one set {BEST_DAYS}", "latest": "the most in one set on {on}"},
+        ("There is no {none} logged to start this goal from.", "Log one first, or give start_value: the most reps the person can "
+         "do in one set now."),
+        whole=True, given="as reps in one set", missing="as reps", direction="up", exercise="lift", measures=("reps",),
+        asks=("at_weight",), held=("at_weight_kg",), takes=lambda *sent: _weight_of(*sent),
+        key=lambda details: details.get("at_weight_kg", 0), step=1, word="reps", reached="a set of {}",
+        none=lambda g, loaded, units: " of ".join([f"set of {g.exercise.name}", *(f"{x} or more" for x in _at_weight(g, units))]),
+        how="A reps goal: the most reps in one set at its weight or more, the best of 28 days, else the latest session's."),
+    "distance": Kind(
+        "distance", "km", "km", *DISTANCE_KM, ("cardio",),
+        lambda g, loaded, today: [(c.date, c.distance_km) for c in loaded["cardio"].get(g.exercise_id, [])], "lift", "activity",
+        lambda g, name, units: f"{name} {formatting.show(g.target_value, 'km', units=units)}",
+        {"best_28d": f"the longest session {BEST_DAYS}", "latest": "the latest session, on {on}"},
+        ("There is no {none} logged to start this goal from.", "Log one first, or give start_value: the longest the person can go "
+         "in one session now, in {unit}."),
+        sent_as="km", direction="up", exercise="cardio", distance="how far to go in one session", far=True, reached="{}",
+        paced=True,
+        none=lambda g, loaded, units: f"session of {g.exercise.name} with a distance",
+        trials=lambda points, today: _longest(points, today), counts="sessions that were the longest of their 7 days",
+        how="A distance goal: the longest one session, the best of 28 days, else the latest. Two sessions are never added up. Its "
+            "pace and its days go by the sessions that were the longest of the 7 days they end."),
+    # Its figures are places in its scale's order (_rank), for the rules alone. What is said is the grade.
+    "climb": Kind(
+        "climb", "grade", "goal_target", 0, 0, ("climbs",),
+        lambda g, loaded, today: [(c.date, c.rank) for c in _hardest(g, loaded, today)], "lift", 0,
+        lambda g, name, units: f"Climb {_grade(g)}",
+        {"best_28d": f"the hardest done {BEST_DAYS}", "latest": "the hardest done on {on}"}, ("", ""),
+        direction="up", asks=("scale", "grade"), held=("scale", "grade"), takes=lambda *sent: _grade_of(*sent),
+        key=lambda details: grades.reached_from(details["scale"], details["grade"]),
+        aim=lambda details: _rank(grades.reached_from(details["scale"], details["grade"])), amount=False, empty=0.0,
+        of="climbs", reached="{}", shown=lambda g, loaded, today: _done(g, loaded, today),
+        none=lambda g, loaded, units: (f"climb done in {_details(g)['scale']}"
+                                       + (" with a grade that has a place in it" if _unread(g, loaded) else "")),
+        tells=lambda g, loaded, today, units, then: _climb_line(g, loaded, today, then),
+        how="A climb goal: the hardest grade done in its scale (latest_grade), the best of 28 days, else the latest day's. Grades "
+            "are an order and no amounts: say the grades, never start_value, latest or target_value. It has no pace and no day."),
+    "times_weight": Kind(
+        "times_weight", "times", "goal_target", 0, 10, ("lifts", "weigh_ins"),
+        lambda g, loaded, today: _times(g, loaded, today), "lift", "lift",
+        lambda g, name, units: f"{name} {figure(g.target_value, 'goal_target')}",
+        {"best_28d": f"the best session {BEST_DAYS} over body weight now",
+         "latest": "the latest session, on {on}, over body weight now"},
+        ("There is no {none} logged to start this goal from.", "Log one first, or give start_value: the person's one-rep max over "
+         "their body weight, both now."),
+        above=True, given="as times their body weight", direction="up", exercise="lift", measures=("weight", "reps"),
+        word="times body weight", rounds=True, pace=3,
+        stands=lambda g, loaded, today: _times_now(g, loaded, today)[0],
+        sessions=lambda g, loaded: loaded["lifts"]["points"].get(g.exercise.name, []),
+        stood=lambda g, loaded, today, since: _times_stood(g, loaded, today, since),
+        none=lambda g, loaded, units: "weigh-in" if not loaded["weigh_ins"] else (
+            f"set of {g.exercise.name}" + (" since the first weigh-in" if KINDS[g.kind].sessions(g, loaded) else "")),
+        tells=lambda g, loaded, today, units, then: _both_parts(g, loaded, today, units),
+        how="A times_weight goal: the estimated max, as a lift goal's, over the 7-day average weight, else the latest weigh-in. It "
+            "moves when either does, so say both parts, as plan_line does."),
+}
+KINDS_NOW = tuple(KINDS)
+TARGETS = {kind: (row.low, row.high) for kind, row in KINDS.items() if not row.measured}
 # The kind of goal a thing can have, by the name of its piece: a lift's is of its estimated max, an activity's of a time over
 # a distance. A thing that is not here has none.
-KIND_OF = {"lift": "lift", "weight": "bodyweight", "activity": "cardio_best",
-           **{rules.link_name(kind): "measurement" for kind in GOAL_MEASUREMENTS}}
+KIND_OF = {thing: kind for kind, row in KINDS.items() for thing in row.things}
 # The quantity a kg goal's start, now and projection are rounded and shown at (section D of stage 6).
-ROUNDED = {"bodyweight": "bodyweight_derived", "lift": "estimated_max"}
-TIME_STEP = 0.01  # a cardio time goal's should_be_today and ahead_by: minutes at 2 dp, as its latest
+ROUNDED = {kind: row.quantity for kind, row in KINDS.items() if row.unit == UNIT}
 
 GOALS_HOW = (
     "Where each goal is now (latest), the same measure its start used: a lift, the best session estimated max "
@@ -179,12 +395,136 @@ GOALS_HOW = (
     "numbers; do not work out your own.")
 
 
-# ---------------------------------------------------------------- the kinds, in one place
+def row_of(kind: str, measurement_kind: str | None = None) -> Kind:
+    """A goal's row; a measurement's with its own name, unit, range and least change."""
+    row = KINDS[kind]
+    if not (row.measured and measurement_kind):
+        return row
+    unit, low, high, whole = rules.MEASUREMENTS[measurement_kind]
+    return replace(row, name=measurement_name(measurement_kind).lower(), unit=unit, low=low, high=high, whole=whole,
+                   small=rules.link_name(measurement_kind))
 
-def unit_for(kind: str, measurement_kind: str | None = None) -> str:
-    if kind == "measurement":
-        return rules.MEASUREMENTS[measurement_kind][0]
-    return UNITS.get(kind, UNIT)
+
+def _row(g) -> Kind:
+    return row_of(g.kind, g.measurement_kind)
+
+
+def _details(g) -> dict:
+    return details.load(getattr(g, "details", None))
+
+
+def _own(g) -> dict:
+    """What a goal is of that no column holds, under the names its kind has for it: {} for a kind that has none. A name in the
+    details that the table does not know is left where it is."""
+    kept = _details(g)
+    return {name: kept.get(name) for name in KINDS[g.kind].held} if g.kind in KINDS else {}
+
+
+# ---------------------------------------------------------------- the figures of the kinds that have their own
+
+@dataclass(frozen=True)
+class Climbed:
+    """A climb that was done, in a scale whose order is known. rank: None for a grade with no place in it."""
+    date: date
+    scale: str
+    grade: str
+    rank: float | None
+
+
+def _rank(place: grades.Place) -> float:
+    """A place counted from the foot of its scale, so that it is never under 0: 0 is nothing done yet."""
+    return float(place.step - grades.SCALES[place.scale].first)
+
+
+def _most_reps(g, loaded: dict) -> list[tuple[date, float]]:
+    """The most reps in a set at the goal's weight or more, a session: with none said, at 0 kg or more, so every set but one
+    done with help. A set that says the weight in the other unit is at it (details.weight_shown)."""
+    least = details.weight_shown(_details(g).get("at_weight_kg", 0))
+    most = [(on, [x[1] for x in sets if x[0] is not None and x[1] is not None and details.weight_shown(x[0]) >= least])
+            for _, on, sets in loaded["lifts"].sets.get(g.exercise.name, ())]
+    return [(on, float(max(reps))) for on, reps in most if reps]
+
+
+def _at_weight(g, units) -> list[str]:
+    kg = _details(g).get("at_weight_kg")
+    return [] if kg is None else [_weight(kg, units)]
+
+
+def _longest(points: list[tuple[date, float]], today: date) -> list[tuple[date, float]]:
+    """The points with nothing longer in the 7 days they end. A short run says nothing of how far a person can go, as one
+    under the distance says nothing of a time over it."""
+    most: dict[date, float] = {}
+    for d, v in points:
+        on = metrics.on_or_before(d, today)
+        most[on] = max(v, most.get(on, v))
+    days = {on: max(most.get(on - timedelta(days=n), 0) for n in range(7)) for on in most}
+    return [(d, v) for d, v in points if v >= days[metrics.on_or_before(d, today)]]
+
+
+def _hardest(g, loaded: dict, today: date) -> list[Climbed]:
+    """The hardest climb done in the goal's scale, one a day, in the one order."""
+    scale, held = _details(g)["scale"], {}
+    for c in loaded["climbs"]:
+        on = metrics.on_or_before(c.date, today)
+        if c.scale == scale and c.rank is not None and (on not in held or c.rank > held[on].rank):
+            held[on] = c
+    return [held[on] for on in sorted(held)]
+
+
+def _done(g, loaded: dict, today: date) -> str:
+    """The grade of now, as it was written: the latest that stands there."""
+    now = _current(g, _points(g, loaded, today), loaded, today)
+    return next(c.grade for c in reversed(_hardest(g, loaded, today)) if c.rank == now)
+
+
+def _grade(g) -> str:
+    """The goal's grade, with its scale when more scales than one have such a grade: "V6", "6A (Font)"."""
+    own = _details(g)
+    alone = sum(grades.place(scale, own["grade"]).step is not None for scale in grades.SCALES) == 1
+    return own["grade"] if alone else f"{own['grade']} ({own['scale']})"
+
+
+def _unread(g, loaded: dict) -> int:
+    return sum(c.scale == _details(g)["scale"] and c.rank is None for c in loaded["climbs"])
+
+
+def _climb_line(g, loaded: dict, today: date, then: str) -> str:
+    line = f"{_done(g, loaded, today)} {then}, {_source(g, _points(g, loaded, today), today)}. The goal is {_grade(g)}."
+    n = _unread(g, loaded)
+    if not n:
+        return line
+    return (f"{line} {formatting.show(n, 'count')} done with a grade that has no place in {_details(g)['scale']} "
+            f"{'is' if n == 1 else 'are'} left out.")
+
+
+def _times(g, loaded: dict, today: date) -> list[tuple[date, float]]:
+    """Each session's estimated max over the body weight of that day, as it stood then: the 7-day average, else the latest
+    weigh-in. A session before the first weigh-in has none."""
+    lifted = KINDS[g.kind].sessions(g, loaded)
+    days = sorted({metrics.on_or_before(d, today) for d, _ in lifted})
+    weighed = dict(metrics.goal_now_series("bodyweight", KINDS["bodyweight"].points(g, loaded, today), today, date.min, on=days))
+    return [(d, v / weighed[on]) for d, v in lifted if (on := metrics.on_or_before(d, today)) in weighed]
+
+
+def _times_stood(g, loaded: dict, today: date, since: date) -> list[tuple[date, float]]:
+    """How many times it was on each day with a session or a weigh-in, from since on."""
+    both = {"lift": KINDS[g.kind].sessions(g, loaded), "bodyweight": KINDS["bodyweight"].points(g, loaded, today)}
+    days = sorted({on for points in both.values() for d, _ in points if (on := metrics.on_or_before(d, today)) >= since})
+    lifted, weighed = (dict(metrics.goal_now_series(way, points, today, since, on=days)) for way, points in both.items())
+    return [(day, lifted[day] / weighed[day]) for day in days if day in lifted and day in weighed]
+
+
+def _times_now(g, loaded: dict, today: date) -> tuple[float | None, float | None, float | None]:
+    """(how many times, the estimated max, the body weight), as a lift goal and a body weight goal have the two now."""
+    lifted = metrics.goal_now("lift", KINDS[g.kind].sessions(g, loaded), today)
+    weighs = KINDS["bodyweight"].stands(g, loaded, today)
+    return None if lifted is None or weighs is None else lifted / weighs, lifted, weighs
+
+
+def _both_parts(g, loaded: dict, today: date, units) -> str:
+    _, lifted, weighs = _times_now(g, loaded, today)
+    return (f"That is an estimated max of {formatting.show(lifted, 'estimated_max', units=units)} over a body weight of "
+            f"{formatting.show(weighs, 'bodyweight_derived', units=units)}.")
 
 
 def measurement_name(kind: str) -> str:
@@ -195,24 +535,60 @@ def measurement_name(kind: str) -> str:
 def goal_quantity(kind: str, unit: str) -> str:
     """The quantity (app.formatting) a goal's start, now, plan figure and gap are shown in:
     bodyweight_derived, estimated_max, cm, bpm or goal_time. Its gap, for a cardio time, is time_gap."""
-    if kind in ROUNDED:
-        return ROUNDED[kind]
-    if kind == "cardio_best":
-        return "goal_time"
-    return rules.UNIT_QUANTITIES[unit]
+    row = KINDS.get(kind)
+    return row.quantity if row and row.quantity else rules.UNIT_QUANTITIES[unit]
+
+
+def _weight(value: float, units) -> str:
+    """A target weight as its label says it: "100 kg", "315 lb"."""
+    return f"{formatting.show(value, 'weight_target', units=units)} {formatting.unit_word('weight', units)}"
+
+
+SAID_IN = {UNIT: ("weight_target", "weight"), "km": ("km", "distance")}  # the units a person may have another one for
 
 
 def said(value: float, unit: str, units=None) -> str:
-    """A goal value in a message, as Claude sends it back: "79.01 kg", "29.5 min" (formatting.field). A kg value
-    in lb units at lb's shown step: "175 lb"."""
-    if unit == UNIT:
-        return f"{formatting.field(value, 'weight_target', units=units)} {formatting.unit_word('weight', units)}"
-    return f"{formatting.field(value, 'goal_target')} {unit}"
+    """A goal value in a message, as Claude sends it back: "79.01 kg", "29.5 min" (formatting.field). A kg or km value
+    in lb or miles at that unit's shown step: "175 lb"."""
+    if unit in SAID_IN:
+        quantity, what = SAID_IN[unit]
+        return f"{formatting.field(value, quantity, units=units)} {formatting.unit_word(what, units)}"
+    number = formatting.field(value, "goal_target")
+    return f"{number} {formatting.counted(number, unit)}"
 
 
-def _lb(kind: str, units) -> bool:
-    """Whether this goal's values are said in lb: a lift or body weight goal, with weight lb."""
-    return kind in ROUNDED and units is not None and units.weight == "lb"
+def figure(value: float, quantity: str, widened: bool = False, units=None) -> str:
+    """A figure with its unit: formatting.show, and for a quantity that has none the word of its kind of goal, "8 reps"."""
+    text = formatting.show(value, quantity, widened=widened, units=units)
+    word = next((row.word for row in KINDS.values() if row.word and row.quantity == quantity), None)
+    return f"{text} {formatting.counted(text, word)}" if word else text
+
+
+def unit_word(unit: str, units=None) -> str:
+    """A goal's unit as the person has it: kg in lb and km in miles for one who reads those, any other as it is."""
+    return formatting.unit_word(SAID_IN[unit][1], units) if unit in SAID_IN else unit
+
+
+def rate(value: float, unit: str, units=None) -> str:
+    """A pace a week, signed, for a unit whose pace has no quantity of its own: "+0.16 mi", "+0.006 times"."""
+    if unit == "km":
+        return ("+" if value > 0 else "") + formatting.show(value, "km", units=units)
+    fine = any(row.unit == unit and row.pace > 2 for row in KINDS.values())
+    return f"{formatting.show(value, 'rate', widened=fine)} {unit}"
+
+
+def _other(row: Kind, units) -> tuple[str, float] | None:
+    """(lb, its kg) or (mi, its km) when this goal's values are said in that unit, else None."""
+    if units is not None and row.sent_as in formatting.WEIGHT_QUANTITIES and units.weight == "lb":
+        return "lb", formatting.LB
+    if units is not None and row.sent_as in formatting.DISTANCE_QUANTITIES and units.distance == "mi":
+        return "mi", formatting.MI
+    return None
+
+
+def _unit(row: Kind, units) -> str:
+    other = _other(row, units)
+    return other[0] if other else row.unit
 
 
 def _weight_unit(value, units) -> tuple[str | None, dict | None]:
@@ -227,22 +603,6 @@ def _weight_unit(value, units) -> tuple[str | None, dict | None]:
                              rules.UNITS_FIX, field="weight_unit")
 
 
-def _limits(kind: str, measurement_kind: str | None) -> tuple[float, float, bool, bool, int]:
-    """(lowest, highest, lowest left out, whole numbers only, decimals) for a goal value of this kind."""
-    if kind == "measurement":
-        _, lo, hi, whole = rules.MEASUREMENTS[measurement_kind]
-        return lo, hi, False, whole, 0 if whole else 2
-    lo, hi = TARGETS[kind]
-    return lo, hi, kind == "lift", False, 1 if kind == "cardio_best" else 2
-
-
-def _what(kind: str, measurement_kind: str | None) -> str:
-    """How messages name the kind: 'a lift goal', 'a waist goal'."""
-    if kind == "measurement":
-        return f"a {measurement_name(measurement_kind).lower()} goal"
-    return f"a {kind} goal"
-
-
 def _at(err: dict, field: str) -> dict:
     """A refusal built outside this module, with `field`: the set_goal input it is about, so the Goals
     page places it by that and never by its words."""
@@ -253,7 +613,8 @@ def time_limits(distance_km: float | None) -> tuple[float, float]:
     """The minutes a cardio time goal takes for its distance (inputs.md decision 16): the speeds log_cardio takes,
     0.1 to 60 km/h, inside 1 to 600 minutes. From max(1, d) to min(600, 600 x d), the low bound rounded up and
     the high one down to the minutes' step (0.1). No distance: 1 to 600."""
-    lo, hi = TARGETS["cardio_best"]
+    row = KINDS["cardio_best"]
+    lo, hi = row.low, row.high
     if not distance_km:
         return lo, hi
     speed_lo, speed_hi = rules.NUMBERS["speed_kmh"][:2]
@@ -278,43 +639,37 @@ def _time_words(distance_km: float, units=None) -> tuple[str, str]:
     return rules.span(lo, hi, "goal_target"), f"for {distance}: a speed from {speed}"
 
 
-def _value(value, field: str, kind: str, measurement_kind: str | None,
-           units=None, distance_km: float | None = None) -> tuple[float | None, dict | None]:
+def _value(value, field: str, row: Kind, units=None, distance_km: float | None = None) -> tuple[float | None, dict | None]:
     """target_value or start_value, in the goal's unit and range. A refusal carries `field`. units: the call's;
-    a lift or body weight value in lb is kept in kg, and refused in lb with the range moved inward. A cardio
+    a weight in lb is kept in kg and a distance in miles in km, and refused in that unit with the range moved inward. A cardio
     time takes the minutes time_limits gives for distance_km, the goal's distance; with none (its own refusal
     says what to fix), 1 to 600."""
-    lo, hi, low_open, whole, places = _limits(kind, measurement_kind)
-    unit = unit_for(kind, measurement_kind)
+    lo, hi, unit, other = row.low, row.high, _unit(row, units), _other(row, units)
     shown_lo, shown_hi = (formatting.show(x, "goal_target", unit=False) for x in (lo, hi))
-    pounds = _lb(kind, units)
-    if pounds:
-        unit = "lb"
-        shown_lo, shown_hi = rules.inward((lo, hi), formatting.LB, "weight_target")
-    span = f"more than {shown_lo} and at most {shown_hi}" if low_open else f"{shown_lo} to {shown_hi}"
-    fix = (f"Give {field} in {unit}, {span}{', a whole number' if whole else ''}, for "
-           f"{_what(kind, measurement_kind)}.")
-    timed = kind == "cardio_best" and bool(distance_km)
-    if kind == "cardio_best":
-        fix = f"Give {field} as the minutes for the goal's distance, {span}, for a cardio_best goal."
+    if other:
+        shown_lo, shown_hi = rules.inward((lo, hi), other[1], row.sent_as)
+    span = f"more than {shown_lo} and at most {shown_hi}" if row.above else f"{shown_lo} to {shown_hi}"
+    given = f"Give {field} {row.given.format(unit=unit)}"
+    fix = f"{given}, {span}{', a whole number' if row.whole else ''}, for {row.a}."
+    timed = row.over and bool(distance_km)
     if timed:
         lo, hi = time_limits(distance_km)
         minutes, tail = _time_words(distance_km, units)
-        fix = f"Give {field} as the minutes for the goal's distance, {minutes} {tail}, as a cardio entry takes."
-    number, err = in_range(rules.converted(value, formatting.LB) if pounds else value, field, lo, hi, fix,
-                           low_open=low_open, places=2 if whole else places)
-    if err and pounds:
-        err = rules.call_unit(err, field, value, formatting.LB, (lo, hi), "weight_target")
+        fix = f"{given}, {minutes} {tail}, as a cardio entry takes."
+    number, err = in_range(rules.converted(value, other[1]) if other else value, field, lo, hi, fix,
+                           low_open=row.above, places=row.places)
+    if err and other:
+        err = rules.call_unit(err, field, value, other[1], (lo, hi), row.sent_as)
         err = {**err, "fix": fix}
     if err and timed and " is outside " in err["message"]:
         err = {**err, "message": f"{field} {rules.as_sent(value)} is outside {minutes} minutes "
                                  f"{tail.split(':')[0]}."}
     if err:
         return None, _at(err, field)
-    if whole and number != int(number):
+    if row.whole and number != int(number):
         return None, rules.error("invalid_field", f"{field} must be a whole number, not {rules.as_sent(value)}.",
                                  fix, field=field)
-    return (float(int(number)) if whole else number) + 0.0, None
+    return (float(int(number)) if row.whole else number) + 0.0, None
 
 
 # ---------------------------------------------------------------- reading what the goals need
@@ -335,7 +690,7 @@ class About:
 @dataclass(frozen=True)
 class Standing:
     """Where a thing stands. points: its own, in the one order. now: None with none. best: the side of its line a best of 28
-    days stands on (finish.BEST), 0 for a thing that has none."""
+    days stands on (Kind.way), 0 for a thing that has none."""
     points: list[tuple[date, float]]
     now: float | None
     best: int
@@ -347,14 +702,14 @@ def standing(s, user_id: int, today: date, name: str, *, names=(), km: float | N
     or without. names: the exercises it is, more than one for an activity with several kinds, all read as one line. km: the
     distance a time is over."""
     kind = KIND_OF[name.partition(":")[0]]
-    if kind in WITH_EXERCISE:
+    if KINDS[kind].exercise:
         about = [About(kind, exercise=e, exercise_id=e.id, distance_km=km)
                  for e in exercises(s, None, user_id) if e.name in names]
     else:
         about = [About(kind, next((k for k in GOAL_MEASUREMENTS if rules.link_name(k) == name), None))]
     loaded = load_numbers(s, user_id, today, about, lift_history)
     points = metrics.in_order([p for a in about for p in _points(a, loaded, today)], today)
-    return Standing(points, _current(kind, points, loaded, today) if points else None, finish.BEST.get(kind, 0))
+    return Standing(points, _current(about[0], points, loaded, today) if points else None, KINDS[kind].way)
 
 
 def load_numbers(s, user_id: int, today: date, goals: list, lift_history: dict | None = None) -> dict:
@@ -362,45 +717,60 @@ def load_numbers(s, user_id: int, today: date, goals: list, lift_history: dict |
     lift_history: lifts.history when the caller has it already, so it is not read twice.
 
     Returns {lifts: lifts.history, weigh_ins: [Weight], measurements: {kind: [measure_store.Day]},
-    cardio: {exercise_id: [CardioEntry with a distance]}}, every list in the one order."""
-    kinds = {g.kind for g in goals}
+    cardio: {exercise_id: [CardioEntry with a distance]}, climbs: [Climbed]}, every list in the one order. A climb not done, or
+    of a scale with no order, is in none."""
+    reads: dict[str, list] = {}  # what is to be read: the goals it is for
+    for g in goals:
+        if g.kind in KINDS:
+            for what in KINDS[g.kind].reads:
+                reads.setdefault(what, []).append(g)
     if lift_history is None:
-        lift_history = lifts.history(s, user_id, today) if "lift" in kinds else NO_LIFTS
-    out = {"lifts": lift_history, "weigh_ins": [], "measurements": {}, "cardio": {}}
-    if "bodyweight" in kinds:
+        lift_history = lifts.history(s, user_id, today) if "lifts" in reads else NO_LIFTS
+    out = {"lifts": lift_history, "weigh_ins": [], "measurements": {}, "cardio": {}, "climbs": []}
+    if "weigh_ins" in reads:
         out["weigh_ins"] = body.weigh_ins(s, user_id, today)
-    wanted = {g.measurement_kind for g in goals if g.kind == "measurement" and g.measurement_kind}
+    wanted = {g.measurement_kind for g in reads.get("measurements", ()) if g.measurement_kind}
     if wanted:
         rows = measure_store.days(s, user_id, kinds=wanted, today=today)  # one value a kind a day, from the one fold
         for m in sorted(rows, key=lambda m: metrics.order_key(m.date, m.id, today)):
             out["measurements"].setdefault(m.kind, []).append(m)
-    activities = {g.exercise_id for g in goals if g.kind == "cardio_best" and g.exercise_id}
+    activities = {g.exercise_id for g in reads.get("cardio", ()) if g.exercise_id}
     if activities:
         rows = s.scalars(select(CardioEntry).where(
             CardioEntry.user_id == user_id, CardioEntry.deleted_at.is_(None), CardioEntry.exercise_id.in_(activities),
             CardioEntry.distance_km.is_not(None)))
         for c in sorted(rows, key=lambda c: metrics.order_key(c.date, c.id, today)):
             out["cardio"].setdefault(c.exercise_id, []).append(c)
+    if "climbs" in reads:
+        rows = s.execute(select(Climb.date, Climb.id, Climb.scale, Climb.grade).where(
+            Climb.user_id == user_id, Climb.deleted_at.is_(None), Climb.completed.is_(True))).all()
+        places = {(c.scale, c.grade): grades.place(c.scale, c.grade) for c in rows}
+        out["climbs"] = [Climbed(c.date, at.scale, c.grade, None if at.step is None else _rank(at))
+                         for c in sorted(rows, key=lambda c: metrics.order_key(c.date, c.id, today))
+                         if (at := places[c.scale, c.grade]).scale]
     return out
 
 
 def _points(g, loaded: dict, today: date) -> list[tuple[date, float]]:
     """The goal's own series, in the one order."""
-    if g.kind == "lift":
-        return loaded["lifts"]["points"].get(g.exercise.name, [])
-    if g.kind == "bodyweight":
-        return body.series([(b.date, b.kg) for b in loaded["weigh_ins"]], today)
-    if g.kind == "measurement":
-        return [(m.date, m.value) for m in loaded["measurements"].get(g.measurement_kind, [])]
-    # cardio.cardio_times, the one rule for a time at a distance (bests use it too): date and minutes.
-    return [(d, minutes) for d, minutes, _ in cardio.cardio_times(loaded["cardio"].get(g.exercise_id, []),
-                                                                   g.distance_km)]
+    return KINDS[g.kind].points(g, loaded, today)
 
 
-def _current(kind, points, loaded, today):
-    if kind == "bodyweight":
-        return body.current([(row.date, row.kg) for row in loaded["weigh_ins"]], today)
-    return metrics.goal_now(kind, points, today)
+def _sessions(g, points: list, loaded: dict) -> list:
+    """The series its now is read off: its own, but for a kind that says another."""
+    row = KINDS[g.kind]
+    return row.sessions(g, loaded) if row.sessions else points
+
+
+def _current(g, points: list, loaded: dict, today: date) -> float | None:
+    """Where the person is now on it, unrounded; None with nothing to go by."""
+    row = KINDS[g.kind]
+    return row.stands(g, loaded, today) if row.stands else metrics.goal_now(row.now, points, today)
+
+
+# What metrics.goal_now took for latest, by its way: with a point in the days it looks back over, and with none.
+BASIS = {"lift": ("best_28d", "latest"), "cardio_best": ("best_28d", "latest"), "bodyweight": ("average_7d", "latest_weigh_in"),
+         "measurement": ("latest", "latest")}
 
 
 def now_basis(kind: str, points: list, today: date) -> str | None:
@@ -411,41 +781,31 @@ def now_basis(kind: str, points: list, today: date) -> str | None:
     aged = [metrics.on_or_before(d, today) for d, _ in metrics.in_order(points, today)]
     if not aged:
         return None
-    if kind in WITH_EXERCISE:
-        recent = any(d >= today - timedelta(days=metrics.RECENT_BEST_DAYS - 1) for d in aged)
-        return "best_28d" if recent else "latest"
-    if kind == "bodyweight":
-        recent = any(d >= today - timedelta(days=metrics.BODYWEIGHT_AVG_DAYS - 1) for d in aged)
-        return "average_7d" if recent else "latest_weigh_in"
-    return "latest"
+    way = KINDS[kind].now
+    recent, latest = BASIS[way]
+    return recent if any(d >= today - timedelta(days=metrics.NOWS[way][1] - 1) for d in aged) else latest
 
 
 def _source(g, points: list, today: date) -> str:
     """Which measure metrics.goal_now used, in words, for messages (now_basis). "Latest" is last in the
     one order."""
-    basis = now_basis(g.kind, points, today)
+    row = _row(g)
     on = metrics.in_order(points, today)[-1][0].isoformat()
-    if g.kind == "lift":
-        return (f"the best session in the last {metrics.RECENT_BEST_DAYS} days" if basis == "best_28d"
-                else f"the latest session, on {on}")
-    if g.kind == "cardio_best":
-        return (f"the best time in the last {metrics.RECENT_BEST_DAYS} days" if basis == "best_28d"
-                else f"the latest time, on {on}")
-    if g.kind == "measurement":
-        return f"the latest {measurement_name(g.measurement_kind).lower()}, on {on}"
-    return "the 7-day average" if basis == "average_7d" else f"the latest weigh-in, on {on}"
+    return row.since[now_basis(g.kind, points, today)].format(name=row.name, on=on)
 
 
 # ---------------------------------------------------------------- where a goal stands
 
 def _rounded(value, kind: str):
     """A kg goal's figure at 1 dp for a result; any other kind's as it is. None stays None."""
-    return value if value is None or kind not in ROUNDED else formatting.rounded(value, ROUNDED[kind])
+    row = KINDS.get(kind)
+    return formatting.rounded(value, row.quantity) if row and row.rounds and value is not None else value
 
 
 def goal_dict(g: Goal) -> dict:
-    return {**row_dict(g), "exercise": g.exercise.name if g.exercise else None,
-            "start_value": _rounded(g.start_value, g.kind)}
+    """The row for an answer. What it holds beside its columns stands under the names its kind has for it."""
+    out = {name: value for name, value in row_dict(g).items() if name != "details"}
+    return {**out, "exercise": g.exercise.name if g.exercise else None, "start_value": _rounded(g.start_value, g.kind), **_own(g)}
 
 
 def _rounded_plan(n: dict) -> dict:
@@ -453,6 +813,8 @@ def _rounded_plan(n: dict) -> dict:
     ahead_by at the shown step, one step finer in close-call rule 2 (formatting.widen on the unrounded
     latest and should_be_today). A cardio time goal's two: minutes at 2 dp, never finer."""
     should, ahead = n["should_be_today"], n["ahead_by"]
+    if should is None:  # no plan line (Kind.amount)
+        return {}
     quantity = goal_quantity(n["kind"], n["unit"])
     if quantity == "goal_time":
         return {"should_be_today": formatting.rounded(should, quantity, step=TIME_STEP),
@@ -493,13 +855,13 @@ def plan_line(now: float | None, should: float, ahead: float | None, vs_plan: st
     then, day = ("then", "that day") if past else ("now", "today")
     if vs_plan == "on the line":
         if ended:
-            return f"{formatting.show(now, quantity, units=units)} {then}, at the target."
-        return f"On the plan line {day}, at {formatting.show(now, quantity, units=units)}."
+            return f"{figure(now, quantity, units=units)} {then}, at the target."
+        return f"On the plan line {day}, at {figure(now, quantity, units=units)}."
     wide = formatting.widen([now, should], quantity, units=units)
     gap = "time_gap" if quantity == "goal_time" else quantity
-    now_text = formatting.show(now, quantity, widened=wide, units=units)
-    plan_text = formatting.show(should, quantity, widened=wide, units=units)
-    gap_text = formatting.show(abs(ahead), gap, widened=wide, units=units)
+    now_text = figure(now, quantity, wide, units)
+    plan_text = figure(should, quantity, wide, units)
+    gap_text = figure(abs(ahead), gap, wide, units)
     against = f"the target of {plan_text}" if ended else f"{plan_text} on the plan line {day}"
     return f"{now_text} {then} against {against}: {gap_text} {vs_plan}."
 
@@ -508,20 +870,9 @@ def label(g, units=None, names: dict[int, str] | None = None) -> str:
     """'Back Squat 100 kg', 'Body weight 75 kg', 'Waist 80 cm', 'Outdoor Run 5 km in 28:00'. In the person's
     units: 'Back Squat 315 lb', 'Outdoor Run 3.1 mi in 28:00'. A measurement's own unit never converts. names: names_on's, for
     an earlier day."""
-    exercise = g.exercise and (names or {}).get(g.exercise_id, g.exercise.name)
-    target = formatting.show(g.target_value, "goal_target")
-    weight = formatting.show(g.target_value, "weight_target", units=units)
-    pounds = formatting.unit_word("weight", units)
-    if g.kind == "lift" and exercise:
-        return f"{exercise} {weight} {pounds}"
-    if g.kind == "measurement" and g.measurement_kind in rules.MEASUREMENTS:
-        return f"{measurement_name(g.measurement_kind)} {target} {g.unit}"
-    if g.kind == "cardio_best" and exercise and g.distance_km:
-        return (f"{exercise} {formatting.show(g.distance_km, 'km', units=units)} in "
-                f"{formatting.show(g.target_value, 'goal_time')}")
-    if g.kind == "bodyweight":
-        return f"Body weight {weight} {pounds if g.unit == UNIT else g.unit}"
-    return f"{g.kind} {target} {g.unit}"
+    if _whole(g):
+        return KINDS[g.kind].label(g, g.exercise and (names or {}).get(g.exercise_id, g.exercise.name), units)
+    return f"{g.kind} {formatting.show(g.target_value, 'goal_target')} {g.unit}"
 
 
 def _text(g: Goal, units=None) -> str:
@@ -530,32 +881,34 @@ def _text(g: Goal, units=None) -> str:
     return f"{text} ({g.status})"
 
 
+def _whole(g) -> bool:
+    """Whether a goal is of a kind there is now, and holds what its kind needs."""
+    row = KINDS.get(g.kind)
+    return (row is not None and (not row.exercise or g.exercise is not None) and (not row.over or bool(g.distance_km))
+            and (not row.measured or g.measurement_kind in rules.MEASUREMENTS)
+            and (row.aim is None or set(row.held) <= set(_details(g))))
+
+
 def _counts(g) -> bool:
-    """A goal goal_numbers can work out: open, a kind of now, with a target, a date and what its kind needs."""
-    if g.status != "open" or g.kind not in KINDS_NOW or g.target_value is None or g.target_date is None:
-        return False
-    if g.kind in WITH_EXERCISE and g.exercise is None:
-        return False
-    if g.kind == "measurement" and g.measurement_kind not in rules.MEASUREMENTS:
-        return False
-    return g.kind != "cardio_best" or bool(g.distance_km)
+    """A goal goal_numbers can work out: open and whole, with a target and a date."""
+    return g.status == "open" and _whole(g) and g.target_value is not None and g.target_date is not None
 
 
 def _so_far(g, found, charts: bool, units) -> float | None:
     """actual_per_week: the pace so far at 2 dp, or, for a lift goal drawn on the Goals page in lb, the same pace before
     its 2 dp, converted once. Every MCP result keeps the 2 dp kg figure."""
+    row = KINDS[g.kind]
     if found.per_day is None:
         return None
-    if charts and g.kind == "lift" and units is not None and units.weight == "lb":
+    if charts and _other(row, units) and row.paced:
         return found.per_day * 7
-    return round(found.per_day * 7, 2) + 0.0
+    return round(found.per_day * 7, row.pace) + 0.0
 
 
 def small(kind: str, measurement_kind: str | None, at: float) -> float:
-    """The least change of what a goal is about that matters (chance.small), for a figure of this size. A time over a
-    distance is a best effort, as an estimated max is, so it goes by a lift's. 0: it has none."""
-    name = {"bodyweight": "weight", "measurement": rules.link_name(measurement_kind) if measurement_kind else ""}.get(kind, "lift")
-    return float(chance.small(name, at) or 0)
+    """The least change of what a goal is about that matters (chance.small), for a figure of this size. 0: it has none."""
+    held = row_of(kind, measurement_kind).small
+    return float((chance.small(held, at) if isinstance(held, str) else held) or 0)
 
 
 def reached(now: float | None, target: float, lower: bool) -> bool:
@@ -564,44 +917,54 @@ def reached(now: float | None, target: float, lower: bool) -> bool:
     return metrics.reached(None if now is None else rules.keep(now, 2), target, lower)
 
 
-def _reached_by(g, points: list, now: float, today: date, units, asked: date) -> str | None:
+def _reached_by(g, points: list, now: float, loaded: dict, today: date, units, asked: date) -> str | None:
     """The one session that reached a lift or cardio time goal, and its day: the one latest is taken from. None for a
     goal no single session reaches."""
-    if g.kind not in WITH_EXERCISE:
+    row = KINDS[g.kind]
+    if not row.reached:
         return None
     ordered = metrics.in_order(points, today)
     start = today - timedelta(days=metrics.RECENT_BEST_DAYS - 1)
     on = next((d for d, v in ordered if v == now and metrics.on_or_before(d, today) >= start), ordered[-1][0])
-    figure = formatting.show(now, goal_quantity(g.kind, g.unit), units=units)
     return (f"Reached on {formatting.day(on, asked)}, in one session: "
-            f"{'an estimated max of' if g.kind == 'lift' else 'a time of'} {figure}.")
+            f"{row.reached.format(_now_words(g, now, loaded, today, units))}.")
 
 
-def _ahead(g, points: list, now: float | None, should: float, today: date, units, asked: date) -> dict:
+def _now_words(g, now: float, loaded: dict, today: date, units) -> str:
+    row = KINDS[g.kind]
+    return row.shown(g, loaded, today) if row.shown else figure(now, goal_quantity(g.kind, g.unit), units=units)
+
+
+def _ahead(g, points: list, now: float | None, should: float | None, loaded: dict, today: date, units, asked: date) -> dict:
     """When a goal may be reached, from one working (finish.ahead), and every figure and word that says so: found (the
     working), status, needed, projected_date, projected_range, projected_note, projection, note and fit. The card's
     sentence, its chart's dashed line, the pace and the status all read this. should: the plan line today. asked: the day it
     is read on. Said of an earlier day, the note begins with that day. projected_date is between two days, so it is given
     where both are."""
-    lower = g.direction == "down"
-    found = finish.ahead(points, today, g.target_value, lower, best=finish.BEST.get(g.kind, 0), since=g.start_date)
-    needed = None if now is None else metrics.needed_per_week(now, g.target_value, g.target_date, today, lower)
+    row, lower = _row(g), g.direction == "down"
+    aim = g.target_value + row.step / 2 * (1 if lower else -1)  # where the person stands when an entry is at the target
+    trials = row.trials(points, today) if row.trials else points
+    found = finish.Ahead("order") if points and not row.amount else finish.ahead(
+        trials, today, aim, lower, best=row.way, since=g.start_date, places=row.pace, every=[d for d, _ in points])
+    needed = metrics.needed_per_week(now, g.target_value, g.target_date, today, lower, row.pace) \
+        if row.amount and now is not None else None
     days = (None,) * 3
-    projected = finish.stands(found, today, g.target_date, g.target_value, lower)
+    projected = finish.stands(found, today, g.target_date, aim, lower)
     if reached(now, g.target_value, lower):
-        status, said = "reached", _reached_by(g, points, now, today, units, asked)
+        status, said = "reached", _reached_by(g, points, now, loaded, today, units, asked)
     else:
-        lately = finish.lately(points, today, found, lower, small(g.kind, g.measurement_kind, should))
+        lately = finish.lately(trials, today, found, lower, small(g.kind, g.measurement_kind, should))
         status = finish.status(found, today, g.target_date, g.start_date,
-                               metrics.reached(projected, g.target_value, lower))
-        said = " ".join(s for s in (finish.said(found, today, status, asked), lately) if s)
+                               metrics.reached(projected, aim, lower))
+        none = f"No {row.none(g, loaded, units)}" if row.none else "Nothing"
+        said = " ".join(s for s in (finish.said(found, today, status, asked, none=none, entries=row.counts), lately) if s)
         if asked > today:
             said = f"As of {formatting.day(today, asked)}: {said[0].lower()}{said[1:]}"
         days = (None,) * 3 if finish.tells_nothing(found, today) else (found.first, found.last and found.middle, found.last)
     first, middle, last = (None if d is None else d.isoformat() for d in days)
     projection = None
     if found.per_day is not None:
-        projection = {"slope_per_week": round(found.per_day * 7, 2) + 0.0,
+        projection = {"slope_per_week": round(found.per_day * 7, row.pace) + 0.0,
                       "projected": None if projected is None else round(projected, 2),
                       "projected_date": middle, "status": status, "points_used": found.points, "latest": now,
                       "weeks_left": metrics.weeks_left(g.target_date, today), "needed_per_week": needed}
@@ -610,7 +973,10 @@ def _ahead(g, points: list, now: float | None, should: float, today: date, units
             "projection": projection,
             "note": said if status == "not enough data" else None,
             "fit": None if found.per_day is None else {"today": found.now, "per_day": finish.line_to(
-                found, today, days[1] or g.target_date, g.target_value, lower)}}
+                found, today, days[1] or g.target_date, aim, lower)}}
+
+
+NO_LINE = {"plan": [], "actual": [], "should_be_today": None, "ahead_by": None, "days_ahead": None, "vs_plan": None}
 
 
 def goal_numbers(goals: list, loaded: dict, today: date, charts: bool = False, units=None, *, asked: date | None = None,
@@ -623,22 +989,25 @@ def goal_numbers(goals: list, loaded: dict, today: date, charts: bool = False, u
     for g in goals:
         if not _counts(g):
             continue
-        points = _points(g, loaded, today)
+        row, points = KINDS[g.kind], _points(g, loaded, today)
         # One meaning of "where the person is now" for latest, reached, the needed pace and the plan line.
         lower = g.direction == "down"
-        now = _current(g.kind, points, loaded, today)
+        now = _current(g, points, loaded, today)
         quantity = goal_quantity(g.kind, g.unit)
         # The series is the chart's actual line alone: built only for goal_charts. now is passed, so the plan
         # line reads nothing else from it.
-        series = metrics.goal_now_series(g.kind, points, today, g.start_date) if charts else []
+        series = _stood_at(g, points, loaded, today) if charts and row.amount else []
         path = metrics.goal_path(g.start_date, g.start_value, g.target_date, g.target_value, series, today, lower,
-                                 quantity, now=now)
-        to = _ahead(g, points, now, path["should_be_today"], today, units, asked)
+                                 quantity, now=now) if row.amount else {**NO_LINE, "ended": today > g.target_date}
+        to = _ahead(g, points, now, path["should_be_today"], loaded, today, units, asked)
+        line = plan_line(now, path["should_be_today"], path["ahead_by"], path["vs_plan"], quantity, path["ended"], units,
+                         asked > today)
+        more = row.tells(g, loaded, today, units, "then" if asked > today else "now") if row.tells and now is not None else None
         numbers = {
             "goal_id": g.id, "label": label(g, units, names), "kind": g.kind,
-            "exercise": g.exercise.name if g.kind in WITH_EXERCISE else None,
-            "measurement_kind": g.measurement_kind if g.kind == "measurement" else None,
-            "distance_km": g.distance_km if g.kind == "cardio_best" else None,
+            "exercise": g.exercise.name if row.exercise else None,
+            "measurement_kind": g.measurement_kind if row.measured else None,
+            "distance_km": g.distance_km if row.over else None,
             "unit": g.unit,
             "start_value": g.start_value, "start_date": g.start_date.isoformat(), "direction": g.direction,
             "target_value": g.target_value, "target_date": g.target_date.isoformat(),
@@ -649,19 +1018,28 @@ def goal_numbers(goals: list, loaded: dict, today: date, charts: bool = False, u
             **{key: to[key] for key in ("projected_date", "projected_range", "projected_note", "projection", "note")},
             "should_be_today": path["should_be_today"], "ahead_by": path["ahead_by"],
             "days_ahead": path["days_ahead"], "vs_plan": path["vs_plan"],
-            "plan_line": plan_line(now, path["should_be_today"], path["ahead_by"], path["vs_plan"], quantity,
-                                   path["ended"], units, asked > today),
+            "plan_line": " ".join(text for text in (line, more) if text) or None,
+            **_own(g),
         }
+        if row.shown:
+            numbers["latest_grade"] = None if now is None else row.shown(g, loaded, today)
         if isinstance(g, Goal):  # one as it stood on an earlier day (_stood) is no row to change
             numbers["revision"] = g.revision
         if charts:
             numbers["path"] = {"plan": path["plan"], "actual": path["actual"], "breaks": [
                 day.isoformat() for day in day_rules.breaks(metrics.on_or_before(d, today) for d, _ in points)]}
-            numbers["now_basis"] = now_basis(g.kind, points, today)
+            numbers["now_basis"] = now_basis(g.kind, _sessions(g, points, loaded), today)
             numbers["line_ended"] = path["ended"]
             numbers["fit"] = to["fit"]
         out.append(numbers)
     return out
+
+
+def _stood_at(g, points: list, loaded: dict, today: date) -> list[tuple[date, float]]:
+    """How its now stood on each day it has a point, since the goal was set (metrics.goal_now_series)."""
+    if KINDS[g.kind].stood:
+        return KINDS[g.kind].stood(g, loaded, today, g.start_date)
+    return metrics.goal_now_series(KINDS[g.kind].now, points, today, g.start_date)
 
 
 # ---------------------------------------------------------------- checks for set_goal
@@ -685,7 +1063,7 @@ def _future_date(value, today: date) -> tuple[date | None, dict | None]:
 
 
 def _kind_error(given) -> dict:
-    fix = f"Use one of: {', '.join(KINDS_NOW)}."
+    fix = f"Use one of: {', '.join(KINDS)}."
     if given is None:
         return rules.error("missing_field", "kind is missing.", fix, field="kind")
     if isinstance(given, str) and given in SETTINGS_KINDS:
@@ -712,98 +1090,158 @@ def _measurement_kind(value) -> tuple[str | None, dict | None]:
     return hit, None
 
 
-def _wrong_kind(s, name, other: str, user_id: int | None = None) -> dict | None:
-    """invalid_field when `name` is on the exercise list as the other kind (other: "cardio" or "lift"):
-    a cardio activity sent for a lift goal, or a lift for a cardio_best goal. None when it is not."""
-    hit, _ = rules.match_exercise(name, [e.name for e in exercises(s, other, user_id)])
+# A lift sent for a goal of a cardio activity, and the other way about: what it is, what the goal needs, and what to do.
+WRONG_LIST = {
+    "lift": ("{hit} is a cardio activity; {a} needs a lift.", "Use a lift from list_exercises with kind lift. For a time over a "
+             "distance in {hit}, set kind cardio_best with distance_km."),
+    "cardio": ("{hit} is a lift; {a} needs a cardio activity.", "Use an activity from list_exercises with kind cardio. For an "
+               "estimated max in {hit}, set kind lift.")}
+
+
+def _wrong_kind(s, name, row: Kind, user_id: int | None = None) -> dict | None:
+    """invalid_field when `name` is on the list of exercises this kind of goal is not of. None when it is not."""
+    hit, _ = rules.match_exercise(name, [e.name for e in exercises(s, "cardio" if row.exercise == "lift" else "lift", user_id)])
     if hit is None:
         return None
-    if other == "cardio":
-        return rules.error("invalid_field", f"{hit} is a cardio activity; a lift goal needs a lift.",
-                           "Use a lift from list_exercises with kind lift. For a time over a distance in "
-                           f"{hit}, set kind cardio_best with distance_km.", field="exercise")
-    return rules.error("invalid_field", f"{hit} is a lift; a cardio_best goal needs a cardio activity.",
-                       "Use an activity from list_exercises with kind cardio. For an estimated max in "
-                       f"{hit}, set kind lift.", field="exercise")
+    message, fix = (text.format(hit=hit, a=row.a) for text in WRONG_LIST[row.exercise])
+    return rules.error("invalid_field", message, fix, field="exercise")
 
 
-def _identity(s, user_id: int, kind: str, data: dict, errors: list, warnings: list):
-    """What a new goal is of: (exercise, measurement_kind, distance_km), each checked; the problems go
-    into errors and an ignored field into warnings. user_id's live sets pick a lift for a plain word."""
-    exercise = measurement_kind = distance = None
+def _takes(row: Kind, field: str) -> bool:
+    """Whether a goal of this kind is of what a field names."""
+    return {"exercise": bool(row.exercise), "measurement_kind": row.measured}.get(
+        field, field in row.asks or bool(row.distance) and field in ("distance_km", "distance_mi"))
+
+
+def _only(field: str) -> str:
+    """The goals that have it, for one sent to a goal that has none: "a lift or cardio_best goal"."""
+    return f"a {rules.either(kind for kind, row in KINDS.items() if _takes(row, field))} goal"
+
+
+ASKED = tuple(dict.fromkeys(field for row in KINDS.values() for field in row.asks))
+
+
+def _weight_of(data: dict, exercise, units) -> tuple[dict, list[dict]]:
+    """The weight the reps are at, kept in kg. A lift that is done with none added needs none said: every set of it counts."""
+    raw, (unit, by) = data.get("at_weight"), ("lb", formatting.LB) if units.weight == "lb" else (UNIT, 1.0)
+    if exercise is None:
+        return {}, []
+    name, (lo, hi) = exercise.name, rules.weight_range(exercise.name)
+    if not sent(raw):
+        return {}, [] if rules.needs_no_load(name, data.get("exercise")) else [rules.error(
+            "missing_field", f"A reps goal of {name} needs at_weight.", f"Give at_weight, the weight the reps are at, in {unit}.",
+            field="at_weight")]
+    if "weight" not in rules.measures_of(name):
+        return {}, [rules.error("invalid_field", f"{name} records reps, not weight.", "Leave at_weight out.", field="at_weight")]
+    span = rules.span(lo, hi, "weight_target") if by == 1.0 else " to ".join(rules.inward((lo, hi), by, "weight_target"))
+    fix = f"Give at_weight, the weight the reps are at, in {unit}, {span}."
+    kg, err = in_range(rules.converted(raw, by), "at_weight", lo, hi, fix)
+    if err:
+        return {}, [_at({**rules.call_unit(err, "at_weight", raw, by, (lo, hi), "weight_target"), "fix": fix}, "at_weight")]
+    return {"at_weight_kg": kg} if kg else {}, []
+
+
+def _grade_of(data: dict, exercise, units) -> tuple[dict, list[dict]]:
+    """The scale and the grade of a climb, one Spotter has the order of: without one, nothing says what is harder."""
+    said = {name: " ".join(str(data[name]).split()) for name in ("scale", "grade") if sent(data.get(name))}
+    scales, errors = rules.either(grades.SCALES), []
+    pick, write = f"Give scale: {scales}.", "Give the grade alone, as its scale writes it."
+    for field, fix in (("scale", pick), ("grade", write)):
+        if field not in said:
+            errors.append(rules.error("missing_field", f"A climb goal needs {field}.", fix, field=field))
+    if errors:
+        return {}, errors
+    at = grades.reached_from(**said)
+    if at.unread == "scale":
+        return {}, [rules.error("invalid_field", f"scale '{rules.quote(said['scale'])}' is no scale Spotter knows the order "
+                                f"of: {scales}.", pick, field="scale")]
+    if at.unread == "grade":
+        return {}, [rules.error("invalid_field", f"grade '{rules.quote(said['grade'])}' is not a grade of {at.scale}.", write,
+                                field="grade")]
+    return {"scale": at.scale, "grade": said["grade"]}, []
+
+
+def _lift(s, user_id: int, row: Kind, name) -> tuple[Exercise | None, dict | None]:
+    """The lift a goal is of. A name, an alias, a plural or "Name (Equipment)" is exact. A plain word takes the lift the
+    person's history points to among the candidates a lift goal takes, as log_lifts does (note (bp))."""
+    by_name = {e.name: e for e in exercises(s, "lift", user_id)}
+    hit, word, candidates = rules.find_exercise(name, list(by_name))
+    if word:
+        hit, asked = rules.goal_lift(name, candidates, lifts.last_logged(s, user_id, list(candidates)))
+        if asked:  # pick_lift: two or more of the word's lifts that take a goal are logged
+            return None, asked
+    if hit is None:
+        return None, _wrong_kind(s, name, row, user_id) or _at(rules.unknown_exercise(name, list(by_name)), "exercise")
+    records, fix = rules.measures_of(hit), "Use a lift from list_exercises with kind lift"
+    if "reps" not in records:  # a hold, a carry or a sled has no estimated max (R10)
+        return None, rules.error("invalid_field", f"{hit} records {rules.records(hit)}: {row.a} needs a lift of "
+                                 f"{' and '.join(row.measures)}.", f"{fix}.", field="exercise")
+    if "weight" in row.measures and ("weight" not in records or rules.takes_help(hit)):
+        # A band lift stores 0 kg and an assisted lift a minus weight: Epley gives no estimated max at 0 or
+        # below, so such a goal would never move (exercise-list.md, note of 2026-11-20).
+        how = "is logged with help" if rules.takes_help(hit) else "records reps, not weight"
+        return None, rules.error("invalid_field", f"{hit} {how}: {row.a} needs a lift of weight and reps.",
+                                 f"{fix}, logged with a weight above 0.", field="exercise")
+    return by_name[hit], None
+
+
+def _distance(data: dict, row: Kind) -> tuple[float | None, dict | None]:
+    """The distance a time is over, or the one that is the target, in km, sent in km or in miles."""
+    fix = f"Give distance_km, {rules.span(*DISTANCE_KM, 'km')}: {row.distance}."
+    sent_in, value, err = rules.one_of(data, "distance_km", "distance_mi")
+    if err:
+        return None, _at(err, "distance_km")
+    if sent_in is None:
+        return None, rules.error("missing_field", f"{_first(row.a)} needs distance_km.", fix, field="distance_km")
+    distance, err = in_range(value, "distance_km", *DISTANCE_KM, fix, quantity="km")
+    if err and sent_in == "distance_mi":
+        return None, _at(rules.in_unit(err, "distance_mi", data["distance_mi"], DISTANCE_KM, "km",
+                                       fix_tail=f": {row.distance}"), "distance_mi")
+    return distance, err and _at(err, "distance_km")
+
+
+def _first(text: str) -> str:
+    return text[0].upper() + text[1:]
+
+
+def _identity(s, user_id: int, kind: str, data: dict, units, errors: list, warnings: list):
+    """What a new goal is of: (exercise, measurement_kind, distance_km, what its details hold), each checked; the problems go
+    into errors and an ignored field into warnings. user_id's live sets pick a lift for a plain word. units: the call's."""
+    row, exercise, measurement_kind, distance, err = KINDS[kind], None, None, None, None
+    own: dict = {}
     present = lambda k: data.get(k) not in (None, "")  # noqa: E731
-    if kind == "lift":
-        by_name = {e.name: e for e in exercises(s, "lift", user_id)}
-        if not present("exercise"):
-            errors.append(rules.error("missing_field", "A lift goal needs an exercise.",
-                                      "Give the exercise name as list_exercises gives it.", field="exercise"))
-        else:
-            # A name, an alias, a plural or "Name (Equipment)" is exact. A plain word takes the lift the person's
-            # history points to among the candidates a lift goal takes, as log_lifts does (note (bp)).
-            hit, word, candidates = rules.find_exercise(data["exercise"], list(by_name))
-            asked = None  # pick_lift: two or more of the word's lifts that take a goal are logged
-            if word:
-                hit, asked = rules.goal_lift(data["exercise"], candidates,
-                                             lifts.last_logged(s, user_id, list(candidates)))
-            if asked:
-                errors.append(asked)
-            elif hit is None:
-                errors.append(_wrong_kind(s, data["exercise"], "cardio", user_id)
-                              or _at(rules.unknown_exercise(data["exercise"], list(by_name)), "exercise"))
-            elif "reps" not in rules.measures_of(hit):  # a hold, a carry or a sled has no estimated max (R10)
-                errors.append(rules.error("invalid_field", f"{hit} records {rules.records(hit)}: a lift goal needs a "
-                                          "lift of weight and reps.", "Use a lift from list_exercises with kind lift.",
-                                          field="exercise"))
-            elif "weight" not in rules.measures_of(hit) or rules.takes_help(hit):
-                # A band lift stores 0 kg and an assisted lift a minus weight: Epley gives no estimated max at 0 or
-                # below, so such a goal would never move (exercise-list.md, note of 2026-11-20).
-                how = "is logged with help" if rules.takes_help(hit) else "records reps, not weight"
-                errors.append(rules.error("invalid_field", f"{hit} {how}: a lift goal needs a lift of weight and "
-                                          "reps.", "Use a lift from list_exercises with kind lift, logged with a "
-                                          "weight above 0.", field="exercise"))
-            else:
-                exercise = by_name[hit]
-    elif kind == "cardio_best":
+    if not row.exercise:
+        if present("exercise"):
+            warnings.append(f"exercise '{rules.quote(data['exercise'])}' was ignored: only {_only('exercise')} has an exercise.")
+    elif row.exercise == "cardio":
         exercise, err = cardio.match_cardio(s, data.get("exercise"), user_id)
         if err and err["error"] == "missing_field":
-            err = {**err, "message": "A cardio_best goal needs an activity: " + err["message"], "field": "exercise"}
+            err = {**err, "message": f"{_first(row.a)} needs an activity: " + err["message"], "field": "exercise"}
         elif err:
-            err = _wrong_kind(s, data["exercise"], "lift", user_id) or _at(err, "exercise")
-        errors += [err] if err else []
-        sent_in, value, err = rules.one_of(data, "distance_km", "distance_mi")
-        if err:
-            errors.append(_at(err, "distance_km"))
-        elif sent_in is None:
-            errors.append(rules.error("missing_field", "A cardio_best goal needs distance_km.",
-                                      f"Give distance_km, {rules.span(*DISTANCE_KM, 'km')}: the distance the time "
-                                      "is for.", field="distance_km"))
-        else:
-            lo, hi = DISTANCE_KM
-            distance, err = in_range(value, "distance_km", lo, hi,
-                                     f"Give distance_km, {rules.span(lo, hi, 'km')}: the distance the time is for.",
-                                     quantity="km")
-            if err and sent_in == "distance_mi":
-                errors.append(_at(rules.in_unit(err, "distance_mi", data["distance_mi"], DISTANCE_KM, "km",
-                                                fix_tail=": the distance the time is for"), "distance_mi"))
-            elif err:
-                errors.append(_at(err, "distance_km"))
+            err = _wrong_kind(s, data["exercise"], row, user_id) or _at(err, "exercise")
     elif present("exercise"):
-        warnings.append(f"exercise '{rules.quote(data['exercise'])}' was ignored: only a lift or cardio_best goal "
-                        "has an exercise.")
-    if kind == "measurement":
+        exercise, err = _lift(s, user_id, row, data["exercise"])
+    else:
+        err = rules.error("missing_field", f"{_first(row.a)} needs an exercise.",
+                          "Give the exercise name as list_exercises gives it.", field="exercise")
+    errors += [err] if err else []
+    if row.distance:
+        distance, err = _distance(data, row)
+        errors += [err] if err else []
+    if row.measured:
         measurement_kind, err = _measurement_kind(data.get("measurement_kind"))
         errors += [err] if err else []
-    elif present("measurement_kind"):
-        warnings.append(f"measurement_kind '{rules.quote(data['measurement_kind'])}' was ignored: only a "
-                        "measurement goal has one.")
-    for field in ("distance_km", "distance_mi"):
-        if kind != "cardio_best" and present(field):
-            warnings.append(f"{field} '{rules.quote(data[field])}' was ignored: only a cardio_best goal has one.")
-    return exercise, measurement_kind, distance
+    if row.takes:
+        own, wrong = row.takes(data, exercise, units)
+        errors += wrong
+    for field in ("measurement_kind", "distance_km", "distance_mi", *ASKED):
+        if not _takes(row, field) and present(field):
+            warnings.append(f"{field} '{rules.quote(data[field])}' was ignored: only {_only(field)} has one.")
+    return exercise, measurement_kind, distance, own
 
 
-def _changes_identity(goal: Goal, data: dict) -> str | None:
-    """The first of kind, exercise, measurement_kind and distance_km that an edit names differently:
+def _changes_identity(goal: Goal, data: dict, units) -> str | None:
+    """The first of kind, exercise, measurement_kind, distance_km and what its details hold that an edit names differently:
     the field cannot_change_kind carries. None when the edit names none of them differently."""
     if data.get("kind") not in (None, "", goal.kind):
         return "kind"
@@ -813,11 +1251,27 @@ def _changes_identity(goal: Goal, data: dict) -> str | None:
     if data.get("measurement_kind") not in (None, "") and rules.match_kind(data["measurement_kind"])[0] \
             != goal.measurement_kind:
         return "measurement_kind"
-    if _another_distance(goal, data.get("distance_km"), "km"):
-        return "distance_km"
-    if _another_distance(goal, data.get("distance_mi"), "mi"):
-        return "distance_mi"
-    return None
+    row = KINDS.get(goal.kind)
+    if not (row and row.far):
+        if _another_distance(goal, data.get("distance_km"), "km"):
+            return "distance_km"
+        if _another_distance(goal, data.get("distance_mi"), "mi"):
+            return "distance_mi"
+    return next((field for field in ASKED if sent(data.get(field))
+                 and not (row and field in row.asks and _still(goal, row, {field: data[field]}, units))), None)
+
+
+def _still(goal: Goal, row: Kind, said: dict, units) -> bool:
+    """Whether what an edit says of what a goal is of is what it is of already."""
+    own, errors = row.takes({**_details(goal), **said}, goal.exercise, units)
+    return not errors and row.key(own) == row.key(_details(goal))
+
+
+def _fixed(row: Kind | None) -> str:
+    """What of a goal cannot change, in words."""
+    words = ["kind", "exercise", "measurement kind", "distance", *(f.removeprefix("at_") for f in (row.asks if row else ()))]
+    words = [w for w in words if not (row and row.far and w == "distance")]
+    return f"{', '.join(words[:-1])} and {words[-1]}"
 
 
 def _another_distance(goal: Goal, sent, unit: str) -> bool:
@@ -828,28 +1282,14 @@ def _another_distance(goal: Goal, sent, unit: str) -> bool:
     return km is None or goal.distance_km is None or rules.keep(km, 2) != goal.distance_km
 
 
-def _no_start(g, units=None) -> dict:
+def _no_start(g, loaded: dict, units=None) -> dict:
     """missing_field for a new goal with nothing logged to start from, naming what to log or send. units: the
     call's, the unit start_value is read in."""
-    weight = formatting.unit_word("weight", units)
-    if g.kind == "lift":
-        return rules.error("missing_field", f"There is no logged {g.exercise.name} to start this goal from.",
-                           f"Log a session with {g.exercise.name} first, or give start_value: the "
-                           f"person's current one-rep max in {weight}.", field="start_value")
-    if g.kind == "bodyweight":
-        return rules.error("missing_field", "There is no weigh-in to start this goal from.",
-                           "Log a weigh-in first, or give start_value: today's body weight in "
-                           f"{weight}.", field="start_value")
-    if g.kind == "measurement":
-        name = measurement_name(g.measurement_kind).lower()
-        return rules.error("missing_field", f"There is no {name} measurement to start this goal from.",
-                           f"Log one first, or give start_value: the person's {name} now, in "
-                           f"{g.unit}.", field="start_value")
-    distance = formatting.show(g.distance_km, "km")
-    return rules.error("missing_field", f"There is no {g.exercise.name} session of {distance} or more to "
-                       "start this goal from.",
-                       f"Log one first, with its distance, or give start_value: the person's time for "
-                       f"{distance} now, in minutes.", field="start_value")
+    row = _row(g)
+    message, fix = (text.format(
+        exercise=g.exercise and g.exercise.name, name=row.name, unit=_unit(row, units),
+        none=row.none and row.none(g, loaded, units), distance=g.distance_km and formatting.show(g.distance_km, "km")) for text in row.nothing)
+    return rules.error("missing_field", message, fix, field="start_value")
 
 
 def _start(g, loaded: dict, given, today: date, warnings: list,
@@ -857,39 +1297,42 @@ def _start(g, loaded: dict, given, today: date, warnings: list,
     """Where a new goal starts, and where that number came from: the person's own numbers, or
     start_value when nothing is logged yet. units: the call's, the unit start_value is read and said in."""
     points = _points(g, loaded, today)
-    current = _current(g.kind, points, loaded, today)
+    current = _current(g, points, loaded, today)
     if current is not None:
-        source = _source(g, points, today)
+        source = _source(g, _sessions(g, points, loaded), today)
         if given not in (None, ""):
             # A kg goal's start is said as its result field prints it (1 dp); any other kind as stored.
-            logged = (formatting.show(current, ROUNDED[g.kind], units=units) if g.kind in ROUNDED
-                      else said(current, g.unit))
+            row = KINDS[g.kind]
+            logged = (_now_words(g, current, loaded, today, units) if row.rounds or row.shown
+                      else said(current, g.unit, units))
             warnings.append(f"start_value was ignored: the goal starts from the logged {logged} ({source}).")
         return current, source, None
+    if KINDS[g.kind].empty is not None:
+        if given not in (None, ""):
+            warnings.append(f"start_value was ignored: {KINDS[g.kind].a} starts from what is logged.")
+        return KINDS[g.kind].empty, "nothing logged", None
     if given in (None, ""):
-        return None, None, _no_start(g, units)
-    value, err = _value(given, "start_value", g.kind, g.measurement_kind, units, g.distance_km)
+        return None, None, _no_start(g, loaded, units)
+    value, err = _value(given, "start_value", _row(g), units, g.distance_km)
     return value, "the start_value given", err
 
 
-def _wrong_way(kind: str, measurement_kind: str | None, direction: str, start: float, target: float,
-               units=None, distance_km: float | None = None) -> dict | None:
+def _wrong_way(row: Kind, direction: str, start: float, target: float, units=None, distance_km: float | None = None) -> dict | None:
     """None when the target lies the goal's way from the start. Otherwise an error whose fix names
     only targets the rules accept. units: the call's; in lb the bounds are moved inward (rules.inward). A cardio
     time's bounds are those of its distance (time_limits)."""
     if (direction == "up" and target > start) or (direction == "down" and target < start):
         return None
-    lo, hi, *_ = _limits(kind, measurement_kind)
-    if kind == "cardio_best" and distance_km:
-        lo, hi = time_limits(distance_km)
-    unit = unit_for(kind, measurement_kind)
+    lo, hi = time_limits(distance_km) if row.over and distance_km else (row.low, row.high)
+    unit = row.unit
     side = "above" if direction == "up" else "below"
 
     def bound(value: float) -> str:
-        if not _lb(kind, units):
+        other = _other(row, units)
+        if other is None:
             return said(value, unit)
-        inside = rules.inward((lo, hi), formatting.LB, "weight_target")
-        return f"{inside[0] if value == lo else inside[1]} lb"
+        inside = rules.inward((lo, hi), other[1], row.sent_as)
+        return f"{inside[0] if value == lo else inside[1]} {other[0]}"
 
     message = (f"target_value {said(target, unit, units)} is not {side} the start of {said(start, unit, units)}, "
                f"and this goal points {direction}.")
@@ -897,14 +1340,24 @@ def _wrong_way(kind: str, measurement_kind: str | None, direction: str, start: f
         return rules.error("wrong_direction", message,
                            f"No target {side} {said(start, unit, units)} can be set: "
                            f"{bound(hi if direction == 'up' else lo)} "
-                           f"is the {'most' if direction == 'up' else 'least'} {_what(kind, measurement_kind)} takes. "
+                           f"is the {'most' if direction == 'up' else 'least'} {row.a} takes. "
                            "Mark this goal dropped, or set another goal.", field="target_value")
-    shown = formatting.field(start, "weight_target" if kind in ROUNDED else "goal_target", units=units)
+    shown = formatting.field(start, row.sent_as, units=units)
     span = (f"above {shown} and at most {bound(hi)}" if direction == "up"
             else f"below {shown} and at least {bound(lo)}")
     return rules.error("wrong_direction", message,
                        f"Give a target {span}. To aim the other way, mark this goal dropped and set a new one.",
                        field="target_value")
+
+
+def _done_already(g, loaded: dict, today: date) -> dict | None:
+    """None when the grade is above what is done. The refusal for a kind whose figures are an order (Kind.amount)."""
+    points = _points(g, loaded, today)
+    now = _current(g, points, loaded, today)
+    if now is None or not reached(now, g.target_value, False):
+        return None
+    return rules.error("wrong_direction", f"{_grade(g)} is done already: {_done(g, loaded, today)} is {_source(g, points, today)}.",
+                       "Give a harder grade of the same scale.", field="grade")
 
 
 # ---------------------------------------------------------------- set_goal
@@ -923,6 +1376,16 @@ def too_many_goals() -> dict:
 
 def _open_goals(s, user_id: int) -> int:
     return s.scalar(select(func.count()).select_from(Goal).where(Goal.user_id == user_id, Goal.status == "open"))
+
+
+def _far(data: dict, units) -> tuple[dict, formatting.Units]:
+    """(the call, its units) for a goal whose target is a distance. The distance is sent in a field of its own unit, and
+    start_value is in that one too. Sent as target_value, as the answers give it, it is in the person's."""
+    unit = next((unit for field, unit in (("distance_km", "km"), ("distance_mi", "mi")) if sent(data.get(field))), None)
+    if unit is None:
+        unit = units.distance
+        data = {**data, f"distance_{unit}": data.get("target_value"), "target_value": None}
+    return data, formatting.Units(units.weight, unit)
 
 
 def set_goal(user_id: int, data: dict | None, by: str) -> dict:
@@ -969,6 +1432,7 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
 
         goal = None
         exercise = measurement_kind = distance = None
+        own: dict = {}  # what the goal is of that no column holds
         renamed = None  # the identity field an edit names differently: kind, exercise, measurement or distance
         if data.get("goal_id") not in (None, ""):
             goal = owned(s, Goal, user.id, data["goal_id"])
@@ -978,48 +1442,62 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
             if stale:
                 return stale
             kind, measurement_kind = goal.kind, goal.measurement_kind
-            renamed = _changes_identity(goal, data)
+            if kind in KINDS and KINDS[kind].far:
+                data, said_in = _far(data, said_in)
+            renamed = _changes_identity(goal, data, said_in)
             if renamed:
                 errors.append(rules.error("cannot_change_kind",
-                                          "A goal's kind, exercise, measurement kind and distance cannot change.",
+                                          f"A goal's {_fixed(KINDS.get(kind))} cannot change.",
                                           "Mark this goal dropped (goal_id and status dropped) and set a new one.",
                                           field=renamed))
             if data.get("start_value") not in (None, ""):
                 warnings.append("start_value was ignored: a goal keeps the start it was set with.")
         else:
             given = data.get("kind") or None
-            kind = given if isinstance(given, str) and given in KINDS_NOW else None
+            kind = given if isinstance(given, str) and given in KINDS else None
             if kind is None:
                 errors.append(_kind_error(given))
             else:
-                exercise, measurement_kind, distance = _identity(s, user.id, kind, data, errors, warnings)
+                if KINDS[kind].far:
+                    data, said_in = _far(data, said_in)
+                exercise, measurement_kind, distance, own = _identity(s, user.id, kind, data, said_in, errors, warnings)
             if status_ok and status not in (None, "open"):
                 errors.append(rules.error("invalid_field", f"A new goal starts open; status '{status}' needs goal_id.",
                                           "Leave status out to set a goal, or give goal_id to close one.",
                                           field="status"))
 
         # A value can be checked once its range is known: the kind, and for a measurement, which one.
-        ranged = kind in KINDS_NOW and (kind != "measurement" or measurement_kind is not None)
+        row = kind in KINDS and row_of(kind, measurement_kind)
+        ranged = bool(row) and (not row.measured or measurement_kind is not None)
         target = target_date = None
-        if data.get("target_value") not in (None, "") and ranged:
-            target, err = _value(data["target_value"], "target_value", kind, measurement_kind, said_in,
+        told = row and (row.far or row.aim)  # what it is of says its target too, and has its own refusals
+        further = bool(row) and row.far and (sent(data.get("distance_km")) or sent(data.get("distance_mi")))
+        if told and sent(data.get("target_value")):
+            warnings.append(f"target_value '{rules.quote(data['target_value'])}' was ignored: the target of {row.a} is its "
+                            f"{'distance' if row.far else row.asks[-1]}.")
+        if told and goal is None:
+            target = distance if row.far else row.aim(own) if own else None
+        elif further:
+            target, err = _distance(data, row)
+            errors += [err] if err else []
+        elif not told and data.get("target_value") not in (None, "") and ranged:
+            target, err = _value(data["target_value"], "target_value", row, said_in,
                                  goal.distance_km if goal is not None else distance)
             errors += [err] if err else []
         if data.get("target_date") not in (None, ""):
             target_date, err = _future_date(data["target_date"], today)
             errors += [err] if err else []
-        if goal is None and kind in KINDS_NOW:
+        if goal is None and row:
             for field, value in (("target_value", target), ("target_date", target_date)):
-                if value is None and data.get(field) in (None, ""):
+                if value is None and data.get(field) in (None, "") and not (told and field == "target_value"):
                     how = (" (YYYY-MM-DD, after today)." if field == "target_date"
-                           else " in minutes for the distance." if kind == "cardio_best"
-                           else " in lb." if _lb(kind, said_in)
-                           else f" in {unit_for(kind, measurement_kind)}." if ranged else ".")
+                           else "." if not ranged
+                           else f" {(row.missing or row.given).format(unit=_unit(row, said_in))}.")
                     errors.append(rules.error("missing_field", f"A {kind} goal needs {field}.", f"Give {field}{how}",
                                               field=field))
         # cannot_change_kind already says what to do; "nothing to change" beside it would contradict it.
         # On what was sent, not on what passed: a refused target_value is its own refusal alone.
-        if goal is not None and not renamed and status is None and data.get("target_value") in (None, "") \
+        if goal is not None and not renamed and status is None and data.get("target_value") in (None, "") and not further \
                 and data.get("target_date") in (None, "") and data.get("text") is None:
             errors.append(rules.error("nothing_to_change", "Nothing to change on this goal.",
                                       "Give status (hit, dropped or open), target_value, target_date or text."))
@@ -1028,18 +1506,16 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
 
         if goal is None:
             goal = Goal(user_id=user.id, kind=kind, exercise_id=exercise.id if exercise else None,
-                        measurement_kind=measurement_kind, distance_km=distance,
-                        unit=unit_for(kind, measurement_kind), start_date=today, target_value=target,
+                        measurement_kind=measurement_kind, distance_km=None if row.far else distance,
+                        unit=row.unit, start_date=today, target_value=target, details=details.dump(own),
                         target_date=target_date, status="open", text=text or "")
             goal.exercise = exercise
             loaded = load_numbers(s, user.id, today, [goal])
             start, source, err = _start(goal, loaded, data.get("start_value"), today, warnings, said_in)
             if err:
                 return err
-            if kind == "lift":
-                direction = "up"
-            elif kind == "cardio_best":
-                direction = "down"
+            if row.direction:
+                direction = row.direction
             elif target == start:
                 return rules.error("target_is_start", f"target_value {said(target, goal.unit, said_in)} is the "
                                    f"start itself ({source}).",
@@ -1047,14 +1523,16 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
                                    field="target_value")
             else:
                 direction = "down" if target < start else "up"
-            err = _wrong_way(kind, measurement_kind, direction, start, target, said_in, distance)
+            err = _wrong_way(row, direction, start, target, said_in, distance) if row.amount \
+                else _done_already(goal, loaded, today)
             if err:
                 return err
             same = select(Goal).where(Goal.user_id == user.id, Goal.status == "open", Goal.kind == kind)
             for column, value in ((Goal.exercise_id, goal.exercise_id), (Goal.measurement_kind, measurement_kind),
-                                  (Goal.distance_km, distance)):
+                                  (Goal.distance_km, goal.distance_km)):
                 same = same.where(column == value if value is not None else column.is_(None))
-            same = list(s.scalars(same.order_by(Goal.id).options(selectinload(Goal.exercise))))
+            same = [g for g in s.scalars(same.order_by(Goal.id).options(selectinload(Goal.exercise)))
+                    if row.key(_details(g)) == row.key(own)]
             since = db.utcnow() - timedelta(minutes=DUPLICATE_MINUTES)
             new = (target, target_date, text or "", start)  # with what it is of, what makes it the same goal
             first = next((g for g in same if g.created_at >= since
@@ -1076,8 +1554,7 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
         else:
             loaded = load_numbers(s, user.id, today, [goal])
             if target is not None:
-                err = _wrong_way(goal.kind, goal.measurement_kind, goal.direction, goal.start_value, target, said_in,
-                                 goal.distance_km)
+                err = _wrong_way(row, goal.direction, goal.start_value, target, said_in, goal.distance_km)
                 if err:
                     return err
             if status == "open" and goal.status != "open" and _open_goals(s, user.id) >= GOALS_OPEN:
@@ -1104,7 +1581,8 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
                "links": {"goals": links.page("goals")}}
         if goal.status != "open":
             out["note"] = f"This goal is {goal.status}: it no longer shows in progress."
-        lb_sent = goal.kind in ROUNDED and weight_unit == "lb" and sent(data.get("weight_unit"))  # a weight goal's
+        weighed = goal.kind in ROUNDED or "at_weight_kg" in _own(goal)
+        lb_sent = weighed and weight_unit == "lb" and sent(data.get("weight_unit"))  # a weight goal's
         return with_units_note(out, user, lb_sent, sent(data.get("distance_mi")))
 
 
@@ -1135,7 +1613,8 @@ def _share(g: dict) -> Fraction | None:
     """How much of the way from its start to its target a goal has come, unrounded; None without a figure of each, or
     with nothing between them. The way a goal points is in the signs, so one that counts down, or a time, is the same."""
     start, now, target = (None if g[k] is None else Fraction(str(g[k])) for k in ("start_value", "latest", "target_value"))
-    if None in (start, now, target) or target == start:
+    row = KINDS.get(g.get("kind"))
+    if None in (start, now, target) or target == start or (row and not row.amount):  # a place in an order has no share
         return None
     return (now - start) / (target - start)
 
@@ -1166,7 +1645,7 @@ def open_numbers(s, user, today: date, *, charts: bool = False) -> list[dict]:
     lift history read once for them all (lifts.once). rounded_numbers of these is get_goals' goals."""
     rows = list(s.scalars(select(Goal).where(Goal.user_id == user.id, Goal.status == "open").order_by(Goal.id)
                           .options(selectinload(Goal.exercise))))
-    history = lifts.once(s, user.id, today) if any(g.kind == "lift" for g in rows) else None
+    history = lifts.once(s, user.id, today) if any(g.kind in KINDS and "lifts" in KINDS[g.kind].reads for g in rows) else None
     return goal_numbers(rows, load_numbers(s, user.id, today, rows, history), today, charts, users.units_for(user))
 
 
@@ -1190,7 +1669,8 @@ def as_they_stood(s, user, day: date, *, today: date, history: dict) -> tuple[li
     stood, names = [_stood(g, since.get(g.id, []), day, user) for g in rows], names_on(s, user, day)
     open_goals = [g for g in stood if g.status == "open"]
     loaded = load_numbers(s, user.id, today, open_goals, history)
-    loaded["weigh_ins"] = [b for b in loaded["weigh_ins"] if b.date <= day]
+    for held in ("weigh_ins", "climbs"):
+        loaded[held] = [row for row in loaded[held] if row.date <= day]
     for held in (loaded["measurements"], loaded["cardio"]):
         for key in held:
             held[key] = [row for row in held[key] if row.date <= day]
@@ -1236,6 +1716,12 @@ def _day_of(moment, user) -> date:
 
 
 
+def _how(numbers: list[dict]) -> str:
+    """GOALS_HOW, and what a kind says of itself when there is a goal of it."""
+    kinds = {n["kind"] for n in numbers}
+    return " ".join([GOALS_HOW, *(row.how for kind, row in KINDS.items() if kind in kinds and row.how)])
+
+
 def get_goals(user_id: int, include_closed=False, *, today: date | None = None, session=None) -> dict:
     """Every open goal and where it stands; the closed ones too with include_closed.
 
@@ -1256,7 +1742,7 @@ def get_goals(user_id: int, include_closed=False, *, today: date | None = None, 
         loaded = load_numbers(s, user.id, today, open_goals)
         numbers = rounded_numbers(goal_numbers(open_goals, loaded, today, units=units))
         closed = [_closed(g, units) for g in rows if g.status != "open"] if wanted else []
-        return {"today": today.isoformat(), "goals": numbers, "closed": closed, "how": GOALS_HOW,
+        return {"today": today.isoformat(), "goals": numbers, "closed": closed, "how": _how(numbers),
                 "summary": _summary(numbers, closed, today), "links": {"goals": links.page("goals")}}
 
 

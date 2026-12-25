@@ -696,8 +696,9 @@ def test_the_arguments_are_typed_parameters(http):
     assert list(schemas["log_bodyweight"]["properties"]) == ["kg", "lb", "date", "allow_repeat", "key", "intent", "mode",
                                                              "action", "proposal", "occurred_at"]
     assert list(schemas["set_goal"]["properties"]) == ["kind", "exercise", "measurement_kind", "distance_km",
-                                                       "distance_mi", "target_value", "target_date", "text",
-                                                       "start_value", "weight_unit", "goal_id", "status", "revision", "key"]
+                                                       "distance_mi", "target_value", "at_weight", "scale", "grade",
+                                                       "target_date", "text", "start_value", "weight_unit", "goal_id",
+                                                       "status", "revision", "key"]
     assert not schemas["set_goal"].get("required")
     assert list(schemas["get_trends"]["properties"]) == ["context"]  # docs/rebirth.md, Stage 8: context with a read
     assert list(schemas["get_goals"]["properties"]) == ["include_closed", "context"]
@@ -1136,7 +1137,8 @@ OPTIONAL_ARGUMENTS = {
     "guide": {"topic": "food", "kind": "food"},
     "set_goal": {"kind": "lift", "exercise": "Back Squat", "measurement_kind": "waist", "distance_km": 5.5,
                  "distance_mi": 3.4, "target_value": 150.5, "target_date": "2099-01-01", "text": "Text",
-                 "start_value": 100.5, "weight_unit": "lb", "goal_id": 7, "status": "open", "revision": 3},
+                 "start_value": 100.5, "weight_unit": "lb", "goal_id": 7, "status": "open", "revision": 3,
+                 "at_weight": 80.5, "scale": "V", "grade": "V6"},
     "get_progress": {"exercise": "Back Squat", "plan": True, "recovery_gap": "sleep", "from_date": "2026-01-02",
                      "to_date": "2026-01-03", "scale": "V", "context": True},
     "update_settings": {"time_zone": "Asia/Kolkata", "calorie_target_kcal": 2200, "target_sessions_per_week": 4,
@@ -2161,6 +2163,8 @@ GOAL_NUMBER_KEYS = {"goal_id", "label", "kind", "exercise", "measurement_kind", 
                     "should_be_today", "ahead_by", "days_ahead", "vs_plan", "plan_line"}
 # The plan line's five fields (stage 6, E1): optional with a null default, so a result without them validates.
 PLAN_LINE_KEYS = {"should_be_today", "ahead_by", "days_ahead", "vs_plan", "plan_line"}
+# What a goal of one kind alone has (figures-phase-2, 2j): in the shape, and on no goal of another kind.
+KIND_KEYS = {"at_weight_kg", "scale", "grade", "latest_grade"}
 CONTRACT_KEYS = {
     "GetTrendsResult": {"today", "bodyweight", "calories", "sessions", "cardio", "maintenance", "maintenance_note",
                         "how", "summary", "links", "note"},
@@ -2175,10 +2179,10 @@ CONTRACT_KEYS = {
     "TrendsLinks": {"progress", "goals", "settings"},
     "GetGoalsResult": {"today", "goals", "closed", "how", "summary", "links"},
     "ClosedGoal": {"goal_id", "label", "kind", "status", "closed_at", "target_value", "target_date"},
-    "GoalNumbers": GOAL_NUMBER_KEYS,
+    "GoalNumbers": GOAL_NUMBER_KEYS | KIND_KEYS,
 }
 # Of the new shapes, only the top-level note is ever left out.
-OPTIONAL_KEYS = {"GetTrendsResult": {"note"}, "GoalNumbers": PLAN_LINE_KEYS | {"projected_range", "projected_note"}}
+OPTIONAL_KEYS = {"GetTrendsResult": {"note"}, "GoalNumbers": PLAN_LINE_KEYS | KIND_KEYS | {"projected_range", "projected_note"}}
 
 
 def numbers(goal_id: int, kind: str, label: str, unit: str, line: bool = True, **which) -> dict:
@@ -2315,7 +2319,7 @@ def test_the_new_fields_are_published(http):
         assert "sample" not in json.dumps(tool).casefold(), tool["name"]
     assert "sample" not in json.dumps(guide.ANSWERS).casefold()  # the five's words, which guide gives since L6
     for name in ("set_goal", "get_goals", "get_progress"):  # and the goal's revision (docs/rebirth.md, Stage 8)
-        assert GOAL_NUMBER_KEYS | {"revision"} == set(out[name]["$defs"]["RevisedGoalNumbers"]["properties"]), name
+        assert GOAL_NUMBER_KEYS | KIND_KEYS | {"revision"} == set(out[name]["$defs"]["RevisedGoalNumbers"]["properties"]), name
 
 
 # ---------------------------------------------------------------- stage 6 step 3: the plan line's five fields

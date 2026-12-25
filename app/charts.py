@@ -86,7 +86,8 @@ WHOLE_STEPS = (1, 2, 5, 10, 20, 50, 100)
 LIFT_STEPS = (1, 2, 2.5, 5, 10, 20, 25, 50, 100)
 SECOND_STEPS = tuple(s / 60 for s in (1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600, 1200))
 STEPS = {"bodyweight_derived": KG_STEPS, "estimated_max": KG_STEPS, "cm": KG_STEPS, "bpm": WHOLE_STEPS,
-         "goal_time": SECOND_STEPS, "pace": SECOND_STEPS}
+         "goal_time": SECOND_STEPS, "pace": SECOND_STEPS, "reps": WHOLE_STEPS, "km": KG_STEPS,
+         "goal_target": (0.01, 0.02, 0.05, *KG_STEPS)}
 MOST_TICKS = 5
 
 
@@ -797,7 +798,7 @@ def _goal_unit(goal: dict, units=None) -> str | None:
     """The unit a goal's figure carries after it, or None for a time (m:ss carries no unit)."""
     if goal_quantity(goal) == "goal_time":
         return None
-    return formatting.unit_word("weight", units) if _weighed(goal) else goal.get("unit")
+    return goals.unit_word(goal.get("unit"), units)
 
 
 def _goal_figure(value, goal: dict, units=None) -> str:
@@ -810,7 +811,10 @@ def _goal_target(goal: dict, units=None) -> str:
         return formatting.show(goal["target_value"], "goal_time")
     if _weighed(goal):
         return _goal_weight(goal["target_value"], units)
-    return _figure(formatting.show(goal["target_value"], "goal_target"), goal.get("unit"))
+    if goal_quantity(goal) in formatting.DISTANCE_QUANTITIES:
+        return _goal_figure(goal["target_value"], goal, units)
+    number = formatting.show(goal["target_value"], "goal_target")
+    return f"{number} {formatting.counted(number, goal.get('unit'))}"
 
 
 def _goal_rate(value, goal: dict, units=None) -> str:
@@ -820,7 +824,7 @@ def _goal_rate(value, goal: dict, units=None) -> str:
     if _weighed(goal):
         weight = formatting.unit_word("weight", units)
         return f"{_figure(formatting.show(value, 'weight_rate', units=units), weight)} a week"
-    return f"{_figure(formatting.show(value, 'rate'), goal.get('unit'))} a week"
+    return f"{goals.rate(value, goal.get('unit'), units)} a week"
 
 
 def _goal_desc(goal: dict, today: date, units=None) -> str:
@@ -1518,17 +1522,17 @@ def _around(groups, title: str, small) -> Markup:
     return Markup(f"{_plotted(title, desc, _ends_of(held, y, small), shapes, under, over)}\n{note}")
 
 
-SAMPLE_W = 20  # px of a line's sample, beside its name
+KEY_W = 20  # px of a line's piece in the key, beside its name
 
 
-def _sample(n: int) -> str:
+def _key_line(n: int) -> str:
     """A short piece of the n-th line, as it is drawn."""
-    dot = _spots([(SAMPLE_W / 2, 5)])
-    return _path(f"line-{n}", f"M1 5H{SAMPLE_W - 1}") + _path(f"line-dot-{n}", dot) + _path(f"line-hole-{n}", dot)
+    dot = _spots([(KEY_W / 2, 5)])
+    return _path(f"line-{n}", f"M1 5H{KEY_W - 1}") + _path(f"line-dot-{n}", dot) + _path(f"line-hole-{n}", dot)
 
 
 def _beside(groups, title: str, small) -> Markup:
-    """2 or 3 lines by week over one another, each with its own stroke and its own mark, a sample of both beside its name,
+    """2 or 3 lines by week over one another, each with its own stroke and its own mark, a piece of both beside its name,
     and named at its end."""
     drawn = [[mark for _, line in item["lines"] for mark in line] for item in groups]
     held = [(number, words) for line in drawn for _, number, words, _ in line]
@@ -1547,13 +1551,13 @@ def _beside(groups, title: str, small) -> Markup:
         head, *more = _key_lines(said)  # on 2 lines at most, cut where the second ends: the row over it has all of it
         names.append((y(line[-1][1]), [marks._fitted(text, KEY_MAX, KEY_SIZE) for text in filter(None, (head, " ".join(more)))]
                       + [together(when)], at))
-        sample = f'<svg class="line-key" viewBox="0 0 {SAMPLE_W} 10" aria-hidden="true">{_sample(at)}</svg> '
-        heads.insert(0, _row_head(item, sample))
-    wide = math.ceil(SAMPLE_W + GAP + max(marks._wide(text, KEY_SIZE) for _, said, _ in names for text in said))
+        piece = f'<svg class="line-key" viewBox="0 0 {KEY_W} 10" aria-hidden="true">{_key_line(at)}</svg> '
+        heads.insert(0, _row_head(item, piece))
+    wide = math.ceil(KEY_W + GAP + max(marks._wide(text, KEY_SIZE) for _, said, _ in names for text in said))
     ends = []
     for top, (_, said, at) in zip(_spaced([(y_, len(said)) for y_, said, _ in names], PLOT_H), names):
-        ends.append(f'<g transform="translate(0 {_c(top + KEY_LINE / 2 - 5)})">{_sample(at)}</g>')
-        ends += [f'<text x="{SAMPLE_W + GAP}" y="{_c(top + KEY_LINE * (n + .5) + KEY_SIZE / 3)}">{escape(text)}</text>'
+        ends.append(f'<g transform="translate(0 {_c(top + KEY_LINE / 2 - 5)})">{_key_line(at)}</g>')
+        ends += [f'<text x="{KEY_W + GAP}" y="{_c(top + KEY_LINE * (n + .5) + KEY_SIZE / 3)}">{escape(text)}</text>'
                  for n, text in enumerate(said)]
     ends = (f'<svg class="strip-ends" width="{wide}" height="{PLOT_H}" viewBox="0 0 {wide} {PLOT_H}" aria-hidden="true" '
             f'xmlns="{SVG_NS}">{"".join(ends)}</svg>')

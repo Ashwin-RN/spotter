@@ -718,7 +718,10 @@ class ImportRowIn(BaseModel):
 
 # ---------------------------------------------------------------- shared pieces
 
-GOAL_KINDS_TEXT = "lift, bodyweight, measurement or cardio_best."
+GOAL_KINDS_TEXT = "lift, bodyweight, measurement, cardio_best, reps, distance, climb or times_weight."
+# What a goal is of beside the fields every goal has. Each is there only on a goal of its kind.
+GOAL_WEIGHT_TEXT = "A reps goal's weight in kg; null with none."
+GOAL_SCALE_TEXT, GOAL_GRADE_TEXT = "A climb goal's scale.", "The grade it aims for."
 
 
 class Projection(BaseModel):
@@ -760,7 +763,12 @@ class GoalNumbers(BaseModel):
         description="For a cardio_best goal: the distance its time is for, in km; else null.")
     unit: str = Field(
         description="The unit of every value here: kg for a lift or body weight, cm or bpm for a measurement, "
-                    "minutes for a cardio_best.")
+                    "minutes for a cardio_best, reps, km, or times body weight. A climb's are places in an order: say its "
+                    "grades alone.")
+    at_weight_kg: float | None = Field(default=None, description=GOAL_WEIGHT_TEXT)
+    scale: str | None = Field(default=None, description=GOAL_SCALE_TEXT)
+    grade: str | None = Field(default=None, description=GOAL_GRADE_TEXT)
+    latest_grade: str | None = Field(default=None, description="The hardest grade done lately.")
     start_value: float = Field(
         description="Where the goal started, measured the same way as latest, on the day it was set.")
     start_date: str = Field(description="The date the goal was set, YYYY-MM-DD.")
@@ -773,7 +781,8 @@ class GoalNumbers(BaseModel):
         description="Where the person is now. A lift: the best session estimated max in the last 28 days, else "
                     "the latest session's. Body weight: the 7-day average, else the latest weigh-in. A measurement: "
                     "its latest value. A cardio_best: the best time for the distance in the last 28 days, from "
-                    "sessions at or over it, else the latest such time. Null with nothing logged.")
+                    "sessions at or over it, else the latest such time. By the same days: the most reps in one set, the longest "
+                    "session, the hardest grade, or a lift's figure over body weight now. Null with nothing logged.")
     status: str = Field(
         description="reached (latest is at or past the target), on track (the target can still be reached by the "
                     "date), behind (the chance to reach it by the date is under 1 in 4, going by the entries so far "
@@ -1081,7 +1090,10 @@ class Goal(BaseModel):
         description="The lift's name, for a lift goal; the activity's, for a cardio_best goal; else null.")
     measurement_kind: str | None = Field(description="For a measurement goal: which measurement; else null.")
     distance_km: float | None = Field(description="For a cardio_best goal: the distance in km; else null.")
-    unit: str = Field(description="kg, cm, bpm or min: fixed by the kind.")
+    unit: str = Field(description="kg, cm, bpm, min, reps, km, grade or times: fixed by the kind.")
+    at_weight_kg: float | None = Field(default=None, description=GOAL_WEIGHT_TEXT)
+    scale: str | None = Field(default=None, description=GOAL_SCALE_TEXT)
+    grade: str | None = Field(default=None, description=GOAL_GRADE_TEXT)
     start_value: float = Field(description="Where the goal started, in unit. See get_goals for how it is measured.")
     start_date: str = Field(description="The date the goal was set, YYYY-MM-DD.")
     direction: str = Field(description="up or down. It never changes; to aim the other way, drop it and set a new one.")

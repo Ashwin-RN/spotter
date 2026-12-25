@@ -85,7 +85,7 @@ SAID = {
     "workouts by hour": "workouts~start", "when do I usually train": "workouts~start", "workout length": "workouts~length",
     "how long do my workouts take": "workouts~length", "how many sets fit in 45 minutes": "workouts~length:45",
     "what can I do in half an hour": "workouts~length:30", "what fits in 1.5 hours": "workouts~length:90",
-    "hard sets": "sets~near-failure", "hard sets by muscle": "sets~near-failure",
+    "hard sets": "hard-sets", "hard sets by muscle": "sets~near-failure",
     "how many hard sets do I do a week": "sets~near-failure", "sets by reps left": "sets~near-failure",
     "hard sets for chest": "sets~near-failure:chest", "quads hard sets a week": "sets~near-failure:thighs",
     "sets close to failure for legs": "sets~near-failure:legs",

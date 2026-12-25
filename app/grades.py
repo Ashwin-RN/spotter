@@ -118,6 +118,19 @@ def in_order(held: Iterable, at: Callable, name: Callable) -> list:
         one for one in by_name if at(one) is None]
 
 
+def reached_from(scale: str, grade: str) -> Place:
+    """The least place that is a climb of this grade, for a grade to be reached: at it, or past it, is reached. A number with
+    nothing after it, in a scale that has letters, is any of its letters, so 5.10a reaches 5.10 and 6a reaches a French 6: it
+    is as low as its first letter is ever said. Every other grade is reached at its own place. A sign is no letter: VI- does
+    not reach VI."""
+    at = place(scale, grade)
+    if at.step is None:
+        return at
+    held = SCALES[at.scale]
+    number, *more = PATTERNS[at.scale].fullmatch(_plain(grade)).groups()
+    return at if any(more) or not held.letters else Place(at.scale, _step(held, number, held.letters[0], "-"))
+
+
 def hardest_first(scale: str, grades: Iterable[str]) -> list[str]:
     """The grades of one scale, each as it was written, in that order."""
     return in_order(grades, lambda grade: place(scale, grade).step, str)

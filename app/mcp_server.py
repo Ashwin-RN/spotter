@@ -115,7 +115,7 @@ from app import (answer_shape, calllog, db, guide as guides, items, links, log_s
 from app.auth import JwksTokenVerifier, UserinfoClient
 from app.config import ROOT, Settings
 from app.mcp_schemas import (
-    CARDIO_RULE, FOOD_NAME_RULE, FOOD_RULE, IMPORT_ROWS, KEY_DESCRIPTION, LOG_ARGUMENTS, NEAR_CUTOFF, NEAR_MISSES,
+    CARDIO_RULE, FOOD_NAME_RULE, FOOD_RULE, GOAL_KINDS_TEXT, IMPORT_ROWS, KEY_DESCRIPTION, LOG_ARGUMENTS, NEAR_CUTOFF, NEAR_MISSES,
     PROGRAM_BLOCKS, PROGRAM_NAME, PROGRAM_START_ON, RESULTS, ROUTINE_LIFTS, SHAPE_ARGUMENTS, SHAPE_RESULTS,
     EditEntryResult, ExercisesResult, Figures, FoodEntryIn, ItemsResult, Key, LogSetIn, LooseNoteSaveResult, MealItemIn,
     Number, NumberedPartIn, ProgramBlockIn, ProgramDayIn, RoutineLiftIn, Said, SendFeedbackResult, SetIn,
@@ -2064,25 +2064,31 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     )
     async def set_goal(
         kind: Annotated[str | None, Field(
-            description="lift, bodyweight, measurement or cardio_best. Needed for a new goal; leave out with "
-                        "goal_id.")] = None,
+            description=f"{GOAL_KINDS_TEXT} Needed for a new goal; leave out with goal_id.")] = None,
         exercise: Annotated[str | None, Field(
-            description="A lift goal: the lift. A cardio_best goal: the cardio activity. Each exactly as "
-                        "list_exercises gives it.")] = None,
+            description="A lift, reps or times_weight goal: the lift. A cardio_best or distance goal: the cardio "
+                        "activity. Each exactly as list_exercises gives it.")] = None,
         measurement_kind: Annotated[str | None, Field(
             description="A measurement goal: waist, hips, chest, arm, thigh or resting_hr. Not steps, sleep_hours "
                         "or water_ml: those are a day's amount, not a goal.")] = None,
         distance_km: Annotated[Number | None, Field(
             description="A cardio_best goal: the distance in km, 0.1 to 300, when the person said km. A session at or "
-                        "over it counts. Send distance_km or distance_mi, never both.")] = None,
+                        "over it counts. A distance goal: its target, in place of target_value. Send distance_km or "
+                        "distance_mi, never both.")] = None,
         distance_mi: Annotated[Number | None, Field(
-            description="A cardio_best goal: the distance in miles, 0.07 to 186.41, when the person said miles. "
+            description="A cardio_best or distance goal: the distance in miles, 0.07 to 186.41, when the person said miles. "
                         "Spotter converts it. Send distance_km or distance_mi, never both.")] = None,
         target_value: Annotated[Number | None, Field(
             description="The target, in the kind's unit. A lift: an estimated one-rep max in weight_unit, above 0 to "
                         "666.67 kg or 1,469.75 lb. Body weight: in weight_unit, 20 to 400 kg or 44.1 to 881.84 lb. A "
                         "measurement: its own unit, cm for a body size, bpm for resting_hr. A cardio_best: minutes "
-                        "for the distance, 1 to 600, at a speed from 0.1 to 60 km/h.")] = None,
+                        "for the distance, 1 to 600, at a speed from 0.1 to 60 km/h. Reps: 1 to 100. A times_weight: how many "
+                        "times, up to 10. A climb: leave it out.")] = None,
+        at_weight: Annotated[Number | None, Field(
+            description="A reps goal: the weight they are at, in weight_unit. Leave it out with none added.")] = None,
+        scale: Annotated[str | None, Field(
+            description="A climb goal: V, Font, YDS, French, UIAA or Ewbank.")] = None,
+        grade: Annotated[str | None, Field(description="A climb goal: the grade to reach.")] = None,
         target_date: Annotated[str | None, Field(
             description="The date to reach it by, YYYY-MM-DD, after today and at most 5 years on. "
                         + MONTH_END_RULE)] = None,
@@ -2106,7 +2112,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         data = _sent(kind=kind, exercise=exercise, measurement_kind=measurement_kind, distance_km=distance_km,
                      distance_mi=distance_mi, target_value=target_value, target_date=target_date, text=text,
                      start_value=start_value, weight_unit=weight_unit, goal_id=goal_id, status=status,
-                     revision=revision)
+                     revision=revision, at_weight=at_weight, scale=scale, grade=grade)
         return await wrapper.call("set_goal", RESULTS["set_goal"],
                                   lambda account: services.set_goal(account, data, "claude"))
 

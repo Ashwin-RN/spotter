@@ -6,7 +6,7 @@ Pure: no database, no clock. Readings are (date, value) pairs, today is the call
 pace(points, today, since=None) -> Pace | None
     A straight line through the readings held() gives. Since the day a goal was set it is the goal's pace, what its card
     says; with no since it is the last 6 weeks, a lift's trend. None with fewer than 4 readings, or all on 1 day.
-ahead(points, today, target, lower, *, best=0, since=None) -> Ahead
+ahead(points, today, target, lower, *, best=0, since=None, places=2, every=None) -> Ahead
     When the target may be reached, going by those readings. first and last are meant to hold 8 in 10, middle is between
     them. why says what no day rests on:
       nothing   nothing logged
@@ -16,8 +16,11 @@ ahead(points, today, target, lower, *, best=0, since=None) -> Ahead
       away      the measure stands no nearer the target twice the history ahead than it does today, however near its
                 readings have come
       far       the middle day is further off than twice the history. first may still be given
+      order     its figures are places in an order and no amounts, as grades are: said by who asks, and never by ahead
     best: the measure is the best of 28 days (a lift, a time over a distance), so one good day reaches the target: the side
-    of the level a best stands on, as BEST has it for a kind of goal. 0: no best.
+    of the level a best stands on, as BEST has it for a kind of goal. 0: no best. places: the decimals its pace a week is
+    said at. One that is 0 at them is flat. every: each day it was logged, where the points are not all of them: a record is
+    silent, or breaks off, by those.
 status(found, today, by, set_on, arrives) -> str
     on track, behind or not enough data for a target not yet reached: behind when the person's date is past, or the chance
     to be there by it is under 1 in 4. One rule for every kind of goal.
@@ -159,10 +162,11 @@ def window(today: date, since: date | None = None) -> int:
     return LEAST_DAYS if since is None else min(MOST_DAYS, max(LEAST_DAYS, (today - since).days))
 
 
-def held(points: Sequence[tuple[date, float]], today: date, since: date | None = None) -> list[tuple[date, float]]:
-    """The readings a pace is worked out from, in the one order, each on its effective date."""
+def held(points: Sequence[tuple[date, float]], today: date, since: date | None = None,
+         every: Sequence[date] | None = None) -> list[tuple[date, float]]:
+    """The readings a pace is worked out from, in the one order, each on its effective date. every: as ahead has it."""
     aged = [(metrics.on_or_before(d, today), float(v)) for d, v in metrics.in_order(list(points), today)]
-    run = set(day_rules.current_run([d for d, _ in aged], today))
+    run = set(day_rules.current_run([d for d, _ in aged] if every is None else every, today))
     start = today - timedelta(days=window(today, since))
     return [(d, v) for d, v in aged if d in run and d >= start]
 
@@ -180,12 +184,12 @@ def _pace(readings, today: date) -> Pace | None:
 
 
 def ahead(points: Sequence[tuple[date, float]], today: date, target: float, lower: bool, *, best: int = 0,
-          since: date | None = None) -> Ahead:
+          since: date | None = None, places: int = 2, every: Sequence[date] | None = None) -> Ahead:
     points = list(points)
     if not points:
         return Ahead("nothing")
-    days = sorted({metrics.on_or_before(d, today) for d, _ in points})
-    readings = held(points, today, since)
+    days = sorted({metrics.on_or_before(d, today) for d in ((d for d, _ in points) if every is None else every)})
+    readings = held(points, today, since, days)
     if not readings:
         return Ahead("silent", latest=days[-1])
     run = day_rules.current_run(days, today)
@@ -202,10 +206,11 @@ def ahead(points: Sequence[tuple[date, float]], today: date, target: float, lowe
     # Worked out as if every goal points up: one that points down is turned over, and turned back at the end.
     up = -1 if lower else 1
     xy = [((d - readings[0][0]).days, up * v) for d, v in readings]
-    return _days_ahead(found, xy, up * target, up, today, up * best)
+    return _days_ahead(found, xy, up * target, up, today, up * best, places)
 
 
-def _days_ahead(found: Ahead, xy: list[tuple[int, float]], target: float, up: int, today: date, best: int) -> Ahead:
+def _days_ahead(found: Ahead, xy: list[tuple[int, float]], target: float, up: int, today: date, best: int,
+                places: int) -> Ahead:
     long, limit = found.history, TIMES_AHEAD * found.history
     size = min(STRETCH, long // STRETCHES)
     if len({(long - x) // size for x, _ in xy}) < 3:
@@ -229,7 +234,7 @@ def _days_ahead(found: Ahead, xy: list[tuple[int, float]], target: float, up: in
     aim, soonest_aim = (target - best * max(0.0, best * far) for far in (mean(past), max(past)))
     walk = Walk(tuple(zip(shares, stories)), long - xy[-1][0], aim)
     found = replace(found, now=up * (walk.now + target - aim), walk=walk)
-    if round((walk.at(limit) - walk.at(0)) / limit * 7, 2) <= 0:  # by the week, as a pace is said
+    if round((walk.at(limit) - walk.at(0)) / limit * 7, places) <= 0:  # by the week, as a pace is said
         return replace(found, why="away")
 
     def arrives(chance: float, at: float, after: int | None = 0, slower: float = 0.0) -> int | None:
@@ -340,29 +345,33 @@ def tells_nothing(found: Ahead, today: date) -> bool:
     return (found.first - today).days < NEAR * middle
 
 
-def said(found: Ahead, today: date, state: str | None = None, asked: date | None = None, what: str = "day") -> str:
+def said(found: Ahead, today: date, state: str | None = None, asked: date | None = None, what: str = "day",
+         none: str = "Nothing", entries: str = "entries") -> str:
     """The range in one sentence, or why there is none. state: status()'s word, for a goal. Where that is not enough data
-    and there are days enough, the goal is in its first 4 weeks, and a second sentence says so."""
-    words = _said(found, today, state, asked or today, what)
+    and there are days enough, the goal is in its first 4 weeks, and a second sentence says so. none: how it is said that
+    there is no entry of it, for a thing that not every entry counts for. entries: what those that count are called."""
+    words = _said(found, today, state, asked or today, what, none, entries)
     if state == "not enough data" and found.why in (None, "far"):
         words += f" This goal is under {YOUNG_DAYS // 7} weeks old: too early to call it on track or behind."
     return words
 
 
-def _said(found: Ahead, today: date, state: str | None, asked: date, what: str) -> str:
+def _said(found: Ahead, today: date, state: str | None, asked: date, what: str, none: str, entries: str) -> str:
     day = lambda d: formatting.day(d, asked)  # noqa: E731
     begins = going_by(found.history)
     if found.why == "nothing":
-        return f"Nothing logged yet, so no {what} can be given."
+        return f"{none} logged yet, so no {what} can be given."
     if found.why == "silent":
-        return f"Nothing logged since {day(found.latest)}, so no {what} can be given."
+        return f"{none} logged since {day(found.latest)}, so no {what} can be given."
+    if found.why == "order":
+        return "No day is given for a grade: grades have an order, and no distance from one to the next."
     if found.why == "few":
         weeks = found.over // 7
         have = f"{'is' if found.entry_days == 1 else 'are'} {_n(found.entry_days, 'day', 'days')}"
         have += f" over {_n(weeks, 'week', 'weeks')}" if weeks else ""
         since = f" Counted from {day(found.again)}, when logging started again." if found.again else \
             f" Counted over the last {found.back} weeks." if found.back else ""
-        return (f"Too early to give a {what}. It takes entries on {ENTRY_DAYS} days over {OVER_DAYS // 7} weeks: so far there "
+        return (f"Too early to give a {what}. It takes {entries} on {ENTRY_DAYS} days over {OVER_DAYS // 7} weeks: so far there "
                 f"{have}.{since}")
     if found.why == "bunched":
         return f"Too early to give a {what}. The entries stand too close together to show a pace over the weeks."

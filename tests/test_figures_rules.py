@@ -182,7 +182,7 @@ def test_a_thing_stands_where_a_goal_of_it_would(diary, clock):
             assert stood.now == goal["latest"] and len(stood.points) == 26, name
             assert stood.best == {"lift": 1, "cardio_best": -1}.get(goal["kind"], 0)
         assert goals.standing(s, diary.uid, DAY, "hips") == goals.Standing([], None, 0)
-    assert set(goals.KIND_OF.values()) == set(goals.KINDS_NOW)
+    assert set(goals.KIND_OF.values()) == set(goals.KINDS_NOW) - {"reps", "distance", "climb", "times_weight"}
     assert {name for name in goals.KIND_OF if pieces.piece(name).ahead is None} == {"resting-heart-rate"}
 
 

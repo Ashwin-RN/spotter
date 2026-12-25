@@ -362,10 +362,10 @@ DESCRIPTIONS = {
         "note. With topic guides, the longer guides, such as plateau, which its own topic gives."
     ),
     "set_goal": (
-        "Sets a goal with a target and a date, of one of four kinds: lift (an estimated one-rep max to reach), "
-        "bodyweight, measurement (a body size or resting heart rate to reach) or cardio_best (a time for a distance "
-        "in one cardio activity). Spotter stores where it starts and which way it points, and returns where it "
-        "stands. With goal_id, changes one of the person's goals instead: its target, date, text, or status (hit, "
+        "Sets a goal with a target and a date: lift (an estimated one-rep max to reach), bodyweight, measurement (a "
+        "body size or resting heart rate), cardio_best (a time for a distance in one activity), reps (in one set, at a "
+        "weight), distance (in one session), climb (a grade) or times_weight (an estimated max over body weight). "
+        "Spotter stores where it starts and which way it points, and returns where it stands. With goal_id, changes one of the person's goals instead: its target, date, text, or status (hit, "
         "dropped, open), with its revision, as set_goal or get_goals last gave it: an old one changes nothing. "
         "restore_entry with undo_edit undoes the last change. A weekly amount, such as sessions or cardio minutes a "
         "week, is a target for update_settings, not a goal. " + MONTH_END_RULE

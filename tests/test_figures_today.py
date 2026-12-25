@@ -68,8 +68,8 @@ def test_today_is_no_day_to_average_while_it_can_grow():
     assert day_rules.food_days(logged, {DAY: "nothing"}, DAY) == logged - {DAY}  # and then something was
 
 
-def test_what_adds_up_through_a_day_is_food_water_and_steps_and_no_other_thing():
-    assert compare.GROWS == {"food", "protein", "carbs", "fat", "water", "steps"}
+def test_what_adds_up_through_a_day_is_food_water_steps_and_effort_and_no_other_thing():
+    assert compare.GROWS == {"food", "protein", "carbs", "fat", "water", "steps", "effort-minutes"}
 
 
 # ================================================================ the proof of 1m: the same number at any hour

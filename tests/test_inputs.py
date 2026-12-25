@@ -353,7 +353,8 @@ def row_path(arguments: dict, path: tuple) -> tuple:
 TAKEN = [
     (lambda f, field, v: f == "delete_entry" and field == "confirm",
      "A confirm code that does not match returns the preview again: delete_entry's design."),
-    (lambda f, field, v: f == "set_goal" and field == "measurement_kind" and isinstance(v, str),
+    (lambda f, field, v: f == "set_goal" and field in ("measurement_kind", "at_weight", "scale", "grade")
+     and isinstance(v, (str, float)),
      "A goal field of another kind is left out with a warning in the result (goals.py), not silently."),
     # Of the surface with every store switched.
     (lambda f, field, v: field in ("items", "parts") and v in ({}, []),

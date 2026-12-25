@@ -445,8 +445,8 @@ def test_set_goal_refuses_a_daily_macro_as_a_kind_and_names_update_settings(user
     r = services.set_goal(user.id, {"kind": kind, "target_value": 150, "target_date": on}, "claude")
     assert (r["error"], r["field"]) == ("invalid_field", "kind")
     assert r["message"] == f"kind '{kind}' is not a goal: a weekly or daily amount is a setting."
-    assert r["fix"] == ("Use one of: lift, bodyweight, measurement, cardio_best. A weekly sessions, weekly cardio "
-                        "minutes, daily calorie, protein, carbs or fat target is set with update_settings.")
+    assert r["fix"] == ("Use one of: lift, bodyweight, measurement, cardio_best, reps, distance, climb, times_weight. A weekly "
+                        "sessions, weekly cardio minutes, daily calorie, protein, carbs or fat target is set with update_settings.")
     assert tr.check(r["message"], tr.CLAUDE) == [] and tr.check(r["fix"], tr.CLAUDE) == []
 
 
