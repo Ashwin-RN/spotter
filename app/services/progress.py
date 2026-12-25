@@ -371,7 +371,7 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
             if activity is not None and activity.kind == "cardio":
                 out = _cardio(s, user, activity, today, units)
                 return out if for_page else _bounded(out)
-        asked = None if for_page or exercise in (None, "") else {only} if only else set(candidates)
+        asked = None if exercise in (None, "") else {only} if only else set(candidates)
         history = history_of(s, user.id, today, names=asked)
         records = lifts.records(history["sessions"])
         if exercise not in (None, "") and only is None:  # a plain word: the candidates the person logged (R19)
