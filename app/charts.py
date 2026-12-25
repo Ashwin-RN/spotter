@@ -8,6 +8,7 @@ asked of the service that sets it (goals.goal_quantity).
   eaten_small_svg(days, today)        Today's chart card: a bar a day for 7 days, the calorie target
   eaten_sheet_svg(days, today)        the Calories sheet: seven bars, each with its kcal and weekday
   goal_svg(goal, today)               Goals: the plan line, the actual line, the projection, today
+  limit_svg(limit, today)             Goals: the actual line against one limit, or the band between two
   pace_svg(sessions, activity, today) an activity's page: a dot per session with its pace
 
 and, for the page a link opens, three that take what app/pieces.py's Reads hold (see "the page of a link" below):
@@ -957,6 +958,49 @@ def goal_svg(goal: dict | None, today: date, element_id: str | None = None, unit
         out.append(f'<circle class="dot is-latest" cx="{_c(x(today))}" cy="{_c(y(shown(now)))}" r="4"><title>'
                    f'{formatting.day(today, today)}: {escape(formatting.show(now, quantity, units=units))}</title>'
                    '</circle>')
+    return _close(out)
+
+
+def limit_svg(limit: dict | None, today: date, element_id: str | None = None, units=None) -> Markup:
+    """What a goal with limits has been, for its card on Goals: the actual line with a dot per point and the now figure ringed
+    at today, against a line for its one limit, or a band between its two with a line at each end, each limit with its value.
+
+    limit: one of goals.goal_charts' limits, unrounded: {goal_id, label, kind, unit, latest, line, edges {low, high}, path
+    {first, actual [{date, value}], breaks [date]}}. Nothing is drawn with no entry, or for a kind whose figures are an order: it
+    has no edges. The ring is joined to the line only by an entry of today, so a silence is no line. The desc says the limit's own line as the service wrote it. units: the person's, as goal_svg takes them."""
+    if not limit or not limit.get("edges") or limit.get("latest") is None:
+        return Markup("")
+    quantity, today = goal_quantity(limit), _date(today)
+
+    def shown(v: float) -> float:
+        return formatting.convert(v, quantity, units)
+
+    now, first = float(limit["latest"]), min(_date(limit["path"]["first"]), today)
+    edges = sorted(((shown(v), _goal_target({**limit, "target_value": v}, units)) for v in limit["edges"].values()), reverse=True)
+    drawn = [(d, shown(v), v) for d, v in ((_on(_date(p["date"]), today), float(p["value"])) for p in limit["path"]["actual"])]
+    breaks = limit["path"].get("breaks") or ()
+    runs, ends = _line(drawn, goals.small(limit["kind"], limit.get("measurement_kind"), next(iter(limit["edges"].values()))),
+                       [*(v for v, _ in edges), shown(now)], breaks)
+    ticks = _ticks(*ends, STEPS[quantity])
+    labels = _tick_labels(ticks, quantity, _goal_unit(limit, units))
+    left = _margin(labels)
+    right = GOAL_W - (GAP + max(text_width(words, bold=True) for _, words in edges) + ROOM)
+    y, x = _scale(ticks[0], ticks[-1], GOAL_TOP, GOAL_BOTTOM), _dates(first, today, left, right)
+    out = _svg_open(element_id or f"chart-limit-{limit.get('goal_id')}", limit["label"], limit["line"], GOAL_W, GOAL_H)
+    if len(edges) == 2:
+        out.append(f'<rect class="plot-band" x="{_c(left)}" y="{_c(y(edges[0][0]))}" width="{_c(right - left)}" '
+                   f'height="{_c(y(edges[1][0]) - y(edges[0][0]))}" />')
+    _grid(out, ticks, labels, y, left, right)
+    _end_dates(out, (first, x(first)), (today, x(today)), GOAL_H - 8, GOAL_W, today)
+    places = _spaced([(y(v), 1) for v, _ in edges], GOAL_H)
+    for (v, words), at in zip(edges, places):
+        out.append(f'<line class="goal" x1="{_c(left)}" x2="{_c(right)}" y1="{_c(y(v))}" y2="{_c(y(v))}" />')
+        out.append(f'<text class="goal-label" x="{_c(right + GAP)}" y="{_c(at + KEY_LINE / 2 + AXIS / 3)}">{escape(words)}</text>')
+    _drawn(out, [[(x(p[0]), y(p[1])) for p in run] for run in runs])
+    for d, at, v in [*(p for p in drawn if p[0] != today), (today, shown(now), now)]:
+        ring = d == today
+        out.append(f'<circle class="dot{" is-latest" if ring else ""}" cx="{_c(x(d))}" cy="{_c(y(at))}" r="{4 if ring else 2.2}">'
+                   f'<title>{formatting.day(d, today)}: {escape(formatting.show(v, quantity, units=units))}</title></circle>')
     return _close(out)
 
 

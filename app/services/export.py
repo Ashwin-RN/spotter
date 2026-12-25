@@ -180,7 +180,7 @@ SAID = "details"  # the column of what was said of an entry, which no file has a
 CLIMBS_FILE_NAME = "context_climbs.csv"
 # file -> what its rows are, of shapes.LEVELS: the file whose rows carry what was said of them, a column a detail.
 DETAILED = {"lift_sets.csv": "set", "lift_session_metadata.csv": "lift_session", "cardio_entries.csv": "cardio_entry",
-            CLIMBS_FILE_NAME: "climb", "goals.csv": "goal"}
+            CLIMBS_FILE_NAME: "climb", "goal_metadata.csv": "goal"}
 BOM = "\ufeff"           # the byte-order mark each CSV starts with (D16)
 FORMULA_START = "=+-@"   # what a spreadsheet would read as the start of a formula
 SET_COLUMNS = ("session_id", "exercise", "set_number", "weight_kg", "reps", "time_s", "distance_m")
@@ -261,10 +261,11 @@ Your Spotter log, one CSV file per kind of record. Some records Spotter holds ar
                       routine or the program held before each edit or undo, as entry_versions.csv
                       gives it, a goal's exercise by name. The newest 10 are kept for each, for
                       90 days
-  plan_changes.csv    each change of a goal's target_value, target_date or status, and of the
-                      program's name, start_on or weeks (all its weeks): kind and entry_id name
-                      the goal or the program, on_date is the day of the change, old and new the
-                      values before and after it. These are kept when the versions are gone
+  plan_changes.csv    each change of a goal's target_value, its limits (low, high), target_date or
+                      status, and of the program's name, start_on or weeks (all its weeks): kind
+                      and entry_id name the goal or the program, on_date is the day of the change,
+                      old and new the values before and after it. These are kept when the versions
+                      are gone
 """
 # After the files that README.txt names only when they are there (FILE_WORDS).
 README_END = """

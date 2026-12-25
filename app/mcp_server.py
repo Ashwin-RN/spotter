@@ -118,7 +118,7 @@ from app.mcp_schemas import (
     CARDIO_RULE, FOOD_NAME_RULE, FOOD_RULE, GOAL_KINDS_TEXT, IMPORT_ROWS, KEY_DESCRIPTION, NEAR_CUTOFF, NEAR_MISSES,
     PROGRAM_BLOCKS, PROGRAM_NAME, PROGRAM_START_ON, RESULTS, ROUTINE_LIFTS, SAID_ARGUMENTS, SHAPE_ARGUMENTS, SHAPE_RESULTS,
     EditEntryResult, ExercisesResult, Figures, FoodEntryIn, ItemsResult, Key, LogSetIn, LooseNoteSaveResult, MealItemIn,
-    Number, NumberedPartIn, ProgramBlockIn, ProgramDayIn, RoutineLiftIn, Said, SendFeedbackResult, SetIn,
+    LimitIn, Number, NumberedPartIn, ProgramBlockIn, ProgramDayIn, RoutineLiftIn, Said, SendFeedbackResult, SetIn,
     UpdateSettingsResult, WhatIsLoggedResult, WhoamiResult, Whole, folded_import, folded_whoami, note_edit, note_entry,
     revised, shaped, shortly, showing_notes, untitled, viewed, whole_in, with_ask_field, with_climbs, with_context, with_day_facts,
     with_earlier_targets, with_entry_notes, with_first_log, with_held, with_import_note, with_items, with_left_out,
@@ -2226,6 +2226,11 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         scale: Annotated[str | None, Field(
             description="A climb goal: V, Font, YDS, French, UIAA or Ewbank.", json_schema_extra=shortly)] = None,
         grade: Annotated[str | None, Field(description="A climb goal: the grade to reach.", json_schema_extra=shortly)] = None,
+        aim: Annotated[str | None, Field(
+            description="To keep, no target or date: hold (low or high), between (both).",
+            json_schema_extra=shortly)] = None,
+        low: Annotated[LimitIn, Field(description="Least.", json_schema_extra=shortly)] = None,
+        high: Annotated[LimitIn, Field(description="Most.", json_schema_extra=shortly)] = None,
         target_date: Annotated[str | None, Field(
             description="The date to reach it by, YYYY-MM-DD, after today and at most 5 years on. "
                         + MONTH_END_RULE)] = None,
@@ -2249,7 +2254,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         data = _sent(kind=kind, exercise=exercise, measurement_kind=measurement_kind, distance_km=distance_km,
                      distance_mi=distance_mi, target_value=target_value, target_date=target_date, text=text,
                      start_value=start_value, weight_unit=weight_unit, goal_id=goal_id, status=status,
-                     revision=revision, at_weight=at_weight, scale=scale, grade=grade)
+                     revision=revision, at_weight=at_weight, scale=scale, grade=grade, aim=aim, low=low, high=high)
         return await wrapper.call("set_goal", RESULTS["set_goal"],
                                   lambda account: services.set_goal(account, data, "claude"))
 

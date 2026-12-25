@@ -5072,6 +5072,26 @@ GOAL_LEGEND = (
 )
 
 
+# A limit's card: what its tag says, by kept, and the side it is past, in its own words. Never reached, and never behind.
+LIMIT_TAGS = {True: ("Kept", "tag-good"), False: ("Not kept", "tag-behind"), None: ("Not known", "tag-nodata")}
+LIMIT_LEGEND = (
+    (('<polyline class="series" ', '<circle class="dot is-latest" '), "key line", "Actual"),
+    (('<line class="goal" ',), "key line goal", "Limit"),
+)
+
+
+def limit_words(limit: dict, units=None) -> dict:
+    """One card's words for a goal with limits, from goal_charts' own fields: the now words, its tag and the tag's class."""
+    tag, tag_class = LIMIT_TAGS[limit["kept"]]
+    return {"now": now_words(limit, units), "tag": tag, "tag_class": tag_class}
+
+
+def limit_chart(limit: dict, today, units=None) -> dict:
+    """One limit's chart and its legend, as goal_chart gives a goal's."""
+    svg = charts.limit_svg(limit, today, units=units)
+    return {"svg": svg, "legend": [(key, words) for marks, key, words in LIMIT_LEGEND if any(m in str(svg) for m in marks)]}
+
+
 def goal_chart(goal: dict, today, units=None) -> dict:
     """One open goal's path chart and its legend. The chart is charts.goal_svg of goal_charts' own goal, unrounded,
     drawn on the page's one today, in the person's units. Its desc says plan_line word for word and never widens its
@@ -5218,10 +5238,11 @@ async def goals_view(request: Request, user: User, kind: str = GOAL_KIND_FIRST, 
         return not_found_page(request)
     saved = GOAL_SAVED.get(request.query_params.get("saved") or "") if status_code == 200 else None
     notes = goal_notes_shown(request.query_params.get("notes")) if saved else []
-    goals, today = charted.get("goals") or [], charted.get("today")
-    return page(request, "goals.html", status_code=status_code, goals=goals, notes=notes,
-                words={g["goal_id"]: goal_words(g, units) for g in goals},
-                charts={g["goal_id"]: goal_chart(g, today, units) for g in goals},
+    goals, limits, today = charted.get("goals") or [], charted.get("limits") or [], charted.get("today")
+    return page(request, "goals.html", status_code=status_code, goals=goals, limits=limits, notes=notes,
+                words={g["goal_id"]: goal_words(g, units) for g in goals} | {n["goal_id"]: limit_words(n, units) for n in limits},
+                charts={g["goal_id"]: goal_chart(g, today, units) for g in goals}
+                | {n["goal_id"]: limit_chart(n, today, units) for n in limits},
                 goal_unit=lambda g: goal_unit(g, units), weight_unit=GOAL_WEIGHT_UNIT,
                 closed=charted.get("closed") or [], errors=errors or {}, loose=loose or [], typed=typed or {},
                 saved=saved, kinds=GOAL_KINDS, kind=kind,

@@ -163,7 +163,8 @@ MARKED_CALLS = [
     ("get_figures", {"over": MARKER, "from_date": MARKER, "to_date": MARKER}),
     ("set_goal", {"kind": MARKER, "exercise": MARKER, "measurement_kind": MARKER, "target_value": 150,
                   "target_date": MARKER, "text": MARKER, "start_value": 100, "status": MARKER,
-                  "weight_unit": MARKER, "scale": MARKER, "grade": MARKER}),  # units.md R12
+                  "weight_unit": MARKER, "scale": MARKER, "grade": MARKER,  # units.md R12
+                  "aim": MARKER, "low": MARKER, "high": MARKER}),  # figures-phase-3.md, 3h
     # Each new kind, with its own string arguments marked: refused (not a measurement kind, not an activity).
     ("set_goal", {"kind": "measurement", "measurement_kind": MARKER, "target_value": 80, "target_date": LATER,
                   "text": MARKER, "start_value": 88}),

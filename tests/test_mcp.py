@@ -698,6 +698,7 @@ def test_the_arguments_are_typed_parameters(http):
                                                              "action", "proposal", "occurred_at"]
     assert list(schemas["set_goal"]["properties"]) == ["kind", "exercise", "measurement_kind", "distance_km",
                                                        "distance_mi", "target_value", "at_weight", "scale", "grade",
+                                                       "aim", "low", "high",  # figures-phase-3.md, 3h
                                                        "target_date", "text", "start_value", "weight_unit", "goal_id",
                                                        "status", "revision", "key"]
     assert not schemas["set_goal"].get("required")
@@ -740,7 +741,8 @@ OFFERED_ONCE = {"ask"}  # test_asks.py
 MET_ELSEWHERE = {
     "get_progress": {"climbing", "review", *NOTES_ASKED},  # test_rebirth_folded.py
     "get_log": {"import_note"},  # an import still being written: test_import_parts_readers.py
-    "get_trends": {"import_note", *NOTES_ASKED}, "get_goals": NOTES_ASKED,
+    "get_trends": {"import_note", *NOTES_ASKED}, "get_goals": {"limits", *NOTES_ASKED},
+    "set_goal": {"limit", "offer"},  # with limits, and a goal that is reached: test_goal_aims.py
     "edit_entry": {*BIG_CHANGE, *SEVERAL, "held"}, "restore_entry": {*BIG_CHANGE, *SEVERAL},  # held: test_asks.py
     "find_food": {"repeat"},  # test_rebirth_folded.py
     "import_entries": {"accepted", "weight_review"},  # test_import_parts.py, test_rebirth_import_batch.py
@@ -1139,7 +1141,7 @@ OPTIONAL_ARGUMENTS = {
     "set_goal": {"kind": "lift", "exercise": "Back Squat", "measurement_kind": "waist", "distance_km": 5.5,
                  "distance_mi": 3.4, "target_value": 150.5, "target_date": "2099-01-01", "text": "Text",
                  "start_value": 100.5, "weight_unit": "lb", "goal_id": 7, "status": "open", "revision": 3,
-                 "at_weight": 80.5, "scale": "V", "grade": "V6"},
+                 "at_weight": 80.5, "scale": "V", "grade": "V6", "aim": "hold", "low": 95, "high": "V6"},
     "get_progress": {"exercise": "Back Squat", "plan": True, "recovery_gap": "sleep", "from_date": "2026-01-02",
                      "to_date": "2026-01-03", "scale": "V", "context": True},
     "update_settings": {"time_zone": "Asia/Kolkata", "calorie_target_kcal": 2200, "target_sessions_per_week": 4,
@@ -2181,12 +2183,12 @@ CONTRACT_KEYS = {
     "CardioTrends": {"minutes_this_week", "target_minutes", "minutes_per_week_4w"},
     "Maintenance": {"kcal", "intake_avg_kcal", "weight_change_kg", "days_logged", "window_days", "from", "to"},
     "TrendsLinks": {"progress", "goals", "settings"},
-    "GetGoalsResult": {"today", "goals", "closed", "how", "summary", "links"},
+    "GetGoalsResult": {"today", "goals", "limits", "closed", "how", "summary", "links"},
     "ClosedGoal": {"goal_id", "label", "kind", "status", "closed_at", "target_value", "target_date"},
     "GoalNumbers": GOAL_NUMBER_KEYS | KIND_KEYS,
 }
 # Of the new shapes, only the top-level note is ever left out.
-OPTIONAL_KEYS = {"GetTrendsResult": {"note"}, "GoalNumbers": PLAN_LINE_KEYS | KIND_KEYS | {"projected_range", "projected_note"}}
+OPTIONAL_KEYS = {"GetTrendsResult": {"note"}, "GetGoalsResult": {"limits"}, "GoalNumbers": PLAN_LINE_KEYS | KIND_KEYS | {"projected_range", "projected_note"}}
 
 
 def numbers(goal_id: int, kind: str, label: str, unit: str, line: bool = True, **which) -> dict:

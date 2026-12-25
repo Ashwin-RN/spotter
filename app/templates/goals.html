@@ -83,6 +83,52 @@
   </div>
   {% endif %}
 
+  {# A goal with limits: something to keep, with no target, no plan line and no day. It never says reached or behind. #}
+  {% if limits %}
+  <ul class="goals" aria-label="Limits">
+    {% for g in limits %}
+    {% set w, chart = words[g.goal_id], charts[g.goal_id] %}
+    <li class="goal" id="goal-{{ g.goal_id }}">
+      <div class="goal-head">
+        <div>
+          <h2><strong>{{ g.label }}</strong></h2>
+        </div>
+      </div>
+      {% if g.latest is none %}
+      <p class="goal-now figure"><span class="figure-label">Nothing logged yet</span></p>
+      {% else %}
+      <p class="goal-now figure"><span class="big">{% if g.unit == "grade" %}{{ g.latest }}{% else %}{{ g.latest|show(goal_quantity(g), g.widened, unit=False) }}{% if g.unit != "min" %}&nbsp;<span class="unit">{{ unit_of(g) }}</span>{% endif %}{% endif %}</span> <span class="figure-label">{{ w.now or "" }}</span></p>
+      {% endif %}
+      <dl class="standing">
+        <div>
+          <dt>Inside {{ "its limits" if g.aim == "between" else "its limit" }}</dt>
+          <dd><span class="tag tag-status {{ w.tag_class }}">{{ w.tag }}</span></dd>
+        </div>
+        <div>
+          <dt>Where it stands</dt>
+          <dd class="plain">{{ g.line }}</dd>
+        </div>
+      </dl>
+      {% if chart.svg %}
+      <figure class="goal-chart">
+        {{ chart.svg }}
+        <p class="legend" aria-hidden="true">{% for key, item in chart.legend %}<span><span class="{{ key }}"></span>{{ item }}</span>{% endfor %}</p>
+      </figure>
+      {% endif %}
+      <dl class="goal-facts">
+        <dt>Set</dt><dd>{{ g.start_date|day(today) }}</dd>
+        {% if g.ends.low %}<dt>Least</dt><dd>{{ g.ends.low }}</dd>{% endif %}
+        {% if g.ends.high %}<dt>Most</dt><dd>{{ g.ends.high }}</dd>{% endif %}
+        <dt>Until</dt><dd>{% if g.target_date %}{{ g.target_date|day(today) }}{% else %}You close it{% endif %}</dd>
+      </dl>
+      <div class="goal-actions">
+        {{ status_form(g.goal_id, "dropped", "Close", "secondary", g.revision) }}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
   {% if closed %}
   <section class="card" aria-labelledby="closed-goals-title">
     <h2 id="closed-goals-title">Closed goals</h2>

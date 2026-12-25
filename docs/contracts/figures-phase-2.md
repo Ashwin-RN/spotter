@@ -358,3 +358,6 @@ The rule, from the American College of Sports Medicine: add 2 to 10% when the we
 - **2m and 3i, what it costs an assistant to read:** the words of the two phases came to 3,200 characters in descriptions and arguments, and 6,800 in the fields of the answers, over the 1,100 and 700 agreed. What was cut for it: the title of each published field, which only repeated the field's name ("At Weight" of `at_weight`). All the functions together are now 20,500 characters shorter than before phase 2.
 - **2h, a warm-up and a set of one side** count as 2c says in every count of sets, the areas of the body among them.
 - **2d, one word changed everywhere:** `label`, `from` and `to` go in `details` of `edit_entry` with kind `label`, with no id and no revision. Nothing else of an entry moves, a run's calorie estimate among it.
+- **2j, a climb goal** goes by the hardest done in the last 28 days, else on the latest day, as every kind does, and says so. A goal to keep a grade (phase 3, 3h) needs days to look back over, and a best of years ago would keep it for good.
+- **2i, the next weight** is worked out in the unit the bar is loaded in, to 0.05 of it. A set keeps kg to 0.01, and 5 lb is 2.27 of them on one day and 2.26 on another.
+- **2c and 2i, hard sets and effort minutes** count a day off as 0, as sets do. A week nobody spoke for is in neither.

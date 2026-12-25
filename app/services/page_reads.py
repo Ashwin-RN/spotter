@@ -282,6 +282,11 @@ class _Moment:
             self.s, self.user, self.today, charts=True)))
 
     @property
+    def limits(self) -> list[dict]:
+        """Every open goal to keep inside limits (goals.limit_numbers), as they stand today: an earlier day has none."""
+        return [] if self.past else self._once("limits", lambda: goals.open_limits(self.s, self.user, self.today))
+
+    @property
     def closed_goals(self) -> list[dict]:
         """Every goal closed by the period's last day."""
         return self._stood[1] if self.past else goals.get_goals(self.user.id, True, today=self.today, session=self.s)["closed"]
@@ -1197,6 +1202,8 @@ def _closed_goal(m: _Moment, name: str) -> Read:
     g = next((g for g in m.closed_goals if str(g["goal_id"]) == name.partition(":")[2]), None)
     if g is None and m.past and name.partition(":")[2] in goals.ids(m.s, m.user):
         return _read(m, name, (f"This goal was set after {m.on(m.last)}.",), said="A goal")
+    if g is None and (kept := next((n for n in m.limits if str(n["goal_id"]) == name.partition(":")[2]), None)):
+        return _read(m, name, (kept["line"],), said=kept["label"])
     if g is None:
         return _read(m, name, ("This goal is not in the record.",), state="empty", said="A goal")
     return _read(m, name, (_closed_words(m, g),), said=g["label"])
@@ -2305,7 +2312,7 @@ def _picked(m: _Moment, want: Want) -> list[str]:
             names += ["goals"] if open_ is None else [f"goal:{goals.nearest(open_)['goal_id']}"] if open_ else []
         return names
     if want.name == "goals":
-        return [f"goal:{g['goal_id']}" for g in m.goal_numbers]
+        return [f"goal:{g['goal_id']}" for g in (*m.goal_numbers, *m.limits)]
     if want.name == "trends":
         return [name for name in ("weight", "food", "workouts", "cardio") if m.every(name)]
     if want.name == "progress":

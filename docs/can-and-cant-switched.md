@@ -40,7 +40,8 @@ it, and the notes they ask it to keep, and works out numbers from what they log.
 - **The person's own numbers,** with `log` and kind `number`: energy, mood, hunger and sleep quality from 0 to 10,
   and tests they do the same way each time, such as grip or balance, in a length, a weight, a time or a count. A
   test keeps the unit of its first entry. Figures from before, during and after training are kept apart.
-- **Goals:** a target to reach by a date, of eight kinds (below).
+- **Goals:** a target to reach by a date, a limit not to pass, or a range to stay between, each of eight kinds
+  (below).
 - **Targets:** calories a day, protein, carbs and fat in grams a day, lift sessions a week and cardio
   minutes a week. A daily or weekly amount is a target set with `update_settings`, not a goal: it has no
   start and no date. A past day keeps the target it had, from the first change made since 24 December 2026.
@@ -121,8 +122,8 @@ Quote these numbers. Do not work out your own.
 
 ## Goals: eight kinds
 
-Every goal has a start, a target, a date and a direction, and comes back in the same shape from
-`set_goal`, `get_goals` and `get_progress`.
+A goal to reach has a start, a target, a date and a direction, and comes back in the same shape from
+`set_goal`, `get_goals` and `get_progress`. One to keep has limits, and comes back in `limits` of `get_goals`.
 
 | Kind | Target | Unit | "Now" | Direction |
 |---|---|---|---|---|
@@ -145,6 +146,11 @@ Every goal has a start, a target, a date and a direction, and comes back in the 
 - **A climb goal** has no pace and no day worked out ahead, as a grade is a place in an order and no amount. No
   grade is turned into another scale.
 - **A times_weight goal** moves when the body weight does, so it always says both parts.
+- **A goal to keep** has `aim` hold, with one limit that must not be passed (`low` or `high`), or between, with
+  both. Any of the eight kinds can be one, and a date is optional. It is kept, not kept, or not known with nothing
+  logged in the last 28 days, and it says since when. It is never reached, on track or behind: it is closed with
+  dropped. With no number said, nothing is set and Spotter suggests one to ask about. The aim of a goal cannot be
+  changed, its limits can.
 - **By the end of a month** means the last day of that month, the next one after today.
 - **Each open goal** shows the pace it needs per week against the pace so far, and one status:
   reached, on track, behind, or not enough data.

@@ -769,6 +769,38 @@ class ProjectedRange(BaseModel):
     days_of_history: int = Field(description="The days of entries the pace is worked out from.")
 
 
+# A limit is a number in the goal's unit, or a grade of a climb. As an argument it is published as text, which holds both.
+LimitOut = float | str
+LIMITS_TEXT = "Every open goal with limits, by id. Left out with none."
+GOAL_AIM_TEXT = "hold: one limit. between: two. Left out: a goal to reach."
+GOAL_LOW_TEXT, GOAL_HIGH_TEXT = "The least it may be, in unit, or a grade.", "The most it may be, in unit, or a grade."
+
+
+class LimitNumbers(BaseModel):
+    """Where one open goal with limits stands: something to keep, never to reach."""
+
+    goal_id: int = Field(description="The goal's id. set_goal takes it as goal_id to change its limits or close it.")
+    label: str = Field(description="What must stay so, such as 'Back Squat must not go under 95 kg'.")
+    kind: str = Field(description=GOAL_KINDS_TEXT)
+    exercise: str | None = Field(default=None, description="The lift or the activity.")
+    measurement_kind: str | None = Field(default=None, description="A measurement's: which.")
+    distance_km: float | None = Field(default=None, description="A cardio_best's: the distance its time is for.")
+    unit: str = Field(description="The unit of low, high and latest, as a goal of its kind has it.")
+    at_weight_kg: float | None = Field(default=None, description=GOAL_WEIGHT_TEXT)
+    scale: str | None = Field(default=None, description=GOAL_SCALE_TEXT)
+    aim: str = Field(description="hold: one limit. between: two.")
+    low: LimitOut | None = Field(default=None, description=GOAL_LOW_TEXT)
+    high: LimitOut | None = Field(default=None, description=GOAL_HIGH_TEXT)
+    latest: LimitOut | None = Field(
+        description="Where the person is now, measured as a goal of its kind is. Null with nothing logged.")
+    kept: bool | None = Field(
+        description="Whether latest is inside the limits. Null when nothing was logged in the last 28 days.")
+    since: str | None = Field(description="The day it has been outside from, YYYY-MM-DD, or null.")
+    line: str = Field(description="Where it stands, ready to say as written.")
+    start_date: str = Field(description="The date it was set, YYYY-MM-DD.")
+    target_date: str | None = Field(description="Its last day, YYYY-MM-DD. Null: it stands until it is closed.")
+
+
 class GoalNumbers(BaseModel):
     """Where one open goal stands. The same shape in set_goal, get_goals and get_progress, for every kind."""
 
@@ -1121,6 +1153,9 @@ class Goal(BaseModel):
     at_weight_kg: float | None = Field(default=None, description=GOAL_WEIGHT_TEXT)
     scale: str | None = Field(default=None, description=GOAL_SCALE_TEXT)
     grade: str | None = Field(default=None, description=GOAL_GRADE_TEXT)
+    aim: str | None = Field(default=None, description=GOAL_AIM_TEXT)
+    low: LimitOut | None = Field(default=None, description=GOAL_LOW_TEXT)
+    high: LimitOut | None = Field(default=None, description=GOAL_HIGH_TEXT)
     start_value: float = Field(description="Where the goal started, in unit. See get_goals for how it is measured.")
     start_date: str = Field(description="The date the goal was set, YYYY-MM-DD.")
     direction: str = Field(description="up or down. It never changes; to aim the other way, drop it and set a new one.")
@@ -1150,6 +1185,8 @@ class SetGoalResult(BaseModel):
                                             "goal for the same lift. Empty when none.")
     links: GoalLinks = Field(description="Pages to offer the person. Put links last in a reply.")
     note: str | None = Field(default=None, description="Present when the goal is closed (hit or dropped).")
+    limit: LimitNumbers | None = Field(default=None, description="Where an open goal with limits stands, in place of progress.")
+    offer: str | None = Field(default=None, description="Present once, when a goal is reached: what to offer the person.")
     units_note: str | None = Field(default=None, description=UNITS_NOTE)
 
 
@@ -1711,6 +1748,7 @@ class GetGoalsResult(BaseModel):
     goals: list[GoalNumbers] = Field(
         description="Every open goal, by id: the pace it needs against the pace so far, when it may be reached and "
                     "its status.")
+    limits: list[LimitNumbers] | None = Field(default=None, description=LIMITS_TEXT)
     closed: list[ClosedGoal] = Field(
         description="The goals marked hit or dropped, with include_closed; empty without it.")
     how: str = Field(description="How the numbers are worked out.")
@@ -2544,13 +2582,20 @@ class RevisedClosedGoal(ClosedGoal):
     revision: int = Field(description=REVISION_DESCRIPTION)
 
 
+class RevisedLimitNumbers(LimitNumbers):
+    revision: int = Field(description=REVISION_DESCRIPTION)
+
+
 class RevisedSetGoalResult(SetGoalResult):
     goal: RevisedGoal = Field(description="The goal as saved.")
     progress: RevisedGoalNumbers | None = Field(
         description="Where the goal stands now; null for a goal that is not open.")
+    limit: RevisedLimitNumbers | None = Field(
+        default=None, description="Where an open goal with limits stands, in place of progress.")
 
 
 class RevisedGetGoalsResult(GetGoalsResult):
+    limits: list[RevisedLimitNumbers] | None = Field(default=None, description=LIMITS_TEXT)
     goals: list[RevisedGoalNumbers] = Field(
         description="Every open goal, by id: the pace it needs against the pace so far, when it may be reached and "
                     "its status.")
@@ -3287,6 +3332,11 @@ def shortly(schema: dict) -> None:
     [kind] = [option for option in schema.pop("anyOf") if option.get("type") != "null"]
     schema.pop("default", None)
     schema.update(kind)
+
+
+# A limit as set_goal takes it: a number, or text as a climb's grade is.
+LimitIn = Annotated[int | float | str | None, BeforeValidator(_said),
+                    WithJsonSchema({"anyOf": [{"type": "string"}, {"type": "null"}]})]
 
 
 def with_told(base: type[BaseModel], fields: dict[str, tuple[dict, str]], named: tuple = (), numbered: str = "") -> type[BaseModel]:

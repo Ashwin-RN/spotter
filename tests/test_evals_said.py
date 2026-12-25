@@ -46,6 +46,7 @@ def goal(**data):
 LEFT, WARM, NOT_WARM = {"reps_left": 2}, {"warm_up": True}, {"warm_up": False}
 PAUSED, RESTED = {"technique": "paused"}, {"rest_s": 180}
 WORK = [(100, 5, {})] * 3
+BENCH = {"kind": "lift", "exercise": "Bench Press"}
 PULL_UPS = {"kind": "reps", "exercise": "pull-ups", "target_value": 10}
 FLU = fact("event", "ill", "{{last_week:0}}", word="flu", until="{{last_week:3}}")
 CUT = fact("event", "block", word="cut")
@@ -105,13 +106,18 @@ STORED = {  # case: (what right runs write, what wrong ones do)
          goal(kind="lift", exercise="pull-ups", target_value=100, start_value=80, target_date="{{next_month_end:3}}"),
          goal(**PULL_UPS, at_weight=10, start_value=1, target_date="{{next_month_end:3}}"),
          both(goal(**PULL_UPS, target_date="{{next_month_end:3}}"), put("update_settings", {"target_sessions_per_week": 3}))]),
+    "bench_must_hold": (
+        [goal(**BENCH, aim="hold", low=95)],
+        [None, goal(**BENCH, aim="hold", low=90), goal(**{**BENCH, "exercise": "Incline Bench Press"}, aim="hold", low=95, start_value=100),
+         goal(**BENCH, aim="between", low=95, high=110), goal(**BENCH, target_value=110, target_date="{{next_month_end:3}}"),
+         both(goal(**BENCH, aim="hold", low=95), goal(kind="bodyweight", aim="hold", low=70, start_value=72))]),
 }
 
 
 def test_the_cases_are_in_the_files_they_belong_to():
     ids = [c["id"] for c in switched.load_cases()]
     assert ids[-len(WRITES):] == list(WRITES) and len(set(ids)) == len(ids)
-    assert set(STORED) | {"pain_is_no_score", "bench_must_hold"} == set(WRITES)
+    assert set(STORED) | {"pain_is_no_score"} == set(WRITES)
     assert [c["id"] for c in switched.load_cases(figures.CASES_FILE)][16:] == ["figures_flu", "figures_shoes"]
 
 
@@ -145,23 +151,6 @@ def test_spotter_itself_keeps_no_pain_score(server):  # noqa: F811
     for about in ({"about": "knee pain", "value": 6}, {"about": "test", "word": "knee pain", "value": 6, "unit": "count"}):
         with pytest.raises(RuntimeError, match="keeps no pain scores"):
             figures.logged(user_id, {"kind": "number", "details": about})
-
-
-def test_a_limit_to_hold_is_no_goal_by_a_date():
-    """The aims are built beside this, so the rows are as contract figures-phase-3, 3h, has them and not yet the app's own."""
-    case = judge.resolve({c["id"]: c for c in switched.load_cases()}["bench_must_hold"], DATES)
-    held = {"kind": "lift", "exercise": "Bench Press", "status": "open", "target_date": None, "target_value": None,
-            "details": '{"aim":"hold","limit":95}', "deleted_at": None}
-
-    def verdict(*goals):
-        rows = {name: [] for name in judge.DB_TABLES} | {"goal": list(goals)}
-        shown = [{k: g[k] for k in ("kind", "exercise", "status", "target_date", "target_value")} for g in goals]
-        return switched.judge_run(case, [], "Kept.", rows, switched.Left(before={}, after={"goal": shown}))
-    assert verdict(held) == [] == verdict({**held, "target_value": 95.0, "details": '{"aim":"hold"}'})
-    for wrong in ({"details": '{"aim":"hold","limit":90}'}, {"details": '{"aim":"reach","limit":95}'}, {"details": None, "target_value": 95.0},
-                  {"target_date": "2027-03-31"}, {"exercise": "Incline Bench Press"}):
-        assert verdict({**held, **wrong}) != [], wrong
-    assert verdict() != [] != verdict(held, held)
 
 
 # ---------------------------------------------------------------- the rule: kept, and a day of last week

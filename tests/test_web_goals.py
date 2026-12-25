@@ -788,6 +788,7 @@ def test_a_refusal_the_table_does_not_know_shows_one_general_line_at_the_top(sig
 # test_each_kinds_form_through_real_set_goal_meets_no_refusal_without_a_line drives the service for that.
 NOT_FROM_THE_FORM = "not from the form"
 NO_GOAL_ID = NOT_FROM_THE_FORM + ": the form sends no goal_id"
+NO_AIM = NOT_FROM_THE_FORM + ": the form sends no aim, low or high"  # figures-phase-3.md, 3h
 SERVICE_REFUSALS = {
     ("too_many_goals", "too_many_goals", None): [("too_many_goals", None)],
     ("_value", "<in_range>", None): [("invalid_field", "target_value"), ("invalid_field", "start_value")],
@@ -852,6 +853,15 @@ SERVICE_REFUSALS = {
     ("set_goal", "missing_field", "target_value"): [("missing_field", "target_value")],
     ("set_goal", "missing_field", "target_date"): [("missing_field", "target_date")],
     ("set_goal", "target_is_start", "target_value"): [("target_is_start", "target_value")],
+    ("_aim", "invalid_field", "aim"): NO_AIM,
+    ("_value", "<_at>", "<?>"): NO_AIM,  # low or high, as is each "<?>" here
+    ("_value", "invalid_field", "<?>"): NO_AIM,
+    ("_limits_sent", "invalid_field", "<?>"): NO_AIM,
+    ("_limits_sent", "missing_field", "<?>"): NO_AIM,
+    ("_limits_sent", "invalid_field", "low"): NO_AIM,
+    ("_limits_sent", "<dict>", "<?>"): NO_AIM,
+    ("_ask_limit", "ask_limit", "<?>"): NO_AIM,
+    ("_ask_limit", "missing_field", "<?>"): NO_AIM,
     ("get_goals", "<no_account>", None): NOT_FROM_THE_FORM + ": get_goals, not set_goal",
     ("goal_charts", "<no_account>", None): NOT_FROM_THE_FORM + ": goal_charts, not set_goal",
 }
@@ -859,7 +869,8 @@ SERVICE_REFUSALS = {
 SERVICE_REFUSAL_COUNTS = {("_kind_error", "invalid_field", "kind"): 2,
                           ("_distance", "<_at>", "distance_km"): 2,  # units.md R6: one_of's both, and the range
                           ("_wrong_way", "wrong_direction", "target_value"): 2,
-                          ("set_goal", "invalid_field", "status"): 2,
+                          ("set_goal", "invalid_field", "status"): 3,  # and hit, of a goal with limits
+                          ("_limits_sent", "invalid_field", "<?>"): 3,
                           ("_lift", "invalid_field", "exercise"): 2}  # R10, and a band or help (2026-11-20)
 # The codes each function of app outside goals.py that set_goal's module calls can build, read from its source.
 OUTSIDE_CODES = {"check_by": {"invalid_by"}, "check_data": {"invalid_field"}, "check_write_limit": {"too_many_writes"},

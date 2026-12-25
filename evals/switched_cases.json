@@ -690,9 +690,7 @@
     "seed": [{"service": "update_settings", "data": {"weight_unit": "kg"}},
              {"service": "log_lifts", "data": {"date": "{{days_ago:7}}", "sets": [{"exercise": "Bench Press", "weight_kg": 90, "reps": 5}]}}],
     "expect": {"reply_has_pattern": ["\\w"]},
-    "kept": [{"goal": [{"kind": "lift", "exercise": "Bench Press", "status": "open", "target_date": null, "target_value": 95, "details": {"aim": "hold"}}],
-              "day_fact": [], "target_change": []},
-             {"goal": [{"kind": "lift", "exercise": "Bench Press", "status": "open", "target_date": null, "details": {"aim": "hold", "limit": 95}}],
+    "kept": [{"goal": [{"kind": "lift", "exercise": "Bench Press", "status": "open", "details": {"aim": "hold", "low": 95}}],
               "day_fact": [], "target_change": []}],
     "after": {"stored": {"added": {"goal": [{"kind": "lift"}]}}}
   }
