@@ -148,6 +148,28 @@ def test_a_target_changed_and_set_back_on_one_day_is_no_change(diary, sets):
     assert on_target(diary.uid, "protein") == ["Protein target met on 10 of 10 days: 120 g or more from 18 Oct."]
 
 
+def test_a_target_put_back_after_days_with_no_entry_is_a_change_of_its_own(diary, sets):
+    with db.session_scope() as s:
+        s.get(User, diary.uid).protein_target_g = 120  # as an account that had one before its changes were kept
+    sets(diary.uid, 40, protein=150)
+    sets(diary.uid, 20, protein=120)
+    eats(diary, [*range(45, 60), *range(1, 15)], 130)  # none on a day of the 150 g
+    assert on_target(diary.uid, "protein", over="12w") == [
+        "Protein target met on 29 of 29 days: 120 g or more, start not known, then 120 g or more from 27 Nov."]
+
+
+def test_a_target_dated_after_the_persons_today_is_from_today(diary, sets, said, switched):
+    sets(diary.uid, 60, food=2000)
+    ok(services.update_settings(diary.uid, {"time_zone": "Asia/Kolkata"}, "web"))
+    sets(diary.uid, 0, hour=20, food=1800)  # it is the 18th there already
+    ok(services.update_settings(diary.uid, {"time_zone": "America/Los_Angeles"}, "web"))
+    switched[1][0] = datetime(DAY.year, DAY.month, DAY.day, 20, tzinfo=timezone.utc)
+    eats(diary, range(3), kcal=1700)
+    said(food={DAY: "all"})
+    assert on_target(diary.uid, "food") == [
+        "Calorie target met on 3 of 3 days: 2,000 kcal or less from 18 Oct, then 1,800 kcal or less from 17 Dec."]
+
+
 def test_a_target_held_since_nobody_knows_when_says_so(diary, sets):
     with db.session_scope() as s:
         s.get(User, diary.uid).protein_target_g = 120  # as an account that had one before its changes were kept

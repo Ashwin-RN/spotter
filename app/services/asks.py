@@ -63,17 +63,11 @@ class Question:
     logged: bool
 
 
-def _live_days(s, user_id: int, part: str, first: date, last: date) -> set[date]:
-    """The days between two that hold something of a part of the record (day_facts.RECORDS)."""
-    return {day for model in day_facts.RECORDS[part] for day in s.scalars(select(model.date).where(
-        model.user_id == user_id, model.deleted_at.is_(None), model.date.between(first, last)).distinct())}
-
-
 def _food(s, user, now) -> date | None:
     today = now.date()
-    if now.hour < EVENING or today in days.said(s, user.id, today, today).get(FOOD, {}):
+    if now.hour < EVENING or today in days.said(s, user.id, today, today, today).get(FOOD, {}):
         return None
-    return today if _live_days(s, user.id, FOOD, today, today) else None
+    return today if day_facts.holds(s, user.id, FOOD, {today}, today) else None
 
 
 def _usual(trained: set[date], today: date) -> set[int]:
@@ -90,7 +84,8 @@ def _usual(trained: set[date], today: date) -> set[int]:
 def _training(s, user, now) -> date | None:
     today = now.date()
     first = today - timedelta(days=7 * WEEKS + 6)  # to see that the record began a whole WEEKS ago
-    said, trained = days.said(s, user.id, first, today).get(TRAINING, {}), set(days.trained(s, user.id, first, today, today))
+    said = days.said(s, user.id, first, today, today).get(TRAINING, {})
+    trained = set(days.trained(s, user.id, first, today, today))
     usual = _usual(trained, today)
     for day in (today - timedelta(days=n) for n in range(1, BACK + 1)):
         if day.weekday() in usual and day not in trained and day not in said:
@@ -130,9 +125,9 @@ def _last(s, user_id: int, name: str) -> list:
                           .order_by(Asked.id.desc()).limit(SKIPS)))
 
 
-def _answered(s, user_id: int, question: Question, row) -> bool:
+def _answered(s, user_id: int, question: Question, row, today: date) -> bool:
     """Whether the record has answered it since: a workout logged for the day it was about."""
-    return not question.logged and bool(_live_days(s, user_id, question.name, row.about_date, row.about_date))
+    return not question.logged and bool(day_facts.holds(s, user_id, question.name, {row.about_date}, today))
 
 
 def offer(s, user) -> dict | None:
@@ -156,7 +151,7 @@ def offer(s, user) -> dict | None:
         if about is None:
             continue
         if rows and rows[0].answered is None:
-            rows[0].answered = _answered(s, user.id, question, rows[0])
+            rows[0].answered = _answered(s, user.id, question, rows[0], now.date())
             if len(rows) == SKIPS and all(row.answered is False for row in rows):
                 continue
         s.add(Asked(user_id=user.id, name=question.name, about_date=about, asked_on=now.date(), created_at=at))

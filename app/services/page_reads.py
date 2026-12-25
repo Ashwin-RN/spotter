@@ -438,7 +438,7 @@ class _Moment:
     @cached_property
     def told(self) -> dict[date, str]:
         """What the person said of the period's days of training."""
-        return days.said(self.s, self.user.id, self.start, self.last).get(days.TRAINING, {})
+        return days.said(self.s, self.user.id, self.start, self.last, self.today).get(days.TRAINING, {})
 
     @cached_property
     def held(self) -> targets.Held:
@@ -786,7 +786,7 @@ def _met_words(m: _Moment, name: str, *span: date, when: str = "") -> tuple[str,
         return ()
     first, last = span or (m.begins(m.figures(name)), m.last)
     figures = m.figures(name, first, last)
-    trained, told, unsure = (m.trained, days.said(m.s, m.user.id, first, last).get(days.TRAINING, {}), compare.unsure(
+    trained, told, unsure = (m.trained, days.said(m.s, m.user.id, first, last, m.today).get(days.TRAINING, {}), compare.unsure(
         name, m.trained)) if pieces.done(pieces.piece(name)) else (
         (), figures, ())  # who speaks for a day: the training on it, or its own figure
     totals: dict[int, Fraction] = {}
@@ -1500,7 +1500,8 @@ def _days_said(m: _Moment, on: date | None) -> Read:
     """What kind of day each was, as the person said it, over the period or of one day: how many of each, of how many days
     nothing was said, and the days, the latest first. The kinds and their words are app/shapes.py's."""
     name, called = "days-said" + (f":{on.isoformat()}" if on else ""), "Kind of day"
-    every = [(m.counts_for(row.on_date), row, clash) for row, clash in day_facts.of_days(m.s, m.user.id, rules.EARLIEST)]
+    every = [(m.counts_for(row.on_date), row, clash) for row, clash in day_facts.of_days(
+        m.s, m.user.id, rules.EARLIEST, today=m.today)]
     if not every:
         return _empty(m, name, said=called)
     if on is not None:
@@ -1510,7 +1511,7 @@ def _days_said(m: _Moment, on: date | None) -> Read:
         return _read(m, name, said, entries=lines, said=called)
     start = min(m.start, every[0][0]) if m.first is None else m.start
     held = [x for x in every if start <= x[0] <= m.last]
-    says, told = [], days.said(m.s, m.user.id, start, m.last)
+    says, told = [], days.said(m.s, m.user.id, start, m.last, m.today)
     for kind in dict.fromkeys(row.name for _, row, _ in held):
         words = Counter(shapes.shown(kind, word) for _, word in sorted(told[kind].items()))
         left = (m.last - start).days + 1 - words.total()

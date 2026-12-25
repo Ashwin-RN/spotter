@@ -3,10 +3,9 @@ source of each, for get_trends, get_progress, get_data, get_figures, the logs an
 a day in two ways. day_facts keeps what was said and lists it.
 
 An entry dated after the person's today, for one who has moved west since, is today's (metrics.on_or_before). It is folded
-here, by their own today, and nowhere else. today: an answer's own one day, when several sources make it. Left out, it is
-theirs now.
+by one today for a whole answer. today: that day, when several sources make it. Left out, it is theirs now.
 
-said(s, user_id, first, last) -> {subject: {day: word}}
+said(s, user_id, first, last, today=None) -> {subject: {day: word}}
     food        all, part or nothing
     training    rest, missed or trained
     Only the days somebody spoke of, from first to last. A day that is not there is a day nobody spoke for: it is never
@@ -50,12 +49,11 @@ def _today(s, user_id: int) -> date:
     return users.today_for(s.get(User, user_id))
 
 
-def said(s, user_id: int, first: date, last: date) -> dict[str, dict[date, str]]:
+def said(s, user_id: int, first: date, last: date, today: date | None = None) -> dict[str, dict[date, str]]:
     if not shape_store.active():
         return {}
-    rows, out = in_turn(shape_store.live(s, user_id, first=first)), {}
-    today = _today(s, user_id) if any(row.on_date > last for row in rows) else last  # asked only where a day may be ahead
-    for row in rows:
+    today, out = today or _today(s, user_id), {}
+    for row in in_turn(shape_store.live(s, user_id, first=first)):
         day = metrics.on_or_before(row.on_date, today)
         if first <= day <= last:
             out.setdefault(row.name, {})[day] = row.word
@@ -82,7 +80,7 @@ def food(s, user_id: int, first: date, last: date, today: date | None = None) ->
     start, end = first - timedelta(days=first.weekday()), last + timedelta(days=6 - last.weekday())
     dates = select(entry.date).where(entry.user_id == user_id, entry.deleted_at.is_(None), entry.date >= start).distinct()
     logged = {metrics.on_or_before(day, today) for day in s.scalars(dates if end >= today else dates.where(entry.date <= end))}
-    told = said(s, user_id, start, min(end, today)).get(FOOD, {})
+    told = said(s, user_id, start, min(end, today), today).get(FOOD, {})
     return Counted(frozenset(day for day in day_rules.food_days(logged, told, today) - logged if first <= day <= last),
                    {day: why for day, why in day_rules.left_out(logged, told, today).items() if first <= day <= last})
 
@@ -102,7 +100,7 @@ def trained(s, user_id: int, first: date | None = None, last: date | None = None
             today: date | None = None) -> dict[date, frozenset[str]]:
     today = today or _today(s, user_id)
     first, last = first or rules.EARLIEST, last or today
-    found: dict[date, set[str]] = {day: set() for day, word in said(s, user_id, first, last).get(TRAINING, {}).items()
+    found: dict[date, set[str]] = {day: set() for day, word in said(s, user_id, first, last, today).get(TRAINING, {}).items()
                                    if word == TRAINED}
     for kind, on in s.execute(union_all(*(select(literal(kind), model.date).where(
             model.user_id == user_id, model.deleted_at.is_(None), model.date >= first,

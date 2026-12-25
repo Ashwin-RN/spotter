@@ -12,6 +12,12 @@ done to it, and nothing that waits is written or read as if it were there.
               again, so one of a session that has changed since is refused as every edit of an old revision is.
 A call of several entries makes one question of all its parts (joined), and they are applied together or not at all.
 
+A part waits in one question only. Said again while it waits, alone or with others, it is asked by the question that holds
+it (ask). A call that says more than one question holds makes one of them all, which takes the place of each (joined). The
+new one keeps the tokens of those (took), since an assistant or a page may still hold one: an answer to it writes nothing,
+as it was given to fewer weights, and is told the question its sets wait in now (settle). A kept answer that asked one of
+them asks the new one.
+
 It is a row of weight_proposal, spent once, as a doubtful weigh-in is (weight.pend, weight.resolve). What differs comes
 from having no end (weight.NO_END). It stays until it is answered, so a change of the account's choices does not drop it.
 The assistant or the person's own page may answer it. It goes with everything else at an erase, being of that table.
@@ -26,7 +32,9 @@ What does not wait, and why:
 doubts(s, user, by, rows, on, first, had)
     Which of these sets wait, and the heaviest there is of the lift of each.
 ask(s, user, by, parts)
-    The question kept, once the rest is written: the row of an answer's held.
+    The question of an entry kept, once the rest is written: the row of an answer's held.
+joined(s, user, by, asked)
+    The one question of a call of several entries.
 settle(s, user, token, action, by)
     The answer to it, from weight.resolve.
 held(s, user)
@@ -57,7 +65,9 @@ NO = {"log": ("Not saved.", "If the person gave the right number, log it."),
                "If the person gave the right number, send the edit again with it in that same set: edit_entry, kind "
                "lift_session, entry_id {ids}.")}
 AGAIN = "This is the question already waiting, not a second one."
+TOOK = "It takes the place of a question that was waiting: this one names all of it, and one answer is for all of it."
 SECOND = " If the person did it twice, log the second one after their yes."
+MOVED = "That question is part of a later one now, so nothing was written."
 GONE = "{why}, so nothing was written and the question is closed."
 CLOSED = {"proposal_expired", "stale_revision"}  # the refusals of a yes that can no longer be given
 
@@ -137,38 +147,54 @@ def whole(s, user_id: int, session: int | None, rows: list[tuple]) -> list[tuple
 # ---------------------------------------------------------------- the question
 
 def ask(s, user, by: str, parts: list[dict]) -> dict:
-    """The one question of a call, kept, as the row of held that asks it. A call said again while it waits is the same
-    question. Called when the rest of the call is written, so a call refused keeps none.
+    """The question of one entry, kept, as the row of held that asks it. An entry said again while it waits is asked by the
+    question that holds it. Called when the rest of the call is written, so a call refused keeps none.
 
     A part: {session: its id, date, rows: its sets as lifts.number_sets gives them, waits: doubts' own}; a log's with
     notes, when they wait too, and apart, when it is to be a session of its own; an edit's with changes, as edit_entry
     takes them, revision included; and item, its place in a call of several."""
-    standing = _standing(s, user.id)
-    again = next((one for one in standing if _same(one[1]["parts"]) == _same(parts)), None)
-    if again is not None:
-        return {**_shown(s, user, *again), "note": AGAIN + ("" if "changes" in parts[0] else SECOND)}
-    data = {"operation": OPERATION, "n": 1 + max((held["n"] for _, held in standing), default=0), "parts": parts}
+    said = set(map(_same, parts))
+    again = next((one for one in _standing(s, user.id) if said <= set(map(_same, one[1]["parts"]))), None)
+    return _keep(s, user, by, parts) if again is None else {**_shown(s, user, *again), "note": AGAIN + _second(parts)}
+
+
+def _keep(s, user, by: str, parts: list[dict], took: tuple[str, ...] = ()) -> dict:
+    """A new question of these parts, in place of those of the tokens in took."""
+    n = 1 + max((data["n"] for _, data in _standing(s, user.id)), default=0)
+    data = {"operation": OPERATION, "n": n, "parts": parts, "took": took}
     token, _ = weight.pend(s, user, by, data, [], duration=None)
     return _shown(s, user, token, data)
 
 
-def _same(parts: list[dict]) -> str:
-    """What makes two questions one: what was said, not the number a set fell on or the set it was judged by. A session of
-    its own is any that is: each call that asks for one is given another id."""
-    return json.dumps([[None if part.get("apart") else part["session"], part["date"], part.get("notes"), part.get("changes"),
-                        [(row[0], *row[2:]) for row in (part["rows"][place] for place, *_ in part["waits"])]]
-                       for part in parts], sort_keys=True)
+def _same(part: dict) -> str:
+    """What makes two parts one: what was said, not the number a set fell on or the set it was judged by. A session of its
+    own is any that is: each call that asks for one is given another id."""
+    return json.dumps([None if part.get("apart") else part["session"], part["date"], part.get("notes"), part.get("changes"),
+                       [(row[0], *row[2:]) for row in (part["rows"][place] for place, *_ in part["waits"])]], sort_keys=True)
+
+
+def _second(parts: list[dict]) -> str:
+    """The way in for a true second set, where what waits can be one: an edit is of the sets there are."""
+    return SECOND if _kind(parts) == "log" else ""
 
 
 def joined(s, user, by: str, asked: dict[int, dict]) -> dict | None:
-    """The questions of a call's items as one. asked: {item: the row of held that asks its own}."""
-    if len(asked) < 2:
-        return next(iter(asked.values()), None)
-    kept = dict(_standing(s, user.id))
-    parts = [{**part, "item": i} for i, row in sorted(asked.items()) for part in kept[token_of(row)]["parts"]]
-    new = [token_of(row) for row in asked.values() if "note" not in row]  # one that waited before the call waits on
-    s.execute(delete(pending).where(pending.c.user_id == user.id, pending.c.token.in_(new)))
-    return ask(s, user, by, parts)
+    """The questions of a call's items as one, in the place of each. asked: {item: the row of held that asks its own}. An
+    entry said twice in the call is two; one that waited before the call is the one that waits."""
+    rows, kept = [row for _, row in sorted(asked.items())], dict(_standing(s, user.id))
+    new = {token_of(row) for row in rows if "note" not in row}
+    waited = tuple(dict.fromkeys(token for token in map(token_of, rows) if token not in new))
+    if len(rows) < 2 or not new and len(waited) == 1:  # one question already
+        return next(iter(rows), None)
+    before = [part for token in waited for part in kept[token]["parts"]]
+    parts = [*({**part, "item": item} for item, part in enumerate(before, 1 + max(asked))),
+             *({**part, "item": item} for item, row in sorted(asked.items()) if token_of(row) in new
+               for part in kept[token_of(row)]["parts"])]
+    s.execute(delete(pending).where(pending.c.user_id == user.id, pending.c.token.in_(new.union(waited))))
+    row = _keep(s, user, by, parts, (*waited, *(token for one in waited for token in kept[one]["took"])))
+    for token in waited:
+        weight.put_right(s, user.id, token, lambda answer: _asks_now(answer, row))
+    return {**row, "note": TOOK + _second(parts)} if waited else row
 
 
 def _day(s, user_id: int, part: dict) -> date | None:
@@ -238,6 +264,11 @@ def beside(out: dict, row: dict) -> dict:
     return {**out, "held": [row], "summary": out["summary"] + said([row])}
 
 
+def _asks_now(answer: dict, row: dict) -> dict:
+    """A kept answer whose question another has taken in: what it wrote is still so, and it asks that one."""
+    return asked(row) if "error" in answer else {**answer, "held": [row]}
+
+
 def token_of(row: dict) -> str:
     return row["log_if_yes"]["details"]["proposal"]
 
@@ -258,6 +289,10 @@ def settle(s, user, token, action: str, by: str) -> dict:
     item = weight.take(s, user, token, by)
     if item is None:
         point.commit()
+        now = next((one for one in _standing(s, user.id) if token in one[1]["took"]), None)
+        if now is not None:
+            out = asked(_shown(s, user, *now))
+            return {**out, "message": f"{MOVED} {out['message']}"}
         return rules.error("proposal_expired", "This question was answered already, or there is no such question.",
                            "Read the day with get_log: a set that still waits is there, with what to send.")
     parts = json.loads(item.payload)["parts"]

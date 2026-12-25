@@ -6,7 +6,7 @@ from datetime import date, datetime, timezone
 
 import pytest
 
-from app import day_rules, db, shape_store
+from app import agent_text, day_rules, db, mcp_schemas, shape_store
 from app.models import User
 from app.services import days, page_reads, trends
 from tests.test_day_page import words
@@ -160,7 +160,8 @@ def test_none_logged_is_said_only_where_none_was(send):
 def test_trained_is_a_workout_of_no_known_kind_in_every_answer(send):
     told(send, "trained", 1, 3)
     out = send("get_trends")
-    assert out["sessions"] == {"this_week": 2, "target_per_week": None, "per_week_4w": 2.0, "no_details": 2}
+    assert out["sessions"] == {"this_week": 2, "target_per_week": None, "per_week_4w": 2.0, "no_details": 2,
+                               "no_details_4w": 2}
     assert out["not_known"] == ["cardio.minutes_per_week_4w", "cardio.minutes_this_week"]
     assert "2 workouts with no details in the last 7 days." in out["summary"] and "lift session" not in out["summary"]
     assert "Cardio minutes of the last 7 days not known, as a workout has no details." in out["summary"]
@@ -173,6 +174,44 @@ def test_trained_is_a_workout_of_no_known_kind_in_every_answer(send):
     today = send.page(f"/day/{DAY}")
     assert "0 lift sessions, 2 with no details" in today and "Wed 16 Dec: trained, no details" in today
     assert "Trained, no details" in send.page(f"/day/{ago(1)}")
+
+
+def test_a_count_of_workouts_says_how_many_have_no_details_over_its_own_days(send):
+    for n in (1, 4, 8, 11, 15, 18, 22, 25):
+        send.record.lift(ago(n), (SQUAT, 60, 5))
+    send.record.cardio(ago(10), RUN, 30)
+    send.record.save()
+    told(send, "trained", 9)  # beside cardio in its 7 days, so no week is left out and nothing else tells of it
+    for out in (send("get_trends"), send("get_log")["standing"]):
+        assert "not_known" not in out
+        assert out["sessions"] == {"this_week": 2, "target_per_week": None, "per_week_4w": round(9 / 4, 1), "no_details_4w": 1}
+    told(send, "trained", 2)
+    sessions = send("get_trends")["sessions"]
+    assert (sessions["this_week"], sessions["no_details"], sessions["no_details_4w"]) == (3, 1, 2)
+
+
+def test_the_words_of_get_data_say_which_days_a_total_leaves_out(send):
+    send.record.eat(ago(1), 2000)
+    send.record.eat(DAY, 500)
+    send.record.save()
+    told(send, "nothing", 2, about="food")
+    out = send("get_data", area="days", totals={"kcal": ["avg"]})
+    assert out["days_logged"] == 2 and "leave it out" in out["note"]  # yesterday and the day of nothing eaten, not today
+    words = mcp_schemas.with_earlier_targets(mcp_schemas.GetDataResult, "x").model_fields
+    for name in ("days_logged", "note"):
+        assert "today" in words[name].description and "may not be whole" in words[name].description
+    assert "nothing eaten" in words["days_logged"].description and "earlier targets" in words["note"].description
+
+
+def test_the_words_for_sessions_say_what_is_counted():
+    counted = mcp_schemas.SwitchedSessionsTrends.model_fields
+    trends_out = mcp_schemas.with_left_out(mcp_schemas.GetTrendsResult, "x").model_fields
+    for said in (counted["this_week"], trends_out["sessions"], mcp_schemas.Standing.model_fields["sessions"]):
+        assert "workouts" in said.description.lower() and "no details" in said.description
+    assert "4 weeks" in counted["per_week_4w"].description and "per_week_4w" in counted["no_details_4w"].description
+    guide = " ".join(agent_text.CAN_AND_CANT.read_text(encoding="utf-8").split())
+    assert "never a lift session" not in guide and "says how many of them have no details" in guide
+    assert "workouts and cardio minutes this week" in agent_text.DESCRIPTIONS["get_trends"]
 
 
 def test_one_climb_and_one_day_said_trained_hold_the_same_weeks_as_a_lift(send):
@@ -248,6 +287,67 @@ def test_a_day_ahead_of_a_person_who_moved_west_is_one_day_in_every_reader(send)
         assert days.said(s, send.uid, ago(6), DAY) == {"training": {DAY: "trained"}, "food": {DAY: "nothing"}}
     line = send.said("kind of day", over="1w")[0]
     assert "Training, 11 to 17 Dec: trained, no details on 1 day. Nothing said of the other 6 days." in line
+
+
+def moved_west(send, state, about="training"):
+    """What was said of the 18th in Kolkata, by a person whose day is the 17th again in Los Angeles. Its entry."""
+    send("update_settings", time_zone="Asia/Kolkata")
+    send.clock[0] = datetime(2026, 12, 17, 20, 30, tzinfo=timezone.utc)
+    out = send("log", kind="day", details={"about": about, "state": state})
+    send("update_settings", time_zone="America/Los_Angeles")
+    assert out["entry"]["date"] == "2026-12-18" and send("whoami")["today"] == DAY.isoformat()
+    return out
+
+
+def held_of(send, entry):
+    """The entry as get_log gives it, and what get_figures says of it."""
+    [row] = [row for day in send("get_log", days=2)["days"] for row in day.get("kind_of_day", ()) if row["id"] == entry["id"]]
+    return row, send.said("kind of day", over="1w")[0]
+
+
+def test_rest_said_of_a_day_ahead_and_a_workout_of_today_are_of_one_day(send):
+    entry = moved_west(send, "rest")
+    done = send("log", kind="lifts", parts=[{"movement": "squat", "weight": 60, "reps": 5}])
+    assert "Thu 17 Dec was marked rest day. Training is logged that day" in done["summary"]
+    row, line = held_of(send, entry)
+    assert "counts as a training day" in row["note"] and "counts as a training day" in line
+
+
+def test_a_workout_dated_ahead_and_rest_said_of_today_are_of_one_day(send):
+    send("update_settings", time_zone="Asia/Kolkata")
+    send.clock[0] = datetime(2026, 12, 17, 20, 30, tzinfo=timezone.utc)
+    send("log", kind="lifts", parts=[{"movement": "squat", "weight": 60, "reps": 5}])
+    send("update_settings", time_zone="America/Los_Angeles")
+    assert "Training is logged that day" in send("log", kind="day", details={"state": "rest"})["summary"]
+
+
+def test_a_yes_to_a_set_dated_ahead_says_what_today_was_marked(send):
+    send.record.lift(ago(5), (SQUAT, 60, 5))
+    send.record.save()
+    send("update_settings", time_zone="Asia/Kolkata")
+    send.clock[0] = datetime(2026, 12, 17, 20, 30, tzinfo=timezone.utc)
+    [held] = send("log", items=[{"kind": "lifts", "parts": [{"movement": "squat", "weight": 160, "reps": 5}]}])["held"]
+    send("update_settings", time_zone="America/Los_Angeles")
+    send("log", kind="day", details={"state": "rest"})
+    assert "Thu 17 Dec was marked rest day. Training is logged that day" in send("log", **held["log_if_yes"])["summary"]
+
+
+def test_an_entry_dated_ahead_is_changed_and_answers_with_the_days_clash(send):
+    entry = moved_west(send, "all", "food")
+    changed = send("edit_entry", kind="day", entry_id=entry["id"], revision=entry["entry"]["revision"], state="nothing")
+    assert "Food is logged" not in changed["summary"]
+    send("log", kind="food", details={"entries": [{"description": "rice", "kcal": 300}]})
+    row, line = held_of(send, entry)
+    assert "Food is logged that day" in row["note"] and "Food is logged that day" in line
+
+
+def test_one_answer_folds_what_was_said_by_its_own_today_whatever_the_clock_says_since(send):
+    """An answer worked out over midnight: every source of it goes by the day it began on."""
+    moved_west(send, "trained")
+    send.clock[0] = datetime(2026, 12, 18, 20, 30, tzinfo=timezone.utc)  # the 18th there too, once the clock is asked again
+    assert trends.get_trends(send.uid, today=DAY)["sessions"]["this_week"] == 1
+    with db.new_session() as s:
+        assert days.said(s, send.uid, ago(6), DAY, DAY) == {"training": {DAY: "trained"}}
 
 
 def test_a_target_set_with_a_zone_is_dated_by_the_day_there(send):

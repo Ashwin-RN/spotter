@@ -10,13 +10,16 @@ said      {kind: {day: state}} of the live rows between two days: the one seam f
           day. A day nobody spoke of is not in it, and is never guessed.
 of_days   the live rows of some days as an answer or a page shows them, each with its clash: what the record of that day
           says otherwise. The entry is kept as said, and the record wins: a workout logged on a day said to be rest is
-          still a workout. all with no food logged is kept and its calories are not known, never 0."""
+          still a workout. all with no food logged is kept and its calories are not known, never 0.
+holds     which of some days hold something of a part of the record.
+Both go by the day an entry counts on, by the answer's one today: its own, or today when it is later
+(metrics.on_or_before), as every figure does (services/days.py). A row keeps the date it was said for."""
 from datetime import date as calendar_day
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
-from app import db, fitness_store, formatting, links, rules, shape_store, shapes, users
+from app import db, fitness_store, formatting, links, metrics, rules, shape_store, shapes, users
 from app.models import User
 from app.services import common, weight
 
@@ -49,37 +52,49 @@ def view(row) -> dict:
                 ("created_at", row.created_at), ("updated_at", row.updated_at), ("deleted_at", row.deleted_at))}}
 
 
-def _logged(s, user_id: int, rows) -> dict[str, set]:
-    """{part of the record: which of these rows' days hold something in it}."""
-    days = {row.on_date for row in rows}
-    wanted = {kind.record for row in rows if (kind := shapes.named(row.name)) and kind.record}
-    return {record: {day for model in RECORDS[record] for day in s.scalars(select(model.date).where(
-        model.user_id == user_id, model.deleted_at.is_(None), model.date.in_(days)).distinct())} for record in wanted}
+def holds(s, user_id: int, part: str, days: set, today: calendar_day) -> set:
+    """Those of these days that hold something of a part of the record (RECORDS)."""
+    return {metrics.on_or_before(day, today) for model in RECORDS[part] for day in s.scalars(select(model.date).where(
+        model.user_id == user_id, model.deleted_at.is_(None),
+        or_(model.date.in_(days), *([model.date > today] if today in days else []))).distinct())}
 
 
-def _clash(row, logged: dict[str, set]) -> str | None:
-    """The sentence for a row the day's record speaks against, or None."""
+def _clash(row, day: calendar_day, logged: dict[str, set]) -> str | None:
+    """The sentence for a row that the record of the day it counts on speaks against, or None."""
     kind = shapes.named(row.name)
     state = shapes.state(kind, row.word) if kind else None
     if state is None or state.logged is None or kind.record is None:
         return None
-    return state.clash if state.logged != (row.on_date in logged[kind.record]) else None
+    return state.clash if state.logged != (day in logged[kind.record]) else None
 
 
-def of_days(s, user_id: int, first: calendar_day, last: calendar_day | None = None) -> list[tuple]:
-    """(the row, its clash or None) for each live row from first to last, by day and then in shapes.py's order."""
+def of_days(s, user_id: int, first: calendar_day, last: calendar_day | None = None,
+            today: calendar_day | None = None) -> list[tuple]:
+    """(the row, its clash or None) for each live row that counts on a day from first to last, by day and then in
+    shapes.py's order. last: left out, today. today: left out, theirs now."""
     if not shape_store.active():
         return []
-    rows = shape_store.live(s, user_id, KIND, first, last)
-    logged = _logged(s, user_id, rows) if rows else {}
+    today = today or users.today_for(s.get(User, user_id))
+    on = {row: day for row in shape_store.live(s, user_id, KIND, first)
+          if (day := metrics.on_or_before(row.on_date, today)) <= (last or today)}
+    wanted = {kind.record for row in on if (kind := shapes.named(row.name)) and kind.record}
+    logged = {part: holds(s, user_id, part, set(on.values()), today) for part in wanted}
     order = {kind.name: n for n, kind in enumerate(shapes.of(KIND))}
-    return [(row, _clash(row, logged)) for row in sorted(rows, key=lambda r: (r.on_date, order.get(r.name, len(order)), r.id))]
+    return [(row, _clash(row, on[row], logged))
+            for row in sorted(on, key=lambda r: (r.on_date, order.get(r.name, len(order)), r.id))]
+
+
+def _clash_of(s, user_id: int, row, today: calendar_day) -> str | None:
+    """The clash of one live row."""
+    day = metrics.on_or_before(row.on_date, today)
+    return next(clash for one, clash in of_days(s, user_id, day, day, today) if one is row)
 
 
 def against(user_id: int, kind: str, on) -> str:
     """What the person said of a day that its record, an entry just logged included, says otherwise, in a sentence each:
     'Thu 17 Dec was marked rest day. Training is logged that day, so ...'. "" for none, and for a day never spoken of.
-    kind and on: the entry's, as log was sent them. A kind of no part of the record, such as a weigh-in, says nothing."""
+    kind and on: the entry's, as log took them; no date is today. A kind of no part of the record, such as a weigh-in,
+    says nothing."""
     part = LOGGED.get(kind)
     if part is None or not shape_store.active():
         return ""
@@ -88,8 +103,7 @@ def against(user_id: int, kind: str, on) -> str:
         if user is None:
             return ""
         today = users.today_for(user)
-        day, late = rules.entry_date(on, today, NOUN)
-        return "" if late else " ".join(clashes(s, user_id, day, part, today))
+        return " ".join(clashes(s, user_id, rules.to_date(on) if common.sent(on) else today, part, today))
 
 
 def part_of(entry) -> str | None:
@@ -101,8 +115,9 @@ def part_of(entry) -> str | None:
 
 def clashes(s, user_id: int, on: calendar_day, part: str | None, today: calendar_day) -> list[str]:
     """A sentence for each thing said of this part of a day that the day's record speaks against."""
-    return [f"{formatting.day(on, today)} was marked {shapes.shown(row.name, row.word)}. {clash}"
-            for row, clash in of_days(s, user_id, on, on) if clash and part_of(row) == part]
+    day = metrics.on_or_before(on, today)
+    return [f"{formatting.day(day, today)} was marked {shapes.shown(row.name, row.word)}. {clash}"
+            for row, clash in of_days(s, user_id, day, day, today) if clash and part_of(row) == part]
 
 
 def shown_of(row, clash: str | None) -> dict:
@@ -206,7 +221,7 @@ def _record(s, user: User, data: dict, by: str) -> dict:
                    dedupe_key=_key(on, kind.name, state.word), zone=user.time_zone, created_at=now, updated_at=now)
         s.add(row)
         s.flush()
-    [(_, clash)] = [pair for pair in of_days(s, user.id, on, on) if pair[0] is row]
+    clash = _clash_of(s, user.id, row, today)
     when = formatting.day(on, today)
     summary = (f"Already logged: {when}: {state.shown}." if duplicate else f"{when}: {state.shown}."
                + (f" It was {shapes.shown(prior.name, prior.word)} before." if prior is not None else ""))
@@ -280,7 +295,7 @@ def edit(s, user: User, entry_id, changes: dict, by: str, *, drawn_at=None) -> d
     said_now = {"on_date": f"date {before['date']} to {after['date']}", "word": f"{before['shown']} to {after['shown']}",
                 "notes": "notes changed"}
     summary = ". ".join(said_now[name] for name in moved)
-    [(_, clash)] = [pair for pair in of_days(s, user.id, row.on_date, row.on_date) if pair[0] is row]
+    clash = _clash_of(s, user.id, row, today)
     called = {"on_date": "date", "word": "state"}
     return {"kind": KIND, "id": row.id, "changed": [called.get(name, name) for name in moved], "before": before,
             "after": after, "links": {"day": links.page("day", date=row.on_date)},

@@ -17,7 +17,8 @@ get_trends(user_id)
       sessions     live lift sessions in the 7 days ending today, the weekly target, and the last 28
                    days / 4, 1 dp: a rolling week, as cardio's (decision 16). With everything switched, both are
                    over those of the 4 weeks they are known for (_weeks), 0.0 with none, and a day said to be trained
-                   with nothing logged is a workout in them, how many under no_details.
+                   with nothing logged is a workout in them. How many are such days is said beside each count, over its
+                   own days: no_details of the 7, no_details_4w of the 28, each absent with none.
       cardio       minutes in the 7 days ending today (cardio.week_minutes's rule), the target, and the
                    last 28 days / 4, 1 dp.
       not_known    the names of the numbers above that nobody can speak for, "sessions.per_week_4w": each is 0 since a
@@ -171,7 +172,7 @@ def week_had_workout(s, user_id: int, today) -> bool:
     monday = metrics.week_start(today)
     logged = bool(s.scalar(select(or_(*(exists().where(model.user_id == user_id, model.deleted_at.is_(None),
                                                        model.date >= monday) for model in days.records().values())))))
-    return logged or days.TRAINED in days.said(s, user_id, monday, today).get(days.TRAINING, {}).values()
+    return logged or days.TRAINED in days.said(s, user_id, monday, today, today).get(days.TRAINING, {}).values()
 
 
 def first_workout_line(s, user_id: int, on, today) -> str:
@@ -272,7 +273,7 @@ def _weeks(s, user_id: int, trained: Mapping[date, Collection[str]], start: date
     """trained: days.trained's answer for them. Before every store has switched, every week counts."""
     if not import_store.folded():
         return _Weeks()
-    told = days.said(s, user_id, start, today).get(days.TRAINING, {})
+    told = days.said(s, user_id, start, today, today).get(days.TRAINING, {})
     moved, unsure = {day for day, kinds in trained.items() if "cardio" in kinds}, days.unsure(trained)
     cut = _cut(start, today)
     return _Weeks(tuple(spoken_for(trained, told, a, b) for a, b in cut),
@@ -443,7 +444,7 @@ def get_trends(user_id: int, *, exact: bool = False, today: date | None = None, 
     Returns {today, bodyweight {now, smoothed, rate_per_week, rate_window {from, to, days} | null,
     weigh_ins_28d, series [{date, kg, smoothed}]} | null, calories {avg_7d, days_logged_7d, avg_28d,
     days_logged_28d, estimated_share_pct_28d, target_kcal} | null, sessions {this_week, target_per_week,
-    per_week_4w[, no_details]}, cardio {minutes_this_week, target_minutes, minutes_per_week_4w}, maintenance {kcal,
+    per_week_4w[, no_details][, no_details_4w]}, cardio {minutes_this_week, target_minutes, minutes_per_week_4w}, maintenance {kcal,
     intake_avg_kcal, weight_change_kg, days_logged, window_days, from, to} | null, maintenance_note[, not_known],
     how, summary, links {progress, goals, settings}[, note][, import_note]} or {error, message, fix}. import_note:
     on the folded surface, while an import is still being written (import_history.span_note).
@@ -467,7 +468,7 @@ def get_trends(user_id: int, *, exact: bool = False, today: date | None = None, 
             CardioEntry.user_id == user.id, CardioEntry.deleted_at.is_(None), CardioEntry.date >= start)))
 
         # Which of these days each figure rests on (services/days.py).
-        said_food = days.said(s, user.id, start, today).get(days.FOOD, {})
+        said_food = days.said(s, user.id, start, today, today).get(days.FOOD, {})
         food, held = days.food(s, user.id, start, today, today), days.trained(s, user.id, start, today, today)
         weeks, unsure = _weeks(s, user.id, held, start, today), days.unsure(held)
         lifted = [*(metrics.on_or_before(t.date, today) for t in trained), *unsure]
@@ -477,8 +478,8 @@ def get_trends(user_id: int, *, exact: bool = False, today: date | None = None, 
         sessions = {"this_week": sum(1 for day in lifted if day >= week),
                     "target_per_week": user.target_sessions_per_week,
                     "per_week_4w": a_week(len(lifted), weeks.sessions)}
-        if any(day >= week for day in unsure):
-            sessions["no_details"] = sum(day >= week for day in unsure)
+        sessions |= {name: n for name, first in (("no_details", week), ("no_details_4w", start))
+                     if (n := sum(day >= first for day in unsure))}
         minutes_week = sum(c.minutes for c in moved if metrics.on_or_before(c.date, today) >= week)
         cardio = {"minutes_this_week": round(minutes_week, 1), "target_minutes": user.target_cardio_minutes_per_week,
                   "minutes_per_week_4w": a_week(sum(c.minutes for c in moved), weeks.cardio)}

@@ -217,7 +217,7 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
                 Climb.user_id == user.id, Climb.deleted_at.is_(None), Climb.date >= start,
                 *(Climb.date <= d for d in until)).order_by(Climb.id)) if shown(c.date)]
 
-        said = [(row, clash) for row, clash in day_facts.of_days(s, user.id, start, *until) if shown(row.date)]
+        said = [(row, clash) for row, clash in day_facts.of_days(s, user.id, start, end, today) if shown(row.date)]
         held = targets.held(s, user, today)  # each day is judged by the targets it had
         waits = [(metrics.on_or_before(day, today) if one_today else day, row) for day, row in slips.held(s, user) if shown(day)]
         dates = [end - timedelta(days=n) for n in range(count)]
