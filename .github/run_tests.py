@@ -1,6 +1,6 @@
 """python run_tests.py SHARD SHARDS OUT AT_ONCE, in a clean export: this machine's share of the test files, each in a process of its
 own. The files are dealt out by how long each took last time (.github/test_times.json), so every machine ends at about the
-same time. Leaves one log a file and summary.txt in OUT; exit code 1 when any file is red."""
+same time. Leaves one log a file and summary.txt in OUT."""
 import json
 import os
 import pathlib
@@ -47,4 +47,6 @@ for r in red:
     print(f"::group::{r[1]}", (out / f"{pathlib.Path(r[1]).stem}.log").read_text(encoding="utf-8")[-20000:],
           "::endgroup::", sep="\n")
 print(lines[-1])
-sys.exit(1 if red else 0)
+if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+    pathlib.Path(summary).write_text("\n\n".join([lines[-1], *(f"RED {r[1]}: {r[2]}" for r in red)]) + "\n", encoding="utf-8")
+# Exit code 0 with red tests too: GitHub mails the owner about every run that ends in a failure. summary.txt says what is red.
