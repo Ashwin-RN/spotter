@@ -4,21 +4,18 @@ record   one event. mode: total (the default, and what a call with no mode means
          only). A kind outside ADDING keeps one live value a day: another value that day replaces it, and the old one
          is named under replaced and can be restored. Water and steps keep every event: the day's value is
          measure_store.fold over them. unit "in" is taken for the lengths and kept as sent beside the value in cm.
-edit     value, date or both, with the current revision when the caller has it, and its note once every store has
-         switched. undo puts the last edit back.
-remove and restore are entries.delete_entry's and restore_entry's halves for an event.
+changed_value, note_sent, fits and told are what an event has of its own in the one edit and the one undo that every kind
+         goes through (entries.EDITS): its value's check, what was sent, a day's range, and the day in the answer.
+removable and restore are entries.delete_entry's and restore_entry's halves for an event.
 
-Every change keeps the prior version (weight.keep, in measurement_revision) and runs inside the caller's locked
+Every change keeps the prior version (common.move_on, in measurement_revision) and runs inside the caller's locked
 transaction. The reply carries day {date, value, events}: the day's value as every reader will give it."""
-from datetime import datetime, timedelta, timezone
+from datetime import timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
-import json
 
-from sqlalchemy import select
-
-from app import db, fitness_store, formatting, import_store, links, measure_store, metrics, rules, users
-from app.measure_store import ADDING, Event, history
+from app import db, formatting, import_store, links, measure_store, metrics, rules, users
+from app.measure_store import ADDING, Event
 from app.models import User
 from app.services import common, measurements, weight
 
@@ -26,10 +23,6 @@ KIND = "measurement"
 LENGTHS = tuple(kind for kind, (unit, *_) in rules.MEASUREMENTS.items() if unit == "cm")
 INCH = Decimal(str(rules.UNITS["length_unit"]["in"]))
 MODE_FIX = "Use mode increment for an amount to add (water and steps only), or total for the day's figure."
-
-
-def keep(s, row, by, action):
-    weight.keep(s, row, by, action, table=history)
 
 
 def _value(kind, data):
@@ -180,7 +173,7 @@ def record(s, user, data, by):
                 return error
         else:
             for prior in existing:  # one live value a day: the old one is set aside, and can be restored
-                keep(s, prior, by, "replace")
+                common.move_on(s, prior, by, "replace")
                 prior.deleted_at = now
                 replaced = common.row_dict(prior)
             s.flush()
@@ -232,75 +225,18 @@ def _summary(row, day, before, duplicate, replaced, today):
     return f"{word} {amount} on {when}: the day's total was {measurements.shown(row.kind, before)} and is now {total}."
 
 
-def edit(s, user, entry_id, changes, by, *, drawn_at=None):
-    from app.services import entries
-    if not weight._allowed(s, user, by):
-        return weight._refused()
-    row = common.owned(s, Event, user.id, entry_id)
-    if row is None:
-        return common.not_found(KIND)
-    error = fitness_store.stale(row, changes.get("revision")) or entries.entry_changed(row, drawn_at)
-    if error:
-        return error
-    noted = common.takes_notes(KIND)
-    fields = {"value", "date"} | ({"notes"} if noted else set())
-    if set(changes) - fields - {"unit", "revision"} or not fields.intersection(changes):
-        if noted:
-            return rules.error("invalid_field", "A measurement edit needs a date, a value or notes.",
-                               "A measurement can change: date, value, notes.")
-        return rules.error("invalid_field", "A measurement edit needs a date or a value.",
-                           "A measurement can change: date, value.")
-    today = users.today_for(user)
-    on = row.date
-    if "date" in changes and changes["date"] != on.isoformat():
-        on, error = rules.changed_date(changes["date"], today, "measurements")
-        if error:
-            return error
-    value, sent, sent_in = row.value, row.original_value, row.original_unit
-    if "value" in changes:
-        value, sent, sent_in, error = _value(row.kind, changes)
-        if error:
-            return error
-        if row.mode == "increment" and value <= 0:
-            return rules.error("invalid_field", "An amount to add must be more than 0.", MODE_FIX)
-    notes = row.notes
-    if "notes" in changes:  # null or blank clears it
-        notes, error = common.entry_notes(changes)
-        if error:
-            return error
-    before = common.row_dict(row)
-    changed = [name for name, new in (("date", on), ("value", value), ("notes", notes)) if getattr(row, name) != new]
-    if changed == ["notes"]:  # no day and no value moves: neither the day's one place nor its range is asked about
-        keep(s, row, by, "edit")
-        row.notes = notes
-        s.flush()
-    elif changed:
-        others = (_counted if row.kind in ADDING else _same_day)(s, user.id, row.kind, on, apart=row)
-        if row.kind not in ADDING and others:
-            what = f"a {measurements.kind_word(row.kind).lower()} measurement"
-            return rules.error("day_taken", f"{on.isoformat()} already has {what} (id {others[0].id}).",
-                               f"Edit or delete {others[0].id} first, or choose another date. Nothing was changed.",
-                               entry_id=others[0].id)
-        moved = "date" in changed
-        placed = _Stand(row, value, None if moved else row.occurred_at)
-        error = _past_range(row.kind, [*others, placed]) if row.kind in ADDING else None
-        if not error and moved:
-            error = removable(s, row)  # the day it leaves: a total that held later amounts back
-        if error:
-            return error
-        keep(s, row, by, "edit")
-        if moved:
-            row.zone = user.time_zone
-            row.original_time = row.occurred_at = None
-        row.date, row.value, row.original_value, row.original_unit = on, value, sent, sent_in
-        row.notes = notes
-        if row.logged_by != "import":
-            row.dedupe_key = key(on, row.kind, value, row.mode, row.occurred_at)
-        s.flush()
-    out = dict(kind=KIND, id=row.id, changed=changed, before=before, after=common.row_dict(row),
-               day=day_of(s, user.id, row.kind, row.date),
-               summary=_edit_summary(row, before, changed, today), links={"day": links.page("day", date=row.date)})
-    return out
+def changed_value(row, sent: dict):
+    """(an edit's new value, error), by the checks a log makes, in the unit sent beside it."""
+    value, _, _, error = _value(row.kind, sent)
+    if not error and getattr(row, "mode", None) == "increment" and value <= 0:
+        error = rules.error("invalid_field", "An amount to add must be more than 0.", MODE_FIX)
+    return value, error
+
+
+def note_sent(e) -> None:
+    """A changed value is kept beside the number and the unit it was said in (entries.Own.settle)."""
+    if "value" in e.changed:
+        _, e.row.original_value, e.row.original_unit, _ = _value(e.row.kind, e.sent)
 
 
 class _Stand:
@@ -309,53 +245,25 @@ class _Stand:
         self.id, self.mode, self.value, self.occurred_at = row.id, row.mode, value, occurred_at
 
 
-def _edit_summary(row, before, changed, today):
-    if not changed:
-        return "Measurement: nothing changed."
-    parts = []
-    if "value" in changed:
-        was, now = measurements.shown_pair(row.kind, before["value"], row.value)
-        parts.append(f"{measurements.kind_word(row.kind).lower()} {was} to {now}")
-    if "date" in changed:
-        parts.append(f"date {before['date']} to {row.date.isoformat()}")
-    if "notes" in changed:
-        parts.append("notes changed")
-    return f"Measurement changed: {'. '.join(parts)}."
+def fits(s, row, on, values: dict):
+    """An error when the event, on this day and as these values have it, would take a day's value out of the kind's
+    range: the day it comes to, or the one it leaves. What moves neither the day nor its value asks nothing."""
+    value, at = values.get("value", row.value), values.get("occurred_at", row.occurred_at)
+    if row.kind not in ADDING or (on, value) == (row.date, row.value):
+        return None
+    there = _counted(s, row.user_id, row.kind, on, apart=row)
+    return _past_range(row.kind, [*there, _Stand(row, value, at)]) or (removable(s, row) if on != row.date else None)
+
+
+def told(s, row) -> dict:
+    """What every answer about an event gives beside it: its day's value, as every reader will give it."""
+    return {"day": day_of(s, row.user_id, row.kind, row.date)}
 
 
 def undo(s, row, by):
-    item = s.execute(select(history).where(history.c.user_id == row.user_id, history.c.entry_id == row.id,
-        history.c.at >= db.utcnow() - timedelta(days=common.VERSION_DAYS)).order_by(history.c.revision.desc())
-        .limit(1)).first()
-    if not item or item.action not in ("edit", "undo"):
-        return rules.error("nothing_to_undo", "There is no recent edit to undo.", "Read the current entry.")
-    before = common.row_dict(row)
-    if item.action == "edit":
-        prior = json.loads(item.snapshot)
-        from datetime import date
-        on = date.fromisoformat(prior["date"])
-        others = (_counted if row.kind in ADDING else _same_day)(s, row.user_id, row.kind, on, apart=row)
-        if row.kind not in ADDING and others:
-            return rules.error("day_taken", f"{on.isoformat()} already has a measurement of this kind "
-                               f"(id {others[0].id}).",
-                               f"Edit or delete {others[0].id} first, then send the same call again. Nothing was "
-                               "changed.", entry_id=others[0].id)
-        when = datetime.fromisoformat(prior["occurred_at"]) if prior["occurred_at"] else None
-        error = _past_range(row.kind, [*others, _Stand(row, prior["value"], when)]) if row.kind in ADDING else None
-        if not error and on != row.date:
-            error = removable(s, row)  # the day it leaves
-        if error:
-            return error
-        keep(s, row, by, "undo")
-        row.date, row.zone, row.original_time, row.occurred_at = on, prior["zone"], prior["original_time"], when
-        row.value, row.original_value, row.original_unit = prior["value"], prior["original_value"], prior["original_unit"]
-        row.notes = prior.get("notes", "")  # a version leaves out a note that was not there
-        if row.logged_by != "import":
-            row.dedupe_key = key(row.date, row.kind, row.value, row.mode, row.occurred_at)
-        s.flush()
-    return dict(kind=KIND, id=row.id, restored=True, entry=common.row_dict(row), before=before, replaced=[],
-                duplicate=item.action == "undo", undone=item.action == "edit",
-                day=day_of(s, row.user_id, row.kind, row.date), summary="Measurement: the edit was undone.")
+    """import_undo's: restore_entry's own undo of a measurement's last edit."""
+    from app.services import entries
+    return entries._undo_edit(s, Event, KIND, s.get(User, row.user_id), row.id, by)
 
 
 def removable(s, row):
@@ -368,30 +276,25 @@ def removable(s, row):
 def restore(s, row, by, *, take_place=True):
     """A deleted event comes back to its own place. For a one-a-day kind the web's restore never replaces another
     entry; an assistant's swaps them, as before, but with take_place false (a restore that is one item of several)."""
-    if row.deleted_at is None:
-        return rules.error("not_deleted", "This measurement is already live.", "Read it on its day.")
+    from app.services import entries
     others = (_counted if row.kind in ADDING else _same_day)(s, row.user_id, row.kind, row.date, apart=row)
     replaced = []
     if row.kind in ADDING:
         error = _past_range(row.kind, [*others, row])
-        if error:
-            return error
-    elif others and (by == "web" or not take_place):
-        return rules.error("day_taken", f"{row.date.isoformat()} already has a measurement of this kind "
-                           f"(id {others[0].id}).",
-                           f"Edit or delete {others[0].id} first, then restore this one again. Nothing was changed.",
-                           entry_id=others[0].id)
     else:
+        error = None if by != "web" and take_place else entries.day_taken(s, row, row.date, "then restore this one again")
+    if error:
+        return error
+    if row.kind not in ADDING:
         now = db.utcnow()
         for other in others:
-            keep(s, other, by, "replace")
+            common.move_on(s, other, by, "replace")
             other.deleted_at = now
             replaced.append(common.row_dict(other))
-    keep(s, row, by, "restore")
+    common.move_on(s, row, by, "restore")
     row.deleted_at = None
     s.flush()
-    out = dict(kind=KIND, id=row.id, restored=True, entry=common.row_dict(row), replaced=replaced,
-               day=day_of(s, row.user_id, row.kind, row.date))
+    out = dict(kind=KIND, id=row.id, restored=True, entry=common.row_dict(row), replaced=replaced, **told(s, row))
     if replaced:
         out["note"] = ("Restored. It took the place of the live entry for the same day, which is now deleted: "
                        "restore_entry with that id swaps them back.")

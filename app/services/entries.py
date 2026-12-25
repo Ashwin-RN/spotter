@@ -94,21 +94,28 @@ revision_asked(user_id, function, kind, entry_id[, undo_edit, may_delete])
   for a goal, its last set_goal change: restore_entry takes kind goal with undo_edit only, and a goal is still never
   deleted or restored. An undo of a goal or the program writes its own plan_change rows. On the old store a routine and
   the program are nothing_to_undo and a goal unknown_kind, as before.
-- What a person says of a day (kind day, shapes.py) is changed by day_facts.edit, and deleted, restored and undone here
-  as every switched entry is, once every store has switched. A day holds one live answer of each kind, by the rules of
+- One edit (_edit) and one undo (_undo_edit) for every kind, a weigh-in, a measurement, a climb and a day among them:
+  the same order of checks, every wrong field named at once, the same words, one version kept. What a table's entries
+  have of their own, such as a cardio entry's speed or the range of a day's water, is its row in EDITS. A date that
+  moves takes the entry's time of day with it, and its zone is then the person's own at the edit.
+- What a person says of a day (kind day, shapes.py) is changed, deleted, restored and undone here as every switched
+  entry is, once every store has switched. A day holds one live answer of each kind, by the rules of
   the one-a-day kinds above; day_facts.day_taken says which one is there.
 """
 
 import hashlib
 import json
+from collections.abc import Callable
+from dataclasses import dataclass, field as made
 from datetime import timezone
+from typing import NamedTuple
 
 from sqlalchemy import Index, or_, select
 
 from app import fitness_store, import_store, measure_store, shape_store
 from app import weight_store as store
 from app.services import measure, weight
-from app import db, formatting, links, metrics, rules, users
+from app import db, formatting, links, metrics, rules, shapes, users
 from app.log_shape import table_word
 from app.models import (
     CLAUDE_CAN, IMPORTED, Bodyweight, CardioEntry, Exercise, FoodEntry, Goal, Measurement, Program,
@@ -119,8 +126,8 @@ from app.services import (
     body, cardio, context_activity, day_facts, food, goals, lifts, measurements, programs, routines, slips, usda,
 )
 from app.services.common import (
-    KIND_LABELS, check_by, check_data, check_write_limit, entry_changed, exercises, keep_version, lock_user,
-    newest_version, no_account, not_found, owned, pair, put_back, read_version, row_dict, sent, takes_notes,
+    KIND_LABELS, check_by, check_data, check_write_limit, dedupe_key, entry_changed, exercises, keep_version, lock_user,
+    move_on, newest_version, no_account, not_found, owned, pair, put_back, read_version, row_dict, sent, takes_notes,
     truthy, with_units_note,
 )
 from app.services.goals import goal_dict
@@ -135,24 +142,22 @@ EDITABLE = {
     "cardio_entry": ("date", "exercise", "minutes", "distance_km", "incline_pct", "speed_kmh", "avg_hr",
                      "machine_kcal", "notes"),
 }
+# The kinds only a switched store edits, with their fields. A refusal of a kind does not name them.
+OWN_EDIT = {"climb": context_activity.CLIMB_FIELDS, day_facts.KIND: day_facts.CAN_CHANGE}
 
 
 def editable(kind: str) -> tuple:
-    """EDITABLE's fields for a kind, and its notes on a surface where that kind takes them (common.takes_notes)."""
-    fields = EDITABLE[kind]
+    """The fields an edit of this kind may change: its own, and its notes on a surface where it takes them
+    (common.takes_notes)."""
+    fields = {**EDITABLE, **OWN_EDIT}[kind]
     return fields if "notes" in fields or not takes_notes(kind) else (*fields, "notes")
 
 
-LABELS = {"lift_session": "Lift session", "bodyweight": "Weigh-in", "measurement": "Measurement",
-          "food_entry": "Food entry", "cardio_entry": "Cardio entry"}
-NOUNS = {"lift_session": "sessions", "bodyweight": "weigh-ins", "measurement": "measurements",
-         "food_entry": "meals", "cardio_entry": "cardio sessions"}
 SESSION_NOTE = "Bests are worked out from history: get_progress shows them."
 KCAL_NOTE = "The number is now the person's own: tagged you_said."
 MACROS_NOTE = "The macros are now the person's own grams."
 CLEARABLE = ("distance_km", "incline_pct", "speed_kmh", "avg_hr", "machine_kcal", *rules.MACROS, "portion")
 REESTIMATE_NOTE = "The calorie estimate was worked out again, from body weight now."
-CARDIO_NUMBERS = ("minutes", "distance_km", "incline_pct", "speed_kmh", "avg_hr", "machine_kcal")
 # A number an edit may send in the other unit, per kind (decision 4): (stored field, field in lb or mi). Each is
 # taken beside EDITABLE, which the refusals still list.
 IN_OTHER_UNITS = {"bodyweight": (("kg", "lb"),),
@@ -161,7 +166,7 @@ IN_OTHER_UNITS = {"bodyweight": (("kg", "lb"),),
 OTHER_RANGES = {"lb": (rules.BODYWEIGHT_KG, "weigh_in", None),
                 "distance_mi": (rules.NUMBERS["distance_km"][:2], "km", None),
                 "speed_mph": (rules.NUMBERS["speed_kmh"][:2], "speed", "mph")}
-ONE_A_DAY = ("bodyweight", "measurement")  # the kinds _day_taken is asked about: one live entry a day
+ONE_A_DAY = ("bodyweight", "measurement")  # the kinds day_taken is asked about
 FACTS = (day_facts.KIND,)  # what a person says of a day (shapes.py): one a day and kind
 # A delete through an assistant: the preview's two notes (contract switch, "A delete, call by call").
 PREVIEW_NOTE = ("Nothing was deleted. Show the person this entry and ask. Send the same kind and id with this confirm "
@@ -358,11 +363,7 @@ def remove(s, row, by) -> None:
     """The soft delete itself, under the caller's lock and after its checks: a weigh-in or a measurement keeps the row
     as it stood as a version, a switched entry moves to its next revision, and deleted_at is set. delete_entry's, and
     a batch undo's (import_undo), so an undone import leaves each entry as a delete would."""
-    if isinstance(row, store.Weight):
-        weight.keep(s, row, by, "delete")
-    if isinstance(row, measure_store.Event):
-        measure.keep(s, row, by, "delete")
-    fitness_store.turn(row)
+    move_on(s, row, by, "delete")
     row.deleted_at = db.utcnow()
     s.flush()
 
@@ -431,32 +432,7 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
         limited = check_write_limit(s, user_id)
         if limited:
             return limited
-        if model is measure_store.Event:
-            if not weight._allowed(s, user, by):
-                return weight._refused()
-            row = owned(s, model, user_id, entry_id, deleted=not truthy(undo_edit))
-            if row is None:
-                return not_found(kind)
-            if conflict := fitness_store.stale(row, revision):
-                return conflict
-            return measure.undo(s, row, by) if truthy(undo_edit) else measure.restore(s, row, by, take_place=take_place)
-        if model is store.Weight:
-            if not weight._allowed(s, user, by):
-                return weight._refused()
-            row = owned(s, model, user_id, entry_id, deleted=not truthy(undo_edit))
-            if row is None:
-                return not_found(kind)
-            if conflict := fitness_store.stale(row, revision):
-                return conflict
-            if truthy(undo_edit):
-                return weight.undo(s, row, by)
-            if row.deleted_at is None:
-                return error("not_deleted", "This weigh-in is already live.", "Read it on its day.")
-            weight.keep(s, row, by, "restore")
-            row.deleted_at = None
-            s.flush()
-            return dict(kind=kind, id=row.id, restored=True, entry=entry_dict(row), replaced=[])
-        if model in fitness_store.SWITCHED:
+        if model in SWITCHED:
             if not weight._allowed(s, user, by):
                 return weight._refused()
             found = owned(s, model, user_id, entry_id, deleted=not truthy(undo_edit))
@@ -472,6 +448,8 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
                          ROUTINE_LIVE if kind in ("routine", "program") else
                          "Nothing to do: it is live. get_log shows it on its day. To undo its last edit, send "
                          "undo_edit true.")
+        if model is measure_store.Event:  # its day's total, or the one value its day holds
+            return measure.restore(s, row, by, take_place=take_place)
         if kind == "routine" and routines.live_count(s, user_id) >= rules.ROUTINES_MAX:
             return routines.too_many()  # a restore makes a routine live, so the cap counts it (decision 4)
         if (by == "web" or not take_place) and kind in DAY_TAKEN:
@@ -486,10 +464,10 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
                 *[getattr(model, c) == getattr(row, c) for c in columns])))
         now = db.utcnow()
         for other in replaced:
-            fitness_store.turn(other)  # set aside as a delete sets it aside: at its next revision
+            move_on(s, other, by, "replace")  # set aside as a delete sets it aside: at its next revision
             other.deleted_at = now
         s.flush()  # the live one leaves the index first
-        fitness_store.turn(row)
+        move_on(s, row, by, "restore")
         row.deleted_at = None
         s.flush()
         from app.services import exercises_own  # here, not above: it reads the services this module serves
@@ -522,18 +500,18 @@ def _undo_edit(s, model, kind: str, user: User, entry_id, by) -> dict:
     editor = EDITORS.get(kind, "edit_entry")
     if version is None:
         return error("nothing_to_undo", "This entry has no earlier values kept.", f"Edit it with {editor}.")
-    label, before = KIND_LABELS[kind][0].capitalize(), entry_dict(row)
+    own, label, before = EDITS.get(model, Own()), _label(kind), entry_dict(row)
     out = {"kind": kind, "id": row.id, "restored": True, "entry": before, "replaced": [], "undone": False,
-           "duplicate": False}
+           "duplicate": False, **own.tells(s, row)}
     if version.why == "undo":  # one step, once: the newest version is what that undo replaced
         return {**out, "duplicate": True, "summary": f"{label}: the last edit was already undone, so nothing changed.",
                 "note": f"There is nothing more to undo. To change it, use {editor}."}
     values = read_version(model, version)
-    if kind in DAY_TAKEN and (on := values.get(model.date.property.columns[0].name, row.date)) != row.date:
-        # An undo never replaces another entry: a day that holds another live one refuses it, as it does an edit.
-        taken = DAY_TAKEN[kind](s, row, on, "then send the same call again")
-        if taken:
-            return taken
+    if model in EDITS:  # an undo never replaces another entry: a day it cannot go back to refuses it, as it does an edit
+        no_room = _no_room(s, row, kind, values.get(model.date.property.columns[0].name, row.date), values,
+                           "then send the same call again")
+        if no_room:
+            return no_room
     if kind == "goal" and values.get("status") == "open" and row.status != "open" \
             and goals._open_goals(s, user_id) >= goals.GOALS_OPEN:
         return goals.too_many_goals()  # an undo that reopens a goal counts against the cap, as a reopen does
@@ -541,8 +519,11 @@ def _undo_edit(s, model, kind: str, user: User, entry_id, by) -> dict:
     facts = fitness_store.plan_facts(row)
     keep_version(s, row, by, "undo")
     put_back(s, row, values)
+    if model in EDITS and "dedupe_key" not in values and row.logged_by != IMPORTED:  # a version with no key of its own
+        row.dedupe_key = own.key(row)
+        s.flush()
     fitness_store.note_changes(s, row, users.today_for(user), facts)  # an undo is a change of a goal or the program
-    return {**out, "entry": entry_dict(row), "undone": True, "before": before,
+    return {**out, "entry": entry_dict(row), "undone": True, "before": before, **own.tells(s, row),
             "summary": f"{label}: the edit was undone."}
 
 
@@ -575,20 +556,27 @@ def _in_words(field: str, units) -> str | None:
 
 def _stored_units(kind: str, changes: dict) -> tuple[dict, dict, list[dict]]:
     """(the changes with each lb or mile field in its stored field, in the order sent, {stored field: the value as
-    sent in lb or mi}, errors). Both of a pair is invalid_field. A null in lb or mi stands for the stored field's."""
+    sent in lb or mi}, errors). Both of a pair is invalid_field. A null in lb or mi stands for the stored field's: it
+    clears a distance or a speed, and beside a weight, which cannot be empty, it is nothing sent."""
     pairs = dict((other, stored) for stored, other in IN_OTHER_UNITS.get(kind, ()))
     out, sent_in, errors = {}, {}, []
     for field, value in changes.items():
         stored = pairs.get(field)
         if stored is None:
             out.setdefault(field, value)
-        elif stored in changes:
+        elif stored in changes and (stored in CLEARABLE or (sent(value) and sent(changes[stored]))):
             errors.append(rules.both_sent(stored, field))
+        elif sent(value):
+            out[stored] = rules.converted(value, rules.OTHER_FIELDS[field][1])
+            sent_in[stored] = (field, value)
         else:
-            out[stored] = rules.converted(value, rules.OTHER_FIELDS[field][1]) if sent(value) else value
-            if sent(value):
-                sent_in[stored] = (field, value)
+            out.setdefault(stored, value)
     return out, sent_in, errors
+
+
+def _label(kind: str) -> str:
+    """How a summary of a change of this kind begins."""
+    return KIND_LABELS[kind][0].capitalize()
 
 
 def _shown(field: str, value, row, today) -> str:
@@ -599,6 +587,10 @@ def _shown(field: str, value, row, today) -> str:
         return formatting.day(value, today)
     if field == "value":
         return measurements.shown(row.kind, value)
+    if field == "state":
+        return shapes.shown(row.name, value)
+    if isinstance(value, bool):
+        return "yes" if value else "no"
     if _quantity(field) and isinstance(value, (int, float)):
         return formatting.show(value, _quantity(field), unit=False)
     return str(value)
@@ -613,58 +605,275 @@ def _change(field: str, old, new, row, today) -> tuple[str, str]:
     return _shown(field, old, row, today), _shown(field, new, row, today)
 
 
-def _checked(field: str, value, row, s, today, kind: str) -> tuple[object, dict | None]:
-    """A new value for one field, through the same check logging uses."""
-    if field == "date":
-        return rules.changed_date(value, today, NOUNS[kind])
-    if field == "notes":
-        return rules.text(value, "notes")
-    if field == "sets":
-        by_name = {e.name: e for e in exercises(s, "lift", row.user_id)}
-        _, checked, err = rules.check_session(None, value, list(by_name), today)
-        return (None, err) if err else (lifts.number_sets(checked, by_name), None)
-    if field == "kg":
-        return body.check_kg(value)
-    if field == "value":
-        return rules.measurement_value(row.kind, value)
-    if field == "meal":
-        return rules.match_meal(value)
-    if field == "description":
-        return rules.required_text(value, "description")
-    if field == "kcal":
-        return rules.bounded("kcal", value)
-    if field == "exercise":
-        return cardio.match_cardio(s, value, row.user_id)
-    if field == "portion":  # as a log reads it (logic-audit.md, R6): no portion, invisible characters too, clears it
-        return rules.portion(value)
-    if field in CLEARABLE and (value is None or (isinstance(value, str) and not value.strip())):
-        return None, None  # an optional cardio number or a macro can be cleared
-    return rules.bounded(field, value)
+# ---------------------------------------------------------------- what a day may hold
+
+def _shares_its_day(row) -> bool:
+    """Whether a day holds any number of these: a switched weigh-in, and a measurement whose entries add up."""
+    return isinstance(row, store.Weight) or (isinstance(row, measure_store.Event) and row.kind in measure_store.ADDING)
 
 
-def _day_taken(s, row, on, then: str = "or choose another date") -> dict | None:
-    """day_taken when another live row of this person (and, for a measurement, this kind) sits on `on`. `then` is
-    what the fix says after "first": an edit can choose another date, an undo can only be sent again."""
+def day_taken(s, row, on, then: str = "or choose another date") -> dict | None:
+    """day_taken when another live row of this person (and, for a measurement, this kind) sits on `on`, the one place
+    a day has for it. `then` is what the fix says after "first": an edit can choose another date, an undo can only be
+    sent again."""
+    if _shares_its_day(row):
+        return None
     model = type(row)
     same_day = select(model).where(model.user_id == row.user_id, model.date == on, model.deleted_at.is_(None),
                                    model.id != row.id)
-    if model is Measurement:
-        same_day = same_day.where(Measurement.kind == row.kind)
+    measured = hasattr(row, "kind")
+    if measured:
+        same_day = same_day.where(model.kind == row.kind)
     taken = s.scalar(same_day.order_by(model.id).limit(1))
     if taken is None:
         return None
-    what = "a weigh-in" if model is Bodyweight else f"a {measurements.kind_word(row.kind).lower()} measurement"
+    what = f"a {measurements.kind_word(row.kind).lower()} measurement" if measured else "a weigh-in"
     return error("day_taken", f"{on.isoformat()} already has {what} (id {taken.id}).",
                  f"Edit or delete {taken.id} first, {then}. Nothing was changed.",
                  entry_id=taken.id)
 
 
-# The kinds with one live entry a day: who says that another holds it.
-DAY_TAKEN = {**dict.fromkeys(ONE_A_DAY, _day_taken), **dict.fromkeys(FACTS, day_facts.day_taken)}
-# The kinds whose own store edits them: whether it has switched, and its half of edit_entry.
-OWN_EDIT = {"bodyweight": (store.active, weight.edit), "measurement": (measure_store.active, measure.edit),
-            "climb": (lambda: fitness_store.active("activity"), context_activity.edit_climb),
-            **dict.fromkeys(FACTS, (shape_store.active, day_facts.edit))}
+# The kinds that may have one live entry a day: who says that another holds it.
+DAY_TAKEN = {**dict.fromkeys(ONE_A_DAY, day_taken), **dict.fromkeys(FACTS, day_facts.day_taken)}
+
+
+def _no_room(s, row, kind: str, on, values: dict, then: str) -> dict | None:
+    """The refusal when a day cannot hold an entry as an edit or an undo would leave it, or None: another live one has
+    the day's one place, or the day's total would leave its range (Own.fits). values: what the change sets."""
+    taken = DAY_TAKEN[kind](s, row, on, then) if kind in DAY_TAKEN and on != row.date else None
+    return taken or EDITS[type(row)].fits(s, row, on, values)
+
+
+# ---------------------------------------------------------------- what each kind has of its own in an edit
+
+@dataclass
+class Edit:
+    """One edit under way: what the call sent, and the entry before anything of it is set."""
+    s: object
+    user: User
+    by: str
+    row: object
+    today: object
+    sent: dict  # as sent, before a unit is converted and without the revision
+    approved: bool
+    old: dict = made(default_factory=dict)  # {field: the value it has}, for each field sent
+    new: dict = made(default_factory=dict)  # {field: the value it is to have}
+    changed: list = made(default_factory=list)
+    worked_out: set = made(default_factory=set)  # the changed fields nobody sent
+    note: str | None = None
+    ends: str | None = None  # a sentence after the summary
+
+    def miles(self) -> bool:
+        return any(sent(self.sent.get(f)) for f in ("distance_mi", "speed_mph"))
+
+    def pounds(self) -> bool:
+        sets = self.sent.get("sets")
+        return sent(self.sent.get("lb")) or (isinstance(sets, list) and any(
+            isinstance(x, dict) and sent(x.get("weight_lb")) for x in sets))
+
+
+def _nothing(*_) -> None:
+    return None
+
+
+class Own(NamedTuple):
+    """What the entries of one table have of their own in an edit and an undo. All else is the same for every kind."""
+    dated: str = "entries"                              # what its dates are dates of, in a refusal
+    key: Callable = _nothing                            # (row) -> its duplicate key, as it stands
+    of_set: Callable = _nothing                         # (row) -> what it is, when its key is of all it was logged with
+    beside: tuple = ()                                  # what may be sent with a field, and is none itself
+    confirms: Callable = lambda row, new: set()         # -> the fields a person confirms by sending the value they have
+    fits: Callable = _nothing                           # (s, row, on, values) -> a refusal: out of a day's range
+    check: Callable = _nothing                          # (Edit) -> a refusal, or a question for the person's yes
+    settle: Callable = _nothing                         # (Edit): what else of the entry moves with what changed
+    tells: Callable = lambda s, row: {}                 # -> what an answer gives beside the entry
+    note: str | None = None
+
+
+def _session_key(row) -> str:
+    return lifts.session_key(row.date, row.notes, lifts.set_rows(row))
+
+
+def _sets_wait(e: Edit) -> dict | None:
+    """The question for sets far above everything lifted: the whole edit is held for the person's yes (slips)."""
+    if e.approved or "sets" not in e.new:
+        return None
+    on = e.new.get("date", e.row.date)
+    waits = slips.doubts(e.s, e.user, e.by, e.new["sets"], on, had=e.old["sets"])
+    return slips.asked(slips.ask(e.s, e.user, e.by, [{
+        "session": e.row.id, "date": on.isoformat(), "rows": e.new["sets"], "waits": waits,
+        "changes": {**e.sent, "revision": e.row.revision}}])) if waits else None
+
+
+def _cardio_key(row) -> str:
+    """The numbers as a log keys them (logic-audit.md, R5): a speed that equals distance over minutes is taken as
+    worked out and left out of the key."""
+    numbers = {f: getattr(row, f) for f in cardio.NUMBER_FIELDS}
+    if row.speed_kmh is not None and row.speed_kmh == metrics.speed(row.distance_km, row.minutes):
+        numbers["speed_kmh"] = None
+    return cardio.cardio_key(row.date, row.exercise_id, numbers)
+
+
+def _speed(e: Edit) -> dict | None:
+    """A speed that does not fit its distance and minutes is refused; one worked out from them is worked out again."""
+    def said(err, values):
+        return cardio.in_miles(err, e.sent, values) if e.miles() else err
+
+    values = {f: e.new.get(f, getattr(e.row, f)) for f in ("speed_kmh", "distance_km", "minutes")}
+    err = cardio.speed_disagrees(values) if "speed_kmh" in e.changed else None
+    if err:
+        return said(err, values)
+    moved, err = _cardio_speed(e.row, e.new, e.changed)
+    if err:
+        return said(err, {**values, "speed_kmh": e.row.speed_kmh})
+    e.old = {"speed_kmh": e.row.speed_kmh, **e.old}
+    e.new.update(moved)
+    e.worked_out = set(moved)
+    e.changed += [f for f in moved if f not in e.changed]
+
+
+def _estimated(e: Edit) -> None:
+    est = cardio.estimate(e.s, e.user, e.row.exercise, e.row.minutes, e.today)
+    e.row.estimated_kcal = est["kcal"] if est else None
+    e.row.estimate_weight_kg = est["weight_kg"] if est else None
+    e.note = REESTIMATE_NOTE if est else cardio.NO_WEIGH_IN
+
+
+def _food_key(row) -> str:
+    return food.entry_key(row.date, [food.entry_tuple(row)])
+
+
+def _food_of_set(row) -> str | None:
+    """The key a food is logged under is its whole set's. Folded, an edit that leaves what the food is, such as its notes or
+    portion, leaves the key too, so the same set sent again is still found."""
+    return _food_key(row) if import_store.folded() else None
+
+
+def _all_macros(row, new: dict) -> set:
+    """The macros the entry holds after the edit, when the edit sends each of them, else none: one mark covers the three,
+    so they become the person's own only together, as the page's Confirm sends them."""
+    held = {m for m in rules.MACROS if new.get(m, getattr(row, m)) is not None}
+    return held if held <= set(new) else set()
+
+
+def _confirmed(row, new: dict) -> set:
+    """A stated number makes an estimate the person's, even when it is the number already there (stage-4.md, decision 1:
+    "yes, that's right" is the same number, stated). On a saved or USDA entry the same number is no change, so its link,
+    servings and grams stay (logic-audit.md, R8)."""
+    kcal = {"kcal"} & set(new) if row.source == "claude_estimate" else set()
+    return kcal | (_all_macros(row, new) if row.macros_estimated is True else set())
+
+
+def _marks(e: Edit) -> None:
+    """Whose number a food's kcal and macros are, once one is edited."""
+    row, notes = e.row, []
+    if "kcal" in e.changed:
+        row.source, row.estimated = "you_said", False  # an edited number is the person's number
+        row.saved_food_id = row.servings = row.usda_fdc_id = row.grams = None
+        notes.append(KCAL_NOTE)
+    if set(rules.MACROS) & set(e.changed):
+        if all(getattr(row, m) is None for m in rules.MACROS):
+            row.macros_estimated = None
+        elif _all_macros(row, e.new):  # every macro held was sent: the person's own grams
+            row.macros_estimated = False
+        if row.macros_estimated is False:
+            notes.append(MACROS_NOTE)
+    e.note = " ".join(notes) or None
+
+
+def _day_said(e: Edit) -> None:
+    """What the person now says of the day answers the question about it, and what the day's record says otherwise ends
+    the summary."""
+    if "state" in e.changed:
+        day_facts._answers(e.s, e.user.id, e.row.name)
+    e.ends = day_facts._clash_of(e.s, e.user.id, e.row, e.today)
+
+
+# Every table an entry is edited in. A climb's and a day's are there once their store has switched (_deletable).
+EDITS = {
+    **dict.fromkeys(fitness_store.SESSIONS, Own("sessions", _session_key, check=_sets_wait, note=SESSION_NOTE)),
+    **dict.fromkeys(fitness_store.CARDIO, Own("cardio sessions", _cardio_key, check=_speed, settle=_estimated)),
+    **dict.fromkeys(fitness_store.FOOD_ENTRIES, Own("meals", _food_key, _food_of_set, confirms=_confirmed, settle=_marks)),
+    Bodyweight: Own("weigh-ins", lambda row: body.weigh_in_key(row.date, row.kg)),
+    store.Weight: Own("weigh-ins", lambda row: body.weigh_in_key(row.date, row.kg), check=weight.waits,
+                      settle=weight.note_sent),
+    Measurement: Own("measurements", lambda row: measurements.measurement_key(row.date, row.kind, row.value)),
+    measure_store.Event: Own("measurements", lambda row: measure.key(row.date, row.kind, row.value, row.mode,
+                                                                     row.occurred_at),
+                             beside=("unit",), fits=measure.fits, settle=measure.note_sent, tells=measure.told),
+    fitness_store.ActivityClimb: Own("climbs", lambda row: dedupe_key(row.date, row.scale, row.grade, row.attempts,
+                                                                      row.completed)),
+    day_facts.Said: Own("days", lambda row: day_facts._key(row.date, row.name, row.word), settle=_day_said),
+}
+
+
+# ---------------------------------------------------------------- a field's check, the same as logging's
+
+def _sets(e: Edit, value) -> tuple:
+    by_name = {x.name: x for x in exercises(e.s, "lift", e.row.user_id)}
+    _, checked, err = rules.check_session(None, value, list(by_name), e.today)
+    if err:
+        return None, err
+    new, had = lifts.number_sets(checked, by_name), e.old["sets"]
+    same = [(lift, *of) for lift, _, *of in new] == [(lift, *of) for lift, _, *of in had]
+    return (had if same else new), None  # the same sets in the same order: a gap in their numbers is no change
+
+
+def _attempts(e: Edit, value) -> tuple:
+    if type(value) is int and 1 <= value <= 1000:
+        return value, None
+    return None, error("invalid_field", f"attempts '{quote(value)}' is not a whole number from 1 to 1,000.",
+                       "Give attempts as a whole number from 1 to 1,000.")
+
+
+def _completed(e: Edit, value) -> tuple:
+    return (value, None) if type(value) is bool else (
+        None, error("invalid_field", f"completed '{quote(value)}' is not true or false.",
+                    "Give completed as true or false."))
+
+
+def _state(e: Edit, value) -> tuple:
+    state, err = day_facts._state(shapes.named(e.row.name), value)
+    return (state.word if state else None), err
+
+
+def _date(e: Edit, value) -> tuple:
+    """The day an entry has is no change, however long ago it is."""
+    own = e.old["date"]
+    return (own, None) if rules.to_date(value) == own else rules.changed_date(value, e.today, EDITS[type(e.row)].dated)
+
+
+CHECKS = {
+    "date": _date,
+    "notes": lambda e, value: rules.text(value, "notes"),  # null or a blank clears it
+    "sets": _sets,
+    "kg": lambda e, value: body.stored_kg(value),
+    "value": lambda e, value: measure.changed_value(e.row, e.sent),
+    "meal": lambda e, value: rules.match_meal(value),
+    "description": lambda e, value: rules.required_text(value, "description"),
+    "exercise": lambda e, value: cardio.match_cardio(e.s, value, e.row.user_id),
+    "portion": lambda e, value: rules.portion(value),  # as a log reads it: no portion clears it (logic-audit.md, R6)
+    "scale": lambda e, value: rules.required_text(value, "scale", limit=32),
+    "grade": lambda e, value: rules.required_text(value, "grade", limit=24),
+    "attempts": _attempts,
+    "completed": _completed,
+    "state": _state,
+}
+
+
+def _number(field: str, value) -> tuple:
+    """Every other field's check: a number in its range, or nothing for one that can be cleared."""
+    return (None, None) if field in CLEARABLE and not sent(value) else rules.bounded(field, value)
+
+
+def _held(row, field: str):
+    """The value an entry has for a field, as its check gives a new one."""
+    if field == "sets":
+        return lifts.set_rows(row)
+    return int(row.kcal) if field == "kcal" else getattr(row, COLUMN.get(field, field))
+
+
+COLUMN = {"state": "word"}  # the fields whose column has another name
 
 
 def _note(kind):
@@ -686,7 +895,7 @@ def _not_editable(kind) -> dict | None:
                      "Use save_routine with the same name and the whole routine.")
     if kind == "program":
         return error("unknown_kind", "A program is not edited here.", "Use save_program with the whole program.")
-    if not (isinstance(kind, str) and (kind in EDITABLE or (kind in OWN_EDIT and OWN_EDIT[kind][0]()))):
+    if _model(_deletable(), kind) not in EDITS:
         return error("unknown_kind", f"'{quote(kind)}' is not a kind of entry that can be edited.",
                      f"Use one of: {', '.join(EDITABLE)}.")
     return None
@@ -805,232 +1014,159 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
     if refused is not None:
         return refused
     changes, err = check_data(changes)
-    err = err or check_by(by)
+    err = err or check_by(by) or _misread(kind, changes)
     if err:
         return err
-    switched, own_edit = OWN_EDIT.get(kind, (lambda: False, None))
-    if switched():
-        with db.session_scope() as s:
-            user = lock_user(s, user_id)
-            if user is None:
-                return no_account()
-            limited = check_write_limit(s, user.id)
-            return limited or own_edit(s, user, entry_id, changes, by, drawn_at=drawn_at)
-    revision = None
-    if kind in EDITABLE and entry_kinds()[kind] in fitness_store.SWITCHED:
-        changes = dict(changes)
-        revision = changes.pop("revision", None)  # the caller's revision is checked, never stored
-    sent_changes = changes
-    changes, sent_in, errors = _stored_units(kind, changes)
-    if errors:
-        return rules.combine(errors)
-    fields = editable(kind)
-    if not changes:
-        return error("nothing_to_change", "No field to change was given.",
-                     f"Give one or more of: {', '.join(fields)}.")
-    unknown = [f for f in changes if f not in fields]
-    if unknown:
-        noun = LABELS[kind].lower()
-        return rules.combine([error("invalid_field", f"'{quote(f)}' cannot be edited on a {noun}.",
-                                    f"A {noun} can change: {', '.join(fields)}.") for f in unknown])
-    model = entry_kinds()[kind]
     with db.session_scope() as s:
         user = lock_user(s, user_id)
         if user is None:
             return no_account()
         limited = check_write_limit(s, user.id)
-        if limited:
-            return limited
-        row = owned(s, model, user.id, entry_id)
-        if row is None:
-            return not_found(kind)
-        if model in fitness_store.SWITCHED and not weight._allowed(s, user, by):
-            return weight._refused()
-        stale = fitness_store.stale(row, revision) or entry_changed(row, drawn_at)
-        if stale:
-            return stale
-        today = users.today_for(user)
-        units = users.units_for(user)
-        before = entry_dict(row)
-        new, errors = {}, []
-        for field, value in changes.items():
-            new[field], err = _checked(field, value, row, s, today, kind)
-            if err and field in sent_in:
-                other, raw = sent_in[field]
-                limits, quantity, word = OTHER_RANGES[other]
-                err = rules.in_unit(err, other, raw, limits, quantity, word=word)
-            if err:
-                errors += err.get("errors", [err])
-        if errors:
-            return rules.combine(errors)
-        if "sets" in new:
-            had, on = lifts.set_rows(row), new.get("date", row.date)
-            if [(lift, *of) for lift, _, *of in new["sets"]] == [(lift, *of) for lift, _, *of in had]:
-                new["sets"] = had  # the same sets in the same order: a gap in their numbers is no change
-            waits = [] if approved else slips.doubts(s, user, by, new["sets"], on, had=had)
-            if waits:
-                return slips.asked(slips.ask(s, user, by, [{
-                    "session": row.id, "date": on.isoformat(), "rows": new["sets"], "waits": waits,
-                    "changes": {**sent_changes, "revision": row.revision}}]))
+        return limited or _edit(s, user, kind, entry_id, changes, by, drawn_at, approved)
 
-        miles = any(sent(sent_changes.get(f)) for f in ("distance_mi", "speed_mph"))
-        pounds = sent(sent_changes.get("lb")) or (isinstance(sent_changes.get("sets"), list) and any(
-            isinstance(x, dict) and sent(x.get("weight_lb")) for x in sent_changes["sets"]))
 
-        current = {f: getattr(row, f, None) for f in fields if f not in ("sets", "exercise")}
-        if kind == "lift_session":
-            current["sets"] = lifts.set_rows(row)
-        if kind == "cardio_entry":
-            current["exercise"] = row.exercise
-        if kind == "food_entry" and "kcal" in new:
-            current["kcal"] = int(row.kcal)
-        # A stated number makes an estimate the person's, even when it is the number already there (stage-4.md,
-        # decision 1: "yes, that's right" is the same number, stated). On a saved or USDA entry the same number is no
-        # change, so its link, servings and grams stay (logic-audit.md, R8).
-        restated = kind == "food_entry" and "kcal" in new and row.source == "claude_estimate"
-        # One mark covers the three macros, so they become the person's own only when the edit sends every macro the
-        # entry holds after it, as the page's Confirm does; one sent at the value an estimate holds is then the
-        # person's confirmation, as a restated kcal is. An edit of fewer leaves the mark as it is.
-        held_after = [m for m in rules.MACROS if kind == "food_entry" and new.get(m, getattr(row, m)) is not None]
-        stated = bool(held_after) and all(m in new for m in held_after)
-        confirmed = stated and row.macros_estimated is True
-        changed = [f for f in fields if f in new and (new[f] != current[f] or (f == "kcal" and restated)
-                                                               or (f in rules.MACROS and confirmed
-                                                                   and new[f] is not None))]
-        if not changed:
-            out = {"kind": kind, "id": row.id, "changed": [], "before": before, "after": before,
-                   "summary": f"{LABELS[kind]}: nothing changed. Every value given is already stored.",
-                   "links": {"day": links.page("day", date=row.date)}}
-            if kind == "lift_session":
-                out["note"] = SESSION_NOTE
-            return with_units_note(out, user, pounds, miles)
-        if "date" in changed and kind in ONE_A_DAY:
-            taken = _day_taken(s, row, new["date"])
-            if taken:
-                return taken
+def approved_edit(s, user: User, kind: str, entry_id, changes: dict, by: str) -> dict:
+    """An edit the person has said yes to (weight.resolve), in the yes's own transaction and after its write limit."""
+    return _misread(kind, changes) or _edit(s, user, kind, entry_id, changes, by, approved=True)
 
-        worked_out = set()
-        if kind == "cardio_entry":
-            if "speed_kmh" in changed:
-                values = {f: new.get(f, getattr(row, f)) for f in ("speed_kmh", "distance_km", "minutes")}
-                err = cardio.speed_disagrees(values)
-                if err:
-                    return cardio.in_miles(err, sent_changes, values) if miles else err
-            moved, err = _cardio_speed(row, new, changed)
-            if err:
-                values = {f: new[f] if f in changed else getattr(row, f) for f in ("distance_km", "minutes")}
-                return cardio.in_miles(err, sent_changes, {**values, "speed_kmh": row.speed_kmh}) if miles else err
-            new.update(moved)
-            worked_out = set(moved)
-            changed += [f for f in moved if f not in changed]
-        parts = []
-        for field in changed:
-            if field == "sets":
-                name_of = dict(s.execute(select(Exercise.id, Exercise.name).where(  # a retired lift too
-                    or_(Exercise.user_id.is_(None), Exercise.user_id == row.user_id))).all())
 
-                def written(rows):  # "Back Squat 3 × 5 @ 60 kg", cut to a sane length
-                    return quote(lifts.sets_text([(name_of.get(e, "?"), w, r, t, d) for e, _, w, r, t, d in rows],
-                                                 units))
+def _parts_of(kind: str, changes: dict) -> tuple[dict, object, dict, dict, list[dict]]:
+    """An edit's changes as sent: (what is changed, the revision beside it, then _stored_units of the first). An old
+    table's row has no revision, so there one is a field like any other."""
+    revision = changes.get("revision") if (switched := _deletable()[kind] in SWITCHED) else None
+    asked = {k: v for k, v in changes.items() if not (switched and k == "revision")}
+    return asked, revision, *_stored_units(kind, asked)
 
-                parts.append(f"sets from {written(current['sets'])} to {written(new['sets'])}")
-            elif field == "notes":
-                parts.append("notes changed")
-            elif field == "description":
-                parts.append(f"description from '{quote(current[field])}' to '{quote(new[field])}'")
-            elif field == "portion":
-                parts.append(f"portion '{quote(current[field])}' cleared" if new[field] is None
-                             else f"portion set to '{quote(new[field])}'" if current[field] is None
-                             else f"portion from '{quote(current[field])}' to '{quote(new[field])}'")
-            elif field in rules.MACROS and current[field] == new[field]:
-                parts.append(f"{field} {_shown(field, new[field], row, today)} confirmed by the person")
-            elif field == "exercise":
-                parts.append(f"activity from {current[field].name} to {new[field].name}")
-            elif field == "kcal" and current[field] == new[field]:
-                parts.append(f"kcal {_shown(field, new[field], row, today)} confirmed by the person")
-            elif _in_words(field, units):
-                word, quantity = _in_words(field, units), _quantity(field)
-                shown = lambda v: formatting.show(v, quantity, units=units)  # noqa: E731
-                if new[field] is None:
-                    with_distance = " with the distance" if field in worked_out else ""
-                    parts.append(f"{word} {shown(current[field])} cleared{with_distance}")
-                elif current[field] is None:
-                    how = ", worked out from distance and minutes" if field in worked_out else ""
-                    parts.append(f"{word} set to {shown(new[field])}{how}")
-                else:
-                    how = ", worked out from distance and minutes" if field in worked_out else ""
-                    old, now = pair(current[field], new[field], quantity, units=units)
-                    parts.append(f"{word} from {old} to {now}{how}")
-            elif new[field] is None:  # a cleared value, in words: never "none", never Python's None
-                old = _shown(field, current[field], row, today)
-                with_distance = " with the distance" if field in worked_out else ""  # the speed goes with it
-                parts.append(f"{field} {old} cleared{with_distance}")
-            else:
-                how = ", worked out from distance and minutes" if field in worked_out else ""  # the stored value
-                if current[field] is None:  # an empty field filled: never Python's None in a summary
-                    parts.append(f"{field} set to {_shown(field, new[field], row, today)}{how}")
-                else:
-                    old, now = _change(field, current[field], new[field], row, today)
-                    parts.append(f"{field} from {old} to {now}{how}")
-        eaten = food.entry_tuple(row) if kind == "food_entry" else None  # what the food is, before the change
+
+def _misread(kind: str, changes: dict) -> dict | None:
+    """What is wrong with an edit before its entry is looked at: a number sent in two units, no field at all, or
+    fields the kind does not have, each named."""
+    _, _, stored, _, errors = _parts_of(kind, changes)
+    if errors:
+        return rules.combine(errors)
+    fields, beside = editable(kind), EDITS[_deletable()[kind]].beside
+    noun = _label(kind).lower()
+    unknown = [error("invalid_field", f"'{quote(f)}' cannot be edited on a {noun}.",
+                     f"A {noun} can change: {', '.join(fields)}.") for f in stored if f not in (*fields, *beside)]
+    if not unknown and not set(stored) & set(fields):
+        return error("nothing_to_change", "No field to change was given.", f"Give one or more of: {', '.join(fields)}.")
+    return rules.combine(unknown)
+
+
+def _edit(s, user: User, kind: str, entry_id, changes: dict, by: str, drawn_at=None, approved=False) -> dict:
+    """The one edit, of every kind: under the lock, after the write limit and _misread. What a kind has of its own is
+    its row in EDITS and its fields' checks. Nothing of the entry is set until every check has passed."""
+    model = _deletable()[kind]
+    if model in SWITCHED and not weight._allowed(s, user, by):
+        return weight._refused()
+    row = owned(s, model, user.id, entry_id)
+    if row is None:
+        return not_found(kind)
+    asked, revision, stored, sent_in, _ = _parts_of(kind, changes)
+    stale = fitness_store.stale(row, revision) or entry_changed(row, drawn_at)
+    if stale:
+        return stale
+    own, fields = EDITS[model], editable(kind)
+    held = {f: _held(row, f) for f in fields if f in stored}
+    e = Edit(s, user, by, row, users.today_for(user), asked, approved, old=held)
+    before, errors = entry_dict(row), []
+    for field, value in stored.items():
+        if field not in fields:
+            continue
+        e.new[field], err = CHECKS[field](e, value) if field in CHECKS else _number(field, value)
+        if err and field in sent_in:
+            other, raw = sent_in[field]
+            limits, quantity, word = OTHER_RANGES[other]
+            err = rules.in_unit(err, other, raw, limits, quantity, word=word)
+        if err:
+            errors += err.get("errors", [err])
+    if errors:
+        return rules.combine(errors)
+    confirmed = own.confirms(row, e.new)
+    e.changed = [f for f in fields if f in e.new and (e.new[f] != e.old[f] or f in confirmed)]
+    out = {"kind": kind, "id": row.id, "changed": e.changed, "before": before, "after": before}
+    if not e.changed:
+        summary = f"{_label(kind)}: nothing changed. Every value given is already stored."
+    else:
+        moved = "date" in e.changed and hasattr(row, "zone")
+        # the time of day was of the day it left
+        times = {"occurred_at": None, "original_time": None, "zone": user.time_zone} if moved else {}
+        refused = _no_room(s, row, kind, e.new.get("date", row.date), {**e.new, **times}, "or choose another date")
+        refused = refused or own.check(e)
+        if refused:
+            return refused
+        parts, was = [_said(e, field) for field in e.changed], own.of_set(row)
         keep_version(s, row, by)  # every check has passed and something changes: the row as it stands is kept
-        if "sets" in changed:  # old first (hardening D9): no moment holds two sets with one session, lift and number
-            row.sets = []
-            s.flush()
-            row.sets = [lifts.new_set(k) for k in new["sets"]]
-        if "date" in changed and getattr(row, "occurred_at", None) is not None:
-            row.occurred_at = row.original_time = None  # the time belonged to the day it left
-        for field in changed:
-            if field == "exercise":
-                row.exercise_id, row.exercise = new["exercise"].id, new["exercise"]
-            elif field != "sets":
-                setattr(row, field, new[field])
-        note = SESSION_NOTE if kind == "lift_session" else None
-        if kind == "food_entry" and "kcal" in changed:
-            row.source, row.estimated = "you_said", False  # an edited number is the person's number
-            row.saved_food_id = row.servings = row.usda_fdc_id = row.grams = None
-            note = KCAL_NOTE
-        if kind == "food_entry" and set(rules.MACROS) & set(changed):
-            held = any(getattr(row, m) is not None for m in rules.MACROS)
-            if not held:
-                row.macros_estimated = None
-            elif stated:  # every macro held was sent: the person's own grams
-                row.macros_estimated = False
-            if row.macros_estimated is False:
-                note = f"{note} {MACROS_NOTE}" if note else MACROS_NOTE
-        if kind == "cardio_entry":
-            est = cardio.estimate(s, user, row.exercise, row.minutes, today)
-            row.estimated_kcal = est["kcal"] if est else None
-            row.estimate_weight_kg = est["weight_kg"] if est else None
-            note = REESTIMATE_NOTE if est else cardio.NO_WEIGH_IN
-        if row.logged_by == IMPORTED:
-            pass  # it keeps the key it was imported under: app.services.imports reads it on every re-run
-        elif isinstance(row, fitness_store.SESSIONS):
-            row.dedupe_key = lifts.session_key(row.date, row.notes, new.get("sets", current["sets"]))
-        elif isinstance(row, (Bodyweight, store.Weight)):
-            row.dedupe_key = body.weigh_in_key(row.date, row.kg)
-        elif isinstance(row, fitness_store.FOOD_ENTRIES):
-            # The key a food is logged under is its whole set's. Folded, an edit that leaves what the food is, such as
-            # its notes or portion, leaves the key too, so the same set sent again is still found
-            if not import_store.folded() or "date" in changed or food.entry_tuple(row) != eaten:
-                row.dedupe_key = food.entry_key(row.date, [food.entry_tuple(row)])
-        elif isinstance(row, fitness_store.CARDIO):
-            # The numbers as a log keys them (logic-audit.md, R5): a speed that equals distance over minutes, on the
-            # row as it now stands, is taken as worked out and left out of the key.
-            numbers = {f: getattr(row, f) for f in CARDIO_NUMBERS}
-            if row.speed_kmh is not None and row.speed_kmh == metrics.speed(row.distance_km, row.minutes):
-                numbers["speed_kmh"] = None
-            row.dedupe_key = cardio.cardio_key(row.date, row.exercise_id, numbers)
-        else:
-            row.dedupe_key = measurements.measurement_key(row.date, row.kind, row.value)
+        _set(e, times)
+        own.settle(e)
+        s.flush()
+        # The key it is found by when it is logged again. One an import wrote keeps the key it came under, which
+        # app.services.imports reads on every re-run, and one that is still what it was in its set keeps the set's.
+        if row.logged_by != IMPORTED and (was is None or own.of_set(row) != was):
+            row.dedupe_key = own.key(row)
         row.updated_at = db.utcnow()
         s.flush()
-        out = {"kind": kind, "id": row.id, "changed": changed, "before": before, "after": entry_dict(row),
-               "summary": f"{LABELS[kind]} changed: {'. '.join(parts)}.",
-               "links": {"day": links.page("day", date=row.date)}}
-        if note:
-            out["note"] = note
-        return with_units_note(out, user, pounds, miles)
+        out["after"] = entry_dict(row)
+        summary = " ".join(filter(None, (f"{_label(kind)} changed: {'. '.join(parts)}.", e.ends)))
+    out |= {"summary": summary, "links": {"day": links.page("day", date=row.date)}, **own.tells(s, row)}
+    if note := e.note or own.note:
+        out["note"] = note
+    return with_units_note(out, user, e.pounds(), e.miles())
+
+
+def _set(e: Edit, times: dict) -> None:
+    """The row takes its new values."""
+    row = e.row
+    for column, value in times.items():
+        setattr(row, column, value)
+    for field in e.changed:
+        if field == "sets":  # old first (hardening D9): no moment holds two sets with one session, lift and number
+            row.sets = []
+            e.s.flush()
+            row.sets = [lifts.new_set(k) for k in e.new["sets"]]
+        elif field == "exercise":
+            row.exercise_id, row.exercise = e.new["exercise"].id, e.new["exercise"]
+        else:
+            setattr(row, COLUMN.get(field, field), e.new[field])
+
+
+def _said(e: Edit, field: str) -> str:
+    """One changed field in the summary's words: what it was and what it is."""
+    old, new, units = e.old[field], e.new[field], users.units_for(e.user)
+    if field == "sets":
+        name_of = dict(e.s.execute(select(Exercise.id, Exercise.name).where(  # a retired lift too
+            or_(Exercise.user_id.is_(None), Exercise.user_id == e.row.user_id))).all())
+
+        def written(rows):  # "Back Squat 3 × 5 @ 60 kg", cut to a sane length
+            return quote(lifts.sets_text([(name_of.get(x, "?"), w, r, t, d) for x, _, w, r, t, d in rows], units))
+
+        return f"sets from {written(old)} to {written(new)}"
+    if field == "notes":
+        return "notes changed"
+    if field == "exercise":
+        return f"activity from {old.name} to {new.name}"
+    word = _in_words(field, units)
+    if word:
+        shown = lambda v: formatting.show(v, _quantity(field), units=units)  # noqa: E731
+    elif field in ("description", "portion"):
+        shown = lambda v: f"'{quote(v)}'"  # noqa: E731
+    else:
+        shown = lambda v: _shown(field, v, e.row, e.today)  # noqa: E731
+    name, worked_out = word or field, field in e.worked_out
+    if new is None:  # a cleared value, in words: never "none", never Python's None
+        return f"{name} {shown(old)} cleared" + (" with the distance" if worked_out else "")  # the speed goes with it
+    how = ", worked out from distance and minutes" if worked_out else ""
+    if old is None:  # an empty field filled
+        return f"{name} set to {shown(new)}{how}"
+    if old == new and not worked_out:
+        return f"{name} {shown(new)} confirmed by the person"
+    if word:
+        was, now = pair(old, new, _quantity(field), units=units)
+    elif field in ("description", "portion"):
+        was, now = shown(old), shown(new)
+    else:
+        was, now = _change(field, old, new, e.row, e.today)
+    return f"{name} from {was} to {now}{how}"
 
 
 def _cardio_speed(row: CardioEntry, new: dict, changed: list) -> tuple[dict, dict | None]:

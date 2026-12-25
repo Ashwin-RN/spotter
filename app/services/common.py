@@ -100,7 +100,7 @@ from typing import NamedTuple
 from sqlalchemy import Date, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app import db, fitness_store, formatting, import_store, rules, users, weight_store
+from app import db, fitness_store, formatting, import_store, measure_store, rules, users, weight_store
 from app.calllog import KEY_HOURS, REQUEST_ID, VERSION_DAYS
 from app.models import (
     CALLERS, STATUSES, Bodyweight, CallLog, CardioEntry, EntryVersion, Exercise, ExerciseAlias, LiftSession, LiftSet,
@@ -259,12 +259,14 @@ def lock_statement(dialect: str, user_id: int):
     return select(User.id).where(User.id == user_id).with_for_update()
 
 
-def lock_user(s: Session, user_id: int) -> User | None:
+def lock_user(s: Session, user_id: int, *, checked: bool = True) -> User | None:
     """Lock this person's row for the rest of the transaction, then return it. None if there is no
     such account. Call it first, before anything else reads in this session (see the module notes).
     With a claim in the context that has no row yet, the call's key is claimed here, under the lock:
     KeyKept when the person's row for that key is already there. The row is read again under the lock, so one
-    this session loaded before it keeps none of its old fields (D6's re-check and D16's held post read it)."""
+    this session loaded before it keeps none of its old fields (D6's re-check and D16's held post read it).
+    checked False: the caller has a kept answer of its own to look for first, and then asks recheck itself
+    (weight.atomic)."""
     locked = s.info.get("locked_account")
     if locked is not None:
         if locked.id != user_id:
@@ -286,9 +288,8 @@ def lock_user(s: Session, user_id: int) -> User | None:
     claiming = claim is not None and claim["row"] is None
     if claiming:
         _look_up_key(s, user_id, claim)
-    call = CALL.get()
-    if call is not None and call.needs is not None and call.account_id == user_id:
-        _recheck(s, user_id, call.needs)
+    if checked:
+        recheck(s, user_id)
     if claiming:
         _write_key(s, user_id, claim)
     return user
@@ -334,6 +335,13 @@ class AccountChanged(Exception):
     def __init__(self, code: str) -> None:
         super().__init__()
         self.code = code
+
+
+def recheck(s: Session, user_id: int) -> None:
+    """What the running call's door checked, asked again under the lock. A call with no door is never asked."""
+    call = CALL.get()
+    if call is not None and call.needs is not None and call.account_id == user_id:
+        _recheck(s, user_id, call.needs)
 
 
 def _recheck(s: Session, user_id: int, needs: Needs) -> None:
@@ -956,7 +964,7 @@ def logged_under(s: Session, model, user_id: int, on: date, key: str) -> list:
 def holds(row, key: str) -> bool:
     """Whether a weigh-in, a measurement or a cardio entry, as it stands now, is what this key was made from. A cardio
     speed that equals distance over minutes counts either way: no column says whether it was given or worked out."""
-    from app import measure_store, metrics  # here: the services import this module
+    from app import metrics  # here: the services import this module
     from app.services import body, cardio, measure
 
     if isinstance(row, weight_store.Weight):
@@ -1103,6 +1111,11 @@ def version_sets(sets: list) -> list:
     return [list(x) + [None] * (6 - len(x)) for x in sets]
 
 
+# The two stores that keep their versions in a table of their own: one row for each revision an entry has left, whole,
+# with what moved it on. It has no place for the request's id.
+OWN_HISTORY = {weight_store.Weight: weight_store.history, measure_store.Event: measure_store.history}
+
+
 def _versions(kept, kind: str, row) -> tuple:
     return (kept.user_id == row.user_id, kept.kind == kind, kept.entry_id == row.id)
 
@@ -1124,24 +1137,56 @@ def add_version(s: Session, kept, kind: str, row, before: dict, by: str, why: st
 def keep_version(s: Session, row, by: str, why: str = "edit") -> None:
     """Keep the row as it stands as its entry's newest version, in the write's own transaction, before the row
     changes (add_version, which drops the versions past the limit). A switched entry keeps its versions in the new
-    store (fitness_store.versions) and moves to its next revision."""
-    add_version(s, fitness_store.versions(row), fitness_store.kind_of(row), row, version_of(row), by, why)
-    fitness_store.turn(row)
+    store (fitness_store.versions, or OWN_HISTORY) and moves to its next revision."""
+    own = OWN_HISTORY.get(type(row))
+    if own is None:
+        add_version(s, fitness_store.versions(row), fitness_store.kind_of(row), row, version_of(row), by, why)
+        fitness_store.turn(row)
+    else:
+        _add_own(s, own, row, by, why)
     s.flush()
 
 
-def newest_version(s: Session, row) -> EntryVersion | None:
-    """The entry's newest version no older than VERSION_DAYS, or None: an older one is never put back."""
+def _add_own(s: Session, own, row, by: str | None, why: str) -> None:
+    """add_version and the next revision, for a store with a history of its own (OWN_HISTORY)."""
+    now = db.utcnow()
+    s.execute(own.insert().values(
+        user_id=row.user_id, entry_id=row.id, revision=row.revision, at=now, actor=by or "web", action=why,
+        snapshot=json.dumps(row_dict(row), ensure_ascii=False, separators=(",", ":"), allow_nan=False)))
+    row.revision += 1
+    row.updated_at = max(now, row.updated_at + timedelta(microseconds=1))
+    s.execute(delete(own).where(own.c.user_id == row.user_id, own.c.entry_id == row.id,
+                                or_(own.c.revision < row.revision - VERSIONS_KEPT,
+                                    own.c.at < now - timedelta(days=VERSION_DAYS))))
+
+
+def move_on(s: Session, row, by: str | None, why: str) -> None:
+    """An entry deleted, restored or set aside (why): its next revision. A history of its own keeps the row as it stood
+    for that too."""
+    if type(row) in OWN_HISTORY:
+        keep_version(s, row, by, why)
+    else:
+        fitness_store.turn(row)
+
+
+def newest_version(s: Session, row):
+    """The entry's newest version by an edit or an undo (why, before), no older than VERSION_DAYS, or None: an older one
+    is never put back. A delete and a restore since change none of what an edit changed, so they are passed over."""
+    since = db.utcnow() - timedelta(days=VERSION_DAYS)
+    own = OWN_HISTORY.get(type(row))
+    if own is not None:
+        return s.execute(select(own.c.action.label("why"), own.c.snapshot.label("before")).where(
+            own.c.user_id == row.user_id, own.c.entry_id == row.id, own.c.action.in_(("edit", "undo")),
+            own.c.at >= since).order_by(own.c.revision.desc()).limit(1)).first()
     kept = fitness_store.versions(row)
-    return s.scalar(select(kept).where(
-        *_versions(kept, fitness_store.kind_of(row), row),
-        kept.created_at >= db.utcnow() - timedelta(days=VERSION_DAYS),
-    ).order_by(kept.id.desc()).limit(1))
+    return s.scalar(select(kept).where(*_versions(kept, fitness_store.kind_of(row), row), kept.created_at >= since)
+                    .order_by(kept.id.desc()).limit(1))
 
 
-def read_version(model, version: EntryVersion) -> dict:
-    """A version's values as the row holds them: a date column's text is a date again."""
-    values = json.loads(version.before)
+def read_version(model, version) -> dict:
+    """A version's values as the row holds them: a date column's text is a date again. Never NOT_KEPT, which a history
+    of its own (OWN_HISTORY) has with the rest of the row."""
+    values = {name: value for name, value in json.loads(version.before).items() if name not in NOT_KEPT}
     for column in model.__table__.columns:
         if isinstance(column.type, Date) and values.get(column.name) is not None:
             values[column.name] = date.fromisoformat(values[column.name])

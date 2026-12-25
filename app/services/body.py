@@ -107,13 +107,19 @@ def check_kg(value) -> tuple[float | None, dict | None]:
     return in_range(value, "kg", lo, hi, fix)
 
 
+def stored_kg(value) -> tuple[float | None, dict | None]:
+    """check_kg, and the weight as the store in use keeps it: as it was said, or at 2 dp in the table before."""
+    kg, err = check_kg(value)
+    return (rules.to_float(value) if store.active() and not err else kg), err
+
+
 def lb_range() -> tuple[str, str]:
     """BODYWEIGHT_KG in lb, each bound moved inward: 44.1 and 881.84."""
     return rules.inward(rules.BODYWEIGHT_KG, formatting.LB, "weigh_in")
 
 
 def check_weight(data: dict, needed: bool = True) -> tuple[float | None, dict | None]:
-    """kg or lb (decision 4), checked by check_kg, a lb one said in lb with the range moved inward. Neither, when
+    """kg or lb (decision 4), checked by stored_kg, a lb one said in lb with the range moved inward. Neither, when
     needed, is "kg or lb is missing."."""
     lo, hi = rules.BODYWEIGHT_KG
     lb_lo, lb_hi = lb_range()
@@ -122,9 +128,7 @@ def check_weight(data: dict, needed: bool = True) -> tuple[float | None, dict | 
                                                  f"{lb_hi}.")
     if err or field is None:
         return None, err
-    kg, err = check_kg(value)
-    if store.active() and not err:
-        kg = rules.to_float(value)
+    kg, err = stored_kg(value)
     if err and field == "lb":
         err = rules.in_unit(err, "lb", data["lb"], rules.BODYWEIGHT_KG, "weigh_in")
     return kg, err

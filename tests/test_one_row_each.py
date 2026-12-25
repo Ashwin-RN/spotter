@@ -239,3 +239,99 @@ def test_a_measurement_s_link_name_is_its_words_joined():
     names = [rules.link_name(kind) for kind in rules.KIND_WORDS]
     assert len(set(names)) == len(names) and not [n for n in names if " " in n or n != n.lower()]
     assert set(measure_store.ADDING) <= set(rules.KIND_WORDS)
+
+
+# ---------------------------------------------------------------- one edit and one undo, the same words for every kind
+
+LABEL = {"bodyweight": "Weigh-in", "measurement": "Measurement", "lift_session": "Lift session", "food_entry": "Food entry",
+         "cardio_entry": "Cardio entry", "climb": "Climb", "day": "Kind of day"}
+SAID = {"bodyweight": "kg from 80 to 81", "measurement": "value from 80 cm to 82 cm", "lift_session": "notes changed",
+        "food_entry": "kcal from 500 to 510", "cardio_entry": "minutes from 30:00 to 31:00", "climb": "attempts from 3 to 5",
+        "day": "state from rest day to missed workout"}
+
+
+def edited(uid, kind: str, entry_id: int, **change) -> dict:
+    return services.edit_entry(uid, kind, entry_id, {**change, "revision": revision(uid, kind, entry_id)}, "claude")
+
+
+@each
+def test_an_edit_names_every_wrong_field_and_what_the_kind_can_change(site, kind):  # noqa: F811
+    _, _, uid, _ = site
+    entry_id, noun = one(uid, kind), LABEL[kind].lower()
+    was, fields = revision(uid, kind, entry_id), ", ".join(entries.editable(kind))
+    out = edited(uid, kind, entry_id, colour="red", mood="good", **CHANGE[kind])
+    assert [e["message"] for e in out["errors"]] == [f"'{f}' cannot be edited on a {noun}." for f in ("colour", "mood")]
+    assert out["error"] == "invalid_field" and out["fix"] == f"A {noun} can change: {fields}."
+    none = edited(uid, kind, entry_id)
+    assert (none["error"], none["fix"]) == ("nothing_to_change", f"Give one or more of: {fields}.")
+    late = edited(uid, kind, entry_id, date="2099-01-01", notes=5)
+    assert [e["error"] for e in late["errors"]] == ["date_in_future", "invalid_field"]
+    assert revision(uid, kind, entry_id) == was
+
+
+@each
+def test_an_edit_says_what_went_from_what_to_what_and_the_same_again_changes_nothing(site, kind):  # noqa: F811
+    _, _, uid, _ = site
+    entry_id = one(uid, kind)
+    out = ok(edited(uid, kind, entry_id, **CHANGE[kind]))
+    assert out["summary"].startswith(f"{LABEL[kind]} changed: {SAID[kind]}"), out["summary"]
+    was = revision(uid, kind, entry_id)
+    again = ok(edited(uid, kind, entry_id, **CHANGE[kind]))
+    assert again["changed"] == [] and again["before"] == again["after"] and revision(uid, kind, entry_id) == was
+    assert again["summary"] == f"{LABEL[kind]}: nothing changed. Every value given is already stored."
+
+
+@each
+def test_an_edit_that_sends_an_entry_s_own_day_with_it_is_taken_however_long_ago_it_is(site, kind):  # noqa: F811
+    _, _, uid, _ = site
+    entry_id, long_ago = one(uid, kind), DAY - timedelta(days=rules.OLDEST_DAYS + 30)
+    with db.session_scope() as s:
+        s.get(entries._deletable()[kind], entry_id).date = long_ago
+    out = edited(uid, kind, entry_id, date=long_ago.isoformat(), **CHANGE[kind])
+    assert "error" not in out and "date" not in out["changed"], out
+    assert edited(uid, kind, entry_id, date=(long_ago - timedelta(days=1)).isoformat())["error"] == "date_too_old"
+
+
+@each
+def test_an_edit_is_undone_once_and_still_after_a_delete_and_a_restore(site, kind):  # noqa: F811
+    _, _, uid, _ = site
+    entry_id = one(uid, kind)
+    before = held(uid, kind, entry_id)
+    none = services.restore_entry(uid, kind, entry_id, "claude", undo_edit=True)
+    assert (none["error"], none["fix"]) == ("nothing_to_undo", "Edit it with edit_entry.")
+    ok(edited(uid, kind, entry_id, **CHANGE[kind]))
+    ok(services.delete_entry(uid, kind, entry_id, "web"))
+    ok(services.restore_entry(uid, kind, entry_id, "web"))
+    back = ok(services.restore_entry(uid, kind, entry_id, "claude", undo_edit=True))
+    assert back["undone"] is True and held(uid, kind, entry_id) == before
+    assert back["summary"] == f"{LABEL[kind]}: the edit was undone."
+    was = revision(uid, kind, entry_id)
+    again = ok(services.restore_entry(uid, kind, entry_id, "claude", undo_edit=True))
+    assert (again["undone"], again["duplicate"], again["entry"]) == (False, True, entry(uid, kind, entry_id))
+    assert again["summary"] == f"{LABEL[kind]}: the last edit was already undone, so nothing changed."
+    assert again["note"].endswith("To change it, use edit_entry.") and revision(uid, kind, entry_id) == was
+    assert services.restore_entry(uid, kind, entry_id, "me", undo_edit=True)["error"] == "invalid_by"
+    assert services.edit_entry(uid, kind, entry_id, CHANGE[kind], "me")["error"] == "invalid_by"
+
+
+@each
+def test_an_entry_moved_to_another_day_takes_its_zone_from_now_and_leaves_its_time(site, kind):  # noqa: F811
+    _, _, uid, clock = site
+    entry_id, model = one(uid, kind), entries._deletable()[kind]
+
+    def when() -> tuple:
+        with db.new_session() as s:
+            row = s.get(model, entry_id)
+            return row.occurred_at, row.original_time, row.zone
+
+    with db.session_scope() as s:
+        row = s.get(model, entry_id)
+        row.occurred_at, row.original_time, row.zone = clock[0], clock[0].isoformat(), "Asia/Tokyo"
+        s.get(User, uid).time_zone = "Europe/London"
+    first = when()
+    ok(edited(uid, kind, entry_id, **CHANGE[kind]))
+    assert when() == first  # the day is the same: so is its time
+    ok(edited(uid, kind, entry_id, date=EARLIER))
+    assert when() == (None, None, "Europe/London")
+    ok(services.restore_entry(uid, kind, entry_id, "claude", undo_edit=True))
+    assert when() == first

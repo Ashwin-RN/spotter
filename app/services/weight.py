@@ -8,9 +8,8 @@ from secrets import token_urlsafe
 from sqlalchemy import delete, or_, select, update
 
 from app import db, fitness_store, links, metrics, rules, users
-from app.weight_store import Weight, allocate, history, pending, receipts, receipt_key
-
-_history = history
+from app.models import User
+from app.weight_store import Weight, allocate, pending, receipts, receipt_key
 from app.services import common, consent
 
 HOLD = timedelta(minutes=5)
@@ -49,10 +48,16 @@ def _authority(s, user, *, include_zone=True):
     return common.fingerprint("authority", _authority_parts(s, user, include_zone))
 
 
+def _readable(s, user):
+    """What a kept answer rests on: what may be shared, and how. Never whether the account may write, which a call that
+    writes nothing does not need (security-part-2.md, D6)."""
+    parts = _authority_parts(s, user, include_zone=True)
+    return common.fingerprint("authority", {k: v for k, v in parts.items() if k not in ("status", "changed")})
+
+
 def shared_authority(user_id):
     """What lets an assistant's call through, by name (_authority_parts, the time zone left out), or None when nothing
     does. The MCP door reads it before a call and again before its answer leaves (mcp_server.closed_now)."""
-    from app.models import User
     with db.new_session() as s:
         user = s.get(User, user_id)
         if _allowed(s, user, "claude"):
@@ -120,16 +125,16 @@ def atomic(user_id, operation, key, sent, work, *, validate=None, by="claude", l
     sends: the first answer when it is still kept, already_done when it is not. Another text under a kept key is
     saved as a new note, with no answer kept for it, and answers what the first did.
 
-    An answer given from a receipt comes back as Kept."""
+    An answer given from a receipt comes back as Kept. It is looked for before the account is asked about again: the
+    call wrote what it wrote, and its answer is the same whatever became of the account since. A call with no kept
+    answer is asked, and only then writes."""
     bad_key = key is not None and not common.is_key(key)
     if bad_key and gate is None:
         return common.invalid_key()
     with db.session_scope() as s:
-        user = common.lock_user(s, user_id)
-        if asked and user is None:
-            return common.no_account()
-        if not asked and not _allowed(s, user, by):
-            return _refused()
+        user = common.lock_user(s, user_id, checked=False)
+        if user is None:
+            return common.no_account() if asked else _refused()
         refused = gate(s, user) if gate is not None else None
         if refused is not None:
             return refused
@@ -140,7 +145,7 @@ def atomic(user_id, operation, key, sent, work, *, validate=None, by="claude", l
         if by == "claude" and operation == "delete_entry" and user.claude_can != "log_delete":
             return rules.error("not_allowed", "Deletion is disabled.", "Check Settings.")
         now = db.utcnow()
-        authority = _authority(s, user)
+        authority = _readable(s, user)
         fingerprint = common.fingerprint(operation, {"by": by, "arguments": common.fingerprint(operation, sent)})
         if key is not None:
             held = s.execute(select(receipts).where(receipts.c.user_id == user_id, receipts.c.key == key,
@@ -173,6 +178,9 @@ def atomic(user_id, operation, key, sent, work, *, validate=None, by="claude", l
                         pending.c.user_id == user_id, pending.c.token == result["proposal"], pending.c.expires_at > now)):
                     return Kept(closed(result)) if wrote else _expired()
                 return Kept(result)
+        common.recheck(s, user_id)
+        if not asked and not _allowed(s, user, by):
+            return _refused()
         if lookup_only:
             return None
         s.execute(delete(receipts).where(receipts.c.user_id == user_id, receipts.c.expires_at <= now))
@@ -190,7 +198,7 @@ def atomic(user_id, operation, key, sent, work, *, validate=None, by="claude", l
             done = "held" in result or not ("error" in result or "errors" in result or result.get("dry_run"))
             if key is not None and (done or held):
                 s.execute(receipts.insert().values(user_id=user_id, key=key, operation=operation,
-                    authority=_authority(s, user), fingerprint=fingerprint,
+                    authority=_readable(s, user), fingerprint=fingerprint,
                     proposal=result["proposal"] if held else None,
                     held_until=datetime.fromisoformat(result["expires_at"]) if held else None,
                     answer=text if size <= common.ANSWER_MAX else None,
@@ -376,7 +384,8 @@ def resolve(user_id, token, action, by, kind=KIND):
         if item.evidence != common.fingerprint("baseline", {"rows": rows}):
             return _expired()
         if data.get("entry_id"):
-            return edit(s, user, data["entry_id"], data["changes"], by, approved=True)
+            from app.services import entries
+            return entries.approved_edit(s, user, KIND, data["entry_id"], data["changes"], by)
         return record(s, user, data, by, approved=True)
 
 
@@ -384,12 +393,13 @@ def _write_all(s, user, waiting: list[dict], evidence, by) -> dict:
     """The yes to hold_all's question: every weigh-in it holds, each new one as a reading, so none takes the place of
     an entry; or, when what they rest on has moved or one is refused, none."""
     from app import items
+    from app.services import entries
     if evidence != common.fingerprint("baseline", {"rows": _grounds(s, user, waiting)}):
         return _expired()
     point, done = s.begin_nested(), []
     for one in waiting:
         if one.get("entry_id"):
-            out = edit(s, user, one["entry_id"], one["changes"], by, approved=True)
+            out = entries.approved_edit(s, user, KIND, one["entry_id"], one["changes"], by)
         else:
             out = record(s, user, {**one["new"], "date": one["date"], "mode": "reading"}, by, approved=True)
         if "error" in out or "errors" in out:
@@ -404,30 +414,26 @@ def new(s, user, on, kg, by, dedupe, *, source=None, instant=None, notes=""):
     return Weight(**values(user, on, kg, by, dedupe, allocate(s), source=source, instant=instant, notes=notes))
 
 
+def _said(sent: dict, kg) -> tuple[str, str]:
+    """(the unit a weight was sent in, the number as sent), for the row to hold beside its kg."""
+    unit = "lb" if common.sent(sent.get("lb")) else "kg"
+    raw = str(sent.get(unit, kg))
+    return unit, raw if len(raw) <= 48 else str(rules.to_float(raw))
+
+
 def values(user, on, kg, by, dedupe, entry_id, *, source=None, instant=None, notes="") -> dict:
     """Every column of a new weigh-in, given its id: what new builds, and what an import writes many at a time."""
     now = db.utcnow()
-    unit = "lb" if source and common.sent(source.get("lb")) else "kg"
-    raw = str(source[unit]) if source and unit in source else str(kg)
-    if len(raw) > 48:
-        raw = str(rules.to_float(raw))
+    unit, raw = _said(source or {}, kg)
     original_time = instant.isoformat() if instant else None
     return dict(original_time=original_time, id=entry_id, user_id=user.id, date=on, zone=user.time_zone,
                 occurred_at=instant, kg=kg, original_unit=unit, original_value=raw, logged_by=by, dedupe_key=dedupe,
                 notes=notes, created_at=now, updated_at=now, revision=1, deleted_at=None)
 
 
-def keep(s, row, by, action, table=None):
-    """Keep the row as it stands as a prior version, in its store's history (table), and move it to the next revision."""
-    history = _history if table is None else table
-    now = db.utcnow()
-    s.execute(history.insert().values(user_id=row.user_id, entry_id=row.id, revision=row.revision,
-              at=now, actor=by or "web", action=action, snapshot=_json(common.row_dict(row))))
-    row.revision += 1
-    row.updated_at = max(now, row.updated_at + timedelta(microseconds=1))
-    s.execute(delete(history).where(history.c.user_id == row.user_id, history.c.entry_id == row.id,
-        (history.c.revision < row.revision - common.VERSIONS_KEPT) |
-        (history.c.at < now - timedelta(days=common.VERSION_DAYS))))
+def keep(s, row, by, action):
+    """Keep the row as it stands as a prior version, and move it to the next revision."""
+    common.keep_version(s, row, by, action)
 
 
 READING = "reading"  # a weigh-in that stands beside the day's others, and takes the place of none
@@ -493,87 +499,31 @@ def record(s, user, data, by, *, approved=False):
         recent=[dict(date=d.isoformat(), kg=w) for d,w in reversed(points[-body.RECENT_WEIGH_INS:])],
         trend=trend, how="Trends average daily means over logged days. Latest is the last reading.",
         summary=summary, links={"progress": links.page("progress")})
+    if first:
+        result["note"] = common.duplicate_note("weigh-in")
     return common.with_units_note(result, user, common.sent(data.get("lb")), False)
 
 
-def edit(s, user, entry_id, changes, by, *, drawn_at=None, approved=False):
-    from app.services import body, entries
-    if not _allowed(s, user, by):
-        return _refused()
-    row = common.owned(s, Weight, user.id, entry_id)
-    if row is None:
-        return common.not_found(KIND)
-    error = fitness_store.stale(row, changes.get("revision")) or entries.entry_changed(row, drawn_at)
-    if error:
-        return error
-    noted = common.takes_notes(KIND)
-    fields = {"kg", "lb", "date"} | ({"notes"} if noted else set())
-    if set(changes) - fields - {"revision"} or not fields.intersection(changes):
-        if noted:
-            return rules.error("invalid_field", "A weight edit needs a date, weight or notes.", "Use kg, lb or notes.")
-        return rules.error("invalid_field", "A weight edit needs a date or weight.", "Use kg or lb.")
-    on = row.date
-    if "date" in changes and changes["date"] != on.isoformat():
-        on, error = rules.changed_date(changes["date"], users.today_for(user), "weigh-ins")
-        if error:
-            return error
-    kg = row.kg
-    if "kg" in changes or "lb" in changes:
-        kg, error = body.check_weight(changes)
-        if error:
-            return error
-    notes = row.notes
-    if "notes" in changes:  # null or blank clears it
-        notes, error = common.entry_notes(changes)
-        if error:
-            return error
-    before = common.row_dict(row)
-    changed = [name for name, new_value in (("date", on), ("kg", kg), ("notes", notes))
-               if getattr(row, name) != new_value]
-    if changed:
-        today = users.today_for(user)
-        rows = baseline(s, user.id, on, today)
-        if changed != ["notes"] and not approved and unusual(rows, kg, today):  # a note alone changes no weight
-            payload = dict(date=on.isoformat(), entry_id=row.id, kg=kg, before=before, changes={**changes, "revision": row.revision})
-            return hold(s, user, by, payload, rows)
-        keep(s, row, by, "edit")
-        if "date" in changed:
-            row.zone = user.time_zone
-            row.original_time = row.occurred_at = None
-        if "kg" in changed:
-            row.original_unit = "lb" if common.sent(changes.get("lb")) else "kg"
-            raw = str(changes[row.original_unit])
-            row.original_value = raw if len(raw) <= 48 else str(rules.to_float(raw))
-        row.date, row.kg, row.notes = on, kg, notes
-        if row.logged_by != "import":
-            row.dedupe_key = body.weigh_in_key(on, kg)
-        s.flush()
-    out = dict(kind=KIND, id=row.id, changed=changed, before=before, after=common.row_dict(row),
-               summary=("Nothing changed." if not changed else "Weigh-in updated: notes changed." if "notes" in changed
-                        else "Weigh-in updated."), links={"day": links.page("day", date=on)})
-    return common.with_units_note(out, user, common.sent(changes.get("lb")), False)
+def waits(e):
+    """The question an edit of a weigh-in waits on (entries.Own.check), or None: the day or the weight it would then have
+    is more than 3% off, and the person has not said yes to it. A note alone changes no weight."""
+    if e.approved or not {"date", "kg"} & set(e.changed):
+        return None
+    on, kg = e.new.get("date", e.row.date), e.new.get("kg", e.row.kg)
+    rows = baseline(e.s, e.user.id, on, e.today)
+    if not unusual(rows, kg, e.today):
+        return None
+    return hold(e.s, e.user, e.by, dict(date=on.isoformat(), entry_id=e.row.id, kg=kg, before=common.row_dict(e.row),
+                                        changes={**e.sent, "revision": e.row.revision}), rows)
+
+
+def note_sent(e) -> None:
+    """A changed weight is kept beside the number and the unit it was said in (entries.Own.settle)."""
+    if "kg" in e.changed:
+        e.row.original_unit, e.row.original_value = _said(e.sent, e.row.kg)
 
 
 def undo(s, row, by):
-    item = s.execute(select(history).where(history.c.user_id == row.user_id, history.c.entry_id == row.id,
-        history.c.at >= db.utcnow() - timedelta(days=common.VERSION_DAYS)).order_by(history.c.revision.desc())
-        .limit(1)).first()
-    if not item or item.action not in ("edit", "undo"):
-        return rules.error("nothing_to_undo", "There is no recent edit to undo.", "Read the current entry.")
-    before = common.row_dict(row)
-    if item.action == "edit":
-        keep(s, row, by, "undo")
-        prior = json.loads(item.snapshot)
-        row.date = date.fromisoformat(prior["date"])
-        row.zone = prior["zone"]
-        row.original_time = prior["original_time"]
-        row.occurred_at = datetime.fromisoformat(prior["occurred_at"]) if prior["occurred_at"] else None
-        row.kg, row.original_unit, row.original_value = prior["kg"], prior["original_unit"], prior["original_value"]
-        row.notes = prior.get("notes", "")  # a version leaves out a note that was not there
-        if row.logged_by != "import":
-            from app.services.body import weigh_in_key
-            row.dedupe_key = weigh_in_key(row.date, row.kg)
-        s.flush()
-    return dict(kind=KIND, id=row.id, restored=True, entry=common.row_dict(row), before=before, replaced=[],
-                duplicate=item.action == "undo", undone=item.action == "edit", summary="Weigh-in edit undone.")
-
+    """import_undo's: restore_entry's own undo of a weigh-in's last edit."""
+    from app.services import entries
+    return entries._undo_edit(s, Weight, KIND, s.get(User, row.user_id), row.id, by)

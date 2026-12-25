@@ -6,7 +6,7 @@ increment adds to it. The other kinds keep one live value a day, replaced and re
 the day's value from the one fold.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from alembic import command
 import pytest
@@ -402,3 +402,30 @@ def test_old_measurements_stay_out_of_reads_and_in_the_legacy_export(tmp_path):
     finally:
         db.dispose()
         config.use_settings(previous)
+
+
+def test_no_edit_undo_or_restore_takes_a_day_past_its_range(person):
+    """A day's total stays in its range whichever day the change is felt on: the one it comes to and the one it leaves."""
+    after = datetime.fromisoformat(DAY).date() - timedelta(days=1)
+    first = drink(person, 15_000)["id"]
+    total = measure(person, "water_ml", 1_000, mode="total")["id"]  # holds the first back
+    drink(person, 6_000)
+    left = services.edit_entry(person, "measurement", total, {"date": after.isoformat()}, "claude")
+    assert left["error"] == "invalid_field" and "21,000" in left["message"]  # 15,000 + 6,000 is what it would leave
+    assert services.edit_entry(person, "measurement", total, {"value": 15_000}, "claude")["error"] == "invalid_field"
+    assert day_value(person, "water_ml") == 7_000 and live(person, "water_ml")
+    small = services.edit_entry(person, "measurement", first, {"value": 200}, "claude")
+    assert small["summary"] == "Measurement changed: value from 15,000 ml to 200 ml."
+    assert services.edit_entry(person, "measurement", total, {"date": after.isoformat()}, "claude")["changed"] == ["date"]
+    back = services.restore_entry(person, "measurement", first, "claude", undo_edit=True)
+    assert back["error"] == "invalid_field" and day_value(person, "water_ml") == 6_200  # 200 + 6,000 still
+
+
+def test_an_edit_in_inches_keeps_what_was_sent_and_its_undo_brings_the_first_back(person):
+    made = measure(person, "waist", 33, unit="in")["id"]
+    out = services.edit_entry(person, "measurement", made, {"value": 32, "unit": "in"}, "claude")
+    assert out["summary"] == "Measurement changed: value from 83.8 cm to 81.3 cm."
+    assert (out["after"]["original_value"], out["after"]["original_unit"]) == ("32", "in")
+    back = services.restore_entry(person, "measurement", made, "claude", undo_edit=True)["entry"]
+    assert (back["value"], back["original_value"], back["original_unit"]) == (83.82, "33", "in")
+    assert measure(person, "waist", 33, unit="in")["duplicate"] is True  # found again by what it holds now

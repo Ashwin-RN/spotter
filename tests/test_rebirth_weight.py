@@ -207,3 +207,41 @@ def test_protocol_and_page(switched, web_client):
     for r in call("get_log")["days"][0]["readings"]:
         assert f'/entries/bodyweight/{r["id"]}/edit' in page.text
 
+
+
+def test_a_kept_answer_is_given_back_before_the_account_is_asked_about_again(person):
+    """security-part-2.md D6: a call sent again has written what it wrote. A new one is asked first, and leaves no key."""
+    from app.models import User
+    from app.services import common, weight
+    send = lambda key: weight.atomic(person, "log", key, {"kg": 80}, lambda: weigh(person, 80))  # noqa: E731
+    first = send("first-key")
+    with db.session_scope() as s:
+        s.get(User, person).status = common.SUSPENDED_STATUS
+    again = send("first-key")
+    assert isinstance(again, weight.Kept) and again == first
+    assert send("second-key")["error"] == "consent_required"
+    with db.session_scope() as s:
+        s.get(User, person).status = "active"
+    assert send("second-key")["duplicate"] is True  # the refused call left no key behind
+
+
+def test_a_weigh_in_sent_twice_says_so_in_the_words_of_every_kind(person):
+    from app.services import common
+    assert "note" not in weigh(person, 80)
+    assert weigh(person, 80)["note"] == common.duplicate_note("weigh-in")
+
+
+def test_an_edit_over_3_percent_off_waits_for_a_yes(person):
+    from app.services import weight
+    weigh(person, 80)
+    item = weigh(person, 80.5)["id"]
+    edit = lambda **change: services.edit_entry(person, "bodyweight", item, change, "claude")  # noqa: E731
+    asked = edit(lb=200)
+    assert asked["error"] == "ask_first" and asked["change"]["entry_id"] == item
+    assert services.get_entry(person, "bodyweight", item)["entry"]["revision"] == 1  # nothing written yet
+    done = weight.resolve(person, asked["proposal"], "confirm", "claude")
+    assert done["changed"] == ["kg"] and done["after"]["kg"] == pytest.approx(90.718474)
+    assert (done["after"]["original_value"], done["after"]["original_unit"]) == ("200", "lb")
+    assert "error" not in edit(kg=85)  # near the average, which this weigh-in is part of
+    back = services.restore_entry(person, "bodyweight", item, "claude", undo_edit=True)
+    assert back["undone"] is True and back["entry"]["original_value"] == "200"
