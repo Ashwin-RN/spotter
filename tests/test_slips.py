@@ -101,10 +101,10 @@ def test_the_answer_alone_says_what_waits_why_what_to_ask_and_the_whole_call_for
 def test_the_other_sets_are_saved_and_the_answer_says_which_wait(squats):
     out = ok(log(squats, sets(70, 171, 72)))
     assert [x["weight_kg"] for x in out["session"]["sets"]] == [70, 72]
-    assert [x["set_number"] for x in out["session"]["sets"]] == [1, 2]
+    assert [x["set_number"] for x in out["session"]["sets"]] == [1, 3]
     assert "Not saved yet" in out["summary"] and "171 kg" in out["held"][0]["what"]
     done = ok(yes(squats, out["held"][0]))
-    assert done["id"] == out["id"] and [x["weight_kg"] for x in done["session"]["sets"]] == [70, 72, 171]
+    assert done["id"] == out["id"] and [x["weight_kg"] for x in done["session"]["sets"]] == [70, 171, 72]
 
 
 def test_a_no_writes_nothing_and_the_right_number_is_logged_after_it(squats):
@@ -119,10 +119,10 @@ def test_a_no_writes_nothing_and_the_right_number_is_logged_after_it(squats):
 
 @pytest.mark.parametrize("had, sent, waits", [
     ([71], 106.5, False), ([71], 107, True),      # over 1.5 times, not at it
-    ([6], 10, False), ([6], 16, False), ([6], 17, True),  # small weights: one dumbbell up is no slip
+    ([6], 9, False), ([6], 10, True), ([6], 16, True), ([6], 17, True),  # small weights too: no least step in kg
     ([0], 20, False),                              # no weight above 0 yet: nothing to judge by
     ([71, 120], 171, False)])                      # the heaviest counts, not the last
-def test_the_line_is_over_one_and_a_half_times_the_heaviest_and_more_than_10_kg_above_it(send, had, sent, waits):
+def test_the_line_is_over_one_and_a_half_times_the_heaviest(send, had, sent, waits):
     ok(log(send, sets(*had), 5))
     out = log(send, sets(sent))
     assert (out.get("error") == "ask_first") is waits
@@ -187,14 +187,15 @@ def as_sets(*kgs, lift="Back Squat"):
     return [{"exercise": lift, "weight_kg": kg, "reps": 5} for kg in kgs]
 
 
-def test_a_wild_set_of_an_edit_waits_and_the_set_it_replaces_stays_until_the_yes(squats):
+def test_an_edit_with_a_wild_set_waits_whole_and_the_session_stays_as_it_was_until_the_yes(squats):
     was = ok(log(squats, sets(60, 65)))
-    out = ok(edit(squats, was, as_sets(60, 171, 70), notes="felt good"))
-    assert [x["weight_kg"] for x in out["after"]["sets"]] == [60, 65, 70] and out["after"]["notes"] == "felt good"
+    out = edit(squats, was, as_sets(60, 171, 70), notes="felt good")
+    stands = ok(squats("get_log", date=ago(0)))["days"][0]["sessions"][0]
+    assert out["error"] == "ask_first" and [x["weight_kg"] for x in stands["sets"]] == [60, 65] and stands["notes"] == ""
     done = ok(yes(squats, out["held"][0]))
-    assert [x["weight_kg"] for x in done["session"]["sets"]] == [60, 171, 70] and done["session"]["notes"] == "felt good"
-    back = ok(squats("restore_entry", kind="lift_session", entry_id=was["id"], undo_edit=True, revision=done["session"]["revision"]))
-    assert [x["weight_kg"] for x in back["entry"]["sets"]] == [60, 65, 70]
+    assert [x["weight_kg"] for x in done["after"]["sets"]] == [60, 171, 70] and done["after"]["notes"] == "felt good"
+    back = ok(squats("restore_entry", kind="lift_session", entry_id=was["id"], undo_edit=True, revision=done["after"]["revision"]))
+    assert [x["weight_kg"] for x in back["entry"]["sets"]] == [60, 65]
 
 
 def test_an_edit_that_only_makes_one_set_wild_changes_nothing_until_the_yes(squats):
@@ -210,7 +211,7 @@ def test_an_edit_to_another_lift_with_only_a_wild_set_swaps_them_at_the_yes(squa
     was = ok(log(squats, sets(60, lift="bench")))
     out = edit(squats, was, as_sets(171))
     assert out["error"] == "ask_first" and kept(squats.uid)[-1] == ("Bench Press", 60)
-    assert ok(yes(squats, out["held"][0]))["session"]["sets"][0]["exercise"] == "Back Squat"
+    assert ok(yes(squats, out["held"][0]))["after"]["sets"][0]["exercise"] == "Back Squat"
     assert kept(squats.uid)[-1] == ("Back Squat", 171) and len(kept(squats.uid)) == 3
 
 
@@ -224,13 +225,14 @@ def test_a_weight_the_session_already_holds_is_not_asked_about_again(squats):
     assert waiting(squats.uid) == 0
 
 
-def test_a_yes_to_an_edit_whose_session_has_moved_on_adds_the_set_and_loses_none(squats):
+def test_a_yes_to_an_edit_whose_session_has_moved_on_writes_nothing_and_says_how_it_stands(squats):
     was = ok(log(squats, sets(60, 65)))
-    out = ok(edit(squats, was, as_sets(60, 171, 70)))
-    now = ok(squats("edit_entry", kind="lift_session", entry_id=was["id"], revision=out["after"]["revision"], sets=as_sets(62, 66)))
+    out = edit(squats, was, as_sets(60, 171, 70))
+    now = ok(squats("edit_entry", kind="lift_session", entry_id=was["id"], revision=was["session"]["revision"], sets=as_sets(62, 66)))
     assert "held" not in now
-    done = ok(yes(squats, out["held"][0]))
-    assert [x["weight_kg"] for x in done["session"]["sets"]] == [62, 66, 171]
+    late = yes(squats, out["held"][0])
+    assert late["error"] == "stale_revision" and [x["weight_kg"] for x in late["entry"]["sets"]] == [62, 66]
+    assert kept(squats.uid)[2:] == [("Back Squat", 62), ("Back Squat", 66)] and waiting(squats.uid) == 0
 
 
 def test_a_yes_to_an_edit_of_a_deleted_session_says_so_and_writes_nothing(squats):
@@ -320,10 +322,12 @@ def test_among_several_entries_the_rest_is_written_and_no_other_question_is_lost
              {"kind": "lifts", "parts": sets(60, lift="bench")}]
     out = ok(squats("log", items=items))
     assert [r.get("waiting", False) for r in out["results"]] == [True, False, False, False]
-    assert len(out["held"]) == 2 and "2 lifts wait" in out["summary"]
+    assert len(out["held"]) == 1 and "171 kg" in out["held"][0]["what"] and "180 kg" in out["held"][0]["what"]
+    assert out["held"][0]["what"] in out["summary"]
     assert kept(squats.uid)[2:] == [("Back Squat", 70), ("Bench Press", 60)]
     done = ok(yes(squats, out["held"][0]))
-    assert done["id"] == out["results"][3]["id"]  # into the day's session, which was not there when it was asked
+    assert done["results"][0]["id"] == out["results"][3]["id"]  # into the day's session, which was not there when it was asked
+    assert kept(squats.uid).count(("Back Squat", 171)) == kept(squats.uid).count(("Back Squat", 180)) == 1
 
 
 def test_a_refused_call_of_several_keeps_no_question(squats):
@@ -336,7 +340,8 @@ def test_an_item_of_edits_waits_the_same_way(squats):
     was = ok(log(squats, sets(60, 65)))
     out = ok(squats("edit_entry", items=[{"kind": "lift_session", "entry_id": was["id"], "revision": was["session"]["revision"],
                                           "sets": as_sets(62, 180)}]))
-    assert len(out["held"]) == 1 and out["results"][0]["changed"] is True and out["undo"]
+    assert len(out["held"]) == 1 and out["results"][0]["waiting"] is True and "undo" not in out
+    assert kept(squats.uid)[2:] == [("Back Squat", 60), ("Back Squat", 65)]
 
 
 # ---------------------------------------------------------------- the day's page, and the end of the record
@@ -400,5 +405,5 @@ def test_it_goes_with_the_health_data_and_with_the_account(squats, monkeypatch, 
 
 def test_the_words_an_assistant_reads_give_the_rule_its_own_numbers():
     said = agent_text.SET_WAITS
-    assert f"{slips.TIMES} times" in said and f"{slips.DAYS} days" in said and f"{slips.SMALL_KG} kg" in said
+    assert f"{slips.TIMES} times" in said and f"{slips.DAYS} days" in said and " kg" not in said
     assert len(agent_text.INSTRUCTIONS) < 4096

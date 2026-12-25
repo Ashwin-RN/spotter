@@ -186,7 +186,7 @@ from app.models import (
     CLAUDE_CAN, MEASUREMENT_KINDS, Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, Measurement, Program,
     Routine, SavedFood, User, WriteKey,
 )
-from app.services import account as account_checks, asks, body, common, consent, entries, lifts, measurements
+from app.services import account as account_checks, asks, body, common, consent, entries, lifts, measurements, slips
 from app.services import progress as progress_data
 from app.services import export as export_service
 from app.services import feedback as feedback_service
@@ -3855,8 +3855,8 @@ async def answer_sets(request: Request) -> Response:
                          "lifts")
     if "too_many_writes" in codes(result):
         return too_many(request, result)
-    if "proposal_expired" in codes(result):
-        return message(request, "Already answered", "Those sets were answered already, or can no longer be saved.",
+    if slips.CLOSED & set(codes(result)):
+        return message(request, "Not saved", "That was answered already, or its session was changed or deleted since.",
                        "The day shows what is logged.", status_code=409)
     if failed(result):
         return message(request, "Not saved", result["message"], "The question still waits on the day's page.", status_code=400)

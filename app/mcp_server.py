@@ -1692,8 +1692,10 @@ def log_work(routed: log_shape.Routed, account: int, foods: dict | None = None) 
         said = out.pop("said", [])
         return {**out, "summary": " ".join([*said, out["summary"]])} if said and isinstance(out.get("summary"), str) else out
     # The names and the log are one transaction under the account lock: a log refused for any reason (a second
-    # unknown lift, a future date) leaves none of the names it asked to keep made, as an import's own does.
-    return exercises_own.all_or_none(account, work, refused=lambda out: "error" in out or "errors" in out)
+    # unknown lift, a future date) leaves none of the names it asked to keep made, as an import's own does. One that
+    # waits for the person's yes is not refused: its question stays.
+    return exercises_own.all_or_none(account, work, refused=lambda out: "held" not in out and (
+        "error" in out or "errors" in out))
 
 
 def log_entry_work(routed: log_shape.Routed, account: int, foods: dict | None = None) -> dict:
@@ -1732,7 +1734,8 @@ SHAPE_STEPS = {"day": log_day_step}  # log's step for each shape of app/shapes.p
 
 def _log_step(routed: log_shape.Routed, account: int, foods: dict | None = None) -> dict:
     if routed.kind == "lifts" and set(log_shape.LIFT_ANSWER) & set(routed.arguments):  # the answer to a set that waits
-        return weight.resolve(account, routed.arguments.get("proposal"), routed.arguments.get("action"), "claude", "lifts")
+        out = weight.resolve(account, routed.arguments.get("proposal"), routed.arguments.get("action"), "claude", "lifts")
+        return with_clash(out, account, routed.kind, out["session"]["date"]) if "session" in out else out
     model = SHAPE_ARGUMENTS[routed.kind] if routed.kind in SHAPE_ARGUMENTS else (
         WeightCommand if routed.kind == "bodyweight" and weight_store.active() else
              MeasureCommand if routed.kind == "measurement" and measure_store.active() else
@@ -1759,7 +1762,12 @@ def _log_step(routed: log_shape.Routed, account: int, foods: dict | None = None)
     out = step(account, **arguments)
     if "error" in out or "errors" in out:
         return log_shape.said_as_sent(out, routed.kind, routed.converted)
-    against = "" if out.get("duplicate") else day_facts.against(account, routed.kind, arguments.get("date"))
+    return with_clash(out, account, routed.kind, arguments.get("date"))
+
+
+def with_clash(out: dict, account: int, kind: str, on) -> dict:
+    """What was logged of a day, with what the person said of that day when the two disagree."""
+    against = "" if out.get("duplicate") else day_facts.against(account, kind, on)
     return {**out, "summary": f"{out['summary']} {against}"} if against and isinstance(out.get("summary"), str) else out
 
 

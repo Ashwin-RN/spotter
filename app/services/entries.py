@@ -111,7 +111,7 @@ from app.services import measure, weight
 from app import db, formatting, links, metrics, rules, users
 from app.log_shape import table_word
 from app.models import (
-    CLAUDE_CAN, IMPORTED, Bodyweight, CardioEntry, Exercise, FoodEntry, Goal, LiftSession, Measurement, Program,
+    CLAUDE_CAN, IMPORTED, Bodyweight, CardioEntry, Exercise, FoodEntry, Goal, Measurement, Program,
     Routine, SavedFood, User, entry_models,
 )
 from app.rules import error, quote
@@ -565,11 +565,6 @@ def hold_usda_food(s, kind: str, values: dict) -> None:
 
 # ---------------------------------------------------------------- edit
 
-def _set_rows(row: LiftSession) -> list[tuple]:
-    """The session's sets as lifts.number_sets gives them: six items each, time and distance among them."""
-    return [lifts.set_row(x) for x in sorted(row.sets, key=lambda x: x.id)]
-
-
 def _quantity(field: str) -> str | None:
     """The quantity a number field is shown in, in an edit summary."""
     return "weigh_in" if field == "kg" else rules.NUMBER_QUANTITIES.get(field)
@@ -791,7 +786,7 @@ def _as_it_stands(user_id: int, function: str, kind, entry_id, undo: bool, may_d
         return {"kind": kind, "id": row.id, "entry": entry_dict(row)}
 
 
-def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str, drawn_at=None) -> dict:
+def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str, drawn_at=None, approved=False) -> dict:
     """Change one entry in place. changes holds only the fields to change:
     lift_session {date?, notes?, sets?}, bodyweight {date?, kg?}, measurement {date?, value?}, and notes for every
     kind once every store has switched (editable): null or a blank clears a note, a call without it leaves it.
@@ -800,7 +795,8 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
     Returns {kind, id, changed [fields whose stored value differs], before, after, summary,
     links {day}[, note]} or {error, message, fix}. The same values again are a success with
     changed []. A goal is edited with set_goal. drawn_at, from a web form only: the entry's updated_at as
-    its page drew it. An entry that changed since is entry_changed.
+    its page drew it. An entry that changed since is entry_changed. An assistant's edit with a set far above everything
+    lifted is held whole for the person's yes (slips), which makes it with approved.
     """
     if (note := _note(kind)) is not None:
         return note.edit(user_id, entry_id, changes, by)
@@ -888,12 +884,15 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
                 errors += err.get("errors", [err])
         if errors:
             return rules.combine(errors)
-        waits = []
-        if "sets" in new:  # a set far above everything lifted waits for the person's yes; the rest of the edit is made
-            waits, new["sets"] = slips.edited(s, user, by, _set_rows(row), new["sets"], new.get("date", row.date))
-
-        def asking(out):
-            return slips.beside(out, slips.hold(s, user, by, waits, on=row.date, session=row.id, edit=True))
+        if "sets" in new:
+            had, on = lifts.set_rows(row), new.get("date", row.date)
+            if [(lift, *of) for lift, _, *of in new["sets"]] == [(lift, *of) for lift, _, *of in had]:
+                new["sets"] = had  # the same sets in the same order: a gap in their numbers is no change
+            waits = [] if approved else slips.doubts(s, user, by, new["sets"], on, had=had)
+            if waits:
+                return slips.asked(slips.ask(s, user, by, [{
+                    "session": row.id, "date": on.isoformat(), "rows": new["sets"], "waits": waits,
+                    "changes": {**sent_changes, "revision": row.revision}}]))
 
         miles = any(sent(sent_changes.get(f)) for f in ("distance_mi", "speed_mph"))
         pounds = sent(sent_changes.get("lb")) or (isinstance(sent_changes.get("sets"), list) and any(
@@ -901,7 +900,7 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
 
         current = {f: getattr(row, f, None) for f in fields if f not in ("sets", "exercise")}
         if kind == "lift_session":
-            current["sets"] = _set_rows(row)
+            current["sets"] = lifts.set_rows(row)
         if kind == "cardio_entry":
             current["exercise"] = row.exercise
         if kind == "food_entry" and "kcal" in new:
@@ -919,8 +918,6 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
         changed = [f for f in fields if f in new and (new[f] != current[f] or (f == "kcal" and restated)
                                                                or (f in rules.MACROS and confirmed
                                                                    and new[f] is not None))]
-        if not changed and waits:
-            return slips.asked(slips.hold(s, user, by, waits, on=row.date, session=row.id, edit=True))
         if not changed:
             out = {"kind": kind, "id": row.id, "changed": [], "before": before, "after": before,
                    "summary": f"{LABELS[kind]}: nothing changed. Every value given is already stored.",
@@ -1054,7 +1051,7 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
                "links": {"day": links.page("day", date=row.date)}}
         if note:
             out["note"] = note
-        return with_units_note(asking(out), user, pounds, miles)
+        return with_units_note(out, user, pounds, miles)
 
 
 def _cardio_speed(row: CardioEntry, new: dict, changed: list) -> tuple[dict, dict | None]:
