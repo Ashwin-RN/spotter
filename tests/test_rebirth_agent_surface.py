@@ -28,31 +28,31 @@ from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - 
 # The tools list with every store switched: the SHA-256 of each tool as compact JSON with sorted keys, as PUBLISHED
 # hashes the list with the flag off. Stage 8, package C: agent_text's words.
 SWITCHED_TOOLS = {
-    "whoami": "c3796d8d50c6df8e41745be191474e45cd636d44a4d77e5c279d3d604955dceb",
+    "whoami": "1805e7c91a09042ddc1d7dd76edde46e2add306803cc2fc46d1fd179960d766b",
     "list_exercises": "c3370faff1ca6fc0f6db9fffb6e2a775f47d8a59bc153f8b8e1b95d97bfbb3a9",
-    "log": "f63a5a71941f519950f339e2257069c89979837c764932c870a1a1bd22fc8240",
+    "log": "db849036778c28b576859979b71989b1e1bffb1f646938e2520a07f254bd748d",
     "guide": "7942c3acd64b7a21cfd2da44add1f248ee67c4f54dcd455d77155459054f54ff",
-    "set_goal": "9dc9c2cad677224b8387ab38426756520448c8f094db6517738cda3262962615",
-    "get_progress": "89f452191237cc8018028b05d6df77529171b89add4afd8b74584c0da606a613",
-    "update_settings": "ba4f38bc7675af0c2839798a13a45e531512ae6bbb61233c4b6c059267f64a6f",
-    "get_log": "97fc67606ad66676442c59e89b9592c7db29988d3e4f5eb1746df5a3c1702072",
-    "edit_entry": "8fe4c78ac2ed0f04141d41e1fef19eab05b4d6bfce7602e9dca9d45a1919397f",
-    "restore_entry": "6085d3b8eb278b88dc2022ff015b22bd756bbf59b072df93d23f8a53093ab1a6",
-    "delete_entry": "9382f193da9592cbc8b474d86889282f6b02a19ee6d279ab1170083f2e35d480",
+    "set_goal": "693d70e5420eae55a6fdb9d0c4769d72f453c1e0bc99637140d6b94293b32439",
+    "get_progress": "413a2689bca5c4a51c86ebcf7392958be27de41a949ce81d151fe875f0d1c336",
+    "update_settings": "281331635fb91078dd3e122b1427b1fd7737e9c5ec7277bf29e51eab77904886",
+    "get_log": "89b3b155e99a77197bd57b11565832780bd12f3bf8d79787e621b4b9c197576a",
+    "edit_entry": "11861126f20c009aef7453495c8361234645f748a226707c9726fa2afe4948ba",
+    "restore_entry": "503bed868b4c04fa03bf4816129dbf41622074d61c42009555144f823e8a4d6b",
+    "delete_entry": "a2cc4e1e84a87bcb86b0cac03a92b44e7597fad758b746977715e23181b4cfd7",
     "find_food": "ac49bb4927366998569a7c2928b3d633cf3b76a73581fea91571bfb74c176de5",
     "save_food": "92612147826d76a7419f84228eb695a2dd2329e26b57e8b6bebbcbdf6824b50e",
-    "get_trends": "b5f88fbe9c78b26c5976f2270fa4f050c8299b196b1c6d4b1c96c809967a5786",
-    "get_figures": "267222206d18c197f3a6fd64283d25966965f98cb917d9951c5e1947a24e45d4",
-    "get_goals": "a046eb014aaecf4b4160315c1897dd97dbec332374e95d6db7dd800ecce40c75",
+    "get_trends": "0cc474a96028dc03bfcbe9a34ed88feca612a7166d8aa7f1e204bdb223a984ab",
+    "get_figures": "b0fd399334a4c41413c9f94ee0ce466a4a4b71d5a69b1d0243864d53791e74e1",
+    "get_goals": "4a388505e19e746d285c3017c0cbff4ef3e4e1c1c936add22c90a2aabd7f3f6f",
     "import_entries": "f2f3dc83fb95580637e860856860d750a142c29afd4daeb62dadeef0a0acdb5f",
     "send_feedback": "ceaeacaae86fc242c87338516efaff01cba2e32a1fc7062131c39c6f67584430",
     "save_routine": "7c6b01e34f8a455f7347489dad521027bf6457fc6b168e271d29df0dea40e3f3",
     "save_program": "0de7461cead87d80164349ecf167a34d7520bc0a509d84d132adb1322f814298",
     "get_routines": "4779619a079d196c3ef9ab8e8718581cdf9c5cca0962a8788339c432ff718eed",
     "what_is_logged": "e63c2b1b38f2a56c9235d94d3f4535f9e1038e5dabdb1a778ac7d2d34901926c",
-    "get_data": "3a27d918ffea08c99d6aa765ed9baed4e9e53ac306a2ed96271ad246c8aeba28",
+    "get_data": "ad48cfe9c44f804d8e4e27136d145ea19b88384e880692d575be3a6f0c4d571a",
 }
-SWITCHED_INSTRUCTIONS = "65bd8e7397d421410fc9d5872d06456091590993020c036f219f21b4fedb6d6f"
+SWITCHED_INSTRUCTIONS = "b8323c7aa4376644c78043a648e9b63ea153766addf587d53a93278e4c3b4864"
 
 # The mixed states: some stores switched, not all six. Each keeps the old words.
 MIXED = {
