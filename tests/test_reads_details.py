@@ -126,18 +126,10 @@ def test_a_link_has_one_way_to_say_each(link, right):
     assert pieces._want(link) is None and pieces.link_name(pieces._want(right)) == right
 
 
-def test_the_words_that_were_not_kept_are_asked_for_once_that_list_has_lost_them(monkeypatch):
-    """The other builder takes the rest between sets and the time of day out of what Spotter does not keep."""
-    assert asked("bench by rest between sets")[1] == ["rest-between-sets"]
-    monkeypatch.setattr(pieces, "NOT_KEPT", {k: v for k, v in pieces.NOT_KEPT.items() if k not in ("rest-between-sets", "time-of-day")})
-    monkeypatch.setattr(pieces, "NOT_KEPT_ALSO", {k: v for k, v in pieces.NOT_KEPT_ALSO.items() if v in pieces.NOT_KEPT})
-    pieces._not_kept.cache_clear()
-    try:
-        for text, link in {"bench by rest between sets": f"{BENCH}~rest", "bench by time of day": f"{BENCH}~start",
-                           "workouts by time of day": "workouts~start"}.items():
-            assert asked(text) == ([link], [], [])
-    finally:
-        pieces._not_kept.cache_clear()
+def test_the_words_that_were_not_kept_are_asked_for():
+    for text, link in {"bench by rest between sets": f"{BENCH}~rest", "bench by time of day": f"{BENCH}~start",
+                       "workouts by time of day": "workouts~start"}.items():
+        assert asked(text) == ([link], [], [])
 
 
 # ================================================================ one workout, set by set
