@@ -686,7 +686,7 @@ GOAL_KINDS_TEXT = "lift, bodyweight, measurement or cardio_best."
 class Projection(BaseModel):
     slope_per_week: float = Field(
         description="The pace so far: the fitted change per week, the same as the goal's actual_per_week.")
-    projected: float | None = Field(description="Where the pace so far leads on the target date, in the goal's unit.")
+    projected: float | None = Field(description="Where the entries put the measure on the target date, in the goal's unit. Null once it is past.")
     status: str | None = Field(description="The same as the goal's status.")
     points_used: int = Field(description="How many points the trend line used.")
     latest: float = Field(description="Where the person is now, in the goal's unit: the same value as the goal's latest.")

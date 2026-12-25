@@ -65,7 +65,7 @@
         <dt>So far</dt>{% if g.actual_per_week is not none %}<dd>{{ pace(g, g.actual_per_week) }}</dd>{% else %}<dd class="words">Not enough data yet</dd>{% endif %}
         <dt>When</dt>{% if g.status == "reached" %}<dd class="words">Reached</dd>{% elif g.projected_range %}<dd>{{ g.projected_note }}</dd>{% else %}<dd class="words">{{ g.projected_note }}</dd>{% endif %}
       </dl>
-      {% if g.status == "behind" %}<p class="goal-ask">Ask your assistant how to reach this target by its date.</p>{% endif %}
+      {% if g.status == "behind" and not g.line_ended %}<p class="goal-ask">Ask your assistant how to reach this target by its date.</p>{% endif %}
       <div class="goal-actions">
         {{ status_form(g.goal_id, "hit", "Hit", "secondary", g.revision|default(none)) }}
         {{ status_form(g.goal_id, "dropped", "Drop", revision=g.revision|default(none)) }}

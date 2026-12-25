@@ -1767,7 +1767,7 @@ def test_each_card_on_the_page_is_its_goal_charts_goal(signed, monkeypatch, stat
         assert card["by"] == [f"by {formatting.day(g['target_date'], charted['today'])}"]
         assert card["head_tags"] == []
         assert card["tag"][1] == TAG_WORDS[g["status"]]
-        assert card["ask"] == ([ASK] if g["status"] == "behind" else [])
+        assert card["ask"] == ([ASK] if g["status"] == "behind" and not g["line_ended"] else [])
         assert card["cells"] == fact_cells(g, charted["today"])
         assert card["chart"] == [("figure", [f"chart-goal-{g['goal_id']}"])]
         if g["latest"] is None:
@@ -1780,7 +1780,8 @@ def test_each_card_on_the_page_is_its_goal_charts_goal(signed, monkeypatch, stat
         assert card["plan_lines"] == plan_words(g)
         still = g["status"] == "on track" and (g["projected_date"] or "9999") > g["target_date"]  # no middle day by the date
         assert card["means"] == [g["note"] if g["status"] == "not enough data" else
-                                 web.STILL_MEANS if still else web.STATUS_MEANS[g["status"]]]
+                                 web.STILL_MEANS if still else
+                                 web.PAST_MEANS if g["status"] == "behind" and g["line_ended"] else web.STATUS_MEANS[g["status"]]]
 
 
 @pytest.mark.parametrize("state", ["four weeks", "edge", "line ended"])
@@ -1822,6 +1823,8 @@ def test_a_goal_past_its_date_says_the_target_and_no_days(signed, monkeypatch):
     assert card["heading"] == "Behind the target"
     assert card["plan_lines"] == ["79 kg now against the target of 75 kg: 4 kg behind."]
     assert card["now_words"] == ["now, the latest weigh-in"]
+    assert card["tag"][1] == "Behind" and card["ask"] == []  # nothing is left to be done by that date
+    assert card["means"] == ["The date is past, and the target was not reached."]
 
 
 @pytest.mark.parametrize("first, again", [("dropped", "dropped"), ("hit", "hit"), (None, "open")],
@@ -2238,7 +2241,7 @@ def test_the_behind_line_holds_no_label_and_no_figure_in_every_state_that_shows_
     goals = services.goal_charts(uid)["goals"]
     for g in goals:
         card = goal_card(page, g["goal_id"])
-        if g["status"] != "behind":
+        if g["status"] != "behind" or g["line_ended"]:  # nothing is left to be done by a date that is past
             assert card["ask"] == [] and ("p", ["goal-ask"]) not in card["parts"]
             continue
         assert card["ask"] == [ASK]
@@ -2246,7 +2249,7 @@ def test_the_behind_line_holds_no_label_and_no_figure_in_every_state_that_shows_
         assert g["label"] not in ASK and not re.search(r"\d", ASK)
         assert "gap" not in ASK and "track" not in ASK
     assert any(g["status"] == "behind" for g in goals) == (state in ("edge", "line ended"))
-    assert page.count('class="goal-ask"') == sum(g["status"] == "behind" for g in goals)
+    assert page.count('class="goal-ask"') == sum(g["status"] == "behind" and not g["line_ended"] for g in goals)
 
 
 def test_a_card_runs_head_now_standing_chart_facts_the_behind_line_and_actions(signed, fake_goals):

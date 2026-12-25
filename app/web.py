@@ -5136,6 +5136,7 @@ STATUS_MEANS = {"reached": "The target is reached.", "on track": "Going by your 
 # On track says that the target can still be reached by the date. Where the middle of the days given is later than that, or
 # no day is given, the page says no more than that.
 STILL_MEANS = "The target can still be reached by the date."
+PAST_MEANS = "The date is past, and the target was not reached."
 
 
 def now_words(goal: dict, units=None) -> str | None:
@@ -5191,6 +5192,8 @@ def status_means(goal: dict) -> str | None:
         return goal["projected_note"]
     if status == "on track" and not (middle and middle <= goal["target_date"]):
         return STILL_MEANS
+    if status == "behind" and goal.get("line_ended"):
+        return PAST_MEANS
     return STATUS_MEANS.get(status)
 
 
