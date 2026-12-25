@@ -10,10 +10,8 @@ Targets:
                  127.0.0.1 with the live site's page headers, the Content-Security-Policy included, so the page is
                  judged under the same rules it would meet live. --no-headers serves it bare.
   url <address>  A server already running on this machine (127.0.0.1, localhost or ::1 only).
-  --switched     app only: every area switched to the rebuild's stores (plans and private notes too), as a switched
-                 process runs them. The four weeks are seeded before the switch, so the switched pages show none of
-                 them; the full account gets private notes (active, ended, replaced and deleted) and the pages are
-                 SWITCHED_PAGES: Settings, goals, routines, the notes page, a note's delete page, the new
+  --switched     app only: SWITCHED_PAGES in place of the daily ones. The full account also gets private notes (active,
+                 ended, replaced and deleted), and the pages are: Settings, goals, routines, the notes page, a note's delete page, the new
                  account's notes page with both choices off, and the import page: empty, a file picked into its
                  mapping step (an unrecognised file, and a Hevy file with exercise names to choose), a staged
                  file's preview and its held days; then a published import, its undo's first step, an import
@@ -73,7 +71,6 @@ Playwright and its Chromium come from requirements-dev.txt and `python -m playwr
 
 import argparse
 import base64
-import dataclasses
 import functools
 import http.server
 import json
@@ -802,7 +799,7 @@ def run_app(page_filter: list[str] | None, views: list[str], out: Path, switched
     secret = secrets.token_hex(32)
     # Every setting named here, none read from the environment: a real DATABASE_URL or WorkOS key in the shell is
     # never used. The sign-in values are placeholders that only switch the web pages on.
-    settings = Settings(authkit_domain="example.authkit.app", mcp_resource_url=f"{base_url}/mcp",
+    settings = Settings(**switched_settings(), authkit_domain="example.authkit.app", mcp_resource_url=f"{base_url}/mcp",
                         database_url=database_url, workos_client_id="client_ui_capture",
                         workos_api_key="ui-capture-placeholder", session_secret=secret, signups_per_day=0,
                         operator_name="Example Operator", operator_city="Example City",
@@ -814,6 +811,7 @@ def run_app(page_filter: list[str] | None, views: list[str], out: Path, switched
     alembic.attributes["database_url"] = database_url
     alembic.attributes["skip_logging"] = True
     command.upgrade(alembic, "head")
+    switch_all(database_url)
     app = create_app(settings, fetch=_no_fetch)
     with db.session_scope() as session:
         exercises.sync(session)
@@ -834,10 +832,7 @@ def run_app(page_filter: list[str] | None, views: list[str], out: Path, switched
     if "error" in seeded:
         raise RuntimeError(f"the four weeks failed: {seeded['error']}")
 
-    if switched:  # the four weeks went in on the old tables; then every store switches, and the app is made again
-        switch_all(database_url)
-        settings = dataclasses.replace(settings, **switched_settings())
-        app = create_app(settings, fetch=_no_fetch)
+    if switched:
         with db.session_scope() as session:
             user = User(provider=settings.auth_provider, subject=SWITCHED_OWNER, email="owner@example.com",
                         name="Owner Example", time_zone="UTC", created_at=now, updated_at=now, last_seen_at=now)
@@ -883,7 +878,7 @@ def run_app(page_filter: list[str] | None, views: list[str], out: Path, switched
 
 
 def switched_settings() -> dict:
-    """The rebuild on, and every area's writer named, for --switched."""
+    """The rebuild on, and every area's writer named, as the live site has them."""
     from app.fitness_store import DOMAINS
 
     return dict(rebuild_enabled=True, weight_writer=SWITCHED_WRITER, measure_writer=SWITCHED_WRITER,
@@ -1163,11 +1158,11 @@ def entry_ids(user_id: int) -> dict[str, int]:
     from sqlalchemy import select
 
     from app import db
-    from app.models import FoodEntry, LiftSession
+    from app.fitness_store import ActivitySession, FoodLog
 
     out = {}
     with db.session_scope() as session:
-        for name, model in (("lift_session", LiftSession), ("food_entry", FoodEntry)):
+        for name, model in (("lift_session", ActivitySession), ("food_entry", FoodLog)):
             out[name] = session.scalar(select(model.id).where(model.user_id == user_id, model.deleted_at.is_(None))
                                        .order_by(model.id.desc()).limit(1))
     return out
