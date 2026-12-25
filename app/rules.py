@@ -349,6 +349,19 @@ def quote(value) -> str:
     return shown.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
+# A field that holds a person's private words, whole: a note's text, a goal's, a feedback note's. What is refused in it is
+# never repeated, only what kind of thing it was. An entry's notes are quoted as any other field is.
+PRIVATE_FIELDS = ("text",)
+SENT_AS = ((bool, "true or false"), ((int, float), "a number"), (list, "a list"), (dict, "an object"))
+
+
+def repeated(field: str, value, shown: str) -> str:
+    """A refused value as a message repeats it: shown, its quote, but for a private field its kind alone."""
+    if field not in PRIVATE_FIELDS:
+        return shown
+    return next((word for shape, word in SENT_AS if isinstance(value, shape)), "what was sent")
+
+
 def text(value, field: str, limit: int = TEXT_MAX) -> tuple[str | None, dict | None]:
     """Free text a caller sends, stripped. None and blank give "". Newlines and tabs are kept; any
     other control character is refused (the database cannot store some of them), and so is text
@@ -356,7 +369,8 @@ def text(value, field: str, limit: int = TEXT_MAX) -> tuple[str | None, dict | N
     if value is None:
         return "", None
     if not isinstance(value, str):
-        return None, error("invalid_field", f"{field} must be text, not {quote(value)}.", f"Give {field} as text.")
+        return None, error("invalid_field", f"{field} must be text, not {repeated(field, value, quote(value))}.",
+                           f"Give {field} as text.")
     value = value.strip()
     if any(unicodedata.category(ch) in ("Cc", "Cs") and ch not in "\n\r\t" for ch in value):
         return None, error("invalid_field", f"{field} holds a control character.",

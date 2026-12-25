@@ -595,7 +595,7 @@ def _problem(function: str, schema: dict, arguments: dict, err: dict) -> dict:
     ranged = f", from {span}" if lo is not None and hi is not None else ""
     if shape in TYPE_WORDS:
         message, fix = TYPE_WORDS[shape]
-        return rules.error("invalid_field", message.format(at=at, field=field, sent=_shown(sent)),
+        return rules.error("invalid_field", message.format(at=at, field=field, sent=rules.repeated(field, sent, _shown(sent))),
                            fix.format(field=field, on=on, range=ranged))
     taken = TYPE_AS.get(shape, "what its description says")
     return rules.error("invalid_field", f"{at}{field} {_shown(sent)} is not what {field} takes.",

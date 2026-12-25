@@ -1717,6 +1717,8 @@ def _progress_view(s, user, batch, run) -> dict | None:
                      "Nothing more of this import is written.")
         if run.attempts:
             lines.append("Spotter is trying again by itself.")
+        elif run.next_attempt_at is not None:  # import_parts._open_part: the account may not write
+            lines.append("It waits: this account does not allow it now. It carries on once it does.")
     review = []
     if p.review and state != "undoing":
         today = users.today_for(user)
@@ -2216,7 +2218,8 @@ def _lifts(s, user, decided: list[dict], today) -> list[dict]:
 
 
 def _review(s, user, decided: list[dict], choices: list[dict], today) -> dict:
-    """Each held day side by side: Spotter's entries of that day and kind, the file's rows, and the choice in force."""
+    """Each held day side by side: Spotter's entries of that day and kind, all the file's rows of it, which are what the
+    day will hold if the person takes the file's, with the one number they come to, and the choice in force."""
     groups: dict[tuple, list] = {}
     ordered = sorted(decided, key=lambda r: (r["date"], r["kind"], r["n"]))
     # A day only another row of the file holds has no choice to make, and is not one Spotter holds
@@ -2224,23 +2227,28 @@ def _review(s, user, decided: list[dict], choices: list[dict], today) -> dict:
                  if (r["outcome"] == "day_taken" and not imports.by_row(r)) or r.get("chosen")}
     for r in ordered:
         key = (r["date"], r["kind"], imports.part_of(r))
-        if key in days_held and (r["outcome"] == "day_taken" or r.get("chosen")):
+        if key in days_held:
             groups.setdefault(key, []).append(r)
     days = []
     for (on, kind, part), rows in list(groups.items())[:REVIEW_DAYS]:
         mine = [_entry_line(row, today) for row in imports.live_on(s, user.id, kind, on, part)]
         days.append({"date": on.isoformat(), "day": formatting.day(on, today), "kind": kind,
                      "kind_words": KIND_WORDS[kind], "spotter": mine,
-                     "file": [_line(r, today) for r in rows] + _sum_line(decided, on, part),
+                     "file": [_line(r, today) for r in rows] + _number_line(rows),
                      "part": part, "choice": imports.chosen(choices, kind, on, part),
                      "both": kind in imports.BOTH_KINDS})
     return {"days": days, "more": max(0, len(groups) - REVIEW_DAYS)}
 
 
-def _sum_line(decided: list[dict], on, kind) -> list[str]:
-    """What the file's rows of a held day of steps or water come to, when there are several: one line, else none."""
-    rows = [r for r in decided if imports.adding(r) and r["date"] == on and r["measurement_kind"] == kind]
-    return [f"Added together: {measurements.shown(kind, imports.day_sum(rows))}"] if len(rows) > 1 else []
+def _number_line(rows: list[dict]) -> list[str]:
+    """The number a held day of measurements will have by the file's rows of it, when there are several: one line, else
+    none. Steps and water are added together; of any other kind a day keeps one, the first in the file."""
+    if len(rows) < 2 or rows[0]["kind"] != "measurement":
+        return []
+    kind = rows[0]["measurement_kind"]
+    if imports.adding(rows[0]):
+        return [f"Added together: {measurements.shown(kind, imports.day_sum(rows))}"]
+    return [f"The first is taken: {measurements.shown(kind, rows[0]['value'])}"]
 
 
 def _entry_line(row, today) -> str:

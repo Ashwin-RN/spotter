@@ -1,10 +1,11 @@
 """The record of imports (Stage 9): a batch for each import, an item for each entry a published batch wrote, the
 rows a file's preview stages, the mappings a person saved on the import page and the choices made for a staged
 import's held days (0030), the shapes of files the page did not recognise and the record of each undo (0032), and an
-import written in parts: its run, a large send's rows, its parts and the exercises its plan names (0034). Written only on the folded surface (folded: the rebuild on and every store switched),
-where an item can point at an entry's revision; with any store not switched nothing reads or writes them, and every
-answer is as it was. app/services/imports.py writes them, app/services/import_undo.py reads them back, and the delete,
-the purge and the sweep remove them."""
+import written in parts: its run, a large send's rows, its parts and the exercises its plan names (0034). An item also
+holds the moment and the time zone its row was read in (0037). Written only on the folded surface (folded: the rebuild on
+and every store switched), where an item can point at an entry's revision; with any store not switched nothing reads or
+writes them, and every answer is as it was. app/services/imports.py writes them, app/services/import_undo.py reads them
+back, and the delete, the purge and the sweep remove them."""
 import hashlib
 
 from sqlalchemy import text
@@ -12,6 +13,7 @@ from sqlalchemy.dialects import postgresql, sqlite
 
 from app import fitness_store, measure_store, weight_store
 from app.models import Base, UtcDateTime
+from migrations import details_v1
 from migrations.import_v1 import COUNTS, STATUSES, tables
 from migrations.import_v2 import CHOICES, MAPPING_CHARACTERS, tables as page_tables
 from migrations.import_v3 import FILE_KINDS, SHAPE_ACCOUNTS, SHAPE_CHARACTERS, UNDO_COUNTS, tables as shape_tables
@@ -20,6 +22,7 @@ from migrations.import_v4 import (ITEM_UNDO, PART_REASONS, PART_STATES, RUN_BY, 
 
 batches, items, stages = tables(Base.metadata, UtcDateTime())
 extend(batches, items)  # 0034: import_batch.page; import_item's place, group and undo columns
+details_v1.extend(items, instant=UtcDateTime())  # 0037: import_item's moment and zone, as imported
 mappings, choices = page_tables(Base.metadata, UtcDateTime())
 shapes_seen, shapes, undos = shape_tables(Base.metadata, UtcDateTime())
 runs, row_chunks, parts, run_exercises = part_tables(Base.metadata, UtcDateTime())

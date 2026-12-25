@@ -351,3 +351,7 @@ The rule, from the American College of Sports Medicine: add 2 to 10% when the we
 - **2c, another way to say an amount:** its range is worked out from the detail's own. 20,000 m is taken as 65,617 ft.
 - **2f, two scales with no order:** WI and M grades are kept and shown by name, and stand in no order.
 - **E, 0037:** `weight_revision` and `measurement_revision` gain `request_id`, null for every version there is, which decision 1 of `edit-history.md` asks for.
+- **C, 0037:** `import_item` gains `moment` and `zone`: when an imported row was, and the time zone its date was read in. A row brought in twice is known by them, whatever was changed of the entry since. A file of dates alone has a zone and no moment. The downgrade drops them without a question, since older code matches a row by its entry.
+- **C, 0037, down:** a lift that waits for a yes stops the downgrade even when it holds no detail, and so does an open run of an import that has ended. It changes nothing then. Left so on purpose: it is the careful side of a step that is not planned.
+- **2b, a set that moved:** it counts as taken out and put in, so one that moved past many does not part them from their details. Of 2 sets, one moved and one changed reads the same as one taken out and one put in: the detail goes, and the answer says so.
+- **An import's day, taken from the file:** that day is the file's rows, a row the file changed among them. Every live entry of that kind and day gives way, and the undo brings each back. With no such choice an edit stands, as before.

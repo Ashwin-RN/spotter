@@ -58,6 +58,7 @@ from app import db, fitness_store, formatting, links, rules, users
 from app.fitness_store import PlanProgram as Program, PlanRoutine as Routine
 from app.services.common import (
     check_by, check_data, check_write_limit, keep_version, lock_user, no_account, not_authorized,
+    turn,
 )
 from app.services.lifts import _joined  # the one join of a list in words
 
@@ -307,9 +308,9 @@ def save_program(user_id: int, data: dict | None, by: str) -> dict:
             elif (row.name, row.start_on, _stored(row)) != (name, start, blocks):
                 keep_version(s, row, by)  # the program as it stands, before the replace
             else:
-                fitness_store.turn(row)  # brought back as it was: no version kept, still a change
+                turn(row)  # brought back as it was: no version kept, still a change
             row.name, row.start_on, row.blocks = name, start, json.dumps(blocks, separators=(",", ":"))
-            row.deleted_at, row.updated_at = None, db.utcnow()
+            row.deleted_at = None
             s.flush()
             fitness_store.note_changes(s, row, today, before)
             summary = (f"Saved {said}" if created else

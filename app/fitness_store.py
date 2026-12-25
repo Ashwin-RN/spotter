@@ -13,7 +13,7 @@ The switch is explicit and irreversible, and follows the weight store's: one wri
 import json
 from datetime import date
 
-from sqlalchemy import event, inspect, select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session as OrmSession, relationship
 
 from app import db, measure_store, shape_store, weight_store
@@ -206,12 +206,6 @@ def stale(row, revision):
         return rules.error("stale_revision", f"This {word} changed.", "Read it again before making a change.")
 
 
-def turn(row):
-    """A switched entry moves to its next revision: once for each change kept, deleted or restored."""
-    if isinstance(row, SWITCHED) and getattr(row, "revision", None) is not None:
-        row.revision += 1
-
-
 def plan_facts(row) -> dict:
     """What plan_change records of a switched goal or program, as the row stands: a goal's target_value,
     target_date and status, the program's name, start_on and weeks (the total). {} for any other row."""
@@ -280,10 +274,6 @@ def _complete(session, flush_context, instances):
             row.zone = zones[row.user_id]
         if getattr(row, "notes", "") is None:
             row.notes = ""
-    for row in session.dirty:  # a changed plan row's updated_at moves, as the old tables' own columns did
-        if (isinstance(row, PLANS) and session.is_modified(row)
-                and not inspect(row).attrs.updated_at.history.has_changes()):
-            row.updated_at = db.utcnow()
 
 
 def area(domain):

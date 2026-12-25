@@ -148,15 +148,15 @@ def first(trail, name):
 
 # ---------------------------------------------------------------- held days and the person's choice
 
-def test_sa2_sn1_taking_the_files_day_never_deletes_any_entry_of_a_withheld_changed_food_row(person):
+def test_sa2_sn1_taking_the_files_day_writes_a_changed_food_row_and_loses_none_of_it(person):
     """SA2, SN1: a sourced food row wrote two entries (breakfast 300, lunch 500). The file holds that row again with
-    lunch at 550 (changed: shown, never written) and a new dinner the same day. Taking the file's day must delete
-    neither of the row's entries: its new version is never written."""
+    lunch at 550 (changed: shown, and never written by itself) and a new dinner the same day. Taking the file's day
+    makes the day the file's: the row's new version is written with it, so nothing of the row is lost (contract
+    figures-phase-2, section C, 26 December 2026)."""
     imported(person, {"kind": "food_entry", "date": "2026-12-14", "source": {"id": "d1"}, "entries": [
         {"description": "Oats", "kcal": 300, "meal": "breakfast"},
         {"description": "Rice", "kcal": 500, "meal": "lunch"}]}, source="mfp")
-    mine = [entry for kind, entry, *_ in items(person) if kind == "food_entry"]
-    assert len(mine) == 2
+    assert sorted(kcal_on(person, "2026-12-14")) == [300, 500]
     batch = staged(person, {"kind": "food_entry", "date": "2026-12-14", "source": {"id": "d1"}, "entries": [
         {"description": "Oats", "kcal": 300, "meal": "breakfast"},
         {"description": "Rice", "kcal": 550, "meal": "lunch"}]},
@@ -166,10 +166,7 @@ def test_sa2_sn1_taking_the_files_day_never_deletes_any_entry_of_a_withheld_chan
     assert groups(view)["changed"] == 1 and groups(view)["held"] == 1, view["groups"]
     take_the_files(person, batch, "2026-12-14", "food_entry")
     ok(yes(person, batch))
-    now = foods(person)
-    lost = [now[e][:2] for e in mine if not now[e][4]]
-    assert lost == [], (f"'take the file's' deleted {lost} of the changed row, whose new version was withheld; the "
-                        f"day now holds {kcal_on(person, '2026-12-14')} kcal entries")
+    assert sorted(kcal_on(person, "2026-12-14")) == [300, 550, 600]
 
 
 def test_sn2_the_files_measurement_taken_over_spotters_can_still_be_edited(person):

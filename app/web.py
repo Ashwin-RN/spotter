@@ -3529,15 +3529,6 @@ def sent_revision(form) -> int:
     return int(sent) if sent == "0" or plain_id(sent) else NO_REVISION  # 0: choices nobody has made yet
 
 
-def save_drawn_food(user_id: int, data: dict, by: str, drawn_at, food_id, revision: int) -> dict:
-    """services.save_food for the page that edits one saved food: save_food finds a food by its name and takes no
-    revision, so the food's own is held to the page's here, under the lock the write runs in (logged_write)."""
-    with db.session_scope() as s:
-        food = common.owned(s, fitness_store.FoodSaved, user_id, food_id)
-        stale = None if food is None else fitness_store.stale(food, revision)
-    return stale or services.save_food(user_id, data, by, drawn_at)
-
-
 def edit_strip(params, words: dict) -> dict | None:
     """After an edit (contract edit-history.md, decision 9), from a mark whose value is {kind}:{id}: "{Kind} saved."
     with Undo, whose form posts undo_edit to the restore address. After its undo: the plain line "{Kind} edit
@@ -4119,7 +4110,7 @@ FOOD_STRIPS = {("saved", SAVED_FOOD): f"{SAVED_FOOD_WORDS} saved.",
                ("restored", SAVED_FOOD): f"{SAVED_FOOD_WORDS} restored."}
 # A refusal of a field the form does not draw, or of none, sits at the top of the form in these words.
 FOOD_ERROR_GENERAL = "That food was not saved. Check each field and try again."
-# The fields the edit page draws: the name stays, since it is how save_food finds the food.
+# The fields the edit page draws: the name stays.
 FOOD_EDIT_FIELDS = FOOD_FIELDS[1:]
 # A saved food's macros a serving (contract macros-and-asking.md). The page's forms draw none of them: a save from
 # the page sends the stored ones back as they are (kept_macros).
@@ -4278,7 +4269,7 @@ async def foods_page(request: Request) -> Response:
 
 
 async def food_edit_page(request: Request) -> Response:
-    """One saved food: change its serving, kcal or grams. The name is how save_food finds it, so it stays. An edit
+    """One saved food: change its serving, kcal or grams. Its name stays: save_food finds it by its id here. An edit
     that changes nothing writes nothing and says nothing was saved."""
     user = await current_user(request)
     if user is None:
@@ -4305,11 +4296,14 @@ async def food_edit_page(request: Request) -> Response:
         drawn_at = str(form.get("updated_at") or "")  # as the page that sent this form drew it
         if not changed_fields(FOOD_EDIT_FIELDS, food, form, values):
             return redirect(marked(links.page("foods"), *UNCHANGED))
-        # The page sends the food's revision: a form drawn before its last change saves nothing.
-        saved = await write(user, "save_food", save_drawn_food, user.id, food_edited(food, form), "web", drawn_at,
+        # The page sends the food's id and revision: a form drawn before its last change saves nothing, and one of a
+        # food deleted since finds none.
+        saved = await write(user, "save_food", services.save_food, user.id, food_edited(food, form), "web", drawn_at,
                             food_id, sent_revision(form))
         if "too_many_writes" in codes(saved):
             return too_many(request, saved)
+        if "not_found" in codes(saved):
+            return not_found_page(request)
         if codes(saved) & {"entry_changed", "stale_revision"}:
             return changed_page(request, "food", "Foods")
         if not failed(saved):

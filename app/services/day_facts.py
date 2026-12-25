@@ -211,7 +211,7 @@ def _record(s, user: User, data: dict, by: str) -> dict:
     if not duplicate:
         prior, now = row, db.utcnow()
         if prior is not None:  # one answer a day and kind: the old one is set aside, and can be restored
-            fitness_store.turn(prior)
+            common.turn(prior)
             prior.deleted_at = now
             s.flush()
         row = Said(user_id=user.id, name=kind.name, on_date=on, word=state.word, notes=notes, logged_by=by,

@@ -34,13 +34,13 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from sqlalchemy import and_, delete, event, exists, func, or_, select, union_all, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
-from app import db, import_store, users
+from app import db, import_store, metrics, users
 from app.models import Exercise, User
 from app.services import imports
 
@@ -195,7 +195,8 @@ class PayloadGroup(TypedDict):
 
 class PayloadUnit(TypedDict):
     """One entry to write. k: the row's n as sent (the item's position). g: its group, or None. content: SHA-256.
-    values: frozen, in Spotter's units, by kind (section 4)."""
+    moment: when the file says it was, as ISO text, there only for a row dated by one (the item keeps it, with the run's
+    zone). values: frozen, in Spotter's units, by kind (section 4)."""
     k: int
     kind: str
     d: int
@@ -203,6 +204,7 @@ class PayloadUnit(TypedDict):
     origin: Origin | None
     occurrence: int
     content: str
+    moment: NotRequired[str]
     values: dict[str, Any]
 
 
@@ -495,8 +497,9 @@ def _part_column(kind: str):
     return model.exercise_id if kind == "cardio_entry" else model.kind if kind == "measurement" else None
 
 
-def _seen(s, user_id: int, keys) -> dict:
-    """Every live entry of each day key (kind, date, part), as [id, revision] sorted: one chunked read a kind."""
+def _seen(s, user_id: int, keys, today: date) -> dict:
+    """Every live entry of each day key (kind, date, part), as [id, revision] sorted: one chunked read a kind. A
+    measurement's day is the day it counts on (measure.standing): today's holds any dated after it."""
     out = {key: [] for key in keys}
     by_kind: dict[str, set] = {}
     for kind, on, _ in out:
@@ -504,10 +507,12 @@ def _seen(s, user_id: int, keys) -> dict:
     for kind, dates in by_kind.items():
         model, column = _models()[kind], _part_column(kind)
         fields = [model.id, model.revision, model.date] + ([column] if column is not None else [])
+        counts = kind == "measurement"
         for some in imports.chunks(dates):
-            for row in s.execute(select(*fields).where(model.user_id == user_id, model.date.in_(some),
-                                                       model.deleted_at.is_(None))):
-                key = (kind, row[2], row[3] if column is not None else None)
+            dated = or_(model.date.in_(some), model.date > today) if counts and today in some else model.date.in_(some)
+            for row in s.execute(select(*fields).where(model.user_id == user_id, dated, model.deleted_at.is_(None))):
+                key = (kind, metrics.on_or_before(row[2], today) if counts else row[2],
+                       row[3] if column is not None else None)
                 if key in out:
                     out[key].append([row[0], row[1]])
     return {key: sorted(found) for key, found in out.items()}
@@ -713,7 +718,7 @@ def prepare(s, user, batch, rows, meta, choices, *, decision=None) -> Plan:
     kg = _estimate_kg(s, user, to_write, replaced, today)
     exercises = _exercise_revisions(s, _row_exercises(to_write))
     del to_write
-    seen = _seen(s, user.id, order)
+    seen = _seen(s, user.id, order, today)
     limit = imports.IMPORT_LIMIT
 
     def cost(key):
@@ -763,7 +768,8 @@ def _part(s, user_id: int, number: int, keys: list, days: dict, seen: dict, repl
             estimate = imports.cardio_estimate(r, kg) if r["kind"] == "cardio_entry" else None
             payload["units"].append({"k": r["n"], "kind": r["kind"], "d": d, "g": numbered.get(key),
                                      "origin": r.get("origin"), "occurrence": r["occurrence"],
-                                     "content": r["content"], "values": imports.unit_values(r, estimate)})
+                                     "content": r["content"],
+                                     **({"moment": r["instant"]} if r["instant"] is not None else {}), "values": imports.unit_values(r, estimate)})
         e, x, c = cost(key)
         entries, sets, spend = entries + e, sets + x, spend + c
     found = _depends(s, user_id, None, payload["units"])
@@ -795,15 +801,15 @@ def _usable(s, user_id: int, ids) -> dict:
     return out
 
 
-def _plan_holds(s, user_id: int, plan: Plan) -> bool:
+def _plan_holds(s, user, plan: Plan) -> bool:
     """Under the locks, before bind (6.1): every day key's live entries and every exercise as the plan read them."""
     days = {}
     for part in plan.parts:
         for day in part.payload["days"]:
             days[(day["kind"], _on(day["date"]), day["part"])] = day["seen"]
-    if _seen(s, user_id, list(days)) != days:
+    if _seen(s, user.id, list(days), users.today_for(user)) != days:
         return False
-    usable = _usable(s, user_id, [x for x, _ in plan.exercises])
+    usable = _usable(s, user.id, [x for x, _ in plan.exercises])
     return all(x in usable and usable[x] == revision for x, revision in plan.exercises)
 
 
@@ -965,7 +971,8 @@ def _accept(s, user, batch, version: int, by: str, rows: list | None = None) -> 
 def stop(s, user, batch, code: str, by: str) -> Receipt:
     """Stop and undo, from queued, writing, waiting, paused or done; code must be import_undo._code(batch). Undoing
     answers progress; stopped answers nothing_to_undo (section 6.6). In the caller's write (the account held). A run
-    with nothing written ends at once: the batch cancelled and what its preview made taken back."""
+    with nothing written ends at once: the batch cancelled and what its preview made taken back. by: who asks. The run is
+    theirs from here on, so every change of the undo says so, and it goes on while their channel may write."""
     from app.services import import_file, import_undo
     run = _run_row(s, user.id, batch.id, lock=True)
     if run is None or not isinstance(code, str) or code != import_undo._code(batch):
@@ -977,7 +984,7 @@ def stop(s, user, batch, code: str, by: str) -> Receipt:
     now = db.utcnow()
     runs = import_store.runs
     s.execute(update(runs).where(runs.c.user_id == user.id, runs.c.batch_id == batch.id)
-              .values(state="undoing", generation=runs.c.generation + 1, undo_group=0, undo_cursor=0,
+              .values(state="undoing", by=by, generation=runs.c.generation + 1, undo_group=0, undo_cursor=0,
                       stopped_at=now, reason=None, next_attempt_at=None, claimed_by=None, claim_until=None,
                       attempts=0, updated_at=now).execution_options(synchronize_session=False))
     parts = import_store.parts
@@ -1325,7 +1332,7 @@ def _check(user_id: int, batch_id: int, generation: int, now: datetime) -> None:
                 if unfinished(s, user_id):  # another import was accepted while this one planned: after it
                     _release(run)
                     return
-                if attempt < 3 and not _plan_holds(s, user_id, plan):
+                if attempt < 3 and not _plan_holds(s, user, plan):
                     continue
                 bind(s, user, batch, plan, run.by, token=True)
                 batch.namespace = namespace
@@ -1409,24 +1416,40 @@ def _after_unique(user_id: int, batch_id: int, generation: int, part_id: int | N
         return True
 
 
-def _write_in(s, user_id: int, batch_id: int, generation: int, now: datetime, held: dict) -> None:
+def _open_part(s, user_id: int, batch_id: int, generation: int, now: datetime, undoing: bool):
+    """The one opening of a part, a write's and an undo's: (user, batch, run) under their locks, or None when there is
+    nothing to do now: the account is erased, another turn won, the run is in another state, it waits for an earlier
+    import, or the account may not write. Then nothing of it is changed and it is asked again after ACCOUNT_RECHECK: a
+    write is paused for the account, an undo stays undoing and waits."""
     from app.services import common, weight
     user = common.lock_user(s, user_id)
     if user is None:
-        return  # erased: its runs went with it
+        return None  # erased: its runs went with it
     batch = _batch_row(s, user_id, batch_id, lock=True)
     run = _run_row(s, user_id, batch_id, lock=True) if batch is not None else None
     if run is None or run.generation != generation:
-        return  # an undo, an erasure or another runner won
-    if run.state not in WRITABLE and not (run.state == "paused" and run.reason == "account"):
-        return
+        return None  # an undo, an erasure or another runner won
+    if not (run.state == "undoing" if undoing else
+            run.state in WRITABLE or (run.state == "paused" and run.reason == "account")):
+        return None
     if run.state == "queued" and _earlier(s, run):
         _release(run)
-        return
+        return None
     if not weight._allowed(s, user, run.by):
-        run.state, run.reason, run.next_attempt_at, run.updated_at = "paused", "account", now + ACCOUNT_RECHECK, now
+        if not undoing:
+            run.state, run.reason = "paused", "account"
+        run.next_attempt_at, run.updated_at = now + ACCOUNT_RECHECK, now
         _release(run)
+        return None
+    run.next_attempt_at = None
+    return user, batch, run
+
+
+def _write_in(s, user_id: int, batch_id: int, generation: int, now: datetime, held: dict) -> None:
+    opened = _open_part(s, user_id, batch_id, generation, now, undoing=False)
+    if opened is None:
         return
+    user, batch, run = opened
     run.state, run.reason, run.updated_at = "writing", None, now
     part = s.scalar(select(PartRow).where(_pk(PartRow, user_id, batch_id), PartRow.state == "todo").order_by(PartRow.number)
                     .limit(1).with_for_update())
@@ -1497,7 +1520,7 @@ def _write_payload(s, user, batch, run, part, payload: dict, now: datetime) -> i
             for d in ds:
                 review.setdefault(d, "exercise_gone")
     keys = {d: (day["kind"], _on(day["date"]), day["part"]) for d, day in days.items() if d not in review}
-    live = _seen(s, user.id, list(keys.values()))
+    live = _seen(s, user.id, list(keys.values()), users.today_for(user))
     for d, key in keys.items():
         if live[key] != days[d]["seen"]:
             review[d] = _drift(s, user.id, batch.id, key[0], days[d]["seen"], live[key])
@@ -1506,6 +1529,8 @@ def _write_payload(s, user, batch, run, part, payload: dict, now: datetime) -> i
     for d, pairs in found.items():
         if pairs - {tuple(x) for x in days[d]["keys"]}:
             review[d] = "earlier_import"
+    for d in _days_refused(s, user, payload, days, review):
+        review[d] = "changed"
     if review:
         _to_review(s, user.id, batch.id, run, payload, review, now)
     written = 0
@@ -1534,6 +1559,21 @@ def _write_payload(s, user, batch, run, part, payload: dict, now: datetime) -> i
     return written
 
 
+def _days_refused(s, user, payload: dict, days: dict, review: dict) -> list[int]:
+    """The days of measurements, but those left for review already, that could not hold what this part would leave on
+    them (measure.judged, as the preview asks it): what their groups take away, and their units."""
+    from app.services import measure
+    today, asked = users.today_for(user), {}
+    for d, day in days.items():
+        if day["kind"] == "measurement" and d not in review:
+            asked[(day["part"], metrics.on_or_before(_on(day["date"]), today))] = d
+    goes = [measure.Stand(entry_id, days[g["d"]]["part"], _on(days[g["d"]]["date"]), None, None)
+            for g in payload["groups"] if g["d"] in asked.values() for entry_id, _ in g["replace"]]
+    comes = [measure.Stand(None, u["values"]["kind"], _on(days[u["d"]]["date"]), u["values"]["value"],
+                           u["values"].get("mode", "total")) for u in payload["units"] if u["d"] in asked.values()]
+    return [asked[day] for day in measure.judged(s, user.id, goes, comes)]
+
+
 def _to_review(s, user_id: int, batch_id: int, run, payload: dict, review: dict, now: datetime) -> None:
     """Each day left for the person, with its groups and units, as a review part of its own, settling in REVIEW_DAYS."""
     number = s.scalar(select(func.max(PartRow.number)).where(_pk(PartRow, user_id, batch_id))) or 0
@@ -1557,8 +1597,9 @@ def _to_review(s, user_id: int, batch_id: int, run, payload: dict, review: dict,
 
 def _undo(user_id: int, batch_id: int, generation: int, now: datetime) -> None:
     """One undo part: groups whole, by number (at most UNDO_PART items unless one group is larger), then the
-    ungrouped written items, UNDO_PART a part. At the end the batch is undone when anything was reverted. A failure
-    backs off; an undo never pauses and never writes."""
+    ungrouped written items, UNDO_PART a part, and in either the rest of any day of measurements one of them is of
+    (import_undo.undo_members), decided already when its own turn comes. At the end the batch is undone when anything was
+    reverted. A failure backs off. An undo never pauses and never writes: while the account may not write it waits."""
     assert db.transaction.get() is None
     try:
         with db.session_scope() as s:
@@ -1569,19 +1610,16 @@ def _undo(user_id: int, batch_id: int, generation: int, now: datetime) -> None:
 
 def _undo_in(s, user_id: int, batch_id: int, generation: int, now: datetime) -> None:
     from app.services import common, import_file, import_undo
-    user = common.lock_user(s, user_id)
-    if user is None:
+    opened = _open_part(s, user_id, batch_id, generation, now, undoing=True)
+    if opened is None:
         return
-    batch = _batch_row(s, user_id, batch_id, lock=True)
-    run = _run_row(s, user_id, batch_id, lock=True) if batch is not None else None
-    if run is None or run.generation != generation or run.state != "undoing":
-        return
+    user, batch, run = opened
     Item = import_store.Item
     old = run.done_at is not None and run.stopped_at is not None and \
         run.done_at <= run.stopped_at - timedelta(days=common.VERSION_DAYS)
     later = import_undo._replaced_later(s, batch)
-    sizes = s.execute(select(Item.grp, func.count()).where(Item.user_id == user_id, Item.batch_id == batch_id,
-                                                           Item.grp > (run.undo_group or 0))
+    mine = (Item.user_id == user_id, Item.batch_id == batch_id, Item.undo.is_(None))
+    sizes = s.execute(select(Item.grp, func.count()).where(*mine, Item.grp > (run.undo_group or 0))
                       .group_by(Item.grp).order_by(Item.grp)).all()
     if sizes:
         taken, chosen = 0, []
@@ -1590,18 +1628,16 @@ def _undo_in(s, user_id: int, batch_id: int, generation: int, now: datetime) -> 
                 break
             chosen.append(grp)
             taken += n
-        for grp in chosen:
-            members = list(s.scalars(select(Item).where(Item.user_id == user_id, Item.batch_id == batch_id,
-                                                        Item.grp == grp).order_by(Item.id)))
-            import_undo.undo_members(s, user, batch, members, old, later, run.by, grouped=True)
+        members = list(s.scalars(select(Item).where(*mine, Item.grp > (run.undo_group or 0), Item.grp <= chosen[-1])
+                                 .order_by(Item.id)))
+        import_undo.undo_members(s, user, batch, members, old, later, run.by)
         run.undo_group, run.attempts, run.last_error = chosen[-1], 0, None
         _release(run)
         return  # one part: the ungrouped items start in the next, so no part passes UNDO_PART but a larger group
-    members = list(s.scalars(select(Item).where(Item.user_id == user_id, Item.batch_id == batch_id,
-                                                Item.grp.is_(None), Item.outcome == "written",
+    members = list(s.scalars(select(Item).where(*mine, Item.grp.is_(None), Item.outcome == "written",
                                                 Item.id > (run.undo_cursor or 0)).order_by(Item.id).limit(UNDO_PART)))
     if members:
-        import_undo.undo_members(s, user, batch, members, old, later, run.by, grouped=False)
+        import_undo.undo_members(s, user, batch, members, old, later, run.by)
         run.undo_cursor = members[-1].id
     run.attempts, run.last_error = 0, None
     if len(members) == UNDO_PART:

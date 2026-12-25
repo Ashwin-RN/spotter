@@ -41,7 +41,8 @@ import_entries(user_id, data, by)
 
     The date: YYYY-MM-DD is that date. A timestamp with a non-zero offset keeps its own local date.
     One in UTC (Z or +00:00) is turned into the person's zone, and is the entry it wrote before, whatever the zone is
-    now (_as_stored). One with no offset is refused. A timestamp
+    now and whatever the person changed of the entry since: the moment and the zone are kept on its item, as imported
+    (_as_stored). One with no offset is refused. A timestamp
     starts with YYYY-MM-DD (rules.ISO_DAY); any other form of a date (20261116, 2026-W01-1) is invalid_date.
     Never after today, and back to EARLIEST; ordinary logging keeps its two years.
 
@@ -109,13 +110,13 @@ A preview and its yes (Stage 9, the owner's picks D5 and D6):
     deleted ones included, when a write publishes. A yes past it, or behind an import still being written, is accepted
     whole and written in parts (app/services/import_parts.py).
     The import page (app/services/import_file.py) stages a file's rows and binds its preview the same way (bound page),
-    with bound choices: the person's choice for a held day (day taken), the last that covers it. "file" writes the
-    file's rows of that day and deletes, through the delete's own path, the person's entries of that day and kind (a
-    cardio entry's exercise too, a measurement's kind too: waist and hips of one day are two choices) that no row of the
-    call matched; each is an updated item, so an undo restores it, and the file's measurement is the day's one live
-    event of its kind. An entry a changed row's source id wrote is never one of them. "both" writes the file's rows
-    beside the person's, for weigh-ins, sessions and cardio only: food and measurements are totals, never added to
-    another source's. The choices and the revisions of the entries "file" deletes are part of the evidence.
+    with bound choices: the person's choice for a held day (day taken), the last that covers it. "file" makes the day
+    the file's rows: every row of it is written, one that was already there or changed among them, and every live entry
+    of that day and kind (a cardio entry's exercise too, a measurement's kind too: waist and hips of one day are two
+    choices) is deleted through the delete's own path, one a row matched and one edited since among them; each is an
+    updated item, so an undo restores it. "both" writes the file's rows beside the person's, for weigh-ins, sessions and
+    cardio only: food and measurements are totals, never added to another source's. A day of measurements is judged as
+    it will stand (measure.judged), at the preview and at the write. The choices and the revisions of the entries "file" deletes are part of the evidence.
 
 Every write here locks the user row first (common.lock_user), then checks the write limit
 (common.check_write_limit), before any other read or work.
@@ -130,12 +131,12 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
-from sqlalchemy import and_, func, null, or_, select, update
+from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.orm import selectinload
 
 from app import db, fitness_store, formatting, import_store, links, measure_store, metrics, rules, users, weight_store
 from app.models import FOOD_SOURCES, IMPORTED, User
-from app.services import body, cardio, common, food, lifts, measurements, weight
+from app.services import body, cardio, common, food, lifts, measure, measurements, weight
 from app.services.common import check_by, check_data, check_write_limit, exercises, is_key, lock_user, no_account
 from app.services.entries import SESSION_NOTE
 
@@ -1074,12 +1075,12 @@ def _origin(r: dict) -> tuple | None:
     return (r["origin"]["namespace"], r["origin"]["id"]) if r.get("origin") and r["kind"] in ACTIVITIES else None
 
 
-def _held(s, user_id: int, kind: str, dates: set, keys: set) -> _Held:
+def _held(s, user_id: int, kind: str, dates: set, keys: set, today: date) -> _Held:
     model, out = import_store.destinations()[kind], _Held(kind)
     if not dates:
         return out
     if kind == "measurement":
-        return _held_events(s, user_id, out, dates, keys)
+        return _held_events(s, user_id, out, dates, keys, today)
 
     def on_dates(some):
         return select(model).where(model.user_id == user_id, model.date.in_(some),
@@ -1118,13 +1119,14 @@ def _held(s, user_id: int, kind: str, dates: set, keys: set) -> _Held:
     return out
 
 
-def _held_events(s, user_id: int, out: _Held, dates: set, keys: set) -> _Held:
+def _held_events(s, user_id: int, out: _Held, dates: set, keys: set, today: date) -> _Held:
     """_held for measurements. A live day is held as its value (measure_store.days), under the id
     of the event that decided it: a row matches when it gives that value. Each imported event of the call's dates
     and keys is held by its key, and a deleted one by its value too, so a row the person deleted never comes back.
     A day holds its events' notes, joined as an export read back brings them (Day.notes), and each by itself."""
     e = measure_store.Event
-    for day in measure_store.days(s, user_id, start=min(dates), end=max(dates)):
+    end = None if max(dates) >= today else max(dates)  # today's value holds any event dated after it
+    for day in measure_store.days(s, user_id, start=min(dates), end=end, today=today):
         if day.date in dates:
             out.add(day.date, day.kind, (day.kind, float(day.value)), day.id, True,
                     notes=(day.notes, *(event.notes for event in day.events)))
@@ -1609,7 +1611,8 @@ def _ledger(s, user, decided: list[dict], failed: list[dict], batch, now: dateti
     (removed), with its revision before. The batch's excluded count is the page's, kept. In the write's own
     transaction. Written CHUNK items to a statement, in this order. P6: each
     written item keeps its row's place (position, the row's n as sent, and ordinal, a food entry's place in its row
-    from 1, else 0) and its plan group (grp, groups); an updated item its group."""
+    from 1, else 0) and its plan group (grp, groups); an updated item its group. A written item also keeps the moment the
+    file gave its row, None for a date alone, and the zone its date was read in (_as_imported)."""
     written = []
     numbered = groups(decided)
     for r in decided:
@@ -1622,7 +1625,8 @@ def _ledger(s, user, decided: list[dict], failed: list[dict], batch, now: dateti
                                 source_id=source.get("id"), part=part, occurrence=r["occurrence"],
                                 content=r["content"], outcome="written", kind=r["kind"], entry_id=row.id,
                                 revision=row.revision, position=r["n"],
-                                ordinal=r["unmatched_ordinals"][part] if food else 0, grp=numbered.get(day_key(r))))
+                                ordinal=r["unmatched_ordinals"][part] if food else 0, grp=numbered.get(day_key(r)),
+                                moment=r["instant"], zone=user.time_zone))
     for kind, entry_id, prior, revision, key in removed:
         written.append(updated_item(user.id, batch.id, kind, entry_id, prior, revision, numbered.get(key)))
     _insert(s, import_store.items, written, serial=True)
@@ -1807,8 +1811,9 @@ def _check_rows(s, user, rows: list, units: dict, today: date, bound: dict) -> t
                                       _sets_out_said(left["part"][0]) if part else ""),
                            "on": on, "entries": left["entries"], **part})
             row.update(part)
+        row["instant"] = _instant(raw["date"])
         if kind == "bodyweight":
-            row["at"] = _instant(raw["date"])
+            row["at"] = row["instant"]
         row["moment"] = _utc_moment(raw["date"])
         if source is not None:
             row["origin"] = source
@@ -1816,14 +1821,21 @@ def _check_rows(s, user, rows: list, units: dict, today: date, bound: dict) -> t
     for r in checked:
         r["key"] = _row_key(r)
     _as_stored(s, user, checked)  # before a day is added up: rows held on two days are never one day's
-    past = _past_a_day(checked)
-    if past:
-        failed += [{**_failure(r["n"], r["kind"], r["date"], None, [err]), "on": r["date"], "entries": 1}
-                   for r, err in past]
-        failed.sort(key=lambda f: f["row"])
-        out = {r["n"] for r, _ in past}
-        checked = [r for r in checked if r["n"] not in out]
+    if past := _past_a_day(checked):
+        checked, _ = _refuse(past, checked, [], failed, bound)
     return checked, failed, missed_names
+
+
+def _refuse(refused: list[tuple], checked: list[dict], to_write: list[dict], failed: list[dict], bound: dict) -> tuple:
+    """(checked rows, rows to write) without the refused ones ((row, refusal) each), which are listed with the failed
+    rows, and with no entry of their day given way."""
+    failed += [{**_failure(r["n"], r["kind"], r["date"], None, [err]), "on": r["date"], "entries": 1}
+               for r, err in refused]
+    failed.sort(key=lambda f: f["row"])
+    out, days = {r["n"] for r, _ in refused}, {day_key(r) for r, _ in refused}
+    if bound.get("replaced"):
+        bound["replaced"] = [x for x in bound["replaced"] if (x[0], date.fromisoformat(x[1]), x[2]) not in days]
+    return [r for r in checked if r["n"] not in out], [r for r in to_write if r["n"] not in out]
 
 
 def _by_source(s, user, checked: list[dict]) -> None:
@@ -1844,14 +1856,12 @@ def _by_source(s, user, checked: list[dict]) -> None:
         if same:
             # The entries this id wrote: the row holds them, and no other row of the call can take them.
             r["outcome"], r["holds"] = "already_there", {item.entry_id for item in same}
-        elif standing:  # "was" names the first entry it wrote; "wrote" each one, a row of food's every entry
-            # wrote and undone_ids are ids among the row's own kind's held entries (_choose, _decide): an id alone is
-            # one kind's, so an entry the source wrote in another kind is never one of them. "was" is the row's own
-            # kind's first entry when the source wrote one (as before P6), else the first it wrote in another kind
+        elif standing:  # "was" is the row's own kind's first entry when the source wrote one (as before P6), else the
+            # first it wrote in another kind. undone_ids are ids among the row's own kind's held entries (_decide): an id
+            # alone is one kind's, so an entry the source wrote in another kind is never one of them
             own = [item for item in standing if item.kind == r["kind"]]
             r["outcome"], r["was"] = "changed", (own or standing)[0].entry_id
             r["was_kind"] = (own or standing)[0].kind  # an entry id is one kind's: "was" is read with its kind
-            r["wrote"] = {item.entry_id for item in own}
         else:  # corrected after its undo: decided afresh, and the entries the undo deleted never match it
             r["undone_ids"] = {item.entry_id for item in earlier if item.kind == r["kind"]}
 
@@ -2018,28 +2028,24 @@ def _as_stored(s, user, checked: list[dict]) -> None:
     the same moment is the same entry after the person changed their time zone. The key, the content a source id is
     compared by and the day a row falls on all hold the date, and the date of a moment is the time zone's: so the date
     is settled here, once, before any of them is read, for every kind. A row's own entry is an imported one stored
-    under the row's key with the date the moment has in that entry's own zone (each entry keeps its zone), or, of a
-    weigh-in, which keeps its moment, with that moment. Each entry is one row's (a food row's foods, one each), and an
-    entry an undo took back is nobody's. Every other row stays on its date in the person's zone now."""
+    under the row's key with the row's moment, or, of one whose file gave a date alone, with the date the moment has in
+    the zone it was imported in (_as_imported): never by what the person may have changed of the entry since. Each entry
+    is one row's (a food row's foods, one each), and an entry an undo took back is nobody's. Every other row stays on
+    its date in the person's zone now."""
     for kind in ORDER:
         rows = [r for r in checked if r["kind"] == kind and r.get("moment") is not None]
-        model = import_store.destinations()[kind] if rows else None
-        if model is None or s.scalar(select(model.id).where(
-                model.user_id == user.id, model.logged_by == IMPORTED, model.zone.is_not(None),
-                model.zone != user.time_zone).limit(1)) is None:
+        if not rows or not _from_another_zone(s, user, kind):
             continue  # nothing imported in another zone: every date stands as it was read
+        model = import_store.destinations()[kind]
         keys = {}  # a row's n to {date: the key it is stored under with that date}
         for r in rows:
             day = r["moment"].date()
             near = [day + timedelta(days=k) for k in (-1, 0, 1) if date.min < day < date.max]
             keys[r["n"]] = {on: _row_key({**r, "date": on}) for on in near}
         found: dict[str, list] = {}
-        at = getattr(model, "occurred_at", None)
         for some in chunks({key for mine in keys.values() for key in mine.values()}):
-            for entry_id, key, zone, moment in s.execute(select(
-                    model.id, model.dedupe_key, model.zone, at if at is not None else null()).where(
-                    model.user_id == user.id, model.logged_by == IMPORTED, model.dedupe_key.in_(some)
-                    ).order_by(model.id)):
+            for entry_id, key, zone, moment in s.execute(
+                    _as_imported(user.id, kind).where(model.dedupe_key.in_(some)).order_by(model.id)):
                 found.setdefault(key, []).append((entry_id, zone, moment))
         standing = key_entries(s, user.id, kind, set(found))
         for key, entries in found.items():
@@ -2057,9 +2063,29 @@ def _as_stored(s, user, checked: list[dict]) -> None:
                         r["date"], r["key"], r["settled"] = on, key, True
 
 
+def _from_another_zone(s, user, kind: str) -> bool:
+    """Whether the person has an imported entry of this kind that was read, or stands, in another zone than theirs."""
+    Item, model = import_store.Item, import_store.destinations()[kind]
+    return any(s.scalar(query.limit(1)) is not None for query in (
+        select(Item.id).where(Item.user_id == user.id, Item.kind == kind, Item.outcome == "written",
+                              Item.zone != user.time_zone),
+        select(model.id).where(model.user_id == user.id, model.logged_by == IMPORTED, model.zone != user.time_zone)))
+
+
+def _as_imported(user_id: int, kind: str):
+    """The select of each imported entry of a kind: its id, its key, and the zone and the moment it was imported with,
+    kept on its item. An item from before 0037 holds neither: then the entry's own, as they stand."""
+    Item, model = import_store.Item, import_store.destinations()[kind]
+    kept = Item.zone.is_not(None)
+    return select(model.id, model.dedupe_key, case((kept, Item.zone), else_=model.zone),
+                  case((kept, Item.moment), else_=model.occurred_at)).outerjoin(Item, and_(
+                      Item.user_id == model.user_id, Item.kind == kind, Item.entry_id == model.id,
+                      Item.outcome == "written")).where(model.user_id == user_id, model.logged_by == IMPORTED)
+
+
 def _its_moment(moment: datetime, on: date, zone: str | None, held: datetime | None) -> bool:
-    """Whether an entry stored under the date on is this moment's: by the moment it keeps, to the second, else by the
-    zone it was stored in. One with neither says nothing, and is not."""
+    """Whether an entry stored under the date on is this moment's: by the moment it was imported with, to the second,
+    else by the zone. One with neither says nothing, and is not."""
     if held is not None:
         return abs(held - moment) < timedelta(seconds=1)
     return zone is not None and moment.astimezone(users.zone_for(zone)).date() == on
@@ -2073,8 +2099,9 @@ def _decide(s, user, checked: list[dict], bound: dict) -> tuple[list[dict], list
         r["content"] = _content(r)
     _occurrences(checked)
     _by_source(s, user, checked)
+    today = users.today_for(user)
     held = {kind: _held(s, user.id, kind, {r["date"] for r in checked if r["kind"] == kind},
-                        {r["key"] for r in checked if r["kind"] == kind}) for kind in ORDER}
+                        {r["key"] for r in checked if r["kind"] == kind}, today) for kind in ORDER}
     pre_live = {kind: dict(h.live_days) for kind, h in held.items()}  # before the call
     in_order = sorted(checked, key=lambda r: (ORDER.index(r["kind"]), r["date"], r.get("at") is None,
                                               r.get("at") or NO_TIME, adds(r), r["n"]))
@@ -2092,7 +2119,7 @@ def _decide(s, user, checked: list[dict], bound: dict) -> tuple[list[dict], list
         held[kind].drop_many(ids)
     to_write, day_taken = _decide_rows(in_order, held, pre_live)
     if bound.get("choices"):
-        _choose(s, user, bound, to_write, day_taken, held, in_order)
+        to_write, day_taken = _choose(s, user, bound, day_taken, in_order)
     _together(to_write)
     return to_write, day_taken
 
@@ -2173,10 +2200,9 @@ def _decide_sums(in_order: list[dict], h: _Held, held_days: dict) -> None:
 
 def _together(to_write: list[dict]) -> None:
     """The mode each adding row is written with, on r["mode"], left out for a total: a row alone on its day is the
-    day's total, as one always was; several, or one beside an entry a "file" choice left standing (beside), are each an
-    amount added to the day."""
+    day's total, as one always was; several are each an amount added to the day."""
     for rows in _day_sums(to_write).values():
-        if len(rows) > 1 or rows[0].get("beside"):
+        if len(rows) > 1:
             for r in filter(adds, rows):
                 r["mode"] = "increment"
 
@@ -2327,64 +2353,64 @@ def part_of(r: dict):
 
 def live_on(s, user_id: int, kind: str, on: date, part=None) -> list:
     """The person's live entries of this kind on this day, a cardio entry's of one exercise (part), a measurement's
-    of one kind (part), oldest first."""
+    of one kind (part) by the day each counts on (measure.counted), oldest first."""
+    if kind == "measurement":
+        return measure.counted(s, user_id, part, on)
     model = import_store.destinations()[kind]
     query = select(model).where(model.user_id == user_id, model.date == on, model.deleted_at.is_(None))
     if kind == "cardio_entry" and part is not None:
         query = query.where(model.exercise_id == part)
-    if kind == "measurement" and part is not None:
-        query = query.where(model.kind == part)
     return list(s.scalars(query.order_by(model.id)))
 
 
-def _choose(s, user, bound: dict, to_write: list[dict], day_taken: list[dict], held: dict, in_order: list[dict]) -> None:
-    """The bound choices applied to the held days (see the module notes): a chosen row is written, and with "file" the
-    person's entries of its day and kind (a cardio day's activity, a measurement day's kind) that no row of the call
-    matched are named in bound["replaced"], each with its revision, as [kind, date, part, [[id, revision], ...]]. An
-    entry a row of the call names is never one of them: one the call already holds, and each one a changed row's
-    source id wrote (shown, never written), which "file" would otherwise delete with nothing in its place. A
-    measurement's file value is then the day's one live event of its kind: of several rows of one day, the first is
-    written and each later one is left out for it (by_row), as on a day Spotter did not hold. The file's steps and
-    water of a day are written together, beside any entry a row of the call matched, so the day comes to the file's
-    sum; a 0 beside such an entry adds nothing and stays left out. A row left out for another row of the call has no
-    choice to make."""
-    used = {kind: {h["id"] for h in held[kind].entries if h["used"] and h["id"] is not None} for kind in held}
+def _choose(s, user, bound: dict, day_taken: list[dict], in_order: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(rows to write, day_taken rows) once the bound choices are applied to the held days, each a day Spotter holds
+    otherwise than the file (see the module notes). With "both" its left out rows are written beside the person's. With
+    "file" the day is the file's rows: each of them is written, however it was decided, and every live entry of the
+    day's kind (a cardio day's activity, a measurement day's kind) is named in bound["replaced"] with its revision, as
+    [kind, date, part, [[id, revision], ...]]. Of a kind with one value a day the first of the file's rows is written
+    and each later one is left out for it (by_row), as on a day Spotter did not hold. A row left out for another row of
+    the call has no choice to make."""
+    held = dict.fromkeys(day_key(r) for r in day_taken if not by_row(r))
+    picks = {key: chosen(bound["choices"], *key) for key in held}
+    first: dict[tuple, dict] = {}
     for r in in_order:
-        if r.get("outcome") == "changed":
-            # wrote: the row's own kind's entries (_by_source); a "was" in another kind is no entry of this one
-            used[r["kind"]].update(r["wrote"] if "wrote" in r else ({r["was"]} if r.get("was") is not None else set()))
-    replaced: dict[tuple, list] = {}
-    beside, first, left = {}, {}, []
-    for r in day_taken:
-        part = part_of(r)
-        pick = "spotter" if by_row(r) else chosen(bound["choices"], r["kind"], r["date"], part)
-        if pick == "spotter":
-            left.append(r)
-            continue
-        key = (r["kind"], r["date"], part)
-        if pick == "file" and key not in replaced:
-            live = live_on(s, user.id, r["kind"], r["date"], part)
-            replaced[key] = [[row.id, row.revision] for row in live if row.id not in used[r["kind"]]]
-            beside[key] = len(live) > len(replaced[key])
-        if r["kind"] == "measurement":
-            one = first.setdefault(key, r)
-            if adding(r):
-                if beside[key] and not adds(r):
-                    left.append(r)
-                    continue
-                r["beside"] = beside[key]
-            elif one is not r:  # a day keeps one value of this kind: the first of the file's
-                r["taker"] = one.setdefault("held", {"id": None, "by_row": one["n"]})
-                left.append(r)
+        key = day_key(r)
+        pick = picks.get(key)
+        if pick == "file":
+            one = r if r["kind"] != "measurement" or adding(r) else first.setdefault(key, r)
+            if one is not r:
+                r["outcome"], r["taker"] = "day_taken", one.setdefault("held", {"id": None, "by_row": one["n"]})
                 continue
+            _whole(r)
+        elif pick != "both" or r["outcome"] != "day_taken":
+            continue
         r["outcome"], r["chosen"] = "written", pick
-        to_write.append(r)
-    day_taken[:] = left
-    order = {id(r): k for k, r in enumerate(in_order)}
-    to_write.sort(key=lambda r: order[id(r)])
+    replaced = {key: [[row.id, row.revision] for row in live_on(s, user.id, *key)]
+                for key, pick in picks.items() if pick == "file"}
     bound["replaced"] = [[kind, on.isoformat(), part, ids] for (kind, on, part), ids
                          in sorted(replaced.items(), key=lambda item: (item[0][0], item[0][1], str(item[0][2] or "")))
                          if ids]
+    return [r for r in in_order if r["outcome"] == "written"], [r for r in in_order if r["outcome"] == "day_taken"]
+
+
+def _whole(r: dict) -> None:
+    """A row that is written whole, whatever of it was matched: each food of it, and its note with it."""
+    r.pop("notes_left", None)
+    if r["kind"] == "food_entry":
+        r["matched"], r["unmatched"] = [], list(r["entries"])
+        r["unmatched_ordinals"] = r.get("ordinals") or list(range(1, len(r["entries"]) + 1))
+
+
+def _days_refused(s, user, bound: dict, to_write: list[dict]) -> list[tuple[dict, dict]]:
+    """(row, refusal) of each measurement whose day could not hold it as the day will stand once this import is written
+    (measure.judged): what goes of it by a "file" choice, and what comes."""
+    rows = [r for r in to_write if r["kind"] == "measurement"]
+    goes = [measure.Stand(entry_id, part, date.fromisoformat(on), None, None)
+            for kind, on, part, ids in bound.get("replaced", ()) if kind == "measurement" for entry_id, _ in ids]
+    faults = measure.judged(s, user.id, goes, [measure.Stand(None, r["measurement_kind"], r["date"], r["value"],
+                                                             r.get("mode", "total")) for r in rows])
+    return [(r, faults[day]) for r in rows if (day := (r["measurement_kind"], r["date"])) in faults] if faults else []
 
 
 def _remove_replaced(s, user, bound: dict) -> list[tuple]:
@@ -2594,7 +2620,8 @@ def write_units(s, user, part_units: list, zone: str) -> list[dict]:
         source = u.get("origin") or {}
         items.append(dict(user_id=user.id, namespace=source.get("namespace"), source_id=source.get("id"), part=part,
                           occurrence=u["occurrence"], content=u["content"], outcome="written", kind=u["kind"],
-                          entry_id=entry_id, revision=1, position=u["k"], ordinal=ordinal, grp=u.get("g")))
+                          entry_id=entry_id, revision=1, position=u["k"], ordinal=ordinal, grp=u.get("g"),
+                          moment=None if u.get("moment") is None else datetime.fromisoformat(u["moment"]), zone=zone))
 
     weigh_ins, events, sessions, sets, foods, runs = [], [], [], [], [], []
     for u in by_kind["bodyweight"]:
@@ -2760,6 +2787,8 @@ def _run(s, user, rows: list, dry: bool, units: dict, *, bound: dict, approved: 
     now = db.utcnow()
     decided, failed, missed = _check_rows(s, user, rows, units, today, bound)
     to_write, day_taken = _decide(s, user, decided, bound)
+    if refused := _days_refused(s, user, bound, to_write):
+        decided, to_write = _refuse(refused, decided, to_write, failed, bound)
     review, judged = _review(s, user, to_write, today)
     evidence = _evidence(decided, failed, judged)
     # A write rests on more than its rows: which weigh-ins need a review, the day it is today (a future date), and the

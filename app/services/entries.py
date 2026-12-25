@@ -67,11 +67,15 @@ revision_asked(user_id, function, kind, entry_id[, undo_edit, may_delete])
   rows.
 - A web edit form sends the entry's updated_at as its page drew it (drawn_at, from get_entry). An entry that
   changed since is refused with entry_changed, under the lock, and nothing is saved.
-- Edit, delete and restore are writes: lock_user first, then common.check_write_limit.
+- Edit, delete and restore are writes, with one opening (_opened): lock_user first, then common.check_write_limit, then
+  whether the account may write, and only then the entry (_row_for), so an account that may not is told so whatever id
+  it sends.
 - An edit's summary names each change in words, every value through app.formatting: "Weigh-in
   changed: kg from 74.8 to 78.4." The entry's id is the result's id, never in the summary.
 - Units (contract units.md R13). An edit takes lb beside kg, distance_mi beside distance_km and speed_mph beside
   speed_kmh (one of each pair), and weight_lb in sets, each kept in kg and km; a refusal of one is said in its unit.
+  What is sent beside another is settled with it before any is read (_stored_units, Own.beside): used, or refused by
+  name. The order they came in changes nothing.
   The summary follows the person's setting: on a lb account a changed weight is named in words with its unit
   ("Weigh-in changed: weight from 185 lb to 184 lb."), on a mi account a changed distance or speed ("distance from
   3 mi to 3.4 mi"), and sets go through lifts.sets_text; a kg weight, a km distance and a km/h speed keep the
@@ -91,12 +95,13 @@ revision_asked(user_id, function, kind, entry_id[, undo_edit, may_delete])
 - Every edit, delete, restore and undo checks authority (weight._allowed) and the revision sent, and moves the entry to
   its next revision. A delete and a restore keep no version, but of a weigh-in and a measurement (common.move_on).
 - One edit (_edit) and one undo (_undo_edit) for every kind, a weigh-in, a measurement, a climb and a day among them:
-  the same order of checks, every wrong field named at once, the same words, one version kept. What a table's entries
-  have of their own, such as a cardio entry's speed or the range of a day's water, is its row in EDITS. A date that
+  the same order of checks, every wrong field named at once, the same words, one version kept. The numbers sent are held
+  to each other as they were sent, before one that is stored already is left out as no change. What a table's entries
+  have of their own, such as a cardio entry's speed or a day of water as it will stand, is its row in EDITS. A date that
   moves takes the entry's time of day with it, and its zone is then the person's own at the edit.
 - What a person says of a day (kind day, shapes.py) is changed, deleted, restored and undone here as every entry is.
   A day holds one live answer of each kind, by the rules of the one-a-day kinds above; day_facts.day_taken says which
-  one is there.
+  one is there. A day of measurements is judged as it will stand (measure.judged): its range and its one value.
 """
 
 import hashlib
@@ -114,7 +119,7 @@ from app.fitness_store import (
     FoodSaved as SavedFood, PlanGoal as Goal, PlanProgram as Program, PlanRoutine as Routine,
 )
 from app.log_shape import table_word
-from app.measure_store import ADDING, Event
+from app.measure_store import Event
 from app.models import CLAUDE_CAN, IMPORTED, Exercise, User
 from app.rules import error, quote
 from app.services import (
@@ -303,27 +308,20 @@ def delete_entry(user_id: int, kind: str, entry_id, by: str | None = None, confi
     model = _model(kinds, kind)
     if model is None:
         return _unknown(kind, kinds)
+
+    def switch(user):
+        if by != "claude":
+            return None
+        if may_delete is not None:
+            return may_delete(user.claude_can)
+        if user.claude_can != CLAUDE_CAN[0]:  # fails closed: log_delete, the one setting that lets a delete on
+            raise PermissionError
+        return None
+
     with db.session_scope() as s:
-        user = lock_user(s, user_id)
-        if user is None:
-            return no_account()
-        if by == "claude":
-            if may_delete is not None:
-                refused = may_delete(user.claude_can)
-                if refused is not None:
-                    return refused
-            elif user.claude_can != CLAUDE_CAN[0]:  # fails closed: log_delete, the one setting that lets a delete on
-                raise PermissionError
-        limited = check_write_limit(s, user_id)
-        if limited:
-            return limited
-        row = owned(s, model, user_id, entry_id)
-        if row is None:
-            return not_found(kind)
-        if not weight._allowed(s, user, by):
-            return weight._refused()
-        if conflict := fitness_store.stale(row, revision):
-            return conflict
+        user, row, refused = _opened(s, user_id, by, model, kind, entry_id, revision, first=switch)
+        if refused:
+            return refused
         if model is Event and (conflict := measure.removable(s, row)):
             return conflict
         if by == "claude" and not user.delete_in_chat:  # confirmed on a page: this call never deletes
@@ -412,21 +410,11 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
     if model is None:
         return _unknown(kind, kinds)
     with db.session_scope() as s:
-        user = lock_user(s, user_id)
-        if user is None:
-            return no_account()
-        limited = check_write_limit(s, user_id)
-        if limited:
-            return limited
-        if not weight._allowed(s, user, by):
-            return weight._refused()
-        row = owned(s, model, user_id, entry_id, deleted=not truthy(undo_edit))
-        if row is not None and (conflict := fitness_store.stale(row, revision)):
-            return conflict
+        user, row, refused = _opened(s, user_id, by, model, kind, entry_id, revision, deleted=not truthy(undo_edit))
+        if refused:
+            return refused
         if truthy(undo_edit):
-            return _undo_edit(s, model, kind, user, entry_id, by)
-        if row is None:
-            return not_found(kind)
+            return _undo_edit(s, user, row, by)
         if row.deleted_at is None:
             return error("not_deleted", "This entry is not deleted, so there is nothing to restore.",
                          ROUTINE_LIVE if kind in ("routine", "program") else
@@ -464,16 +452,40 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
         return out
 
 
-def _undo_edit(s, model, kind: str, user: User, entry_id, by) -> dict:
-    """restore_entry with undo_edit, under the lock and after the write limit: a live entry goes back to its
+def _opened(s, user_id: int, by, model, kind: str, entry_id, revision=None, drawn_at=None, *, deleted=False,
+            first=None) -> tuple:
+    """The one opening of a delete, a restore and an edit: (user, row, None) to go on, else (None, None, the refusal). The
+    lock, then first(user) where the caller has a question of its own to ask the locked account (a delete's switch), the
+    write limit, the account's say and the row (_row_for)."""
+    user = lock_user(s, user_id)
+    if user is None:
+        return None, None, no_account()
+    refused = (first(user) if first else None) or check_write_limit(s, user_id)
+    if refused:
+        return None, None, refused
+    row, refused = _row_for(s, user, by, model, kind, entry_id, revision, drawn_at, deleted=deleted)
+    return (None, None, refused) if refused else (user, row, None)
+
+
+def _row_for(s, user: User, by, model, kind: str, entry_id, revision=None, drawn_at=None, *, deleted=False) -> tuple:
+    """(the person's entry, None), or (None, the refusal), under the lock: whether the account may write, before
+    anything is looked up, then the entry, then whether the caller has it as it stands. deleted: a deleted one too."""
+    if not weight._allowed(s, user, by):
+        return None, weight._refused()
+    row = owned(s, model, user.id, entry_id, deleted=deleted)
+    if row is None:
+        return None, not_found(kind)
+    stale = fitness_store.stale(row, revision) or entry_changed(row, drawn_at)
+    return (None, stale) if stale else (row, None)
+
+
+def _undo_edit(s, user: User, row, by) -> dict:
+    """restore_entry with undo_edit, under the lock and after the opening: a live entry goes back to its
     newest kept version, and what it held is kept as a version in turn (why undo). See the module notes."""
     err = check_by(by)
     if err:
         return err
-    user_id = user.id
-    row = owned(s, model, user_id, entry_id)
-    if row is None:
-        return not_found(kind)
+    user_id, model, kind = user.id, type(row), fitness_store.kind_of(row)
     version = newest_version(s, row)
     editor = EDITORS.get(kind, "edit_entry")
     if version is None:
@@ -533,20 +545,20 @@ def _in_words(field: str, units) -> str | None:
 
 
 def _stored_units(kind: str, changes: dict) -> tuple[dict, dict, list[dict]]:
-    """(the changes with each lb or mile field in its stored field, in the order sent, {stored field: the value as
-    sent in lb or mi}, errors). Both of a pair is invalid_field. A null in lb or mi stands for the stored field's: it
-    clears a distance or a speed, and beside a weight, which cannot be empty, it is nothing sent."""
-    pairs = dict((other, stored) for stored, other in IN_OTHER_UNITS.get(kind, ()))
-    out, sent_in, errors = {}, {}, []
-    for field, value in changes.items():
-        stored = pairs.get(field)
-        if stored is None:
-            out.setdefault(field, value)
-        elif stored in changes and (stored in CLEARABLE or (sent(value) and sent(changes[stored]))):
-            errors.append(rules.both_sent(stored, field))
+    """(the changes with each lb or mile field in its stored field, {stored field: (the field, the value as sent) in lb
+    or mi}, errors). Each pair is settled as a pair, whatever order its two came in. Both of a pair is invalid_field. A
+    null in lb or mi stands for the stored field's: it clears a distance or a speed, and beside a weight, which cannot be
+    empty, it is nothing sent."""
+    out, sent_in, errors = dict(changes), {}, []
+    for stored, other in IN_OTHER_UNITS.get(kind, ()):
+        if other not in out:
+            continue
+        value = out.pop(other)
+        if stored in out and (stored in CLEARABLE or (sent(value) and sent(out[stored]))):
+            errors.append(rules.both_sent(stored, other))
         elif sent(value):
-            out[stored] = rules.converted(value, rules.OTHER_FIELDS[field][1])
-            sent_in[stored] = (field, value)
+            out[stored] = rules.converted(value, rules.OTHER_FIELDS[other][1])
+            sent_in[stored] = (other, value)
         else:
             out.setdefault(stored, value)
     return out, sent_in, errors
@@ -585,32 +597,17 @@ def _change(field: str, old, new, row, today) -> tuple[str, str]:
 
 # ---------------------------------------------------------------- what a day may hold
 
-def day_taken(s, row, on, then: str) -> dict | None:
-    """day_taken when another live measurement of this one's kind sits on `on`, the one place a day has for it. None for
-    water and steps, which add up. `then` is what the fix says after "first": an edit can choose another date, an undo
-    can only be sent again."""
-    if row.kind in ADDING:
-        return None
-    taken = s.scalar(select(Event).where(
-        Event.user_id == row.user_id, Event.date == on, Event.deleted_at.is_(None), Event.id != row.id,
-        Event.kind == row.kind).order_by(Event.id).limit(1))
-    if taken is None:
-        return None
-    what = f"a {measurements.kind_word(row.kind).lower()} measurement"
-    return error("day_taken", f"{on.isoformat()} already has {what} (id {taken.id}).",
-                 f"Edit or delete {taken.id} first, {then}. Nothing was changed.",
-                 entry_id=taken.id)
-
-
-# The kinds that may have one live entry a day: who says that another holds it.
-DAY_TAKEN = {"measurement": day_taken, **dict.fromkeys(FACTS, day_facts.day_taken)}
+# The kinds whose table holds one live row a day (_live_unique): who says that another holds it. A measurement's day is
+# judged whole (measure.judged).
+DAY_TAKEN = dict.fromkeys(FACTS, day_facts.day_taken)
 
 
 def _no_room(s, row, kind: str, on, values: dict, then: str) -> dict | None:
     """The refusal when a day cannot hold an entry as an edit or an undo would leave it, or None: another live one has
-    the day's one place, or the day's total would leave its range (Own.fits). values: what the change sets."""
+    the day's one place, or the day as it will stand cannot be (Own.fits). values: what the change sets. then: what the
+    fix says after "first": an edit can choose another date, an undo can only be sent again."""
     taken = DAY_TAKEN[kind](s, row, on, then) if kind in DAY_TAKEN and on != row.date else None
-    return taken or EDITS[type(row)].fits(s, row, on, values)
+    return taken or EDITS[type(row)].fits(s, row, on, values, then)
 
 
 # ---------------------------------------------------------------- what each kind has of its own in an edit
@@ -650,9 +647,9 @@ class Own(NamedTuple):
     dated: str = "entries"                              # what its dates are dates of, in a refusal
     key: Callable = _nothing                            # (row) -> its duplicate key, as it stands
     of_set: Callable = _nothing                         # (row) -> what it is, when its key is of all it was logged with
-    beside: tuple = ()                                  # what may be sent with a field, and is none itself
+    beside: tuple = ()                                  # (what may be sent with a field and is none itself, the field)
     confirms: Callable = lambda row, new: set()         # -> the fields a person confirms by sending the value they have
-    fits: Callable = _nothing                           # (s, row, on, values) -> a refusal: out of a day's range
+    fits: Callable = _nothing                           # (s, row, on, values, then) -> a refusal: a day can not hold it
     check: Callable = _nothing                          # (Edit) -> a refusal, or a question for the person's yes
     settle: Callable = _nothing                         # (Edit): what else of the entry moves with what changed
     tells: Callable = lambda s, row: {}                 # -> what an answer gives beside the entry
@@ -684,12 +681,13 @@ def _cardio_key(row) -> str:
 
 
 def _speed(e: Edit) -> dict | None:
-    """A speed that does not fit its distance and minutes is refused; one worked out from them is worked out again."""
+    """A speed that does not fit its distance and minutes is refused, one that is stored already too: it was said beside
+    them. One worked out from them is worked out again."""
     def said(err, values):
         return cardio.in_miles(err, e.sent, values) if e.miles() else err
 
     values = {f: e.new.get(f, getattr(e.row, f)) for f in ("speed_kmh", "distance_km", "minutes")}
-    err = cardio.speed_disagrees(values) if "speed_kmh" in e.changed else None
+    err = cardio.speed_disagrees(values) if "speed_kmh" in e.new else None
     if err:
         return said(err, values)
     moved, err = _cardio_speed(e.row, e.new, e.changed)
@@ -760,7 +758,7 @@ EDITS = {
     FoodEntry: Own("meals", _food_key, of_set=_food_key, confirms=_confirmed, settle=_marks),
     Weight: Own("weigh-ins", lambda row: body.weigh_in_key(row.date, row.kg), check=weight.waits, settle=weight.note_sent),
     Event: Own("measurements", lambda row: measure.key(row.date, row.kind, row.value, row.mode, row.occurred_at),
-               beside=("unit",), fits=measure.fits, settle=measure.note_sent, tells=measure.told),
+               beside=(("unit", "value"),), fits=measure.fits, settle=measure.note_sent, tells=measure.told),
     Climb: Own("climbs", lambda row: dedupe_key(row.date, row.scale, row.grade, row.attempts, row.completed)),
     day_facts.Said: Own("days", lambda row: day_facts._key(row.date, row.name, row.word), settle=_day_said),
 }
@@ -940,18 +938,8 @@ def _as_it_stands(user_id: int, function: str, kind, entry_id, undo: bool, may_d
     if model is None:
         return _unknown(kind, kinds)
     with db.session_scope() as s:
-        user = lock_user(s, user_id)
-        if user is None:
-            return no_account()
-        limited = check_write_limit(s, user_id)
-        if limited:
-            return limited
-        if not weight._allowed(s, user, "claude"):
-            return weight._refused()
-        row = owned(s, model, user_id, entry_id, deleted=deleted)
-        if row is None:
-            return not_found(kind)
-        return {"kind": kind, "id": row.id, "entry": entry_dict(row)}
+        _, row, refused = _opened(s, user_id, "claude", model, kind, entry_id, deleted=deleted)
+        return refused or {"kind": kind, "id": row.id, "entry": entry_dict(row)}
 
 
 def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str, drawn_at=None, approved=False) -> dict:
@@ -977,59 +965,51 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
     if err:
         return err
     with db.session_scope() as s:
-        user = lock_user(s, user_id)
-        if user is None:
-            return no_account()
-        limited = check_write_limit(s, user.id)
-        return limited or _edit(s, user, kind, entry_id, changes, by, drawn_at, approved)
+        user, row, refused = _opened(s, user_id, by, _deletable()[kind], kind, entry_id, changes.get("revision"), drawn_at)
+        return refused or _edit(s, user, kind, row, changes, by, approved)
 
 
 def approved_edit(s, user: User, kind: str, entry_id, changes: dict, by: str) -> dict:
     """An edit the person has said yes to (weight.resolve), in the yes's own transaction and after its write limit."""
-    return _misread(kind, changes) or _edit(s, user, kind, entry_id, changes, by, approved=True)
+    refused = _misread(kind, changes)
+    if refused:
+        return refused
+    row, refused = _row_for(s, user, by, _deletable()[kind], kind, entry_id, changes.get("revision"))
+    return refused or _edit(s, user, kind, row, changes, by, approved=True)
 
 
-def _parts_of(kind: str, changes: dict) -> tuple[dict, object, dict, dict, list[dict]]:
-    """An edit's changes as sent: (what is changed, the revision beside it, then _stored_units of the first)."""
-    asked = {k: v for k, v in changes.items() if k != "revision"}
-    return asked, changes.get("revision"), *_stored_units(kind, asked)
+def _asked(changes: dict) -> dict:
+    """What an edit changes, without the revision sent beside it."""
+    return {k: v for k, v in changes.items() if k != "revision"}
 
 
 def _misread(kind: str, changes: dict) -> dict | None:
-    """What is wrong with an edit before its entry is looked at: a number sent in two units, no field at all, or
-    fields the kind does not have, each named."""
-    _, _, stored, _, errors = _parts_of(kind, changes)
+    """What is wrong with an edit before its entry is looked at: a number sent in two units, no field at all, fields the
+    kind does not have, or one sent without the field it goes with, each named."""
+    stored, _, errors = _stored_units(kind, _asked(changes))
     if errors:
         return rules.combine(errors)
-    fields, beside = editable(kind), EDITS[_deletable()[kind]].beside
+    fields, beside = editable(kind), dict(EDITS[_deletable()[kind]].beside)
     noun = _label(kind).lower()
     unknown = [error("invalid_field", f"'{quote(f)}' cannot be edited on a {noun}.",
                      f"A {noun} can change: {', '.join(fields)}.") for f in stored if f not in (*fields, *beside)]
-    if not unknown and not set(stored) & set(fields):
+    if not unknown and not set(stored) & set(fields) and not any(sent(stored.get(f)) for f in beside):
         return error("nothing_to_change", "No field to change was given.", f"Give one or more of: {', '.join(fields)}.")
-    return rules.combine(unknown)
+    alone = [error("invalid_field", f"{f} was sent with no {of}.", f"Send {f} with {of}, or leave it out.")
+             for f, of in beside.items() if sent(stored.get(f)) and of not in stored]
+    return rules.combine(unknown + alone)
 
 
-def _edit(s, user: User, kind: str, entry_id, changes: dict, by: str, drawn_at=None, approved=False) -> dict:
-    """The one edit, of every kind: under the lock, after the write limit and _misread. What a kind has of its own is
-    its row in EDITS and its fields' checks. Nothing of the entry is set until every check has passed."""
-    model = _deletable()[kind]
-    if not weight._allowed(s, user, by):
-        return weight._refused()
-    row = owned(s, model, user.id, entry_id)
-    if row is None:
-        return not_found(kind)
-    asked, revision, stored, sent_in, _ = _parts_of(kind, changes)
-    stale = fitness_store.stale(row, revision) or entry_changed(row, drawn_at)
-    if stale:
-        return stale
-    own, fields = EDITS[model], editable(kind)
+def _edit(s, user: User, kind: str, row, changes: dict, by: str, approved=False) -> dict:
+    """The one edit, of every kind: after _misread and the opening. What a kind has of its own is its row in EDITS and
+    its fields' checks. Nothing of the entry is set until every check has passed."""
+    asked = _asked(changes)
+    stored, sent_in, _ = _stored_units(kind, asked)
+    own, fields = EDITS[type(row)], editable(kind)
     held = {f: _held(row, f) for f in fields if f in stored}
     e = Edit(s, user, by, row, users.today_for(user), asked, approved, old=held)
     before, errors = entry_dict(row), []
-    for field, value in stored.items():
-        if field not in fields:
-            continue
+    for field, value in ((f, stored[f]) for f in fields if f in stored):
         e.new[field], err = CHECKS[field](e, value) if field in CHECKS else _number(field, value)
         if err and field in sent_in:
             other, raw = sent_in[field]
@@ -1060,7 +1040,6 @@ def _edit(s, user: User, kind: str, entry_id, changes: dict, by: str, drawn_at=N
         # app.services.imports reads on every re-run, and one that is still what it was in its set keeps the set's.
         if row.logged_by != IMPORTED and (was is None or own.of_set(row) != was):
             row.dedupe_key = own.key(row)
-        row.updated_at = db.utcnow()
         s.flush()
         out["after"] = entry_dict(row)
         summary = " ".join(filter(None, (f"{_label(kind)} changed: {'. '.join(parts)}.", e.ends)))
@@ -1128,10 +1107,10 @@ def _said(e: Edit, field: str) -> str:
 def _cardio_speed(row: CardioEntry, new: dict, changed: list) -> tuple[dict, dict | None]:
     """The speed after an edit of distance or minutes. A worked-out speed is worked out again; a speed
     the person gave stays theirs only while it still fits the new distance and minutes (within 20%);
-    speed_kmh sent as null is worked out from them."""
+    speed_kmh sent as null is worked out from them. new: what was sent, whether it changes the entry or not."""
     distance = new["distance_km"] if "distance_km" in changed else row.distance_km
     minutes = new["minutes"] if "minutes" in changed else row.minutes
-    if "speed_kmh" in changed:
+    if "speed_kmh" in new:
         if new["speed_kmh"] is not None or not distance:
             return {}, None
         values, err = cardio.with_speed({"distance_km": distance, "minutes": minutes, "speed_kmh": None})

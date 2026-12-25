@@ -516,7 +516,7 @@ def test_revision_without_updated_at_is_drift(person):
         model = import_store.destinations()["lift_session"]
         row = s.scalar(select(model).where(model.user_id == person))
         before = row.updated_at
-        fitness_store.turn(row)
+        row.revision += 1
         s.flush()
         assert row.updated_at == before and row.revision == 2
     assert accept(person, batch).accepted

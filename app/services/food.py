@@ -40,9 +40,12 @@ log_food(user_id, data, by)
     - The duplicate guard compares the whole set: the same date and the same
       entries within 10 minutes return the first set with duplicate true.
 
-save_food(user_id, data, by[, drawn_at])
+save_food(user_id, data, by[, drawn_at, food_id, revision])
     data: name, serving_label, kcal_per_serving, grams_per_serving?. The same name (casefolded)
     updates the saved food; a deleted one comes back live.
+    - food_id, from the web's edit form only: an edit of that one food, live and at that revision, found under the lock it
+      is written in, whatever name was sent: its name stays. One deleted since is not_found and one changed since
+      stale_revision; an edit never brings a food back or makes one.
     - A save that changes a food that exists keeps the food as it stood (common.keep_version, contract
       edit-history.md): restore_entry with undo_edit puts it back. A save that changes nothing writes nothing.
     - drawn_at, from the web's edit form only: the food's updated_at as its page drew it. A food that changed
@@ -655,8 +658,8 @@ def _first_set(s, user_id: int, on, key: str, checked: list[dict]) -> list | Non
 
 # ---------------------------------------------------------------- saved foods
 
-def save_food(user_id: int, data: dict | None, by: str, drawn_at=None) -> dict:
-    """Keep a food for logging by id. Returns {kind: "saved_food", id, created, food, summary, links {foods}}
+def save_food(user_id: int, data: dict | None, by: str, drawn_at=None, food_id=None, revision=None) -> dict:
+    """Keep a food for logging by id, or, with food_id, edit that one at this revision. Returns {kind: "saved_food", id, created, food, summary, links {foods}}
     or {error, message, fix}."""
     data, err = check_data(data)
     err = err or check_by(by)
@@ -677,13 +680,14 @@ def save_food(user_id: int, data: dict | None, by: str, drawn_at=None) -> dict:
         if refused:
             return refused
     try:
-        return _save_food_locked(user_id, data, by, drawn_at, meal, _looked_up(wanted), True)
+        return _save_food_locked(user_id, data, by, drawn_at, meal, _looked_up(wanted), True, food_id, revision)
     except usda.FoodGone:  # D32: as log_food
         _claim_open_again()
-    return _save_food_locked(user_id, data, by, drawn_at, meal, _looked_up(wanted), False)
+    return _save_food_locked(user_id, data, by, drawn_at, meal, _looked_up(wanted), False, food_id, revision)
 
 
-def _save_food_locked(user_id: int, data: dict, by: str, drawn_at, meal: bool, resolved: dict, again: bool) -> dict:
+def _save_food_locked(user_id: int, data: dict, by: str, drawn_at, meal: bool, resolved: dict, again: bool,
+                      food_id=None, revision=None) -> dict:
     """save_food's transaction, under the person's lock; again as in _log_food_locked."""
     with db.session_scope() as s:
         user = lock_user(s, user_id)
@@ -692,12 +696,20 @@ def _save_food_locked(user_id: int, data: dict, by: str, drawn_at, meal: bool, r
         limited = check_write_limit(s, user.id) or not_authorized(s, user, by)
         if limited:
             return limited
+        food = None
+        if food_id is not None:  # an edit: of a live row, by its id and its revision
+            food = owned(s, SavedFood, user.id, food_id)
+            refused = not_found("saved_food") if food is None else fitness_store.stale(food, revision)
+            if refused:
+                return refused
+            data = {**data, "name": food.name}
         errors, values = _save_values(s, user, data, resolved, meal, True)
         if errors:
             return rules.combine(errors)
         usda.hold_foods(s, resolved, again)  # D32: as log_food
         name_key = " ".join(values["name"].split()).casefold()
-        food = s.scalar(select(SavedFood).where(SavedFood.user_id == user.id, SavedFood.name_key == name_key))
+        if food is None:
+            food = s.scalar(select(SavedFood).where(SavedFood.user_id == user.id, SavedFood.name_key == name_key))
         created = food is None
         if created:
             food = SavedFood(user_id=user.id, name_key=name_key)
@@ -715,12 +727,11 @@ def _save_food_locked(user_id: int, data: dict, by: str, drawn_at, meal: bool, r
         if differs and not created:
             keep_version(s, food, by)  # the food as it stands, before it changes
         elif was_deleted:
-            fitness_store.turn(food)  # brought back as it was: no version kept, still a change of the food
+            common.turn(food)  # brought back as it was: no version kept, still a change of the food
         if differs or was_deleted:  # a save that changes nothing writes nothing, and updated_at stays
             for field, value in values.items():
                 setattr(food, field, value)
             food.deleted_at = None
-            food.updated_at = db.utcnow()
             s.flush()
         grams = f", {formatting.show(food.grams_per_serving, 'grams')} a serving" if food.grams_per_serving else ""
         verb = "Saved" if created else ("Brought back and updated" if was_deleted else "Updated")

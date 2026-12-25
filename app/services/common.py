@@ -74,7 +74,8 @@ the work and the lock. A row whose answer is too large to keep is made that old 
 
 An entry's versions (contract edit-history.md). An edit keeps the row as it stood: keep_version() writes it to
 fitness_revision, or to the kind's own history (OWN_HISTORY), in the edit's own transaction, before the row changes,
-and drops the entry's versions beyond the newest VERSIONS_KEPT. put_back() is the one way back
+and drops the entry's versions beyond the newest VERSIONS_KEPT an undo can read (UNDOABLE). Every change moves the entry
+to its next revision, which sets the time of the change (turn). put_back() is the one way back
 (restore_entry with undo_edit, through newest_version and read_version). A version older than VERSION_DAYS is
 never put back. Every read and delete of a version names the person's id. entry_changed() refuses a web
 edit form drawn before the entry's last change.
@@ -1070,7 +1071,10 @@ def note_left_out(sent: list[tuple], stored: list[tuple]) -> str:
 
 # ---------------------------------------------------------------- an entry's versions
 
-VERSIONS_KEPT = 10  # the newest versions kept for one entry
+VERSIONS_KEPT = 10  # the newest versions kept for one entry, of those an undo can read
+# What an undo reads, by what moved the entry on. A delete, a restore and one set aside changed none of what an edit
+# changes: a history of its own (OWN_HISTORY) holds them for the record, and they count for nothing here.
+UNDOABLE = ("edit", "undo")
 NOT_KEPT = ("id", "user_id", "created_at", "deleted_at")  # the columns a version leaves out
 # The columns 0015 added (contract macros-and-asking.md). A version kept before it holds none of them: put back, each
 # is null, as the entry had none then.
@@ -1110,15 +1114,30 @@ def _versions(kept, kind: str, row) -> tuple:
 
 def add_version(s: Session, kept, kind: str, row, before: dict, by: str, why: str) -> None:
     """before as the row's newest version in kept (fitness_store.Revision), then the row's versions beyond the newest
-    VERSIONS_KEPT deleted. The one insert and the one trim: an entry's (keep_version) and an own exercise's or name's
-    (exercises_own._keep), who each move the row's revision on."""
+    VERSIONS_KEPT deleted (_trim). The one insert into the shared history: an entry's (keep_version) and an own
+    exercise's or name's (exercises_own._keep), who each move the row's revision on."""
     s.add(kept(user_id=row.user_id, kind=kind, entry_id=row.id, by=by, why=why, request_id=REQUEST_ID.get(),
                before=json.dumps(before), created_at=db.utcnow()))
     s.flush()
-    mine = _versions(kept, kind, row)
-    oldest_kept = s.scalar(select(kept.id).where(*mine).order_by(kept.id.desc()).offset(VERSIONS_KEPT - 1).limit(1))
-    if oldest_kept is not None:
-        s.execute(delete(kept).where(*mine, kept.id < oldest_kept).execution_options(synchronize_session=False))
+    _trim(s, kept, _versions(kept, kind, row), kept.why, kept.id)
+
+
+def _trim(s: Session, history, mine: tuple, why, order) -> None:
+    """The one trim, of the shared history and of one of its own: an entry's versions an undo can read (UNDOABLE) beyond
+    the newest VERSIONS_KEPT deleted. mine: what picks the entry's; why: the column that says what moved it on; order:
+    the one they stand in. The others go by their age alone."""
+    readable = (*mine, why.in_(UNDOABLE))
+    oldest = s.scalar(select(order).where(*readable).order_by(order.desc()).offset(VERSIONS_KEPT - 1).limit(1))
+    if oldest is not None:
+        s.execute(delete(history).where(*readable, order < oldest).execution_options(synchronize_session=False))
+
+
+def turn(row) -> None:
+    """An entry moves to its next revision: once for each change of it, a delete and a restore among them. This sets the
+    time of the change, now or just past the last one, so it never goes back and no two changes share one. The one
+    place that does: no writer sets either by itself."""
+    row.revision += 1
+    row.updated_at = max(db.utcnow(), row.updated_at + timedelta(microseconds=1))
 
 
 def keep_version(s: Session, row, by: str, why: str = "edit") -> None:
@@ -1127,7 +1146,7 @@ def keep_version(s: Session, row, by: str, why: str = "edit") -> None:
     own = OWN_HISTORY.get(type(row))
     if own is None:
         add_version(s, fitness_store.Revision, fitness_store.kind_of(row), row, version_of(row), by, why)
-        fitness_store.turn(row)
+        turn(row)
     else:
         _add_own(s, own, row, by, why)
     s.flush()
@@ -1140,11 +1159,10 @@ def _add_own(s: Session, own, row, by: str | None, why: str) -> None:
         user_id=row.user_id, entry_id=row.id, revision=row.revision, at=now, actor=by or "web", action=why,
         request_id=REQUEST_ID.get(),
         snapshot=json.dumps(row_dict(row), ensure_ascii=False, separators=(",", ":"), allow_nan=False)))
-    row.revision += 1
-    row.updated_at = max(now, row.updated_at + timedelta(microseconds=1))
-    s.execute(delete(own).where(own.c.user_id == row.user_id, own.c.entry_id == row.id,
-                                or_(own.c.revision < row.revision - VERSIONS_KEPT,
-                                    own.c.at < now - timedelta(days=VERSION_DAYS))))
+    turn(row)
+    mine = (own.c.user_id == row.user_id, own.c.entry_id == row.id)
+    s.execute(delete(own).where(*mine, own.c.at < now - timedelta(days=VERSION_DAYS)))
+    _trim(s, own, mine, own.c.action, own.c.revision)
 
 
 def move_on(s: Session, row, by: str | None, why: str) -> None:
@@ -1153,7 +1171,7 @@ def move_on(s: Session, row, by: str | None, why: str) -> None:
     if type(row) in OWN_HISTORY:
         keep_version(s, row, by, why)
     else:
-        fitness_store.turn(row)
+        turn(row)
 
 
 def newest_version(s: Session, row):
@@ -1163,10 +1181,11 @@ def newest_version(s: Session, row):
     own = OWN_HISTORY.get(type(row))
     if own is not None:
         return s.execute(select(own.c.action.label("why"), own.c.snapshot.label("before")).where(
-            own.c.user_id == row.user_id, own.c.entry_id == row.id, own.c.action.in_(("edit", "undo")),
+            own.c.user_id == row.user_id, own.c.entry_id == row.id, own.c.action.in_(UNDOABLE),
             own.c.at >= since).order_by(own.c.revision.desc()).limit(1)).first()
     kept = fitness_store.Revision
-    return s.scalar(select(kept).where(*_versions(kept, fitness_store.kind_of(row), row), kept.created_at >= since)
+    return s.scalar(select(kept).where(*_versions(kept, fitness_store.kind_of(row), row), kept.why.in_(UNDOABLE),
+                                       kept.created_at >= since)
                     .order_by(kept.id.desc()).limit(1))
 
 
@@ -1186,9 +1205,10 @@ def read_version(model, version) -> dict:
 def put_back(s: Session, row, values: dict) -> None:
     """The row takes a version's values back (read_version): every column the version holds, and a lift session
     its sets, which are left as they are when the version's are the row's own. A version's set of four items, from
-    before time and distance, reads as six (version_sets). updated_at is now. Never deleted_at: a version does not
-    hold it. A 0015 column a version does not hold (ADDED_IN_0015: one kept before it) is put back as null, and what a
-    version leaves out when it is empty as empty (_nothing_said)."""
+    before time and distance, reads as six (version_sets). Never deleted_at: a version does not
+    hold it. Nor the revision and its time, which keep_version moved on (turn). A 0015 column a version does not hold
+    (ADDED_IN_0015: one kept before it) is put back as null, and what a version leaves out when it is empty as empty
+    (_nothing_said)."""
     values = {**dict.fromkeys(ADDED_IN_0015.get(fitness_store.kind_of(row), ())), **_nothing_said(row), **values}
     for column in row.__table__.columns:
         if column.name in values and column.name not in ("updated_at", "revision"):
@@ -1199,7 +1219,6 @@ def put_back(s: Session, row, values: dict) -> None:
         s.flush()
         row.sets = [LiftSet(exercise_id=e, set_number=n, weight_kg=w, reps=r, time_s=t, distance_m=d)
                     for e, n, w, r, t, d in kept]
-    row.updated_at = db.utcnow()
     s.flush()
     s.expire(row)  # what the row is joined to (its activity, its saved food, its sets) is read again
 

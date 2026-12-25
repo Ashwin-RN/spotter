@@ -55,6 +55,7 @@ from app.models import Exercise, ExerciseAlias
 from app.services import weight
 from app.services.common import (
     add_version, check_by, check_write_limit, exercises, keep_version, lock_user, no_account, own,
+    turn,
 )
 from migrations.exercise_v2 import NAME_LENGTH, RECORDS, WORDS_LENGTH
 
@@ -95,8 +96,7 @@ def _keep(s, row, kind: str, by: str, extra: dict | None = None) -> None:
     if extra:
         before.update(extra)
     add_version(s, fitness_store.Revision, kind, row, before, by, "edit")
-    row.revision += 1
-    row.updated_at = db.utcnow()
+    turn(row)
     s.flush()
 
 
@@ -632,12 +632,10 @@ def _move(s, user_id: int, row: Exercise, target: Exercise, by: str) -> dict:
             top += 1  # after target's own sets in the session: a number no set of target's holds
             x.exercise_id, x.set_number = target.id, top
             moved["sets"].append(x.id)
-        session.updated_at = db.utcnow()
     s.flush()
     for entry in s.scalars(select(C).where(C.user_id == user_id, C.exercise_id == row.id)):
         keep_version(s, entry, by)
         entry.exercise_id = target.id
-        entry.updated_at = db.utcnow()
         moved["cardio"].append(entry.id)
     for goal in s.scalars(select(G).where(G.user_id == user_id, G.exercise_id == row.id)):
         keep_version(s, goal, by)

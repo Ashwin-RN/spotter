@@ -416,3 +416,5 @@ Live only on the folded surface.
 ## Working rule
 
 Function first. Plain code that does the job. No machinery for a case nobody has seen.
+
+**Note, 2026-12-26 (the figures rebuild).** "Taking the file's" for a day now writes the file's changed rows of that day too, which were only shown before: the day is what the file says, and the review shows the number that will be there. Every live entry of the kind and day gives way, one the file matched and one edited since among them. The undo brings all of it back.

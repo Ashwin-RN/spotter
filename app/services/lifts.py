@@ -878,7 +878,6 @@ def _add(s: Session, session: LiftSession, sets: list[dict], whole: list[tuple],
         session.notes = joined
     if session.logged_by != IMPORTED:  # an imported session keeps the key it was imported under, as an edit does
         session.dedupe_key = session_key(on, session.notes, whole)
-    session.updated_at = db.utcnow()
     s.flush()
     summary = (f"Added {sets_text(text_rows(sets), units)} to the "
                "session on "

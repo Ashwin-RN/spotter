@@ -100,8 +100,10 @@ def model():
 
 
 def verify(connection, settings=None) -> frozenset[str]:
-    """The kinds that have switched on this database, once the settings fit them, else WrongWriter. Its words name
-    the settings and the kinds, never a writer's name."""
+    """The kinds that have switched on this database, once the settings fit them and it is at the revision the code
+    needs (heads_for), else WrongWriter. Its words name the settings and the kinds, never a writer's name. The one check
+    of the two: the app's start, a connection's first use (db.get_engine) and the account's lock (common.lock_user) all
+    ask it, so no write reaches a database the start would refuse."""
     settings = settings or get_settings()
     if settings.stores_problem:
         raise WrongWriter(settings.stores_problem)
@@ -132,15 +134,10 @@ def verify(connection, settings=None) -> frozenset[str]:
                                  ("Not the name the database switched to", other)) if found]
     if wrong:
         raise WrongWriter(" ".join(wrong))
-    version = connection.scalar(text("SELECT version_num FROM alembic_version"))
-    if version not in REVISIONS:
-        raise WrongWriter("Weight storage needs revision 0023.")
-    # On PostgreSQL every new id comes from its kind's sequence (allocate_many), which 0033 makes: before it, none
-    if connection.dialect.name == "postgresql" and version < SEQUENCES:
-        raise WrongWriter(f"Switched storage on PostgreSQL needs revision {SEQUENCES}.")
-    for kind, revision, _ in DOMAINS:
-        if kind in rows and version < revision:
-            raise WrongWriter(f"The {kind} store needs revision {revision}.")
+    version, wanted = connection.scalar(text("SELECT version_num FROM alembic_version")), heads_for(settings)
+    if version not in wanted:
+        raise WrongWriter(f"The selected storage needs a later revision: {', '.join(wanted)}. The database is at "
+                          f"{version or 'none'}.")
     return frozenset(rows)
 
 

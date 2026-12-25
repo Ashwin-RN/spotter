@@ -102,7 +102,7 @@ from app.models import Exercise, User
 from app.services import cardio, lifts, programs
 from app.services.common import (
     check_by, check_data, check_write_limit, exercises, keep_version, lock_user, no_account, not_authorized, own,
-    sent, with_units_note,
+    sent, turn, with_units_note,
 )
 
 KIND = "routine"
@@ -604,9 +604,9 @@ def save_routine(user_id: int, data: dict | None, by: str) -> dict:
             elif (row.name, json.loads(row.lifts), row.saved_on) != (name, checked, users.today_for(user)):
                 keep_version(s, row, by)  # the routine as it stands, before the replace
             else:
-                fitness_store.turn(row)  # brought back as it was: no version kept, still a change
+                turn(row)  # brought back as it was: no version kept, still a change
             row.name, row.lifts = name, json.dumps(checked, separators=(",", ":"))
-            row.saved_on, row.deleted_at, row.updated_at = users.today_for(user), None, db.utcnow()
+            row.saved_on, row.deleted_at = users.today_for(user), None
             s.flush()
             verb = "Saved" if created else ("Brought back and replaced" if was_deleted else "Replaced")
             summary = f"{verb} {name}: {lift_words(checked, units=units)}."

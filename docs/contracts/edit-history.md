@@ -84,3 +84,8 @@ From `docs/contracts/hardening.md` (D8, D11). The versions' retention is unchang
 
 - Decision 13: `restore_entry`'s description and its `undo_edit` field name neither the `day_taken` refusal nor editing again. The refusal is built: an undo that would move a weigh-in or a measurement onto a day that holds another live one is refused with `day_taken` (`app/services/entries.py`).
 - Decision 4, "at any age": a second undo changes nothing with `duplicate: true` while the undo's own version is within 90 days. Past them no version is left to read, so it answers `nothing_to_undo`, as decision 6 says.
+
+## Note, 2026-12-26: one way to change an entry (the figures rebuild)
+
+- Decision 8: the revision and `updated_at` move together, once for each change that is kept, deleted or restored, in `common.turn` alone. No writer sets either by itself.
+- The limit that two changes inside one clock step look the same to a form is gone: a form is held to the revision, which moves by 1 each time.
