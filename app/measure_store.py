@@ -10,11 +10,13 @@ from sqlalchemy import select
 from app import metrics, weight_store
 from app.config import get_settings
 from app.models import Base, Measurement, UtcDateTime
+from migrations import details_v1
 from migrations.measure_v1 import ADDING, tables
 from migrations.notes_v1 import extend
 
 events, history = tables(Base.metadata, UtcDateTime())
 extend(events)  # their notes (0035)
+details_v1.extend(history)  # the request that kept a version (0037)
 DOMAIN = "measurement"
 MODES = ("total", "increment")
 

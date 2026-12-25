@@ -24,6 +24,7 @@ from app.models import (
     Base, CardioEntry, EntryVersion, Exercise, FoodEntry, Goal, LiftSession, LiftSet, Program, Routine, SavedFood,
     User, UtcDateTime,
 )
+from migrations import details_v1
 from migrations.activity_v1 import tables as activity_tables
 from migrations.food_v1 import tables as food_tables
 from migrations.notes_v1 import extend
@@ -33,6 +34,8 @@ sessions, parts, cardio, climbs, revisions = activity_tables(Base.metadata, UtcD
 saved, eaten = food_tables(Base.metadata, UtcDateTime())
 extend(climbs, eaten)  # their notes (0035); sessions and cardio have had one from the start
 goals, routines, programs, changes = plan_tables(Base.metadata, UtcDateTime())
+details_v1.extend(sessions, parts, cardio, climbs, goals)  # what a person said of one beside its numbers (0037)
+details_v1.named_foods(eaten)
 
 
 class ActivitySession(Base):

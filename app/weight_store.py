@@ -11,11 +11,13 @@ from sqlalchemy.exc import DBAPIError
 from app import db
 from app.config import REBUILD_FLAG, WRITER_VARIABLES, get_settings
 from app.models import Base, Bodyweight, UtcDateTime, WriteKey
+from migrations import details_v1
 from migrations.notes_v1 import extend
 from migrations.weight_v1 import tables
 
 writer, readings, history, receipts, pending = tables(Base.metadata, UtcDateTime())
 extend(readings)  # its notes (0035)
+details_v1.extend(history)  # the request that kept a version (0037)
 LIMIT = 2_147_483_647
 # Each switched domain: its row in fitness_writer, the revision that adds its tables, and the setting that selects it.
 # One writer serves them all. Weight switches first; a later domain is added here and nowhere else.
@@ -27,11 +29,12 @@ DOMAINS = (("bodyweight", "0023", "weight_writer"), ("measurement", "0024", "mea
            ("note", "0028", "memory_writer"))
 # The heads a switched process can run at: each domain's, 0029, the record of imports (Stage 9), 0030, the import
 # page's mappings and choices, 0031, a person's own exercises, 0032, unknown file shapes and the undo record,
-# 0033, one id sequence per kind on PostgreSQL, 0034, an import written in parts, 0035, a note on every entry, and
-# 0036, what a person says of a day with the targets they had, which switch nothing of their own.
+# 0033, one id sequence per kind on PostgreSQL, 0034, an import written in parts, 0035, a note on every entry,
+# 0036, what a person says of a day with the targets they had, and 0037, what they say of a set or an entry beside its
+# numbers, which switch nothing of their own.
 SEQUENCES = "0033"
 REVISIONS = tuple(sorted({revision for _, revision, _ in DOMAINS} | {"0029", "0030", "0031", "0032", SEQUENCES,
-                                                                     "0034", "0035", "0036"}))
+                                                                     "0034", "0035", "0036", "0037"}))
 # Each kind's table, whose ids the kind's counter gives out. Frozen in migrations/versions/0033 too.
 TABLES = {"bodyweight": "weight_reading", "measurement": "measurement_event", "lift_session": "activity_session",
           "cardio_entry": "activity_cardio", "climb": "activity_climb", "saved_food": "food_saved",

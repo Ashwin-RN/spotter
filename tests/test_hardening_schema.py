@@ -37,7 +37,7 @@ from .test_web import client, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 NOW = datetime(2026, 11, 10, 8, 30, tzinfo=timezone.utc)
 HARDENING = "0012"  # the revision this file's migration tests run to
-HEAD = "0036"  # 2026-12-19, measurements (0024), activities (0025), food (0026), plans (0027) and notes (0028); 2026-12-20, Stage 9 (0029 to 0033); 0034, import parts (2026-12-21); 0035, notes (2026-12-22).
+HEAD = "0037"  # 2026-12-19, measurements (0024), activities (0025), food (0026), plans (0027) and notes (0028); 2026-12-20, Stage 9 (0029 to 0033); 0034, import parts (2026-12-21); 0035, notes (2026-12-22).
 # /ready checks this head.
 
 # ---------------------------------------------------------------- the rules of D12, as the contract lists them
@@ -162,17 +162,19 @@ CHECKS_IN_0034 = {"ck_import_run_state", "ck_import_run_reason", "ck_import_run_
                   "ck_import_item_undo"}
 CHECKS_IN_0036 = {"ck_day_fact_identity", "ck_day_fact_source", "ck_day_fact_shape", "ck_day_fact_span", "ck_day_fact_value",
                   "ck_day_fact_moment", "ck_target_change_name", "ck_target_change_value"}
+CHECKS_IN_0037 = {"ck_activity_session_details", "ck_activity_set_details", "ck_activity_cardio_details",
+                  "ck_activity_climb_details", "ck_plan_goal_details"}
 CHECKS_AT_HEAD = sorted({*CHECKS, "ck_lift_set_time_s", "ck_lift_set_distance_m", "ck_lift_set_measure",
                          *CHECKS_IN_0015, *CHECKS_IN_0017, *CHECKS_IN_0018, *CHECKS_IN_0022, *CHECKS_IN_0023,
                          *CHECKS_IN_0024, *CHECKS_IN_0025, *CHECKS_IN_0026, *CHECKS_IN_0027,
                          *CHECKS_IN_0028, *CHECKS_IN_0029, *CHECKS_IN_0030, *CHECKS_IN_0031, *CHECKS_IN_0032, *CHECKS_IN_0034,
-                         *CHECKS_IN_0036})
+                         *CHECKS_IN_0036, *CHECKS_IN_0037})
 
 
 def test_the_lists_are_the_contract_s():
     assert len(NUMBER_RULES) == 24 and len(LIST_RULES) == 12 and len(CHECKS) == 39
     assert sorted({t for t, *_ in NUMBER_RULES} | {t for t, *_ in LIST_RULES}) == sorted(REBUILT)
-    assert len(NUMBER_RULES_AT_HEAD) == 26 and len(CHECKS_AT_HEAD) == 176
+    assert len(NUMBER_RULES_AT_HEAD) == 26 and len(CHECKS_AT_HEAD) == 181
 
 
 def _checks(connection) -> dict[str, set[str]]:
