@@ -12,12 +12,11 @@ from sqlalchemy import event, func, select
 from app import agent_text, calllog, db, services, shape_store, web
 from app.models import User
 from app.services import asks, export
-from tests.conftest import claims, sign
 from tests.test_asks import FOOD, asked, clock, eat, trained_before, weigh  # noqa: F401 - fixtures
 from tests.test_day_facts import ago, send  # noqa: F401 - fixture
-from tests.test_rebirth_activity_surfaces import call, listed
+from tests.test_rebirth_activity_surfaces import listed
 from tests.test_rebirth_memory import ok, site, switched  # noqa: F401 - fixtures
-from tests.test_web import only_user, post, seam, sign_in, web_client  # noqa: F401 - fixtures
+from tests.test_web import post, seam, web_client  # noqa: F401 - fixtures
 
 FIELD = "suggest_questions"
 LABEL = "Let Spotter suggest a question"
@@ -269,8 +268,12 @@ def test_settings_draws_the_box_as_it_is_with_one_line_and_saves_both_ways(send)
 
 
 def test_the_card_of_what_an_assistant_may_do_says_it_can_turn_them_off_and_all_it_said_before(send):
-    old, now = web.CLAUDE_CAN_LINES["log_delete"], web.claude_can_lines()["log_delete"]
-    assert now.replace(", turn Spotter's questions off or on,", ",") == old and now != old
+    before = ("Your assistant can log and import entries, edit and restore them, save foods, routines and programs, and set "
+              "goals. It can change your time zone, units and targets, and delete entries, saved foods, routines and "
+              "programs. Before a delete it shows you the entry, and you say yes where you chose below. A deleted entry is "
+              "hidden, so Undo brings it back.")
+    now = web.CLAUDE_CAN_LINES["log_delete"]
+    assert now.replace(", turn Spotter's questions off or on,", ",") == before and now != before
     assert now.replace("'", "&#39;") in send.client.get("/settings").text
 
 
@@ -318,8 +321,6 @@ def test_the_export_names_it_on_or_off_and_says_what_each_means(send):
         assert row[FIELD] == said_then and tuple(row) == (*export.ACCOUNT_COLUMNS, FIELD)
         said = " ".join(held_then["README.txt"].split())
         assert f"{FIELD} is true while Spotter may suggest a question to ask you, and false once you turn that off" in said
-    assert files(send.uid, legacy=True)["README.txt"] == export.README
-    assert FIELD not in files(send.uid, legacy=True)["account.csv"]
     turn(send, True)
     after = files(send.uid)
     assert (after["account.csv"], after["README.txt"]) == (before["account.csv"], before["README.txt"])
@@ -338,22 +339,3 @@ def test_the_privacy_page_names_it(web_client):
     page = web_client(contact_email="help@example.com", operator_name="Test Person", operator_city="Testcity",
                       operator_state="Teststate").get("/privacy")
     assert page.status_code == 200 and "whether Spotter may suggest a question" in " ".join(page.text.split())
-
-
-# ---------------------------------------------------------------- a store not switched
-
-@pytest.mark.old_side
-def test_with_a_store_not_switched_there_is_no_such_setting(web_client):
-    client = web_client()
-    sign_in(client)
-    user = only_user()
-    token = sign(claims(sub=user.subject), seed=False)
-    assert FIELD not in call(client, token, "whoami")
-    assert FIELD not in listed(client, token)["update_settings"]["inputSchema"]["properties"]
-    refused = call(client, token, "update_settings", suggest_questions=False)
-    assert refused["error"] == "invalid_field" and FIELD not in refused["fix"]
-    out = services.update_settings(user.id, {FIELD: False}, "web")
-    assert out["error"] == "invalid_field" and FIELD not in out["fix"]
-    assert 'id="questions"' not in client.get("/settings").text
-    assert post(client, "/settings", card="questions").status_code == 400  # as any other card's name: a zone, and none sent
-    assert held(user.id) is True and FIELD not in files(user.id)["account.csv"]

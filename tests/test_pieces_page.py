@@ -1,5 +1,5 @@
 """The page of a link, /view, as it is printed (Stage 10, the page contract, T8, T9, T11, and the sizes of section 12 that are
-the page's). Every store switched here but where a test says so. Synthetic data only; no network; in-process clients only."""
+the page's). Synthetic data only; no network; in-process clients only."""
 import re
 import time
 from dataclasses import replace
@@ -16,9 +16,8 @@ from tests.test_notes_entries import eat, log_run, log_waist, log_weight
 from tests.test_pieces_areas import Diary, ago
 from tests.test_pieces_reads import ASKS, ask, full
 from tests.test_pieces_sign_in import longest_link
-from tests.test_rebirth_agent_surface import mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_memory import DAY, choose, ok, raw, save, site, switched  # noqa: F401 - fixtures
-from tests.test_web import SITE, client, only_user, post, seam, sign_in, web_client  # noqa: F401 - fixtures
+from tests.test_web import SITE, client, post, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 MARKS_OFF = {"section", "article", "fieldset", "aside", "hr", "dialog"}
@@ -119,11 +118,6 @@ def opened(client, path: str) -> str:
     r = client.get(path)
     assert r.status_code == 200, (path, r.status_code, r.text[-600:])
     return r.text
-
-
-def bare_link(html: str) -> str:
-    """A page without what differs at every drawing: the keys of its forms and the minute it was read."""
-    return re.sub(r'name="key" value="[^"]*"|Read at [0-9:]{5}', "", html)
 
 
 def names_of(uid) -> set[str]:
@@ -587,29 +581,6 @@ def test_a_link_that_cannot_be_read_repeats_no_word_of_it(site):
 
 
 # ================================================================ T11: only once every store has switched
-
-def shut(client) -> None:
-    r, other = client.get("/view?show=body"), client.get("/no-such-page")
-    assert r.status_code == 404 and "/view" not in client.get("/robots.txt").text
-    assert bare_link(r.text).replace("/view?show=body", "") == bare_link(other.text).replace("/no-such-page", "")
-    for path in (f"/day/{DAY}", "/progress", "/goals", "/settings", "/foods"):
-        page = tree(opened(client, path))
-        assert len(page.having("class", "tabs")) == 1 and [a.attrs["href"] for a in page.having("class", "brand")] == ["/"], path
-        assert not [a for a in page.all("a") if a.attrs.get("href", "").startswith("/view")], path
-
-
-@pytest.mark.old_side
-def test_with_the_switch_off_there_is_no_such_page(client):
-    sign_in(client)
-    ok(services.update_settings(only_user().id, {"time_zone": "UTC"}, "web"))
-    shut(client)
-
-
-@pytest.mark.parametrize("mixed", ["weight only", "five, no notes", "notes, no food"], indirect=True)
-def test_with_some_stores_switched_there_is_no_such_page(mixed):
-    ok(services.update_settings(mixed[2], {"time_zone": "UTC"}, "web"))
-    shut(mixed[0])
-
 
 def test_the_other_pages_keep_their_tab_bar_and_their_way_home(site):
     client, *_ = site

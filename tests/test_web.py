@@ -2275,7 +2275,7 @@ def test_settings_says_what_each_setting_allows_and_that_claude_never_gets_the_s
     page = client.get("/settings").text
     assert "Only you can change this, here: your assistant is never offered this switch." in page
     for value in ("log_delete", "log"):  # switch decision 1: two settings
-        assert f'value="{value}"' in page and web.claude_can_lines()[value] in html.unescape(page)
+        assert f'value="{value}"' in page and web.CLAUDE_CAN_LINES[value] in html.unescape(page)
     assert page.count('type="radio" name="claude_can"') == 2
 
 

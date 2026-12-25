@@ -2,7 +2,7 @@
 {% block title %}Import · Spotter{% endblock %}
 {% block head %}{% if not view %}<script src="/static/import.js" defer></script>{% endif %}{% if refresh %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
 {% block main %}
-{# The import page on the folded surface (Stage 9, app/services/import_file.py). With no batch: the file is read on the
+{# The import page (app/services/import_file.py). With no batch: the file is read on the
    person's device by /static/import.js, which shows the drop zone (hidden until it runs), the mapping and the send.
    With scripts off, only the paste form works, and the server reads the pasted text. With a batch: its preview,
    its held days side by side (review), or its status. #}

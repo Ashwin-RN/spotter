@@ -5,10 +5,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 from alembic import command
 import pytest
+from sqlalchemy import select
 
 from app import config, db, exercises, services
 from app.services import account, consent, export
 from app import weight_store as store
+from app.models import Bodyweight
 from tests.conftest import alembic_config, claims, new_database, sign, rpc, settings
 from tests.test_rebirth_plans import EVERY_WRITER, _switch_every
 from tests.test_web import only_user, post, seam, sign_in, web_client
@@ -151,7 +153,7 @@ def test_zone_and_authority(switched, make_user):
     assert "error" in resolve(uid, hold["proposal"], "confirm", "claude")
 
 
-def test_legacy_export_and_stale_writer(tmp_path, monkeypatch):
+def test_an_old_weigh_in_stays_in_its_table_and_a_stale_writer_is_refused(tmp_path, monkeypatch):
     url = "sqlite:///" + (tmp_path / "populated.db").as_posix()
     cfg = alembic_config(url)
     command.upgrade(cfg, "0022")
@@ -170,7 +172,8 @@ def test_legacy_export_and_stale_writer(tmp_path, monkeypatch):
     try:
         config.use_settings(settings(database_url=url, rebuild_enabled=True, weight_writer="first"))
         assert services.get_log(1)["totals"]["weigh_ins"] == 0
-        assert "75" in export.export_data(1, legacy=True)["files"]["bodyweight.csv"]
+        with db.new_session() as s:
+            assert s.scalar(select(Bodyweight.kg)) == 75
         assert "75" not in export.export_data(1)["files"]["bodyweight.csv"]
         config.use_settings(settings(database_url=url))
         with pytest.raises(store.WrongWriter):

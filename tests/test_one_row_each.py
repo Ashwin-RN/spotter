@@ -66,18 +66,7 @@ def held(uid, kind: str, entry_id: int) -> dict:
 
 def test_every_kind_has_a_row_wherever_kinds_are_told_apart(site):  # noqa: F811
     assert set(web.PAGE_KINDS) == set(items.KINDS) == set(CHANGE) == {*entries.entry_kinds(), "climb", "day"}
-    assert web.kept_kinds() == tuple(web.PAGE_KINDS) and all(web.revised_kind(k) and web.deletes_kind(k) for k in web.PAGE_KINDS)
     assert {kind for kind, model in entries._deletable().items() if entries._live_unique(model)} <= set(entries.DAY_TAKEN)
-    for word in (None, "", "junk", 5):
-        assert not web.revised_kind(word) and not web.deletes_kind(word)
-
-
-@pytest.mark.old_side
-def test_with_no_store_switched_a_page_acts_on_the_edited_kinds(client):  # noqa: F811
-    assert web.kept_kinds() == web.page_kinds() == tuple(web.EDIT_FIELDS)
-    for kind in web.PAGE_KINDS:
-        assert web.deletes_kind(kind) == (kind in web.EDIT_FIELDS) and not web.revised_kind(kind)
-    assert {kind for kind, model in entries._deletable().items() if entries._live_unique(model)} == set(entries.ONE_A_DAY)
 
 
 @each
@@ -156,8 +145,7 @@ SENT = {"time_zone": ("Asia/Kolkata", "Europe/London"), "calorie_target_kcal": (
 
 def test_a_setting_is_checked_kept_read_and_said_by_its_row(site):  # noqa: F811
     _, _, uid, _ = site
-    assert list(account.settable()) == list(account.SETTABLE)
-    for name, row in account.settable().items():
+    for name, row in account.SETTABLE.items():
         for value in SENT.get(name, (40, None)):
             out = ok(services.update_settings(uid, {name: value}, "web"))
             assert out["changed"] == [name] and out["summary"].startswith(f"{row.said(value)}. Today is ")
@@ -166,11 +154,6 @@ def test_a_setting_is_checked_kept_read_and_said_by_its_row(site):  # noqa: F811
             assert ok(services.update_settings(uid, {name: value}, "web"))["changed"] == []
         refused = services.update_settings(uid, {name: {"a": 1}}, "web")
         assert refused["error"] == row.check({"a": 1})[1]["error"]
-
-
-@pytest.mark.old_side
-def test_with_no_store_switched_there_is_no_setting_for_the_questions(client):  # noqa: F811
-    assert set(account.SETTABLE) - set(account.settable()) == {"suggest_questions"}
 
 
 # ---------------------------------------------------------------- the areas of data
@@ -203,7 +186,7 @@ def test_every_account_has_the_same_columns_and_the_readme_names_the_files_that_
         row = account_row(files)
         assert list(row) == [*export.ACCOUNT_COLUMNS, "suggest_questions"] and row["suggest_questions"] == str(on).lower()
         assert ("questions_asked.csv" in files) is asked
-        assert {name for name in export.FOLDED_WORDS if name in files} == named_in(files["README.txt"]) & set(export.FOLDED_WORDS)
+        assert {name for name in export.FILE_WORDS if name in files} == named_in(files["README.txt"]) & set(export.FILE_WORDS)
         seen.append(files["README.txt"].split("Deleted rows are included")[0].replace(export.ASKED_FILE, ""))
     assert len(set(seen)) == 1 and "suggest_questions is true while" in seen[0]
 
@@ -211,9 +194,9 @@ def test_every_account_has_the_same_columns_and_the_readme_names_the_files_that_
 def test_the_readme_names_each_file_when_it_is_there_and_only_then(site):  # noqa: F811
     known = {export.OWN_FILE_NAME, export.BATCHES_FILE_NAME, export.MAPPINGS_FILE_NAME, export.UNWRITTEN_FILE_NAME,
              "day_facts.csv", export.ASKED_FILE_NAME, export.MANIFEST_NAME}
-    assert not named_in(export._readme(False, export.FOLDED_WORDS, ())) & known
+    assert not named_in(export._readme(export.FILE_WORDS, ())) & known
     for name in known:
-        assert named_in(export._readme(False, export.FOLDED_WORDS, (name,))) & known == {name}
+        assert named_in(export._readme(export.FILE_WORDS, (name,))) & known == {name}
 
 
 # ---------------------------------------------------------------- names

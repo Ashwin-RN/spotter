@@ -206,7 +206,7 @@ def _old_count(name, uid):
 
 def test_an_account_with_plans_from_before_the_switch_is_deleted_and_purged_cleanly(tmp_path, monkeypatch):
     """The old goal, routine and program tables are retired at activation: no insert, no update. The delete and the
-    purge need neither, and the legacy export still reads them."""
+    purge need neither, and the export does not read them."""
     previous = config.get_settings()
     url = _migrated(tmp_path, "old-plans.db")
     engine = db.make_engine(url)
@@ -224,10 +224,6 @@ def test_an_account_with_plans_from_before_the_switch_is_deleted_and_purged_clea
         for uid in (1, 2):
             consent.agree(uid, consent.BOXES)
             ok(routine(uid, "Leg day", PULL))  # a switched row beside the old ones
-        legacy = services.export_data(1, legacy=True)["files"]
-        assert [r[0] for r in rows_of(legacy["goals.csv"])[1:]] == ["1"]
-        assert [r[0] for r in rows_of(legacy["routines.csv"])[1:]] == ["1"]
-        assert [r[0] for r in rows_of(legacy["programs.csv"])[1:]] == ["1"]
         current = services.export_data(1)["files"]
         assert rows_of(current["goals.csv"])[1:] == [] and len(rows_of(current["routines.csv"])) == 2
 
@@ -253,14 +249,20 @@ def test_an_account_with_plans_from_before_the_switch_is_deleted_and_purged_clea
 
 # ---------------------------------------------------------------- 2. export
 
-def test_the_export_carries_the_switched_plans_under_the_old_headers(person, make_user):
+HEADERS = {
+    "goals.csv": "id kind exercise distance_km measurement_kind unit start_value start_date direction target_value "
+                 "target_date status text created_at updated_at closed_at",
+    "routines.csv": "id name lifts saved_on created_at updated_at deleted_at",
+    "programs.csv": "id name start_on blocks created_at updated_at deleted_at",
+}
+
+
+def test_the_export_carries_the_plans_under_their_headers(person, make_user):
     goal_id = fill(person)
     fill(make_user(time_zone="UTC").id)  # another account's plans: none of them is in this export
     files = services.export_data(person)["files"]
-    legacy = services.export_data(person, legacy=True)["files"]
-    for name in ("goals.csv", "routines.csv", "programs.csv"):
-        assert rows_of(files[name])[0] == rows_of(legacy[name])[0], name  # the old header
-        assert rows_of(legacy[name])[1:] == [], name  # the old tables hold nothing of this person's
+    for name, header in HEADERS.items():
+        assert rows_of(files[name])[0] == header.split(), name
     goals = {r[0]: dict(zip(rows_of(files["goals.csv"])[0], r)) for r in rows_of(files["goals.csv"])[1:]}
     assert int(min(goals)) > PLAN["goal"] and goals[str(goal_id)]["target_value"] == "74"
     assert sorted(goals.values(), key=lambda g: g["id"])[1]["exercise"] == "Back Squat"
@@ -290,9 +292,6 @@ def test_the_export_carries_the_switched_plans_under_the_old_headers(person, mak
     readme = files["README.txt"]
     assert all(f"{name}_metadata.csv" in readme for name in PLAN_KINDS)
     assert "plan_changes.csv" in readme and "fitness_revisions.csv" in readme and "goal" in readme
-    assert legacy["README.txt"] == export.README and "plan_changes.csv" not in legacy
-
-
 # ---------------------------------------------------------------- 3. MCP
 
 PLAN_DEFS = {"set_goal": ("RevisedGoal", "RevisedGoalNumbers"), "get_goals": ("RevisedGoalNumbers", "RevisedClosedGoal"),

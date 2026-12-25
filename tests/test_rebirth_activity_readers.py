@@ -1,5 +1,5 @@
 """The readers of activities and food on the switched stores (Stages 4 and 5): the log, get_data, trends, progress,
-goals, the timeline, the batched reads, the owner's counts, the export and the import, and erasure. Each reads the
+goals, the batched reads, the owner's counts, the export and the import, and erasure. Each reads the
 new tables when its domain is active, never the old ones, and nothing here reaches another account's rows.
 
 Cardio and food rows are put in through the switched models, so these readers are tested whatever their own writers
@@ -7,23 +7,24 @@ do; lift sessions go through log_lifts. All data is synthetic."""
 
 import csv
 import io
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 
-import pytest
 from sqlalchemy import func, select
 
-from app import close_account, config, db, exercises, fitness_store, services
+from app import close_account, db, fitness_store, services
 from app.models import Base, Exercise, User
-from app.services import account, context_queries, context_timeline, export, imports, owner
+from app.services import account, context_queries, export, imports, owner
 from app.services.context_activity import record_climb
-from tests.conftest import new_database, settings
 from tests.live import brought_in
-from tests.test_rebirth_food import DAY, WRITERS, YESTERDAY, _switch, person, switched  # noqa: F401 - fixtures
+from tests.test_rebirth_food import DAY, YESTERDAY, person, switched  # noqa: F401 - fixtures
 
 ON, BEFORE = date.fromisoformat(DAY), date.fromisoformat(YESTERDAY)
 NEW_TABLES = ("activity_session", "activity_set", "activity_cardio", "activity_climb", "fitness_revision",
               "food_saved", "food_log", "measurement_event", "measurement_revision")
-OLD_TABLES = ("lift_session", "lift_set", "cardio_entry", "food_entry", "saved_food", "context_climb")
+SESSION_COLUMNS = ["id", "date", "notes", "logged_by", "created_at", "updated_at", "deleted_at"]
+FOOD_COLUMNS = ["id", "date", "meal", "description", "kcal", "source", "estimated", "saved_food_id",
+                "saved_food", "servings", "usda_fdc_id", "grams", "protein_g", "carbs_g", "fat_g", "macros_estimated",
+                "portion", "logged_by", "created_at", "updated_at", "deleted_at", "notes"]
 ENTRY_FILES = ("lift_sessions.csv", "lift_sets.csv", "cardio_entries.csv", "food_entries.csv", "saved_foods.csv")
 
 
@@ -108,14 +109,9 @@ def test_one_session_reads_the_same_on_the_log_data_trends_progress_and_export(p
     assert [(r["session_id"], r["exercise"], r["weight_kg"]) for r in records(files["lift_sets.csv"])] == [
         (str(made["id"]), "Deadlift", "100"), (str(made["id"]), "Deadlift", "110")]
     (row,) = records(files["lift_sessions.csv"])
-    assert row["id"] == str(made["id"]) and list(row) == old_header(person, "lift_sessions.csv")
+    assert row["id"] == str(made["id"]) and list(row) == SESSION_COLUMNS
     (meta,) = records(files["lift_session_metadata.csv"])
     assert (meta["id"], meta["revision"], meta["zone"]) == (str(made["id"]), "1", "Asia/Kolkata")
-
-
-def old_header(uid, name):
-    """The header the file has from the old table: the legacy export's."""
-    return table(export.export_data(uid, legacy=True)["files"][name])[0]
 
 
 def test_one_days_food_reads_the_same_on_the_log_data_trends_and_export(person):
@@ -136,7 +132,7 @@ def test_one_days_food_reads_the_same_on_the_log_data_trends_and_export(person):
     eaten = records(files["food_entries.csv"])
     assert [(r["description"], r["kcal"], r["saved_food"]) for r in eaten] == [("Roti", "240", "Roti"),
                                                                                 ("Dal", "180", "")]
-    assert list(eaten[0]) == old_header(person, "food_entries.csv")
+    assert list(eaten[0]) == FOOD_COLUMNS
     assert [r["name"] for r in records(files["saved_foods.csv"])] == ["Roti"]
     assert [r["revision"] for r in records(files["food_entry_metadata.csv"])] == ["1", "1"]
     assert [(r["id"], r["revision"]) for r in records(files["saved_food_metadata.csv"])] == [(str(roti), "1")]
@@ -187,21 +183,16 @@ def test_the_28_day_grid_and_the_12_week_read_take_the_new_rows(person):
     assert (weeks["kcal_average"], weeks["kcal_days_logged"]) == (180, 1)  # the day before: today counts once it is over
 
 
-def test_the_timeline_and_the_batched_reads_take_the_new_rows(person, make_user):
+def test_the_batched_reads_take_the_new_rows(person, make_user):
     other = make_user(time_zone="UTC").id
     made = lift(person, ("Deadlift", 100, 5))
     seed(person)
-    page = context_timeline.read_timeline(person, start=BEFORE, end=ON, for_assistant=False)
-    found = {(e["kind"], e["id"]) for e in page["entries"]}
-    assert ("lift", made["id"]) in found and len([k for k, _ in found if k == "food"]) == 2
-    assert [k for k, _ in found].count("cardio") == 1
-    (session,) = [e for e in page["entries"] if e["kind"] == "lift"]
-    assert [s["weight_kg"] for s in session["data"]["sets"]] == [100]
     batch = context_queries.get_data_batch(person, [{"area": "food", "totals": {"kcal": ["sum"]}},
                                                     {"area": "lift_sets"}])
     assert batch["results"][0]["result"]["totals"]["values"] == [420]
     assert len(batch["results"][1]["result"]["rows"]) == 1
-    assert context_timeline.read_timeline(other, start=BEFORE, end=ON, for_assistant=False)["entries"] == []
+    theirs = context_queries.get_data_batch(other, [{"area": "food"}, {"area": "lift_sets"}])
+    assert [answer["result"]["rows"] for answer in theirs["results"]] == [[], []]
 
 
 def test_the_owner_counts_and_the_close_command_count_the_new_entries(person, make_user):
@@ -327,66 +318,7 @@ def test_a_saved_food_alone_is_health_data(person):
     assert web.holds_health_data(person) is True
 
 
-# ---------------------------------------------------------------- 5. rows from before the switch
-
-@pytest.mark.old_side
-def test_rows_from_before_the_switch_stay_in_the_legacy_export_alone_and_go_with_a_purge(tmp_path):
-    """On the real clock: the old rows are dated 3 days before today in UTC, so the reads below always reach them."""
-    previous = config.get_settings()
-    old = (datetime.now(timezone.utc).date() - timedelta(days=3)).isoformat()
-    url = "sqlite:///" + (tmp_path / "before.db").as_posix()
-    new_database(url)
-    try:
-        config.use_settings(settings(database_url=url))
-        with db.session_scope() as s:
-            exercises.sync(s)
-            run = s.scalar(select(Exercise.id).where(Exercise.name == "Outdoor Run"))
-            deadlift = s.scalar(select(Exercise.id).where(Exercise.name == "Deadlift"))
-        db.dispose()
-        engine = db.make_engine(url)
-        with engine.begin() as c:
-            stamp = "CURRENT_TIMESTAMP,CURRENT_TIMESTAMP"
-            c.exec_driver_sql(f"""INSERT INTO user (provider,subject,time_zone,created_at,updated_at,last_seen_at)
-                VALUES ('workos','before','UTC',{stamp},CURRENT_TIMESTAMP)""")
-            c.exec_driver_sql(f"""INSERT INTO lift_session(id,user_id,date,notes,dedupe_key,logged_by,created_at,
-                updated_at) VALUES (7,1,'{old}','old notes','old','import',{stamp})""")
-            c.exec_driver_sql(f"""INSERT INTO lift_set(session_id,exercise_id,set_number,weight_kg,reps)
-                VALUES (7,{deadlift},1,77.5,5)""")
-            c.exec_driver_sql(f"""INSERT INTO cardio_entry(id,user_id,date,exercise_id,minutes,notes,dedupe_key,
-                logged_by,created_at,updated_at) VALUES (8,1,'{old}',{run},41,'old run','old','web',{stamp})""")
-            c.exec_driver_sql(f"""INSERT INTO saved_food(id,user_id,name,name_key,serving_label,kcal_per_serving,
-                created_at,updated_at) VALUES (5,1,'Old roti','old roti','1 roti',99,{stamp})""")
-            c.exec_driver_sql(f"""INSERT INTO food_entry(id,user_id,date,meal,description,kcal,source,estimated,
-                saved_food_id,servings,dedupe_key,logged_by,created_at,updated_at) VALUES (9,1,'{old}','lunch',
-                'Old dal',181,'saved_food',0,5,1,'old','web',{stamp})""")
-            c.exec_driver_sql(f"""INSERT INTO context_climb(user_id,on_date,scale,grade,attempts,completed,request_key)
-                VALUES (1,'{old}','V','Old V3',2,1,'old-key')""")
-            c.exec_driver_sql("""INSERT INTO entry_version(user_id,kind,entry_id,created_at,by,why,before)
-                VALUES (1,'lift_session',7,CURRENT_TIMESTAMP,'web','edit','{"notes": "older notes"}')""")
-        engine.dispose()
-        _switch(url)
-        config.use_settings(settings(database_url=url, rebuild_enabled=True, **WRITERS))
-        kept = export.export_data(1, legacy=True)["files"]
-        new = export.export_data(1)["files"]
-        for name, text in (("lift_sessions.csv", "old notes"), ("lift_sets.csv", "77.5"),
-                           ("cardio_entries.csv", "old run"), ("food_entries.csv", "Old dal"),
-                           ("saved_foods.csv", "Old roti"), ("context_climbs.csv", "Old V3"),
-                           ("entry_versions.csv", "older notes")):
-            assert text in kept[name] and text not in new.get(name, ""), name
-        assert "lift_session_metadata.csv" not in kept and "fitness_revisions.csv" not in kept
-        found = services.get_log(1, date=old, any_date=True)
-        assert set(found["totals"].values()) == {0}, found
-        for area in ("lift_sets", "cardio", "food", "saved_foods"):
-            assert rows_of(services.get_data(1, {"area": area, "from_date": old})) == [], area
-        assert {line["account_id"]: line["entries"] for line in owner.owner_accounts()["accounts"]}[1] == 0
-        with db.session_scope() as s:  # the import limit counts the imported session from before the switch
-            assert len(imports._imported_since(s, 1, db.utcnow() - timedelta(hours=1))) == 1
-        assert account.purge(1)["purged"]
-        assert {t: count(t, 1) for t in OLD_TABLES} == dict.fromkeys(OLD_TABLES, 0)
-    finally:
-        db.dispose()
-        config.use_settings(previous)
-
+# ---------------------------------------------------------------- 5. the versions of an entry
 
 def test_the_new_store_keeps_its_own_versions_in_the_export(person):
     made = lift(person, ("Deadlift", 100, 5))
@@ -397,4 +329,3 @@ def test_the_new_store_keeps_its_own_versions_in_the_export(person):
     assert (kept["kind"], kept["entry_id"], kept["why"]) == ("lift_session", str(made["id"]), "edit")
     assert "Deadlift" in kept["before"] and records(files["entry_versions.csv"]) == []
     assert "fitness_revisions.csv" in files["README.txt"] and "lift_session_metadata.csv" in files["README.txt"]
-    assert "fitness_revisions.csv" not in export.export_data(person, legacy=True)["files"]["README.txt"]

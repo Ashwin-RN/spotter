@@ -3,7 +3,7 @@ one it does not carry leaves the entry on its day, a blank one is refused. In-pr
 
 import pytest
 
-from app import services, web
+from app import services
 from tests.test_rebirth_activity_surfaces import page_of
 from tests.test_rebirth_memory import DAY, ok, person, site, switched  # noqa: F401 - fixtures
 from tests.test_web import post, seam, web_client  # noqa: F401 - fixtures
@@ -24,11 +24,6 @@ def test_settings_says_what_a_second_log_replaces_with_every_store_switched(site
     day = services.get_log(uid)["days"][0]
     assert [row["kg"] for row in day["readings"]] == [80, 81]
     assert {m["kind"]: m["value"] for m in day["measurements"]} == {"waist": 85, "steps": 7000}
-
-
-@pytest.mark.old_side
-def test_the_line_is_the_old_one_with_nothing_switched():
-    assert web.claude_can_lines() == web.CLAUDE_CAN_LINES and OLD in web.claude_can_lines()["log"]
 
 
 @pytest.mark.parametrize("date, status, day", [(None, 303, EARLIER), ("", 400, EARLIER), ("  ", 400, EARLIER),

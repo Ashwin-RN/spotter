@@ -63,8 +63,8 @@ and Settings.
     /settings/delete               GET: what goes; POST: the sign-in at the provider, then every row here,
                                    then the session, then a plain "deleted" page
     PLACEHOLDERS                   every other page links.py names, until its real page is built
-    /view                          FOLDED_PAGES: the page that draws what a link asks for, there only once every store has
-                                   switched (view_page). Signed out, its link is kept through the sign-in
+    /view                          the page that draws what a link asks for (view_page). Signed out, its link is kept
+                                   through the sign-in
     /owner/accounts                every account, with what each has logged, its status, a Suspend or Lift form
                                    (POST to /owner/accounts/status), and the record of the last 20 of those: the
                                    owner's alone, anyone else gets the 404 (contract owner-accounts.md). Not in
@@ -156,7 +156,6 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache, partial
 from pathlib import Path, PurePosixPath
-from typing import Callable
 from urllib.parse import quote as url_quote, urlencode, urlsplit, urlunsplit
 from xml.sax.saxutils import escape as xml_escape
 from zoneinfo import ZoneInfo
@@ -181,7 +180,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from sqlalchemy import func, select
 
 from app import calllog, charts, csrf, db, exercises as exercise_list, formatting, links, mcp_server, rules, services
-from app import day_rules, finish, fitness_store, measure_store, metrics, pieces, shape_store, shapes, users, web_auth, weight_store
+from app import day_rules, finish, fitness_store, measure_store, metrics, pieces, shapes, users, web_auth, weight_store
 from app.services import weight as weight_service
 from app.config import LOCAL_HOSTS, ROOT, Settings, get_settings
 from app.models import (
@@ -376,12 +375,12 @@ PLACEHOLDERS: dict[str, str] = {}
 # The kinds of entry the web shows and edits, and the fields it offers for each (decision 7: sets are
 # changed through Claude only in this stage).
 EDIT_FIELDS = {
-    "bodyweight": ("kg", "date"),
-    "measurement": ("value", "date"),
+    "bodyweight": ("kg", "date", "notes"),
+    "measurement": ("value", "date", "notes"),
     "lift_session": ("date", "notes"),
     # The macros and the portion (contract macros-and-asking.md, decision 16): an edit of a macro goes through
     # edit_entry, so its mark becomes the person's.
-    "food_entry": ("description", "kcal", "meal", "date", "portion", "protein_g", "carbs_g", "fat_g"),
+    "food_entry": ("description", "kcal", "meal", "date", "portion", "protein_g", "carbs_g", "fat_g", "notes"),
     "cardio_entry": ("exercise", "minutes", "distance_km", "incline_pct", "speed_kmh", "avg_hr", "machine_kcal",
                      "notes", "date"),
 }
@@ -389,25 +388,25 @@ EDIT_FIELDS = {
 
 @dataclass(frozen=True)
 class PageKind:
-    """One kind of entry on the pages. words: its one spelling, "Weigh-in deleted." at the start of a line and "Edit weigh-in"
-    inside one. switched: whether its store has, so its entries carry a revision, which the page's forms send back. view:
-    whether /view gives its lines a place and a Delete."""
+    """One kind of entry on the pages, which show, delete and bring back every one of these. words: its one spelling,
+    "Weigh-in deleted." at the start of a line and "Edit weigh-in" inside one. view: whether /view gives its lines a
+    place and a Delete."""
     words: str
-    switched: Callable[[], bool]
     view: bool = True
 
 
 PAGE_KINDS = {
-    "bodyweight": PageKind("Weigh-in", weight_store.active),
-    "measurement": PageKind("Measurement", measure_store.active),
-    "lift_session": PageKind("Lift session", lambda: fitness_store.active("activity")),
-    "food_entry": PageKind("Food entry", lambda: fitness_store.active("food")),
-    "cardio_entry": PageKind("Cardio session", lambda: fitness_store.active("activity")),
-    "climb": PageKind("Climb", lambda: fitness_store.active("activity")),
-    "day": PageKind("Kind of day", shape_store.active, view=False),
+    "bodyweight": PageKind("Weigh-in"),
+    "measurement": PageKind("Measurement"),
+    "lift_session": PageKind("Lift session"),
+    "food_entry": PageKind("Food entry"),
+    "cardio_entry": PageKind("Cardio session"),
+    "climb": PageKind("Climb"),
+    "day": PageKind("Kind of day", view=False),
 }
-ENTRY_WORDS = {kind: PAGE_KINDS[kind].words for kind in EDIT_FIELDS}
-KIND_NAMES = {kind: row.words.lower() for kind, row in PAGE_KINDS.items()}
+PAGE_WORDS = {kind: row.words for kind, row in PAGE_KINDS.items()}  # the words each kind's strip starts with
+ENTRY_WORDS = {kind: PAGE_WORDS[kind] for kind in EDIT_FIELDS}
+KIND_NAMES = {kind: words.lower() for kind, words in PAGE_WORDS.items()}
 NUMBER_FIELDS = {"kg", "value", "kcal", "minutes", "distance_km", "incline_pct", "speed_kmh", "avg_hr",
                  "machine_kcal", "kcal_per_serving", "grams_per_serving", "calorie_target_kcal",
                  "target_sessions_per_week", "target_cardio_minutes_per_week", *rules.MACROS, "protein_target_g",
@@ -439,13 +438,14 @@ TARGET_QUANTITIES = {"calorie_target_kcal": "kcal", "target_sessions_per_week": 
                      "target_cardio_minutes_per_week": "week_minutes"}
 FOOD_FIELDS = ("name", "serving_label", "kcal_per_serving", "grams_per_serving")
 
-# An entry's note, on its edit form: the words beside a refused one, and the line under every such field.
+# An entry's note, on its edit form: the words beside a refused one, then the line under every such field and its most
+# characters.
 NOTES_HELP = "Keep the notes to 2,000 characters or fewer."
-NOTES_LABEL = "Your assistant sees this note with the entry."
+NOTES_BOX = {"hint": "Your assistant sees this note with the entry.", "most": rules.TEXT_MAX}
 
 # What a page says beside a field the service refused, in its own words: (kind, field) -> text.
 FIELD_HELP = {
-    # Drawn only once measurements have switched (Stage 3): the day form's choice for water and steps.
+    # The day form's choice for water and steps.
     ("measurement", "mode"): "Choose Add to the day or Set the day's total. Only water and steps add to the day.",
     ("food_entry", "description"): "Give a description, up to 200 characters.",
     ("food_entry", "kcal"): "That kcal was not saved: give a number from 0 to 5,000. It is kept as a whole number.",
@@ -490,54 +490,23 @@ FIRST_FIELD = {"bodyweight": "kg", "measurement": "value", "lift_session": "note
 FIELDS_OF = {**EDIT_FIELDS, "saved_food": FOOD_FIELDS}
 
 
-def edit_fields(kind: str) -> tuple[str, ...]:
-    """The fields the kind's edit form offers on this surface: FIELDS_OF's, and notes where an entry of the kind takes
-    them (common.takes_notes). What draws, reads or answers an edit form asks this; the tables stay as they are."""
-    fields = FIELDS_OF.get(kind, ())
-    return (*fields, "notes") if fields and "notes" not in fields and common.takes_notes(kind) else fields
-
-
-def notes_box() -> dict:
-    """What an entry's note field is drawn with on this surface: its line under it and its most characters. With a
-    store not switched, neither: a lift's and cardio's field is as it was."""
-    from app import import_store
-    folded = import_store.folded()
-    return {"hint": NOTES_LABEL if folded else None, "most": rules.TEXT_MAX if folded else None}
-
-
 # The switch's words, the person's only (section L, Settings): its label, then what each of the two settings lets the
 # person's assistant do, in one line each, which does not repeat the label drawn right above it. The default comes
 # first (models.CLAUDE_CAN): its line says all that mcp_server.NEEDS lets it call, and the other's says what it takes
-# away, deleting, and that a second weigh-in or measurement on a day still replaces the first, a log the switch does
-# not stop: tests/test_web_account.py holds the two side by side. The stored values never change. No text a
-# connected model reads comes from these tables.
+# away, deleting, and what a second log still replaces, a kind of measurement with one value a day (measure.py), a log
+# the switch does not stop: tests/test_web_account.py holds the two side by side. The stored values never change. No
+# text a connected model reads comes from these tables.
 CLAUDE_CAN_LINES = {
     "log_delete": "Your assistant can log and import entries, edit and restore them, save foods, routines and "
-                  "programs, and set goals. It can change your time zone, units and targets, and delete entries, "
-                  "saved foods, routines and programs. "
-                  "Before a delete it shows you the entry, and you say yes where you chose below. A deleted entry "
-                  "is hidden, so Undo "
-                  "brings it back.",
-    "log": "Everything above except deleting. A second weigh-in or measurement on a day still replaces the first, "
-           "which is kept.",
+                  "programs, and set goals. It can change your time zone, units and targets, turn Spotter's "
+                  "questions off or on, and delete entries, saved foods, routines and programs. "
+                  "Before a delete it shows you the entry, and you say yes where you chose below. A deleted "
+                  "entry is hidden, so Undo brings it back.",
+    "log": "Everything above except deleting. A second measurement of a kind with one value a day, such as "
+           "waist or sleep, still replaces the first, which is kept. Every weigh-in stays, and water and "
+           "steps add up.",
 }
-# With every store switched a day holds every weigh-in, and every amount of water or steps: what a second log still
-# replaces there is a kind of measurement with one value a day (measure.py). There update_settings also turns Spotter's
-# questions off or on (contract figures-phase-1.md, 1n). claude_can_lines picks the lines.
-CLAUDE_CAN_DELETE_FOLDED = ("Your assistant can log and import entries, edit and restore them, save foods, routines and "
-                            "programs, and set goals. It can change your time zone, units and targets, turn Spotter's "
-                            "questions off or on, and delete entries, saved foods, routines and programs. "
-                            "Before a delete it shows you the entry, and you say yes where you chose below. A deleted "
-                            "entry is hidden, so Undo brings it back.")
-CLAUDE_CAN_LOG_FOLDED = ("Everything above except deleting. A second measurement of a kind with one value a day, such as "
-                         "waist or sleep, still replaces the first, which is kept. Every weigh-in stays, and water and "
-                         "steps add up.")
 CLAUDE_CAN_LABELS = {"log_delete": "Read, log and delete", "log": "Read and log"}
-
-
-def claude_can_lines() -> dict[str, str]:
-    """CLAUDE_CAN_LINES as they are true in this process."""
-    return {"log_delete": CLAUDE_CAN_DELETE_FOLDED, "log": CLAUDE_CAN_LOG_FOLDED} if folded() else CLAUDE_CAN_LINES
 
 
 # Settings (section L): each of its three forms posts to its own card's anchor, and every redirect that answers one
@@ -548,7 +517,7 @@ def claude_can_lines() -> dict[str, str]:
 SETTINGS_CARDS = {"time_zone": "zone", "targets": "targets", "claude_can": "assistant", "units": "units",
                   # BACKLOG DELETE-LINK: where a delete is confirmed, a second form in the assistant's card.
                   "delete_in_chat": "assistant",
-                  "questions": "questions",  # whether Spotter may suggest one, once every store has switched
+                  "questions": "questions",  # whether Spotter may suggest one
                   # Your choices (consent-and-policy.md, K4): the choices page and both take-backs land on it.
                   "choices": "choices", "stop_assistant": "choices", "stop_health": "choices"}
 ZONE_CARD_FIELD = "card"
@@ -754,7 +723,7 @@ STATUS_CLASSES = {"reached": "tag-good", "on track": "tag-good", "behind": "tag-
                   "not enough data": "tag-nodata"}
 
 # What Delete my account says goes, by count: the one table of its words (a cardio entry is a "Cardio session", as
-# ENTRY_WORDS spells it). Deleted rows count: they go too.
+# PAGE_WORDS spells it). Deleted rows count: they go too.
 DELETE_COUNTS = ((LiftSession, "Lift sessions"), (Bodyweight, "Weigh-ins"), (Measurement, "Measurements"),
                  (FoodEntry, "Food entries"), (CardioEntry, "Cardio sessions"), (SavedFood, "Saved foods"),
                  (Routine, "Routines"), (Program, "Programs"), (Goal, "Goals"))
@@ -1104,9 +1073,6 @@ def page(request: Request, name: str, status_code: int = 200, **context) -> Resp
     values = {
         **shown,
         "signed_in": user is not None,
-        "weight_enabled": weight_store.active(),
-        "measure_enabled": measure_store.active(),
-        "memory_enabled": fitness_store.active("memory"),  # private notes have switched (Stage 7)
         "web_ready": problem(settings) is None,
         "mcp_url": settings.mcp_resource_url if settings.configured else None,
         "csrf_token": csrf.token(request) if user is not None else "",
@@ -1471,9 +1437,9 @@ def admitted(endpoint):
     return run
 
 
-# P6: the import page's send on the folded surface holds up to 8 MiB of rows (import_parts.ROWS_BYTES) with 64 KiB of
-# form around them. main.BodyLimit takes that much on this path, and csrf.valid reads a field that large when the gate
-# below sets the scope's MAX_PART_SCOPE.
+# P6: the import page's send holds up to 8 MiB of rows (import_parts.ROWS_BYTES) with 64 KiB of form around them.
+# main.BodyLimit takes that much on this path, and csrf.valid reads a field that large when the gate below sets the
+# scope's MAX_PART_SCOPE.
 IMPORT_PATH = "/settings/import"
 IMPORT_PART_BYTES = import_parts.ROWS_BYTES + 64 * 1024
 LARGE_BODY_BYTES = 1024 * 1024  # a body past this (main.MAX_BODY_BYTES), or of no stated length, is a large send
@@ -1516,15 +1482,12 @@ def _declared_length(request: Request) -> int | None:
 
 
 def large_send_gated(endpoint, sends: LargeSends):
-    """The import page's posts on the folded surface (P6, 6.9), outside the forgery check, so a body is parsed only
-    inside it: each may hold a field of IMPORT_PART_BYTES (the scope's MAX_PART_SCOPE, which csrf.valid reads), and a
-    signed-in person's body over LARGE_BODY_BYTES, or of no stated length, waits for one of LARGE_SENDS_AT_ONCE places
-    first, up to LARGE_SEND_WAIT_SECONDS, then gets the Busy page with nothing read. Off the folded surface, and for a
-    safe method, the endpoint runs as before."""
-    from app import import_store
-
+    """The import page's posts (P6, 6.9), outside the forgery check, so a body is parsed only inside it: each may hold a
+    field of IMPORT_PART_BYTES (the scope's MAX_PART_SCOPE, which csrf.valid reads), and a signed-in person's body over
+    LARGE_BODY_BYTES, or of no stated length, waits for one of LARGE_SENDS_AT_ONCE places first, up to
+    LARGE_SEND_WAIT_SECONDS, then gets the Busy page with nothing read. For a safe method the endpoint runs as it is."""
     async def run(request: Request) -> Response:
-        if request.method in csrf.SAFE_METHODS or not import_store.folded():
+        if request.method in csrf.SAFE_METHODS:
             return await endpoint(request)
         request.scope[csrf.MAX_PART_SCOPE] = IMPORT_PART_BYTES
         declared = _declared_length(request)
@@ -1813,9 +1776,9 @@ def logged_write(user_id: int, function: str, write, *args, apart: bool = False)
     checked again under the lock; an account changed since its gates gets {error: account_suspended or
     consent_required} and nothing is written.
 
-    B5 (Stage 11): on the switched stores a write keeps its change and its answer in one commit (weight.atomic),
-    whether or not it counts against the limit. apart, said at the call with its reason, is a write that cannot: it
-    stays on the older guard (common.keyed), as every write does before the switch."""
+    B5 (Stage 11): a write keeps its change and its answer in one commit (weight.atomic), whether or not it counts
+    against the limit. apart, said at the call with its reason, is a write that cannot: its answer is kept beside it
+    (common.keyed)."""
     admission = common.ADMISSION.get()
     if admission is not None and function in common.WRITE_FUNCTIONS:
         over = admission.count("w", user_id, common.WRITE_LIMIT, common.WRITE_WINDOW_MINUTES * 60)
@@ -1843,18 +1806,10 @@ def _over_the_limit(admission: common.Admission, user_id: int, function: str, wr
     """D3, as the MCP door does it: a keyed form over the limit is first looked up, read only, for its kept answer,
     which is sent again; else the refusal, with a sparse row: one a minute per account, function and error code."""
     _, claim = _form_claim(function, write, args)
-    if claim is not None and weight_store.active() and function in common.WRITE_FUNCTIONS:
+    if claim is not None:
         answer = weight_service.atomic(user_id, function, claim["key"], claim, None, by="web", lookup_only=True)
         if answer is not None:
             return answer
-        claim = None
-    if claim is not None:
-        looked = common._answer(claim, common._kept(user_id, claim["key"]))
-        if looked is not None:
-            other, kept = looked
-            if kept is not None:
-                return json.loads(kept)
-            refusal = other
     if admission.sparse("web", user_id, function, refusal["error"]):
         calllog.refused_row(function, db.utcnow(), refusal["error"], user_id)
     return refusal
@@ -1874,7 +1829,7 @@ def _logged_write(user_id: int, function: str, write, *args, apart: bool = False
         log.warning("Web %s: the call log could not be started: %s", function, type(exc).__name__)
     result, code, frame = None, "internal_error", None
     try:
-        if weight_store.active() and not apart:
+        if not apart:
             call = common.CALL.get()  # with its route's needs, lock_user asks them again under the lock (D6)
             result = weight_service.atomic(user_id, function, claim["key"] if claim else None, claim or sent,
                                            lambda: write(*args), by="web", asked=call is not None)
@@ -1946,16 +1901,10 @@ def local_path(value: object) -> str | None:
 
 # ---------------------------------------------------------------- the way back to a page of the record
 
-def folded() -> bool:
-    """Whether every store has switched (import_store.folded): only then is there a /view, and a way back to it."""
-    from app import import_store
-    return import_store.folded()
-
-
 def read_view(value: object, today: date | None = None) -> pieces.Ask | None:
     """What a link to /view asks for, from its whole path as anyone may have sent it, or None. The one reader of a kept
     link and of back. today None: nobody is signed in yet, so a day still to come is not known as one."""
-    if not isinstance(value, str) or not folded():
+    if not isinstance(value, str):
         return None
     path, _, query = value.partition("?")
     return pieces.read_link(query, today) if path == links.VIEW_PATH else None
@@ -2039,7 +1988,7 @@ class Exits:
 
     def __init__(self, user: User, kind: str, entry_id: object, sent: object):
         self.today = users.today_for(user)
-        self.back = kept_view(sent, self.today) if kind in kept_kinds() else None
+        self.back = kept_view(sent, self.today) if kind in PAGE_KINDS else None
         self.place = entry_place(kind, entry_id)
         self.href = on_page(self.address(None, None)) if self.back is not None else None
         self.where = "the day" if self.back is None else "the page"
@@ -2188,12 +2137,11 @@ SAY_EVERYDAY = ("Back squat, 3 sets of 5 at 60\u00a0kg", "I weighed 72.5\u00a0kg
 # render by your_data().
 YOUR_DATA = (("You decide what your assistant may do.",
               'A switch on Settings has two settings: "{0}" and "{1}". It starts at "{start}".'),
-             ("Export.", "Settings gives you everything you have logged, as a zip of CSV files."),
+             ("Export.", "Settings gives you everything you have logged, as a zip of CSV files. Private notes go in when "
+                        "you tick their box."),
              ("Undo.",
               "Right after a delete, Undo brings the entry back. Your assistant can restore an entry it deleted."),
              ("Delete your account.", "On Settings. It removes every entry and your sign-in, and it cannot be undone."))
-NOTES_IN_EXPORT = "Private notes go in when you tick their box."
-
 
 # The homepage's line above Sign in to start (consent-and-policy.md, appendix D): (words, address or None), the last
 # two words a link to /privacy. Drawn only where that button is.
@@ -2222,10 +2170,7 @@ def your_data() -> list[tuple[str, str]]:
     """YOUR_DATA with the switch's settings filled in, read at each render as the landing always read them."""
     labels = [CLAUDE_CAN_LABELS[value] for value in CLAUDE_CAN]
     start = CLAUDE_CAN_LABELS[User.__table__.c.claude_can.default.arg]
-    lines = [(bold, line.format(*labels, start=start)) for bold, line in YOUR_DATA]
-    if folded():  # only then are there private notes, and the box that puts them in the export
-        lines = [(bold, f"{line} {NOTES_IN_EXPORT}" if bold == "Export." else line) for bold, line in lines]
-    return lines
+    return [(bold, line.format(*labels, start=start)) for bold, line in YOUR_DATA]
 
 
 # The two counts read once, when the app starts (section L, Where the counts come from). The new-account cap is read
@@ -2253,9 +2198,8 @@ EVAL_CASES = eval_case_count()
 
 
 def function_count() -> int:
-    """The landing's count: FUNCTION_COUNT, and get_figures with it once every store has switched (Stage 11)."""
-    from app import import_store
-    return FUNCTION_COUNT + (len(mcp_server.FIGURES_READS) if import_store.folded() else 0)
+    """The landing's count: FUNCTION_COUNT, and get_figures with it."""
+    return FUNCTION_COUNT + len(mcp_server.FIGURES_READS)
 
 
 async def home(request: Request) -> Response:
@@ -2355,7 +2299,7 @@ async def hi_there(request: Request) -> Response:
                 say_groups=[(label, rows) for label, rows in SAY_GROUPS
                             if label not in SAY_GROUP_NEEDS or SAY_GROUP_NEEDS[label] in mcp_server.NEEDS],
                 works=HI_WORKS, ahead=HI_AHEAD, keeps=HI_KEEPS, routines="routine" in steps, your_data=your_data(),
-                readme_table=README_TABLE, folded=folded())
+                readme_table=README_TABLE)
 
 
 async def sign_in(request: Request) -> Response:
@@ -2592,7 +2536,7 @@ async def settings_page(request: Request) -> Response:
         form = await request.form()
         if form.get(ZONE_CARD_FIELD) == SETTINGS_CARDS["units"]:  # the Units card's own form
             return await units_post(request, user, form)
-        if folded() and form.get(ZONE_CARD_FIELD) == SETTINGS_CARDS["questions"]:
+        if form.get(ZONE_CARD_FIELD) == SETTINGS_CARDS["questions"]:
             return await questions_post(request, user, form)
         sent = str(form.get("time_zone") or "")
         # The one path that stores a zone, the same one Claude uses; it locks the user row first.
@@ -2633,7 +2577,7 @@ async def units_post(request: Request, user: User, form) -> Response:
 
 
 def suggests_questions(user_id: int) -> bool:
-    """Whether Spotter may suggest this person a question (asks.choice), once every store has switched."""
+    """Whether Spotter may suggest this person a question (asks.choice)."""
     with db.new_session() as s:
         return asks.choice(s, user_id)[0]
 
@@ -2693,12 +2637,12 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                         typed: dict | None = None, add_back: bool | None = None, units_error: str | None = None,
                         choices_error: str | None = None, delete_confirm_error: str | None = None,
                         questions_error: str | None = None, status_code: int = 200) -> Response:
-    """Settings' eight cards, and once every store has switched Fitness context and Questions. A form sent back with its
-    refusal keeps what was typed (the targets and the add-back box) and shows no saved line. Each target's value is the
-    stored one through formatting.field. The Units card shows
-    the units in use, kg and km while none is chosen (users.units_for). The Your choices card: each box with the date
-    of its yes, the erase offered while anything it erases is there, and a failed erase's line. With the Terms given and not the health data, restricted: only Your choices, Your data and More's Sign
-    out (consent-and-policy.md, decision 6)."""
+    """Settings' eight cards, Fitness context and Questions. A form sent back with its refusal keeps what was typed (the
+    targets and the add-back box) and shows no saved line. Each target's value is the stored one through
+    formatting.field. The Units card shows the units in use, kg and km while none is chosen (users.units_for). The Your
+    choices card: each box with the date of its yes, the erase offered while anything it erases is there, and a failed
+    erase's line. With the Terms given and not the health data, restricted: only Your choices, Your data and More's
+    Sign out (consent-and-policy.md, decision 6)."""
     groups, selected = zone_choices(user.time_zone)
     given = choices_of(request)
     refused = bool(zone_error or switch_error or targets_refused or targets_loose or units_error or choices_error
@@ -2710,18 +2654,17 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
     saved_card = SETTINGS_CARDS[saved] if saved in SETTINGS_SAVED and not refused else None
     shown = typed if typed is not None else target_values(user)
     return page(request, "settings.html", status_code=status_code, user=user, cards=SETTINGS_CARDS,
-                rebuild_enabled=get_settings().rebuild_enabled, own_enabled=own_exercises_on(),
                 card_field=ZONE_CARD_FIELD,
                 saved_card=saved_card, saved_words=SETTINGS_SAVED.get(saved) if saved_card else None,
                 zone_error=zone_error, zone_groups=groups, selected_zone=selected,
                 targets=shown, target_errors=targets_refused or {}, targets_loose=targets_loose or [],
                 add_back=bool(user.add_back_exercise_kcal) if add_back is None else add_back,
                 switch_error=switch_error,
-                choices=[(value, CLAUDE_CAN_LABELS[value], line) for value, line in claude_can_lines().items()],
+                choices=[(value, CLAUDE_CAN_LABELS[value], line) for value, line in CLAUDE_CAN_LINES.items()],
                 delete_confirm=("chat" if user.delete_in_chat else "page"), delete_confirm_choices=DELETE_CONFIRM_CHOICES,
                 delete_confirm_legend=DELETE_CONFIRM_LEGEND, delete_confirm_warning=DELETE_CONFIRM_WARNING,
                 delete_confirm_error=delete_confirm_error,
-                questions_enabled=folded(), questions_on=folded() and await _db(suggests_questions, user.id),
+                questions_on=await _db(suggests_questions, user.id),
                 questions_error=questions_error,
                 unit_choices=UNIT_CHOICES, units_error=units_error,
                 unit_values={"weight_unit": in_use.weight, "distance_unit": in_use.distance},
@@ -2730,12 +2673,6 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                 restricted=not logging_on(request), consent_href=page_path("consent"),
                 stop_health_href="/settings/stop-health", health_held=health_held, choices_error=choices_error,
                 logging_off=LOGGING_OFF)
-
-
-def own_exercises_on() -> bool:
-    """Whether Settings links Your exercises: on the folded surface only (Stage 9, import_store.folded)."""
-    from app import import_store
-    return import_store.folded()
 
 
 async def delete_in_chat_page(request: Request) -> Response:
@@ -3282,17 +3219,16 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     if on is None:
         return not_found_page(request)
     today = users.today_for(user)
-    climbs = {"climbs": True} if fitness_store.active("activity") else {}  # a day's climbs, from the switched store
     later: list[date] = []  # days after today that hold an entry (left there by a change of time zone)
     if on >= today:
         # Today or later: get_log once, undated (hardening D6). It lists today and the days after it that hold an entry,
         # so a link to one never 404s and the days link to each other.
-        result = await _db(partial(services.get_log, user.id, None, 1, **climbs))
+        result = await _db(partial(services.get_log, user.id, None, 1, climbs=True))
         if not failed(result):
             later = sorted(date.fromisoformat(d["date"]) for d in result["days"] if d["date"] > today.isoformat())
     else:
         # any day it can draw (inputs.md D8)
-        result = await _db(partial(services.get_log, user.id, on.isoformat(), 1, True, **climbs))
+        result = await _db(partial(services.get_log, user.id, on.isoformat(), 1, True, climbs=True))
     if failed(result):
         return not_found_page(request)
     day = next((d for d in result["days"] if d["date"] == on.isoformat()), None)
@@ -3300,7 +3236,7 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     if day is None and on <= today:
         # The person's midnight passed between the page's date and get_log's own: today is no longer get_log's today,
         # so it is read once more, dated, as an older day is. Only in this edge.
-        again = await _db(partial(services.get_log, user.id, on.isoformat(), 1, True, **climbs))
+        again = await _db(partial(services.get_log, user.id, on.isoformat(), 1, True, climbs=True))
         if not failed(again):
             day = next((d for d in again["days"] if d["date"] == on.isoformat()), None)
             import_note = again.get("import_note")
@@ -3320,9 +3256,7 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     said = {(row["about"], row["state"]) for row in day.get("kind_of_day") or ()}  # of the day, by the person
     # The glance block, on today's page only: "now" figures, which would mislead on a past day.
     glance = await glance_of(user.id, users.units_for(user)) if on == today else None
-    from app import import_store
     return page(request, "day.html", status_code=status_code, day=day, on=on, today=today, import_note=import_note,
-                folded=import_store.folded(),
                 said_label=lambda about: getattr(shapes.named(about), "label", about),  # what was said of the day
                 glance=glance,
                 # Which weeks a weekly average leaves out: beside the glance, whose reads come as they are.
@@ -3537,28 +3471,21 @@ def written_strips(words: dict) -> dict:
 # here shows no strip: saved=unchanged and saved=time_zone only make the page calm, and so does any value
 # the table does not name. deleted={kind}:{id} is the Undo strip, read by undo_target.
 DAY_STRIPS = {("saved", "confirmed"): "Estimate confirmed.", ("saved", "sets"): "Sets saved.",
-              ("deleted", "sets"): "Those sets are not saved.", **written_strips(ENTRY_WORDS)}
-
-
-def kept_kinds() -> tuple[str, ...]:
-    """The kinds of entry a page brings back: those of EDIT_FIELDS, and the others once every store has switched. Restore,
-    the Undo line and back all ask it."""
-    return tuple(PAGE_KINDS) if folded() else tuple(EDIT_FIELDS)
-
-
-def page_kinds() -> tuple[str, ...]:
-    """Those of kept_kinds that /view acts on."""
-    return tuple(kind for kind in kept_kinds() if PAGE_KINDS[kind].view)
+              ("deleted", "sets"): "Those sets are not saved.", **written_strips(PAGE_WORDS)}
 
 
 def page_words() -> dict[str, str]:
-    """Each kind of kept_kinds in the words its strip starts with."""
-    return {kind: PAGE_KINDS[kind].words for kind in kept_kinds()}
+    """PAGE_WORDS, as app/view_web.py asks for them."""
+    return PAGE_WORDS
+
+
+def page_kinds() -> tuple[str, ...]:
+    """Those of PAGE_KINDS that /view acts on."""
+    return tuple(kind for kind, row in PAGE_KINDS.items() if row.view)
 
 
 def revision_of(result: dict):
-    """The revision a write's answer gives for the entry as it now stands, or None: an entry of a store that has not
-    switched has none."""
+    """The revision a write's answer gives for the entry as it now stands, or None when it names none."""
     for name in ("after", "entry", "food", "weigh_in"):
         held = result.get(name)
         if isinstance(held, dict) and held.get("revision") is not None:
@@ -3588,31 +3515,26 @@ def read_mark(value: object) -> tuple[str, str, str | None] | None:
 
 
 def carried(revision) -> dict:
-    """A strip's revision, only when its mark held one: a strip of a store that has not switched is as it was."""
+    """A strip's or a card's revision, only when there is one: an address may hold a mark with none."""
     return {} if revision is None else {"revision": revision}
-
-
-def restore_arguments(undo: tuple, revision) -> tuple:
-    """restore_entry's arguments after `by`: as before when there is no revision, else undo_edit and the revision."""
-    return undo if revision is None else (bool(undo), revision)
 
 
 NO_REVISION = 0  # an entry's first revision is 1: a form that says none is refused as any other old form is
 
 
-def sent_revision(form, needed: bool) -> int | None:
-    """The revision a posted form was drawn with, for the service to hold to the entry's own under the lock. needed: the
-    entry's store has switched, so a form that says none (drawn before the switch) sends NO_REVISION. A page never
-    answers for a revision itself: every old form is refused in one place, and its row says so."""
+def sent_revision(form) -> int:
+    """The revision a posted form was drawn with, for the service to hold to the entry's own under the lock. A form that
+    says none sends NO_REVISION. A page never answers for a revision itself: every old form is refused in one place, and
+    its row says so."""
     sent = str(form.get("revision") or "")
-    return int(sent) if plain_id(sent) else NO_REVISION if needed else None
+    return int(sent) if plain_id(sent) else NO_REVISION
 
 
-def save_drawn_food(user_id: int, data: dict, by: str, drawn_at, food_id, revision: int | None) -> dict:
+def save_drawn_food(user_id: int, data: dict, by: str, drawn_at, food_id, revision: int) -> dict:
     """services.save_food for the page that edits one saved food: save_food finds a food by its name and takes no
     revision, so the food's own is held to the page's here, under the lock the write runs in (logged_write)."""
     with db.session_scope() as s:
-        food = common.owned(s, fitness_store.foods()[0], user_id, food_id)
+        food = common.owned(s, fitness_store.FoodSaved, user_id, food_id)
         stale = None if food is None else fitness_store.stale(food, revision)
     return stale or services.save_food(user_id, data, by, drawn_at)
 
@@ -3631,13 +3553,12 @@ def edit_strip(params, words: dict) -> dict | None:
     return None
 
 
-def undo_sent(form) -> tuple:
-    """What a strip's form asks of restore_entry beyond a restore, as its arguments after `by`: nothing, or
-    undo_edit."""
-    return (True,) if common.truthy(form.get("undo_edit")) else ()
+def undo_sent(form) -> bool:
+    """Whether a strip's form asks restore_entry to undo the last edit, not to bring a deleted entry back."""
+    return common.truthy(form.get("undo_edit"))
 
 
-def undo_mark(kind: str, result: dict, undo: tuple) -> tuple[str, str]:
+def undo_mark(kind: str, result: dict, undo: bool) -> tuple[str, str]:
     """The mark after restore_entry. A restore: restored. An edit's undo: restored, with the entry's id, which reads
     "{Kind} edit undone.". The same when the last edit was already undone (Undo pressed again from the saved page,
     by Back): nothing changed, and the line is true."""
@@ -3655,18 +3576,8 @@ DAY_TAKEN_WORDS = {
 }
 
 
-def revised_kind(kind: str) -> bool:
-    """Whether this kind's entries carry a revision the page sends back: once its store has switched."""
-    return kind in PAGE_KINDS and PAGE_KINDS[kind].switched()
-
-
-def deletes_kind(kind: str) -> bool:
-    """Whether a page deletes this kind of entry: those of EDIT_FIELDS, and the others once their store has switched."""
-    return kind in EDIT_FIELDS or revised_kind(kind)
-
-
 def event_words(entry: dict) -> str | None:
-    """What one water or steps event does to its day, on its edit page (Stage 3). None for any other kind."""
+    """What one water or steps event does to its day, on its edit page. None for any other kind."""
     if entry.get("kind") not in measure_store.ADDING:
         return None
     return "This entry adds to the day." if entry.get("mode") == "increment" else "This entry sets the day's total."
@@ -3683,17 +3594,15 @@ def day_strip(params) -> dict | None:
     """The one strip a day page shows after a write: {"words", "undo"}, where undo is the (kind, id) its Undo
     form restores, or None. The Undo strip first, then an edit's (edit_strip), then deleted, saved and restored.
     The words come from the tables, never from the address."""
-    named = page_words()
     undo = undo_target(params.get("deleted"))
     if undo is not None:
-        return {"words": f"{named[undo[0]]} deleted.", "undo": undo,
+        return {"words": f"{PAGE_WORDS[undo[0]]} deleted.", "undo": undo,
                 **carried(read_mark(params.get("deleted"))[2])}
-    edited = edit_strip(params, named)
+    edited = edit_strip(params, PAGE_WORDS)
     if edited is not None:
         return edited
-    strips = {**DAY_STRIPS, **written_strips(named)}
     for mark in ("deleted", "saved", "restored"):
-        words = strips.get((mark, params.get(mark)))
+        words = DAY_STRIPS.get((mark, params.get(mark)))
         if words is not None:
             return {"words": words, "undo": None}
     return None
@@ -3705,7 +3614,7 @@ def undo_target(value: object) -> tuple[str, str] | None:
     if not isinstance(value, str) or read_mark(value) is None:
         return None
     kind, entry_id, _ = read_mark(value)
-    if kind not in kept_kinds() or not plain_id(entry_id):
+    if kind not in PAGE_KINDS or not plain_id(entry_id):
         return None
     return kind, entry_id
 
@@ -3743,9 +3652,9 @@ def error_field(kind: str, err: dict) -> str:
     code = err.get("error")
     if code in DATE_ERRORS:
         return "date"
-    if kind == "measurement" and measure_store.active() and (
+    if kind == "measurement" and (
             str(err.get("message") or "").startswith("mode ") or "takes no increment" in str(err.get("message") or "")):
-        return "mode"  # the day form's choice (Stage 3): a mode that is none, or an increment on a one-a-day kind
+        return "mode"  # the day form's choice: a mode that is none, or an increment on a one-a-day kind
     if code == "invalid_kind" and kind == "measurement":
         return "kind"
     if code == "unknown_exercise" and kind == "cardio_entry":
@@ -3754,7 +3663,7 @@ def error_field(kind: str, err: dict) -> str:
     words = re.sub(r"^[A-Z][a-z]+ \d+: ", "", str(err.get("message") or "")).split()
     first = words[0].strip("':,.").casefold() if words else ""
     first = STORED_NAME.get(first, first)  # a refusal of lb, distance_mi or speed_mph is about its stored field
-    if first in edit_fields(kind):
+    if first in FIELDS_OF[kind]:
         return first
     return FIRST_FIELD[kind]
 
@@ -3768,23 +3677,23 @@ def field_errors(kind: str, result: dict, measured: str | None = None, units=Non
         field = error_field(kind, err)
         drawn = form_field(field, units)
         own = str(err.get("message") or "")
-        if kind == "measurement" and measure_store.active() and own.startswith(MEASURE_DAY_REFUSALS):
-            out[drawn] = own  # a refusal about the day's events (Stage 3), already in a person's words
+        if kind == "measurement" and own.startswith(MEASURE_DAY_REFUSALS):
+            out[drawn] = own  # a refusal about the day's events, already in a person's words
             continue
         out[drawn] = (FIELD_HELP_IN_UNITS.get((kind, drawn)) or FIELD_HELP.get((kind, field))
                       or form_message(kind, field, measured, err.get("error")))
     return out
 
 
-# The switched store's refusals about a day of water or steps, which the range line of the value would misstate: an
+# The service's refusals about a day of water or steps, which the range line of the value would misstate: an
 # amount to add of 0, and a drink that takes the day past its range. The page shows them as the service words them.
 MEASURE_DAY_REFUSALS = ("An amount to add must be more than 0.", "That takes the day's ")
 
 
 # The fields each side card's fold-out keeps as typed after its error (the Food fold-out's are in log_on_day), by
 # their stored names: each is kept under the name its form draws it (form_field).
-# The day form's choice for water and steps (Stage 3), and what each takes when the person leaves it: water adds, steps
-# set the day's total. A form drawn before the choice sends no mode at all: a total, as before.
+# The day form's choice for water and steps, and what each takes when the person leaves it: water adds, steps
+# set the day's total. A form that sends no mode at all is a total.
 MEASURE_MODES = (("increment", "Add to the day"), ("total", "Set the day's total"))
 MEASURE_MODE_LEFT = {"water_ml": "increment", "steps": "total"}
 
@@ -3810,13 +3719,11 @@ async def log_on_day(request: Request, kind: str) -> Response:
     units = users.units_for(user)  # each form posts its weight and distance under the name of the unit it shows
     if kind == "bodyweight":  # read by the name it posts (posted_names): the unit it was drawn in
         weight = {name: str(form.get(name) or "") for name in posted_names("kg", form, units)}
-        if weight_store.active():
-            weight["mode"] = str(form.get("mode") or "legacy")
         result = await write(user, "log_bodyweight", services.log_bodyweight, user.id,
-                             {**weight, "date": on.isoformat()}, "web")
+                             {**weight, "mode": str(form.get("mode") or "legacy"), "date": on.isoformat()}, "web")
     elif kind == "measurement":
         measured = {"kind": str(form.get("kind") or ""), "value": str(form.get("value") or ""), "date": on.isoformat()}
-        if measure_store.active() and form.get("mode") is not None:
+        if form.get("mode") is not None:
             mode = str(form.get("mode")) or MEASURE_MODE_LEFT.get(measured["kind"])
             if mode:
                 measured["mode"] = mode
@@ -3839,7 +3746,7 @@ async def log_on_day(request: Request, kind: str) -> Response:
         # And in the cardio, weigh-in and measurement fold-outs, the same way.
         if kind in TYPED_FIELDS:
             drawn = [form_field(k, units) for k in TYPED_FIELDS[kind]]
-            if kind == "measurement" and measure_store.active():
+            if kind == "measurement":
                 drawn.append("mode")
             typed = {kind: {k: str(form.get(k) or "") for k in drawn}}
         shown = await day_page(request, form_error={kind: errors}, status_code=400, typed=typed)
@@ -3944,16 +3851,14 @@ async def edit_page(request: Request) -> Response:
     exits = await exits_of(request, user, kind, found["id"])
     units = users.units_for(user)
     values, drawn_at = edit_values(kind, entry, units), found["updated_at"]
-    # Once its store has switched, the page edits one entry and sends its revision with it.
-    revision = entry.get("revision") if revised_kind(kind) else None
+    revision = entry["revision"]  # sent back with the form
     if request.method == "POST":
         form = await posted_form(request)
         drawn_at = str(form.get("updated_at") or "")  # as the page that sent this form drew it
         changes = edit_changes(kind, entry, form, units)
         if not changes:  # nothing differs: nothing to write
             return exits.go(entry["date"], UNCHANGED)
-        if revised_kind(kind):
-            changes["revision"] = sent_revision(form, True)
+        changes["revision"] = sent_revision(form)
         result = await write(user, "edit_entry", services.edit_entry, user.id, kind, entry_id, changes, "web",
                              drawn_at)
         if "too_many_writes" in codes(result):
@@ -3968,7 +3873,7 @@ async def edit_page(request: Request) -> Response:
             after = result.get("after") or entry
             return exits.go(after["date"], UNCHANGED if failed(result) else saved_mark(kind, result))
         errors, status = field_errors(kind, result, entry.get("kind") if kind == "measurement" else None, units), 400
-        drawn = [form_field(f, units) for f in edit_fields(kind)]
+        drawn = [form_field(f, units) for f in FIELDS_OF[kind]]
         # What they typed, as typed. A form that drew no notes field shows the stored note, so the next save keeps it.
         values = {f: values[f] if f == "notes" and f not in form else str(form.get(f) or "") for f in drawn}
     activities = await cardio_names() if kind == "cardio_entry" else []
@@ -3981,19 +3886,18 @@ async def edit_page(request: Request) -> Response:
                 entry_id=found["id"], entry=entry, values=values, errors=errors, updated_at=drawn_at,
                 # A refusal about a field the form does not draw goes at the top of the form.
                 loose=[words for field, words in errors.items()
-                       if field not in [form_field(f, units) for f in edit_fields(kind)]],
+                       if field not in [form_field(f, units) for f in FIELDS_OF[kind]]],
                 back=exits.back, day_href=exits.href or f"/day/{on.isoformat()}",
                 day_words="Back" if exits.href else "Today" if on == today else formatting.day(on, today),
                 # A measurement's line above its Value, and a whole-number kind's numeric keyboard.
                 kind_with_unit=kind_with_unit,
                 value_inputmode="numeric" if whole else "decimal",
-                revision=revision, event_words=event_words(entry) if kind == "measurement" and revision is not None
-                else None,
+                revision=revision, event_words=event_words(entry) if kind == "measurement" else None,
                 meal_choices=MEAL_CHOICES,
                 activity_choices=[(name, name) for name in activities],
                 source_words=SOURCE_WORDS, estimate_kcal=estimate["kcal"] if estimate else None,
                 shows_estimate=estimate is not None, portion_limit=rules.TEXT_LIMITS["portion"],
-                notes_box=notes_box())
+                notes_box=NOTES_BOX)
 
 
 # The fields a page draws as a textarea: the edit pages' notes, the Goals form's text. A browser sends a textarea's
@@ -4019,7 +3923,7 @@ def edit_values(kind: str, entry: dict, units=None) -> dict:
     formatting.field, other words as they are, nothing for a field with no value. A weight, distance or speed shown
     in lb or mi is keyed by its name in that unit (form_field) and filled at the shown step (decision 16)."""
     out = {}
-    for field in edit_fields(kind):
+    for field in FIELDS_OF[kind]:
         value, name = entry.get(field), form_field(field, units)
         if value is None:
             out[name] = ""
@@ -4086,7 +3990,7 @@ def edit_changes(kind: str, entry: dict, form, units=None) -> dict:
     # Each field's text as a form drew it, by the name it drew: the stored names, and those in lb and mi.
     filled = {**edit_values(kind, entry, formatting.Units("lb", "mi")), **edit_values(kind, entry)}
     changes = {}
-    for field in posted_fields(edit_fields(kind), form):
+    for field in posted_fields(FIELDS_OF[kind], form):
         names = posted_names(field, form, units)
         if len(names) > 1:
             changes.update({name: str(form.get(name) or "") for name in names})
@@ -4133,10 +4037,7 @@ async def confirm_page(request: Request) -> Response:
     exits = await exits_of(request, user, "food_entry", found["id"])
     if not confirmable(entry):  # nothing to confirm: already the person's or the app's numbers
         return exits.go(entry["date"], UNCHANGED)
-    changes = confirmed_changes(entry)
-    revision = sent_revision(await request.form(), revised_kind("food_entry"))
-    if revision is not None:
-        changes["revision"] = revision
+    changes = {**confirmed_changes(entry), "revision": sent_revision(await request.form())}
     result = await write(user, "edit_entry", services.edit_entry, user.id, "food_entry", entry_id, changes, "web")
     if "stale_revision" in codes(result):
         return changed_page(request, where=exits.where, back_href=exits.href)
@@ -4156,16 +4057,14 @@ async def delete_page(request: Request) -> Response:
     if user is None:
         return redirect(links.page("sign_in"))
     kind, entry_id = request.path_params["kind"], request.path_params["entry_id"]
-    if kind == NOTE and fitness_store.active("memory"):  # a note's link page posts here too (Stage 7)
+    if kind == NOTE:  # a note's link page posts here too
         from app.context_web import delete_note
         return await delete_note(request, user, entry_id)
-    if not deletes_kind(kind):
+    if kind not in PAGE_KINDS:
         return not_found_page(request)
     exits = await exits_of(request, user, kind, entry_id)
-    extra = ()
-    if revised_kind(kind):
-        extra = ("web", None, None, sent_revision(await request.form(), True))
-    result = await write(user, "delete_entry", services.delete_entry, user.id, kind, entry_id, *extra)
+    result = await write(user, "delete_entry", services.delete_entry, user.id, kind, entry_id, "web", None, None,
+                         sent_revision(await request.form()))
     if "stale_revision" in codes(result):
         return changed_page(request, where=exits.where, back_href=exits.href)
     if "too_many_writes" in codes(result):
@@ -4181,15 +4080,14 @@ async def restore_page(request: Request) -> Response:
     if user is None:
         return redirect(links.page("sign_in"))
     kind, entry_id = request.path_params["kind"], request.path_params["entry_id"]
-    if kind not in kept_kinds():
+    if kind not in PAGE_KINDS:
         return not_found_page(request)
     exits = await exits_of(request, user, kind, entry_id)
     form = await request.form()
     undo = undo_sent(form)
-    # An entry of a switched store comes back, or loses its last edit, only as the strip that offered it saw it.
-    revision = sent_revision(form, revised_kind(kind))
-    result = await write(user, "restore_entry", services.restore_entry, user.id, kind, entry_id, "web",
-                         *restore_arguments(undo, revision))
+    # An entry comes back, or loses its last edit, only as the strip that offered it saw it.
+    result = await write(user, "restore_entry", services.restore_entry, user.id, kind, entry_id, "web", undo,
+                         sent_revision(form))
     if "stale_revision" in codes(result):
         return changed_page(request, where=exits.where, back_href=exits.href)
     if "too_many_writes" in codes(result):
@@ -4201,7 +4099,7 @@ async def restore_page(request: Request) -> Response:
         return message(request, "Nothing to undo", "That entry has no earlier values kept, so nothing was changed.",
                        f"Go back to {exits.where} to see it.", status_code=409, back_href=exits.href)
     if "day_taken" in codes(result):  # neither an undo nor the web's restore ever replaces another entry
-        how, then = DAY_TAKEN_WORDS[bool(undo)]
+        how, then = DAY_TAKEN_WORDS[undo]
         return message(request, "Nothing changed", f"That would {how} onto a day that has another one, so nothing "
                        "was changed.", then, status_code=409, back_href=exits.href)
     if failed(result):
@@ -4403,16 +4301,14 @@ async def food_edit_page(request: Request) -> Response:
                        "is not edited here.", "Ask your assistant to change the meal, or go back to Foods.",
                        status_code=409 if posted else 200)
     errors, loose, status, values = {}, [], 200, food_values(food)
-    revision = food.get("revision") if fitness_store.active("food") else None
     if posted:
         form = await request.form()
         drawn_at = str(form.get("updated_at") or "")  # as the page that sent this form drew it
         if not changed_fields(FOOD_EDIT_FIELDS, food, form, values):
             return redirect(marked(links.page("foods"), *UNCHANGED))
-        # Once food has switched (Stage 5) the page sends the food's revision: a form drawn before its last change,
-        # or before the switch, saves nothing.
+        # The page sends the food's revision: a form drawn before its last change saves nothing.
         saved = await write(user, "save_food", save_drawn_food, user.id, food_edited(food, form), "web", drawn_at,
-                            food_id, sent_revision(form, revision is not None))
+                            food_id, sent_revision(form))
         if "too_many_writes" in codes(saved):
             return too_many(request, saved)
         if codes(saved) & {"entry_changed", "stale_revision"}:
@@ -4423,7 +4319,7 @@ async def food_edit_page(request: Request) -> Response:
         (errors, loose), status = food_errors(saved, FOOD_EDIT_FIELDS), 400
         values = {f: str(form.get(f) or "") for f in FOOD_EDIT_FIELDS}  # what they typed, as typed
     return page(request, "food_edit.html", status_code=status, food=food, values=values, errors=errors, loose=loose,
-                limits=rules.TEXT_LIMITS, updated_at=drawn_at, revision=revision)
+                limits=rules.TEXT_LIMITS, updated_at=drawn_at, revision=food.get("revision"))
 
 
 async def food_delete_page(request: Request) -> Response:
@@ -4431,11 +4327,8 @@ async def food_delete_page(request: Request) -> Response:
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
-    extra = ()
-    if fitness_store.active("food"):  # the food's revision, as Foods drew it (Stage 5)
-        extra = ("web", None, None, sent_revision(await request.form(), True))
     result = await write(user, "delete_entry", services.delete_entry, user.id, SAVED_FOOD,
-                         request.path_params["food_id"], *extra)
+                         request.path_params["food_id"], "web", None, None, sent_revision(await request.form()))
     if "stale_revision" in codes(result):
         return changed_page(request, "food", "Foods")
     if "too_many_writes" in codes(result):
@@ -4453,9 +4346,8 @@ async def food_restore_page(request: Request) -> Response:
         return redirect(links.page("sign_in"))
     form = await request.form()
     undo = undo_sent(form)
-    revision = sent_revision(form, fitness_store.active("food"))  # as the strip that offered it saw it
     result = await write(user, "restore_entry", services.restore_entry, user.id, SAVED_FOOD,
-                         request.path_params["food_id"], "web", *restore_arguments(undo, revision))
+                         request.path_params["food_id"], "web", undo, sent_revision(form))
     if "stale_revision" in codes(result):
         return changed_page(request, "food", "Foods")
     if "too_many_writes" in codes(result):
@@ -4490,8 +4382,8 @@ STRIP_KINDS = {ROUTINE: (ROUTINE_WORDS, ""), PROGRAM: (PROGRAM_WORDS, f"{PROGRAM
 
 def routine_strip(params) -> dict | None:
     """The one strip Routines shows after a write: {"words", "undo"}, where undo is the address under /routines/ its
-    Undo form restores: the routine's id, or program/ and the program's id. Once plans have switched (Stage 6), the
-    mark carries the revision the delete left (entry_mark), and the strip sends it back."""
+    Undo form restores: the routine's id, or program/ and the program's id. The mark carries the revision the delete
+    left (entry_mark), and the strip sends it back."""
     kind, entry_id, revision = read_mark(params.get("deleted")) or ("", "", None)
     if kind in STRIP_KINDS and plain_id(entry_id):
         words, under = STRIP_KINDS[kind]
@@ -4516,7 +4408,7 @@ def program_card(program: dict | None, live_names: list[str], today) -> dict | N
     if program is None:
         return None
     card = {"id": program["id"], "name": program["name"], "running": program["state"] == "running",
-            **carried(program.get("revision"))}  # its revision once plans have switched (Stage 6), for Delete
+            **carried(program.get("revision"))}  # for Delete
     if not card["running"]:
         return {**card, "lines": [program["words"]], "days": [], "after": []}
     start = formatting.day(program["start_on"], today)
@@ -4566,21 +4458,14 @@ async def routines_page(request: Request) -> Response:
     return page(request, "routines.html", routines=cards, program=program, strip=routine_strip(request.query_params))
 
 
-async def plan_revision(request: Request) -> int | None:
-    """The revision a Routines form was drawn with, as Foods' forms send a saved food's: None before plans switch
-    (Stage 6), when the form goes on as it always did."""
-    return sent_revision(await request.form(), True) if fitness_store.active("plan") else None
-
-
 async def routine_delete_page(request: Request) -> Response:
-    """POST: delete a routine (soft) at once, as Foods' Delete does, back to Routines with Undo. Once plans have
-    switched, with the routine's revision as Routines drew it (plan_revision)."""
+    """POST: delete a routine (soft) at once, as Foods' Delete does, back to Routines with Undo, with the routine's
+    revision as Routines drew it."""
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
-    revision = await plan_revision(request)
     result = await write(user, "delete_entry", services.delete_entry, user.id, ROUTINE,
-                         request.path_params["routine_id"], *(() if revision is None else ("web", None, None, revision)))
+                         request.path_params["routine_id"], "web", None, None, sent_revision(await request.form()))
     if "stale_revision" in codes(result):
         return changed_page(request, ROUTINE, "Routines")
     if "too_many_writes" in codes(result):
@@ -4592,14 +4477,12 @@ async def routine_delete_page(request: Request) -> Response:
 
 async def routine_restore_page(request: Request) -> Response:
     """POST: Undo after a delete, back to Routines, which says the routine is restored. A stale strip can meet two
-    refusals: the routine is live already, or 20 others are. Once plans have switched, with the revision the strip
-    carries (plan_revision)."""
+    refusals: the routine is live already, or 20 others are. It sends the revision the strip carries."""
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
-    revision = await plan_revision(request)
     result = await write(user, "restore_entry", services.restore_entry, user.id, ROUTINE,
-                         request.path_params["routine_id"], "web", *restore_arguments((), revision))
+                         request.path_params["routine_id"], "web", False, sent_revision(await request.form()))
     if "stale_revision" in codes(result):
         return changed_page(request, ROUTINE, "Routines")
     if "too_many_writes" in codes(result):
@@ -4617,14 +4500,13 @@ async def routine_restore_page(request: Request) -> Response:
 
 async def program_delete_page(request: Request) -> Response:
     """POST: delete the program (soft) at once, as a routine's Delete does, back to Routines with Undo (decision 19).
-    The person's own click: the switch is not read, as for a routine. Once plans have switched, with the program's
-    revision as Routines drew it (plan_revision)."""
+    The person's own click: the switch is not read, as for a routine. It sends the program's revision as Routines drew
+    it."""
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
-    revision = await plan_revision(request)
     result = await write(user, "delete_entry", services.delete_entry, user.id, PROGRAM,
-                         request.path_params["program_id"], *(() if revision is None else ("web", None, None, revision)))
+                         request.path_params["program_id"], "web", None, None, sent_revision(await request.form()))
     if "stale_revision" in codes(result):
         return changed_page(request, PROGRAM, "Routines")
     if "too_many_writes" in codes(result):
@@ -4636,14 +4518,13 @@ async def program_delete_page(request: Request) -> Response:
 
 async def program_restore_page(request: Request) -> Response:
     """POST: Undo after the program's delete, back to Routines, which says the program is restored. A stale strip
-    meets one refusal: the program is live already (a save since brought it back). One a person, so no cap. Once
-    plans have switched, with the revision the strip carries (plan_revision)."""
+    meets one refusal: the program is live already (a save since brought it back). One a person, so no cap. It sends the
+    revision the strip carries."""
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
-    revision = await plan_revision(request)
     result = await write(user, "restore_entry", services.restore_entry, user.id, PROGRAM,
-                         request.path_params["program_id"], "web", *restore_arguments((), revision))
+                         request.path_params["program_id"], "web", False, sent_revision(await request.form()))
     if "stale_revision" in codes(result):
         return changed_page(request, PROGRAM, "Routines")
     if "too_many_writes" in codes(result):
@@ -4670,7 +4551,7 @@ DELETE_PAGE_KINDS = {**{kind: (name, "day") for kind, name in KIND_NAMES.items()
                      SAVED_FOOD: (SAVED_FOOD_WORDS.lower(), "foods"), ROUTINE: (ROUTINE_WORDS.lower(), "routines"),
                      PROGRAM: (PROGRAM_WORDS.lower(), "routines")}
 DELETE_PAGE_NOTE = "Delete hides it. Undo on the next page brings it back."
-# A private note, once memory has switched (Stage 7): its link page and its delete are the notes page's own
+# A private note: its link page and its delete are the notes page's own
 # (context_web.note_delete_page and delete_note), and go back to it.
 NOTE = "context"
 
@@ -4718,10 +4599,10 @@ async def delete_entry_page(request: Request) -> Response:
     if user is None:
         return redirect(links.page("sign_in"))
     kind, entry_id = request.path_params["kind"], request.path_params["entry_id"]
-    if kind == NOTE and fitness_store.active("memory"):
+    if kind == NOTE:
         from app.context_web import note_delete_page
         return await note_delete_page(request, user, entry_id)
-    if kind not in DELETE_PAGE_KINDS or (kind in PAGE_KINDS and not deletes_kind(kind)) or not plain_id(entry_id):
+    if kind not in DELETE_PAGE_KINDS or not plain_id(entry_id):
         return not_found_page(request)
     found = await _db(services.entry_to_delete, user.id, kind, entry_id)
     if failed(found):
@@ -4923,8 +4804,8 @@ def rate_note(trends: dict) -> str:
 
 async def lift_names(user_id: int | None = None) -> dict[str, str]:
     """Every lift's page slug, a retired lift's too (exercise-list.md R8): a lift that left the list keeps its page.
-    With an account, on the folded surface (Stage 9, package PX-B), that person's own lifts too, hidden ones as well,
-    each at its own slug: one Spotter's list already holds keeps Spotter's lift. Never another person's."""
+    With an account, that person's own lifts too, hidden ones as well, each at its own slug: one Spotter's list already
+    holds keeps Spotter's lift. Never another person's."""
     result = await _db(services.all_exercises, "lift", True)
     names = {links.slug(e["name"]): e["name"] for e in result.get("exercises", [])}
     if user_id is not None:
@@ -5378,9 +5259,7 @@ async def goal_status_page(request: Request) -> Response:
     form = await request.form()
     status = str(form.get("status") or "")
     goal_id = request.path_params["goal_id"]
-    data = {"goal_id": goal_id, "status": status}
-    if fitness_store.active("plan"):  # the goal's revision, as Goals drew it (Stage 6): a form with none writes nothing
-        data["revision"] = sent_revision(form, True)
+    data = {"goal_id": goal_id, "status": status, "revision": sent_revision(form)}  # as Goals drew it
     # A goal set to the status it already has: nothing to change, so nothing is written and the page says nothing
     # was saved. set_goal answers such a post as a success, so the web reads the status first.
     if status and await goal_status_now(user.id, goal_id) == status:
@@ -5488,22 +5367,14 @@ async def export_page(request: Request) -> Response:
     if user is None:
         return redirect(links.page("sign_in"))
     form = await request.form()
-    legacy = weight_store.active() and form.get("legacy") == "weight"
-    # Include my private notes (Stage 7): ticked, and notes switched, context.json goes in; never in the legacy one.
-    notes = fitness_store.active("memory") and not legacy and form.get("include_notes") == "yes"
+    asked = {"notes": True} if form.get("include_notes") == "yes" else {}  # Include my private notes, ticked
     name = f"spotter-export-{users.today_for(user).isoformat()}.zip"
     path = await run_in_threadpool(new_export_file)
     try:  # from here the file is removed on every path but the one that hands it to ExportFile, which removes it
         # export_data writes the zip there as it reads: the worker thread runs in a copy of this context.
         sink = export_service.SINK.set(path)
         try:
-            if legacy:
-                result = await _db(lambda: services.export_data(user.id, legacy=True))
-                name = name.replace("spotter-export", "spotter-legacy")
-            elif notes:
-                result = await _db(lambda: services.export_data(user.id, notes=True))
-            else:
-                result = await _db(services.export_data, user.id)
+            result = await _db(partial(services.export_data, user.id, **asked))
             if not failed(result) and "files" in result:  # an answer of texts: written to the same file
                 await run_in_threadpool(_zip_files, result["files"], path)
         finally:
@@ -5526,13 +5397,11 @@ EXTRA_DELETE_LABELS = {
     "athlete_context_permission": "Memory choices", "athlete_context_record": "Saved notes",
     "athlete_context_version": "Note revisions", "athlete_context_receipt": "Note receipts",
     "context_climb": "Climbs", "day_fact": "What you said of a day",
-    # The switched activity, food and plan stores (Stages 4 to 6): what is no kind of its own (_delete_labels).
-    "fitness_revision": "Activity and food revisions", "plan_change": "Goal and program changes",
-    # The switched memory store (Stage 7), under the pilot's own words, so the two generations are counted together.
+    # The activity, food and plan stores: what is no kind of its own (_delete_labels).
+    "fitness_revision": "Activity, food and plan revisions", "plan_change": "Goal and program changes",
+    # The memory store, under the words of the athlete_context tables, so the two are counted together.
     "memory_note": "Saved notes", "memory_revision": "Note revisions", "memory_choice": "Memory choices",
 }
-# Once plans have switched, fitness_revision holds their earlier versions too, and its line says so.
-PLAN_REVISIONS_LABEL = "Activity, food and plan revisions"
 
 
 def _delete_labels() -> dict[str, str]:
@@ -5545,14 +5414,12 @@ def _delete_labels() -> dict[str, str]:
 
 def _delete_counts(user_id: int) -> list[tuple[str, int]]:
     """(what, how many) of everything Delete my account removes, deleted rows included: a kind's rows in every store
-    that holds it, summed under its one label (_delete_labels). A switched kind's old rows are never read again but
-    by the legacy export, and go with the account as its other rows do, so they are counted too. A read only."""
+    that holds it, summed under its one label (_delete_labels). A kind's rows in its old table are read by nothing else,
+    and go with the account as its other rows do, so they are counted too. A read only."""
     with db.new_session() as s:
         extra = account_checks._extra_counts(s, user_id, closure=True)
         extra.pop(fitness_store.parts.name, None)  # a session's sets go with it, as the old sets are not listed
         labels = _delete_labels()
-        if fitness_store.active("plan"):
-            labels[fitness_store.revisions.name] = PLAN_REVISIONS_LABEL
         counts = {label: s.scalar(select(func.count()).select_from(model).where(model.user_id == user_id))
                   for model, label in DELETE_COUNTS}  # listed first, and with none too
         for name, count in extra.items():
@@ -5728,12 +5595,11 @@ async def owner_accounts_page(request: Request) -> Response:
         return stale
     one = address_id(request, "account")
     found, mark = await _db(services.owner_accounts, one), request.query_params.get("saved", "")
-    from app import import_store
     from app.services import import_shapes
 
-    # Stage 9, P5: the file shapes the import page did not recognise, brought by 3 accounts or more, on the folded
-    # surface only. Anywhere else None, and the page is as before.
-    shapes = await _db(import_shapes.listing) if import_store.folded() and one is None else None
+    # Stage 9, P5: the file shapes the import page did not recognise, brought by 3 accounts or more; none on the page of
+    # one account
+    shapes = await _db(import_shapes.listing) if one is None else None
     return page(request, "owner_accounts.html", **found, one=one, zone=user.time_zone, owner_id=user.id,
                 done=OWNER_DONE.get(mark), done_ok=mark in OWNER_DONE_OK, reason_max=owner_service.REASON_MAX,
                 actions=OWNER_ACTION_WORDS, owner_links=OWNER_LINKS, owner_here=OWNER_LINKS[0][1], shapes=shapes,
@@ -5940,13 +5806,8 @@ async def view_page(request: Request) -> Response:
     return await draw_view(request, user, ask, today)
 
 
-# The signed-in pages that are there only once every store has switched, as PAGES' rows: routes() and closed_paths() both
-# read them through folded_pages, so such a page and its robots.txt line come and go together.
-FOLDED_PAGES = [(links.VIEW_PATH, view_page, ["GET"]), ("/day/{date}/sets", answer_sets, ["POST"])]
-
-
-def folded_pages() -> list[tuple]:
-    return FOLDED_PAGES if folded() else []
+# The page of the record and its form, as PAGES' rows: apart, because robots.txt lists /view last (closed_paths).
+VIEW_PAGES = [(links.VIEW_PATH, view_page, ["GET"]), ("/day/{date}/sets", answer_sets, ["POST"])]
 
 
 # Every signed-in page: (path, endpoint, methods). Each one redirects a signed-out visitor to sign-in.
@@ -6098,16 +5959,12 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
     """The web routes. Each carries its own middleware, so /mcp and /.well-known never see the cookie. admission:
     create_app's one Admission (D1); a route built with none raises when it is asked (guarded)."""
     reason = problem(settings)
-    pages = PAGES
-    import_endpoint = None  # the import page's endpoint, behind the large-send gate (P6)
-    if settings.rebuild_enabled:
-        from app.context_web import climbing_page, context_page, import_page, own_exercises_page, weight_page
-        import_endpoint = import_page
-        pages = [*pages, ("/settings/context", context_page, ["GET", "POST"]),
-                 ("/settings/climbing", climbing_page, ["GET", "POST"]),
-                 ("/settings/import", import_page, ["GET", "POST"]),
-                 ("/settings/exercises", own_exercises_page, ["GET", "POST"]),  # Stage 9: 404 but folded
-                 ("/settings/weigh-in-confirm", weight_page, ["GET", "POST"]), *folded_pages()]
+    from app.context_web import climbing_page, import_page, notes_page, own_exercises_page, weight_page
+    pages = [*PAGES, ("/settings/context", notes_page, ["GET", "POST"]),
+             ("/settings/climbing", climbing_page, ["GET", "POST"]),
+             ("/settings/import", import_page, ["GET", "POST"]),
+             ("/settings/exercises", own_exercises_page, ["GET", "POST"]),
+             ("/settings/weigh-in-confirm", weight_page, ["GET", "POST"]), *VIEW_PAGES]
     stack = [Middleware(SecurityHeaders, headers=headers_for(settings)), Middleware(PageErrors)]
     # The three policy pages, straight after /hi, in both arms, never behind the page limit (the route table).
     policies = [("/privacy", privacy_page, ["GET"]), ("/health-data", health_data_page, ["GET"]),
@@ -6173,7 +6030,7 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
             # routes of ADMISSION_FREE.
             inner = admitted(handler) if reason is None and original not in ADMISSION_FREE else handler
             handler = csrf.protect(with_form_key(inner), refuse)
-            if reason is None and import_endpoint is not None and original is import_endpoint:
+            if reason is None and original is import_page:
                 handler = large_send_gated(handler, sends)  # outside the forgery check: nothing parsed before it
         handler = guarded(handler, admission, needs)
         # Outermost, so a database outage while refusing a form is the not-set-up page, not a 500.
@@ -6210,10 +6067,10 @@ def first_part(path: str) -> str:
 
 def closed_paths() -> tuple[str, ...]:
     """What robots.txt disallows, in this order: MCP_PATHS, the sign-in steps, then the first part of every row of
-    PAGES, OWNER_PAGES, CARD_ADDRESSES, PLACEHOLDERS and folded_pages, each once. Read off those lists, so a new
+    PAGES, OWNER_PAGES, CARD_ADDRESSES, PLACEHOLDERS and VIEW_PAGES, each once. Read off those lists, so a new
     signed-in page is closed with no edit here."""
     paths = (*MCP_PATHS, *SIGN_IN_PATHS, *(path for path, _, _ in PAGES), *(path for path, _, _ in OWNER_PAGES),
-             *(path for path, _ in CARD_ADDRESSES), *PLACEHOLDERS.values(), *(path for path, _, _ in folded_pages()))
+             *(path for path, _ in CARD_ADDRESSES), *PLACEHOLDERS.values(), *(path for path, _, _ in VIEW_PAGES))
     return tuple(dict.fromkeys(first_part(path) for path in paths))
 
 

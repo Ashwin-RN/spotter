@@ -159,7 +159,7 @@
       {% set served = serving_words(f) %}
       {% set note = food_note(f) %}
       {% set macros = macro_line(f, day_holds_macros) %}
-      <li class="entry-line{% if folded and f.notes %} noted{% endif %}">
+      <li class="entry-line{% if f.notes %} noted{% endif %}">
         {# Whitespace between the lines, so text read without the stylesheet keeps the name apart from its kcal. #}
         <div class="entry-main">
           <span class="entry-name">{{ food_name(f) }}</span>
@@ -265,7 +265,7 @@
   <ul class="entries">
     {% for c in cardio %}
     {% set time = c.minutes|show("session_time") %}
-    <li class="entry-line{% if folded and c.notes %} noted{% endif %}">
+    <li class="entry-line{% if c.notes %} noted{% endif %}">
       <div class="entry-main">
         <span class="entry-name">{{ c.exercise }}</span>
         <dl class="figures">
@@ -337,7 +337,7 @@
 </section>
 {% endif %}
 
-{# The Kind of day card: drawn on a day the person said something of, once every store has switched (app/shapes.py). It
+{# The Kind of day card: drawn on a day the person said something of (app/shapes.py). It
    is said to the assistant, so the card has no form; Delete goes to the entry's own page. #}
 {% if day.kind_of_day %}
 <section class="card" aria-labelledby="kind-of-day-title">
@@ -358,14 +358,14 @@
 </section>
 {% endif %}
 
-{# The Climbs card: drawn on a day that holds one, once activities have switched. A climb is logged and changed on the
+{# The Climbs card: drawn on a day that holds one. A climb is logged and changed on the
    climbing page, which lists the latest; Delete goes to the climb's own page, so an old one can go too. #}
 {% if day.climbs %}
 <section class="card" aria-labelledby="climbs-title">
   <h2 id="climbs-title">Climbs</h2>
   <ul class="entries">
     {% for c in day.climbs %}
-    <li class="entry-line{% if folded and c.notes %} noted{% endif %}">
+    <li class="entry-line{% if c.notes %} noted{% endif %}">
       <div class="entry-main">
         <span class="entry-name">{{ c.grade }} ({{ c.scale }})</span>
         <span class="entry-figures">{{ c.attempts|show("count") }} {{ "attempt" if c.attempts == 1 else "attempts" }}, {{ "completed" if c.completed else "not completed" }}</span>
@@ -397,17 +397,17 @@
   <p class="empty-line">No weigh-in on this day.</p>
   {% endif %}
   {% set errors = form_error.get("bodyweight", {}) %}
-  {% set kept = typed.get("bodyweight", {}) %}{% set weight = form_field("kg", units) %}
-  {% set weigh_words = "Replace weigh-in" if day.weigh_in and not weight_enabled else "Add weigh-in" %}
-  {% call parts.foldout("add-weigh-in", weigh_words, errors or "weigh-in" in adding) %}
+  {% set kept = typed.get("bodyweight", {}) %}
+  {% set weight = form_field("kg", units) %}
+  {% call parts.foldout("add-weigh-in", "Add weigh-in", errors or "weigh-in" in adding) %}
   <form method="post" action="/day/{{ on.isoformat() }}/weigh-in#add-weigh-in">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    {% if weight_enabled %}<input type="hidden" name="mode" value="reading">{% endif %}
+    <input type="hidden" name="mode" value="reading">
     {% for field, text in errors.items() if field != weight %}
     <div class="error"><p>{{ text }}</p></div>
     {% endfor %}
     {{ parts.field(weight, weight, "Weight (" ~ unit_word("weight", units) ~ ")", errors.get(weight), kept.get(weight), inputmode="decimal", required=true) }}
-    <div class="form-actions"><button class="primary">{{ weigh_words }}</button></div>
+    <div class="form-actions"><button class="primary">Add weigh-in</button></div>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
   {% endcall %}
@@ -419,7 +419,7 @@
   {% if day.measurements %}
   <ul class="entries">
     {% for m in day.measurements %}{% if m.events is defined %}
-    {# The adding kinds (measure_store.ADDING) once measurements have switched: the day's total, then each event in its order, each with
+    {# The adding kinds (measure_store.ADDING): the day's total, then each event in its order, each with
        its own Edit and Delete. The total line has none: it is what the events come to. #}
     <li class="entry-line">
       <div class="entry-main"><span class="entry-name">{{ kind_word(m.kind) }}</span>
@@ -451,8 +451,8 @@
     <div class="error"><p>{{ text }}</p></div>
     {% endfor %}
     {{ parts.field("measurement-kind", "kind", "Kind", errors.get("kind"), kept.get("kind"), choices=kind_choices, required=true) }}
-    {{ parts.field("measurement-value", "value", "Value", errors.get("value"), kept.get("value"), inputmode="decimal", required=true) }}{% if measure_enabled %}
-    {{ parts.field("measurement-mode", "mode", mode_words.label, errors.get("mode"), kept.get("mode"), choices=mode_choices, empty=mode_words.left, hint="Other measurements keep one value a day.") }}{% endif %}
+    {{ parts.field("measurement-value", "value", "Value", errors.get("value"), kept.get("value"), inputmode="decimal", required=true) }}
+    {{ parts.field("measurement-mode", "mode", mode_words.label, errors.get("mode"), kept.get("mode"), choices=mode_choices, empty=mode_words.left, hint="Other measurements keep one value a day.") }}
     <div class="form-actions"><button class="primary">Save measurement</button></div>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>

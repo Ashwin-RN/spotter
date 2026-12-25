@@ -9,9 +9,8 @@ import json
 from datetime import date, timedelta
 
 import pytest
-from sqlalchemy import func, select
 
-from app import answer_shape, context_precision, db, weight_store
+from app import db
 from app import services
 from app.services import common, context_activity, context_queries, log as log_service, memory, progress
 from app.models import User
@@ -413,64 +412,6 @@ def test_no_before_past_the_oldest_day_an_entry_can_have(site):
     near = call(client, token, "get_log", date=(floor + timedelta(days=2)).isoformat(), days=14)
     assert near["before"] is None
     assert call(client, token, "get_log", date=(floor + timedelta(days=20)).isoformat(), days=14)["before"]
-
-
-# ---------------------------------------------------------------- record_precision into log
-
-def test_a_numbered_set_through_log_and_record_precision_is_one_set(site):
-    client, token, uid, _ = site
-    first = call(client, token, "log", kind="lifts", parts=[{"movement": "Deadlift", "weight_kg": 100, "reps": 5}])
-    by_precision = context_precision.record(uid, kind="set", on=DAY.isoformat(), exercise="Deadlift",
-                                            session_id=first["id"], set_number=2, reps=5, kg=105)
-    by_log = call(client, token, "log", kind="lifts", details={"session_id": first["id"]},
-                  parts=[{"movement": "Deadlift", "weight_kg": 105, "reps": 5, "set_number": 2}])
-    assert by_precision["id"] == by_log["id"] == first["id"]
-    assert (by_precision["duplicate"], by_log["duplicate"]) == (False, True)
-    assert by_log["session"]["sets"] == by_precision["session"]["sets"]
-    assert [s["set_number"] for s in by_log["session"]["sets"]] == [1, 2]
-
-
-def test_an_ambiguous_number_through_log_and_record_precision_writes_nothing(site):
-    client, token, uid, _ = site
-    by_log = call(client, token, "log", kind="bodyweight", details={"intent": "unclear", "kg": 90})
-    by_precision = context_precision.record(uid, kind="ambiguous", on=DAY.isoformat(), kg=90)
-    assert by_log == by_precision and by_log["error"] == "ambiguous_log_intent"
-    with db.new_session() as s:
-        assert s.scalar(select(func.count()).select_from(weight_store.readings).where(
-            weight_store.readings.c.user_id == uid)) == 0
-
-
-def test_a_held_weigh_in_through_log_or_record_precision_is_a_weight_proposal_never_a_hold_in_memory(site):
-    client, token, uid, _ = site
-    for n in (1, 2, 3):
-        weigh(uid, DAY - timedelta(days=n), 80)
-    by_log = call(client, token, "log", kind="bodyweight", details={"mode": "reading", "kg": 95})
-    by_precision = context_precision.record(uid, kind="bodyweight", on=DAY.isoformat(), kg=95)
-    for held in (by_log, by_precision):
-        assert held["error"] == "ask_first" and held["proposal"], held
-        assert "confirmation" not in held
-    assert [by_log[k] for k in ("error", "message", "fix")] == [by_precision[k] for k in ("error", "message", "fix")]
-    assert context_precision.pending(uid) is None
-    with db.new_session() as s:
-        assert s.scalar(select(func.count()).select_from(weight_store.pending).where(
-            weight_store.pending.c.user_id == uid)) == 2
-    done = call(client, token, "log", kind="bodyweight", key="precision-weigh-02",
-                details={"action": "confirm", "proposal": by_precision["proposal"]})
-    assert "error" not in done, done
-    with db.new_session() as s:
-        assert s.scalar(select(func.count()).select_from(weight_store.readings).where(
-            weight_store.readings.c.user_id == uid, weight_store.readings.c.deleted_at.is_(None))) == 4
-
-
-def test_a_plain_weigh_in_through_record_precision_answers_as_log_does(site):
-    client, token, uid, _ = site
-    weigh(uid, DAY - timedelta(days=1), 80)
-    by_precision = answer_shape.shape("log", context_precision.record(uid, kind="bodyweight", on=DAY.isoformat(),
-                                                                      kg=80.4), True)
-    assert "error" not in by_precision, by_precision
-    by_log = call(client, token, "log", kind="bodyweight", date=(DAY - timedelta(days=2)).isoformat(),
-                  details={"mode": "reading", "kg": 80.2})
-    assert set(by_precision) == set(by_log)
 
 
 @pytest.mark.parametrize("words", sorted(progress.CLIMB_WORDS))

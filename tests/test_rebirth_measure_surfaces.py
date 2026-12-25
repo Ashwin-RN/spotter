@@ -413,15 +413,3 @@ def test_with_the_flag_off_the_published_list_carries_none_of_the_switched_words
     for words in SWITCHED_WORDS:
         assert words not in listed, words
     assert '"revision"' not in listed and '"events"' not in listed
-
-
-@pytest.mark.old_side
-def test_with_the_flag_off_the_day_form_has_no_choice_and_a_post_is_a_total(web_client):
-    client = web_client()
-    _, uid = unswitched(client)
-    html = client.get("/today", follow_redirects=True).text
-    assert "Add to the day" not in html and 'name="mode"' not in html
-    today = re.search(r'action="/day/([0-9-]+)/measurement', html).group(1)
-    r = post(client, f"/day/{today}/measurement", kind="water_ml", value="500", mode="increment")
-    assert r.status_code == 303
-    assert services.get_log(uid, date=today)["days"][0]["measurements"][0]["value"] == 500

@@ -1163,16 +1163,15 @@ UNKEYED = ('action="/sign-out"', 'action="/settings/export"',  # they write noth
 def test_every_form_that_writes_carries_one_hidden_key_as_its_last_field_and_the_three_others_carry_none():
     forms = [form for path in sorted(TEMPLATES.glob("*.html")) for form in FORM.findall(path.read_text("utf-8"))]
     keyed = [form for form in forms if not any(action in form for action in UNKEYED)]
-    assert (len(forms), len(keyed)) == (68, 54)  # 2026-12-25, Settings' Questions card, keyed; the day page's
+    assert (len(forms), len(keyed)) == (62, 48)  # 2026-12-25, Settings' Questions card, keyed; the day page's
     # yes or no to a set that waits, keyed; 2026-12-21, the import in parts' 3, each keyed:
     # import_file.html's Preview again, Keep yours and Cancel; 2026-12-20, Stage 9's 12, each keyed: own_exercises.html's 5,
     # import_file.html's 6 and import_cap.html's 1; 2026-12-19, the notes page's choices, new note and note forms;
     # 2026-12-19, a listed climb's edit and delete form; routines.md: a routine's Delete; units.md R16: the Units card; C5c:
     # the program's Delete; owner-accounts.md: the owner's Suspend and Lift, and the suspended page's Export and Sign out;
     # 2026-12-15, delete by link: the delete page's Delete and Settings' choice of where a delete is confirmed;
-    # 2026-12-19, the rebuild pilot's 8, each keyed: athlete_context.html's keeping and sharing, new note, a note's
-    # edit and its restore or erase; athlete_climbing.html's climb; athlete_import.html's preview and its confirm or
-    # cancel; athlete_weight_confirm.html's confirm (tests/test_rebirth_forms.py posts each)
+    # 2026-12-19, athlete_climbing.html's climb and athlete_weight_confirm.html's confirm (tests/test_private_page_forms.py
+    # posts each)
     field = '<input type="hidden" name="key" value="{{ form_key() }}">'
     for form in forms:
         assert form.count(field) == (form in keyed) and form.count('name="key"') == form.count(field), form[:80]

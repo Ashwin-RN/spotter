@@ -1,6 +1,5 @@
-"""Notes on every entry, T9: the export on the folded surface gives each entry's note, in the file and the column the
-README names, whatever the note holds; every other surface, and the legacy export, writes no such column. Synthetic
-data only; SQLite files of the test's own; no network."""
+"""Notes on every entry, T9: the export gives each entry's note, in the file and the column the README names, whatever the
+note holds. Synthetic data only; SQLite files of the test's own; no network."""
 
 import csv
 import io
@@ -10,7 +9,6 @@ import pytest
 from app import services
 from app.services import export
 from tests.test_notes_entries import climb, edit, eat, log_waist, log_water, log_weight
-from tests.test_rebirth_agent_surface import MIXED, mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_memory import ok, person, site, switched  # noqa: F401 - fixtures
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
@@ -99,25 +97,3 @@ def test_the_readme_says_where_each_note_is(person):
     for name in (*NOTED, *ALWAYS):
         assert name in readme.split("An entry's note is", 1)[1], name
     assert "A measurement's note is in measurement_events.csv: measurements.csv has one row a day and gives none." in readme
-
-
-def test_the_legacy_export_has_no_such_column_and_its_readme_is_the_old_one(person):
-    every_kind(person, "slept badly")
-    old = files(person, legacy=True)
-    assert old["README.txt"] == export.README and "slept badly" not in "".join(
-        t for n, t in old.items() if isinstance(t, str) and n != "athlete_context.json")
-    for name in ("bodyweight.csv", "food_entries.csv"):
-        assert "notes" not in table(old[name])[0], name
-
-
-@pytest.mark.parametrize("mixed", sorted(MIXED), indirect=True)
-def test_a_surface_not_folded_has_no_such_column_and_no_such_line(mixed):
-    _, _, uid = mixed
-    ok(services.update_settings(uid, {"time_zone": "UTC"}, "web"))
-    ok(log_weight(uid))
-    ok(log_waist(uid))
-    out = files(uid)
-    for name in NOTED:
-        if name in out:
-            assert "notes" not in table(out[name])[0], name
-    assert "An entry's note" not in out["README.txt"]

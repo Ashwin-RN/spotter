@@ -1,7 +1,7 @@
 """The ways back to a page of the record (the page contract, section 8 and T10). An entry changed, deleted or brought back
 from such a page carries the page's link in one hidden field, back, and every exit of every page it goes through lands on
 that link again, at the entry. One function decides it (web.landing). With no back, or one that cannot be read, every
-address, form and page is as it was. Every store switched here but where a test says so. Synthetic data only; no
+address, form and page is as it was. Synthetic data only; no
 network; in-process clients only."""
 
 import re
@@ -11,13 +11,12 @@ from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 
-from app import db, pieces, services, web
+from app import pieces, services, web
 from app.services import common
-from tests.test_notes_entries import _mixed_person, climb, eat, log_run, log_waist, log_weight
+from tests.test_notes_entries import climb, eat, log_run, log_waist, log_weight
 from tests.test_pieces_sign_in import longest_link
-from tests.test_rebirth_agent_surface import mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_memory import DAY, ok, site, switched  # noqa: F401 - fixtures
-from tests.test_web import SITE, client, only_user, post, seam, session_of, sign_in, web_client  # noqa: F401 - fixtures
+from tests.test_web import SITE, client, post, seam, session_of, web_client  # noqa: F401 - fixtures
 
 BACK = "/view?show=body&over=1y"
 TODAY = DAY.isoformat()
@@ -119,12 +118,6 @@ either = pytest.mark.parametrize("back", [None, BACK], ids=["no back", "back"])
 
 def test_the_kinds_a_page_acts_on_are_the_edited_ones_and_a_climb_when_folded(site):
     assert web.page_kinds() == (*web.EDIT_FIELDS, "climb") and "climb" not in web.EDIT_FIELDS
-
-
-@pytest.mark.old_side
-def test_with_the_switch_off_a_page_acts_on_the_edited_kinds_alone(client):
-    assert web.page_kinds() == tuple(web.EDIT_FIELDS)
-    assert web.landing(BACK, DAY, ("saved", "food_entry")) == f"{SITE}/day/{TODAY}?saved=food_entry"
 
 
 def test_landing_builds_the_address_from_what_the_list_read(site):
@@ -492,38 +485,7 @@ def test_the_edit_link_an_entry_draws_opens_with_its_back(site):
     assert form_of(client.get(href).text, f"/entries/food_entry/{entry_id}/edit")["back"] == BACK
 
 
-# ---------------------------------------------------------------- off, and mixed
-
-@pytest.mark.old_side
-def test_with_the_switch_off_back_is_nothing(client):
-    sign_in(client)
-    uid = only_user().id
-    entry_id = ok(eat(uid, {"description": "Rice", "kcal": 500, "meal": "lunch"}))["ids"][0]
-    on = services.get_entry(uid, "food_entry", entry_id)["entry"]["date"]
-    edit, delete = f"/entries/food_entry/{entry_id}/edit", f"/entries/food_entry/{entry_id}/delete"
-    for address in (edit, delete):
-        assert bare(client.get(address, params={"back": BACK}).text) == bare(client.get(address).text)
-    sent = form_of(client.get(edit).text, edit)
-    r = post(client, edit, **{**sent, "kcal": "510"}, back=BACK)
-    assert r.headers["location"] == f"{SITE}/day/{on}?saved=food_entry:{entry_id}"
-    r = post(client, delete, back=BACK)
-    assert r.headers["location"] == f"{SITE}/day/{on}?deleted=food_entry:{entry_id}"
-    assert post(client, "/entries/climb/1/restore", back=BACK).status_code == 404
-    assert web.day_strip({"deleted": "climb:1:1"}) is None and web.day_strip({"restored": "climb"}) is None
-
-
-@pytest.mark.parametrize("mixed", ["five, no notes", "notes, no food"], indirect=True)
-def test_on_a_mixed_surface_a_climb_goes_as_it_did(mixed):
-    client, uid = mixed[0], _mixed_person(mixed)
-    entry_id = climb(uid)
-    address = f"/entries/climb/{entry_id}/delete"
-    page = client.get(address, params={"back": BACK})
-    assert bare(page.text) == bare(client.get(address).text)
-    r = post(client, address, back=BACK, **form_of(page.text, address))
-    assert r.headers["location"] == "/settings/climbing?deleted=1"
-    assert post(client, f"/entries/climb/{entry_id}/restore", revision="2", back=BACK).status_code == 404
-    assert web.day_strip({"deleted": f"climb:{entry_id}:2"}) is None and web.page_kinds() == tuple(web.EDIT_FIELDS)
-
+# ---------------------------------------------------------------- another person
 
 def test_another_person_s_entry_is_not_found_with_a_back_too(site, make_user):
     client, *_ = site

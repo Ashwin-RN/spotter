@@ -1,7 +1,6 @@
 """Notes on every entry, T12: the pages. Every entry a day shows its note, each entry's edit form changes or clears it,
-and the Private notes page takes a note with no kind and no subject and gives the rule to save in an assistant. All of
-it with every store switched; a surface with a store not switched draws and takes what it did. Synthetic data only;
-no network; in-process clients only."""
+and the Private notes page takes a note with no kind and no subject and gives the rule to save in an assistant.
+Synthetic data only; no network; in-process clients only."""
 
 import functools
 import re
@@ -11,10 +10,9 @@ import pytest
 from app import agent_text, db, fitness_store, measure_store, rules, services, web, weight_store
 from app.services import memory
 from tests.test_css import CSS_PATH, Sheet
-from tests.test_notes_entries import _mixed_person, climb, eat, edit, log_run, log_waist, log_water, log_weight
+from tests.test_notes_entries import climb, eat, edit, log_run, log_waist, log_water, log_weight
 from tests.test_pages_text import Node, claude_hits, parse
 from tests.test_rebirth_activity_surfaces import page_of
-from tests.test_rebirth_agent_surface import MIXED, mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_memory import DAY, choose, notes, ok, save, site, switched  # noqa: F401 - fixtures
 from tests.test_rebirth_memory_surfaces import note_row
 from tests.test_web import post, seam, web_client  # noqa: F401 - fixtures
@@ -31,10 +29,8 @@ MODELS = {"bodyweight": weight_store.Weight, "measurement": measure_store.Event,
           "climb": fitness_store.ActivityClimb, "lift_session": fitness_store.ActivitySession,
           "cardio_entry": fitness_store.ActivityCardio}
 KINDS = tuple(MODELS)
-NEW_KINDS = ("bodyweight", "measurement", "food_entry")  # the edit pages that gain the field
 WHERE = "Save this in your AI app's own instructions."
 ENTRY_NOTES = ("Notes on an entry are part of the entry. Your assistant sees them with it, whatever you choose here.")
-RULE_FACTS = (agent_text.REMEMBER_RULE, WHERE, ENTRY_NOTES)
 
 
 # ---------------------------------------------------------------- helpers
@@ -314,42 +310,6 @@ def test_no_form_that_logs_an_entry_takes_a_note(site):
     assert sorted(adds) == ["cardio", "food", "measurement", "weigh-in"]
 
 
-# ---------------------------------------------------------------- a surface with a store not switched
-
-@pytest.mark.parametrize("mixed", MIXED, indirect=True)
-def test_mixed_the_edit_pages_are_as_they_were(mixed):
-    client = mixed[0]
-    uid = _mixed_person(mixed)
-    for kind in NEW_KINDS:
-        entry_id = made(uid, kind)
-        path = address(kind, entry_id)
-        page = page_of(client, path)
-        assert note_boxes(parse(page)) == [] and LABEL not in page, kind
-        same = post(client, path, **{**as_sent(form_of(page, kind, entry_id)), "notes": OTHER})
-        assert same.status_code == 303 and "unchanged" in same.headers["location"], kind  # never read
-        assert "notes" not in services.get_entry(uid, kind, entry_id)["entry"], kind
-    for kind, rows in (("lift_session", "3"), ("cardio_entry", "2")):
-        entry_id = made(uid, kind, NOTE)
-        page = page_of(client, address(kind, entry_id))
-        box = f'<textarea id="edit-notes" name="notes" rows="{rows}">{NOTE}</textarea>'
-        assert box in page and LABEL not in page, kind
-        # The one change on every surface: a post with no notes field leaves the note
-        assert send(client, kind, entry_id, leave=("notes",), **CHANGE[kind]).status_code == 303
-        assert services.get_entry(uid, kind, entry_id)["entry"]["notes"] == NOTE, kind
-        assert send(client, kind, entry_id, notes="").status_code == 303
-        assert services.get_entry(uid, kind, entry_id)["entry"]["notes"] == "", kind
-
-
-@pytest.mark.parametrize("mixed", ["five, no notes", "notes, no food"], indirect=True)
-def test_mixed_the_climbing_page_draws_and_takes_no_note(mixed):
-    client = mixed[0]
-    entry_id = climb(_mixed_person(mixed))
-    page = page_of(client, CLIMBING)
-    assert note_boxes(parse(page)) == [] and LABEL not in page and "entry-note" not in page
-    assert send(client, "climb", entry_id, notes=OTHER, grade="V5").status_code == 303
-    assert (kept("climb", entry_id).grade, kept("climb", entry_id).notes) == ("V5", "")
-
-
 # ---------------------------------------------------------------- the Private notes page
 
 def note_form(page: str, note_id=None) -> Node:
@@ -386,27 +346,6 @@ def test_a_click_on_the_rule_selects_it_whole_and_it_wraps():
     css = Sheet(CSS_PATH.read_text(encoding="utf-8"))
     assert css.value("code.link-box", "user-select") == css.value("code.link-box", "-webkit-user-select") == "all"
     assert css.value("code.link-box.wraps", "white-space") == "normal"
-
-
-@pytest.mark.parametrize("mixed", ["notes, no food"], indirect=True)
-def test_mixed_the_private_notes_page_is_as_it_was(mixed):
-    client = mixed[0]
-    uid = _mixed_person(mixed)
-    for keep in (False, True):
-        choose(uid, keep, False)
-        text = parse(page_of(client, PRIVATE)).text()
-        for words in (*RULE_FACTS, "No kind", "No subject", "instructions"):
-            assert words not in text, (keep, words)
-    note_id = ok(save(uid, NOTE, by="web"))["id"]
-    page = page_of(client, PRIVATE)
-    assert choices_of(note_form(page), "kind") == (("fact", "Fact"), "fact")
-    assert choices_of(note_form(page), "subject")[0] == ("", "Choose one")
-    assert choices_of(note_form(page, note_id), "kind") == (("fact", "Fact"), "constraint")
-    # An empty kind or subject, sent by hand, still leaves each as it is
-    r = post(client, PRIVATE, action="edit", id=str(note_id), revision="1", text=OTHER, kind="", subject="")
-    assert r.status_code == 303 and "saved=edited" in r.headers["location"]
-    row = note_row(uid, note_id)
-    assert (row.text, row.kind, row.subject) == (OTHER, "constraint", "body")
 
 
 def _heard(monkeypatch, name) -> list:
@@ -495,5 +434,5 @@ def test_the_fields_a_form_reads_are_the_fields_it_draws(site):
         entry_id = made(uid, kind)
         form = form_of(page_of(client, address(kind, entry_id)), kind, entry_id)
         drawn = set(as_sent(form)) - {"updated_at", "revision", "key"}
-        assert drawn == set(web.edit_fields(kind)), kind
-    assert web.edit_fields("saved_food") == web.FOOD_FIELDS
+        assert drawn == set(web.FIELDS_OF[kind]), kind
+    assert web.FIELDS_OF["saved_food"] == web.FOOD_FIELDS

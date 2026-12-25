@@ -228,9 +228,8 @@ def test_every_float_the_export_writes_is_tidy_and_a_person_s_own_digits_are_kep
     ok(yes(person, batch))
     files = export.export_data(person)["files"]
     assert {name: noisy(text) for name, text in files.items() if isinstance(text, str) and noisy(text)} == {}
-    assert export._cell(80.123456789012, True) == "80.123456789012"  # 15 digits the person sent: as sent
-    assert export._cell(176 * formatting.LB, True) == "79.83225712"
-    assert export._cell(176 * formatting.LB, False) == "79.83225712000001"  # the legacy and unfolded export: as before
+    assert export._cell(80.123456789012) == "80.123456789012"  # 15 digits the person sent: as sent
+    assert export._cell(176 * formatting.LB) == "79.83225712"
     assert export._tidy_text('{"kg":79.83225712000001,"note":"9.000000000000001"}') == \
         '{"kg":79.83225712,"note":"9.000000000000001"}'
 

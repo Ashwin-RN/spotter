@@ -4,10 +4,9 @@ Each session gets one random token. Every POST form carries it in a hidden field
 and every non-GET web route compares the field with the session's copy before doing anything else.
 A missing or wrong token gets 403. /mcp is not covered: it is called with bearer tokens, not cookies.
 
-A form belongs to the site that drew it (Stage 11, B7 rule 9). The switched stores read a form's fields their own way, so
-a page drawn on other stores must not write to them. The token ends with a mark of the writer it was made for (_mark);
-with nothing switched there is no writer and no mark, and the token is what it always was. A token of another writer,
-or of none, counts as no token: its forms are refused as a wrong token's are, and the next page drawn makes a new one.
+A form belongs to the site that drew it (Stage 11, B7 rule 9): a page drawn on other stores must not write to these. The
+token ends with a mark of the writer it was made for (_mark). A token of another writer, or of none, counts as no token:
+its forms are refused as a wrong token's are, and the next page drawn makes a new one.
 The mark is part of the token's own value, so the two never part and the session holds the names it always held. The
 rest of the session stays, so nobody is signed out.
 
@@ -24,7 +23,6 @@ from functools import wraps
 from starlette.requests import Request
 from starlette.responses import Response
 
-from app import weight_store
 from app.config import get_settings
 
 FIELD = "csrf_token"
@@ -38,11 +36,9 @@ Endpoint = Callable[[Request], Awaitable[Response]]
 
 
 def _mark() -> str:
-    """How a token made here ends: by the writer of the stores this process draws its forms for, one for every switched
-    store. Its hash, so any name fits a form. "" before a switch."""
-    if not weight_store.active():
-        return ""
-    return "." + hashlib.sha256(get_settings().weight_writer.encode()).hexdigest()[:16]
+    """How a token made here ends: by the writer of the stores this process draws its forms for, one for every store. Its
+    hash, so any name fits a form."""
+    return "." + hashlib.sha256((get_settings().weight_writer or "").encode()).hexdigest()[:16]
 
 
 def _held(request: Request) -> str | None:

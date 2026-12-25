@@ -216,10 +216,6 @@ def test_a_bodyweight_lift_with_no_weight_is_written_as_zero_through_log_alone(s
     for out in (alone, edited):
         assert "error" in out and "weight" in out["message"], out
     assert "weight" in str(brought), brought
-    from app import context_precision
-    named = context_precision.record(uid, kind="set", on=TODAY, exercise="Pull-Up", session_id=session["id"],
-                                     set_number=2, reps=8)
-    assert "error" in named or "errors" in named, named
     assert raw(client, token, "get_log").count('"reps":8') == 1
 
 

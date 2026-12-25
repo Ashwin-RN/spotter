@@ -28,8 +28,6 @@ from tests.test_web import only_user, post, seam, sign_in, web_client  # noqa: F
 
 REFUSAL = json.dumps(memory.not_allowed(), separators=(",", ":"), ensure_ascii=False)
 PILOT = ("athlete_context_record", "athlete_context_version", "athlete_context_receipt", "athlete_context_permission")
-NEW_TABLES = ("plan_goal", "plan_routine", "plan_program", "plan_change", "memory_note", "memory_revision",
-              "memory_choice")
 
 
 def choices_now(uid) -> dict:
@@ -246,7 +244,7 @@ def test_with_both_choices_on_a_note_write_still_answers_a_bad_key_as_invalid_ke
 
 # ---------------------------------------------------------------- 9. the export
 
-def test_a_switched_export_runs_no_query_on_the_retired_pilot_tables(site):
+def test_the_export_runs_no_query_on_the_retired_pilot_tables(site):
     _, _, uid, _ = site
     choose(uid, True, True)
     ok(save(uid))
@@ -260,13 +258,9 @@ def test_a_switched_export_runs_no_query_on_the_retired_pilot_tables(site):
     try:
         services.export_data(uid)
         services.export_data(uid, notes=True)
-        plain = list(seen)
-        seen.clear()
-        services.export_data(uid, legacy=True)
     finally:
         event.remove(engine, "before_cursor_execute", heard)
-    assert plain and not [s for s in plain if any(name in s for name in PILOT)]
-    assert [s for s in seen if "athlete_context_record" in s]  # the legacy export still reads them
+    assert seen and not [s for s in seen if any(name in s for name in PILOT)]
 
 
 # ---------------------------------------------------------------- 10. corrections
@@ -360,15 +354,7 @@ def test_the_page_edits_a_notes_labels_and_a_replaced_notes_text(site):
     assert (row.text, row.state) == ("Trained at home.", "superseded")
 
 
-# ---------------------------------------------------------------- 11. the purge's answer with the switches off
-
-@pytest.mark.old_side
-def test_with_both_switches_off_the_purges_answer_names_none_of_the_seven_new_tables(make_user):
-    assert not fitness_store.active("plan") and not fitness_store.active("memory")
-    uid = make_user().id
-    done = account.purge(uid)
-    assert done["purged"] and not set(NEW_TABLES) & set(done["rows"])
-
+# ---------------------------------------------------------------- 11. the purge's answer
 
 def test_with_notes_switched_the_purges_answer_names_the_notes_tables(person):
     done = account.purge(person)

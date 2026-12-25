@@ -263,10 +263,9 @@ def test_the_export_puts_an_apostrophe_before_a_text_that_starts_with_one(person
     assert table(files["lift_sessions.csv"])[-1]["notes"] == cell
 
 
-def test_the_legacy_export_keeps_a_leading_apostrophe_as_it_was(person):
+def test_the_export_puts_an_apostrophe_before_a_name_that_starts_with_one(person):
     with db.session_scope() as s:
         s.get(User, person).name = "'Ada"
-    assert table(ok(export.export_data(person, legacy=True))["files"]["account.csv"])[0]["name"] == "'Ada"
     assert table(ok(export.export_data(person))["files"]["account.csv"])[0]["name"] == "''Ada"
 
 

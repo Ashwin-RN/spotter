@@ -1483,8 +1483,7 @@ def test_your_data_offers_export_and_the_delete_link(signed):
             assert "error" not in four_weeks(only_user().id)
         card = card_by_title(signed.get("/settings").text, "Your data")
         buttons = [(b.classes, b.text()) for b in card.find_all("button")]
-        assert buttons == [(["secondary"], "Export my data"),
-                           (["secondary"], "Export with pre-switch weigh-ins")]  # goes with S4 of figures-phase-2.md
+        assert buttons == [(["secondary"], "Export my data")]
         [link] = card.find_all("a")
         assert (link.attrs, link.text()) == ({"class": "action is-danger", "href": "/settings/delete"},
                                              "Delete my account")
@@ -1546,10 +1545,10 @@ def test_each_switch_line_is_held_beside_what_the_gate_lets_its_setting_call():
     from app import mcp_server  # noqa: PLC0415
     from app.models import CLAUDE_CAN  # noqa: PLC0415
 
-    assert list(SWITCH_ALLOWS) == list(CLAUDE_CAN) == list(web.claude_can_lines()) == ["log_delete", "log"]
+    assert list(SWITCH_ALLOWS) == list(CLAUDE_CAN) == list(web.CLAUDE_CAN_LINES) == ["log_delete", "log"]
     offered = (*mcp_server.NEEDS, *mcp_server.FIGURES_READS)
     assert {level: ({f for f in offered if mcp_server.not_allowed(f, level) is None},
-                    web.claude_can_lines()[level]) for level in CLAUDE_CAN} == SWITCH_ALLOWS
+                    web.CLAUDE_CAN_LINES[level]) for level in CLAUDE_CAN} == SWITCH_ALLOWS
 
 
 def auto_zone_form(page: str) -> tuple[str, dict]:

@@ -351,9 +351,6 @@ def test_the_default_export_carries_nothing_of_notes_in_any_file(tmp_path, monke
                     "context_actions.csv"} & set(files)
         assert "context.json" not in files["README.txt"] and "private notes" not in files["README.txt"]
         assert files["README.txt"] == export.export_data(1, notes=False)["files"]["README.txt"]
-        legacy = services.export_data(1, legacy=True)["files"]
-        assert b"Pilot shoulder note" in every_byte(legacy) and "context_notes.csv" in legacy  # the pilot's files
-        assert "context.json" not in legacy and SHOULDER.encode() not in every_byte(legacy)
     finally:
         db.dispose()
         config.use_settings(previous)
@@ -393,8 +390,6 @@ def test_with_keep_off_a_ticked_export_carries_the_choices_alone(site):
     client, _, uid, _ = site
     files = services.export_data(uid, notes=True)["files"]
     assert json.loads(files["context.json"]) == {"choices": None, "notes": [], "revisions": []}
-    assert services.export_data(uid, legacy=True, notes=True)["files"].keys() == \
-        services.export_data(uid, legacy=True)["files"].keys()  # the legacy export never takes the box
 
 
 def test_the_export_registry_names_the_three_tables_and_never_writes_them_by_default():

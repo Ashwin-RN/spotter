@@ -699,7 +699,7 @@ def test_other_tables_names_the_program_for_get_routines():
 
 
 def test_the_settings_lines_name_programs_where_they_list_what_an_assistant_saves_and_deletes():
-    lines = web.claude_can_lines()
+    lines = web.CLAUDE_CAN_LINES
     assert "save foods, routines and programs" in lines["log_delete"]
     assert "delete entries, saved foods, routines and programs." in lines["log_delete"]
     assert lines["log"] == ("Everything above except deleting. A second measurement of a kind with one value a day, such "

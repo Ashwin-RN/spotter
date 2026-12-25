@@ -1,9 +1,7 @@
 """What an assistant is told to do with "remember this", T13: whoami's notes_note by the Keep choice alone, the link to
-the page that holds the switch, and the setup step for notes. Only with every store switched; any other surface has none
-of it. The rule for the person's own AI is one constant, read by the setup words and by the evals. Synthetic data only;
+the page that holds the switch, and the setup step for notes. The rule for the person's own AI is one constant, read by the setup words and by the evals. Synthetic data only;
 SQLite files of the test's own; no network; in-process clients only."""
 
-import json
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -14,7 +12,7 @@ from app import agent_text, links, services
 from app.services import account, memory
 from evals import codex_client, run, switched as switched_evals
 from tests.test_rebirth_activity_surfaces import call, page_of
-from tests.test_rebirth_agent_surface import MIXED, initialized, mixed  # noqa: F401 - a fixture
+from tests.test_rebirth_agent_surface import initialized
 from tests.test_rebirth_memory import choose, ok, person, raw, site, switched  # noqa: F401 - fixtures
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
@@ -76,22 +74,6 @@ def test_links_notes_opens_the_page_with_the_switch(site):
     assert out["links"]["notes"] == links.notes_page()
     page = page_of(client, urlsplit(out["links"]["notes"]).path)
     assert re.search(r'<input[^>]*name="keep"', page)
-
-
-@pytest.mark.parametrize("mixed", sorted(MIXED), indirect=True)
-def test_a_surface_not_folded_has_none_of_it(mixed):
-    client, token, _ = mixed
-    out = ok(call(client, token, "whoami"))
-    assert "notes_note" not in out and "notes" not in out["links"]
-    assert "notes" not in out["setup"]["missing"] and out["setup"]["how"] == account.SETUP_HOW
-    assert RULE not in json.dumps(out)
-
-
-@pytest.mark.old_side
-def test_with_nothing_switched_whoami_has_none_of_it(make_user):
-    out = who(make_user(time_zone="UTC").id)
-    assert "notes_note" not in out and set(out["links"]) == {"settings", "home", "hi_there"}
-    assert "notes" not in out["setup"]["missing"] and out["setup"]["how"] == account.SETUP_HOW
 
 
 # ---------------------------------------------------------------- the setup step

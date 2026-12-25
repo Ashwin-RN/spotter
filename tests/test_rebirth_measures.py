@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 from app import config, db, exercises, services
 from app.services import account, consent, export
 from app import measure_store, weight_store
+from app.models import Measurement
 from tests.conftest import alembic_config, new_database, settings
 from tests.test_rebirth_plans import EVERY_WRITER, _switch_every
 
@@ -352,7 +353,7 @@ def test_a_process_without_the_row_is_refused(tmp_path):
         config.use_settings(previous)
 
 
-def test_old_measurements_stay_out_of_reads_and_in_the_legacy_export(tmp_path):
+def test_old_measurements_stay_out_of_reads_and_in_their_table(tmp_path):
     previous = config.get_settings()
     url = "sqlite:///" + (tmp_path / "populated.db").as_posix()
     cfg = alembic_config(url)
@@ -375,7 +376,8 @@ def test_old_measurements_stay_out_of_reads_and_in_the_legacy_export(tmp_path):
         assert not any(d.get("measurements") for d in log["days"])
         assert services.edit_entry(1, "measurement", 1, {"value": 80}, "web")["error"] == "not_found"  # an old id
         assert "84" not in export.export_data(1)["files"]["measurements.csv"]
-        assert "84" in export.export_data(1, legacy=True)["files"]["measurements.csv"]
+        with db.new_session() as s:
+            assert s.scalar(select(Measurement.value)) == 84
     finally:
         db.dispose()
         config.use_settings(previous)

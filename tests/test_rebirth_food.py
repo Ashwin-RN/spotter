@@ -247,7 +247,8 @@ def test_an_old_food_id_reaches_nothing_and_the_old_tables_take_no_writes(tmp_pa
         consent.agree(1, consent.BOXES)
         assert services.get_log(1, date="2026-12-12", any_date=True)["days"][0]["food"]["total_kcal"] == 0
         assert services.edit_entry(1, "food_entry", 9, {"kcal": 1}, "web")["error"] == "not_found"
-        assert "Old dal" in export.export_data(1, legacy=True)["files"]["food_entries.csv"]
+        with db.new_session() as s:
+            assert s.scalar(select(db_table("food_entry").c.description)) == "Old dal"  # kept, read by no page
         assert "Old dal" not in export.export_data(1)["files"]["food_entries.csv"]
     finally:
         db.dispose()

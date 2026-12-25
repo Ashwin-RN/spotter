@@ -3,9 +3,8 @@
 {% block main %}
 {% import "_parts.html" as parts %}
 {# Settings (section L): the page head, then eight titled cards in this order, which is the markup
-   order: Your account, Time zone, Units, Targets, What your assistant may do, Your choices, Your data, More. Once every
-   store has switched, Questions stands after What your assistant may do, whose first line is not true of it. On a laptop
-   they sit two to a row (.settings-page > .card). Each of the forms posts to its own card's anchor (web.SETTINGS_CARDS),
+   order: Your account, Time zone, Units, Targets, What your assistant may do, Your choices, Your data, More.
+   Questions stands after What your assistant may do, whose first line is not true of it. On a laptop they sit two to a row (.settings-page > .card). Each of the forms posts to its own card's anchor (web.SETTINGS_CARDS),
    and its saved line sits in that card alone, one at most on the page. A refusal is said in the page's own words: in the
    card for the time zone and the switch, under its field for a target, or at the top of the targets form for one tied to
    none of its fields. What was typed stays. No field is required: the page speaks, not the browser.
@@ -15,14 +14,13 @@
   <h1>Settings</h1>
 </div>
 
-{% if rebuild_enabled and not restricted %}
+{% if not restricted %}
 <section class="card" aria-labelledby="context-title">
   <h2 id="context-title">Fitness context</h2>
-  <p><a href="/settings/context">{% if memory_enabled %}Your private notes{% else -%}
-  Manage athlete context{%- endif %}</a></p>
+  <p><a href="/settings/context">Your private notes</a></p>
   <p><a href="/settings/climbing">Log a climb</a></p>
   <p><a href="/settings/import">Import a CSV</a></p>
-  {% if own_enabled %}<p><a href="/settings/exercises">Your exercises</a></p>{% endif %}
+  <p><a href="/settings/exercises">Your exercises</a></p>
 </section>
 {% endif %}
 {% if not restricted %}
@@ -165,7 +163,7 @@
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
 </section>
-{% if questions_enabled %}
+
 {# Whether Spotter may suggest a question (contract figures-phase-1.md, 1n): one box, on until the person turns it off.
    It posts to /settings with the card's own field, as Units does. The line under the box is the box's own, so it is
    read with it. #}
@@ -184,7 +182,7 @@
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
 </section>
-{% endif %}
+
 {% endif %}
 
 {# Your choices (contract consent-and-policy.md, K4): each box by its label, with the date of its yes or "Not given." and
@@ -211,13 +209,10 @@
 <section class="card" aria-labelledby="data-title">
   <h2 id="data-title">Your data</h2>
   <form method="post" action="/settings/export">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% if memory_enabled %}
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label class="choice"><input type="checkbox" name="include_notes" value="yes">
-      <span>Include my private notes</span></label>{% endif %}
+      <span>Include my private notes</span></label>
     <button class="secondary">Export my data</button>
-    {% if weight_enabled %}
-    <button class="secondary" name="legacy" value="weight">Export with pre-switch weigh-ins</button>
-    {% endif %}
   </form>
   <p class="small">A zip of CSV files: everything you have logged, deleted entries included.</p>
   <p><a class="action is-danger" href="/settings/delete">Delete my account</a></p>

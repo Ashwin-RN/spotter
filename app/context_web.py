@@ -3,24 +3,12 @@ from functools import partial
 from uuid import uuid4
 
 from sqlalchemy import select
-from starlette.datastructures import UploadFile
 from starlette.requests import Request
 
-from app import db, fitness_store, import_store, rules
-from app.services import athlete_context, common, context_activity, memory
-from app.services.athlete_context import ContextError
+from app import db, rules
+from app.fitness_store import ActivityClimb
+from app.services import common, context_activity, memory
 
-
-KINDS = ("aim", "priority", "constraint", "food", "training", "schedule", "coverage", "source", "intention")
-ERRORS = {
-    "not_allowed": "Your current settings do not allow this.",
-    "invalid_permission": "Turn on keeping context before sharing it.",
-    "revision_conflict": "This record changed. Review the current version before editing.",
-    "key_reused": "This form was already used for a different change. Reload the page.",
-    "revision_not_found": "That earlier version is not available.",
-    "invalid_expiry": "Use a date and time with its timezone offset.",
-}
-CONFIRM = "Confirm this change before submitting."
 REVISION_MAX = 2**31 - 1
 ATTEMPTS = (1, 1000)  # context_activity.record_climb takes at most 1000
 CLIMB_TEXT = {"scale": 32, "grade": 24}  # the most characters record_climb takes, as the page's maxlength says
@@ -51,59 +39,7 @@ def whole(value, low: int, high: int) -> int:
     return int(number)
 
 
-async def context_page(request: Request):
-    from app import web
-
-    user = await web.current_user(request)
-    if user is None:
-        return web.redirect(web.links.page("sign_in"))
-    if memory.active():  # private notes on the switched store (Stage 7): the pilot's services are never called
-        return await notes_page(request, user)
-    error = None
-    if request.method == "POST":
-        form = await request.form()
-        action = form.get("action")
-        try:
-            if action == "permissions":
-                retain, share = form.get("retain") == "yes", form.get("share") == "yes"
-                if form.get("confirmed") != "yes":
-                    raise ContextError(CONFIRM)
-                await web._db(partial(athlete_context.set_permissions, user.id, retain=retain, share=share,
-                                      key=form_key(form)))
-            else:
-                if form.get("confirmed") != "yes":
-                    raise ContextError(CONFIRM)
-                key = form_key(form)
-                payload = {field: str(form.get(field) or "") for field in
-                           ("kind", "scope", "text", "source_domain", "expires_at")}
-                if action == "create":
-                    await web._db(partial(athlete_context.create, user.id, key=key, confirmed=True, **payload))
-                else:
-                    ident = reference(form.get("id"))
-                    prior = whole(form.get("revision"), 0, REVISION_MAX)
-                    args = dict(key=key, expected_revision=prior, confirmed=True)
-                    if action == "edit":
-                        await web._db(partial(athlete_context.edit, user.id, ident, **args, **payload))
-                    elif action == "restore":
-                        restore = whole(form.get("restore_revision"), 1, REVISION_MAX)
-                        await web._db(partial(athlete_context.restore, user.id, ident, restore_revision=restore, **args))
-                    elif action == "erase":
-                        await web._db(partial(athlete_context.erase, user.id, ident, **args))
-                    else:
-                        raise ContextError("invalid_action")
-            return web.redirect("/settings/context?saved=1")
-        except ContextError as exc:
-            error = CONFIRM if str(exc) == CONFIRM else ERRORS.get(str(exc), "Check the fields and try again.")
-        except (ValueError, OverflowError):
-            error = "Check the fields and try again."
-    permissions = await web._db(athlete_context.permissions, user.id)
-    records = await web._db(athlete_context.list_records, user.id)
-    return web.page(request, "athlete_context.html", user=user, permissions=permissions,
-                    records=records, kinds=KINDS, saved=request.query_params.get("saved") == "1",
-                    error=error, status_code=400 if error else 200)
-
-
-# ---------------------------------------------------------------- private notes, once memory has switched (Stage 7)
+# ---------------------------------------------------------------- private notes
 
 # The notes page: the two choices, then, with keep on, a new note, the person's notes (active first, history and the
 # deleted ones apart) and the Markdown download. Every form posts here with its action, the revision it was drawn with
@@ -120,7 +56,6 @@ NOTE_EDIT = {"text": ("text", "text"), "kind": ("note_kind", "kind"), "subject":
              "exercise": ("exercise", "exercise"), "body_region": ("body_region", "body_region"),
              "date": ("date", "effective_on"), "for_date": ("for_date", "for_date"), "until": ("until", "until")}
 NOTE_KEPT = ("date",)  # a note always has one: left empty, it stays as it is
-NOTE_KEPT_MIXED = ("kind", "subject", "date")  # the same with a store not switched, where a note has a kind and a subject
 NOTE_DELETED = "Note deleted. Restore, under Deleted, brings it back."
 NOTE_REFUSED = "That note was not saved. Check each field and try again."
 NOTE_WHERE = "your notes"
@@ -149,14 +84,14 @@ def _edited(form, current: dict | None) -> dict:
     field the form shows another way (a note about a family of lifts shows no lift) is never changed by being sent
     back. An empty optional field clears it. current: the note as own_note gives it, or None (then every field the
     form holds is sent, and memory.edit answers as it does for any note it cannot change)."""
-    out, always = {}, NOTE_KEPT if import_store.folded() else NOTE_KEPT_MIXED
+    out = {}
     for name, (field, shown) in NOTE_EDIT.items():
         if name not in form:
             continue
         value = str(form.get(name))
         if name != "text":
             value = value.strip() or None
-            if value is None and name in always:
+            if value is None and name in NOTE_KEPT:
                 continue
         if current is not None and current.get(shown) == value:
             continue
@@ -164,25 +99,12 @@ def _edited(form, current: dict | None) -> dict:
     return out
 
 
-def _revision(form) -> int | None:
-    """The revision a form was drawn with, or None when it carries none that is a plain whole number."""
-    try:
-        return whole(form.get("revision"), 0, REVISION_MAX)
-    except (ValueError, OverflowError):
-        return None
-
-
-async def change_note(request: Request, user, action: str, note_id, revision: int | None, form=None):
-    """A listed note's edit, end, reopen, delete or restore, with the revision its form was drawn with. A Response;
-    nothing is written on a refusal. No revision: the changed page for a note of the person's (a form drawn before
-    the switch, or tampered with), else not found, as for any other kind."""
+async def change_note(request: Request, user, action: str, note_id: int, form):
+    """A listed note's edit, end, reopen, delete or restore, with the revision its form was drawn with
+    (web.sent_revision). A Response; nothing is written on a refusal."""
     from app import web
 
-    if type(note_id) is not int:
-        return web.not_found_page(request)
-    if revision is None:
-        mine = await web._db(_holds_note, user.id, note_id)
-        return web.changed_page(request, "note", NOTE_WHERE) if mine else web.not_found_page(request)
+    revision = web.sent_revision(form)
     if action == "delete":
         result = await web.write(user, "delete_entry", memory.delete, user.id, note_id, "web", None, None, revision)
     elif action == "restore":
@@ -209,18 +131,14 @@ async def change_note(request: Request, user, action: str, note_id, revision: in
     return web.redirect(PAGE_PATH + "?saved=" + mark)
 
 
-def _holds_note(user_id: int, note_id: int) -> bool:
-    """Whether this note id is one of the person's own, deleted or not. A read only."""
-    with db.new_session() as s:
-        return s.scalar(select(memory.MemoryNote.id).where(memory.MemoryNote.user_id == user_id,
-                                                          memory.MemoryNote.id == note_id)) is not None
-
-
-async def notes_page(request: Request, user):
+async def notes_page(request: Request):
     """GET: the notes page, or with view=markdown the download, built now and never stored. POST: one form's
     action. See the notes above NOTE_ENDS."""
     from app import web
 
+    user = await web.current_user(request)
+    if user is None:
+        return web.redirect(web.links.page("sign_in"))
     if request.method != "POST":
         if request.query_params.get("view") == "markdown":
             text = await web._db(memory.own_markdown, user.id)
@@ -232,11 +150,8 @@ async def notes_page(request: Request, user):
     form = await request.form()
     action = form.get("action")
     if action == "choices":
-        revision = _revision(form)
-        if revision is None:
-            return web.changed_page(request, "choice", NOTE_WHERE)
         result = await web.write(user, "memory_choices", _choose, user.id, form.get("keep") == "yes",
-                                 form.get("share") == "yes", revision)
+                                 form.get("share") == "yes", web.sent_revision(form))
         if "stale_revision" in web.codes(result):
             return web.changed_page(request, "choice", NOTE_WHERE)
         if web.failed(result):
@@ -254,7 +169,7 @@ async def notes_page(request: Request, user):
             note_id = whole(form.get("id"), 1, REVISION_MAX)
         except (ValueError, OverflowError):
             return web.not_found_page(request)
-        answer = await change_note(request, user, action, note_id, _revision(form), form)
+        answer = await change_note(request, user, action, note_id, form)
         if answer is not None:
             return answer
     return await notes_view(request, user, NOTE_REFUSED, 400)
@@ -271,7 +186,7 @@ async def notes_view(request: Request, user, error: str | None = None, status_co
                     saved=saved, deleted=NOTE_DELETED if params.get("deleted") == "1" and not error else None,
                     keep_warning=KEEP_WARNING, kinds=KIND_WORDS, subjects=SUBJECT_WORDS,
                     regions=tuple((r, r) for r in memory.REGIONS), ends=memory.ENDS, current_tab="settings",
-                    folded=import_store.folded(), remember_rule=agent_text.REMEMBER_RULE, status_code=status_code)
+                    remember_rule=agent_text.REMEMBER_RULE, status_code=status_code)
 
 
 def _choices_of(user_id: int) -> dict:
@@ -280,7 +195,7 @@ def _choices_of(user_id: int) -> dict:
 
 
 async def note_delete_page(request: Request, user, entry_id: str):
-    """GET /entries/context/{id}/delete, the page a note's links.delete names (Stage 7): the note, what Delete does,
+    """GET /entries/context/{id}/delete, the page a note's links.delete names: the note, what Delete does,
     then Delete and Keep it, on the delete page the other kinds share. Delete posts back to the same address
     (delete_note). Keep off, another person's, a deleted or a missing note: the one 404."""
     from app import web
@@ -299,22 +214,20 @@ async def delete_note(request: Request, user, entry_id: str):
 
     if not web.plain_id(entry_id):
         return web.not_found_page(request)
-    answer = await change_note(request, user, "delete", int(entry_id), _revision(await request.form()))
+    answer = await change_note(request, user, "delete", int(entry_id), await request.form())
     return answer if answer is not None else web.not_found_page(request)
 
 
-RECENT_CLIMBS = 20  # the climbs the page lists, newest first, once activities have switched
+RECENT_CLIMBS = 20  # the climbs the page lists, newest first
 CLIMB_ACTIONS = ("edit", "delete")
 CLIMB_REFUSED = "Spotter could not save that climb. Check the fields and try again."
 
 
 def recent_climbs(user_id: int) -> list[dict]:
-    """The person's live climbs on the switched store, newest first: what the page lists with an edit and a delete
-    each. Only once activities have switched (Stage 4): the old table's climbs are never edited."""
-    model = fitness_store.climb_model()
+    """The person's live climbs, newest first: what the page lists with an edit and a delete each."""
     with db.new_session() as s:
-        rows = s.scalars(select(model).where(model.user_id == user_id, model.deleted_at.is_(None))
-                         .order_by(model.date.desc(), model.id.desc()).limit(RECENT_CLIMBS)).all()
+        rows = s.scalars(select(ActivityClimb).where(ActivityClimb.user_id == user_id, ActivityClimb.deleted_at.is_(None))
+                         .order_by(ActivityClimb.date.desc(), ActivityClimb.id.desc()).limit(RECENT_CLIMBS)).all()
         return [climb_fields(r) for r in rows]
 
 
@@ -324,15 +237,15 @@ def climb_fields(row) -> dict:
 
 
 def own_climb(user_id: int, ident: int) -> dict | None:
-    """One of the person's live climbs on the switched store, as the page lists it, or None."""
-    model = fitness_store.climb_model()
+    """One of the person's live climbs, as the page lists it, or None."""
     with db.new_session() as s:
-        row = s.scalar(select(model).where(model.user_id == user_id, model.id == ident, model.deleted_at.is_(None)))
+        row = s.scalar(select(ActivityClimb).where(ActivityClimb.user_id == user_id, ActivityClimb.id == ident,
+                                                   ActivityClimb.deleted_at.is_(None)))
         return None if row is None else climb_fields(row)
 
 
 async def change_climb(request: Request, user, form, today):
-    """A listed climb's edit or delete (Stage 4), through edit_entry and delete_entry with its revision, as the page
+    """A listed climb's edit or delete, through edit_entry and delete_entry with its revision, as the page
     drew it. A Response, or for a refusal the page's error words, or, for its note alone, the climb as typed with the
     words beside the note (words, and the fields its form draws, its revision among them): nothing is written then."""
     from app import web
@@ -356,11 +269,10 @@ async def change_climb(request: Request, user, form, today):
             if current is None:
                 return web.not_found_page(request)
             changes = {name: value for name, value in sent.items() if value != current[name]}
-            if common.takes_notes("climb"):
-                noted = web.changed_fields(web.posted_fields(("notes",), form), current, form)
-                if common.entry_notes(noted)[1]:
-                    return {**sent, **noted, "id": ident, "revision": revision, "words": web.NOTES_HELP}
-                changes.update(noted)
+            noted = web.changed_fields(web.posted_fields(("notes",), form), current, form)
+            if common.entry_notes(noted)[1]:
+                return {**sent, **noted, "id": ident, "revision": revision, "words": web.NOTES_HELP}
+            changes.update(noted)
             if not changes:  # nothing differs: marked, but never as saved
                 return web.redirect("/settings/climbing?unchanged=1")
             result = await web.write(user, "edit_entry", web.services.edit_entry, user.id, "climb", ident,
@@ -387,9 +299,8 @@ async def climbing_page(request: Request):
         return web.redirect(web.links.page("sign_in"))
     today = web.users.today_for(user)
     error = refused = None
-    switched = fitness_store.active("activity")
     form = await web.posted_form(request) if request.method == "POST" else None  # a line break read as LF
-    if form is not None and switched and form.get("action") in CLIMB_ACTIONS:
+    if form is not None and form.get("action") in CLIMB_ACTIONS:
         answer = await change_climb(request, user, form, today)
         if isinstance(answer, dict):
             refused, answer = answer, CLIMB_REFUSED
@@ -416,17 +327,18 @@ async def climbing_page(request: Request):
                 return web.redirect("/settings/climbing?saved=1")
         except (ValueError, OverflowError):
             error = "Check the date, grade and number of attempts, then confirm the climb."
-    climbs = await web._db(recent_climbs, user.id) if switched else None
+    climbs = await web._db(recent_climbs, user.id)
     return web.page(request, "athlete_climbing.html", user=user, today=today.isoformat(), error=error,
                     saved=request.query_params.get("saved") == "1", climbs=climbs,
-                    deleted=switched and request.query_params.get("deleted") == "1",
-                    unchanged=switched and request.query_params.get("unchanged") == "1",
+                    deleted=request.query_params.get("deleted") == "1",
+                    unchanged=request.query_params.get("unchanged") == "1",
                     climb_words=web.climb_words, today_date=today, refused=refused,
-                    notes_on=common.takes_notes("climb"), notes_box=web.notes_box(), status_code=400 if error else 200)
+                    notes_box=web.NOTES_BOX, status_code=400 if error else 200)
 
 
 async def weight_page(request: Request):
-    from app import context_precision, web
+    """The yes or the no to a far-off weigh-in (web.show_weight_change), and the line after it."""
+    from app import web
 
     user = await web.current_user(request)
     if user is None:
@@ -435,59 +347,18 @@ async def weight_page(request: Request):
     exits = await web.exits_of(request, user, "bodyweight", None)
     if request.method == "POST":
         form = await request.form()
-        if web.weight_store.active():
-            data = {"action": str(form.get("action") or ""), "proposal": reference(form.get("proposal"))}
-            result = await web.write(user, "log_bodyweight", web.services.log_bodyweight, user.id, data, "web")
-            if result.get("cancelled"):
-                return exits.go(None, None, "/today")
-        else:
-            result = await web._db(context_precision.confirm, user.id, reference(form.get("proposal")))
+        data = {"action": str(form.get("action") or ""), "proposal": reference(form.get("proposal"))}
+        result = await web.write(user, "log_bodyweight", web.services.log_bodyweight, user.id, data, "web")
+        if result.get("cancelled"):
+            return exits.go(None, None, "/today")
         if "error" not in result:
             kept = result.get("after") or result.get("weigh_in") or {}
             exits = await web.exits_of(request, user, "bodyweight", result.get("id"))
             return exits.go(kept.get("date"), web.saved_mark("bodyweight", result), "/settings/weigh-in-confirm?saved=1")
         error = result.get("message") or "Spotter could not save that weigh-in. Reload the page and try again."
-    pending = None if web.weight_store.active() else await web._db(context_precision.pending, user.id)
-    return web.page(request, "athlete_weight_confirm.html", user=user, proposal=pending,
+    return web.page(request, "athlete_weight_confirm.html", user=user, proposal=None,
                     error=error, saved=request.query_params.get("saved") == "1", back=exits.back,
                     status_code=400 if error else 200)
-
-
-async def import_page(request: Request):
-    from app import import_store, web
-    from app.services import context_import
-
-    if import_store.folded():  # every store switched: the page where the browser reads the file (Stage 9)
-        return await import_file_page(request)
-    user = await web.current_user(request)
-    if user is None:
-        return web.redirect(web.links.page("sign_in"))
-    result = None
-    if request.method == "POST":
-        form = await request.form()
-        action = form.get("action")
-        if action == "confirm":
-            result = await web._db(context_import.confirm, user.id, reference(form.get("token")))
-        elif action == "cancel":
-            await web._db(context_import.cancel, user.id, reference(form.get("token")))
-            return web.redirect("/settings/import")
-        else:
-            uploaded = form.get("csv")
-            if not isinstance(uploaded, UploadFile):
-                result = {"error": "missing_file", "message": "Choose a CSV file."}
-            else:
-                try:
-                    content = await uploaded.read(1024 * 1024 + 1)
-                finally:
-                    await uploaded.close()
-                def option(name):
-                    return str(form.get(name) or "") or None
-                result = await web._db(partial(context_import.preview, user.id, content,
-                                               source=option("source") or "generic",
-                                               distance_unit=option("distance_unit"),
-                                               weight_unit=option("weight_unit"), length_unit=option("length_unit")))
-    return web.page(request, "athlete_import.html", user=user, result=result,
-                    status_code=400 if result and "error" in result else 200)
 
 
 def _text(form, name: str) -> str | None:
@@ -495,9 +366,8 @@ def _text(form, name: str) -> str | None:
     return value if isinstance(value, str) else None
 
 
-async def import_file_page(request: Request):
-    """/settings/import on the folded surface: the file is read in the browser (app/static/import.js), only the
-    mapped rows are posted, staged and previewed, and one yes publishes them (app/services/import_file.py). Every post
+async def import_page(request: Request):
+    """/settings/import: the file is read in the browser (app/static/import.js), only the mapped rows are posted, staged and previewed, and one yes publishes them (app/services/import_file.py). Every post
     that changes a batch answers with a redirect to the batch's own address, so a reload shows its status and never
     sends it again. Stage 9, package P5: the empty page lists the person's imports; a published batch's address says
     what it wrote and offers its undo, two steps (?undo=1 draws what an undo would do and its yes, bound by the
@@ -649,8 +519,8 @@ def _no_import(web, request):
 
 
 # ---------------------------------------------------------------- Your exercises (Stage 9, package PX-B)
-# /settings/exercises on the folded surface: the person's own exercises, made, renamed, linked, hidden and shown
-# again, and their own names for exercises, each taken off (app/services/exercises_own.py, by web). Anywhere else, 404.
+# /settings/exercises: the person's own exercises, made, renamed, linked, hidden and shown again, and their own names
+# for exercises, each taken off (app/services/exercises_own.py, by web).
 # A change answers with a redirect to the page and its line (OWN_SAID), so a reload never sends it again; a refusal
 # draws the page again with the service's words, said to the person.
 OWN_PAGE = "/settings/exercises"
@@ -713,11 +583,9 @@ def _own_change(user_id: int, form: dict) -> dict:
 
 
 async def own_exercises_page(request: Request):
-    from app import import_store, web
+    from app import web
     from app.services import exercises_own
 
-    if not import_store.folded():  # no route before Stage 9: not found to everyone, signed in or out
-        return web.not_found_page(request)
     user = await web.current_user(request)
     if user is None:
         return web.redirect(web.links.page("sign_in"))
@@ -740,5 +608,6 @@ async def own_exercises_page(request: Request):
             and pages.get(slug) == item["name"] else None
     return web.page(request, "own_exercises.html", user=user, listing=listing, error=error, waiting=waiting,
                     saved=OWN_SAID.get(request.query_params.get("saved", "")),
-                    own_choices=[(e["id"], e["name"] + (" (hidden)" if e["hidden"] else "")) for e in listing["exercises"]],
+                    own_choices=[(e["id"], e["name"] + (" (hidden)" if e["hidden"] else ""))
+                                 for e in listing["exercises"]],
                     current_tab="settings", status_code=400 if error else 200)

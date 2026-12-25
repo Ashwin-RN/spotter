@@ -696,31 +696,6 @@ def test_a_refused_re_check_leaves_no_key_row_and_a_repeat_keeps_its_answer(clie
     assert again.headers["location"] == first.headers["location"] and weigh_ins() == before
 
 
-@pytest.mark.old_side
-def test_a_repeat_that_reaches_the_lock_keeps_its_answer_over_a_change_since_its_gates(client, monkeypatch):
-    """D6: under the lock the key is looked up before the re-check. A repeat whose first look, with no lock, misses its
-    row (the first send commits just after it) reaches lock_user with the account suspended since its gates: it gets
-    its kept answer, not the re-check's refusal. With the re-check ahead of the look-up it would go to Today."""
-    sign_in(client)
-    user = only_user()
-    day = today_of(user).isoformat()
-    first = post(client, f"/day/{day}/weigh-in", kg="80", key="f" * 32)
-    assert first.status_code == 303
-    before, real, missed = weigh_ins(), common._kept, []
-
-    def kept(user_id, key):
-        if not missed:  # the look with no lock, before the work: the row is not seen yet
-            missed.append(key)
-            return None
-        return real(user_id, key)
-
-    monkeypatch.setattr(common, "_kept", kept)
-    at_row_start(monkeypatch, user.id, suspend)
-    again = post(client, f"/day/{day}/weigh-in", kg="80", key="f" * 32)
-    assert missed and again.status_code == 303 and again.headers["location"] == first.headers["location"]
-    assert weigh_ins() == before
-
-
 def test_an_mcp_delete_meets_the_switch_turned_down_after_its_door_and_deletes_nothing(http, monkeypatch):
     """Guard: the switch is not in the re-check: delete_entry, the only write the switch can refuse,
     checks it on the row lock_user returned, in its own transaction."""

@@ -11,7 +11,7 @@ import pytest
 from app import services, web
 from tests.test_rebirth_memory import DAY, ok, site, switched  # noqa: F401 - fixtures
 from tests.test_rebirth_activity_surfaces import call
-from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
+from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
 SHAPES = {  # days back -> the day's weigh-ins; what now is, and the 7-day average of the days' means
     "one a day": ([(20, 83), (14, 82.5), (5, 82), (3, 81), (0, 79)], "79", "80.7"),
@@ -62,17 +62,3 @@ def test_how_says_what_now_is(site):
     client, token, uid, _ = site
     weigh(uid, 0, 80)
     assert call(client, token, "get_trends")["how"].startswith("bodyweight.now is the latest weigh-in.")
-
-
-@pytest.mark.old_side
-def test_the_old_side_keeps_the_average_and_its_name(web_client):
-    client = web_client()
-    sign_in(client)
-    uid = only_user().id
-    today = services.trends.users.today_for(only_user())
-    for back, kg in ((1, 80), (0, 82)):
-        ok(services.log_bodyweight(uid, {"kg": kg, "date": (today - timedelta(days=back)).isoformat()}, "web"))
-    trends = services.get_trends(uid)
-    assert trends["bodyweight"]["now"] == 81 and web.weight_now_label(trends) == "7-day average"
-    assert web.weight_now_remark(trends) == "Last 7 days"
-    assert trends["how"].startswith("bodyweight.now is the 7-day average, else the latest weigh-in.")

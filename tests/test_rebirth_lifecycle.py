@@ -5,6 +5,7 @@ from alembic import command
 import pytest
 
 from app import config, db, services, weight_store as store
+from app.models import Bodyweight
 from app.services import account, consent, weight, export
 from tests.conftest import alembic_config, settings
 from tests.live import brought_in
@@ -84,10 +85,10 @@ def test_old_write_key_and_deleted_ids_survive_cutover(tmp_path):
         assert weight.atomic(1, "log", "lost-response", {}, lambda: weigh(1, 75))["error"] == "already_done"
         assert services.get_log(1)["totals"]["weigh_ins"] == 0
         assert account.purge(1)["rows"]["bodyweight"] == 1
-        assert "75" not in export.export_data(1, legacy=True)["files"]["bodyweight.csv"]
+        with db.new_session() as s:
+            assert s.scalar(select(Bodyweight.id)) is None
         assert services.log_bodyweight(1, {"kg": 81}, "web")["id"] > 999
     finally:
         db.dispose()
         config.use_settings(previous)
         engine.dispose()
-

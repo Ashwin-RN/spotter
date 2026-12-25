@@ -6,21 +6,19 @@ network; in-process clients only; the clock is frozen at the neighbours' NOW."""
 import json
 import re
 from datetime import timedelta
-from pathlib import Path
 
 import pytest
 from sqlalchemy import func, select
 
 from app import calllog, db, fitness_store, import_store, rules, services
 from app import weight_store as store
-from app.models import Exercise, User
+from app.models import Exercise
 from app.services import account, common, consent, import_file, import_undo, imports, lifts
-from tests import old_import_flow
-from tests.test_rebirth_agent_surface import MIXED, mixed  # noqa: F401 - a fixture
+from tests.test_rebirth_agent_surface import MIXED, mixed  # noqa: F401 - fixtures
 from tests.test_rebirth_import_batch import (  # noqa: F401 - fixtures among them
     batches, count, food, imported, items, live, proposals, run, waist, weigh)
 from tests.test_rebirth_memory import NOW, ok, person, site, switched  # noqa: F401 - fixtures
-from tests.test_web import only_user, seam, session_of, sign_in, web_client  # noqa: F401 - fixtures
+from tests.test_web import only_user, seam, session_of, web_client  # noqa: F401 - fixtures
 
 UNITS = {"weight_unit": "kg", "length_unit": "cm", "distance_unit": "km"}
 PAGE = "/settings/import"
@@ -390,66 +388,6 @@ def test_412_workouts_wide_fit_one_post_under_1_mib_as_the_page_sends_them(site)
     batch = batch_of(client.post(PAGE, data={"csrf_token": session_of(client)["csrf"], "action": "stage"},
                                  files={"rows": (None, body)}))
     assert stages(uid) == 412 and shown(uid, batch)["status"] == "staged"
-
-
-@pytest.mark.parametrize("mixed", list(MIXED), indirect=True)
-def test_on_a_mixed_surface_the_page_is_the_old_upload(mixed):
-    client, _, _ = mixed
-    page = client.get(PAGE)
-    assert page.status_code == 200 and "Import a CSV" in page.text and "/static/import.js" not in page.text
-
-
-OLD_FLOW = Path(__file__).resolve().parent / "fixtures" / "imports" / "old_flow_d4013f0.json"
-
-
-NOTES_0035 = ("weight_reading", "measurement_event", "food_log", "activity_climb")  # 0035 gave each a notes column
-
-
-def before_0035(table, rows):
-    """The rows without 0035's notes column, which must be empty on a mixed surface."""
-    if table not in NOTES_0035:
-        return rows
-    assert all(row["notes"] == "" for row in rows), table
-    return [{k: v for k, v in row.items() if k != "notes"} for row in rows]
-
-
-def with_the_records_policy_date(table, rows):
-    """A yes names the policy pages of its day: consent.POLICY_DATE here, which moves with every change of the pages'
-    words, and 15 December 2026 in the record."""
-    if table != "consent_event":
-        return rows
-    assert all(row["policy_version"] == consent.POLICY_DATE.isoformat() for row in rows)
-    return [{**row, "policy_version": "2026-12-15"} for row in rows]
-
-
-@pytest.mark.parametrize("mixed", list(MIXED), indirect=True)
-def test_on_a_mixed_surface_get_and_post_answer_and_store_as_at_d4013f0(mixed, request):
-    """With the rebuild on and a store not switched, every answer of GET and POST /settings/import, and every row
-    stored after them, is as d4013f0 gives it (tests/old_import_flow.py, the steps). The record was made by running
-    tests/old_import_flow.py's record() in this test's mixed fixture on a clean export of d4013f0 (git archive
-    d4013f0), with this repository's virtual environment, and written to OLD_FLOW as {state: record}. A table d4013f0
-    does not have (the imports' own, 0029 and 0030) must stay empty."""
-    client, _, uid = mixed
-    with db.session_scope() as s:  # the record was made with no time zone set, as the sign-in leaves an account
-        s.get(User, uid).time_zone = None
-    then = json.loads(OLD_FLOW.read_text(encoding="utf-8"))[request.node.callspec.params["mixed"]]
-    now = json.loads(json.dumps(old_import_flow.record(client, uid), sort_keys=True))
-    for step in then:
-        if step.startswith("stored"):
-            assert {t: with_the_records_policy_date(t, before_0035(t, now[step][t])) for t in then[step]} == then[step], \
-                step
-            assert all(rows == [] for t, rows in now[step].items() if t not in then[step]), step
-        else:
-            assert now[step] == then[step], step
-    assert set(now) == set(then)
-
-
-@pytest.mark.old_side
-def test_with_the_rebuild_off_there_is_no_import_page_as_before(web_client):
-    client = web_client()
-    sign_in(client)
-    assert client.get(PAGE).status_code == 404
-    assert post(client, action="stage", rows=sent(weigh("2026-12-14", 80))).status_code == 404
 
 
 def test_another_persons_batch_is_not_found(site, make_user):

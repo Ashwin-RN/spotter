@@ -14,7 +14,7 @@ from alembic import command
 from sqlalchemy import func, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 
-from app import db, exercises, fitness_store, import_store, rules, services
+from app import db, exercises, fitness_store, rules, services
 from app.memory_store import MemoryNote
 from app.models import Exercise, ExerciseAlias
 from app.services import account, common, exercises_own as own_ex, export, memory
@@ -485,8 +485,3 @@ def test_the_export_gains_own_exercises_csv(person):
     assert rows[2][:7] == ["alias", "zsd", "", "", "", "", MACHINE]
     assert MACHINE in files["lift_sets.csv"]
     assert "own_exercises.csv" in files["README.txt"]
-
-
-def test_the_legacy_export_and_one_off_the_folded_surface_have_no_such_file(person, make_user):
-    make(person)
-    assert "own_exercises.csv" not in ok(export.export_data(person, legacy=True))["files"]

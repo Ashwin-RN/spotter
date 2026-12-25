@@ -1,20 +1,16 @@
 """Stage 9, package PX-B: the Your exercises page (/settings/exercises) and a personal lift's own page.
 
-On the folded surface the page lists the person's own exercises and their own names for exercises, and makes,
-renames, links, hides, shows again and takes off a name, each by web; anywhere else it is not there. Settings links
-it only where it is. A personal lift's page is at its own slug, for its person alone."""
+The page lists the person's own exercises and their own names for exercises, and makes,
+renames, links, hides, shows again and takes off a name, each by web. Settings links
+it. A personal lift's page is at its own slug, for its person alone."""
 
 import re
 
-import pytest
-from sqlalchemy import select
-
-from app import db, services
-from app.models import Exercise
+from app import services
 from app.services import exercises_own as own_ex
 from tests.test_rebirth_activity_surfaces import page_of
 from tests.test_rebirth_memory import ok, site, switched  # noqa: F401 - fixtures
-from tests.test_web import client, csrf_of, seam, sign_in, web_client  # noqa: F401 - fixtures
+from tests.test_web import client, csrf_of, seam, web_client  # noqa: F401 - fixtures
 
 PAGE = "/settings/exercises"
 KEY = re.compile(r'<input type="hidden" name="key" value="([^"]*)">')
@@ -124,12 +120,3 @@ def test_a_personal_lift_has_its_own_page_and_spotters_lift_keeps_its_slug(site)
     html = page_of(client, "/progress/zorbo-sled-drive")
     assert "Zorbo Sled Drive" in html
     assert "Back Squat" in page_of(client, "/progress/back-squat")
-
-
-@pytest.mark.old_side
-def test_off_the_folded_surface_there_is_no_page_and_no_link(client):
-    sign_in(client)
-    assert client.get(PAGE).status_code == 404
-    assert 'href="/settings/exercises"' not in client.get("/settings").text
-    with db.new_session() as s:
-        assert s.scalars(select(Exercise).where(Exercise.user_id.is_not(None))).all() == []

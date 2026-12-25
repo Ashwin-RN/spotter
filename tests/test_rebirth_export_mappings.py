@@ -1,21 +1,17 @@
-"""Stage 9: the person's saved import mappings (import_mapping, migration 0030) go out in their export, on the folded
-surface only, as import_mappings.csv: one row a saved mapping, in id order, the stored JSON as it is. The README names
-it and the manifest counts it. Another person's mappings never appear. Off the folded surface, and in the legacy
-export, there is no such file and the README does not name it. Synthetic data only; no network; the clock is frozen at
+"""Stage 9: the person's saved import mappings (import_mapping, migration 0030) go out in their export as import_mappings.csv: one row a saved mapping, in id order, the stored JSON as it is. The README names
+it and the manifest counts it. Another person's mappings never appear. Synthetic data only; no network; the clock is frozen at
 the neighbours' NOW."""
 
 import csv
 import io
 import json
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime
 
-import pytest
 from sqlalchemy import select
 
 from app import db, import_store
 from app.services import export
-from tests.test_rebirth_agent_surface import MIXED, mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_import_batch import weigh
 from tests.test_rebirth_import_page import MAPPING, staged
 from tests.test_rebirth_memory import ok, person, switched  # noqa: F401 - fixtures
@@ -49,16 +45,7 @@ def with_mappings(uid, *mappings) -> None:
         staged(uid, weigh(f"2026-12-{day}", 80), units={"weight_unit": "lb"}, mappings=[mapping])
 
 
-def put_row(uid) -> None:
-    """A saved mapping written straight into the table, for a surface where the page writes none."""
-    now = datetime(2026, 12, 14, 9, 0, tzinfo=timezone.utc)
-    with db.new_session() as s:
-        s.add(import_store.Mapping(user_id=uid, fingerprint="f" * 64, shape="mapped", mapping='{"headers":["Day"]}',
-                                   created_at=now, used_at=now))
-        s.commit()
-
-
-# ---------------------------------------------------------------- the file, on the folded surface
+# ---------------------------------------------------------------- the file
 
 def test_the_export_carries_each_saved_mapping_with_its_json_intact(person):
     with_mappings(person, MAPPING, OTHER)
@@ -131,28 +118,3 @@ def test_a_persons_export_carries_none_of_another_persons_mappings(person, make_
         text = ok(export.export_data(uid))["files"][NAME]
         assert [(r["fingerprint"], r["mapping"]) for r in read_csv(text)] == [(own.fingerprint, own.mapping)]
         assert not_own.fingerprint not in text and their_column not in text
-
-
-# ---------------------------------------------------------------- nowhere else
-
-def test_the_legacy_export_has_no_such_file_and_its_readme_does_not_name_it(person):
-    with_mappings(person, MAPPING)
-    files = ok(export.export_data(person, legacy=True))["files"]
-    assert NAME not in files and NAME not in files["README.txt"]
-
-
-@pytest.mark.old_side
-def test_with_the_rebuild_off_there_is_no_such_file(make_user):
-    uid = make_user().id
-    put_row(uid)
-    files = ok(export.export_data(uid))["files"]
-    assert NAME not in files and NAME not in files["README.txt"] and "manifest.csv" not in files
-
-
-@pytest.mark.parametrize("mixed", list(MIXED), indirect=True)
-def test_off_the_folded_surface_there_is_no_such_file(mixed):
-    _, _, uid = mixed
-    put_row(uid)
-    for legacy in (False, True):
-        files = ok(export.export_data(uid, legacy=legacy))["files"]
-        assert NAME not in files and NAME not in files["README.txt"], legacy

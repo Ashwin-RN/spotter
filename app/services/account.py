@@ -20,8 +20,8 @@ update_settings(user_id, data, by)
     (0 to 3,000), whole numbers, null to clear; add_back_exercise_kcal, true or false; weight_unit (kg or lb) and
     distance_unit (km or mi), case and outer spaces forgiven, which change how texts show numbers and no stored
     number (contract units.md). Saving either unit, kg and km too, ends units_note. The summary names each change.
-    Once every store has switched (settable), suggest_questions, true or false: whether Spotter may suggest a question.
-    Each true starts the count of its skips again, also when it was on (services/asks.py).
+    suggest_questions, true or false: whether Spotter may suggest a question. Each true starts the count of its skips
+    again, also when it was on (services/asks.py).
     claude_can, what Claude may do, is never set here, whoever
     calls: only the person changes it, on the Settings page, through set_claude_can.
 
@@ -43,9 +43,9 @@ set_delete_in_chat(user_id, value)
     Changing the zone changes no stored entry: entries keep the dates they were logged with.
 
 account_empty(user_id)
-    Today's read for a new account: empty is true when the person has no live entry in the five entry
-    tables, no live saved food, no open goal and, once activities have switched, no live climb. Deleted rows and closed goals (hit or dropped) do not
-    count. A read: no lock, no write limit. The page then shows what to do first. whoami asks the same
+    Today's read for a new account: empty is true when the person has no live entry of any kind (ENTRIES), no live
+    saved food, no open goal, no live climb and nothing said of a day. Deleted rows and closed goals (hit or dropped) do
+    not count. A read: no lock, no write limit. The page then shows what to do first. whoami asks the same
     questions (_questions, through _has), so the two always agree: account_empty stops at the first
     found, and whoami asks them all once (_held), since its setup steps read the same answers.
 
@@ -132,12 +132,13 @@ from sqlalchemy import delete, func, select, update
 
 from app import fitness_store, import_store, measure_store, memory_store, shape_store
 from app import weight_store as store
+from app.fitness_store import ActivityCardio, ActivitySession, ActivitySet, FoodLog, FoodSaved
 from app.context_models import ContextClimb, ContextPermission, ContextReceipt, ContextRecord, ContextVersion
 from app import calllog, db, exercises as exercise_list, formatting, links, rules, users, web_auth
 from app.models import (
     CLAUDE_CAN, EXERCISE_KINDS, IMPORTED, Bodyweight, CallLog, CardioEntry, EntryVersion, Exercise, ExerciseAlias,
     Feedback, FoodEntry, Goal, LiftSession, LiftSet, Measurement, OwnerAction, Program, Routine, SavedFood, User,
-    WriteKey, entry_models,
+    WriteKey,
 )
 from app.rules import error, quote
 from app.services import asks, common, targets
@@ -175,11 +176,12 @@ def whoami(user_id: int, offered=()) -> dict:
     """Returns {account_id, user_id, email, name, time_zone, today, targets, units, claude_can, links[, notes_note][,
     time_zone_note][, new_account_note][, setup]} or {error, message, fix}. See the module notes.
 
-    With every store switched: suggest_questions, whether Spotter may suggest a question; links.notes, the Private notes
-    page; notes_note, what to do when the person asks for something to be remembered, by their Keep choice alone and
-    never by what is stored; and while a core step is missing and Keep is off, the setup step notes, before import. It is
-    no step of SETUP_STEPS: the hi there page lists those. Its words, the rule for the person's own AI among them, end
-    setup.how."""
+    suggest_questions: whether Spotter may suggest a question. links.notes: the Private notes page. notes_note: what to
+    do when the person asks for something to be remembered, by their Keep choice alone and never by what is stored.
+    While a core step is missing and Keep is off, setup has the step notes, before import: no step of SETUP_STEPS, as
+    the hi there page lists those. Its words, the rule for the person's own AI among them, end setup.how."""
+    from app import agent_text
+    from app.services import memory
     with db.new_session() as s:
         user = s.get(User, user_id)
         if user is None:
@@ -202,19 +204,15 @@ def whoami(user_id: int, offered=()) -> dict:
             "links": {"settings": links.page("settings"), "home": links.page("home"),
                       "hi_there": links.page("hi_there")},
         }
-        folded = import_store.folded()
-        if folded:
-            from app import agent_text
-            from app.services import memory
-            out["suggest_questions"] = asks.choice(s, user.id)[0]
-            keep = memory.choices(s, user.id)["keep"]
-            out["links"]["notes"] = links.notes_page()
-            out["notes_note"] = agent_text.NOTES_NOTES[keep]
+        out["suggest_questions"] = asks.choice(s, user.id)[0]
+        keep = memory.choices(s, user.id)["keep"]
+        out["links"]["notes"] = links.notes_page()
+        out["notes_note"] = agent_text.NOTES_NOTES[keep]
         zoned = isinstance(users.zone_for(user.time_zone), ZoneInfo)
         if not zoned:
             out["time_zone_note"] = TIME_ZONE_NOTE
         held = _held(s, user)
-        routine = fitness_store.pick(Routine)  # the store that holds routines now (Stage 6)
+        routine = fitness_store.PlanRoutine
         if not any(held.values()):
             out["new_account_note"] = NEW_ACCOUNT_NOTE
         done = {"time_zone": zoned, "weigh_in": held["bodyweight"], "lift_session": held["lift_session"],
@@ -226,7 +224,7 @@ def whoami(user_id: int, offered=()) -> dict:
         missing = [step for step in setup_steps(offered) if step != "import" and not done[step]]
         if missing:  # notes and import alone never keep setup alive, so they are asked only now
             how = SETUP_HOW
-            if folded and not keep:
+            if not keep:
                 missing.append("notes")
                 how += agent_text.SETUP_NOTES
             if "import" in setup_steps(offered) and not _imported(s, user.id, held):
@@ -235,31 +233,24 @@ def whoami(user_id: int, offered=()) -> dict:
         return out
 
 
+# The entries of the record: each kind the person knows one by, and the model that holds it.
+ENTRIES = {model.public_kind: model for model in (
+    ActivitySession, store.Weight, measure_store.Event, FoodLog, ActivityCardio)}
+
+
 def live_model(original):
-    """The model this process keeps an old entry table's rows in: the new weight, measurement, activity or food store
-    once it is active (weight_store, measure_store, fitness_store), else the table itself."""
-    if original is Bodyweight:
-        return store.model()
-    if original is Measurement:
-        return measure_store.model()
-    return fitness_store.pick(original)
+    """The model that holds what an old table's rows are now: its own kind's."""
+    return next(model for model in (*ENTRIES.values(), FoodSaved, *fitness_store.PLANS)
+                if model.public_kind == original.__tablename__)
 
 
 def _questions(user_id: int) -> dict:
-    """The questions "empty" asks, by table: a live row of each entry table, a live saved food, an open goal, and once
-    activities have switched, when the pages show climbs, a live climb. Each is asked of the store that holds the kind
-    now (live_model), under the old table's name."""
-    asks = {original.__tablename__: select(m.id).where(m.user_id == user_id, m.deleted_at.is_(None))
-            for original in (*entry_models(), SavedFood) for m in [live_model(original)]}
-    goal = fitness_store.pick(Goal)  # the store that holds goals now (Stage 6)
-    asks["goal"] = select(goal.id).where(goal.user_id == user_id, goal.status == "open")
-    if fitness_store.active("activity"):
-        climb = fitness_store.climb_model()
-        asks["climb"] = select(climb.id).where(climb.user_id == user_id, climb.deleted_at.is_(None))
-    if shape_store.active():
-        fact = shape_store.DayFact
-        asks["day_fact"] = select(fact.id).where(fact.user_id == user_id, fact.deleted_at.is_(None))
-    return asks
+    """The questions "empty" asks, by kind: a live entry of each kind, a live saved food, a live climb, something said
+    of a day, and an open goal."""
+    held = {**ENTRIES, "saved_food": FoodSaved, "climb": fitness_store.ActivityClimb, "day_fact": shape_store.DayFact}
+    goal = fitness_store.PlanGoal
+    return {**{kind: select(m.id).where(m.user_id == user_id, m.deleted_at.is_(None)) for kind, m in held.items()},
+            "goal": select(goal.id).where(goal.user_id == user_id, goal.status == "open")}
 
 
 def _has(s, ask) -> bool:
@@ -273,22 +264,21 @@ def _held(s, user: User) -> dict[str, bool]:
 
 
 def _imported(s, user_id: int, held: dict[str, bool]) -> bool:
-    """A live imported row, asked only of the entry tables that hold a live row, stopping at the first found."""
+    """A live imported row, asked only of the kinds that hold a live entry, stopping at the first found."""
     return any(_has(s, select(m.id).where(m.user_id == user_id, m.deleted_at.is_(None), m.logged_by == IMPORTED))
-               for original in entry_models() if held[original.__tablename__] for m in [live_model(original)])
+               for kind, m in ENTRIES.items() if held[kind])
 
 
 def _empty(s, user_id: int) -> bool:
-    """True when the account has no live entry in the five entry tables, no live saved food, no open goal and no live
-    climb that a page shows (_questions)."""
+    """True when the account holds nothing a page shows (_questions)."""
     return not any(_has(s, ask) for ask in _questions(user_id).values())
 
 
 def never_logged(s, user_id: int) -> bool:
     """Whether the account never held an entry: no row, live or deleted, of any kind that log writes, what is said of a day
     included, or a climb. So what is said once to a new person is not said again after they delete their first entry."""
-    models = [live_model(m) for m in entry_models()] + [fitness_store.climb_model(), shape_store.DayFact]
-    return not any(_has(s, select(m.id).where(m.user_id == user_id)) for m in models)
+    return not any(_has(s, select(m.id).where(m.user_id == user_id))
+                   for m in (*ENTRIES.values(), fitness_store.ActivityClimb, shape_store.DayFact))
 
 
 def account_empty(user_id: int) -> dict:
@@ -353,7 +343,6 @@ class Setting:
     said: Callable                            # the value kept, in words
     read: Callable                            # (s, user) -> the value held
     write: Callable                           # (s, user, value) -> one more sentence to say, or nothing
-    here: Callable[[], bool] = lambda: True   # whether this process keeps it
 
 
 def _column(name: str, check: Callable, said: Callable) -> Setting:
@@ -385,13 +374,8 @@ SETTABLE = {row.name: row for row in (
     _column("distance_unit", _unit("distance_unit"), lambda v: f"Distances now show in {'miles' if v == 'mi' else v}"),
     Setting("suggest_questions", _switch("suggest_questions"),
             lambda v: "Spotter may suggest a question now and then" if v else "Spotter will not suggest questions",
-            lambda s, user: asks.choice(s, user.id)[0], lambda s, user, value: asks.choose(s, user.id, value) and asks.AGAIN,
-            here=shape_store.active))}
-
-
-def settable() -> dict[str, Setting]:
-    """What update_settings can set in this process."""
-    return {name: row for name, row in SETTABLE.items() if row.here()}
+            lambda s, user: asks.choice(s, user.id)[0],
+            lambda s, user, value: asks.choose(s, user.id, value) and asks.AGAIN))}
 
 
 def update_settings(user_id: int, data: dict | None, by: str) -> dict:
@@ -404,10 +388,9 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
     err = err or check_by(by)
     if err:
         return err
-    rows = settable()
     if not data:
         return error("nothing_to_change", "No setting was given.",
-                     f"Give one of: {', '.join(rows)}, such as time_zone: Asia/Kolkata.")
+                     f"Give one of: {', '.join(SETTABLE)}, such as time_zone: Asia/Kolkata.")
     with db.session_scope() as s:
         user = lock_user(s, user_id)
         if user is None:
@@ -420,26 +403,28 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
             if field in NEVER_SETTABLE:
                 errors.append(error("not_allowed", f"{field} ({NEVER_SETTABLE[field]}) cannot be changed here.",
                                     "Only the person can change what Claude may do, on the Settings page."))
-            elif field in rows:
-                values[field], err = rows[field].check(value)
+            elif field in SETTABLE:
+                values[field], err = SETTABLE[field].check(value)
                 errors += [err] if err else []
             else:
                 errors.append(error("invalid_field", f"'{quote(field)}' is not a setting that can be changed.",
-                                    f"Settings that can be changed: {', '.join(rows)}."))
+                                    f"Settings that can be changed: {', '.join(SETTABLE)}."))
         if errors:
             return rules.combine(errors)
-        changed = [field for field, value in values.items() if rows[field].read(s, user) != value]
+        changed = [field for field, value in values.items() if SETTABLE[field].read(s, user) != value]
         if "time_zone" in changed:
             store.revoke(s, user.id)
-            rows["time_zone"].write(s, user, values["time_zone"])  # first of all: what follows is dated by the day in it
+            # first of all: what follows is dated by the day in it
+            SETTABLE["time_zone"].write(s, user, values["time_zone"])
         targets.changed(s, user, values)  # what each target was, kept for the days it held
-        more = [rows[field].write(s, user, value) for field, value in values.items()]  # said again too, not only a change
+        # said again too, not only a change
+        more = [SETTABLE[field].write(s, user, value) for field, value in values.items()]
         if changed:
             user.updated_at = db.utcnow()
         s.flush()
         today = users.today_for(user)
         said = f"Today is {formatting.day(today, today)}."
-        told = [f"{rows[field].said(values[field])}." for field in changed] + list(filter(None, more))
+        told = [f"{SETTABLE[field].said(values[field])}." for field in changed] + list(filter(None, more))
         summary = " ".join([*(told or ["Nothing changed: every value given is already set."]), said])
         return {"time_zone": user.time_zone, "today": today.isoformat(), "changed": changed, "summary": summary,
                 "links": {"settings": links.page("settings")}}
@@ -500,6 +485,8 @@ def set_delete_in_chat(user_id: int, value) -> dict:
 
 # ---------------------------------------------------------------- deleting the account
 
+# The stores of before the move, which nothing writes: a person may hold rows there, so an erasure and its counts name
+# them until the migration that drops them.
 OWNED = (LiftSession, Bodyweight, Measurement, Goal, SavedFood, FoodEntry, CardioEntry, Routine, Program)
 log = logging.getLogger("spotter.account")
 
@@ -540,13 +527,7 @@ def delete_account(user_id: int) -> dict:
     commit, forgotten when the commit fails."""
     admission, remembered = common.ADMISSION.get(), []
     try:
-        result = _delete_account(user_id, admission, remembered)
-        if result.get("deleted"):
-            from app import context_precision
-            from app.services.context_import import discard
-            discard(user_id)
-            context_precision.discard(user_id)  # a weigh-in waiting for a yes, held in memory
-        return result
+        return _delete_account(user_id, admission, remembered)
     except BaseException:
         if remembered:  # D16: the commit failed, so nothing was deleted: the delete is not remembered
             admission.forget_delete(*remembered)
@@ -573,7 +554,7 @@ def _delete_account(user_id: int, admission, remembered: list) -> dict:
         s.execute(update(OwnerAction).where(OwnerAction.account_id == user.id).values(reason=None)
                   .execution_options(synchronize_session=False))
         # Food entries go first, by name. Left to the cascade, a saved food's delete sets its entries' link to null:
-        # an update, which the retired food_entry table refuses once food is on the switched store.
+        # an update, which the retired food_entry table refuses.
         s.execute(delete(FoodEntry).where(FoodEntry.user_id == user.id).execution_options(synchronize_session=False))
         marks = _shape_marks(s, user.id)  # read before the cascade takes them: their locks come last (_forget_shapes)
         subject = user.subject
@@ -799,10 +780,6 @@ ADDED = (ContextClimb, ContextPermission, ContextRecord, ContextVersion, Context
 # their keys. QuestionChoice is in no list of purge's: a setting, which it keeps.
 # Rows that are no health data by themselves: a key, a receipt, the choice to keep notes (either generation's).
 NOT_HEALTH = (WriteKey, ContextReceipt, ContextPermission, memory_store.MemoryChoice)
-# The tables of 0027 and 0028, which purge's answer names only once their store has switched, so with the switches
-# off the answer is as it was before them. Erased either way.
-COUNTED_WHEN = {**dict.fromkeys((fitness_store.PlanGoal, fitness_store.PlanRoutine, fitness_store.PlanProgram,
-                                 fitness_store.PlanChange), "plan"), **dict.fromkeys(MEMORY, "memory")}
 # The targets purge clears (decision 13). The other settings stay: units, time zone, the add-back switch, the switch for
 # Spotter's questions.
 TARGETS = ("calorie_target_kcal", *MACRO_TARGETS, "target_sessions_per_week", "target_cardio_minutes_per_week")
@@ -822,11 +799,9 @@ def purge(user_id: int) -> dict:
     leaves them. The user row, its other settings and the record of the person's choices (consent_event) stay. The
     two note choices are turned off, their row kept with its next revision (memory_choice is counted, not deleted).
 
-    Returns {purged: true, rows: {table: rows erased}, cleared: [the targets cleared]}, the tables of 0027 and 0028
-    named in rows only once their store has switched (COUNTED_WHEN), and those of 0029 only on the folded surface
-    (_named), or {error, message, fix}. A write: lock_user
-    first; never the write limit, as delete_account. The call's own call-log row is unlinked with the others, so
-    calllog.finish still records how it ended, and its own write key goes with the person's keys.
+    Returns {purged: true, rows: {table: rows erased}, cleared: [the targets cleared]} or {error, message, fix}. A
+    write: lock_user first; never the write limit, as delete_account. The call's own call-log row is unlinked with the
+    others, so calllog.finish still records how it ended, and its own write key goes with the person's keys.
 
     Security part 2: with AFTER_TAKE_BACK set and box 2 given again by the time the lock is held, nothing is erased:
     GIVEN_AGAIN (D7). With the app's Admission in the context, the times the import and feedback caps count are
@@ -834,26 +809,11 @@ def purge(user_id: int) -> dict:
     admission, carried = common.ADMISSION.get(), []
     try:
         with db.session_scope() as s:
-            result = _purge(s, user_id, admission, carried)
-        if result.get("purged"):
-            from app import context_precision
-            from app.services.context_import import discard
-            discard(user_id)
-            context_precision.discard(user_id)  # a weigh-in waiting for a yes, held in memory
-        return result
+            return _purge(s, user_id, admission, carried)
     except BaseException:
         for kind, times in carried:  # D5: the commit failed, so nothing was erased: the carried times go again
             admission.uncarry(kind, user_id, times)
         raise
-
-
-def _named(model) -> bool:
-    """Whether purge's answer names this table: the tables of 0027 and 0028 once their store has switched
-    (COUNTED_WHEN), the record of imports (0029) only on the folded surface, every other table always. Each is
-    erased either way. The person's own exercises (0031) and FACTS (0036) as the record of imports."""
-    if model in IMPORTS or model in OWN_EXERCISES or model in FACTS:
-        return import_store.folded()
-    return model not in COUNTED_WHEN or fitness_store.active(COUNTED_WHEN[model])
 
 
 def _extra_counts(s, user_id, *, closure=False):
@@ -880,7 +840,7 @@ def _purge(s, user_id: int, admission, carried: list) -> dict:
 
     erased = _counted_times(s, user.id) if admission is not None else {}
     rows = {model.__table__.name: s.scalar(select(func.count()).select_from(model).where(model.user_id == user.id))
-            for model in (*OWNED, *ERASED) if _named(model)}
+            for model in (*OWNED, *ERASED)}
     # Count the reply payloads we actually erase, never count a marker twice.
     rows[store.receipts.name] = s.scalar(select(func.count()).select_from(store.receipts).where(
         store.receipts.c.user_id == user_id, store.receipts.c.answer.is_not(None)))
@@ -997,10 +957,9 @@ def _listed(rows: list[Exercise]) -> list[Exercise]:
 
 def _item(e: Exercise, mine: rules.Own = rules.NO_ONE) -> dict:
     """One row as list_exercises gives it. A lift's equipment, weight words and what a set records come from the
-    list's own row; a cardio row, or a retired lift the list no longer holds, has none of them. On the folded surface
-    (mine: the person's own, loaded): one of the person's own is marked own, with what a set of it records and the
-    shared one it is a kind of (linked_to, null for none); a row the person has their own names for carries them as
-    aliases. Every other row, and every row anywhere else, is as it was."""
+    list's own row; a cardio row, or a retired lift the list no longer holds, has none of them. mine, the person's own
+    as loaded: one of them is marked own, with what a set of it records and the shared one it is a kind of (linked_to,
+    null for none); a row the person has their own names for carries them as aliases."""
     m = exercise_list.BY_KEY.get(e.key) if e.user_id is None else None
     lift = m if m is not None and e.kind == "lift" else None
     weight = None
@@ -1041,8 +1000,8 @@ def _search(rows: list[Exercise], search: str, key: str, mine: rules.Own = rules
     every row whose name's key holds key, then those whose aliases' keys do, then the candidates of each plain word
     whose key holds it. In the name group and the alias group a row where key begins one of the text's own words
     comes before one where it begins mid-word, so "run" finds Treadmill Run before Crunch. Each row once; ties in
-    the list's order. No closest-name search. On the folded surface the person's own exercises are searched by
-    name as any row, and a row the person's own name for it holds key comes with the alias group (mine)."""
+    the list's order. No closest-name search. The person's own exercises are searched by name as any row, and a row the
+    person's own name for it holds key comes with the alias group (mine)."""
     hit, _, _ = rules.find_exercise(search, [e.name for e in rows])
     first = [e for e in rows if e.name == hit]
 
@@ -1061,12 +1020,10 @@ def _search(rows: list[Exercise], search: str, key: str, mine: rules.Own = rules
 
 def _logged(s, user_id: int) -> set[int]:
     """The exercise ids of the person's live lift sets and live cardio entries."""
-    CardioEntry = fitness_store.cardio_model()
-    LiftSession, LiftSet = fitness_store.lifts()
-    lifts = s.scalars(select(LiftSet.exercise_id).join(LiftSession, LiftSet.session_id == LiftSession.id)
-                      .where(LiftSession.user_id == user_id, LiftSession.deleted_at.is_(None)).distinct())
-    cardio = s.scalars(select(CardioEntry.exercise_id)
-                       .where(CardioEntry.user_id == user_id, CardioEntry.deleted_at.is_(None)).distinct())
+    lifts = s.scalars(select(ActivitySet.exercise_id).join(ActivitySession, ActivitySet.session_id == ActivitySession.id)
+                      .where(ActivitySession.user_id == user_id, ActivitySession.deleted_at.is_(None)).distinct())
+    cardio = s.scalars(select(ActivityCardio.exercise_id)
+                       .where(ActivityCardio.user_id == user_id, ActivityCardio.deleted_at.is_(None)).distinct())
     return set(lifts) | set(cardio)
 
 
@@ -1080,19 +1037,18 @@ def _own_listed(s, user_id: int, rows: list[Exercise]) -> tuple[list[Exercise], 
     of them, by their last live set or cardio entry's date, then the newest made: a person with hundreds of their own
     gets a list that fits an answer, and search finds any other by name."""
     mine = [e for e in rows if e.user_id is not None]
-    CardioEntry = fitness_store.cardio_model()
-    LiftSession, LiftSet = fitness_store.lifts()
     ids = [e.id for e in mine]
     last: dict[int, object] = {}
     if ids:
         for exercise_id, on in [*s.execute(
-                select(LiftSet.exercise_id, func.max(LiftSession.date)).join(
-                    LiftSession, LiftSet.session_id == LiftSession.id)
-                .where(LiftSession.user_id == user_id, LiftSession.deleted_at.is_(None), LiftSet.exercise_id.in_(ids))
-                .group_by(LiftSet.exercise_id)).all(), *s.execute(
-                select(CardioEntry.exercise_id, func.max(CardioEntry.date))
-                .where(CardioEntry.user_id == user_id, CardioEntry.deleted_at.is_(None),
-                       CardioEntry.exercise_id.in_(ids)).group_by(CardioEntry.exercise_id)).all()]:
+                select(ActivitySet.exercise_id, func.max(ActivitySession.date)).join(
+                    ActivitySession, ActivitySet.session_id == ActivitySession.id)
+                .where(ActivitySession.user_id == user_id, ActivitySession.deleted_at.is_(None),
+                       ActivitySet.exercise_id.in_(ids))
+                .group_by(ActivitySet.exercise_id)).all(), *s.execute(
+                select(ActivityCardio.exercise_id, func.max(ActivityCardio.date))
+                .where(ActivityCardio.user_id == user_id, ActivityCardio.deleted_at.is_(None),
+                       ActivityCardio.exercise_id.in_(ids)).group_by(ActivityCardio.exercise_id)).all()]:
             if on is not None and (exercise_id not in last or on > last[exercise_id]):
                 last[exercise_id] = on
     ordered = sorted(mine, key=lambda e: (e.id not in last, -(last[e.id].toordinal()) if e.id in last else 0,
@@ -1121,14 +1077,14 @@ def list_exercises(user_id: int, kind: str | None = None, category: str | None =
     with db.new_session() as s:
         if s.get(User, user_id) is None:
             return no_account()
-        # Spotter's list and, on the folded surface, the person's own (not hidden) with their own names.
+        # Spotter's list and the person's own (not hidden) with their own names.
         rows = [e for e in _listed(common_exercises(s, kind or None, user_id)) if not category or e.category == category]
         mine = rules.OWN.get()
         if key:
             found = _search(rows, search, key, mine)
             return {"exercises": [_item(e, mine) for e in found[:SEARCH_SHOWN]], "count": len(found)}
-        # Past OWN_LISTED of the person's own (only on the folded surface), the list gives the most recently used and
-        # says how many more: never every one of hundreds. At or below it, the list is as it was.
+        # Past OWN_LISTED of the person's own, the list gives the most recently used and says how many more: never every
+        # one of hundreds.
         own_shown, more = _own_listed(s, user_id, rows) if sum(e.user_id is not None for e in rows) > OWN_LISTED \
             else (None, 0)
         if kind or category:

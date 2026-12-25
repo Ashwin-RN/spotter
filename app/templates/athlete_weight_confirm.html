@@ -11,10 +11,10 @@
 <form method="post" action="/settings/weigh-in-confirm" class="stack">
 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 <input type="hidden" name="proposal" value="{{ proposal.key }}">
-{% if weight_enabled %}
+
 <button name="action" value="confirm">Confirm this weigh-in</button>
 <button name="action" value="cancel">Cancel</button>
-{% else %}<button>Confirm this weigh-in</button>{% endif %}
+
 {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}<input type="hidden" name="key" value="{{ form_key() }}">
 </form>
 </section>

@@ -1,4 +1,4 @@
-"""The readers of measurements on the switched store (Stage 3): get_data, goals, the timeline, the owner's counts, the
+"""The readers of measurements on the switched store (Stage 3): get_data, goals, the owner's counts, the
 export and the import. Each takes the day's value from measure_store.days, never from the old table and never by
 summing raw events; counts of entries count the live events. Nothing here reaches another account's events."""
 
@@ -6,12 +6,11 @@ import csv
 import io
 from datetime import date
 
-import pytest
 from sqlalchemy import func, select
 
 from app import db, measure_store, services
 from app.models import IMPORTED, Measurement
-from app.services import context_timeline, export
+from app.services import export
 from tests.live import brought_in
 from tests.test_rebirth_measures import DAY, FLOOR, YESTERDAY, drink, measure, person, switched  # noqa: F401 - fixtures
 
@@ -85,22 +84,7 @@ def test_a_measurement_goal_reads_each_days_value(person, make_user):
     assert shown["latest"] == 88
 
 
-# ---------------------------------------------------------------- 3. the timeline and the owner's counts
-
-def test_the_timeline_gives_one_entry_a_kind_and_day(person, make_user):
-    other = make_user(time_zone="UTC").id
-    drink(other, 700)
-    last = plan_day(person)
-    measure(person, "steps", 4000, on=YESTERDAY)
-    measure(person, "steps", 500, on=YESTERDAY, mode="increment")
-    out = context_timeline.read_timeline(person, start=date.fromisoformat(YESTERDAY), end=date.fromisoformat(DAY),
-                                         kinds=("measurement",))
-    found = [(e["date"], e["data"]["measure"], e["data"]["value"]) for e in out["entries"]]
-    assert sorted(found) == [(YESTERDAY, "steps", 4500), (DAY, "water_ml", 1000)]
-    assert [e["id"] for e in out["entries"] if e["data"]["measure"] == "water_ml"] == [last]
-    mine = context_timeline.read_timeline(other, start=date.fromisoformat(DAY), end=date.fromisoformat(DAY))
-    assert [(e["data"]["measure"], e["data"]["value"]) for e in mine["entries"]] == [("water_ml", 700)]
-
+# ---------------------------------------------------------------- 3. the owner's counts
 
 def test_the_owner_counts_each_live_event(person, make_user):
     other = make_user(time_zone="UTC").id
@@ -156,16 +140,6 @@ def test_the_streamed_export_writes_the_same_files(person, tmp_path):
     with zipfile.ZipFile(sink) as archive:
         for name in ("measurements.csv", "measurement_events.csv", "measurement_revisions.csv", "README.txt"):
             assert archive.read(name).decode("utf-8") == texts[name]
-
-
-@pytest.mark.old_side
-def test_the_export_off_the_switch_has_no_event_files(make_user):
-    uid = make_user(time_zone="UTC").id
-    services.log_measurement(uid, {"kind": "water_ml", "value": 500}, "claude")
-    files = export.export_data(uid)["files"]
-    assert "measurement_events.csv" not in files and "measurement_revisions.csv" not in files
-    assert files["README.txt"] == export.README
-    assert table(files["measurements.csv"])[0] == DAILY_COLUMNS
 
 
 # ---------------------------------------------------------------- 5. the import

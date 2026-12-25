@@ -16,8 +16,6 @@ from app import weight_store as store
 from app.context_models import ContextClimb, ContextPermission, ContextReceipt, ContextRecord, ContextVersion
 from app.models import Base, WriteKey, user_tables
 from app.services import account, common, consent
-from app.services import athlete_context as context
-from app.services.context_activity import record_climb
 from app.services.weight import atomic
 from tests.test_rebirth_weight import NOW, person, switched, weigh  # noqa: F401 - fixtures
 
@@ -41,20 +39,30 @@ LATER = ("measurement_event", "measurement_revision", "activity_session", "activ
          "day_fact", "target_change", "question_asked")
 
 
+def pilot_note(uid: int, *, permission=True) -> None:
+    """A note of the pilot's, its earlier version and its key, and the two choices: nothing writes these today."""
+    rows = [ContextRecord(user_id=uid, id="0" * 32, kind="body", scope="Bench Press", text="Left shoulder, better.", revision=2),
+            ContextVersion(user_id=uid, record_id="0" * 32, revision=1, payload={"text": "Left shoulder."}),
+            ContextReceipt(user_id=uid, operation="edit", key_hash="edit", fingerprint="f", record_id="0" * 32, revision=2)]
+    with db.session_scope() as s:
+        s.add_all([ContextPermission(user_id=uid, retain=True, share=True), *rows] if permission else rows)
+
+
+def pilot_climb(uid: int) -> None:
+    with db.session_scope() as s:
+        s.add(ContextClimb(user_id=uid, on_date=date(2026, 12, 16), scale="V", grade="4", attempts=2, completed=True,
+                           request_key="climb"))
+
+
 def fill(uid: int, kg: float = 80) -> None:
-    """Rows in each of the nine tables, through the services."""
+    """Rows in each of the nine tables: a weigh-in's through the services, the pilot's five put in as they were left."""
     first = atomic(uid, "log", f"weigh-key-{uid}", {"kg": kg}, lambda: weigh(uid, kg))  # a reading, a receipt with an answer
     assert "id" in first, first
     edited = services.edit_entry(uid, "bodyweight", first["id"], {"kg": kg + 0.5}, "web")  # a revision
     assert "error" not in edited, edited
     assert weigh(uid, kg + 15)["proposal"]  # held: a proposal
-    context.set_permissions(uid, retain=True, share=True)
-    note = context.create(uid, key="note", kind="body", scope="Bench Press", text="Left shoulder.", confirmed=True)
-    context.edit(uid, note["id"], key="edit", expected_revision=1, kind="body", scope="Bench Press",
-                 text="Left shoulder, better.", confirmed=True)
-    climb = record_climb(uid, on=date(2026, 12, 16), scale="V", grade="4", attempts=2, completed=True, key="climb",
-                         approved=True)
-    assert climb.get("status") not in ("confirmation_required", "key_conflict"), climb
+    pilot_note(uid)
+    pilot_climb(uid)
 
 
 def counts(uid: int) -> dict[str, int]:
@@ -150,25 +158,18 @@ def test_settings_sees_health_data_in_each_new_store(person, kind):
         with db.session_scope() as s:
             s.execute(store.readings.delete().where(store.readings.c.user_id == person))
     elif kind == "note":
-        context.set_permissions(person, retain=True, share=False)
-        context.create(person, key="note", kind="body", scope=None, text="Left shoulder.", confirmed=True)
-        with db.session_scope() as s:  # the note alone: neither its receipt nor the choice is health data
-            s.execute(ContextReceipt.__table__.delete().where(ContextReceipt.user_id == person))
-    else:
-        context.set_permissions(person, retain=True, share=True)
-        record_climb(person, on=date(2026, 12, 16), scale="V", grade="4", attempts=2, completed=True, key="climb",
-                     approved=True)
         with db.session_scope() as s:
-            for model in (ContextRecord, ContextVersion, ContextReceipt):
-                s.execute(model.__table__.delete().where(model.user_id == person))
+            s.add(ContextRecord(user_id=person, id="0" * 32, kind="body", text="Left shoulder.", revision=1))
+    else:
+        pilot_climb(person)
     assert web.holds_health_data(person) is True
 
 
 def test_a_receipt_with_no_content_and_a_memory_choice_are_not_health_data(person):
     atomic(person, "log", "a-key-123", {"kg": 80}, lambda: weigh(person, 80))
-    context.set_permissions(person, retain=True, share=False)
     assert account.purge(person)["purged"]
-    context.set_permissions(person, retain=True, share=False)
+    with db.session_scope() as s:
+        s.add(ContextPermission(user_id=person, retain=True, share=False))
     assert counts(person)[MARKER] == 1 and counts(person)["athlete_context_permission"] == 1
     assert web.holds_health_data(person) is False
     assert consent.can_share(person) is True  # the purge took no yes away
@@ -179,20 +180,6 @@ def test_a_receipt_with_no_content_and_a_memory_choice_are_not_health_data(perso
 
 
 # ---------------------------------------------------------------- the review of 2026-12-19
-
-def test_a_weigh_in_waiting_in_memory_goes_with_a_purge_and_with_the_account(make_user):
-    """Before the switch a held weigh-in waits in memory (context_precision): the purge and the delete drop it."""
-    from app import context_precision
-    from app.context_precision import PendingWeight
-    from time import monotonic
-
-    for erase in (account.purge, account.delete_account):
-        uid = make_user(time_zone="UTC").id
-        with context_precision._lock:
-            context_precision._pending[uid] = PendingWeight("t" * 28, monotonic() + 300, {"kg": 95}, "proof")
-        erase(uid)
-        assert uid not in context_precision._pending
-
 
 def test_a_failed_weight_sweep_leaves_the_group_due_again(two, switched, monkeypatch):
     me, _ = two

@@ -9,6 +9,7 @@ import pytest
 
 from app import db, services
 from app.models import Base, user_tables
+from app.move import RETIRED
 from evals.four_weeks import four_weeks
 from tests.live import brought_in
 
@@ -203,7 +204,9 @@ def test_every_table_the_person_owns_has_a_file():
                 "import_choice", "import_undo", "import_rows", "import_run_exercise"}  # a staged import's choices and an undo's counts: the import pages' own
     assert internal <= set(user_tables()) and internal.isdisjoint(exported)
     assert {"weight_reading", "weight_revision"} <= exported
-    owned = set(user_tables()) - {"call_log", "write_key", "consent_event"} - internal
+    # The tables of before the move hold no row a page or a function reads (tests/test_account_every_table.py: a delete
+    # takes them all).
+    owned = set(user_tables()) - {"call_log", "write_key", "consent_event"} - internal - set(RETIRED)
     assert owned <= exported
     assert "lift_set" in Base.metadata.tables
 
@@ -280,13 +283,12 @@ def test_a_notes_column_wherever_a_table_has_notes(make_user):
     one_of_everything(user.id)
     files = services.export_data(user.id)["files"]
     with_notes = [name for name, (model, _) in TABLES.items() if "notes" in model.__table__.c]
-    # The two metadata files are in the archive only on the switched activity store:
-    # tests/test_rebirth_activity_readers.py reads them there. The four of 0035 are read on the folded surface by
-    # tests/test_notes_export.py.
-    assert sorted(with_notes) == ["cardio_entries.csv", "cardio_metadata.csv", "climb_metadata.csv",
-                                  "food_entry_metadata.csv", "lift_session_metadata.csv", "lift_sessions.csv",
-                                  "measurement_events.csv", "weight_metadata.csv"]
-    for name in ("cardio_entries.csv", "lift_sessions.csv"):
+    # Each note is read back in tests/test_rebirth_activity_readers.py and tests/test_notes_export.py.
+    assert sorted(with_notes) == ["bodyweight.csv", "cardio_entries.csv", "cardio_metadata.csv", "climb_metadata.csv",
+                                  "food_entries.csv", "food_entry_metadata.csv", "lift_session_metadata.csv",
+                                  "lift_sessions.csv", "measurement_events.csv", "weight_metadata.csv"]
+    for name in ("bodyweight.csv", "cardio_entries.csv", "food_entries.csv", "lift_sessions.csv", "climb_metadata.csv",
+                 "measurement_events.csv"):
         assert "notes" in next(csv.reader(io.StringIO(files[name].removeprefix(BOM)))), name
 
 

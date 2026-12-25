@@ -10,7 +10,7 @@ from datetime import timedelta
 import jsonschema
 import pytest
 
-from app import answer_shape, context_precision
+
 from app.mcp_schemas import GetDataResult, shaped, with_queries
 from app.services import memory, weight
 from tests.test_rebirth_activity_surfaces import call, lifted, listed
@@ -94,18 +94,16 @@ def weight_delete(uid, kind, entry_id, revision):
     return services.delete_entry(uid, kind, entry_id, "web", revision=revision)
 
 
-def test_a_food_entry_delete_preview_gains_a_summary_and_a_weigh_in_answers_as_record_precision_does(site):
+def test_a_food_entry_delete_preview_gains_a_summary_and_a_weigh_in_gives_its_revision(site):
     client, token, uid, _ = site
     meal = call(client, token, "log", kind="food", details={"entries": [{"description": "Dal", "kcal": 200}]})
     entry = meal["entries"][0]
     preview = shaped_write(call(client, token, "delete_entry", kind="food_entry", entry_id=entry["id"],
                                 revision=entry["revision"]))
     assert preview["summary"] == "Nothing was deleted: this is a preview."
-    by_precision = answer_shape.shape("log", context_precision.record(uid, kind="bodyweight", on=DAY.isoformat(),
-                                                                      kg=80.4), True)
     by_log = call(client, token, "log", kind="bodyweight", date=(DAY - timedelta(days=2)).isoformat(),
                   details={"mode": "reading", "kg": 80.2})
-    assert set(by_precision) == set(by_log) and by_precision["revision"] == by_precision["weigh_in"]["revision"]
+    assert by_log["revision"] == by_log["weigh_in"]["revision"] == 1
 
 
 READS = (("whoami", {}), ("list_exercises", {}), ("guide", {"kind": "lifts"}), ("get_log", {"days": 7}),

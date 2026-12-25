@@ -507,8 +507,8 @@ UNPOSTED = {"/sign-out", "/settings/export",  # they write nothing through a ser
             # consent-and-policy.md: a GET never posted; no signed-in data form to sweep; no data field to vary, and a
             # posted take-back would change what every later form may do. tests/test_consent_web.py posts them.
             "/sign-in/go", "/consent", "/settings/stop-assistant", "/settings/stop-health",
-            # The rebuild pilot's pages: drawn only with the rebuild switched on, and some of their forms send their
-            # action by a button or a file. tests/test_rebirth_forms.py sweeps their 8 forms with this sweep's values.
+            # Some of their forms send their action by a button or a file: tests/test_private_page_forms.py sweeps the
+            # notes', the climbs' and the weigh-in's with this sweep's values, tests/test_rebirth_import_page.py the import's.
             "/settings/context", "/settings/climbing", "/settings/import", "/settings/weigh-in-confirm",
             "/settings/exercises",  # Stage 9's Your exercises page: drawn only on the folded surface
             # A set that waits for a yes: drawn only while one waits. tests/test_slips.py posts bad values to it.

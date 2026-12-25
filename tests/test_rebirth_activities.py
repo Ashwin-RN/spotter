@@ -265,7 +265,7 @@ def test_another_account_cannot_reach_an_activity(person, make_user):
     assert len(stored_sets(person)) == 1
 
 
-def test_the_export_carries_the_new_store_and_the_legacy_one_the_old(person):
+def test_the_export_carries_every_kind_of_activity(person):
     lift(person, ("Deadlift", 100, 5))
     services.log_cardio(person, {"exercise": "Outdoor Run", "minutes": 30, "date": DAY}, "claude")
     climb(person, "V4", key="climb-key-01")
@@ -273,8 +273,6 @@ def test_the_export_carries_the_new_store_and_the_legacy_one_the_old(person):
     assert "Deadlift" in files["lift_sets.csv"] and len(files["lift_sessions.csv"].strip().splitlines()) == 2
     assert "Outdoor Run" in files["cardio_entries.csv"]
     assert any("V4" in text for name, text in files.items() if "climb" in name)
-    old = export.export_data(person, legacy=True)["files"]
-    assert "Deadlift" not in old["lift_sets.csv"]
 
 
 # ---------------------------------------------------------------- the switch itself
@@ -328,7 +326,8 @@ def test_an_old_session_id_reaches_nothing(tmp_path):
         assert services.get_log(1, date="2026-12-12", any_date=True)["totals"]["sessions"] == 0
         assert services.edit_entry(1, "lift_session", 7, {"notes": "new"}, "web")["error"] == "not_found"
         assert services.delete_entry(1, "lift_session", 7, "web")["error"] == "not_found"
-        assert "old notes" in export.export_data(1, legacy=True)["files"]["lift_sessions.csv"]
+        with db.new_session() as s:
+            assert s.scalar(select(db_table("lift_session").c.notes)) == "old notes"  # kept, read by no page
         assert "old notes" not in export.export_data(1)["files"]["lift_sessions.csv"]
     finally:
         db.dispose()

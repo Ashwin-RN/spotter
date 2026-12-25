@@ -102,11 +102,8 @@ EXEMPT = {
                 "never reads another's note.",
     "consent_event": "Written by the consent service, read only by its own account's state, never by an entry's "
                      "id (consent-and-policy.md).",
-    # The pilot's and Stage 2's tables: tests/test_rebirth_isolation.py holds each, with B's rows in all nine, and its
-    # test_the_reach_map_names_the_nine checks that each reason here names its tests.
     # The tables of 0024 to 0026. Each is reached only with its store switched on, under the kind it stands in for.
-    # Thinner than tests/test_rebirth_isolation.py holds for weight: one test an area at the services, one at the
-    # pages for an event and a climb, not every id state over MCP and the pages.
+    # Every id state of each, over MCP and on the pages: tests/test_isolation_live.py.
     "measurement_event": "A measurement in the switched store, reached by id under kind measurement: "
                          "tests/test_rebirth_measures.py test_another_account_cannot_reach_an_event and "
                          "tests/test_rebirth_measure_surfaces.py "
@@ -146,7 +143,7 @@ EXEMPT = {
                     "test_a_routines_or_the_programs_delete_and_undo_send_its_revision.",
     "plan_change": "A goal's or the program's dated change: no function takes one. Only the export reads them, by "
                    "the person's id: tests/test_rebirth_plan_surfaces.py "
-                   "test_the_export_carries_the_switched_plans_under_the_old_headers.",
+                   "test_the_export_carries_the_plans_under_their_headers.",
     # The tables of 0028 (private notes), reached only with notes switched on, under kind context.
     "memory_note": "A note in the switched store, reached by id under kind context (edit_entry, delete_entry, "
                    "restore_entry, get_data's cursor, the notes page and its delete page): tests/test_rebirth_memory.py "
@@ -159,34 +156,13 @@ EXEMPT = {
     "memory_choice": "The person's two choices, one row keyed by the person's own id: no caller names another. "
                      "Two people's are held apart in tests/test_rebirth_memory_surfaces.py "
                      "test_the_purge_takes_every_note_version_choice_and_pilot_row_and_leaves_another_account.",
-    "weight_reading": "A weigh-in in the switched weight store: get_entry, edit_entry, delete_entry, restore_entry and "
-                      "the entry pages reach one by id under kind bodyweight, only with the store switched on. "
-                      "test_a_gets_not_found_for_bs_reading, test_a_gets_the_same_answer_over_mcp and "
-                      "test_a_gets_the_same_page_for_bs_reading hold each of them for B's live, edited, deleted and "
-                      "legacy ids; test_a_reading_id_is_never_read_as_another_kind every other kind name; "
-                      "test_as_import_never_matches_bs_readings the import's match by day and value.",
+    # tests/test_isolation_live.py sends A's every call and page with B's ids, tokens and keys, on every store the site
+    # uses: its test_a_person_never_meets_what_is_anothers holds the four below.
+    "weight_reading": "A weigh-in, reached by id under kind bodyweight by every function and page that takes one.",
     "weight_revision": "A weigh-in's earlier values: no function takes a revision. The undo reaches one only through "
-                       "the person's own reading, the export by the person's id: "
-                       "test_a_gets_not_found_for_bs_reading[edited-undo_edit], "
-                       "test_a_export_holds_none_of_bs_weight_history and test_reads_at_large.",
-    "weight_proposal": "A held weigh-in, reached only by its token together with the person's id and channel: "
-                       "test_a_cannot_resolve_bs_proposal, test_a_cannot_confirm_or_cancel_bs_import, "
-                       "test_a_gets_the_same_answer_over_mcp and test_a_gets_the_same_page_for_bs_proposal.",
-    "fitness_receipt": "A write's own key in the switched store, read by the person's id and the key together: "
-                       "test_bs_key_is_a_fresh_write_for_a and test_bs_key_over_mcp_is_a_fresh_write_for_a.",
-    "athlete_context_permission": "The person's own note choices, keyed by their id alone: "
-                                  "test_permissions_are_per_person.",
-    "athlete_context_record": "A note, keyed by the person's id and the note's id together: "
-                              "test_a_cannot_change_bs_note, test_bs_note_key_is_a_fresh_note_for_a, "
-                              "test_a_gets_the_same_page_for_bs_note, test_plateau_shows_a_none_of_bs_notes and "
-                              "test_reads_at_large.",
-    "athlete_context_version": "A note's earlier versions: restore reaches one only through the person's own note, "
-                               "the export by the person's id: test_a_cannot_change_bs_note and test_reads_at_large.",
-    "athlete_context_receipt": "A note write's own key, keyed by the person's id, the operation and the key "
-                               "together: test_bs_note_key_is_a_fresh_note_for_a and test_reads_at_large.",
-    "context_climb": "A climb: no function takes a climb's id. record_climb reads a request key with the person's "
-                     "id: test_bs_climb_key_is_a_fresh_climb_for_a, "
-                     "test_bs_climb_key_on_the_page_is_a_fresh_climb_for_a and test_reads_at_large.",
+                       "the person's own reading, the export by the person's id.",
+    "weight_proposal": "A held weigh-in, reached only by its token together with the person's id and channel.",
+    "fitness_receipt": "A write's own key, read by the person's id and the key together.",
 }
 
 # Tables with no user_id of their own, owned through a parent that has one.

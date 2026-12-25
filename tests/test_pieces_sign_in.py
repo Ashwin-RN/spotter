@@ -1,7 +1,7 @@
 """A link to a page of the record, kept through a sign-in (the page contract, section 8 and T12). Signed out, the link goes
 beside the sign-in: in the sign-in page's address and form, then in the session with the state, and the callback takes
 it out with the state and lands on it once. Nothing that was sent is ever the address: it is built again from what the
-list of pieces read. Every store switched here but where a test says so. Synthetic data only; no network: the provider
+list of pieces read. Synthetic data only; no network: the provider
 is the seam of tests/test_web.py, and its delete is replaced."""
 
 import base64
@@ -21,7 +21,6 @@ from sqlalchemy import update
 from app import config, db, links, pieces, users, web, web_auth
 from app.models import ConsentEvent, User
 from app.services import usda
-from tests.test_rebirth_agent_surface import MIXED, mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_memory import site, switched  # noqa: F401 - fixtures
 from tests.test_web import (  # noqa: F401 - fixtures
     CODE, PROVIDER, SITE, WEB, client, only_user, plant_session, post, seam, session_of, sign_in, user_count, web_client,
@@ -443,17 +442,6 @@ def plain(client) -> None:
     assert back(client, state).headers["location"] == TODAY
     assert client.get("/sign-in", params={"view": LINK}).headers["location"] == TODAY
     assert client.get("/sign-in/go", params={"view": LINK}).headers["location"] == TODAY
-
-
-@pytest.mark.old_side
-def test_with_the_switch_off_the_sign_in_is_as_it_was(client):
-    sign_in(client)
-    plain(client)
-
-
-@pytest.mark.parametrize("mixed", MIXED, indirect=True)
-def test_on_a_mixed_surface_the_sign_in_is_as_it_was(mixed):
-    plain(mixed[0])
 
 
 def test_with_no_web_sign_in_the_folded_page_says_it_is_not_set_up(switched, web_client):
