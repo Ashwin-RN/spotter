@@ -161,7 +161,7 @@ from sqlalchemy.orm import selectinload
 from app import db, fitness_store, formatting, import_store, links, measure_store, metrics, rules, users, weight_store
 from app.models import FOOD_SOURCES, IMPORTED, Bodyweight, CardioEntry, FoodEntry, LiftSession, Measurement, User
 from app.services import body, cardio, common, food, lifts, measurements, weight
-from app.services.common import check_by, check_data, check_write_limit, exercises, lock_user, no_account
+from app.services.common import check_by, check_data, check_write_limit, exercises, is_key, lock_user, no_account
 from app.services.entries import SESSION_NOTE
 
 log = logging.getLogger(__name__)
@@ -1468,7 +1468,7 @@ def _offered(user_id: int, data: dict, wanted) -> dict | None:
     (ruling 4: the yes is bound to the list of own exercises the preview showed). None: go on."""
     dry, _ = _dry_run(data.get("dry_run"))
     token = data.get("token")
-    if dry or not isinstance(token, str) or not token:
+    if dry or not is_key(token):
         return None
     with db.session_scope() as s:
         row = s.execute(select(weight_store.pending.c.payload).where(
@@ -1566,7 +1566,7 @@ def _settle(s, batch, status: str) -> None:
 def _by_token(s, user, data: dict, units: dict, namespace: str | None, by: str, token) -> dict:
     """A write that sends a preview's token: exactly that preview's rows, or nothing."""
     words = _words()
-    if not isinstance(token, str) or not token:
+    if not is_key(token):
         return rules.error(*words.IMPORT_TOKEN_EXPIRED)
     batch = _by_proposal(s, user, token)
     if batch is not None and batch.status == "published":
@@ -1684,7 +1684,7 @@ def cancel(user_id: int, token, by: str) -> dict:
         limited = check_write_limit(s, user.id)
         if limited:
             return limited
-        if not import_store.folded() or not isinstance(token, str) or not token:
+        if not import_store.folded() or not is_key(token):
             return rules.error(*_words().IMPORT_TOKEN_EXPIRED)
         batch = _by_proposal(s, user, token)
         if batch is None or batch.status != "staged" or weight.take(s, user, token, by) is None:

@@ -303,7 +303,7 @@ def take(s, user, token, by):
     """The proposal behind this token, taken: deleted, so it is spent once. Its row, or None when it is not this
     account's by this channel, has ended, or was made under another authority (resolve's own checks). One with no end is
     the person's to answer by either channel, whatever has changed since: what the account allows now is asked by resolve."""
-    if not isinstance(token, str):
+    if not common.is_key(token):
         return None
     mine = (pending.c.user_id == user.id, or_(pending.c.channel == by, pending.c.expires_at == NO_END),
             pending.c.token == token)
@@ -340,7 +340,7 @@ def resolve(user_id, token, action, by, kind=KIND):
     """The person's yes or no to one question. kind: what the answer was sent as, a weigh-in's or a lift's. Each kind's
     yes answers its own alone: one sent as the other changes nothing, and the question waits on. Run inside atomic, as
     both doors do: the yes to an edit is that edit made again, in this same transaction."""
-    if action not in ("confirm", "cancel") or not isinstance(token, str):
+    if action not in ("confirm", "cancel") or not common.is_key(token):
         return _expired()
     with db.session_scope() as s:
         user = common.lock_user(s, user_id)
