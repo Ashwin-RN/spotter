@@ -738,8 +738,8 @@ class GoalNumbers(BaseModel):
                     "sessions at or over it, else the latest such time. Null with nothing logged.")
     status: str = Field(
         description="reached (latest is at or past the target), on track (the target can still be reached by the "
-                    "date), behind (the chance to reach it by the date is under 1 in 4, going by the pace so far and how "
-                    "much it varies; a pace that is flat or points away has no chance), or not "
+                    "date), behind (the chance to reach it by the date is under 1 in 4, going by the entries so far "
+                    "and how much they swing; a pace that is flat or points away has no chance), or not "
                     "enough data (too few entries, or a goal under 4 weeks old that would read behind).")
     needed_per_week: float | None = Field(
         description="The steady change per week from latest that reaches the target by its date, in unit. Signed. "
@@ -751,7 +751,7 @@ class GoalNumbers(BaseModel):
         description="The middle of projected_range, YYYY-MM-DD. Null when its to is null, or no day can be given. "
                     "Never say it alone: say projected_note.")
     projected_range: ProjectedRange | None = Field(
-        default=None, description="The days the target may be reached between at the pace so far, meant to hold the "
+        default=None, description="The days the target may be reached between, going by the entries so far: meant to hold the "
                                   "true day 8 times in 10. Null when no day can be given, or it is reached.")
     projected_note: str | None = Field(
         default=None, description="When the target may be reached, or why no day can be given, ready to say as "

@@ -1,14 +1,14 @@
-"""The day a goal may be reached: from the paces a person's own record has had, a first day and a last day, or a plain
+"""The day a goal may be reached: from how a person's own record has moved, a first day and a last day, or a plain
 reason why no day can be given.
 
 Pure: no database, no clock. Readings are (date, value) pairs, today is the caller's.
 
 pace(points, today, since=None) -> Pace | None
     A straight line through the readings held() gives. Since the day a goal was set it is the goal's pace, what its card
-    says and what ahead() works from; with no since it is the last 6 weeks, a lift's trend. None with fewer than 4
-    readings, or all on 1 day.
+    says; with no since it is the last 6 weeks, a lift's trend. None with fewer than 4 readings, or all on 1 day.
 ahead(points, today, target, lower, *, best=0, since=None) -> Ahead
-    When that pace arrives. first and last are meant to hold 8 in 10, middle is between them. why says what no day rests on:
+    When the target may be reached, going by those readings. first and last are meant to hold 8 in 10, middle is between
+    them. why says what no day rests on:
       nothing   nothing logged
       silent    nothing logged for longer than a break (day_rules.break_after)
       few       entries on fewer than 6 days, or over less than 4 weeks
@@ -22,26 +22,30 @@ status(found, today, by, set_on, arrives) -> str
     date is under 1 in 4. One rule for every kind of goal.
 tells_nothing(found, today) -> bool
     True for a first day alone that comes too near to narrow anything: no day is said.
+going_by(history) -> str
+    The opening words of what is said of the days ahead: the entries it goes by.
 said(found, today, state=None, asked=None, what="day") -> str
-    The answer in one sentence. A pace over more than 6 weeks is said with its weeks. asked: the day it is read on, when that
-    is later than today: the days are written as they are on that one. what: what was asked for, a day or a figure by one: with
-    too few entries there is neither.
+    The answer in one sentence, opened by going_by. A history over more than 6 weeks is said with its weeks. asked: the day
+    it is read on, when that is later than today: the days are written as they are on that one. what: what was asked for, a
+    day or a figure by one: with too few entries there is neither.
 lately(points, today, found, lower, small) -> str | None
     One more sentence, for a goal whose last 6 weeks tell another story than its pace: flat, away or towards the target.
 
 since is the day the goal was set. The readings read are those since the record last broke off
 (day_rules.current_run), from that day on, but at least the last 6 weeks and at most the last 26.
 
-How far the days stand apart is a random walk with drift (Hyndman and Athanasopoulos, Forecasting: Principles and Practice, 3rd
-edition, table 5.2). The history is cut into stretches of a quarter of it, at most 4 weeks. The drift is the pace, and the
-spread is how far each stretch lands from it: n stretches ahead it is that, times the square root of n(1 + n / the stretches
-there were). People slow down, so the last day is worked out at a pace 20% slower. Measured on made-up people on 25 December
-2026: docs/contracts/figures-phase-1.md, 1g."""
+The days ahead and the status are one chance, read off a local linear trend (Durbin and Koopman, Time Series Analysis by
+State Space Methods, 2nd edition, 2012): where the person stands is a level that wanders, moved on each day by a pace. It is
+told as two stories, one in which the pace holds and one in which it moves, and each counts by how well it told every reading
+from the ones before it. So a stall that carries on is read as a new pace. A reading far from where it was looked for counts
+for less (Huber, Robust Statistics, 1981), so one light day is not. The pace a card says is another figure: the straight line
+through the same readings, which is what has been. Measured on made-up people on 25 December 2026:
+docs/contracts/figures-phase-1.md, 1g."""
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from statistics import mean
+from statistics import NormalDist, fmean, mean
 
 from app import day_rules, formatting, metrics
 
@@ -49,8 +53,12 @@ MOST_DAYS = 182                     # the longest history a pace is worked out f
 LEAST_DAYS = metrics.PROJECTION_DAYS  # and the shortest, where there is that much
 ENTRY_DAYS, OVER_DAYS = 6, 28       # the least a day is given on: entries on 6 days, over 4 weeks
 STRETCH, STRETCHES = 28, 4          # a stretch is this share of the history, and never longer than so many days
-SLOWER = 0.2                        # the last day's pace is this much slower. At 0.1 the two days hold 78 in 100 weights, at
-                                    # 0.2 84, and at 0.3 88, but then 15 in 100 people get a last day in place of 20
+# The two stories of a history, by how far the pace itself moves over it: it holds, or it is free to move. In both the level
+# wanders. Each is a variance over the whole history, as so many times the variance of one reading.
+PACE_MOVES, LEVEL_WANDERS = (0.0, 1000.0), 2.0
+FAR = 1.5                           # a reading further than this many swings from where it was looked for counts for less:
+                                    # Huber's limit, as huber() in R's MASS package has it
+SLOWER = 0.1                        # the last day's pace is this much slower
 TIMES_AHEAD = 2                     # no day is given further off than this many times the history
 BEST_LAST_DAYS = 84                 # a last day for the best of 28 days takes this much history
 YOUNG_DAYS = 28                     # a goal younger than this is never behind
@@ -60,13 +68,6 @@ FLAT, AWAY, TOWARDS = (f"It has {did} the last {LEAST_DAYS // 7} weeks." for did
     "been flat for", "moved away from the target over", "moved towards the target over"))
 HELD = (8, 10)                      # the two days are meant to hold the true one 8 times in 10
 BEHIND = (1, 4)                     # a goal is behind when the chance to be there by its date is under 1 in 4
-# Student's t, by degrees of freedom: 26 weeks hold 7 stretches, so there are never more than 5.
-T_1_IN_10 = (3.078, 1.886, 1.638, 1.533, 1.476)  # the first and the last day: 1 in 10 is left out at each end
-T_1_IN_4 = (1.000, 0.816, 0.765, 0.741, 0.727)   # BEHIND
-# Why 1 in 4. Of 1,000 made-up people exactly on pace at each of 12 points of goals of 2 months, 3 months, 1 year and 3 years,
-# told behind where it was worst (25 December 2026): body weight 10 in 100, a lift 9, a time 21, a waist 8. Of those whose
-# readings swing nearly twice as far: 11, 16, 23 and 12. At 3 in 10 body weight is at 14. The most is meant to be 10 for body
-# weight and 15 for the rest: a time over a distance misses it.
 
 
 # The kinds that go by a best of 28 days, and the side of the line it stands on, whichever way the line goes: 1 the highest, -1
@@ -86,29 +87,44 @@ class Pace:
 
 
 @dataclass(frozen=True)
-class Walk:
-    """The way ahead, up being towards the target: a line, and how far from it the person may come to stand."""
-    now: float      # the line today
+class Story:
+    """One way the readings may have come about, as the Kalman filter leaves it on the day of the last one."""
+    level: float
     per_day: float
-    aim: float      # where the line stands when the target is reached
-    off: float      # the variance of one stretch: how far from the pace it lands
-    whole: int      # the stretches from the first to the last
-    since: float    # the stretches from the middle of the last one to today
-    size: int       # a stretch in days
-    free: int       # degrees of freedom
+    spread: tuple[float, float, float]  # how unsure the level is, the two together, and the pace
+    moves: float                        # what a day adds to the pace's variance, and to the level's
+    wanders: float
+    swing: float                        # how far one reading stands off the level, as a rule
+    told: float                         # how well it told each reading from those before it: a log likelihood
 
-    def stands(self, h: int, t: tuple[float, ...], side: int, slower: float = 0.0) -> float:
-        """The edge of the likely h days ahead. t: how likely. side: 1 the good edge, -1 the poor one."""
-        n = self.since + h / self.size
-        return (self.now + self.per_day * (1 - slower) * h
-                + side * t[self.free - 1] * math.sqrt(self.off * n * (1 + n / self.whole)))
+
+@dataclass(frozen=True)
+class Walk:
+    """The way ahead, up being towards the target: the stories, each counted by how well it told the readings."""
+    stories: tuple[tuple[float, Story], ...]
+    since: int      # the days from the last reading to today
+    aim: float      # where the level stands when the target is reached
+
+    @property
+    def now(self) -> float:
+        return sum(share * (told.level + told.per_day * self.since) for share, told in self.stories)
+
+    def chance(self, h: int, aim: float, slower: float = 0.0) -> float:
+        """How likely the level is to stand at the aim h days ahead."""
+        n = self.since + h
+        out = 0.0
+        for share, told in self.stories:
+            (a, b, c), line = told.spread, told.level + told.per_day * (n - slower * h)
+            wide = math.sqrt(a + 2 * n * b + n * n * c + told.moves * n ** 3 / 3 + told.wanders * n)
+            out += share * NormalDist(line, wide).cdf(aim)
+        return 1 - out
 
 
 @dataclass(frozen=True)
 class Ahead:
     why: str | None = None
     per_day: float | None = None  # pace()'s own
-    now: float | None = None      # where the measure stands today: the line, and for a best, how far a best stands past it
+    now: float | None = None      # where the measure stands today: the level, and for a best, how far a best stands past it
     points: int = 0
     entry_days: int = 0           # the days with an entry
     over: int = 0                 # the days from the first entry to the last, both counted
@@ -177,41 +193,66 @@ def _days_ahead(found: Ahead, xy: list[tuple[int, float]], per_day: float, targe
                 best: int) -> Ahead:
     long, limit = found.history, TIMES_AHEAD * found.history
     size = min(STRETCH, long // STRETCHES)
-    held: dict[int, list[float]] = {}
-    for x, y in xy:
-        held.setdefault((long - x) // size, []).append(y)
-    ends = sorted(((n, mean(ys)) for n, ys in held.items()), reverse=True)  # how many stretches ago, the oldest first
-    if len(ends) < 3:
+    if len({(long - x) // size for x, _ in xy}) < 3:
         return replace(found, why="bunched")
-    # How far each stretch lands from the pace, the line of all the readings. One with nothing before it is held to the last
-    # that has something, over the longer way.
-    free = len(ends) - 2
-    off = sum((b - a - per_day * size * (m - n)) ** 2 / (m - n) for (m, a), (n, b) in zip(ends, ends[1:])) / free
-    since = ends[-1][0] + 0.5
-    now = ends[-1][1] + per_day * size * since
+    days: dict[int, list[float]] = {}  # one reading a day: a second one on it is no second witness
+    for x, y in xy:
+        days.setdefault(x, []).append(y)
+    readings = sorted((x, fmean(ys)) for x, ys in days.items())
+    stories = []
+    for moves in PACE_MOVES:  # told twice: how far the readings swing, then with the far ones counting for less
+        plain = _story(readings, moves / long ** 3, LEVEL_WANDERS / long)
+        stories.append(_story(readings, moves / long ** 3, LEVEL_WANDERS / long, FAR * plain.swing))
+    most = max(story.told for story in stories)
+    shares = [math.exp(story.told - most) for story in stories]
 
     # A best of 28 days stands off the line, on its own side. The middle day aims at how far it does as a rule, the first
     # day at the most helpful it has been.
     past = _bests_past(xy, per_day, long, best)
     aim, soonest_aim = (target - best * max(0.0, best * far) for far in (mean(past), max(past)))
-    found = replace(found, now=up * (now + target - aim))
+    walk = Walk(tuple((share / sum(shares), story) for share, story in zip(shares, stories)), long - xy[-1][0], aim)
+    found = replace(found, now=up * (walk.now + target - aim))
     if round(per_day * 7, 2) <= 0:
         return replace(found, why="away")
-    walk = Walk(now, per_day, aim, off, ends[0][0] - ends[-1][0], since, size, free)
 
-    def arrives(side: int, at: float, slower: float = 0.0) -> int | None:
-        """The first day ahead on which that edge of the likely stands at the aim."""
-        return next((h for h in range(limit + 1) if walk.stands(h, T_1_IN_10, side, slower) >= at), None)
+    def arrives(chance: float, at: float, after: int | None = 0, slower: float = 0.0) -> int | None:
+        """The first day ahead, from that one on, on which the chance to stand there is this."""
+        ahead_of = () if after is None else range(after, limit + 1)
+        return next((h for h in ahead_of if walk.chance(h, at, slower) >= chance), None)
 
     def day(h: int | None) -> date | None:
         return None if h is None else today + timedelta(days=h)
 
-    first, middle = arrives(1, soonest_aim), max(0, math.ceil(round((aim - now) / per_day, 6)))
-    if middle > limit:
+    # Each day is looked for from the one before it: what is likely by a day was possible by then.
+    first = arrives((1 - HELD[0] / HELD[1]) / 2, soonest_aim)
+    middle = arrives(0.5, aim, first)
+    if middle is None:
         return replace(found, why="far", first=day(first), walk=walk)
-    last = None if best and long < BEST_LAST_DAYS else arrives(-1, aim, SLOWER)
-    return replace(found, first=day(middle if first is None else min(first, middle)), middle=day(middle),
-                   last=None if last is None else day(max(last, middle)), walk=walk)
+    last = None if best and long < BEST_LAST_DAYS else arrives((1 + HELD[0] / HELD[1]) / 2, aim, middle, SLOWER)
+    return replace(found, first=day(first), middle=day(middle), last=day(last), walk=walk)
+
+
+def _story(readings: list[tuple[int, float]], moves: float, wanders: float, most: float = math.inf) -> Story:
+    """The readings, one a day in order, gone through: a level and a pace, each put right by how far the next one lands.
+    The Kalman filter of a local linear trend, in variances of one reading, which is itself worked out from all the misses.
+    moves and wanders: what a day adds to the variance of the pace, and of the level. most: how far a reading may miss, in
+    its own unit, and still count in full. One further off is taken as a rougher reading, by just as much as it is further."""
+    (was, level), pace = readings[0], 0.0
+    a, b, c = 1.0, 0.0, 1e6  # nothing is known of the pace yet
+    missed = wide = 0.0
+    for x, y in readings[1:]:
+        t, was = x - was, x
+        level += pace * t
+        a, b, c = (a + 2 * t * b + t * t * c + moves * t ** 3 / 3 + wanders * t, b + t * c + moves * t * t / 2, c + moves * t)
+        miss = y - level
+        whole = max(a + 1, (miss / most) ** 2)
+        missed, wide = missed + miss * miss / whole, wide + math.log(whole)
+        level, pace = level + miss * a / whole, pace + miss * b / whole
+        a, b, c = a - a * a / whole, b - a * b / whole, c - b * b / whole
+    free = len(readings) - 2
+    one = max(missed / free, 1e-9)  # the variance of one reading
+    return Story(level, pace, (a * one, b * one, c * one), moves * one, wanders * one, math.sqrt(one),
+                 -(free * math.log(one) + wide) / 2)
 
 
 def _bests_past(points: list[tuple[int, float]], per_day: float, long: int, side: int) -> list[float]:
@@ -237,9 +278,15 @@ def status(found: Ahead, today: date, by: date, set_on: date, arrives: bool) -> 
     left, walk = (by - today).days, found.walk
     if found.why in ("few", "bunched"):  # too little to call anyone behind
         return "on track" if arrives and left >= 0 else "not enough data"
-    if walk and left >= 0 and walk.stands(left, T_1_IN_4, 1) >= walk.aim:
+    if walk and left >= 0 and walk.chance(left, walk.aim) >= BEHIND[0] / BEHIND[1]:
         return "on track"
     return "not enough data" if (today - set_on).days < YOUNG_DAYS else "behind"
+
+
+def going_by(history: int) -> str:
+    """The opening words of what is said of the days ahead: what it goes by. history: Ahead's own."""
+    weeks = "the entries so far" if history <= LEAST_DAYS else f"the last {_n(round(history / 7), 'week', 'weeks')}"
+    return f"Going by {weeks}"
 
 
 def _n(n: int, one: str, many: str) -> str:
@@ -249,9 +296,9 @@ def _n(n: int, one: str, many: str) -> str:
 def tells_nothing(found: Ahead, today: date) -> bool:
     """A first day with no last day, nearer than a third of the way to the middle day (or, with no middle day, to the
     furthest a day is given): it rules out next to nothing, and sounds like a hope. On made-up people the true day came
-    by twice as far off as such a first day for 4 in 100 body weights, 3 lifts, 3 waists and 1 run time. Of the first days
-    alone that are said it is 48, 21, 30 and 12. It holds one back for 6 in 100 people with a body weight goal, 14 with a
-    waist, 42 with a lift and 62 with a time."""
+    by twice as far off as such a first day for 9 in 100 body weights, 5 lifts, 6 waists and 1 run time. Of the first days
+    alone that are said it is 44, 19, 31 and 3. It holds one back for 13 in 100 people with a body weight goal, 16 with a
+    waist, 43 with a lift and 62 with a time."""
     if found.first is None or found.last is not None:
         return False
     middle = (found.middle - today).days if found.middle else TIMES_AHEAD * found.history + 1
@@ -269,7 +316,7 @@ def said(found: Ahead, today: date, state: str | None = None, asked: date | None
 
 def _said(found: Ahead, today: date, state: str | None, asked: date, what: str) -> str:
     day = lambda d: formatting.day(d, asked)  # noqa: E731
-    pace = "so far" if found.history <= LEAST_DAYS else f"of the last {_n(round(found.history / 7), 'week', 'weeks')}"
+    begins = going_by(found.history)
     if found.why == "nothing":
         return f"Nothing logged yet, so no {what} can be given."
     if found.why == "silent":
@@ -287,23 +334,23 @@ def _said(found: Ahead, today: date, state: str | None, asked: date, what: str) 
     if found.why == "away":
         if state == "not enough data":
             return f"Too early to give a day. This goal is under {YOUNG_DAYS // 7} weeks old."
-        return f"At the pace {pace} it is not reached: it is not moving towards the target."
+        return f"{begins} no day can be given: it is not moving towards the target."
     if found.first is None:
         weeks = found.history // 7
         return (f"Too far off to give a day. There are {_n(weeks, 'week', 'weeks')} of entries, and a day is given at "
                 f"most {_n(TIMES_AHEAD * weeks, 'week', 'weeks')} ahead.")
     if tells_nothing(found, today):
-        return (f"At the pace {pace} no day can be given yet: it could come soon or a long way off. A steady pace over more "
+        return (f"{begins} no day can be given yet: it could come soon or a long way off. A steady pace over more "
                 "weeks would narrow it down.")
     if found.last is None:
         soon = "it may be reached any day now" if found.first == today else \
             f"it is reached on {day(found.first)} at the soonest"
-        return f"At the pace {pace} {soon}. How late it can be is not clear yet."
+        return f"{begins} {soon}. How late it can be is not clear yet."
     if found.first == today:
-        return f"At the pace {pace} it may be reached any day now, and most likely by {day(found.last)}."
+        return f"{begins} it may be reached any day now, and most likely by {day(found.last)}."
     if found.first == found.last:
-        return f"At the pace {pace} it is most likely reached on {day(found.first)}."
-    return f"At the pace {pace} it is most likely reached between {day(found.first)} and {day(found.last)}."
+        return f"{begins} it is most likely reached on {day(found.first)}."
+    return f"{begins} it is most likely reached between {day(found.first)} and {day(found.last)}."
 
 
 def lately(points: Sequence[tuple[date, float]], today: date, found: Ahead, lower: bool, small: float) -> str | None:

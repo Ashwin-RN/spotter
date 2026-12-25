@@ -1874,8 +1874,7 @@ def _by_then(m: _Moment, day: date, now: float, reach: Callable, points: list, q
     found = reach(now, False)
     if found.why in ("silent", "few", "bunched"):
         return finish.said(found, m.today, what="figure")
-    weeks = round(found.history / 7)
-    pace = "At the pace so far" if found.history <= finish.LEAST_DAYS else f"At the pace of the last {_count(weeks, 'weeks')}"
+    pace = finish.going_by(found.history)
     if round(found.per_day * 7, 2) == 0:
         return f"{pace} it is not moving, so no figure is given for that day."
     if (day - m.today).days > finish.TIMES_AHEAD * found.history:

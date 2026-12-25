@@ -156,16 +156,16 @@ WORKS_PART = (
     "Your pace so far is a straight line through your entries since you set the goal, or since your last long break.",
     f"It looks back {count(M.PROJECTION_DAYS // 7)} to {count(finish.MOST_DAYS // 7)} weeks, and needs at least "
     f"{count(M.PROJECTION_MIN_POINTS)} points on {count(2)} days.",  # the review's L2: on 2 days
-    "When you get there. That pace gives a first day you can reach the target and, once there is enough to go on, a last "
+    "When you get there. Those entries give a first day you can reach the target and, once there is enough to go on, a last "
     "day.",
     f"They are meant to hold the true day {count(finish.HELD[0])} times in {count(finish.HELD[1])}.",
     f"There is no day with entries on under {count(finish.ENTRY_DAYS)} days or over less than "
     f"{count(finish.OVER_DAYS // 7)} weeks, or after a long silence.",
-    "There is none either when the line is flat, points away, or gets there further off than twice your history.",
+    "There is none either when the line is flat or points away, or when the target is further off than twice your history.",
     "Nor is there one while the first day is all there is and it is too near to tell you anything.",
     "On track or behind. On track means you can still reach the target by your date.",
-    f"Behind means that the chance of that is under {count(finish.BEHIND[0])} in {count(finish.BEHIND[1])}, going by your pace and "
-    "how much it varies.",
+    f"Behind means that the chance of that is under {count(finish.BEHIND[0])} in {count(finish.BEHIND[1])}, going by those entries "
+    "and how much they swing.",
     "A pace that is flat or points away has no chance.",
     f"A goal in its first {count(finish.YOUNG_DAYS // 7)} weeks is never called behind.",
     "The plan line. A straight line from your start to your target, by their dates.",

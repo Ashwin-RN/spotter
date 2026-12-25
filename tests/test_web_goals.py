@@ -2027,7 +2027,7 @@ def test_the_four_week_charts_on_the_fixed_day(signed, monkeypatch):
     assert weight["desc"] == (
         "Started 79.9 kg on Wed 14 Oct. 79.01 kg now against 78.96 kg on the plan line today: 0.05 kg behind. "
         "Target 77 kg by Tue 5 Jan 2027. Needed -0.25 kg a week. So far -0.29 kg a week. "
-        "At the pace so far it is reached on Fri 11 Dec at the soonest. How late it can be is not clear yet.")
+        "Going by the entries so far it is reached on Sun 13 Dec at the soonest. How late it can be is not clear yet.")
 
 
 def test_a_chart_with_one_point_draws_the_plan_line_one_ringed_dot_and_today(signed, monkeypatch):

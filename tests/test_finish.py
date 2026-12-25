@@ -108,7 +108,7 @@ def test_a_last_stretch_at_another_pace_moves_the_days_further_apart():
     def last_stretch(pace):
         points = [(d, v if n < 84 else 75.8 - pace * (n - 84)) for n, (d, v) in enumerate(line(range(0, 112), wobble=0.1))]
         return finish.ahead(points, on(111), 72.0, True, since=D0)
-    same, slowed, faster = (last_stretch(pace) for pace in (0.05, 0.02, 0.08))
+    same, slowed, faster = (last_stretch(pace) for pace in (0.05, 0.04, 0.06))
     assert slowed.last > same.last and faster.first < same.first
     assert slowed.last - slowed.first > same.last - same.first < faster.last - faster.first
 
@@ -132,17 +132,14 @@ def test_status_against_the_persons_own_date():
 
 
 @pytest.mark.parametrize("best", [0, -1])
-def test_every_kind_of_goal_goes_by_one_chance(best):
-    """The same readings and the same date get the same word whatever the goal is about, and whatever the last 6 weeks did."""
+def test_every_goal_goes_by_one_chance(best):
+    """status is asked with no kind of goal and nothing of the last 6 weeks, so the same readings and date get one word."""
     points = [(d, v + 0.8 * math.sin(i / 3)) for i, (d, v) in enumerate(line(range(0, 100, 2)))]  # an unsteady pace
     today = on(99)
     found = finish.ahead(points, today, 70.0, True, best=best, since=D0)
     words = []
     for ahead in range(-5, 400, 5):
-        said = {status(points, today, 70.0, today + timedelta(days=ahead), D0, best=best, kind=kind, lately=lately)
-                for kind in goals.KINDS_NOW for lately in (None, finish.FLAT, finish.AWAY, finish.TOWARDS)}
-        assert len(said) == 1, ahead
-        words += said
+        words.append(status(points, today, 70.0, today + timedelta(days=ahead), D0, best=best))
     turns = words.index("on track")
     assert words == ["behind"] * turns + ["on track"] * (len(words) - turns)      # a later date is never the worse one
     assert found.first < today + timedelta(days=turns * 5 - 5) < found.middle     # late by a little is no reason
@@ -153,25 +150,25 @@ def test_every_kind_of_goal_goes_by_one_chance(best):
 def test_a_middle_day_too_far_off_to_give_goes_by_the_same_chance(best):
     """The first day can still be given; the middle is over twice the history away."""
     points = [(d, v + 0.9 * math.sin(i / 3)) for i, (d, v) in enumerate(line(range(0, 100, 2), per_day=-0.012))]
-    found = finish.ahead(points, on(99), 75.0, True, best=best, since=D0)
+    found = finish.ahead(points, on(99), 64.0, True, best=best, since=D0)
     assert found.why == "far" and found.first and found.middle is None
-    assert status(points, on(99), 75.0, found.first - timedelta(days=30), D0, best=best) == "behind"
+    assert status(points, on(99), 64.0, found.first - timedelta(days=30), D0, best=best) == "behind"
     later = on(99) + timedelta(days=finish.TIMES_AHEAD * found.history + 30)      # further off than any day is given for
-    assert status(points, on(99), 75.0, later, D0, best=best) == "on track"
+    assert status(points, on(99), 64.0, later, D0, best=best) == "on track"
 
 
 def test_a_first_day_alone_that_narrows_nothing_is_not_said():
-    """Back after a break of 5 months, 30 days of weigh-ins: 2.5 kg left at 0.3 kg a week, and a first day a week off."""
+    """Back after a break of 5 months, 30 days of rough weigh-ins: 1.5 kg left at 0.3 kg a week, a first day 10 days off."""
     today = on(250)
     before = [(d, 90 - 0.05 * n) for n, d in enumerate(on(n) for n in range(70))]
-    points = before + [(on(220 + n), 81.7 - 0.3 / 7 * n + 0.5 * math.sin(n / 4)) for n in range(31)]
-    found = finish.ahead(points, today, 78.0, True, since=D0)
+    points = before + [(on(220 + n), 81.7 - 0.3 / 7 * n + math.sin(2.4 * n)) for n in range(31)]
+    found = finish.ahead(points, today, 79.0, True, since=D0)
     first, middle = (found.first - today).days, (found.middle - today).days
     assert found.last is None and 0 < first < middle / 3 and middle > 28, (first, middle)
     said = finish.said(found, today)
-    assert said == ("At the pace so far no day can be given yet: it could come soon or a long way off. A steady pace over "
-                    "more weeks would narrow it down.")
-    assert status(points, today, 78.0, found.first - timedelta(days=1), D0) == "behind"       # the status still reads it
+    assert said == ("Going by the entries so far no day can be given yet: it could come soon or a long way off. A steady "
+                    "pace over more weeks would narrow it down.")
+    assert status(points, today, 79.0, found.first - timedelta(days=1), D0) == "behind"       # the status still reads it
 
 
 @pytest.mark.parametrize("first, middle, last, told", [
@@ -252,7 +249,7 @@ def people(kind: str, length: int, asked: int, count: int):
     ("weight", 61, 0.90, 0.80), ("weight", 365, 0.90, 0.80), ("lift", 61, 0.85, None), ("lift", 365, 0.85, 0.80)])
 def test_the_range_holds_the_true_day_as_often_as_it_says(kind, length, early, within):
     asked, first, not_before, both, inside, steady, behind = length // 2, 0, 0, 0, 0, 0, 0
-    for sort, points, target, there in people(kind, length, asked, 160):
+    for sort, points, target, there in people(kind, length, asked, 1600):
         found = finish.ahead(points, on(asked), target, False, best=kind == "lift", since=D0)
         if found.first:
             first += 1
@@ -327,7 +324,7 @@ def test_the_range_the_sentence_the_pace_and_the_status_come_from_one_working(us
         span = g["projected_range"]
         assert set(span) == {"from", "to", "days_of_history"} and span["from"] <= g["projected_date"] <= span["to"]
         said = [formatting.day(date.fromisoformat(span[k]), today) for k in ("from", "to")]
-        assert g["projected_note"] == f"At the pace of the last 14 weeks it is most likely reached between {said[0]} and {said[1]}."
+        assert g["projected_note"] == f"Going by the last 14 weeks it is most likely reached between {said[0]} and {said[1]}."
         assert g["projection"]["projected_date"] == g["projected_date"] and g["projection"]["status"] == g["status"]
         assert g["actual_per_week"] == g["projection"]["slope_per_week"] == round(c["fit"]["per_day"] * 7, 2)
         drawn = charts.goal_svg(c, today)
@@ -345,7 +342,7 @@ def test_a_lifts_trend_stays_6_weeks_and_the_goals_pace_says_its_own_weeks(user)
     assert before["lift"]["trend"] == after["lift"]["trend"] and after["lift"]["trend"]["points_used"] == 11
     assert abs(after["lift"]["trend"]["slope_per_week"]) < 0.1 and "a week over 6 weeks." in after["summary"]
     [g] = after["lift"]["goals"]
-    assert g["actual_per_week"] > 0.8 and g["projected_note"].startswith("At the pace of the last 14 weeks ")
+    assert g["actual_per_week"] > 0.8 and g["projected_note"].startswith("Going by the last 14 weeks ")
     assert g["projected_note"].endswith(" It has been flat for the last 6 weeks.")
 
 

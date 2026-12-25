@@ -1,5 +1,6 @@
-"""Goal dates as a random walk with drift, and one chance for the status (figures-phase-1.md, 1g): the rule against the
-textbook's own formula, its proof on made-up people with a fixed seed, and the shapes a record comes in. No database."""
+"""Goal dates and the status as one chance, read off a local linear trend (figures-phase-1.md, 1g): the filter against the same
+model worked out the long way, a stall that carries on, a far reading, the proof on made-up people with a fixed seed, and the shapes a
+record comes in. No database."""
 import math
 import random
 from datetime import date, timedelta
@@ -27,41 +28,98 @@ def ends(found) -> tuple:
 
 # ---------------------------------------------------------------- the rule
 
-def test_the_days_are_the_textbooks_random_walk_with_drift():
-    """Table 5.2 of Forecasting: Principles and Practice: s x the square root of h(1 + h / T), T the steps there were."""
-    points = falling(range(0, 113))
-    found = finish.ahead(points, on(112), 72.0, True, since=D0)
-    weeks4 = {}
-    for d, v in points:
-        weeks4.setdefault((on(112) - d).days // 28, []).append(v)
-    means = [sum(weeks4[n]) / len(weeks4[n]) for n in sorted(weeks4, reverse=True)]
-    steps = [b - a for a, b in zip(means, means[1:])]
-    s = math.sqrt(sum((step - found.per_day * 28) ** 2 for step in steps) / (len(steps) - 1))
-    t = finish.T_1_IN_10[len(steps) - 2]
-
-    def edge(h, side, slower=0.0):
-        n = h / 28 + 0.5                                                       # from the middle of the last 4 weeks
-        line = means[-1] + found.per_day * 14 + found.per_day * (1 - slower) * h
-        return line + side * t * s * math.sqrt(n * (1 + n / len(steps)))
-    day = lambda side, slower=0.0: next(h for h in range(400) if edge(h, side, slower) <= 72.0)  # noqa: E731
-    assert found.first == on(112 + day(-1)) and found.last == on(112 + day(1, finish.SLOWER))
+def solved(rows: list[list[float]], right: list[float]) -> tuple[list[float], float]:
+    """x where rows x = right, and the log of the determinant, by elimination. rows: symmetric, all of it above 0."""
+    rows, size, log = [[*row, r] for row, r in zip(rows, right)], len(rows), 0.0
+    for i in range(size):
+        log += math.log(rows[i][i])
+        for k in range(i + 1, size):
+            by = rows[k][i] / rows[i][i]
+            rows[k] = [a - by * b for a, b in zip(rows[k], rows[i])]
+    x = [0.0] * size
+    for i in reversed(range(size)):
+        x[i] = (rows[i][-1] - sum(rows[i][k] * x[k] for k in range(i + 1, size))) / rows[i][i]
+    return x, log
 
 
-def tail(t: float, free: int) -> float:
-    """The chance that Student's t is past t, by adding up its density from 0."""
-    k = math.gamma((free + 1) / 2) / (math.sqrt(free * math.pi) * math.gamma(free / 2))
-    wide = t / 4000
-    return 0.5 - sum(k * (1 + ((i + 0.5) * wide) ** 2 / free) ** (-(free + 1) / 2) * wide for i in range(4000))
+@pytest.mark.parametrize("moves", finish.PACE_MOVES)
+def test_the_filter_gives_what_the_model_gives_worked_out_the_long_way(moves):
+    """Every reading and the level 30 days on as one set of numbers that move together, with no step from day to day: a level
+    that wanders, a pace that moves, and a reading's own swing. In variances of one reading."""
+    r = random.Random("long way")
+    days = [0, 2, 3, 7, 11, 12, 18, 25, 33, 34, 41, 50]
+    readings = [(d, 80 - 0.05 * d + r.gauss(0, 0.4)) for d in days]
+    story = finish._story(readings, moves / 50 ** 3, finish.LEVEL_WANDERS / 50)
+
+    def together(s: int, t: int) -> float:  # how two levels, s and t days after the first reading, move together
+        lo, hi = sorted((s, t))
+        return 1 + 1e6 * s * t + moves / 50 ** 3 * lo * lo * (3 * hi - lo) / 6 + finish.LEVEL_WANDERS / 50 * lo
+    after, first, then = days[1:], readings[0][1], 80
+    off = [v - first for _, v in readings[1:]]
+    rows = [[together(s, t) + (s == t) for t in after] for s in after]
+    weights, log = solved(rows, off)
+    missed = sum(w * o for w, o in zip(weights, off))
+    one = missed / (len(days) - 2)
+    beside = [together(then, t) for t in after]
+    level = first + sum(w * b for w, b in zip(weights, beside))
+    spread = one * (together(then, then) - sum(w * b for w, b in zip(solved(rows, beside)[0], beside)))
+    walk = finish.Walk(((1.0, story),), 0, 0.0)
+    assert story.level + 30 * story.per_day == pytest.approx(level, abs=1e-6)
+    assert story.told == pytest.approx(-((len(days) - 2) * math.log(one) + log) / 2, abs=1e-6)
+    for aim in (level, level - 1, level + 2):
+        assert walk.chance(30, aim) == pytest.approx(0.5 * math.erfc((aim - level) / math.sqrt(2 * spread)), abs=1e-6)
 
 
-def test_the_two_tables_are_students_t_and_long_enough_for_every_history():
-    for table, chance in ((finish.T_1_IN_10, 0.10), (finish.T_1_IN_4, finish.BEHIND[0] / finish.BEHIND[1])):
-        assert [round(tail(t, free), 3) for free, t in enumerate(table, 1)] == [chance] * len(table)
-    most = 0
-    for history in range(finish.OVER_DAYS - 1, 400):
-        found = finish.ahead(falling(range(history + 1)), on(history), 40.0, True, since=D0)
-        most = max(most, found.walk.free)
-    assert most == len(finish.T_1_IN_10) == len(finish.T_1_IN_4)
+@pytest.mark.parametrize("kind, start, per_week, sd", [
+    ("bodyweight", 85.0, -0.35, 0.5), ("lift", 80.0, 2.0, 1.0), ("cardio_best", 30.0, -0.25, 0.3), ("measurement", 92.0, -0.35, 0.4)])
+def test_a_stall_that_carries_on_is_behind(kind, start, per_week, sd):
+    """16 weeks towards a target 24 weeks off. In step all the way it is on track. Still for the last 7 weeks it
+    is behind, though the line through all of it still rises at half the pace."""
+    r, lower, best = random.Random(f"stall {kind}"), per_week < 0, BEST.get(kind, 0)
+    days = range(0, 113, 3)
+    swing = [r.gauss(0, sd) for _ in days]
+    even = [(on(d), start + per_week * d / 7 + s) for d, s in zip(days, swing)]
+    still = [(on(d), start + per_week * min(d, 63) / 7 + s) for d, s in zip(days, swing)]
+
+    def word(points):
+        found = finish.ahead(points, on(112), start + 24 * per_week, lower, best=best, since=D0)
+        return finish.status(found, on(112), on(170), D0, True)
+    assert (word(even), word(still)) == ("on track", "behind")
+
+
+# kind: where they start, what they set out to change in a year, how far one reading swings, and entries a day.
+IN_STEP = {"bodyweight": (80.0, -12, 0.6, 5 / 7), "lift": (100.0, 30, 2.5, 2 / 7), "cardio_best": (30.0, -6, 0.6, 2 / 7),
+           "measurement": (92.0, -10, 0.7, 1 / 7)}
+
+
+@pytest.mark.parametrize("where, swings, most", [("last", 4, 0.34), ("last", 6, 0.34), ("middle", 8, 0.15), ("middle", 20, 0.15)])
+@pytest.mark.parametrize("kind", IN_STEP)
+def test_one_far_reading_does_not_put_people_on_pace_behind(kind, where, swings, most):
+    """300 people exactly on pace for a goal of a year, at half and at two thirds, one entry that many swings to the wrong
+    side. A light last day: at most 34 in 100 are told behind, as many lifts as were before a far reading counted for less,
+    here and in every kind (piece 1g). A wild entry in the middle: at most 15."""
+    r, (start, whole, sd, rate) = random.Random(f"far {kind} {where} {swings}"), IN_STEP[kind]
+    way, best, told, count = 1 if whole > 0 else -1, BEST.get(kind, 0), 0, 0
+    target = start + whole + way * (1.4 * sd if best else 0)                    # a best of 28 days stands off the line
+    for asked in (182, 243):
+        for _ in range(150):
+            points = [(on(d), start + whole * d / 365 + r.gauss(0, sd)) for d in range(asked + 1) if d == asked or r.random() < rate]
+            n = len(points) - 1 if where == "last" else len(points) // 2
+            points[n] = (points[n][0], points[n][1] - way * swings * sd)
+            found = finish.ahead(points, on(asked), target, whole < 0, best=best, since=D0)
+            count += 1
+            told += finish.status(found, on(asked), on(365), D0, True) == "behind"
+    assert told / count <= most, (told, count)
+
+
+def test_the_days_and_the_status_are_one_chance():
+    """The first day is where the chance is 1 in 10, the middle where it is even, the last where it is 9 in 10."""
+    found = finish.ahead(falling(range(0, 113)), on(112), 72.0, True, since=D0)
+    first, middle, last = ((d - on(112)).days for d in (found.first, found.middle, found.last))
+    for day, chance, slower in ((first, 0.1, 0.0), (middle, 0.5, 0.0), (last, 0.9, finish.SLOWER)):
+        assert found.walk.chance(day - 1, found.walk.aim, slower) < chance <= found.walk.chance(day, found.walk.aim, slower)
+    turns = next(n for n in range(400) if finish.status(found, on(112), on(112 + n), D0, False) == "on track")
+    assert first < turns < middle and found.walk.chance(turns, found.walk.aim) >= finish.BEHIND[0] / finish.BEHIND[1]
 
 
 @pytest.mark.parametrize("lower", [True, False])
@@ -121,11 +179,10 @@ def test_after_a_break_only_what_came_since_is_read():
 
 
 def test_an_empty_stretch_inside_a_record_is_a_longer_step_and_no_error():
-    """3 weeks with nothing are no break yet, and leave one of the 4 stretches of 12 days empty: it is stepped over."""
+    """3 weeks with nothing are no break yet: they are stepped over."""
     points = falling([*range(0, 19, 3), *range(39, 49, 3)])
     found = finish.ahead(points, on(48), 76.0, True, since=D0)
     assert found.why is None and found.history == 48 and found.first <= found.middle
-    assert (found.walk.size, found.walk.whole, found.walk.free) == (12, 4, 2)         # 4 stretches long, 3 steps
 
 
 @pytest.mark.parametrize("times", [2.20462262, 0.45359237, 1000.0])
@@ -142,6 +199,8 @@ def test_the_unit_does_not_move_a_day(times):
 MADE_UP = {"bodyweight": (85.0, 5, 12, -1, 0.5, 5 / 7), "lift": (80.0, 12, 24, 1, 2.6, 2 / 7),
            "cardio_best": (30.0, 3, 6, -1, 0.8, 2 / 7), "measurement": (92.0, 6, 12, -1, 0.7, 1 / 7)}
 YEAR = 365
+# People of each sort at each day asked. A run gets both days least often, about 1 in 240 here.
+PEOPLE = {"bodyweight": 100, "lift": 100, "cardio_best": 600, "measurement": 100}
 
 
 def made_up(kind: str, sort: str, asked: int, count: int):
@@ -183,7 +242,7 @@ def test_the_days_hold_the_true_one_and_few_on_pace_are_told_behind(kind):
     lower, best = MADE_UP[kind][3] < 0, BEST.get(kind, 0)
     for asked in (YEAR // 2, 2 * YEAR // 3):
         for sort in ("steady", "slowing", "stops", "drifts"):
-            for points, target, there in made_up(kind, sort, asked, 100):
+            for points, target, there in made_up(kind, sort, asked, PEOPLE[kind]):
                 found = finish.ahead(points, on(asked), target, lower, best=best, since=D0)
                 word = lambda by: finish.status(found, on(asked), on(by), D0, True)  # noqa: E731,B023
                 if found.first:
