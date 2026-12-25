@@ -1,0 +1,50 @@
+name: tests
+on:
+  push:
+    branches: ["try/**"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -q -r requirements.txt -r requirements-dev.txt
+      - name: A clean export of the commit, as docs/building.md says
+        run: |
+          mkdir ../clean
+          git archive HEAD | tar -x -C ../clean
+          cd ../clean
+          git init -q
+          git add -A
+          git -c user.name=tests -c user.email=tests@example.com commit -qm "The commit under test"
+          git branch -m main
+      - name: Tests
+        working-directory: ../clean
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          PYTHONUTF8: "1"
+        run: python .github/run_tests.py ${{ matrix.shard }} 12 out 4
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ matrix.shard }}
+          path: |
+            ../clean/out/*.log
+            ../clean/out/summary.txt
+          retention-days: 7
