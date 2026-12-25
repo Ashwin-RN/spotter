@@ -28,6 +28,7 @@ ZONE = "Asia/Kolkata"
 TODAYS = [date(2026, 11, 16) + timedelta(days=i) for i in range(7)] + [date(2026, 12, 1), date(2027, 3, 1)]
 FIRST = datetime(2026, 11, 16, 12, 0, tzinfo=timezone.utc)  # a Monday
 MODELS = (LiftSession, Bodyweight, Measurement, SavedFood, FoodEntry, CardioEntry, Goal)
+WORDS = {table: word for word, table in judge.DB_TABLES.items()}  # a table: the word a case has for it
 COUNTS = {"lift_sessions": 48, "weigh_ins": 364, "measurements": 16, "saved_foods": 4, "food_entries": 896,
           "cardio_entries": 26, "goals": 2}
 SQUAT_LINE = "116.7 kg now against 120 kg on the plan line today: 3.3 kg behind."
@@ -75,7 +76,7 @@ def totals(answer: dict) -> dict:
 
 def rows_of(user_id: int) -> dict:
     with db.new_session() as s:
-        out = {m.__tablename__: s.scalar(select(func.count()).select_from(m).where(m.user_id == user_id))
+        out = {WORDS[m.__tablename__]: s.scalar(select(func.count()).select_from(m).where(m.user_id == user_id))
                for m in MODELS}
         out["lift_set"] = s.scalar(select(func.count()).select_from(LiftSet).join(LiftSession)
                                    .where(LiftSession.user_id == user_id))
@@ -128,12 +129,14 @@ def test_every_figure_the_cases_look_for_holds(make_user, clock, today):
     assert all(g["status"] == "behind" for g in goals.values())
     assert [g["plan_line"] for g in services.what_is_logged(user_id)["goals"]] == [WEIGHT_LINE, SQUAT_LINE]
 
-    # data_calories: the last 28 days of food, by meal and by food.
+    # data_calories: the last 28 days of food, by meal and by food. A sum holds today; an average a day leaves it out
+    # until it is over (figures-phase-1.md, 1m). Today is a day of the recent menu, 1,980 kcal: 53,340 - 1,980 = 51,360
+    # over 27 days is 1,902; dinner 22,330 - 820 over 27 is 797; the snack 4,410 - 210 over 27 is 156.
     by_meal = get(user_id, area="food", group_by=["meal"], totals={"kcal": ["sum", "per_day", "share"]})
-    assert (by_meal["from"], by_meal["days_in_range"], by_meal["days_logged"]) == (ago(27), 28, 28)
-    assert by_meal["rows"] == [["dinner", 22330, 798, 42], ["lunch", 15960, 570, 30], ["breakfast", 10640, 380, 20],
-                               ["snack", 4410, 158, 8]]
-    assert totals(by_meal) == {"kcal_sum": 53340, "kcal_per_day": 1905}
+    assert (by_meal["from"], by_meal["days_in_range"], by_meal["days_logged"]) == (ago(27), 28, 27)
+    assert by_meal["rows"] == [["dinner", 22330, 797, 42], ["lunch", 15960, 570, 30], ["breakfast", 10640, 380, 20],
+                               ["snack", 4410, 156, 8]]
+    assert totals(by_meal) == {"kcal_sum": 53340, "kcal_per_day": 1902}
     by_food = table(get(user_id, area="food", group_by=["food"], totals={"kcal": ["sum", "max", "count"]}))
     assert by_food[0] == {"food": "Chicken biryani", "kcal_sum": 13440, "kcal_max": 640, "kcal_count": 21}
     named = {r["food"]: r for r in by_food}
@@ -276,7 +279,7 @@ def test_refused_on_an_account_with_entries_or_a_deleted_saved_foods_name(make_u
     user = make_user(time_zone=ZONE)
     services.log_bodyweight(user.id, {"kg": 80}, "web")
     assert sixteen_weeks(user.id)["error"] == "not_empty"
-    assert rows_of(user.id) == {**{m.__tablename__: 0 for m in MODELS}, "bodyweight": 1, "lift_set": 0}
+    assert rows_of(user.id) == {**{WORDS[m.__tablename__]: 0 for m in MODELS}, "bodyweight": 1, "lift_set": 0}
     other = make_user(time_zone=ZONE)
     with db.session_scope() as s:
         s.add(SavedFood(user_id=other.id, name="Roti", name_key="roti", serving_label="1 roti", kcal_per_serving=120,
@@ -604,10 +607,11 @@ def test_every_figure_the_golden_cases_look_for_holds(make_user, clock, today):
         answer = get(user_id, area="lift_sets", filters={"exercise": "Back Squat"}, from_date=start,
                      totals={"estimated_max_kg": ["max"], "weight_kg": ["max", "min"]})
         assert totals(answer) == {"estimated_max_kg_max": 116.7, "weight_kg_max": 100, "weight_kg_min": 100}, start
-    # gold_squat_goal and gold_eat_more: both plan lines, and 1,905 kcal a day over 28 days, 1,980 over 7.
+    # gold_squat_goal and gold_eat_more: both plan lines, and 1,902 kcal a day over 28 days, 1,980 over 7, today
+    # left out of both: (20 x 1,980 + 7 x 1,680) / 27 = 1,902.2 (figures-phase-1.md, 1m).
     assert {g["plan_line"] for g in services.get_goals(user_id)["goals"]} == {SQUAT_LINE, WEIGHT_LINE}
     calories = services.get_trends(user_id)["calories"]
-    assert (calories["avg_7d"], calories["avg_28d"]) == (1980, 1905)
+    assert (calories["avg_7d"], calories["avg_28d"]) == (1980, 1902)
     # gold_run_week: no cardio in the last 7 days, nor since the week's Monday.
     for start in (ago(6), ago(today.weekday())):
         assert get(user_id, area="cardio", from_date=start)["rows"] == [], start

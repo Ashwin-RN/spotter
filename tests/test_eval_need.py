@@ -15,13 +15,13 @@ from pathlib import Path
 
 import pytest
 
-from app import mcp_server
+from app import agent_text
 from app.config import ROOT
 from app.services import account
-from evals import need
+from evals import need, switched
 
 from .test_feedback import compact
-from .test_mcp import CAN_AND_CANT, tool_list
+from .test_mcp import tool_list
 from .test_trace import OWNER, sign_for
 
 
@@ -93,10 +93,27 @@ def test_the_dump_is_the_tests_own_tools_list_instructions_and_resources(read, m
     assert [compact(t) for t in work["tools"]] == [compact(t) for t in tool_list(client, sign_for("user_01OTHER"))]
     assert need.compact(work["tools"]) == compact(work["tools"])
     assert work["owner_tools"] == work["tools"]
-    assert work["instructions"] == mcp_server.INSTRUCTIONS
+    assert work["instructions"] == agent_text.INSTRUCTIONS
     assert set(work["resources"]) == {"spotter://can-and-cant", "spotter://exercises"}
     [text] = work["resources"]["spotter://can-and-cant"]["contents"]
-    assert text["text"] == CAN_AND_CANT.read_text(encoding="utf-8")
+    assert text["text"] == agent_text.CAN_AND_CANT.read_text(encoding="utf-8")
+
+
+def test_the_surface_is_the_one_the_site_serves(read):
+    """Both trees on the stores the site uses, by each tree's own evals/switched.py: get_figures is there alone."""
+    for surface in (read[0], read[2]):
+        assert "get_figures" in [t["name"] for t in surface["tools"]]
+
+
+def test_a_tree_says_itself_how_it_is_put_on_its_stores_and_one_that_says_nothing_is_read_as_it_is(
+        tmp_path, monkeypatch):
+    assert need.stores(ROOT) == (switched.SETTINGS, switched.activate)
+    settings, activate = need.stores(tmp_path)  # from before there were stores to switch
+    assert settings == {} and activate("sqlite:///nowhere.db") is None
+    monkeypatch.delattr(switched, "SETTINGS")
+    monkeypatch.delattr(switched, "activate")
+    settings, activate = need.stores(ROOT)  # from after the switch left the app
+    assert settings == {} and activate("sqlite:///nowhere.db") is None
 
 
 def test_base_is_read_from_its_own_export_and_no_spotter_db_is_made(read):
@@ -119,7 +136,7 @@ def test_a_changed_input_or_output_is_named(read, surface):
 
 
 def test_a_changed_instruction_is_yes(read, surface):
-    surface["instructions"] = surface["instructions"].replace("Call whoami first", "Call whoami at once")
+    surface["instructions"] = surface["instructions"].replace("Put links last", "Put links first")
     assert need.differences(read[0], surface) == ["instructions"]
 
 
@@ -152,7 +169,7 @@ def test_whoami_is_read_for_a_fresh_account_and_the_owner_and_steady(read):
     other, owner = work["results"]["whoami"]["structured"], work["owner_results"]["whoami"]["structured"]
     assert other["time_zone_note"] == account.TIME_ZONE_NOTE
     assert other["new_account_note"] == account.NEW_ACCOUNT_NOTE
-    assert other["setup"]["how"] == account.SETUP_HOW and other["setup"]["missing"][0] == "time_zone"
+    assert other["setup"]["how"] == account.SETUP_HOW + agent_text.SETUP_NOTES and other["setup"]["missing"][0] == "time_zone"
     assert other["user_id"] == need.OTHER and owner["user_id"] == need.OWNER
     assert other["today"] == "<date>" and other["sign_in"]["expires_at"] == "<varies>"
     assert account.TIME_ZONE_NOTE in work["results"]["whoami"]["text"][0]
@@ -270,7 +287,7 @@ def test_a_changed_case_file_is_yes_and_line_ends_alone_are_not(tmp_path):
                                                 "evals/codex_client.py", "evals/gemini_client.py"]
 
 
-@pytest.mark.parametrize("seed", ["four_weeks.py", "sixteen_weeks.py"])
+@pytest.mark.parametrize("seed", ["four_weeks.py", "sixteen_weeks.py", "seed_rows.py"])
 def test_a_changed_seed_alone_is_yes(tmp_path, seed):
     """A seed decides the account a case runs on, so a change to it alone says yes (2026-12-15)."""
     base, work = tmp_path / "base", tmp_path / "work"

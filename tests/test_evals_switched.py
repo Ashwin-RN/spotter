@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import config, db, exercises, fitness_store, measure_store, weight_store
+from app import config, db, exercises, fitness_store, measure_store, services, weight_store
 from app.services import memory
 from evals import codex_client, judge, run, switched
 from evals.run import LocalServer, parse_args, person_rows
@@ -50,19 +50,71 @@ def eval_db(tmp_path):
         config.use_settings(previous)
 
 
-def test_the_mode_builds_settings_with_every_store_switched_and_nothing_else_does():
+def test_the_settings_switch_every_store_and_the_option_picks_the_file_of_cases():
     built = settings(**switched.SETTINGS)
     assert built.rebuild_enabled is True
     assert {built.weight_writer, built.measure_writer, built.activity_writer, built.food_writer, built.plan_writer,
             built.memory_writer} == {switched.WRITER}
-    assert LocalServer(Path(tempfile.gettempdir())).switched is False
-    assert LocalServer(Path(tempfile.gettempdir()), switched=True).switched is True
     assert parse_args([]).switched is False and parse_args(["--switched"]).switched is True
 
 
 def test_the_eval_database_has_all_six_stores_active(eval_db):
     assert weight_store.active() and measure_store.active()
     assert all(fitness_store.active(domain) for domain in ("activity", "food", "plan", "memory"))
+
+
+def test_a_server_stands_on_the_stores_the_site_uses_whichever_file_it_runs(tmp_path, monkeypatch):
+    """LocalServer.start itself, its port and its thread left out: every store in use, a case of cases.json seeded into
+    them and judged on them, and one of switched_cases.json on the same server."""
+    import io
+
+    import uvicorn
+
+    class NoServer:
+        def __init__(self, config):
+            self.should_exit = False
+
+        def run(self, sockets):
+            sockets[0].close()
+
+    up = io.BytesIO()
+    up.status = 200
+    monkeypatch.setattr(uvicorn, "Server", NoServer)
+    monkeypatch.setattr(run.urllib.request, "urlopen", lambda *a, **k: up)
+    previous = config.get_settings()
+    server = LocalServer(tmp_path)
+    try:
+        server.start()
+        assert weight_store.active() and measure_store.active()
+        assert all(fitness_store.active(domain) for domain in switched.DOMAINS)
+        case = {"id": "x", "say": "Log 80 kg.", "expect": {"function": "log_bodyweight"},
+                "seed": [{"as": "before", "service": "log_bodyweight", "data": {"kg": 81, "date": "{{yesterday}}"}}],
+                "db": [{"table": "bodyweight", "count": 2, "rows": [{"kg": 81}, {"kg": 80}]}]}
+        user_id, _, seeded = server.person_for(case, "Asia/Kolkata")
+        [row] = person_rows(user_id)["bodyweight"]
+        assert (row["id"], row["kg"], row["revision"]) == (seeded["before"], 81, 1)
+        sent = {"kind": "weight", "weight": "80 kg"}  # read by the served surface alone
+        assert server.verdict(case, [ok_call("log", sent, {"kind": "bodyweight", "id": 2})], "Logged.", user_id) == [
+            "bodyweight: 1 rows, expected 2", f'bodyweight: no row matching {{"kg": 80}} (rows: {judge._rows_text([row])})']
+        assert "error" not in services.log_bodyweight(user_id, {"kg": 80}, "claude")
+        assert server.verdict(case, [ok_call("log", sent, {"kind": "bodyweight", "id": 2})], "Logged.", user_id) == []
+        person, _, _ = server.person_for(switched.load_cases()[0], "Asia/Kolkata")
+        with db.new_session() as s:
+            assert memory.choices(s, person)["share"] is True
+    finally:
+        server.stop()
+        config.use_settings(previous)
+
+
+@pytest.mark.parametrize("seed", ["account_gone", "legacy_no_yes", "take_back_assistant"])
+def test_a_person_with_no_account_or_no_yes_is_made_and_judged_as_any_other(eval_db, seed):
+    server = LocalServer(Path(tempfile.gettempdir()))  # not started: only its people are used
+    server.settings = config.get_settings()
+    case = {"id": "x", "say": "Log 80 kg.", "seed": [{"service": seed}], "expect": {"refused": True, "function": "log"},
+            "db": [{"table": "bodyweight", "count": 0}]}
+    user_id, _, _ = server.person_for(case, "Asia/Kolkata")
+    sent = {"kind": "weight", "weight": "80 kg"}
+    assert server.verdict(case, [refused("log", sent, "not_agreed")], "Not logged.", user_id) == []
 
 
 def test_the_server_on_the_switched_eval_database_publishes_the_folded_surface(eval_db, web_client):
@@ -95,7 +147,7 @@ def test_a_wrong_switched_case_is_refused(wrong, problem):
 
 
 def test_each_cases_person_is_seeded_on_the_switched_database(eval_db):
-    server = LocalServer(Path(tempfile.gettempdir()), switched=True)  # not started: only its people are used
+    server = LocalServer(Path(tempfile.gettempdir()))  # not started: only its people are used
     server.settings = config.get_settings()
     for case in switched.load_cases():
         user_id, token, _ = server.new_person("Asia/Kolkata", case.get("seed") or [], case.get("switch"),
@@ -548,7 +600,7 @@ class DoneCodex:
 def test_a_switched_case_on_codex_gets_its_notes_and_its_after_checks(eval_db, tmp_path, saved):
     """Codex's runs take a case's notes and note choices and its after checks, as Claude's do: the shared person_for and
     verdict. The same call record and reply fail when the note is not in the store."""
-    server = LocalServer(tmp_path, switched=True)  # not started: its people and its recorder are used
+    server = LocalServer(tmp_path)  # not started: its people and its recorder are used
     server.settings = config.get_settings()
     people = []
     make = server.new_person
@@ -580,9 +632,9 @@ def test_the_switched_cases_run_on_claude_and_codex_and_no_other(client, runs, m
     done = {"passed": True, "reasons": [], "calls": [], "seconds": 1.0, "reply": "", "models": []}
     monkeypatch.setattr(codex_client, "find_codex", lambda: "codex")
     monkeypatch.setattr(codex_client, "run_once_codex",
-                        lambda server, case, *a: seen.append((server.switched, case["id"])) or dict(done))
+                        lambda server, case, *a: seen.append(case["id"]) or dict(done))
     code = run.main(["--switched", "--client", client, "--n", "1", "--case", IDS[0], "--time-zone", "Asia/Kolkata"])
-    assert (code, seen) == ((0, [(True, IDS[0])]) if runs else (2, []))
+    assert (code, seen) == ((0, [IDS[0]]) if runs else (2, []))
     assert ("claude and codex clients only" in capsys.readouterr().out) is not runs
 
 

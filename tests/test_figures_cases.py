@@ -93,7 +93,7 @@ def server(tmp_path_factory):
     use()
     with db.session_scope() as s:
         exercises.sync(s)
-    made = run.LocalServer(folder, switched=True)
+    made = run.LocalServer(folder)
     made.settings, made.use = config.get_settings(), use
     try:
         yield made

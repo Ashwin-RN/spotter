@@ -207,7 +207,7 @@ def band_reasons(band: dict | None, reply: str, say: str = "", calls: list[dict]
     for pattern in (judge._LINK, judge._ISO_DATE, judge._PROSE_DATE, judge._NUMERIC_DATE):
         text = pattern.sub(" ", text)
     allowed = {_figure(a) for a in band["allowed"]} | {v for v, _ in judge._text_figures(say or "")}
-    allowed |= judge.spotter_figures(calls or [])
+    allowed |= judge.spotter_figures(judge.routed(calls or [], folded=True))
     near = re.compile(judge._FIGURE.pattern + GAP + rf"(?:{band['unit']})(?![a-z])", re.IGNORECASE)
     reasons = []
     for m in near.finditer(text):

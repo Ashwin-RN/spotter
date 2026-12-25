@@ -19,10 +19,12 @@ from app.services import lifts
 from app.models import CallLog, User
 from tests.live import Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, LiftSet, Measurement, SavedFood
 from evals import four_weeks as seed
+from evals import judge
 from evals.four_weeks import four_weeks
 
 NOW = datetime(2026, 11, 10, 12, 0, tzinfo=timezone.utc)   # a Tuesday
 MODELS = (LiftSession, Bodyweight, Measurement, SavedFood, FoodEntry, CardioEntry, Goal)
+WORDS = {table: word for word, table in judge.DB_TABLES.items()}  # a table: the word a case has for it
 COUNTS = {"lift_sessions": 12, "weigh_ins": 28, "measurements": 8, "saved_foods": 4, "food_entries": 240,
           "cardio_entries": 12, "goals": 3}
 
@@ -39,7 +41,7 @@ def user(make_user):
 
 def rows_of(user_id) -> dict:
     with db.new_session() as s:
-        out = {m.__tablename__: s.scalar(select(func.count()).select_from(m).where(m.user_id == user_id))
+        out = {WORDS[m.__tablename__]: s.scalar(select(func.count()).select_from(m).where(m.user_id == user_id))
                for m in MODELS}
         out["lift_set"] = s.scalar(select(func.count()).select_from(LiftSet).join(LiftSession)
                                    .where(LiftSession.user_id == user_id))
@@ -84,7 +86,7 @@ def test_it_adds_four_weeks_of_everything(user):
         names = sorted(f.name for f in s.scalars(select(SavedFood).where(SavedFood.user_id == user.id)))
         assert names == ["Dal bowl", "Oats bowl", "Rice bowl", "Roti"]
         user_row = s.get(User, user.id)
-        assert user_row.calorie_target_kcal is None and user_row.time_zone is None   # settings untouched
+        assert user_row.calorie_target_kcal is None and user_row.time_zone == user.time_zone   # settings untouched
         assert s.scalar(select(func.count()).select_from(CallLog)) == 0   # a seed, not a call
 
 
@@ -246,24 +248,32 @@ def test_get_trends_numbers_for_the_fixed_day(user):
     added(user)
     r = services.get_trends(user.id)
     bw = r["bodyweight"]
-    # now and the smoothed figures at 1 dp: 79.01 is 79.0, 79.22 is 79.2, 79.71 is 79.7. The rate is worked out
+    # now is the latest weigh-in, the seed's 28th draw, 78.6 (seeded_weights), not the 7-day average. The smoothed
+    # figures are at 1 dp: 79.22 is 79.2, 79.71 is 79.7. The rate is worked out
     # from the unrounded line, so it does not move.
     assert {k: bw[k] for k in ("now", "smoothed", "rate_per_week", "rate_window", "weigh_ins_28d")} == {
-        "now": 79.0, "smoothed": 79.2, "rate_per_week": -0.24,
+        "now": 78.6, "smoothed": 79.2, "rate_per_week": -0.24,
         "rate_window": {"from": "2026-10-27", "to": "2026-11-10", "days": 14}, "weigh_ins_28d": 28}
     assert bw["series"][0] == {"date": "2026-10-14", "kg": 79.9, "smoothed": 79.9}
     assert bw["series"][-15] == {"date": "2026-10-27", "kg": 79.4, "smoothed": 79.7}
-    assert r["calories"] == {"avg_7d": 2216, "days_logged_7d": 7, "avg_28d": 2196, "days_logged_28d": 28,
+    # Food adds up through a day, so today, not over yet, is in no average (figures-phase-1.md, 1m): 6 of the last 7
+    # days and 27 of the last 28. seeded_day_totals works each of these out again from the seed's own draws.
+    assert r["calories"] == {"avg_7d": 2228, "days_logged_7d": 6, "avg_28d": 2198, "days_logged_28d": 27,
                              "estimated_share_pct_28d": 41, "target_kcal": None}
     assert r["sessions"] == {"this_week": 3, "target_per_week": None, "per_week_4w": 3.0}
     assert r["cardio"] == {"minutes_this_week": 84.5, "target_minutes": None, "minutes_per_week_4w": 85.2}
-    assert r["maintenance"] == {"kcal": 2513, "intake_avg_kcal": 2198, "weight_change_kg": -0.86, "days_logged": 21,
-                                "window_days": 21, "from": "2026-10-21", "to": "2026-11-10"}
+    assert r["maintenance"] == {"kcal": 2516, "intake_avg_kcal": 2200, "weight_change_kg": -0.86, "days_logged": 20,
+                                "window_days": 21, "from": "2026-10-21", "to": "2026-11-10",
+                                "left_out": [{"why": "not over yet", "days": ["2026-11-10"]}]}
+    totals = seeded_day_totals()[:-1]
+    assert (round(sum(totals[-6:]) / 6), round(sum(totals) / 27), round(sum(totals[-20:]) / 20)) == (2228, 2198, 2200)
+    assert round(sum(totals[-20:]) / 20 + 0.86 * 7700 / 21) == 2516
     assert r["maintenance_note"] is None and "note" not in r   # a rate, so nothing to say
-    # The field keeps whole kcal; the summary says the nearest 10 (D11): 2513 is "about 2,510 kcal".
-    assert "Maintenance about 2,510 kcal a day, from 21 logged days of the last 21." in r["summary"]
-    assert r["summary"].startswith("Body weight 79 kg now, smoothed 79.2 kg, -0.24 kg a week. Calories 2,216 a day "
-                                   "over 7 logged days of the last 7, 2,196 over 28 of the last 28.")
+    # The field keeps whole kcal; the summary says the nearest 10 (D11): 2516 is "about 2,520 kcal".
+    assert "Maintenance about 2,520 kcal a day, from 20 logged days of the last 21." in r["summary"]
+    assert r["summary"].startswith("Body weight 78.6 kg now, smoothed 79.2 kg, -0.24 kg a week. Calories 2,228 a day "
+                                   "over 6 logged days of the last 7, 2,198 over 27 of the last 28, without "
+                                   "today, which is not over yet.")
 
 
 def test_goal_charts_agrees_with_get_goals(user):
@@ -282,6 +292,21 @@ def seeded_weights() -> list[float]:
     import random
     rng = random.Random(20261110)
     return [round(80.0 - 0.3 * i / 7 + rng.uniform(-0.3, 0.3), 1) for i in range(28)]
+
+
+def seeded_day_totals() -> list[int]:
+    """The 28 days' kcal a second way: the draws after the weigh-ins', each day's total, whether it has a snack and
+    the snack's kcal, in the order the module notes say."""
+    import random
+    rng = random.Random(20261110)
+    for _ in range(28):
+        rng.uniform(-0.3, 0.3)
+    out = []
+    for _ in range(28):
+        out.append(rng.randint(2100, 2300))
+        if rng.random() < 0.5:
+            rng.randint(150, 250)
+    return out
 
 
 def test_the_grid_of_the_fixed_day(user):
@@ -393,7 +418,7 @@ def test_refused_on_an_account_with_its_own_rows(user):
     services.log_bodyweight(user.id, {"kg": 80}, "web")
     r = four_weeks(user.id)
     assert r["error"] == "not_empty"
-    assert rows_of(user.id) == {**{m.__tablename__: 0 for m in MODELS}, "bodyweight": 1, "lift_set": 0}
+    assert rows_of(user.id) == {**{WORDS[m.__tablename__]: 0 for m in MODELS}, "bodyweight": 1, "lift_set": 0}
     assert four_weeks(987654)["error"] == "no_account"
 
 

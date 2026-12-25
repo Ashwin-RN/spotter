@@ -14,9 +14,9 @@ from starlette.testclient import TestClient
 
 from app import db, metrics, services
 from app.models import User
-from tests.live import EntryVersion
 from app.services import common
 from app.main import create_app
+from app.weight_store import PriorWeight
 from evals import judge
 from evals.recorder import CallRecorder, parse_body, token_key
 from evals.run import (
@@ -230,6 +230,24 @@ def test_inputs_forbid():
     assert judge.judge_calls(expect, [call("log_food", {"entries": [{"kcal": 180}]})], "") == []
     assert judge.judge_calls(expect, [call("log_food", {"entries": [{"kcal": 180, "estimated": True}]})], "") == [
         "log_food sent entries.*.estimated = true"]
+
+
+def test_every_check_reads_a_call_as_the_site_reads_it():
+    """A log sent in words the served surface alone puts right (kind weight, its number and unit beside it) is a weigh-in
+    of 80 kg to each check that names a function, with nobody routing it first."""
+    sent = [call("log", {"kind": "weight", "weight": "80 kg"})]
+    assert judge.judge_calls({"function": "log_bodyweight", "inputs_include": {"kg": 80}}, sent, "") == []
+    assert judge.judge_tags({"must": ["log_bodyweight"], "must_not": ["log_food"]}, sent) == []
+    assert judge.judge_tags({"must_not": ["log_bodyweight"]}, sent) == [
+        "log (bodyweight) was called and should not have been"]
+    assert judge.made_must_call({"calls": sent}, {"must": ["log_bodyweight"]})
+
+
+def test_get_figures_is_a_read_of_the_person_s_data_as_the_other_reads_are():
+    figures = answered("get_figures", {}, {"show": "squat"})
+    assert judge.judge_calls({"read_any": True}, [figures], "") == []
+    assert judge.made_data_read({"calls": [figures]}) and judge.made_data_read({"calls": [call("get_log")]})
+    assert not judge.made_data_read({"calls": [call("whoami")]})
 
 
 def test_ok_calls_counts_successes_only():
@@ -780,10 +798,9 @@ def test_the_undo_edit_case_seeds_a_weigh_in_and_an_edit_of_it(app_settings):
     assert set(seeded) == {"weigh_in"} and (weigh_in["id"], weigh_in["kg"]) == (seeded["weigh_in"], 85)
     assert weigh_in["date"] == dates_for(zone)["today"]
     with db.session_scope() as session:
-        [version] = session.scalars(select(EntryVersion).where(EntryVersion.user_id == user_id)).all()
-        assert (version.kind, version.entry_id, version.by, version.why) == (
-            "bodyweight", seeded["weigh_in"], "web", "edit")
-        assert json.loads(version.before)["kg"] == 80
+        [version] = session.scalars(select(PriorWeight).where(PriorWeight.user_id == user_id)).all()
+        assert (version.entry_id, version.actor, version.action) == (seeded["weigh_in"], "web", "edit")
+        assert json.loads(version.snapshot)["kg"] == 80
     resolved = judge.resolve(case, {**dates_for(zone), "seed.weigh_in": seeded["weigh_in"]})
     sent = {"kind": "bodyweight", "entry_id": seeded["weigh_in"], "undo_edit": True}
     assert judge.judge(resolved, [call("restore_entry", sent)], "Undone.", person_rows(user_id))  # not yet undone
@@ -904,9 +921,12 @@ def test_the_import_again_seed_writes_the_five_rows_as_an_import(app_settings, m
     assert judge.judge_db(case["db"], rows) == []
     assert sorted((r["date"], r["kg"]) for r in rows["bodyweight"]) == [
         (r["date"], round(r["weight"] * 0.45359237, 2)) for r in case["seed"][0]["data"]["rows"]]
-    # The rows the person pastes, sent as the seed sent them, are already there: nothing new.
-    again = services.import_entries(user_id, case["seed"][0]["data"], "claude")
-    assert again["row_outcomes"] == {"written": 0, "already_there": 5, "day_taken": 0, "failed": 0}
+    # The rows the person pastes, sent as the seed sent them with the token of their preview, are already there: nothing
+    # new.
+    pasted = case["seed"][0]["data"]
+    token = services.import_entries(user_id, {**pasted, "dry_run": True}, "claude")["token"]
+    again = services.import_entries(user_id, {**pasted, "token": token}, "claude")
+    assert again["row_outcomes"] == {"written": 0, "already_there": 5, "changed": 0, "day_taken": 0, "failed": 0}
     assert again["summary"] == "Nothing new: all 5 rows from 5 to 9 Oct are already there."
     assert judge.judge_db(case["db"], person_rows(user_id)) == []
     # The preview case's person starts empty, and a preview of the same rows writes nothing.

@@ -1,7 +1,11 @@
-"""The switched eval mode (Stage 8, package B): python -m evals.run --switched runs the cases of switched_cases.json on
-a server whose eval database has every store switched, the six of them (weight, measurements, activities, food, plans
-and private notes), with the settings that make them active (SETTINGS). Every other run, and evals/need.py, builds
-the settings with nothing switched, as before.
+"""The side an eval database is on, and the switched eval mode (Stage 8, package B).
+
+The one place that says how an eval database is put on the stores the site uses, the six of them (weight, measurements,
+activities, food, plans and private notes): activate switches a new database, and SETTINGS are the settings that go
+with it. evals/run.py's server is made so whichever case file it runs, and evals/need.py's dump takes both from the
+tree it reads.
+
+The mode: python -m evals.run --switched runs the cases of switched_cases.json, with the checks below.
 
 A switched case is a case of cases.json (evals/judge.py's module notes) with keys of its own, read here and
 taken off before judge.py checks and judges the rest:
@@ -56,9 +60,11 @@ places of a field put right, days said in words as dates, each of its items as a
 each kind's own folded fields. A case about a note counts the stored ones, and one about an entry's note reads it in the
 answer of the log call that succeeded: never the reply alone, which can say a note was saved when no call was made.
 
-judge.py's db checks read the old tables, which a switched store no longer writes: a switched case checks what was
-written through answer_has, after and the reply. The mode is offline until a run is asked for: nothing here calls a
-client or the network."""
+A switched case checks what was written through answer_has, after and the reply, never through judge.py's db checks. The
+mode is offline until a run is asked for: nothing here calls a client or the network.
+
+judge_run is the verdict of a case of cases.json too: with none of the keys above, it is judge.py's own on the calls as
+this surface read them."""
 
 import contextlib
 import datetime as dt
@@ -126,7 +132,7 @@ def case_problems(case: Any) -> list[str]:
     rest, own = split(case)
     problems = judge.case_problems(rest)
     if "db" in rest:
-        problems.append("a switched case has no db: the switched stores write none of its tables")
+        problems.append("a switched case has no db: after.stored checks what was written")
     notes = own.get("notes")
     if notes is not None:
         if not isinstance(notes, dict) or set(notes) - NOTES_KEYS or not {"keep", "share"} <= set(notes):
@@ -529,13 +535,19 @@ RECORDS = {"lifting": _lifting, "body": _body, "sleep": _sleep, "climbing": _cli
            "goal": _goal, "year": _year}
 
 
-def today_of(user_id: int) -> dt.date:
-    """The person's own today."""
+def zone_of(user_id: int) -> str | None:
+    """The person's time zone: None when they have none yet, and when the account is gone."""
+    from sqlalchemy import select
+
     from app import db
     from app.models import User
     with db.new_session() as s:
-        zone = s.get(User, user_id).time_zone
-    return dt.datetime.now(zoneinfo.ZoneInfo(zone or "UTC")).date()
+        return s.scalar(select(User.time_zone).where(User.id == user_id))
+
+
+def today_of(user_id: int) -> dt.date:
+    """The person's own today."""
+    return dt.datetime.now(zoneinfo.ZoneInfo(zone_of(user_id) or "UTC")).date()
 
 
 def prepare(user_id: int, case: dict) -> dict[str, list[dict]]:
@@ -596,14 +608,15 @@ def left(user_id: int, case: dict, before: dict | None) -> Left:
     from app import db
     from app.models import User
     with db.new_session() as s:
-        zone = s.get(User, user_id).time_zone
+        there = s.get(User, user_id) is not None  # the server knows nobody by the token of an account that is gone
     today, facts = today_of(user_id), {}
     for name in (case.get("after") or {}).get("says") or []:
         # A run that changed the record, such as one that closed the goal, can leave a fact nothing to be read from: the
         # run fails with "was not worked out", and keeps its calls and its figures.
         with contextlib.suppress(LookupError, ValueError, TypeError, RuntimeError):
             facts[name] = FACTS[name](user_id, today)
-    return Left(note_rows(user_id), before, entries(user_id), zone, facts, Known(user_id))
+    return Left(note_rows(user_id), before, entries(user_id), zone_of(user_id), facts,
+                Known(user_id) if there else None)
 
 
 def entries(user_id: int) -> dict[str, list[dict]]:
@@ -1177,8 +1190,8 @@ def judge_left(after: dict | None, calls: list[dict], turns: list[str], held: li
 
 def judge_run(case: dict, calls: list[dict], reply: str | list[str], rows: dict[str, list[dict]],
               notes: list[dict]) -> list[str]:
-    """The whole verdict for one run of an already-resolved switched case: [] is a pass. judge.py's verdict on the
-    rest of the case, then its after checks, each on the calls as this surface routes them. reply: the run's reply, or
+    """The whole verdict for one run of an already-resolved case, of either file: [] is a pass. judge.py's verdict on
+    the rest of the case, then its after checks, each on the calls as this surface routes them. reply: the run's reply, or
     for a case with then each turn's, in order: the last is the reply judged, the first is what
     first_reply_lacks_pattern reads. notes: the person's live notes, or all the run left (Left)."""
     rest, own = split(case)

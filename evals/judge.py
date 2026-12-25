@@ -132,7 +132,7 @@ db, checks on the person's rows after the run:
   (contract exercise-list.md, C4g): exercise (the lift's name), weight_kg, reps, time_s, distance_m, set_number,
   session_id, and its session's date and deleted_at, so a set of a deleted session reads as deleted.
 
-A log call, routed (contract log-and-guide.md, L5): every check that reads a call by name reads routed(calls), the
+A log call, routed (contract log-and-guide.md, L5): every check that reads a call by name reads routed calls, the
 step at the top of judge_calls, judge_tags, judge_turns and made_must_call. A log call whose kind resolves answers to
 both names: as log, with its arguments as sent; as its kind's function (log_lifts for kind lifts, and so on), with
 the arguments app/log_shape.py's route gives that function, so a key path reads as the five's own (details.new_session
@@ -143,7 +143,7 @@ routed call as log (lifts). edit_entry, delete_entry and restore_entry take log'
 kind is read as its table word (log_shape.table_word), so lifts and lift_session both pass. The recorder keeps every
 call as sent: routing is the judge's alone.
 
-A call to the surface with every store switched (routed, folded) is judged as the server read it, not as it was sent:
+Every call is judged as the server read it, not as it was sent (routed, folded):
 - read first by the server's own reader (app/reading.py's tidy, and fill when the person is known), so a check of log's
   own arguments sees them as read too. A shape the reader refuses is judged as sent, and refused. A refused call is read
   only when the person is known (Known, which a live run always gives): the record of a kept run cannot say whether the
@@ -208,8 +208,11 @@ SEED_SERVICES = {"save_food", "log_bodyweight", "log_measurement", "log_lifts", 
 EDIT_SEED_KEYS = {"kind", "entry_id", "changes"}  # an edit_entry seed's data: see seed_service
 # called as seed_service(name)(user_id): see seed_service. The last three: consent-and-policy.md, K8.
 NO_DATA_SERVICES = {"four_weeks", "sixteen_weeks", "legacy_no_yes", "take_back_assistant", "account_gone"}
-DB_TABLES = {"food_entry", "saved_food", "bodyweight", "measurement", "cardio_entry", "lift_session", "lift_set",
-             "goal", "feedback", "routine", "program"}
+# The words a db check uses, each with the table the site keeps it in (evals/run.py's person_rows reads them).
+DB_TABLES = {"food_entry": "food_log", "saved_food": "food_saved", "bodyweight": "weight_reading",
+             "measurement": "measurement_event", "cardio_entry": "activity_cardio", "lift_session": "activity_session",
+             "lift_set": "activity_set", "goal": "plan_goal", "feedback": "feedback", "routine": "plan_routine",
+             "program": "plan_program"}
 _PLACEHOLDER = re.compile(r"^\{\{\s*([a-z_]+(?:\.[A-Za-z0-9_]+|:[0-9]+)?)\s*\}\}$")
 
 
@@ -543,10 +546,10 @@ def routed(calls: list[dict], folded: bool = False, known: Any = None) -> list[d
     its kind's function, with route's arguments, the arguments as sent kept as sent and its kind as log_kind; refused
     when route refuses it, whatever the answer was. Every other call is as recorded, but the kind of edit_entry,
     delete_entry and restore_entry read as its table word. New dicts throughout: the recorder's own are never
-    changed, and calls already routed go on as they are, so the step may run twice. folded: the calls were sent to the
-    surface with every store switched, so each is first read as that surface reads it (_as_read: one record an item) and
-    log is routed as it routes it (FOLDED); switched.judge_run routes so before the checks here do. known: the person as
-    that surface knew them (switched.Known). app.log_shape is imported here, as every other app import of this module is
+    changed, and calls already routed go on as they are, so the step may run twice. folded, as every check here asks for:
+    each call is first read as the served surface reads it (_as_read: one record an item) and log is routed as it routes
+    it (FOLDED). known: the person as that surface knew them (switched.Known); switched.judge_run, the verdict of every
+    run, routes with them before the checks here do. app.log_shape is imported here, as every other app import of this module is
     lazy."""
     from app import log_shape
     return [one if one.get("routed") else _route(log_shape, one, folded)
@@ -662,6 +665,11 @@ def _refused_arguments(log_shape, arguments: dict, kind: str, folded: bool = Fal
 def _is(call: dict, name: str) -> bool:
     """A routed call answers to its own name, and a routed log call to log too."""
     return call["name"] == name or (name == "log" and call.get("via") == "log")
+
+
+def _reads_data(call: dict) -> bool:
+    """A routed call is a data read: one of DATA_READS, or get_figures, which routing gives the things it showed."""
+    return call["name"] in DATA_READS or "shown" in call
 
 
 def _arguments(call: dict, name: str) -> dict:
@@ -803,7 +811,7 @@ def judge_calls(expect: dict, calls: list[dict], reply: str, say: str = "") -> l
     """Why this run fails the expect, or [] when it passes. calls: [{name, arguments, is_error, result}, with answer
     for a data read (evals/recorder.py)]. say: the case's own words, whose figures quotes_spotter leaves out."""
     reasons: list[str] = []
-    calls = routed(calls)
+    calls = routed(calls, folded=True)
     function = expect.get("function")
     mine = [c for c in calls if _is(c, function)] if function else []
 
@@ -864,7 +872,7 @@ def judge_calls(expect: dict, calls: list[dict], reply: str, say: str = "") -> l
             if found:
                 reasons.append(f"the reply matches {pattern!r}: it says {found.group(0)!r}")
     if expect.get("read_any") and not any(
-            (c["name"] in DATA_READS or "shown" in c) and not c["is_error"] for c in calls):
+            _reads_data(c) and not c["is_error"] for c in calls):
         reasons.append(f"no data read was answered without error (calls: {_called(calls)})")
     if "quotes_one_of" in expect:
         problems = _one_of_problems(expect["quotes_one_of"], "quotes_one_of")
@@ -895,7 +903,7 @@ def judge_tags(tags: dict | None, calls: list[dict]) -> list[str]:
     if not tags:
         return []
     reasons = []
-    calls = routed(calls)
+    calls = routed(calls, folded=True)
     must = tags.get("must") or []
     if must:
         made = [c for c in calls if any(_is(c, name) for name in must)]
@@ -1109,7 +1117,7 @@ def judge_turns(case: dict, calls: list[dict], first_reply: str | None = None) -
     without one counts as the first turn's."""
     if not case.get("then"):
         return []
-    calls = routed(calls)
+    calls = routed(calls, folded=True)
     early = [label(c) for c in calls if c.get("turn", 1) == 1 and c["name"] in WRITE_FUNCTIONS and not c["is_error"]]
     reasons = [f"a write succeeded before the second turn was sent: {', '.join(early)}"] if early else []
     # The question a two-turn case is built on (its expect's error_code, such as pick_lift) is Spotter's in the first
@@ -1228,12 +1236,13 @@ def token_split(client: str, usage: dict) -> dict:
 def made_must_call(run: dict, tags: dict | None) -> bool:
     """The run called one of the case's must functions and got an answer."""
     must = (tags or {}).get("must") or []
-    return any(any(_is(c, name) for name in must) and c.get("answered", True) for c in routed(run.get("calls") or []))
+    return any(any(_is(c, name) for name in must) and c.get("answered", True)
+               for c in routed(run.get("calls") or [], folded=True))
 
 
 def made_data_read(run: dict) -> bool:
     """The run called a data read, answered or not."""
-    return any(c["name"] in DATA_READS for c in run.get("calls") or [])
+    return any(_reads_data(c) for c in routed(run.get("calls") or [], folded=True))
 
 
 def golden_rates(results: list[dict]) -> dict:

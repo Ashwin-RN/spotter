@@ -7,8 +7,8 @@ and each resource as resources/list gives it, with its text.
 
 Each tree's surface is read in a subprocess with that tree's own code: BASE is exported with
 `git archive` into a temporary folder; the working tree is read where it is. Each subprocess builds the
-app in-process the way tests/conftest.py does: a throwaway SQLite file made by the migrations, the
-exercise list synced, the two accounts it reads inserted (add_people), a fake sign-in provider and tokens
+app in-process the way tests/conftest.py does: a throwaway SQLite file made by the migrations and put on the
+stores the site uses, as the tree's own evals say (stores), the exercise list synced, the two accounts it reads inserted (add_people), a fake sign-in provider and tokens
 signed for it, an in-process test client. No port is opened and spotter.db is never used. tools/list is read
 and hashed the way tests/test_feedback.py and tests/test_switch.py do it: OWNER_USER_ID set, the owner's token and another person's token, each
 tool as compact JSON.
@@ -28,15 +28,16 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 # The eval files: the cases, the judge, the runner, the recorder (what quotes_spotter reads), the two clients
-# (what each run sends) and the four and sixteen week seeds (accounts the cases are seeded with). A change to any of
-# them alone says yes (contract function-list.md, G1's fix round; the two seeds since 2026-12-15). The switched mode's
-# module and cases since Stage 8 (evals/switched.py); the surface read here is still the one with nothing switched.
+# (what each run sends) and the four and sixteen week seeds with the rows they share (accounts the cases are seeded
+# with). A change to any of them alone says yes (contract function-list.md, G1's fix round; the two seeds since
+# 2026-12-15). The switched mode's module and cases since Stage 8 (evals/switched.py).
 EVAL_FILES = ("evals/cases.json", "evals/judge.py", "evals/run.py", "evals/recorder.py", "evals/codex_client.py",
-              "evals/gemini_client.py", "evals/four_weeks.py", "evals/sixteen_weeks.py", "evals/switched.py",
-              "evals/switched_cases.json", "evals/figures.py", "evals/figures_cases.json",
+              "evals/gemini_client.py", "evals/four_weeks.py", "evals/sixteen_weeks.py", "evals/seed_rows.py",
+              "evals/switched.py", "evals/switched_cases.json", "evals/figures.py", "evals/figures_cases.json",
               "evals/figures_plain_cases.json")
 OWNER = "user_01OWNER"  # the owner's sign-in id, as tests/test_trace.py has it
 OTHER = "user_01OTHER"  # anyone else, as tests/test_feedback.py has it
@@ -119,6 +120,17 @@ def answer(result: dict) -> dict:
     return steady({"structured": result.get("structuredContent"), "isError": result.get("isError", False),
                    "text": [c.get("text") for c in result.get("content", []) if c.get("type") == "text"]})
 
+
+def stores(tree: Path) -> tuple[dict, Callable[[str], None]]:
+    """(the settings, the step on a migrated database at a url) that put the app in `tree` on the stores its site
+    uses, from the tree's own evals/switched.py, the one place that says so. A tree whose evals say nothing of it, from
+    before there were stores to switch or from after the switch left the app, is read as it is."""
+    if not (tree / "evals" / "switched.py").is_file():
+        return {}, lambda url: None
+    from evals import switched
+    return getattr(switched, "SETTINGS", {}), getattr(switched, "activate", lambda url: None)
+
+
 def add_people(settings, db) -> None:
     """The two accounts the dump reads, OWNER and OTHER, inserted before the first call (contract
     consent-and-policy.md, K8). Run in the subprocess, with the tree's own app: `settings` and `db` are its.
@@ -168,7 +180,8 @@ def dump(tree: Path, out: Path) -> None:
         raise RuntimeError(f"imported app from {config.__file__}, not from {tree}")
     work = Path(tempfile.mkdtemp(prefix="spotter-need-"))
     url = f"sqlite:///{(work / 'surface.db').as_posix()}"
-    values = {"authkit_domain": DOMAIN, "mcp_resource_url": RESOURCE, "auth_debug": False, "database_url": url}
+    in_use, activate = stores(tree)
+    values = {"authkit_domain": DOMAIN, "mcp_resource_url": RESOURCE, "auth_debug": False, "database_url": url, **in_use}
     try:
         settings = config.Settings(**values, owner_user_id=OWNER)
     except TypeError:  # a tree from before the owner existed
@@ -213,6 +226,7 @@ def dump(tree: Path, out: Path) -> None:
         alembic.attributes["database_url"] = url
         alembic.attributes["skip_logging"] = True
         command.upgrade(alembic, "head")
+        activate(url)
         with db.session_scope() as session:
             exercises.sync(session)
         add_people(settings, db)

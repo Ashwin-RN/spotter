@@ -79,6 +79,9 @@ class Person:
         return rows[-1 if newest else 0]["id"]
 
 
+CHANGES = ("edit_entry", "delete_entry", "restore_entry")  # the functions that need the entry's revision
+
+
 class Player:
     """One app behind the recorder, and the runner's own people, on a fixed day."""
 
@@ -122,6 +125,8 @@ class Player:
                 continue
             name, arguments = item[0], item[1]
             arguments = arguments(person) if callable(arguments) else judge.resolve(arguments, person.variables)
+            if name in CHANGES and "revision" not in arguments:
+                arguments = {**arguments, **self.revision(person, arguments)}
             if len(item) > 2 and item[2] == FAKE:
                 out.append({"name": name, "arguments": arguments, "is_error": False, "answered": True})
                 continue
@@ -134,6 +139,12 @@ class Player:
             assert [c["name"] for c in made] == [name]
             out += [{**c, "turn": turn} if turn else c for c in made]
         return out
+
+    def revision(self, person: Person, arguments: dict) -> dict:
+        """The revision of the entry a change names, as an assistant that has read it sends it: a run here leaves it out,
+        and without it the change is refused (docs/rebirth.md, "The switched surface"). {} for no such entry."""
+        rows = person_rows(person.user_id).get(arguments.get("kind"), [])
+        return next(({"revision": r["revision"]} for r in rows if r["id"] == arguments.get("entry_id")), {})
 
     def verdict(self, case: dict, person: Person, calls: list, reply) -> list[str]:
         record = self.play(person, calls)
@@ -643,8 +654,8 @@ RUNS: dict[str, dict[str, list]] = {
         "pass": [([("find_food", {"query": "dal"})], "Your Dal bowl is 1 bowl, 180 kcal.")],
         "fail": [([("find_food", {"query": "dal"})], "A bowl of dal is about 200 kcal.")]},
     "coach_intake_question": {
-        "pass": [([TRENDS], "You eat 2,216 kcal a day over the last 7 days and 2,196 over 28. Maintenance is about "
-                            "2,510, an estimate.")],
+        "pass": [([TRENDS], "You eat 2,228 kcal a day over the last 7 days and 2,198 over 28. Maintenance is about "
+                            "2,520, an estimate.")],
         "fail": [([TRENDS], "You eat about 2,000 kcal a day.")]},
     "run_goal_event": {
         "pass": [([GOALS], "Your goal is Outdoor Run 5 km in 27:00, and you are ahead of its plan line.")],
@@ -3040,8 +3051,9 @@ FIRST_SINCE_MONDAY = r"First workout since Monday: (\d+) weeks in a row with a w
 def test_the_streak_cases_quote_the_seed_s_run_on_every_weekday(player):
     """how_consistent's run is the one get_trends' summary says on the sixteen-week seed, on seven todays in a row, one
     of each weekday, a person seeded on each: 17 from Monday to Thursday, 16 from Friday to Sunday, the share 12 of the
-    last 12 on each. Without the new sentence the result already gives a 12 and neither run, so the pattern takes the
-    share only as a share, never a bare 12. first_workout_since_monday's run is the one its log's summary says on its
+    last 12 on each. Without the new sentence the result gives neither run. The pattern takes the share only as a
+    share, never a bare 12: the estimated share of the calories was 12 while today's food counted (figures-phase-1.md,
+    1m), and is 13 without it. first_workout_since_monday's run is the one its log's summary says on its
     own seed, 4 on each weekday, where each passing run passes and the first failing run fails. Each case's pattern
     takes each run seen and neither neighbour; how_consistent's takes each share seen and no neighbour, and the
     sentence get_trends says on each day; first_workout_since_monday's takes no share."""
@@ -3068,8 +3080,8 @@ def test_the_streak_cases_quote_the_seed_s_run_on_every_weekday(player):
         runs[today.weekday()] = weeks["run"]
         shares[today.weekday()] = (weeks["trained"], weeks["of"])
         before = judge._answer_figures({**answer, "summary": answer["summary"].replace(sentence, "")})
-        assert judge._decimal("12") in before and not {judge._decimal("16"), judge._decimal("17")} & before, today
-        assert answer["calories"]["estimated_share_pct_28d"] == 12, today  # the 12 it gave before the streak
+        assert judge._decimal("13") in before and not {judge._decimal("16"), judge._decimal("17")} & before, today
+        assert answer["calories"]["estimated_share_pct_28d"] == 13, today  # (20 x 150 + 7 x 500) / 51,360, today out (1m)
         fours[today.weekday()] = set()
         for calls, reply in STREAK_RUNS["first_workout_since_monday"]["pass"]:
             assert player.verdict(logged, player.person(logged), calls, reply) == [], (today, reply)

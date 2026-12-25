@@ -5,8 +5,8 @@ One local server for the whole run, with a temporary SQLite file. For each case,
 client asked for, each with a new throwaway person: the Claude CLI (here), Codex (evals/codex_client.py) or a
 Gemini model with this process as the MCP host (evals/gemini_client.py). Each run is judged by what the server
 received (evals/recorder.py) and by that person's rows afterwards (evals/judge.py). See docs/evals.md.
-With --switched (the Claude CLI or Codex), the cases are switched_cases.json and the server's database has every store
-switched, with the settings that make them active (evals/switched.py); without it nothing is switched.
+With --switched (the Claude CLI or Codex), the cases are switched_cases.json, with the checks of their own. The server is
+the same for either file: its database is on the stores the site uses (evals/switched.py's SETTINGS and activate).
 
 The sign-in token is never printed, never kept: every line that is printed or saved goes through
 judge.masked. For Claude, each run's MCP config file (the one place the token is written) is deleted after it; for
@@ -31,6 +31,7 @@ import time
 import urllib.request
 import uuid
 import zoneinfo
+from collections import Counter
 from pathlib import Path
 
 from evals import jobs, judge, keys
@@ -39,8 +40,7 @@ from evals.issuer import DOMAIN, RESOURCE, FakeProvider, Key, claims, sign
 from evals.recorder import CallRecorder
 
 RUN_TIMEOUT = 300  # seconds per CLI run: 180 until 2026-11-17, when two data runs were cut off mid-answer
-TABLES = ("food_entry", "saved_food", "bodyweight", "measurement", "cardio_entry", "lift_session", "goal",
-          "feedback", "routine", "program")
+TABLES = judge.DB_TABLES  # the words a case's db checks use, each with the table it is kept in
 
 # Set by the Claude Code session this may be started from. They make a child CLI think it is part of that
 # session (or point it at its IDE and messaging sockets), so they are dropped: each run then is what it
@@ -322,9 +322,8 @@ class _QuietStartup(logging.Filter):
 class LocalServer:
     """The app, in-process, on 127.0.0.1, with its own SQLite file, behind the call recorder."""
 
-    def __init__(self, workdir: Path, switched: bool = False) -> None:
+    def __init__(self, workdir: Path) -> None:
         self.workdir = workdir
-        self.switched = switched  # every store switched in its database (evals/switched.py): --switched
         self.key = Key("eval-key")
         self.provider = FakeProvider(self.key)
         self.port = 0
@@ -334,7 +333,7 @@ class LocalServer:
         self._subjects = itertools.count(1)
         self.issued: list[str] = []  # every token signed for a person, so a kept text can be masked for each
         self._stamp = int(time.time())
-        self._found: dict[int, dict] = {}  # each switched person's entries as their run found them
+        self._found: dict[int, dict] = {}  # each person's entries as their run found them
 
     def start(self) -> None:
         spotter_log = logging.getLogger("spotter")
@@ -356,15 +355,13 @@ class LocalServer:
 
         url = f"sqlite:///{(self.workdir / 'evals.db').as_posix()}"
         self.settings = Settings(authkit_domain=DOMAIN, mcp_resource_url=RESOURCE, auth_debug=False,
-                                 database_url=url, signups_per_day=100_000,
-                                 **(switched_mode.SETTINGS if self.switched else {}))
+                                 database_url=url, signups_per_day=100_000, **switched_mode.SETTINGS)
         config.use_settings(self.settings)
         alembic = Config(str(ROOT / "alembic.ini"))
         alembic.attributes["database_url"] = url
         alembic.attributes["skip_logging"] = True
         command.upgrade(alembic, "head")
-        if self.switched:  # before the app is built, so it starts on the switched stores
-            switched_mode.activate(url)
+        switched_mode.activate(url)  # before the app is built, so it starts on the stores the site uses
         app = create_app(self.settings, fetch=self.provider.fetch)
         with db.session_scope() as session:
             exercises.sync(session)
@@ -398,21 +395,18 @@ class LocalServer:
     # ------------------------------------------------------------ people
 
     def person_for(self, case: dict, zone: str) -> tuple[int, str, dict[str, int]]:
-        """The fresh person a case asks for, whichever client runs it: its seeds, its switch and its notes, and on a
-        switched server the rest a switched case asks for, with the entries kept as the run finds them."""
+        """The fresh person a case asks for, whichever client runs it: its seeds, its switch, its notes and the rest a
+        switched case asks for, with the entries kept as the run finds them."""
         person = self.new_person(zone, case.get("seed") or [], case.get("switch"), case.get("notes"))
-        if self.switched:
-            self._found[person[0]] = switched_mode.prepare(person[0], case)
+        self._found[person[0]] = switched_mode.prepare(person[0], case)
         return person
 
     def verdict(self, case: dict, calls: list[dict], reply: str, user_id: int, first: str | None = None) -> list[str]:
-        """Why a run of this already-resolved case fails, or [], whichever client ran it: judge.py's verdict, with a
-        switched case's own after checks on a switched server."""
-        if self.switched:
-            replies = reply if first is None else [first, reply]
-            return switched_mode.judge_run(case, calls, replies, person_rows(user_id),
-                                           switched_mode.left(user_id, case, self._found.pop(user_id, None)))
-        return judge.judge(case, calls, reply, person_rows(user_id), first)
+        """Why a run of this already-resolved case fails, or [], whichever client ran it and whichever file the case is
+        of: judge.py's verdict, with a switched case's own after checks (switched.judge_run)."""
+        replies = reply if first is None else [first, reply]
+        return switched_mode.judge_run(case, calls, replies, person_rows(user_id),
+                                       switched_mode.left(user_id, case, self._found.pop(user_id, None)))
 
     def new_person(self, zone: str, seeds: list[dict], switch: str | None = None,
                    notes: dict | None = None) -> tuple[int, str, dict[str, int]]:
@@ -456,6 +450,9 @@ class LocalServer:
                     result = service(user_id, data["kind"], data["entry_id"], data["changes"], "web")
                 else:
                     result = service(user_id, data, "web")
+            if result.get("error") == "ask_first":  # a seed is what the person did, so the yes it waits for is theirs
+                result = services.log_bodyweight(
+                    user_id, {"action": "confirm", "proposal": result["proposal"]}, "web")
             if "error" in result:
                 raise RuntimeError(f"seed {seed.get('as')} failed: {result['error']}: {result.get('message')}")
             if seed.get("as"):
@@ -470,45 +467,41 @@ class LocalServer:
 
 
 def person_rows(user_id: int) -> dict[str, list[dict]]:
-    """The person's rows, deleted ones too (judge_db tells them apart by deleted_at), in every table a
-    case can check, from the running settings' database. Dates and times come back as ISO strings. A
-    lift_session row also carries set_count: how many lift_set rows it holds (0 for none), from one counted
-    query over all of the person's sessions. A routine row carries lift_count: how many lifts its lifts JSON holds,
-    a saved_food row item_count: how many foods its items JSON holds, 0 for a plain food (macros-and-asking.md),
-    and a program row week_count and day_count: the weeks and the training days of its blocks JSON, each added over
-    every block (routines-and-programs.md, R15).
-    lift_set, which has no user_id of its own, is every set of the person's sessions, one row a set (contract
-    exercise-list.md, C4g): its id, session_id, set_number, exercise (the lift's name), weight_kg, reps, time_s and
-    distance_m, with its session's date and deleted_at, so a set of a deleted session reads as deleted. A goal row
+    """The person's rows, deleted ones too (judge_db tells them apart by deleted_at), under every word a case can
+    check, from the stores the site uses (TABLES), in the running settings' database. Dates and times come back as ISO
+    strings. A bodyweight row's kg is as an assistant is given it, to 0.01 kg: a weigh-in in lb is kept unrounded. A
+    lift_session row also carries set_count: how many sets it holds (0 for none). A routine row carries
+    lift_count: how many lifts its lifts JSON holds, a saved_food row item_count: how many foods its items JSON holds, 0
+    for a plain food (macros-and-asking.md), and a program row week_count and day_count: the weeks and the training days
+    of its blocks JSON, each added over every block (routines-and-programs.md, R15).
+    A lift_set row is one set of the person's (contract exercise-list.md, C4g): with its own columns, exercise (the
+    lift's name) and its session's date and deleted_at, so a set of a deleted session reads as deleted. A goal row
     carries exercise: its lift's name, or None for a goal of no lift (exercise-list.md, C4g: a goal set from a plain
     word is judged by the lift it was saved on)."""
-    from sqlalchemy import func, select
+    from sqlalchemy import select
 
-    from app import db
-    from app.models import Base
+    from app import db, fitness_store  # noqa: F401 - the stores' tables, in Base.metadata once they are imported
+    from app.models import Base, Exercise
+    from app.services.body import sent_kg
 
     found = {}
     with db.get_engine().connect() as connection:
-        for name in TABLES:
+        for word, name in TABLES.items():
             table = Base.metadata.tables[name]
-            query = select(table).where(table.c.user_id == user_id)
-            found[name] =[{k: _plain(v) for k, v in row._mapping.items()} for row in connection.execute(query)]
-        sets, sessions = Base.metadata.tables["lift_set"], Base.metadata.tables["lift_session"]
-        lifts = Base.metadata.tables["exercise"]
-        counted = dict(connection.execute(
-            select(sets.c.session_id, func.count()).join(sessions, sets.c.session_id == sessions.c.id)
-            .where(sessions.c.user_id == user_id).group_by(sets.c.session_id)).all())
-        query = (select(sets.c.id, sets.c.session_id, sets.c.set_number, lifts.c.name.label("exercise"),
-                        sets.c.weight_kg, sets.c.reps, sets.c.time_s, sets.c.distance_m, sessions.c.date,
-                        sessions.c.deleted_at)
-                 .join(sessions, sets.c.session_id == sessions.c.id).join(lifts, sets.c.exercise_id == lifts.c.id)
-                 .where(sessions.c.user_id == user_id).order_by(sets.c.id))
-        found["lift_set"] = [{k: _plain(v) for k, v in row._mapping.items()} for row in connection.execute(query)]
-        names = dict(connection.execute(select(lifts.c.id, lifts.c.name)).all())
+            query = select(table).where(table.c.user_id == user_id).order_by(table.c.id)
+            found[word] = [{k: _plain(v) for k, v in row._mapping.items()} for row in connection.execute(query)]
+        names = dict(connection.execute(select(Exercise.id, Exercise.name)).all())
+    sessions = {row["id"]: row for row in found["lift_session"]}
+    counted = Counter(row["session_id"] for row in found["lift_set"])
+    for row in found["lift_set"]:
+        row.update(exercise=names.get(row["exercise_id"]),
+                   **{k: sessions[row["session_id"]][k] for k in ("date", "deleted_at")})
+    for row in found["bodyweight"]:
+        row["kg"] = sent_kg(row["kg"])
     for row in found["goal"]:
         row["exercise"] = names.get(row.get("exercise_id"))
     for row in found["lift_session"]:
-        row["set_count"] = counted.get(row["id"], 0)
+        row["set_count"] = counted[row["id"]]
     for row in found["routine"]:
         row["lift_count"] = len(json.loads(row["lifts"]))
     for row in found["saved_food"]:
@@ -701,7 +694,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                              "--verbose; codex keeps its JSONL stream; gemini's is in results.json")
     parser.add_argument("--time-zone", help="the person's IANA time zone (default: the machine's)")
     parser.add_argument("--switched", action="store_true",
-                        help="run switched_cases.json on a database with every store switched (evals/switched.py)")
+                        help="run switched_cases.json, with the checks of its own (evals/switched.py)")
     parser.add_argument("--cases", metavar="FILE",
                         help="--switched only: run this file of cases instead of switched_cases.json, such as "
                              "evals/figures_cases.json (evals/figures.py)")
@@ -822,7 +815,7 @@ def main(argv: list[str] | None = None) -> int:
         redact = lambda text, _token: api.redact(text)  # noqa: E731
 
     workdir = Path(tempfile.mkdtemp(prefix="spotter-evals-"))
-    server = LocalServer(workdir, switched=args.switched)
+    server = LocalServer(workdir)
 
     def run_one(case: dict, label: str) -> dict:
         if args.client == "claude":
