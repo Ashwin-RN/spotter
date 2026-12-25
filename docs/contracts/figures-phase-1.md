@@ -126,6 +126,15 @@ Approved by the owner on 24 December 2026, with the plan's numbered list. The li
 - Turned on again, a question that skips had stopped may be asked again: the person asked for it. The time of that yes is kept, because the rows read the same before it and after.
 - It is a setting like the others: in the export and in what an assistant reads of the settings, gone with the account, kept by "stop keeping my health data". The column is in 0036, which is not live yet.
 
+### 1o. What the 16 questions showed (added 2026-12-25)
+
+The questions of phase 0, asked again on the joined code, left three that Spotter does not answer in full. The assistant then counted or reckoned for itself, and was wrong: 5 and 8 days on target where 17 were.
+
+- **Days on target.** An answer over several days about a thing that has a target says on how many of the days it counts the target was met, each day by the target it had, and names the targets with the day one changed. The six targets are one rule: kcal, protein, carbs and fat by the day; workouts and cardio minutes by the week, over the weeks that can be spoken for. It says what is so ("120 g or more"), with no praise and no blame. A day the average leaves out is in no count. No target on any of the days: nothing is said.
+- **A hole in a line.** Where a line over time has a stretch with no figure between two that have one, the words say it, with its days, from the same marks as the picture. That goes for whatever has a line. Many holes: the longest are named and the rest counted.
+- **A day ahead is asked for, never reckoned.** What gives a pace or a rate says where the day comes from: `get_figures` ("weight to 78 kg", "squat to 140 kg") or `get_goals`. It stands where an assistant picks its function as well as beside the rate.
+- Proof: the three questions pass in 2 of 3 chats on both assistants; the count is right on made-up people whose target changed, was cleared, or was set part way.
+
 ## C. The database: one change, 0036
 
 | Table | Columns |
@@ -151,6 +160,7 @@ Built apart, each in its own worktree from the commit that holds this contract, 
 | P5 words and calculations | 1k, 1l | after the join |
 | P6 today is not over | 1m | `day_rules`, `services/compare`, `services/page_reads`, `services/trends`, the words that go with them |
 | P7 the switch | 1n | 0036's two columns, `services/account`, `services/asks`, `services/export`, `settings.html`, the privacy page's line |
+| P8 what the questions showed | 1o | `services/page_reads`, `services/targets`, `agent_text`, the words of `trends` and `progress` |
 | The lead | the join, the fingerprints, the can-and-cant pages, the first instructions, the privacy pages, dated notes in older contracts, the rule pages in `library/` | |
 
 ## E. Tests
