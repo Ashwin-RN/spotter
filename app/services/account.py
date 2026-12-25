@@ -139,7 +139,7 @@ from app.models import (
     WriteKey, entry_models,
 )
 from app.rules import error, quote
-from app.services import common, targets
+from app.services import asks, common, targets
 from app.services.common import check_by, check_data, check_write_limit, lock_user, no_account, truthy
 from app.services.common import exercises as common_exercises
 
@@ -205,7 +205,7 @@ def whoami(user_id: int, offered=()) -> dict:
         if folded:
             from app import agent_text
             from app.services import memory
-            out["suggest_questions"] = user.suggest_questions
+            out[QUESTIONS] = asks.choice(s, user.id)[0]
             keep = memory.choices(s, user.id)["keep"]
             out["links"]["notes"] = links.notes_page()
             out["notes_note"] = agent_text.NOTES_NOTES[keep]
@@ -372,9 +372,12 @@ SETTABLE = {
 }
 
 
+QUESTIONS = "suggest_questions"  # the one setting that is no column of user: services/asks.py keeps it
+
+
 def settable() -> dict:
     """SETTABLE, with suggest_questions where there are questions to suggest: once every store has switched."""
-    return {**SETTABLE, "suggest_questions": _switch("suggest_questions")} if shape_store.active() else SETTABLE
+    return {**SETTABLE, QUESTIONS: _switch(QUESTIONS)} if shape_store.active() else SETTABLE
 
 
 SAID = {
@@ -391,8 +394,8 @@ SAID = {
                                          else "Exercise calories are no longer added back"),
     "weight_unit": lambda v: f"Weights now show in {v}",
     "distance_unit": lambda v: f"Distances now show in {'miles' if v == 'mi' else v}",
-    "suggest_questions": lambda v: ("Spotter may suggest a question now and then" if v
-                                    else "Spotter will not suggest questions"),
+    QUESTIONS: lambda v: ("Spotter may suggest a question now and then" if v
+                          else "Spotter will not suggest questions"),
 }
 
 
@@ -430,16 +433,18 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
                                     f"Settings that can be changed: {', '.join(checks)}."))
         if errors:
             return rules.combine(errors)
-        changed = [field for field, value in values.items() if getattr(user, field) != value]
+        held = {field: asks.choice(s, user.id)[0] if field == QUESTIONS else getattr(user, field) for field in values}
+        changed = [field for field, value in values.items() if held[field] != value]
         targets.changed(s, user, values)  # what each target was, kept for the days it held
         if "time_zone" in changed:
             store.revoke(s, user.id)
         for field in changed:
-            setattr(user, field, values[field])
+            if field != QUESTIONS:
+                setattr(user, field, values[field])
         if changed:
             user.updated_at = db.utcnow()
-        if values.get("suggest_questions"):  # each yes, not only one that turns it on: see services/asks.py
-            user.questions_since = db.utcnow()
+        if QUESTIONS in values:  # said again too, not only a change: see services/asks.py
+            asks.choose(s, user.id, values[QUESTIONS])
         s.flush()
         today = users.today_for(user)
         said = f"Today is {formatting.day(today, today)}."
@@ -801,7 +806,8 @@ SCRUBBED = (store.Receipt,)
 ADDED = (ContextClimb, ContextPermission, ContextRecord, ContextVersion, ContextReceipt, store.Weight,
          store.PriorWeight, store.Proposal, store.Receipt, measure_store.Event, measure_store.PriorEvent, *FITNESS,
          shape_store.DayFact, *MEMORY)
-# Not in ADDED: IMPORTS, TargetChange and QuestionAsked, which hold no entry and go with the account by their keys.
+# Not in ADDED: IMPORTS, TargetChange, QuestionAsked and QuestionChoice, which hold no entry and go with the account by
+# their keys. QuestionChoice is in no list of purge's: a setting, which it keeps.
 # Rows that are no health data by themselves: a key, a receipt, the choice to keep notes (either generation's).
 NOT_HEALTH = (WriteKey, ContextReceipt, ContextPermission, memory_store.MemoryChoice)
 # The tables of 0027 and 0028, which purge's answer names only once their store has switched, so with the switches

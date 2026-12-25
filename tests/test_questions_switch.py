@@ -4,11 +4,12 @@ endpoint and pages with every store switched. Synthetic data only; no network.""
 import csv
 import io
 import re
+import threading
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, func, select
 
-from app import agent_text, db, services, web
+from app import agent_text, calllog, db, services, shape_store, web
 from app.models import User
 from app.services import asks, export
 from tests.conftest import claims, sign
@@ -30,7 +31,14 @@ def turn(send, on: bool) -> dict:
 
 def held(uid) -> bool:
     with db.new_session() as s:
-        return s.get(User, uid).suggest_questions
+        return asks.choice(s, uid)[0]
+
+
+def kept(uid) -> list:
+    """The person's rows of question_choice: (suggest, said_at) of each."""
+    with db.new_session() as s:
+        return [(row.suggest, row.said_at) for row in s.scalars(select(shape_store.QuestionChoice).where(
+            shape_store.QuestionChoice.user_id == uid))]
 
 
 def answers(uid) -> list:
@@ -51,7 +59,7 @@ def test_it_is_on_until_the_person_turns_it_off_and_then_nothing_is_offered_or_w
     assert "ask" in eat(send)
 
 
-def test_off_costs_no_query_beyond_the_account_s_row(send, clock):
+def test_off_costs_one_read_of_the_choice_and_nothing_more(send, clock):
     clock(hour=21)
     eat(send, date=ago(1))
     seen = []
@@ -67,7 +75,7 @@ def test_off_costs_no_query_beyond_the_account_s_row(send, clock):
                 assert asks.offer(s, user) is None  # nothing eaten today, so on too there is none to offer
             finally:
                 event.remove(engine, "before_cursor_execute", count)
-        assert bool(seen) is on
+        assert "FROM question_choice" in seen[0] and (len(seen) > 1) is on
 
 
 def test_off_keeps_what_the_person_says_of_a_day_and_an_answer_to_the_question_that_waits(send, clock):
@@ -137,6 +145,45 @@ def test_a_missed_day_asked_about_before_is_not_asked_about_again(send, clock):
     assert "ask" not in weigh(send, 80.2)
 
 
+# ---------------------------------------------------------------- where it is kept: one row a person at most
+
+def test_no_row_is_on_and_each_time_it_is_said_the_one_row_holds_it_and_when(send, clock):
+    assert kept(send.uid) == [] and held(send.uid) is True
+    for minute, on in enumerate((True, False, False, True, True)):
+        clock(hour=12, minute=minute)
+        turn(send, on)
+        assert kept(send.uid) == [(on, db.utcnow())]
+
+
+def test_said_many_times_at_once_leaves_one_row_and_no_error(send):
+    start, out = threading.Barrier(6), []
+
+    def say(on):
+        start.wait(30)
+        out.append(services.update_settings(send.uid, {FIELD: on}, "web"))
+
+    threads = [threading.Thread(target=say, args=(n % 2 == 0,)) for n in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(60)
+    assert len(out) == 6 and not any("error" in one for one in out), out
+    assert len(kept(send.uid)) == 1
+
+
+def test_the_clean_up_leaves_it_and_the_account_s_delete_takes_it_and_no_one_elses(send, clock, make_user, monkeypatch):
+    other = make_user(time_zone="UTC").id
+    turn(send, False)
+    services.update_settings(other, {FIELD: False}, "web")
+    clock(asks.KEPT_DAYS * 2)
+    monkeypatch.setattr(calllog, "_swept_keys", None)
+    calllog.sweep()
+    assert calllog._swept_keys is not None and len(kept(send.uid)) == len(kept(other)) == 1
+    assert services.delete_account(send.uid)["deleted"] is True
+    with db.new_session() as s:
+        assert s.scalar(select(func.count()).select_from(shape_store.QuestionChoice)) == 1 and held(other) is False
+
+
 # ---------------------------------------------------------------- what an assistant sends and reads
 
 def test_whoami_says_it_and_the_function_says_to_send_it_only_when_the_person_does(send):
@@ -167,8 +214,8 @@ def test_a_value_that_is_not_true_or_false_is_refused_and_changes_nothing(send, 
     out = send("update_settings", **{FIELD: value, "calorie_target_kcal": 2000})
     assert out["error"] == "invalid_field" and FIELD in out["message"]
     with db.new_session() as s:
-        user = s.get(User, send.uid)
-        assert (user.suggest_questions, user.calorie_target_kcal) == (True, None)
+        assert s.get(User, send.uid).calorie_target_kcal is None
+    assert held(send.uid) is True and kept(send.uid) == []
 
 
 def test_null_is_not_sent(send):
@@ -281,8 +328,9 @@ def test_stop_keeping_my_health_data_leaves_it_as_it_is(send, clock):
     clock(hour=21)
     eat(send)
     turn(send, False)
+    before = kept(send.uid)
     web.stop_health(send.uid)
-    assert asked(send.uid) == [] and held(send.uid) is False
+    assert asked(send.uid) == [] and held(send.uid) is False and kept(send.uid) == before
 
 
 def test_the_privacy_page_names_it(web_client):

@@ -40,7 +40,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import (
     BigInteger, Boolean, Date, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, MetaData, String, Text,
-    UniqueConstraint, false, text, true,
+    UniqueConstraint, false, text,
 )
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -184,10 +184,6 @@ class User(Base):
     # the first. delete_started_at: a delete that began and is not finished yet; null otherwise (decision 8).
     signed_out_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     delete_started_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
-    # 0036 (services/asks.py). suggest_questions: whether Spotter may suggest a question; the database's default alone, as
-    # status. questions_since: when the person last said it may, null until they first do; skips before it do not count.
-    suggest_questions: Mapped[bool] = mapped_column(Boolean, server_default=true())
-    questions_since: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
 
 class ConsentEvent(Base):

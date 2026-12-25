@@ -1116,4 +1116,5 @@ OTHER_TABLES: dict[str, str] = {
     "day_fact": "Area days_said reads it, beside AREAS, once every store has switched (said_areas).",
     "target_change": "get_data gives the targets a past day had beside its rows, never as an area.",
     "question_asked": "Internal: what Spotter offered to ask the person, and whether they answered.",
+    "question_choice": "whoami gives it as suggest_questions, and update_settings sets it.",
 }
