@@ -190,6 +190,8 @@ The code of phase 1 was read for branches, lists and second paths that stand for
 - The export has the same columns for everyone. (Read by people: `account.csv` says `suggest_questions` for all.)
 - The other names of a field stand in the one table of such names. (Read by assistants: a name taken before is still taken.)
 
+No general rule was found for four, and the owner keeps them (25 December 2026): "behind" by kind of goal (`LATE` in `app/finish.py`), a very near first day with no last day held back (`tells_nothing`), the phrases that name nothing here with where to go (`ELSEWHERE` in `app/pieces.py`), and the patterns that judge the 16 questions (`evals/figures.py`).
+
 ## C. The database: one change, 0036
 
 | Table | Columns |
