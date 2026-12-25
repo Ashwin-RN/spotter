@@ -1,4 +1,4 @@
-"""python .github/run_tests.py SHARD SHARDS OUT AT_ONCE: this machine's share of the test files, each in a process of its
+"""python run_tests.py SHARD SHARDS OUT AT_ONCE, in a clean export: this machine's share of the test files, each in a process of its
 own. The files are dealt out by how long each took last time (.github/test_times.json), so every machine ends at about the
 same time. Leaves one log a file and summary.txt in OUT; exit code 1 when any file is red."""
 import json
@@ -11,7 +11,8 @@ import time
 
 shard, shards, out, at_once = int(sys.argv[1]), int(sys.argv[2]), pathlib.Path(sys.argv[3]), int(sys.argv[4])
 took = json.loads(pathlib.Path(__file__).with_name("test_times.json").read_text())
-wanted = os.environ.get("TEST_FILES", "").split()
+only = pathlib.Path(__file__).with_name("only.txt")  # names of test files, one a line: a try of these alone
+wanted = only.read_text().split() if only.exists() else []
 files = wanted or sorted(p.as_posix() for p in pathlib.Path("tests").glob("test_*.py"))
 load, share = [0.0] * shards, [[] for _ in range(shards)]
 for f in sorted(files, key=lambda f: -took.get(f, 30)):
@@ -42,5 +43,8 @@ lines = [" ".join(map(str, r)) for r in rows]
 lines.append(f"files {len(rows)} passed {count('passed')} failed {count('failed')} errors {count('error')} skipped "
              f"{count('skipped')} red files {len(red)}")
 (out / "summary.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+for r in red:
+    print(f"::group::{r[1]}", (out / f"{pathlib.Path(r[1]).stem}.log").read_text(encoding="utf-8")[-20000:],
+          "::endgroup::", sep="\n")
 print(lines[-1])
 sys.exit(1 if red else 0)
