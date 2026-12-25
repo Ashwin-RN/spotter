@@ -1669,8 +1669,8 @@ TAG_WORDS = {"reached": "Reached", "on track": "On track", "behind": "Behind", "
 
 @pytest.mark.parametrize("status, tag, means", [
     ("reached", ["tag", "tag-status", "tag-good"], ["The target is reached."]),
-    ("on track", ["tag", "tag-status", "tag-good"], ["At this pace the target is reached by the date."]),
-    ("behind", ["tag", "tag-status", "tag-behind"], ["At this pace the target is not reached by the date."]),
+    ("on track", ["tag", "tag-status", "tag-good"], ["Going by your entries, the target is likely reached by the date."]),
+    ("behind", ["tag", "tag-status", "tag-behind"], ["Going by your entries, the target is not likely reached by the date."]),
     ("not enough data", ["tag", "tag-status", "tag-nodata"], ["A projection needs 4 points in the last 6 weeks."]),
 ])
 def test_by_projection_shows_the_tag_once_and_what_it_means(signed, fake_goals, status, tag, means):
@@ -1778,7 +1778,9 @@ def test_each_card_on_the_page_is_its_goal_charts_goal(signed, monkeypatch, stat
         assert card["now"] == formatting.show(g["latest"], q, page=True, widened=wide, unit=False) + unit
         assert card["heading"] == web.PLAN_HEADINGS[(g["vs_plan"], g["line_ended"])]
         assert card["plan_lines"] == plan_words(g)
-        assert card["means"] == [g["note"] if g["status"] == "not enough data" else web.STATUS_MEANS[g["status"]]]
+        still = g["status"] == "on track" and (g["projected_date"] or "9999") > g["target_date"]  # no middle day by the date
+        assert card["means"] == [g["note"] if g["status"] == "not enough data" else
+                                 web.STILL_MEANS if still else web.STATUS_MEANS[g["status"]]]
 
 
 @pytest.mark.parametrize("state", ["four weeks", "edge", "line ended"])
@@ -1809,7 +1811,7 @@ def test_the_two_statements_disagree_on_the_four_week_body_weight_goal_and_both_
     assert card["plan_lines"] == ["79.01 kg now against 78.96 kg on the plan line today: 0.05 kg behind.",
                                   f"2{NB}days behind"]
     assert card["tag"] == (["tag", "tag-status", "tag-good"], "On track")
-    assert card["means"] == ["At this pace the target is reached by the date."] and card["ask"] == []
+    assert card["means"] == ["The target can still be reached by the date."] and card["ask"] == []  # 28 days give no middle day
 
 
 def test_a_goal_past_its_date_says_the_target_and_no_days(signed, monkeypatch):

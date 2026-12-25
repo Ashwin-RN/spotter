@@ -283,7 +283,7 @@ def test_each_goal_holds_get_goals_figures(client, account):
             words = "" if pace == "time_pace" else f"\u00a0{g['unit']} a week"
             assert holds(card[name], show(value, pace, page=True) + words), (name, card[name])
         if g["projected_date"] and g["status"] != "reached":
-            assert card["At this pace"] == g["projected_note"]
+            assert card["When"] == g["projected_note"]
         assert STATUS_WORDS[g["status"]] in text
     for g in result["closed"]:
         item = re.search(rf'<li class="entry-line" id="goal-{g["goal_id"]}">(.*?)</li>', page, re.S).group(1)
@@ -313,7 +313,7 @@ def goal_cells(page: str, goal_id: int) -> dict[str, list[str]]:
         "means": cells(r'<span class="means">(.*?)</span>', projection),
         "desc": cells(rf'<desc id="chart-goal-{goal_id}-desc">(.*?)</desc>'),
         **{dt: [text_of(dd.split("<span", 1)[0])] + cells(r'<span class="sub">(.*?)</span>', dd)
-           for dt, dd in re.findall(r'<dt>(Started|Plan line today|Needed|So far|At this pace)</dt>'
+           for dt, dd in re.findall(r'<dt>(Started|Plan line today|Needed|So far|When)</dt>'
                                     r'<dd(?: class="words")?>(.*?)</dd>', item, re.S)},
     }
 
@@ -344,11 +344,11 @@ def test_each_goal_card_holds_goal_charts_figures_cell_by_cell(client, monkeypat
             words = "" if pace == "time_pace" else f"\u00a0{g['unit']} a week"
             assert cells[fact] == ([show(value, pace, page=True) + words] if value is not None else [missing]), fact
         if g["status"] == "reached":
-            assert cells["At this pace"] == ["Reached"]
+            assert cells["When"] == ["Reached"]
         elif g["projected_date"]:
-            assert cells["At this pace"] == [g["projected_note"]]
+            assert cells["When"] == [g["projected_note"]]
         else:
-            assert cells["At this pace"] == [g["projected_note"]]
+            assert cells["When"] == [g["projected_note"]]
         # The chart's desc (T7): the start unwidened, then plan_line word for word, then the target.
         said = g["plan_line"] or "Nothing logged yet."
         start = f"Started {show(g['start_value'], q)} on {day(g['start_date'], today)}."
