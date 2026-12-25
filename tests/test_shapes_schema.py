@@ -53,6 +53,11 @@ def _tables(engine) -> set:
     return set(sa_inspect(engine).get_table_names())
 
 
+def _switch(engine) -> dict:
+    """user's two columns for Spotter's questions, by name: whether each takes null."""
+    return {c["name"]: c["nullable"] for c in sa_inspect(engine).get_columns("user") if "question" in c["name"]}
+
+
 def _version(engine) -> str:
     with engine.connect() as c:
         return c.exec_driver_sql("SELECT version_num FROM alembic_version").scalar()
@@ -65,13 +70,28 @@ def test_up_down_and_up_again_leaves_every_other_row(made):
         _insert(c, "target_change", **CHANGE)
         _insert(c, "question_asked", **ASKED)
     command.downgrade(cfg, "0035")  # an old target and a question stand in no one's way
-    assert not NEW & _tables(engine) and _version(engine) == "0035"
+    assert not NEW & _tables(engine) and _version(engine) == "0035" and _switch(engine) == {}
     command.upgrade(cfg, "0036")
     assert NEW <= _tables(engine)
     with engine.connect() as c:
         assert c.exec_driver_sql('SELECT protein_target_g FROM "user"').scalar() == 150
         assert c.exec_driver_sql("SELECT count(*) FROM fitness_revision").scalar() == 1
         assert c.exec_driver_sql("SELECT count(*) FROM target_change").scalar() == 0
+
+
+def test_spotters_questions_are_on_for_who_is_there_and_who_comes_and_off_stands_in_no_downgrade_s_way(made):
+    cfg, engine = made
+    assert _switch(engine) == {"suggest_questions": False, "questions_since": True}
+    with engine.begin() as c:
+        _insert(c, "user", id=2, provider="workos", subject="s2", claude_can="log", add_back_exercise_kcal=0,
+                created_at=NOW, updated_at=NOW, last_seen_at=NOW)
+        said = c.exec_driver_sql('SELECT suggest_questions, questions_since FROM "user" ORDER BY id').all()
+        assert [tuple(row) for row in said] == [(1, None), (1, None)]
+        c.exec_driver_sql('UPDATE "user" SET suggest_questions = 0, questions_since = ?', (NOW,))
+    command.downgrade(cfg, "0035")
+    assert _switch(engine) == {} and _version(engine) == "0035"
+    with engine.connect() as c:
+        assert c.exec_driver_sql('SELECT count(*) FROM "user"').scalar() == 2
 
 
 @pytest.mark.parametrize("held", ["live", "deleted", "version"])

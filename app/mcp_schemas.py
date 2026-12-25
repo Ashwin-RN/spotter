@@ -2312,8 +2312,8 @@ def folded_import(agent_text) -> tuple[type[BaseModel], type[BaseModel]]:
 
 @functools.cache
 def folded_whoami(agent_text) -> type[BaseModel]:
-    """whoami's result with every store switched (Stage 10): notes_note, the Private notes page among the links, and
-    the notes step in setup's words. agent_text as folded_import takes it."""
+    """whoami's result with every store switched (Stage 10): notes_note, the Private notes page among the links, the
+    notes step in setup's words, and whether Spotter may suggest a question. agent_text as folded_import takes it."""
     words = agent_text.WHOAMI_WORDS
 
     class NotesLinks(WhoamiLinks):
@@ -2321,6 +2321,7 @@ def folded_whoami(agent_text) -> type[BaseModel]:
 
     class NotesWhoamiResult(WhoamiResult):
         links: NotesLinks = Field(description=WhoamiResult.model_fields["links"].description)
+        suggest_questions: bool = Field(description=words["suggest_questions"])
         notes_note: str = Field(description=words["notes_note"])
         setup: Setup | None = Field(default=None, description=words["setup"])
 

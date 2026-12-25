@@ -380,12 +380,13 @@ DESCRIPTIONS = {
         "one scale with scale." + CONTEXT_LINE
     ),
     "update_settings": (
-        "Sets the person's time zone, units and targets. The time zone decides what today is for them: give an IANA "
-        "name such as Asia/Kolkata or Europe/London, worked out from the city they are in. An abbreviation (IST) or "
-        "an offset (+05:30) is refused. The targets: daily calories, daily grams of protein, carbs and fat, "
-        "sessions a week, cardio minutes a week, and whether cardio calories are added back to the day's food. Send "
-        "only what the person asked to change. A target sent as null is cleared. It cannot change what Claude may "
-        "do, or whether notes are kept or shared: only the person can, on Settings."
+        "Sets the person's time zone, units and targets, and whether Spotter may suggest a question. The time zone "
+        "decides what today is for them: give an IANA name such as Asia/Kolkata or Europe/London, worked out from the "
+        "city they are in. An abbreviation (IST) or an offset (+05:30) is refused. The targets: daily calories, daily "
+        "grams of protein, carbs and fat, sessions a week, cardio minutes a week, and whether cardio calories are added "
+        "back to the day's food. Send only what the person asked to change. A target sent as null is cleared. Send "
+        "suggest_questions only when the person says so: false for 'stop asking me that', true for 'you can ask again'. "
+        "It cannot change what Claude may do, or whether notes are kept or shared: only the person can, on Settings."
     ),
     "get_log": (
         "What the person logged, day by day: each day's lift sessions with their sets and bests, the weigh-ins, the "
@@ -524,7 +525,8 @@ def descriptions() -> dict:
 NEW_INPUTS = {"get_data": ("queries",), "get_progress": ("plan", "recovery_gap", "from_date", "to_date", "scale",
                                                         "context"),
               "get_trends": ("context",), "get_goals": ("context",), "find_food": ("repeat", "food_id", "servings"),
-              "get_log": ("before",), "import_entries": ("token", "source", "own")}
+              "get_log": ("before",), "import_entries": ("token", "source", "own"),
+              "update_settings": ("suggest_questions",)}
 
 # ---------------------------------------------------------------- the fields' words on this surface (Stage 10)
 
@@ -555,6 +557,8 @@ ENTRY_NOTES_WORDS = "What the person said about it, in their words. Absent when 
 CLIMBS_WORDS = "The day's climbs, each with its id and revision. Absent on a day with none."
 HELD_WORDS = ("Sets that are not saved: each is far above everything lifted before and waits for the person's yes. Each says "
               "what to ask, and the whole call of log for a yes and for a no. Absent when none waits.")
+SUGGEST_QUESTIONS_WORDS = ("Whether Spotter may suggest a question, the ask in an answer to log. false when the person says "
+                           "not to ask such things, true when they say you can ask again. Leave it out otherwise.")
 ASK_WORDS = ("Present at most once a day: one question Spotter offers you to ask the person, with what to send for each "
              "answer. An offer, not a step.")
 KIND_OF_DAY_WORDS = ("What the person said of the day, each with its id and revision. Absent on a day they said nothing "
@@ -570,6 +574,8 @@ DAY_STATES = " ".join(f"{kind.label}: {shapes.takes(kind)}." for kind in shapes.
 DAY_KINDS = " ".join(f"{kind.label}: {kind.meaning}." for kind in shapes.of(shapes.DAY))
 EDIT_STATE_WORDS = f" Kind day takes one of its own. {DAY_STATES}"
 WHOAMI_WORDS = {
+    "suggest_questions": "Whether Spotter may suggest a question to ask the person, the ask in an answer to log. They turn it "
+                         "off or on through you, with update_settings, or on Settings.",
     "notes_note": "What to do when the person asks for something to be remembered, by whether they keep notes in Spotter.",
     "notes_link": "The Private notes page under Settings: where the person turns Keep my notes on or off, and the rule "
                   "for their own AI. Give it when they want Spotter to keep their notes.",

@@ -791,7 +791,8 @@ def as_sent(tool, arguments: dict) -> dict:
 
 def _less_nothing(function: str, schema: dict, node: dict | None, value, call: dict, takes: tuple | None = None):
     """A value of a call without the fields that are not taken there and that hold nothing (reading.nothing), through every
-    list and object its published schema names fields of. takes: the fields that are, when the schema names more."""
+    list and object its published schema names fields of. takes: the fields that are, when the schema names more. A false
+    sent to update_settings holds something, a setting turned off, and an edit's null can: each stays, and is refused."""
     node = _node(schema, node) or {}
     named = node.get("properties")
     if isinstance(value, list) and "items" in node:
@@ -801,6 +802,8 @@ def _less_nothing(function: str, schema: dict, node: dict | None, value, call: d
 
     def kept(name, one) -> bool:
         if name in (named if takes is None else takes) or not reading.nothing(one):
+            return True
+        if one is False and function == "update_settings":  # off is what the person asked: never dropped in silence
             return True
         # An edit's null clears a field: under another name of one it may be meant to, so it stays, and is refused.
         return function == "edit_entry" and reading.named_otherwise(function, call, name)
@@ -1825,7 +1828,8 @@ def folded_data_work(data: dict, queries, account: int) -> dict:
 # get_data. Their words are below; the functions' own descriptions on that surface are agent_text's.
 FOLDED_FIELDS = {"get_progress": ("plan", "recovery_gap", "from_date", "to_date", "scale", "context"),
                  "get_log": ("before",), "find_food": ("repeat", "food_id", "servings"), "get_trends": ("context",),
-                 "get_goals": ("context",), "import_entries": ("token", "source", "own")}
+                 "get_goals": ("context",), "import_entries": ("token", "source", "own"),
+                 "update_settings": ("suggest_questions",)}
 # Stage 9, package P1: import_entries' token and source, published and taken only there too (agent_text's words).
 # Package PX-B: its own, the names the person said to keep as their own exercises, likewise.
 # The reads that take context true (Stage 8, package B): the notes that fit ride on the answer (memory.fitting). Each
@@ -2274,6 +2278,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     token_words, source_words = ((agent_text.IMPORT_TOKEN_WORDS, agent_text.IMPORT_SOURCE_WORDS) if folded
                                  else (None, None))
     own_words = agent_text.IMPORT_OWN_WORDS if folded else None
+    questions_words = agent_text.SUGGEST_QUESTIONS_WORDS if folded else None  # update_settings', likewise
     # The words of log's date and notes, and of edit_entry's notes, note_kind and subject, on that surface (Stage 10).
     log_date_words, log_notes_words = ((agent_text.LOG_DATE_WORDS, agent_text.LOG_NOTES_WORDS) if folded else
                                        (log_shape.LOG_DATE_DESCRIPTION, log_shape.LOG_NOTES_DESCRIPTION))
@@ -2552,10 +2557,12 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         distance_unit: Annotated[str | None, Field(
             description="km or mi: how every page and every summary shows distances, paces and speeds. Set it when "
                         "the person asks, or when they answer a units_note. No stored number changes.")] = None,
+        suggest_questions: Annotated[StrictBool | None, Field(description=questions_words)] = None,  # FOLDED_FIELDS
         key: Key = None,
     ) -> Annotated[CallToolResult, one(UpdateSettingsResult, True)]:
         # A target sent as null is passed on, so the service clears it; one left out is not passed at all.
-        data = {**_sent(time_zone=time_zone, weight_unit=weight_unit, distance_unit=distance_unit),
+        data = {**_sent(time_zone=time_zone, weight_unit=weight_unit, distance_unit=distance_unit,
+                        suggest_questions=suggest_questions),
                 **_nullable(calorie_target_kcal=calorie_target_kcal, protein_target_g=protein_target_g,
                             carbs_target_g=carbs_target_g, fat_target_g=fat_target_g,
                             target_sessions_per_week=target_sessions_per_week,

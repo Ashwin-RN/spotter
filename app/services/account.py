@@ -20,6 +20,8 @@ update_settings(user_id, data, by)
     (0 to 3,000), whole numbers, null to clear; add_back_exercise_kcal, true or false; weight_unit (kg or lb) and
     distance_unit (km or mi), case and outer spaces forgiven, which change how texts show numbers and no stored
     number (contract units.md). Saving either unit, kg and km too, ends units_note. The summary names each change.
+    Once every store has switched (settable), suggest_questions, true or false: whether Spotter may suggest a question.
+    Each true starts the count of its skips again, also when it was on (services/asks.py).
     claude_can, what Claude may do, is never set here, whoever
     calls: only the person changes it, on the Settings page, through set_claude_can.
 
@@ -172,10 +174,11 @@ def whoami(user_id: int, offered=()) -> dict:
     """Returns {account_id, user_id, email, name, time_zone, today, targets, units, claude_can, links[, notes_note][,
     time_zone_note][, new_account_note][, setup]} or {error, message, fix}. See the module notes.
 
-    With every store switched: links.notes, the Private notes page; notes_note, what to do when the person asks for
-    something to be remembered, by their Keep choice alone and never by what is stored; and while a core step is
-    missing and Keep is off, the setup step notes, before import. It is no step of SETUP_STEPS: the hi there page lists
-    those. Its words, the rule for the person's own AI among them, end setup.how."""
+    With every store switched: suggest_questions, whether Spotter may suggest a question; links.notes, the Private notes
+    page; notes_note, what to do when the person asks for something to be remembered, by their Keep choice alone and
+    never by what is stored; and while a core step is missing and Keep is off, the setup step notes, before import. It is
+    no step of SETUP_STEPS: the hi there page lists those. Its words, the rule for the person's own AI among them, end
+    setup.how."""
     with db.new_session() as s:
         user = s.get(User, user_id)
         if user is None:
@@ -202,6 +205,7 @@ def whoami(user_id: int, offered=()) -> dict:
         if folded:
             from app import agent_text
             from app.services import memory
+            out["suggest_questions"] = user.suggest_questions
             keep = memory.choices(s, user.id)["keep"]
             out["links"]["notes"] = links.notes_page()
             out["notes_note"] = agent_text.NOTES_NOTES[keep]
@@ -325,14 +329,16 @@ def _target(field: str):
 ON, OFF = ("1", "true", "yes", "on"), ("0", "false", "no", "off", "")
 
 
-def _switch(value) -> tuple[bool | None, dict | None]:
-    """add_back_exercise_kcal: a bool, or the web's form values ("on", "1"; "off", "0", "")."""
-    if isinstance(value, bool):
-        return value, None
-    if isinstance(value, str) and value.strip().lower() in ON + OFF:
-        return truthy(value), None
-    return None, error("invalid_field", f"add_back_exercise_kcal '{quote(value)}' is not true or false.",
-                       "Give add_back_exercise_kcal as true or false.")
+def _switch(field: str):
+    """A setting that is on or off: a bool, or the web's form values ("on", "1"; "off", "0", "")."""
+    def check(value):
+        if isinstance(value, bool):
+            return value, None
+        if isinstance(value, str) and value.strip().lower() in ON + OFF:
+            return truthy(value), None
+        return None, error("invalid_field", f"{field} '{quote(value)}' is not true or false.",
+                           f"Give {field} as true or false.")
+    return check
 
 
 def _unit(field: str):
@@ -360,10 +366,17 @@ SETTABLE = {
     **{field: _target(field) for field in MACRO_TARGETS},
     "target_sessions_per_week": _target("target_sessions_per_week"),
     "target_cardio_minutes_per_week": _target("target_cardio_minutes_per_week"),
-    "add_back_exercise_kcal": _switch,
+    "add_back_exercise_kcal": _switch("add_back_exercise_kcal"),
     "weight_unit": _unit("weight_unit"),
     "distance_unit": _unit("distance_unit"),
 }
+
+
+def settable() -> dict:
+    """SETTABLE, with suggest_questions where there are questions to suggest: once every store has switched."""
+    return {**SETTABLE, "suggest_questions": _switch("suggest_questions")} if shape_store.active() else SETTABLE
+
+
 SAID = {
     "time_zone": lambda v: f"Time zone set to {v}",
     "calorie_target_kcal": lambda v: (f"Calorie target set to {formatting.show(v, 'kcal')} a day" if v is not None
@@ -378,6 +391,8 @@ SAID = {
                                          else "Exercise calories are no longer added back"),
     "weight_unit": lambda v: f"Weights now show in {v}",
     "distance_unit": lambda v: f"Distances now show in {'miles' if v == 'mi' else v}",
+    "suggest_questions": lambda v: ("Spotter may suggest a question now and then" if v
+                                    else "Spotter will not suggest questions"),
 }
 
 
@@ -391,9 +406,10 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
     err = err or check_by(by)
     if err:
         return err
+    checks = settable()
     if not data:
         return error("nothing_to_change", "No setting was given.",
-                     f"Give one of: {', '.join(SETTABLE)}, such as time_zone: Asia/Kolkata.")
+                     f"Give one of: {', '.join(checks)}, such as time_zone: Asia/Kolkata.")
     with db.session_scope() as s:
         user = lock_user(s, user_id)
         if user is None:
@@ -406,12 +422,12 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
             if field in NEVER_SETTABLE:
                 errors.append(error("not_allowed", f"{field} ({NEVER_SETTABLE[field]}) cannot be changed here.",
                                     "Only the person can change what Claude may do, on the Settings page."))
-            elif field in SETTABLE:
-                values[field], err = SETTABLE[field](value)
+            elif field in checks:
+                values[field], err = checks[field](value)
                 errors += [err] if err else []
             else:
                 errors.append(error("invalid_field", f"'{quote(field)}' is not a setting that can be changed.",
-                                    f"Settings that can be changed: {', '.join(SETTABLE)}."))
+                                    f"Settings that can be changed: {', '.join(checks)}."))
         if errors:
             return rules.combine(errors)
         changed = [field for field, value in values.items() if getattr(user, field) != value]
@@ -422,6 +438,8 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
             setattr(user, field, values[field])
         if changed:
             user.updated_at = db.utcnow()
+        if values.get("suggest_questions"):  # each yes, not only one that turns it on: see services/asks.py
+            user.questions_since = db.utcnow()
         s.flush()
         today = users.today_for(user)
         said = f"Today is {formatting.day(today, today)}."
@@ -790,7 +808,8 @@ NOT_HEALTH = (WriteKey, ContextReceipt, ContextPermission, memory_store.MemoryCh
 # off the answer is as it was before them. Erased either way.
 COUNTED_WHEN = {**dict.fromkeys((fitness_store.PlanGoal, fitness_store.PlanRoutine, fitness_store.PlanProgram,
                                  fitness_store.PlanChange), "plan"), **dict.fromkeys(MEMORY, "memory")}
-# The targets purge clears (decision 13). The other settings stay: units, time zone, the add-back switch.
+# The targets purge clears (decision 13). The other settings stay: units, time zone, the add-back switch, the switch for
+# Spotter's questions.
 TARGETS = ("calorie_target_kcal", *MACRO_TARGETS, "target_sessions_per_week", "target_cardio_minutes_per_week")
 
 

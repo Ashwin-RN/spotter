@@ -89,7 +89,8 @@ names it. legacy True never takes it.
 
 What a person says of a day and the targets they had (migration 0036), on the folded surface: day_facts.csv, deleted ones
 included, and target_changes.csv, always, and questions_asked.csv only when Spotter asked them something. A day's prior
-versions are in fitness_revisions.csv.
+versions are in fitness_revisions.csv. account.csv has a last column more, suggest_questions, only while the person has
+that switch off (OFF_ONLY), and README.txt then says what no such column means: on, as every account starts.
 
 Streamed (security part 2, D11). With SINK set to a path (web.export_page sets it), the same files are written into
 a zip at that path as their rows are read, and the answer is {rows, summary} with no files. Every table is read in
@@ -127,6 +128,7 @@ ACCOUNT_COLUMNS = ("account_id", "email", "name", "time_zone", "weight_unit", "d
                    "protein_target_g", "carbs_target_g", "fat_target_g",  # macros-and-asking.md, decision 2 A
                    "target_sessions_per_week", "target_cardio_minutes_per_week", "add_back_exercise_kcal",
                    "claude_can", "delete_in_chat", "created_at")
+OFF_ONLY = "suggest_questions"  # account.csv's last column on the folded surface, only while it is off
 LEFT_OUT = ("user_id", "dedupe_key", "name_key")
 # file -> (model, {column: the name written in its place})
 TABLES = {
@@ -378,6 +380,11 @@ ASKED_FILE = """  questions_asked.csv
                       each question Spotter offered to ask you: which one (question), about which
                       day, when, and whether you answered (blank: not yet)
 """
+# What account.csv's line ends with, and what follows it while the person has Spotter's questions off.
+ACCOUNT_END = "fat_target_g are the daily goals in grams\n"
+ACCOUNT_OFF = """                      suggest_questions is false because you turned it off, so Spotter suggests no
+                      question to ask you. While it is on, there is no such column
+"""
 # context.json, when the person ticked Include my private notes (Stage 7).
 NOTES_FILE = """  context.json        your private notes, here because you ticked Include my private notes: choices
                       holds keep, share and their revision; notes each note, deleted ones included,
@@ -551,7 +558,8 @@ def one_moment(s) -> None:
 
 def _files(s, user: User, names: dict, legacy=False, seen: set | None = None):
     """(name, header, rows) for each CSV in ORDER, the rows read in batches as they are taken (D11). seen: a set
-    _batch_rows adds "runs" to once it gives a run's state, for README.txt (P6)."""
+    _batch_rows adds "runs" to once it gives a run's state, for README.txt (P6), and account.csv OFF_ONLY to when it has
+    that column."""
     account = [user.id, user.email, user.name, user.time_zone, user.weight_unit, user.distance_unit,
                user.calorie_target_kcal, user.protein_target_g, user.carbs_target_g, user.fat_target_g,
                user.target_sessions_per_week, user.target_cardio_minutes_per_week, user.add_back_exercise_kcal,
@@ -563,7 +571,10 @@ def _files(s, user: User, names: dict, legacy=False, seen: set | None = None):
     tidy = import_store.folded() and not legacy  # the folded surface: each float tidied (_tidy), JSON ones too
     for name in ORDER:
         if name == "account.csv":
-            yield name, list(ACCOUNT_COLUMNS), iter([account])
+            off = {OFF_ONLY: False} if tidy and not user.suggest_questions else {}
+            if seen is not None:
+                seen.update(off)
+            yield name, [*ACCOUNT_COLUMNS, *off], iter([[*account, *off.values()]])
         elif name == "lift_sets.csv":
             sessions, parts = fitness_store.lifts() if "activity" in domains else (LiftSession, LiftSet)
             sets = (select(parts.session_id, parts.exercise_id, parts.set_number, parts.weight_kg, parts.reps,
@@ -789,7 +800,10 @@ def _rebuild_csv(s, user, private, switched=False):
 def _with_runs(readme: str, seen: set, rows: dict) -> str:
     """README.txt with what an import written in parts adds (P6), only when the archive holds it: a run's state in
     import_batches.csv's line, and import_unwritten.csv's line after the other import files'. And the line of
-    questions_asked.csv, only when the person was asked one. Otherwise readme as it is."""
+    questions_asked.csv, only when the person was asked one, and what account.csv's switch for them says, only while it is
+    off. Otherwise readme as it is."""
+    if OFF_ONLY in seen:
+        readme = readme.replace(ACCOUNT_END, ACCOUNT_END + ACCOUNT_OFF, 1)
     if "runs" in seen:
         readme = readme.replace(BATCHES_FILE, BATCHES_FILE_RUNS, 1)
     if UNWRITTEN_FILE_NAME in rows:
