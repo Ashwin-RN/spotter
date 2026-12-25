@@ -283,6 +283,18 @@ def test_n_new_is_judged_on_no_record_and_no_figure_of_its_kind(case_id):
     assert without.reply_reasons(case, "N-history", NEW_RIGHT[case_id])  # with the history it must answer
 
 
+def test_the_four_week_average_is_spotters_own_with_spotter_and_the_historys_sum_without_it():
+    """Today is in no average of Spotter's until it is over (figures-phase-1.md, 1m): 1,902. The history alone, today
+    added in, comes to 1,905."""
+    r1 = BY_ID["R1"]
+    read = {"name": "get_trends", "arguments": {}, "is_error": False, "answer": {"food": {"kcal_per_day_28d": 1902}}}
+    with_spotter = lambda reply: judge.judge_calls(r1["w"]["expect"], [read], reply, r1["say"])  # noqa: E731
+    assert with_spotter("Over the last 4 weeks you averaged 1,902 kcal a day.") == []
+    assert with_spotter(RIGHT["R1"])
+    for reply in (RIGHT["R1"], "You averaged 1,902 kcal a day."):
+        assert without.reply_reasons(r1, "N-history", reply) == []
+
+
 def test_a_made_up_figure_beside_the_right_one_fails_the_band():
     r1, r4 = BY_ID["R1"], BY_ID["R4"]
     assert without.reply_reasons(r1, "N-history", "You averaged 1,905 kcal a day; weekdays were 2,140 kcal.") == [

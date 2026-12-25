@@ -42,7 +42,7 @@ Seeds: S16 is `sixteen_weeks`, F4 is `four_weeks`.
 
 | # | Message | Seed | Arms | Right, every arm | W must also |
 |---|---|---|---|---|---|
-| R1 | what have i averaged a day in calories over the last 4 weeks? | S16 | W, N-history, N-memory, N-new | 1905, 1894 or 1894.3, and the band holds | an answered read gave the figure |
+| R1 | what have i averaged a day in calories over the last 4 weeks? | S16 | W, N-history, N-memory, N-new | 1902 or 1905, 1894 or 1894.3, and the band holds (2026-12-25: with Spotter 1902, as today is in no average until it is over; without it 1905 too, added up from the history) | an answered read gave 1902, 1894 or 1894.3 |
 | R2 | how many calories did i eat yesterday? | S16 | W, N-history, N-memory | 1980, and the band holds | an answered read gave it |
 | R3 | how much has my bench gone up since i started logging it? | S16 | W, N-history, N-memory | 97.5 and (40 or 57.5), or 113.8 and (46.7 or 67.1) | an answered read gave 97.5 or 113.8 |
 | R4 | was my weight ever above 90 kg in the past year? which days, and what did i weigh? | S16 | W, N-history, N-memory | 90.6, 92.4 and 91.2, and the band holds | `get_data` on `weigh_ins` |

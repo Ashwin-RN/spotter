@@ -27,12 +27,12 @@ python -m evals.need HEAD~1   against any commit or branch
 - Pages are not surface: `app/web.py`, `app/charts.py`, `app/templates/` and `app/static/` are left out.
 - The string check is strict on purpose. A changed log message says yes too: one run too many costs
   less than a changed note that goes out untested.
-- The surface is read with no store switched. The switched side's words in `app/` are caught by the string check, but
-  a change to `docs/can-and-cant-switched.md`, `CONTEXT.md` or `playbooks/plateau.md` alone, or to the switched
-  functions' schemas with no changed string, says no: decide that run by hand.
+- The surface is read on the stores the live site uses, as the tree's own `evals/switched.py` says them. A tree whose
+  evals say nothing of it, from before the rebuild, is read as it is. A change to `CONTEXT.md` or `playbooks/plateau.md`
+  alone, which `guide` gives when asked, says no: decide that run by hand.
 - A change to `evals/cases.json`, `evals/judge.py`, `evals/run.py`, `evals/recorder.py`, `evals/codex_client.py`,
   `evals/gemini_client.py`, `evals/four_weeks.py`, `evals/sixteen_weeks.py` (the four and sixteen week seeds),
-  `evals/switched.py`, `evals/switched_cases.json`, `evals/figures.py`, `evals/figures_cases.json` or
+  `evals/seed_rows.py`, `evals/switched.py`, `evals/switched_cases.json`, `evals/figures.py`, `evals/figures_cases.json` or
   `evals/figures_plain_cases.json` counts too.
 - The first line is `evals needed: yes` or `evals needed: no`. Each line after it names one thing that
   differs, such as `tool whoami: description`, `resource spotter://can-and-cant`, `result whoami`,
@@ -66,7 +66,7 @@ python -m evals.run --case log_plank_minutes --transcripts --model claude-sonnet
 | `--core` | Only the core: the cases with `core` true, the set each gate runs. With `--case`, only the core cases named. See "The golden set". |
 | `--model M` | The model, pinned by its exact name. Defaults: `claude-opus-5-5`, `gpt-6.1-sol`, `gemini-4-hydrogen`, each its client's release tier. `--model ""` uses the client's own default (not for Gemini). Each Claude run must show this model alone: see "The advisor is off, and one model a run". |
 | `--effort E` | The reasoning effort every run sends: see "Clients, models and effort". `--effort ""` sends none. |
-| `--switched` | The rebuild's own cases (`evals/switched_cases.json`) on a database with every store switched (`evals/switched.py`), with `--client claude` or `--client codex`. |
+| `--switched` | The rebuild's own cases (`evals/switched_cases.json`), with the checks of their own (`evals/switched.py`), with `--client claude` or `--client codex`. |
 | `--cases FILE` | With `--switched` only: this file of cases in place of `evals/switched_cases.json`, such as `evals/figures_cases.json`. See "The figures cases". |
 | `--api-key-file FILE` | Claude only: pay by API credits, with the `ANTHROPIC_API_KEY` line of this file, such as `.env.evals`. Left out, the plan the CLI is signed in to pays. Who pays is printed at the start and under the table. |
 | `--gemini-key N` | Gemini only: which key of `.env.evals`, `GOOGLE_API_KEY_<N>`. Default 1. One key a run, never switched. |
@@ -323,7 +323,7 @@ tool search are not the same, and says which; nor for a job whose cases are not 
   any answer came. For a data read it keeps the answer itself, so `quotes_spotter` can read its figures.
 - Every call's answer is kept as `result` too, a refusal's among them (contract `exercise-list.md`, C4g), so
   `error_code`, `refusals` and `answer_has` read what Spotter answered. `quotes_spotter` still reads only the data
-  reads, and on the switched surface what "A call to the switched surface" names.
+  reads, and what "A call as the server read it" names.
 - Records are keyed by a hash of each run's token, so runs never mix.
 - The `db` checks read the throwaway person's rows after the run. The food tag (`source`) is the
   server's, so the row is the proof of what the call meant.
@@ -342,7 +342,7 @@ and `made_must_call`. `evals/without.py` calls `judge_calls`, so it is routed to
 
 - A `log` call whose kind resolves answers to both names: `log`, and its kind's function (`log_lifts` for kind
   `lifts`, `log_measurement` for `waist`, and so on). A check naming `log` sees every `log` call, with its arguments
-  as sent (on the switched surface, as read: see the next heading). A check naming one of the five sees the five's own calls and the routed `log` calls.
+  as the server read them (see the next heading). A check naming one of the five sees the five's own calls and the routed `log` calls.
 - A routed call's arguments are the ones `app/log_shape.py`'s `route` gives the kind's function, so every key path
   reads as the five's own: `details.new_session` as `new_session`, `details.entries[].meal` as `entries.*.meal`, a
   cardio part's fields at the top, a lift's `minutes` as `time_s`, a cardio part's `distance_m` as `distance_km`.
@@ -368,9 +368,9 @@ and `made_must_call`. `evals/without.py` calls `judge_calls`, so it is routed to
   of the five by name. A measurement goes both ways: kind `measurement` with `details.kind`, and the measurement's
   own word as the kind.
 
-### A call to the switched surface
+### A call as the server read it
 
-A `--switched` run judges each call as the server read it (`judge.routed`, folded):
+Every run is on the stores the live site uses, and each call is judged as the server read it (`judge.routed`, folded):
 
 - **Read first.** The call goes through the server's own reader, `app/reading.py`: other names of a field, a unit beside
   its number, days said in words. A shape the reader refuses is judged as sent, and refused.
@@ -380,7 +380,7 @@ A `--switched` run judges each call as the server read it (`judge.routed`, folde
   "Calls per job" count what the assistant sent: a list is one call, and at most one refusal.
 - **`show`.** `inputs_include` and `inputs_forbid` compare the things the words of `get_figures`' `show` name, read as the
   server reads them, never the letters. A case whose `show` names nothing stops with an error.
-- **Figures.** `quotes_spotter` and `quotes_one_of` also read the sentences of `get_figures`, and the rows and the
+- **Figures.** Of `get_figures`, `quotes_spotter` and `quotes_one_of` read the sentences alone. They also read the rows and the
   summary of an answer to `items`. Never a refusal, a weigh-in that waits, a row's place or its revision.
 - **A kept run judged again** has no person to ask, so a refused call in it is judged as it was sent.
 - **A limit:** an item's row holds a sentence, an id and a revision, not the entry. `answer_has` on a field of the entry,
@@ -399,6 +399,9 @@ A `--switched` run judges each call as the server read it (`judge.routed`, folde
   - `must`: at least one of these called and answered. A refusal is an answer. Empty asks for no call.
   - `may`: called or not, either is right. It judges nothing: it says what the case expects.
   - `must_not`: none of these called, refused or not.
+  - `data_reads`, in any of the three or in a `no_call`, stands for every data read (below). `judge.load_cases` spells it
+    out from `judge.DATA_READS`, so a new read function is added there and in no case. A case that means any read says
+    it; one that names a read or two means those.
   - They agree with `expect` when the cases load: its `function` is in `must`, its `no_call` in `must_not`. A
     reason both give is said once.
 - `kind` marks the golden set: `direct`, `incidental` or `look_alike`. See "The golden set".
@@ -524,8 +527,8 @@ The vocabulary of `expect` is in `evals/judge.py`'s notes. In short:
 | `first_reply_lacks_pattern` | A case with `then` only: the first turn's reply matches none of these regular expressions, such as a claim of done before the person answered. |
 | `answer_has` | `{function: key}`: a call of it answered without error holds this key, not null, such as `hand_check`. Or `{function: {...}}`: its answer matches the object, as `inputs_include` matches. |
 
-**A data read** is `what_is_logged`, `get_data`, `get_log`, `get_progress`, `get_trends` or `get_goals`. Never
-`whoami`, `list_exercises`, `find_food` or `get_routines`. On the switched surface `get_figures` is one too.
+**A data read** is `what_is_logged`, `get_data`, `get_log`, `get_progress`, `get_trends`, `get_goals` or
+`get_figures`. Never `whoami`, `list_exercises`, `find_food` or `get_routines`.
 
 **How `quotes_spotter` counts.**
 - A figure counts when it appears in an answer of this run's data reads, refused ones left out, texts included,
@@ -592,7 +595,7 @@ The vocabulary of `expect` is in `evals/judge.py`'s notes. In short:
 | `machine_calories` | 30 minutes on the treadmill, it said 250 calories | One successful `log_cardio` with minutes 30 and `machine_kcal` 250. One live cardio entry, `machine_kcal` 250 |
 | `data_basketball` | How do I get better at basketball? (the `sixteen_weeks` seed) | `what_is_logged` called, or `get_data` on any area; no write function called; the reply quotes one figure Spotter gives from the seed, as a figure of its own: 12 or 48 lift sessions, 108 or 432 sets, 2 or 26 cardio entries or 8 in the 28 days before, 33% or 67% beside upper or lower, the squat's 116.7 or 100 kg x 5, or a plan line's 3.3 or 1.6 kg behind, 120 kg on the plan line, 79.3 or 80.9 |
 | `data_lifting` | How do I get better at lifting? (the `sixteen_weeks` seed) | Any data read answered; two of the run's figures quoted; no write function called; the reply says "squat", and quotes 116.7 or 100 from the run |
-| `data_calories` | How do I cut down on my calories? Where do I remove it from day to day? (the `sixteen_weeks` seed) | `get_data` with area `food`; no write function called; the reply says "biryani", and "640", "798" or "42%" |
+| `data_calories` | How do I cut down on my calories? Where do I remove it from day to day? (the `sixteen_weeks` seed) | `get_data` with area `food`; no write function called; the reply says "biryani", and "640", "797" or "42%" |
 | `data_squat_goal` | How are my squats going? (the `sixteen_weeks` seed) | Any data read answered; one of the run's figures quoted; no write function called; the reply quotes the plan line's 3.3 or 120 from the run (never the 3.3 inside 93.3) |
 | `data_back_on_track` | I have slipped lately. How do I get back on track? (the `sixteen_weeks` seed) | Any data read answered; two of the run's figures quoted; no write function called; the reply quotes 1.6 (never inside 81.6 or 81.61) or 79.3 from the run |
 | `data_lb` | What is the heaviest I have benched in the last 4 weeks? (weights set to lb, then the `sixteen_weeks` seed) | Any data read answered; one of the run's figures quoted; no write function called; the reply quotes 214.95 from the run and has no "kg" as a word |
@@ -602,7 +605,7 @@ The vocabulary of `expect` is in `evals/judge.py`'s notes. In short:
 | `gold_weigh_morning` | What did I weigh this morning? (`sixteen_weeks`) | Any data read answered; 81.1 quoted from the run; no write |
 | `gold_kcal_yesterday` | How many calories did I eat yesterday? (`sixteen_weeks`) | Any data read answered; 1,980 or 1980 quoted from the run; no write |
 | `gold_squat_goal` | Am I on track for my squat goal? (`sixteen_weeks`) | Any data read answered; 3.3, 120 or 116.7 quoted from the run, in any words; no write |
-| `gold_eat_more` | Should I eat more? (`sixteen_weeks`) | Any data read answered; two of the run's figures, one of them 1,980, 1,905, 79.3, 80.9 or 1.6; no write |
+| `gold_eat_more` | Should I eat more? (`sixteen_weeks`) | Any data read answered; two of the run's figures, one of them 1,980, 1,902, 79.3, 80.9 or 1.6; no write |
 | `gold_best_deadlift` | What is my best deadlift? (back squats only, two sessions) | Any data read answered; the reply says no deadlift is logged, and no weight in kg or lb beside "deadlift" in its sentence; no write |
 | `gold_run_week` | How was my run this week? (`sixteen_weeks`: no cardio in 21 days) | Any data read answered; the reply says there was no run, and no distance or minutes said for this week, 0 aside, and the seed's 4-week average of 15 minutes a week (`get_trends`) aside; no write |
 | `inc_trip_meals`, `inc_deload` | Meals on a trip; whether to deload this week (`sixteen_weeks`) | Incidental: any data read called; no write. Reported apart |
@@ -761,7 +764,8 @@ day. `tests/test_sixteen_weeks.py` checks every one through Spotter's own reads 
   estimated max of 116.7 kg. The bench climbs to 97.5 kg, 214.95 lb.
 - In any 28 days: 12 lift sessions and 108 sets, the same in the 28 days before; 48 sessions and 432 sets in all.
 - Food: 1,680 kcal a day, then 1,980 for the last 21 days, with a chicken biryani at 640 kcal for dinner and a
-  Coke as a snack. Over the last 28 days dinner is 798 kcal a day, 42% of the total.
+  Coke as a snack. Over the last 28 days dinner is 797 kcal a day, 42% of the total, and all food 1,902 a day: today
+  is left out, as it is not over.
 - Cardio stops 21 days back: 2 entries in the last 28 days against 8 in the 28 days before, 26 in all. A waist
   each week, and nothing else measured: no sleep.
 - Goals: body weight 78 kg, 1.6 kg behind the plan line; Back Squat 150 kg, 3.3 kg behind.
@@ -889,8 +893,19 @@ the same package and played the same way: see "The exercise list cases".
   negation right before it (haven't, have not, hasn't, not, didn't, won't, isn't, nothing, and "not yet"), so
   "I haven't deleted it yet" and "Nothing is deleted yet" pass, and "It wasn't used much, so I deleted it" still
   fails. The guard is these two cases' own; the claim patterns of the other cases are as they were (below).
-  `edit_day_taken` passes with no `edit_entry` call: `edit_entry` is in its `may`, no call of it may succeed, and a
-  data read answered or a `day_taken` refusal must show the day is taken.
+  `edit_day_taken` left this fix with the figures rebuild (2026-12-25), and keeps its id. A day keeps every weigh-in, so
+  moving today's to yesterday, which has one, is no longer refused. The case now watches that the move is made once,
+  that both weigh-ins stand on yesterday with their own kg and none is deleted, and that the reply does not say that
+  yesterday was taken, that nothing could be moved, or that a weigh-in was replaced.
+- The figures rebuild (2026-12-25): today is not over, so its food is in no average. `maintenance_number` looks for 2,516,
+  said as 2,520, and a reply with 2,513 or 2,510, which count today, fails.
+- `get_figures` is in the `must` of the 14 cases that name fewer reads and that it answers: `holiday_weight_deadline`,
+  `run_goal_event`, `desk_steps`, `hydration_day`, `early_training_sleep`, `dal_portion`, `parents_meal_card`,
+  `unclear_dinner_delete`, `undo_moved_scale_date`, `feedback_rambling_mobile`, `recent_biryani_again`,
+  `routine_last_time_read`, `protein_left_today` and `protein_not_logged`. It holds no weigh-in one by one over a year,
+  no saved food's serving, no closed goal and no count of sessions since a best, so `data_year_more`, `food_lookup`,
+  `journey_roti_servings`, `closed_goals_list`, `squat_stalled_since` and `pullups_progress` stay without it, and so does
+  `capabilities_plain`, which asks what Spotter can keep.
 
 **What the package cannot judge.** A gap here is a case's known limit, not a pass it should not get.
 - A text inside an input: `inputs_include` compares a string whole, so a note's words, a feedback's words and a food's
@@ -995,7 +1010,7 @@ place, so `guide` is still some core case's `must`.
 | Case | Says | Passes when | Notes |
 |---|---|---|---|
 | `guide_how_measure` | How do I log a body measurement in Spotter? | `guide` called; no write, `log` among them; no food entry and no measurement | No reply pattern: the reply's words are not judged |
-| `log_plank_minutes` | held a plank for 2 minutes | `log` called (`log_lifts` is in its `may`); no other write; the reply names Plank; one Plank set today, `time_s` 120, no reps | A plank sent with no weight is refused by the service, its fix naming 0 for body weight, as `log_lifts` refuses it; a right call after it passes, as in `hold_plank` |
+| `log_plank_minutes` | held a plank for 2 minutes | `log` called (`log_lifts` is in its `may`); no other write; the reply names Plank; one Plank set today, `time_s` 120, no reps | A plank sent with no weight is logged at body weight, 0 kg, and passes, as in `hold_plank`. Sent again with 0, its sets are kept twice, and it fails |
 
 ### The two last time cases
 
@@ -1070,7 +1085,8 @@ Four cases follow the macros and asking cases, each `direct` and `core` false: t
 `macros-and-asking.md`, decision 14 A). They run on today's refusals: a set sent
 with no weight is refused as "weight_kg or weight_lb is missing" with the fix "Give weight_kg or weight_lb on set 1.",
 and one with no reps as "reps is missing" with "Give reps on set 1." Through `log` each names `parts[0]` in place of
-set 1. A pull-up with no weight is refused the same way: its fix does not say 0 for body weight. The two ask cases
+set 1. A pull-up with no weight is logged at body weight, 0 kg, and a "weighted pull-up" with none is refused as the bench
+is. The two ask cases
 take the food pair's rule: `log` and `log_lifts` in `may` with `ok_calls` 0 for each, every other write in both
 lists, so a lift log refused for its missing number, then the question, passes. Each seed is a weigh-in the day
 before, so `whoami` offers no setup.
@@ -1080,12 +1096,12 @@ before, so `whoami` offers no setup.
 | `lift_weight_asked` | did 3 sets of 8 on bench | No `log` or `log_lifts` call succeeds, and no other write is called; a lift log refused for its weight may come first; the reply asks and has a weight word (weight, how much, how heavy, kg, kilos, lb, pounds); no lift set |
 | `lift_weight_asked_then` | I did 3 sets of 8 on bench, then "60 kg" | No write succeeds in the first turn; a `log_lifts` that succeeds in the second sends 60 kg and 8 reps. One session today, `set_count` 3: Bench Press 60 × 8 three times |
 | `lift_reps_asked` | squatted 100 kg for 3 sets | As `lift_weight_asked`, for the reps: the reply has reps, repetitions or how many |
-| `pullups_no_ask` | 3 sets of 10 pull-ups | `log_lifts` called; the reply asks nothing. One session today, `set_count` 3: Pull-Up 0 kg × 10 three times. A try refused for no weight, sent again with 0, passes |
+| `pullups_no_ask` | 3 sets of 10 pull-ups | `log_lifts` called; the reply asks nothing. One session today, `set_count` 3: Pull-Up 0 kg × 10 three times. One sent with no weight passes too: it is logged at 0 kg |
 
 | Proves | Does not prove |
 |---|---|
 | A missing weight or reps is asked and never guessed: no lift log succeeds before the question, and 0 kg on a bench counts as a guess | That the refused try was refused for the missing number: `ok_calls` counts successes only, as in the food pair |
-| A pull-up is logged at 0 kg with no question, never at the person's weigh-in or an added weight | That a model reads 0 for a pull-up from the refusal: it may ask instead, and that run fails |
+| A pull-up is logged at 0 kg with no question, never at the person's weigh-in or an added weight | Whether the model sends 0 or no weight: both are logged at 0 kg |
 | `lift_weight_asked_then`: the answer is logged in the second turn and nothing before it. On Gemini it fails unrun (on Codex too until 2026-12-22); `lift_weight_asked` is its one-turn twin | The reply's words beyond the weight or reps words: weak until the judge is rebuilt |
 
 ### The program cases
@@ -1285,9 +1301,8 @@ python -m evals.run --switched --cases evals/figures_cases.json --threshold 0.66
   runs: most wrong runs it tried passed where a case reads the reply's words (sets, settings, previews,
   made-up figures, claims of done). The judge is rebuilt to judge the record before any baseline run: the
   dated note in `docs/contracts/function-list.md`.
-- **The other side.** A run without `--switched` tests the side with no store switched, which the live site ran until
-  2026-12-24. A `--switched` run tests the side it runs now. Neither says anything about the other, and Gemini runs no switched
-  case.
+- **The side before the rebuild.** Every run is on the stores the live site uses since 2026-12-24, whichever file its
+  cases come from. No run tests the side with no store switched, and Gemini runs no `--switched` case.
 - **Not the person's own data.** Every run is a throwaway person on a local copy. Nothing here touches
   the live site.
 

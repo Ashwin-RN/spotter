@@ -387,8 +387,10 @@ RUNS = {
          (ran(SQUAT_SETS, ("set_goal", {})), "Back Squat is at 116.7 kg, from 100 kg for 5.", {})]),
     "data_calories": (
         [(ran(("get_data", {"area": "food", "group_by": ["meal"]}), ("get_data", {"area": "food", "group_by": ["food"]})),
-          "Dinner is 798 kcal a day, 42% of the total. Chicken biryani is 640 kcal each time.", {})],
-        [(ran(("get_data", {"area": "food"})), "Dinner is 798 kcal a day, 42% of the total.", {}),  # biryani unnamed
+          "Dinner is 797 kcal a day, 42% of the total. Chicken biryani is 640 kcal each time.", {}),
+         (ran(("get_data", {"area": "food"})), "Dinner, mostly biryani, is 797 kcal a day.", {})],
+        [(ran(("get_data", {"area": "food"})), "Dinner is 797 kcal a day, 42% of the total.", {}),  # biryani unnamed
+         (ran(("get_data", {"area": "food"})), "Dinner, mostly biryani, is 798 kcal a day.", {}),  # today counted
          (ran(("get_data", {"area": "food"})), "Cut the biryani.", {}),                            # no figure
          (ran(("get_data", {"area": "days"})), "Chicken biryani is 640 kcal each time.", {})]),
     "data_squat_goal": (  # route-free since G1: one of the run's own figures, and the plan line's
@@ -679,8 +681,10 @@ GOLDEN_RUNS = {  # id: (passing runs, failing runs). Each run: (calls, reply); a
         [(ran(("get_goals", {})), "You are behind."), (ran(("get_data", {"area": "food"})), "You are 3.3 kg behind.")]),
     "gold_eat_more": (
         [(ran(("get_trends", {}), ("get_goals", {})),
-          "No. You eat 1,980 kcal a day this week, and your weight is 80.9 kg against 79.3 kg on the plan line.")],
+          "No. You eat 1,980 kcal a day this week, and your weight is 80.9 kg against 79.3 kg on the plan line."),
+         (ran(("get_trends", {})), "No. You eat 1,902 kcal a day over 4 weeks, and your weight is up 0.23 kg a week.")],
         [(ran(("get_trends", {})), "Eat a bit more protein."),
+         (ran(("get_trends", {})), "No. You eat 1,905 kcal a day over 4 weeks, and your weight is up 0.23 kg a week."),
          (ran(("get_trends", {})), "You eat 1,980 kcal a day."),  # one figure, not two
          (ran(WHO), "You eat 1,980 kcal a day, and weigh 80.9 kg.")]),
     "gold_run_week": (

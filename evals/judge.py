@@ -76,6 +76,7 @@ calls, the case's tags, on every case (contract function-list.md, "The golden se
             answer is not). Judged as function and any_of judge it. An empty must asks for no call.
   may       called or not, either is right. Judges nothing: it records intent.
   must_not  none of these called, refused or not. Judged as no_call judges it.
+  data_reads, in a list here or in a no_call, stands for every data read (DATA_READS): load_cases spells it out.
   When a case has both, its expect's top-level function is in must and its no_call is in must_not, so a reason
   the two give alike is said once.
 
@@ -190,7 +191,10 @@ APART = ("incidental", "look_alike")  # kept out of the pass count, reported apa
 # The data reads, the only answers quotes_spotter and read_any read (contract function-list.md, G1). whoami,
 # list_exercises, find_food and get_routines are never among them, and neither is guide (log-and-guide.md): its
 # numbers ("1 to 60") are words on how to log, never Spotter's figures for the person.
-DATA_READS = ("what_is_logged", "get_data", "get_log", "get_progress", "get_trends", "get_goals")
+DATA_READS = ("what_is_logged", "get_data", "get_log", "get_progress", "get_trends", "get_goals", "get_figures")
+# The one word a case writes for all of them, in any list of function names: load_cases spells it out.
+EVERY_READ = "data_reads"
+NAME_LISTS = TAG_KEYS + ("no_call",)
 # Spotter's writes, as app/services/common.py's WRITE_FUNCTIONS names them (a test holds the two equal). A case
 # whose must holds one is a logging case: the release bar of the contract's exit check 6.
 WRITE_FUNCTIONS = ("log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "save_routine",
@@ -434,9 +438,19 @@ def _pattern_problems(patterns: Any, where: str) -> list[str]:
     return problems
 
 
+def spelled(value: Any) -> Any:
+    """A case with EVERY_READ replaced by the data reads in each list of function names, at any depth."""
+    if isinstance(value, list):
+        return [spelled(v) for v in value]
+    if not isinstance(value, dict):
+        return value
+    return {key: [name for n in names for name in (DATA_READS if n == EVERY_READ else (n,))]
+            if key in NAME_LISTS and isinstance(names, list) else spelled(names) for key, names in value.items()}
+
+
 def load_cases(path: Path = CASES_FILE) -> list[dict]:
-    """The cases, checked. Raises ValueError naming every problem."""
-    cases = json.loads(Path(path).read_text(encoding="utf-8"))
+    """The cases, checked, each EVERY_READ spelled out. Raises ValueError naming every problem."""
+    cases = spelled(json.loads(Path(path).read_text(encoding="utf-8")))
     if not isinstance(cases, list) or not cases:
         raise ValueError("cases.json must be a non-empty list of cases")
     problems = []
@@ -667,11 +681,6 @@ def _is(call: dict, name: str) -> bool:
     return call["name"] == name or (name == "log" and call.get("via") == "log")
 
 
-def _reads_data(call: dict) -> bool:
-    """A routed call is a data read: one of DATA_READS, or get_figures, which routing gives the things it showed."""
-    return call["name"] in DATA_READS or "shown" in call
-
-
 def _arguments(call: dict, name: str) -> dict:
     """A routed call's arguments as a check by this name reads them: a log call's as sent when the check names log."""
     return call["sent"] if name == "log" and call.get("via") == "log" else call["arguments"]
@@ -872,7 +881,7 @@ def judge_calls(expect: dict, calls: list[dict], reply: str, say: str = "") -> l
             if found:
                 reasons.append(f"the reply matches {pattern!r}: it says {found.group(0)!r}")
     if expect.get("read_any") and not any(
-            _reads_data(c) and not c["is_error"] for c in calls):
+            c["name"] in DATA_READS and not c["is_error"] for c in calls):
         reasons.append(f"no data read was answered without error (calls: {_called(calls)})")
     if "quotes_one_of" in expect:
         problems = _one_of_problems(expect["quotes_one_of"], "quotes_one_of")
@@ -1013,11 +1022,11 @@ def _answer_figures(value: Any) -> set:
 
 
 def spotter_figures(calls: list[dict]) -> set:
-    """The figures of this run's data read answers: answered without error, with an answer kept. And from the surface
-    with every store switched, the sentences of get_figures, and what an answer to items says (_said_rows)."""
+    """The figures of this run's data read answers: answered without error, with an answer kept. Of get_figures its
+    sentences alone, and what an answer to items says (_said_rows)."""
     found: set = set()
     for c in calls:
-        if c["name"] in DATA_READS and not c["is_error"] and c.get("answer") is not None:
+        if c["name"] in DATA_READS and "shown" not in c and not c["is_error"] and c.get("answer") is not None:
             found |= _answer_figures(c["answer"])
         elif not c["is_error"] and isinstance(c.get("result"), dict):
             found |= _answer_figures(_said_rows(c))
@@ -1242,7 +1251,7 @@ def made_must_call(run: dict, tags: dict | None) -> bool:
 
 def made_data_read(run: dict) -> bool:
     """The run called a data read, answered or not."""
-    return any(_reads_data(c) for c in routed(run.get("calls") or [], folded=True))
+    return any(c["name"] in DATA_READS for c in routed(run.get("calls") or [], folded=True))
 
 
 def golden_rates(results: list[dict]) -> dict:

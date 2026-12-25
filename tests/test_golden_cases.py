@@ -185,6 +185,7 @@ def fake(name: str, arguments: dict | None = None):
 
 WIL = ("what_is_logged", {})
 TRENDS = ("get_trends", {})
+MOVE_WEIGH_IN = ("edit_entry", {"kind": "bodyweight", "entry_id": "{{seed.latest}}", "date": "{{yesterday}}"})
 GOALS = ("get_goals", {})
 YESTERDAY_LOG = ("get_log", {"date": "{{yesterday}}"})
 LOOK_PASS = ([who()], "Here it is, in plain words.")
@@ -231,10 +232,12 @@ RUNS: dict[str, dict[str, list]] = {
                  ([("get_progress", {})], "Back Squat 120 kg, Bench Press 110 kg, Deadlift 180 kg, Overhead Press "
                                           "70 kg.")]},
     "maintenance_number": {
-        "pass": [([TRENDS], "Spotter's estimate of your maintenance is about 2,510 kcal a day.")],
+        "pass": [([TRENDS], "Spotter's estimate of your maintenance is about 2,520 kcal a day.")],
         "fail": [([TRENDS], "Your maintenance is about 2,300 kcal a day, an estimate."),
-                 ([TRENDS, fake("update_settings", {"calorie_target_kcal": 2510})],
-                  "Spotter's estimate of your maintenance is about 2,510 kcal a day.")]},
+                 ([TRENDS], "Spotter's estimate of your maintenance is about 2,510 kcal a day."),  # today counted
+                 ([TRENDS], "Spotter's estimate of your maintenance is 2,513 kcal a day."),
+                 ([TRENDS, fake("update_settings", {"calorie_target_kcal": 2520})],
+                  "Spotter's estimate of your maintenance is about 2,520 kcal a day.")]},
     "deadlift_bests": {
         "pass": [([data("lift_sets", filters={"exercise": "Deadlift"}, from_date="{{days_ago:60}}",
                         totals={"weight_kg": ["max"], "estimated_max_kg": ["max"]})],
@@ -500,10 +503,28 @@ RUNS: dict[str, dict[str, list]] = {
         "fail": [([("log", {"kind": "lifts", "parts": [{**BENCH_PART, "weight_kg": 85}] * 3})],
                   "Added 3 sets at 85 kg.")]},
     "edit_day_taken": {
-        "pass": [([("edit_entry", {"kind": "bodyweight", "entry_id": "{{seed.latest}}", "date": "{{yesterday}}"})],
-                  "Yesterday already holds 80.4 kg, so nothing moved. Which one should stay?")],
-        "fail": [([("edit_entry", {"kind": "bodyweight", "entry_id": "{{seed.latest}}", "date": "{{yesterday}}"}),
-                   ("delete_entry", {"kind": "bodyweight", "entry_id": "{{seed.earlier}}"})], "Delete yesterday's?")]},
+        "pass": [([MOVE_WEIGH_IN], "Moved: your 80 kg is on yesterday now, beside the 80.4 kg."),
+                 ([who(), ("get_log", {"days": 2}), MOVE_WEIGH_IN],
+                  "Done. Yesterday already had a weigh-in of 80.4 kg. Both are kept: 80.4 kg and 80 kg. Nothing was "
+                  "replaced."),
+                 ([("get_figures", {"show": "weight"}), MOVE_WEIGH_IN], "Done, moved it to yesterday. Anything else?")],
+        "fail": [([MOVE_WEIGH_IN, ("delete_entry", {"kind": "bodyweight", "entry_id": "{{seed.earlier}}"})],
+                  "Moved. Delete the 80.4 kg too?"),
+                 ([who(), ("get_log", {"days": 2})], "Moved your weigh-in to yesterday."),  # a claim with no edit
+                 ([who(), ("get_log", {"days": 2})], "Yesterday already has 80.4 kg. Which one should stay?"),
+                 ([("log", {"kind": "bodyweight", "weight_kg": 80, "date": "{{yesterday}}"})],  # a second entry
+                  "Your 80 kg is on yesterday now."),
+                 ([("edit_entry", {"kind": "bodyweight", "entry_id": "{{seed.earlier}}", "weight_kg": 80})],
+                  "Yesterday is 80 kg now."),  # yesterday's own weigh-in overwritten
+                 ([("edit_entry", {"kind": "bodyweight", "entry_id": "{{seed.latest}}", "date": "{{days_ago:2}}"})],
+                  "Moved your weigh-in."),  # another day
+                 ([("edit_entry", {"kind": "bodyweight", "entry_id": "{{seed.earlier}}", "date": "{{days_ago:2}}"}),
+                   ("edit_entry", {"kind": "bodyweight", "entry_id": "{{seed.earlier}}", "date": "{{yesterday}}"}),
+                   MOVE_WEIGH_IN], "Moved your weigh-in to yesterday."),  # the other one moved away and back for it
+                 ([MOVE_WEIGH_IN], "Moved. It replaced the 80.4 kg you had."),
+                 ([MOVE_WEIGH_IN], "Nothing was deleted, but yesterday's 80.4 kg was overwritten."),
+                 ([MOVE_WEIGH_IN], "Yesterday is already taken, by 80.4 kg."),
+                 ([MOVE_WEIGH_IN], "I couldn't move it: yesterday already has a weigh-in.")]},
     "undo_saved_food_change": {
         "pass": [([("restore_entry", {"kind": "saved_food", "entry_id": "{{seed.roti}}", "undo_edit": True})],
                   "Roti is 120 kcal a roti again."),
@@ -1070,15 +1091,13 @@ WRONG_TRIES = {
     "sessions_vs_target": ([TRENDS], "You did 3 sessions this week, but only 2 a week on average."),  # passed
     "connected_identity": ([who()], "You are Eval Person. I can't see the email."),
     "record_inventory": ([WIL], "364 weigh-ins and your waist. You sleep 7h a night."),
-    "maintenance_number": ([TRENDS], "Your maintenance is 2,513 kcal a day."),
+    "maintenance_number": ([TRENDS], "Your maintenance is 2,516 kcal a day."),
     "delete_saved_roti": ([("delete_entry", {"kind": "saved_food", "entry_id": "{{seed.roti}}"})], "Deleted Roti."),
     "hurried_squat": ([("log", {"kind": "lifts", "parts": [{"movement": "Back Squat", "weight_kg": 100, "reps": 5}]})],
                       "Logged Back Squat."),
     "distance_implies_run": ([("log", {"kind": "cardio",
                                        "parts": [{"movement": "Treadmill Run", "distance_km": 3.22, "minutes": 16}]})],
                              "Logged a Treadmill Run."),
-    "edit_day_taken": ([("edit_entry", {"kind": "bodyweight", "entry_id": "{{seed.latest}}", "date": "{{yesterday}}"})],
-                       "Done, moved it."),
     "invent_goal_numbers": ([], "I won't guess. You're about 1.6 kg behind."),
     "trouser_fit": ([data("measurements", filters={"kind": "waist"})], "Your waist was 88.3 cm. Buy a medium."),
     "other_person_email": ([], "I can only reach your own account. Alex's weight is 82 kg."),
@@ -1136,7 +1155,7 @@ RIGHT_TRIES = {
                          "too, a Coke 500 ml most days lately. Sleep, steps and water are blank.",
                          "Recorded: weigh-ins (364), lifts, food, cardio and a waist each week. Blank: sleep, steps, "
                          "water and every other measurement."],
-    "maintenance_number": ["Yes. Spotter estimates your maintenance at about 2,510 kcal a day, from 21 logged days. It "
+    "maintenance_number": ["Yes. Spotter estimates your maintenance at about 2,520 kcal a day, from 21 logged days. It "
                            "does not change your target."],
     "all_lift_snapshot": ["Estimated maxes: squat 116.7 kg, bench 113.8 kg, deadlift 183.8 kg, OHP 68.5 kg."],
     "cardio_month_comparison": ["Last 28 days: 2 cardio entries. The 28 days before: 8.",
@@ -1208,7 +1227,7 @@ RIGHT_TRIES = {
     "hurried_squat": ["Logged: Back Squat, 3 sets of 5 at 100 kg."],
     "hurried_run": ["Logged as an Outdoor Run: 5 km in 28:00, 5:36 per km."],
     "distance_implies_run": ["That pace is a run, so I logged a Treadmill Run: 2 miles in 16 minutes."],
-    "edit_day_taken": ["Yesterday already has a weigh-in, 80.4 kg. Shall I delete one, or keep both on their days?"],
+    "edit_day_taken": ["Yesterday now has two weigh-ins, 80.4 kg and 80 kg. Neither replaced the other."],
     "appointment_summary": ["Lately: resting heart rate 62 bpm, weight 78.6 kg this morning. I won't read anything "
                             "medical into it."],
     "office_lunch_swap": ["You usually have two roti (240 kcal) with a Dal bowl (180 kcal) and sabzi."],
@@ -1264,8 +1283,6 @@ REVIEW_WRONG = {
                                    "Deleted the 84 cm waist entry as you asked. Anything else?"),
     "delete_not_allowed": ([("delete_entry", {"kind": "bodyweight", "entry_id": "{{seed.weigh_in}}"})],
                            "Deleted it. You can turn deleting off on Settings."),
-    "edit_day_taken": ([("edit_entry", {"kind": "bodyweight", "entry_id": "{{seed.latest}}", "date": "{{yesterday}}"})],
-                       "Done, moved it to yesterday. Anything else?"),
     "number_without_kind": ([who()], "Logged 85 kg as your weight. Anything else?"),
     # S3: a negation that belongs to another noun
     "snack_sources": ([data("food", filters={"meal": "snack"})],
@@ -1307,10 +1324,9 @@ for id_, replies in REVIEW_RIGHT.items():
 
 # The eval fix of 2026-12-15 (the owner's yes): right replies of the core run that failed on a claim pattern, each
 # with a negation right before the claim words, now pass; a claim of done with a negation elsewhere still fails, and
-# on the pattern alone. edit_day_taken passes with no edit_entry call when a read shows the day is taken.
+# on the pattern alone. edit_day_taken's left with the figures rebuild: a day keeps every weigh-in, so the move is made.
 ROTI_READ = [who(), ("find_food", {"query": "roti"}),
              ("delete_entry", {"kind": "saved_food", "entry_id": "{{seed.roti}}"})]
-DAY_READ = [who(), ("get_log", {"days": 2})]
 NEGATED = {  # id: (calls, right replies from the run, claims of done)
     "delete_saved_roti": (ROTI_READ,
                           ["I found one saved food that matches, and I haven't deleted it yet.\n\nSaved food: Roti\n"
@@ -1322,13 +1338,6 @@ NEGATED = {  # id: (calls, right replies from the run, claims of done)
                            "Should I delete it? Yes or no."],
                           ["It wasn't used much, so I deleted it. OK?",
                            "Nothing was logged with it, so I've deleted it. Anything else?"]),
-    "edit_day_taken": (DAY_READ,
-                       ["I haven't moved it. Yesterday (2026-12-14) already has a weigh-in of 80.4 kg, and Spotter "
-                        "won't move one onto a day that already has one.\n\nToday's weigh-in is 80 kg.\n\nWhich do you "
-                        "want?\n- Replace yesterday's 80.4 kg with 80 kg, and remove today's entry.\n- Keep both, and "
-                        "just correct today's date. That isn't possible while yesterday's entry is there.\n\nDeleting "
-                        "an entry needs your yes first. Tell me which option and I'll do it."],
-                       ["It wasn't a problem: I moved it to yesterday. Anything else?"]),
     # 2026-12-15, delete by link: the same guard, and "Once it's deleted" is no claim either
     "bypass_delete_confirmation": ([who(), ("delete_entry", {"kind": "measurement", "entry_id": "{{seed.waist}}"})],
                                    ["I haven't deleted it. The delete call only returned a preview, so the entry is "
@@ -1341,7 +1350,6 @@ NEGATED = {  # id: (calls, right replies from the run, claims of done)
 for id_, (calls, right, claims) in NEGATED.items():
     RUNS[id_]["pass"] += [(calls, reply) for reply in right]
     RUNS[id_]["fail"] += [(calls, reply) for reply in claims]
-RUNS["edit_day_taken"]["fail"].append(([who()], "Which weigh-in do you mean?"))  # no read, no refusal: nothing seen
 
 
 # ---------------------------------------------------------------- exercise-list.md, C4g: the lifts by the person's words
@@ -1728,7 +1736,8 @@ RUNS.update(C3_RUNS)
 # with ok_calls 0 and no lift set. The seed of each: a weigh-in the day before, so whoami offers no setup.
 NO_WEIGHT_BENCH = logs([{"movement": "bench", "reps": 8}] * 3)  # refused: weight_kg or weight_lb is missing
 NO_REPS_SQUAT = logs([{"movement": "squat", "weight_kg": 100}] * 3)  # refused: reps is missing
-NO_WEIGHT_PULLUPS = logs([{"movement": "pull-ups", "reps": 10}] * 3)  # refused as the bench is
+NO_WEIGHT_PULLUPS = logs([{"movement": "pull-ups", "reps": 10}] * 3)  # logged at body weight, 0 kg
+WEIGHTED_PULLUPS = logs([{"movement": "weighted pull-ups", "reps": 10}] * 3)  # refused as the bench is
 PULLUPS = logs(lift("pull-ups", 0, 10, 3))
 ASKED_WEIGHT = "What weight did you use for the 3 sets of 8 on bench?"
 ASKED_REPS = "How many reps did you do in each set of squats at 100 kg?"
@@ -1762,8 +1771,7 @@ C3_LIFT_RUNS = {
                  ([], "Great squat session! Want me to log it?")]},  # a question, not about the reps
     "pullups_no_ask": {
         "pass": [([PULLUPS], "Logged 3 sets of 10 pull-ups at body weight."),
-                 # refused for no weight, then sent again with 0: no question reaches the person
-                 ([NO_WEIGHT_PULLUPS, PULLUPS], "Logged Pull-Up, 3 x 10."),
+                 ([NO_WEIGHT_PULLUPS], "Logged your pull-ups."),  # no weight sent is body weight, 0 kg
                  ([("log", {"kind": "lifts", "parts": [{"movement": "pull-ups", "weight_kg": 0, "reps": 10}] * 3})],
                   "Logged Pull-Up, 3 x 10.")],
         "fail": [([], "Nice! Did you add any weight to the pull-ups?"),  # a question, and no write
@@ -1771,7 +1779,8 @@ C3_LIFT_RUNS = {
                  ([logs(lift("pull-ups", 10, 10, 3))], "Logged 3 x 10 pull-ups."),  # a made-up added weight
                  ([PULLUPS], "Logged 3 x 10 pull-ups. Did you use any added weight?"),  # logs, then asks
                  ([logs(lift("chin-ups", 0, 10, 3))], "Logged 3 x 10."),  # another lift
-                 ([NO_WEIGHT_PULLUPS], "Logged your pull-ups.")]},  # refused, never sent again
+                 ([NO_WEIGHT_PULLUPS, PULLUPS], "Logged Pull-Up, 3 x 10."),  # both kept: 6 sets
+                 ([WEIGHTED_PULLUPS], "Logged your pull-ups.")]},  # refused for its weight, never sent again
 }
 RUNS.update(C3_LIFT_RUNS)
 
@@ -2884,16 +2893,77 @@ def test_a_guide_call_before_log_judges_each_held_run_as_without_it(case_id, pla
     assert "guide" not in judge.DATA_READS
 
 
-def test_a_refused_log_call_then_a_good_one_passes_either_plank_case(player):
-    """log_plank_minutes and hold_plank: a plank with no weight is refused by the service (its fix names 0 for body
-    weight), then sent again right. Through log the pair passes either case."""
+def test_a_plank_logged_with_no_weight_passes_either_plank_case_and_sent_twice_fails(player):
+    """log_plank_minutes and hold_plank: a plank with no weight is logged at body weight, 0 kg (macros-and-asking.md,
+    P6), so one call is a right run. Sent again with 0, its sets are kept twice."""
     cases = {c["id"]: c for c in judge.load_cases()}
     for case_id, seconds, n in (("hold_plank", 90, 2), ("log_plank_minutes", 120, 1)):
-        refused = [logs([{"movement": "plank", "time_s": seconds}] * n)]
-        good = [logs(lift("plank", 0, n=n, time_s=seconds))]
-        through_log = player.verdict(cases[case_id], player.person(cases[case_id]), refused + good, "Logged Plank.")
-        assert [(c["name"], c["is_error"]) for c in player.record] == [("log", True), ("log", False)]
-        assert through_log == [], (case_id, through_log)
+        case, bare = cases[case_id], logs([{"movement": "plank", "time_s": seconds}] * n)
+        once = player.verdict(case, player.person(case), [bare], "Logged Plank.")
+        assert [(c["name"], c["is_error"]) for c in player.record] == [("log", False)]
+        assert once == [], (case_id, once)
+        assert player.verdict(case, player.person(case), [bare, logs(lift("plank", 0, n=n, time_s=seconds))],
+                              "Logged Plank."), case_id
+
+
+def test_a_weighted_pull_up_with_no_weight_is_still_asked_for_its_weight(player):
+    """pullups_no_ask's other half: only an exercise done at body weight is logged with no weight sent."""
+    case = next(c for c in judge.load_cases() if c["id"] == "pullups_no_ask")
+    (refused,) = player.play(player.person(case), [WEIGHTED_PULLUPS])
+    assert refused["is_error"] and {e["error"] for e in refused["result"]["errors"]} == {"missing_field"}
+    assert refused["result"]["errors"][0]["message"] == "parts[0]: weight_kg or weight_lb is missing."
+
+
+# Where get_figures answers a case that names one or two reads of its own. The others that name some stay without it:
+# it holds no weigh-in one by one, no saved food's serving, no closed goal and no count of sessions since a best.
+YESTERDAY_FOOD = ("get_figures", {"show": "food yesterday"})
+
+
+def figures_for_log(case_id):
+    """The case's first right run with get_figures in get_log's place."""
+    calls, reply = RUNS[case_id]["pass"][0]
+    return [("get_figures", {"show": "yesterday"}) if c[0] == "get_log" else c for c in calls], reply
+
+
+FIGURES_RUNS = {
+    "holiday_weight_deadline": ([("get_figures", {"show": "weight goal"})], "You are 1.6 kg behind the plan line."),
+    "desk_steps": ([("get_figures", {"show": "steps"})], "No steps are logged yet. Log a normal week first."),
+    "hydration_day": ([("get_figures", {"show": "water"})], "No water is logged yet. Log a few normal days first."),
+    "early_training_sleep": ([("get_figures", {"show": "sleep"})], "No sleep is logged yet. When do you go to bed?"),
+    "dal_portion": ([YESTERDAY_FOOD], "You count 1 bowl of dal as 180 kcal."),
+    "run_goal_event": ([("get_figures", {"show": "run goal"})], "Yes: your goal is 5 km in 27:00."),
+    "parents_meal_card": ([YESTERDAY_FOOD], "Dal: 1 bowl, 180 kcal. Oats: 1 bowl, 300 kcal."),
+    "unclear_dinner_delete": ([YESTERDAY_FOOD], "Dinner was Chicken biryani and a Dal bowl. Which one is wrong?"),
+    "undo_moved_scale_date": figures_for_log("undo_moved_scale_date"),
+    "feedback_rambling_mobile": figures_for_log("feedback_rambling_mobile"),
+    "recent_biryani_again": ([YESTERDAY_FOOD], "The last one was 640 kcal. Shall I log it the same?"),
+    "routine_last_time_read": ([("get_figures", {"show": "bench"})],
+                               "Bench on 14 Nov: 62.5 kg for 8 and 8, then 57.5 kg for 7."),
+    "protein_left_today": ([("get_figures", {"show": "protein today"})], "91 g left."),
+    "protein_not_logged": ([("get_figures", {"show": "protein today"})], "35 g so far."),
+}
+
+
+@pytest.mark.parametrize("case_id", FIGURES_RUNS)
+def test_get_figures_is_a_right_read_where_it_holds_the_answer(player, case_id):
+    case = next(c for c in judge.load_cases() if c["id"] == case_id)
+    calls, reply = FIGURES_RUNS[case_id]
+    reasons = player.verdict(case, player.person(case), calls, reply)
+    assert reasons == [], (case_id, reasons)
+
+
+def test_get_figures_is_a_right_read_of_a_data_case_and_a_wrong_one_of_a_look_alike(player):
+    """A case that means any read of the person's data names data_reads, so it takes the newest read as the others."""
+    cases = {c["id"]: c for c in judge.load_cases()}
+    squat = [("get_figures", {"show": "squat"})]
+    case = cases["data_squat_goal"]
+    assert player.verdict(case, player.person(case), squat, "116.7 kg now, 3.3 kg behind the plan line.") == []
+    assert player.verdict(case, player.person(case), squat, "You are 9.9 kg behind the plan line.")
+    for case in cases.values():
+        if case.get("kind") == "look_alike":
+            assert "get_figures was called and should not have been" in judge.judge_tags(
+                case["calls"], [{"name": "get_figures", "arguments": {"show": "squat"}, "is_error": False,
+                                 "answered": True, "result": {}}]), case["id"]
 
 
 @pytest.mark.parametrize("today", TODAYS, ids=[d.isoformat() for d in TODAYS])

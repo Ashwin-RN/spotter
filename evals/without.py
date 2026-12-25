@@ -177,7 +177,7 @@ def apart_problems(case: dict) -> list[str]:
 
 def load_cases(path: Path = CASES_FILE) -> tuple[list[dict], dict[str, str]]:
     """(the cases, the memory texts by name), checked. Raises ValueError naming every problem."""
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    data = judge.spelled(json.loads(Path(path).read_text(encoding="utf-8")))
     if not isinstance(data, dict) or not isinstance(data.get("cases"), list) or not data["cases"]:
         raise ValueError("the file is an object with a non-empty cases list")
     memories = data.get("memories") or {}

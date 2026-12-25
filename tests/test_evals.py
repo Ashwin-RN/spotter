@@ -1479,7 +1479,7 @@ def test_every_function_on_everyone_s_list_is_some_case_s_must():
     """The coverage test: no cost, no run. It holds for the full set and for the core, the cases each gate runs
     (python -m evals.run --core)."""
     from app import log_shape, mcp_server
-    everyone = set(mcp_server.NEEDS)
+    everyone = set(mcp_server.NEEDS) | set(mcp_server.FIGURES_READS)
     cases = judge.load_cases()
     musts = {name for c in cases for name in c["calls"]["must"]}
     assert everyone - musts == set()
@@ -1500,7 +1500,8 @@ def test_every_function_on_everyone_s_list_is_some_case_s_must():
 def test_the_judge_s_lists_are_the_app_s():
     from app import mcp_server
     assert judge.WRITE_FUNCTIONS == common.WRITE_FUNCTIONS
-    assert set(judge.DATA_READS) <= set(mcp_server.READ_FUNCTIONS)
+    assert set(judge.DATA_READS) <= set(mcp_server.READ_FUNCTIONS + mcp_server.FIGURES_READS)
+    assert set(mcp_server.FIGURES_READS) <= set(judge.DATA_READS)
     assert not {"whoami", "list_exercises", "find_food", "get_routines"} & set(judge.DATA_READS)
 
 
@@ -1536,6 +1537,45 @@ def test_a_golden_kind_is_one_of_three_and_its_tags_say_what_it_measures():
     # G1's three pairs, then the golden package's 24 (tests/test_golden_cases.py). 2026-12-15: inc_10k_plan and
     # trek_prep deleted (the owner's yes), then trek_route_terms
     assert sorted(v for v in kinds.values() if v != "direct") == ["incidental"] * 25 + ["look_alike"] * 26
+
+
+def test_data_reads_in_a_case_stands_for_every_data_read(tmp_path):
+    """In each list of function names, at any depth, among other names or alone, and nowhere else."""
+    reads = list(judge.DATA_READS)
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps([
+        {"id": "a", "say": "data_reads", "kind": "look_alike",
+         "calls": {"must": [], "may": ["whoami"], "must_not": ["log", "data_reads", "guide"]},
+         "expect": {"no_call": ["data_reads"], "reply_lacks": ["data_reads"],
+                    "any_of": [{"no_call": ["data_reads", "log"]}, {"reply_has": ["x"]}]}},
+        {"id": "b", "say": "x", "calls": {"must": ["data_reads"], "may": [], "must_not": []},
+         "expect": {"read_any": True}}]), encoding="utf-8")
+    a, b = judge.load_cases(path)
+    assert a["calls"] == {"must": [], "may": ["whoami"], "must_not": ["log", *reads, "guide"]}
+    assert a["expect"]["no_call"] == reads and a["expect"]["any_of"][0]["no_call"] == [*reads, "log"]
+    assert a["say"] == "data_reads" and a["expect"]["reply_lacks"] == ["data_reads"]
+    assert b["calls"]["must"] == reads
+    twice = {"id": "c", "say": "x", "calls": {"must": ["data_reads", "get_log"], "may": [], "must_not": []},
+             "expect": {"read_any": True}}
+    path.write_text(json.dumps([twice]), encoding="utf-8")
+    with pytest.raises(ValueError, match="c: calls.must names a function twice"):
+        judge.load_cases(path)
+
+
+def test_the_cases_file_never_spells_out_what_data_reads_says():
+    """A case that means any read says it once, so the next read function is added in one place, judge.DATA_READS."""
+    def lists(value):
+        if isinstance(value, dict):
+            value = list(value.values())
+        if isinstance(value, list):
+            yield {v for v in value if isinstance(v, str)}
+            for v in value:
+                yield from lists(v)
+    raw = json.loads(judge.CASES_FILE.read_text(encoding="utf-8"))
+    older = set(judge.DATA_READS) - {"get_figures"}
+    assert not [c["id"] for c in raw if any(older <= names for names in lists(c))]
+    assert sum(judge.EVERY_READ in c["calls"]["must"] for c in raw) == 49
+    assert sum(judge.EVERY_READ in c["calls"]["must_not"] for c in raw) == 29
 
 
 def test_must_needs_one_call_answered_and_must_not_none_called():
@@ -1622,6 +1662,12 @@ def test_a_figure_the_say_holds_and_a_read_that_is_not_a_data_read_never_count()
         "the reply quotes 1 of this run's figures from Spotter's data reads, expected at least 2 (quoted: 92.4)"]
     assert judge.judge_calls({"any_of": [expect]}, [answered("get_data", answer)], reply)  == []  # say: none
     assert judge.judge_calls({"quotes_spotter": 0}, [], "") == []
+
+
+def test_get_figures_gives_its_sentences_figures_and_no_id_or_row_place():
+    answer = {"results": [{"show": "goal:131", "says": ["33.3 kg left, from 116.7 kg now."]}], "summary": "33.3 kg left."}
+    figures = {**answered("get_figures", answer, {"show": "squat goal"}), "result": answer}
+    assert judge.quoted_figures("Goal 131: 33.3 kg left.", judge.routed([figures], folded=True)) == ["33.3"]
 
 
 # The kept run of 2026-11-17's Gemini trial, gemini-4-hydrogen on how_am_i_doing (four_weeks): its reply word for word

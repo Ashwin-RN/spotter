@@ -80,8 +80,8 @@ nothing switched or some areas only, keeps the old one byte for byte.
 - `SPOTTER_DIAGNOSTICS=1` adds a few allowlisted labels to a call's row on this surface (the guide topic asked,
   whether notes were asked for, the number of queries, a cursor). Off until their wording and how long they are kept
   are reviewed.
-- `python -m evals.run --switched` runs the switched cases (`evals/switched_cases.json`) on a database with every
-  store switched, on Claude or on Codex. What was measured is in `BUILD_LOG.md`, stages 9 and 10.
+- Every eval run is on a database with every store switched, as the live site is. `python -m evals.run --switched` runs
+  the rebuild's own cases (`evals/switched_cases.json`) there, on Claude or on Codex. What was measured is in `BUILD_LOG.md`, stages 9 and 10.
 
 ## Stage 9, package P1: the bound import (2026-12-20)
 
