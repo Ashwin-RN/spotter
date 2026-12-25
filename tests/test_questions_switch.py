@@ -309,19 +309,20 @@ def files(uid, **more) -> dict:
     return services.export_data(uid, **more)["files"]
 
 
-def test_the_export_names_it_only_while_it_is_off_and_says_what_its_absence_means(send):
+def test_the_export_names_it_on_or_off_and_says_what_each_means(send):
     before = files(send.uid)
     turn(send, False)
     off = files(send.uid)
-    [row] = csv.DictReader(io.StringIO(off["account.csv"].lstrip("\ufeff")))
-    assert row[FIELD] == "false" and tuple(row) == (*export.ACCOUNT_COLUMNS, FIELD)
-    said = " ".join(off["README.txt"].split())
-    assert f"{FIELD} is false because you turned it off" in said and "no such column" in said
+    for held_then, said_then in ((before, "true"), (off, "false")):
+        [row] = csv.DictReader(io.StringIO(held_then["account.csv"].lstrip("\ufeff")))
+        assert row[FIELD] == said_then and tuple(row) == (*export.ACCOUNT_COLUMNS, FIELD)
+        said = " ".join(held_then["README.txt"].split())
+        assert f"{FIELD} is true while Spotter may suggest a question to ask you, and false once you turn that off" in said
     assert files(send.uid, legacy=True)["README.txt"] == export.README
+    assert FIELD not in files(send.uid, legacy=True)["account.csv"]
     turn(send, True)
     after = files(send.uid)
     assert (after["account.csv"], after["README.txt"]) == (before["account.csv"], before["README.txt"])
-    assert FIELD not in before["account.csv"] and FIELD not in before["README.txt"]
 
 
 def test_stop_keeping_my_health_data_leaves_it_as_it_is(send, clock):

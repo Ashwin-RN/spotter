@@ -43,8 +43,8 @@ ENTRIES_BYTES = 30_000  # of the entries a refusal shows as they stand; past it 
 BY = "claude"  # only an assistant sends items
 WEIGH_IN = weight.KIND
 # The entries edit_entry and restore_entry change, by their table word: what an item of theirs may name.
-KINDS = (*entries.EDITABLE, "climb", *entries.FACTS)
-LABELS = {**entries.LABELS, "climb": "Climb", **{kind: common.KIND_LABELS[kind][0].capitalize() for kind in entries.FACTS}}
+KINDS = tuple(dict.fromkeys((*entries.EDITABLE, *entries.OWN_EDIT)))
+LABELS = {kind: common.KIND_LABELS[kind][0].capitalize() for kind in KINDS}
 ALONE = "Send it in a call of its own, without items."
 AGAIN = "Nothing was written: send every item again, the right ones too."
 ONE_PLACE = "Send one of the two."

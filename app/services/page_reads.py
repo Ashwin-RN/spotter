@@ -124,11 +124,6 @@ def _upper(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-def _kind_name(kind: str) -> str:
-    """A measurement's link name: resting-heart-rate."""
-    return rules.KIND_WORDS[kind].lower().replace(" ", "-")
-
-
 def _hours(value) -> str:
     """7.17 hours as it is said: 7 hours 10 minutes."""
     hours, minutes = divmod(compare.hours(value), 60)
@@ -657,7 +652,7 @@ def _over_time(m: _Moment, name: str) -> Read:
     return _read(m, name, (_done_words if done else _daily_words)(m, name, held), series=m.line(name))
 
 
-_TAPES = {_kind_name(kind): kind for kind, (unit, *_) in rules.MEASUREMENTS.items()
+_TAPES = {rules.link_name(kind): kind for kind, (unit, *_) in rules.MEASUREMENTS.items()
           if unit in pieces.LEVELS}
 
 
@@ -1060,7 +1055,7 @@ def _about(m: _Moment, g: dict) -> str | None:
     if g["exercise"]:
         return m.link(g["exercise"])
     if g["kind"] == "measurement":
-        return _kind_name(g["measurement_kind"])
+        return rules.link_name(g["measurement_kind"])
     return "weight"
 
 
@@ -1158,7 +1153,7 @@ def _sets_text(m: _Moment, n) -> str:
 
 def _tape_kinds(m: _Moment, row: dict) -> list[dict]:
     """The tapes of an area's row that have ever been measured by the period's end, without one the ask leaves out."""
-    return [t for t in row["tape"] if (t["points"] or t["before"]) and not m.left_out(_kind_name(t["kind"]))]
+    return [t for t in row["tape"] if (t["points"] or t["before"]) and not m.left_out(rules.link_name(t["kind"]))]
 
 
 def _area_words(m: _Moment, row: dict, *, whole: bool) -> str:
@@ -1189,7 +1184,7 @@ def _body_lead(m: _Moment) -> tuple[str, ...]:
     held = m.areas()["areas"]
     tapes = {t["kind"]: t for a in held for t in a["tape"]}
     quantity = "cm"
-    changed = [k for k in exercises.TAPE if not m.left_out(_kind_name(k)) and tapes[k]["change"]
+    changed = [k for k in exercises.TAPE if not m.left_out(rules.link_name(k)) and tapes[k]["change"]
                and not formatting.is_zero(tapes[k]["change"], quantity)]
     says = [f"{rules.KIND_WORDS[k]} {_tape_words(m, k, tapes[k])}" for k in changed[:2]]
     says += [_weight_words(m)] if not m.left_out("weight") and any(d <= m.last for d in m.every("weight")) else []
@@ -1226,7 +1221,7 @@ def _area(m: _Moment, name: str) -> list[Read]:
     if every:
         out.append(_figure(m, m.areas()["muscles"], f"muscles:{name}", of=name, more=_sets_in_none(m)))
     for tape in tapes:
-        word = _kind_name(tape["kind"])
+        word = rules.link_name(tape["kind"])
         out.append(_read(m, word, series=m.line(word), of=name))
     muscles = areas.muscles_of(row["area"])
     by_day: dict[date, Fraction] = {}
@@ -1345,7 +1340,7 @@ def _day_measure(m: _Moment, on: date, block: dict, kind: str) -> tuple:
     if row is None:
         return None, None
     quantity = rules.UNIT_QUANTITIES[rules.MEASUREMENTS[kind][0]]
-    events, so_far = row.get("events") or [], m.so_far(_kind_name(kind), on)
+    events, so_far = row.get("events") or [], m.so_far(rules.link_name(kind), on)
     if len(events) > 1:
         total = f"{rules.KIND_WORDS[kind]}: {m.number(row['value'], quantity)}{so_far or ' in all'}."
         return [total], [_entry(m.number(e["value"], quantity), "measurement", e, rules.KIND_WORDS[kind]) for e in events]
@@ -1353,7 +1348,7 @@ def _day_measure(m: _Moment, on: date, block: dict, kind: str) -> tuple:
                        rules.KIND_WORDS[kind])]
 
 
-_KINDS = {_kind_name(kind): kind for kind in rules.MEASUREMENTS}
+_KINDS = {rules.link_name(kind): kind for kind in rules.MEASUREMENTS}
 # What a finished day holds, in its order.
 DAY = ("food", "workouts", "cardio", "climbs", "weight", *_KINDS)
 
@@ -1795,7 +1790,7 @@ def _goal_shaped(m: _Moment, want: Want, km: float | None) -> list[SimpleNamespa
     if want.name == "weight":
         return [SimpleNamespace(kind="bodyweight")]
     if want.name not in ("lift", "activity"):
-        kind = next(kind for kind in exercises.TAPE if _kind_name(kind) == name)
+        kind = next(kind for kind in exercises.TAPE if rules.link_name(kind) == name)
         return [SimpleNamespace(kind="measurement", measurement_kind=kind)]
     names = {m.exercise(name)} if m.exercise(name) else compare.names(want.which)
     return [SimpleNamespace(kind="cardio_best" if km else "lift", exercise_id=e.id, exercise=e, distance_km=km)
@@ -2179,7 +2174,7 @@ def _picked(m: _Moment, want: Want) -> list[str]:
     tapes = [t for a in held["areas"] for t in a["tape"] if len({d for d, _ in t["points"]}) > 1]
     tapes.sort(key=lambda t: (bool(formatting.is_zero(t["change"], "cm")), list(exercises.TAPE).index(t["kind"])))
     lines = [*(["weight"] if len(m.figures("weight")) > 1 else []),
-             *(_kind_name(t["kind"]) for t in tapes)][:pieces.PICKED]
+             *(rules.link_name(t["kind"]) for t in tapes)][:pieces.PICKED]
     trained = any(held["muscles"].values()) or held["no_muscle"]
     return [*(["muscles"] if any(held["muscles"].values()) else []), *(f"area:{a['area']}" for a in shown),
             *(["sets"] if trained else []), *lines]

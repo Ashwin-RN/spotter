@@ -253,7 +253,7 @@ def test_a_run_with_no_part_left_exports_its_state_and_no_unwritten_file(person,
 # Each file's SHA-256 (first 16 hex digits) as export.py at c6b5f6f wrote it for the two accounts below, recorded on
 # that tree before package C changed export.py: an account with imports and no run must export these exact bytes.
 NO_IMPORTS = (
-    ('account.csv', '5775ae1ce3eb04f5'), ('lift_sessions.csv', '5fb97e54eaaa4669'),
+    ('account.csv', '1f7c3375c278cdd1'), ('lift_sessions.csv', '5fb97e54eaaa4669'),
     ('lift_sets.csv', '76f469a71e6da1d5'), ('bodyweight.csv', '625f6f9cf91bdf80'),
     ('measurements.csv', '0df6922c7dce1a35'), ('goals.csv', '0d41d6e83c5ad524'),
     ('saved_foods.csv', '18610617e0e4da7d'), ('routines.csv', '27d1fb1735b2ce8a'),
@@ -269,10 +269,10 @@ NO_IMPORTS = (
     ('plan_changes.csv', '6334cd071f8de54c'), ('own_exercises.csv', '4df9f97a6d75eba3'),
     ('import_batches.csv', 'b6643c6ea86195d5'), ('import_mappings.csv', '1a54862051f6d11d'),
     ('day_facts.csv', '2307721b5446fd8e'), ('target_changes.csv', '792e6d62cdc87a96'),
-    ('README.txt', '6cdf798d6ffc09f2'), ('manifest.csv', 'd9dad845235de7f4'),
+    ('README.txt', '698ae2dd50287bdb'), ('manifest.csv', 'd9dad845235de7f4'),
 )
 WITHOUT_RUNS = (
-    ('account.csv', '5775ae1ce3eb04f5'), ('lift_sessions.csv', '5fb97e54eaaa4669'),
+    ('account.csv', '1f7c3375c278cdd1'), ('lift_sessions.csv', '5fb97e54eaaa4669'),
     ('lift_sets.csv', '76f469a71e6da1d5'), ('bodyweight.csv', '625f6f9cf91bdf80'),
     ('measurements.csv', '0df6922c7dce1a35'), ('goals.csv', '0d41d6e83c5ad524'),
     ('saved_foods.csv', '18610617e0e4da7d'), ('routines.csv', '27d1fb1735b2ce8a'),
@@ -288,7 +288,7 @@ WITHOUT_RUNS = (
     ('plan_changes.csv', '6334cd071f8de54c'), ('own_exercises.csv', '4df9f97a6d75eba3'),
     ('import_batches.csv', '8dcb151ba9e39e8c'), ('import_mappings.csv', '1a54862051f6d11d'),
     ('day_facts.csv', '2307721b5446fd8e'), ('target_changes.csv', '792e6d62cdc87a96'),
-    ('README.txt', '6cdf798d6ffc09f2'), ('manifest.csv', '3b5b772c5186b4f2'),
+    ('README.txt', '698ae2dd50287bdb'), ('manifest.csv', '3b5b772c5186b4f2'),
 )
 
 

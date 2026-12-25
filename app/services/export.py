@@ -89,8 +89,7 @@ names it. legacy True never takes it.
 
 What a person says of a day and the targets they had (migration 0036), on the folded surface: day_facts.csv, deleted ones
 included, and target_changes.csv, always, and questions_asked.csv only when Spotter asked them something. A day's prior
-versions are in fitness_revisions.csv. account.csv has a last column more, suggest_questions, only while the person has
-that switch off (OFF_ONLY), and README.txt then says what no such column means: on, as every account starts.
+versions are in fitness_revisions.csv. account.csv has a last column more, suggest_questions.
 
 Streamed (security part 2, D11). With SINK set to a path (web.export_page sets it), the same files are written into
 a zip at that path as their rows are read, and the answer is {rows, summary} with no files. Every table is read in
@@ -128,7 +127,6 @@ ACCOUNT_COLUMNS = ("account_id", "email", "name", "time_zone", "weight_unit", "d
                    "protein_target_g", "carbs_target_g", "fat_target_g",  # macros-and-asking.md, decision 2 A
                    "target_sessions_per_week", "target_cardio_minutes_per_week", "add_back_exercise_kcal",
                    "claude_can", "delete_in_chat", "created_at")
-OFF_ONLY = "suggest_questions"  # account.csv's last column on the folded surface, only while it is off
 LEFT_OUT = ("user_id", "dedupe_key", "name_key")
 # file -> (model, {column: the name written in its place})
 TABLES = {
@@ -380,11 +378,14 @@ ASKED_FILE = """  questions_asked.csv
                       each question Spotter offered to ask you: which one (question), about which
                       day, when, and whether you answered (blank: not yet)
 """
-# What account.csv's line ends with, and what follows it while the person has Spotter's questions off.
-ACCOUNT_END = "fat_target_g are the daily goals in grams\n"
-ACCOUNT_OFF = """                      suggest_questions is false because you turned it off, so Spotter suggests no
-                      question to ask you. While it is on, there is no such column
-"""
+# README.txt's words for the files of the folded surface, in their order: a file's are there when the archive holds it.
+FOLDED_WORDS = {OWN_FILE_NAME: OWN_FILE, BATCHES_FILE_NAME: BATCHES_FILE, MAPPINGS_FILE_NAME: MAPPINGS_FILE,
+                UNWRITTEN_FILE_NAME: UNWRITTEN_FILE, "day_facts.csv": SAID_WORDS, ASKED_FILE_NAME: ASKED_FILE,
+                MANIFEST_NAME: MANIFEST_FILE}
+# What account.csv's words end with, and what they go on with on the folded surface.
+ACCOUNT_END = "fat_target_g are the daily goals in grams"
+ACCOUNT_ASKS = """; suggest_questions is true while
+                      Spotter may suggest a question to ask you, and false once you turn that off"""
 # context.json, when the person ticked Include my private notes (Stage 7).
 NOTES_FILE = """  context.json        your private notes, here because you ticked Include my private notes: choices
                       holds keep, share and their revision; notes each note, deleted ones included,
@@ -393,9 +394,9 @@ NOTES_FILE = """  context.json        your private notes, here because you ticke
 """
 
 
-def _readme(legacy: bool) -> str:
+def _readme(legacy: bool, words: dict, held) -> str:
     """README.txt for this export: MEASURED once measurements have switched, and the activity, food and plan stores'
-    files once any has. legacy: README as it was."""
+    files once any has. words: FOLDED_WORDS as this export has them. held: the archive's files. legacy: README as it was."""
     if legacy:
         return README
     readme = MEASURED if measure_store.active() else README
@@ -407,7 +408,8 @@ def _readme(legacy: bool) -> str:
     kept = PLAN_REVISIONS if plans else FITNESS_REVISIONS
     own = notes = ""
     if import_store.folded():
-        own, notes = OWN_FILE + BATCHES_FILE + MAPPINGS_FILE + SAID_WORDS + MANIFEST_FILE, NOTES_COLUMNS
+        own, notes = "".join(text for name, text in words.items() if name in held), NOTES_COLUMNS
+        readme = readme.replace(ACCOUNT_END, ACCOUNT_END + ACCOUNT_ASKS, 1)
     return readme.replace("\nDeleted rows are included",
                           added + kept + own + "\n" + notes + "Deleted rows are included", 1)
 
@@ -556,10 +558,9 @@ def one_moment(s) -> None:
         s.connection(execution_options={"isolation_level": "REPEATABLE READ", "postgresql_readonly": True})
 
 
-def _files(s, user: User, names: dict, legacy=False, seen: set | None = None):
-    """(name, header, rows) for each CSV in ORDER, the rows read in batches as they are taken (D11). seen: a set
-    _batch_rows adds "runs" to once it gives a run's state, for README.txt (P6), and account.csv OFF_ONLY to when it has
-    that column."""
+def _files(s, user: User, names: dict, legacy: bool, words: dict):
+    """(name, header, rows) for each CSV in ORDER, the rows read in batches as they are taken (D11). words: _readme's, for
+    _batch_rows."""
     account = [user.id, user.email, user.name, user.time_zone, user.weight_unit, user.distance_unit,
                user.calorie_target_kcal, user.protein_target_g, user.carbs_target_g, user.fat_target_g,
                user.target_sessions_per_week, user.target_cardio_minutes_per_week, user.add_back_exercise_kcal,
@@ -572,10 +573,8 @@ def _files(s, user: User, names: dict, legacy=False, seen: set | None = None):
     tidy = import_store.folded() and not legacy  # the folded surface: each float tidied (_tidy), JSON ones too
     for name in ORDER:
         if name == "account.csv":
-            off = {OFF_ONLY: False} if tidy and not asks.choice(s, user.id)[0] else {}
-            if seen is not None:
-                seen.update(off)
-            yield name, [*ACCOUNT_COLUMNS, *off], iter([[*account, *off.values()]])
+            more = {"suggest_questions": asks.choice(s, user.id)[0]} if tidy else {}
+            yield name, [*ACCOUNT_COLUMNS, *more], iter([[*account, *more.values()]])
         elif name == "lift_sets.csv":
             sessions, parts = fitness_store.lifts() if "activity" in domains else (LiftSession, LiftSet)
             sets = (select(parts.session_id, parts.exercise_id, parts.set_number, parts.weight_kg, parts.reps,
@@ -634,7 +633,7 @@ def _files(s, user: User, names: dict, legacy=False, seen: set | None = None):
         yield from _fitness_files(s, user.id, exercises, domains, tidy)
     if import_store.folded() and not legacy:
         yield OWN_FILE_NAME, list(OWN_COLUMNS), _own_rows(s, user.id)
-        yield BATCHES_FILE_NAME, list(BATCH_COLUMNS), _batch_rows(s, user.id, seen)
+        yield BATCHES_FILE_NAME, list(BATCH_COLUMNS), _batch_rows(s, user.id, words)
         yield MAPPINGS_FILE_NAME, list(MAPPING_COLUMNS), _mapping_rows(s, user.id)
         unwritten = _unwritten_rows(s, user.id)
         if unwritten is not None:
@@ -666,11 +665,11 @@ def _mapping_rows(s, user_id: int):
     return _batched(s, query)
 
 
-def _batch_rows(s, user_id: int, seen: set | None = None):
+def _batch_rows(s, user_id: int, words: dict):
     """import_batches.csv's rows: each batch in id order, then each item in its batch's order. A batch undone with
     any member kept or expired (import_undo's record) is partly_undone. A batch whose run is in RUN_SHOWN gives the
-    run's state, and adds "runs" to seen. Its counts, and what they count (counted_in, blank on an item), are the
-    import page's own (import_file.counts_said)."""
+    run's state, and the file's words in README.txt then name those. Its counts, and what they count (counted_in, blank
+    on an item), are the import page's own (import_file.counts_said)."""
     from app.services import import_file  # here, not above: at load time it would import imports, a writer
     b, i, u, r = import_store.Batch, import_store.Item, import_store.Undo, import_store.Run
     partly = {batch_id for batch_id, kept, expired in s.execute(
@@ -679,9 +678,7 @@ def _batch_rows(s, user_id: int, seen: set | None = None):
     for (batch,) in _batched(s, select(b).where(b.user_id == user_id).order_by(b.id)):
         state = "partly_undone" if batch.status == "undone" and batch.id in partly else batch.status
         if batch.id in runs:
-            state = runs[batch.id]
-            if seen is not None:
-                seen.add("runs")
+            state, words[BATCHES_FILE_NAME] = runs[batch.id], BATCHES_FILE_RUNS
         counts, counted_in = import_file.counts_said(batch)
         yield ["batch", batch.id, batch.created_at, batch.published_at, batch.namespace, state,
                *(counts[name] for name in ("ready", "duplicate", "changed", "held", "left_out", "invalid")),
@@ -798,22 +795,6 @@ def _rebuild_csv(s, user, private, switched=False):
         yield "context_actions.csv", ("record_id", "operation", "revision"), actions
 
 
-def _with_runs(readme: str, seen: set, rows: dict) -> str:
-    """README.txt with what an import written in parts adds (P6), only when the archive holds it: a run's state in
-    import_batches.csv's line, and import_unwritten.csv's line after the other import files'. And the line of
-    questions_asked.csv, only when the person was asked one, and what account.csv's switch for them says, only while it is
-    off. Otherwise readme as it is."""
-    if OFF_ONLY in seen:
-        readme = readme.replace(ACCOUNT_END, ACCOUNT_END + ACCOUNT_OFF, 1)
-    if "runs" in seen:
-        readme = readme.replace(BATCHES_FILE, BATCHES_FILE_RUNS, 1)
-    if UNWRITTEN_FILE_NAME in rows:
-        readme = readme.replace(SAID_WORDS, UNWRITTEN_FILE + SAID_WORDS, 1)
-    if ASKED_FILE_NAME in rows:
-        readme = readme.replace(MANIFEST_FILE, ASKED_FILE + MANIFEST_FILE, 1)
-    return readme
-
-
 def export_data(user_id: int, *, legacy=False, notes=False) -> dict:
     """Every row this person owns, deleted rows included. See the module notes: with SINK set, written there. notes:
     context.json too, with the memory store active and legacy False."""
@@ -841,24 +822,27 @@ def export_data(user_id: int, *, legacy=False, notes=False) -> dict:
             c.user_id == user_id).order_by(day, c.id)).mappings()]
         extra = _private_json(private)
         all_files = list(_rebuild_csv(s, user, private, switched))
-        rows, files = {}, None
-        readme = _readme(legacy)
-        seen: set = set()  # what the files hold that README.txt names only then (P6)
+        rows, files, words = {}, None, dict(FOLDED_WORDS)
         kept = None
         if switched and notes:
             from app.services import memory
             kept = json.dumps(memory.export(s, user_id), ensure_ascii=False, indent=2).encode("utf-8")
-            readme = readme.replace("\nDeleted rows are included", NOTES_FILE + "\nDeleted rows are included", 1)
+
+        def about() -> str:  # README.txt, once the files it names are written
+            readme = _readme(legacy, words, (*rows, MANIFEST_NAME))
+            return readme if kept is None else readme.replace(
+                "\nDeleted rows are included", NOTES_FILE + "\nDeleted rows are included", 1)
+
         manifest = import_store.folded() and not legacy  # Stage 9, P5: the archive's list of its files, last
         quoted = manifest  # the same surface: a leading apostrophe doubled (_cell)
         if sink is None:
             files = {}
-            for name, header, lines in _files(s, user, names, legacy, seen):
+            for name, header, lines in _files(s, user, names, legacy, words):
                 lines = list(lines)
                 files[name], rows[name] = _csv(header, lines, quoted), len(lines)
             for name, header, lines in all_files:
                 files[name], rows[name] = _csv(header, lines, quoted), len(lines)
-            files["README.txt"] = _with_runs(readme, seen, rows)
+            files["README.txt"] = about()
             if extra is not None:
                 files["athlete_context.json"] = extra
             if kept is not None:
@@ -868,11 +852,11 @@ def export_data(user_id: int, *, legacy=False, notes=False) -> dict:
                 files[MANIFEST_NAME], rows[MANIFEST_NAME] = _csv(list(MANIFEST_COLUMNS), listed, quoted), len(listed)
         else:
             with zipfile.ZipFile(sink, "w", zipfile.ZIP_DEFLATED) as archive:
-                for name, header, lines in _files(s, user, names, legacy, seen):
+                for name, header, lines in _files(s, user, names, legacy, words):
                     rows[name] = _write(archive, name, header, lines, quoted)
                 for name, header, lines in all_files:
                     rows[name] = _write(archive, name, header, lines, quoted)
-                archive.writestr("README.txt", _with_runs(readme, seen, rows))
+                archive.writestr("README.txt", about())
                 if extra is not None:
                     archive.writestr("athlete_context.json", extra)
                 if kept is not None:

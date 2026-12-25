@@ -74,7 +74,7 @@ MEASURES = "measurements"
 FOODS = tuple(pieces.FOOD_NAMES)
 TRAINING = ("workouts", "cardio", "climbs")
 # What adds up through a day, so today's figure is no whole day's yet. Anything else is whole when it is logged.
-GROWS = frozenset((*FOODS, *(rules.KIND_WORDS[kind].lower().replace(" ", "-") for kind in measure_store.ADDING)))
+GROWS = frozenset((*FOODS, *map(rules.link_name, measure_store.ADDING)))
 WITHIN = {"under": lt, "over": gt, "from": ge, "upto": le}  # a limit, by its word of pieces.WAYS
 
 

@@ -98,7 +98,7 @@ def _record_switched(user_id, entry, key):
     return result
 
 
-def edit_climb(s, user, entry_id, changes, by):
+def edit_climb(s, user, entry_id, changes, by, *, drawn_at=None):
     """edit_entry's half for a climb on the switched store: any of its five fields, checked as recording checks
     them, and its notes where a climb takes them, with the caller's revision when it has one."""
     from app import rules, users
@@ -108,7 +108,7 @@ def edit_climb(s, user, entry_id, changes, by):
     row = common.owned(s, fitness_store.ActivityClimb, user.id, entry_id)
     if row is None:
         return common.not_found("climb")
-    conflict = fitness_store.stale(row, changes.get("revision"))
+    conflict = fitness_store.stale(row, changes.get("revision")) or common.entry_changed(row, drawn_at)
     if conflict:
         return conflict
     fields = {k: v for k, v in changes.items() if k != "revision"}

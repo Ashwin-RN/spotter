@@ -1,0 +1,238 @@
+"""One row for each kind, setting, area and question (contract figures-phase-1, 1q): what a table says of one holds in every
+place that reads the table, on the surface with every store switched and on the one with none. Synthetic data only; no
+network; in-process clients only."""
+import csv
+import io
+from datetime import timedelta
+
+import pytest
+
+from app import db, items, measure_store, reading, rules, services, shape_store, web
+from app.models import User
+from app.services import account, data, day_facts, entries, export, fields
+from tests.test_notes_entries import climb, log_waist, log_weight
+from tests.test_pieces_exits import EARLIER, made, now_at
+from tests.test_rebirth_activity_surfaces import call
+from tests.test_rebirth_memory import DAY, ok, raw, site, switched  # noqa: F401 - fixtures
+from tests.test_web import client, only_user, post, seam, session_of, sign_in, web_client  # noqa: F401 - fixtures
+
+TODAY, YESTERDAY = DAY.isoformat(), (DAY - timedelta(days=1)).isoformat()
+# For every kind of entry a page brings back, one change of it.
+CHANGE = {"bodyweight": {"kg": 81}, "measurement": {"value": 82}, "lift_session": {"notes": "slow"}, "food_entry": {"kcal": 510},
+          "cardio_entry": {"minutes": 31}, "climb": {"attempts": 5}, "day": {"state": "missed"}}
+# The kinds with one live entry a day once every store has switched: a day holds several of any other, weigh-ins too.
+ALONE = {"measurement", "day"}
+each = pytest.mark.parametrize("kind", tuple(web.PAGE_KINDS))
+
+
+def one(uid, kind: str, on: str = TODAY) -> int:
+    if kind == "day":
+        return ok(day_facts.log_day(uid, {"date": on, "state": "rest"}, "claude"))["id"]
+    entry_id = made(uid, kind)
+    if on != TODAY:
+        changed(uid, kind, entry_id, {"date": on})
+    return entry_id
+
+
+def another(uid, kind: str) -> int:
+    """A second one, that is no repeat of the first."""
+    if kind == "climb":  # recorded once a key
+        return climb(uid, "climb-key-two")
+    if kind == "bodyweight":
+        return ok(log_weight(uid, kg=84))["id"]
+    return ok(log_waist(uid, value=90))["id"] if kind == "measurement" else one(uid, kind)
+
+
+def changed(uid, kind: str, entry_id: int, change: dict, by: str = "claude") -> dict:
+    return ok(services.edit_entry(uid, kind, entry_id, {**change, "revision": int(now_at(uid, kind, entry_id))}, by))
+
+
+def entry(uid, kind: str, entry_id: int) -> dict:
+    return services.get_entry(uid, kind, entry_id)["entry"]
+
+
+def revision(uid, kind: str, entry_id: int) -> int:
+    with db.new_session() as s:
+        return s.get(entries._deletable()[kind], entry_id).revision
+
+
+def held(uid, kind: str, entry_id: int) -> dict:
+    """An entry without what a change of it moves on by itself."""
+    return {k: v for k, v in entry(uid, kind, entry_id).items() if k not in ("revision", "updated_at")}
+
+
+# ---------------------------------------------------------------- a kind's row
+
+def test_every_kind_has_a_row_wherever_kinds_are_told_apart(site):  # noqa: F811
+    assert set(web.PAGE_KINDS) == set(items.KINDS) == set(CHANGE) == {*entries.entry_kinds(), "climb", "day"}
+    assert web.kept_kinds() == tuple(web.PAGE_KINDS) and all(web.revised_kind(k) and web.deletes_kind(k) for k in web.PAGE_KINDS)
+    assert {kind for kind, model in entries._deletable().items() if entries._live_unique(model)} <= set(entries.DAY_TAKEN)
+    for word in (None, "", "junk", 5):
+        assert not web.revised_kind(word) and not web.deletes_kind(word)
+
+
+def test_with_no_store_switched_a_page_acts_on_the_edited_kinds(client):  # noqa: F811
+    assert web.kept_kinds() == web.page_kinds() == tuple(web.EDIT_FIELDS)
+    for kind in web.PAGE_KINDS:
+        assert web.deletes_kind(kind) == (kind in web.EDIT_FIELDS) and not web.revised_kind(kind)
+    assert {kind for kind, model in entries._deletable().items() if entries._live_unique(model)} == set(entries.ONE_A_DAY)
+
+
+@each
+def test_an_edit_is_undone_and_a_delete_brought_back_for_every_kind(site, kind):  # noqa: F811
+    _, _, uid, _ = site
+    entry_id = one(uid, kind)
+    before = held(uid, kind, entry_id)
+    for by in ("claude", "web"):
+        changed(uid, kind, entry_id, CHANGE[kind], by)
+        assert held(uid, kind, entry_id) != before
+        back = ok(services.restore_entry(uid, kind, entry_id, by, undo_edit=True, revision=revision(uid, kind, entry_id)))
+        assert back["undone"] is True and back["replaced"] == [] and held(uid, kind, entry_id) == before
+        moved = revision(uid, kind, entry_id)
+        ok(services.delete_entry(uid, kind, entry_id, "web", revision=moved))
+        assert "error" in services.get_entry(uid, kind, entry_id) and revision(uid, kind, entry_id) == moved + 1
+        back = ok(services.restore_entry(uid, kind, entry_id, by, revision=moved + 1))
+        assert back["restored"] is True and back["replaced"] == [] and held(uid, kind, entry_id) == before
+    now = revision(uid, kind, entry_id)  # a form drawn before the last change saves nothing
+    out = services.edit_entry(uid, kind, entry_id, {**CHANGE[kind], "revision": now}, "web", "2020-01-01T00:00:00+00:00")
+    assert out["error"] == "entry_changed" and revision(uid, kind, entry_id) == now
+
+
+@each
+def test_a_day_taken_since_stops_an_undo_and_a_page_s_restore_for_the_kinds_with_one_a_day_and_no_other(site, kind):  # noqa: F811
+    _, _, uid, _ = site
+    entry_id = one(uid, kind)
+    changed(uid, kind, entry_id, {"date": EARLIER})
+    there = another(uid, kind)
+    out = services.restore_entry(uid, kind, entry_id, "claude", undo_edit=True, revision=revision(uid, kind, entry_id))
+    if kind not in ALONE:
+        assert ok(out)["undone"] is True and entry(uid, kind, entry_id)["date"] == TODAY
+        ok(services.delete_entry(uid, kind, entry_id, "web", revision=revision(uid, kind, entry_id)))
+        back = ok(services.restore_entry(uid, kind, entry_id, "web", revision=revision(uid, kind, entry_id)))
+        assert back["replaced"] == [] and entry(uid, kind, there)["date"] == TODAY
+        return
+    assert (out["error"], out["entry_id"]) == ("day_taken", there) and "send the same call again" in out["fix"]
+    assert entry(uid, kind, entry_id)["date"] == EARLIER and entry(uid, kind, there)["date"] == TODAY
+    changed(uid, kind, there, {"date": YESTERDAY})
+    changed(uid, kind, entry_id, {"date": TODAY})
+    ok(services.delete_entry(uid, kind, entry_id, "web", revision=revision(uid, kind, entry_id)))
+    changed(uid, kind, there, {"date": TODAY})
+    out = services.restore_entry(uid, kind, entry_id, "web", revision=revision(uid, kind, entry_id))
+    assert (out["error"], out["entry_id"]) == ("day_taken", there) and "then restore this one again" in out["fix"]
+    assert "error" in services.get_entry(uid, kind, entry_id)
+    was = revision(uid, kind, there)  # an assistant's restore swaps the two
+    back = ok(services.restore_entry(uid, kind, entry_id, "claude", revision=revision(uid, kind, entry_id)))
+    assert [r["id"] for r in back["replaced"]] == [there]
+    assert revision(uid, kind, there) == was + 1 and "error" in services.get_entry(uid, kind, there)
+
+
+@each
+def test_a_page_deletes_brings_back_and_names_every_kind(site, kind):  # noqa: F811
+    http, _, uid, _ = site
+    entry_id = one(uid, kind)
+    page = http.get(f"/entries/{kind}/{entry_id}/delete")
+    assert page.status_code == 200 and f"Delete {web.PAGE_KINDS[kind].words.lower()}" in page.text
+    stale = post(http, f"/entries/{kind}/{entry_id}/delete")
+    assert stale.status_code == 409 and "changed since" in stale.text  # a form with no revision
+    for path in ("delete", "restore"):
+        assert post(http, f"/entries/{kind}/999999/{path}").status_code == 404
+    gone = post(http, f"/entries/{kind}/{entry_id}/delete", revision=str(revision(uid, kind, entry_id)))
+    assert gone.status_code == 303 and "error" in services.get_entry(uid, kind, entry_id)
+    back = post(http, f"/entries/{kind}/{entry_id}/restore", revision=str(revision(uid, kind, entry_id)))
+    assert back.status_code == 303 and entry(uid, kind, entry_id)
+    named = f"{web.PAGE_KINDS[kind].words} "
+    assert web.day_strip({"deleted": f"{kind}:{entry_id}:2"})["words"] == f"{named}deleted."
+    assert web.day_strip({"restored": kind})["words"] == f"{named}restored."
+
+
+# ---------------------------------------------------------------- a setting's row
+
+SENT = {"time_zone": ("Asia/Kolkata", "Europe/London"), "calorie_target_kcal": (2000, None), "target_sessions_per_week": (4, None),
+        "add_back_exercise_kcal": (True, False), "weight_unit": ("lb", "kg"),
+        "distance_unit": ("mi", "km"), "suggest_questions": (False, True)}
+
+
+def test_a_setting_is_checked_kept_read_and_said_by_its_row(site):  # noqa: F811
+    _, _, uid, _ = site
+    assert list(account.settable()) == list(account.SETTABLE)
+    for name, row in account.settable().items():
+        for value in SENT.get(name, (40, None)):
+            out = ok(services.update_settings(uid, {name: value}, "web"))
+            assert out["changed"] == [name] and out["summary"].startswith(f"{row.said(value)}. Today is ")
+            with db.new_session() as s:
+                assert row.read(s, s.get(User, uid)) == value
+            assert ok(services.update_settings(uid, {name: value}, "web"))["changed"] == []
+        refused = services.update_settings(uid, {name: {"a": 1}}, "web")
+        assert refused["error"] == row.check({"a": 1})[1]["error"]
+
+
+def test_with_no_store_switched_there_is_no_setting_for_the_questions(client):  # noqa: F811
+    assert set(account.SETTABLE) - set(account.settable()) == {"suggest_questions"}
+
+
+# ---------------------------------------------------------------- the areas of data
+
+def test_every_area_is_in_the_one_list_and_says_when_it_is_there(site):  # noqa: F811
+    assert list(data._areas()) == list(fields.AREAS) and [n for n, a in fields.AREAS.items() if not a.here()] == []
+
+
+def test_with_no_store_switched_the_days_said_are_not_there(client):  # noqa: F811
+    assert [n for n in fields.AREAS if n not in data._areas()] == ["days_said"]
+
+
+# ---------------------------------------------------------------- the export
+
+def account_row(files: dict) -> dict:
+    [row] = csv.DictReader(io.StringIO(files["account.csv"].lstrip("\ufeff")))
+    return row
+
+
+def named_in(readme: str) -> set[str]:
+    """The files README.txt has words for: each name that starts one."""
+    return {line.split()[0] for line in readme.splitlines() if line.startswith("  ") and line[2:3].strip()}
+
+
+def test_every_account_has_the_same_columns_and_the_readme_names_the_files_that_are_there(site):  # noqa: F811
+    _, _, uid, _ = site
+    seen = []
+    for on, asked in ((True, False), (False, False), (True, True)):
+        ok(services.update_settings(uid, {"suggest_questions": on}, "web"))
+        if asked:
+            with db.session_scope() as s:
+                s.add(shape_store.QuestionAsked(user_id=uid, name="food", about_date=DAY, asked_on=DAY, created_at=db.utcnow()))
+        files = services.export_data(uid)["files"]
+        row = account_row(files)
+        assert list(row) == [*export.ACCOUNT_COLUMNS, "suggest_questions"] and row["suggest_questions"] == str(on).lower()
+        assert ("questions_asked.csv" in files) is asked
+        assert {name for name in export.FOLDED_WORDS if name in files} == named_in(files["README.txt"]) & set(export.FOLDED_WORDS)
+        seen.append(files["README.txt"].split("Deleted rows are included")[0].replace(export.ASKED_FILE, ""))
+    assert len(set(seen)) == 1 and "suggest_questions is true while" in seen[0]
+
+
+def test_the_readme_names_each_file_when_it_is_there_and_only_then(site):  # noqa: F811
+    known = {export.OWN_FILE_NAME, export.BATCHES_FILE_NAME, export.MAPPINGS_FILE_NAME, export.UNWRITTEN_FILE_NAME,
+             "day_facts.csv", export.ASKED_FILE_NAME, export.MANIFEST_NAME}
+    assert not named_in(export._readme(False, export.FOLDED_WORDS, ())) & known
+    for name in known:
+        assert named_in(export._readme(False, export.FOLDED_WORDS, (name,))) & known == {name}
+
+
+# ---------------------------------------------------------------- names
+
+def test_every_other_name_of_over_is_taken(site):  # noqa: F811
+    http, token, uid, _ = site
+    raw(http, token, "whoami")
+    ok(services.log_measurement(uid, {"kind": "sleep_hours", "value": 7}, "web"))
+    [names] = reading.NAMES["figures"]
+    assert set(names) == {"over", "period", "time", "timeframe", "time_frame", "time_range", "date_range", "range", "since", "last"}
+    for name in names:
+        said, start = {"since": ("1 june", "2026-06-01"), "last": ("week", "2026-12-07")}.get(name, ("this month", "2026-12-01"))
+        out = call(http, token, "get_figures", show="sleep", **{name: said})
+        assert out.get("from") == start and "note" not in out, (name, out)
+
+
+def test_a_measurement_s_link_name_is_its_words_joined():
+    assert rules.link_name("resting_hr") == "resting-heart-rate" and rules.link_name("waist") == "waist"
+    names = [rules.link_name(kind) for kind in rules.KIND_WORDS]
+    assert len(set(names)) == len(names) and not [n for n in names if " " in n or n != n.lower()]
+    assert set(measure_store.ADDING) <= set(rules.KIND_WORDS)

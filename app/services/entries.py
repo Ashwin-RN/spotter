@@ -115,7 +115,9 @@ from app.models import (
     Routine, SavedFood, User, entry_models,
 )
 from app.rules import error, quote
-from app.services import body, cardio, day_facts, food, goals, lifts, measurements, programs, routines, slips, usda
+from app.services import (
+    body, cardio, context_activity, day_facts, food, goals, lifts, measurements, programs, routines, slips, usda,
+)
 from app.services.common import (
     KIND_LABELS, check_by, check_data, check_write_limit, entry_changed, exercises, keep_version, lock_user,
     newest_version, no_account, not_found, owned, pair, put_back, read_version, row_dict, sent, takes_notes,
@@ -160,7 +162,7 @@ OTHER_RANGES = {"lb": (rules.BODYWEIGHT_KG, "weigh_in", None),
                 "distance_mi": (rules.NUMBERS["distance_km"][:2], "km", None),
                 "speed_mph": (rules.NUMBERS["speed_kmh"][:2], "speed", "mph")}
 ONE_A_DAY = ("bodyweight", "measurement")  # the kinds _day_taken is asked about: one live entry a day
-FACTS = (day_facts.KIND,)  # what a person says of a day (shapes.py): one a day and kind, day_facts.day_taken's to ask
+FACTS = (day_facts.KIND,)  # what a person says of a day (shapes.py): one a day and kind
 # A delete through an assistant: the preview's two notes (contract switch, "A delete, call by call").
 PREVIEW_NOTE = ("Nothing was deleted. Show the person this entry and ask. Send the same kind and id with this confirm "
                 "only when they say yes.")
@@ -472,13 +474,9 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
                          "undo_edit true.")
         if kind == "routine" and routines.live_count(s, user_id) >= rules.ROUTINES_MAX:
             return routines.too_many()  # a restore makes a routine live, so the cap counts it (decision 4)
-        if (by == "web" or not take_place) and kind in ONE_A_DAY:
+        if (by == "web" or not take_place) and kind in DAY_TAKEN:
             # No page brings a set-aside entry back, so the web's restore never replaces another entry.
-            taken = _day_taken(s, model, row, row.date, user_id, "then restore this one again")
-            if taken:
-                return taken
-        if (by == "web" or not take_place) and kind in FACTS:
-            taken = day_facts.day_taken(s, row, row.date, "then restore this one again")
+            taken = DAY_TAKEN[kind](s, row, row.date, "then restore this one again")
             if taken:
                 return taken
         replaced = []
@@ -488,8 +486,7 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
                 *[getattr(model, c) == getattr(row, c) for c in columns])))
         now = db.utcnow()
         for other in replaced:
-            if kind in FACTS:  # set aside as a second answer sets it aside: at its next revision
-                fitness_store.turn(other)
+            fitness_store.turn(other)  # set aside as a delete sets it aside: at its next revision
             other.deleted_at = now
         s.flush()  # the live one leaves the index first
         fitness_store.turn(row)
@@ -532,13 +529,9 @@ def _undo_edit(s, model, kind: str, user: User, entry_id, by) -> dict:
         return {**out, "duplicate": True, "summary": f"{label}: the last edit was already undone, so nothing changed.",
                 "note": f"There is nothing more to undo. To change it, use {editor}."}
     values = read_version(model, version)
-    if kind in ONE_A_DAY and values.get("date", row.date) != row.date:
+    if kind in DAY_TAKEN and (on := values.get(model.date.property.columns[0].name, row.date)) != row.date:
         # An undo never replaces another entry: a day that holds another live one refuses it, as it does an edit.
-        taken = _day_taken(s, model, row, values["date"], user_id, "then send the same call again")
-        if taken:
-            return taken
-    if kind in FACTS and values["on_date"] != row.date:
-        taken = day_facts.day_taken(s, row, values["on_date"], "then send the same call again")
+        taken = DAY_TAKEN[kind](s, row, on, "then send the same call again")
         if taken:
             return taken
     if kind == "goal" and values.get("status") == "open" and row.status != "open" \
@@ -654,10 +647,11 @@ def _checked(field: str, value, row, s, today, kind: str) -> tuple[object, dict 
     return rules.bounded(field, value)
 
 
-def _day_taken(s, model, row, on, user_id: int, then: str = "or choose another date") -> dict | None:
+def _day_taken(s, row, on, then: str = "or choose another date") -> dict | None:
     """day_taken when another live row of this person (and, for a measurement, this kind) sits on `on`. `then` is
     what the fix says after "first": an edit can choose another date, an undo can only be sent again."""
-    same_day = select(model).where(model.user_id == user_id, model.date == on, model.deleted_at.is_(None),
+    model = type(row)
+    same_day = select(model).where(model.user_id == row.user_id, model.date == on, model.deleted_at.is_(None),
                                    model.id != row.id)
     if model is Measurement:
         same_day = same_day.where(Measurement.kind == row.kind)
@@ -668,6 +662,14 @@ def _day_taken(s, model, row, on, user_id: int, then: str = "or choose another d
     return error("day_taken", f"{on.isoformat()} already has {what} (id {taken.id}).",
                  f"Edit or delete {taken.id} first, {then}. Nothing was changed.",
                  entry_id=taken.id)
+
+
+# The kinds with one live entry a day: who says that another holds it.
+DAY_TAKEN = {**dict.fromkeys(ONE_A_DAY, _day_taken), **dict.fromkeys(FACTS, day_facts.day_taken)}
+# The kinds whose own store edits them: whether it has switched, and its half of edit_entry.
+OWN_EDIT = {"bodyweight": (store.active, weight.edit), "measurement": (measure_store.active, measure.edit),
+            "climb": (lambda: fitness_store.active("activity"), context_activity.edit_climb),
+            **dict.fromkeys(FACTS, (shape_store.active, day_facts.edit))}
 
 
 def _note(kind):
@@ -689,9 +691,7 @@ def _not_editable(kind) -> dict | None:
                      "Use save_routine with the same name and the whole routine.")
     if kind == "program":
         return error("unknown_kind", "A program is not edited here.", "Use save_program with the whole program.")
-    if isinstance(kind, str) and kind in FACTS and shape_store.active():
-        return None
-    if not (isinstance(kind, str) and (kind in EDITABLE or (kind == "climb" and fitness_store.active("activity")))):
+    if not (isinstance(kind, str) and (kind in EDITABLE or (kind in OWN_EDIT and OWN_EDIT[kind][0]()))):
         return error("unknown_kind", f"'{quote(kind)}' is not a kind of entry that can be edited.",
                      f"Use one of: {', '.join(EDITABLE)}.")
     return None
@@ -812,35 +812,14 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
     err = err or check_by(by)
     if err:
         return err
-    if kind == "bodyweight" and store.active():
+    switched, own_edit = OWN_EDIT.get(kind, (lambda: False, None))
+    if switched():
         with db.session_scope() as s:
             user = lock_user(s, user_id)
             if user is None:
                 return no_account()
             limited = check_write_limit(s, user.id)
-            return limited or weight.edit(s, user, entry_id, changes, by, drawn_at=drawn_at)
-    if kind == "measurement" and measure_store.active():
-        with db.session_scope() as s:
-            user = lock_user(s, user_id)
-            if user is None:
-                return no_account()
-            limited = check_write_limit(s, user.id)
-            return limited or measure.edit(s, user, entry_id, changes, by, drawn_at=drawn_at)
-    if kind == "climb" and fitness_store.active("activity"):
-        from app.services import context_activity
-        with db.session_scope() as s:
-            user = lock_user(s, user_id)
-            if user is None:
-                return no_account()
-            limited = check_write_limit(s, user.id)
-            return limited or context_activity.edit_climb(s, user, entry_id, changes, by)
-    if kind in FACTS:
-        with db.session_scope() as s:
-            user = lock_user(s, user_id)
-            if user is None:
-                return no_account()
-            limited = check_write_limit(s, user.id)
-            return limited or day_facts.edit(s, user, entry_id, changes, by)
+            return limited or own_edit(s, user, entry_id, changes, by, drawn_at=drawn_at)
     revision = None
     if kind in EDITABLE and entry_kinds()[kind] in fitness_store.SWITCHED:
         changes = dict(changes)
@@ -929,7 +908,7 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
                 out["note"] = SESSION_NOTE
             return with_units_note(out, user, pounds, miles)
         if "date" in changed and kind in ONE_A_DAY:
-            taken = _day_taken(s, model, row, new["date"], user.id)
+            taken = _day_taken(s, row, new["date"])
             if taken:
                 return taken
 

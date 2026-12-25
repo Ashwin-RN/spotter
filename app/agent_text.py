@@ -805,7 +805,7 @@ def area_words() -> str:
     totals, from app/services/fields.py, so no look-up comes before it."""
     from app.services import fields
     listed = []
-    for area in {**fields.AREAS, **fields.said_areas()}.values():
+    for area in fields.AREAS.values():
         groups = [f.name for f in area.fields if f.group]
         by = f" by {', '.join(groups)}" if groups else ""
         listed.append(f"{area.name}{by}: {', '.join(f.name for f in area.fields if f.totals)}")
