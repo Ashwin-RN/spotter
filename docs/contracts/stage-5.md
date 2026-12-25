@@ -2,6 +2,8 @@
 
 Note, 2026-12-24: on the new stores the smoothed weight line runs over each day's average weigh-in, not over every weigh-in (decision 5); see `docs/can-and-cant-switched.md`.
 
+Note, 2026-12-25: a goal's pace runs over 6 to 26 weeks, not the last 6 weeks only, and gives a first day and a last day in place of one projected day (decision 8); a weekly average leaves out the weeks nothing was logged or said of; see `docs/contracts/figures-phase-1.md`.
+
 **Goal: a person asks "how am I doing?" and "am I on track?" and gets numbers worked out from their own logs: a smoothed weight trend and its rate, what they eat on average, how training compares with their targets, an estimate of what they burn, and every goal with the pace it needs against the pace so far. The two clicks only they can make, export and delete, sit on Settings. An empty account can fill itself with sample data to see all of this before logging anything.**
 
 ## The first-use path, walked first

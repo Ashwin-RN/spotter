@@ -2,6 +2,8 @@
 
 Note, 2026-12-24: on the new stores the page behind `/hi` says otherwise on stones, inches, unknown names, notes, climbs and how several weigh-ins a day count; see `docs/can-and-cant-switched.md`.
 
+Note, 2026-12-25: the page's words on a goal's pace, on when it is reached and on on track or behind follow the goal's range of days; see `docs/contracts/figures-phase-1.md`.
+
 **Goal: a new person says "Hi Spotter, help me set up" and their assistant walks them through it, one question at a time, asking only for what the account still lacks. The page behind `/hi` says the same in order, then what they can say, what Spotter works out and how, what it keeps and does not do, and what stays their own. Every number on the page comes from the code.**
 
 It builds on the hi there contract (`docs/contracts/hi-there.md`), which still binds what this one does not change. Section 10 lists what changes in it.

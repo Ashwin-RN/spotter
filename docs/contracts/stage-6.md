@@ -1,5 +1,7 @@
 # Stage 6 contract: the look, the numbers and the words
 
+Note, 2026-12-25: a goal's status, `actual_per_week` and `projected_date` now come from its range of days, and the Goals card says a first and a last day in place of one; what the tags mean and why there is no day are worded anew; see `docs/contracts/figures-phase-1.md`.
+
 **Goal: every page and every number Spotter shows reads as finished work. One formatter and one set of text rules sit behind every page and every summary, and tests hold them. Three new reads feed the new pages, and every goal gains five plan-line fields Claude reads. Every page is rebuilt on one design system, agreed before any template changes.**
 
 ## A. What stage 6 is, and what it is not
