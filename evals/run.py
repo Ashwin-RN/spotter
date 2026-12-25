@@ -448,6 +448,9 @@ class LocalServer:
                 data = judge.resolve(dict(seed["data"]), {**dates, **{f"seed.{k}": v for k, v in seeded.items()}})
                 if seed["service"] == "edit_entry":  # an edit of a row seeded before it
                     result = service(user_id, data["kind"], data["entry_id"], data["changes"], "web")
+                elif seed["service"] == "import_entries":  # the person saw its preview and said yes to it
+                    preview = service(user_id, {**data, "dry_run": True}, "web")
+                    result = preview if "error" in preview else service(user_id, {**data, "token": preview["token"]}, "web")
                 else:
                     result = service(user_id, data, "web")
             if result.get("error") == "ask_first":  # a seed is what the person did, so the yes it waits for is theirs

@@ -350,3 +350,8 @@ def race_time(m, want: Want) -> list[Read]:
         f"{head}: about {m.number(found.minutes, 'session_time')}.",
         f"It goes by the best {among}: {m.number(found.run.km, 'km')} in {m.number(found.run.minutes, 'session_time')} on "
         f"{m.on(found.run.day)}.", *found.notes))
+
+
+# By the names of pieces.ANSWERS.
+READERS = {"usual-range": usual_range, "rate": calories_for_rate, "weekend-and-week": weekend_and_week, "per-kilo": per_kilo,
+           "per-beat": per_beat, "race": race_time}

@@ -54,13 +54,13 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from fractions import Fraction
-from functools import cached_property, partial
+from functools import cache, cached_property, partial
 
 from app import chance, day_rules, db, exercises, finish, formatting, links, metrics, pieces, rules, shapes, times, users
 from app.models import User
 from app.pieces import Ask, Piece, Read, Want
 from app.services import (areas, body, common, compare, context_activity, data, day_facts, days, fields, goals, lifts, log,
-                          targets, trends)
+                          reads_around, reads_worked, spells, targets, trends)
 from app.services.context_queries import _snapshot
 from app.services.days import Counted
 
@@ -1604,16 +1604,19 @@ def _side_words(m: _Moment, by: str, middle) -> tuple[str, str, str]:
 def _compared(m: _Moment, measure: str, by: str) -> str:
     """The name of a comparison: Bench Press by sleep, Food the day after Bench Press."""
     by, lag = pieces.after(by)
-    how = pieces.grouping(measure.partition(":")[0], by)
-    if how in ("times", "break"):
-        other = pieces.days_against(by)
-        return f"{m.said(measure)} " + (f"against {formatting.days(*other, m.today)}" if other else pieces.AGAINST_WORDS[by])
+    name = measure.partition(":")[0]
+    row, how = pieces.answer(name, by), pieces.grouping(name, by)
+    other = pieces.days_against(by)
+    if other:
+        return f"{m.said(measure)} against {formatting.days(*other, m.today)}"
     if how == "ahead":
-        figure, km, day = pieces.ahead_to(measure.partition(":")[0], by)
+        figure, km, day = pieces.ahead_to(name, by)
         if day:
             return f"{m.said(measure)} by {formatting.day(day, m.today)}"
-        said = m.number(figure, _GETS_TO[pieces.piece(measure.partition(":")[0]).ahead])
+        said = m.number(figure, _GETS_TO[pieces.piece(name).ahead])
         return f"{m.said(measure)} {m.number(km, 'km')} in {said}" if km else f"{m.said(measure)} to {said}"
+    if row:
+        return row.words.format(m.said(measure))
     cut, group = pieces.limit(by), how == "group"
     if cut:
         inside, _ = _sides(cut[1], m.shown(cut[0], Decimal(cut[2])))
@@ -1629,10 +1632,8 @@ def _comparison(m: _Moment, want: Want) -> list[Read]:
     night, then, with the line of the nights, how they were by the days it was done. Not when the other way is asked for
     too, since it then has a Read of its own, and not with nothing to compare."""
     how = pieces.grouping(want.name, want.by)
-    if how in ("times", "break"):
-        return _times(m, want, how)
-    if how == "ahead":
-        return _ahead(m, want)
+    if how in readers():
+        return readers()[how](m, want)
     own = _one_way(m, want)
     if own.state == "empty":
         return [own]
@@ -1764,7 +1765,7 @@ def _said_as(m: _Moment, measure: str, lift: dict | None) -> tuple[str, Callable
 ONE_SPELL = f"No claim is made of it: each time is 1 spell of days, and a claim takes {chance.SPELLS} on each side."
 
 
-def _times(m: _Moment, want: Want, how: str) -> list[Read]:
+def _times(m: _Moment, want: Want) -> list[Read]:
     """One stretch of time against another, or since a break against before it. Two stretches are one spell each, so what
     differs between them is said and never claimed to last."""
     measure, name = pieces.link_name(replace(want, by=None)), pieces.link_name(want)
@@ -1773,7 +1774,7 @@ def _times(m: _Moment, want: Want, how: str) -> list[Read]:
     if not ever:
         return [_read(m, name, (pieces.piece(want.name).empty,), state="empty", said=title)]
     first, says = (m.start, m.last), []
-    if how == "break":
+    if want.by == pieces.BREAK:
         off = compare.around_break(m.s, m.user, measure, m.last, today=m.today)
         runs, half = off["runs"], _half(m, measure)
         whole = [half] if half else []
@@ -1826,7 +1827,7 @@ def _times(m: _Moment, want: Want, how: str) -> list[Read]:
     def value(g):
         return g["average"] if by_week or not done else g["total"] if g["known"] or g["total"] else None
 
-    groups, keys = [], ("since", "as-long", "before") if len(held) > 2 else ("since", "before") if how == "break" else (
+    groups, keys = [], ("since", "as-long", "before") if len(held) > 2 else ("since", "before") if want.by == pieces.BREAK else (
         "first", "second")
     for key, g in zip(keys, held):
         number = value(g) if averages else None
@@ -1947,6 +1948,14 @@ def _by_then(m: _Moment, day: date, now: float, reach: Callable, points: list, q
                 "The other end is not clear yet.")
     low, high = (m.number(n, quantity) for n in sorted((most, least)))
     return f"{pace} it most likely gets to " + (f"{low}." if low == high else f"between {low} and {high}.")
+
+
+@cache
+def readers() -> dict[str, Callable[[_Moment, Want], list[Read]]]:
+    """The reader of each answer of its own, by its name in pieces.ANSWERS: reader(m, want) -> [Read]. A module of readers has
+    its own table of them, and takes m as it is handed in. Asked for in an answer, never as this module is read, since
+    those of them that use its words import it."""
+    return {"times": _times, "break": _times, "ahead": _ahead, **reads_worked.READERS, **reads_around.READERS}
 
 
 def _no_break(m: _Moment, measure: str, off: dict) -> str:
@@ -2630,7 +2639,8 @@ def answer(user_id: int, ask: Ask, missed: Iterable[dict] = ()) -> dict:
 # ================================================================ the names of an ask
 
 def finder(s, user, *, today: date, on: tuple[date, date] | None = None) -> pieces.Find:
-    """find for pieces.named, on an open session: the lift or activity a word names, as get_progress finds it. A plain word
+    """find for pieces.named, on an open session: the lift or activity a word names, as get_progress finds it, and after
+    pieces.SPELL what was going on under that name (spells.named), the latest first. A plain word
     that fits several is each of them the person logged, or its first with none. pieces.FindFailed when the record that
     would say so cannot be read, which is that name's alone. on: the days asked about, whose goals are those that stood on
     the last of them."""
@@ -2656,9 +2666,12 @@ def finder(s, user, *, today: date, on: tuple[date, date] | None = None) -> piec
         found = [only] if only else [c for c in candidates if c in logged] or list(candidates[:1])
         return [link for x in found if (link := m.link(x))]
 
+    def spell(word: str) -> list[str]:
+        return [x.ref for x in spells.named(spells.compared(s, user, today=today), word)]
+
     def find(word: str) -> list[str]:
         try:
-            return look(word)
+            return spell(word.removeprefix(pieces.SPELL)) if word.startswith(pieces.SPELL) else look(word)
         except Exception as error:  # noqa: BLE001 - as _gather: whatever it was, the other names are still read
             log_.error("A name could not be looked up: %s.", type(error).__name__)
             raise pieces.FindFailed("The record could not be read.") from error
