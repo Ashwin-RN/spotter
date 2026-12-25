@@ -329,7 +329,7 @@ def test_every_name_an_answer_gives_a_field_is_read_or_is_named_as_an_answers_al
         calls = [reading._Call(function, kind, {}) for function in ("log", "edit_entry")
                  if kind in (reading.LOG if function == "log" else reading.EDIT)]
         for name in names - {"kind"}:
-            takes = any(name in call.names.values() or reading.key(name) in call.names
+            takes = any(name in call.names.values() or reading.key(name) in {**call.names, **call.of_whole, **call.of_set}
                         or reading._NUMBER_NAMES.get(reading.key(name), ("",))[0] in {what for what, _ in call.measured}
                         for call in calls)
             if takes == (name in only or f"{kind}.{name}" in only):
@@ -485,7 +485,7 @@ def test_every_published_field_of_every_kind_is_in_the_tables(site):
             table = log_shape.TABLE_WORDS[kind]
             fields = {*entries.EDITABLE[table], "notes", *(o for _, o in entries.IN_OTHER_UNITS.get(table, ()))}
         assert set(shape.top) - set(reading.BARE) == fields | asked, kind
-    assert set(edit["lifts"].row) - set(reading.BARE) == set(mcp_schemas.SetIn.model_fields)
+    assert set(edit["lifts"].row) - set(reading.BARE) == {*mcp_schemas.SetIn.model_fields, "set_number"}
 
 
 def test_every_field_is_a_closed_list_or_named_as_none():

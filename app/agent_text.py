@@ -20,12 +20,12 @@ repeats (DELETE_RULE and the others) from it."""
 import copy
 from pathlib import Path
 
-from app import guide as guides
+from app import details as said_details, guide as guides
 from app import reading, rules, shapes
 from app.guide import CONTEXT_HOW  # noqa: F401 - guide's words of topic context
 from app.log_shape import (
-    FOLDED_KINDS, KIND_FUNCTIONS, LOG_KIND_DESCRIPTION, NOTES_KINDS, OWN_TYPES, PART_MAP, TOP_FIELDS, folded_details,
-    folded_row, shape_of,
+    END, FOLDED_KINDS, KIND_FUNCTIONS, LOG_KIND_DESCRIPTION, NOTES_KINDS, OWN_TYPES, PART_MAP, SET, TABLE_WORDS, TOP_FIELDS,
+    fold, folded_details, folded_row, level_of, shape_of,
 )
 from app.mcp_schemas import (
     CARDIO_RULE, FOOD_ITEM_NOTES_DESCRIPTION, FOOD_NAME_RULE, FOOD_RULE, LOG_ARGUMENTS,
@@ -606,8 +606,10 @@ LOG_PARTS_WORDS = (
     "already in its session. Cardio: exactly one part, the session, with movement and minutes, and a distance when the "
     "person gave one. No other kind takes parts: leave it out."
 )
-LOG_DETAILS_WORDS = ("The kind's own fields, as an object: each one here says which kind it is for. Leave details out when "
-                     "the entry needs none of them. guide gives a kind's ranges and rules.")
+# What log names of what may be said of a set (shapes.DETAILS): guide has the rest (_said_of).
+TOLD_IN_LOG = ("reps_left", "warm_up")
+LOG_DETAILS_WORDS = ("The kind's own fields: each one here says which kind it is for. Leave out when none is needed. guide "
+                     "gives a kind's ranges and rules, and what else can be said, such as rest or gear.")
 # A part's lift or activity: here an activity is named in the person's words too (exercises.ACTIVITY_WORDS).
 MOVEMENT_WORDS = ("The lift or the cardio activity in the person's own words, such as squat, walk or run, or a name from "
                   "list_exercises, such as Treadmill Walk. Cardio: " + CARDIO_RULE)
@@ -628,6 +630,9 @@ EDIT_ITEMS_WORDS = (
     "If one is refused, none is changed.")
 EDIT_WEIGHT_WORDS = ("A weigh-in's new weight with no unit, in the person's own unit. Or stones as said, such as "
                      "12 st 4 lb.")
+WHICH_SET = "This set's number in the last answer."
+SET_DETAILS_WORDS = "What was said of sets, by exercise, set_number and guide's names. null clears one."
+EDIT_DETAILS_WORDS = "What was said of all of it, by guide's names. null clears one."
 EDIT_DISTANCE_WORDS = "A cardio entry's distance with no unit, in the person's own unit. null clears it."
 RESTORE_ITEMS_WORDS = (
     "Several in one call, 1 to 20, in place of the other fields: undo as edit_entry gave it, or each with its kind, "
@@ -639,7 +644,8 @@ _WHEN = ("When it was, on the same local day, such as 2026-12-20T07:30. Leave ou
 DETAIL_WORDS = {
     "new_session": "true only when the person says this is a separate workout.",
     "session_id": "today's session, by its id, to add numbered sets to. Each part then needs set_number.",
-    "own": "the names the person said to keep as their own exercises, as the parts write them. Only on their say.",
+    "own": "the names the person said to keep as their own exercises, as the parts write them. Only on their say. Or "
+           "their word for a listed one.",
     "incline_pct": "the incline in percent.",
     "speed_kmh": "the speed in km/h.",
     "speed_mph": "the speed in miles an hour. Send one speed.",
@@ -742,7 +748,7 @@ IN_AN_ITEM = "As in a call of one."
 # What no item takes, so none is shown in one: the list's own two, a note's, and a yes or a no (items.shape).
 NOT_IN_AN_ITEM = ("items", "key", *NOTE_FIELDS, "action", "proposal")
 # Defined once in each schema that shows an item, for the client that shows a long schema's names and types alone.
-FOOD_ENTRY, NUMBER_OR_TEXT = "FoodEntry", "Amount"
+FOOD_ENTRY, NUMBER_OR_TEXT, OWN_WORD = "FoodEntry", "Amount", "OwnWord"
 _NUMBER_OR_TEXT = [{"type": "number"}, {"type": "string"}]
 
 
@@ -761,19 +767,26 @@ def show_items(schema: dict) -> None:
     reader puts right or the call refuses. A food's fields are written once, for a call of one and for an item."""
     fields, defs = schema["properties"], schema.setdefault("$defs", {})
     defs[NUMBER_OR_TEXT] = {"anyOf": _NUMBER_OR_TEXT}
-    inner = {}
+    inner, of_log = {}, "parts" in fields  # log's details lists every kind's fields
     if "details" in fields:
-        [details] = [option for option in fields["details"]["anyOf"] if option.get("type") == "object"]
+        [details] = [option for option in fields["details"].get("anyOf", [fields["details"]]) if option.get("type") == "object"]
         inner = details["properties"]
+    if of_log:
         food = inner["entries"]["items"]
         defs[FOOD_ENTRY] = {**food, "properties": {name: _brief(field, field["description"])
                                                    for name, field in food["properties"].items()}}
         inner["entries"]["items"] = {"$ref": f"#/$defs/{FOOD_ENTRY}"}
+        own = inner["own"]["anyOf"]
+        [defs[OWN_WORD]] = [option for option in own if option["type"] == "object"]
+        inner["own"]["anyOf"] = [{"$ref": f"#/$defs/{OWN_WORD}"} if option["type"] == "object" else option for option in own]
     item = {name: _brief(field, IN_AN_ITEM) for name, field in fields.items() if name not in NOT_IN_AN_ITEM}
-    if inner:
+    if of_log:
         item["details"]["properties"] = {
             name: _brief(field, f"{_kinds_said([k for k in SHOWN_KINDS if name in folded_details(k)])}.")
             for name, field in inner.items() if name not in NOT_IN_AN_ITEM}
+    for field in fields.values():
+        if field.get("type") in ("array", "object"):  # shown shortly (mcp_schemas.shortly)
+            field.pop("title", None)
     [listed] = [option for option in fields["items"]["anyOf"] if option.get("type") == "array"]
     listed["items"] = {"type": "object", "properties": item, "additionalProperties": True}
 
@@ -878,6 +891,43 @@ def _unit_named(value):
     return unit_named(value) if isinstance(value, str) else value
 
 
+def _said_of(level: str) -> dict:
+    """{name: its words with what it may be} of what may be said of a level, from the rows of shapes.DETAILS."""
+    found = {}
+    for row in shapes.details_of(level):
+        words = f"{row.meaning[:1].upper()}{row.meaning[1:]}"
+        if row.kept == shapes.AMOUNT:
+            words += f": {said_details.limits(row)}" + "".join(
+                f". Or {way.name}, {said_details.limits(row, way).partition(',')[0]}" for way in row.ways)
+        elif row.states:
+            words += f": {' or '.join(one.word for one in row.states)}"
+        found[row.name] = f"{words}."
+    return found
+
+
+def _said_fields(level: str) -> dict:
+    """The same as fields of a guide's details."""
+    return {name: {"description": words} for name, words in _said_of(level).items()}
+
+
+SAID_OF_SETS = " Said of 1 set: in its part. Of all: in each. A rest: in all but the first."
+# When a workout started and ended.
+WHEN_WORDS = {"occurred_at": "Its start, such as 2026-12-20T18:00.", END: "Its end. Spotter works out the minutes."}
+# The kinds of entry something can be said of that log does not take: each has a topic of its own.
+SAID_TOPICS = {fold(level): level for level in shapes.LEVELS
+               if level != SET and level not in TABLE_WORDS.values() and shapes.details_of(level)}
+SAID_ALONE = "Logged on Spotter's pages, not with log. edit_entry changes one, and its details take what the person says of it."
+
+
+def _said_topic(sent) -> dict | None:
+    """guide's answer for a topic of SAID_TOPICS, or None."""
+    sent = sent if isinstance(sent, dict) else {}
+    words = {fold(sent[k]).removesuffix("s") for k in ("topic", "kind") if isinstance(sent.get(k), str)}
+    level = SAID_TOPICS.get(words.pop()) if len(words) == 1 and not set(sent) - {"topic", "kind"} else None
+    return level and {"topic": level, "how": SAID_ALONE, "details": {
+        "type": "object", "properties": _said_fields(level), "additionalProperties": False}}
+
+
 # How each shape of app/shapes.py is logged. Its kinds and their words come from there.
 NO_PARTS = "None: leave parts out."
 SHAPE_HOW = {"day": (
@@ -930,12 +980,14 @@ def _shape_answer(shape: str) -> dict:
 
 def guide_answer(sent, read) -> dict:
     """guide's answer to a call as sent: guides.answer's (read: as it takes it), with notes on every kind whose own model holds none (_with_notes), weight and distance where a number with no unit
-    goes (PARTS_SAID), topic bodyweight as _bodyweight gives it, and topic log's line of each kind with what is said of
+    goes (PARTS_SAID), what may be said of it beside its numbers (_said_of, _said_topic), topic bodyweight as _bodyweight gives it, and topic log's line of each kind with what is said of
     it here. A shape of app/shapes.py is a topic too (_shape_answer), and topic log lists it. A refusal is
     guides.answer's own, and names those topics."""
     shape = _shape_asked(sent)
     if shape is not None:
         return _shape_answer(shape)
+    if (said := _said_topic(sent)) is not None:
+        return said
     answer = guides.answer(sent, read)
     if "error" in answer:
         return {**answer, "fix": f"{answer['fix']} {SHAPE_TOPICS}"}
@@ -946,8 +998,12 @@ def guide_answer(sent, read) -> dict:
         answer = _unit_named(answer)
     if topic in PART_MAP:
         answer["parts"]["fields"] |= PARTS_SAID[topic]
+    if topic in KIND_FUNCTIONS and (level := level_of(topic)):
+        answer["details"]["properties"] |= _said_fields(level)
     if topic == "lifts":
-        answer["how"] += SET_WAITS
+        answer["how"] += SET_WAITS + SAID_OF_SETS
+        answer["parts"]["fields"] |= _said_of(SET)
+        answer["details"]["properties"] |= {name: {"description": words} for name, words in WHEN_WORDS.items()}
         properties = LiftsAnswered.model_json_schema()["properties"]
         answer["details"]["properties"] |= {name: {**properties[name], "description": words} for name, words in SET_ANSWER.items()}
     if topic == "bodyweight":

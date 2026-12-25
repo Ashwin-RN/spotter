@@ -154,6 +154,7 @@ MARKED_CALLS = [
                       "recovery_gap": MARKER}),
     ("get_log", {"before": MARKER}),
     ("edit_entry", {"kind": MARKER, "entry_id": 1, "sets": [{"exercise": "Back Squat", "weight": MARKER, "reps": 5}],
+                    "set_details": [{"exercise": MARKER, "weight": MARKER, "set_number": 1}],
                     **{field: MARKER for field in ("weight", "distance", "scale", "grade", "text", "until", "for_date",
                                                    "note_kind", "subject", "body_region", "state")}}),
     ("import_entries", {"rows": [{"kind": "bodyweight", "date": "2026-11-09", "weight": MARKER}], "weight_unit": "kg",
@@ -162,7 +163,7 @@ MARKED_CALLS = [
     ("get_figures", {"over": MARKER, "from_date": MARKER, "to_date": MARKER}),
     ("set_goal", {"kind": MARKER, "exercise": MARKER, "measurement_kind": MARKER, "target_value": 150,
                   "target_date": MARKER, "text": MARKER, "start_value": 100, "status": MARKER,
-                  "weight_unit": MARKER}),  # units.md R12
+                  "weight_unit": MARKER, "scale": MARKER, "grade": MARKER}),  # units.md R12
     # Each new kind, with its own string arguments marked: refused (not a measurement kind, not an activity).
     ("set_goal", {"kind": "measurement", "measurement_kind": MARKER, "target_value": 80, "target_date": LATER,
                   "text": MARKER, "start_value": 88}),

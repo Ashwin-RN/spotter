@@ -7573,9 +7573,9 @@ def test_the_lift_page_reads_reps_only_on_get_progress_date(client, monkeypatch)
         clock["now"] = FIXED_NOW + timedelta(days=1)
         return out
 
-    def history(s, user_id, today):
+    def history(s, user_id, today, **asked):
         named.append(today)
-        return real_history(s, user_id, today)
+        return real_history(s, user_id, today, **asked)
     monkeypatch.setattr(services, "get_progress", then_midnight)
     monkeypatch.setattr(lift_service, "history", history)
     page = client.get("/progress/pull-up").text

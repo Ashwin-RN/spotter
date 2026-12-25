@@ -110,19 +110,19 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.applications import Starlette
 from starlette.routing import Route
 
-from app import (answer_shape, calllog, db, guide as guides, items, links, log_shape, pieces, reading, rules,
-                 services, users)
+from app import (answer_shape, calllog, db, details as said_details, guide as guides, items, links, log_shape, pieces, reading, rules,
+                 services, shapes, users)
 from app.auth import JwksTokenVerifier, UserinfoClient
 from app.config import ROOT, Settings
 from app.mcp_schemas import (
     CARDIO_RULE, FOOD_NAME_RULE, FOOD_RULE, GOAL_KINDS_TEXT, IMPORT_ROWS, KEY_DESCRIPTION, NEAR_CUTOFF, NEAR_MISSES,
-    PROGRAM_BLOCKS, PROGRAM_NAME, PROGRAM_START_ON, RESULTS, ROUTINE_LIFTS, SHAPE_ARGUMENTS, SHAPE_RESULTS,
+    PROGRAM_BLOCKS, PROGRAM_NAME, PROGRAM_START_ON, RESULTS, ROUTINE_LIFTS, SAID_ARGUMENTS, SHAPE_ARGUMENTS, SHAPE_RESULTS,
     EditEntryResult, ExercisesResult, Figures, FoodEntryIn, ItemsResult, Key, LogSetIn, LooseNoteSaveResult, MealItemIn,
     Number, NumberedPartIn, ProgramBlockIn, ProgramDayIn, RoutineLiftIn, Said, SendFeedbackResult, SetIn,
     UpdateSettingsResult, WhatIsLoggedResult, WhoamiResult, Whole, folded_import, folded_whoami, note_edit, note_entry,
-    revised, shaped, showing_notes, viewed, whole_in, with_ask_field, with_climbs, with_context, with_day_facts,
+    revised, shaped, shortly, showing_notes, untitled, viewed, whole_in, with_ask_field, with_climbs, with_context, with_day_facts,
     with_earlier_targets, with_entry_notes, with_first_log, with_held, with_import_note, with_items, with_left_out,
-    with_older, with_queries, with_repeat, with_review, with_said, with_standing,
+    with_older, with_queries, with_repeat, with_review, with_said, with_standing, with_told,
 )
 from app.models import CLAUDE_CAN, STATUSES, User
 from app.services import account as account_service, log as log_service, page_reads, progress
@@ -369,7 +369,7 @@ class LookupMemo:
 # ---------------------------------------------------------------- a call that does not fit its function
 
 # How an item of a list is named in a refusal, as the services name it: "Set 1", "Entry 2", "Lift 1", "Row 3, set 2".
-ITEM_WORDS = {"sets": "set", "entries": "entry", "lifts": "lift", "rows": "row", "parts": "part", "items": "item",
+ITEM_WORDS = {"sets": "set", "set_details": "set_details row", "entries": "entry", "lifts": "lift", "rows": "row", "parts": "part", "items": "item",
               "blocks": "block", "days": "day"}  # save_program's blocks and their days: "Block 1, day 2"
 # An unknown key in an item (decision 2): the services' own words, by the list it was sent in. Each is
 # (what the item is, the fix, NEAR_MISSES' row). The import's rows allow any key: its service refuses one.
@@ -389,21 +389,42 @@ ITEM_FIELDS = {
 
 # A set of edit_entry's and a part of log's take a number with no unit, and a part the number of its set too.
 SAID_FIELDS = {
-    ("edit_entry", "sets"): ("a set", lambda: f"Use: {', '.join(set_said().model_fields)}.", "set"),
+    **{("edit_entry", listed): ("a set", lambda: f"Use: {', '.join(set_said().model_fields)}.", "set")
+       for listed in ("sets", "set_details")},
     ("log", "parts"): ("a part", lambda: f"Use: {', '.join(part_said().model_fields)}.", "part"),
 }
 
 
+# What may be said beside the numbers (shapes.DETAILS): the type of a row's value, by how it is kept, and each name's field.
+SAID_TYPES = {shapes.AMOUNT: {"type": "number"}, shapes.FLAG: {"type": "boolean"}, shapes.CHOICE: {"type": "string"},
+              shapes.LABEL: {"type": "array", "items": {"type": "string"}}}
+
+
+def _told_fields() -> dict[str, tuple[dict, str]]:
+    """{a name something is said of a set by: (its type, the row's own words)}, for mcp_schemas.with_told."""
+    return {way.name if way else row.name: (SAID_TYPES[row.kept], f"{row.meaning[:1].upper()}{row.meaning[1:]}.")
+            for row, way in shapes.detail_names(log_shape.SET).values()}
+
+
+@functools.cache
 def part_said() -> type[BaseModel]:
-    """A part of log's."""
+    """A part of log's: what may be said of a set beside its numbers is taken in it, two of it named."""
     from app import agent_text
-    return with_said(NumberedPartIn, weight=agent_text.WEIGHT_WORDS, distance=agent_text.DISTANCE_WORDS)
+    return with_told(with_said(NumberedPartIn, weight=agent_text.WEIGHT_WORDS, distance=agent_text.DISTANCE_WORDS),
+                     _told_fields(), agent_text.TOLD_IN_LOG)
 
 
+@functools.cache
 def set_said() -> type[BaseModel]:
-    """A set of edit_entry's."""
+    """A set of edit_entry's: which set it is, and what may be said of it, as in a part."""
     from app import agent_text
-    return with_said(SetIn, weight=agent_text.SET_WEIGHT_WORDS)
+    return with_told(with_said(SetIn, weight=agent_text.SET_WEIGHT_WORDS), _told_fields(), numbered=agent_text.WHICH_SET)
+
+
+# What was said of a whole entry, in an edit: of the names guide gives, the amount that is of more than one kind is shown.
+SaidOfWhole = Annotated[dict[str, Any] | None, WithJsonSchema({"anyOf": [{"type": "object", "properties": {
+    row.name: {**SAID_TYPES[row.kept], "description": f"{row.label}."} for row in shapes.DETAILS
+    if row.kept == shapes.AMOUNT and len(row.of) > 1}}]})]
 
 
 def item_fields(function: str, inner) -> tuple[str, str, str] | None:
@@ -667,7 +688,8 @@ def as_sent(tool, arguments: dict) -> dict:
     def clears(kind) -> tuple:
         if tool.name != "edit_entry":
             return marked
-        return cleared_by_null(kind)
+        # What is said of the whole entry, but for a name it publishes, which is the entry's own.
+        return (*cleared_by_null(kind), *(name for name in reading.said_of("edit_entry", kind) if name not in named))
 
     try:
         return reading.without_nulls(tool.name, arguments, clears, holders | set(reading.LISTED_AS))
@@ -688,6 +710,10 @@ def _less_nothing(function: str, schema: dict, node: dict | None, value, call: d
 
     def kept(name, one) -> bool:
         if name in (named if takes is None else takes) or not reading.nothing(one):
+            return True
+        # A false says something of a set, and in an edit so does a null or a blank: it clears.
+        clears = function == "edit_entry" or function == "log" and one is False
+        if clears and reading.key(name) in reading.SAID_OF_A_SET:
             return True
         if one is False and function == "update_settings":  # off is what the person asked: never dropped in silence
             return True
@@ -1395,11 +1421,11 @@ def not_sent():
 
 def log_lifts_step(account: int, *, sets: list[LogSetIn], date: str | None = None, notes: str | None = None,
                    allow_repeat: bool = False, new_session: bool = False, key: str | None = None,
-                   session_id=None, no_load: bool = False) -> dict:
+                   session_id=None, occurred_at=None, details=None, no_load: bool = False) -> dict:
     """allow_repeat is taken and read by nothing, so it is not passed on: every call adds its sets. no_load:
     lifts.log_lifts'."""
     data = _sent(sets=[s.model_dump(exclude_none=True) for s in sets], date=date, notes=notes,
-                 new_session=new_session or None, session_id=session_id)
+                 new_session=new_session or None, session_id=session_id, occurred_at=occurred_at, details=details)
     return services.log_lifts(account, data, "claude", **({"no_load": True} if no_load else {}))
 
 
@@ -1438,11 +1464,13 @@ def log_cardio_step(account: int, *, exercise: str, minutes: float, date: str | 
                     distance_km: float | None = None, distance_mi: float | None = None,
                     incline_pct: float | None = None, speed_kmh: float | None = None, speed_mph: float | None = None,
                     avg_hr: int | None = None, machine_kcal: int | None = None, notes: str | None = None,
-                    allow_repeat: bool = False, key: str | None = None, occurred_at=None, plain: bool = False) -> dict:
+                    allow_repeat: bool = False, key: str | None = None, occurred_at=None, details=None,
+                    plain: bool = False) -> dict:
     """plain: cardio.match_cardio's."""
     data = _sent(exercise=exercise, minutes=minutes, date=date, distance_km=distance_km, distance_mi=distance_mi,
                  incline_pct=incline_pct, speed_kmh=speed_kmh, speed_mph=speed_mph, avg_hr=avg_hr,
-                 machine_kcal=machine_kcal, notes=notes, allow_repeat=allow_repeat or None, occurred_at=occurred_at)
+                 machine_kcal=machine_kcal, notes=notes, allow_repeat=allow_repeat or None, occurred_at=occurred_at,
+                 details=details)
     return services.log_cardio(account, data, "claude", **({"plain": True} if plain else {}))
 
 
@@ -1483,9 +1511,16 @@ def _records_of(parts: list[dict]) -> str:
 
 def keep_own(account: int, kind: str, arguments: dict, value) -> dict:
     """details.own (Stage 9, package PX-B): each name the person said to keep as their own
-    exercise, made before the kind's own step, a lift recording what its sets hold. A name no part holds is refused."""
+    exercise, made before the kind's own step, a lift recording what its sets hold. A name no part holds is refused. And
+    each of their own words for an exercise that is there (own_words)."""
     from app.services import exercises_own
-    names, err = exercises_own.sent_names(value, "details.own")
+    value = common.listed(value) if isinstance(value, str) and value.lstrip().startswith(("{", "[")) else value
+    listed = value if isinstance(value, list) else [value]
+    words, names = [one for one in listed if isinstance(one, dict)], [one for one in listed if not isinstance(one, dict)]
+    out = own_words(account, words)
+    if "error" in out or not names and words:
+        return out
+    names, err = exercises_own.sent_names(names if words else value, "details.own")
     if err:
         return err
     sent = arguments.get("sets") if kind == "lifts" else [arguments]
@@ -1497,7 +1532,30 @@ def keep_own(account: int, kind: str, arguments: dict, value) -> dict:
         if not parts or not rules.name_key(name):
             return exercises_own.unused("details.own", name, "parts")
         wanted.append((name, "lift", _records_of(parts), None) if kind == "lifts" else (name, "cardio", None, None))
-    return exercises_own.keep_named(account, wanted)
+    kept = exercises_own.keep_named(account, wanted)
+    return kept if "error" in kept else {**kept, "said": [*out["said"], *kept["said"]]}
+
+
+def own_words(account: int, words: list[dict]) -> dict:
+    """What the person said is their word for an exercise of the list or of their own, each {name, is}, saved by the service
+    of the Your exercises page: {said: a sentence each}, or the first refusal. One that is saved already is said nothing
+    of, so a call may be sent again."""
+    from app.services import exercises_own
+    said = []
+    for one in words:
+        name, of = (one.get(field) for field in log_shape.OWN_WORD)
+        if set(one) != set(log_shape.OWN_WORD) or not all(isinstance(text, str) and text.strip() for text in (name, of)):
+            return rules.error("invalid_field", "details.own: a word of the person's own needs name and is.",
+                               "Send {\"name\": their word, \"is\": the exercise as list_exercises gives it}.",
+                               field="details.own")
+        out = exercises_own.alias(account, name, of)
+        if out.get("error") == "nothing_to_change":
+            continue
+        if "error" in out:
+            return {**out, "field": "details.own"}
+        kept = out["alias"]
+        said.append(f"{kept['words'][:1].upper()}{kept['words'][1:]} is now your name for {kept['exercise']}.")
+    return {"said": said}
 
 
 def log_work(routed: log_shape.Routed, account: int, foods: dict | None = None) -> dict:
@@ -1558,11 +1616,23 @@ def log_happened_step(shape: str, account: int, **sent) -> dict:
 SHAPE_STEPS = {"day": log_day_step, **{shape: functools.partial(log_happened_step, shape) for shape in happened.KINDS}}
 
 
+def says_more(routed: log_shape.Routed) -> bool:
+    """Whether a routed call says something beside the numbers, of a set or of the whole, or when a workout began: with none
+    of it, the kind's own model reads the call and its step is given nothing more."""
+    told = SAID_ARGUMENTS.get(routed.function)
+    if told is None:
+        return False
+    more = told.model_fields.keys() - routed.model.model_fields.keys()
+    return bool(more & routed.arguments.keys()) or any("details" in row for row in routed.arguments.get("sets", ()))
+
+
 def _log_step(routed: log_shape.Routed, account: int, foods: dict | None = None) -> dict:
     if routed.kind == "lifts" and set(log_shape.LIFT_ANSWER) & set(routed.arguments):  # the answer to a set that waits
         out = weight.resolve(account, routed.arguments.get("proposal"), routed.arguments.get("action"), "claude", "lifts")
         return with_clash(out, account, routed.kind, out["session"]["date"]) if "session" in out else out
     model = with_entry_notes(routed.model or SHAPE_ARGUMENTS[routed.kind])  # every kind takes notes (Stage 10)
+    if says_more(routed):
+        model = SAID_ARGUMENTS[routed.function]
     found = misfit_model(model, routed.arguments)
     if found is not None:
         refused = schema_refusal(routed.function, model.model_json_schema(), routed.arguments, *found)
@@ -1721,9 +1791,54 @@ def edit_changes(given: dict) -> dict:
     cleared = cleared_by_null(given["kind"])
     changes = {name: value for name, value in given.items() if name not in EDIT_READ and value is not NOT_SENT
                and (value is not None or name in cleared)}
-    if "sets" in changes:
-        changes["sets"] = [x.model_dump(exclude_none=True) for x in changes["sets"]]
+    names = log_shape.said_names(log_shape.SET)
+    for listed in {"sets", "set_details"} & set(changes):
+        changes[listed] = [{**x.model_dump(exclude_none=True, exclude=set(names)), **{
+            name: getattr(x, name) for name in names if name in x.model_fields_set}} for x in changes[listed]]
     return changes
+
+
+NAMES_A_SET = ("exercise", "set_number")  # what a row of set_details says beside the details of the set it names
+
+
+def edit_said(changes: dict, kind) -> tuple[dict, dict | None]:
+    """(an edit's changes with what they say beside the numbers checked, None) or ({}, the refusal of every fault): of each
+    set of sets and of each row of set_details, and of the whole entry in details, each as details.check gives it, under
+    the one name details, null in it for one that is cleared. None of it there, the changes are as they were."""
+    out, problems = dict(changes), []
+
+    def checked(level, said, where, entry=None):
+        if level is None:  # its service says that this kind takes none
+            return said
+        found, err = said_details.check(level, said, entry, where)
+        problems.extend(err.get("errors", [err]) if err else ())
+        return found
+
+    names = log_shape.said_names(log_shape.SET)
+    if "sets" in out:
+        rows = []
+        for n, row in enumerate(out["sets"], start=1):
+            said = {name: row[name] for name in names if name in row}
+            row = {name: value for name, value in row.items() if name not in said}
+            rows.append({**row, "details": checked(log_shape.SET, said, f"Set {n}")} if said else row)
+        out["sets"] = rows
+    if "set_details" in out:
+        rows = []
+        for n, row in enumerate(out["set_details"]):
+            where = f"set_details[{n}]"
+            which, said = {f: row[f] for f in NAMES_A_SET if f in row}, {f: v for f, v in row.items() if f not in NAMES_A_SET}
+            missing = [name for name in NAMES_A_SET if which.get(name) is None]
+            if missing or not said:
+                problems.append(rules.error(
+                    "missing_field", f"{where}: {' and '.join(missing) or 'what was said of the set'} is missing.",
+                    "Send exercise, set_number as the last answer gave it, and what was said of that set."))
+            rows.append({**which, "details": checked(log_shape.SET, said, where)})
+        out["set_details"] = rows
+    if "details" in out:
+        found = checked(log_shape.level_of(kind), out.pop("details"), "details", {"minutes": changes.get("minutes")})
+        if found:
+            out["details"] = found
+    return ({}, rules.combine(problems)) if problems else (out, None)
 
 
 def unit_missing(given: dict) -> dict | None:
@@ -1747,7 +1862,10 @@ def edit_read(tool, account: int, item: dict) -> dict:
     kind, entry_id = given["kind"], given["entry_id"]
     if given["revision"] is None:
         return revision_needed(account, "edit_entry", kind, entry_id)
-    out = services.edit_entry(account, kind, entry_id, edit_changes(given), "claude")
+    changes, refused = edit_said(edit_changes(given), kind)
+    if refused is not None:
+        return refused
+    out = services.edit_entry(account, kind, entry_id, changes, "claude")
     return as_it_stands(out, account, "edit_entry", kind, entry_id)
 
 
@@ -2087,10 +2205,11 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                         "for the distance, 1 to 600, at a speed from 0.1 to 60 km/h. Reps: 1 to 100. A times_weight: how many "
                         "times, up to 10. A climb: leave it out.")] = None,
         at_weight: Annotated[Number | None, Field(
-            description="A reps goal: the weight they are at, in weight_unit. Leave it out with none added.")] = None,
+            description="A reps goal: the weight they are at, in weight_unit. Leave it out with none added.",
+            json_schema_extra=shortly)] = None,
         scale: Annotated[str | None, Field(
-            description="A climb goal: V, Font, YDS, French, UIAA or Ewbank.")] = None,
-        grade: Annotated[str | None, Field(description="A climb goal: the grade to reach.")] = None,
+            description="A climb goal: V, Font, YDS, French, UIAA or Ewbank.", json_schema_extra=shortly)] = None,
+        grade: Annotated[str | None, Field(description="A climb goal: the grade to reach.", json_schema_extra=shortly)] = None,
         target_date: Annotated[str | None, Field(
             description="The date to reach it by, YYYY-MM-DD, after today and at most 5 years on. "
                         + MONTH_END_RULE)] = None,
@@ -2226,6 +2345,9 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         notes: Annotated[str | None, Field(description=agent_text.EDIT_NOTES_WORDS)] = not_sent(),
         sets: Annotated[list[set_said()] | None, Field(
             description="A lift session's whole new set list, in order: 1 to 60 sets. It replaces every set.")] = None,
+        set_details: Annotated[list[set_said()] | None, Field(
+            description=agent_text.SET_DETAILS_WORDS, json_schema_extra=shortly)] = None,
+        details: Annotated[SaidOfWhole, Field(description=agent_text.EDIT_DETAILS_WORDS, json_schema_extra=shortly)] = None,
         kg: Annotated[Number | None, Field(
             description="A weigh-in's new weight in kg, 20 to 400. Send kg or lb, never both.")] = None,
         lb: Annotated[Number | None, Field(
@@ -2650,6 +2772,10 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     log_schema["$defs"][part_model.__name__]["properties"]["movement"]["description"] = agent_text.MOVEMENT_WORDS
     for name in WITH_ITEMS:
         agent_text.show_items(server._tool_manager.get_tool(name).parameters)
+    for tool in server._tool_manager.list_tools():
+        for published in filter(None, (tool.parameters, tool.output_schema)):
+            published.pop("title", None)  # the model's own name: the function's stands above it
+            untitled(published)
     return server
 
 

@@ -975,8 +975,8 @@ SHAPE_REFUSALS = [
      "parts[0].exact: a cardio part takes no exact.", "exact is a lifts part's field."),
     ({"kind": "lifts", "parts": [SET], "details": {"exact": True}}, "details.exact",
      "details.exact: exact goes in a part.", f"Send it in parts, one part a set: {LIFT_PART}."),
-    ({"kind": "lifts", "parts": [SET], "details": {"minutes": 2}}, "details.minutes",
-     "details.minutes: minutes goes in a part.", "Send it in parts, one part a set"),
+    ({"kind": "lifts", "parts": [SET], "details": {"time_s": 120}}, "details.time_s",
+     "details.time_s: time_s goes in a part.", "Send it in parts, one part a set"),
     ({"kind": "cardio", "parts": [{"movement": "Outdoor Walk"}], "details": {"minutes": 30}}, "details.minutes",
      "details.minutes: minutes goes in a part.", "Send it as parts[0].minutes."),
     ({"kind": "lifts", "parts": [SET], "details": {"sets": [SET]}}, "details.sets", "details.sets: sets go in a part.",
@@ -1348,14 +1348,14 @@ def guided(sent):
 
 
 # What guide gives on the site for each topic (agent_text.guide_answer): its size, and its words.
-GUIDE_SIZES = {"log": 2294, "lifts": 3883, "bodyweight": 3206, "measurement": 2275, "food": 5227, "cardio": 3042}
+GUIDE_SIZES = {"log": 2585, "lifts": 4779, "bodyweight": 3206, "measurement": 2275, "food": 5227, "cardio": 3631}
 GUIDE_HASHES = {
-    "log": "4e06fe450fbd9e3201f013f393d923c2ac36c4925bee652a9dd1cede70edb91e",
-    "lifts": "d9761e4cb5e9ff3ff3a673cb85879f91d2704771f38e964e0856309dfe986a0f",
+    "log": "3eec6994b30db8487623114ccd3d84c02f54fddb027df1016a5dfb8472e9a1e2",
+    "lifts": "3e7b74f594d534b81692a7862aa50253ffcc1fd6fafa259c04674b2a3878704a",
     "bodyweight": "f0d320f10668ac3a5d01152632d348a0d4a2ffc3c3097a0ea25a270fdb52a6c4",
     "measurement": "95e7f5218c45a6484a5c845ab395ee02a3b46edc68c10cade8c6aa04c42ebfa5",
     "food": "baf9c7c4b379892faacab4bd20e40264665b56f26a37820d6755fa0f4bdb5fef",
-    "cardio": "35df57500ce5c4ebfa33a8d27c733a7af78c3a014b201944bce181a89fd807fb",
+    "cardio": "4aa8088c05e9bf48563f5768676de77cf12362af11445212ad99874b390afb8c",
 }
 
 
@@ -1539,7 +1539,7 @@ def _app_imports(path) -> list:
 def test_log_shape_and_guide_import_only_what_the_contract_allows():
     shape = _app_imports(ROOT / "app" / "log_shape.py")
     assert {module for module, _ in shape} == {"app", "app.mcp_schemas"}
-    assert [names for module, names in shape if module == "app"] == [["rules"]]
+    assert [names for module, names in shape if module == "app"] == [["details", "rules", "shapes"]]
     guided = _app_imports(ROOT / "app" / "guide.py")
     assert {module for module, _ in guided} == {"app", "app.log_shape", "app.mcp_schemas"}
     assert [names for module, names in guided if module == "app"] == [["rules"]]
@@ -1893,7 +1893,8 @@ def test_a_field_log_does_not_take_is_refused_by_misfit_as_log_and_its_row_is_lo
     assert set(by_message) == {"Part 2: 'colour' is not a field of a part.",
                                "Part 2: reps must be a whole number, not 'five'."}
     assert by_message["Part 2: 'colour' is not a field of a part."] == (
-        f"Use: {', '.join(mcp_schemas.LogPartIn.model_fields)}, set_number, weight, distance.")
+        f"Use: {', '.join(mcp_schemas.LogPartIn.model_fields)}, set_number, weight, distance, "
+        f"{', '.join(log_shape.said_names('set'))}.")
     typed = "Part 2: reps must be a whole number, not 'five'."
     assert rows()[-1].notes == "kind=lifts word=lifts"
     # A part refused by the kind's own model, after route: said as sent, its part as parts[n].

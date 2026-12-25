@@ -22,6 +22,10 @@ that does not read. Anything else that is not read passes on as it was sent, and
 words. A call with problems is not run: its arguments are there for the checks that follow, so one answer can hold
 every problem.
 
+What is said of a set or of an entry beside its numbers (shapes.DETAILS) is read by the names of its rows alone, its other
+names among them, at the place it belongs to: a set's in the part, the whole's in details. "3 min" is read there by the
+row's own units. app/details.py judges the value.
+
 A new kind or field is read by being in the tables: LOG and EDIT (where each field goes), NAMES (its other names), UNITS
 (the unit in its name), LISTS (a closed list's words) or NO_LIST, DAYS or OTHER_DAYS. tests/test_calls_reading.py
 compares each with what is published and fails for one that is missing.
@@ -35,7 +39,7 @@ import difflib
 import json
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, tzinfo
+from datetime import date, datetime, timedelta, tzinfo
 from decimal import Decimal
 
 from app import exercises, log_shape, rules, shapes
@@ -68,19 +72,26 @@ def key(text) -> str:
 @dataclass(frozen=True)
 class Shape:
     """Where a kind's fields go in one function: at the top, in details, or in each row of its list, which stands at
-    rows (a path), None for a kind with no list. made: whether a list may be started from loose fields."""
+    rows (a path), None for a kind with no list. made: whether a list may be started from loose fields. level: whose
+    details (shapes.LEVELS) its own details hold, None for a kind that has none, and of_row whose its rows do. unlisted:
+    more of details, which guide alone names."""
     top: tuple
     details: tuple = ()
     row: tuple = ()
     rows: str | None = None
     made: bool = False
+    level: str | None = None
+    of_row: str | None = None
+    unlisted: tuple = ()
 
 
 BARE = {"weight": "weight_unit", "distance": "distance_unit"}  # no unit in the name: the person's setting gives it
 _TOP = ("kind", *log_shape.TOP_FIELDS)
 LOG = {
-    **{kind: Shape((*_TOP, "parts"), log_shape.folded_details(kind), log_shape.folded_row(kind), "parts", True)
-       for kind in log_shape.PART_MAP},
+    "lifts": Shape((*_TOP, "parts"), log_shape.folded_details("lifts"), log_shape.folded_row("lifts"), "parts", True,
+                   log_shape.level_of("lifts"), log_shape.SET, log_shape.UNLISTED["lifts"]),
+    "cardio": Shape((*_TOP, "parts"), log_shape.folded_details("cardio"), log_shape.folded_row("cardio"), "parts", True,
+                    log_shape.level_of("cardio")),
     "food": Shape(_TOP, log_shape.folded_details("food"), log_shape.folded_row("food"), "details.entries", True),
     **{kind: Shape(_TOP, log_shape.folded_details(kind)) for kind in ("bodyweight", "measurement", *log_shape.SHAPE_DETAILS)},
     "context": Shape(("kind", "date", "allow_repeat", "key"),
@@ -89,15 +100,16 @@ LOG = {
 _ENTRY = ("kind", "entry_id", "revision", "key")
 # edit_entry's sets take the place of every set there is, so none is ever made of a loose field.
 EDIT = {
-    "lifts": Shape((*_ENTRY, "date", "notes", "sets"), (),
-                   ("exercise", "weight_kg", "weight_lb", "reps", "time_s", "distance_m", "weight"), "sets"),
+    "lifts": Shape((*_ENTRY, "date", "notes", "sets", "set_details", "details"), (),
+                   ("exercise", "set_number", "weight_kg", "weight_lb", "reps", "time_s", "distance_m", "weight"), "sets",
+                   level=log_shape.level_of("lifts"), of_row=log_shape.SET),
     "bodyweight": Shape((*_ENTRY, "date", "kg", "lb", "weight", "notes")),
     "measurement": Shape((*_ENTRY, "date", "value", "notes")),
     "food": Shape((*_ENTRY, "date", "meal", "description", "kcal", "protein_g", "carbs_g", "fat_g", "portion",
                    "notes")),
     "cardio": Shape((*_ENTRY, "date", "exercise", "minutes", "distance_km", "distance_mi", "distance", "incline_pct",
-                     "speed_kmh", "speed_mph", "avg_hr", "machine_kcal", "notes")),
-    "climb": Shape((*_ENTRY, "date", "scale", "grade", "attempts", "completed", "notes")),
+                     "speed_kmh", "speed_mph", "avg_hr", "machine_kcal", "notes", "details"), level=log_shape.level_of("cardio")),
+    "climb": Shape((*_ENTRY, "date", "scale", "grade", "attempts", "completed", "notes", "details"), level=log_shape.level_of("climb")),
     "day": Shape((*_ENTRY, "date", "state", "notes")),
     "event": Shape((*_ENTRY, "date", "word", "until", "notes")),
     "number": Shape((*_ENTRY, "date", "word", "value", "moment", "method", "notes")),
@@ -108,6 +120,8 @@ EDIT = {
 # one and the same in every row for that to hold, or None}. A set must have a lift, and a meal is eaten together. exact
 # is about the lift's name, so it goes with one name alone. Never a field that counts or measures one row: reps, kcal.
 SHARED = {"lifts": {"movement": None, "exercise": None, "exact": ("movement", "exercise")}, "food": {"meal": None}}
+# And what is said of a set, but an amount: "all paused" is each set's, and "2 left" is of one.
+_SAID_ONCE = {row.name: None for row in shapes.details_of(log_shape.SET) if row.kept != shapes.AMOUNT}
 LISTED_AS = ("parts", "sets", "entries")  # a kind's list, by any of Spotter's own names for one
 
 # ---------------------------------------------------------------- the kind
@@ -129,13 +143,14 @@ _EDITED = {**{table: kind for kind, table in log_shape.TABLE_WORDS.items()}, **{
 # ---------------------------------------------------------------- other names of a field
 
 _EVERY = (("notes", "note"), ("entry_id", "id"))
+_WHEN = (("occurred_at", "start", "start_time", "started_at", "started"), (log_shape.END, "end_time", "ended_at", "ended"))
 # For each kind, the names that mean one field: Spotter's own two names for it, the name an answer gives it among them,
 # or a word with that one meaning. Which of them a function takes is in its Shape. A unit in a name (weight_lbs, lbs) is
 # UNITS' to read. A weigh-in has one number, so a measurement's word for its number, value, is its weight. figures is no
 # kind of entry: it is what get_figures takes, where a call names a period.
 NAMES = {
-    "lifts": (("movement", "exercise"), *_EVERY),
-    "cardio": (("movement", "exercise", "activity"), *_EVERY),
+    "lifts": (("movement", "exercise"), *_EVERY, *_WHEN),
+    "cardio": (("movement", "exercise", "activity"), *_EVERY, _WHEN[0]),
     "bodyweight": (("weight", "value"), *_EVERY),
     "measurement": (("kind", "measurement_kind", "measurement"), *_EVERY),
     "food": (("kcal", "kcals", "calories"), *_EVERY),
@@ -159,7 +174,7 @@ ANSWERS_ONLY = {
     "a count, not a field": ("exercises",),
     "the same thing as value, kg or occurred_at beside it, as first said": (
         "original_value", "original_unit", "original_time"),
-    "a time of day no call sends for this kind": ("lifts.occurred_at", "climb.occurred_at"),
+    "a time of day no call sends for this kind": ("climb.occurred_at",),
     "a family of lifts, named by one of them: read as exercise it would be that one lift": ("family",),
     "a saved food's or a USDA food's own name, or what the person ate: its id says which food it is": (
         "food", "saved_food_name", "serving_label"),
@@ -262,7 +277,8 @@ NO_LIST = frozenset((
     "date", "notes", "allow_repeat", "key", "parts", "entry_id", "revision", "sets", "new_session", "session_id", "own",
     "movement", "exercise", "weight_kg", "weight_lb", "weight", "reps", "time_s", "minutes", "distance_m",
     "distance_km", "distance_mi", "distance", "exact", "set_number", "incline_pct", "speed_kmh", "speed_mph", "avg_hr",
-    "machine_kcal", "occurred_at", "kg", "lb", "proposal", "entries", "value", "description", "kcal", "estimated",
+    "machine_kcal", "occurred_at", "end", "set_details", "details", "kg", "lb", "proposal", "entries", "value",
+    "description", "kcal", "estimated",
     "portion", "protein_g", "carbs_g", "fat_g", "macros_estimated", "saved_food_id", "servings", "usda_fdc_id", "grams",
     "text", "for_date", "until", "supersedes", "scale", "grade", "attempts", "completed", "word", "method"))
 
@@ -311,6 +327,49 @@ def _blank(value) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
+# ---------------------------------------------------------------- what is said beside the numbers
+
+SAID_OF_A_SET = frozenset(shapes.detail_names(log_shape.SET))  # every name of it, by its key
+
+
+def _by_level(level: str | None) -> dict:
+    """{a name's key: (the field it is, its row, its way)} of a level, {} for none."""
+    return {name: (way.name if way else row.name, row, way)
+            for name, (row, way) in (shapes.detail_names(level) if level else {}).items()}
+
+
+_FEET = {"ft": ("foot", "feet")}
+_OF_MOST = re.compile(r"\s*([0-9]+(?:\.[0-9]+)?)\s*(?:/|(?:out )?of)\s*([0-9]+)\s*")
+
+
+def _unit_said(text: str, row, way) -> tuple | None:
+    """(the number, how many of the kept unit its unit holds) of a text such as "3 min", by the units the row is read back
+    in and what turns into them exactly, or None. The unit of "7 of 10" is None: a number on a scale that ends at 10."""
+    scale = _OF_MOST.fullmatch(text)
+    if scale:
+        most = way.zero if way else row.high if row.shows[0][0] == "" else None
+        return (Decimal(scale[1]), None) if most == int(scale[2]) else None
+    found = _WITH_UNIT.fullmatch(text)
+    if found is None or rules.to_float(found[1]) is None:
+        return None
+    word_said = key(found[2])
+    for unit, size in ((unit, Decimal(repr(size))) for unit, size in (*row.shows, *row.miles) if unit):
+        if word_said in (unit, unit.removesuffix("s"), *_FEET.get(unit, ())):
+            return Decimal(found[1]), size
+        what, holds = _EXACT.get(unit, (None, None))
+        said = _UNIT_OF.get(what, {}).get(word_said)
+        if said in _EXACT:
+            return Decimal(found[1]), _EXACT[said][1] / holds * size
+    return None
+
+
+def said_of(function: str, kind) -> tuple:
+    """The names something is said of a whole entry of this kind by, in this function, or ()."""
+    found = _kind_of(function, kind)[1] if function in ("log", "edit_entry") else None
+    shape = (LOG if function == "log" else EDIT).get(found)
+    return log_shape.said_names(shape.level) if shape else ()
+
+
 def _plain(number: Decimal):
     return int(number) if number == number.to_integral_value() else float(number)
 
@@ -326,13 +385,16 @@ class _Call:
         self.sent = sent
         shape = self.shape
         # An edit's kind is the entry's, never a field; a note's own kind and a measurement's are fields of details.
-        self.fields = (set(shape.top) | set(shape.details) | set(shape.row)) - (set() if "kind" in shape.details
+        self.own = {*shape.top, *shape.details, *shape.unlisted, *shape.row} - (set() if "kind" in shape.details
                                                                               else {"kind"})
-        self.names = {key(f): f for f in self.fields}
+        self.names = {key(f): f for f in self.own}
         for group in NAMES[kind]:
-            for field in self.fields & set(group):
+            for field in self.own & set(group):
                 self.names.update({key(name): field for name in group if key(name) not in self.names})
-        self.measured = {UNITS[f] for f in self.fields if f in UNITS}
+        self.measured = {UNITS[f] for f in self.own if f in UNITS}
+        self.of_whole, self.of_set = _by_level(shape.level), _by_level(shape.of_row)
+        self.said_whole, self.said_set = ({field for field, *_ in names.values()} for names in (self.of_whole, self.of_set))
+        self.fields = self.own | self.said_whole | self.said_set
         self._take_apart()
 
     # ---- apart and together
@@ -399,8 +461,21 @@ class _Call:
 
     def homes(self, field) -> list[str]:
         shape = self.shape
-        return [home for home, takes in (("top", shape.top), ("details", shape.details), ("row", shape.row))
-                if field in takes and not (home == "top" and field == "kind")]
+        own = [home for home, takes in (("top", shape.top), ("details", (*shape.details, *shape.unlisted)), ("row", shape.row))
+               if field in takes and not (home == "top" and field == "kind")]
+        return own or [home for home, takes in (("details", self.said_whole), ("row", self.said_set)) if field in takes]
+
+    def said_at(self, place, name) -> tuple | None:
+        """(the field, its row, its way) a name says beside the numbers at a place, or None. In details the whole's come
+        first; anywhere else a name the kind reads as its own is that."""
+        name = key(name)
+        if place == "details" and name in self.of_whole:
+            return self.of_whole[name]
+        found = self.of_set.get(name) or self.of_whole.get(name)
+        a_number = _NUMBER_NAMES.get(name, (None,))[0] in {what for what, _ in self.measured}
+        if name in self.names or (a_number and not (place == "top" and found and key(found[0]) == name)):
+            return None
+        return found
 
     def refuse(self, path, message, fix, code="invalid_field"):
         self.problems.append(rules.error(code, message, fix, field=path))
@@ -428,6 +503,7 @@ class _Call:
 
     def read(self) -> dict:
         self.said = {}  # (place, field) -> the path it was sent at
+        self._as_answered()
         for place, held in self.places():
             self._names(place, held)
         for place, held in self.places():
@@ -447,17 +523,40 @@ class _Call:
             self._region()
         return self.together()
 
+    def _as_answered(self):
+        """What was said of a set or a session under details in its row, as an answer gives it, is said of it; and the rows
+        of set_details are read as a list of sets is."""
+        for i, row in enumerate(self.rows if self.shape.level else ()):
+            inner = _json(row.get("details"), dict)
+            if isinstance(inner, dict):
+                row.pop("details")
+                place, held = (i, row) if self.of_set else ("details", self.details)
+                for name, value in inner.items():
+                    self.put(place, held, name, value, self.path(i, f"details.{name}"))
+        some = _json(self.top.get("set_details"), list) if "set_details" in self.shape.top else None
+        if isinstance(some, list) and some and all(isinstance(row, dict) for row in some):
+            of_sets = _Call("edit_entry", self.kind, {"sets": some})
+            read = of_sets.read()
+            self.top["set_details"] = read["sets"]
+            for name, value in read.get("details", {}).items():
+                self.put("details", self.details, name, value, f"set_details.{name}")
+            self.problems += [{**p, **{part: p[part].replace("sets[", "set_details[") for part in ("message", "fix", "field")}}
+                              for p in of_sets.problems]
+
     def _names(self, place, held):
         for name in list(held):
-            field = self.names.get(key(name))
+            said = self.said_at(place, name)
+            field = said[0] if said else self.names.get(key(name))
             if field is None or field == name or name == "key" or (place == "top" and key(name) == "kind"):
                 continue
             if field == "entry_id" and isinstance(place, int) and self.shape.row:
                 continue  # an id in a row is the row's own
-            if held[name] is None:
+            if held[name] is None and not (said and self.edits):
                 continue  # nothing was sent: an edit's null under another name must not clear a field
             value, path = held.pop(name), self.path(place, name)
-            if place == "top" and field == "kind":  # the call's own kind is there: this one is a field of details
+            # The call's own kind is there: this one is a field of details. So is a word for the whole's, such as length,
+            # whose field a part has too.
+            if place == "top" and field == "kind" or said and place != "details" and field in self.said_whole & self.own:
                 self.put("details", self.details, field, value, path)
             else:
                 self.put(place, held, field, value, path)
@@ -483,7 +582,10 @@ class _Call:
     def _numbers(self, place, held):
         self.used = getattr(self, "used", set())
         for name in list(held):
-            if name in self.fields:
+            if said := self.said_at(place, name):
+                self._said_number(place, held, name, *said)
+                continue
+            if name in self.own:
                 what, named = UNITS.get(name) or ((name, None) if name in BARE else (None, None))
             else:
                 what, named = _NUMBER_NAMES.get(key(name), (None, None))
@@ -522,6 +624,25 @@ class _Call:
             else:
                 held.pop(name)
                 self.put(place, held, field, value, path)
+
+    def _said_number(self, place, held, name, field, row, way):
+        """An amount said with its unit, in the unit it is kept in, or under the name that takes it as it was said. A name
+        that has a unit, with another beside the number, is refused, as every number's is."""
+        value = held[name]
+        read = _unit_said(value, row, way) if row.kept == shapes.AMOUNT and isinstance(value, str) else None
+        if read is None:
+            return
+        number, size = read
+        if size is None:
+            held[name] = _plain(number)
+            return
+        path = self.said.get((place, field), self.path(place, field))
+        same = next((one for one in row.ways if not one.zero and Decimal(repr(one.by)) == size), None)
+        if (way is not None and way is not same) or (way is None and size != 1 and path.endswith(field)):
+            self.refuse(path, f"{path} '{rules.as_sent(value)}' has two units.", "Send it once, in the unit the person said.")
+            return
+        held.pop(name)
+        self.put(place, held, same.name if same else field, _plain(number if same else number * size), path)
 
     def _said(self, what, value, beside):
         """(the number, the unit in its text or None, whether it is refused here). number None: not one, left as sent.
@@ -584,13 +705,15 @@ class _Call:
 
     def _places(self):
         for place, held in (("top", self.top), ("details", self.details)):
-            shared = SHARED.get(self.kind, {})
+            shared = {**SHARED.get(self.kind, {}), **(_SAID_ONCE if self.of_set else {})}
             for field in sorted((f for f in held if f in self.fields), key=lambda f: bool(shared.get(f))):
                 homes = self.homes(field)
                 # key: the wrapper reads it from the call as sent, so a moved one would look kept and hold nothing.
                 if place in homes or len(homes) != 1 or field == "key" or (place == "top" and field == "kind"):
                     continue
-                if held[field] is None:
+                if place == "details" and field in self.said_whole:  # its own place, where a part has the same name
+                    continue
+                if held[field] is None and not (self.edits and homes[0] == "details"):  # one that says it is cleared
                     continue
                 path = self.said.get((place, field), self.path(place, field))
                 if homes[0] != "row":
@@ -604,7 +727,8 @@ class _Call:
                     self.at = self.at if self.rows else self.shape.rows
                     self.rows = self.rows or [{}]
                     self.put(0, self.rows[0], field, held.pop(field), path)
-        for field in {f: None for row in self.rows for f in row if f in self.fields and f not in self.shape.row}:
+        for field in {f: None for row in self.rows for f in row
+                      if f in self.fields and f not in self.shape.row and f not in self.said_set}:
             homes = self.homes(field)
             holding = [i for i, row in enumerate(self.rows) if row.get(field) is not None]
             if len(homes) != 1 or field == "key" or not holding:
@@ -795,7 +919,7 @@ def _each(arguments: dict, one) -> tuple[dict, list[dict]]:
 def details_of(kind) -> tuple | None:
     """The fields of details that log takes for a kind as sent, or None when it names none."""
     found = _kind_of("log", kind)[1]
-    return LOG[found].details if found in LOG else None
+    return (*LOG[found].details, *LOG[found].unlisted, *log_shape.said_names(LOG[found].level)) if found in LOG else None
 
 
 def named_otherwise(function: str, call: dict, name) -> bool:
@@ -804,21 +928,24 @@ def named_otherwise(function: str, call: dict, name) -> bool:
     if kind is None:
         return False
     read = _Call(function, kind, {})
-    return key(name) in read.names or _NUMBER_NAMES.get(key(name), (None,))[0] in {what for what, _ in read.measured}
+    if key(name) in read.names or read.said_at("top", name) is not None:
+        return True
+    return _NUMBER_NAMES.get(key(name), (None,))[0] in {what for what, _ in read.measured}
 
 
-def _less_nulls(value, holders):
-    """A value without the nulls of the objects in it. One of holders sent as JSON text is read when it holds a null."""
+def _less_nulls(value, holders, says=frozenset()):
+    """A value without the nulls of the objects in it. One of holders sent as JSON text is read when it holds a null. says:
+    the names, by key, whose null says something there."""
     if isinstance(value, dict):
-        return {name: _held(name, one, holders) for name, one in value.items() if one is not None}
-    return [_less_nulls(one, holders) for one in value] if isinstance(value, list) else value
+        return {name: _held(name, one, holders, says) for name, one in value.items() if one is not None or key(name) in says}
+    return [_less_nulls(one, holders, says) for one in value] if isinstance(value, list) else value
 
 
-def _held(name, value, holders):
+def _held(name, value, holders, says=frozenset()):
     """A field's value without the nulls in it (_less_nulls). A field that is not one of holders and holds nulls alone is
     left as sent: Spotter does not know what it says, and emptied it would pass for one that says nothing."""
     read = _json(value, list | dict) if name in holders else value
-    kept = _less_nulls(read, holders)
+    kept = _less_nulls(read, holders, says)
     return value if kept == read or (name not in holders and nothing(kept)) else kept
 
 
@@ -831,6 +958,9 @@ def _things(function: str, said):
     read = _Call(function, kind, {})
 
     def thing(name):
+        said = read.said_at("top", name)
+        if said is not None:
+            return said[1].name
         field = name if name in read.fields else read.names.get(key(name))
         if field is not None:
             return UNITS[field][0] if field in UNITS else field
@@ -845,7 +975,8 @@ def without_nulls(function: str, sent: dict, clears, holders=()) -> dict:
     said nothing, so a null is a field not sent, at the top, in an item and at any depth. One null says something: that
     of a field that a null clears (clears(kind) names them), under any name of it. It stays, once, and only while the
     kind has such a field and nothing else in the call gives the same thing a value. holders: the fields that hold a
-    list or an object, which may come as JSON text. sent is never changed."""
+    list or an object, which may come as JSON text. In an edit a null under the name of something said of a set, in its
+    list, or of the whole, in details, says that it is cleared, and stays. sent is never changed."""
     def one(call):
         said = sent.get("kind") if _blank(call.get("kind")) else call["kind"]  # an item's may be said once beside them
         thing, fields = _things(function, said)
@@ -855,7 +986,11 @@ def without_nulls(function: str, sent: dict, clears, holders=()) -> dict:
         for name in sorted((n for n, value in call.items() if value is None), key=lambda n: n not in (fields or ())):
             if thing(name) in clearing - given:
                 kept.setdefault(thing(name), name)
-        return {name: value if value is None else _held(name, value, holders) for name, value in call.items()
+        level = EDIT[kind].level if (kind := _kind_of(function, said)[1] if function == "edit_entry" else None) else None
+        whole = frozenset(_by_level(level))
+        of_a_set = SAID_OF_A_SET if kind == "lifts" else frozenset()
+        return {name: value if value is None else _held(name, value, holders, whole if name == "details" else of_a_set)
+                for name, value in call.items()
                 if value is not None or name in kept.values()}
 
     if function not in READ_BY or not several(sent):
@@ -977,10 +1112,30 @@ def _fill_units(call: _Call, person: Person):
             held[field] = held.get(field) if others else value
 
 
-def _fill_instant(call: _Call, person: Person):
+_HOUR = re.compile(r"[0-2][0-9]:[0-5][0-9](?::[0-5][0-9])?")
+
+
+def _fill_clock(call: _Call, person: Person):
+    """A time of day alone, such as 18:00, is of the entry's day, and an end is the first such time after its start."""
+    day = rules.to_date(call.top.get("date")) or person.today
+    for _, held in call.places():
+        for name in ("occurred_at", log_shape.END):
+            said = held.get(name)
+            if name not in call.fields or not isinstance(said, str) or not _HOUR.fullmatch(said.strip()):
+                continue
+            on, start = day, rules.local_instant(held.get("occurred_at"), person.zone) if name == log_shape.END else None
+            if start is not None:
+                on = start.astimezone(person.zone).date()
+                last = rules.local_instant(f"{on.isoformat()}T{said.strip()}", person.zone)
+                if last is not None and last <= start and on < date.max:
+                    on += timedelta(days=1)
+            held[name] = f"{on.isoformat()}T{said.strip()}"
+
+
+def _fill_instant(call: _Call, person: Person, name: str = "occurred_at"):
     for place, held in call.places():
-        said = held.get("occurred_at")
-        if "occurred_at" not in call.fields or not isinstance(said, str):
+        said = held.get(name)
+        if name not in call.fields or not isinstance(said, str):
             continue
         try:
             naive = datetime.fromisoformat(said.strip()).tzinfo is None and len(said.strip()) > 10
@@ -990,9 +1145,9 @@ def _fill_instant(call: _Call, person: Person):
             continue
         at = rules.local_instant(said, person.zone)
         if at is not None:
-            held["occurred_at"] = at.isoformat()
+            held[name] = at.isoformat()
             continue
-        path = call.path(place, "occurred_at")
+        path = call.path(place, name)
         call.refuse(path, f"{path} '{rules.quote(said)}' is not one moment on the person's clock: the clock "
                     "changed then.",
                     "Send the time with its offset, such as 2026-10-25T01:30:00+01:00.")
@@ -1009,7 +1164,9 @@ def _fill_one(function: str, arguments: dict, person: Person) -> tuple[dict, lis
     except _Unread:
         return arguments, problems
     _fill_units(call, person)
+    _fill_clock(call, person)
     _fill_instant(call, person)
+    _fill_instant(call, person, log_shape.END)
     return call.together(), problems + call.problems
 
 

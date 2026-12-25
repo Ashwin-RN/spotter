@@ -31,10 +31,11 @@ import json
 import math
 import re
 import unicodedata
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable
 
-from app import rules
+from app import details as said_details, rules, shapes
 from app.mcp_schemas import (
     LOG_ARGUMENTS, NEAR_CUTOFF, NEAR_MISSES, PART_DISTANCE_KM_DESCRIPTION, PART_DISTANCE_M_DESCRIPTION,
     PART_DISTANCE_MI_DESCRIPTION, PART_MINUTES_DESCRIPTION, PART_MOVEMENT_DESCRIPTION, PART_TIME_S_DESCRIPTION, RESULTS,
@@ -64,6 +65,16 @@ TABLE_WORDS = {"lifts": "lift_session", "bodyweight": "bodyweight", "measurement
 def table_word(kind: Any) -> Any:
     """The table word for one of log's five kind words, exactly as written; any other value as it was sent."""
     return TABLE_WORDS.get(kind, kind) if isinstance(kind, str) else kind
+
+
+SET = "set"  # the level of one part of a lift (shapes.LEVELS)
+
+
+def level_of(kind: Any) -> str | None:
+    """The level of shapes.LEVELS a kind's whole entry is, by log's word or by the table's, or None for a kind of which
+    nothing can be said beside its numbers."""
+    level = table_word(kind)
+    return level if isinstance(level, str) and level in shapes.LEVELS and level != SET else None
 
 
 def fold(word: str) -> str:
@@ -150,7 +161,13 @@ MORE_DETAILS = {"lifts": ("session_id", "own", "action", "proposal"), "cardio": 
                 "bodyweight": ("intent", "weight", "mode", "action", "proposal", "occurred_at"),
                 "measurement": ("mode", "unit", "occurred_at")}
 OWN_KINDS = ("lifts", "cardio")  # the kinds whose details.own keeps a name as the person's own exercise
-OWN_TYPES = [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]  # as exercises_own.sent_names reads it
+# As exercises_own.sent_names reads it, and a person's own word for one on the list: {"name": ..., "is": ...} (own_words).
+OWN_WORD = {"name": "Their word.", "is": "The listed name."}
+OWN_TYPES = [{"type": "string"}, {"type": "array", "items": {"type": "string"}}, {
+    "type": "object", "properties": {name: {"type": "string", "description": words} for name, words in OWN_WORD.items()}}]
+# A workout's start and end: route makes its minutes of the two. guide names them, and log's schema leaves them to it.
+END = "end"
+UNLISTED = {"lifts": ("occurred_at", END)}
 LIFT_ANSWER = ("action", "proposal")  # the person's answer to a set that waits (services/slips.py): sent with no parts
 NO_UNIT = ("weight", "distance")  # a number with no unit in its field's name: reading gives it one before route
 KNOWN_DETAILS = frozenset(f for fields in DETAIL_FIELDS.values() for f in fields)  # any kind's own detail field
@@ -300,10 +317,58 @@ def folded_row(kind: str) -> tuple:
             "food": (*FoodEntryIn.model_fields, "notes")}.get(kind, ())
 
 
+def said_names(level: str | None) -> tuple:
+    """Every name something said of a level is sent by, once read: each detail's own, and each of its ways'."""
+    return tuple(dict.fromkeys(way.name if way else row.name for row, way in shapes.detail_names(level).values())) if level else ()
+
+
+def _apart(level: str | None, sent: dict, own) -> tuple[dict, dict]:
+    """(what sent says of a level beside its numbers, the rest): a name the kind itself takes there is its own."""
+    names = shapes.detail_names(level) if level else {}
+    said = {name: value for name, value in sent.items() if name not in own and shapes.key(name) in names}
+    return said, {name: value for name, value in sent.items() if name not in said}
+
+
+def _checked(level: str | None, said: dict, place: str, entry: dict | None = None) -> tuple[dict, list[dict]]:
+    """(what was said, as details.check gives it, less what says nothing; its problems, each with its place). A blank text
+    clears a detail in an edit. In a log there is none to clear, so it is refused, as in every other field."""
+    if not said:
+        return {}, []
+    found, err = said_details.check(level, said, entry, where=place)
+    problems = err.get("errors", [err]) if err else []
+    problems += [rules.error("invalid_field", f"{place}: {name} is empty.", f"Give {name} a value, or leave it out.")
+                 for name, value in said.items() if isinstance(value, str) and not value.strip()]
+    if problems:
+        return {}, [{**one, "field": place} for one in problems]
+    return {name: value for name, value in found.items() if value is not None}, []
+
+
+def _lasted(details: dict, said: dict) -> list[dict]:
+    """A workout's end, in place of its minutes: the time from its start, worked out here. Its problems."""
+    end, at = details.pop(END, None), f"details.{END}"
+    if end is None:
+        return []
+    start = details.get("occurred_at")
+    if start is None:
+        return [_error("missing_field", f"{at} needs the time it started.", "Send details.occurred_at too.", at)]
+    try:
+        minutes = (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds() / 60
+    except (TypeError, ValueError):
+        return [_error("invalid_date", f"{at} {_shown(end)} and the start {_shown(start)} are not two times of a day.",
+                       "Send each as a date and a time, such as 2026-12-20T19:10.", at)]
+    if minutes <= 0:
+        return [_error("invalid_date", f"{at} is not after the start.", "Send the times as the person said them.", at)]
+    if said.get("minutes") is not None and rules.to_float(said["minutes"]) != minutes:
+        return [_error("invalid_field", f"details.minutes and {at} do not agree: from the start to the end is "
+                                        f"{rules.as_sent(minutes)} minutes.", "Send one of the two.", at)]
+    said["minutes"] = minutes
+    return []
+
+
 def _detail_problem(kind: str, key: Any) -> dict | None:
     """A details key the kind does not take, or None."""
     at = f"details.{key_shown(key)}"
-    if key in folded_details(kind) and key not in NO_UNIT:
+    if key in (*folded_details(kind), *UNLISTED.get(kind, ())) and key not in NO_UNIT:
         return None
     takes = PART_TAKES.get(kind, ())
     if takes and (key in takes or key in ("exercise", "sets")):
@@ -440,7 +505,8 @@ def route(arguments: Any) -> Routed:
     key go on as sent, null included. A null on a part field or a detail field the kind does not take there is left
     out; any other name is refused, null or not. A measurement's own word as the kind fills in details.kind, a null
     details.kind included; under kind measurement, details.kind takes the same words. A shape of SHAPE_DETAILS is a kind
-    too. Never raises."""
+    too. What a part or details says beside the numbers (shapes.DETAILS) is checked here (details.check) and goes on under
+    one name, details, in the set or beside the entry's own fields, there only when something was said. Never raises."""
     arguments = arguments if isinstance(arguments, dict) else {}
     word = arguments.get("kind")
     problems = []
@@ -509,16 +575,25 @@ def route(arguments: Any) -> Routed:
         # A null on a part field the kind does not take is left out, as the five read a null: log's schema offers
         # every part field to every part, null included. Any other name stays, null or not.
         part = {k: v for k, v in part.items() if not (v is None and k in PART_FIELDS and k not in PART_TAKES[kind])}
-        found_here = [p for p in (_part_problem(kind, i, key) for key in part) if p]
+        set_said, part = _apart(SET if kind == "lifts" else None, part, PART_FIELDS)
+        set_said, found_here = _checked(SET, set_said, f"parts[{i}]")
+        found_here += [p for p in (_part_problem(kind, i, key) for key in part) if p]
         problems += found_here
         row = {PART_MAP[kind][key]: value for key, value in part.items() if key in PART_MAP[kind]}
+        if set_said:
+            row["details"] = set_said
         if not found_here:
             problems += _convert(kind, i, part, row, converted)
         rows.append(row)
     # The same for details: a null on another kind's own field is left out, and so is a null details.kind where the
     # kind word names the measurement.
+    entry_said, details = _apart(level_of(kind), details, folded_details(kind))
     details = {k: v for k, v in details.items() if not (v is None and k in KNOWN_DETAILS and (
         k not in DETAIL_FIELDS[kind] or (k == "kind" and measure is not None)))}
+    if kind == "lifts":
+        problems += _lasted(details, entry_said)
+    entry_said, wrong = _checked(level_of(kind), entry_said, "details", rows[0] if kind == "cardio" and rows else None)
+    problems += wrong
     if kind == "measurement" and measure is None and isinstance(details.get("kind"), str):
         # details.kind takes a measurement's own word as the kind does: sleep is sleep_hours either way.
         details["kind"] = MEASURE_WORDS.get(fold(details["kind"]), details["kind"])
@@ -544,6 +619,8 @@ def route(arguments: Any) -> Routed:
         routed = {**rows[0], **details, **top}
     else:
         routed = {**details, **top}
+    if entry_said:  # the one name what was said is handed on by, of a set (above) and of the whole
+        routed["details"] = entry_said
     return Routed(kind, function, routed, None, note_word(word), tuple(converted))
 
 

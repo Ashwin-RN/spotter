@@ -878,10 +878,10 @@ def test_the_kind_and_id_words_and_delete_entry_s_first_sentence_are_the_contrac
     deleting, restoring = tools["delete_entry"]["inputSchema"], tools["restore_entry"]["inputSchema"]
     assert deleting["properties"]["kind"]["description"] == (
         "lift_session or lifts, bodyweight, measurement, food_entry or food, cardio_entry or cardio. Or saved_food, "
-        "routine or program. Or climb. Or day.")  # rebirth.md, stage 8; figures-phase-1.md, 1a: day
+        "routine or program. Or climb. Or day or event or number.")  # rebirth.md, stage 8; figures-phase-1.md, 1a: day
     assert restoring["properties"]["kind"]["description"] == (
         "lift_session or lifts, bodyweight, measurement, food_entry or food, cardio_entry or cardio. With undo_edit, "
-        "saved_food too. Or routine or program, to bring back a deleted one. Or climb. Or day. With undo_edit, goal, "
+        "saved_food too. Or routine or program, to bring back a deleted one. Or climb. Or day or event or number. With undo_edit, goal, "
         "routine or program too: it undoes the last change. A goal's id comes from set_goal or get_goals. Leave out "
         "with items.")
     assert deleting["properties"]["entry_id"]["description"] == entry_id

@@ -76,7 +76,7 @@ def test_an_event_is_read_from_its_row(person):
 def test_a_kind_of_event_is_called_what_its_row_in_shapes_calls_it(person, monkeypatch):
     happened(person, "ill", "flu", ago(4), ago(2))
     kind = shapes.Kind("ill", shapes.EVENT, "Illness", "an illness")
-    monkeypatch.setattr(shapes, "KINDS", (*shapes.KINDS, kind))
+    monkeypatch.setattr(shapes, "KINDS", tuple(kind if k.name == "ill" else k for k in shapes.KINDS))
     assert days_of(held(person)) == [("Illness: flu", ago(4), ago(2))]
 
 

@@ -485,7 +485,7 @@ def test_a_short_frame_leaves_the_projection_out_and_keeps_the_goal_line(client,
 def test_the_projection_rule_at_its_edge(ahead, drawn):
     """3M is 91 days: a goal 91 days ahead keeps its projection, 92 days ahead does not. Without since, always."""
     history = {"points": {"Back Squat": [(ago(10), 100.0), (ago(3), 102.0)]}}
-    goal = [{"exercise": "Back Squat", "target_value": 120, "target_date": (TODAY + timedelta(days=ahead)).isoformat(),
+    goal = [{"kind": "lift", "exercise": "Back Squat", "target_value": 120, "target_date": (TODAY + timedelta(days=ahead)).isoformat(),
              "status": "on_track", "projection": {"projected": 118.0}, "projected_date": None, "projected_range": None}]
     framed = progress_data.lift_chart(history, goal, "Back Squat", since=ago(90), today=TODAY)
     assert framed["goal"]["projected"] == (118.0 if drawn else None)

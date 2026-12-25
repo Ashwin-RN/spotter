@@ -34,7 +34,7 @@ from app import db, fitness_store, formatting, log_shape, rules, shapes, users
 from app.fitness_store import ActivitySet as Set
 from app.models import User
 from app.services import body, cardio, common, day_facts, entries, food, happened, lifts, measure, measurements, memory, slips, targets
-from app.services import trends
+from app.services import log as log_service, trends
 from app.services import usda, weight
 
 ITEMS_MAX = common.COUNTED["log"]["items"]  # items in one call
@@ -58,7 +58,7 @@ BESIDE_TOTAL = ("Leave out an amount that the day's total holds already. One tha
 @dataclasses.dataclass
 class Done:
     """An item that ran: its place in the list as sent, its table word, its step's own answer, and for a lifts item
-    the sets it added, as lifts.sets_text reads them."""
+    the sets it added, as services.log.sets_said reads them."""
     item: int
     kind: str
     out: dict
@@ -333,8 +333,7 @@ def _passes(s, user_id: int, function: str, items: list, step) -> tuple[list[Don
                 wrote = True
                 added = s.scalars(select(Set).where(Set.user_id == user_id, Set.id > newest).order_by(
                     Set.id)).all() if logs_sets else ()
-                done.append(Done(i, kinds[i], out, [(x.exercise.name, x.weight_kg, x.reps, x.time_s, x.distance_m)
-                                                    for x in added]))
+                done.append(Done(i, kinds[i], out, [_set(x) for x in added]))
         if not wrote:
             break
         left = again
@@ -523,7 +522,7 @@ def _said(d: Done, held: list, today, units) -> str:
     if d.kind == lifts.KIND:
         if d.again:
             return "Those sets are already logged."
-        return f"{lifts.sets_text(d.sets, units)} on {formatting.day(held[0].date, today)}."
+        return _workout(d.sets, held[0], today, units)
     text = _foods(held, today) if d.kind == food.KIND else _entry(held[0], today, units)
     replaced = d.out.get("replaced")
     if replaced and d.kind == day_facts.KIND:
@@ -551,14 +550,19 @@ def _entry(e, today, units) -> str:
     if isinstance(e, happened.ROWS):
         return happened.sentence(e, today)
     if isinstance(e, fitness_store.ActivityClimb):
-        return f"{e.scale} {e.grade} on {on}, {_n(e.attempts, 'attempt')}."
+        return log_service.said_after(f"{e.scale} {e.grade} on {on}, {_n(e.attempts, 'attempt')}.", e, units)
     if isinstance(e, fitness_store.ActivityCardio):
-        return cardio.summary(e, today, units)
-    return f"{lifts.sets_text([_set(x) for x in sorted(e.sets, key=lambda x: x.id)], units)} on {on}."
+        return log_service.said_after(cardio.summary(e, today, units), e, units)
+    return _workout([_set(x) for x in sorted(e.sets, key=lambda x: x.id)], e, today, units)
 
 
-def _set(x) -> tuple:
-    return x.exercise.name, x.weight_kg, x.reps, x.time_s, x.distance_m
+_set = log_service.set_row
+
+
+def _workout(sets: list, session, today, units) -> str:
+    """Sets of a session and its day, with what was said of each, and of the whole workout."""
+    return log_service.said_after(f"{log_service.sets_said(sets, units)} on {formatting.day(session.date, today)}.", session,
+                                  units, log_service.OF_A_WORKOUT)
 
 
 def _foods(held: list, today, count=True) -> str:

@@ -685,8 +685,9 @@ def test_the_arguments_are_typed_parameters(http):
     assert not schemas["log"].get("required")
     assert set(schemas["log"]["$defs"]["SaidNumberedPartIn"]["properties"]) == {
         "movement", "weight_kg", "weight_lb", "reps", "time_s", "distance_m", "exact", "minutes", "distance_km",
-        "distance_mi", "set_number", "weight", "distance"}  # Stage 8's numbered set, Stage 10's said numbers
-    assert schemas["log"]["$defs"]["SaidNumberedPartIn"]["additionalProperties"] is False
+        "distance_mi", "set_number", "weight", "distance",  # Stage 8's numbered set, Stage 10's said numbers
+        "reps_left", "warm_up"}  # figures-phase-2.md, 2m: of what is said of a set, these two; guide has the rest
+    assert schemas["log"]["$defs"]["SaidNumberedPartIn"]["additionalProperties"] is True
     details = schemas["log"]["properties"]["details"]["anyOf"][0]
     assert (details["additionalProperties"], details["type"]) == (True, "object")  # its fields are listed besides
     assert list(schemas["guide"]["properties"]) == ["topic", "kind"] and not schemas["guide"].get("required")
@@ -1178,6 +1179,7 @@ OF_ANOTHER_CALL = {
     "log": {"items"},  # tests/test_calls_items.py
     "edit_entry": {"items",  # tests/test_calls_items.py
                    "weight", "distance",  # in place of kg, lb, distance_km and distance_mi: tests/test_calls_reading.py
+                   "details", "set_details",  # what was said beside the numbers: tests/test_details_said.py
                    "text", "state", "until", "note_kind", "subject", "body_region",
                    "for_date"},  # a note's alone, taken only with notes on: tests/test_notes_surface.py
     "restore_entry": {"items"},  # tests/test_calls_items.py

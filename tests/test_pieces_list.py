@@ -290,7 +290,7 @@ def test_several_in_one_name():
 
 
 @pytest.mark.parametrize("word, less", [("soreness", "soreness"), ("HRV", "heart-rate-variability"), ("body fat", "body-fat"),
-                                        ("rpe", "effort"), ("blood_pressure", "blood-pressure"), ("Pain", "pain")])
+                                        ("sodium", "salt"), ("blood_pressure", "blood-pressure"), ("Pain", "pain")])
 def test_what_spotter_does_not_keep(word, less):
     got, none = ask(word, "workouts")
     assert (got.less, [w.name for w in got.wants], none) == ((less,), ["workouts"], [])

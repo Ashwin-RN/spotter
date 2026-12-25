@@ -527,6 +527,28 @@ def with_entry_notes(base: type[BaseModel]) -> type[BaseModel]:
                         notes=(str | None, Field(default=None, description=words)))
 
 
+# What was said beside the numbers, as log_shape.route hands it on: details, one dict by the names of app/shapes.py's
+# DETAILS, already checked (details.check), of a set and of the whole. A kind it can be said of is checked by its model here.
+# In no published schema: guide gives the names.
+SAID_DESCRIPTION = "What was said of it beside its numbers."
+
+
+class SaidOfSetIn(NumberedSetIn):
+    details: dict | None = Field(default=None, description=SAID_DESCRIPTION)
+
+
+class LiftsSaid(LiftsCommand):
+    sets: list[SaidOfSetIn] = Field(description=LIFTS_SETS_DESCRIPTION)
+    occurred_at: str | None = Field(default=None, description=CARDIO_OCCURRED_AT_DESCRIPTION)
+    details: dict | None = Field(default=None, description=SAID_DESCRIPTION)
+
+
+class CardioSaid(CardioCommand):
+    details: dict | None = Field(default=None, description=SAID_DESCRIPTION)
+
+
+SAID_ARGUMENTS = {"log_lifts": LiftsSaid, "log_cardio": CardioSaid}
+
 # Each of the five's argument model, by the function's name, in the order they were registered until L6.
 LOG_ARGUMENTS = {"log_lifts": LiftsCommand, "log_bodyweight": WeightCommand, "log_measurement": MeasureCommand,
                  "log_food": LogFoodIn, "log_cardio": CardioCommand}
@@ -3236,6 +3258,59 @@ def with_said(base: type[BaseModel], **words: str) -> type[BaseModel]:
               for name, field in base.model_fields.items() if unit_named(field.description or "") != field.description}
     fields |= {name: (Said, Field(default=None, description=text)) for name, text in words.items()}
     return create_model(f"Said{base.__name__}", __base__=base, __doc__=base.__doc__, **fields)
+
+
+def _spelled(name: str) -> str:
+    return "".join(filter(str.isalnum, name)).casefold()
+
+
+def untitled(node) -> None:
+    """Takes out of a published schema, to its end, each title that only repeats the name it stands under: "At Weight" of
+    at_weight. A model that reads the list reads every character of it, and such a title says nothing. One that says more,
+    as a form's own name does, stays, and so does a field that is called title."""
+    if isinstance(node, list):
+        for part in node:
+            untitled(part)
+    elif isinstance(node, dict):
+        for name, held in node.items():
+            named = held.items() if name in ("properties", "$defs") else ()
+            for field, schema in named:
+                if isinstance(schema, dict) and _spelled(str(schema.get("title", ""))) == _spelled(field):
+                    schema.pop("title", None)
+                untitled(schema)
+            if not named:
+                untitled(held)
+
+
+def shortly(schema: dict) -> None:
+    """A json_schema_extra for an argument a null says nothing in: its type and its words alone."""
+    [kind] = [option for option in schema.pop("anyOf") if option.get("type") != "null"]
+    schema.pop("default", None)
+    schema.update(kind)
+
+
+def with_told(base: type[BaseModel], fields: dict[str, tuple[dict, str]], named: tuple = (), numbered: str = "") -> type[BaseModel]:
+    """An argument model with fields more, {name: (its type as a schema writes it, its words)}, under the model's own name.
+    Its schema shows those of named alone, and says that there are more: guide lists them. What a value may be is for the
+    caller to check. numbered: the words of set_number, for a set that says which one it is."""
+    more = {"set_number": (Whole | None, Field(default=None, description=numbered))} if numbered else {}
+    model = create_model(base.__name__, __base__=base, __doc__=base.__doc__, **more, **{
+        name: (Annotated[Any, WithJsonSchema(kind)], Field(default=None, description=words))
+        for name, (kind, words) in fields.items()})
+
+    def shown(schema: dict) -> None:
+        for name in more:
+            shortly(schema["properties"][name])
+            schema["properties"][name].pop("title")
+        for name, (kind, words) in fields.items():  # not sent is not said, so null is not offered: it says nothing here
+            schema["properties"].pop(name)
+            if name in named:
+                schema["properties"][name] = {**kind, "description": words}
+        schema["additionalProperties"] = True
+
+    model.model_config["json_schema_extra"] = shown
+    model.model_rebuild(force=True)
+    return model
 
 
 class ItemResult(BaseModel):

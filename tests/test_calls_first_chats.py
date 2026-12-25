@@ -74,8 +74,8 @@ def test_every_field_of_an_item_its_parts_and_its_details_has_a_type_with_the_wo
     log = bare(tools["log"]["inputSchema"])
     [item] = log["items"]
     assert set(item) == set(log_shape.LOG_FIELDS) - {"key"}
-    assert set(item["parts"][0]) == set(log_shape.folded_row("lifts")) | set(log_shape.folded_row("cardio"))
-    assert set(item["details"]) == {f for kind in log_shape.FOLDED_KINDS for f in log_shape.folded_details(kind)} - {"action", "proposal"}
+    assert set(item["parts"][0]) == {*log_shape.folded_row("lifts"), *log_shape.folded_row("cardio"), *agent_text.TOLD_IN_LOG}
+    assert set(item["details"]) == {f for kind in agent_text.SHOWN_KINDS for f in log_shape.folded_details(kind)} - {"action", "proposal"}
     assert set(item["details"]["entries"][0]) == set(log_shape.folded_row("food"))
     [change] = bare(tools["edit_entry"]["inputSchema"])["items"]
     assert {"kind", "entry_id", "revision", "sets", "kcal", "minutes"} <= set(change) and change["sets"][0]["reps"]
@@ -95,7 +95,7 @@ def test_the_types_are_what_the_services_take():
     shown = bare({"properties": fields})
     assert shown["kg"] == shown["avg_hr"].replace("integer", "number") == shown["value"] == "number | string"
     assert shown["session_id"] == "integer" and shown["new_session"] == "boolean" and shown["action"] == "string"
-    assert shown["own"] == ["string", ["string"]]
+    assert shown["own"] == ["string", ["string"], {"name": "string", "is": "string"}]
     assert shown["entries"][0]["kcal"] == "number | string" and shown["entries"][0]["estimated"] == "boolean"
     for kind, model in agent_text.COMMANDS.items():  # a number the reader takes with its unit says text too
         for field in set(log_shape.folded_details(kind)) & set(model.model_fields) & reading.AS_TEXT:
@@ -347,7 +347,7 @@ def test_a_field_that_holds_nothing_is_left_out_of_a_part_a_food_and_an_item(sen
     ok(send("log", kind="food", details={"entries": [{**rice(), "brand": None}]}))
     ok(send("log", items=[{**tape(84), "key": None, "mood": []}]))
     ok(send("log", **tape(90, "hips", text=None, subject="")))  # a note's fields, and this is none
-    assert "'rpe' is not a field" in send("log", kind="lifts", parts=[{"movement": "bench", "reps": 5, "rpe": 8}])["message"]
+    assert "'mood' is not a field" in send("log", kind="lifts", parts=[{"movement": "bench", "reps": 5, "mood": 8}])["message"]
 
 
 def test_an_import_rows_empty_field_is_left_out_and_a_full_one_is_refused(send):

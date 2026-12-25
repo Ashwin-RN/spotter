@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}{% if on == today %}Today{% else %}{{ on|day(today) }}{% endif %} · Spotter{% endblock %}
 {% block main %}
-{% import "_parts.html" as parts %}
+{% import "_parts.html" as parts %}{# What was said of a workout, cardio or a climb beside its numbers, in words. A set's stand
+   under its table. #}{% macro said_of(details=none) %}{% if details %}<p class="entry-note">{{ details_words(details) }}</p>{% endif %}{% endmacro %}
 {% set on_today = on == today %}
 {# The h1 is day_heading's words: "Today, Tuesday 10 November" reads as one line, shown as Today with the
    day under it. A day with no lead word ("Sunday 8 November") is its date alone. #}
@@ -240,7 +241,10 @@
       <div class="entry-main"><span class="entry-name">Lift session</span></div>
       {{ parts.entry_actions("lift_session", session.id, csrf_token, revision=session.revision|default(none)) }}
     </div>
-    {{ parts.sets_table(session.sets, units) }}
+    {{ parts.sets_table(session.sets, units) }}{{ said_of(session.details) }}{% set told = session.sets|selectattr("details", "defined")|list %}{% if told %}
+    <ul class="bests">
+      {% for s in told %}<li>{{ s.exercise }}, set {{ s.set_number|show("count") }}: {{ details_words(s.details) }}</li>{% endfor %}
+    </ul>{% endif %}
     {% if session.new_bests %}
     <ul class="bests">
       {% for b in session.new_bests %}<li>New best: {{ b.text if b.text else b.exercise ~ " " ~ b.value|show("estimated_max" if b.kind == "estimated_max" else "weight_kg") }}</li>{% endfor %}
@@ -273,7 +277,7 @@
           <div><dt>Calories (kcal)</dt><dd>{% if c.estimate %}{{ c.estimate.kcal|show("kcal", unit=False) }}{% else %}No estimate{% endif %}</dd></div>
           {% if c.machine_kcal is not none %}<div><dt>Machine (kcal)</dt><dd>{{ c.machine_kcal|show("kcal", unit=False) }}</dd></div>{% endif %}
         </dl>
-        {{ parts.entry_note(c.notes) }}
+        {{ said_of(c.details) }}{{ parts.entry_note(c.notes) }}
       </div>
       {% if c.estimate %}<span class="entry-tags"><span class="tag tag-estimate">estimate</span></span>{% endif %}
       {{ parts.entry_actions("cardio_entry", c.id, csrf_token, revision=c.revision|default(none)) }}
@@ -387,7 +391,7 @@
       <div class="entry-main">
         <span class="entry-name">{{ c.grade }} ({{ c.scale }})</span>
         <span class="entry-figures">{{ c.attempts|show("count") }} {{ "attempt" if c.attempts == 1 else "attempts" }}, {{ "completed" if c.completed else "not completed" }}</span>
-        {{ parts.entry_note(c.notes) }}
+        {{ said_of(c.details) }}{{ parts.entry_note(c.notes) }}
       </div>
       <span class="entry-actions"><a class="action" href="/entries/climb/{{ c.id }}/delete">Delete</a></span>
     </li>

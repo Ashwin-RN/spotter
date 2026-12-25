@@ -814,7 +814,7 @@ def test_restore_entry_publishes_undo_edit_and_no_allow_repeat_and_the_instructi
     assert list(schema["properties"]) == ["kind", "entry_id", "items", "undo_edit", "revision", "key"]  # one undo, no way back
     assert "required" not in schema  # with items, each carries its own kind and entry_id
     assert {k: v for k, v in schema["properties"]["undo_edit"].items() if k != "description"} == {
-        "default": False, "title": "Undo Edit", "type": "boolean"}
+        "default": False, "type": "boolean"}
     assert schema["properties"]["undo_edit"]["description"] == (
         "true undoes the last edit of this entry, which must be live: the values from before it come back. An edit "
         "can be undone for 90 days.")

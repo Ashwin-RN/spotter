@@ -780,7 +780,7 @@ def test_each_write_function_publishes_key_with_the_contract_s_words_and_no_othe
         assert after == AFTER_THE_KEY.get(tool["name"], []) and "key" not in tool["inputSchema"].get("required", [])
         # No pattern and no length: Spotter's own check answers, so the caller gets Spotter's fix.
         assert properties["key"] == {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None,
-                                     "description": words, "title": "Key"}, tool["name"]
+                                     "description": words}, tool["name"]
     assert mcp_server.KEY_DESCRIPTION == words and tr.check(words, tr.CLAUDE) == []
     assert len(agent_text.INSTRUCTIONS) == 4020 and " key" not in agent_text.INSTRUCTIONS
 

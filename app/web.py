@@ -178,7 +178,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from sqlalchemy import func, select
 
-from app import calllog, charts, csrf, db, exercises as exercise_list, formatting, links, mcp_server, rules, services
+from app import calllog, charts, csrf, db, details as said_details, exercises as exercise_list, formatting, links, mcp_server, rules, services
 from app import (
     day_rules, finish, fitness_store, grades, measure_store, metrics, pieces, shapes, users, web_auth, weight_store,
 )
@@ -3286,6 +3286,7 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
                 # Which weeks a weekly average leaves out: beside the glance, whose reads come as they are.
                 training_weeks=await _db(trend_rules.training_weeks, user.id, today) if glance else None,
                 cardio_pace=cardio_pace,
+                details_words=partial(said_details.words, units=users.units_for(user)),  # what was said beside the numbers
                 prev_day=prev_day, next_day=next_day,
                 strip=day_strip(request.query_params), form_error=form_error or {},
                 meals=MEALS,

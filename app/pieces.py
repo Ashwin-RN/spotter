@@ -162,28 +162,24 @@ QUESTION = Piece("question", "person", "nothing", "none | get_data", None, (), "
 # What Spotter does not hold, each with its sentence. The only list of its kind: a page may say this in fixed words alone.
 NOT_KEPT: dict[str, str] = {
     "pain": "Spotter keeps no pain scores.", "soreness": "Spotter keeps no soreness scores.",
-    "effort": "Spotter keeps no effort scores.", "stress": "Spotter keeps no stress scores.",
+    "stress": "Spotter keeps no stress scores.",
     "heart-rate-variability": "Spotter keeps no heart rate variability.",
     "blood-pressure": "Spotter keeps no blood pressure.", "body-fat": "Spotter keeps no body fat figure.",
     "muscle-mass": "Spotter keeps no muscle mass figure.",
-    "rest-between-sets": "Spotter does not keep the rest between sets.",
-    "time-of-day": "Spotter does not keep the time of day of a workout.",
-    "hold-type": "Spotter keeps no hold type for a climb.", "grip-type": "Spotter keeps no grip type.",
     "fibre": "Spotter keeps kcal, protein, carbs and fat of food, and no fibre.",
     "sugar": "Spotter keeps kcal, protein, carbs and fat of food, and no sugar.",
     "salt": "Spotter keeps kcal, protein, carbs and fat of food, and no salt.",
     "alcohol": "Spotter keeps no alcohol figure.", "caffeine": "Spotter keeps no caffeine figure.",
     "blood-sugar": "Spotter keeps no blood sugar.", "heart-rate-zones": "Spotter keeps no heart rate zones.",
     "cycling-power": "Spotter keeps no power figure for a ride.", "cadence": "Spotter keeps no cadence.",
-    "elevation": "Spotter keeps no elevation.", "menstrual-cycle": "Spotter keeps no menstrual cycle.",
+    "menstrual-cycle": "Spotter keeps no menstrual cycle.",
     "photos": "Spotter keeps no photos.",
 }
-NOT_KEPT_ALSO = {"hrv": "heart-rate-variability", "rpe": "effort", "rir": "effort", "perceived effort": "effort",
+NOT_KEPT_ALSO = {"hrv": "heart-rate-variability",
                  "body fat percentage": "body-fat", "bodyfat": "body-fat", "bp": "blood-pressure",
-                 "rest time": "rest-between-sets", "rest times": "rest-between-sets", "workout time": "time-of-day",
-                 "time of workouts": "time-of-day", "fiber": "fibre",
+                 "fiber": "fibre",
                  "sodium": "salt", "glucose": "blood-sugar", "heart rate zone": "heart-rate-zones", "watts": "cycling-power",
-                 "elevation gain": "elevation", "menstruation": "menstrual-cycle", "period": "menstrual-cycle", "progress photos": "photos"}
+                 "menstruation": "menstrual-cycle", "period": "menstrual-cycle", "progress photos": "photos"}
 
 # What people ask for in words that name nothing here, each with what to do about it: the function that has it, the name to
 # send, or that Spotter does not keep it. Only said beside a name that was not read, and never a way to read one.
@@ -208,6 +204,10 @@ ELSEWHERE: dict[str, tuple[str, ...]] = {
     "Distance, pace and speed are of one activity: send it by name, such as running.": (
         "distance", "pace", "speed", "mileage", "miles", "kilometres", "kilometers", "km"),
     "Calories burned in cardio come from get_data, area cardio.": ("calories burned", "burned", "calorie burn"),
+    "What was said of a set, a workout or a climb, such as effort, rest or style, comes from get_log, and so does when it "
+    "began.": (
+        "effort", "rpe", "rir", "perceived effort", "rest between sets", "rest time", "rest times", "time of day",
+        "time of workouts", "elevation", "elevation gain", "hold type", "grip type"),
     "Spotter keeps no recovery score. Send what it can be told by, such as bench by sleep.": (
         "recovery", "readiness", "fatigue"),
     "Spotter keeps no vo2 max.": ("vo2", "vo2 max", "vo2max"),

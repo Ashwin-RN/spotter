@@ -19,6 +19,7 @@ from sqlalchemy import select
 
 from app import db, mcp_server, rules, services, web
 from app.formatting import KG_KM, Units
+from app.log_shape import said_names
 from app.mcp_schemas import LOG_ARGUMENTS, LogSetIn, SetIn
 from app.models import User
 from tests.live import EntryVersion, Goal, Routine, brought_in
@@ -514,6 +515,7 @@ def test_log_lifts_takes_its_own_set_model_and_edit_entry_takes_set_in_with_the_
     # edit_entry's set takes one field more, a number with no unit (docs/rebirth.md, Stage 10).
     theirs = {k: v for k, v in edit["$defs"]["SaidSetIn"]["properties"].items() if k != "exercise"}
     assert theirs.pop("weight")["description"] == "A number with no unit, in the person's own unit."
+    assert theirs.pop("set_number")["type"] == "integer"  # which set it is (figures-phase-2.md, 2b)
     for field, unit in (("weight_kg", "kg"), ("weight_lb", "lb")):  # so its two weights speak of a unit said alone
         words = same[field]["description"].replace(f", or gave no unit and units.weight is {unit}", "")
         assert words != same[field]["description"]
@@ -550,10 +552,11 @@ def test_log_lifts_takes_its_own_set_model_and_edit_entry_takes_set_in_with_the_
     assert (tempo["error"], tempo["message"], tempo["fix"]) == (
         "invalid_field", "Part 1: 'tempo' is not a field of a part.",
         "Use: movement, weight_kg, weight_lb, reps, time_s, distance_m, exact, minutes, distance_km, distance_mi, "
-        "set_number, weight, distance.")
+        f"set_number, weight, distance, {', '.join(said_names('set'))}.")
     again = failed(http, token, "edit_entry", {"kind": "lift_session", "entry_id": hold["id"], "revision": 1,
                                                "sets": [{"exercise": "Plank", "weight_kg": 0, "tempo": 90}]})
-    assert again["fix"] == "Use: exercise, weight_kg, weight_lb, reps, time_s, distance_m, weight."
+    assert again["fix"] == ("Use: exercise, weight_kg, weight_lb, reps, time_s, distance_m, weight, set_number, "
+                            f"{', '.join(said_names('set'))}.")
     refused = failed(http, token, "log", {"kind": "lifts", "parts": [{"movement": "Plank", "weight_kg": 0,
                                                                        "reps": 60}]})
     # The service's own words, said as log was sent (log-and-guide.md, said_as_sent): Set 1 is parts[0].
