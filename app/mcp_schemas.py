@@ -750,7 +750,8 @@ class GoalNumbers(BaseModel):
         description="The pace so far, in unit per week, since the goal was set: over 6 to 26 weeks. Signed. A lift's "
                     "trend is the last 6 weeks only, so the two can differ: say the weeks with each.")
     projected_date: str | None = Field(
-        description="The middle of projected_range, YYYY-MM-DD, or null. Never say it alone: say projected_note.")
+        description="The middle of projected_range, YYYY-MM-DD. Null when its to is null, or no day can be given. "
+                    "Never say it alone: say projected_note.")
     projected_range: ProjectedRange | None = Field(
         default=None, description="The days the target may be reached between at the pace so far, meant to hold the "
                                   "true day 8 times in 10. Null when no day can be given, or it is reached.")
@@ -2168,7 +2169,8 @@ class GetDataResult(BaseModel):
         default=None,
         description="Present when more rows match: send it as cursor, with the same query, for the next rows.")
     goals: list[OpenGoal] = Field(
-        description="The open goals this query is about, such as the filtered lift's, each with its plan line.")
+        description="The open goals this query is about, such as the filtered lift's, each with its plan line. "
+                    "Over days that are gone: the goals open on the last of them, as they stood then.")
     targets: Targets = Field(description="The person's targets.")
     summary: str = Field(description="What came back, in one line, ready to quote.")
     note: str | None = Field(
