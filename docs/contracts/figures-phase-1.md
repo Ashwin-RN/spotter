@@ -45,7 +45,7 @@ Approved by the owner on 24 December 2026, with the plan's numbered list. The li
 ### 1d. Comparisons
 
 - Four groups of days: with; known to be without (said to be rest or missed; for a new best, a day that lift was done with no best); other training logged and none of this; nobody said. The last two are named with their counts and are never in "without". Lifting, cardio and climbs are training; "a workout" stays lifting. For food, sleep, water, steps and the like, a day with none logged is a day nobody spoke for.
-- `trained` counts as a workout, and as not known for one lift.
+- `trained` counts as a workout, and as not known for anything narrower: one lift, running, cardio, climbs (1p).
 - Under 5 days on a side: the day counts, no averages. 5 to 9, or too few spells: both averages and "too few days to tell". From 10: "tends to be higher" or "lower", or "no clear difference". The record does not say why, and the answer says that.
 - When fewer than 5 days are known to be without and at least 5 are days nobody spoke for: both averages, the second named "days with none logged", no claim, and what would settle it: naming the rest days.
 - Asked either way round, the claim is worked out for the way that has enough days. Nothing is said twice.
@@ -91,6 +91,7 @@ Approved by the owner on 24 December 2026, with the plan's numbered list. The li
 - A lift said through an assistant, a new set or an edit, over 1.5 times the person's heaviest of that lift in the last 365 days, waits for a yes. A lift with no history does not wait. The other sets of the call are saved.
 - It waits as a doubtful weigh-in does, in `weight_proposal`, with no end: until it is answered. The day page shows it with a yes and a no.
 - A yes for lifts and a yes for weigh-ins are separate, each answered by its own kind. The answer itself says what to send, since an assistant with the old instructions knows only the weigh-in's.
+- How it waits, and what a yes covers: 1p, which takes the place of what this piece first did.
 - It is in no best, goal, chart, figure, count or export until the yes. It goes with the account and with "stop keeping my health data".
 
 ### 1j. One question at a time
@@ -135,6 +136,45 @@ The questions of phase 0, asked again on the joined code, left three that Spotte
 - **A day ahead is asked for, never reckoned.** What gives a pace or a rate says where the day comes from: `get_figures` ("weight to 78 kg", "squat to 140 kg") or `get_goals`. It stands where an assistant picks its function as well as beside the rate.
 - Proof: the three questions pass in 2 of 3 chats on both assistants; the count is right on made-up people whose target changed, was cleared, or was set part way.
 
+### 1p. What two reviews proved (added 2026-12-25)
+
+Two outside readers gave 46 findings on the joined code; each was tried on made-up records before it was believed. These rules put the proven ones right.
+
+**A set that waits**
+- The record never holds what nobody said, before the answer, after a yes or after a no.
+- One question a call. It names every doubtful weight, each with the heaviest there is of its lift. A yes covers the weights named and no other.
+- A log: its other sets are saved. A set that waits keeps the number and the place it was said in, and belongs to the session of its call: the yes puts it there, in that one session, with the call's notes once.
+- An edit waits whole. Until the yes nothing of it is written. A no leaves the session as it was, and the answer says how to put the right number in that same set. A yes to an edit of a session that has changed since writes nothing, says how the session stands and asks for the edit again. So does a yes whose session is gone.
+- The same call sent again writes nothing twice: while it waits it is the same question, after a yes it is answered as saved, after a no as not saved. A true second set of that weight has a way in, and the answer says it.
+- Over 1.5 times is the whole rule: no least step in kg.
+- The answer to a yes says what a log's own would: a clash with `rest` or `missed` too.
+- A question of 1j is in the first answer of a call alone, never in the kept one that a repeat gets.
+
+**Days**
+- One source for the days trained: a logged lift, cardio or climb, or `trained`. The streak, the first workout of a week, the four weeks and the 28 days, `get_trends`, `get_figures` and the pages read it. `trained` is said as a workout of no known kind, never as a lift session; in a week it leaves the count and the minutes of anything narrower not known, never 0.
+- One source for the food days of every average, sum over days and comparison: `day_rules.food_days`, in `get_trends`, `get_progress`, `get_data`, `get_figures` and the pages. A day said `nothing` with food logged is a day that may not be whole: left out and named. Today said `nothing` is over, as `all` is.
+- A day said `rest` or `missed` with training logged is a day of other training, never one known to be without.
+- `all` with no food logged: what was eaten, what is left and the net are not known, on every page and in every answer.
+- Nothing eaten is a figure of 0 that was said: a record that holds only that is not an empty one.
+- An average nobody can speak for is not shown as 0. Where a field must be a number, a field beside it says that it is not known, and no page draws the 0.
+- A day of a person who moved west is counted once, by the last word said, and the same in every reader.
+- Targets are dated by the person's day in the zone the call sets.
+- "None logged" is said only where nothing was logged. Where days were left out, they are named.
+
+**Comparisons**
+- "The next session": known to be without when each day between the two is known. The first session ever has none before it. What is counted in days is called days.
+- A claim needs the step itself to pass the least change that matters, on the side the two averages show. What is claimed is what is seen.
+- Two periods are compared by a measure both hold. Days outside them choose nothing.
+
+**Days ahead and limits**
+- A line that is flat or goes away is `behind`, with no day, also where its readings have touched the target.
+- A lift's best stands above its line whichever way the line goes.
+- The picture draws a last day only where the sentence gives one.
+- A look back at an earlier year gives the year, speaks of the past, and uses the names of then. `get_data` over days that are gone carries the goals as they stood, as `get_figures` does (1f).
+- A distance or a weight asked for in a person's unit is met by an entry that says the same in that unit.
+- `m` is never months. Two ends said from now are both read from now. 29 February, and the end of a month on its last day, are read.
+- Every line over time breaks at a silence and stands on a height of at least 4 small changes: the small ones on the pages too.
+
 ## C. The database: one change, 0036
 
 | Table | Columns |
@@ -144,7 +184,7 @@ The questions of phase 0, asked again on the joined code, left three that Spotte
 | `question_asked` | id, user_id (cascade), name (32), about_date, asked_on, answered (null: not yet), created_at |
 | `question_choice` | user_id (primary key, cascade), suggest (true or false), said_at (when they last said either). One row a person at most; no row means on |
 
-- Down drops `target_change`, `question_asked` and `question_choice`, and refuses while a day fact or a kept version of one is held. No older table is altered, up or down.
+- Down drops `target_change`, `question_asked` and `question_choice`, and refuses while a day fact or a kept version of one is held, or a lift waits for a yes. No older table is altered, up or down.
 - The day the phase ships, a build from before it does not start on the changed database. After that, faults are put right forwards.
 
 ## D. Packages
@@ -161,6 +201,10 @@ Built apart, each in its own worktree from the commit that holds this contract, 
 | P6 today is not over | 1m | `day_rules`, `services/compare`, `services/page_reads`, `services/trends`, the words that go with them |
 | P7 the switch | 1n | `question_choice` in 0036, `services/account`, `services/asks`, `services/export`, `settings.html`, the privacy page's line |
 | P8 what the questions showed | 1o | `services/page_reads`, `services/targets`, `agent_text`, the words of `trends` and `progress` |
+| P9 reply checks | phase 0 | `evals/figures.py` |
+| P10 the set that waits | 1p, first part | `services/slips`, `lifts`, `entries`, `weight`, `mcp_server`, `agent_text`, `day.html`, 0036's way down |
+| P11 days | 1p, second and third part | `day_rules`, `services/compare`, `trends`, `progress`, `data`, `food`, `log`, `account`, `days`, the pages' words |
+| P12 ahead and limits | 1p, last part | `finish`, `chance`, `charts`, `times`, `pieces`, `services/goals`, `data`, `page_reads` |
 | The lead | the join, the fingerprints, the can-and-cant pages, the first instructions, the privacy pages, dated notes in older contracts, the rule pages in `library/` | |
 
 ## E. Tests
