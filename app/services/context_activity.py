@@ -98,63 +98,6 @@ def _record_switched(user_id, entry, key):
     return result
 
 
-def edit_climb(s, user, entry_id, changes, by, *, drawn_at=None):
-    """edit_entry's half for a climb on the switched store: any of its five fields, checked as recording checks
-    them, and its notes where a climb takes them, with the caller's revision when it has one."""
-    from app import rules, users
-    from app.services import common, weight
-    if not weight._allowed(s, user, by):
-        return weight._refused()
-    row = common.owned(s, fitness_store.ActivityClimb, user.id, entry_id)
-    if row is None:
-        return common.not_found("climb")
-    conflict = fitness_store.stale(row, changes.get("revision")) or common.entry_changed(row, drawn_at)
-    if conflict:
-        return conflict
-    fields = {k: v for k, v in changes.items() if k != "revision"}
-    can_change = (*CLIMB_FIELDS, "notes") if common.takes_notes("climb") else CLIMB_FIELDS
-    if not fields or set(fields) - set(can_change):
-        return rules.error("invalid_field", "A climb can change: " + ", ".join(can_change) + ".",
-                           "Send one or more of those fields.")
-    new = {f: getattr(row, f) for f in can_change}
-    if "date" in fields:
-        new["date"], problem = rules.changed_date(fields["date"], users.today_for(user), "climbs")
-        if problem:
-            return problem
-    for field in ("scale", "grade"):
-        if field in fields:
-            new[field], problem = rules.required_text(fields[field], field, limit={"scale": 32, "grade": 24}[field])
-            if problem:
-                return problem
-    for field in ("attempts", "completed"):
-        if field in fields:
-            new[field] = fields[field]
-    if "notes" in fields:  # null or blank clears it
-        new["notes"], problem = common.entry_notes(fields)
-        if problem:
-            return problem
-    try:
-        Climb(new["date"], new["scale"], new["grade"], new["attempts"], new["completed"])
-        if len(new["scale"]) > 32 or len(new["grade"]) > 24 or new["attempts"] > 1000:
-            raise ValueError
-    except (ValueError, TypeError):
-        return rules.error("invalid_field", "That is not a climb Spotter can keep.",
-                           "Give a scale, a grade, 1 to 1,000 attempts and whether it was completed.")
-    before = common.row_dict(row)
-    changed = [f for f in can_change if getattr(row, f) != new[f]]
-    if changed:
-        common.keep_version(s, row, by)
-        for field in changed:
-            setattr(row, field, new[field])
-        row.updated_at = db.utcnow()
-        s.flush()
-    from app import links
-    return dict(kind="climb", id=row.id, changed=changed, before=before, after=common.row_dict(row),
-                links={"day": links.page("day", date=row.date)},
-                summary=("Climb: nothing changed." if not changed else "Climb changed: notes changed."
-                         if "notes" in changed else "Climb changed."))
-
-
 def climb_history(user_id, *, start, end, scale=None, for_assistant=True):
     _window(start, end)
     with db.new_session() as s:

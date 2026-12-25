@@ -54,7 +54,6 @@ from datetime import timedelta
 from sqlalchemy import func, or_, and_, select
 
 from app import db, fitness_store, import_store, measure_store
-from app import weight_store as store
 from app.models import User
 from app.rules import error
 from app.services import common, entries, measure, weight
@@ -400,39 +399,25 @@ def _version_kept(s, item, row) -> bool:
     """Whether an updated entry's newest kept version is the one this batch's own edit kept: an edit, of the
     revision the entry held before the batch (prior_revision), no older than common.VERSION_DAYS. Only then does its
     store's undo put back what the batch changed."""
-    since = db.utcnow() - timedelta(days=common.VERSION_DAYS)
-    for model, history in ((store.Weight, store.history), (measure_store.Event, measure_store.history)):
-        if isinstance(row, model):  # as weight.undo and measure.undo read it: the newest by revision
-            newest = s.execute(select(history.c.revision, history.c.action).where(
-                history.c.user_id == row.user_id, history.c.entry_id == row.id, history.c.at >= since)
-                .order_by(history.c.revision.desc()).limit(1)).first()
-            return newest is not None and newest.action == "edit" and newest.revision == item.prior_revision
     version = common.newest_version(s, row)  # as entries._undo_edit reads it
     return (version is not None and version.why == "edit"
             and json.loads(version.before).get("revision") == item.prior_revision)
 
 
 def _put_back(s, user, row, by) -> dict:
-    """An updated member back to its version from before the batch, through its store's own undo: its answer, undone
+    """An updated member back to its version from before the batch, through the one undo of every kind: its answer, undone
     true when it put something back. One the batch deleted comes back as restore_entry brings it back."""
     if row.deleted_at is not None:
         return _restore(s, row, by)
-    if isinstance(row, store.Weight):
-        return weight.undo(s, row, by)
-    if isinstance(row, measure_store.Event):
-        return measure.undo(s, row, by)
     return entries._undo_edit(s, type(row), fitness_store.kind_of(row), user, row.id, by)
 
 
 def _restore(s, row, by) -> dict:
-    """A deleted entry back, as restore_entry restores it: a weigh-in keeps a version first, a measurement goes through
-    its store's restore, an activity or food entry moves to its next revision."""
+    """A deleted entry back, as restore_entry restores it: at its next revision, a measurement through its store's
+    restore."""
     if isinstance(row, measure_store.Event):
         return {"undone": "error" not in measure.restore(s, row, by)}
-    if isinstance(row, store.Weight):
-        weight.keep(s, row, by, "restore")
-    else:
-        fitness_store.turn(row)
+    common.move_on(s, row, by, "restore")
     row.deleted_at = None
     s.flush()
     from app.services import exercises_own  # an own exercise an import's undo hid, shown again as restore_entry does

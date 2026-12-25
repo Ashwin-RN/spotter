@@ -118,7 +118,7 @@ from app.services import measure, weight
 from app import db, formatting, links, metrics, rules, shapes, users
 from app.log_shape import table_word
 from app.models import (
-    CLAUDE_CAN, IMPORTED, Bodyweight, CardioEntry, Exercise, FoodEntry, Goal, Measurement, Program,
+    CLAUDE_CAN, IMPORTED, Bodyweight, CardioEntry, Exercise, Goal, Measurement, Program,
     Routine, SavedFood, User, entry_models,
 )
 from app.rules import error, quote

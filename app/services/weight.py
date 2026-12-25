@@ -431,11 +431,6 @@ def values(user, on, kg, by, dedupe, entry_id, *, source=None, instant=None, not
                 notes=notes, created_at=now, updated_at=now, revision=1, deleted_at=None)
 
 
-def keep(s, row, by, action):
-    """Keep the row as it stands as a prior version, and move it to the next revision."""
-    common.keep_version(s, row, by, action)
-
-
 READING = "reading"  # a weigh-in that stands beside the day's others, and takes the place of none
 
 
@@ -482,7 +477,7 @@ def record(s, user, data, by, *, approved=False):
             return hold(s, user, by, {**payload, "date": on.isoformat()}, rows)
         if mode == "legacy" and existing:
             prior = s.get(Weight, existing[0][2])
-            keep(s, prior, by, "replace")
+            common.move_on(s, prior, by, "replace")
             prior.deleted_at = db.utcnow()
             replaced = common.row_dict(prior)
         row = new(s, user, on, kg, by, key, source=data, instant=instant, notes=notes)
@@ -521,9 +516,3 @@ def note_sent(e) -> None:
     """A changed weight is kept beside the number and the unit it was said in (entries.Own.settle)."""
     if "kg" in e.changed:
         e.row.original_unit, e.row.original_value = _said(e.sent, e.row.kg)
-
-
-def undo(s, row, by):
-    """import_undo's: restore_entry's own undo of a weigh-in's last edit."""
-    from app.services import entries
-    return entries._undo_edit(s, Weight, KIND, s.get(User, row.user_id), row.id, by)

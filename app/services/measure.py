@@ -260,12 +260,6 @@ def told(s, row) -> dict:
     return {"day": day_of(s, row.user_id, row.kind, row.date)}
 
 
-def undo(s, row, by):
-    """import_undo's: restore_entry's own undo of a measurement's last edit."""
-    from app.services import entries
-    return entries._undo_edit(s, Event, KIND, s.get(User, row.user_id), row.id, by)
-
-
 def removable(s, row):
     """An error when the day's value without this event would leave the kind's range: a total that held later
     amounts back, taken away."""

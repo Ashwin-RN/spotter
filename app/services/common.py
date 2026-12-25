@@ -103,7 +103,7 @@ from sqlalchemy.orm import Session
 from app import db, fitness_store, formatting, import_store, measure_store, rules, users, weight_store
 from app.calllog import KEY_HOURS, REQUEST_ID, VERSION_DAYS
 from app.models import (
-    CALLERS, STATUSES, Bodyweight, CallLog, CardioEntry, EntryVersion, Exercise, ExerciseAlias, LiftSession, LiftSet,
+    CALLERS, STATUSES, Bodyweight, CallLog, CardioEntry, Exercise, ExerciseAlias, LiftSession, LiftSet,
     Measurement, User, WriteKey,
 )
 from app.rules import as_sent, error, keep, quote, span, to_float

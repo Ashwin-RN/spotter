@@ -22,6 +22,7 @@ MODES = ("total", "increment")
 class Event(Base):
     __tablename__ = events.name
     __table__ = events
+    public_kind = "measurement"
 
 
 class PriorEvent(Base):

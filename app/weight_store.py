@@ -55,6 +55,7 @@ def heads_for(settings=None):
 class Weight(Base):
     __tablename__ = readings.name
     __table__ = readings
+    public_kind = "bodyweight"
 
 
 class PriorWeight(Base):
