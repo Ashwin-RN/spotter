@@ -211,7 +211,7 @@ The rule, from the American College of Sports Medicine: add 2 to 10% when the we
 - What a goal needs beyond today's columns (the weight, the scale and the grade) goes in `details` of `plan_goal`: the same kind of column, in the same migration.
 - `climb` has no date worked out ahead: a place in an order is no amount. Its line says where it stands.
 - `times_weight` always says both parts, since it also moves when only the body weight does.
-- `LATE` in `app/finish.py` gets its row for each, measured as phase 1 did: on pace, at most 15 of 100 told "behind". One that has no such figure says no status but reached or not.
+- `status` in `app/finish.py` is one rule for every kind (phase 1, 1g), so a new kind needs no row there. Each is measured as phase 1 did: on pace, at most 15 of 100 told "behind". One that misses it by far says no status but reached or not.
 - **Proof:** the 4 of today byte for byte before and after the table. The first 12 goals of the 25 people asked for, set in chat.
 
 ### 2k. The index of the person in the first call

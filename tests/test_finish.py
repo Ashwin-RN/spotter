@@ -103,12 +103,14 @@ def test_a_best_of_28_days_aims_at_the_best_and_has_no_last_day_before_12_weeks(
         assert (finish.ahead(steady, on(days - 1), 112.0, False, best=True, since=D0).last is not None) == given
 
 
-def test_a_slower_last_stretch_moves_the_last_day_and_a_faster_one_the_first():
-    slowed = line(range(0, 112), wobble=0.1)
-    slowed = [(d, v if n < 84 else 75.8 - 0.02 * (n - 84)) for n, (d, v) in enumerate(slowed)]
-    found = finish.ahead(slowed, on(111), 72.0, True, since=D0)
-    lately = on(111) + timedelta(days=(75.8 - 0.02 * 27 - 72) / 0.02)  # its own pace, held
-    assert found.last is None or found.last >= lately - timedelta(days=5)
+def test_a_last_stretch_at_another_pace_moves_the_days_further_apart():
+    """The first 12 weeks at 0.05 a day, the last 4 at the same pace, slower or faster."""
+    def last_stretch(pace):
+        points = [(d, v if n < 84 else 75.8 - pace * (n - 84)) for n, (d, v) in enumerate(line(range(0, 112), wobble=0.1))]
+        return finish.ahead(points, on(111), 72.0, True, since=D0)
+    same, slowed, faster = (last_stretch(pace) for pace in (0.05, 0.02, 0.08))
+    assert slowed.last > same.last and faster.first < same.first
+    assert slowed.last - slowed.first > same.last - same.first < faster.last - faster.first
 
 
 def status(points, today, target, by, set_on, best=False, short=0.0, small=0.4, arrives=False,
@@ -126,69 +128,38 @@ def test_status_against_the_persons_own_date():
     assert status(away, on(99), 70.0, on(300), D0) == "behind"
     assert status(away, on(99), 70.0, on(300), on(80)) == "not enough data"            # set 19 days ago
     assert status(away, on(99), 70.0, on(300), on(71)) == "behind"                     # set 4 weeks ago
-    # Too far off for any day: from the plan line, by more than a small change.
-    assert status(points, on(99), 40.0, on(1500), D0, short=0.4) == "on track"
-    assert status(points, on(99), 40.0, on(1500), D0, short=0.5) == "behind"
+    # Too far off for any day: the same chance all the same. 40 kg is there on day 800.
+    assert status(points, on(99), 40.0, on(1500), D0) == "on track"
+    assert status(points, on(99), 40.0, on(500), D0) == "behind"
 
 
-# Which rules make a kind of goal behind (finish.LATE): a first day after the date or a pace that does not lead there, a
-# middle day late by over half the time left, and one late at all with the last 6 weeks flat or gone the other way.
-@pytest.mark.parametrize("kind, never_there, far, still", [
-    ("lift", True, True, True), ("cardio_best", True, True, True),
-    ("bodyweight", True, True, False), ("measurement", True, False, False)])
-@pytest.mark.parametrize("rule", ["never there", "far", "still"])
-def test_each_kind_of_goal_goes_by_its_own_rules(kind, never_there, far, still, rule):
+@pytest.mark.parametrize("best", [0, -1])
+def test_every_kind_of_goal_goes_by_one_chance(best):
+    """The same readings and the same date get the same word whatever the goal is about, and whatever the last 6 weeks did."""
     points = [(d, v + 0.8 * math.sin(i / 3)) for i, (d, v) in enumerate(line(range(0, 100, 2)))]  # an unsteady pace
-    today, best = on(99), -(kind in ("lift", "cardio_best"))  # the line falls, and the lowest of 28 days is the best
+    today = on(99)
     found = finish.ahead(points, today, 70.0, True, best=best, since=D0)
-    ahead = (found.middle - today).days
-    a_little, a_lot = (today + timedelta(days=round(ahead / share)) for share in (1.4, 1.6))  # late by 0.4, by 0.6
-    assert found.first < a_lot < a_little < found.middle
-    word = lambda by, lately=None, set_on=D0: status(points, today, 70.0, by, set_on, best=best, kind=kind,  # noqa: E731
-                                                     lately=lately)
-    said = lambda yes: "behind" if yes else "on track"  # noqa: E731
-    if rule == "never there":
-        assert word(found.first - timedelta(days=1)) == said(never_there)
-        away = line(range(0, 100, 2), per_day=0.05)
-        assert status(away, today, 70.0, on(300), D0, best=best, kind=kind) == said(never_there)
-        # A steady line, so the first day alone decides: the middle day is late by a few days, not by half the time left.
-        steady = line(range(0, 100, 2), wobble=0.02)
-        near = finish.ahead(steady, today, 70.0, True, best=best, since=D0)
-        by = near.first - timedelta(days=1)
-        assert (near.middle - by).days < (by - today).days / 4
-        assert status(steady, today, 70.0, by, D0, best=best, kind=kind) == said(never_there)
-    elif rule == "far":
-        assert word(a_little) == "on track"
-        assert word(a_lot) == said(far)
-    else:
-        for lately in (finish.FLAT, finish.AWAY):
-            assert word(a_little, lately) == said(still)
-            assert word(found.middle, lately) == "on track"           # not late: the last 6 weeks alone are no reason
-            if still:                                                 # a goal in its first 4 weeks is never behind
-                young = finish.status(found, today, a_little, on(80), 0.0, 0.4, kind=kind, arrives=False, lately=lately)
-                assert young == "not enough data"
-        assert word(a_little, finish.TOWARDS) == word(a_little) == "on track"
+    words = []
+    for ahead in range(-5, 400, 5):
+        said = {status(points, today, 70.0, today + timedelta(days=ahead), D0, best=best, kind=kind, lately=lately)
+                for kind in goals.KINDS_NOW for lately in (None, finish.FLAT, finish.AWAY, finish.TOWARDS)}
+        assert len(said) == 1, ahead
+        words += said
+    turns = words.index("on track")
+    assert words == ["behind"] * turns + ["on track"] * (len(words) - turns)      # a later date is never the worse one
+    assert found.first < today + timedelta(days=turns * 5 - 5) < found.middle     # late by a little is no reason
+    assert status(points, today, 70.0, on(110), on(80), best=best) == "not enough data"      # a goal set 19 days ago
 
 
-def test_every_kind_of_goal_has_its_rules():
-    assert tuple(finish.LATE) == goals.WITH_EXERCISE + ("bodyweight", "measurement")
-    assert set(finish.LATE) == set(goals.KINDS_NOW)
-
-
-@pytest.mark.parametrize("kind, behind", [
-    ("lift", True), ("cardio_best", True), ("bodyweight", True), ("measurement", False)])
-def test_a_middle_day_too_far_off_to_give_counts_as_late(kind, behind):
-    """The first day can still be given and is before the date; the middle is over twice the history away."""
+@pytest.mark.parametrize("best", [0, -1])
+def test_a_middle_day_too_far_off_to_give_goes_by_the_same_chance(best):
+    """The first day can still be given; the middle is over twice the history away."""
     points = [(d, v + 0.9 * math.sin(i / 3)) for i, (d, v) in enumerate(line(range(0, 100, 2), per_day=-0.012))]
-    best = kind in goals.WITH_EXERCISE
     found = finish.ahead(points, on(99), 75.0, True, best=best, since=D0)
     assert found.why == "far" and found.first and found.middle is None
-    near = found.first + timedelta(days=5)
-    assert status(points, on(99), 75.0, near, D0, best=best, kind=kind) == ("behind" if behind else "on track")
-    # A date further off than any day is given for: the last 6 weeks decide where the kind goes by them, else the plan line.
-    later = on(99) + timedelta(days=finish.TIMES_AHEAD * found.history + 30)
-    word = status(points, on(99), 75.0, later, D0, best=best, kind=kind, lately=finish.FLAT)
-    assert word == ("behind" if best else "on track")
+    assert status(points, on(99), 75.0, found.first - timedelta(days=30), D0, best=best) == "behind"
+    later = on(99) + timedelta(days=finish.TIMES_AHEAD * found.history + 30)      # further off than any day is given for
+    assert status(points, on(99), 75.0, later, D0, best=best, lately=finish.FLAT) == "on track"
 
 
 def test_a_first_day_alone_that_narrows_nothing_is_not_said():
@@ -348,7 +319,7 @@ def a_long_weight_goal(user):
 def a_long_lift_goal(user):
     for i, n in enumerate(range(100, -1, -4)):
         squat(user, n, 100 + 0.2 * (100 - n) + (0 if i % 2 else 2))
-    g = goal(user, kind="lift", exercise="Back Squat", target_value=140, target_date=day(user, 120))
+    g = goal(user, kind="lift", exercise="Back Squat", target_value=136, target_date=day(user, 120))
     since(user, g["id"], 100, 100.0)
     return g["id"]
 

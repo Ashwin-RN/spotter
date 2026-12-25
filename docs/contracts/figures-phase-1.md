@@ -70,16 +70,36 @@ Approved by the owner on 24 December 2026, with the plan's numbered list. The li
 
 ### 1g. The day a goal is reached
 
-- `app/finish.py`, pure. From the readings since the last break (`day_rules.current_run`), at most the last 26 weeks and at least 42 days where there are that many: the pace of each 4 weeks (a third of the history when it is under 12 weeks), less what the wobble of single readings makes of it. A range meant to hold 8 in 10, its slow end 40% slower, widened to hold the day the last stretch's own pace gives.
+- `app/finish.py`, pure. From the readings since the last break (`day_rules.current_run`), at most the last 26 weeks and at least 42 days where there are that many. The pace is the straight line through them. The days ahead are a random walk with drift ([Hyndman and Athanasopoulos, Forecasting: Principles and Practice, 3rd edition](https://otexts.com/fpp3/prediction-intervals.html), table 5.2): the history is cut into stretches of a quarter of it, at most 4 weeks, and the spread is how far each stretch lands from the pace. A range meant to hold 8 in 10, on Student's t, which that page does not name. Its slow end is at a pace 20% slower.
+- That rule was measured on 25 December 2026 and took the place of the one built the day before, which went by how much the pace of one stretch differs from the next, a slow end 40% slower, and the last stretch's own pace. The owner's yes, the same day: "a textbook way of giving goal dates is tried, and taken only if it wins". The textbook alone, on weekly means, did not win: it held 77 in 100 lifts and 60 in 100 times. With stretches in place of weeks, the pace of the card and the slower end it did.
 - For a lift the range aims at the best of 28 days, as "reached" does, and its first day at the furthest a best has stood above the line.
 - No day at all with fewer than 6 readings, or readings over less than 4 weeks, or when the record has gone silent. No day further off than twice the history. A last day for a lift only after 12 weeks.
 - New on each goal: `projected_range` {`from`, `to` (null: no last day can be given), `days_of_history`} and `projected_note`, the sentence. `projected_date` stays: the middle, or null.
-- `status`: `behind` when even the first possible day is after the person's date, or the line is flat or moves away. Two more rules go by the kind of goal (`LATE` in `app/finish.py`). For a lift, a time over a distance and body weight: also when the middle day is later than the date by over half the time left. For a lift and a time over a distance: also when the middle day is later than the date at all, or too far off to give, and the last 6 weeks were flat or went away from the target. A measurement goes by neither. When the goal is too far off for any day, from where the line stands against the plan line, by more than a small change. In a goal's first 4 weeks never `behind`: `not enough data`. No new word for `status`.
+- `status`: `behind` when the chance to be there by the person's date is under 1 in 4, on the same walk. One rule for every kind of goal. A pace that is flat or moves away has no chance, nor has a date that is past. In a goal's first 4 weeks never `behind`: `not enough data`. No new word for `status`. It took the place of rules by kind of goal (`LATE`) on 25 December 2026.
 - A first day with no last day is not said when it is nearer than a third of the way to the middle day: it narrows nothing. The sentence says that no day can be given yet, and `projected_range` and `projected_date` are null. The status still reads that first day.
 - One pace on a card: the pace said is the pace the range uses.
 - "Reached" for a lift stays one session at the target, and the answer names that session and its day.
 - Words on the Goals page, the goal chart, `/hi`, the home page's example, both can-and-cant pages and the functions' own.
-- Proof: weight, 2 months and 1 year: the true day no earlier than the first possible day at least 90% of the time; from halfway on, inside at least 80% of the ranges with both ends. Lifts: 85%, and 80% inside for 1-year goals from halfway. People exactly on pace told `behind`: at most 10% for body weight, 15% for lifts, times and measurements. Measured where it is worst: weight 7.3% of 3,000, a lift 11.0% of 2,873 (a smaller run of 290 gave 16.2% at the same point), a time 11.1% of 2,969, a waist 7.5% of 3,000. 3 years: the share that gets a day at all, as it is.
+- Marks: the true day before the first day in at most 10 in 100 (lifts 15); from halfway on, inside at least 80 in 100 of the ranges with both ends (lifts: goals of 1 year). People exactly on pace told `behind`: at most 10 in 100 for body weight, 15 for lifts, times and measurements. 3 years: the share that gets a day at all, as it is.
+- Proof, 25 December 2026, on made-up people who slow down, stall, stop for 3 weeks, start fast, change pace, log daily or once a week, or swing nearly twice as far: 1,800 at each point, and 1,000 exactly on pace for each way of logging. Goals of 2 months, 3 months, 1 year and 3 years, asked at a third, half and two thirds. Slowing is Hall 2011's and a lift's swing Halperin 2022's (phases 3 and 2 name them). How far a weight, a time and a waist swing is picked.
+
+| | Weight | Lift | Time | Waist |
+|---|---|---|---|---|
+| True day before the first, all | 3.0% | 2.0% | 1.5% | 2.2% |
+| at its worst point | 6.0% | 10.9% | 3.9% | 7.3% |
+| True day inside, both given | 84.6% | 92.2% | 84.4% | 89.6% |
+| at its worst point, from halfway | **67.5%** | 94.0% | 88.9% | 85.4% |
+| Both days given | 19.9% | 2.7% | 0.6% | 5.8% |
+| Any day given | 62.9% | 27.5% | 6.7% | 32.6% |
+| On pace, told `behind`, at its worst point | 10.0% | 9.2% | **21.1%** | 8.2% |
+| the same, whichever way they log | **10.9%** | **16.2%** | **22.6%** | 11.9% |
+| Late by half the time left, told so | 52.8% | 30.2% | 18.1% | 31.8% |
+| the same, by the rules before | 43.3% | 40.3% | 41.3% | 22.6% |
+
+- What misses its mark is in bold. Weight inside: a goal of 2 months at halfway (71.9% before). On pace: a time in a goal of 3 months at halfway. The rules before told on pace people `behind` in up to 24% of weights, 47% of lifts and 53% of times, not the 7 to 11% this piece first gave: those were measured on fewer kinds of people. The price is that fewer people who will be late with a lift or a time are told so.
+- No mark covers these, and both days hold less: at a third of the way, 32 in 100 body weights in a goal of 3 months (141 people, 13 before) and 64 in a goal of 1 year (119, 63 before); in a goal of 3 years at half, 44 (41 people). Of the 141, 122 lost weight 3 times as fast in their first 3 weeks, and nothing yet showed it would end.
+- A second check, through `get_goals` itself, 300 made-up people a case, old rule and new: on pace, told `behind` at worst, weight 17 and 10 in 100, lift 49 and 18, time 49 and 23. Late by half the time left, told so: goals of 1 year, weight 78 and 100 at halfway, lift 72 and 87, time 65 and 75. In goals of 2 months it is told less often than before: weight 56 and 35, lift 57 and 27, time 60 and 28. The same goals call more people "on track" who have stood still for the last 10 days: weight 37 and 63. Weight goals of 1 year at halfway: both days for 51 in 100 people (32 before), and the true day inside for 78 of 102.
+- With 10 weeks of flat readings from before the goal was set, short goals miss more: on pace told `behind` in up to 23% of weights, 17% of lifts, 53% of times and 22% of waists (37%, 46%, 77% and 12% before), and the true day before the first in 12 to 15% of weights, lifts and waists in a goal of 2 months (20 to 21% before).
 
 ### 1h. Calories that keep weight steady
 
@@ -190,7 +210,7 @@ The code of phase 1 was read for branches, lists and second paths that stand for
 - The export has the same columns for everyone. (Read by people: `account.csv` says `suggest_questions` for all.)
 - The other names of a field stand in the one table of such names. (Read by assistants: a name taken before is still taken.)
 
-No general rule was found for four, and the owner keeps them (25 December 2026): "behind" by kind of goal (`LATE` in `app/finish.py`), a very near first day with no last day held back (`tells_nothing`), the phrases that name nothing here with where to go (`ELSEWHERE` in `app/pieces.py`), and the patterns that judge the 16 questions (`evals/figures.py`).
+No general rule was found for four, and the owner kept them (25 December 2026). One has since been found for "behind" by kind of goal, which was `LATE` in `app/finish.py`: one chance for every kind (1g). Three are left: a very near first day with no last day held back (`tells_nothing`), the phrases that name nothing here with where to go (`ELSEWHERE` in `app/pieces.py`), and the patterns that judge the 16 questions (`evals/figures.py`). `tells_nothing` was tried again on the new days: it holds back 6 in 100 body weights, 42 lifts, 62 times and 14 waists, and in 96 to 99 of 100 of those the true day was over twice as far off.
 
 ## C. The database: one change, 0036
 

@@ -164,9 +164,9 @@ WORKS_PART = (
     "There is none either when the line is flat, points away, or gets there further off than twice your history.",
     "Nor is there one while the first day is all there is and it is too near to tell you anything.",
     "On track or behind. On track means you can still reach the target by your date.",
-    "Behind means that even the first possible day is too late, or that your pace does not lead there.",
-    "For most goals it also means that your pace gets there far too late.",
-    "For a lift or a best time, getting there a little late is enough when you have stood still or slipped back lately.",
+    f"Behind means that the chance of that is under {count(finish.BEHIND[0])} in {count(finish.BEHIND[1])}, going by your pace and "
+    "how much it varies.",
+    "A pace that is flat or points away has no chance.",
     f"A goal in its first {count(finish.YOUNG_DAYS // 7)} weeks is never called behind.",
     "The plan line. A straight line from your start to your target, by their dates.",
     "It says how far ahead of it or behind it you are today.",
