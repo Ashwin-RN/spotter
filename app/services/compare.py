@@ -41,8 +41,9 @@ sides(s, user, measure, by, first, last, *, today) -> {middle, true_middle, grou
     the days since the one before it: with when by happened on that one or since, without when it did not and each day
     between the two is known (spoken), else unknown; days are then those of measure alone. first: True when the first of
     them all, which has none before it, is in the period: it is one of unknown.
-    left_out: how many days of food, measure's or by's, are in no average since they may not be whole, when there are any.
-    today: True when today is in none, since it is not over; it is no day of left_out.
+    left_out: how many of the days compared are in no average since the food of theirs, measure's or by's, may not be whole,
+    when there are any. With a side some days after, one such day can be in two of them. today: True when today is in none,
+    since it is not over and for no other reason; it is no day of left_out.
     middle: by's own figure on the middle day, over every day of the period that has one: the middle one, or with an even
     number the higher of the two; a day on it goes to the upper side, and when none is under it, it is the next higher
     figure a day had. Days are compared as their figures are shown (seen). When every day shows the same there is one
@@ -135,10 +136,10 @@ def _bests(s, user, first, last, today) -> dict[date, Decimal]:
 
 
 def daily(s, user, name: str, first: date | None, last: date, *, today: date,
-          spans: Iterable[tuple[date, date]] = ()) -> dict[date, Decimal]:
+          spans: Iterable[tuple[date, date]] = ()) -> Mapping[date, Decimal]:
     name, spans = pieces.NUMBERS.get(name, name), tuple(spans)
-    return dict(fields.kept(s, ("daily", user.id, name, first, last, today, spans),
-                            lambda: _daily(s, user, name, first, last, today, spans)))
+    return fields.kept(s, user, today, ("daily", name, first, last, spans),
+                       lambda: _daily(s, user, name, first, last, today, spans))
 
 
 def _daily(s, user, name: str, first: date | None, last: date, today: date, spans: tuple) -> dict[date, Decimal]:
@@ -179,12 +180,12 @@ def growing(s, user, *, today: date) -> frozenset[str]:
 
 
 def amounts(s, user, name: str, first: date | None, last: date, *, today: date,
-            spans: Iterable[tuple[date, date]] = ()) -> tuple[dict[date, Decimal], dict[date, Decimal]]:
+            spans: Iterable[tuple[date, date]] = ()) -> tuple[Mapping[date, Decimal], Mapping[date, Decimal]]:
     name = pieces.NUMBERS.get(name, name)
     held = daily(s, user, name, first, last, today=today, spans=spans)
     if name not in GROWS:
         return held, {}
-    counted = fields.kept(s, ("food days", user.id, first, last, today), lambda: days.food(
+    counted = fields.kept(s, user, today, ("food days", first, last), lambda: days.food(
         s, user.id, first or rules.EARLIEST, last, today)) if name in FOODS else days.Counted(
         left=day_rules.left_out(held, {}, today))
     return counted.split(held)
@@ -320,18 +321,23 @@ def sides(s, user, measure: str, by: str, first: date | None, last: date, *, tod
     figures, left = amounts(s, user, measure, first, last, today=today)
     limit = pieces.limit(by) if how in ("number", "limit") else None
     by = limit[0] if limit else by
-    grows = {today} if growing(s, user, today=today) & {pieces.NUMBERS.get(name, name) for name in (measure, by)} else set()
+    growing_, open_, spoiled = growing(s, user, today=today), set(), set()
 
-    def leave_out(days_: set[date]) -> None:
-        out.update({"left_out": len(days_ - grows)} if days_ - grows else {}, **{"today": True} if days_ & grows else {})
-    leave_out(set(left))
+    def leave_out(name: str, held: Iterable[date], later: timedelta = timedelta(0)) -> None:
+        """Notes the days compared that are left out for these days of one of the two things, each by its own reason: today,
+        while that thing's figure of it can still grow, else a day whose food may not be whole, which today can be as well."""
+        for day in held:
+            (open_ if day == today and pieces.NUMBERS.get(name, name) in growing_ else spoiled).add(day + later)
+        out.pop("today", None)
+        out.update({"left_out": len(spoiled)} if spoiled else {}, **{"today": True} if open_ - spoiled else {})
+    leave_out(measure, left)
     if not figures:
         return out
 
     if how in ("number", "limit"):
         other, by_left = amounts(s, user, by, first and first - later, last - later, today=today)
         other = {day + later: value for day, value in other.items()}
-        leave_out({*left, *by_left})
+        leave_out(by, by_left, later)
         out["unmatched"] = len(figures.keys() - other.keys() - {day + later for day in by_left})
         if not other:
             return out

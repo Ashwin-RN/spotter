@@ -48,8 +48,8 @@ from .test_web import client, only_user, post, seam, sign_in, today_of, web_clie
 BEFORE_INPUTS = {
     "whoami": "e5f0461a175faf6f9c03b03c29573ed0a265776379d7a75db672e560c2e1cd9b",  # C3: the daily goals in targets
     "list_exercises": "5c4dace8b6b714d2523bc3e7a5f6ebb34b65753d7d4da2abb11f5c2bf12bbfa3",  # exercise list C4d: search; C4f: a side; log and guide: log takes the person's words
-    "set_goal": "b7e6e9ef640955afe1a1e2b52828f76bc8a989351c7a7dae4459aa1b6b02fe0b",
-    "get_progress": "66ab0ecc3a95ffaf61edd7787bd27c827f1030b5565c0145b7d57e4202931bbe",  # exercise list C4e: Best; 2026-11-20: Best.text; plateau read: moved, same_weeks, the description; its fix round: same_weeks' null
+    "set_goal": "3623269056b81722c36ceeb29e6ec0ec87c42fe43435fd0777f8e70eb234c81f",
+    "get_progress": "b12997b1a1142c4c64cd7f22addb24758767c63561c88c02ba1c20814942b9a4",  # exercise list C4e: Best; 2026-11-20: Best.text; plateau read: moved, same_weeks, the description; its fix round: same_weeks' null
     "update_settings": "b0de26c1baebb38324461efd63dcd1d4de7bad9771f4bbbfc1b2f82852de97ea",  # C3: the daily goals
     "get_log": "9e868d127ee56db380196a51a027872530f4758477f914076c09c29c917fcf62",  # exercise list: SetOut; C4e: NewBest; C3: a food entry's macros and portion, the day's macros, its goals
     "edit_entry": "90bc76937f94a754a74d9c1da43e06811b3c373aaaf3035d752b84b693e3138c",  # exercise list: SetIn; C4f: a side; 2026-11-20: a pair's weight; log and guide: kind words, id words; C3: macros and portion; C3 fix: the mark when every macro held is sent
@@ -58,7 +58,7 @@ BEFORE_INPUTS = {
     "find_food": "604b2d990283e23b972257805fd8f662f738d6bb7d30e823a0ca8b77b67da6d8",  # log and guide: ids log takes; C3: macros a serving, a meal's items, USDA's a 100 g
     "save_food": "bdebb114e62368d0f68373ecb2de872df8de6e6e2c79a0e45e1d48c25802da54",  # log and guide: ids log takes; C3: macros a serving, items; C3 fix: a macro left out is kept
     "get_trends": "031bf414d4d577c618cc47f8252e8b59e573ea3c7284091f0568d42ba09072af",  # workout streak: the description
-    "get_goals": "7d3f3b35d6b43bd3e79f2c8fdcfe919ca3606dfef8158c5455c465dc56c77ef2",
+    "get_goals": "7f018af5896e91dae9f9d44f5bc2d82a05ce5aefb3cfe24cf237d72c54a7797c",
     "import_entries": "5bfa3ce4279e3aca8619fdcc0dbc987081ca9b27f79fa9a74dd836377bc865c5",  # exercise list
     "send_feedback": "63bf4722f94c7863dcafce688f8864224c46cbf30868d971e5347475a0686184",
     "save_routine": "4d81200fa0c288b0ee8a5a1c8bffcb38ec8016359e8ad31043541d5ef7b981a6",  # exercise list; C4c: help, band; C5a: sets and reps optional; C5b: holds, carries and cardio

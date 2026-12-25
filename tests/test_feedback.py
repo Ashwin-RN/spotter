@@ -76,8 +76,8 @@ PUBLISHED = {
     "list_exercises": "fdec7805c44a02472de82eceefc480e420499b8a61388394786c6ba2ec9e3934",  # exercise list C4d: search; C4f: a side; log and guide: log takes the person's words
     "log": "de3285587fea3edd37a41bf71ed919b56421e891024b3c5385e9ebaefc3e1eb8",  # log and guide: new
     "guide": "e002bc2d31390cd571d2b83dc6a9d8bae910226fb808b9e9bc5953cceb19f6bb",  # log and guide: new
-    "set_goal": "44cff4ec12aa464fbaf819a58e72327706d69b3d4ff883395993accecbe1b807",  # units; inputs
-    "get_progress": "bd903d77b3e6b8295e9881957db3b6958bec5360818abfd58595d87cce98ba33",  # units; inputs; exercise list C4e: Best's kinds; 2026-11-20: Best.text; plateau read: moved, same_weeks, the description; its fix round: same_weeks' null
+    "set_goal": "1295f2043d63f2a28676a5f0eb0c9b9170886704f955651b7bd57bc882d0777a",  # units; inputs
+    "get_progress": "b8065ee205f08d368e599604438e43d8668c6386bc2cce16b22e4359f3ebe0d4",  # units; inputs; exercise list C4e: Best's kinds; 2026-11-20: Best.text; plateau read: moved, same_weeks, the description; its fix round: same_weeks' null
     "update_settings": "9f5505db18189657e32f4efe999d75f3de423376ffe88b3cc89e1ba69643f090",  # units; inputs; C3: the daily goals
     "get_log": "80ea840b6a4c282d71d482c7cebd866194009421360424e19321496d362d90c3",  # units; inputs; exercise list: SetOut; C4e: NewBest's kinds; C3: a food entry's macros and portion, the day's macros, its goals
     "edit_entry": "1ed71545a59b45ea3f33cd5d00c2484b9bf94627c1e5c3ac35e20a8493b25933",  # units; inputs; exercise list: SetIn; C4f: a side; 2026-11-20: a pair's weight; log and guide: kind words, id words; C3: macros and portion; C3 fix: the mark when every macro held is sent
@@ -86,7 +86,7 @@ PUBLISHED = {
     "find_food": "5617c4b7971599e792514b908f3932323be7f47418684e7d5e8d4922c73677d5",  # inputs; log and guide: ids log takes; C3: macros a serving, a meal's items, USDA's a 100 g
     "save_food": "41736189b4b688d4d134fd90ce88fe65036d5ff363d1ce2642e07fe9cd61aee1",  # inputs; log and guide: ids log takes; C3: macros a serving, items; C3 fix: a macro left out is kept
     "get_trends": "3a457cf524ab39cf215b67149a2dd8cc9f70e6ed7aaac78ec57350a709d44050",  # inputs; workout streak: the description
-    "get_goals": "407f65048aa87554d409eafdf7160b33981fead6ddf2081ea8b6961a2665747c",  # units; inputs
+    "get_goals": "c28e9654a3f120984b859ec1b05fd4591ad5fd0a375fb8fab79daa3e4dbdf746",  # units; inputs
     "import_entries": "2b90203e080f5bf3065ebd44252b6d4b5ea0647911938194dd16de54f2c49fd8",  # inputs; exercise list: names, reps
     "save_routine": "0ca9443916359060843cdcc676930ee174042098c9c4f20975fe51d4ec8f510d",  # routines: new; units; inputs; exercise list: reps, help; C4c: help, band; C5a: sets and reps optional; C5b: holds, carries and cardio
     "save_program": "ac69d49052f6274101b866363533c2c41ccbb69f4c6abdfa3cacafa647f9101b",  # C5c: new; S1: start_on left out keeps the program's start

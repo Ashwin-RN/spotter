@@ -882,10 +882,9 @@ def _range_totals(area: Area, plan: Plan, kept: list, logged: set[date], units, 
 def _left_out(area: Area, plan: Plan, kept: list, logged: set[date], counts: Counted, units) -> tuple[str | None, set[date]]:
     """(what an answer says of the days its totals leave out: of today while it is not over, and that a figure of today
     alone is so far, then of those whose food may not be whole; None when no figure here goes by whole days of what adds up
-    through one. The days that days_logged counts, which are those its totals rest on)."""
-    nothing = counts.nothing if any(total in f.by_day for f, total in plan.totals) else set()
+    through one. The days that days_logged counts, which are those its totals rest on, each of nothing eaten among them)."""
     if not kept:
-        return None, logged | nothing
+        return None, logged | counts.nothing
     today = {day for day, why in counts.left.items() if why == day_rules.NOT_OVER}
 
     def of(f: Field, days: Callable[[date], bool]) -> set[date]:
@@ -911,17 +910,21 @@ def _left_out(area: Area, plan: Plan, kept: list, logged: set[date], counts: Cou
                      f"{_plural(len(others), DAY, PERIOD_DAYS)} of food that may not be whole.")
     if left or more:
         logged = logged - counts.left.keys()
-    return " ".join(notes) or None, logged | nothing
+    return " ".join(notes) or None, logged | counts.nothing
 
 
-def _nothing(s, user: User, area: Area, query: Query) -> str:
-    """The note when nothing in range matches: the last one's date, or that nothing is logged."""
-    every = area.load(s, user, None, None)
-    matching = [r for r in every if _passes(area, query, r)]
+def _nothing(s, user: User, area: Area, query: Query, counts: Counted) -> str:
+    """The note when no entry in range matches: that nothing was eaten there, the last one's date, or that nothing is logged.
+    A day of nothing eaten is as good as an entry of it."""
     span = _span(query.start, query.end, query.today)
-    if matching and area.ranged:
-        last = max(r[DATE] for r in matching)
-        return f"Nothing in {area.name} {span}. The last one is on {formatting.day(last, query.today)}."
+    if counts.nothing:
+        return (f"Nothing was eaten on {_plural(len(counts.nothing), DAY, PERIOD_DAYS)} {span}: such a day is 0, with no entry "
+                "of its own.")
+    every = area.load(s, user, None, None)
+    held = {*(r[DATE] for r in every if _passes(area, query, r)),
+            *area.counts(s, user.id, rules.EARLIEST, query.today, query.today).nothing}
+    if held and area.ranged:
+        return f"Nothing in {area.name} {span}. The last one is on {formatting.day(max(held), query.today)}."
     if every:
         return f"Nothing in {area.name} matches these filters yet."
     return f"Nothing is logged in {area.name} yet."
@@ -1015,8 +1018,8 @@ def _answer(s, user: User, plan: Plan, units) -> dict:
     counts = area.counts(s, user.id, query.start, query.end, query.today)
     plan.of_today, counted = _left_out(area, plan, kept, logged, counts, units)
     logged = logged | counts.nothing
-    table = [] if not kept else (_grouped(area, plan, kept, logged, counted, units, counts) if plan.groups
-                                 else _plain(area, plan, kept, units))
+    table = [] if not kept and not counts.nothing else (
+        _grouped(area, plan, kept, logged, counted, units, counts) if plan.groups else _plain(area, plan, kept, units))
     if plan.order is not None:
         at, desc = plan.order
         table = _sorted(table, [(lambda row: row["sorts"][at], desc)])
@@ -1037,7 +1040,7 @@ def _answer(s, user: User, plan: Plan, units) -> dict:
     totals = _range_totals(area, plan, kept, logged, units, counts)
     if totals is not None:
         tail["totals"] = totals
-    empty = _nothing(s, user, area, query) if not kept else None
+    empty = _nothing(s, user, area, query, counts) if not kept else None
     earlier, left_out = _earlier(s, user, query)
     more_goals = " ".join(filter(None, (plan.of_today, more_goals, left_out))) or None
     return _paged(plan, head, {**tail, **earlier}, goals, _targets(user), [row["cells"] for row in table], empty, more_goals)

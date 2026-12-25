@@ -32,9 +32,9 @@ def sets(switched):
 
 
 def on_target(uid, thing, over="4w", on=None) -> list[str]:
-    """The sentences of an answer about one thing that are about its target or a week left out of the count."""
+    """The sentences of an answer about one thing that are about its target or a week that is in no count."""
     [told] = says(uid, thing, over=over, on=on)
-    return [x for x in told if re.search(r" target met |in no count", x)]
+    return [x for x in told if re.search(r" target met |in no count|^[0-9]+ to .* is not over yet", x)]
 
 
 def eats(diary, days, protein=None, kcal=2000):
@@ -257,18 +257,20 @@ def trains(diary, *weeks, day=0):
     return diary.save()
 
 
-THIS_WEEK = "11 to 17 Dec is in no count, as it is not 7 whole days: "
+THIS_WEEK = "11 to 17 Dec is not over yet: "
 
 
 def test_workouts_go_by_the_week_and_only_the_weeks_somebody_spoke_for(diary, sets, said):
     sets(diary.uid, 80, workouts=3)
     trains(diary, 3, 4, 2, 0)
     assert on_target(diary.uid, "workouts") == [
-        "Workout target met in 1 of 2 weeks: 3 workouts or more a week from 28 Sep.", THIS_WEEK + "3 workouts."]
+        "Workout target met in 1 of 2 weeks: 3 workouts or more a week from 28 Sep.",
+        THIS_WEEK + "3 workouts so far, and the target is met."]
     assert "over 3 of 4 weeks" in says(diary.uid, "workouts", over="4w")[0][0]
     said(training={ago(n): "rest" for n in range(21, 28)})  # a week of rest is a week of none, and is known
     assert on_target(diary.uid, "workouts") == [
-        "Workout target met in 1 of 3 weeks: 3 workouts or more a week from 28 Sep.", THIS_WEEK + "3 workouts."]
+        "Workout target met in 1 of 3 weeks: 3 workouts or more a week from 28 Sep.",
+        THIS_WEEK + "3 workouts so far, and the target is met."]
 
 
 def test_cardio_goes_by_its_minutes_and_one_activity_has_no_target(diary, sets):
@@ -277,7 +279,8 @@ def test_cardio_goes_by_its_minutes_and_one_activity_has_no_target(diary, sets):
         diary.cardio(ago(n), "Outdoor Run", minutes)
     diary.save()
     assert on_target(diary.uid, "cardio") == [
-        "Cardio target met in 1 of 3 weeks: 90 min or more a week from 28 Sep.", THIS_WEEK + "90 min."]
+        "Cardio target met in 1 of 3 weeks: 90 min or more a week from 28 Sep.",
+        THIS_WEEK + "90 min so far, and the target is met."]
     assert not on_target(diary.uid, "running")
 
 
@@ -285,7 +288,8 @@ def test_a_week_is_in_the_count_once_it_is_over(diary, sets, said):
     sets(diary.uid, 80, workouts=3)
     trains(diary, 2, 3, 3, 3)
     assert on_target(diary.uid, "workouts") == [
-        "Workout target met in 3 of 3 weeks: 3 workouts or more a week from 28 Sep.", THIS_WEEK + "2 workouts."]
+        "Workout target met in 3 of 3 weeks: 3 workouts or more a week from 28 Sep.",
+        THIS_WEEK + "2 workouts so far, 1 short of the target."]
     said(training={DAY: "rest"})  # so nothing more is to come today
     assert on_target(diary.uid, "workouts") == [
         "Workout target met in 3 of 4 weeks: 3 workouts or more a week from 28 Sep."]
@@ -367,6 +371,7 @@ def test_two_times_of_workouts_go_by_their_own_weeks(diary, sets, said):
     [told] = says(diary.uid, "workouts vs before", over="4w")
     assert [x for x in told if " target " in x] == [
         "Workout target met in 2 of 3 weeks from 20 Nov to 17 Dec: 3 workouts or more a week from 28 Sep.",
+        THIS_WEEK + "3 workouts so far, and the target is met.",
         "Workout target met in 2 of 3 weeks from 23 Oct to 19 Nov: 3 workouts or more a week from 28 Sep."]
 
 

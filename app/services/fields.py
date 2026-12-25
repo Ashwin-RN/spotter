@@ -11,7 +11,8 @@ FIELD_COLUMNS, PERIOD_CELLS, TIME_GROUPS, SUMMARY_AREAS).
 A Row is a plain dict: date (the stored date), id, and each field's stored inputs. A loader takes (session, user,
 first day, last day), either end None for open, and returns the person's live rows, deleted ones left out, an entry
 dated after today counted as today's (metrics.on_or_before), in a fixed number of statements whatever the rows. Its
-reads are kept on the session (session.info) for the call, so the days area and what_is_logged read each table once.
+reads are kept on the session (session.info) for the call (kept), so the days area and what_is_logged read each table once.
+first_day is where the record begins, for whatever goes over all there is.
 
 Every stored weight is kg and every distance km; a field's value is in stored units. Its column name follows the
 person's units (column): weight_kg or weight_lb, distance_km or distance_mi, speed_kmh or speed_mph, pace_per_km or
@@ -22,11 +23,12 @@ why: a test holds the two and the fields' columns to app/models.py.
 """
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
+from types import MappingProxyType
 
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import and_, case, func, select, union_all
 from sqlalchemy.orm import Session
 
 from app import fitness_store, import_store, measure_store, shape_store, shapes
@@ -114,7 +116,7 @@ class Area:
     noun: tuple[str, str]     # the summary's words, one and many
     count_field: str          # the field that counts rows
     tables: tuple[str, ...]   # the tables it reads
-    load: Callable[[Session, User, date | None, date | None], list[Row]]
+    load: Callable[[Session, User, date | None, date | None], Sequence[Row]]
     fields: tuple[Field, ...]
     groups: tuple[str, ...] = TIME_GROUPS   # the time groups it takes
     ranged: bool = True       # False: every live row whatever the range; its loader counts in range
@@ -301,15 +303,33 @@ def _range(column_, start: date | None, end: date | None, today: date) -> list:
     return conditions
 
 
-def kept(s: Session, key: tuple, read: Callable[[], object]):
-    """A read kept on the session for the call, so each table is read once."""
-    held = s.info.setdefault("data_reads", {})
+def kept(s: Session, user: User, today: date, key: tuple, read: Callable[[], object]):
+    """A read kept on the session for the call, so each table is read once. It is one person's, as of one day of theirs, and
+    nobody can change it (_fixed). No session writes and keeps a read: each answer that comes here opens one of its own."""
+    held, key = s.info.setdefault("data_reads", {}), (user.id, today, *key)
     if key not in held:
-        held[key] = read()
+        held[key] = _fixed(read())
     return held[key]
 
 
-def _lifting(s: Session, user: User, start, end) -> list[tuple]:
+def _fixed(value):
+    """A read as it can only be looked at: its lists as tuples, and its dicts as views that take no change."""
+    if isinstance(value, list):
+        return tuple(map(_fixed, value))
+    return MappingProxyType(value) if isinstance(value, dict) else value
+
+
+def first_day(s: Session, user: User, *, today: date) -> date | None:
+    """The first day anything is known of, and None for a record of nothing: of every kind of entry, and of what the person
+    said of a day. One dated after today is today's."""
+    dated = [*days.records().values(), store.model(), measure_store.model(), fitness_store.foods()[1],
+             *([shape_store.DayFact] if shape_store.active() else [])]
+    first = kept(s, user, today, ("first day",), lambda: min(filter(None, s.scalars(union_all(*(
+        select(func.min(m.date)).where(m.user_id == user.id, m.deleted_at.is_(None)) for m in dated)))), default=None))
+    return first and metrics.on_or_before(first, today)
+
+
+def _lifting(s: Session, user: User, start, end) -> Sequence[tuple]:
     """Every live session in range with its sets and lifts, in one statement: (session id, date, notes, set id, set
     number, weight, reps, time_s, distance_m, lift, category), a session with no set once with nulls."""
     LiftSession, LiftSet = fitness_store.lifts()
@@ -325,7 +345,7 @@ def _lifting(s: Session, user: User, start, end) -> list[tuple]:
             .where(LiftSession.user_id == user.id, LiftSession.deleted_at.is_(None),
                    *_range(LiftSession.date, start, end, today))
             .order_by(LiftSession.id, LiftSet.id)))
-    return kept(s, ("lifting", start, end), read)
+    return kept(s, user, today, ("lifting", start, end), read)
 
 
 def load_sets(s: Session, user: User, start, end) -> list[Row]:
@@ -344,7 +364,7 @@ def load_sessions(s: Session, user: User, start, end) -> list[Row]:
     return list(out.values())
 
 
-def load_cardio(s: Session, user: User, start, end) -> list[Row]:
+def load_cardio(s: Session, user: User, start, end) -> Sequence[Row]:
     CardioEntry = fitness_store.cardio_model()
     today = users.today_for(user)
     c = CardioEntry
@@ -359,10 +379,10 @@ def load_cardio(s: Session, user: User, start, end) -> list[Row]:
                     .join(Exercise, Exercise.id == c.exercise_id)
                     .where(c.user_id == user.id, c.deleted_at.is_(None), *_range(c.date, start, end, today))
                     .order_by(c.id))]
-    return kept(s, ("cardio", start, end), read)
+    return kept(s, user, today, ("cardio", start, end), read)
 
 
-def load_weigh_ins(s: Session, user: User, start, end) -> list[Row]:
+def load_weigh_ins(s: Session, user: User, start, end) -> Sequence[Row]:
     today = users.today_for(user)
 
     model = store.model()
@@ -375,10 +395,10 @@ def load_weigh_ins(s: Session, user: User, start, end) -> list[Row]:
                                        *_range(model.date, start, end, today)).order_by(model.id)
         return [{"date": d, "id": i, "kg": kg, "occurrence": (not time or time[0] is None, *time)}
                 for i, d, kg, *time in s.execute(query)]
-    return kept(s, ("weigh_ins", start, end), read)
+    return kept(s, user, today, ("weigh_ins", start, end), read)
 
 
-def load_measurements(s: Session, user: User, start, end) -> list[Row]:
+def load_measurements(s: Session, user: User, start, end) -> Sequence[Row]:
     today = users.today_for(user)
     m = Measurement
 
@@ -393,10 +413,10 @@ def load_measurements(s: Session, user: User, start, end) -> list[Row]:
                     select(m.id, m.date, m.kind, m.value, m.unit)
                     .where(m.user_id == user.id, m.deleted_at.is_(None), *_range(m.date, start, end, today))
                     .order_by(m.id))]
-    return kept(s, ("measurements", start, end), read)
+    return kept(s, user, today, ("measurements", start, end), read)
 
 
-def load_food(s: Session, user: User, start, end) -> list[Row]:
+def load_food(s: Session, user: User, start, end) -> Sequence[Row]:
     SavedFood, FoodEntry = fitness_store.foods()
     today = users.today_for(user)
     e = FoodEntry
@@ -416,10 +436,10 @@ def load_food(s: Session, user: User, start, end) -> list[Row]:
                     .outerjoin(UsdaFood, UsdaFood.fdc_id == e.usda_fdc_id)
                     .where(e.user_id == user.id, e.deleted_at.is_(None), *_range(e.date, start, end, today))
                     .order_by(e.id))]
-    return kept(s, ("food", start, end), read)
+    return kept(s, user, today, ("food", start, end), read)
 
 
-def load_saved_foods(s: Session, user: User, start, end) -> list[Row]:
+def load_saved_foods(s: Session, user: User, start, end) -> Sequence[Row]:
     """Every live saved food whatever the range: times_logged counts its live entries in the range, last_logged is
     its latest live entry all time (as food._usage), and date is the day it was saved, in the person's zone."""
     SavedFood, FoodEntry = fitness_store.foods()
@@ -441,7 +461,7 @@ def load_saved_foods(s: Session, user: User, start, end) -> list[Row]:
                  "times_logged": used.get(f.id, (0, None))[0], "last_logged": used.get(f.id, (0, None))[1]}
                 for f in s.scalars(select(SavedFood).where(SavedFood.user_id == user.id,
                                                             SavedFood.deleted_at.is_(None)).order_by(SavedFood.id))]
-    return kept(s, ("saved_foods", start, end), read)
+    return kept(s, user, today, ("saved_foods", start, end), read)
 
 
 def saved_food_days(s: Session, user: User, start, end) -> set[date]:
@@ -451,18 +471,11 @@ def saved_food_days(s: Session, user: User, start, end) -> set[date]:
             if r["saved_food_id"] is not None}
 
 
-def _first_day(s: Session, user: User) -> date | None:
-    """The earliest day any entry counts on, all time: one dated after today counts on today, as in load_days."""
-    days = [r["date"] for load in (load_sessions, load_cardio, load_food, load_weigh_ins, load_measurements)
-            for r in load(s, user, None, None)]
-    return metrics.on_or_before(min(days), users.today_for(user)) if days else None
-
-
 def load_days(s: Session, user: User, start, end) -> list[Row]:
     """One row a day of the range, empty days included, from the other areas' loaders. Left open, the range runs
-    from the first day anything is dated to today."""
+    from the first day there is (first_day) to today."""
     today = users.today_for(user)
-    first = _first_day(s, user) if start is None else start
+    first = first_day(s, user, today=today) if start is None else start
     last = today if end is None else end
     if first is None or first > last:
         return []
@@ -500,12 +513,12 @@ def load_days(s: Session, user: User, start, end) -> list[Row]:
 
 
 def _any_entry(row: Row) -> bool:
-    return bool(row["lift_sessions"] or row["cardio_entries"] or row["food_entries"] or row["measurements"]
-                or row["weigh_in"] is not None)
+    return bool(row["lift_sessions"] or row["cardio_entries"] or row["measurements"]
+                or row["kcal"] is not None or row["weigh_in"] is not None)
 
 
 def entry_days(s: Session, user: User, start, end) -> set[date]:
-    """The days with any entry."""
+    """The days with any entry, a day of nothing eaten among them."""
     return {r["date"] for r in load_days(s, user, start, end) if _any_entry(r)}
 
 
@@ -990,7 +1003,7 @@ def describe_area(area: Area) -> Area:
 
 # ---------------------------------------------------------------- what a person says of a day (app/shapes.py)
 
-def load_days_said(s: Session, user: User, start, end) -> list[Row]:
+def load_days_said(s: Session, user: User, start, end) -> Sequence[Row]:
     today, Said = users.today_for(user), shape_store.MODELS[shapes.DAY]
 
     def read():
@@ -998,7 +1011,7 @@ def load_days_said(s: Session, user: User, start, end) -> list[Row]:
             Said.user_id == user.id, Said.deleted_at.is_(None), *_range(Said.on_date, start, end, today))
         return [{"date": d, "id": i, "about": name, "state": word}
                 for i, d, name, word in s.execute(query.order_by(Said.id))]
-    return kept(s, ("days_said", start, end), read)
+    return kept(s, user, today, ("days_said", start, end), read)
 
 
 def _state(name):
