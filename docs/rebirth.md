@@ -284,9 +284,9 @@ Not restored yet:
   day's order. `measurements.csv` has one row a day and gives no note: a measurement's note is in
   `measurement_events.csv`, which the import page reads beside it.
 - Climbs: `context_climbs.csv`, `climb_metadata.csv` and `athlete_context.json`.
-- The time of day an entry happened, `occurred_at` and `original_time` in `weight_metadata.csv`,
-  `lift_session_metadata.csv`, `cardio_metadata.csv` and `food_entry_metadata.csv`: entries come back with their
-  dates only.
+- The time of day a weigh-in or a food entry happened, `occurred_at` and `original_time` in `weight_metadata.csv` and
+  `food_entry_metadata.csv`: they come back with their dates only. A workout and a cardio entry come back with the time
+  they began.
 - The time zone an entry's day was taken in, `zone`: an imported entry takes the importing account's zone.
 
 Not brought back, by design:

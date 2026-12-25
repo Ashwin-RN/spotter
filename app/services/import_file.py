@@ -48,6 +48,9 @@ A hidden mark is kept by one settle (_hide_kept) for every end: an exercise anot
 while staged or by its plan's reservation (import_run_exercise) while that import will still end, stays shown for it
 and the mark goes to that batch's record.
 
+A row that matches an entry already there may give it what nobody has said of it (imports._fills): the preview counts
+those entries by themselves (fills), the one yes covers them, and the published page says how many were filled (filled).
+
 A send may carry the file's lines beside its rows (posted, G2 and G3): left_lines, where each reason's rows were left
 out, and row_lines, the runs of file lines each sent row was made from. The page's details keep them; the preview
 names a left-out reason's lines and days on a line of its own, and says a refusal by its file line and counts refused
@@ -1550,6 +1553,8 @@ def view(user_id: int, batch_id, review: bool = False) -> dict | None:
         counts, counted_in = counts_said(batch)
         shown = {"batch": batch.id, "status": batch.status, "counts": counts, **_refused_words(batch),
                  **({"not_exact": True} if counted_in == NOT_EXACT else {})}
+        if batch.status in ("published", "undone") and (filled := filled_count(s, user.id, batch.id)):
+            shown["filled"] = filled
         run = _run_of(s, user.id, batch)
         if run is not None:
             return {**shown, **_run_view(s, user, batch, run, review)}
@@ -1582,6 +1587,13 @@ def view(user_id: int, batch_id, review: bool = False) -> dict | None:
             preview["promise"] = PROMISE
         shown.pop("not_exact", None)  # this preview was decided now, and says so of its own counts
         return {**shown, **preview}
+
+
+def filled_count(s, user_id: int, batch_id: int) -> int:
+    """How many entries of the person's a batch gave what nobody had said of them (imports.fill)."""
+    item = import_store.Item
+    return s.scalar(select(func.count()).select_from(item).where(
+        item.user_id == user_id, item.batch_id == batch_id, import_store.is_filled(item)))
 
 
 # The page's promise for a yes written in parts (P6): the plan path's preview, and a small one whose yes would pass the
@@ -1691,6 +1703,8 @@ def _progress_view(s, user, batch, run) -> dict | None:
     lines, state = [], p.state
     if state == "queued":
         lines.append("Accepted. It starts once your earlier import is written.")
+    elif state in ("writing", "waiting") and not p.entries_total:  # it writes no entry: it only fills
+        lines.append("Filling in your entries that are already there. You can leave this page: Spotter carries on.")
     elif state == "writing":
         lines.append(f"Writing: {show(p.entries_written, 'count')} of {show(p.entries_total, 'count')} entries "
                      "written. You can leave this page: Spotter carries on.")
@@ -1790,7 +1804,7 @@ def _preview(s, user, batch, out: dict, bound: dict, meta: dict, review: bool, s
     today = users.today_for(user)
     pending = _pending(s, user.id, batch)
     ends = pending.expires_at if pending is not None else None
-    decided, failed = bound["decided"], bound["failed"]
+    decided, failed, fills = bound["decided"], bound["failed"], bound.get("fills", ())
     by = {"ready": [], "duplicate": [], "changed": [], "held": []}
     for r in sorted(decided, key=lambda r: r["n"]):
         by[{"written": "ready", "already_there": "duplicate", "changed": "changed", "day_taken": "held"}[r["outcome"]]
@@ -1826,11 +1840,13 @@ def _preview(s, user, batch, out: dict, bound: dict, meta: dict, review: bool, s
     chosen = {key: size([imports.in_part(r) for r in decided if r.get("chosen") == key]) for key in ("file", "both")}
     review_out = _review(s, user, decided, bound["choices"], today) if review else None
     weights = out.get("weight_review")
-    summary = out["summary"] if not at else imports.summary_of(True, len(sent), decided, failed, today, size)
+    summary = out["summary"] if not at else imports.summary_of(
+        True, len(sent), decided, failed, today, size, fills)
     return {
         "version": batch.proposal, "expires_at": ends, "summary": summary, "groups": groups,
         "units": _units_line(_units_used(sent, meta["units"])), "from": out["from"], "to": out["to"],
         "writes": sum(imports._written_count(r) for r in decided if r["outcome"] == "written"),
+        **({"fills": len(fills)} if fills else {}),  # entries already there that the yes gives something, said in summary
         "clash_days": len(clash_days), "file_days": len(days), "many": 3 * len(clash_days) > len(days),
         "chosen": chosen, "weigh_ins": _weigh_ins(s, user, weights, decided, today),
         "lifts": _lifts(s, user, decided, today),

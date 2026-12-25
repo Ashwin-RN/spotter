@@ -628,10 +628,21 @@
     // measurement_events.csv with its notes column: each measurement as logged. measurements.csv has one row a day and no
     // note, so a day's notes are read here and go back on its one entry (dayNotes, in build). An older export's file
     // has no such column, and is spotter_kept's.
-    { id: "spotter_events", app: "Spotter", source: "spotter", verified: true, kind: "none", events: true,
+    { id: "spotter_events", app: "Spotter", source: "spotter", verified: true, kind: "none", events: true, beside: "spotter_measurements",
       test: function (h) { return all(h, ["id", "date", "kind", "mode", "value", "unit", "original_value", "notes"]); },
       reason: "Each measurement as it was logged: its notes go back only with measurements.csv of the same folder",
       said: "Used with measurements.csv: the notes of a day go back with it" },
+    // lift_session_metadata.csv and cardio_metadata.csv: when each workout and cardio entry began, by the entry's id, and
+    // what was said of the whole of a workout. Their columns are other files' too, so they are told by their names.
+    { id: "spotter_lift_times", app: "Spotter", source: "spotter", verified: true, kind: "none", times: "lift", beside: "spotter_lift_sets",
+      test: function (h, name) { return name === "lift_session_metadata.csv" && all(h, ["id", "occurred_at", "original_time", "zone"]); },
+      fields: { effort: "effort", minutes: "workout_min", gear: "gear" },
+      reason: "When each workout began, how long and how hard it was: used only with lift_sets.csv of the same folder",
+      said: "Used with lift_sets.csv: when each workout began, how long and how hard it was" },
+    { id: "spotter_cardio_times", app: "Spotter", source: "spotter", verified: true, kind: "none", times: "cardio", beside: "spotter_cardio",
+      test: function (h, name) { return name === "cardio_metadata.csv" && all(h, ["id", "occurred_at", "original_time", "zone"]); },
+      reason: "When each cardio entry began: used only with cardio_entries.csv of the same folder",
+      said: "Used with cardio_entries.csv: when each entry began" },
     { id: "spotter_kept", app: "Spotter", source: "spotter", verified: true, kind: "none",
       test: function (h) {
         return (h.length === 2 && h[0] === "id" && h[1] === "revision") || all(h, ["id", "occurred_at", "original_time", "zone", "revision"]) ||
@@ -677,6 +688,8 @@
         "activity gear": "gear", "moving time": "moving_s", "elevation gain": "climbed_m" } }
   ];
 
+  var besideOf = Object.create(null); // each shape that a file of times goes with: the kind of its entries
+  SHAPES.forEach(function (s) { if (s.times) besideOf[s.beside] = s.times; });
   // The newest Spotter export format this page reads (export.FORMAT_VERSION). The pilot's export, with no
   // manifest.csv, is 1. A newer one is refused before anything is mapped: its files may mean something else now.
   var EXPORT_FORMAT = 2;
@@ -747,7 +760,7 @@
 
   function shapeOf(table) {
     var h = table.headers.map(norm);
-    for (var k = 0; k < SHAPES.length; k++) if (SHAPES[k].test(h)) return SHAPES[k];
+    for (var k = 0; k < SHAPES.length; k++) if (SHAPES[k].test(h, norm(table.short))) return SHAPES[k];
     return null;
   }
 
@@ -891,8 +904,19 @@
     lists.forEach(function (list) { list.forEach(function (w) { if (!out.some(function (o) { return nameKey(o) === nameKey(w); })) out.push(w); }); });
     return out.length <= LABELS ? out : null;
   }
+  // The words of a cell, parted by ;. One in quotes may hold a ; and a quote written twice, as Spotter's export writes it.
+  function wordsIn(text) {
+    var out = [], rest = String(text), m;
+    for (;;) {
+      m = /^\s*"((?:[^"]|"")*)"\s*(?:;|$)/.exec(rest);
+      if (m) out.push(m[1].replace(/""/g, '"'));
+      else { m = /^([^;]*)(?:;|$)/.exec(rest); out.push(m[1]); }
+      if (m[0].length === rest.length) return out;
+      rest = rest.slice(m[0].length);
+    }
+  }
   function labels(text) {
-    var words = String(text).split(";").map(keptName).filter(Boolean);
+    var words = wordsIn(text).map(keptName).filter(Boolean);
     return words.length && words.every(function (w) { return codepoints(w).length <= LABEL_LENGTH && /[\p{L}\p{N}]/u.test(w); }) ? together([words]) : null;
   }
   function resultOf(text) { var r = own({ won: "won", win: "won", lost: "lost", loss: "lost", drew: "drew", draw: "drew" }, norm(text)); return r ? [r] : null; }
@@ -1364,14 +1388,15 @@
   // device's. A file's local time is sent with that zone's offset at that moment, and a UTC time is placed on that
   // zone's day, as Spotter reads them (imports._date).
   var ZONE = (typeof spotter.zone === "string" && spotter.zone) || "";
-  var zoneClock = null;
-  function wallOf(ms) { // the wall clock in the zone at an instant, as milliseconds read as UTC
-    if (!zoneClock) {
+  var zoneClocks = Object.create(null);
+  function wallOf(ms, zone) { // the wall clock in the person's zone, or in the one named, at an instant, as milliseconds read as UTC
+    var name = zone || ZONE;
+    if (!zoneClocks[name]) {
       var opts = { hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" };
-      try { zoneClock = new Intl.DateTimeFormat("en-US", ZONE ? Object.assign({ timeZone: ZONE }, opts) : opts); } catch (e) { zoneClock = new Intl.DateTimeFormat("en-US", opts); }
+      try { zoneClocks[name] = new Intl.DateTimeFormat("en-US", name ? Object.assign({ timeZone: name }, opts) : opts); } catch (e) { zoneClocks[name] = new Intl.DateTimeFormat("en-US", opts); }
     }
     var p = {};
-    zoneClock.formatToParts(new Date(ms)).forEach(function (x) { p[x.type] = x.value; });
+    zoneClocks[name].formatToParts(new Date(ms)).forEach(function (x) { p[x.type] = x.value; });
     return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second);
   }
   function offsetOf(wall) { // the zone's offset in minutes at a wall-clock time (milliseconds read as UTC)
@@ -2142,7 +2167,7 @@
         box.appendChild(el("label", { class: "choice", for: "logged-" + index }, [logged, el("span", { text: "Use the number and unit each weigh-in was logged with" })]));
         return box;
       }
-      box.appendChild(el("p", { text: (shape.said && !(shape.events && !eventsUsed(entry)) ? shape.said : "Left out: " + shape.reason) + "." }));
+      box.appendChild(el("p", { text: (shape.said && !(shape.beside && !besideUsed(entry)) ? shape.said : "Left out: " + shape.reason) + "." }));
       return box;
     }
     if (table.headerless) box.appendChild(el("p", { class: "warn-line", text: "This file has no header row: its first line is read as a row, and its columns are named by their place. Say what each column is." }));
@@ -2987,10 +3012,10 @@
   }
   function keptOf(cells) { return (cells.keep || []).map(function (p) { return p[0] + ": " + cleanNote(p[1]); }).join("\n"); }
 
-  // Whether the notes of a measurement_events.csv are used: a measurements.csv of its folder is in the send.
-  function eventsUsed(entry) {
+  // Whether a file that only goes with another (its shape's beside) is used: that one, of its folder, is in the send.
+  function besideUsed(entry) {
     return state.entries.some(function (e) {
-      return e.shape && e.shape.id === "spotter_measurements" && (e.table.folder || "") === (entry.table.folder || "") && !leftOutFile(e);
+      return e.shape && e.shape.id === entry.shape.beside && (e.table.folder || "") === (entry.table.folder || "") && !leftOutFile(e);
     });
   }
   // A day's order as Spotter keeps it (measure_store.order): the events with a known time by it, then the others, each
@@ -2999,6 +3024,25 @@
     var x = Date.parse(a.at), y = Date.parse(b.at);
     if (isNaN(x) !== isNaN(y)) return isNaN(x) ? 1 : -1;
     return (isNaN(x) ? 0 : x - y) || Number(a.id) - Number(b.id);
+  }
+
+  // When an entry of a Spotter export began, as its metadata file has it (t), on the entry's own day: as it was said, or,
+  // where the clock it was said by was on another day, in the zone the entry's day was taken in. "" with none.
+  function beganOn(t, day) {
+    if (t.original.slice(0, 10) === day && /(Z|[+-]\d{2}:?\d{2})$/.test(t.original)) return t.original;
+    var at = Date.parse(t.at);
+    if (isNaN(at)) return "";
+    var wall = wallOf(at, t.zone), second = Math.floor(at / 1000) * 1000;
+    return new Date(wall).toISOString().slice(0, 19) + offsetText(Math.round((wall - second) / 60000));
+  }
+  // What a file says of a whole workout or entry (its), and what its metadata file has beside it.
+  function withTimes(its, t, day) {
+    if (!t) return its;
+    var out = { values: Object.create(null), kept: its.kept.concat(t.whole.kept) }, start = beganOn(t, day);
+    [t.whole.values, its.values].forEach(function (from) { Object.keys(from).forEach(function (name) { out.values[name] = from[name]; }); });
+    if (start.slice(0, 10) === day) out.values.start = { value: start, label: "original_time", text: start };
+    else if (start) out.kept.push(["occurred_at", t.at, "It is not on the entry's day."]);
+    return out;
   }
 
   // A file whose every column is left out: it sends nothing, saves no mapping and records no shape (rule 7).
@@ -3033,6 +3077,7 @@
     // by id inside its own folder of the zip only (rule 3): a set of b/ never takes a session of a/.
     // A folder's measurement_events.csv gives each kind and day its live events' notes, in the day's order (dayNotes).
     var sessionsIn = Object.create(null), weightsIn = Object.create(null), dayNotes = Object.create(null);
+    var timesIn = { lift: Object.create(null), cardio: Object.create(null) }; // when each entry began, by its folder and id
     state.entries.forEach(function (e) {
       if (!e.shape) return;
       var h = e.table.headers.map(norm), folder = e.table.folder || "";
@@ -3051,8 +3096,15 @@
           w[r[h.indexOf("id")]] = { value: String(r[h.indexOf("original_value")] || "").trim(), unit: norm(r[h.indexOf("original_unit")]) };
         });
       }
+      var cell = function (r, name) { return String(r[h.indexOf(name)] == null ? "" : r[h.indexOf(name)]).trim(); };
+      if (e.shape.times && besideUsed(e)) {
+        var begun = timesIn[e.shape.times][folder] || (timesIn[e.shape.times][folder] = Object.create(null));
+        e.table.rows.forEach(function (r) {
+          begun[cell(r, "id")] = { at: cell(r, "occurred_at"), original: cell(r, "original_time"), zone: cell(r, "zone"),
+            whole: detailsOf(e, e.shape.times, "whole", r, cellsOf(e, r), null, said) };
+        });
+      }
       if (e.shape.events) {
-        var cell = function (r, name) { return String(r[h.indexOf(name)] == null ? "" : r[h.indexOf(name)]).trim(); };
         e.table.rows.map(function (r) {
           return { key: norm(cell(r, "kind")) + "|" + cell(r, "date"), id: cell(r, "id"), at: cell(r, "occurred_at"), deleted: cell(r, "deleted_at"), notes: cell(r, "notes") };
         }).filter(function (x) { return !x.deleted && x.notes; }).sort(inDayOrder).forEach(function (x) {
@@ -3064,10 +3116,12 @@
     state.entries.forEach(function (entry, index) {
       var table = entry.table, kind = entry.kind, folder = table.folder || "";
       var sessionsById = own(sessionsIn, folder), weightsById = own(weightsIn, folder);
+      // when the entry of a Spotter file began, by its id in that file (withTimes)
+      function begunOf(id) { var byId = entry.shape && besideOf[entry.shape.id] ? own(timesIn[besideOf[entry.shape.id]], folder) : null; return byId && id ? own(byId, id) : null; }
       var notesByDay = entry.shape && entry.shape.id === "spotter_measurements" ? own(dayNotes, folder) : null;
       left.none(); // no file row is being read: a whole file, or the lines of the column names, takes no row's line
       if (leftOutFile(entry)) {
-        if (!(entry.shape && (entry.shape.sessions || entry.shape.own || entry.shape.manifest || (entry.shape.weights && entry.logged) || (entry.shape.events && eventsUsed(entry))))) {
+        if (!(entry.shape && (entry.shape.sessions || entry.shape.own || entry.shape.manifest || (entry.shape.weights && entry.logged) || (entry.shape.beside && besideUsed(entry))))) {
           left.file(entry.shape ? (entry.shape.weights ? "Not used: each weigh-in's logged number and unit" : entry.shape.reason) :
             entry.guessedNone ? "Not imported: no column reads as a Spotter field" : "A file you left out", table.rows.length);
         }
@@ -3281,7 +3335,7 @@
             cardio.estimated_kcal = "";
             cardio.estimate_weight_kg = "";
           }
-          var its = detailsOf(entry, "cardio", "whole", raw, cells, onDay(date, number(minutes)), said);
+          var its = withTimes(detailsOf(entry, "cardio", "whole", raw, cells, onDay(date, number(minutes)), said), begunOf(cells.source_id), dayOf(date));
           putDetails(cardio, its.values);
           cells.keep = (cells.keep || []).concat(its.kept);
           tellKept(said, cells.keep);
@@ -3308,7 +3362,7 @@
         var distance = cells.distance ? { distance: cells.distance } : cells.distance_m ? { distance_m: cells.distance_m } : null;
         if (!cells.weight && !cells.reps && !seconds && !distance) { left.add("An empty set"); return; }
         var ofSet = detailsOf(entry, "lift", "set", raw, cells, null, said);
-        var ofWhole = session ? session.whole : detailsOf(entry, "lift", "whole", raw, cells, onDay(date), said);
+        var ofWhole = session ? withTimes(session.whole, begunOf(cells.session), dayOf(date)) : detailsOf(entry, "lift", "whole", raw, cells, onDay(date), said);
         if (!cells.weight && !cells.reps && !timedLift(cells.exercise, cells)) {
           // a set of only a time or a distance, of no timed lift: cardio, with its distance, notes and every column
           // kept as a note (rule 4). A distance in metres is sent in km.

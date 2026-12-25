@@ -102,6 +102,21 @@ class RunExercise(Base):
     __table__ = run_exercises
 
 
+# The content of the item of an entry a batch filled (imports.fill): this mark before its digest. An updated item without
+# it is of an entry a held day's "file" choice deleted. A digest alone holds no colon, so neither is read as the other.
+FILLED = "filled:"
+
+
+def filled(kind: str, entry_id: int) -> str:
+    """The content of the item of a filled entry, in the column's 64 characters."""
+    return (FILLED + hashlib.sha256(f"{kind}:{entry_id}".encode()).hexdigest())[:64]
+
+
+def is_filled(item):
+    """The condition that an item is of an entry its batch filled."""
+    return (item.outcome == "updated") & item.content.startswith(FILLED)
+
+
 def hold(s, user_id: int, *names: str) -> None:
     """The rest of this transaction serialised against every other that holds one of these names: a staging of the
     account's file (import_file._stage), a file shape's count (import_shapes). On PostgreSQL a transaction-scoped

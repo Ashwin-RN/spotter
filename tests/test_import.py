@@ -716,8 +716,9 @@ def test_a_field_of_another_kind_fails_the_row_with_the_kinds_own_fields(user, k
     [f] = r["failed"]
     assert f["error"] == "invalid_field" and f["message"] == f"Row 1: 'kg' is not a field of a {kind} row."
     takes = {"bodyweight": "weight, notes, source", "measurement": "measurement_kind, value, notes, source",
-             "lift_session": "sets, notes, source", "food_entry": "entries, source",
-             "cardio_entry": "exercise, minutes, distance, incline_pct, speed, avg_hr, machine_kcal, notes, source"}
+             "lift_session": "sets, notes, source, start, effort, minutes, gear", "food_entry": "entries, source",
+             "cardio_entry": "exercise, minutes, distance, incline_pct, speed, avg_hr, machine_kcal, notes, source, "
+                             "start, effort, moving_min, climbed_m, gear, route, match, result"}
     assert f["fix"] == f"A {kind} row takes: date, {takes[kind]}."
 
 

@@ -1,6 +1,7 @@
 """app/services/reads_around.py: before and after a spell, the same spell each time, side by side, since when a thing is level,
 what a time off did, and before the record goes quiet (contract figures-phase-3, 3f and 3g). Every figure expected here is
 worked out by hand from the entries above it. Made-up records in the switched stores. No network, no clock but the test's."""
+import gc
 import random
 import re
 import time
@@ -675,9 +676,11 @@ def test_an_answer_reads_as_little_with_40_spells_as_with_2(diary, name):
     assert [statements(diary.uid, name, by) for by in sides] == few and max(few) <= 20
 
 
-def test_10_years_and_40_events_are_answered_in_time(diary):
-    """The processor's own time, so that a busy machine is not a red test. A lift's record is read by lifts.once, which every
-    answer of a lift shares, and is not this module's."""
+def test_10_years_and_40_events_are_answered_in_time(diary, request):
+    """The processor's own time, so that a busy machine is not a red test, and with no clearing of what the tests before it
+    left. A lift's record is read by lifts.once, which every answer of a lift shares, and is not this module's."""
+    gc.disable()
+    request.addfinalizer(gc.enable)
     for n in range(0, 3650):
         diary.lift(ago(n), ("Bench Press", 80 + n % 7, 5)) if n % 3 == 0 and n % 400 > 12 else None
         diary.eat(ago(n), 2200 + n % 300)

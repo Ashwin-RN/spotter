@@ -10,7 +10,8 @@ it is not_found.
 
 Each list holds members: {kind, id, revision (the entry's now, or None when it is gone), committed (its revision
 once the batch committed)}, and a kept member its why. A member is an entry the batch wrote (an item, outcome written)
-or changed (outcome updated: the import page's "take the file's" choice deletes the person's entry of a held day).
+or changed (outcome updated: the import page's "take the file's" choice deletes the person's entry of a held day, and an
+entry already there is given what nobody had said of it, imports.fill).
     revert   unchanged since the batch: its revision is the committed one, and it is live, or, for an updated entry the
              batch deleted, still deleted. A written entry is deleted through the delete's own path (entries.remove),
              an updated one the batch deleted comes back as it was, and any other updated one is put
@@ -266,7 +267,7 @@ def _written_rule(item, row, old: bool) -> tuple:
 
 
 def _updated_rule(s, item, row, old: bool) -> tuple:
-    """(list, why) for an entry the batch changed (deleted in its day's place), before the standing check."""
+    """(list, why) for an entry the batch changed (deleted in its day's place, or filled), before the standing check."""
     if row is None:
         return "gone", None
     if old:
@@ -281,8 +282,8 @@ def _updated_rule(s, item, row, old: bool) -> tuple:
 
 
 def _replaced_later(s, batch) -> set:
-    """(kind, entry id) of each entry a later published batch of the person's deleted in its day's place: later by
-    published_at, then id (P6: a batch written in parts publishes at its yes, and ids no longer follow that order)."""
+    """(kind, entry id) of each entry a later published batch of the person's deleted in its day's place, never one it only
+    filled: later by published_at, then id (P6: a batch written in parts publishes at its yes, and ids no longer follow that order)."""
     item, other = import_store.Item, import_store.Batch
     if batch.published_at is None:
         later = other.id > batch.id
@@ -291,7 +292,7 @@ def _replaced_later(s, batch) -> set:
                     and_(other.published_at == batch.published_at, other.id > batch.id))
     return {(kind, entry_id) for kind, entry_id in s.execute(
         select(item.kind, item.entry_id).join(other, (other.user_id == item.user_id) & (other.id == item.batch_id))
-        .where(item.user_id == batch.user_id, item.outcome == "updated", other.id != batch.id,
+        .where(item.user_id == batch.user_id, item.outcome == "updated", ~import_store.is_filled(item), other.id != batch.id,
                other.status == "published", later))}
 
 

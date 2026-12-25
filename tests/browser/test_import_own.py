@@ -122,14 +122,15 @@ def hevy_with_notes(note: str) -> bytes:
 def test_hevy_columns_with_no_field_are_kept_as_a_note_on_the_entry_labelled_by_column(page, served):
     pick(page, "workouts.csv", hevy_with_notes("Slow tempo"))
     assert tags(page) == ["Hevy: recognised"]
-    for col in (5, 6, 13):  # superset_id, exercise_notes, rpe: no Spotter field, kept as a note by default
-        assert page.page.input_value(f"#field-0-{col}") == "keep_note", col
+    # superset_id and exercise_notes: no Spotter field, kept as a note by default. rpe is a detail of its set
+    for col, field in ((5, "keep_note"), (6, "keep_note"), (13, "rpe")):
+        assert page.page.input_value(f"#field-0-{col}") == field, col
     page.page.select_option("#unit-weight_unit", "lb")
     send(page)
     session = next(r for r in staged_rows(served.user_id) if r["kind"] == "lift_session")
     # each kept column by its name and the exercise as the file writes it; one value for every set said once
-    assert session["notes"] == ("exercise_notes, Bench Press (Barbell): Slow tempo\n"
-                                "rpe, Bench Press (Barbell): set 1 8, set 2 9"), session["notes"]
+    assert session["notes"] == "exercise_notes, Bench Press (Barbell): Slow tempo", session["notes"]
+    assert [x["reps_left"] for x in session["sets"]] == [2, 1]
     assert page.page.locator(".import-preview .warn-line, main .warn-line").filter(has_text="ran past").count() == 0
 
 

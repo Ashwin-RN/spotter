@@ -72,6 +72,13 @@ def kinds_line(counts: dict, food_rows: int | None = None) -> str:
     return ", ".join(parts) if parts else "nothing"
 
 
+def wrote_line(written: dict, filled: int) -> str:
+    """What an import did, in the list of them: kinds_line of what it wrote, and how many entries it only filled in
+    (imports.fill). The page of one import says the second in a sentence of its own."""
+    more = f"{formatting.show(filled, 'count')} filled in" if filled else ""
+    return ", ".join(filter(None, (kinds_line(written) if any(written.values()) or not filled else "", more)))
+
+
 def source_words(namespace: str | None) -> str:
     if namespace is None:
         return "No app named"
@@ -170,7 +177,7 @@ def listing(user_id: int) -> list[dict]:
         counted, undone, runs = _items(s, user_id, ids), _undos(s, user_id, ids), _runs(s, user_id, ids)
         progress = {b: _progress(s, user_id, b) for b in runs}
         return [{"id": b.id, "when": _when(b.published_at, user, today), "source": source_words(b.namespace),
-                 "kinds": kinds_line(counted[b.id]["written"]),
+                 "kinds": wrote_line(counted[b.id]["written"], import_file.filled_count(s, user_id, b.id)),
                  "state": _state_words(b, undone.get(b.id), runs.get(b.id), progress.get(b.id)),
                  "said": said_lines(b), "progress": progress.get(b.id)}
                 for b in rows]

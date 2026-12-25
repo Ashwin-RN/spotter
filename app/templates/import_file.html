@@ -14,6 +14,9 @@
 
 {% if view %}
 {% set batch_link = "/settings/import?batch=" ~ view.batch %}
+{#- Entries that were already there and got what nobody had said of them (imports.fill): counted by themselves, though the
+    record of the import counts them with the entries it replaced. #}
+{%- set filled = view.filled or 0 %}
 {#- Under the counts of the file's rows, on the preview and once published (import_file.counts_said). #}
 {%- set not_exact = "These counts are not exact: some rows of the file may be counted twice or missed." %}
 {% if view.status == "staged" %}
@@ -21,7 +24,7 @@
   <h2 id="preview-title">Check before you import</h2>
   {# A send of only the person's own exercises and names (an archive with no entries) writes no entry: its yes keeps
      what the preview made, view.keeps of them, so the line says that and not only that nothing would be written. #}
-  {% set keeps_only = not view.writes and view.keeps %}
+  {% set keeps_only = not view.writes and view.keeps and not view.fills %}
   {% if keeps_only %}
   <p>Nothing is saved yet. No entry would be written. Your yes keeps the {{ view.keeps|show("count") }} listed under Your exercises
     below for good.</p>
@@ -108,7 +111,8 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="batch" value="{{ view.batch }}">
     <input type="hidden" name="version" value="{{ view.version }}">
-    {% if view.writes %}<button class="primary" name="action" value="confirm">Yes, import {{ view.writes|show("count") }} {{ "entry" if view.writes == 1 else "entries" }}</button>
+    {% if view.writes %}<button class="primary" name="action" value="confirm">Yes, import {{ view.writes|show("count") }} {{ "entry" if view.writes == 1 else "entries" }}{% if view.fills %} and fill in {{ view.fills|show("count") }}{% endif %}</button>
+    {% elif view.fills %}<button class="primary" name="action" value="confirm">Yes, fill in {{ view.fills|show("count") }} {{ "entry" if view.fills == 1 else "entries" }}</button>
     {% elif keeps_only %}<button class="primary" name="action" value="confirm">Yes, keep {{ "it" if view.keeps == 1 else "these " ~ view.keeps|show("count") }}</button>{% endif %}
     <button class="secondary" name="action" value="cancel">Cancel</button>
     <input type="hidden" name="key" value="{{ form_key() }}">
@@ -220,9 +224,10 @@
   <p class="warn-line">{{ not_exact }}</p>
   {%- endif %}
   {% if record %}
-  <p>{{ record.when }}{% if record.app %}, from {{ record.app }}{% endif %}: {{ record.kinds }}.{% if record.replaced %} By your choice it took
-    the place of {{ record.replaced }} of your {{ "entry" if record.replaced == 1 else "entries" }} on days Spotter
-    already had.{% endif %}</p>
+  {%- set replaced = record.replaced - filled %}
+  <p>{{ record.when }}{% if record.app %}, from {{ record.app }}{% endif %}{% if record.written or not filled %}: {{ record.kinds }}{% endif %}.{% if replaced %} By your choice it took
+    the place of {{ replaced }} of your {{ "entry" if replaced == 1 else "entries" }} on days Spotter
+    already had.{% endif %}{% if filled %} It filled in what nobody had said on {{ filled|show("count") }} of your entries that {{ "was" if filled == 1 else "were" }} already there.{% endif %}</p>
   {% if not undo %}<p><a href="{{ batch_link }}&amp;undo=1#undo">Undo this import</a></p>
   <p class="small">You see what an undo would do before anything changes.</p>{% endif %}
   {% endif %}
@@ -239,7 +244,7 @@
   {% else %}
   <p>This import was undone.</p>
   {% endif %}
-  {% if record %}<p class="small">The import: {{ record.when }}{% if record.app %}, from {{ record.app }}{% endif %}: {{ record.kinds }}. An
+  {% if record %}<p class="small">The import: {{ record.when }}{% if record.app %}, from {{ record.app }}{% endif %}{% if record.written or not filled %}: {{ record.kinds }}{% endif %}.{% if filled %} It had filled in {{ filled|show("count") }} of your entries.{% endif %} An
     import is undone once.</p>{% endif %}
   {% elif view.status == "cancelled" %}
   <h2 id="status-title">Cancelled</h2>
@@ -275,7 +280,7 @@
     <tbody>
     {% for key, name, why in [
       ("goes", "Goes", "Entries the import wrote" ~ (", each food its own entry" if undo.food else "") ~ ". Each is deleted as a delete deletes it."),
-      ("back", "Comes back", "Your entries the import took the place of, on days you chose the file's."),
+      ("back", "Goes back as it was" if filled else "Comes back", "Your entries the import filled in: what it added is taken out. And any it took the place of, on days you chose the file's: each comes back." if filled else "Your entries the import took the place of, on days you chose the file's."),
       ("changed", "Stays", "Changed since the import. An undo never takes back a change you made after it."),
       ("replaced", "Not brought back", "Your entries the import took the place of, where what took their place was changed or deleted since. These stay deleted: an undo never brings one back beside an entry that stands, or where that entry was deleted since."),
       ("held", "Stays", "Taking it out would leave its day's value outside what Spotter takes."),

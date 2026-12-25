@@ -61,10 +61,6 @@ COLUMNS = {
     ("weight_metadata.csv", "occurred_at"): (NOT_YET, "the time of day a weigh-in was taken: it comes back with its "
                                                       "date only"),
     ("weight_metadata.csv", "original_time"): (NOT_YET, "the same time, as it was written"),
-    ("lift_session_metadata.csv", "occurred_at"): (NOT_YET, "the time of day an entry happened: dates only"),
-    ("lift_session_metadata.csv", "original_time"): (NOT_YET, "the same time, as it was written"),
-    ("cardio_metadata.csv", "occurred_at"): (NOT_YET, "the time of day an entry happened: dates only"),
-    ("cardio_metadata.csv", "original_time"): (NOT_YET, "the same time, as it was written"),
     ("food_entry_metadata.csv", "occurred_at"): (NOT_YET, "the time of day an entry happened: dates only"),
     ("food_entry_metadata.csv", "original_time"): (NOT_YET, "the same time, as it was written"),
     ("*", "zone"): (NOT_YET, "the time zone an entry's day was taken in: an imported entry takes the importing "

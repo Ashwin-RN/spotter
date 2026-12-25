@@ -141,6 +141,7 @@ CHANGE_LINE = ("Send the kind and id as a read or an answer gave them, with the 
 IMPORT_DESCRIPTION = (
     "Brings history over from another app's export: lift sessions, weigh-ins, measurements, food and cardio. Each "
     "row takes kind, date and the named fields of its kind. "
+    "A set, a session and a cardio row also take what log takes of them, such as reps_left or effort, and start. "
     "A preview first. With dry_run true or left out, nothing is written: the result says what would be written, "
     "what is already there, what falls on a day Spotter already holds, what changed, which weigh-ins need the "
     "person's review, and what was refused and why, and gives a token that lasts 5 minutes. Show the person that, "

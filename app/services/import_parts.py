@@ -6,7 +6,8 @@ send's rows until its yes), import_part (the plan's parts) and import_run_exerci
 
 The plan path: the rows are stored (put_rows), the runner checks them (prepare, then bind: plan version v, its parts,
 its reservations and its preview, behind a token of HOLD), the yes accepts that version (accept) in one transaction, and
-the runner writes the parts (run_once). The inline path: a page send that is small and every chat call is decided and
+the runner writes the parts (run_once). What an entry already there is given (imports._fills) goes in the part of its
+day, checked with it, and is no entry of the plan's count or of the 24-hour window. The inline path: a page send that is small and every chat call is decided and
 written in the confirming request; when that write would pass the 24-hour window or the account has an unfinished run,
 the yes builds the plan from the decision it just checked (prepare(decision=...), bind(token=False), accept) and writes
 nothing in the request. No request writes a part.
@@ -208,8 +209,22 @@ class PayloadUnit(TypedDict):
     values: dict[str, Any]
 
 
+class PayloadFill(TypedDict):
+    """What a live entry of a day is given, as imports._fills found it. d: its day. id and revision: the entry's, held by
+    its day's seen. start, details and sets: each there only with something in it."""
+    d: int
+    kind: str
+    id: int
+    revision: int
+    date: str
+    part: int | None
+    start: NotRequired[str]
+    details: NotRequired[dict[str, Any]]
+    sets: NotRequired[list[list]]
+
+
 class PartPayload(TypedDict, total=False):
-    """A part's payload: {"v": 1, "days": [...], "groups": [...], "units": [...]}. The plan's first part also holds
+    """A part's payload: {"v": 1, "days": [...], "groups": [...], "units": [...]}, and "fills" with any to make. The plan's first part also holds
     exercises: [id, revision] of every exercise the plan names (Plan.exercises, a shared one's revision null), the one
     list the yes checks them all by (accept, _exercises_hold), shared ones included, which import_run_exercise does not
     hold."""
@@ -217,6 +232,7 @@ class PartPayload(TypedDict, total=False):
     days: list[PayloadDay]
     groups: list[PayloadGroup]
     units: list[PayloadUnit]
+    fills: list[PayloadFill]
     exercises: list[list]
 
 
@@ -635,7 +651,7 @@ def _wait_at(s, user_id: int, now: datetime, entries: int, limit: int) -> dateti
 def _window(times: list, now: datetime, sizes: list[int], limit: int) -> Window:
     fits, extra = 0, 0
     for entries in sizes:
-        at = _wait_until(times, extra, now, entries, limit)
+        at = _wait_until(times, extra, now, entries, limit) if entries else None  # one that only fills waits for no room
         if at is not None:
             return Window(fits, sum(sizes) - fits, at)
         fits += entries
@@ -648,23 +664,29 @@ def _in_order(r: dict) -> tuple:
             imports.adds(r), r["n"])
 
 
-def _days(decision) -> tuple[list, dict, list, dict]:
+def _days(decision) -> tuple[list, dict, list, dict, dict]:
     """(rows to write in the order of work, those rows by day key, the day keys in plan order, the replaced ids by
-    day key) of a decision: what prepare cuts into parts, and what window counts."""
+    day key, the entries to fill by day key) of a decision: what prepare cuts into parts, and what window counts. A day
+    with nothing but entries to fill has no rows."""
     bound = decision.bound
     to_write = sorted((r for r in bound["decided"] if r["outcome"] == "written"), key=_in_order)
     replaced = {(kind, _on(on), part): ids for kind, on, part, ids in bound.get("replaced", [])}
     days: dict[tuple, list] = {}
     for r in to_write:
         days.setdefault(imports.day_key(r), []).append(r)
-    return to_write, days, sorted(days, key=imports.day_order), replaced
+    fills: dict[tuple, list] = {}
+    for f in bound.get("fills", ()):
+        fills.setdefault(imports.fill_key(f), []).append(f)
+        days.setdefault(imports.fill_key(f), [])
+    return to_write, days, sorted(days, key=imports.day_order), replaced, fills
 
 
-def _cost(days: dict, replaced: dict, key) -> tuple[int, int, int]:
-    """A day key's (entries, sets, cost): its cost is its entries plus the ids its group replaces (section 4)."""
+def _cost(days: dict, replaced: dict, fills: dict, key) -> tuple[int, int, int]:
+    """A day key's (entries, sets, cost): its cost is its entries plus the ids its group replaces (section 4) and the
+    entries it fills."""
     entries = sum(imports._written_count(r) for r in days[key])
     sets = sum(len(r["keyed"]) for r in days[key] if key[0] == "lift_session")
-    return entries, sets, entries + len(replaced.get(key, ()))
+    return entries, sets, entries + len(replaced.get(key, ())) + len(fills.get(key, ()))
 
 
 def _cut(order: list, cost, limit: int) -> list[list]:
@@ -687,10 +709,10 @@ def window(s, user, decision) -> Window:
     """What the 24-hour window lets in of a decision's entries, part by part as prepare cuts them and the runner
     writes them (section 6.4 step 6), at the times the runner would read now: the one reckoning behind the preview's
     words, on the plan path (Plan.window) and on the inline path past the window alike."""
-    _, days, order, replaced = _days(decision)
+    _, days, order, replaced, fills = _days(decision)
     limit = imports.IMPORT_LIMIT
-    sizes = [sum(_cost(days, replaced, key)[0] for key in keys)
-             for keys in _cut(order, lambda key: _cost(days, replaced, key), limit)]
+    sizes = [sum(_cost(days, replaced, fills, key)[0] for key in keys)
+             for keys in _cut(order, lambda key: _cost(days, replaced, fills, key), limit)]
     now = db.utcnow()
     return _window(_window_times(s, user.id, now), now, sizes, limit)
 
@@ -714,7 +736,7 @@ def prepare(s, user, batch, rows, meta, choices, *, decision=None) -> Plan:
     decided = bound["decided"]
     today, zone, now = users.today_for(user), user.time_zone, db.utcnow()
     numbered = imports.groups(decided)
-    to_write, days, order, replaced = _days(decision)
+    to_write, days, order, replaced, fills = _days(decision)
     kg = _estimate_kg(s, user, to_write, replaced, today)
     exercises = _exercise_revisions(s, _row_exercises(to_write))
     del to_write
@@ -722,11 +744,11 @@ def prepare(s, user, batch, rows, meta, choices, *, decision=None) -> Plan:
     limit = imports.IMPORT_LIMIT
 
     def cost(key):
-        return _cost(days, replaced, key)
+        return _cost(days, replaced, fills, key)
 
     # Each part made whole and kept as the JSON text bind stores, before the next is made: the plan holds one part's
     # units as objects at a time, never every unit's values beside the decision (the check's memory, P6 fix round)
-    parts = [_part(s, user.id, number, keys, days, seen, replaced, numbered, kg, cost,
+    parts = [_part(s, user.id, number, keys, days, seen, replaced, fills, numbered, kg, cost,
                    exercises if number == 1 else None)
              for number, keys in enumerate(_cut(order, cost, limit), start=1)]
     preview = {}
@@ -754,8 +776,8 @@ def _row_exercises(to_write: list[dict]) -> set:
     return out
 
 
-def _part(s, user_id: int, number: int, keys: list, days: dict, seen: dict, replaced: dict, numbered: dict, kg,
-          cost, exercises: tuple | None) -> Part:
+def _part(s, user_id: int, number: int, keys: list, days: dict, seen: dict, replaced: dict, fills: dict, numbered: dict,
+          kg, cost, exercises: tuple | None) -> Part:
     """A part of whole day keys, its units made from their decided rows (imports.unit_values, the cardio estimate
     frozen on kg), its days' keys looked up for its own units (_depends), kept as the JSON text bind stores: its
     payload numbers its days from 0; groups keep their plan numbers. exercises: the plan's (the first part only)."""
@@ -775,6 +797,9 @@ def _part(s, user_id: int, number: int, keys: list, days: dict, seen: dict, repl
     found = _depends(s, user_id, None, payload["units"])
     payload["days"] = [{"d": d, "kind": key[0], "date": key[1].isoformat(), "part": key[2], "seen": seen[key],
                         "keys": [list(x) for x in sorted(found.get(d, ()))]} for d, key in enumerate(keys)]
+    given = [{**f, "d": d} for d, key in enumerate(keys) for f in fills.get(key, ())]
+    if given:
+        payload["fills"] = given
     if exercises is not None:
         payload["exercises"] = [list(x) for x in exercises]
     return Part(number=number, entries=entries, sets=sets, cost=spend, from_date=min(k[1] for k in keys),
@@ -1038,7 +1063,7 @@ def keep_yours(s, user, batch, number: int) -> Receipt:
 
 def progress(s, user_id: int, batch_id: int) -> Progress | None:
     """The batch's run as Progress, or None when the batch has no run. undo_total and undo_done: the entries the batch
-    wrote, and those an undo has taken back (reverted, as its items record it: one kept, expired or gone is decided
+    wrote or filled, and those an undo has taken back (reverted, as its items record it: one kept, expired or gone is decided
     but never taken back), once a stop started one."""
     run = _run_row(s, user_id, batch_id)
     if run is None:
@@ -1048,7 +1073,8 @@ def progress(s, user_id: int, batch_id: int) -> Progress | None:
     total = done = 0
     if run.stopped_at is not None:
         Item = import_store.Item
-        mine = (Item.user_id == user_id, Item.batch_id == batch_id, Item.outcome == "written")
+        mine = (Item.user_id == user_id, Item.batch_id == batch_id,
+                or_(Item.outcome == "written", import_store.is_filled(Item)))
         total = s.scalar(select(func.count()).select_from(Item).where(*mine))
         done = s.scalar(select(func.count()).select_from(Item).where(*mine, Item.undo == "reverted"))
     return Progress(run.state, run.reason, run.entries_total, run.entries_written, run.parts_total, run.parts_done,
@@ -1101,6 +1127,7 @@ def public(unit: dict, names: dict) -> list[dict]:
     """A unit's entries as a person reads them, one dict an entry, named as its kind's own export file names its
     columns: weights in kg, distances in km, an exercise by its name; no duplicate key, no internal id, no estimate's
     basis, a blank (None) left out. A food unit gives one entry a food."""
+    from app.services import common
     kind, v = unit["kind"], unit["values"]
     if kind == "food_entry":
         return [_present({k: x for k, x in e.items() if k != "o"}) for e in v["entries"]]
@@ -1112,12 +1139,19 @@ def public(unit: dict, names: dict) -> list[dict]:
                "notes": v.get("notes") or None}
     elif kind == "lift_session":
         out = {"notes": v.get("notes") or None,
-               "sets": [_present(dict(zip(SET_NAMES, (names.get(x[0]), *x[1:])))) for x in v.get("sets", [])]}
+               "sets": [_present({**dict(zip(SET_NAMES, (names.get(x[0]), *x[1:]))), **common.set_said(x)})
+                        for x in v.get("sets", [])],
+               **_said(v)}
     else:
         out = {"exercise": names.get(v.get("exercise_id")), "notes": v.get("notes") or None,
                "estimated_kcal": v.get("estimated_kcal"),
-               **{CARDIO_NAMES.get(f, f): v.get(f) for f in imports.cardio.NUMBER_FIELDS}}
+               **{CARDIO_NAMES.get(f, f): v.get(f) for f in imports.cardio.NUMBER_FIELDS}, **_said(v)}
     return [_present(out)]
+
+
+def _said(values: dict) -> dict:
+    """What a unit says of the whole entry beside its numbers, by the names the export's columns have."""
+    return {**values.get("details", {}), "original_time": values.get(imports.START)}
 
 
 def _present(values: dict) -> dict:
@@ -1456,7 +1490,7 @@ def _write_in(s, user_id: int, batch_id: int, generation: int, now: datetime, he
     if part is None:
         _finish(s, user_id, batch, run, now)
         return
-    at = _wait_at(s, user_id, now, part.entries, imports.IMPORT_LIMIT)
+    at = _wait_at(s, user_id, now, part.entries, imports.IMPORT_LIMIT) if part.entries else None
     if at is not None:
         run.state, run.next_attempt_at = "waiting", at
         _release(run)
@@ -1506,7 +1540,8 @@ def _drift(s, user_id: int, batch_id: int, kind: str, seen: list, live: list) ->
 def _write_payload(s, user, batch, run, part, payload: dict, now: datetime) -> int:
     """Steps 7 to 9 for one part: days whose exercise is gone, whose live entries moved, or whose source or key was
     written since the plan go to review parts of their own, whole with their groups; the rest is written, each group's
-    replaced entries first. The part counts what it wrote. Returns the entries written."""
+    replaced entries first, and then the entries of its days that are filled. The part counts what it wrote. Returns the
+    entries written."""
     days = {day["d"]: day for day in payload["days"]}
     units = payload["units"]
     review: dict[int, str] = {}
@@ -1546,6 +1581,7 @@ def _write_payload(s, user, batch, run, part, payload: dict, now: datetime) -> i
         made = imports.write_units(s, user, writing, run.zone)
         items += [{**item, "batch_id": batch.id} for item in made]
         written = len(made)
+    items += imports.fill(s, user.id, batch.id, [f for f in payload.get("fills", ()) if f["d"] not in review], run.by)
     if items:
         imports._insert(s, import_store.items, items, serial=True)
     if review:
@@ -1581,12 +1617,14 @@ def _to_review(s, user_id: int, batch_id: int, run, payload: dict, review: dict,
         day = next(x for x in payload["days"] if x["d"] == d)
         units = [{**u, "d": 0} for u in payload["units"] if u["d"] == d]
         groups = [{**g, "d": 0} for g in payload["groups"] if g["d"] == d]
+        fills = [{**f, "d": 0} for f in payload.get("fills", ()) if f["d"] == d]
         number += 1
         entries = sum(len(u["values"]["entries"]) if u["kind"] == "food_entry" else 1 for u in units)
         sets = sum(len(u["values"]["sets"]) for u in units if u["kind"] == "lift_session")
         s.add(PartRow(user_id=user_id, batch_id=batch_id, number=number, state="review", reason=review[d],
                    entries=entries, sets=sets, from_date=_on(day["date"]), to_date=_on(day["date"]),
-                   payload=_json({"v": 1, "days": [{**day, "d": 0}], "groups": groups, "units": units}),
+                   payload=_json({"v": 1, "days": [{**day, "d": 0}], "groups": groups, "units": units,
+                                  **({"fills": fills} if fills else {})}),
                    attempts=0, settles_at=now + timedelta(days=REVIEW_DAYS)))
         run.review_parts += 1
         run.parts_total += 1
@@ -1597,7 +1635,7 @@ def _to_review(s, user_id: int, batch_id: int, run, payload: dict, review: dict,
 
 def _undo(user_id: int, batch_id: int, generation: int, now: datetime) -> None:
     """One undo part: groups whole, by number (at most UNDO_PART items unless one group is larger), then the
-    ungrouped written items, UNDO_PART a part, and in either the rest of any day of measurements one of them is of
+    ungrouped items, written or filled, UNDO_PART a part, and in either the rest of any day of measurements one of them is of
     (import_undo.undo_members), decided already when its own turn comes. At the end the batch is undone when anything was
     reverted. A failure backs off. An undo never pauses and never writes: while the account may not write it waits."""
     assert db.transaction.get() is None
@@ -1634,7 +1672,8 @@ def _undo_in(s, user_id: int, batch_id: int, generation: int, now: datetime) -> 
         run.undo_group, run.attempts, run.last_error = chosen[-1], 0, None
         _release(run)
         return  # one part: the ungrouped items start in the next, so no part passes UNDO_PART but a larger group
-    members = list(s.scalars(select(Item).where(*mine, Item.grp.is_(None), Item.outcome == "written",
+    members = list(s.scalars(select(Item).where(*mine, Item.grp.is_(None),
+                                                or_(Item.outcome == "written", import_store.is_filled(Item)),
                                                 Item.id > (run.undo_cursor or 0)).order_by(Item.id).limit(UNDO_PART)))
     if members:
         import_undo.undo_members(s, user, batch, members, old, later, run.by)
