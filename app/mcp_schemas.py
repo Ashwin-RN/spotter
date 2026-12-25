@@ -2978,7 +2978,7 @@ CONTEXT_ON_REQUEST = {
 }
 
 
-# get_trends' weight (trends.now_is_latest, body.series): now is the latest weigh-in, and the line takes one point a
+# get_trends' weight (body.series): now is the latest weigh-in, and the line takes one point a
 # day, the mean of that day's weigh-ins.
 class SwitchedPoint(SmoothedPoint):
     date: str = Field(description="A day with a weigh-in, YYYY-MM-DD.")

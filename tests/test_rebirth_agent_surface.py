@@ -51,11 +51,6 @@ SWITCHED_TOOLS = {
 SWITCHED_INSTRUCTIONS = "b8323c7aa4376644c78043a648e9b63ea153766addf587d53a93278e4c3b4864"
 
 # The mixed states: some stores switched, not all six. Each keeps the old words.
-MIXED = {
-    "weight only": ("weight",),
-    "five, no notes": ("weight", "measure", "activity", "food", "plan"),
-    "notes, no food": ("weight", "measure", "activity", "plan", "memory"),
-}
 SIZES = {"activity": ACTIVITY, "food": FOOD, "plan": PLAN, "memory": {"note": 0}}
 TOKEN = re.compile(r"(?<![\w.])[a-z][a-z0-9]*(?:[._][a-z0-9]+)+(?![\w])")
 # Values a description may name that are no field: an answer's code (ask_first, not_allowed) and a food's source tag.
@@ -83,34 +78,6 @@ def property_names(schema) -> set:
         for value in schema:
             found |= property_names(value)
     return found
-
-
-@pytest.fixture
-def mixed(request, tmp_path, monkeypatch, web_client):
-    """A signed-in account on a surface with the stores of request.param switched: (client, token, user id)."""
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "mixed.db")
-    stores = MIXED[request.param]
-    engine = db.make_engine(url)
-    try:
-        for store in stores:
-            if store == "weight":
-                weight_store.activate(engine, writer="candidate", historical_max=500)
-            elif store == "measure":
-                measure_store.activate(engine, writer="candidate", historical_max=600)
-            else:
-                fitness_store.activate(engine, store, writer="candidate", historical_max=SIZES[store])
-    finally:
-        engine.dispose()
-    try:
-        options, _ = _use(url, monkeypatch, {f"{store}_writer": "candidate" for store in stores})
-        client = web_client(**options)
-        sign_in(client)
-        user = only_user()
-        yield client, sign(claims(sub=user.subject), seed=False), user.id
-    finally:
-        db.dispose()
-        config.use_settings(previous)
 
 
 # ---------------------------------------------------------------- the pinned surface

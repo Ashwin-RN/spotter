@@ -2,7 +2,6 @@
 {% block title %}Confirm a weigh-in | Spotter{% endblock %}
 {% block main %}
 <div class="page-head"><h1>Confirm a weigh-in</h1><p><a href="{{ back or "/settings" }}">{{ "Back" if back else "Back to Settings" }}</a></p></div>
-{% if saved %}<p role="status">Weigh-in saved.</p>{% endif %}
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 {% if proposal %}
 <section class="card">
@@ -19,5 +18,5 @@
 </form>
 </section>
 {% elif back %}<p><a href="{{ back }}">Go back to the page</a></p>
-{% elif not saved %}<p>No weigh-in is waiting for confirmation.</p>{% endif %}
+{% else %}<p>No weigh-in is waiting for confirmation.</p>{% endif %}
 {% endblock %}

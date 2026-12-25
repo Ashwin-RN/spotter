@@ -406,7 +406,7 @@ def values(user, on, kg, by, dedupe, entry_id, *, source=None, instant=None, not
 
 
 READING = "reading"  # a weigh-in that stands beside the day's others, and takes the place of none
-REPLACING = "legacy"  # one that takes the place of the day's one: a call with no mode, and a form drawn with none
+REPLACING = "replace"  # one that takes the place of the day's one: a call with no mode, and a form drawn with none
 
 
 def mode_refused():

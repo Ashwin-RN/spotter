@@ -219,15 +219,6 @@ def test_import_route_takes_8_MiB_other_routes_1_MiB(site, engine):
     assert [b for b, _ in batches(uid)] == [batch]
 
 
-@pytest.mark.old_side
-def test_the_import_route_keeps_1_MiB_off_the_folded_surface(web_client):
-    """With the rebuild off there is no import page, and a body past 1 MiB to its address is 413 naming 1 MiB."""
-    client = web_client()
-    sign_in(client)
-    r = client.post(PAGE, data={"csrf_token": session_of(client)["csrf"]}, files={"rows": (None, "x" * 2_000_000)})
-    assert (r.status_code, r.text) == (413, main.TOO_LARGE)
-
-
 def test_over_8_MiB_refused_with_numbers(person, engine):
     """Rows past 8 MiB are refused before they are read, with their size; a day past 5,000 entries or 7,000 sets
     refuses the file whole, with the day and its numbers (section 9's words)."""
@@ -609,7 +600,7 @@ def test_a_small_yes_past_the_window_is_accepted_and_written_in_parts(site, engi
     """A small preview whose yes would pass the 24-hour window says so in place of today's refusal line, and its yes
     is accepted whole (imports._run defers it), written in parts by the runner."""
     client, _, uid, _ = site
-    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 1)
+    monkeypatch.setattr(imports, "IMPORT_LIMIT", 1)
     batch = batch_of(post(client, action="stage", rows=sent(weigh("2026-12-14", 80), weigh("2026-12-15", 81))))
     view = import_file.view(uid, batch)
     assert view["promise"] == import_file.PROMISE and view["window_line"].startswith(
@@ -646,14 +637,6 @@ def test_lifespan_runner_only_with_import_runner(switched, engine):
         with TestClient(create_app(settings(**{**WEB, **options, "import_runner": runner}), fetch=_no_fetch)) as c:
             assert len(engine.started) == started and c.app.state.import_runner is (engine.started or [None])[0]
         assert all(r.stopping and not r.thread.is_alive() for r in engine.started)  # closed: its thread joined
-
-
-@pytest.mark.old_side
-def test_the_runner_starts_only_folded(engine):
-    """With import_runner set but the rebuild off, or the stores not all switched, no runner starts."""
-    with TestClient(create_app(settings(**{**WEB, "import_runner": True}), fetch=_no_fetch)):
-        pass
-    assert engine.started == []
 
 
 # Recorded 2026-12-21 on the Stage 9 tree with step 0 of P6 only (import_file.py, imports.py untouched but for the

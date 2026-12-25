@@ -208,7 +208,7 @@ def test_ended_questions_are_closed_in_batches_and_their_receipts_kept(aged, mon
 
 # ---------------------------------------------------------------- an assistant's weigh-in replaces none
 
-@pytest.mark.parametrize("details", [{"mode": "legacy"}, {"mode": ""}, {"mode": None}, {"action": ""}, {"proposal": ""},
+@pytest.mark.parametrize("details", [{"mode": "replace"}, {"mode": ""}, {"mode": None}, {"action": ""}, {"proposal": ""},
                                      {"mode": "", "action": "", "proposal": ""}, {"mode": "Legacy"}, {"mode": "replace"}])
 def test_a_weigh_in_by_an_assistant_never_takes_the_place_of_another(ask, details):
     first = ok(ask("log", kind="bodyweight", details={"kg": 80}))
@@ -227,7 +227,7 @@ def test_a_weigh_in_by_an_assistant_never_takes_the_place_of_another(ask, detail
 
 def test_the_codes_own_callers_keep_the_replacing_mode(person):
     ok(services.log_bodyweight(person, {"kg": 80}, "web"))
-    out = ok(services.log_bodyweight(person, {"kg": 81, "mode": "legacy"}, "web"))
+    out = ok(services.log_bodyweight(person, {"kg": 81, "mode": "replace"}, "web"))
     assert out["replaced"]["kg"] == 80
     assert ok(services.log_bodyweight(person, {"kg": 82}, "web"))["replaced"]["kg"] == 81
 

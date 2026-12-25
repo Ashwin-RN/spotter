@@ -13,7 +13,7 @@ from app import calllog, db, import_store, services
 from app.models import Base
 from app.services import import_parts
 from tests.test_import_parts_joined import (  # noqa: F401 - some are fixtures
-    accepted_file, chat, confirm, live, mixed, ok, on, person, post, seam, site, stage, status, stop_by_page, switched,
+    accepted_file, chat, confirm, live, ok, on, person, post, seam, site, stage, status, stop_by_page, switched,
     the_run, turns, web_client, weigh_ins, words)
 
 # What the file holds and no count, id, date or hash of Spotter's own can: a food, a lift's weight, a weigh-in, and a

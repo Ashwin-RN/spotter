@@ -25,7 +25,6 @@ from app.services import account, common, export, import_file, import_parts, imp
 from app.services import exercises_own as own_ex
 from tests.conftest import alembic_config
 from tests.test_rebirth_activity_surfaces import call
-from tests.test_rebirth_agent_surface import mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_import_batch import batches, food, imported, items, preview, weigh, write
 from tests.test_rebirth_import_page import PAGE, UNITS, post, sent, shown, staged, yes
 from tests.test_rebirth_memory import NOW, ok, person, site, switched  # noqa: F401 - fixtures
@@ -329,7 +328,7 @@ def test_sa14_a_send_that_would_pass_the_import_limit_on_a_fresh_account_is_refu
     """SA14: on a fresh account, 333 food rows of 30 entries and one of 10 (10,000 food entries, the send's most),
     plus one weigh-in: 10,001 entries, past the 10,000 a day. The yes never raises: it refuses, and says to split the
     file, since waiting never makes it fit."""
-    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 10_000)  # the limit by its name on this surface
+    monkeypatch.setattr(imports, "IMPORT_LIMIT", 10_000)  # the limit by its name on this surface
     day = date(2026, 12, 16)
     rows = [{"kind": "food_entry", "date": (day - timedelta(days=k)).isoformat(),
              "entries": [{"description": "a", "meal": "snack", "kcal": 1}] * (30 if k < 333 else 10)}
@@ -500,17 +499,6 @@ def test_sn6_the_yes_on_the_import_page_rechecks_consent_under_the_account_lock(
 
 
 # ---------------------------------------------------------------- the old and the mixed surface (against d4013f0)
-
-@pytest.mark.parametrize("mixed", ["five, no notes"], indirect=True)
-def test_sn10_on_a_mixed_surface_the_exercises_page_is_not_found_signed_out_too(mixed):
-    """SN10: at d4013f0 /settings/exercises was no route, so 404 to everyone. With some stores switched it is still
-    404, signed in or out, never a redirect to sign in."""
-    client, _, _ = mixed
-    signed_in = client.get(OWN_PAGE).status_code
-    client.cookies.clear()
-    signed_out = client.get(OWN_PAGE).status_code
-    assert (signed_in, signed_out) == (404, 404), f"signed in: {signed_in}; signed out: {signed_out}"
-
 
 # ---------------------------------------------------------------- migration 0030
 

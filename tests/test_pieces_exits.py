@@ -357,12 +357,9 @@ def test_a_far_off_weigh_in_said_yes_to(site, back):
     assert sent.get("back") == back
     assert ways(page.text) == [(back, "Back") if back else ("/settings", "Back to Settings")]
     r = post(client, ASKS, **sent, action="confirm")
-    if back:
-        where, marks, at = landed(r)
-        assert (where, at) == (SITE + BACK, place("bodyweight", entry_id))
-        assert marks == {"saved": f"bodyweight:{entry_id}:{now_at(uid, 'bodyweight', entry_id)}"}
-    else:
-        assert r.headers["location"] == f"{ASKS}?saved=1"
+    where, marks, at = landed(r)
+    assert (where, at) == ((SITE + BACK, place("bodyweight", entry_id)) if back else (f"{SITE}/day/{DAY}", ""))
+    assert marks == {"saved": f"bodyweight:{entry_id}:{now_at(uid, 'bodyweight', entry_id)}"}
     assert services.get_entry(uid, "bodyweight", entry_id)["entry"]["kg"] == 120
 
 

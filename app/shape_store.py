@@ -49,12 +49,6 @@ class QuestionChoice(Base):
     __table__ = choices
 
 
-def active() -> bool:
-    """Whether this process keeps them: every store switched."""
-    from app import import_store  # here, not above: it reads the stores, which read this module
-    return import_store.folded()
-
-
 def live(s, user_id: int, shape: str = shapes.DAY, first=None, last=None) -> list[DayFact]:
     """A person's live rows of a shape between two days, both included, in the order of their days."""
     model = MODELS[shape]

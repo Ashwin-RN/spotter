@@ -65,9 +65,8 @@ def test_the_undone_result_says_the_sentence_too(site):
 
 # ---------------------------------------------------------------- 2. the import limit
 
-def test_the_limit_is_50000_on_the_folded_surface_and_10000_everywhere_else():
-    assert common.IMPORT_LIMIT == 10_000
-    assert common.FOLDED_IMPORT_LIMIT == imports.FOLDED_IMPORT_LIMIT == 50_000
+def test_the_limit_is_50000_everywhere():
+    assert common.IMPORT_LIMIT == imports.IMPORT_LIMIT == 50_000
     assert "At most 50,000 imported rows in any 24 hours." in agent_text.IMPORT_DESCRIPTION.replace("\n", " ")
     assert "10,000" not in agent_text.IMPORT_DESCRIPTION
     text = Path(ROOT_DOC).read_text(encoding="utf-8")

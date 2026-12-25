@@ -299,7 +299,7 @@ def folded_row(kind: str) -> tuple:
             "food": (*FoodEntryIn.model_fields, "notes")}.get(kind, ())
 
 
-def _detail_problem(kind: str, key: Any, **_) -> dict | None:
+def _detail_problem(kind: str, key: Any) -> dict | None:
     """A details key the kind does not take, or None."""
     at = f"details.{key_shown(key)}"
     if key in folded_details(kind) and key not in NO_UNIT:
@@ -432,7 +432,7 @@ def _route_shape(shape: str, arguments: dict, problems: list) -> Routed:
     return Routed(shape, None, {**details, **top}, None, shape)
 
 
-def route(arguments: Any, **_) -> Routed:
+def route(arguments: Any) -> Routed:
     """A log call as sent, routed to its kind's function (Routed). Every problem the shape makes is refused at once,
     with the kind when one resolved. A lift part is a set and the one cardio part the session, movement as exercise,
     each time and distance in the kind's own column; details are the kind's own fields; date, notes, allow_repeat and

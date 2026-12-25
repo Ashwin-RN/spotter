@@ -45,7 +45,7 @@ def measures(uid, kind=None):
 def test_stop_queued_waiting_paused_writing(person, monkeypatch):
     from app.services import consent, imports
     monkeypatch.setattr(import_parts, "PART_ENTRIES", 1)
-    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 2)
+    monkeypatch.setattr(imports, "IMPORT_LIMIT", 2)
     waiting = checked(person, weigh("2026-12-01", 80), weigh("2026-12-02", 80), weigh("2026-12-03", 80))
     queued = checked(person, weigh("2026-12-05", 80))
     assert accept(person, waiting).accepted and accept(person, queued).state == "queued"
@@ -91,7 +91,7 @@ def test_stop_with_nothing_written_cancels_and_takes_back_what_the_preview_made(
 
 def test_stop_clears_the_wait_and_the_lease_and_the_undo_is_due_at_once(person, monkeypatch):
     from app.services import imports
-    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 1)
+    monkeypatch.setattr(imports, "IMPORT_LIMIT", 1)
     batch = checked(person, weigh("2026-12-01", 80), weigh("2026-12-02", 80))
     assert accept(person, batch).accepted
     import_parts.run_until_idle()
@@ -247,7 +247,7 @@ def test_old_for_undo_counts_from_done_frozen_at_the_stop(person, clock):
 
 def test_a_run_stopped_before_it_was_done_is_never_old(person, monkeypatch, clock):
     from app.services import imports
-    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 1)
+    monkeypatch.setattr(imports, "IMPORT_LIMIT", 1)
     batch = checked(person, weigh("2026-12-01", 80), weigh("2026-12-02", 80))
     accept(person, batch)
     import_parts.run_until_idle()

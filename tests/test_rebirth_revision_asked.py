@@ -259,23 +259,3 @@ def test_a_share_turned_off_before_the_reply_leaves_no_note_text(site, monkeypat
 
 
 # ---------------------------------------------------------------- any store not switched
-
-def test_with_a_store_not_switched_a_call_with_no_revision_goes_on_as_before(tmp_path, monkeypatch, web_client):
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "five-asked.db")
-    _switch(url)  # five stores, notes not
-    try:
-        options, _ = _use(url, monkeypatch, PLAN_WRITERS)
-        client = web_client(**options)
-        sign_in(client)
-        token = sign(claims(sub=only_user().subject), seed=False)
-        item = ok(call(client, token, "log", kind="lifts", parts=lifted(("Deadlift", 100, 5))))["id"]
-        edited = ok(call(client, token, "edit_entry", kind="lift_session", entry_id=item, notes="Late."))
-        assert edited["changed"] == ["notes"] and "missing_field" not in json.dumps(edited)
-        undone = ok(call(client, token, "restore_entry", kind="lift_session", entry_id=item, undo_edit=True))
-        assert undone["undone"] is True
-        preview = ok(call(client, token, "delete_entry", kind="lift_session", entry_id=item))
-        assert preview["dry_run"] is True and "revision" not in preview
-    finally:
-        db.dispose()
-        config.use_settings(previous)

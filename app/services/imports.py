@@ -105,7 +105,7 @@ A preview and its yes (Stage 9, the owner's picks D5 and D6):
     A published write records its batch and one item for each entry written (its kind, id and revision once
     committed), in the write's own transaction. Its entries and items take their ids by kind at once and go CHUNK rows
     to a statement (_write, _ledger).
-    The import limit is FOLDED_IMPORT_LIMIT imported rows created in any 24 hours, counted over the five entry tables,
+    The import limit is IMPORT_LIMIT imported rows created in any 24 hours, counted over the five entry tables,
     deleted ones included, when a write publishes. A yes past it, or behind an import still being written, is accepted
     whole and written in parts (app/services/import_parts.py).
     The import page (app/services/import_file.py) stages a file's rows and binds its preview the same way (bound page),
@@ -144,7 +144,7 @@ log = logging.getLogger(__name__)
 KIND = "import"
 ROWS = (1, 200)
 ITEMS_MAX = 1_000          # set items and food entries together, in one call
-FOLDED_IMPORT_LIMIT = common.FOLDED_IMPORT_LIMIT  # imported rows created in any IMPORT_HOURS, the owner's word
+IMPORT_LIMIT = common.IMPORT_LIMIT  # imported rows created in any IMPORT_HOURS, the owner's word
 CHUNK = 500                # rows one INSERT writes (_insert)
 IN_LIST = 500              # the most values one IN list of a read holds (P6): longer lists go in chunks of this many
 IMPORT_HOURS = common.IMPORT_WINDOW_HOURS
@@ -2779,7 +2779,7 @@ def _run(s, user, rows: list, dry: bool, units: dict, *, bound: dict, approved: 
     admission = common.ADMISSION.get()  # D5: the imported rows an erase removed still count
     imported = len(_imported_since(s, user.id, since)) + (
         len(admission.carried("import", user.id, since)) if admission is not None else 0)
-    within = imported + writing <= FOLDED_IMPORT_LIMIT
+    within = imported + writing <= IMPORT_LIMIT
 
     def answer(preview: bool, estimated: bool | None) -> dict:
         return _result(rows, preview, units, decided, failed, day_taken, missed, to_write, imported, within,
@@ -2853,7 +2853,7 @@ def _result(rows, dry, units, decided, failed, day_taken, missed, to_write, impo
         "failed": [{k: v for k, v in f.items() if k not in ("entries", "on", "part", AT_KEY)} for f in failed[:LISTED]],
         "unknown_names": [{k: v for k, v in group.items() if k != SENT_KEY} for group in missed.values()],
         "more_failed": max(0, len(failed) - LISTED), "more_day_taken": max(0, len(taken) - LISTED),
-        "imported_last_24h": imported, "import_limit": FOLDED_IMPORT_LIMIT, "within_import_limit": within,
+        "imported_last_24h": imported, "import_limit": IMPORT_LIMIT, "within_import_limit": within,
         "summary": summary_of(dry, len(rows), decided, failed, today),
         "links": {"progress": links.page("progress"), **({"day": links.page("day", date=end)} if end else {})},
     }
@@ -3063,7 +3063,7 @@ def _note(dry: bool, to_write: list[dict], cardio_estimated, within: bool, impor
                      f"{_count(out['more_day_taken'])} more {'was' if out['more_day_taken'] == 1 else 'were'} left out.")
     if dry and not within:
         # P6: a yes past the window is accepted, and Spotter writes the rest itself as the window allows
-        notes.append(f"Spotter imports at most {_n(FOLDED_IMPORT_LIMIT, 'entry', 'entries')} in any {IMPORT_HOURS} hours, and "
+        notes.append(f"Spotter imports at most {_n(IMPORT_LIMIT, 'entry', 'entries')} in any {IMPORT_HOURS} hours, and "
                      f"{_n(imported, 'was', 'were')} imported in the last {IMPORT_HOURS} hours: on a yes, Spotter "
                      "writes what fits now and the rest by itself later.")
     return " ".join(notes) or None

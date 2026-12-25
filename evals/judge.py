@@ -550,11 +550,6 @@ def values_at(data: Any, path: str) -> list[Any]:
 KIND_WORD_FUNCTIONS = ("edit_entry", "delete_entry", "restore_entry")  # they take log's kind words (decision 52)
 
 
-# What the surface with every store switched passes log_shape.route (mcp_server.build_server).
-FOLDED = {"weight_commands": True, "measure_commands": True, "activity_commands": True, "own_commands": True,
-          "every_kind_notes": True}
-
-
 def routed(calls: list[dict], folded: bool = False, known: Any = None) -> list[dict]:
     """The calls as the checks read them (the module notes). A log call whose kind resolves becomes one record under
     its kind's function, with route's arguments, the arguments as sent kept as sent and its kind as log_kind; refused
@@ -562,7 +557,7 @@ def routed(calls: list[dict], folded: bool = False, known: Any = None) -> list[d
     delete_entry and restore_entry read as its table word. New dicts throughout: the recorder's own are never
     changed, and calls already routed go on as they are, so the step may run twice. folded, as every check here asks for:
     each call is first read as the served surface reads it (_as_read: one record an item) and log is routed as it routes
-    it (FOLDED). known: the person as that surface knew them (switched.Known); switched.judge_run, the verdict of every
+    it. known: the person as that surface knew them (switched.Known); switched.judge_run, the verdict of every
     run, routes with them before the checks here do. app.log_shape is imported here, as every other app import of this module is
     lazy."""
     from app import log_shape
@@ -574,10 +569,7 @@ def _route(log_shape, c: dict, folded: bool) -> dict:
     """One call under its kind's function, as routed says."""
     arguments = c.get("arguments") if isinstance(c.get("arguments"), dict) else {}
     if c.get("name") == "log":
-        # details.own read as the folded surface reads it (mcp_server routes with own_commands there): a log that
-        # keeps the person's own exercise is routed, not refused. Any other surface refuses it itself, and that
-        # refusal is in the record's is_error, which stays.
-        found = log_shape.route(arguments, **(FOLDED if folded else {"own_commands": True}))
+        found = log_shape.route(arguments)
         if found.kind is None:  # no kind resolved: log alone
             return {**c, "routed": True}
         refused = found.refusal is not None
@@ -650,7 +642,7 @@ def _refused_arguments(log_shape, arguments: dict, kind: str, folded: bool = Fal
     """A log call route refused, as its kind's function would have been sent it: route again on the call with every
     key route does not take there left out; when that is refused too (a part count, a conversion), the shape moved by
     hand, every key kept and nothing converted. So inputs_* read a refused log call as they read a refused call of the
-    five. folded: by what route takes on the surface with every store switched (FOLDED), a set's number and every own
+    five. folded: by what route takes on the surface with every store switched, a set's number and every own
     detail among them."""
     parts = arguments.get("parts") if isinstance(arguments.get("parts"), list) else []
     details = arguments.get("details") if isinstance(arguments.get("details"), dict) else {}
@@ -662,8 +654,8 @@ def _refused_arguments(log_shape, arguments: dict, kind: str, folded: bool = Fal
         clean["parts"] = [{k: v for k, v in p.items() if k in takes or (folded and (kind, k) == ("lifts", "set_number"))}
                           for p in parts if isinstance(p, dict)]
     clean["details"] = {k: v for k, v in details.items() if k in log_shape.DETAIL_FIELDS[kind] or (
-        folded and log_shape._detail_problem(kind, k, **FOLDED) is None)}
-    again = log_shape.route(clean, **(FOLDED if folded else {}))
+        folded and log_shape._detail_problem(kind, k) is None)}
+    again = log_shape.route(clean)
     if again.refusal is None:
         return again.arguments
     top = {k: v for k, v in arguments.items() if k not in ("kind", "parts", "details")}

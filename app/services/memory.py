@@ -45,7 +45,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete as erase, select
 
-from app import db, exercises, fitness_store, links, reading, rules, users
+from app import db, exercises, links, reading, rules, users
 from app.context_models import ContextPermission, ContextReceipt, ContextRecord, ContextVersion
 from app.memory_store import MemoryChoice, MemoryNote, revisions
 from app.models import User
@@ -104,11 +104,6 @@ def _no_revision() -> dict:
 
 
 # ---------------------------------------------------------------- the choices
-
-def active() -> bool:
-    """Whether notes are kept in memory_note: the callers outside this file still ask."""
-    return fitness_store.active("memory")
-
 
 def choices(s, user_id: int) -> dict:
     """The two choices as every reader takes them: {keep, share, revision}; share counts only with keep, and

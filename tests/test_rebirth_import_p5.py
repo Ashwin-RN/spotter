@@ -21,7 +21,6 @@ from app import weight_store as store
 from app.models import User
 from app.services import account, export, import_file, import_guess, import_history, import_shapes, import_undo
 from tests.conftest import settings
-from tests.test_rebirth_agent_surface import MIXED, mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_import_batch import count, food, imported, items, live, run, waist, weigh
 from tests.test_rebirth_import_page import PAGE, UNITS, post, shown, staged, yes
 from tests.test_rebirth_memory import ok, person, site, switched  # noqa: F401 - fixtures
@@ -476,13 +475,6 @@ def test_the_streamed_export_writes_the_same_files_with_the_manifest_last(person
 def test_the_export_and_the_page_know_the_same_newest_format():
     script = (ROOT / "app" / "static" / "import.js").read_text(encoding="utf-8")
     assert re.search(r"var EXPORT_FORMAT = (\d+);", script).group(1) == str(export.FORMAT_VERSION) == "2"
-
-
-@pytest.mark.parametrize("mixed", list(MIXED), indirect=True)
-def test_off_the_folded_surface_the_export_has_no_manifest_and_no_record_of_imports(mixed):
-    _, _, uid = mixed
-    files = ok(export.export_data(uid))["files"]
-    assert "manifest.csv" not in files and "import_batches.csv" not in files and "manifest" not in files["README.txt"]
 
 
 def test_erasure_takes_the_undo_record(person):

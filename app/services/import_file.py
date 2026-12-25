@@ -1614,7 +1614,7 @@ def _window_line(s, user, writes: int, window: dict | None) -> str | None:
     how many entries are written now, how many later and from when. window: {now, later, next_at}, the one reckoning
     of it (import_parts.window: part by part, as the runner writes them), the plan's own as its stored preview holds
     it, or today's path's worked out by the caller. None when every entry fits now."""
-    limit = imports.FOLDED_IMPORT_LIMIT
+    limit = imports.IMPORT_LIMIT
     if not window:
         return None
     fit, later, next_at = window["now"], window["later"], window["next_at"]
@@ -1687,7 +1687,7 @@ def _progress_view(s, user, batch, run) -> dict | None:
     if p is None:
         return None
     show = formatting.show
-    limit = imports.FOLDED_IMPORT_LIMIT
+    limit = imports.IMPORT_LIMIT
     lines, state = [], p.state
     if state == "queued":
         lines.append("Accepted. It starts once your earlier import is written.")

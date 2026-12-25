@@ -63,7 +63,7 @@ def _may_share(session, user_id):
     return user if consent.can_share(user, session) else None
 
 
-def get_data_batch(user_id: int, queries: list[dict], *, notes: bool = True) -> dict:
+def get_data_batch(user_id: int, queries: list[dict]) -> dict:
     """Read up to five ordered queries for one account in a single database snapshot.
 
     A query may be area context, read in the same snapshot through memory's own gate, with what room the answer has

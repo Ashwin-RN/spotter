@@ -101,7 +101,7 @@ QUESTIONS = (Question(TRAINING, "Was {weekday} rest, or missed?", _training, log
 
 def choice(s, user_id: int) -> tuple[bool, datetime | None]:
     """(whether Spotter may suggest a question, when the person last said so either way). With no row, (True, None): on, as
-    every account starts. Read only where questions are (shape_store.active): no older database has the table."""
+    every account starts."""
     row = s.get(Choice, user_id)
     return (True, None) if row is None else (row.suggest, row.said_at)
 

@@ -378,38 +378,8 @@ def test_the_delete_account_page_counts_the_new_store(site):
 
 # ---------------------------------------------------------------- the flag off, and weight alone
 
-@pytest.fixture
-def weight_only(tmp_path):
-    previous = config.get_settings()
-    url = "sqlite:///" + (tmp_path / "weight-only.db").as_posix()
-    new_database(url)
-    engine = db.make_engine(url)
-    weight_store.activate(engine, writer="candidate", historical_max=500)
-    engine.dispose()
-    options = dict(database_url=url, rebuild_enabled=True, weight_writer="candidate")
-    config.use_settings(settings(**options))
-    with db.session_scope() as s:
-        exercises.sync(s)
-    try:
-        yield options
-    finally:
-        db.dispose()
-        config.use_settings(previous)
-
-
 def unswitched(client):
     sign_in(client)
     user = only_user()
     services.update_settings(user.id, {"time_zone": "UTC"}, "web")
     return sign(claims(sub=user.subject), seed=False), user.id
-
-
-@pytest.mark.old_side
-def test_with_the_flag_off_the_published_list_carries_none_of_the_switched_words(web_client):
-    client = web_client()
-    token, _ = unswitched(client)
-    listed = tools(client, token)
-    assert not measure_store.active()
-    for words in SWITCHED_WORDS:
-        assert words not in listed, words
-    assert '"revision"' not in listed and '"events"' not in listed

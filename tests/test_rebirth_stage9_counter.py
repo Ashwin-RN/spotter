@@ -263,13 +263,13 @@ def test_a_review_reads_the_weigh_ins_once_however_many_days_the_file_has(person
 # ---------------------------------------------------------------- 3. the limit
 
 def test_the_import_limit_is_50000(person):
-    assert imports.FOLDED_IMPORT_LIMIT == 50_000
+    assert imports.IMPORT_LIMIT == 50_000
     batch = staged(person, weigh(day(3), 80))
     assert shown(person, batch)["quota"] == {"imported": 0, "limit": 50_000, "within": True}
 
 
 def test_a_first_import_over_the_limit_on_a_fresh_account_is_a_plain_refusal(person, monkeypatch):
-    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 2)
+    monkeypatch.setattr(imports, "IMPORT_LIMIT", 2)
     batch = staged(person, weigh(day(5), 80), weigh(day(4), 80), weigh(day(3), 80))
     out = import_file.confirm(person, batch, shown(person, batch)["version"])
     assert out == {"batch": batch, "accepted": True}

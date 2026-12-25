@@ -561,7 +561,7 @@ def test_as_import_limit_counts_only_as_own_imported_rows(world):
             {"id": new_id, "revision": 1, "zone": "UTC", "user_id": b.id, "date": users.today_for(b), "meal": "snack", "description": "x", "kcal": 1,
              "source": "you_said", "estimated": False, "logged_by": IMPORTED, "dedupe_key": "k", "created_at": at,
              "updated_at": at}
-            for new_id in weight_store.allocate_many(s, "food_entry", services.imports.FOLDED_IMPORT_LIMIT)])
+            for new_id in weight_store.allocate_many(s, "food_entry", services.imports.IMPORT_LIMIT)])
     r = brought_in(a.id, {"rows": [{"kind": "bodyweight", "date": users.today_for(a).isoformat(), "weight": 70}],
                           "weight_unit": "kg"})
     assert r["imported_last_24h"] == 0 and r["within_import_limit"] is True and r["row_outcomes"]["written"] == 1

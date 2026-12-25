@@ -773,7 +773,7 @@ def test_the_import(make_user):
             {"id": new_id, "revision": 1, "zone": "UTC", "user_id": user.id, "date": TODAY, "meal": "snack",
              "description": "x", "kcal": 1, "source": "you_said", "estimated": False, "logged_by": IMPORTED,
              "dedupe_key": "k", "created_at": NOW - timedelta(hours=2), "updated_at": NOW}
-            for new_id in weight_store.allocate_many(s, "food_entry", imports.FOLDED_IMPORT_LIMIT)])
+            for new_id in weight_store.allocate_many(s, "food_entry", imports.IMPORT_LIMIT)])
     # 50,000 rows in 24 hours, and a yes past it is accepted and written later (docs/rebirth.md, Stage 9, P6 package C).
     over = seen.add("import over the limit, preview", imp(rows[:1], True))
     assert "on a yes, Spotter writes what fits now and the rest by itself later" in over["note"]

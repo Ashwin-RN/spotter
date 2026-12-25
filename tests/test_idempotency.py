@@ -1361,7 +1361,7 @@ def test_a_form_s_write_key_is_worked_out_from_the_form_s_key_and_what_the_write
     sign_in(client)
     r = post(client, f"/day/{today()}/weigh-in", kg="80.5", key="a-form-key-0001")
     assert r.status_code == 303
-    mark = common.fingerprint("log_bodyweight", {"kg": "80.5", "date": today(), "mode": "legacy"})
+    mark = common.fingerprint("log_bodyweight", {"kg": "80.5", "date": today(), "mode": "replace"})
     [kept] = keys()
     assert kept.key == kept_as(hashlib.sha256(f"a-form-key-0001:{mark}".encode()).hexdigest()[:40])
     assert kept.operation == "log_bodyweight" and re.fullmatch(r"[0-9a-f]{64}", kept.fingerprint)

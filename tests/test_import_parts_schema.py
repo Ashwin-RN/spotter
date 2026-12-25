@@ -244,7 +244,7 @@ def test_the_constants_are_section_5_s():
     assert p.BACKOFF_MINUTES == (1, 5, 15, 60) and p.ACCOUNT_RECHECK == timedelta(minutes=15)
     assert p.POLL_SECONDS == 30 and p.JOIN_SECONDS == 30
     assert p.UNFINISHED == ("queued", "writing", "waiting", "paused", "undoing")
-    assert p.DAY_MOST < imports.FOLDED_IMPORT_LIMIT
+    assert p.DAY_MOST < imports.IMPORT_LIMIT
 
 
 SHAPES = {

@@ -413,7 +413,7 @@ def test_an_ordinary_write_keeps_the_two_year_limit(person):
 # ---------------------------------------------------------------- the quota
 
 def test_the_quota_is_charged_when_the_batch_publishes_not_when_it_is_previewed(person, monkeypatch):
-    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 3)
+    monkeypatch.setattr(imports, "IMPORT_LIMIT", 3)
     for _ in range(3):
         ok(preview(person, weigh("2026-12-10", 80), weigh("2026-12-11", 80), weigh("2026-12-12", 80)))
     out = imported(person, weigh("2026-12-10", 80), weigh("2026-12-11", 80), weigh("2026-12-12", 80))
@@ -426,7 +426,7 @@ def test_the_quota_is_charged_when_the_batch_publishes_not_when_it_is_previewed(
 
 
 def test_the_quota_still_counts_imported_rows_deleted_or_undone_since(person, monkeypatch):
-    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 2)
+    monkeypatch.setattr(imports, "IMPORT_LIMIT", 2)
     out = imported(person, weigh("2026-12-10", 80), weigh("2026-12-11", 80))
     first, _ = [entry for _, entry, *_ in items(person)]
     ok(services.delete_entry(person, "bodyweight", first, "web"))

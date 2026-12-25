@@ -127,7 +127,7 @@ def test_an_imported_entry_changed_since_is_no_repeat_of_what_it_was(either, kin
     assert asked["duplicate"] is True  # as it was imported: the repeat is caught
     ok(entries.edit_entry(either, kind, entry, change, "web"))
     asked = ok(log(either))
-    assert asked["duplicate"] is (kind != "food_entry" and not import_store.folded())
+    assert asked["duplicate"] is False
 
 
 def test_a_repeat_is_still_a_repeat(either):

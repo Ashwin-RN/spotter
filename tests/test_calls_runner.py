@@ -547,7 +547,7 @@ def test_the_shape_of_a_logged_item(switched):
         return out and out["errors"][0]["message"]
     assert "a yes or a no" in why({"kind": "bodyweight", "details": {"action": "confirm", "proposal": "x"}})
     assert "a yes or a no" in why({"kind": "bodyweight", "details": json.dumps({"proposal": "x"})})
-    assert "replaces no other" in why(scale(80, mode="legacy"))
+    assert "replaces no other" in why(scale(80, mode="replace"))
     assert why(scale(80, mode="reading")) is why(scale(80)) is why({"kind": "nothing"}) is None  # its step's to say
     thirty = [usda_food(n) for n in range(1, 31)]
     assert items.shape("log", [meal(*thirty[:20]), meal(*thirty[10:])]) is None

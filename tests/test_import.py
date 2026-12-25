@@ -1071,7 +1071,7 @@ def imported_rows(user_id, n, hours_ago=1.0, deleted=False):
 
 
 def test_the_cap_is_fifty_thousand_rows_in_24_hours():
-    assert imports.FOLDED_IMPORT_LIMIT == 50_000 and imports.IMPORT_HOURS == 24
+    assert imports.IMPORT_LIMIT == 50_000 and imports.IMPORT_HOURS == 24
 
 
 def test_at_fifty_thousand_a_yes_is_accepted_and_written_later_and_a_dry_run_says_so(user):

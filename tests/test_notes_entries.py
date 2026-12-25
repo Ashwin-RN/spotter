@@ -12,7 +12,6 @@ from app import config, db, fitness_store, import_store, links, log_shape, measu
 from app.services import common, context_activity, entries, export, food as food_service, import_parts, imports, usda
 from app.services import log as log_service
 from tests.conftest import settings
-from tests.test_rebirth_agent_surface import MIXED, mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_import_batch import food as food_row, imported, items, lifts, run, waist, weigh
 from tests.test_rebirth_import_page import staged, yes
 from tests.test_rebirth_memory import DAY, WRITERS, ok, person, site, switched  # noqa: F401 - fixtures
@@ -100,12 +99,6 @@ def snapshots(kind, entry_id) -> list[dict]:
         kept = fitness_store.Revision
         return [json.loads(x) for x in s.scalars(select(kept.before).where(kept.kind == kind, kept.entry_id == entry_id)
                                                  .order_by(kept.id))]
-
-
-def _mixed_person(mixed) -> int:
-    """The account of the mixed fixture, its time zone set: a switched store takes no entry before."""
-    ok(services.update_settings(mixed[2], {"time_zone": "UTC"}, "web"))
-    return mixed[2]
 
 
 KINDS = tuple(ENTRY_MODELS)
@@ -202,14 +195,6 @@ def test_folded_an_entry_with_no_note_answers_and_is_kept_with_the_same_keys(per
         assert "notes" not in snapshots(kind, entry_id)[0], kind
         deleted = ok(services.delete_entry(person, kind, entry_id))
         assert set(deleted["entry"]) == keys, kind
-
-
-@pytest.mark.parametrize("mixed", ["notes, no food", "five, no notes"], indirect=True)
-def test_mixed_the_measurement_events_file_has_no_notes_column(mixed):
-    uid = _mixed_person(mixed)
-    ok(log_waist(uid))
-    header = export.export_data(uid)["files"]["measurement_events.csv"].splitlines()[0]
-    assert header.endswith("deleted_at") and "notes" not in header
 
 
 # ---------------------------------------------------------------- T4: holds, totals and a replaced measurement

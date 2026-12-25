@@ -24,7 +24,6 @@ from app import agent_text, db, import_store, mcp_schemas
 from app.services import export, import_history, import_parts, import_undo, log, trends
 from tests import text_rules as tr
 from tests.test_rebirth_activity_surfaces import call, listed
-from tests.test_rebirth_agent_surface import MIXED, mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_memory import NOW, ok, person, site, switched  # noqa: F401 - fixtures
 from tests.test_web import seam, sign_in, web_client  # noqa: F401 - fixtures
 
@@ -314,13 +313,6 @@ def test_export_without_runs_unchanged(person, make_user, no_run_calls):
     assert _digests(ok(export.export_data(person))["files"]) == list(WITHOUT_RUNS)
 
 
-@pytest.mark.parametrize("mixed", list(MIXED), indirect=True)
-def test_off_the_folded_surface_no_reader_asks_for_a_run(mixed, no_run_calls):
-    _, _, uid = mixed
-    assert "import_unwritten.csv" not in ok(export.export_data(uid))["files"]
-    assert "import_note" not in ok(log.get_log(uid)) and "import_note" not in ok(trends.get_trends(uid))
-
-
 # ---------------------------------------------------------------- the reads say an import is still being written
 
 def spanning(monkeypatch, uid, batch) -> list:
@@ -394,12 +386,3 @@ def test_chat_accepted_answer_and_schema(site):
                  agent_text.IMPORT_NOTE_WORDS, description,
                  *(agent_text.IMPORT_RESULT_WORDS[f] for f in ("accepted", "within_import_limit", "note"))):
         assert not tr.check(text, tr.CLAUDE), text
-
-
-@pytest.mark.parametrize("mixed", list(MIXED), indirect=True)
-def test_off_the_folded_surface_no_function_gains_a_field(mixed):
-    client, token, _ = mixed
-    tools = listed(client, token)
-    assert "accepted" not in tools["import_entries"]["outputSchema"]["properties"]
-    for name in ("get_log", "get_trends"):
-        assert "import_note" not in tools[name]["outputSchema"]["properties"]

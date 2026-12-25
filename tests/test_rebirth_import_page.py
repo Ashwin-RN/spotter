@@ -14,7 +14,6 @@ from app import calllog, db, fitness_store, import_store, rules, services
 from app import weight_store as store
 from app.models import Exercise
 from app.services import account, common, consent, import_file, import_undo, imports, lifts
-from tests.test_rebirth_agent_surface import MIXED, mixed  # noqa: F401 - fixtures
 from tests.test_rebirth_import_batch import (  # noqa: F401 - fixtures among them
     batches, count, food, imported, items, live, proposals, run, waist, weigh)
 from tests.test_rebirth_memory import NOW, ok, person, site, switched  # noqa: F401 - fixtures
@@ -237,7 +236,7 @@ def test_a_restart_loses_nothing_a_fresh_app_on_the_same_database_publishes_the_
 # ---------------------------------------------------------------- the quota
 
 def test_the_quota_is_charged_at_publication_and_holds_at_its_edge(person, monkeypatch):
-    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 2)
+    monkeypatch.setattr(imports, "IMPORT_LIMIT", 2)
     first = staged(person, weigh("2026-12-10", 80), weigh("2026-12-11", 80))
     second = staged(person, weigh("2026-12-12", 80))
     assert shown(person, second)["quota"] == {"imported": 0, "limit": 2, "within": True}

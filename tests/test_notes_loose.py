@@ -12,7 +12,6 @@ from sqlalchemy import select
 from app import db, memory_store, services
 from app.services import memory
 from tests.test_rebirth_activity_surfaces import call, listed
-from tests.test_rebirth_agent_surface import MIXED, mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_memory import (  # noqa: F401 - fixtures among them
     DAY, choose, notes as stored_notes, ok, person, raw, site, switched, texts, versions,
 )
@@ -347,34 +346,6 @@ def test_the_same_loose_note_sent_twice_is_one(shared):
 
 
 # ---------------------------------------------------------------- a surface with a store not switched
-
-@pytest.mark.parametrize("mixed", ["notes, no food"], indirect=True)
-def test_mixed_the_note_store_answers_as_before(mixed):
-    client, token, uid = mixed
-    zone(uid, "UTC")
-    choose(uid, True, True)
-    assert save(uid, subject="body")["note"]["kind"] == "fact"
-    out = save(uid)
-    assert out["error"] == "missing_field" and out["message"] == "A note needs subject."
-    assert out["fix"] == "Send subject: aims, body, food, training, life, gaps."
-    out = call(client, token, "log", kind="context", details={"text": MILK})
-    assert out["message"] == "A note needs subject."  # and N9 is not asked
-    assert ok(call(client, token, "log", kind="context", details={"text": MILK, "subject": "life"}))["note"][
-        "subject"] == "life"
-    out = read(uid, {"query": "job"})
-    assert out["message"] == "query is not a filter of area context."
-    assert out["fix"] == "Filter by exercise, subject, on, history."
-    for name in ("from_date", "to_date"):
-        out = read(uid, **{name: TODAY})
-        assert out["message"] == f"area context does not take {name}."
-        assert out["fix"] == "Send filters (exercise, subject, on, history), cursor and view."
-    note = ok(read(uid, {"subject": "body"}))["relevant"][0]
-    for field in ("note_kind", "subject"):
-        out = memory.edit(uid, note["id"], {field: None, "revision": 1})
-        assert out["error"] == "missing_field" and out["message"] == f"A note needs {field}."
-    published = json.dumps(listed(client, token))
-    assert '"Note"' in published and "LooseNote" not in published
-
 
 # ---------------------------------------------------------------- T7: the two choices
 

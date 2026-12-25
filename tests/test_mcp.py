@@ -3133,7 +3133,7 @@ def test_can_and_cant_states_the_import_as_built():
                   "When the export does not say which unit it uses, Claude asks the person. One call names one unit "
                   "for each quantity: rows in another unit go in a separate call."):
         assert words in text, words
-    assert (imports.ITEMS_MAX, imports.FOLDED_IMPORT_LIMIT, imports.IMPORT_HOURS) == (1_000, 50_000, 24)
+    assert (imports.ITEMS_MAX, imports.IMPORT_LIMIT, imports.IMPORT_HOURS) == (1_000, 50_000, 24)
 
 
 # ---------------------------------------------------------------- fix round 3: the review's items

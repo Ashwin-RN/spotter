@@ -10,6 +10,8 @@ would take every lift set with it. The pragma does nothing inside a transaction,
 itself, so the connection commits straight after it: without that commit alembic never commits the run, and the run
 is lost with no error. After the migrations, PRAGMA foreign_key_check must find no row, or the run fails. The app's
 own connections keep foreign keys on (app/db.py).
+
+On Postgres a migration's statement has no time limit, where a request's has 15 seconds (app/db.py, SCHEMA_OPTIONS).
 """
 
 import sys
@@ -21,7 +23,7 @@ from alembic import context
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.config import get_settings  # noqa: E402
-from app.db import make_engine  # noqa: E402
+from app.db import SCHEMA_OPTIONS, make_engine  # noqa: E402
 from app.models import Base  # noqa: E402
 
 config = context.config
@@ -74,7 +76,7 @@ def run_offline() -> None:
 
 
 def run_online() -> None:
-    engine = make_engine(_address())
+    engine = make_engine(_address(), options=SCHEMA_OPTIONS)
     try:
         with engine.connect() as connection:
             _foreign_keys_off(connection)

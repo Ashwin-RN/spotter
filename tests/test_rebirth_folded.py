@@ -88,14 +88,13 @@ def test_five_queries_answer_as_five_single_calls_and_as_query_context(site):
     assert batched == {"results": singles}
     assert singles[0]["result"]["rows"] == [["Dal", 320], ["Rice", 210]]
     assert context_queries.get_data_batch(uid, QUERIES) == batched  # the pilot's service, the same answer
-    assert context_queries.get_data_batch(uid, QUERIES) == context_queries.get_data_batch(uid, QUERIES, notes=True)
 
 
 def test_six_queries_or_area_with_queries_or_neither_are_refused(site):
     client, token, uid, _ = site
     six = call(client, token, "get_data", queries=[{"area": "food"}] * 6)
     assert six["error"] == "invalid_field" and "queries" in six["message"]
-    assert context_queries.get_data_batch(uid, [{"area": "food"}] * 6, notes=True)["error"] == "invalid_batch"
+    assert context_queries.get_data_batch(uid, [{"area": "food"}] * 6)["error"] == "invalid_batch"
     assert call(client, token, "get_data", queries=[])["error"] == "invalid_field"
     both = call(client, token, "get_data", area="food", queries=[{"area": "food"}])
     assert both["error"] == "invalid_field" and both["field"] == "queries"
@@ -120,7 +119,7 @@ def test_the_queries_share_one_snapshot_when_another_session_writes_between_them
     query = {"area": "food", "fields": ["description"]}
     monkeypatch.setattr(context_queries.data, "_answer", write_after_first_read)
     try:
-        both = context_queries.get_data_batch(person, [query, query], notes=True)["results"]
+        both = context_queries.get_data_batch(person, [query, query])["results"]
         assert both[0]["result"]["rows"] == both[1]["result"]["rows"] == [["Already visible"]]
         monkeypatch.setattr(context_queries.data, "_answer", original)
         assert len(services.get_data(person, query)["rows"]) == 2  # a later call sees the write
@@ -134,9 +133,9 @@ def test_the_combined_answer_stops_at_its_byte_limit(site, monkeypatch):
     client, token, uid, _ = site
     eat(uid, DAY, "Meal", 127)
     query = {"area": "food"}
-    first = context_queries.get_data_batch(uid, [query], notes=True)
+    first = context_queries.get_data_batch(uid, [query])
     monkeypatch.setattr(context_queries, "MAX_BYTES", context_queries._size(first))
-    assert context_queries.get_data_batch(uid, [query], notes=True) == first
+    assert context_queries.get_data_batch(uid, [query]) == first
     assert call(client, token, "get_data", queries=[query, query])["error"] == "batch_too_large"
 
 
@@ -231,7 +230,7 @@ def test_share_turned_off_while_the_batch_reads_drops_the_notes(site, monkeypatc
         connection.exec_driver_sql("PRAGMA journal_mode=WAL")
     monkeypatch.setattr(memory, "read", turned_off)
     try:
-        found = context_queries.get_data_batch(uid, BATCH, notes=True)["results"]
+        found = context_queries.get_data_batch(uid, BATCH)["results"]
         assert compact(found[0]) == REFUSAL and "result" in found[1]  # keep and share on at delivery
         choose(uid, True, True)
         dropped = raw(client, token, "get_data", queries=BATCH)  # the wrapper's own check of the choices

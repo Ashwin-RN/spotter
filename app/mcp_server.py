@@ -1597,8 +1597,8 @@ GUIDES_FILE = ROOT / "CONTEXT.md"  # the list of the longer guides
 
 
 def data_work(data: dict, queries, account: int) -> dict:
-    """get_data's work: one query, or queries read together in one snapshot (context_queries.get_data_batch, with
-    notes): never both."""
+    """get_data's work: one query, or queries read together in one snapshot (context_queries.get_data_batch):
+    never both."""
     if queries is None:
         return for_its_area(data, services.get_data(account, data)) if "area" in data else rules.error(
             "missing_field", "area is missing.", "Name an area, as its own words give them, or send queries.",
@@ -1607,7 +1607,7 @@ def data_work(data: dict, queries, account: int) -> dict:
         return rules.error("invalid_field", "Send area and its fields, or queries, not both.",
                            "Put each query's own fields inside queries.", field="queries")
     from app.services.context_queries import get_data_batch
-    out = get_data_batch(account, queries, notes=True)
+    out = get_data_batch(account, queries)
     if "results" in out:
         out["results"] = [for_its_area(*pair) for pair in zip(queries, out["results"], strict=True)]
     return out

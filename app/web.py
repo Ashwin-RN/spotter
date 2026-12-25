@@ -156,7 +156,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache, partial
 from pathlib import Path, PurePosixPath
-from urllib.parse import quote as url_quote, urlencode, urlsplit, urlunsplit
+from urllib.parse import urlencode, urlsplit, urlunsplit
 from xml.sax.saxutils import escape as xml_escape
 from zoneinfo import ZoneInfo
 
@@ -166,7 +166,6 @@ from jinja2 import Environment, FileSystemLoader, pass_context
 from sqlalchemy.exc import IntegrityError, InterfaceError, InternalError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.concurrency import run_in_threadpool
-from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.middleware.sessions import SessionMiddleware
@@ -185,9 +184,9 @@ from app.services import weight as weight_service
 from app.config import LOCAL_HOSTS, ROOT, Settings, get_settings
 from app.models import (
     CLAUDE_CAN, MEASUREMENT_KINDS, Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, Measurement, Program,
-    Routine, SavedFood, User, WriteKey,
+    Routine, SavedFood, User,
 )
-from app.services import account as account_checks, asks, body, common, consent, entries, lifts, measurements, slips
+from app.services import account as account_checks, asks, body, common, consent, lifts, measurements, slips
 from app.services import days as days_
 from app.services import progress as progress_data
 from app.services import export as export_service
@@ -3720,7 +3719,7 @@ async def log_on_day(request: Request, kind: str) -> Response:
     if kind == "bodyweight":  # read by the name it posts (posted_names): the unit it was drawn in
         weight = {name: str(form.get(name) or "") for name in posted_names("kg", form, units)}
         result = await write(user, "log_bodyweight", services.log_bodyweight, user.id,
-                             {**weight, "mode": str(form.get("mode") or "legacy"), "date": on.isoformat()}, "web")
+                             {**weight, "mode": str(form.get("mode") or weight_service.REPLACING), "date": on.isoformat()}, "web")
     elif kind == "measurement":
         measured = {"kind": str(form.get("kind") or ""), "value": str(form.get("value") or ""), "date": on.isoformat()}
         if form.get("mode") is not None:
@@ -3764,7 +3763,7 @@ def show_weight_change(request, user, result, back=None):
     values = change.get("changes", change)
     proposal = dict(key=result["proposal"], date=change["date"], entry_id=change.get("entry_id"),
                     kg=values.get("kg", None if values.get("lb") else change.get("kg")), lb=values.get("lb"))
-    return page(request, "athlete_weight_confirm.html", user=user, proposal=proposal, error=None, saved=False, back=back)
+    return page(request, "athlete_weight_confirm.html", user=user, proposal=proposal, error=None, back=back)
 
 
 async def log_weigh_in(request: Request) -> Response:
@@ -4765,27 +4764,14 @@ def fastest_in_miles(activities: list | None, units) -> dict[str, str]:
 
 
 def weight_now_label(trends: dict) -> str:
-    """What bodyweight.now is, by the service's one rule (goals.now_basis over get_trends' series): the 7-day average
-    when a weigh-in falls in the last 7 days, else the latest weigh-in. Always the latest weigh-in where get_trends
-    gives that as now (trends.now_is_latest). A series of none (every weigh-in older than the 28 days) is the latest
-    weigh-in too."""
-    try:
-        today = date.fromisoformat(trends["today"])
-        points = [(date.fromisoformat(p["date"]), p["kg"])
-                  for p in (trends.get("bodyweight") or {}).get("series") or []]
-    except (KeyError, TypeError, ValueError):
-        return "now"
-    basis = goal_rules.now_basis("bodyweight", points, today)
-    return "7-day average" if basis == "average_7d" and not trend_rules.now_is_latest() else "latest weigh-in"
+    """What bodyweight.now is: the latest weigh-in as logged. The 7-day average is a goal's figure (goals.now_basis)."""
+    return "latest weigh-in" if trends.get("bodyweight") else "now"
 
 
 def weight_now_remark(trends: dict) -> str:
-    """The words beside that figure in the weight sheet's table: the days it covers. Where now is the latest weigh-in
-    itself (trends.now_is_latest) and one falls in the last 7 days, its day."""
-    label, series = weight_now_label(trends), (trends.get("bodyweight") or {}).get("series") or []
-    if label == "7-day average":
-        return "Last 7 days"
-    if series and trend_rules.now_is_latest():
+    """The words beside that figure in the weight sheet's table: its day, when it falls in the last 7 days."""
+    series = (trends.get("bodyweight") or {}).get("series") or []
+    if series:
         today, on = date.fromisoformat(trends["today"]), date.fromisoformat(series[-1]["date"])
         if on > today - timedelta(days=metrics.BODYWEIGHT_AVG_DAYS):
             return formatting.day(on, today)

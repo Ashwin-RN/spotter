@@ -27,7 +27,7 @@ or the web.
 A call of several entries counts each of them (counted, COUNTED), in memory and on its row, but its limit is asked once (app/items.py). Refused by the rows for that limit it counts as 1 in both. A yes or a
 no to a weigh-in that waits has YES_ROOM writes more, so the call that asked never shuts out its answer (room_for).
 
-An import call (import_entries) is one write, whatever it carries. Its rows have their own cap, FOLDED_IMPORT_LIMIT
+An import call (import_entries) is one write, whatever it carries. Its rows have their own cap, IMPORT_LIMIT
 imported rows created in any IMPORT_WINDOW_HOURS, which app.services.imports checks.
 
 The read throttle. check_read_limit() counts one read function's rows the same way (find_food: more
@@ -156,10 +156,9 @@ WRITE_WINDOW_MINUTES = 10
 READ_LIMIT = 120  # a throttled read (find_food): its own rows in the same 10 minutes
 READS_LIMIT = 300  # every read-level function through MCP, together, in the same 10 minutes
 # The import's own cap, beside the write limit: one import_entries call is one call-log row, so one write of the
-# 120 however many rows it carries, a dry run too. So the rows themselves are capped here: at most FOLDED_IMPORT_LIMIT
+# 120 however many rows it carries, a dry run too. So the rows themselves are capped here: at most IMPORT_LIMIT
 # rows with logged_by "import" created in any IMPORT_WINDOW_HOURS (app.services.imports), the owner's word (2026-12-20).
-IMPORT_LIMIT = 10_000  # app.services.imports reads it by name
-FOLDED_IMPORT_LIMIT = 50_000
+IMPORT_LIMIT = 50_000
 IMPORT_WINDOW_HOURS = 24
 SUSPENDED_STATUS = STATUSES[1]  # a suspended account's status
 SUSPENDED_CODE = "account_suspended"  # the code a suspended account's calls are answered with (D4)

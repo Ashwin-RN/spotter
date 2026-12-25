@@ -99,13 +99,6 @@ class RunExercise(Base):
     __table__ = run_exercises
 
 
-def folded() -> bool:
-    """mcp_server.build_server's folded, for the services: the rebuild on, and weight, measurements, activities, food,
-    plans and notes all switched, as this process's settings select them."""
-    return bool(weight_store.active() and measure_store.active()
-                and all(fitness_store.active(domain) for domain in ("activity", "food", "plan", "memory")))
-
-
 def hold(s, user_id: int, *names: str) -> None:
     """The rest of this transaction serialised against every other that holds one of these names: a staging of the
     account's file (import_file._stage), a file shape's count (import_shapes). On PostgreSQL a transaction-scoped

@@ -25,7 +25,7 @@ from app.models import CallLog
 from app.services import log
 from app.services.common import READ_LIMIT, READS_LIMIT, check_reads
 
-from .conftest import HEADERS, RESOURCE, rpc, settings
+from .conftest import HEADERS, RESOURCE, alembic_config, rpc, settings
 from .test_pages_text import Rendered, error_page_findings, parse
 from .test_web import client, csrf_of, only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
@@ -118,6 +118,21 @@ def test_every_postgres_connection_starts_with_the_three_limits_and_a_connect_ti
     assert params["options"] == ("-c statement_timeout=15000 -c lock_timeout=10000 "
                                  "-c idle_in_transaction_session_timeout=60000")
     assert params["host"] == "db.example.invalid"  # the address's own values are untouched
+
+
+def test_a_migration_has_no_limit_on_a_statement_and_keeps_the_other_two(monkeypatch):
+    from alembic import command
+    asked, make = {}, db.make_engine
+
+    def stopped(address, **kwargs):  # no connection is opened
+        asked.update(params=connect_params(make(address, **kwargs)))
+        raise InterruptedError
+
+    monkeypatch.setattr(db, "make_engine", stopped)
+    with pytest.raises(InterruptedError):
+        command.upgrade(alembic_config(POSTGRES), "head")
+    assert asked["params"]["options"] == ("-c statement_timeout=0 -c lock_timeout=10000 "
+                                          "-c idle_in_transaction_session_timeout=60000")
 
 
 def test_the_startup_options_are_a_conninfo_psycopg_accepts():

@@ -12,6 +12,8 @@ cannot hold the site:
 - Every connection starts with statement_timeout, lock_timeout and idle_in_transaction_session_timeout,
   sent in the connection's startup options. Set there, they are the session's defaults, so no rollback
   can undo them (a SET inside a transaction can be). A query cancelled by one is an OperationalError.
+- A migration is held to the same limits but the first (SCHEMA_OPTIONS): an index or a rule on a large table takes as
+  long as it takes, and a wait for a lock still ends.
 - connect_timeout: a database that does not answer fails in CONNECT_TIMEOUT seconds, not the OS's minutes.
 SQLite keeps SQLAlchemy's own pool and no limits: it is a laptop or the tests.
 """
@@ -34,8 +36,15 @@ CONNECT_TIMEOUT = 5  # seconds to open a connection
 STATEMENT_TIMEOUT_MS = 15_000  # one statement
 LOCK_TIMEOUT_MS = 10_000  # one wait for a lock
 IDLE_IN_TRANSACTION_MS = 60_000  # a transaction left open with nothing running
-STARTUP_OPTIONS = (f"-c statement_timeout={STATEMENT_TIMEOUT_MS} -c lock_timeout={LOCK_TIMEOUT_MS} "
-                   f"-c idle_in_transaction_session_timeout={IDLE_IN_TRANSACTION_MS}")
+
+
+def _limits(statement_ms: int) -> str:
+    return (f"-c statement_timeout={statement_ms} -c lock_timeout={LOCK_TIMEOUT_MS} "
+            f"-c idle_in_transaction_session_timeout={IDLE_IN_TRANSACTION_MS}")
+
+
+STARTUP_OPTIONS = _limits(STATEMENT_TIMEOUT_MS)  # a person's request
+SCHEMA_OPTIONS = _limits(0)  # a change of the schema (migrations/env.py): 0 is no limit
 
 _engine: Engine | None = None
 _factory: sessionmaker[Session] | None = None
@@ -54,18 +63,20 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def postgres_options(pool_size: int = DEFAULT_DB_POOL_SIZE, max_overflow: int = DEFAULT_DB_MAX_OVERFLOW) -> dict:
+def postgres_options(pool_size: int = DEFAULT_DB_POOL_SIZE, max_overflow: int = DEFAULT_DB_MAX_OVERFLOW,
+                     options: str = STARTUP_OPTIONS) -> dict:
     """create_engine's keyword arguments for Postgres: the pool and the connection limits (module notes)."""
     return {"pool_size": pool_size, "max_overflow": max_overflow, "pool_timeout": POOL_TIMEOUT,
             "pool_recycle": POOL_RECYCLE,
-            "connect_args": {"connect_timeout": CONNECT_TIMEOUT, "options": STARTUP_OPTIONS}}
+            "connect_args": {"connect_timeout": CONNECT_TIMEOUT, "options": options}}
 
 
 def make_engine(address: str, pool_size: int = DEFAULT_DB_POOL_SIZE,
-                max_overflow: int = DEFAULT_DB_MAX_OVERFLOW) -> Engine:
+                max_overflow: int = DEFAULT_DB_MAX_OVERFLOW, options: str = STARTUP_OPTIONS) -> Engine:
     """An engine for this address. On Postgres, with the pool and the limits; the pool numbers are ignored
     on SQLite. Builds no connection."""
-    extra = postgres_options(pool_size, max_overflow) if make_url(address).get_backend_name() == "postgresql" else {}
+    postgres = make_url(address).get_backend_name() == "postgresql"
+    extra = postgres_options(pool_size, max_overflow, options) if postgres else {}
     engine = create_engine(address, pool_pre_ping=True, hide_parameters=True, **extra)  # no bound value in an error
     if engine.dialect.name == "sqlite":
         # Postgres always enforces foreign keys; make SQLite do the same, so cascades behave alike.

@@ -337,7 +337,8 @@ async def climbing_page(request: Request):
 
 
 async def weight_page(request: Request):
-    """The yes or the no to a far-off weigh-in (web.show_weight_change), and the line after it."""
+    """The yes or the no to a far-off weigh-in (web.show_weight_change). A yes goes on as every saved edit does: to the
+    page the person came from, or the weigh-in's day."""
     from app import web
 
     user = await web.current_user(request)
@@ -354,11 +355,10 @@ async def weight_page(request: Request):
         if "error" not in result:
             kept = result.get("after") or result.get("weigh_in") or {}
             exits = await web.exits_of(request, user, "bodyweight", result.get("id"))
-            return exits.go(kept.get("date"), web.saved_mark("bodyweight", result), "/settings/weigh-in-confirm?saved=1")
+            return exits.go(kept.get("date"), web.saved_mark("bodyweight", result))
         error = result.get("message") or "Spotter could not save that weigh-in. Reload the page and try again."
     return web.page(request, "athlete_weight_confirm.html", user=user, proposal=None,
-                    error=error, saved=request.query_params.get("saved") == "1", back=exits.back,
-                    status_code=400 if error else 200)
+                    error=error, back=exits.back, status_code=400 if error else 200)
 
 
 def _text(form, name: str) -> str | None:

@@ -281,7 +281,7 @@ def test_accepted_batch_never_staged_again(person):
 
 
 def test_large_yes_answers_at_once_and_writes_nothing(person, monkeypatch):
-    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 2)
+    monkeypatch.setattr(imports, "IMPORT_LIMIT", 2)
     rows = (weigh("2026-12-10", 80), weigh("2026-12-11", 80.2), weigh("2026-12-12", 80.1))
     shown = ok(preview(person, *rows))
     assert shown["within_import_limit"] is False and "writes what fits now" in shown["note"]
@@ -415,7 +415,7 @@ def test_zone_frozen_at_plan(person):
 
 
 def test_window_waits_one_second_past_expiry_never_refuses(person, monkeypatch, clock):
-    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 2)
+    monkeypatch.setattr(imports, "IMPORT_LIMIT", 2)
     batch = checked(person, weigh("2026-12-10", 80), weigh("2026-12-11", 80.2), weigh("2026-12-12", 80.1))
     assert accept(person, batch).accepted
     import_parts.run_until_idle()
@@ -430,7 +430,7 @@ def test_window_waits_one_second_past_expiry_never_refuses(person, monkeypatch, 
 
 
 def test_erased_times_still_count_in_the_runner(person, monkeypatch):
-    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 3)
+    monkeypatch.setattr(imports, "IMPORT_LIMIT", 3)
     batch = checked(person, weigh("2026-12-10", 80), weigh("2026-12-11", 80.2))
     assert accept(person, batch).accepted
     admission = common.Admission(10, 1.0)
@@ -611,7 +611,7 @@ def test_second_import_checks_after_the_first_is_done(person):
 
 
 def test_chat_yes_behind_a_run_is_queued(person, monkeypatch, clock):
-    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 1)
+    monkeypatch.setattr(imports, "IMPORT_LIMIT", 1)
     first = checked(person, weigh("2026-12-10", 80), weigh("2026-12-11", 80.2))
     assert accept(person, first).accepted
     import_parts.run_until_idle()
@@ -1130,7 +1130,7 @@ def test_a_day_over_day_sets_is_refused_whole(person, monkeypatch):
 
 def test_deferred_chat_answer_passes_the_schema_before_commit(site, monkeypatch):
     client, auth, uid, _ = site
-    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 1)
+    monkeypatch.setattr(imports, "IMPORT_LIMIT", 1)
     rows = (weigh("2026-12-10", 80), weigh("2026-12-11", 80.2))
     shown = mcp(client, auth, asked(*rows))
     out = mcp(client, auth, asked(*rows, dry=False, token=shown["token"]))  # checked against the published schema
@@ -1153,7 +1153,7 @@ def test_held_chunks_keep_the_date_query_first_order(person, monkeypatch):
 
 
 def test_a_part_larger_than_a_patched_limit_waits_for_an_empty_window(person, monkeypatch, clock):
-    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 2)
+    monkeypatch.setattr(imports, "IMPORT_LIMIT", 2)
     clock[0] = NOW - timedelta(hours=1)
     shown = ok(preview(person, weigh("2026-12-01", 80)))
     ok(write(person, shown["token"], weigh("2026-12-01", 80)))

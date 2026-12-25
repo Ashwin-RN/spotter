@@ -373,7 +373,7 @@ def test_a_number_that_could_mean_two_things_stays_as_it_came(sent):
     """Left for log's own refusal. A bare distance on a lift is one: a carry is told in metres, whatever the setting."""
     call = lift({"movement": "x", **sent})
     assert tidied(call) == call
-    assert log_shape.route(reading.fill("log", call, person())[0], own_commands=True).refusal is not None
+    assert log_shape.route(reading.fill("log", call, person())[0]).refusal is not None
 
 
 @pytest.mark.parametrize("field", ["calories", "incline", "hr", "time", "duration"])

@@ -143,12 +143,6 @@ def unknown_weeks(weeks: int, spoken: int, known: int) -> list[tuple[int, str]]:
                                       (spoken - known, "training said with no details")) if n]
 
 
-def now_is_latest() -> bool:
-    """bodyweight.now is the latest weigh-in as logged, not the 7-day average a goal reads (body.current): what the pages
-    ask for its label (web.weight_now_label)."""
-    return True
-
-
 def workout_dates(s, user_id: int, today: date | None = None) -> list:
     """Every day of training of the person, of any age (days.trained, which has today)."""
     return list(days.trained(s, user_id, today=today))

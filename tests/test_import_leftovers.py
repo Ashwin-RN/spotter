@@ -465,14 +465,6 @@ def test_the_export_of_a_run_says_it_too(person, engine, parts):
     assert exported(person)[batch]["state"] == "ready" and "counted_in says" in " ".join(files["README.txt"].split())
 
 
-def test_a_mixed_surface_exports_no_record_of_imports(person, monkeypatch):
-    from app import import_store
-    staged(person, [weigh("2026-12-10", 80)], row_lines=[[[2, 2]]], line_sets=[])
-    monkeypatch.setattr(import_store, "folded", lambda: False)
-    files = ok(export.export_data(person))["files"]
-    assert "import_batches.csv" not in files and "counted_in" not in files["README.txt"]
-
-
 # ---------------------------------------------------------------- stones and pounds: one reader
 
 @pytest.mark.parametrize("value, pounds", [

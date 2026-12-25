@@ -18,7 +18,6 @@ from app import db, import_store, services
 from app import weight_store as store
 from app.models import User
 from app.services import export, import_file, import_history, import_parts, import_undo, imports
-from tests.test_rebirth_agent_surface import mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_memory import NOW, ok, person, site, switched  # noqa: F401 - fixtures
 from tests.test_web import only_user, seam, session_of, sign_in, web_client  # noqa: F401 - fixtures
 
@@ -290,7 +289,7 @@ def own(name):
 
 def test_past_the_window_accepted_at_once_waits_and_finishes_by_itself(site, monkeypatch):
     client, token, uid, clock = site
-    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 2_500)
+    monkeypatch.setattr(imports, "IMPORT_LIMIT", 2_500)
     rows = weigh_ins(4_000)
     batch = stage(client, rows)
     turns()
@@ -332,7 +331,7 @@ def test_past_the_window_accepted_at_once_waits_and_finishes_by_itself(site, mon
 
 def test_the_chat_s_accepted_answer_says_when_for_each_state(site, monkeypatch):
     client, token, uid, clock = site
-    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 3)
+    monkeypatch.setattr(imports, "IMPORT_LIMIT", 3)
     assert "accepted" not in chat_import(client, token, [weigh(1), weigh(2), weigh(3)])  # fits: today's answer
     answer = chat_import(client, token, [weigh(4), weigh(5)])
     assert answer["accepted"] is True and answer["summary"] == (
@@ -435,7 +434,7 @@ def test_stop_while_writing_takes_back_what_was_written_in_parts(site):
 
 def test_stop_while_waiting_is_due_at_once(site, monkeypatch):
     client, _, uid, _ = site
-    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 1_500)
+    monkeypatch.setattr(imports, "IMPORT_LIMIT", 1_500)
     batch = accepted_file(client, uid, weigh_ins(2_500))
     turns()
     assert the_run(uid, batch)["state"] == "waiting" and live(uid)["bodyweight"] == 1_000
@@ -721,24 +720,6 @@ def no_zone(uid):
 
 def _golden(key: str) -> dict:
     return json.loads(GOLDEN.read_text(encoding="utf-8"))[key]
-
-
-@pytest.mark.parametrize("mixed", ["weight only", "five, no notes", "notes, no food"], indirect=True)
-def test_in_a_mixed_state_every_entry_point_answers_as_c6b5f6f(mixed, monkeypatch, request):
-    client, auth, uid = mixed  # the fixture's clock is the neighbours' NOW (tests.test_rebirth_memory._use)
-    no_zone(uid)
-    state = request.node.callspec.params["mixed"]
-    assert unchanged_answers(client, auth, uid, monkeypatch, False) == _golden(f"mixed: {state}")
-
-
-@pytest.mark.old_side
-def test_with_the_rebuild_off_every_entry_point_answers_as_c6b5f6f(web_client, monkeypatch):
-    monkeypatch.setattr(db, "utcnow", lambda: NOW)
-    client = web_client()
-    sign_in(client)
-    uid = only_user().id
-    no_zone(uid)
-    assert unchanged_answers(client, None, uid, monkeypatch, False) == _golden("off")
 
 
 def test_a_small_import_that_fits_answers_as_c6b5f6f_and_its_export_too(site, monkeypatch):

@@ -64,8 +64,8 @@ POLL_SECONDS = 30  # the runner's longest wait with nothing due
 JOIN_SECONDS = 30  # Runner.close waits this long for the thread
 UNFINISHED = ("queued", "writing", "waiting", "paused", "undoing")  # run states of an import still being written
 
-if DAY_MOST >= imports.FOLDED_IMPORT_LIMIT:  # so in production every part fits an empty window
-    raise AssertionError("DAY_MOST must stay under imports.FOLDED_IMPORT_LIMIT.")
+if DAY_MOST >= imports.IMPORT_LIMIT:  # so in production every part fits an empty window
+    raise AssertionError("DAY_MOST must stay under imports.IMPORT_LIMIT.")
 
 
 # ---------------------------------------------------------------- shapes (section 5; no package adds a field)
@@ -683,7 +683,7 @@ def window(s, user, decision) -> Window:
     writes them (section 6.4 step 6), at the times the runner would read now: the one reckoning behind the preview's
     words, on the plan path (Plan.window) and on the inline path past the window alike."""
     _, days, order, replaced = _days(decision)
-    limit = imports.FOLDED_IMPORT_LIMIT
+    limit = imports.IMPORT_LIMIT
     sizes = [sum(_cost(days, replaced, key)[0] for key in keys)
              for keys in _cut(order, lambda key: _cost(days, replaced, key), limit)]
     now = db.utcnow()
@@ -714,7 +714,7 @@ def prepare(s, user, batch, rows, meta, choices, *, decision=None) -> Plan:
     exercises = _exercise_revisions(s, _row_exercises(to_write))
     del to_write
     seen = _seen(s, user.id, order)
-    limit = imports.FOLDED_IMPORT_LIMIT
+    limit = imports.IMPORT_LIMIT
 
     def cost(key):
         return _cost(days, replaced, key)
@@ -1433,7 +1433,7 @@ def _write_in(s, user_id: int, batch_id: int, generation: int, now: datetime, he
     if part is None:
         _finish(s, user_id, batch, run, now)
         return
-    at = _wait_at(s, user_id, now, part.entries, imports.FOLDED_IMPORT_LIMIT)
+    at = _wait_at(s, user_id, now, part.entries, imports.IMPORT_LIMIT)
     if at is not None:
         run.state, run.next_attempt_at = "waiting", at
         _release(run)

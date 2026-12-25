@@ -106,7 +106,7 @@ def imp(user, *rows) -> dict:
 
 def test_imported_rows_an_erase_removed_still_count_against_the_import_cap(make_user, admitted, monkeypatch):
     user = make_user(time_zone="UTC")
-    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 2)
+    monkeypatch.setattr(imports, "IMPORT_LIMIT", 2)
     assert "error" not in imp(user, weigh(ago(1), 80), weigh(ago(2), 81))
     assert web.stop_health(user.id)["purged"] is True
     consent.agree(user.id, ["health"])
@@ -176,7 +176,7 @@ def test_an_erase_drops_the_carried_times_its_window_has_left(make_user, admitte
 def test_with_no_admission_an_erase_carries_nothing(make_user, monkeypatch):
     """Guard: a direct service call has no Admission (D1), so the caps count only the rows there, as before."""
     user = make_user(time_zone="UTC")
-    monkeypatch.setattr(imports, "FOLDED_IMPORT_LIMIT", 2)
+    monkeypatch.setattr(imports, "IMPORT_LIMIT", 2)
     assert "error" not in imp(user, weigh(ago(1), 80), weigh(ago(2), 81))
     web.stop_health(user.id)
     consent.agree(user.id, ["health"])

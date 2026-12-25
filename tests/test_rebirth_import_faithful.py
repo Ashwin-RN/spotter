@@ -10,7 +10,6 @@ from sqlalchemy import select
 from app import db, fitness_store
 from app.models import Exercise, User
 from tests.test_rebirth_activity_surfaces import call, listed, rpc
-from tests.test_rebirth_agent_surface import mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_import_page import group, shown, staged, yes
 from tests.test_rebirth_memory import ok, person, site, switched  # noqa: F401 - fixtures
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
@@ -125,19 +124,6 @@ def test_a_chat_import_keeps_a_foods_macros_and_portion(site):
     roll = foods(uid)["Paneer roll"]
     assert (roll["protein_g"], roll["carbs_g"], roll["fat_g"], roll["portion"], roll["macros_estimated"]) == (
         18.0, 45.0, 16.0, "1 roll", False)
-
-
-@pytest.mark.parametrize("mixed", ["five, no notes"], indirect=True)
-def test_off_the_folded_surface_an_import_takes_a_foods_three_fields_as_before(mixed):
-    client, token, uid = mixed
-    tool = listed(client, token)["import_entries"]
-    food_schema = tool["inputSchema"]["$defs"]["ImportFoodIn"]["properties"]
-    assert set(food_schema) == {"description", "kcal", "meal"}
-    with db.session_scope() as s:
-        s.get(User, uid).time_zone = "UTC"
-    out = call(client, token, "import_entries", rows=[eaten("2026-12-12", {"description": "Toast", "kcal": 150,
-                                                                          "meal": "breakfast", "protein_g": 5})])
-    assert "'protein_g' is not a field of an imported food entry" in out.get("failed", [{}])[0].get("message", ""), out
 
 
 # ---------------------------------------------------------------- part 3: a chat import takes what the page takes
