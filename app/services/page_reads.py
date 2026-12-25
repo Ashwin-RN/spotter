@@ -427,7 +427,7 @@ class _Moment:
         """A figure of a thing, not a lift, with its unit or its noun."""
         thing = pieces.NUMBERS.get(name, name).partition(":")[0]
         text = self.number(value, compare.quantity(name, average))
-        return _noun(text, thing.replace("-", " ")) if compare.quantity(name) == "count" else text  # workouts, sets, climbs
+        return _noun(text, thing.replace("-", " ")) if compare.counted(name) else text  # workouts, sets, climbs
 
     def change(self, value, quantity: str) -> str:
         """no change, up 2 cm, down 0.3 kg."""
@@ -1932,7 +1932,7 @@ def _times(m: _Moment, want: Want) -> list[Read]:
     few = "" if averages else f", {FEW}, which takes {chance.SHOWN} a side"
     says = [f"{head}{few}: {('; ' if by_week else ', ').join(g['text'] for g in groups)}."]
     small, gaps = None, []
-    more, less = ("more", "fewer" if compare.quantity(measure) == "count" else "less") if done else ("higher", "lower")
+    more, less = ("more", "fewer" if compare.counted(measure) else "less") if done else ("higher", "lower")
     if averages and value(held[0]) is not None:
         for g in held[1:]:
             if value(g) is None:

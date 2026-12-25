@@ -74,6 +74,8 @@ def _by_lift(rows: list[dict]) -> list[dict]:
     muscle is its lift's, so the rest is worked out a lift at a time."""
     out: dict[str, dict] = {}
     for row in rows:
+        if not row["share"]:  # a warm-up is in no count
+            continue
         lift = out.get(row["exercise"])
         if lift is None:
             lift = out[row["exercise"]] = {"name": row["exercise"], "sets": 0, "sessions": set(), "last": row["day"],

@@ -194,7 +194,7 @@ def test_the_middle_goes_where_over_half_of_the_lines_do(diary):
     for row in (before, after):
         at = [n for n, _ in row["middle"]]
         assert at == list(range(at[0], at[-1] + 1)) and len(at) >= 20 and {v for _, v in row["middle"]} == {80}
-    assert (before["late"], after["late"], before["span"], after["span"]) == (7, 0, (-28, -1), (1, 28))
+    assert (before["late"], after["late"], before["span"], after["span"]) == (7, 0, (-35, -1), (1, 28))
     assert paths(drawn(read.groups, read.small), "plot-strong")
 
 

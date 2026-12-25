@@ -149,5 +149,14 @@ def claim(points: Iterable[Point], small: float | Fraction | None) -> int | None
         return None
     sides = {side: [Fraction(value) for _, on, value in held if on is side] for side in (True, False)}
     gap = sum(sides[True]) / len(sides[True]) - sum(sides[False]) / len(sides[False])
-    side = clear(held, small)
+    side = clear(_by_day(held), small)
     return side if side * gap > small else 0
+
+
+def _by_day(points: Iterable[Point]) -> list[Point]:
+    """One point for each side of a day, the average of its figures there: the sets of a workout are alike, so 5 of them are
+    no 5 separate signs of a difference."""
+    held: dict[tuple[date, bool], list[Fraction]] = {}
+    for day, side, value in points:
+        held.setdefault((day, bool(side)), []).append(Fraction(value))
+    return [(day, side, sum(some) / len(some)) for (day, side), some in held.items()]

@@ -48,6 +48,7 @@ TIMES = 3              # times a thing was done before the days since it are cou
 KEPT = 12              # weeks at each end of a habit
 STEP, LARGE = Fraction(2, 100), Fraction(10, 100)  # the rule of 2009: add 2 to 10%
 PLATES = {"kg": Fraction(5, 2), "lb": 5 * Fraction(str(formatting.LB))}  # the step for a person who has used none, in kg
+KG = {"kg": Fraction(1), "lb": Fraction(str(formatting.LB))}  # of each unit a bar is loaded in
 
 Workout = tuple[date, Sequence]  # a day, and the sets of one lift, in order
 Limit = Callable[[Fraction], bool]
@@ -394,14 +395,14 @@ class Grade(NamedTuple):
 def by_grade(climbs: Iterable, place: Callable[[str, str], object | None]) -> list[Grade]:
     """Climbs by grade, scale by scale, the hardest first. place: where a grade stands in its own scale, the higher the
     harder, None for one that can not be read (app.grades). Two spellings that stand at one place are one grade, and what
-    can not be read stands last, by name. Each is shown as it was written last."""
+    can not be read stands last, by name, a scale as a grade. Each is shown as it was written last."""
     held: dict[str, dict[Hashable, list]] = {}
     for x in climbs:
         at = place(x.scale, x.grade)
         held.setdefault(rules.name_key(x.scale), {}).setdefault(
             (at is not None, x.grade.strip().casefold() if at is None else at), []).append(x)
     out = []
-    for _, by_place in sorted(held.items()):
+    for _, by_place in sorted(held.items(), key=lambda scale: (not any(read for read, _ in scale[1]), scale[0])):
         for some in grades.in_order(by_place.values(), lambda some: place(some[-1].scale, some[-1].grade),
                                     lambda some: some[-1].grade.strip()):
             done, first = [x for x in some if x.completed], sum(x.completed and x.attempts == 1 for x in some)
@@ -552,9 +553,16 @@ def _top(sets: Sequence) -> float | None:
     return max((x.weight_kg for _, x in _working(sets)), default=None)
 
 
-def _kept(kg: Fraction) -> Fraction:
-    """A weight as a set keeps it, at 0.01 kg: 5 lb on 250 lb is 2% of it, whatever kg the two were kept at."""
-    return round(kg, 2)
+def _kept(weight: Fraction) -> Fraction:
+    """A weight at the 0.01 a set keeps it at."""
+    return round(weight, 2)
+
+
+def _loaded(kg: float | Fraction, unit: str) -> Fraction:
+    """A weight as it was put on the bar, in the person's unit. A set keeps kg to 0.01, so 135 lb comes back as 134.99, and 5
+    lb between two of them as 4.98: in lb it is taken to the nearest 0.05, which no two plates are closer than."""
+    kg = Fraction(str(kg))
+    return kg if unit == "kg" else Fraction(round(kg / KG[unit] * 20), 20)
 
 
 def steps_used(workouts: Iterable[Workout]) -> list[float]:
@@ -594,8 +602,8 @@ def next_weight(workouts: Iterable[Workout], aim: int | None, steps: Iterable[fl
                 lacks.append(Lack(NOT_SPARE, day, n, x.reps, left))
     if lacks:
         return Next(SAME_AGAIN, top, lacks=tuple(lacks), read=tuple(read))
-    weight = _exact(top)
+    weight = _loaded(top, unit)
     least, most = _kept(STEP * weight), _kept(LARGE * weight)
-    plates = next(s for s in (_kept(PLATES[unit] * n) for n in count(1)) if s >= least)
-    step = min((s for s in map(_exact, steps) if least <= s <= max(most, plates)), default=plates)
-    return Next(UP, float(weight + step), float(step), step > most, read=tuple(read))
+    plates = next(s for s in (_loaded(PLATES[unit], unit) * n for n in count(1)) if s >= least)
+    step = min((s for s in (_loaded(kg, unit) for kg in steps) if least <= s <= max(most, plates)), default=plates)
+    return Next(UP, float(_kept((weight + step) * KG[unit])), float(_kept(step * KG[unit])), step > most, read=tuple(read))

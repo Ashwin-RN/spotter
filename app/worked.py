@@ -55,8 +55,8 @@ def for_rate(steady: Mapping | None, body_kg: float, kg_a_week: float) -> Rate |
     if steady is None:
         return Short((Count(STEADY, 0, 1),))
     kcal = int(formatting.rounded(steady["kcal"] + float(kg_a_week) * metrics.KCAL_PER_KG / 7, "kcal"))
-    # Judged to the 0.01 kg a weight is kept at, so that exactly 1% is 1% in lb too.
-    fast = formatting.rounded(-kg_a_week * FASTEST, "weigh_in") > formatting.rounded(body_kg, "weigh_in")
+    # Judged to the 0.01 kg a week that a rate is kept at, so that exactly 1% is 1% in lb too.
+    fast = formatting.rounded(-kg_a_week, "weigh_in") > formatting.rounded(body_kg / FASTEST, "weigh_in")
     refused = tuple(why for why, so in ((TOO_FAST, fast), (TOO_LOW, kcal < LOWEST)) if so)
     return Rate(None if refused else kcal, steady["kcal"], refused, float(body_kg) / FASTEST,
                 (DOCTOR,) if not refused and kcal < DOCTORS else ())

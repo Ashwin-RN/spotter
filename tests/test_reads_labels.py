@@ -233,7 +233,7 @@ def test_two_scales_are_never_in_one_order_and_say_which_they_are(diary):
     for scale, grade in (("V", "V2"), ("Font", "6A"), ("V scale", "V4"), ("House", "blue")):
         climb(diary, 3, grade, scale=scale)
     [read] = _reads(diary.save().uid, GRADE)
-    assert [row["said"] for row in read.groups] == ["6A (Font)", "blue (House)", "V4 (V)", "V2 (V)"]
+    assert [row["said"] for row in read.groups] == ["6A (Font)", "V4 (V)", "V2 (V)", "blue (House)"]
     assert "The hardest grade is first in each scale." in read.rest
 
 
@@ -375,7 +375,7 @@ def test_a_distance_a_time_and_a_figure_of_the_day(diary):
         uid, "activity:run~first-last:from-10km")[0]
     assert says(uid, "activity:run~first-last:over-2h")[0] == (
         "Running over 120 min: on one day, 27 Nov, 21.1 km in 130 min, 20 days ago.")
-    assert "the last on 17 Dec, 3,100 kcal, today" in says(uid, "food~first-last:from-3000kcal")[0]  # over it is over it
+    assert "the last on 17 Dec, 3,100 kcal so far, today" in says(uid, "food~first-last:from-3000kcal")[0]  # over it is over it
 
 
 def test_a_day_of_food_that_may_not_be_whole_is_never_under_a_limit(diary):
@@ -442,21 +442,22 @@ def test_11_weeks_are_one_short_of_a_first_and_a_last_12(diary):
     assert says(uid, RUNS_KEPT) == ["Running, weeks kept up: 12 of the last 12 weeks, 21 Sep to 13 Dec."]  # the same 12, once
 
 
-def test_a_week_of_other_training_with_silence_in_it_is_not_a_week_without(diary):
+def test_a_week_of_other_training_is_a_week_without_and_its_silent_days_are_named(diary):
+    """By the one rule of a figure a week (figures-phase-1, 1e). With nothing logged it takes a word for each day."""
     for n in (10, 17, 31):  # weeks of 7 Dec, 30 Nov and 16 Nov
         run(diary, n)
     lift(diary, 23, ("Bench Press", 80, 5))  # 24 Nov
     uid = diary.save().uid
     assert says(uid, RUNS_KEPT) == [
         "Running, weeks kept up: 3 of the last 4 weeks, 16 Nov to 13 Dec.",
-        "Of the last 4, none without it and 1 not known.",
         "That is all there is: the first 12 weeks are set beside the last from 12 weeks on.",
-        "Of the last 4, nobody spoke for 6 days of the week not known: 23 Nov and 25 to 29 Nov."]
+        "Of the last 4, nobody spoke for 6 days of the week without it: 23 Nov and 25 to 29 Nov."]
     rest(uid, 24, 22, 21, 20, 19)
-    say(uid, ago(18), "training", "trained")  # with nothing said of what
+    say(uid, ago(18), "training", "trained")  # with nothing said of what: it may have been a run
+    assert says(uid, RUNS_KEPT)[1] == "Of the last 4, none without it and 1 not known."
     assert "nobody spoke for 1 day of the week not known: 29 Nov." in says(uid, RUNS_KEPT)[3]
     say(uid, ago(18), "training", "rest")
-    assert len(says(uid, RUNS_KEPT)) == 2  # now it is a week without
+    assert len(says(uid, RUNS_KEPT)) == 2  # now each day of it is known
 
 
 # ================================================================ what is true of them all
@@ -536,7 +537,7 @@ def test_each_of_the_people_is_answered_in_plain_words_with_its_counts(diary, wh
         if "~gear" in link and who not in ("logs nothing", "has 1 entry"):
             assert re.search(r"said for [\d,]+ of [\d,]+ (?:entries|workouts)", whole), text
     if who == "forgets a third of workouts":
-        assert "not known" in " ".join(says(uid, LIFTS)) and re.search(r"nobody spoke for \d+ days? of the weeks? not known", " ".join(says(uid, BENCH_KEPT)))
+        assert "not known" in " ".join(says(uid, LIFTS)) and re.search(r"nobody spoke for \d+ days? of the weeks? (?:not known|without it)", " ".join(says(uid, BENCH_KEPT)))
 
 
 def test_every_answer_is_drawn_with_the_figures_its_words_have(diary):

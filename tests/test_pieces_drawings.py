@@ -430,7 +430,8 @@ def test_a_counted_things_word_is_for_one_at_one_alone(many, one):
 def test_no_count_the_app_keeps_is_without_its_word_for_one():
     """A new one in a table of the app is red here until charts.COUNTED has it."""
     kept = {f.name.replace("_", " ") for area in fields.AREAS.values() for f in area.fields
-            if f.unit is None and f.quantity in ("count", "reps", "steps", "servings")} - {"set number", "times logged"}
+            if f.unit is None and (f.quantity in ("count", "reps", "steps", "servings") or f.name.endswith("s") and (
+                f.quantity == "count_avg"))} - {"set number", "times logged"}
     kept |= {p.name for p in pieces.PIECES if p.along == "time" and p.daily == "happens"}
     kept |= {unit for unit, *_ in rules.MEASUREMENTS.values() if unit in rules.MEASUREMENTS}  # steps are their own unit
     kept |= {m for m in exercises.MEASURES if m.endswith("s")}

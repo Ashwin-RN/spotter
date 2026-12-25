@@ -919,7 +919,7 @@ def small(kind: str, measurement_kind: str | None, at: float) -> float:
 def reached(now: float | None, target: float, lower: bool) -> bool:
     """Whether a figure is at a target, both at the 2 dp a target is kept at: a weigh-in in lb is kept to its last figure,
     and 165 lb is at a target of 165 lb."""
-    return metrics.reached(None if now is None else rules.keep(now, 2), target, lower)
+    return metrics.reached(None if now is None else rules.keep(now, 2), rules.keep(target, 2), lower)
 
 
 def _reached_by(g, points: list, now: float, loaded: dict, today: date, units, asked: date) -> str | None:

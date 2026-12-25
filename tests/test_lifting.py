@@ -400,10 +400,10 @@ def test_climbs_by_grade_the_hardest_first():
     held = ([climb("V3")] * 6 + [climb("v3", 3)] * 2 + [climb("V3", 2, False)] * 2 + [climb("V10", 4, False), climb("V5", 4)]
             + [climb("Red"), climb("blue"), climb("6a", scale="Font")])
     found = lifting.by_grade(held, place)
-    assert [(g.scale, g.grade) for g in found] == [("Font", "6a"), ("V", "V10"), ("V", "V5"), ("V", "V3"), ("V", "blue"),
-                                                   ("V", "Red")]
-    assert found[3][2:] == (10, 8, 6, 16, 2, Fraction(4, 5), Fraction(3, 5))
-    assert found[1][2:] == (1, 0, 0, 4, None, None, None)
+    assert [(g.scale, g.grade) for g in found] == [("V", "V10"), ("V", "V5"), ("V", "V3"), ("V", "blue"), ("V", "Red"),
+                                                   ("Font", "6a")]  # place, above, reads the V scale alone
+    assert found[2][2:] == (10, 8, 6, 16, 2, Fraction(4, 5), Fraction(3, 5))
+    assert found[0][2:] == (1, 0, 0, 4, None, None, None)
 
 
 def test_9_climbs_in_a_grade_have_counts_and_no_share():

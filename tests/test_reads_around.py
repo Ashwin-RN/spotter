@@ -273,17 +273,18 @@ def often(diary, times, low=55, high=55, apart=60):
 def test_from_4_times_there_is_a_claim_or_none_and_the_last_week_is_left_out(diary, high, says_):
     ids = often(diary, 4, high=high)
     [read] = reads(diary.uid, "resting-heart-rate", f"each:event-{ids[0]}")
-    apart = f"{abs(high - 54)} bpm {'higher' if high >= 55 else 'lower'} after than before"
+    apart = "the same after as before" if high == 55 else (
+        f"{abs(high - 55)} bpm {'higher' if high > 55 else 'lower'} after than before")
     assert read.says == (f"Resting heart rate around every flu: {apart}.", says_, NOT_WHY)
     assert [x for x in read.rest if x.startswith("Over all of them")] == [
-        "Over all of them, before: 55 bpm on average, on 84 days.",       # 11 days of 55 and 10 of 56 a time
+        "Over all of them, before: 56 bpm on average, on 94 days.",       # 4 x 28, less 6 a gap that are nearer the time before
         f"Over all of them, after: {high + 1} bpm on average, on 112 days."]
     before, during, after = read.groups
     assert [n for n, *_, counts in before["lines"][0][1] if not counts] == list(range(-7, 0))  # drawn, and hollow
     assert len(before["lines"]) == len(during["lines"]) == len(after["lines"]) == 4
     assert [n for n, _ in after["middle"]] == list(range(1, 29)) and after["value"] == high + 1
     told = says(diary.uid, "resting-heart-rate", f"around:event-{ids[0]}")
-    assert says_ in told and any(x.startswith("Before,") and x.endswith("on 21 of 21 days.") for x in told)
+    assert says_ in told and any(x.startswith("Before,") and x.endswith("on 28 of 28 days.") for x in told)
 
 
 @pytest.mark.parametrize("times", [1, 2, 3])

@@ -1250,7 +1250,7 @@ LIFT_SETS = Area(
               False, False, (), lambda row: metrics.epley(row["weight_kg"], row["reps"])),
         Field("volume_kg", VOLUME, "volume", "weight", False, T, False, False, (), _volume, weighted=True, warm_ups=_warm_up),
         *_said_of("set", "activity_set.details"),
-        Field("sets", "One for each set: count it, or sum it for sets weighted by muscle.", "count", None, False,
+        Field("sets", "One for each set: count it, or sum it for sets weighted by muscle.", "count_avg", None, False,
               ("sum", "per_day", "share"), False, False, (), _set_counted, weighted=True, total_quantity=SUM,
               warm_ups=_warm_up),
     ),

@@ -139,7 +139,15 @@ def _worked_out(m, name: str, spans: Iterable[tuple[date, date]], since: date | 
     done = pieces.done(piece)
     by_day = _with_none(m, logged, compare.unsure(name, m.trained, m.s, m.user, today=m.today)) if done else logged
     return _Thing(name, head, by_day, logged, left, frozenset({*every, *by_day}), quantity, figure,
-                  lambda usual: chance.small(name, usual, lift and lift["measure"]), done, not lift, piece.daily == "level")
+                  lambda usual: _least_a_day(name, usual, lift and lift["measure"], done), done, not lift, piece.daily == "level")
+
+
+def _least_a_day(name: str, usual, measure: str | None, done: bool) -> Fraction | None:
+    """The least change that matters of a figure a day. What is done is said a week, and so is a least that is no part of it."""
+    if not done:
+        return chance.small(name, usual, measure)
+    small = chance.small(name, usual * trends.WEEK_DAYS, measure)
+    return None if small is None else small / trends.WEEK_DAYS
 
 
 def _with_none(m, logged: Mapping[date, Fraction], unsure: Iterable[date]) -> dict[date, Fraction]:
@@ -344,10 +352,11 @@ def _around(m, name: str, spell: Spell, length: int) -> _Around:
 
     def cut(time: around.Time) -> around.Cut:
         """around.cut with the spells that reach the days it can take. The others change nothing of it."""
-        first, last = time.first - length * _DAY, time.known + length * _DAY
+        first, last = time.first - (length + around.LATE) * _DAY, time.known + length * _DAY
         near = [by_ref[t.source, one_] for t, end in times if t.first <= last and end >= first for one_ in t.ids]
-        return around.cut(by_ref[time.source, time.ids[0]], near, of, m.today, length)
+        return around.cut(by_ref[time.source, time.ids[0]], near, of, m.today, length, happened)
     own = next(t for t, _ in times if t.source == spell.source and spell.id in t.ids)
+    happened = sum(t.thing == own.thing and t.first <= m.today for t, _ in times)
     cuts = [cut(t) for t, _ in times if t.thing == own.thing]
     thing = _thing(m, name, [s for c in cuts for s in c.stretches.values()])
     sides = [v for c in cuts for key, s in c.stretches.items() if key != around.DURING

@@ -189,7 +189,7 @@ def _daily(s, user, name: str, first: date | None, last: date, today: date, span
                for day, value in lifts.by_day(history, lift, first, last, spans)["days"].items()}
     elif thing == "hard-sets":
         from app.services import reads_details  # which asks this module
-        out = {day: n for day, n in reads_details.near_days(s, user, today).near.items()
+        out = {day: Decimal(n.numerator) / n.denominator for day, n in reads_details.near_days(s, user, today).near.items()
                if (first is None or day >= first) and day <= last}
     elif thing in happened.THINGS:
         out = happened.by_day(s, user, name, first, last, today=today)
@@ -256,10 +256,13 @@ def days_of(s, user, name: str, first: date | None, last: date, *, today: date) 
 
 def unsure(name: str, trained: Mapping[date, Collection[str]], s, user, *, today: date) -> set[date]:
     held = days.unsure(trained) if pieces.narrower(name) else set()
-    if name != "hard-sets":
-        return held
-    from app.services import reads_details
-    return held | reads_details.near_days(s, user, today).silent
+    if name == "hard-sets":
+        from app.services import reads_details
+        return held | reads_details.near_days(s, user, today).silent
+    if name == "effort-minutes":
+        from app.services import reads_labels
+        return held | (trained.keys() - reads_labels.load_by_day(s, user, None, today, today).keys())
+    return held
 
 
 def spoken(s, user, by: str, first: date | None, last: date, *,
@@ -281,8 +284,8 @@ def quantity(name: str, average: bool = False) -> str:
     source = thing and _source(thing)
     if thing is not None and thing.name in happened.THINGS:
         return happened.THINGS[thing.name]
-    if source is None:  # no field holds a figure of it, so it is counted: climbs, new bests, hard sets
-        kind = "count"
+    if source is None:  # no field holds a figure of it, so it is counted: climbs, new bests, and hard sets, which have halves
+        kind = "count_avg" if thing is not None and thing.unit == "sets" else "count"
     elif source[0].name == MEASURES:
         kind = rules.UNIT_QUANTITIES[thing.unit]
     else:
@@ -290,6 +293,11 @@ def quantity(name: str, average: bool = False) -> str:
     if average:
         return {"count": "count_avg", "weigh_in": "bodyweight_derived"}.get(kind, kind)
     return kind
+
+
+def counted(name: str) -> bool:
+    """Whether a thing is counted, whole or in halves, so that its name follows its number: 3 workouts, 1.5 sets."""
+    return quantity(name) == "count" or pieces.unit_of(name) == "sets"
 
 
 def hours(value) -> int:

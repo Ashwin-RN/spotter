@@ -7,10 +7,12 @@ only drawn.
 
 times(spells) -> [Time], by first day
     Spells of one thing that overlap or touch are one time.
-cut(spell, others, days, today, length=28) -> Cut
-    others: every other spell held, the spell itself among them or not. days: the days that have a figure of the thing, all
-    there are and not only those near. A break is a silence longer than day_rules.break_after of them. It is counted from the
-    event's own first and last day, so a silence that is only as long as the event is none, and up to today. For many events
+cut(spell, others, days, today, length=28, happened=None) -> Cut
+    others: every other spell held, the spell itself among them or not. Where only those near are handed over, happened is how
+    many times the thing has. From chance.SPELLS times on the LATE days just before a start are in no average, and stand
+    beside the days of its side: both sides have as many days that count. days: the days that have a figure of the thing, all
+    there are and not only those near. A break is a silence longer than day_rules.break_after of them. It is counted without
+    the event's own days, so a silence that is only as long as the event is none, and up to today. For many events
     of one thing, record(days, today) sorts them once and stands in for days.
 told(cuts, figures, small) -> Told
     cuts: one for each time it happened. figures: {day: figure} of the days that count, as the first of compare.amounts:
@@ -26,7 +28,7 @@ from app import chance, day_rules, shapes
 LENGTH = 28  # days before, and after, when the person names no other number
 LEAST = 7    # days each before there is a comparison
 MOST = 6     # spells named, or marked on one chart, before the rest are a count
-LATE = 7     # days just before each start that are in no average and no claim, once there can be one
+LATE = 7     # days just before each start that are in no average and no claim, once there can be one: beside LENGTH, not in it
 
 BEFORE, DURING, AFTER, SINCE = "before", "during", "after", "since"
 AHEAD, SHORT = "ahead", "short"  # why there is no stretch: its first day has not come; a side has too few days
@@ -148,7 +150,7 @@ def record(days: Iterable[date], today: date) -> Record:
     return Record(held, day_rules.break_after(held))
 
 
-def cut(spell, others: Iterable, days: Iterable[date] | Record, today: date, length: int = LENGTH) -> Cut:
+def cut(spell, others: Iterable, days: Iterable[date] | Record, today: date, length: int = LENGTH, happened: int | None = None) -> Cut:
     held, longest = days if isinstance(days, Record) else record(days, today)
     every = times([spell, *others])
     [mine] = times([spell])
@@ -157,20 +159,33 @@ def cut(spell, others: Iterable, days: Iterable[date] | Record, today: date, len
         return Cut(own, {}, AHEAD)
     later, start = (AFTER, own.known + _DAY) if own.ended else (SINCE, own.first)
     turn = min(own.known, today) if own.ended else own.first
+    across = _silent(held, own.first, turn, today, longest)
     again = [t for t in every if t.thing == own.thing and t != own]
-    span = timedelta(days=length)
-    before = Stretch(max(own.first - span, _unbroken(own.first, reversed(held[:bisect_left(held, own.first)]), longest),
+    many = (happened or sum(t.thing == own.thing and t.first <= today for t in every)) >= chance.SPELLS
+    span, late = timedelta(days=length), timedelta(days=LATE if many else 0)
+    before = Stretch(max(own.first - span - late,
+                         _unbroken(own.first, reversed(held[:bisect_left(held, own.first)]), longest),
                          *(t.known + _DAY for t in again if t.first < own.first)), own.first - _DAY)
-    after = Stretch(start, min(start + span - _DAY, _unbroken(turn, [*held[bisect_right(held, turn):], today], longest),
+    after = Stretch(start, min(start + span - _DAY,
+                               _unbroken(turn, () if across else [*held[bisect_right(held, turn):], today], longest),
                                *(t.first - _DAY for t in again if t.first > own.first)))
-    short = {name: LEAST - side.days for name, side in ((BEFORE, before), (later, after)) if side.days < LEAST}
+    counts = {BEFORE: before.days - late.days, later: after.days}
+    short = {name: LEAST - max(n, 0) for name, n in counts.items() if n < LEAST}
     if short:
         return Cut(own, {}, SHORT, short)
-    size = timedelta(days=min(before.days, after.days))
-    stretches = {BEFORE: Stretch(own.first - size, own.first - _DAY),
+    size = timedelta(days=min(counts.values()))
+    stretches = {BEFORE: Stretch(own.first - size - late, own.first - _DAY),
                  **({DURING: Stretch(own.first, own.known)} if own.ended else {}),
                  later: Stretch(start, start + size - _DAY)}
     return Cut(own, stretches, beside=_beside(own, stretches, every, today))
+
+
+def _silent(held: list[date], first: date, turn: date, today: date, longest: float) -> bool:
+    """Whether the record breaks off across an event with nothing logged in it, by the days before it and after it together:
+    its own days are no part of the silence. What is after it is then on the other side of a break. A silence that is a break
+    before the event already is the side before's."""
+    last, after = held[:bisect_left(held, first)][-1:], [*held[bisect_left(held, first):], today][0]
+    return bool(last) and after > turn and (first - last[0]).days <= longest < (after - last[0]).days - (turn - first).days
 
 
 def _unbroken(day: date, others: Iterable[date], longest: float) -> date:

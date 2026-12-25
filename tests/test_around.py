@@ -251,7 +251,7 @@ def test_from_4_times_on_there_is_a_claim_or_none(low, high, claim, words):
     spells = often(4)
     out = told(spells, after_each(spells, low, high), today=LONG[-1])
     assert (out.times, out.claim, out.words) == (4, claim, (words, "The record does not say why."))
-    assert (out.before.days, out.after.days) == (4 * 21, 4 * 28)
+    assert (out.before.days, out.after.days) == (4 * 28, 4 * 28)
     assert round(out.difference) == high - low and out.over is (high != low)
     three = told(spells[:3], after_each(spells, low, high), today=LONG[-1])
     assert (three.claim, three.left_out, three.each[0].sides["before"].days) == (None, (), 28)
@@ -262,8 +262,8 @@ def test_the_week_before_each_start_is_in_no_average_and_no_claim():
     late = {s.first - timedelta(days=n) for s in spells for n in range(1, 8)}
     figures = {d: v - 500 * (d in late) for d, v in after_each(spells, 10, 10).items()}
     out = told(spells, figures, today=LONG[-1])
-    # Each start is on an even day, so of the 21 days before it that count 11 have 10 and 10 have 11.
-    assert set(out.left_out) == late and out.claim == 0 and out.before.average == Fraction(220, 21)
+    # The 28 days before it that count are as many of 10 as of 11.
+    assert set(out.left_out) == late and out.claim == 0 and out.before.average == Fraction(21, 2)
     assert all(one.sides["before"].average > 10 for one in out.each)
     assert out.each[0].last_before == (spells[0].first - timedelta(days=1), figures[spells[0].first - timedelta(days=1)])
     # Times 24 days apart: the week before the next start is after this one too, and is left out of that as well.
@@ -272,9 +272,10 @@ def test_the_week_before_each_start_is_in_no_average_and_no_claim():
 
 
 def test_a_day_between_two_times_counts_once_for_the_nearer():
-    """20 days between: 1 to 10 are nearer the time before, 11 to 13 the next, and the 7 left are just before its start."""
+    """20 days between: 1 to 10 are nearer the time before, 11 to 13 the next, and the 7 left are just before its start. So 13
+    count before each but the first, and as many after it; the first has 20 before it, as after it."""
     out = told(often(4, 23), {d: n % 2 for n, d in enumerate(LONG)}, today=LONG[-1])
-    assert (out.after.days, out.before.days) == (3 * 10 + 20, 13 + 3 * 3)
+    assert (out.after.days, out.before.days) == (3 * 10 + 13, 20 + 3 * 3)
 
 
 def test_4_times_with_too_little_to_compare_and_a_thing_with_no_small_change_claim_nothing():

@@ -550,31 +550,34 @@ def near_failure(m, want: Want) -> list[Read]:
     sets = [(w.day, x) for w in held for x in w.sets if not place or of & dict(page_reads._muscle_weights(x.exercise)).keys()]
     if not sets:
         return _read(want, title, (f"{title}: no sets for it {m.within}.",))
-    found = lifting.hard_sets(sets, lambda lift: dict(page_reads._muscle_weights(lift)))
+    def counted(some) -> lifting.HardWeeks:
+        return lifting.hard_sets(some, lambda lift: dict(page_reads._muscle_weights(lift)))
+    found, (known, weeks, days) = counted(sets), _near_weeks(m)
     said, warm = _said("Reps left", found.said, "sets"), _left_out(x for _, x in sets)
     by_muscle: dict[str | None, list[Fraction]] = {}
-    for week in found.weeks.values():
+    for week in counted((day, x) for day, x in sets if any(a <= day <= b for a, b in known)).weeks.values():
         for muscle, hard in week.items():
             by_muscle[muscle] = [a + b for a, b in zip(by_muscle.get(muscle, (0, 0, 0)), hard)]
     if not found.said.given:
         return _nobody(m, want, title, said or WARM_UPS, rest=[warm])
-    known, weeks, days = _weeks(m, held)
+
+    times = Fraction(trends.WEEK_DAYS, days) if days >= trends.WEEK_DAYS else 1  # under a week there is no figure a week
 
     def a_week(n) -> str:
-        return formatting.show(float(n * trends.WEEK_DAYS / days), "count_avg")
+        return formatting.show(float(n * times), "count_avg")
 
     def row(muscle: str, near, far, unsaid) -> dict:
         """What is known of a muscle. With nothing said of any of its sets, no number of those near failure is known: not 0."""
         told = near + far > 0
         more = [f"{a_week(far)} with more left"] * (far > 0) + [f"{a_week(unsaid)} with nothing said"] * (unsaid > 0)
-        number = formatting.shown_number(float(near * trends.WEEK_DAYS / days), "count_avg")
-        return _bar(muscle, muscle.capitalize(), number if told else None, f"{a_week(near)} a week" if told else "nobody said",
+        number = formatting.shown_number(float(near * times), "count_avg")
+        return _bar(muscle, muscle.capitalize(), number if told else None, f"{a_week(near)}{' a week' * (days >= trends.WEEK_DAYS)}" if told else "nobody said",
                     f"{muscle} {', '.join([a_week(near)] * told + more)}")
     groups = [row(muscle, *some) for muscle, some in sorted(by_muscle.items(), key=lambda one: (
         -one[1][0], -one[1][1], -one[1][2], one[0] or "")) if muscle in of]
-    head = f"{title}, a week, {m.dates}"
-    if known < weeks:
-        head += f", over the {formatting.show(known, 'count')} of {_count(weeks, 'weeks')} that somebody spoke for"
+    head = f"{title}{', a week' * (days >= trends.WEEK_DAYS)}, {m.dates}"
+    if len(known) < weeks:
+        head += f", over the {formatting.show(len(known), 'count')} of {_count(weeks, 'weeks')} that somebody spoke for"
     rest = [f"With {lifting.NEAR} or fewer: {'; '.join(g['text'] for g in groups)}."] if groups else []
     if None in by_muscle:
         rest.append(f"In none of these: {_count(sum(by_muscle[None]), 'sets')} of lifts with no muscle listed.")
@@ -613,13 +616,14 @@ def said_words(m, name: str) -> tuple[str, ...]:
     return (_said("Reps left", lifting.Said(sum(x.given for x in some), sum(x.of for x in some)), "sets"),)
 
 
-def _weeks(m, held: list[Workout]) -> tuple[int, int, int]:
-    """(the weeks of the period whose sets are known, all of its weeks, the days that a figure a week is over), by the one rule
-    of a figure a week (trends.week_blocks)."""
-    done = {w.day for w in held}
-    start = m.begins(done)
-    weeks, known, days = trends.week_blocks(m.trained, m.told, start, m.last, done, compare.unsure("sets", m.trained, m.s, m.user, today=m.today))
-    return known, weeks, days
+def _near_weeks(m) -> tuple[list[tuple[date, date]], int, int]:
+    """(the weeks of the period whose hard sets are known, how many weeks there are, the days a figure a week is over), by the
+    one rule of a figure a week (trends.known), as for the figure of hard sets by itself."""
+    told = {day for day in near_days(m.s, m.user, m.today).near if m.start <= day <= m.last}
+    start = m.begins(told)
+    known = trends.known(m.trained, m.told, start, m.last, own=told,
+                         unsure=compare.unsure("hard-sets", m.trained, m.s, m.user, today=m.today))
+    return known, -(-((m.last - start).days + 1) // trends.WEEK_DAYS), sum((b - a).days + 1 for a, b in known)
 
 
 # ================================================================ the next weight

@@ -122,7 +122,7 @@ def _off(s, user, today: date, page: bool) -> Iterable[Spell]:
     of training. The one that goes on now has no last day."""
     trained = days.trained(s, user.id, today=today)
     over = day_rules.holes(trained)
-    now = [hole for hole in day_rules.holes([*trained, today])[-1:] if hole not in over]
+    now = [hole for hole in day_rules.holes([*trained, today])[-1:] if hole not in over and hole[1] == today - _DAY]
     for first, last in [*over, *((first, None) for first, _ in now)]:
         yield Spell("off", first.isoformat(), first, last, "No training logged", "")
 

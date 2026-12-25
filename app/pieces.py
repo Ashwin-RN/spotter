@@ -121,7 +121,7 @@ PIECES: tuple[Piece, ...] = (
     Piece("activity", "activity", "time", "get_log cardio | get_data cardio minutes", "amount", ("cardio_entry",),
           "None of it logged yet.", unit="min", part=0.1, ahead="min"),
     # Worked out from what was said of workouts and cardio entries, so it is changed in those: it has no entry of its own.
-    Piece("effort-minutes", "person", "time", "none | reads_labels.load_by_day", "amount", (),
+    Piece("effort-minutes", "person", "time", "none | reads_labels.load_by_day", "amount", ("lift_session", "cardio_entry"),
           "No effort and length said of a workout yet.", part=0.15, plural=True),
     Piece("climbs", "activity", "time", "get_log climbs | context_activity.climbs_over_time", "happens", ("climb",),
           "No climbs logged yet.", plural=True),
@@ -446,7 +446,9 @@ def _words() -> _Words:
 
 
 def piece(name: str) -> Piece:
-    """The piece of a name, a ready page's lead or QUESTION. KeyError for any other name."""
+    """The piece of a thing by its link name, with or without which one it is (test:3), a ready page's lead or QUESTION.
+    KeyError for any other name."""
+    name = name.partition(":")[0]
     return _words().pieces.get(name) or {**LEADS, QUESTION.name: QUESTION}[name]
 
 
@@ -841,7 +843,7 @@ def entry_of(name: str) -> str | None:
     """What one entry of a thing is, as shapes.LEVELS names it: a set, a workout, a cardio entry, a climb. None for a thing
     that is none of these."""
     held = _words().pieces.get(name)
-    if held is None or not held.daily or not in_sessions(held) or held.name == "volume":
+    if held is None or not held.daily or not in_sessions(held) or len(held.edits) > 1 or held.name == "volume":
         return None
     return "set" if held.edits[0] == "lift_session" and held.name != "workouts" else held.edits[0]
 

@@ -278,3 +278,9 @@ Phase 2 alone owns the set and workout details, warm-ups, left and right, and la
 - **3g, metres per heartbeat** says that heat, hills and wind are not counted in, in place of "the record does not hold": metres climbed are kept since phase 2.
 - **3g, a time that the rule sets** (the usual range, before and after an event, a race time and the like) is not offered in other lengths on its page: the answer names its days.
 - **3e.7, what stands above the picture,** is one rule for every answer of its own, those of phases 1 and 2 too (two times, a break, what is ahead, details, labels): what was asked, then how few it stands on and what is not known, up to 3 sentences and 200 characters. The rest is behind "more". Of two things that start on one day, one sentence says that the record can not tell them apart.
+- **3f, the 7 days left out** from the 4th time on stand beside the 28 days before a start, not in them, so each side has as many days that count and 7 days a side can be compared however often it happened.
+- **3e.4, a break across an event:** the silence before it and after it are one, less the event's own days. So a race in the middle of 40 silent days is set beside nothing.
+- **2h, weeks kept up** go by the one count of weeks (phase 1, 1e): a week with other training is a week without this. The days nobody spoke for are named beside both.
+- **2h and 2i, claims from sets:** the sets of one workout on one side are one sign, not five, so a claim goes by their average. What is shown is of all sets, as before.
+- **2c, half a set** is said as a half wherever sets are: 1.5 sets, not 2.
+- **2j, a distance goal** tells 17 of 100 people who are on pace that they are behind (21 at worst), over the 15 agreed. The other 7 kinds hold it.

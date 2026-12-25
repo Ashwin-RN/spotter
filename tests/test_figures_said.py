@@ -153,7 +153,8 @@ def test_what_may_have_been_done_on_a_day_of_no_known_kind_goes_by_the_row_of_th
     vague = unsure["bests"]
     assert vague == {DAY}
     for piece in pieces.PIECES:
-        assert unsure[piece.name] == (vague if pieces.in_sessions(piece) and piece.name != "workouts" else set())
+        assert unsure[piece.name] == (trained.keys() if piece.name == "effort-minutes" else  # nobody said an effort
+                                      vague if pieces.in_sessions(piece) and piece.name != "workouts" else set())
     assert unsure["activity:run"] == unsure["lift:back-squat"] == vague
     assert unsure["calories"] == set()
 

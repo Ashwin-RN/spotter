@@ -36,7 +36,7 @@ from app import details, exercises, formatting, grades, lifting, metrics, pieces
 from app.fitness_store import ActivityCardio, ActivityClimb, ActivitySession, ActivitySet
 from app.models import Exercise
 from app.pieces import Read, Want
-from app.services import areas, compare, days, lifts, page_reads, reads_around
+from app.services import areas, compare, days, lifts, page_reads, reads_around, trends
 
 LOAD_LEAST = Fraction(15, 100)  # the least change of effort x minutes that matters, a part of the usual. Spotter's own
 STRETCHES = 6                   # stretches of days or weeks named by their dates, the latest of them; the others are counted
@@ -473,8 +473,9 @@ def by_label(m, want: Want) -> list[Read]:
         if match and label != "result" and (silent := row.entries - sum(int(total or 0) for total in totals[1:])):
             text.append(f"{_n(silent)} with no result said")
         line = f"{', '.join(text)}, {_span(m, row.first, row.last)}"
-        length = next((total for total in totals if total is not None), Fraction(0))
-        shown = m.plotted(length, "km") if level == "cardio_entry" and not match and len(sums) > 1 else float(length)
+        length = totals[0]
+        shown = None if length is None else m.plotted(length, "km") if (
+            level == "cardio_entry" and not match and len(sums) > 1) else float(length)
         out.append(_row(name, name, shown, line, f"{name}: {line}"))
     none = out[-1:] if out and ranked[-1].word is None and wanted is None else []  # the row of none is never one left out
     out, more = _capped(out[:len(out) - len(none)], "more words")
@@ -566,7 +567,7 @@ def first_last(m, want: Want) -> list[Read]:
             float(value), kind.quantity, units=m.units)
 
     def words(x) -> str:
-        return _entry_words(m, level, x, thing) if level else m.shown(thing, x.value)
+        return _entry_words(m, level, x, thing) if level else m.shown(thing, x.value) + m.so_far(thing, x.day)
     holds: Callable = lambda x: True  # noqa: E731
     if cut:
         way, number, _ = cut
@@ -648,7 +649,8 @@ def since(m, want: Want) -> list[Read]:
 
 def weeks_kept(m, want: Want) -> list[Read]:
     """Of the last 12 weeks and of the first 12, those with it, Monday to Sunday. A week without is one of which every day is
-    known: a week with silence in it is named, and is in no count of weeks without."""
+    known, by the one rule of a figure a week (trends.known): one with other training in it, or with something said of each
+    day. The days nobody spoke for are named beside both."""
     thing, title = _thing(want), _title(m, want)
     lift = m.exercise(thing) if want.name == "lift" else None
     done = {day for day, _ in _lifted(m, thing)} if lift else compare.days_of(m.s, m.user, thing, None, m.last, today=m.today)
@@ -657,9 +659,9 @@ def weeks_kept(m, want: Want) -> list[Read]:
     start, now = metrics.week_start(min(done)), m.last + _DAY if m.past else m.today
     held = {metrics.week_start(day) for day in done}
     silent = [day for day in _silent(m, thing, start, m.last) if metrics.week_start(day) not in held]
-    unknown = {metrics.week_start(day) for day in silent}
-    first, last = lifting.weeks_kept(done, {
-        monday for n in range((now - start).days // 7 + 1) if (monday := start + n * WEEK) not in unknown}, now)
+    known = {a for a, _ in trends.known(m.trained, reads_around._all_told(m), start, m.last, own=done,
+                                        unsure=compare.unsure(thing, m.trained, m.s, m.user, today=m.today))}
+    first, last = lifting.weeks_kept(done, known, now)
     enough, says, rest, rows = first is not None, [], [], []
 
     def of(some, which: str) -> str:
@@ -668,12 +670,15 @@ def weeks_kept(m, want: Want) -> list[Read]:
         rows.append(_row(which, page_reads._upper(f"the {which} {page_reads._count(some.of, 'weeks')}"), some.held,
                          f"{_n(some.held)} of {_n(some.of)}", f"{words} weeks, {span}"))
         inside = [day for day in silent if some.monday <= day < some.monday + some.of * WEEK]
+        without = some.of - some.held - some.unknown
         if some.unknown:
-            without = some.of - some.held - some.unknown
             says.append(f"Of the {which} {_n(some.of)}, {_n(without) if without else 'none'} without it and {_n(some.unknown)} not "
                         "known.")
-            rest.append(f"Of the {which} {_n(some.of)}, nobody spoke for {page_reads._count(len(inside), 'days')} of the "
-                        f"{'week' if some.unknown == 1 else 'weeks'} not known: {_named_stretches(m, _stretches(inside), 'days')}.")
+        for days, weeks, what in (([day for day in inside if metrics.week_start(day) in known], without, "without it"), (
+                [day for day in inside if metrics.week_start(day) not in known], some.unknown, "not known")):
+            if days:
+                rest.append(f"Of the {which} {_n(some.of)}, nobody spoke for {page_reads._count(len(days), 'days')} of the "
+                            f"{'week' if weeks == 1 else 'weeks'} {what}: {_named_stretches(m, _stretches(days), 'days')}.")
         return rows[-1]["text"]
     texts = [of(last, "last")] + ([of(first, "first")] if enough and first.monday != last.monday else [])
     if not enough:
