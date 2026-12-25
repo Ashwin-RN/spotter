@@ -361,6 +361,7 @@ def _key(text: str) -> str:
 class _Words:
     pieces: dict[str, Piece]
     meant: dict[str, tuple[str, ...]]  # a word's key: the names it means
+    rows: tuple[Piece, ...]            # what they were built from
 
 
 @lru_cache(maxsize=4)
@@ -391,11 +392,18 @@ def _built(rows: tuple[Piece, ...]) -> _Words:
         say(f"{word} area", f"area:{area}")
         if _key(word) not in tapes:  # a place with a tape of its name is the tape, unless "area" is said
             say(word, f"area:{area}")
-    return _Words(held, meant)
+    return _Words(held, meant, rows)
+
+
+_last: list[_Words] = []
 
 
 def _words() -> _Words:
-    return _built(PIECES)
+    """The words of PIECES. Asked for every figure of every day, so PIECES is told by being the same list: to look it up by
+    what it holds reads every row of it each time."""
+    if not _last or _last[0].rows is not PIECES:
+        _last[:] = [_built(PIECES)]
+    return _last[0]
 
 
 def piece(name: str) -> Piece:
