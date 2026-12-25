@@ -42,7 +42,8 @@ class Kind:
     """name: what the call sends in about. label: its word at the head of a line. meaning: what it is, in one clause.
     finds: the words a person uses that mean it. record: the part of the record its states speak of, food or training
     (day_facts.RECORDS), or None. one_day: an event that is over the day it began. top: what a score is out of, from 0.
-    None: a number that is no score has a name and a unit of the person's own (services/happened.py)."""
+    None: a number that is no score has a name and a unit of the person's own (services/happened.py). noun: what an event is
+    called in a sentence, where the person gave it no word: around the illness."""
     name: str
     shape: str
     label: str
@@ -52,6 +53,7 @@ class Kind:
     record: str | None = None
     one_day: bool = False
     top: int | None = None
+    noun: str = ""
 
 
 KINDS = (
@@ -74,12 +76,12 @@ KINDS = (
                    logged=False, clash="Training is logged that day, so it counts as a training day, not as missed."),
              State("trained", "trained, no details", "I trained, with nothing said of what", (
                  "train", "worked out", "workout")))),
-    Kind("ill", EVENT, "Ill", "an illness", finds=("illness", "sickness", "sick days")),
-    Kind("away", EVENT, "Away", "a trip", finds=("trip", "travel", "vacation")),
+    Kind("ill", EVENT, "Ill", "an illness", finds=("illness", "sickness", "sick days"), noun="illness"),
+    Kind("away", EVENT, "Away", "a trip", finds=("trip", "travel", "vacation"), noun="trip"),
     Kind("race", EVENT, "Race", "a race, meet, match or show day", finds=("meet", "competition", "show day"),
-         one_day=True),
-    Kind("block", EVENT, "Block", "a cut, build, peak or deload", finds=("training block",)),
-    Kind("routine", EVENT, "Routine", "a change in their days, such as night shifts", finds=("change of routine",)),
+         one_day=True, noun="race"),
+    Kind("block", EVENT, "Block", "a cut, build, peak or deload", finds=("training block",), noun="training block"),
+    Kind("routine", EVENT, "Routine", "a change in their days, such as night shifts", finds=("change of routine",), noun="change of routine"),
     Kind("energy", NUMBER, "Energy", "0 to 10", finds=("energy level",), top=10),
     Kind("mood", NUMBER, "Mood", "0 to 10", top=10),
     Kind("hunger", NUMBER, "Hunger", "0 to 10", finds=("appetite",), top=10),

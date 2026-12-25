@@ -192,6 +192,30 @@ SWITCHED_PAGES = (
     ("view-when", "record", "/view?show=lift:bench-press~at:120", 200),
     ("view-by-workouts", "record", "/view?show=food~workouts", 200),
     ("view-before", "record", "/view?show=food~before&over=4w", 200),
+    # What was said of a set, a workout and a run, and what was going on then (contracts figures-phase-2 and -3).
+    ("view-inside", "record", "/view?show=lift:bench-press~inside", 200),
+    ("view-sides", "record", "/view?show=lift:barbell-row~left-right", 200),
+    ("view-reps-left", "record", "/view?show=lift:bench-press~reps-left", 200),
+    ("view-rest", "record", "/view?show=lift:bench-press~rest", 200),
+    ("view-hard-sets", "record", "/view?show=sets~near-failure", 200),
+    ("view-next", "record", "/view?show=lift:bench-press~next:5", 200),
+    ("view-length", "record", "/view?show=workouts~length", 200),
+    ("view-start", "record", "/view?show=workouts~start", 200),
+    ("view-load", "record", "/view?show=workouts~load", 200),
+    ("view-gear", "record", "/view?show=activity:run~gear", 200),
+    ("view-grades", "record", "/view?show=climbs~grade", 200),
+    ("view-days-since", "record", "/view?show=muscles~days-since", 200),
+    ("view-weeks-kept", "record", "/view?show=workouts~weeks-kept", 200),
+    ("view-first-last", "record", "/view?show=lift:bench-press~first-last", 200),
+    ("view-around", "record", "/view?show=sleep~around:event-{flu}", 200),
+    ("view-each", "record", "/view?show=food~each:event-{trip}", 200),
+    ("view-beside", "record", "/view?show=weight~beside:event-{cut}.event-{cut_before}", 200),
+    ("view-range", "record", "/view?show=sleep~usual-range", 200),
+    ("view-rate", "record", "/view?show=food~rate:-0.25", 200),
+    ("view-weekend", "record", "/view?show=food~weekend-and-week", 200),
+    ("view-per-kilo", "record", "/view?show=protein~per-kilo", 200),
+    ("view-race", "record", "/view?show=activity:run~race:10", 200),
+    ("view-energy", "record", "/view?show=energy", 200),
     # The person's own pages with the long record on them. {waits}: the day of a set that waits for their yes.
     ("record-today", "record", "/today", 200),
     ("record-day", "record", "/day/{past}", 200),
@@ -1038,14 +1062,15 @@ def switched_record(user_id: int, weeks: int = RECORD_WEEKS) -> dict:
     person's own with no muscle listed. In the last 12 weeks they said which days they rested, and of a day a week that
     not all of its food was logged. Every value is worked out from its day, so 2 runs of one day are the same.
     {past}: the last day with a workout before today; {past_week}: 6 days before it; {goal}: the lift's goal; {own}: the
-    own exercise's id; {waits}: a day with a set that waits for a yes; {ahead}: a day 8 weeks on."""
-    from datetime import timedelta
+    own exercise's id; {waits}: a day with a set that waits for a yes; {ahead}: a day 8 weeks on; {flu}, {trip}, {cut} and
+    {cut_before}: things that happened."""
+    from datetime import datetime, timedelta, timezone
 
     from sqlalchemy import select
 
-    from app import db, fitness_store, measure_store, rules, weight_store
+    from app import db, details, fitness_store, measure_store, rules, weight_store
     from app.models import Exercise
-    from app.services import day_facts, exercises_own, goals, lifts
+    from app.services import day_facts, exercises_own, goals, happened, lifts
 
     def done(result: dict) -> dict:
         if "error" in result or "errors" in result:
@@ -1071,6 +1096,18 @@ def switched_record(user_id: int, weeks: int = RECORD_WEEKS) -> dict:
              "lunch": (("Dal, rice and curd", 640, 24, 104, 13), ("Chicken wrap", 560, 36, 54, 20)),
              "dinner": (("Paneer curry with 2 rotis", 720, 31, 66, 36), ("Salmon, potatoes and beans", 650, 42, 52, 28)),
              "snack": (("Whey shake", 180, 27, 9, 3), ("Apple and peanut butter", 260, 7, 30, 14))}
+    def said_of(ago: int, lift: str, at: int, sets: int, reps: int | None) -> str | None:
+        """What was said of a set: the bench's first a warm-up, rests that grow, fewer reps left with each set, and rows done
+        one side at a time."""
+        if ago >= 112 or reps is None:
+            return None
+        said = {"reps_left": max(0, 4 - at - ago // 7 % 2), "rest_s": 90 + 45 * at}
+        if lift == "Bench Press":
+            said |= {"warm_up": True} if at == 0 else {"technique": ["paused"]} if ago // 7 % 4 == 1 else {}
+        if lift == "Barbell Row":
+            said["side"] = ("left", "right")[at % 2]
+        return details.dump(said)
+
     weights, measured, rows = [], [], []
     for ago in range(days):
         day, far = today - timedelta(days=ago), ago / days
@@ -1078,13 +1115,17 @@ def switched_record(user_id: int, weeks: int = RECORD_WEEKS) -> dict:
         if plan:
             workout = fitness_store.ActivitySession(**by, date=day)
             workout.notes = "Slept badly, kept the rests long." if ago == 9 else ""
+            if ago < 112:  # what was said of a workout and its sets, for the last 16 weeks
+                workout.details = details.dump({"effort": 6 + ago % 5 / 2, "minutes": 55 + ago % 4 * 8})
+                began = datetime(day.year, day.month, day.day, (7, 18)[ago // 7 % 2], 15, tzinfo=timezone.utc)
+                workout.occurred_at, workout.original_time, workout.zone = began, began.isoformat(), "UTC"
             for lift, kg, gained, reps, sets in plan:
                 for at in range(sets):
                     load = kg and 2.5 * round((kg - gained * far - (2.5 if at == sets - 1 else 0)) / 2.5)
                     workout.sets.append(fitness_store.ActivitySet(
                         user_id=user_id, exercise_id=ids[lift], set_number=at + 1, weight_kg=load,
                         reps=None if reps is None else max(1, reps - (ago // 7) % 2), distance_m=None,
-                        time_s=75 - ago // 28 if reps is None else None))
+                        time_s=75 - ago // 28 if reps is None else None, details=said_of(ago, lift, at, sets, reps)))
             if ago in (2, 16, 30):
                 for at in range(4):
                     workout.sets.append(fitness_store.ActivitySet(user_id=user_id, exercise_id=own, set_number=at + 1,
@@ -1095,7 +1136,9 @@ def switched_record(user_id: int, weeks: int = RECORD_WEEKS) -> dict:
             km = 5 if run else 18
             rows.append(fitness_store.ActivityCardio(
                 **by, date=day, exercise_id=ids["Outdoor Run" if run else "Outdoor Cycling"], distance_km=km,
-                minutes=round(km * (5.4 + 0.9 * far) if run else km * 2.6, 1)))
+                minutes=round(km * (5.4 + 0.9 * far) if run else km * 2.6, 1), details=details.dump(
+                    {"effort": 5 + ago % 3, "gear": [("blue Pegasus", "old Brooks")[ago // 7 % 3 == 2]]} if run else {"climbed_m": 140}))
+            )
         if ago % 14 == 6:
             for grade, tries, sent in (("V3", 1, True), ("V4", 3, ago < 100), ("V5", 4, False)):
                 rows.append(fitness_store.ActivityClimb(**by, date=day, scale="V", grade=grade, attempts=tries,
@@ -1145,12 +1188,25 @@ def switched_record(user_id: int, weeks: int = RECORD_WEEKS) -> dict:
             done(day_facts.log_day(user_id, {"about": "training", "state": "rest", "date": on}, "web"))
         if ago % 7 == 3:
             done(day_facts.log_day(user_id, {"about": "food", "state": "part", "date": on}, "web"))
+    def event(about: str, word: str, first: int, last: int | None) -> int:
+        """Something that happened, from so many days ago to so many, or with no last day said."""
+        return done(happened.log(user_id, "event", {
+            "about": about, "word": word, "date": (today - timedelta(days=first)).isoformat(),
+            **({} if last is None else {"until": (today - timedelta(days=last)).isoformat()})}, "web"))["entry"]["id"]
+
+    flu, cut_before, cut = event("ill", "flu", 44, 40), event("block", "winter cut", 300, 230), event("block", "cut", 75, None)
+    trip = [event("away", "work trip", first, first - 5) for first in (330, 250, 180, 120, 62)][-1]
+    event("race", "city 10 km", 20, 20)
+    for ago in range(0, 60, 2):
+        on = (today - timedelta(days=ago)).isoformat()
+        done(happened.log(user_id, "number", {"about": "energy", "value": 5 + ago * 3 % 4, "date": on}, "web"))
     past, waits = today - timedelta(days=2), (today - timedelta(days=9)).isoformat()
     slip = lifts.log_lifts(user_id, {"date": waits, "sets": [{"exercise": "Back Squat", "weight_kg": 215, "reps": 5}]}, "claude")
     if slip.get("error") != "ask_first":
         raise RuntimeError(f"no set waits: {slip}")
     return {"past": past.isoformat(), "past_week": (past - timedelta(days=6)).isoformat(), "goal": lift, "own": own,
-            "waits": waits, "ahead": (today + timedelta(days=56)).isoformat()}
+            "waits": waits, "ahead": (today + timedelta(days=56)).isoformat(), "flu": flu, "trip": trip, "cut": cut,
+            "cut_before": cut_before}
 
 
 def entry_ids(user_id: int) -> dict[str, int]:

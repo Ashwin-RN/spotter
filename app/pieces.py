@@ -714,7 +714,8 @@ class Answer:
     was said lacks what needs asks for.
     of: the thing it is asked of when none is said.
     needs: what to send in place of a text that lacks something.
-    over: how far back it looks when no time is said. None: as its thing does."""
+    over: how far back it looks when no time is said. None: as its thing does.
+    own: whether its rule alone says how far back it looks, so that no time that is asked for changes it."""
     name: str
     fits: Callable[[str, str], object]
     words: str
@@ -723,6 +724,7 @@ class Answer:
     of: str | None = None
     needs: str = ""
     over: str | None = None
+    own: bool = False
 
 
 def _phrases(*patterns: str) -> tuple[re.Pattern, ...]:
@@ -1062,17 +1064,17 @@ ANSWERS: tuple[Answer, ...] = (
     Answer("usual-range", lambda name, by: by == "usual-range" and _daily(name) and unit_of(name), "{}, usual range", _phrases(
         r"OF,? (?:usual|normal|typical) (?:range|level|amount)",
         r"MY(?:usual|normal|typical) (?:range|level|amount) (?:of|for|in) OF",
-        r"MY(?:usual|normal|typical) OF", r"is OF (?:usual|normal|typical|out of the ordinary)(?: for me)?"), "usual-range"),
+        r"MY(?:usual|normal|typical) OF", r"is OF (?:usual|normal|typical|out of the ordinary)(?: for me)?"), "usual-range", own=True),
     # What to eat to lose or gain so many kg a week.
     Answer("rate", lambda name, by: name == "food" and _RATE.fullmatch(by), "{} for a change of weight", _phrases(
         r"(?:(?:calories|kcal|food|surplus|deficit|(?:how much|what) (?:to|should i|can i|do i) eat|eat|eating) (?:to|for) )"
         rf"(?P<way>lose|drop|cut|gain|put on|add)(?: (?:body ?)?weight)?(?:(?: at| by)? {_A_WEEK})",
         r"(?:(?:calories|kcal|food|surplus|deficit|(?:how much|what) (?:to|should i|can i|do i) eat|eat|eating) (?:to|for) )"
         r"(?:a )?(?P<way>lose|drop|cut|gain|put on|add|bulk)(?: (?:body ?)?weight)?(?P<n>(?!))?"), _rate_said, "food",
-        "Say how fast: calories to lose 0.5 kg a week, or to gain 0.25."),
+        "Say how fast: calories to lose 0.5 kg a week, or to gain 0.25.", own=True),
     Answer("weekend-and-week", lambda name, by: name == "food" and by == "weekend-and-week", "{}, weekend against the week",
            _phrases(r"(?:OF,? )?(?:at |on )?(?:the )?weekends? (?:against|vs\.?|versus|and|compared (?:to|with)) (?:the )?"
-                    r"(?:week|weekdays?)", r"weekend (?:eating|overeating)"), "weekend-and-week", "food"),
+                    r"(?:week|weekdays?)", r"weekend (?:eating|overeating)"), "weekend-and-week", "food", own=True),
     # A figure by body weight: a day's food, a meal's, or a lift.
     Answer("per-kilo", lambda name, by: by == "per-kilo" and (name == "lift" or name in FOOD_NAMES and name != "food") or (
         by.removeprefix("per-kilo:") in _MEALS and name in FOOD_NAMES and name != "food"), "{} by body weight", _phrases(
@@ -1090,20 +1092,20 @@ ANSWERS: tuple[Answer, ...] = (
         rf"(?:OF,? )?(?:race|finish) time (?:over|for|at|in) (?:a )?{_RUN}",
         rf"how fast (?:could|can|would|will) i (?:run|race|do) (?:a )?{_RUN}",
         rf"(?:OF,? )?(?:race|finish|predicted race) (?:time|prediction){_NO_RUN}"), _race_said, "activity:run",
-        "Say the distance: race time over 10 km."),
+        "Say the distance: race time over 10 km.", own=True),
     # What was going on then (services/spells.py), over the whole record, whatever time is said.
     Answer("each", _around_is("each"), "{} around every time it happened", _phrases(
         r"OF,? (?:around|before and after|after|since|over|in|during) (?:every|each|all) (?:one of )?(?:of )?SPELL",
         r"OF,? (?:every|each) time (?:of |i (?:was|had|am|have|go|went|got) )?SPELL"),
-        _around_said("each"), needs=_NO_SPELL, over="all"),
+        _around_said("each"), needs=_NO_SPELL, over="all", own=True),
     Answer("off", _around_is("off"), "{} around a time off", _phrases(
         rf"what (?:did|does|do) MY(?:{_SPAN} off|time off|break|layoff|lay off) (?:do|change|cost) (?:to|in|for|of) OF",
         rf"(?:how )?(?:did|has|does) MY(?:{_SPAN} off|time off|break|layoff|lay off) (?:change|affect|hit|hurt|help) OF",
-        rf"OF,? around MY(?:{_SPAN} off|time off)"), lambda found, reader: "off" + _length_said(found), over="all"),
+        rf"OF,? around MY(?:{_SPAN} off|time off)"), lambda found, reader: "off" + _length_said(found), over="all", own=True),
     Answer("quiet", _around_is("quiet"), "{} before the record goes quiet", _phrases(
         r"(?:what happens to |how is )?OF,? before (?:the|my) (?:record|log|logging|training) (?:goes quiet|stops)",
         r"(?:what happens to |how is )?OF,? before i (?:stop|quit|fall off|drop off|go quiet|give up|disappear)"
-        r"(?: (?:training|logging|lifting|working out))?"), "quiet", over="all"),
+        r"(?: (?:training|logging|lifting|working out))?"), "quiet", over="all", own=True),
     Answer("level", _around_is("level"), "{}, since when it is level", _phrases(
         rf"why (?:has|have|is|are|did|does|do) OF {_LEVEL}", rf"why (?:is|are|has|have) OF not (?:be(?:en)? )?{_MOVING}",
         rf"(?:since when|how long) (?:is|has|have|are) OF (?:been )?{_LEVEL}", rf"(?:is|has|have|are) OF {_LEVEL}",
@@ -1111,12 +1113,12 @@ ANSWERS: tuple[Answer, ...] = (
     Answer("beside", _around_is("beside"), "{} side by side", _phrases(
         r"OF,? (?:in|on|during|by|over|for|before),? SPELL VS (?:in |on |during |before )?(?:the |my )?(?:last|previous) one",
         r"OF,? (?:in|on|during|by|over|for|before),? SPELL VS (?:in |on |during |before )?OTHER(?: side by side)?",
-        r"OF,? side by side:? SPELL VS OTHER"), _beside_said, needs=_NO_SPELL, over="all"),
+        r"OF,? side by side:? SPELL VS OTHER"), _beside_said, needs=_NO_SPELL, over="all", own=True),
     Answer("around", _around_is("around"), "{} around something that happened", _phrases(
         rf"OF,? (?:{_SPAN} )?(?:around|before,? during,? and after|before and after|since|after|before|during) SPELL",
         r"what (?:did|does|has) SPELL (?:do|done) (?:to|for) OF",
         r"(?:how )?(?:did|has|does) SPELL (?:change|changed|affect|affected|hit|hurt|help|helped) OF"),
-        _around_said("around"), needs=_NO_SPELL, over="all"),
+        _around_said("around"), needs=_NO_SPELL, over="all", own=True),
     # What a person said of an entry, and when it was done (services/reads_labels.py; contract figures-phase-2, 2h).
     Answer("load", lambda name, by: name == "workouts" and by == "load", "{}, effort x minutes a week", _phrases(
         r"(?:my )?(?:(?:weekly|total) )?(?:training|workout) load(?:,? (?:a|per|by|each|every) week)?", r"(?:my )?weekly load",
@@ -1133,14 +1135,14 @@ ANSWERS: tuple[Answer, ...] = (
     *(_by_label(row) for row in shapes.DETAILS if row.kept == shapes.LABEL),
     Answer("days-since", lambda name, by: name == "workouts" and by == "days-since", "{}, days since each", _phrases(
         *_undone("lift|exercise|movement"), rf"what (?:have )?(?:i )?{_HELD} (?:i )?(?:done|trained) (?:in a while|lately|for a while)"),
-        "days-since", "workouts", over="all"),
+        "days-since", "workouts", over="all", own=True),
     Answer("days-since", lambda name, by: name == "muscles" and by == "days-since", "{}, days since each", _phrases(
-        *_undone("muscle|muscle group|body part")), "days-since", "muscles", over="all"),
+        *_undone("muscle|muscle group|body part")), "days-since", "muscles", over="all", own=True),
     Answer("weeks-kept", lambda name, by: by == "weeks-kept" and done_on_a_day(name), "{}, weeks kept up", _phrases(
         r"weeks (?:i )?(?:kept up|keeping up|with|held) OF", r"OF,? (?:weeks )?kept up",
         r"(?:have|did|do|am) i (?:kept|keep|keeping|stuck|stick|sticking) (?:up |to )?(?:with )?OF(?: up)?",
         r"how (?:consistent|regular|steady) (?:am i|have i been|i am) (?:with|at|in|on) OF",
-        r"(?:my )?OF (?:consistency|regularity|habit)"), "weeks-kept", over="all"),
+        r"(?:my )?OF (?:consistency|regularity|habit)"), "weeks-kept", over="all", own=True),
     # The words said are of the thing itself, so an ending of the past is taken off: benched, squatted, cycled.
     Answer(FIRST_LAST, _first_fits, "{}, first and last time", _phrases(*(
         text.replace("OF", f"OF(?:{end})") for end in ("", "ed", "ted", "d") for text in (
@@ -1152,11 +1154,11 @@ ANSWERS: tuple[Answer, ...] = (
     Answer("inside", lambda name, by: name == "lift" and by == "inside", "{}, set by set", _phrases(
         r"OF,? (?:from )?set (?:by|to) set", rf"OF(?: sets)?,? {_THE_WORKOUT}",
         r"(?:inside|within) MY(?:last |latest )?OF (?:workout|session)",
-        rf"how (?:much|many reps) do i lose (?:from )?set (?:by|to) set {_FOR} OF"), "inside", over="all"),
+        rf"how (?:much|many reps) do i lose (?:from )?set (?:by|to) set {_FOR} OF"), "inside", over="all", own=True),
     Answer("left-right", lambda name, by: name == "lift" and by == "left-right", "{}, left against right", _phrases(
         r"OF,? left (?:side )?(?:VS|or|to) (?:the |my )?right(?: side)?", r"OF,? right (?:side )?(?:VS|or|to) (?:the |my )?left(?: side)?",
         rf"is MY(?:left|right)(?: \w+)? (?:weaker|stronger) than MY(?:left|right)(?: \w+)? {_FOR} OF",
-        rf"is MY(?:weaker|weak) side catching up {_FOR} OF", r"OF,? (?:by|each) side"), "left-right"),
+        rf"is MY(?:weaker|weak) side catching up {_FOR} OF", r"OF,? (?:by|each) side"), "left-right", own=True),
     Answer("reps-left", lambda name, by: name == "lift" and by == "reps-left", "{}, stronger or closer to failure", _phrases(
         rf"(?:am i|have i got(?:ten)?|did i get) (?:getting )?stronger,? or (?:am i )?{_TRYING},? {_FOR} OF",
         rf"(?:am i|have i got(?:ten)?|did i get) (?:getting )?stronger {_FOR} OF,? or (?:am i )?{_TRYING}",
@@ -1193,7 +1195,7 @@ ANSWERS: tuple[Answer, ...] = (
         rf"what weight (?:is )?next {_FOR} OF{_REPS_AIMED}",
         rf"(?:what|how much|how heavy)(?: weight)? (?:should i|do i|to) (?:lift|do|use) (?:next|next time) {_FOR} OF{_REPS_AIMED}",
         rf"(?:should|can) i (?:add weight|go up|go heavier) {_FOR} OF{_REPS_AIMED}"), _next_said,
-        needs="Say the reps as 1 to 100: next weight for bench for 8 reps."),
+        needs="Say the reps as 1 to 100: next weight for bench for 8 reps.", own=True),
 )
 
 

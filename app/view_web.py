@@ -115,14 +115,22 @@ class _Page:
         if self.days:
             today = formatting.day(self.today, NO_YEAR_LEFT_OUT)
             return f"{today}. For the rest, the last 12 weeks, {dates}" if self.over_time() else today
+        if self.ask.on is None and not self.over_time():
+            return ""
         if over in PERIOD_WORDS:
             return f"{PERIOD_WORDS[over][1]}, {dates}"
         return f"The last {over.removesuffix('w')} weeks, {dates}" if isinstance(over, str) else dates
 
     def over_time(self) -> bool:
-        """Whether how far back changes anything here: not on a page of certain days alone."""
+        """Whether how far back changes anything here: not on a page of certain days alone, nor of answers whose own rule
+        says how far back they look (each says its days)."""
         return self.ask.on is None and (bool(self.ask.questions) or any(
-            w.name != pieces.ONE_DAY and w.day is None for w in self.wants))
+            w.name != pieces.ONE_DAY and w.day is None and not self._own(w) for w in self.wants))
+
+    @staticmethod
+    def _own(want: pieces.Want) -> bool:
+        row = want.by and pieces.answer(want.name, want.by)
+        return bool(row and row.own)
 
     def periods(self) -> list[tuple[str, str | None]]:
         """(its words, its address), the one in use with no address. The subject's own, or one asked for, that is none of

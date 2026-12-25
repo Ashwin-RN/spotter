@@ -137,8 +137,8 @@ def test_what_was_going_on_is_asked_by_its_name_and_answered_over_the_whole_reco
     flu = happened(uid, "ill", "flu", ago(20), ago(18))
     happened(uid, "ill", "cold", ago(60), ago(58))
     for text, by, start in [
-            ("resting heart rate since my flu", f"around:event-{flu}", "Resting heart rate around ill: flu, "),
-            ("resting heart rate every time I was ill", f"each:event-{flu}", "Resting heart rate around every ill: flu: "),
+            ("resting heart rate since my flu", f"around:event-{flu}", "Resting heart rate around flu, "),
+            ("resting heart rate every time I was ill", f"each:event-{flu}", "Resting heart rate around every flu: "),
             ("what did my two weeks off do to my resting heart rate", "off:14d", "Resting heart rate around no training logged, "),
             ("why has bench press stalled", "level", "Bench Press, "),
             ("resting heart rate before I stop training", "quiet", "Resting heart rate before the record goes quiet: ")]:

@@ -31,18 +31,27 @@ _DAY = timedelta(days=1)
 
 class Spell(NamedTuple):
     """last: None when no last day was said, or when it is not over. label: what kind of thing it is, in Spotter's word, and
-    word: the person's own, as written. Either can be empty. id: with the source, one spell of one person."""
+    word: the person's own, as written. Either can be empty. id: with the source, one spell of one person. noun: of what the
+    person said happened, what it is (shapes.Kind)."""
     source: str
     id: int | str
     first: date
     last: date | None
     label: str
     word: str
+    noun: str = ""
 
     @property
     def said(self) -> str:
         """Both, so that a race and a trip of one name are two things, to a reader and to around.times."""
         return ": ".join(filter(None, (self.label, self.word)))
+
+    @property
+    def called(self) -> str:
+        """In a sentence: around flu, around the illness, around protein target: 150 g."""
+        if self.noun:
+            return self.word or f"the {self.noun}"
+        return self.said[:1].lower() + self.said[1:]
 
     @property
     def ref(self) -> str:
@@ -55,7 +64,8 @@ def _events(s, user, today: date, page: bool) -> Iterable[Spell]:
     model = MODELS[shapes.EVENT]
     for row in s.scalars(select(model).where(model.user_id == user.id, model.deleted_at.is_(None))):
         kind = shapes.named(row.name, shapes.EVENT)
-        yield Spell("event", row.id, row.on_date, row.until, kind.label if kind else row.name.capitalize(), row.word or "")
+        yield Spell("event", row.id, row.on_date, row.until, kind.label if kind else row.name.capitalize(), row.word or "",
+                    kind.noun if kind else "")
 
 
 _READ = {"start_on": date.fromisoformat, "weeks": int}  # a value of plan_change, which is text, back as plan_facts has it

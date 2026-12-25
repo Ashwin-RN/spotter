@@ -304,7 +304,7 @@ def _beside_words(m, cuts: Iterable[around.Cut]) -> list[str]:
 # ================================================================ before, during and after
 
 def _title(m, name: str, what: str) -> str:
-    return f"{m.said(name)} around {page_reads._lower(what)}"
+    return f"{m.said(name)} around {what}"
 
 
 def _name(name: str, by: str) -> str:
@@ -470,12 +470,11 @@ def _one(m, name: str, by: str, spell: Spell | None, length: int, also: Iterable
     """also: sentences on how the spell was found."""
     if spell is None:
         return [page_reads._read(m, _name(name, by), (GONE,), state="empty", said=_title(m, name, "something else"))]
-    title = _title(m, name, spell.said)
+    title = _title(m, name, spell.called)
     if not _logged_ever(m, name):
         return [_nothing(m, name, by, title)]
     held = _around(m, name, spell, length)
     cut, thing = next(c for c in held.cuts if c.time == held.own), held.thing
-    title = _title(m, name, held.own.said)
     head = f"{title}, {_dates(m, held.own)}"
     if not cut.stretches:
         return [page_reads._read(m, _name(name, by), [f"{head}.", *_why_none(m, cut)], said=title, rest=also)]
@@ -511,7 +510,7 @@ def every_time(m, want) -> list:
     if spell is None or not _logged_ever(m, name):
         return _one(m, name, want.by, spell, around.LENGTH)
     held = _around(m, name, spell, side.days or around.LENGTH)
-    thing, told, title = held.thing, held.told, _title(m, name, f"every {page_reads._lower(held.own.said)}")
+    thing, told, title = held.thing, held.told, _title(m, name, f"every {spell.called.removeprefix('the ')}")
     ahead = [c for c in held.cuts if c.why == around.AHEAD]
     whole = [x for x in told.each if x.difference is not None]
     short = [c.time for c in held.cuts if c not in ahead and c not in [x.cut for x in whole]]

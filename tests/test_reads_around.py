@@ -81,7 +81,7 @@ def test_a_spell_that_happened_once_gives_each_stretch_with_its_days_and_claims_
     daily(diary, "resting_hr", figures)
     flu = happened(diary.uid, "ill", "flu", ago(34), ago(30))
     [read] = reads(diary.uid, "resting-heart-rate", f"around:event-{flu}")
-    assert read.says == ("Resting heart rate around ill: flu, 13 to 17 Nov: 2 bpm higher after than before.",
+    assert read.says == ("Resting heart rate around flu, 13 to 17 Nov: 2 bpm higher after than before.",
                          "A change counts when it is over 3 bpm, so this is none.", ONCE)
     assert read.rest == (
         "Before, 16 Oct to 12 Nov: 55 bpm on average, on 28 of 28 days.",
@@ -102,7 +102,7 @@ def test_a_change_over_the_least_that_counts_is_said_to_be_one(diary):
     daily(diary, "resting_hr", around(55, 59, last=70))
     flu = happened(diary.uid, "ill", "flu", ago(34), ago(30))
     assert says(diary.uid, "resting-heart-rate", f"around:event-{flu}")[:2] == (
-        "Resting heart rate around ill: flu, 13 to 17 Nov: 4 bpm higher after than before.",
+        "Resting heart rate around flu, 13 to 17 Nov: 4 bpm higher after than before.",
         "A change counts when it is over 3 bpm, and this is one.")
 
 
@@ -110,7 +110,7 @@ def test_with_no_last_day_there_is_since_and_no_during(diary):
     daily(diary, "resting_hr", {n: 55 if n > 10 else 58 for n in range(0, 60)})
     nights = happened(diary.uid, "routine", "nights", ago(10))
     [read] = reads(diary.uid, "resting-heart-rate", f"around:event-{nights}")
-    assert read.says[0] == ("Resting heart rate around routine: nights, from 7 Dec, no last day said: 3 bpm higher since than "
+    assert read.says[0] == ("Resting heart rate around nights, from 7 Dec, no last day said: 3 bpm higher since than "
                             "before.")
     assert read.rest == ("Before, 26 Nov to 6 Dec: 55 bpm on average, on 11 of 11 days.",
                          "Since, 7 to 17 Dec: 58 bpm on average, on 11 of 11 days.",
@@ -139,7 +139,7 @@ def test_under_5_days_is_a_count_and_no_average(diary):
     daily(diary, "resting_hr", {n: 55 for n in range(1, 70) if n > 25 or n in (3, 5, 7)})
     flu = happened(diary.uid, "ill", "flu", ago(26), ago(24))
     [read] = reads(diary.uid, "resting-heart-rate", f"around:event-{flu}")
-    assert read.says == ("Resting heart rate around ill: flu, 21 to 23 Nov: too few days after to compare.", ONCE)
+    assert read.says == ("Resting heart rate around flu, 21 to 23 Nov: too few days after to compare.", ONCE)
     assert read.rest[1:3] == ("During, 21 to 23 Nov: 1 of 3 days with a figure, too few days to average.",
                               "After, 24 Nov to 17 Dec: 3 of 24 days with a figure, too few days to average.")
 
@@ -274,7 +274,7 @@ def test_from_4_times_there_is_a_claim_or_none_and_the_last_week_is_left_out(dia
     ids = often(diary, 4, high=high)
     [read] = reads(diary.uid, "resting-heart-rate", f"each:event-{ids[0]}")
     apart = f"{abs(high - 54)} bpm {'higher' if high >= 55 else 'lower'} after than before"
-    assert read.says == (f"Resting heart rate around every ill: flu: {apart}.", says_, NOT_WHY)
+    assert read.says == (f"Resting heart rate around every flu: {apart}.", says_, NOT_WHY)
     assert [x for x in read.rest if x.startswith("Over all of them")] == [
         "Over all of them, before: 55 bpm on average, on 84 days.",       # 11 days of 55 and 10 of 56 a time
         f"Over all of them, after: {high + 1} bpm on average, on 112 days."]
@@ -314,7 +314,7 @@ def test_a_time_ahead_is_counted_down_to_and_is_no_time_yet(diary):
     ids = often(diary, 2)
     happened(diary.uid, "ill", "flu", DAY + timedelta(days=20), DAY + timedelta(days=21))
     assert says(diary.uid, "resting-heart-rate", f"each:event-{ids[0]}")[0] == (
-        "Resting heart rate around every ill: flu: after against before, the same and the same.")
+        "Resting heart rate around every flu: after against before, the same and the same.")
     assert "Yet to come: 6 Jan 2027." in reads(diary.uid, "resting-heart-rate", f"each:event-{ids[0]}")[0].rest
 
 
@@ -322,7 +322,7 @@ def test_what_has_not_happened_yet_is_said_with_its_day(diary):
     daily(diary, "resting_hr", dict.fromkeys(range(0, 60), 55))
     race = happened(diary.uid, "race", "York", DAY + timedelta(days=30), DAY + timedelta(days=30))
     [read] = reads(diary.uid, "resting-heart-rate", f"each:event-{race}")
-    assert read.says == ("Resting heart rate around every race: York: it has not happened yet.", "Yet to come: 16 Jan 2027.")
+    assert read.says == ("Resting heart rate around every York: it has not happened yet.", "Yet to come: 16 Jan 2027.")
 
 
 def test_the_times_with_too_few_days_are_one_sentence_with_their_dates(diary):

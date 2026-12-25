@@ -39,5 +39,5 @@ def test_hard_sets_are_set_beside_a_night_and_around_an_event_by_name(diary):
     happened(uid, "ill", "flu", ago(30), ago(28))
     assert told(uid, "hard sets by sleep")["show"] == "hard-sets~sleep"
     assert "3 hard sets on" in told(uid, "hard sets by sleep")["says"][0]
-    assert "Hard sets around ill: flu" in told(uid, "hard sets since my flu")["says"][0]
+    assert "Hard sets around flu" in told(uid, "hard sets since my flu")["says"][0]
     assert told(uid, "hard sets by muscle")["show"] == "sets~near-failure"
