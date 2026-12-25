@@ -10,32 +10,20 @@ from alembic import command
 import pytest
 from sqlalchemy import func, select
 
-from app import config, db, exercises, fitness_store, measure_store, services, weight_store
-from app.services import account, consent, context_activity, export
+from app import config, db, exercises, fitness_store, services, weight_store
+from app.services import account, common, consent, context_activity, export
 from tests.conftest import alembic_config, new_database, settings
+from tests.test_rebirth_plans import ACTIVITY as FLOORS, EVERY_WRITER as WRITERS, _switch_every as _switch
 
 NOW = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
 DAY = "2026-12-17"
 YESTERDAY = "2026-12-16"
-FLOORS = {"lift_session": 900, "cardio_entry": 800, "climb": 700}
-WRITERS = dict(weight_writer="candidate", measure_writer="candidate", activity_writer="candidate")
 
 
 def _migrated(tmp_path, name="activities.db"):
     url = "sqlite:///" + (tmp_path / name).as_posix()
     new_database(url)
     return url
-
-
-def _switch(url, *, activity=True):
-    engine = db.make_engine(url)
-    try:
-        weight_store.activate(engine, writer="candidate", historical_max=500)
-        measure_store.activate(engine, writer="candidate", historical_max=600)
-        if activity:
-            fitness_store.activate(engine, "activity", writer="candidate", historical_max=FLOORS)
-    finally:
-        engine.dispose()
 
 
 @pytest.fixture
@@ -208,6 +196,18 @@ def test_a_climb_lives_like_any_other_entry(person):
         assert s.scalar(select(func.count()).select_from(db_table("athlete_context_receipt"))) == 0  # one receipt store
 
 
+def test_the_climbs_of_the_last_minutes_count_against_the_write_limit_and_a_yes_taken_back_stops_one(person, monkeypatch):
+    for n in (1, 2):
+        assert climb(person, f"V{n}", key=f"climb-key-0{n}")["status"] == "recorded"
+    with monkeypatch.context() as patch, pytest.raises(ValueError):  # no row of the call log counts a climb of the page
+        patch.setattr(common, "WRITE_LIMIT", 2)
+        climb(person, "V3", key="climb-key-03")
+    consent.take_back(person, "health")
+    assert climb(person, "V3", key="climb-key-03") == {"status": "not_allowed"}
+    with db.session_scope() as s:
+        assert s.scalar(select(func.count()).select_from(fitness_store.climbs)) == 2
+
+
 def test_grade_systems_are_never_compared(person):
     climb(person, "V4", key="climb-key-01")
     climb(person, "6b", scale="French", key="climb-key-02")
@@ -278,25 +278,6 @@ def test_the_export_carries_the_new_store_and_the_legacy_one_the_old(person):
 
 
 # ---------------------------------------------------------------- the switch itself
-
-def test_without_the_activity_switch_sessions_stay_on_the_old_tables(tmp_path, make_user):
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "no-activity.db")
-    _switch(url, activity=False)
-    try:
-        config.use_settings(settings(database_url=url, rebuild_enabled=True, weight_writer="candidate",
-                                     measure_writer="candidate"))
-        with db.session_scope() as s:
-            exercises.sync(s)
-        uid = make_user(time_zone="UTC").id
-        out = services.log_lifts(uid, {"sets": [{"exercise": "Deadlift", "weight_kg": 100, "reps": 5}]}, "claude")
-        assert "id" in out and "revision" not in out["session"]
-        with db.session_scope() as s:
-            assert s.scalar(select(func.count()).select_from(fitness_store.sessions)) == 0
-    finally:
-        db.dispose()
-        config.use_settings(previous)
-
 
 def test_activation_needs_every_floor_and_retires_the_old_tables(tmp_path):
     url = _migrated(tmp_path, "floors.db")

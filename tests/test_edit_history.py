@@ -23,7 +23,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import event, inspect, select, update
 from sqlalchemy.exc import OperationalError
 
-from app import agent_text, calllog, db, log_shape, mcp_server, measure_store, models, services, web, weight_store
+from app import agent_text, calllog, db, log_shape, mcp_server, measure_store, services, web, weight_store
 from app.db import make_engine
 from app.mcp_schemas import MeasureRestoreResult, RestoreEntryResult
 from app.models import Base, CallLog, WriteKey
@@ -724,21 +724,6 @@ def plant(uid: int, entry: int, **ago) -> tuple:
         return (row.id,)
 
 
-def plant_old(uid: int, entry: int, **ago) -> int:
-    """The same in the table of before the move."""
-    with db.session_scope() as s:
-        row = models.EntryVersion(user_id=uid, kind="lift_session", entry_id=entry, by="web", why="edit",
-                                  before=json.dumps({"notes": "Planted"}), created_at=db.utcnow() - timedelta(**ago))
-        s.add(row)
-        s.flush()
-        return row.id
-
-
-def old_versions() -> list:
-    with db.session_scope() as s:
-        return list(s.scalars(select(models.EntryVersion).order_by(models.EntryVersion.id)))
-
-
 def test_a_version_over_90_days_old_is_never_put_back_swept_or_not(make_user):
     uid = make_user().id
     entry = make("lift_session", uid)
@@ -760,26 +745,6 @@ def test_a_weigh_in_s_and_a_measurement_s_version_over_90_days_old_is_never_put_
     assert undo(uid, kind, entry)["error"] == "nothing_to_undo" and stored(kind, entry, but=()) == held
     older(version, days=89, hours=23)
     assert undo(uid, kind, entry)["undone"] is True
-
-
-@pytest.mark.old_side
-def test_the_sweep_deletes_a_version_91_days_old_keeps_one_89_days_old_and_runs_on_the_call_log_s_daily_clock(
-        make_user, monkeypatch):
-    uid = make_user().id
-    entry = make("lift_session", uid)
-    old, kept = plant_old(uid, entry, days=91), plant_old(uid, entry, days=89)
-    young = plant_old(uid, entry, days=80)
-    monkeypatch.setattr(calllog, "_swept", None)  # as on the first finished call after the process starts
-    monkeypatch.setattr(calllog, "_swept_keys", db.utcnow())
-    calllog.sweep()
-    assert [v.id for v in old_versions()] == [kept, young] and old not in (kept, young)
-    again = plant_old(uid, entry, days=91)
-    calllog.sweep()
-    assert again in {v.id for v in old_versions()}  # within the day: no sweep
-    later = db.utcnow() + timedelta(hours=24, minutes=1)
-    monkeypatch.setattr(db, "utcnow", lambda: later)
-    calllog.sweep()  # a day on: the one that was 89 days old is over 90 now, and goes with the planted one
-    assert [v.id for v in old_versions()] == [young] and calllog.SWEEP_HOURS == 24
 
 
 @pytest.mark.parametrize("table, kind", [(EntryVersion.__table__, "lift_session"), (PRIOR["bodyweight"], "bodyweight"),

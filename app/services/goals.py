@@ -104,14 +104,12 @@ goal_charts(user_id, units=None)
 Every write here locks the user row first (common.lock_user), then checks the write limit
 (common.check_write_limit: 120 writes in 10 minutes), before any other read or work.
 
-On the switched store (fitness_store.active("plan"), Stage 6, note of 2026-12-19): goals are PlanGoal rows, through
-fitness_store.plans(), and the old goal table is never read. A write refuses an account without authority
-(common.plan_not_allowed) right after the write limit. set_goal with goal_id takes revision in data: sent and not the
-goal's own, stale_revision, and nothing is written. A change keeps the goal as it stood (common.keep_version), which
-moves its revision; a save that changes nothing keeps none. A change of target_value, target_date or status writes a
-plan_change row on the person's own date (fitness_store.note_changes); the text writes none. goal_dict, goal_numbers
-and get_goals' closed goals carry revision. restore_entry with undo_edit undoes a goal's last change, as another
-revision; an undo that would reopen a goal past GOALS_OPEN is too_many_goals. On the old store all of this is as before.
+A write refuses an account without authority (common.not_authorized) right after the write limit. set_goal with
+goal_id takes revision in data: sent and not the goal's own, stale_revision, and nothing is written. A change keeps the
+goal as it stood (common.keep_version), which moves its revision; a save that changes nothing keeps none. A change of
+target_value, target_date or status writes a plan_change row on the person's own date (fitness_store.note_changes); the
+text writes none. goal_dict, goal_numbers and get_goals' closed goals carry revision. restore_entry with undo_edit
+undoes a goal's last change, as another revision; an undo that would reopen a goal past GOALS_OPEN is too_many_goals.
 """
 
 import json
@@ -125,13 +123,14 @@ from types import SimpleNamespace
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
-from app import (calllog, chance, day_rules, db, finish, fitness_store, formatting, import_store, links, measure_store,
-                 metrics, rules, users)
-from app.models import GOAL_STATUSES, CardioEntry, Exercise, Goal, Measurement, User
+from app import (calllog, chance, day_rules, db, finish, fitness_store, formatting, links, measure_store, metrics,
+                 rules, users)
+from app.fitness_store import ActivityCardio as CardioEntry, PlanChange, PlanGoal as Goal, Revision
+from app.models import GOAL_STATUSES, Exercise, User
 from app.services import body, cardio, lifts, measurements
 from app.services.common import (
     DUPLICATE_MINUTES, check_by, check_data, check_write_limit, exercises, in_range, keep_version, lock_user,
-    no_account, not_found, owned, plan_not_allowed, revision_of, row_dict, sent, truthy, with_units_note,
+    no_account, not_authorized, not_found, owned, row_dict, sent, truthy, with_units_note,
 )
 
 KIND = "goal"
@@ -362,10 +361,8 @@ def load_numbers(s, user_id: int, today: date, goals: list, lift_history: dict |
     """What the goals' kinds need, read once. goals: Goal rows, unsaved ones (a goal being set), or Abouts.
     lift_history: lifts.history when the caller has it already, so it is not read twice.
 
-    Returns {lifts: lifts.history, weigh_ins: [Bodyweight], measurements: {kind: [Measurement, or a
-    measure_store.Day with the new store]},
+    Returns {lifts: lifts.history, weigh_ins: [Weight], measurements: {kind: [measure_store.Day]},
     cardio: {exercise_id: [CardioEntry with a distance]}}, every list in the one order."""
-    CardioEntry = fitness_store.cardio_model()
     kinds = {g.kind for g in goals}
     if lift_history is None:
         lift_history = lifts.history(s, user_id, today) if "lift" in kinds else NO_LIFTS
@@ -374,11 +371,7 @@ def load_numbers(s, user_id: int, today: date, goals: list, lift_history: dict |
         out["weigh_ins"] = body.weigh_ins(s, user_id, today)
     wanted = {g.measurement_kind for g in goals if g.kind == "measurement" and g.measurement_kind}
     if wanted:
-        if measure_store.active():  # one value a kind a day, from the one fold
-            rows = measure_store.days(s, user_id, kinds=wanted, today=today if import_store.folded() else None)
-        else:
-            rows = s.scalars(select(Measurement).where(Measurement.user_id == user_id,
-                                                       Measurement.deleted_at.is_(None), Measurement.kind.in_(wanted)))
+        rows = measure_store.days(s, user_id, kinds=wanted, today=today)  # one value a kind a day, from the one fold
         for m in sorted(rows, key=lambda m: metrics.order_key(m.date, m.id, today)):
             out["measurements"].setdefault(m.kind, []).append(m)
     activities = {g.exercise_id for g in goals if g.kind == "cardio_best" and g.exercise_id}
@@ -659,7 +652,8 @@ def goal_numbers(goals: list, loaded: dict, today: date, charts: bool = False, u
             "plan_line": plan_line(now, path["should_be_today"], path["ahead_by"], path["vs_plan"], quantity,
                                    path["ended"], units, asked > today),
         }
-        numbers.update(revision_of(g))
+        if isinstance(g, Goal):  # one as it stood on an earlier day (_stood) is no row to change
+            numbers["revision"] = g.revision
         if charts:
             numbers["path"] = {"plan": path["plan"], "actual": path["actual"], "breaks": [
                 day.isoformat() for day in day_rules.breaks(metrics.on_or_before(d, today) for d, _ in points)]}
@@ -928,7 +922,6 @@ def too_many_goals() -> dict:
 
 
 def _open_goals(s, user_id: int) -> int:
-    Goal, Routine, Program = fitness_store.plans()
     return s.scalar(select(func.count()).select_from(Goal).where(Goal.user_id == user_id, Goal.status == "open"))
 
 
@@ -944,7 +937,6 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
     change) carries none, and so does not_found, which is get_entry's own. rules.combine puts the
     first problem's field at the top.
     """
-    Goal, Routine, Program = fitness_store.plans()
     data, err = check_data(data)
     err = err or check_by(by)
     if err:
@@ -953,7 +945,7 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
         user = lock_user(s, user_id)
         if user is None:
             return no_account()
-        limited = check_write_limit(s, user.id) or plan_not_allowed(s, user, by)
+        limited = check_write_limit(s, user.id) or not_authorized(s, user, by)
         if limited:
             return limited
         today = users.today_for(user)
@@ -982,7 +974,7 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
             goal = owned(s, Goal, user.id, data["goal_id"])
             if goal is None:
                 return not_found(KIND)  # get_entry's own: an unknown goal and another person's look the same
-            stale = fitness_store.stale(goal, data.get("revision"))  # a switched goal's; never on the old store
+            stale = fitness_store.stale(goal, data.get("revision"))
             if stale:
                 return stale
             kind, measurement_kind = goal.kind, goal.measurement_kind
@@ -1099,8 +1091,8 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
                       "text": text if text is not None else goal.text}
             if status is not None and status != goal.status:
                 values.update(closed_at=None if status == "open" else db.utcnow(), status=status)
-            before = fitness_store.plan_facts(goal)  # {} on the old store, which keeps no version and no change
-            if before and any(getattr(goal, column) != value for column, value in values.items()):
+            before = fitness_store.plan_facts(goal)
+            if any(getattr(goal, column) != value for column, value in values.items()):
                 keep_version(s, goal, by)  # the goal as it stands; a save that changes nothing keeps none
             for column, value in values.items():
                 setattr(goal, column, value)
@@ -1122,7 +1114,7 @@ def _closed(g: Goal, units=None) -> dict:
     return {"goal_id": g.id, "label": label(g, units) if g.target_value is not None else g.kind, "kind": g.kind,
             "status": g.status, "closed_at": g.closed_at.isoformat() if g.closed_at else None,
             "target_value": g.target_value, "target_date": g.target_date.isoformat() if g.target_date else None,
-            **revision_of(g)}
+            "revision": g.revision}
 
 
 def _summary(numbers: list[dict], closed: list[dict], today: date) -> str:
@@ -1172,7 +1164,6 @@ def said_line(g: dict) -> str:
 def open_numbers(s, user, today: date, *, charts: bool = False) -> list[dict]:
     """Every open goal's numbers, unrounded, by id, for an answer that several sources make: goal_numbers', with the
     lift history read once for them all (lifts.once). rounded_numbers of these is get_goals' goals."""
-    Goal, _, _ = fitness_store.plans()
     rows = list(s.scalars(select(Goal).where(Goal.user_id == user.id, Goal.status == "open").order_by(Goal.id)
                           .options(selectinload(Goal.exercise))))
     history = lifts.once(s, user.id, today) if any(g.kind == "lift" for g in rows) else None
@@ -1189,13 +1180,12 @@ def as_they_stood(s, user, day: date, *, today: date, history: dict) -> tuple[li
     target, a date and a status changed since are put back from plan_change, the newest change first. An own exercise
     renamed since has the name it had, from the versions kept of it (the newest VERSIONS_KEPT of VERSION_DAYS: an older
     name is not known, and its name now stands). history: lifts.history up to day. Every entry dated after day is left
-    out; one that was corrected since is read as it is now. The switched store alone holds the changes."""
-    Goal, _, _ = fitness_store.plans()
+    out; one that was corrected since is read as it is now."""
     rows = list(s.scalars(select(Goal).where(Goal.user_id == user.id, Goal.start_date <= day).order_by(Goal.id)
                           .options(selectinload(Goal.exercise))))
-    Change = fitness_store.PlanChange
     since: dict[int, list] = {}
-    for change in s.scalars(select(Change).where(Change.user_id == user.id, Change.kind == "goal").order_by(Change.id.desc())):
+    for change in s.scalars(select(PlanChange).where(PlanChange.user_id == user.id, PlanChange.kind == "goal")
+                            .order_by(PlanChange.id.desc())):
         since.setdefault(change.entry_id, []).append(change)
     stood, names = [_stood(g, since.get(g.id, []), day, user) for g in rows], names_on(s, user, day)
     open_goals = [g for g in stood if g.status == "open"]
@@ -1212,7 +1202,6 @@ def as_they_stood(s, user, day: date, *, today: date, history: dict) -> tuple[li
 
 def ids(s, user) -> set[str]:
     """The id of every goal of the person's, open or closed, as a link writes it."""
-    Goal, _, _ = fitness_store.plans()
     return {str(n) for n in s.scalars(select(Goal.id).where(Goal.user_id == user.id))}
 
 
@@ -1236,9 +1225,8 @@ def _stood(g, changes: list, day: date, user) -> SimpleNamespace:
 
 def names_on(s, user, day: date) -> dict[int, str]:
     """{exercise id: its name on day} for the person's own exercises renamed since."""
-    Kept = fitness_store.Revision
     return {kept.entry_id: json.loads(kept.before)["name"] for kept in s.scalars(
-        select(Kept).where(Kept.user_id == user.id, Kept.kind == "exercise").order_by(Kept.id.desc()))
+        select(Revision).where(Revision.user_id == user.id, Revision.kind == "exercise").order_by(Revision.id.desc()))
         if _day_of(kept.created_at, user) > day}
 
 
@@ -1255,7 +1243,6 @@ def get_goals(user_id: int, include_closed=False, *, today: date | None = None, 
     target_value, target_date}] (empty unless include_closed), how, summary,
     links {goals}} or {error, message, fix}. A read: no lock, no write limit. today and session: an answer's own one
     day and one open session, when several sources make it."""
-    Goal, Routine, Program = fitness_store.plans()
     with (db.new_session() if session is None else nullcontext(session)) as s:
         user = s.get(User, user_id)
         if user is None:
@@ -1287,7 +1274,6 @@ def goal_charts(user_id: int, units=None) -> dict:
     load_numbers and goal_numbers, as get_goals is, so the two never disagree: rounded_numbers of these
     goals, without path, now_basis and line_ended, is get_goals' goals, but for a lift goal's actual_per_week in
     lb, which is the pace before its 2 dp (goal_numbers). A read: no lock, no write limit."""
-    Goal, Routine, Program = fitness_store.plans()
     with db.new_session() as s:
         user = s.get(User, user_id)
         if user is None:

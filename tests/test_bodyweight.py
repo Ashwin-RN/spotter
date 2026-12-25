@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import event, func, select
 
-from app import db, models, services, users, weight_store
+from app import db, services, users
 from tests.live import Bodyweight, weigh_in
 
 
@@ -21,21 +21,14 @@ def weigh(user, kg, days_ago=None, by="claude", **data):
     return services.log_bodyweight(user.id, {"kg": kg, **data}, by)
 
 
-def kept():
-    """The table weigh-ins are in: the old one for a test of the old side."""
-    return Bodyweight if weight_store.active() else models.Bodyweight
-
-
 def rows(user_id):
     """(date, kg, deleted) for every weigh-in of this person, oldest id first."""
-    Bodyweight = kept()  # noqa: N806
     with db.new_session() as s:
         return [(b.date, b.kg, b.deleted_at is not None) for b in s.scalars(
             select(Bodyweight).where(Bodyweight.user_id == user_id).order_by(Bodyweight.id))]
 
 
 def live_per_day(user_id):
-    Bodyweight = kept()  # noqa: N806
     with db.new_session() as s:
         return dict(s.execute(select(Bodyweight.date, func.count()).where(
             Bodyweight.user_id == user_id, Bodyweight.deleted_at.is_(None)).group_by(Bodyweight.date)).all())
@@ -74,34 +67,6 @@ def test_a_before_and_after_that_print_the_same_widen_together():
 
 
 # test_calls_first_log.py::test_two_weigh_ins_with_no_mode_are_both_kept is the live side's.
-@pytest.mark.old_side  # the live side keeps every weigh-in (can-and-cant-switched.md)
-def test_a_replaced_weigh_in_is_named_as_entered(user):
-    weigh(user, 80.25)
-    r = weigh(user, 80.24)
-    assert r["note"].startswith("Replaced the ") and " weigh-in of 80.25 kg: one weigh-in a day." in r["note"]
-
-
-@pytest.mark.old_side  # the live side keeps every weigh-in (can-and-cant-switched.md): see the last 3 tests here
-def test_trend_recent_and_a_different_weight_the_same_day_replaces(user):
-    today = users.today_for(user).isoformat()
-    first = weigh(user, 80)
-    assert first["kind"] == "bodyweight" and first["duplicate"] is False and first["replaced"] is None
-    assert first["weigh_in"]["date"] == today and first["weigh_in"]["kg"] == 80
-    assert first["trend"]["method"] == "single weigh-in" and first["links"]["progress"].endswith("/progress")
-    for days_ago, kg in ((30, 84), (29, 83.6), (3, 81)):
-        weigh(user, kg, days_ago)
-    r = weigh(user, 79.5, by="web")  # today again, a different weight: replaces 80
-    assert r["replaced"]["id"] == first["id"] and r["replaced"]["kg"] == 80 and r["replaced"]["deleted_at"]
-    assert "Replaced" in r["note"] and "kept, not erased" in r["note"] and "Its id is under replaced" in r["note"]
-    assert f"id {first['id']}" not in r["note"]   # the id is in replaced, not in the words
-    assert r["weigh_in"]["logged_by"] == "web"
-    assert [w["kg"] for w in r["recent"]] == [79.5, 81, 83.6, 84]
-    assert r["trend"]["method"] == "7-day average"
-    # now_avg is 80.25 and then_avg 83.8, each at 1 dp in the result (80.25 is 80.3); change_kg keeps 2 dp.
-    assert r["trend"]["now_avg"] == 80.3 and r["trend"]["then_avg"] == 83.8 and r["trend"]["change_kg"] == -3.55
-    assert live_per_day(user.id)[users.today_for(user)] == 1
-
-
 def test_failures_come_back_together(user):
     bad = services.log_bodyweight(user.id, {"kg": 401, "date": "2999-01-01"}, "claude")
     assert {e["error"] for e in bad["errors"]} == {"date_in_future", "invalid_field"}
@@ -171,25 +136,6 @@ def test_other_dates_are_untouched(user):
     assert [(kg, deleted) for _, kg, deleted in rows(user.id)] == [(82, False), (81, True), (80.5, False)]
 
 
-@pytest.mark.old_side  # the live side keeps every weigh-in (can-and-cant-switched.md): see the last 3 tests here
-def test_replace_then_restore_swaps_and_swaps_back(user):
-    first = weigh(user, 80)
-    second = weigh(user, 79.5)
-    assert second["replaced"]["id"] == first["id"]
-
-    back = services.restore_entry(user.id, "bodyweight", first["id"])
-    assert back["restored"] is True and back["entry"]["kg"] == 80 and back["entry"]["deleted_at"] is None
-    assert [r["id"] for r in back["replaced"]] == [second["id"]] and "swaps them back" in back["note"]
-    assert live_per_day(user.id) == {users.today_for(user): 1}
-    assert services.get_entry(user.id, "bodyweight", second["id"])["error"] == "not_found"
-
-    again = services.restore_entry(user.id, "bodyweight", second["id"])
-    assert [r["id"] for r in again["replaced"]] == [first["id"]] and again["entry"]["kg"] == 79.5
-    assert [(kg, deleted) for _, kg, deleted in rows(user.id)] == [(80, True), (79.5, False)]
-    # The trend reads only the live weigh-in.
-    assert weigh(user, 79.5)["recent"] == [{"date": users.today_for(user).isoformat(), "kg": 79.5}]
-
-
 def test_restoring_a_weigh_in_on_a_day_with_no_live_one_replaces_nothing(user):
     first = weigh(user, 80)
     services.delete_entry(user.id, "bodyweight", first["id"])
@@ -205,14 +151,6 @@ def test_the_default_date_is_the_persons_today(make_user, monkeypatch):
     assert weigh(ahead, 80)["weigh_in"]["date"] == "2026-11-10"
     assert weigh(plain, 80)["weigh_in"]["date"] == "2026-11-09"
     assert services.log_bodyweight(plain.id, {"kg": 80, "date": "2026-11-10"}, "web")["error"] == "date_in_future"
-
-
-@pytest.mark.old_side  # the live side keeps every weigh-in (can-and-cant-switched.md): see the last 3 tests here
-def test_log_bodyweight_query_count(user):
-    weigh(user, 70, days_ago=2)
-    weigh(user, 70.2, days_ago=1)
-    count, r = counted(lambda: weigh(user, 70.4, days_ago=1))  # a replace: the most work a weigh-in does
-    assert "error" not in r and r["replaced"] and count <= 10, count
 
 
 # ---------------------------------------------------------------- several weigh-ins a day (rebirth.md, stage 2)

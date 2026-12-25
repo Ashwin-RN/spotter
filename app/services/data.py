@@ -45,16 +45,17 @@ from fractions import Fraction
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app import day_rules, db, fitness_store, formatting, import_store, metrics, rules, users
+from app import day_rules, db, formatting, metrics, rules, users
+from app.fitness_store import PlanGoal as Goal
 from app.mcp_schemas import NEAR_CUTOFF
-from app.models import Goal, User
+from app.models import User
 from app.services import goals as goal_reads
 from app.services import lifts, log
 from app.services import targets as targets_held
 from app.services.common import no_account, own
 from app.services.days import Counted
 from app.services.fields import (
-    AREAS, describe_area, FIELD_COLUMNS, PERIOD_CELLS, ROW_KEYS, SUMMARY_AREAS, TIME_GROUPS, TOTALS, Area, Field, Query, as_sent,
+    AREAS, FIELD_COLUMNS, PERIOD_CELLS, ROW_KEYS, SUMMARY_AREAS, TIME_GROUPS, TOTALS, Area, Field, Query, as_sent,
     column, field_named, is_pace, names_of, unit_word,
 )
 from app.services.imports import PROBLEMS_SHOWN
@@ -85,7 +86,7 @@ HOW = (
     "calendar months: a week or month group gives its days in range and its days logged. Totals are worked out from "
     "the stored numbers, then shown in the person's units. Deleted entries are never counted."
 )
-# What how adds with everything switched, where today is out of what goes by whole days until it is over.
+# What how adds: today is out of what goes by whole days until it is over.
 TODAY_HOW = (" Today's food, water and steps can still grow: until the day is over they are in no per_day, nor in the avg and "
              "min of a day's own figure. days_logged beside those is without today too, and get_data's note says so. Today's "
              "food counts once the person says it is all they ate. A day whose food may not be whole, by what the person said "
@@ -120,11 +121,6 @@ def _compact(value) -> str:
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
 
 
-def _areas() -> dict[str, Area]:
-    """Every area this process reads."""
-    return {name: area for name, area in AREAS.items() if area.here()}
-
-
 def _earlier(s, user: User, query: Query) -> tuple[dict, str | None]:
     """({earlier_targets: the days of the range with other targets than those of now}, a note when some are left out),
     each empty when there are none."""
@@ -148,10 +144,9 @@ def _targets(user: User) -> dict:
 def _open_goals(s, user: User, today: date, units, kinds=None, day: date | None = None) -> list[dict]:
     """The open goals' numbers, as get_goals reads them (goal_numbers, then rounded_numbers), of these kinds. day: the last
     day asked about. When it is over, they are all the goals of its end, as get_figures has them (goals.as_they_stood)."""
-    if day is not None and day < today and fitness_store.active("plan"):
+    if day is not None and day < today:
         held, _ = goal_reads.as_they_stood(s, user, day, today=today, history=lifts.history(s, user.id, today, day))
         return goal_reads.rounded_numbers(held)
-    Goal, Routine, Program = fitness_store.plans()
     query = (select(Goal).where(Goal.user_id == user.id, Goal.status == "open").order_by(Goal.id)
              .options(selectinload(Goal.exercise)))
     rows = list(s.scalars(query if kinds is None else query.where(Goal.kind.in_(kinds))))
@@ -177,10 +172,10 @@ def what_is_logged(user_id: int) -> dict:
             return no_account()
         today = users.today_for(user)
         units = users.units_for(user)
-        areas = [_logged(s, user, area, today, units) for area in _areas().values()]
+        areas = [_logged(s, user, area, today, units) for area in AREAS.values()]
         goals = [_open_goal(n) for n in _open_goals(s, user, today, units)]
         out = {"today": today.isoformat(), "field_columns": list(FIELD_COLUMNS), "areas": areas, "goals": goals,
-               "targets": _targets(user), "how": HOW + (TODAY_HOW if import_store.folded() else ""),
+               "targets": _targets(user), "how": HOW + TODAY_HOW,
                "summary": _logged_summary(areas, len(goals), today)}
         if all(a["entries"] == 0 for a in areas):
             out["note"] = EMPTY_NOTE
@@ -189,7 +184,6 @@ def what_is_logged(user_id: int) -> dict:
 
 def _logged(s, user: User, area: Area, today: date, units) -> dict:
     """One area as what_is_logged gives it."""
-    area = describe_area(area)
     rows = area.load(s, user, None, None)
     dates = sorted(area.logged_days(s, user, None, None)) if area.entries_are_days else [r[DATE] for r in rows]
     ages = [(today - metrics.on_or_before(d, today)).days for d in dates]
@@ -249,7 +243,7 @@ class Plan:
 
 
 def _no_area(raw) -> dict:
-    names = list(_areas())
+    names = list(AREAS)
     near = difflib.get_close_matches(raw.strip(), names, n=1, cutoff=0.6) if isinstance(raw, str) else []
     return rules.error("invalid_field", f"area {as_sent(raw)} is not an area Spotter reads.",
                        f"Use one of: {', '.join(names)}." + (f" The nearest is {near[0]}." if near else ""))
@@ -540,7 +534,7 @@ def _plan(data: dict, today: date, floor: date, units) -> "Plan | dict":
     if _blank(raw_area):
         errors.append(rules.error("missing_field", "area is missing.", "Give area, as what_is_logged names it."))
     else:
-        area = _areas().get(raw_area.strip()) if isinstance(raw_area, str) else None
+        area = AREAS.get(raw_area.strip()) if isinstance(raw_area, str) else None
         if area is None:
             errors.append(_no_area(raw_area))
     start_sent, end_sent = _dates(data, today, floor, errors)
@@ -960,7 +954,7 @@ def _range_note(plan: Plan) -> str | None:
 
 
 def get_data(user_id: int, data: dict, *, today: date | None = None, session=None) -> dict:
-    """See the module notes. Area context, once notes have switched, is memory.py's own read. today and session: an
+    """See the module notes. Area context is memory.py's own read. today and session: an
     answer's own one day and one open session, when several sources make it."""
     return _get(user_id, data, today, session)[0]
 
@@ -979,7 +973,7 @@ def _get(user_id: int, data: dict, today: date | None, session) -> tuple[dict, P
     """(the answer, the call as it was checked), or (a refusal or a read of the notes, None)."""
     data = data if isinstance(data, dict) else {}
     from app.services import memory
-    if memory.active() and memory.is_context(data.get("area")):
+    if memory.is_context(data.get("area")):
         return memory.read(user_id, data), None
     with (db.new_session() if session is None else nullcontext(session)) as s:
         user = s.get(User, user_id)

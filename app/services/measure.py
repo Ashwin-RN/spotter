@@ -1,4 +1,4 @@
-"""Measurement commands on the switched store: body measurements, sleep, resting heart rate, water and steps.
+"""Measurement commands: body measurements, sleep, resting heart rate, water and steps.
 
 record   one event. mode: total (the default, and what a call with no mode means) or increment (water and steps
          only). A kind outside ADDING keeps one live value a day: another value that day replaces it, and the old one
@@ -14,7 +14,7 @@ from datetime import timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from app import db, formatting, import_store, links, measure_store, metrics, rules, users
+from app import db, formatting, links, measure_store, metrics, rules, users
 from app.measure_store import ADDING, Event
 from app.models import User
 from app.services import common, measurements, weight
@@ -60,7 +60,7 @@ def _mode(kind, data):
 
 
 def key(on, kind, value, mode, instant=None):
-    """What makes two events the same. A total keeps the old table's key, so an import's re-run still finds it. An
+    """What makes two events the same. A total has a key of its day, kind and value alone, as an import writes it. An
     amount added at a stated time is the same only at that time: the moment itself, whatever offset it was sent in."""
     if mode == "total":
         return measurements.measurement_key(on, kind, value)
@@ -75,15 +75,15 @@ def _same_day(s, user_id, kind, on, apart=None):
 
 
 def _today(s, user_id):
-    """The person's today, for a day's value once every store has switched (measure_store.days, today), else None."""
-    return users.today_for(s.get(User, user_id)) if import_store.folded() else None
+    """The person's today, which a day's value goes by (measure_store.days)."""
+    return users.today_for(s.get(User, user_id))
 
 
 def _counted(s, user_id, kind, on, apart=None):
     """The live events a day's value is made of, as every reader counts them: today's hold any dated after it, written
     before the person's time zone changed."""
     today = _today(s, user_id)
-    if today is None or on < today:
+    if on < today:
         return _same_day(s, user_id, kind, on, apart)
     return [e for e in measure_store.live(s, user_id, kinds=(kind,), start=today) if e is not apart]
 
@@ -115,8 +115,7 @@ def _past_range(kind, day_events):
 
 def day_of(s, user_id, kind, on):
     found, today = _counted(s, user_id, kind, on), _today(s, user_id)
-    on = on if today is None else metrics.on_or_before(on, today)
-    return {"date": on.isoformat(), "value": measure_store.fold(found), "events": len(found)}
+    return {"date": metrics.on_or_before(on, today).isoformat(), "value": measure_store.fold(found), "events": len(found)}
 
 
 def record(s, user, data, by):
@@ -142,11 +141,9 @@ def record(s, user, data, by):
     on, error = rules.entry_date(data.get("date"), today, "measurements")
     if error:
         errors.append(error)
-    notes = ""
-    if common.takes_notes(KIND):
-        notes, error = common.entry_notes(data)
-        if error:
-            errors.append(error)
+    notes, error = common.entry_notes(data)
+    if error:
+        errors.append(error)
     if errors:
         return rules.combine(errors)
     instant, error = common.stated_time(user, data.get("occurred_at"), on)
@@ -228,7 +225,7 @@ def _summary(row, day, before, duplicate, replaced, today):
 def changed_value(row, sent: dict):
     """(an edit's new value, error), by the checks a log makes, in the unit sent beside it."""
     value, _, _, error = _value(row.kind, sent)
-    if not error and getattr(row, "mode", None) == "increment" and value <= 0:
+    if not error and row.mode == "increment" and value <= 0:
         error = rules.error("invalid_field", "An amount to add must be more than 0.", MODE_FIX)
     return value, error
 

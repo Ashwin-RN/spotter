@@ -281,19 +281,6 @@ def test_every_other_write_that_changes_an_entry_moves_its_code(make_user):
     assert live("saved_food", food) and code_of(account, "saved_food", food) != before
 
 
-@pytest.mark.old_side
-def test_the_code_is_the_start_of_a_sha_256_of_the_account_the_kind_the_id_and_the_last_change(make_user):
-    account = make_user().id
-    entry_id = make(account, "bodyweight")
-    at = stored("bodyweight", entry_id)["updated_at"]
-    sha = hashlib.sha256(f"{account}|bodyweight|{entry_id}|{at.isoformat()}".encode()).hexdigest()
-    assert code_of(account, "bodyweight", entry_id) == sha[:12]
-    with db.session_scope() as s:
-        row = s.get(model_of("bodyweight"), entry_id)
-        assert entries.confirm_code(account + 1, "bodyweight", row) != sha[:12]  # another account: another code
-        assert entries.confirm_code(account, "measurement", row) != sha[:12]  # another kind
-
-
 def test_the_code_moves_with_the_last_change_the_revision_and_what_the_account_allows_each_alone(make_user):
     """On the stores the site uses the code rests on the revision and on what lets an assistant in as well, so a yes
     taken back and given again asks the person anew."""

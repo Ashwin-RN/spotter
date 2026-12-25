@@ -24,7 +24,7 @@ from alembic.migration import MigrationContext
 from sqlalchemy import event, inspect, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from app import agent_text, calllog, db, log_shape, mcp_server, models, rules, services, web, web_auth
+from app import agent_text, calllog, db, log_shape, mcp_server, rules, services, web, web_auth
 from app.db import make_engine
 from app.mcp_schemas import SetGoalResult
 from app.models import Base, CallLog, UsdaFood, User, WriteKey
@@ -282,80 +282,6 @@ def test_a_retry_that_arrives_while_the_first_send_is_still_writing_gets_the_fir
     assert sorted(r.outcome for r in rows() if r.function == "log") == ["repeat", "written"]
 
 
-@pytest.mark.old_side
-def test_a_retry_that_arrives_before_the_first_answer_is_kept_waits_for_it_and_gets_it(writer):
-    """Before the move alone: a receipt commits with the write, so no send can meet a key whose answer is still to
-    come (test_a_write_that_stops_before_its_answer_is_kept_is_not_written_at_all). The first send has committed and
-    not yet kept its answer: its row is there, its answer empty. The retry is stopped under the lock, reads the row
-    again every 100 ms, and answers with the first answer once it is in."""
-    http, token, account = writer
-    arguments = {**SESSION, "key": K}
-    first = call(http, token, "log", arguments)
-    text = first["content"][0]["text"]
-    with db.session_scope() as s:
-        s.execute(update(WriteKey).values(answer=None))
-
-    def keep() -> None:
-        common.settle(account, {"row": older_keys()[0].id}, json.loads(text), text)
-
-    timer = threading.Timer(0.25, keep)
-    timer.start()
-    retry = call(http, token, "log", arguments)
-    timer.join()
-    assert retry == first and count(models.LiftSession) == 1 and rows()[-1].outcome == "repeat"
-
-
-@pytest.mark.old_side
-def test_a_send_stopped_by_the_key_of_a_first_send_that_is_then_refused_runs_the_work_itself_and_writes_once(
-        writer, monkeypatch):
-    """The first send claims the key and is refused under the lock: its row is there from its commit until it is
-    freed (on the stores the site uses it never is: the test below). A second send of the same key is stopped under the
-    lock by that row. Once the row has gone it runs the work once more, so it gets its own answer, never the first one's
-    refusal and never already_done."""
-    http, token, _ = writer
-    arguments = {**SESSION, "key": K}
-    inside, go, stopped = threading.Event(), threading.Event(), threading.Event()
-    real_limit, real_waited, real_settle = lifts.check_write_limit, common._waited, common.settle
-    limits: list[int] = []
-    answers: dict[str, dict] = {}
-
-    def refused_once(s, user_id):  # the first send: it holds the lock with the key claimed, then is refused
-        limits.append(user_id)
-        if len(limits) > 1:
-            return real_limit(s, user_id)
-        inside.set()
-        go.wait(timeout=10)
-        return {"error": "too_many_writes", "message": "m", "fix": "f", "wait_minutes": 1}
-
-    def waited(user_id, claim, kept):  # the second send, stopped under the lock by the first one's row
-        stopped.set()
-        return real_waited(user_id, claim, kept)
-
-    def settle(user_id, claim, result, text):  # the refusal's row goes only once the second send has met it
-        if "error" in result:
-            stopped.wait(timeout=10)
-        return real_settle(user_id, claim, result, text)
-
-    def send(name: str) -> None:
-        answers[name] = call(http, token, "log", arguments)
-
-    monkeypatch.setattr(lifts, "check_write_limit", refused_once)
-    monkeypatch.setattr(common, "_waited", waited)
-    monkeypatch.setattr(common, "settle", settle)
-    first, second = (threading.Thread(target=send, args=(name,)) for name in ("first", "second"))
-    first.start()
-    assert inside.wait(timeout=10)
-    second.start()
-    go.set()
-    for t in (first, second):
-        t.join(timeout=60)
-    assert answers["first"]["structuredContent"]["error"] == "too_many_writes"
-    assert stopped.is_set() and answers["second"]["isError"] is False  # its own answer, from its second run
-    assert answers["second"]["structuredContent"]["duplicate"] is False and count(models.LiftSession) == 1
-    assert [k.answer for k in older_keys()] == [answers["second"]["content"][0]["text"]]
-    assert sorted(r.outcome for r in rows() if r.function == "log") == ["refused", "written"]
-
-
 def test_a_send_that_waits_for_a_first_one_that_is_then_refused_writes_once_and_gets_its_own_answer(
         writer, monkeypatch):
     """The first send holds the lock and is refused there. The second waits for the lock, finds no key kept and runs
@@ -535,12 +461,6 @@ def lose_the_answer() -> None:
         s.execute(update(Receipt).values(answer=None))
 
 
-def lose_the_older_answer(**back) -> None:
-    """Every key of the older guard loses its answer, as when the process stopped before keeping it, and is this old."""
-    with db.session_scope() as s:
-        s.execute(update(WriteKey).values(answer=None, created_at=db.utcnow() - timedelta(**back)))
-
-
 def no_sleep(monkeypatch) -> list[float]:
     """The key's waits, recorded and never slept: common's own clock, so nothing else is touched."""
     slept: list[float] = []
@@ -579,22 +499,6 @@ def test_already_done_names_the_read_that_shows_what_the_write_did(writer, name)
     assert named and all(mcp_server.NEEDS[function] == "read" for function in named)
     # log takes the default, get_log, as the five do (log-and-guide.md, model-read row 12): 8, was 7.
     assert sum(common.READ_BACK.get(write, "get_log") == "get_log" for write in READ_BACKED) == 8
-
-
-@pytest.mark.old_side
-@pytest.mark.parametrize("name", sorted(READS))
-def test_a_wait_that_ends_with_no_answer_names_the_function_s_own_read_too(writer, monkeypatch, name):
-    """A young row with no answer: the send is stopped under the lock and waits. Here the wait is over at once. No send
-    waits on the stores the site uses: the test above holds the words there."""
-    http, token, account = writer
-    arguments = {**CALLS[name](account), "key": K}
-    arguments.pop("revision", None)  # the older side published none
-    assert call(http, token, name, arguments)["isError"] is False
-    lose_the_older_answer(seconds=5)
-    monkeypatch.setattr(common, "ANSWER_WAIT", 0)
-    lost = failed(http, token, name, arguments)
-    assert (lost["error"], lost["fix"]) == ("already_done",
-                                            f"Read it back with {READS[name]}. Send a new key for a new write.")
 
 
 def test_a_send_stopped_twice_by_a_row_that_goes_each_time_is_already_done_and_names_its_own_read(
@@ -677,28 +581,6 @@ def test_a_lost_answer_asks_usda_nothing(make_client, monkeypatch):
     assert len(fake.requests) == 1 and count(FoodEntry) == 1 and count(UsdaFood) == 0
 
 
-@pytest.mark.old_side
-def test_a_row_59_seconds_old_with_no_answer_is_still_waited_for_and_gets_the_answer_when_it_arrives(
-        writer, monkeypatch):
-    http, token, account = writer
-    arguments = {**SESSION, "key": K}
-    first = call(http, token, "log", arguments)
-    text = first["content"][0]["text"]
-    now = db.utcnow()
-    monkeypatch.setattr(db, "utcnow", lambda: now)  # the row stays 59 seconds old however long this test takes
-    lose_the_older_answer(seconds=59)
-    slept: list[float] = []
-
-    def sleep(seconds: float) -> None:  # while the retry waits, the first send keeps its answer
-        slept.append(seconds)
-        common.settle(account, {"row": older_keys()[0].id}, json.loads(text), text)
-
-    monkeypatch.setattr(common, "time", SimpleNamespace(monotonic=time.monotonic, sleep=sleep))
-    retry = call(http, token, "log", arguments)
-    assert retry == first and slept == [common.ANSWER_EVERY] and count(models.LiftSession) == 1
-    assert rows()[-1].outcome == "repeat"
-
-
 def test_130_sends_of_a_key_whose_answer_was_lost_wait_for_nothing_and_run_no_work(writer, statements, monkeypatch):
     """The review's probe A1. Before, each such send ran the work up to the lock and then looked every 100 ms for
     2 seconds. The write limit still never refuses one, and each one's row still counts toward it. On the stores the
@@ -734,19 +616,6 @@ def test_an_answer_too_large_to_keep_is_already_done_on_the_next_send(writer, mo
     assert ok(http, token, "log", arguments)["duplicate"] is False
     assert [k.answer for k in keys()] == [None]
     assert failed(http, token, "log", arguments)["error"] == "already_done" and count(LiftSession) == 1
-
-
-@pytest.mark.old_side
-def test_a_write_whose_reply_failed_is_already_done_on_the_next_send(writer, monkeypatch):
-    http, token, _ = writer
-    real = services.log_bodyweight
-    monkeypatch.setattr(common, "ANSWER_WAIT", 0)
-    with monkeypatch.context() as patched:  # a lone surrogate: the write lands and the reply cannot be sent
-        patched.setattr(services, "log_bodyweight", lambda *args: {**real(*args), "summary": chr(0xD83D)})
-        assert failed(http, token, "log", {**WEIGH_IN, "key": K})["error"] == "internal_error"
-    assert [k.answer for k in older_keys()] == [None] and rows()[-1].outcome == "written"
-    assert failed(http, token, "log", {**WEIGH_IN, "key": K})["error"] == "already_done"
-    assert count(models.Bodyweight) == 1
 
 
 def test_a_write_whose_reply_cannot_be_sent_is_not_written_and_leaves_its_key_free(writer, monkeypatch):

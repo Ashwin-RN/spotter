@@ -3,18 +3,18 @@ a caller's revision is the entry's own (fitness_store.stale), and the insert and
 (common.add_version). Each answers for every kind that asks it, word for word as each kind's own copy did."""
 
 import json
-from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from sqlalchemy import select
 
 from app import db, fitness_store, services
-from app.models import EntryVersion, Exercise, SavedFood, entry_models
-from app.services import common, context_activity, exercises_own
+from app.models import EntryVersion, Exercise
+from app.services import common, consent, context_activity, exercises_own
 from tests.test_rebirth_memory import DAY, ok, person, switched  # noqa: F401 - fixtures: every store switched
 
 ON = DAY.isoformat()  # 2026-12-17; the clock is 12:00 UTC
+BEFORE = "2026-12-16"
 APP = Path(common.__file__).resolve().parents[1]
 WRONG_TIME = {"error": "invalid_date", "message": "The time does not match this local day.",
               "fix": "Give its UTC offset."}
@@ -100,19 +100,19 @@ def test_a_wrong_revision_is_refused_in_the_kinds_own_word_wherever_it_is_sent(p
     ok(delete(None))  # a call with none is not checked
 
 
-@pytest.mark.old_side
-def test_a_row_of_an_old_table_is_never_stale(make_user):
-    """Nothing switched: the row has no revision, so one sent with a goal or a delete is not asked about."""
-    uid = make_user(time_zone="UTC").id
-    plans = [old for _, old, _ in fitness_store.PLAN.values()]
-    for model in (*entry_models(), SavedFood, *plans):
-        assert fitness_store.stale(model(), 7) is None, model
-    by = (db.utcnow().date() + timedelta(days=100)).isoformat()
-    goal = ok(services.set_goal(uid, {"kind": "bodyweight", "target_value": 75, "target_date": by,
-                                      "start_value": 80}, "web"))["id"]
-    ok(services.set_goal(uid, {"goal_id": goal, "target_value": 74, "revision": 7}, "web"))
-    weigh_in = ok(services.log_bodyweight(uid, {"kg": 80}, "web"))["id"]
-    ok(services.delete_entry(uid, "bodyweight", weigh_in, revision=7))
+@pytest.mark.parametrize("kind", WORDS)
+def test_no_entry_changes_once_the_yes_it_rests_on_is_taken_back(person, kind):
+    """Each change asks again under the person's lock: a yes taken back after the call was let in still stops it."""
+    entry_id = make(person, kind)
+    ok(services.edit_entry(person, kind, entry_id, {**CHANGES[kind], "revision": 1}, "web"))
+    consent.take_back(person, "health")
+    for answer in (services.edit_entry(person, kind, entry_id, {**CHANGES[kind], "date": BEFORE, "revision": 2}, "web"),
+                   services.restore_entry(person, kind, entry_id, "web", True, 2),
+                   services.delete_entry(person, kind, entry_id, revision=2),
+                   services.restore_entry(person, kind, entry_id, "web", False, 2)):
+        assert answer["error"] == "consent_required"
+    consent.agree(person, consent.BOXES)
+    ok(services.delete_entry(person, kind, entry_id, revision=2))  # not one of them moved it on
 
 
 # ---------------------------------------------------------------- a kept version
@@ -141,18 +141,6 @@ def test_an_own_exercise_and_an_entry_keep_their_newest_ten_versions_each_in_its
     with db.new_session() as s:
         assert s.get(Exercise, own).revision == s.get(fitness_store.ActivityCardio, entry).revision == moves + 1
         assert s.scalar(select(EntryVersion.id).limit(1)) is None
-
-
-@pytest.mark.old_side
-def test_an_old_tables_entry_keeps_its_newest_ten_in_the_old_versions(make_user):
-    uid = make_user(time_zone="UTC").id
-    entry = ok(services.log_cardio(uid, {"exercise": "Outdoor Run", "minutes": 30}, "web"))["id"]
-    keep, moves = common.VERSIONS_KEPT, common.VERSIONS_KEPT + 3
-    for n in range(1, moves + 1):
-        ok(services.edit_entry(uid, "cardio_entry", entry, {"minutes": 30 + n}, "web"))
-    assert [v["minutes"] for v in kept(EntryVersion, uid, "cardio_entry", entry)] == [
-        30 + n for n in range(moves - keep, moves)]
-    assert kept(fitness_store.Revision, uid, "cardio_entry", entry) == []
 
 
 # ---------------------------------------------------------------- one copy of each

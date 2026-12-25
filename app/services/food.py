@@ -28,9 +28,9 @@ log_food(user_id, data, by)
       it: one with none is refused with missing_field (rules.portion_missing), its fix asking the person once, and
       nothing is written. A blank portion on any other entry is left out.
     - notes: free text, on an entry or for the whole log (then on its first entry, before that entry's own, a line
-      each), up to rules.TEXT_MAX characters joined. Only once every store has switched (common.takes_notes).
-    - The duplicate guard's entry_tuple is as before: macros, portion and notes are not in it, so the import's keys,
-      built from it, still match the rows they wrote. A repeat whose notes are on none of its rows says so in its
+      each), up to rules.TEXT_MAX characters joined.
+    - The duplicate guard's entry_tuple leaves out macros, portion and notes: the import's keys are built from it and
+      match the rows they wrote. A repeat whose notes are on none of its rows says so in its
       summary (common.note_left_out).
     - The call log: a call whose checks pass notes the bare marker atwater=ran when any entry sent kcal above 0 and
       all three macros. No ratio, no value, no food. Noted here, so a log call of kind food notes it too.
@@ -81,10 +81,9 @@ day_numbers(user, food_rows, cardio_rows)
     protein_target_g, carbs_target_g, fat_target_g) or null, left_g: target_g minus g, g counted as 0 while null,
     below 0 when over, or null with no goal}. The summary's sentence a macro is said only while g is held.
 
-On the switched store (fitness_store.active("food")) saved foods and entries are FoodSaved and FoodLog rows, read and
-written through fitness_store.foods(); entry_dict and food_dict carry the row's revision, and a write refuses an
-account without authority (weight._allowed), before any USDA lookup and again under the lock. A saved food brought back
-unchanged keeps no version but still moves to its next revision. Off, every answer is as it was.
+entry_dict and food_dict carry the row's revision, and a write refuses an account without authority (weight._allowed),
+before any USDA lookup and again under the lock. A saved food brought back unchanged keeps no version but still moves to
+its next revision.
 
 Every write here locks the user row first (common.lock_user), then checks the write limit
 (common.check_write_limit), before any other read or work.
@@ -96,12 +95,13 @@ from decimal import Decimal
 
 from sqlalchemy import func, select
 
-from app import calllog, db, fitness_store, formatting, import_store, links, rules, users
-from app.models import IMPORTED, CardioEntry, FoodEntry, SavedFood, User
-from app.services import common, targets, usda
+from app import calllog, db, fitness_store, formatting, links, rules, users
+from app.fitness_store import ActivityCardio as CardioEntry, FoodLog as FoodEntry, FoodSaved as SavedFood
+from app.models import IMPORTED, User
+from app.services import common, targets, usda, weight
 from app.services.common import (
     check_by, check_data, check_read_limit, check_write_limit, dedupe_key, duplicate_note, entry_changed, entry_id,
-    keep_version, lock_user, logged_under, no_account, not_found, owned, truthy,
+    keep_version, lock_user, logged_under, no_account, not_authorized, not_found, owned, truthy,
 )
 
 KIND = "food_entry"
@@ -125,8 +125,8 @@ MEAL_LABEL = "1 meal"  # a meal's serving_label when none is sent
 
 
 def entry_fields() -> tuple:
-    """The fields an entry takes on this surface: its note too, where a food entry takes one."""
-    return (*ENTRY_FIELDS, "notes") if common.takes_notes(KIND) else ENTRY_FIELDS
+    """The fields a food entry takes: its own, and its note."""
+    return (*ENTRY_FIELDS, "notes")
 
 
 def meal_for(now: datetime) -> str:
@@ -148,19 +148,7 @@ def entry_dict(e: FoodEntry) -> dict:
             "kcal": int(e.kcal), "source": e.source, "estimated": e.estimated, "saved_food_id": e.saved_food_id,
             "servings": e.servings, "usda_fdc_id": e.usda_fdc_id, "grams": e.grams, "protein_g": e.protein_g,
             "carbs_g": e.carbs_g, "fat_g": e.fat_g, "macros_estimated": e.macros_estimated, "portion": e.portion,
-            **_noted(e), **_revision(e)}
-
-
-def _noted(row) -> dict:
-    """{notes} for an entry of the switched store with a note; {} for one with none, and for an old row, which has no
-    such column."""
-    return {"notes": row.notes} if isinstance(row, fitness_store.FoodLog) and row.notes else {}
-
-
-def _revision(row) -> dict:
-    """{revision} for an entry or a saved food on the switched store; {} for an old row, whose answer stays as it
-    was."""
-    return {"revision": row.revision} if isinstance(row, (fitness_store.FoodLog, fitness_store.FoodSaved)) else {}
+            **({"notes": e.notes} if e.notes else {}), "revision": e.revision}
 
 
 def meal_items(f: SavedFood) -> list[dict] | None:
@@ -177,7 +165,7 @@ def meal_items(f: SavedFood) -> list[dict] | None:
 def food_dict(f: SavedFood) -> dict:
     return {"id": f.id, "name": f.name, "serving_label": f.serving_label, "kcal_per_serving": f.kcal_per_serving,
             "grams_per_serving": f.grams_per_serving, **{column: getattr(f, column) for column in PER_SERVING},
-            "items": meal_items(f), **_revision(f)}
+            "items": meal_items(f), "revision": f.revision}
 
 
 def saved_parts(e: FoodEntry) -> dict:
@@ -248,36 +236,23 @@ def day_numbers(user, food_rows: list, cardio_rows: list, targets: dict | None =
 
 
 def _day_rows(s, user_id: int, on) -> tuple[list, list]:
-    SavedFood, FoodEntry = fitness_store.foods()
     food = list(s.scalars(select(FoodEntry).where(FoodEntry.user_id == user_id, FoodEntry.date == on,
                                                   FoodEntry.deleted_at.is_(None)).order_by(FoodEntry.id)))
-    CardioEntry = fitness_store.cardio_model()  # activity switches apart from food
     cardio = list(s.scalars(select(CardioEntry).where(CardioEntry.user_id == user_id, CardioEntry.date == on,
                                                       CardioEntry.deleted_at.is_(None))))
     return food, cardio
-
-
-def _not_allowed(s, user: User, by: str) -> dict | None:
-    """On the switched food store, consent_required for an account that may not change health data by this channel
-    (weight._allowed); None when it may, and always None while food is on the old tables."""
-    if not fitness_store.active("food"):
-        return None
-    from app.services import weight
-    return None if weight._allowed(s, user, by) else weight._refused()
 
 
 def _check_entry(s, user_id: int, raw, where: str, default_meal: str,
                  resolved: dict, estimates: bool = False) -> tuple[dict | None, list[dict]]:
     """One entry, checked: its stored values, or the errors. The tag is decided here. estimates: whoever sends it may
     send an estimate of their own, and the refusal of an entry with no kcal says so."""
-    SavedFood, FoodEntry = fitness_store.foods()
     if not isinstance(raw, dict):
         return None, [rules.error("invalid_field", f"{where}: an entry must be an object of named fields.",
                                   "Send each entry with description and either kcal, saved_food_id or usda_fdc_id.")]
-    fields = entry_fields()
     errors = [rules.error("invalid_field", f"{where}: '{rules.quote(k)}' is not a field of a food entry.",
-                          f"Use: {', '.join(fields)}. source is decided by the server.")
-              for k in raw if k not in fields]
+                          f"Use: {', '.join(entry_fields())}. source is decided by the server.")
+              for k in raw if k not in entry_fields()]
     present = lambda k: raw.get(k) not in (None, "")  # noqa: E731
     out = {"saved_food_id": None, "servings": None, "usda_fdc_id": None, "grams": None, "estimated": False,
            **dict.fromkeys(rules.MACROS), "macros_estimated": None}
@@ -314,7 +289,7 @@ def _check_entry(s, user_id: int, raw, where: str, default_meal: str,
     errors += [err] if err else []
     if estimated and not ids and portion is None and not refused:  # decision 6: ask the person, never guess
         errors.append(rules.portion_missing(where))
-    notes, err = common.entry_notes(raw) if "notes" in fields else ("", None)
+    notes, err = common.entry_notes(raw)
     errors += [{**err, "message": f"{where}: {err['message']}"}] if err else []
     for wrong, right in (("grams", "saved_food_id"), ("servings", "usda_fdc_id")):
         if present(wrong) and right in ids:
@@ -554,12 +529,11 @@ def _claim_open_again() -> None:
 def _log_food_locked(user_id: int, data: dict, by: str, resolved: dict, again: bool) -> dict:
     """log_food's transaction, under the person's lock. again: usda.hold_foods raises FoodGone for a cached food gone
     since the lookup (the first run); False on the second run."""
-    SavedFood, FoodEntry = fitness_store.foods()
     with db.session_scope() as s:
         user = lock_user(s, user_id)
         if user is None:
             return no_account()
-        limited = check_write_limit(s, user.id) or _not_allowed(s, user, by)
+        limited = check_write_limit(s, user.id) or not_authorized(s, user, by)
         if limited:
             return limited
         today = users.today_for(user)
@@ -575,14 +549,12 @@ def _log_food_locked(user_id: int, data: dict, by: str, resolved: dict, again: b
             rows = _first_set(s, user.id, on, key, checked)
         duplicate = rows is not None
         if not duplicate:
-            # A row of the switched store takes its note; the old table has no such column
-            noted = [{"notes": e.get("notes", "")} if FoodEntry is fitness_store.FoodLog else {} for e in checked]
             rows = [FoodEntry(user_id=user.id, date=on, meal=e["meal"], description=e["description"], kcal=e["kcal"],
                               source=e["source"], estimated=e["estimated"], saved_food_id=e["saved_food_id"],
                               servings=e["servings"], usda_fdc_id=e["usda_fdc_id"], grams=e["grams"],
                               protein_g=e["protein_g"], carbs_g=e["carbs_g"], fat_g=e["fat_g"],
                               macros_estimated=e["macros_estimated"], portion=e["portion"],
-                              logged_by=by, dedupe_key=key, **note) for e, note in zip(checked, noted)]
+                              notes=e.get("notes", ""), logged_by=by, dedupe_key=key) for e in checked]
             s.add_all(rows)
             s.flush()
         day = day_numbers(user, *_day_rows(s, user.id, on), targets.held(s, user, today).on(on))
@@ -593,7 +565,7 @@ def _log_food_locked(user_id: int, data: dict, by: str, resolved: dict, again: b
         guesses = sum(1 for r in rows if r.source == "claude_estimate")
         if duplicate:
             out["summary"] += common.note_left_out([(entry_tuple(e), e.get("notes", "")) for e in checked],
-                                                   [(entry_tuple(r), getattr(r, "notes", "")) for r in rows])
+                                                   [(entry_tuple(r), r.notes) for r in rows])
             out["note"] = duplicate_note("meal")
         elif guesses:
             out["note"] = (f"{formatting.show(guesses, 'count')} {'entry is' if guesses == 1 else 'entries are'} Claude's "
@@ -603,9 +575,9 @@ def _log_food_locked(user_id: int, data: dict, by: str, resolved: dict, again: b
 
 
 def _entries(s, user: User, data: dict, resolved: dict, by: str) -> tuple:
-    """log_food's checks of the date and every entry: (the date, the checked entries, every error). An assistant, with
-    every store switched, is told once that it may estimate."""
-    errors, estimates = [], by == "claude" and import_store.folded()
+    """log_food's checks of the date and every entry: (the date, the checked entries, every error). An assistant
+    is told once that it may estimate."""
+    errors, estimates = [], by == "claude"
     on, err = rules.entry_date(data.get("date"), users.today_for(user), "meals")
     errors += [err] if err else []
     raw = data.get("entries")
@@ -622,9 +594,7 @@ def _entries(s, user: User, data: dict, resolved: dict, by: str) -> tuple:
         estimates = estimates and not any(e["error"] == "missing_field" and "kcal" in e["message"] for e in errs)
         errors += errs
         checked.append(entry)
-    if common.takes_notes(KIND):
-        errors += _top_note(data, checked)
-    return on, checked, errors
+    return on, checked, errors + _top_note(data, checked)
 
 
 def _top_note(data: dict, checked: list) -> list[dict]:
@@ -654,13 +624,13 @@ STAND_IN = {"description": "", "kcal_per_100g": 0, **dict.fromkeys(usda.MACRO_CO
 def _refused_unlooked(user_id: int, data: dict, wanted: list, check, by: str) -> dict | None:
     """D9: before any USDA lookup, the refusal of every check that needs none, run with STAND_IN for each wanted
     food and no lock; None when they all pass. check(s, user, resolved) gives the errors. No account: no_account.
-    On the switched store an account without authority is refused here too, so it never sets off a lookup; the
+    An account without authority is refused here too, so it never sets off a lookup; the
     check under the lock is the one that counts."""
     with db.new_session() as s:
         user = s.get(User, user_id)
         if user is None:
             return no_account()
-        refused = _not_allowed(s, user, by)
+        refused = not_authorized(s, user, by)
         if refused:
             return refused
         errors = check(s, user, dict.fromkeys(wanted, (STAND_IN, None)))
@@ -671,7 +641,6 @@ def _first_set(s, user_id: int, on, key: str, checked: list[dict]) -> list | Non
     """A live entry for each food of this meal, among those logged as this same set in the last 10 minutes, each as it
     stands now and none counted twice; or None when any food has none. The key alone is no proof: several logs can
     share it, and any of their foods may have been deleted or changed since."""
-    SavedFood, FoodEntry = fitness_store.foods()
     held: dict[str, list] = {}
     for row in logged_under(s, FoodEntry, user_id, on, key):
         held.setdefault(entry_key(on, [entry_tuple(row)]), []).append(row)
@@ -716,12 +685,11 @@ def save_food(user_id: int, data: dict | None, by: str, drawn_at=None) -> dict:
 
 def _save_food_locked(user_id: int, data: dict, by: str, drawn_at, meal: bool, resolved: dict, again: bool) -> dict:
     """save_food's transaction, under the person's lock; again as in _log_food_locked."""
-    SavedFood, FoodEntry = fitness_store.foods()
     with db.session_scope() as s:
         user = lock_user(s, user_id)
         if user is None:
             return no_account()
-        limited = check_write_limit(s, user.id) or _not_allowed(s, user, by)
+        limited = check_write_limit(s, user.id) or not_authorized(s, user, by)
         if limited:
             return limited
         errors, values = _save_values(s, user, data, resolved, meal, True)
@@ -826,7 +794,6 @@ def _meal_items(s, user_id: int, raw, resolved: dict) -> tuple[list[dict] | None
     """A meal's items, each checked as a food entry is (_check_entry) and kept as resolved: {description, kcal,
     protein_g, carbs_g, fat_g, source, saved_food_id, servings, usda_fdc_id, grams}. Or the errors, every one at once.
     An estimate, or a saved food that is a meal itself, is refused (decision 10)."""
-    SavedFood, FoodEntry = fitness_store.foods()
     lo, hi = rules.MEAL_ITEMS
     if not isinstance(raw, list) or not lo <= len(raw) <= hi:
         count = len(raw) if isinstance(raw, list) else 0
@@ -885,7 +852,6 @@ def _meal_sums(items: list[dict]) -> tuple[dict, list[dict]]:
 
 def find_food(user_id: int, query, limit=8) -> dict:
     """Saved and recent first, then USDA. Returns {query, saved, recent, usda, usda_note, summary} or an error."""
-    SavedFood, FoodEntry = fitness_store.foods()
     text, err = rules.text(query, "query", 100)
     if err:
         return err
@@ -942,7 +908,6 @@ def find_food(user_id: int, query, limit=8) -> dict:
 def _usage(s, user_id: int) -> dict[int, tuple[int, object]]:
     """{saved food id: (times logged, last date logged)} over the person's live entries. find_food and
     list_saved_foods both read it, so the Foods page and Claude see the same counts."""
-    SavedFood, FoodEntry = fitness_store.foods()
     return {fid: (n, last) for fid, n, last in s.execute(
         select(FoodEntry.saved_food_id, func.count(), func.max(FoodEntry.date)).where(
             FoodEntry.user_id == user_id, FoodEntry.deleted_at.is_(None), FoodEntry.saved_food_id.is_not(None))
@@ -954,7 +919,6 @@ def list_saved_foods(user_id: int) -> dict:
 
     Returns {foods [{id, name, serving_label, kcal_per_serving, grams_per_serving, times_logged,
     last_logged, deleted_at}], summary} or {error, message, fix}. A read: no lock."""
-    SavedFood, FoodEntry = fitness_store.foods()
     with db.new_session() as s:
         if s.get(User, user_id) is None:
             return no_account()
@@ -980,10 +944,7 @@ def _limit(value) -> tuple[int | None, dict | None]:
     return int(number), None
 
 
-# ---------------------------------------------------------------- the pilot's repeat food, folded in (Stage 8)
-# find_food on the surface with every store switched (mcp_server.build_server) takes repeat, food_id and servings.
-# review_context's repeat_food job, on a site with some stores switched, is over the same read,
-# context_activity.repeat_food_history.
+# ---------------------------------------------------------------- a food logged before: find_food's repeat
 
 REPEAT_DAYS = 366  # the history repeat reads: the 366 days ending today, the longest range that read takes
 
@@ -993,7 +954,7 @@ def repeat(user_id: int, name, food_id=None, servings=None) -> dict:
     today, and the serving it was logged on: repeat_food_history's answer as it gives it (status, and a question, the
     options to confirm, or the serving basis; with food_id and servings, the kcal at that basis)."""
     from decimal import InvalidOperation
-    from app.services import context_activity, weight
+    from app.services import context_activity
     with db.new_session() as s:
         user = s.get(User, user_id)
         if user is None:

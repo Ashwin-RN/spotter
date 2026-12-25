@@ -9,7 +9,7 @@ import json
 import re
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app import config, db, exercises, formatting, measure_store, services, weight_store
 from tests.conftest import claims, new_database, rpc, settings, sign
@@ -208,7 +208,8 @@ def test_the_other_branches_validate_through_mcp(site):
     old = call(client, token, "log", kind="waist", details={"value": 84})
     new = call(client, token, "log", kind="waist", details={"value": 83.5})
     assert new["replaced"]["id"] == old["id"] and new["replaced"]["mode"] == "total" and new["note"]
-    back = call(client, token, "restore_entry", kind="measurement", entry_id=old["id"])
+    back = call(client, token, "restore_entry", kind="measurement", entry_id=old["id"],
+                revision=new["replaced"]["revision"])
     assert back["restored"] and [r["id"] for r in back["replaced"]] == [new["id"]]
     assert back["day"] == {"date": DAY, "value": 84, "events": 1}
     first = call(client, token, "log", kind="water", details={"value": 250, "mode": "increment"})
@@ -221,7 +222,7 @@ def test_the_other_branches_validate_through_mcp(site):
     event = inches["measurement"]
     assert (event["value"], event["original_value"], event["original_unit"]) == (55.88, "22", "in")
     assert event["occurred_at"].startswith(DAY + "T07:30")
-    preview = call(client, token, "delete_entry", kind="measurement", entry_id=repeat["id"])
+    preview = call(client, token, "delete_entry", kind="measurement", entry_id=repeat["id"], revision=1)
     assert preview["deleted"] is False and preview["links"]["delete"] and preview["entry"]["revision"] == 1
     assert len(live(uid, "water_ml")) == 2
 
@@ -249,9 +250,9 @@ def test_guide_says_the_modes(site):
 def test_the_switched_schemas_publish_the_new_fields(site):
     client, token, _ = site
     listed = {t["name"]: t for t in json.loads(tools(client, token))}
-    assert "details.mode increment" in listed["log"]["description"]
-    assert "Water and steps keep each event" in listed["edit_entry"]["description"]
-    assert "revision of the weigh-in or measurement" in json.dumps(listed["edit_entry"]["inputSchema"])
+    assert "increment: an amount to add, such as each drink" in json.dumps(listed["log"]["inputSchema"])
+    assert "water and steps keep each event" in listed["edit_entry"]["description"]
+    assert "with the revision it gave" in listed["edit_entry"]["description"]
     for name in ("edit_entry", "delete_entry", "restore_entry"):
         assert "revision" in listed[name]["inputSchema"]["properties"]
     text = json.dumps(listed["get_log"]["outputSchema"])
@@ -412,24 +413,6 @@ def test_with_the_flag_off_the_published_list_carries_none_of_the_switched_words
     for words in SWITCHED_WORDS:
         assert words not in listed, words
     assert '"revision"' not in listed and '"events"' not in listed
-
-
-def test_with_weight_alone_the_published_list_carries_none_of_the_measure_words(weight_only, web_client):
-    client = web_client(**weight_only)
-    token, uid = unswitched(client)
-    listed = tools(client, token)
-    assert weight_store.active() and not measure_store.active()
-    for words in SWITCHED_WORDS:
-        assert words not in listed, words
-    assert "Current revision of the weigh-in." in listed
-    out = call(client, token, "log", kind="water", details={"value": 500})
-    assert "day" not in out and "mode" not in out["measurement"]
-    refused = call(client, token, "log", kind="water", details={"value": 500, "mode": "increment"})
-    assert refused["error"] == "invalid_field"
-    html = client.get("/today", follow_redirects=True).text
-    assert 'name="mode" value="reading"' in html and "Add to the day" not in html
-    with db.session_scope() as s:
-        assert s.scalar(select(func.count()).select_from(measure_store.events)) == 0
 
 
 @pytest.mark.old_side

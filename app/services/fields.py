@@ -24,22 +24,22 @@ why: a test holds the two and the fields' columns to app/models.py.
 
 import json
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from types import MappingProxyType
 
 from sqlalchemy import and_, case, func, select, union_all
 from sqlalchemy.orm import Session
 
-from app import fitness_store, import_store, measure_store, shape_store, shapes
-from app import weight_store as store
-from app.services import body, days
-from app import exercises, formatting, metrics, rules, users
-from app.models import (
-    FOOD_SOURCES, MEALS, Bodyweight, CardioEntry, Exercise, FoodEntry, LiftSession, LiftSet, Measurement, SavedFood,
-    UsdaFood, User,
+from app import exercises, formatting, measure_store, metrics, rules, shape_store, shapes, users
+from app.fitness_store import (
+    ActivityCardio as CardioEntry, ActivitySession as LiftSession, ActivitySet as LiftSet, FoodLog as FoodEntry,
+    FoodSaved as SavedFood,
 )
+from app.models import FOOD_SOURCES, MEALS, Exercise, UsdaFood, User
+from app.services import body, days
 from app.services.goals import DAILY_AMOUNTS, KINDS_NOW
+from app.weight_store import Weight
 
 Row = dict
 
@@ -127,7 +127,6 @@ class Area:
     entries_are_days: bool = False     # what_is_logged counts its days with any entry as its entries
     # The days out of the totals that go by whole days (Field.by_day), and those of nothing eaten: days.food's answer.
     counts: Callable[[Session, int, date, date, date], days.Counted] = lambda *_: days.Counted()
-    here: Callable[[], bool] = lambda: True   # whether this process keeps what it reads
 
 
 # ---------------------------------------------------------------- names and units
@@ -322,8 +321,7 @@ def _fixed(value):
 def first_day(s: Session, user: User, *, today: date) -> date | None:
     """The first day anything is known of, and None for a record of nothing: of every kind of entry, and of what the person
     said of a day. One dated after today is today's."""
-    dated = [*days.records().values(), store.model(), measure_store.model(), fitness_store.foods()[1],
-             *([shape_store.DayFact] if shape_store.active() else [])]
+    dated = [*days.RECORDS.values(), Weight, measure_store.Event, FoodEntry, shape_store.DayFact]
     first = kept(s, user, today, ("first day",), lambda: min(filter(None, s.scalars(union_all(*(
         select(func.min(m.date)).where(m.user_id == user.id, m.deleted_at.is_(None)) for m in dated)))), default=None))
     return first and metrics.on_or_before(first, today)
@@ -332,7 +330,6 @@ def first_day(s: Session, user: User, *, today: date) -> date | None:
 def _lifting(s: Session, user: User, start, end) -> Sequence[tuple]:
     """Every live session in range with its sets and lifts, in one statement: (session id, date, notes, set id, set
     number, weight, reps, time_s, distance_m, lift, category), a session with no set once with nulls."""
-    LiftSession, LiftSet = fitness_store.lifts()
     today = users.today_for(user)
 
     def read():
@@ -365,7 +362,6 @@ def load_sessions(s: Session, user: User, start, end) -> list[Row]:
 
 
 def load_cardio(s: Session, user: User, start, end) -> Sequence[Row]:
-    CardioEntry = fitness_store.cardio_model()
     today = users.today_for(user)
     c = CardioEntry
 
@@ -385,39 +381,27 @@ def load_cardio(s: Session, user: User, start, end) -> Sequence[Row]:
 def load_weigh_ins(s: Session, user: User, start, end) -> Sequence[Row]:
     today = users.today_for(user)
 
-    model = store.model()
-
     def read():
-        columns = (model.id, model.date, model.kg)
-        if model is store.Weight:
-            columns += (model.occurred_at,)
-        query = select(*columns).where(model.user_id == user.id, model.deleted_at.is_(None),
-                                       *_range(model.date, start, end, today)).order_by(model.id)
-        return [{"date": d, "id": i, "kg": kg, "occurrence": (not time or time[0] is None, *time)}
-                for i, d, kg, *time in s.execute(query)]
+        query = select(Weight.id, Weight.date, Weight.kg, Weight.occurred_at).where(
+            Weight.user_id == user.id, Weight.deleted_at.is_(None), *_range(Weight.date, start, end, today))
+        return [{"date": d, "id": i, "kg": kg, "occurrence": (at is None, at)}
+                for i, d, kg, at in s.execute(query.order_by(Weight.id))]
     return kept(s, user, today, ("weigh_ins", start, end), read)
 
 
 def load_measurements(s: Session, user: User, start, end) -> Sequence[Row]:
+    """One row a kind a day, its value the one fold (measure_store.days); id is the deciding event's."""
     today = users.today_for(user)
-    m = Measurement
 
     def read():
-        if measure_store.active():  # one row a kind a day, its value the one fold; id is the deciding event's
-            found = measure_store.days(s, user.id, start=start, end=end if end is not None and end < today else None,
-                                       today=today if import_store.folded() else None)
-            return [{"date": d.date, "id": d.id, "kind": d.kind, "value": d.value, "unit": d.unit}
-                    for d in sorted(found, key=lambda d: d.id)]
-        return [{"date": d, "id": i, "kind": kind, "value": value, "unit": unit}
-                for i, d, kind, value, unit in s.execute(
-                    select(m.id, m.date, m.kind, m.value, m.unit)
-                    .where(m.user_id == user.id, m.deleted_at.is_(None), *_range(m.date, start, end, today))
-                    .order_by(m.id))]
+        found = measure_store.days(s, user.id, start=start, end=end if end is not None and end < today else None,
+                                   today=today)
+        return [{"date": d.date, "id": d.id, "kind": d.kind, "value": d.value, "unit": d.unit}
+                for d in sorted(found, key=lambda d: d.id)]
     return kept(s, user, today, ("measurements", start, end), read)
 
 
 def load_food(s: Session, user: User, start, end) -> Sequence[Row]:
-    SavedFood, FoodEntry = fitness_store.foods()
     today = users.today_for(user)
     e = FoodEntry
 
@@ -442,7 +426,6 @@ def load_food(s: Session, user: User, start, end) -> Sequence[Row]:
 def load_saved_foods(s: Session, user: User, start, end) -> Sequence[Row]:
     """Every live saved food whatever the range: times_logged counts its live entries in the range, last_logged is
     its latest live entry all time (as food._usage), and date is the day it was saved, in the person's zone."""
-    SavedFood, FoodEntry = fitness_store.foods()
     today = users.today_for(user)
     zone = users.zone_for(user.time_zone)
 
@@ -838,7 +821,7 @@ CARDIO = Area(
     goals=cardio_goals, goal_kinds=("cardio_best",))
 
 WEIGH_INS = Area(
-    "weigh_ins", "One live weigh-in: at most one a day.", ("weigh-in", "weigh-ins"), "weigh_ins", ("bodyweight", "weight_reading"),
+    "weigh_ins", "Individual readings, including repeats on one day.", ("weigh-in", "weigh-ins"), "weigh_ins", ("bodyweight", "weight_reading"),
     load_weigh_ins, (
         Field("date", "The day.", None, None, True, (), False, False, ("bodyweight.date", "weight_reading.date"), _at("date")),
         Field("id", "The weigh-in's id, for edit_entry with kind bodyweight.", None, None, True, (), False, False,
@@ -850,17 +833,21 @@ WEIGH_INS = Area(
     goals=weight_goals, goal_kinds=("bodyweight",), order=("-date", "-occurrence", "-id"))
 
 MEASUREMENTS = Area(
-    "measurements", "One live measurement: at most one a kind a day.", ("measurement", "measurements"), "values",
+    "measurements", "One kind's value on one day: water and steps can come from several entries.",
+    ("measurement", "measurements"), "values",
     ("measurement", "measurement_event"), load_measurements, (
         Field("date", "The day.", None, None, True, (), False, False, ("measurement.date", "measurement_event.date"),
               _at("date")),
-        Field("id", "The measurement's id, for edit_entry with kind measurement.", None, None, True, (), False, False,
+        Field("id", "The id of the day's last entry of this kind. edit_entry with kind measurement changes that entry "
+                    "alone, never the day's total: get_log gives each water and steps entry under events, with its own "
+                    "id and value.", None, None, True, (), False, False,
               ("measurement.id", "measurement_event.id"), _at("id")),
         Field("kind", "waist, hips, chest, arm, thigh, steps, sleep_hours, resting_hr or water_ml.", None, None, True,
               (), True, True, ("measurement.kind", "measurement_event.kind"), _at("kind"),
               match=_each("filters.kind", _kind, len(rules.MEASUREMENTS))),
-        Field("value", "The value, in unit. Its totals need one kind. sum, per_day and share only for steps, "
-                       "sleep_hours and water_ml. Its per_day divides by the days with that kind.", None, None, True, T,
+        Field("value", "The day's value, in unit: for water and steps, what the day's entries come to. Its totals need "
+                       "one kind. sum, per_day and share only for steps, sleep_hours and water_ml. Its per_day divides "
+                       "by the days with that kind.", None, None, False, T,
               False, False, ("measurement.value", "measurement_event.value"), _at("value"),
               row_quantity=_measurement_quantity,
               per_day_by="rows", guard=value_guard, by_day=("avg", "min", "per_day"),
@@ -967,7 +954,7 @@ DAYS = Area(
               _at("food_entries"), total_quantity=AVG, by_day=("avg",)),
         Field("kcal", "Calories that day, 0 when nothing was eaten, or null with no food.", "kcal", "kcal", False,
               ("sum", "avg", "max", "min"), False, False, (), _at("kcal"), by_day=("avg", "min")),
-        Field("weight_kg", "The day's weigh-in, or null.", "weigh_in", "weight", False, ("avg", "max", "min"), False,
+        Field("weight_kg", "Daily mean of live readings, or null.", "weigh_in", "weight", False, ("avg", "max", "min"), False,
               False, (), _at("weigh_in")),
         Field("measurements", "Measurements that day.", "count", None, False, ("sum",), False, False, (),
               _at("measurements"), total_quantity=AVG),
@@ -975,31 +962,6 @@ DAYS = Area(
     ),
     groups=("week", "month"), logged_days=entry_days, order=("-date",), goals=every_goal,
     goal_kinds=KINDS_NOW, entries_are_days=True, counts=days.food)
-
-# The measurements area once its store has switched: a row is a day's value of a kind, and one entry's id is beside it.
-MEASURED_DAY = "One kind's value on one day: water and steps can come from several entries."
-MEASURED_FIELDS = {
-    "id": {"meaning": "The id of the day's last entry of this kind. edit_entry with kind measurement changes that entry "
-                      "alone, never the day's total: get_log gives each water and steps entry under events, with its own "
-                      "id and value."},
-    "value": {"meaning": "The day's value, in unit: for water and steps, what the day's entries come to. Its totals need "
-                         "one kind. sum, per_day and share only for steps, sleep_hours and water_ml. Its per_day divides "
-                         "by the days with that kind.", "stored": False}}
-
-
-def describe_area(area: Area) -> Area:
-    if store.active():
-        if area is WEIGH_INS:
-            return replace(area, meaning="Individual readings, including repeats on one day.")
-        if area is MEASUREMENTS and measure_store.active():
-            return replace(area, meaning=MEASURED_DAY, fields=tuple(
-                replace(f, **MEASURED_FIELDS[f.name]) if f.name in MEASURED_FIELDS else f for f in area.fields))
-        if area is DAYS:
-            return replace(area, fields=tuple(
-                replace(f, meaning="Daily mean of live readings, or null.") if f.name == "weight_kg" else f
-                for f in area.fields))
-    return area
-
 
 # ---------------------------------------------------------------- what a person says of a day (app/shapes.py)
 
@@ -1036,8 +998,7 @@ def _days_said() -> Area:
             Field("state", "What was said: " + " ".join(f"{kind.name} takes {shapes.takes(kind)}." for kind in kinds), None,
                   None, True, (), True, True, ("day_fact.word",), _at("state"),
                   match=_each("filters.state", _state, sum(len(kind.states) for kind in kinds))),
-            Field("days_said", "One for each: count it.", "count", None, False, (), False, False, (), _one)),
-        here=shape_store.active)
+            Field("days_said", "One for each: count it.", "count", None, False, (), False, False, (), _one)))
 
 
 AREAS: dict[str, Area] = {a.name: a for a in (LIFT_SETS, LIFT_SESSIONS, CARDIO, WEIGH_INS, MEASUREMENTS, FOOD,
@@ -1054,8 +1015,6 @@ INTERNAL_COLUMNS: dict[str, tuple[str, ...]] = {
                           "occurred_at", "notes"),
     "lift_session": _ENTRY, "bodyweight": _ENTRY, "measurement": _ENTRY, "food_entry": _ENTRY, "cardio_entry": _ENTRY,
     "lift_set": ("id",),
-    # The activity and food stores (app.fitness_store): the old tables' columns, read by the same fields, and a
-    # revision, the zone and the time beside them.
     "activity_session": (*_ENTRY, "revision", "zone", "occurred_at", "original_time"),
     "activity_cardio": (*_ENTRY, "revision", "zone", "occurred_at", "original_time"),
     "food_log": (*_ENTRY, "revision", "zone", "occurred_at", "original_time", "notes"),
@@ -1090,12 +1049,11 @@ OTHER_TABLES: dict[str, str] = {
     "goal": "get_goals reads goals; the open ones ride along with the data.",
     "routine": "get_routines reads them.",
     "program": "get_routines reads it.",
-    # The switched plan store (Stage 6): the same reads, and the dated changes of a goal or the program.
     "plan_goal": "get_goals reads goals; the open ones ride along with the data.",
     "plan_routine": "get_routines reads them.",
     "plan_program": "get_routines reads it.",
     "plan_change": "Dated plan changes available in the personal export.",
-    # The switched memory store (Stage 7): get_data with area context reads notes, under the two choices, as a branch
+    # get_data with area context reads notes, under the two choices, as a branch
     # of its own, never through AREAS, so what_is_logged never counts them.
     "memory_note": "get_data with area context reads notes, only under the person's two choices.",
     "memory_revision": "Prior notes are private; the export carries them when the person ticks the box.",

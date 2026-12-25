@@ -17,12 +17,12 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy import select
 
-from app import db, mcp_server, models, rules, services, web
+from app import db, mcp_server, rules, services, web
 from app.formatting import KG_KM, Units
 from app.mcp_schemas import LOG_ARGUMENTS, LogSetIn, SetIn
-from app.models import Exercise, User
+from app.models import User
 from tests.live import EntryVersion, Goal, Routine, brought_in
-from app.services import common, lifts
+from app.services import lifts
 
 from . import text_rules as tr
 from .test_idempotency import writer  # noqa: F401 - a fixture
@@ -297,26 +297,6 @@ def test_two_holds_that_differ_only_in_time_are_two_sets_in_the_key_and_a_set_of
         on, "", [(7, 1, 30.0, None, 45, 50.0)])
     # A set of reps alone keys as its four items did before time and distance.
     assert lifts.session_key(on, "", [(7, 1, 80.0, 5, None, None)]) == lifts.session_key(on, "", [(7, 1, 80.0, 5)])
-
-
-@pytest.mark.old_side
-def test_a_four_item_version_from_before_0013_is_put_back_with_no_time_and_no_distance(uid):
-    logged = log(uid, {"exercise": "Back Squat", "weight_kg": 100, "reps": 5})
-    with db.session_scope() as s:
-        squat = s.scalar(select(Exercise.id).where(Exercise.name == "Back Squat"))
-        s.add(models.EntryVersion(user_id=uid, kind="lift_session", entry_id=logged["id"], by="web", why="edit",
-                                  before=json.dumps({"notes": "old", "sets": [[squat, 1, 90.0, 5], [squat, 2, 95.0, 3]]})))
-    undone = services.restore_entry(uid, "lift_session", logged["id"], "claude", undo_edit=True)
-    assert undone["undone"] is True
-    assert _sets(undone["entry"]) == [("Back Squat", 1, 90, 5, None, None), ("Back Squat", 2, 95, 3, None, None)]
-    assert undone["entry"]["notes"] == "old"
-    # Equal sets of four and of six are the same sets: an undo back to them leaves the rows as they are. The set
-    # objects themselves are compared, not their ids: SQLite gives a rebuilt set the id a deleted one had.
-    with db.session_scope() as s:
-        row = s.get(models.LiftSession, logged["id"])
-        held = list(row.sets)
-        common.put_back(s, row, {"sets": [[squat, 1, 90.0, 5], [squat, 2, 95.0, 3]]})
-        assert len(row.sets) == len(held) and all(now is was for now, was in zip(row.sets, held))
 
 
 # ---------------------------------------------------------------- R10 and R11: routines, goals and imports take reps

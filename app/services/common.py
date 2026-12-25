@@ -24,11 +24,10 @@ always be able to leave, and to turn Claude down. A call that reaches the servic
 direct service call, as in the tests) therefore gets one more allowed write than a call through MCP
 or the web.
 
-A call of several entries counts each of them once every store has switched (counted, COUNTED), in memory and on its
-row, but its limit is asked once (app/items.py). Refused by the rows for that limit it counts as 1 in both. A yes or a
+A call of several entries counts each of them (counted, COUNTED), in memory and on its row, but its limit is asked once (app/items.py). Refused by the rows for that limit it counts as 1 in both. A yes or a
 no to a weigh-in that waits has YES_ROOM writes more, so the call that asked never shuts out its answer (room_for).
 
-An import call (import_entries) is one write, whatever it carries. Its rows have their own cap, IMPORT_LIMIT
+An import call (import_entries) is one write, whatever it carries. Its rows have their own cap, FOLDED_IMPORT_LIMIT
 imported rows created in any IMPORT_WINDOW_HOURS, which app.services.imports checks.
 
 The read throttle. check_read_limit() counts one read function's rows the same way (find_food: more
@@ -57,7 +56,7 @@ The duplicate guard. dedupe_key() is a SHA-256 of an entry's defining values, no
 find_duplicate() looks for a live entry of the same person with the same date and key, created in
 the last DUPLICATE_MINUTES. A stored key is what an entry was written under: an import's keeps it
 through an edit, and a set of foods can lose some of its foods. So the key finds the candidates, and for
-a food, and for every kind in the new stores, the entry as it stands now decides (holds). It reads the
+a food, a weigh-in, a measurement and a cardio entry, the entry as it stands now decides (holds). It reads the
 entry's own created_at, and runs for the web and for Claude alike.
 
 A write's own key (contract idempotency.md). A caller may send a key with any write. The MCP wrapper and
@@ -74,10 +73,10 @@ to ANSWER_WAIT, while it is younger than ANSWER_LOST: an older one is already_do
 the work and the lock. A row whose answer is too large to keep is made that old at once (D10). Every read and delete of write_key names the person's id.
 
 An entry's versions (contract edit-history.md). An edit keeps the row as it stood: keep_version() writes it to
-entry_version in the edit's own transaction, before the row changes, and drops the entry's versions beyond the
-newest VERSIONS_KEPT. version_of() is the one shape for all six kinds, and put_back() the one way back
+fitness_revision, or to the kind's own history (OWN_HISTORY), in the edit's own transaction, before the row changes,
+and drops the entry's versions beyond the newest VERSIONS_KEPT. put_back() is the one way back
 (restore_entry with undo_edit, through newest_version and read_version). A version older than VERSION_DAYS is
-never put back. Every read and delete of entry_version names the person's id. entry_changed() refuses a web
+never put back. Every read and delete of a version names the person's id. entry_changed() refuses a web
 edit form drawn before the entry's last change.
 
 Units (contract units.md). units_note() is the one question about units: a write that sent a weight in lb, or a
@@ -100,12 +99,10 @@ from typing import NamedTuple
 from sqlalchemy import Date, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app import db, fitness_store, formatting, import_store, measure_store, rules, users, weight_store
+from app import db, fitness_store, formatting, measure_store, rules, users, weight_store
 from app.calllog import KEY_HOURS, REQUEST_ID, VERSION_DAYS
-from app.models import (
-    CALLERS, STATUSES, Bodyweight, CallLog, CardioEntry, Exercise, ExerciseAlias, LiftSession, LiftSet,
-    Measurement, User, WriteKey,
-)
+from app.fitness_store import ActivitySession as LiftSession, ActivitySet as LiftSet
+from app.models import CALLERS, STATUSES, CallLog, Exercise, ExerciseAlias, User, WriteKey
 from app.rules import as_sent, error, keep, quote, span, to_float
 from migrations.notes_v1 import TABLES as NOTED_LATER
 
@@ -159,11 +156,9 @@ WRITE_WINDOW_MINUTES = 10
 READ_LIMIT = 120  # a throttled read (find_food): its own rows in the same 10 minutes
 READS_LIMIT = 300  # every read-level function through MCP, together, in the same 10 minutes
 # The import's own cap, beside the write limit: one import_entries call is one call-log row, so one write of the
-# 120 however many rows it carries, a dry run too. So the rows themselves are capped here: at most IMPORT_LIMIT
-# rows with logged_by "import" created in any IMPORT_WINDOW_HOURS (app.services.imports). FOLDED_IMPORT_LIMIT on the
-# folded surface (the rebuild on and every store switched), the owner's word (2026-12-20); every other surface keeps
-# IMPORT_LIMIT.
-IMPORT_LIMIT = 10_000
+# 120 however many rows it carries, a dry run too. So the rows themselves are capped here: at most FOLDED_IMPORT_LIMIT
+# rows with logged_by "import" created in any IMPORT_WINDOW_HOURS (app.services.imports), the owner's word (2026-12-20).
+IMPORT_LIMIT = 10_000  # app.services.imports reads it by name
 FOLDED_IMPORT_LIMIT = 50_000
 IMPORT_WINDOW_HOURS = 24
 SUSPENDED_STATUS = STATUSES[1]  # a suspended account's status
@@ -172,9 +167,9 @@ SUSPENDED_CODE = "account_suspended"  # the code a suspended account's calls are
 LIMIT_CODES = ("too_many_writes", "too_many_reads")
 # A call that holds several things in a list of its own counts each of them against its limit, in memory and on the
 # call's row: the list, by function, and the most of it a call may hold. One list a call. A list that is one thing
-# written, such as save_food's items (a meal's parts), is not here. Folded only (counted).
+# written, such as save_food's items (a meal's parts), is not here.
 COUNTED: dict[str, dict[str, int]] = {
-    "get_data": {"queries": 5}, "query_context": {"queries": 5}, "get_figures": {"show": 10},
+    "get_data": {"queries": 5}, "get_figures": {"show": 10},
     "log": {"items": 20}, "edit_entry": {"items": 20}, "restore_entry": {"items": 20}}
 YES_ROOM = 10  # writes over WRITE_LIMIT that only a yes or a no to an entry that waits may use (room_for)
 LIMIT_ASKED = "write_limit_asked"  # in a session's info: the limit was asked once for the whole call (app/items.py)
@@ -278,8 +273,7 @@ def lock_user(s: Session, user_id: int, *, checked: bool = True) -> User | None:
             return None
     elif s.scalar(lock_statement(dialect, user_id)) is None:
         return None
-    if weight_store.active():
-        weight_store.verify(s.connection())
+    weight_store.verify(s.connection())
     # The lock statement flushed what the session held; the row is now read as it is under the lock
     user = s.get(User, user_id, populate_existing=True)
     # D6: a key sent again keeps its answer (the look-up first, which raises KeyKept), then the re-check of what the
@@ -628,11 +622,8 @@ def invalid_key() -> dict:
 
 
 def key_missing() -> dict:
-    """invalid_key for a yes or a no that came with no key: folded, its fix says to send one, not to leave it out."""
-    refused = invalid_key()
-    if not import_store.folded():
-        return refused
-    return {**refused, "fix": "Send the same call with a key of 8 to 64 letters, digits, - or _."}
+    """invalid_key for a yes or a no that came with no key: its fix says to send one, not to leave it out."""
+    return {**invalid_key(), "fix": "Send the same call with a key of 8 to 64 letters, digits, - or _."}
 
 
 def key_reused() -> dict:
@@ -787,9 +778,9 @@ def listed(value):
 
 def counted(function: str, sent) -> int:
     """What a call counts as against its limit: as many as its list (COUNTED) holds, at most the most it may hold and
-    never less than 1; 1 for any other call, and for every call off the folded surface."""
+    never less than 1; 1 for any other call."""
     lists = COUNTED.get(function)
-    if lists is None or not isinstance(sent, dict) or not import_store.folded():
+    if lists is None or not isinstance(sent, dict):
         return 1
     held = ((listed(sent.get(name)), most) for name, most in lists.items())
     return max([1, *(min(len(value), most) for value, most in held if isinstance(value, list))])
@@ -798,8 +789,8 @@ def counted(function: str, sent) -> int:
 def room_for(function: str, sent) -> int:
     """The writes over WRITE_LIMIT this call may use at the door: YES_ROOM for a yes or a no to a weigh-in or a set
     that waits, else 0. The question ends after 5 minutes and the limit's wait can be 10, so without it the call that asked could
-    shut out its own answer. weight.resolve asks the rows with the same room. Folded only."""
-    if function != "log" or not isinstance(sent, dict) or not import_store.folded():
+    shut out its own answer. weight.resolve asks the rows with the same room."""
+    if function != "log" or not isinstance(sent, dict):
         return 0
     from app.log_shape import resolve_kind  # here: it reads the argument models, which most of this module's users do not
     details = listed(sent.get("details"))
@@ -815,7 +806,7 @@ def check_write_limit(s: Session, user_id: int, room: int = 0) -> dict | None:
     row leaves the window, at least 1. A direct service call has no own row, so it gets one more
     allowed write than a call through MCP or the web. Call it right after lock_user.
 
-    Folded, each item of a call counts (write_count), and room is what a yes or a no may use over the limit
+    Each item of a call counts (write_count), and room is what a yes or a no may use over the limit
     (YES_ROOM). A call of several items asks once: with LIMIT_ASKED on the session every later ask in it passes."""
     if s.info.get(LIMIT_ASKED):
         return None
@@ -826,12 +817,11 @@ def check_write_limit(s: Session, user_id: int, room: int = 0) -> dict | None:
 
 
 def write_count(s: Session, user_id: int) -> tuple[int, int]:
-    """(this person's writes in the window from the rows, minutes to wait), as _counted gives them; folded, each item
-    of a call that held several is a write (_batched)."""
-    functions = WRITE_FUNCTIONS + (("record_precision",) if weight_store.active() else ())
-    count, wait = _counted(s, user_id, functions)
-    if count and import_store.folded():
-        count += _batched(s, user_id, functions)
+    """(this person's writes in the window from the rows, minutes to wait), as _counted gives them; each item of a call
+    that held several is a write (_batched)."""
+    count, wait = _counted(s, user_id, WRITE_FUNCTIONS)
+    if count:
+        count += _batched(s, user_id, WRITE_FUNCTIONS)
     return count, wait
 
 
@@ -913,9 +903,8 @@ def check_reads(user_id: int, functions, limit: int = READS_LIMIT, extra: int = 
     """too_many_reads when this person has more than `limit` call-log rows of these functions (every
     read-level one) started in the last WRITE_WINDOW_MINUTES, this call's own row among them; else None.
     Its own short session, no lock, nothing written: the MCP wrapper calls it before the read's work. extra: reads
-    this call makes beyond its own row. batches: once every store has switched, each query of a batched get_data
-    counts, as the window in memory (Admission.count) counts it, read from its row (_batched), so a restart forgets
-    none; without it, a row counts as one, as before."""
+    this call makes beyond its own row. batches: each query of a batched get_data counts, as the window in memory (Admission.count) counts it, read from its row (_batched), so a restart forgets
+    none; without it, a row counts as one."""
     with db.new_session() as s:
         count, wait = _counted(s, user_id, tuple(functions))
         if batches and count:
@@ -980,10 +969,8 @@ def holds(row, key: str) -> bool:
 
 def find_duplicate(s: Session, model, user_id: int, on: date, key: str):
     """The first live entry of this person with the same date and key, created in the last
-    DUPLICATE_MINUTES, or None. In the new stores it must still hold what the key was made from. In the tables
-    before them an entry changed since is still the same log said twice, as it always was."""
-    before = model in (Bodyweight, CardioEntry, Measurement)
-    return next((row for row in logged_under(s, model, user_id, on, key) if before or holds(row, key)), None)
+    DUPLICATE_MINUTES, that still holds what the key was made from, or None."""
+    return next((row for row in logged_under(s, model, user_id, on, key) if holds(row, key)), None)
 
 
 def duplicate_note(noun: str) -> str:
@@ -995,10 +982,9 @@ def exercises(s: Session, kind: str | None = None, user_id: int | None = None) -
     """Every row on the list of a kind, by id. A retired row is left out: it is never matched (exercise-list.md R2).
     A session's sets still reach it through their own exercise.
 
-    With an account, on the folded surface (own), the person's own exercises too, but those they hid, and their own
-    names are loaded for the matcher (rules.OWN). A shared row that took the name of one of their own is left out of
-    their list: theirs is used until they merge it. With no account, or on any other surface, the shared list alone,
-    as before, and rules.OWN is no one."""
+    With an account, the person's own exercises too (own), but those they hid, and their own names are loaded for the
+    matcher (rules.OWN). A shared row that took the name of one of their own is left out of their list: theirs is used
+    until they merge it. With no account, the shared list alone, and rules.OWN is no one."""
     mine = own(s, user_id)
     query = select(Exercise).where(Exercise.retired.is_(False)).order_by(Exercise.id)
     if mine.user_id is None:
@@ -1014,9 +1000,8 @@ def exercises(s: Session, kind: str | None = None, user_id: int | None = None) -
 
 def own(s: Session, user_id: int | None) -> rules.Own:
     """The person's own exercises, hidden ones too, and their own names for exercises, set as rules.OWN for the
-    matcher and returned. rules.NO_ONE with no account, or anywhere but the folded surface (import_store.folded):
-    there a person has none, and every answer is as it was."""
-    if user_id is None or not import_store.folded():
+    matcher and returned. rules.NO_ONE with no account."""
+    if user_id is None:
         rules.OWN.set(rules.NO_ONE)
         return rules.NO_ONE
     rows = list(s.scalars(select(Exercise).where(Exercise.user_id == user_id).order_by(Exercise.id)))
@@ -1054,15 +1039,14 @@ def row_dict(row, hidden=HIDDEN_COLUMNS) -> dict:
 
 # ---------------------------------------------------------------- an entry's note
 
-ALWAYS_NOTED = ("lift_session", "cardio_entry")  # the kinds with a note on every surface
-NOTED_FOLDED = ("bodyweight", "measurement", "food_entry", "climb", "day")  # and those only with every store switched
+NOTED = ("lift_session", "cardio_entry", "bodyweight", "measurement", "food_entry", "climb", "day")
 NOTE_LEFT_OUT = " The note sent with it was not added: add it with edit_entry."
 
 
 def takes_notes(kind: str) -> bool:
-    """Whether an entry of this kind takes a note on this surface. The one place that says so for the services; the
-    shape of log is told by a flag (log_shape.route), as it reads no service."""
-    return kind in ALWAYS_NOTED or (kind in NOTED_FOLDED and import_store.folded())
+    """Whether an entry of this kind takes a note. The one place that says so for the services; the shape of log is
+    told by a flag (log_shape.route), as it reads no service."""
+    return kind in NOTED
 
 
 def entry_notes(data: dict) -> tuple[str, dict | None]:
@@ -1072,10 +1056,8 @@ def entry_notes(data: dict) -> tuple[str, dict | None]:
 
 def note_left_out(sent: list[tuple], stored: list[tuple]) -> str:
     """The sentence that ends a repeat's summary when a note it came with is on no stored row, for the kinds whose
-    duplicate key leaves notes out; "" when each is there, when none was sent, and on a surface not folded. sent and
-    stored: (what the row is, its note) each, in any order."""
-    if not import_store.folded():
-        return ""
+    duplicate key leaves notes out; "" when each is there and when none was sent. sent and stored: (what the row is, its
+    note) each, in any order."""
     missing = Counter(pair for pair in sent if pair[1]) - Counter(stored)
     return NOTE_LEFT_OUT if missing else ""
 
@@ -1093,9 +1075,9 @@ ADDED_IN_0015 = {"food_entry": ("protein_g", "carbs_g", "fat_g", "macros_estimat
 def version_of(row) -> dict:
     """A row as a version holds it: every stored column but NOT_KEPT, the hidden ones too, and a lift session's
     sets as [exercise id, set number, weight, reps, time_s, distance_m] in the order they were logged (exercise-list.md
-    R15). One shape for all six kinds."""
+    R15). One shape for every kind."""
     out = row_dict(row, NOT_KEPT)
-    if isinstance(row, fitness_store.SESSIONS):
+    if isinstance(row, LiftSession):
         out["sets"] = _sets(row)
     return out
 
@@ -1121,12 +1103,11 @@ def _versions(kept, kind: str, row) -> tuple:
 
 
 def add_version(s: Session, kept, kind: str, row, before: dict, by: str, why: str) -> None:
-    """before as the row's newest version in kept (EntryVersion or fitness_store.Revision), then the row's versions
-    beyond the newest VERSIONS_KEPT deleted. The one insert and the one trim for both tables: an entry's
-    (keep_version) and an own exercise's or name's (exercises_own._keep), who each move the row's revision on."""
-    stamp = {"created_at": db.utcnow()} if kept is fitness_store.Revision else {}  # the old table stamps its own
+    """before as the row's newest version in kept (fitness_store.Revision), then the row's versions beyond the newest
+    VERSIONS_KEPT deleted. The one insert and the one trim: an entry's (keep_version) and an own exercise's or name's
+    (exercises_own._keep), who each move the row's revision on."""
     s.add(kept(user_id=row.user_id, kind=kind, entry_id=row.id, by=by, why=why, request_id=REQUEST_ID.get(),
-               before=json.dumps(before), **stamp))
+               before=json.dumps(before), created_at=db.utcnow()))
     s.flush()
     mine = _versions(kept, kind, row)
     oldest_kept = s.scalar(select(kept.id).where(*mine).order_by(kept.id.desc()).offset(VERSIONS_KEPT - 1).limit(1))
@@ -1136,11 +1117,10 @@ def add_version(s: Session, kept, kind: str, row, before: dict, by: str, why: st
 
 def keep_version(s: Session, row, by: str, why: str = "edit") -> None:
     """Keep the row as it stands as its entry's newest version, in the write's own transaction, before the row
-    changes (add_version, which drops the versions past the limit). A switched entry keeps its versions in the new
-    store (fitness_store.versions, or OWN_HISTORY) and moves to its next revision."""
+    changes (add_version, which drops the versions past the limit), and move the row to its next revision."""
     own = OWN_HISTORY.get(type(row))
     if own is None:
-        add_version(s, fitness_store.versions(row), fitness_store.kind_of(row), row, version_of(row), by, why)
+        add_version(s, fitness_store.Revision, fitness_store.kind_of(row), row, version_of(row), by, why)
         fitness_store.turn(row)
     else:
         _add_own(s, own, row, by, why)
@@ -1178,7 +1158,7 @@ def newest_version(s: Session, row):
         return s.execute(select(own.c.action.label("why"), own.c.snapshot.label("before")).where(
             own.c.user_id == row.user_id, own.c.entry_id == row.id, own.c.action.in_(("edit", "undo")),
             own.c.at >= since).order_by(own.c.revision.desc()).limit(1)).first()
-    kept = fitness_store.versions(row)
+    kept = fitness_store.Revision
     return s.scalar(select(kept).where(*_versions(kept, fitness_store.kind_of(row), row), kept.created_at >= since)
                     .order_by(kept.id.desc()).limit(1))
 
@@ -1190,7 +1170,7 @@ def read_version(model, version) -> dict:
     for column in model.__table__.columns:
         if isinstance(column.type, Date) and values.get(column.name) is not None:
             values[column.name] = date.fromisoformat(values[column.name])
-        # a switched entry's known time, a switched goal's closing time
+        # an entry's known time, a goal's closing time
         if column.name in ("occurred_at", "closed_at") and values.get(column.name) is not None:
             values[column.name] = datetime.fromisoformat(values[column.name])
     return values
@@ -1212,32 +1192,22 @@ def put_back(s: Session, row, values: dict) -> None:
     if kept is not None and kept != _sets(row):  # old first (hardening D9), as edit_entry replaces them
         row.sets = []
         s.flush()
-        part = fitness_store.ActivitySet if isinstance(row, fitness_store.ActivitySession) else LiftSet
-        row.sets = [part(exercise_id=e, set_number=n, weight_kg=w, reps=r, time_s=t, distance_m=d)
+        row.sets = [LiftSet(exercise_id=e, set_number=n, weight_kg=w, reps=r, time_s=t, distance_m=d)
                     for e, n, w, r, t, d in kept]
     row.updated_at = db.utcnow()
     s.flush()
     s.expire(row)  # what the row is joined to (its activity, its saved food, its sets) is read again
 
 
-def revision_of(row) -> dict:
-    """{revision} for a goal, a routine or the program on the switched store, to send back with its next change; {} on
-    the old store, whose answers stay as they were."""
-    return {"revision": row.revision} if isinstance(row, fitness_store.PLANS) else {}
-
-
-def plan_not_allowed(s: Session, user: User, by: str) -> dict | None:
-    """On the switched plan store, consent_required for an account that may not change health data by this channel
-    (weight._allowed); None when it may, and always None while plans are on the old tables. A goal's, a routine's and
-    the program's writes ask it right after lock_user and check_write_limit."""
-    if not fitness_store.active("plan"):
-        return None
+def not_authorized(s: Session, user: User, by: str) -> dict | None:
+    """consent_required for an account that may not change health data by this channel (weight._allowed); None when it
+    may. A write asks it right after lock_user and check_write_limit."""
     from app.services import weight
     return None if weight._allowed(s, user, by) else weight._refused()
 
 
 def stated_time(user: User, value, on: date) -> tuple[datetime | None, dict | None]:
-    """An entry's occurred_at on a switched store: (the time, None), (None, None) when none was sent, or (None,
+    """An entry's occurred_at: (the time, None), (None, None) when none was sent, or (None,
     invalid_date) for a time with no UTC offset, or one whose day in the person's zone is not the entry's date."""
     if value is None:
         return None, None

@@ -2,14 +2,13 @@ from datetime import date, timedelta
 
 from sqlalchemy import select
 
-from app import fitness_store, users
-from app.models import Exercise, LiftSession, LiftSet, Routine
+from app import users
+from app.fitness_store import ActivitySession as LiftSession, ActivitySet as LiftSet, PlanRoutine as Routine
+from app.models import Exercise
 from app.services import programs, routines
 
 
 def compare_plan(s, user, exercise: str, today: date):
-    Goal, Routine, Program = fitness_store.plans()
-    LiftSession, LiftSet = fitness_store.lifts()
     program = programs.live_program(s, user.id)
     if program is None:
         return None

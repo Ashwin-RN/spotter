@@ -180,7 +180,6 @@ WEIGHT_KEYS = ROW | {"kg", "original_unit", "original_value"}
 EVENT_KEYS = ROW | {"kind", "mode", "value", "unit", "original_value", "original_unit"}
 DAY_KEYS = {"id", "date", "kind", "value", "unit", "logged_by", "revision", "created_at", "updated_at", "deleted_at"}
 CLIMB_KEYS = ROW | {"scale", "grade", "attempts", "completed"}
-OLD_KEYS = {"id", "date", "logged_by", "created_at", "updated_at", "deleted_at"}
 
 
 def test_folded_an_entry_with_no_note_answers_and_is_kept_with_the_same_keys(person):
@@ -203,43 +202,6 @@ def test_folded_an_entry_with_no_note_answers_and_is_kept_with_the_same_keys(per
         assert "notes" not in snapshots(kind, entry_id)[0], kind
         deleted = ok(services.delete_entry(person, kind, entry_id))
         assert set(deleted["entry"]) == keys, kind
-
-
-@pytest.mark.parametrize("mixed", sorted(MIXED), indirect=True)
-def test_mixed_an_entry_answers_with_the_same_keys_and_its_edit_takes_no_note(mixed):
-    uid = _mixed_person(mixed)
-    assert not import_store.folded()
-    measured, fed = measure_store.active(), fitness_store.active("food")
-    weighed, waisted = ok(log_weight(uid, notes=NOTE)), ok(log_waist(uid, notes=NOTE))  # read by nothing, as before
-    eaten = ok(eat(uid, RICE, notes=NOTE))
-    want = {"bodyweight": WEIGHT_KEYS, "measurement": EVENT_KEYS if measured else OLD_KEYS | {"kind", "value", "unit"},
-            "food_entry": FOOD_KEYS if fed else FOOD_KEYS - {"revision"}}
-    assert set(weighed["weigh_in"]) == want["bodyweight"] and set(waisted["measurement"]) == want["measurement"]
-    assert set(eaten["entries"][0]) == want["food_entry"]
-    said = {"bodyweight": ("'notes' cannot be edited on a weigh-in.", "A weigh-in can change: date, kg."),
-            "measurement": ("'notes' cannot be edited on a measurement.", "A measurement can change: date, value."),
-            "food_entry": ("'notes' cannot be edited on a food entry.",
-                           "A food entry can change: date, meal, description, kcal, protein_g, carbs_g, fat_g, "
-                           "portion.")}
-    for kind, entry_id in (("bodyweight", weighed["id"]), ("measurement", waisted["id"]),
-                           ("food_entry", eaten["ids"][0])):
-        out = edit(uid, kind, entry_id, notes=NOTE)
-        assert (out["message"], out["fix"]) == said[kind]
-        out = ok(edit(uid, kind, entry_id, **CHANGE[kind]))
-        assert "notes" not in out["after"], kind
-    refused = eat(uid, {**RICE, "notes": NOTE})
-    assert refused["message"] == "Entry 1: 'notes' is not a field of a food entry."
-    assert refused["fix"] == ("Use: description, meal, kcal, estimated, portion, protein_g, carbs_g, fat_g, "
-                              "macros_estimated, saved_food_id, servings, usda_fdc_id, grams. source is decided by the "
-                              "server.")
-    day = services.get_log(uid)["days"][0]
-    assert "climbs" not in day and NOTE not in json.dumps(day)
-    if fitness_store.active("activity"):
-        climbed = climb(uid)
-        out = edit(uid, "climb", climbed, notes=NOTE)
-        assert (out["message"], out["fix"]) == ("'notes' cannot be edited on a climb.",
-                                                "A climb can change: date, scale, grade, attempts, completed.")
-        assert set(ok(edit(uid, "climb", climbed, attempts=5))["after"]) == CLIMB_KEYS
 
 
 @pytest.mark.parametrize("mixed", ["notes, no food", "five, no notes"], indirect=True)
@@ -447,14 +409,6 @@ def test_a_set_is_still_a_duplicate_after_an_edit_that_leaves_what_the_food_is(p
     assert not ok(eat(person, OATS, MILK, RICE))["duplicate"]
 
 
-@pytest.mark.parametrize("mixed", ["five, no notes"], indirect=True)
-def test_mixed_an_edited_food_still_leaves_its_set(mixed):
-    uid = _mixed_person(mixed)
-    first = ok(eat(uid, OATS, MILK))
-    ok(edit(uid, "food_entry", first["ids"][0], portion="a bowl"))
-    assert not ok(eat(uid, OATS, MILK))["duplicate"]
-
-
 # ---------------------------------------------------------------- the same entry sent again with another note
 
 def log_run(uid, **more):
@@ -502,16 +456,6 @@ def test_two_same_foods_with_one_note_between_them_are_counted(person):
 def test_note_left_out_counts_each_note_with_what_its_row_is(person):
     assert common.note_left_out([("a", "")], []) == "" == common.note_left_out([("a", NOTE)], [("a", NOTE)])
     assert common.note_left_out([("a", NOTE)], [("b", NOTE)]) == LEFT_OUT
-
-
-@pytest.mark.parametrize("mixed", sorted(MIXED), indirect=True)
-def test_mixed_a_repeat_says_no_word_of_a_note(mixed):
-    uid = _mixed_person(mixed)
-    for log in (log_weight, log_waist, log_run, lambda uid, **more: eat(uid, RICE, **more)):
-        ok(log(uid))
-        out = ok(log(uid, notes=NOTE))
-        assert out["duplicate"] and "note" not in out["summary"]
-    assert common.note_left_out([("a", NOTE)], []) == ""
 
 
 # ---------------------------------------------------------------- an import, with this package alone
@@ -594,24 +538,6 @@ def test_takes_notes_and_route_agree_on_every_kind_folded(person):
         inside = log_shape.route({"kind": kind, **call, "details": details}, every_kind_notes=True).refusal
         assert inside["message"] == "details.notes: notes goes at the top of log, beside kind."
         assert inside["fix"] == "Send notes at the top of log, not in details."
-
-
-@pytest.mark.parametrize("mixed", sorted(MIXED), indirect=True)
-def test_takes_notes_and_route_agree_on_every_kind_mixed(mixed):
-    for kind, call in CALLS.items():
-        takes = common.takes_notes(TABLE[kind])
-        assert takes == (kind in log_shape.NOTES_KINDS)
-        routed = log_shape.route({"kind": kind, **call, "notes": NOTE})
-        assert (routed.refusal is None) == takes
-        inside = log_shape.route({"kind": kind, **call, "details": {**call.get("details", {}), "notes": NOTE}}).refusal
-        if takes:
-            assert routed.arguments["notes"] == NOTE and "goes at the top of log" in inside["message"]
-            continue
-        assert (routed.refusal["message"], routed.refusal["fix"]) == (
-            f"{kind} takes no notes.", "Leave notes out: only lifts and cardio take notes.")
-        assert inside["message"] == f"'details.notes' is not a field {kind} takes in details."
-        assert "notes" not in log_shape.route({"kind": kind, **call, "notes": None}).arguments
-    assert not common.takes_notes("climb")
 
 
 def test_the_page_of_notes_has_a_link_and_is_no_named_page():

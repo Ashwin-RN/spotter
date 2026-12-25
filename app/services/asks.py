@@ -133,7 +133,7 @@ def _answered(s, user_id: int, question: Question, row, today: date) -> bool:
 def offer(s, user) -> dict | None:
     """The question to offer now, kept as asked, or None. Called under the account's lock, in the transaction of the log
     whose answer carries it. Off, it reads the choice alone."""
-    if not shape_store.active() or not isinstance(users.zone_for(user.time_zone), ZoneInfo):
+    if not isinstance(users.zone_for(user.time_zone), ZoneInfo):
         return None
     on, since = choice(s, user.id)
     if not on:

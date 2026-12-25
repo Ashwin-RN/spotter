@@ -5,7 +5,6 @@ active, and a second account sees nothing of the first."""
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
-import pytest
 from sqlalchemy import func, select
 
 from app import calllog, config, context_api, db, fitness_store, metrics, services
@@ -98,16 +97,6 @@ def test_a_known_time_is_kept_and_a_time_on_another_day_is_refused(person, make_
     assert "error" not in theirs and theirs["entry"]["zone"] == "UTC"
     assert count(fitness_store.cardio, other) == 1 and count(fitness_store.cardio, person) == 1
     assert services.edit_entry(other, "cardio_entry", entry["id"], {"minutes": 1}, "web")["error"] == "not_found"
-
-
-@pytest.mark.old_side
-def test_without_the_switch_a_known_time_is_not_a_cardio_field(make_user):
-    uid = make_user(time_zone="UTC").id
-    out = services.log_cardio(uid, {"exercise": "Outdoor Run", "minutes": 30,
-                                    "occurred_at": "2026-12-17T07:10:00+00:00"}, "claude")
-    assert out["error"] == "invalid_field" and "occurred_at" not in out["fix"]
-    plain = services.log_cardio(uid, {"exercise": "Outdoor Run", "minutes": 30}, "claude")
-    assert "revision" not in plain["entry"] and "zone" not in plain["entry"]
 
 
 def test_withdrawn_sharing_refuses_cardio_food_and_saved_foods(person):

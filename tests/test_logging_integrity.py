@@ -1,12 +1,9 @@
 from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
 
-import pytest
 from sqlalchemy import func, select
 
-from app import db, log_shape, models, services, users, weight_store
+from app import db, log_shape, services, users
 from tests.live import Bodyweight, LiftSet
-from app.services import body
 
 
 SQUAT = {"exercise": "Back Squat", "weight_kg": 80, "reps": 5}
@@ -19,8 +16,6 @@ def _append(person, session, *positions, weight=80, **options):
 
 
 def _count(model):
-    if model is Bodyweight and not weight_store.active():
-        model = models.Bodyweight  # a test of the old side
     with db.new_session() as s:
         return s.scalar(select(func.count()).select_from(model))
 
@@ -100,28 +95,3 @@ def test_an_unusual_weight_waits_for_its_own_proposal_the_person_s_and_in_time(m
 
 
 # The live side is the test above: its confirmation is a proposal it keeps, not a signed token.
-@pytest.mark.old_side
-def test_unusual_weight_requires_first_party_payload_and_live_state_confirmation(make_user, monkeypatch):
-    instant = datetime(2026, 12, 18, 12, tzinfo=timezone.utc)
-    monkeypatch.setattr(db, "utcnow", lambda: instant)
-    monkeypatch.setattr(body, "get_settings", lambda: SimpleNamespace(session_key="test-only-key"))
-    person = make_user(time_zone="UTC")
-    previous = services.log_bodyweight(person.id, {"kg": 75}, "web")
-    assert previous["weigh_in"]["kg"] == 75
-    proposed = {"kg": 85, "intent": "bodyweight"}
-    response = services.log_bodyweight(person.id, {**proposed, "confirm": True}, "claude")
-    assert response["error"] == "ask_first"
-    token = response["confirmation"]
-    assert services.log_bodyweight(person.id, {**proposed, "confirmation": token}, "claude")["error"] == "ask_first"
-    assert body.confirm_bodyweight(person.id, {"kg": 86}, token)["error"] == "invalid_confirmation"
-    other = make_user(time_zone="UTC")
-    assert body.confirm_bodyweight(other.id, proposed, token)["error"] == "invalid_confirmation"
-    instant += timedelta(minutes=6)
-    assert body.confirm_bodyweight(person.id, proposed, token)["error"] == "invalid_confirmation"
-    assert _count(Bodyweight) == 1
-
-    token = services.log_bodyweight(person.id, proposed, "claude")["confirmation"]
-    result = body.confirm_bodyweight(person.id, proposed, token)
-    assert result["weigh_in"]["kg"] == 85
-    assert body.confirm_bodyweight(person.id, proposed, token)["error"] == "invalid_confirmation"
-    assert _count(Bodyweight) == 2

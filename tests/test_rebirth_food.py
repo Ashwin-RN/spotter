@@ -12,32 +12,19 @@ from sqlalchemy import func, select
 from app import config, db, exercises, fitness_store, measure_store, services, weight_store
 from app.services import account, consent, export
 from tests.conftest import alembic_config, new_database, settings
+from tests.test_rebirth_plans import (
+    ACTIVITY, EVERY_WRITER as WRITERS, FOOD as FLOORS, PLAN, _switch_every as _switch,
+)
 
 NOW = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
 DAY = "2026-12-17"
 YESTERDAY = "2026-12-16"
-ACTIVITY = {"lift_session": 900, "cardio_entry": 800, "climb": 700}
-FLOORS = {"saved_food": 400, "food_entry": 300}
-WRITERS = dict(weight_writer="candidate", measure_writer="candidate", activity_writer="candidate",
-               food_writer="candidate")
 
 
 def _migrated(tmp_path, name="food.db"):
     url = "sqlite:///" + (tmp_path / name).as_posix()
     new_database(url)
     return url
-
-
-def _switch(url, *, food=True):
-    engine = db.make_engine(url)
-    try:
-        weight_store.activate(engine, writer="candidate", historical_max=500)
-        measure_store.activate(engine, writer="candidate", historical_max=600)
-        fitness_store.activate(engine, "activity", writer="candidate", historical_max=ACTIVITY)
-        if food:
-            fitness_store.activate(engine, "food", writer="candidate", historical_max=FLOORS)
-    finally:
-        engine.dispose()
 
 
 @pytest.fixture
@@ -224,24 +211,6 @@ def test_another_account_cannot_reach_a_food(person, make_user):
 
 # ---------------------------------------------------------------- the switch itself
 
-def test_without_the_food_switch_food_stays_on_the_old_tables(tmp_path, make_user):
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "no-food.db")
-    _switch(url, food=False)
-    try:
-        config.use_settings(settings(database_url=url, rebuild_enabled=True, weight_writer="candidate",
-                                     measure_writer="candidate", activity_writer="candidate"))
-        uid = make_user(time_zone="UTC").id
-        out = services.log_food(uid, {"entries": [{"description": "Dal", "kcal": 180}]}, "claude")
-        assert "error" not in out
-        with db.session_scope() as s:
-            assert s.scalar(select(func.count()).select_from(fitness_store.eaten)) == 0
-            assert s.scalar(select(func.count()).select_from(db_table("food_entry"))) == 1
-    finally:
-        db.dispose()
-        config.use_settings(previous)
-
-
 def test_an_old_food_id_reaches_nothing_and_the_old_tables_take_no_writes(tmp_path):
     previous = config.get_settings()
     url = "sqlite:///" + (tmp_path / "populated.db").as_posix()
@@ -267,6 +236,8 @@ def test_an_old_food_id_reaches_nothing_and_the_old_tables_take_no_writes(tmp_pa
             bad.dispose()
     engine = db.make_engine(url)
     fitness_store.activate(engine, "food", writer="candidate", historical_max=FLOORS)
+    fitness_store.activate(engine, "plan", writer="candidate", historical_max=PLAN)
+    fitness_store.activate(engine, "memory", writer="candidate", historical_max={"note": 0})
     with pytest.raises(Exception, match="retired"):
         with engine.begin() as c:
             c.exec_driver_sql("UPDATE food_entry SET kcal = 1 WHERE id = 9")

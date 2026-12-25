@@ -20,7 +20,7 @@ save_program(user_id, data, by)
     One row a person, deleted or not (uq_program_user_id). None makes one (created true). One is replaced, its name
     too, and brought back if deleted. Blocks are stored as [{"weeks": n, "days": [{"weekday": "monday", "routine":
     "Push day"}]}], days in weekday order. A live program whose name, start and blocks are what is stored writes
-    nothing: updated_at stays, and the answer says it is already saved. No version is kept: nothing undoes a replace.
+    nothing: updated_at stays, and the answer says it is already saved.
     Returns {kind: "program", id, created, program {id, name, start_on, blocks, weeks, updated_at}, summary, links
     {routines}} or {error, message, fix}. The write locks the user row first (common.lock_user), then checks the
     write limit (common.check_write_limit), before any other read or work.
@@ -42,13 +42,11 @@ program_words(row, today)
     The program in one line, for a delete's preview: "PPL: 8 weeks from Mon 23 Nov. Push day on Monday, Pull day on
     Wednesday and Legs day on Friday."
 
-On the switched store (fitness_store.active("plan"), Stage 6, note of 2026-12-19), which overrules "No version is
-kept" above: the program is a PlanProgram row, the old table never read. A write refuses an account without authority
-(common.plan_not_allowed). save_program takes revision in data: sent and not the program's own, stale_revision,
-nothing written; on the old store it is still not a field. A replace keeps the program as it stood
-(common.keep_version), so restore_entry with undo_edit undoes it; one brought back unchanged keeps no version and still
-moves its revision. A change of name, start_on or the total weeks writes a plan_change row on the person's own date.
-program_dict and program_read carry revision.
+A write refuses an account without authority (common.not_authorized). save_program takes revision in data: sent and not
+the program's own, stale_revision, nothing written. A replace keeps the program as it stood (common.keep_version), so
+restore_entry with undo_edit undoes it; one brought back unchanged keeps no version and still moves its revision. A
+change of name, start_on or the total weeks writes a plan_change row on the person's own date. program_dict and
+program_read carry revision.
 """
 
 import json
@@ -57,9 +55,9 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from app import db, fitness_store, formatting, links, rules, users
-from app.models import Program, Routine
+from app.fitness_store import PlanProgram as Program, PlanRoutine as Routine
 from app.services.common import (
-    check_by, check_data, check_write_limit, keep_version, lock_user, no_account, plan_not_allowed, revision_of,
+    check_by, check_data, check_write_limit, keep_version, lock_user, no_account, not_authorized,
 )
 from app.services.lifts import _joined  # the one join of a list in words
 
@@ -87,7 +85,7 @@ def total_weeks(blocks: list) -> int:
 def program_dict(row: Program) -> dict:
     blocks = _stored(row)
     return {"id": row.id, "name": row.name, "start_on": row.start_on.isoformat(), "blocks": blocks,
-            "weeks": total_weeks(blocks), "updated_at": row.updated_at.isoformat(), **revision_of(row)}
+            "weeks": total_weeks(blocks), "updated_at": row.updated_at.isoformat(), "revision": row.revision}
 
 
 def _weeks_text(n: int) -> str:
@@ -268,7 +266,6 @@ def _checked(data: dict, today, live: list, kept=None) -> tuple:
 
 def live_routines(s, user_id: int) -> list:
     """The live routines' (name, name_key), in get_routines' order."""
-    Goal, Routine, Program = fitness_store.plans()
     return [(name, key) for name, key in s.execute(select(Routine.name, Routine.name_key)
                                                    .where(Routine.user_id == user_id, Routine.deleted_at.is_(None))
                                                    .order_by(Routine.name_key, Routine.id))]
@@ -276,7 +273,6 @@ def live_routines(s, user_id: int) -> list:
 
 def save_program(user_id: int, data: dict | None, by: str) -> dict:
     """Save the person's program, or replace the one there. See the module notes."""
-    Goal, Routine, Program = fitness_store.plans()
     data, err = check_data(data)
     err = err or check_by(by)
     if err:
@@ -285,14 +281,12 @@ def save_program(user_id: int, data: dict | None, by: str) -> dict:
         user = lock_user(s, user_id)
         if user is None:
             return no_account()
-        limited = check_write_limit(s, user.id) or plan_not_allowed(s, user, by)
+        limited = check_write_limit(s, user.id) or not_authorized(s, user, by)
         if limited:
             return limited
         today = users.today_for(user)
-        revision = None
-        if fitness_store.active("plan"):  # checked, never stored; the old store refuses it as a field, as before
-            data = dict(data)
-            revision = data.pop("revision", None)
+        data = dict(data)
+        revision = data.pop("revision", None)  # checked, never stored
         row = s.scalar(select(Program).where(Program.user_id == user.id))
         name, start, blocks, errors = _checked(data, today, live_routines(s, user.id), _kept_start(row, today))
         if errors:
@@ -306,13 +300,13 @@ def save_program(user_id: int, data: dict | None, by: str) -> dict:
         if not (created or was_deleted) and (row.name, row.start_on, _stored(row)) == (name, start, blocks):
             summary = f"{name} is already saved as given: nothing changed."
         else:
-            before = {} if created else fitness_store.plan_facts(row)  # {} on the old store: no version, no change
+            before = {} if created else fitness_store.plan_facts(row)
             if created:
                 row = Program(user_id=user.id)
                 s.add(row)
-            elif before and (row.name, row.start_on, _stored(row)) != (name, start, blocks):
+            elif (row.name, row.start_on, _stored(row)) != (name, start, blocks):
                 keep_version(s, row, by)  # the program as it stands, before the replace
-            elif before:
+            else:
                 fitness_store.turn(row)  # brought back as it was: no version kept, still a change
             row.name, row.start_on, row.blocks = name, start, json.dumps(blocks, separators=(",", ":"))
             row.deleted_at, row.updated_at = None, db.utcnow()
@@ -327,7 +321,6 @@ def save_program(user_id: int, data: dict | None, by: str) -> dict:
 # ---------------------------------------------------------------- the read
 
 def live_program(s, user_id: int) -> Program | None:
-    Goal, Routine, Program = fitness_store.plans()
     return s.scalar(select(Program).where(Program.user_id == user_id, Program.deleted_at.is_(None)))
 
 
@@ -394,4 +387,4 @@ def program_read(row: Program, today, live_keys: set) -> dict:
         else:
             words += " Today is a rest day, and no routine day is left."
     words += "".join(f" {name} is not saved now." for name in dict.fromkeys(named) if name_key(name) not in live_keys)
-    return {**out, "words": words, **revision_of(row)}
+    return {**out, "words": words, "revision": row.revision}

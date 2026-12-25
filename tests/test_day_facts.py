@@ -132,6 +132,15 @@ def test_restore_swaps_the_two_back(send):
     assert [x["state"] for x in send.day(1)["kind_of_day"]] == ["rest"]
 
 
+def test_an_answer_set_aside_moves_to_its_next_revision(send):
+    first, other = say(send, "rest", 1), say(send, "missed", 1)
+    assert [r.revision for r in rows()] == [2, 1] and other["replaced"]["revision"] == 2
+    refused = send("restore_entry", kind="day", entry_id=first["id"], revision=1)
+    assert refused["error"] == "stale_revision" and [r.deleted_at is None for r in rows()] == [False, True]
+    out = ok(send("restore_entry", kind="day", entry_id=first["id"], revision=2))
+    assert [r.revision for r in rows()] == [3, 2] and out["replaced"][0]["revision"] == 2
+
+
 # ---------------------------------------------------------------- the record of the day wins, and both are said
 
 def test_a_workout_logged_that_day_wins_over_rest_and_the_answer_names_the_two(send):
@@ -369,10 +378,3 @@ def test_the_words_of_every_kind_reach_log_edit_guide_and_get_data(send):
             assert one.word in details["state"]["description"] and one.when in guide["details"]["properties"]["state"]["description"]
             assert one.word in tools["edit_entry"]["inputSchema"]["properties"]["state"]["description"]
     assert "days_said by about, state" in tools["get_data"]["inputSchema"]["properties"]["area"]["description"]
-
-
-@pytest.mark.old_side
-def test_on_the_side_not_switched_log_takes_no_day():
-    out = log_shape.route({"kind": "day", "details": {"state": "rest"}})
-    assert "not a kind Spotter logs" in out.refusal["message"] and "day" not in out.refusal["fix"].split("guide")[0]
-    assert not shape_store.active() and "day" not in entries._deletable()

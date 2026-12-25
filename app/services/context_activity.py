@@ -1,16 +1,16 @@
 from datetime import date, timedelta
 from decimal import Decimal
 
-from sqlalchemy import and_, case, func, insert, select
+from sqlalchemy import and_, case, func, select
 
-from app import db, fitness_store
+from app import db
 from app.context_examples import Climb, FoodLog, climbing_progress, repeat_food
-from app.context_models import climbs
-from app.models import FoodEntry, SavedFood, User
-from app.services import consent
-from app.services.common import lock_user
+from app.fitness_store import ActivityClimb, FoodLog as FoodEntry, FoodSaved as SavedFood
+from app.models import User
+from app.services import common, consent, weight
 
 _MAX_ROWS = 1000
+CLIMB_FIELDS = ("date", "scale", "grade", "attempts", "completed")
 
 
 def _window(start, end):
@@ -31,6 +31,8 @@ def _rows(s, statement):
 
 
 def record_climb(user_id, *, on, scale, grade, attempts, completed, key, approved=False):
+    """A climb the person approved, through the one write transaction: the key is a receipt there, a repeat with the
+    same climb returns the first answer, and one with another climb is a conflict."""
     if approved is not True:
         return {"status": "confirmation_required"}
     entry = Climb(on, scale, grade, attempts, completed)
@@ -38,55 +40,27 @@ def record_climb(user_id, *, on, scale, grade, attempts, completed, key, approve
         raise ValueError("Invalid climbing record.")
     if not isinstance(key, str) or not key.strip() or len(key) > 64:
         raise ValueError("A valid request key is required.")
-    if fitness_store.active("activity"):
-        return _record_switched(user_id, entry, key)
-    with db.session_scope() as s:
-        if not _permitted(s, lock_user(s, user_id), for_assistant=False):
-            return {"status": "not_allowed"}
-        prior = s.execute(
-            select(climbs).where(climbs.c.user_id == user_id, climbs.c.request_key == key)
-        ).one_or_none()
-        if prior is not None:
-            if Climb(prior.on_date, prior.scale, prior.grade, prior.attempts, prior.completed) != entry:
-                return {"status": "key_conflict"}
-            return {"status": "recorded", "id": prior.id}
-        result = s.execute(insert(climbs).values(
-            user_id=user_id, on_date=on, scale=scale, grade=grade, attempts=attempts,
-            completed=completed, request_key=key,
-        ))
-        return {"status": "recorded", "id": result.inserted_primary_key[0]}
-
-
-CLIMB_FIELDS = ("date", "scale", "grade", "attempts", "completed")
-
-
-def _record_switched(user_id, entry, key):
-    """A climb on the switched store, through the one write transaction: the key is a receipt there, a repeat with
-    the same climb returns the first answer, and one with another climb is a conflict."""
-    from app.services import common, weight
-    sent = dict(date=entry.date.isoformat(), scale=entry.scale, grade=entry.grade, attempts=entry.attempts,
-                completed=entry.completed)
+    values = dict(scale=scale, grade=grade, attempts=attempts, completed=completed)
 
     def work():
         s = db.transaction.get()
-        user = lock_user(s, user_id)
+        common.lock_user(s, user_id)
         limited = common.check_write_limit(s, user_id)
         if limited:
             return limited
         # The page writes no call-log row for a new climb, so the climbs made in the window are counted here.
-        made = fitness_store.climbs
         since = db.utcnow() - timedelta(minutes=common.WRITE_WINDOW_MINUTES)
-        recent = s.scalar(select(func.count()).select_from(made).where(made.c.user_id == user_id,
-                                                                       made.c.created_at > since))
+        recent = s.scalar(select(func.count()).select_from(ActivityClimb).where(ActivityClimb.user_id == user_id,
+                                                                                ActivityClimb.created_at > since))
         if recent >= common.WRITE_LIMIT:
             return common.too_many_writes(recent + 1, common.WRITE_WINDOW_MINUTES)
-        row = fitness_store.ActivityClimb(user_id=user_id, logged_by="web", notes="", dedupe_key=common.dedupe_key(
-            entry.date, entry.scale, entry.grade, entry.attempts, entry.completed), **{**sent, "date": entry.date})
+        row = ActivityClimb(user_id=user_id, logged_by="web", notes="", date=on, **values,
+                            dedupe_key=common.dedupe_key(on, scale, grade, attempts, completed))
         s.add(row)
         s.flush()
         return {"status": "recorded", "id": row.id}
 
-    result = weight.atomic(user_id, "record_climb", key, sent, work, by="web")
+    result = weight.atomic(user_id, "record_climb", key, dict(date=on.isoformat(), **values), work, by="web")
     if result.get("error") == "key_reused":
         return {"status": "key_conflict"}
     if result.get("error") in ("consent_required", "not_allowed"):
@@ -103,27 +77,20 @@ def climb_history(user_id, *, start, end, scale=None, for_assistant=True):
     with db.new_session() as s:
         if not _permitted(s, s.get(User, user_id), for_assistant=for_assistant):
             return {"status": "not_allowed"}
-        if fitness_store.active("activity"):
-            new = fitness_store.climbs
-            query = select(new.c.date.label("on_date"), new.c.scale, new.c.grade, new.c.attempts, new.c.completed
-                           ).where(new.c.user_id == user_id, new.c.date.between(start, end),
-                                   new.c.deleted_at.is_(None))
-            if scale is not None:
-                query = query.where(new.c.scale == scale)
-        else:
-            query = select(climbs).where(climbs.c.user_id == user_id, climbs.c.on_date.between(start, end))
-            if scale is not None:
-                query = query.where(climbs.c.scale == scale)
-        entries = [Climb(r.on_date, r.scale, r.grade, r.attempts, r.completed) for r in _rows(s, query)]
+        climbs = ActivityClimb
+        query = select(climbs.date, climbs.scale, climbs.grade, climbs.attempts, climbs.completed).where(
+            climbs.user_id == user_id, climbs.date.between(start, end), climbs.deleted_at.is_(None))
+        if scale is not None:
+            query = query.where(climbs.scale == scale)
+        entries = [Climb(r.date, r.scale, r.grade, r.attempts, r.completed) for r in _rows(s, query)]
     return climbing_progress(entries, start=start, end=end, scale=scale)
 
 
 def climbs_over_time(s, user_id, first, last, scale=None) -> list[tuple]:
     """Every climb from first to last, either end None for open, counted in the query: (date, scale, grade, climbs,
     completed) for each scale and grade of each day, oldest first. So no limit on days or rows is needed. scale: that
-    scale alone, by the person's own text. Grades have no order Spotter knows. The switched store alone; the caller has
-    checked who reads."""
-    c = fitness_store.climbs.c
+    scale alone, by the person's own text. Grades have no order Spotter knows. The caller has checked who reads."""
+    c = ActivityClimb
     query = select(c.date, c.scale, c.grade, func.count(), func.sum(case((c.completed.is_(True), 1), else_=0))).where(
         c.user_id == user_id, c.deleted_at.is_(None))
     if first is not None:
@@ -137,7 +104,6 @@ def climbs_over_time(s, user_id, first, last, scale=None) -> list[tuple]:
 
 def repeat_food_history(user_id, *, name, start, end, confirmed_food_id=None, amount=None,
                         unit=None, for_assistant=True):
-    SavedFood, FoodEntry = fitness_store.foods()
     _window(start, end)
     if not isinstance(name, str) or not name.strip() or len(name) > 128:
         raise ValueError("Supply the exact saved-food name.")

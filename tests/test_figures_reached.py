@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from app import agent_text, mcp_server, pieces
+from app import agent_text, pieces
 from app.services import page_reads, progress, trends
 from tests.test_figures_compared import says
 from tests.test_pieces_areas import Diary, ago, diary, switched  # noqa: F401 - fixtures
@@ -25,7 +25,7 @@ def losing(diary, weeks=20):
 
 
 def examples() -> dict[str, list[str]]:
-    texts = {**agent_text.descriptions(), "get_figures": agent_text.FIGURES_DESCRIPTION, "trends how": trends.SPOKEN_HOW,
+    texts = {**agent_text.descriptions(), "get_figures": agent_text.FIGURES_DESCRIPTION, "trends how": trends.TRENDS_HOW,
              "progress how": progress.AHEAD_HOW}
     return {name: [x for found in SENT.findall(text) for x in found if x] for name, text in texts.items() if SENT.search(text)}
 
@@ -57,10 +57,6 @@ def test_the_answers_that_hold_a_rate_say_it_beside_the_rate(site):
     for sent in ({"exercise": "Back Squat"}, {}):
         out = call(client, token, "get_progress", **sent)
         assert "The trend gives no day ahead" in out["how"] and "get_figures" in out["how"], sent
-
-
-def test_a_surface_with_no_get_figures_is_not_sent_to_it():
-    assert "get_figures" not in trends.TRENDS_HOW + trends.SWITCHED_HOW + progress.HOW + mcp_server.GOALS_RULE
 
 
 @pytest.mark.parametrize("show", ["weight to 78 kg", "squat to 140 kg"])

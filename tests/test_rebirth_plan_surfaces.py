@@ -21,7 +21,6 @@ from app.models import Base
 from app.services import account, consent, export, fields
 from tests.conftest import claims, settings, sign
 from tests.test_rebirth_activity_surfaces import call, listed, page_of
-from tests.test_rebirth_food import WRITERS as NO_PLAN_WRITERS, _switch as switch_but_plans
 from tests.test_rebirth_plans import (
     DAYS, NOW, PLAN, PULL, PUSH, WRITERS, _migrated, _switch, change_goal, ok, program, routine, weight_goal,
 )
@@ -57,24 +56,6 @@ def plans(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def no_plans(tmp_path, monkeypatch):
-    """Every store switched but plans."""
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "no-plans.db")
-    switch_but_plans(url)
-    options = dict(database_url=url, rebuild_enabled=True, **NO_PLAN_WRITERS)
-    config.use_settings(settings(**options))
-    monkeypatch.setattr(db, "utcnow", lambda: NOW)
-    with db.session_scope() as s:
-        exercises.sync(s)
-    try:
-        yield options
-    finally:
-        db.dispose()
-        config.use_settings(previous)
-
-
-@pytest.fixture
 def person(plans, make_user):
     return make_user(time_zone="Asia/Kolkata").id
 
@@ -91,11 +72,6 @@ def _signed_in(web_client, options):
 def site(plans, web_client):
     """A signed-in page client on the switched plan store, the account's MCP token and its id."""
     return _signed_in(web_client, plans[0])
-
-
-@pytest.fixture
-def site_without_plans(no_plans, web_client):
-    return _signed_in(web_client, no_plans)
 
 
 def fill(uid):
@@ -317,17 +293,6 @@ def test_the_export_carries_the_switched_plans_under_the_old_headers(person, mak
     assert legacy["README.txt"] == export.README and "plan_changes.csv" not in legacy
 
 
-def test_without_the_plan_switch_the_export_has_no_plan_file(no_plans, make_user):
-    uid = make_user(time_zone="UTC").id
-    ok(weight_goal(uid))
-    ok(routine(uid))
-    files = services.export_data(uid)["files"]
-    assert not {"plan_changes.csv", "goal_metadata.csv", "routine_metadata.csv", "program_metadata.csv"} & set(files)
-    assert "plan_changes.csv" not in files["README.txt"] and "goal_metadata.csv" not in files["README.txt"]
-    assert "revision" not in rows_of(files["goals.csv"])[0] and "revision" not in rows_of(files["routines.csv"])[0]
-    assert all(r[0] not in PLAN_KINDS for r in rows_of(files["fitness_revisions.csv"])[1:])
-
-
 # ---------------------------------------------------------------- 3. MCP
 
 PLAN_DEFS = {"set_goal": ("RevisedGoal", "RevisedGoalNumbers"), "get_goals": ("RevisedGoalNumbers", "RevisedClosedGoal"),
@@ -381,19 +346,6 @@ def test_the_plan_functions_publish_and_take_a_revision(site):
         {"exercise": "Back Squat", "weight_kg": 100, "reps": 5}]}, "claude")
     squat = call(client, token, "get_progress", exercise="Back Squat")["lift"]
     assert squat["goal"]["revision"] == squat["goals"][0]["revision"] == lift["goal"]["revision"]
-
-
-def test_without_the_plan_switch_the_plan_functions_publish_and_take_no_revision(site_without_plans):
-    client, token, _ = site_without_plans
-    tools = listed(client, token)
-    for name in ("set_goal", "save_routine", "save_program"):
-        assert "revision" not in tools[name]["inputSchema"]["properties"], name
-    published = json.dumps(tools)
-    for defs in PLAN_DEFS.values():
-        assert not any(f'"{model}"' in published for model in defs)
-    assert "goal" not in tools["restore_entry"]["inputSchema"]["properties"]["kind"]["description"]
-    push = call(client, token, "save_routine", name="Push day", lifts=PUSH)
-    assert "revision" not in push["routine"]
 
 
 # ---------------------------------------------------------------- 4. pages
@@ -458,20 +410,6 @@ def test_a_routines_or_the_programs_delete_and_undo_send_its_revision(site, kind
     for action in ("delete", "restore"):
         for sent in ({}, {"revision": "1"}):
             assert post(client, f"/routines/{under}{theirs}/{action}", **sent).status_code == 404
-
-
-def test_without_the_plan_switch_the_pages_send_no_revision(site_without_plans):
-    client, _, uid = site_without_plans
-    goal = ok(weight_goal(uid))["id"]
-    push = ok(routine(uid))["id"]
-    ok(routine(uid, "Pull day", PULL))
-    ok(program(uid))
-    for path in ("/goals", "/routines", f"/entries/routine/{push}/delete"):
-        assert 'name="revision"' not in page_of(client, path), path
-    assert mark_of(post(client, f"/routines/{push}/delete"), "deleted") == f"routine:{push}"
-    assert 'name="revision"' not in UNDO.search(page_of(client, f"/routines?deleted=routine:{push}")).group(0)
-    assert mark_of(post(client, f"/routines/{push}/restore"), "restored") == "routine"
-    assert mark_of(post(client, f"/goals/{goal}/status", status="hit"), "saved") == "hit"
 
 
 # ---------------------------------------------------------------- 5. the sweep

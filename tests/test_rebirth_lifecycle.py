@@ -7,6 +7,7 @@ import pytest
 from app import config, db, services, weight_store as store
 from app.services import account, consent, weight, export
 from tests.conftest import alembic_config, settings
+from tests.live import brought_in
 from tests.test_rebirth_weight import switched, person, DAY, weigh
 
 
@@ -27,8 +28,7 @@ def test_time_and_unit_survive_edit_undo_export_and_zone_changes(person):
 def test_import_preserves_explicit_time_on_travel_day(person):
     stamp = "2016-12-16T23:42:00-08:00"
     rows = [{"kind": "bodyweight", "weight": 77, "date": stamp}]
-    held = services.import_entries(person, {"rows": rows, "weight_unit": "kg", "dry_run": False}, "claude")
-    result = weight.resolve(person, held["proposal"], "confirm", "claude")
+    result = brought_in(person, {"rows": rows, "weight_unit": "kg"})
     assert result["row_outcomes"]["written"] == 1
     day = services.get_log(person, "2016-12-16")["days"][0]
     assert day["weigh_in"]["original_time"] == stamp

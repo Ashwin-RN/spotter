@@ -9,7 +9,7 @@ import pytest
 
 from app import db, items, measure_store, reading, rules, services, shape_store, web
 from app.models import User
-from app.services import account, data, day_facts, entries, export, fields
+from app.services import account, day_facts, entries, export, fields
 from tests.test_calllog import rows
 from tests.test_notes_entries import climb, log_waist, log_weight
 from tests.test_pieces_exits import EARLIER, made, now_at
@@ -176,12 +176,7 @@ def test_with_no_store_switched_there_is_no_setting_for_the_questions(client):  
 # ---------------------------------------------------------------- the areas of data
 
 def test_every_area_is_in_the_one_list_and_says_when_it_is_there(site):  # noqa: F811
-    assert list(data._areas()) == list(fields.AREAS) and [n for n, a in fields.AREAS.items() if not a.here()] == []
-
-
-@pytest.mark.old_side
-def test_with_no_store_switched_the_days_said_are_not_there(client):  # noqa: F811
-    assert [n for n in fields.AREAS if n not in data._areas()] == ["days_said"]
+    assert [a["area"] for a in ok(services.what_is_logged(site[2]))["areas"]] == list(fields.AREAS)
 
 
 # ---------------------------------------------------------------- the export

@@ -23,7 +23,7 @@ from tests.test_rebirth_memory import (  # noqa: F401 - fixtures
     save, site, switched, versions,
 )
 from tests.test_rebirth_memory_surfaces import PAGE, location, note_form
-from tests.test_rebirth_plans import PLAN, WRITERS as PLAN_WRITERS, _migrated, _switch
+from tests.test_rebirth_plans import WRITERS as PLAN_WRITERS, _migrated, _switch
 from tests.test_web import only_user, post, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 REFUSAL = json.dumps(memory.not_allowed(), separators=(",", ":"), ensure_ascii=False)
@@ -168,37 +168,6 @@ def test_the_page_says_the_same_note_is_already_there_and_not_note_saved(site):
 
 # ---------------------------------------------------------------- 6. a cutover never replays an old id
 
-def _activate(url, domain, floors):
-    engine = db.make_engine(url)
-    try:
-        fitness_store.activate(engine, domain, writer="candidate", historical_max=floors)
-    finally:
-        engine.dispose()
-
-
-def test_a_keyed_goal_kept_before_plans_switch_never_replays_its_old_id(tmp_path, monkeypatch, make_user):
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "cutover-plan.db")
-    _switch(url, plan=False)
-    try:
-        writers = {k: v for k, v in PLAN_WRITERS.items() if k != "plan_writer"}
-        _use(url, monkeypatch, writers)
-        uid = make_user(time_zone="UTC").id
-        sent = {"kind": "bodyweight", "target_value": 75, "target_date": "2027-03-31", "start_value": 80}
-        work = lambda: services.set_goal(uid, dict(sent), "claude")  # noqa: E731
-        first = weight.atomic(uid, "set_goal", "goal-key-0001", sent, work)
-        assert first["id"] and kept_answers(uid) != [None]
-        db.dispose()
-        _activate(url, "plan", PLAN)
-        _use(url, monkeypatch, PLAN_WRITERS)
-        assert kept_answers(uid) == [None]
-        again = weight.atomic(uid, "set_goal", "goal-key-0001", sent, work)
-        assert again["error"] == "already_done" and "id" not in again
-    finally:
-        db.dispose()
-        config.use_settings(previous)
-
-
 def test_a_keyed_write_kept_before_notes_switch_is_scrubbed_by_the_switch(tmp_path, monkeypatch, make_user):
     previous = config.get_settings()
     url = _migrated(tmp_path, "cutover-notes.db")
@@ -214,36 +183,6 @@ def test_a_keyed_write_kept_before_notes_switch_is_scrubbed_by_the_switch(tmp_pa
         _use(url, monkeypatch)
         assert kept_answers(uid) == [None]
         assert weight.atomic(uid, "set_goal", "goal-key-0002", sent, work)["error"] == "already_done"
-    finally:
-        db.dispose()
-        config.use_settings(previous)
-
-
-def test_a_keyed_measurement_kept_before_measurements_switch_never_replays_its_old_id(tmp_path, monkeypatch,
-                                                                                         make_user):
-    from app import measure_store
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "cutover-measure.db")
-    engine = db.make_engine(url)
-    try:
-        weight_store.activate(engine, writer="candidate", historical_max=500)
-    finally:
-        engine.dispose()
-    try:
-        _use(url, monkeypatch, {"weight_writer": "candidate"})
-        uid = make_user(time_zone="UTC").id
-        sent = {"kind": "waist", "value": 82}
-        work = lambda: services.log_measurement(uid, dict(sent), "claude")  # noqa: E731
-        assert weight.atomic(uid, "log", "waist-key-0001", sent, work)["id"]
-        db.dispose()
-        engine = db.make_engine(url)
-        try:
-            measure_store.activate(engine, writer="candidate", historical_max=600)
-        finally:
-            engine.dispose()
-        _use(url, monkeypatch, {"weight_writer": "candidate", "measure_writer": "candidate"})
-        assert kept_answers(uid) == [None]
-        assert weight.atomic(uid, "log", "waist-key-0001", sent, work)["error"] == "already_done"
     finally:
         db.dispose()
         config.use_settings(previous)

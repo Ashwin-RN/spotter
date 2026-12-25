@@ -3,7 +3,7 @@ from tests.test_rebirth_weight import DAY, person, switched, weigh
 from tests.test_web import only_user, seam, sign_in, web_client
 from tests.conftest import claims, sign, rpc
 from app import services, db
-from app.services import weight, consent
+from app.services import consent, log, weight
 
 
 def test_revoked_hold_cannot_be_reported_as_committed(person):
@@ -37,14 +37,14 @@ def test_delivery_checks_withdrawal_during_read(switched, web_client, monkeypatc
     token = sign(claims(sub=user.subject), seed=False)
     services.update_settings(user.id, {"time_zone": "UTC"}, "web")
     weigh(user.id, 76)
-    read = services.get_log
+    read = log.get_log_page
     def withdraw_after_read(uid, **kwargs):
         result = read(uid, **kwargs)
         assert result["days"][0]["weigh_in"]["kg"] == 76
         consent.take_back(uid, "assistant")
         consent.agree(uid, consent.BOXES)
         return result
-    monkeypatch.setattr(services, "get_log", withdraw_after_read)
+    monkeypatch.setattr(log, "get_log_page", withdraw_after_read)
     result = rpc(client, "tools/call", {"name": "get_log", "arguments": {}}, token=token).json()["result"]
     assert result["structuredContent"]["error"] == "consent_required"
     assert "weigh_in" not in str(result)

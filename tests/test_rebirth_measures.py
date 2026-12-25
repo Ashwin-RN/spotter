@@ -16,11 +16,12 @@ from app import config, db, exercises, services
 from app.services import account, consent, export
 from app import measure_store, weight_store
 from tests.conftest import alembic_config, new_database, settings
+from tests.test_rebirth_plans import EVERY_WRITER, _switch_every
 
 NOW = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
 DAY = "2026-12-17"
 YESTERDAY = "2026-12-16"
-FLOOR = 700
+FLOOR = 600
 
 
 def _migrated(tmp_path, name="measures.db"):
@@ -33,13 +34,8 @@ def _migrated(tmp_path, name="measures.db"):
 def switched(tmp_path, monkeypatch):
     previous = config.get_settings()
     url = _migrated(tmp_path)
-    engine = db.make_engine(url)
-    try:
-        weight_store.activate(engine, writer="candidate", historical_max=500)
-        measure_store.activate(engine, writer="candidate", historical_max=FLOOR)
-    finally:
-        engine.dispose()
-    options = dict(database_url=url, rebuild_enabled=True, weight_writer="candidate", measure_writer="candidate")
+    _switch_every(url)
+    options = dict(database_url=url, rebuild_enabled=True, **EVERY_WRITER)
     config.use_settings(settings(**options))
     clock = [NOW]
     monkeypatch.setattr(db, "utcnow", lambda: clock[0])
@@ -311,25 +307,6 @@ def test_another_account_cannot_reach_an_event(person, make_user):
 
 
 # ---------------------------------------------------------------- the switch itself
-
-def test_weight_alone_leaves_measurements_on_the_old_table(tmp_path, make_user):
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "weight-only.db")
-    engine = db.make_engine(url)
-    weight_store.activate(engine, writer="candidate", historical_max=500)
-    engine.dispose()
-    try:
-        config.use_settings(settings(database_url=url, rebuild_enabled=True, weight_writer="candidate"))
-        assert not measure_store.active()
-        uid = make_user(time_zone="UTC").id
-        out = services.log_measurement(uid, {"kind": "water_ml", "value": 500}, "claude")
-        assert "id" in out and "day" not in out and "mode" not in out["measurement"]
-        with db.session_scope() as s:
-            assert s.scalar(select(func.count()).select_from(measure_store.events)) == 0
-    finally:
-        db.dispose()
-        config.use_settings(previous)
-
 
 def test_activation_needs_weight_first_a_proven_floor_and_happens_once(tmp_path):
     url = _migrated(tmp_path, "order.db")

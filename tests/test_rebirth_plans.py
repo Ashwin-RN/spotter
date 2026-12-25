@@ -21,6 +21,7 @@ FOOD = {"saved_food": 400, "food_entry": 300}
 PLAN = {"goal": 40, "routine": 30, "program": 20}
 WRITERS = dict(weight_writer="candidate", measure_writer="candidate", activity_writer="candidate",
                food_writer="candidate", plan_writer="candidate")
+EVERY_WRITER = {**WRITERS, "memory_writer": "candidate"}
 PUSH = [{"exercise": "Bench Press", "sets": 3, "reps": 8, "weight_kg": 60},
         {"exercise": "Overhead Press", "sets": 3, "reps": 8, "weight_kg": 40}]
 PULL = [{"exercise": "Barbell Row", "sets": 3, "reps": 8, "weight_kg": 60}]
@@ -47,9 +48,18 @@ def _switch(url, *, plan=True):
         engine.dispose()
 
 
-def _use(url, monkeypatch, *, plan=True):
-    writers = WRITERS if plan else {k: v for k, v in WRITERS.items() if k != "plan_writer"}
-    config.use_settings(settings(database_url=url, rebuild_enabled=True, **writers))
+def _switch_every(url):
+    """Every store this database has, as the site's: _switch, and the notes with them."""
+    _switch(url)
+    engine = db.make_engine(url)
+    try:
+        fitness_store.activate(engine, "memory", writer="candidate", historical_max={"note": 0})
+    finally:
+        engine.dispose()
+
+
+def _use(url, monkeypatch):
+    config.use_settings(settings(database_url=url, rebuild_enabled=True, **EVERY_WRITER))
     monkeypatch.setattr(db, "utcnow", lambda: NOW)
     with db.session_scope() as s:
         exercises.sync(s)
@@ -59,7 +69,7 @@ def _use(url, monkeypatch, *, plan=True):
 def switched(tmp_path, monkeypatch):
     previous = config.get_settings()
     url = _migrated(tmp_path)
-    _switch(url)
+    _switch_every(url)
     _use(url, monkeypatch)
     try:
         yield url
@@ -297,6 +307,16 @@ def test_revisions_keep_rising_through_drop_reopen_delete_restore_and_save_again
     assert ok(undo(person, "program", plan))["entry"]["name"] == "Upper"
 
 
+def test_a_plan_saved_back_just_as_it_was_moves_to_its_next_revision_and_keeps_no_version(person):
+    ok(routine(person, "Pull day", PULL))
+    for save, kind in ((routine, "routine"), (program, "program")):
+        held = ok(save(person))["id"]
+        ok(services.delete_entry(person, kind, held, "web"))
+        back = ok(save(person))
+        assert (back["id"], back["created"], back[kind]["revision"]) == (held, False, 3), kind
+        assert services.restore_entry(person, kind, held, "web", undo_edit=True)["error"] == "nothing_to_undo", kind
+
+
 # ---------------------------------------------------------------- plan_change
 
 def test_plan_change_keeps_the_dated_meaningful_changes(person):
@@ -455,7 +475,7 @@ def test_old_plan_rows_are_not_read_after_the_switch(tmp_path, monkeypatch):
         c.exec_driver_sql("""INSERT INTO program (id,user_id,name,start_on,blocks,created_at,updated_at)
             VALUES (7,1,'Old','2026-12-01','[]',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
     engine.dispose()
-    _switch(url)
+    _switch_every(url)
     try:
         _use(url, monkeypatch)
         consent.agree(1, consent.BOXES)
@@ -473,36 +493,6 @@ def test_old_plan_rows_are_not_read_after_the_switch(tmp_path, monkeypatch):
         with pytest.raises(Exception, match="retired"):
             with db.session_scope() as s:
                 s.execute(old("routine").update().where(old("routine").c.id == 6).values(name="x"))
-    finally:
-        db.dispose()
-        config.use_settings(previous)
-
-
-def test_without_the_plan_switch_plans_stay_on_the_old_tables_as_today(tmp_path, monkeypatch, make_user):
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "no-plan.db")
-    _switch(url, plan=False)
-    try:
-        _use(url, monkeypatch, plan=False)
-        uid = make_user(time_zone="UTC").id
-        goal = ok(weight_goal(uid))
-        assert "revision" not in goal["goal"] and "revision" not in services.get_goals(uid)["goals"][0]
-        push = ok(routine(uid))
-        assert "revision" not in push["routine"]
-        assert routine(uid, revision=1)["error"] == "invalid_field"  # as today: not a field of a routine
-        ok(routine(uid, items=list(reversed(PUSH))))
-        assert undo(uid, "routine", push["id"])["error"] == "nothing_to_undo"
-        assert undo(uid, "goal", goal["id"])["error"] == "unknown_kind"
-        ok(routine(uid, "Pull day", PULL))
-        plan = ok(program(uid))
-        assert "revision" not in plan["program"] and "revision" not in services.get_routines(uid)["program"]
-        assert program(uid, revision=1)["error"] == "invalid_field"
-        assert undo(uid, "program", plan["id"])["error"] == "nothing_to_undo"
-        ok(change_goal(uid, goal["id"], target_value=74))
-        for table in (fitness_store.goals, fitness_store.routines, fitness_store.programs, fitness_store.changes,
-                      fitness_store.revisions):
-            assert count(table) == 0, table.name
-        assert (count(old("goal")), count(old("routine")), count(old("program"))) == (1, 2, 1)
     finally:
         db.dispose()
         config.use_settings(previous)

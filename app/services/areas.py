@@ -1,5 +1,5 @@
 """The areas of the body over a period, for the body's page and an area's (Stage 10, the page contract). Reads alone, on
-the switched stores; body.py is the weigh-in service.
+the record; body.py is the weigh-in service.
 
 areas(s, user, first, last, *, today, area=None)
     {muscles, areas, no_muscle}. first None is everything there is.

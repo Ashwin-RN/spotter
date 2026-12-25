@@ -94,13 +94,6 @@ def test_the_id_beside_a_total_says_what_it_edits(person):
     assert row["id"] == line["events"][-1]["id"] and [e["value"] for e in line["events"]] == [300, 200]  # as it says
 
 
-@pytest.mark.old_side
-def test_the_old_tables_words_are_as_they_were(make_user):
-    [area] = [a for a in services.what_is_logged(make_user().id)["areas"] if a["area"] == "measurements"]
-    said = {f[0]: f for f in area["fields"]}
-    assert said["id"][1] == "The measurement's id, for edit_entry with kind measurement." and said["value"][3] == "stored"
-
-
 # ---------------------------------------------------------------- the clean-ups of the switched stores
 
 LATER = timedelta(days=calllog.VERSION_DAYS + 1)

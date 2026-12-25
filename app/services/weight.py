@@ -7,7 +7,7 @@ from secrets import token_urlsafe
 
 from sqlalchemy import delete, or_, select, update
 
-from app import db, fitness_store, links, metrics, rules, users
+from app import db, links, metrics, rules, users
 from app.models import User
 from app.weight_store import Weight, allocate, pending, receipts, receipt_key
 from app.services import common, consent
@@ -15,7 +15,7 @@ from app.services import common, consent
 HOLD = timedelta(minutes=5)
 NO_END = datetime(9999, 1, 1, tzinfo=timezone.utc)  # when a question ends that waits until it is answered (services/slips.py)
 KIND = "bodyweight"
-# What an assistant is told of a weigh-in that waits, folded: one alone, and several in one question (hold_all). It
+# What an assistant is told of a weigh-in that waits: one alone, and several in one question (hold_all). It
 # names the person: told to "confirm the proposed change", an assistant confirmed it without asking.
 HELD = ("Nothing is written yet. Tell the person the weight and its date, and ask if it is right. After their answer, "
         "send log with kind bodyweight, details.action confirm or cancel, and details.proposal as given.")
@@ -36,12 +36,10 @@ class Kept(dict):
 
 
 def _authority_parts(s, user, include_zone) -> dict:
-    values = dict(consent=consent.newest_event(user.id, s), status=user.status, changed=user.status_at,
-                  rights=user.claude_can, deletion=user.delete_in_chat, zone=user.time_zone if include_zone else None)
-    if fitness_store.active("memory"):  # the two note choices and their revision: a change is a change of authority
-        from app.services import memory
-        values["notes"] = memory.choice_key(s, user.id)
-    return values
+    from app.services import memory
+    return dict(consent=consent.newest_event(user.id, s), status=user.status, changed=user.status_at,
+                rights=user.claude_can, deletion=user.delete_in_chat, zone=user.time_zone if include_zone else None,
+                notes=memory.choice_key(s, user.id))  # the two note choices and their revision
 
 
 def _authority(s, user, *, include_zone=True):
@@ -216,21 +214,15 @@ def daily(points):
     return [(d, float(sum(v) / len(v))) for d, v in totals.items()]
 
 
-def _folds(today) -> bool:
-    """Whether a reading dated after today counts as today's: every store switched (body.series)."""
-    from app import import_store
-    return today is not None and import_store.folded()
-
-
 def through(end, today) -> date:
     """The last date to read for the days up to end. One that reaches today takes every later date with it: those
-    readings are today's in every average (_folds)."""
-    return date.max if _folds(today) and end >= today else end
+    readings are today's in every average (body.series). today None: each reading is of its own date, here and below."""
+    return date.max if today is not None and end >= today else end
 
 
 def baseline(s, uid, on, today=None):
     """The readings of the 7 days up to the day a weigh-in dated on counts on."""
-    on = metrics.on_or_before(on, today) if _folds(today) else on
+    on = on if today is None else metrics.on_or_before(on, today)
     return readings(s, uid, on - timedelta(days=6), through(on, today))
 
 
@@ -245,8 +237,8 @@ def readings(s, uid, start, end):
 
 
 def counted(rows, today):
-    """readings()'s rows by the day each counts on, then id: one dated after today counts as today's (_folds)."""
-    if not _folds(today):
+    """readings()'s rows by the day each counts on, then id: one dated after today counts as today's."""
+    if today is None:
         return rows
     return sorted(((metrics.on_or_before(d, today), *rest) for d, *rest in rows), key=lambda row: (row[0], row[2]))
 
@@ -267,8 +259,8 @@ def _expired():
 
 def pend(s, user, by, payload, evidence, *, duration=HOLD):
     """One single-use proposal bound to the account, its authority and the evidence it was judged against, held for
-    duration: (its token, when it ends). hold's for a weigh-in, and an import's preview on the folded surface. duration
-    None: until it is answered (NO_END), as a lift that waits is held (slips.ask)."""
+    duration: (its token, when it ends). hold's for a weigh-in, and an import's preview. duration None: until it is
+    answered (NO_END), as a lift that waits is held (slips.ask)."""
     token = token_urlsafe(24)
     now = db.utcnow()
     ends = NO_END if duration is None else now + duration
@@ -281,8 +273,7 @@ def pend(s, user, by, payload, evidence, *, duration=HOLD):
 
 def hold(s, user, by, payload, evidence, *, duration=HOLD):
     token, ends = pend(s, user, by, payload, evidence, duration=duration)
-    from app import import_store
-    fix = HELD if by == "claude" and import_store.folded() else "Confirm the exact proposed change or cancel it."
+    fix = HELD if by == "claude" else "Confirm the exact proposed change or cancel it."
     result = rules.error("ask_first", "The weight differs from the recent daily average by more than 3%.", fix)
     result.update(proposal=token, change=payload, expires_at=ends.isoformat())
     return result
@@ -325,23 +316,11 @@ def take(s, user, token, by):
     return item
 
 
-def _bound_import(s, user_id, token) -> bool:
-    """Whether this token is a bound import's preview (Stage 9, imports._preview: its payload names its batch). Only
-    import_entries takes it, and cancel() in imports; to resolve it is an unknown proposal, and nothing changes."""
-    row = s.execute(select(pending.c.payload).where(pending.c.user_id == user_id, pending.c.token == token)).first()
-    if row is None:
-        return False
-    payload = json.loads(row.payload)
-    return isinstance(payload, dict) and payload.get("operation") == "import" and "batch" in payload
-
-
 def _operation(s, user_id, token) -> str | None:
-    """What this token asks about, KIND or slips.OPERATION, by its payload; None for one that is not there."""
-    from app.services import slips
+    """What this token asks about, by its payload: slips.OPERATION, an import's own word, or KIND, which names none.
+    None for a token that is not there."""
     held = s.scalar(select(pending.c.payload).where(pending.c.user_id == user_id, pending.c.token == token))
-    if held is None:
-        return None
-    return slips.OPERATION if json.loads(held).get("operation") == slips.OPERATION else KIND
+    return None if held is None else json.loads(held).get("operation", KIND)
 
 
 def resolve(user_id, token, action, by, kind=KIND):
@@ -354,14 +333,12 @@ def resolve(user_id, token, action, by, kind=KIND):
         user = common.lock_user(s, user_id)
         if not _allowed(s, user, by):
             return _refused()
-        from app import import_store
-        limited = (common.check_write_limit(s, user_id, common.YES_ROOM) if import_store.folded()
-                   else common.check_write_limit(s, user_id))
+        limited = common.check_write_limit(s, user_id, common.YES_ROOM)
         if limited:
             return limited
-        if _bound_import(s, user_id, token):  # an import's token is import_entries' alone: left as it is
-            return _expired()
         asks = _operation(s, user_id, token)
+        if asks == "import":  # an import's token is import_entries' alone: left as it is
+            return _expired()
         if asks not in (None, kind):
             return rules.error("invalid_confirmation", f"This proposal is not one of kind {kind}.",
                                f"Nothing changed. Send the same details with kind {asks}.")
@@ -374,9 +351,6 @@ def resolve(user_id, token, action, by, kind=KIND):
         if action == "cancel":
             return {"cancelled": True, "summary": "Cancelled. Nothing was saved."}
         data = json.loads(item.payload)
-        if data.get("operation") == "import":
-            from app.services import imports
-            return imports.confirm_weight(s, user, data, item.evidence)
         if "weigh_ins" in data:
             return _write_all(s, user, data["weigh_ins"], item.evidence, by)
         on = date.fromisoformat(data["date"])
@@ -432,6 +406,7 @@ def values(user, on, kg, by, dedupe, entry_id, *, source=None, instant=None, not
 
 
 READING = "reading"  # a weigh-in that stands beside the day's others, and takes the place of none
+REPLACING = "legacy"  # one that takes the place of the day's one: a call with no mode, and a form drawn with none
 
 
 def mode_refused():
@@ -448,17 +423,15 @@ def record(s, user, data, by, *, approved=False):
     on, kg, error = body._check(data, today)
     if error:
         return error
-    mode = data.get("mode") or "legacy"
-    if mode not in (READING, "legacy"):
+    mode = data.get("mode") or REPLACING
+    if mode not in (READING, REPLACING):
         return mode_refused()
     instant, error = common.stated_time(user, data.get("occurred_at"), on)
     if error:
         return error
-    notes = ""
-    if common.takes_notes(KIND):
-        notes, error = common.entry_notes(data)
-        if error:
-            return error
+    notes, error = common.entry_notes(data)
+    if error:
+        return error
     rows = baseline(s, user.id, on, today)
     existing = [r for r in rows if r[0] == on]  # of the day itself: one that only counts as today's is not replaced
     key = body.weigh_in_key(on, kg)
@@ -467,7 +440,7 @@ def record(s, user, data, by, *, approved=False):
     if first:
         row = first
     else:
-        if mode == "legacy" and len(existing) > 1:
+        if mode == REPLACING and len(existing) > 1:
             return rules.error("ambiguous_weight", "This day has several weigh-ins.",
                                "Use mode reading for a new one or edit the exact ID.")
         if not approved and unusual(rows, kg, today):
@@ -475,7 +448,7 @@ def record(s, user, data, by, *, approved=False):
             if notes:  # the yes writes it, and the person sees it in the change they are asked about
                 payload["notes"] = notes
             return hold(s, user, by, {**payload, "date": on.isoformat()}, rows)
-        if mode == "legacy" and existing:
+        if mode == REPLACING and existing:
             prior = s.get(Weight, existing[0][2])
             common.move_on(s, prior, by, "replace")
             prior.deleted_at = db.utcnow()
@@ -485,7 +458,7 @@ def record(s, user, data, by, *, approved=False):
         s.flush()
     points = [(r.date, r.kg) for r in body.weigh_ins(s, user.id, today)]
     trend = body._trend(points, today)
-    summary = body._summary(row, bool(first), None, points, today, users.units_for(user))
+    summary = body._summary(row, bool(first), points, today, users.units_for(user))
     if replaced:
         summary += " Replaced the previous reading. It can be restored."
     if first:

@@ -13,10 +13,7 @@ held(s, user) -> Held      what every target was: held.on(day) gives {target: va
 Today and a day to come take the account's own row, which is the last change by its nature. A target nobody has changed
 since these rows are kept has no row, and reads as it is now on every day, as it did before. A change dated after the
 person's today, for one who has moved west since, is today's (metrics.on_or_before). One put back on its own day is no
-change.
-
-Kept once every store has switched (shape_store.active). With them not switched nothing is written, and every day reads
-the targets of now."""
+change."""
 import operator
 from bisect import bisect_right
 from collections.abc import Iterable, Mapping
@@ -26,7 +23,7 @@ from typing import NamedTuple
 
 from sqlalchemy import select
 
-from app import db, metrics, shape_store, users
+from app import db, metrics, users
 from app.models import User
 from app.shape_store import TargetChange
 from migrations.shapes_v1 import TARGETS  # account.TARGETS, as the table's own rule names them
@@ -52,7 +49,7 @@ def changed(s, user: User, values: dict) -> None:
     """The targets in values that are not what the account holds, written down. In the caller's locked transaction and
     before any of them is set."""
     moved = {name: values[name] for name in TARGETS if name in values and values[name] != getattr(user, name)}
-    if not moved or not shape_store.active():
+    if not moved:
         return
     today, now = users.today_for(user), db.utcnow()
     kept = {(row.name, row.from_date): row for row in _rows(s, user.id) if row.name in moved}
@@ -78,7 +75,7 @@ def _rows(s, user_id: int) -> list[TargetChange]:
 class Held:
     """Every target on every day, for one person."""
 
-    def __init__(self, user, rows=(), today: date | None = None):
+    def __init__(self, user, rows: Iterable[TargetChange], today: date):
         self.now = {name: getattr(user, name) for name in TARGETS}
         self.today = today
         self._first = {row.name: row.value for row in rows if row.from_date is None}
@@ -101,7 +98,7 @@ class Held:
         out = []
         for i, start in enumerate(starts):
             end = starts[i + 1] - timedelta(days=1) if i + 1 < len(starts) else last
-            if self.today is not None and end >= self.today:
+            if end >= self.today:
                 end = self.today - timedelta(days=1)
             other = {name: value for name, value in self.on(start).items() if value != self.now[name]}
             if not other or end < start:
@@ -147,6 +144,4 @@ def _plain(value):
 
 def held(s, user: User, today: date) -> Held:
     """today: the one day the whole answer is worked out on, so midnight never falls inside it."""
-    if not shape_store.active():
-        return Held(user)
     return Held(user, _rows(s, user.id), today)

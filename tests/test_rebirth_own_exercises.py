@@ -19,7 +19,6 @@ from app.memory_store import MemoryNote
 from app.models import Exercise, ExerciseAlias
 from app.services import account, common, exercises_own as own_ex, export, memory
 from tests.conftest import alembic_config
-from tests.test_rebirth_agent_surface import mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_memory import DAY, NOW, choose, ok, person, switched  # noqa: F401 - fixtures
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
@@ -491,43 +490,3 @@ def test_the_export_gains_own_exercises_csv(person):
 def test_the_legacy_export_and_one_off_the_folded_surface_have_no_such_file(person, make_user):
     make(person)
     assert "own_exercises.csv" not in ok(export.export_data(person, legacy=True))["files"]
-
-
-# ---------------------------------------------------------------- off the folded surface: as before
-
-OLD_ITEM = {"name", "kind", "category", "met", "compendium_code", "equipment", "weight", "records"}
-
-
-def _as_before(uid):
-    """Off the folded surface: the list is Spotter's alone, each item as before, the matcher sees no one's own."""
-    with db.new_session() as s:
-        for kind in (None, "lift", "cardio"):
-            assert [e.id for e in common.exercises(s, kind, uid)] == [e.id for e in common.exercises(s, kind)]
-        assert common.own(s, uid) is rules.NO_ONE
-    for args in ({}, {"kind": "lift"}, {"search": "squat"}, {"category": "squat"}):
-        listed = ok(services.list_exercises(uid, **args))
-        assert all(set(e) == OLD_ITEM for e in listed["exercises"]), args
-    assert rules.OWN.get() is rules.NO_ONE
-    files = ok(export.export_data(uid))["files"]
-    assert "own_exercises.csv" not in files and "own_exercises.csv" not in files["README.txt"]
-
-
-@pytest.mark.old_side
-def test_with_the_rebuild_off_everything_is_as_before(make_user):
-    uid = make_user(time_zone="UTC").id
-    ok(lift_log(uid, "Back Squat", 100))
-    _as_before(uid)
-    assert own_ex.create(uid, SLED)["error"] == "not_allowed"
-    out = ok(account.purge(uid))
-    assert "exercise" not in out["rows"] and "exercise_alias" not in out["rows"]
-
-
-@pytest.mark.parametrize("mixed", ["five, no notes"], indirect=True)
-def test_with_some_stores_switched_everything_is_as_before(mixed):
-    _, _, uid = mixed
-    assert not import_store.folded()
-    ok(lift_log(uid, "Back Squat", 100))
-    _as_before(uid)
-    assert own_ex.create(uid, SLED)["error"] == "not_allowed"
-    out = ok(account.purge(uid))
-    assert "exercise" not in out["rows"] and "exercise_alias" not in out["rows"]

@@ -1,6 +1,6 @@
 """What kind of day it was, as the person said it (contract figures-phase-1, 1a): all, part or none of a day's food
 logged, and rest, a missed workout or one with no details. app/shapes.py lists the kinds and their words, and nothing
-here names one. Kept once every store has switched (shape_store.active).
+here names one.
 
 log_day   one answer for a day and a kind. The same answer again is a repeat and writes nothing. Another takes its place:
           the old one is set aside, is under replaced, and restore_entry swaps the two back.
@@ -37,9 +37,8 @@ LOGGED = {"food": "food", "lifts": "training", "cardio": "training"}  # log's ki
 def said(s, user_id: int, first: calendar_day | None = None, last: calendar_day | None = None) -> dict[str, dict]:
     """{kind: {day: state}} of the live rows between two days, both included, a kind with none there as {}."""
     out = {kind.name: {} for kind in shapes.of(KIND)}
-    if shape_store.active():
-        for row in shape_store.live(s, user_id, KIND, first, last):
-            out.setdefault(row.name, {})[row.on_date] = row.word
+    for row in shape_store.live(s, user_id, KIND, first, last):
+        out.setdefault(row.name, {})[row.on_date] = row.word
     return out
 
 
@@ -72,8 +71,6 @@ def of_days(s, user_id: int, first: calendar_day, last: calendar_day | None = No
             today: calendar_day | None = None) -> list[tuple]:
     """(the row, its clash or None) for each live row that counts on a day from first to last, by day and then in
     shapes.py's order. last: left out, today. today: left out, theirs now."""
-    if not shape_store.active():
-        return []
     today = today or users.today_for(s.get(User, user_id))
     on = {row: day for row in shape_store.live(s, user_id, KIND, first)
           if (day := metrics.on_or_before(row.on_date, today)) <= (last or today)}
@@ -96,7 +93,7 @@ def against(user_id: int, kind: str, on) -> str:
     kind and on: the entry's, as log took them; no date is today. A kind of no part of the record, such as a weigh-in,
     says nothing."""
     part = LOGGED.get(kind)
-    if part is None or not shape_store.active():
+    if part is None:
         return ""
     with db.session_scope() as s:
         user = s.get(User, user_id)

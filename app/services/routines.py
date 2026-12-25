@@ -80,12 +80,10 @@ Every statement on routine names the person's id: by user_id and name_key for a 
 the cap (live_count), by common.owned() for an id. The write locks the user row first (common.lock_user), then checks
 the write limit (common.check_write_limit), before any other read or work.
 
-On the switched store (fitness_store.active("plan"), Stage 6, note of 2026-12-19), which overrules "No version is
-kept" above: routines are PlanRoutine rows, the old table never read, so a new routine may take an old one's name. A
-write refuses an account without authority (common.plan_not_allowed). save_routine takes revision in data: sent for a
-name held and not that routine's own, stale_revision, nothing written; on the old store it is still not a field. A
-replace keeps the routine as it stood (common.keep_version), so restore_entry with undo_edit undoes it; one brought
-back unchanged keeps no version and still moves its revision. routine_dict and get_routines' routines carry revision.
+A write refuses an account without authority (common.not_authorized). save_routine takes revision in data: sent for a
+name held and not that routine's own, stale_revision, nothing written. A replace keeps the routine as it stood
+(common.keep_version), so restore_entry with undo_edit undoes it; one brought back unchanged keeps no version and still
+moves its revision. routine_dict and get_routines' routines carry revision.
 """
 
 import json
@@ -97,11 +95,14 @@ from sqlalchemy.orm import aliased
 
 from app import db, fitness_store, formatting, links, log_shape, metrics, rules, users
 from app.exercises import BY_NAME as LISTED
-from app.models import CardioEntry, Exercise, LiftSession, LiftSet, Routine, User
+from app.fitness_store import (
+    ActivityCardio as CardioEntry, ActivitySession as LiftSession, ActivitySet as LiftSet, PlanRoutine as Routine,
+)
+from app.models import Exercise, User
 from app.services import cardio, lifts, programs
 from app.services.common import (
-    check_by, check_data, check_write_limit, exercises, keep_version, lock_user, no_account, own, plan_not_allowed,
-    revision_of, sent, with_units_note,
+    check_by, check_data, check_write_limit, exercises, keep_version, lock_user, no_account, not_authorized, own,
+    sent, with_units_note,
 )
 
 KIND = "routine"
@@ -238,13 +239,12 @@ def too_many() -> dict:
 
 
 def live_count(s, user_id: int) -> int:
-    Goal, Routine, Program = fitness_store.plans()
     return s.scalar(select(func.count(Routine.id)).where(Routine.user_id == user_id, Routine.deleted_at.is_(None)))
 
 
 def routine_dict(row: Routine) -> dict:
     return {"id": row.id, "name": row.name, "lifts": json.loads(row.lifts), "saved_on": row.saved_on.isoformat(),
-            "updated_at": row.updated_at.isoformat(), **revision_of(row)}
+            "updated_at": row.updated_at.isoformat(), "revision": row.revision}
 
 
 def _lift_text(x: dict, page: bool, units) -> str:
@@ -568,7 +568,6 @@ def _as_saved(item) -> dict:
 
 def save_routine(user_id: int, data: dict | None, by: str) -> dict:
     """Save a workout by name, or replace the one of that name. See the module notes."""
-    Goal, Routine, Program = fitness_store.plans()
     data, err = check_data(data)
     err = err or check_by(by)
     if err:
@@ -577,14 +576,12 @@ def save_routine(user_id: int, data: dict | None, by: str) -> dict:
         user = lock_user(s, user_id)
         if user is None:
             return no_account()
-        limited = check_write_limit(s, user.id) or plan_not_allowed(s, user, by)
+        limited = check_write_limit(s, user.id) or not_authorized(s, user, by)
         if limited:
             return limited
         units = users.units_for(user)
-        revision = None
-        if fitness_store.active("plan"):  # checked, never stored; the old store refuses it as a field, as before
-            data = dict(data)
-            revision = data.pop("revision", None)
+        data = dict(data)
+        revision = data.pop("revision", None)  # checked, never stored
         name, checked, errors = _checked(data, [e.name for e in exercises(s, "lift", user.id)],
                                          [e.name for e in exercises(s, "cardio", user.id)])
         if errors:
@@ -604,11 +601,10 @@ def save_routine(user_id: int, data: dict | None, by: str) -> dict:
             if created:
                 row = Routine(user_id=user.id, name_key=name_key)
                 s.add(row)
-            elif isinstance(row, fitness_store.PLANS):  # the switched store keeps the routine as it stood
-                if (row.name, json.loads(row.lifts), row.saved_on) != (name, checked, users.today_for(user)):
-                    keep_version(s, row, by)
-                else:
-                    fitness_store.turn(row)  # brought back as it was: no version kept, still a change
+            elif (row.name, json.loads(row.lifts), row.saved_on) != (name, checked, users.today_for(user)):
+                keep_version(s, row, by)  # the routine as it stands, before the replace
+            else:
+                fitness_store.turn(row)  # brought back as it was: no version kept, still a change
             row.name, row.lifts = name, json.dumps(checked, separators=(",", ":"))
             row.saved_on, row.deleted_at, row.updated_at = users.today_for(user), None, db.utcnow()
             s.flush()
@@ -631,7 +627,6 @@ def latest_sessions(s, user_id: int, today, names: set[str]) -> dict[str, dict]:
     set of the lift in it in set order, as (weight_kg, reps, time_s, distance_m). One statement: a window over each
     lift's sessions, newest first, and that session's sets of the lift, so the weight to log and last time are
     always the same session."""
-    LiftSession, LiftSet = fitness_store.lifts()
     effective = case((LiftSession.date > today, today), else_=LiftSession.date)  # metrics.on_or_before
     per_session = (
         select(Exercise.name.label("lift"), LiftSession.id.label("session_id"), LiftSession.date.label("day"),
@@ -662,7 +657,6 @@ def latest_cardio(s, user_id: int, today, names: set[str]) -> dict[str, dict]:
     """{activity: {date, minutes, distance_km, incline_pct, speed_kmh, avg_hr, machine_kcal}} for these activities
     (R3, the note of 2026-11-22): each one's latest live entry in the one order (effective date, then id), with its
     real date. One statement, a window over each activity's entries, run only when a routine places a cardio item."""
-    CardioEntry = fitness_store.cardio_model()
     effective = case((CardioEntry.date > today, today), else_=CardioEntry.date)  # metrics.on_or_before
     ranked = (
         select(Exercise.name.label("activity"), CardioEntry.date.label("day"),
@@ -726,7 +720,6 @@ def _item(x: dict, row: Routine, tops: dict, sessions: dict, units) -> tuple[dic
 def _read(user_id: int) -> tuple[dict, dict[int, list[str]], dict[int, list[str]]]:
     """get_routines' answer, each routine's left-out lines for the page by its id, in its order, and each routine's
     plans for the page by its id, one an item it places, in the page's words."""
-    Goal, Routine, Program = fitness_store.plans()
     with db.new_session() as s:
         user = s.get(User, user_id)
         if user is None:
@@ -756,7 +749,7 @@ def _read(user_id: int) -> tuple[dict, dict[int, list[str]], dict[int, list[str]
             items.append(shown)
             said.append(words)
         routines.append({"id": row.id, "name": row.name, "saved_on": row.saved_on.isoformat(), "lifts": items,
-                         "words": lift_words(said, units=units), **revision_of(row)})
+                         "words": lift_words(said, units=units), "revision": row.revision})
         left[row.id] = list(dict.fromkeys(page_lines))
         plans[row.id] = [item_text(x, page=True, units=units) for x in said]
     n = len(routines)

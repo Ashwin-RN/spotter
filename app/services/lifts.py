@@ -62,7 +62,7 @@ rounded_best(best) and best_text(best, units=None)
     when they would read the same at 1 dp (D5). best_text says the pair the same way, in the person's
     units, from the unrounded best: a pair that reads the same in lb widens to 0.01 lb (decision 10).
 
-A set far above everything the person has lifted waits for their yes, and the rest is written (slips, folded only).
+A set far above everything the person has lifted waits for their yes, and the rest is written (slips).
 
 Every write here locks the user row first (common.lock_user), then checks the write limit
 (common.check_write_limit: 120 writes in 10 minutes), before any other read or work.
@@ -75,11 +75,11 @@ from functools import cached_property
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app import calllog, db, formatting, links, metrics, rules, users
+from app import calllog, db, formatting, links, metrics, rules, users, weight_store
 from app.exercises import BY_NAME as LISTED, FAMILIES
-from app import fitness_store, weight_store
-from app.models import IMPORTED, Exercise, LiftSession, LiftSet
-from app.services import slips, trends
+from app.fitness_store import ActivitySession as LiftSession, ActivitySet as LiftSet
+from app.models import IMPORTED, Exercise
+from app.services import slips, trends, weight
 from app.services.common import (
     check_by, check_data, check_write_limit, dedupe_key, exercises, keep_version, lock_user, no_account, own,
     row_dict, sent, truthy, with_units_note,
@@ -388,7 +388,6 @@ def highest(rows: list[tuple]) -> dict[int, int]:
 
 def new_set(keyed) -> LiftSet:
     """A set to store, from number_sets' six items."""
-    LiftSession, LiftSet = fitness_store.lifts()
     e, n, w, r, t, d = keyed
     return LiftSet(exercise_id=e, set_number=n, weight_kg=w, reps=r, time_s=t, distance_m=d)
 
@@ -472,7 +471,6 @@ def history(s: Session, user_id: int, today: date, last_day: date | None = None)
                point per session with such a set
     The answer is a History: these keys, and every set by its lift for moved and by_day.
     """
-    LiftSession, LiftSet = fitness_store.lifts()
     own(s, user_id)  # the person's own lifts, for best_kind: each is its own line
     query = select(LiftSession).where(LiftSession.user_id == user_id, LiftSession.deleted_at.is_(None))
     if last_day is not None and last_day < today:
@@ -653,7 +651,6 @@ def _most_at_zero(sets: list[tuple], figure: int) -> int | None:
 def last_logged(s: Session, user_id: int, names: list[str]) -> dict[str, date]:
     """{lift: the date of its latest live session} for those of these lifts the person has logged: the history a
     plain word's step reads in log_lifts (exercise-list.md R5). One statement."""
-    LiftSession, LiftSet = fitness_store.lifts()
     if not names:
         return {}
     return dict(s.execute(
@@ -675,7 +672,6 @@ def _prior(s: Session, user_id: int, exercise_ids: set, name_of: dict, on: date,
     before the session in the one order (effective date, then id). A new session (before None): every session whose
     effective date is on or before its date, so for one dated today every session, a later-dated one included. An add
     to session `before`: the sessions dated before it, and those of its effective date with a lower id. One query."""
-    LiftSession, LiftSet = fitness_store.lifts()
     query = select(LiftSet.exercise_id, LiftSet.weight_kg, LiftSet.reps, LiftSet.time_s,
                    LiftSet.distance_m).join(LiftSession).where(
         LiftSession.user_id == user_id, LiftSession.deleted_at.is_(None), LiftSet.exercise_id.in_(exercise_ids))
@@ -753,7 +749,6 @@ def compared_lift(name) -> str | None:
 def _live_sets(s: Session, user_id: int, names: set[str]) -> dict[str, list[tuple[int, float]]]:
     """{lift: [(set id, weight)]} for every live set of these lifts, this person's only. A set's id is the order it
     was logged in, whatever its date. One statement."""
-    LiftSession, LiftSet = fitness_store.lifts()
     found: dict[str, list[tuple[int, float]]] = {}
     if not names:
         return found
@@ -924,7 +919,6 @@ def _referenced_sets(stored: list[tuple], said: list[tuple], rows: list[dict], r
 
 
 def _referenced_session(s: Session, user_id: int, session_id, on: date, today: date, data: dict, notes: str):
-    LiftSession, LiftSet = fitness_store.lifts()
     if type(session_id) is not int or not 1 <= session_id < 2**63 or truthy(data.get("new_session")) or notes:
         return None, rules.error("invalid_session_reference", "A targeted set needs an existing session and no notes.",
                                  "Use its session id, or start a new session without a reference.")
@@ -946,8 +940,7 @@ def log_lifts(user_id: int, data: dict | None, by: str, no_load: bool = False) -
     """Log sets of lifting: into the date's session, or a new one. Returns {kind, id, duplicate (true for a numbered replay),
     session, new_bests, summary, links[, hand_check][, units_note]} or {error, message, fix}. See the module notes for
     the rules.
-    no_load: a bodyweight or band lift sent with no weight is 0 (rules.check_session), asked for by log alone, folded."""
-    LiftSession, LiftSet = fitness_store.lifts()
+    no_load: a bodyweight or band lift sent with no weight is 0 (rules.check_session), asked for by log alone."""
     data, err = check_data(data)
     err = err or check_by(by)
     if err:
@@ -959,10 +952,8 @@ def log_lifts(user_id: int, data: dict | None, by: str, no_load: bool = False) -
         limited = check_write_limit(s, user.id)
         if limited:
             return limited
-        if fitness_store.active("activity"):
-            from app.services import weight
-            if not weight._allowed(s, user, by):
-                return weight._refused()
+        if not weight._allowed(s, user, by):
+            return weight._refused()
         today = users.today_for(user)
         by_name = {e.name: e for e in exercises(s, "lift", user.id)}
         referenced = data.get("session_id") is not None
@@ -1013,7 +1004,6 @@ def log_lifts(user_id: int, data: dict | None, by: str, no_load: bool = False) -
 def session_of(s: Session, user_id: int, on: date) -> tuple[LiftSession | None, int | None]:
     """The session of that date a log adds to, the last started of several, as (its row, its id). One whose sets all wait
     has an id and no row yet (slips.started); with none that day, neither."""
-    LiftSession = fitness_store.lifts()[0]
     live = s.scalar(select(LiftSession).where(LiftSession.user_id == user_id, LiftSession.date == on,
                                               LiftSession.deleted_at.is_(None)).order_by(LiftSession.id.desc()).limit(1))
     waits = slips.started(s, user_id, on)
@@ -1029,7 +1019,6 @@ def write_sets(s: Session, user, target: LiftSession | None, session_id: int | N
     units = users.units_for(user)
     if target is not None:
         return _add(s, target, sets, whole, notes, by_name, by, today, units)
-    LiftSession = fitness_store.lifts()[0]
     key = session_key(on, notes, whole)
     lifts = list(dict.fromkeys(x["exercise"] for x in sets))
     prior = _prior(s, user.id, {k[0] for k in whole}, {e.id: name for name, e in by_name.items()}, on, today)

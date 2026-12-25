@@ -1,5 +1,5 @@
-"""One thing compared by another, over a period (Stage 10, the page contract, "A comparison"). Reads alone, on the switched
-stores. A thing goes by its link name (app.pieces): food, sleep, lift:bench-press, activity:run.
+"""One thing compared by another, over a period (Stage 10, the page contract, "A comparison"). Reads alone. A thing
+goes by its link name (app.pieces): food, sleep, lift:bench-press, activity:run.
 
 daily(s, user, name, first, last, *, today, spans=()) -> {day: Decimal}
     A thing's number for each day that has one. Where it comes from is the piece's own source, a field of get_data's list,

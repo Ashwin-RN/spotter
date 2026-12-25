@@ -4,20 +4,19 @@ summing raw events; counts of entries count the live events. Nothing here reache
 
 import csv
 import io
-from datetime import date, datetime, timedelta, timezone
+from datetime import date
 
 import pytest
 from sqlalchemy import func, select
 
-from app import config, db, measure_store, services, weight_store
+from app import db, measure_store, services
 from app.models import IMPORTED, Measurement
 from app.services import context_timeline, export
-from tests.conftest import settings
-from tests.test_rebirth_measures import (DAY, FLOOR, YESTERDAY, _migrated, drink, measure, person,  # noqa: F401
-                                         switched)
+from tests.live import brought_in
+from tests.test_rebirth_measures import DAY, FLOOR, YESTERDAY, drink, measure, person, switched  # noqa: F401 - fixtures
 
 EVENT_COLUMNS = ["id", "date", "kind", "mode", "value", "unit", "original_value", "original_unit", "occurred_at",
-                 "original_time", "zone", "logged_by", "revision", "created_at", "updated_at", "deleted_at"]
+                 "original_time", "zone", "logged_by", "revision", "created_at", "updated_at", "deleted_at", "notes"]
 DAILY_COLUMNS = [c.name for c in Measurement.__table__.columns if c.name not in export.LEFT_OUT]
 
 
@@ -56,10 +55,10 @@ def test_get_data_gives_one_row_a_kind_and_day_with_the_days_value(person, make_
     found = sorted((r["kind"], r["value"], r["id"]) for r in rows_of(answer))
     waist = [r for r in rows_of(answer) if r["kind"] == "waist"][0]
     assert found == [("waist", 83, waist["id"]), ("water_ml", 1000, last)]  # id: the event that decided the day
-    for total in ("sum", "per_day"):
+    for total, worth in (("sum", 1000), ("per_day", None)):  # today counts in no average until it is over
         out = services.get_data(person, {"area": "measurements", "filters": {"kind": "water_ml"},
                                          "totals": {"value": [total]}})
-        assert "error" not in out and out["totals"]["values"] == [1000], (total, out)
+        assert "error" not in out and out["totals"]["values"] == [worth], (total, out)
 
 
 def test_the_days_area_counts_one_a_kind_a_day(person):
@@ -171,7 +170,7 @@ def test_the_export_off_the_switch_has_no_event_files(make_user):
 
 # ---------------------------------------------------------------- 5. the import
 
-def asked(*rows, dry=False):
+def asked(*rows, dry=True):
     return {"rows": list(rows), "dry_run": dry, "length_unit": "in"}
 
 
@@ -188,16 +187,16 @@ def test_an_import_previews_writes_repeats_and_finds_a_held_day(person, make_use
     drink(other, 2000)  # another account's day is never this person's
     drink(person, 500)
     drink(person, 300)  # the day's value: 800
-    sent = asked(waist(YESTERDAY, 33.5), water(YESTERDAY, 2000), water(DAY, 1200), water(DAY, 800), dry=True)
+    sent = asked(waist(YESTERDAY, 33.5), water(YESTERDAY, 2000), water(DAY, 1200), water(DAY, 800))
     preview = services.import_entries(person, sent, "claude")
     assert "error" not in preview, preview
-    assert preview["counts"]["measurement"] == {"written": 2, "already_there": 1, "day_taken": 1, "failed": 0}
+    assert preview["counts"]["measurement"] == {"written": 2, "already_there": 0, "day_taken": 2, "failed": 0}
     assert preview["imported_last_24h"] == 0 and len(events(person)) == 2  # nothing written
-    (taken,) = preview["day_taken"]
+    taken, beside = preview["day_taken"]  # the day's rows add up to 2,000, and Spotter holds 800
     with db.session_scope() as s:
         (held,) = measure_store.days(s, person, kinds=("water_ml",), start=date.fromisoformat(DAY))
-        assert taken["entry_id"] == held.id and taken["row"] == 3
-    done = services.import_entries(person, {**sent, "dry_run": False}, "claude")
+        assert taken["entry_id"] == beside["entry_id"] == held.id and (taken["row"], beside["row"]) == (3, 4)
+    done = brought_in(person, sent)
     assert done["counts"]["measurement"] == preview["counts"]["measurement"]
     written = [e for e in events(person) if e[3] == IMPORTED]
     assert sorted(written) == [("waist", "total", 85.09, IMPORTED, "33.5", "in"),
@@ -207,63 +206,36 @@ def test_an_import_previews_writes_repeats_and_finds_a_held_day(person, make_use
         assert s.scalar(select(func.count()).select_from(Measurement)) == 0  # the old table takes nothing
     assert services.get_data(person, {"area": "measurements", "filters": {"kind": "water_ml"},
                                       "totals": {"value": ["sum"]}})["totals"]["values"] == [2800]
-    again = services.import_entries(person, {**sent, "dry_run": False}, "claude")
-    assert again["counts"]["measurement"]["written"] == 0 and again["counts"]["measurement"]["already_there"] == 3
+    again = brought_in(person, sent)
+    assert again["counts"]["measurement"]["written"] == 0 and again["counts"]["measurement"]["already_there"] == 2
     assert again["imported_last_24h"] == 2  # the quota counts the imported events
     assert len(events(other)) == 1
 
 
 def test_a_deleted_imported_event_never_comes_back(person):
     sent = asked(water(YESTERDAY, 1500))
-    services.import_entries(person, sent, "claude")
+    brought_in(person, sent)
     with db.session_scope() as s:
         item = s.scalar(select(measure_store.Event.id).where(measure_store.Event.user_id == person))
     assert services.delete_entry(person, "measurement", item, "web", revision=1)["deleted"]
-    again = services.import_entries(person, sent, "claude")
+    again = brought_in(person, sent)
     assert again["counts"]["measurement"]["already_there"] == 1 and len(events(person)) == 1
 
 
-def test_two_rows_of_one_day_in_one_call_hold_the_day(person):
-    out = services.import_entries(person, asked(water(DAY, 1500), water(DAY, 1700)), "claude")
-    assert out["counts"]["measurement"]["written"] == 1 and out["counts"]["measurement"]["day_taken"] == 1
-    assert out["day_taken"][0]["by_row"] == 1
+def test_two_rows_of_one_day_in_one_call_add_up_to_the_day(person):
+    out = brought_in(person, asked(water(DAY, 1500), water(DAY, 1700)))
+    assert out["counts"]["measurement"]["written"] == 2 and out["day_taken"] == []
+    assert services.get_log(person, date=DAY)["days"][0]["measurements"][0]["value"] == 3200
 
 
 def test_an_edited_imported_event_is_still_found_by_its_key(person):
     sent = asked(waist(YESTERDAY, 33.5))
-    services.import_entries(person, sent, "claude")
+    brought_in(person, sent)
     with db.session_scope() as s:
         item = s.scalar(select(measure_store.Event.id).where(measure_store.Event.user_id == person))
     assert services.edit_entry(person, "measurement", item, {"value": 84, "revision": 1}, "web")["changed"]
-    again = services.import_entries(person, sent, "claude")
+    again = brought_in(person, sent)
     assert again["counts"]["measurement"]["already_there"] == 1 and again["counts"]["measurement"]["day_taken"] == 0
 
 
 # ---------------------------------------------------------------- weight switched alone: the old table, as before
-
-def test_weight_alone_keeps_every_reader_on_the_old_table(tmp_path, make_user):
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "weight-only.db")
-    engine = db.make_engine(url)
-    weight_store.activate(engine, writer="candidate", historical_max=500)
-    engine.dispose()
-    try:
-        config.use_settings(settings(database_url=url, rebuild_enabled=True, weight_writer="candidate"))
-        assert weight_store.active() and not measure_store.active()
-        uid = make_user(time_zone="UTC").id
-        on = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()  # the clock is not fixed here
-        services.log_measurement(uid, {"kind": "water_ml", "value": 500, "date": on}, "claude")
-        services.log_measurement(uid, {"kind": "water_ml", "value": 600, "date": on}, "claude")  # replaces
-        done = services.import_entries(uid, asked(waist(on, 33.5)), "claude")
-        assert done["counts"]["measurement"]["written"] == 1
-        answer = services.get_data(uid, {"area": "measurements"})
-        assert sorted((r["kind"], r["value"]) for r in rows_of(answer)) == [("waist", 85.1), ("water_ml", 600)]  # get_data shows 1 dp
-        files = export.export_data(uid)["files"]
-        assert "measurement_events.csv" not in files and files["README.txt"] == export.README
-        assert len(table(files["measurements.csv"])) == 4  # header, the replaced 500, the 600, the waist
-        with db.session_scope() as s:
-            assert s.scalar(select(func.count()).select_from(measure_store.events)) == 0
-            assert s.scalar(select(func.count()).select_from(Measurement)) == 3
-    finally:
-        db.dispose()
-        config.use_settings(previous)

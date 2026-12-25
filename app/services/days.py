@@ -12,14 +12,12 @@ said(s, user_id, first, last, today=None) -> {subject: {day: word}}
     read as rest, nor as a day with no food. Of two words for one day, the one said last.
 food(s, user_id, first, last, today=None) -> Counted
     Whose food an average, a sum over days or a comparison leaves out, and the days of nothing eaten: day_rules.food_days,
-    asked of whole weeks, since a day can be left out for what is said of the rest of its week. Before every store has
-    switched, no day is left out and none is said to be of nothing.
+    asked of whole weeks, since a day can be left out for what is said of the rest of its week.
 growing(s, user_id, first, last, today=None) -> Counted
     The same for what else adds up through a day, water and steps, of which nothing is said: today alone is left out.
 trained(s, user_id, first=None, last=None, today=None) -> {day: kinds}
     The days of training, in order, each with the kinds logged on it, of lift, cardio and climb. A day said to be trained
-    with none of them logged is a workout of no known kind, and has none here. Before every store has switched, the days
-    with a lift session or cardio.
+    with none of them logged is a workout of no known kind, and has none here.
 unsure(trained) -> {day}
     Those of no known kind. They are in the count of workouts, and what is narrower may have been done on each: its figure is
     not known there, and is never 0.
@@ -33,11 +31,13 @@ from datetime import date, timedelta
 
 from sqlalchemy import literal, select, union_all
 
-from app import day_rules, fitness_store, formatting, import_store, metrics, rules, shape_store, users
+from app import day_rules, formatting, metrics, rules, shape_store, users
+from app.fitness_store import ActivityCardio, ActivityClimb, ActivitySession, FoodLog
 from app.models import User
 
 FOOD, TRAINING = "food", "training"
 REST, MISSED, TRAINED = "rest", "missed", "trained"
+RECORDS = {"lift": ActivitySession, "cardio": ActivityCardio, "climb": ActivityClimb}  # what a workout of each kind is logged in
 
 
 def in_turn(rows: Iterable) -> list:
@@ -50,8 +50,6 @@ def _today(s, user_id: int) -> date:
 
 
 def said(s, user_id: int, first: date, last: date, today: date | None = None) -> dict[str, dict[date, str]]:
-    if not shape_store.active():
-        return {}
     today, out = today or _today(s, user_id), {}
     for row in in_turn(shape_store.live(s, user_id, first=first)):
         day = metrics.on_or_before(row.on_date, today)
@@ -74,9 +72,7 @@ class Counted:
 
 
 def food(s, user_id: int, first: date, last: date, today: date | None = None) -> Counted:
-    if not import_store.folded():
-        return Counted()
-    today, (_, entry) = today or _today(s, user_id), fitness_store.foods()
+    today, entry = today or _today(s, user_id), FoodLog
     start, end = first - timedelta(days=first.weekday()), last + timedelta(days=6 - last.weekday())
     dates = select(entry.date).where(entry.user_id == user_id, entry.deleted_at.is_(None), entry.date >= start).distinct()
     logged = {metrics.on_or_before(day, today) for day in s.scalars(dates if end >= today else dates.where(entry.date <= end))}
@@ -87,13 +83,7 @@ def food(s, user_id: int, first: date, last: date, today: date | None = None) ->
 
 def growing(s, user_id: int, first: date, last: date, today: date | None = None) -> Counted:
     today = today or _today(s, user_id)
-    return Counted(left=day_rules.left_out({today}, {}, today) if import_store.folded() and first <= today <= last else {})
-
-
-def records() -> dict[str, type]:
-    """The model a workout of each kind is logged in. Climbs are one of them once every store has switched."""
-    held = {"lift": fitness_store.lifts()[0], "cardio": fitness_store.cardio_model()}
-    return {**held, "climb": fitness_store.climb_model()} if import_store.folded() else held
+    return Counted(left=day_rules.left_out({today}, {}, today) if first <= today <= last else {})
 
 
 def trained(s, user_id: int, first: date | None = None, last: date | None = None,
@@ -104,7 +94,7 @@ def trained(s, user_id: int, first: date | None = None, last: date | None = None
                                    if word == TRAINED}
     for kind, on in s.execute(union_all(*(select(literal(kind), model.date).where(
             model.user_id == user_id, model.deleted_at.is_(None), model.date >= first,
-            *([model.date <= last] if last < today else [])) for kind, model in records().items()))):
+            *([model.date <= last] if last < today else [])) for kind, model in RECORDS.items()))):
         found.setdefault(metrics.on_or_before(on, today), set()).add(kind)
     return {day: frozenset(found[day]) for day in sorted(found)}
 

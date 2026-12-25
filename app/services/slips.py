@@ -45,8 +45,9 @@ from datetime import date, timedelta
 
 from sqlalchemy import delete, func, select
 
-from app import fitness_store, formatting, import_store, rules, users
+from app import formatting, rules, users
 from app.exercises import BY_NAME as LISTED
+from app.fitness_store import ActivitySession as Session, ActivitySet as Set
 from app.models import Exercise
 from app.services import common, weight
 from app.weight_store import pending
@@ -76,7 +77,6 @@ CLOSED = {"proposal_expired", "stale_revision"}  # the refusals of a yes that ca
 
 def _tops(s, user_id: int, lifts: set[int], on: date) -> dict[int, tuple[float, date]]:
     """{lift: (its heaviest weight above 0, the last day it was lifted)} from DAYS days before on, later days too."""
-    Session, Set = fitness_store.lifts()
     out: dict[int, tuple[float, date]] = {}
     for lift, day, kg in s.execute(
             select(Set.exercise_id, Session.date, func.max(Set.weight_kg)).join(Session, Session.id == Set.session_id)
@@ -96,7 +96,7 @@ def far(kg, top: float) -> bool:
 def doubts(s, user, by: str, rows: list[tuple], on: date, first: int = 0, had=()) -> list[list]:
     """[its place in rows, the heaviest there is of its lift, that one's day] of each set that waits, from the place first
     on. rows: as lifts.number_sets gives them. had: the sets the session holds, whose weights are not new."""
-    if by != BY or not import_store.folded():
+    if by != BY:
         return []
     tops, held = _tops(s, user.id, {row[0] for row in rows}, on), {(row[0], row[2]) for row in had}
     return [[place, tops[lift][0], tops[lift][1].isoformat()] for place, (lift, _, kg, *_) in enumerate(rows)
@@ -107,8 +107,6 @@ def doubts(s, user, by: str, rows: list[tuple], on: date, first: int = 0, had=()
 
 def _standing(s, user_id: int) -> list[tuple[str, dict]]:
     """(its token, what it keeps) of each question that waits, the first asked first."""
-    if not import_store.folded():
-        return []
     rows = s.execute(select(pending.c.token, pending.c.payload).where(
         pending.c.user_id == user_id, pending.c.expires_at == weight.NO_END)).all()
     found = [(row.token, json.loads(row.payload)) for row in rows]
@@ -121,7 +119,6 @@ def _logs(s, user_id: int) -> list[dict]:
 
 def started(s, user_id: int, on: date) -> int | None:
     """The id of the last session of this day that has no row yet, since all of its sets wait."""
-    Session = fitness_store.lifts()[0]
     ids = {part["session"] for part in _logs(s, user_id) if part["date"] == on.isoformat()}
     return max(ids - set(s.scalars(select(Session.id).where(Session.id.in_(ids)))), default=None) if ids else None
 
@@ -199,7 +196,6 @@ def joined(s, user, by: str, asked: dict[int, dict]) -> dict | None:
 
 def _day(s, user_id: int, part: dict) -> date | None:
     """The day its session is of now, or None while that is deleted."""
-    Session = fitness_store.lifts()[0]
     row = s.scalar(select(Session).where(Session.id == part["session"], Session.user_id == user_id))
     return date.fromisoformat(part["date"]) if row is None else None if row.deleted_at is not None else row.date
 
@@ -362,7 +358,7 @@ def _part(s, user, part: dict, by: str) -> tuple[list[tuple], dict]:
     names, rows = {e.id: name for name, e in by_name.items()}, [part["rows"][place] for place, *_ in part["waits"]]
     if not {row[0] for row in rows} <= set(names):
         return closed("The lift is no longer on the person's list")
-    row = s.get(fitness_store.lifts()[0], part["session"])
+    row = s.get(Session, part["session"])
     sets = [dict(zip(("exercise", "weight_kg", "reps", "time_s", "distance_m"), (names[lift], *more))) for lift, _, *more in rows]
     last, now = {}, []
     for lift, number, *more in placed(lifts.set_rows(row), part):  # its own number, or the next where that is taken

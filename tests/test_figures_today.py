@@ -8,7 +8,7 @@ from decimal import Decimal
 
 import pytest
 
-from app import day_rules, db, import_store, measure_store, services
+from app import day_rules, db, services
 from app.models import User
 from app.services import compare, data, day_facts, page_reads, progress, trends
 from tests.test_day_page import words
@@ -430,20 +430,3 @@ def test_hi_says_when_todays_food_counts(site):
 
 
 # ================================================================ before the switch
-
-@pytest.mark.old_side
-def test_before_every_store_has_switched_today_counts_as_any_day(make_user):
-    assert not import_store.folded() and not measure_store.active()
-    uid = make_user(time_zone="UTC").id
-    from app import users
-    with db.new_session() as s:
-        now = users.today_for(s.get(User, uid))
-    for n, kcal in ((1, 2000), (0, 400)):
-        ok(services.log_food(uid, {"entries": [{"description": "Dal", "kcal": kcal, "meal": "lunch"}],
-                                   "date": (now - timedelta(days=n)).isoformat()}, "claude"))
-    out = trends.get_trends(uid)
-    assert (out["calories"]["avg_7d"], out["calories"]["days_logged_7d"]) == (1200, 2)
-    assert "not over" not in out["summary"] + out["how"]
-    held, food = asked(uid, "food", {"kcal": ["per_day"]})
-    assert food == {"kcal_per_day": 1200} and "note" not in held
-    assert "food_not_over" not in trends.get_days(uid)

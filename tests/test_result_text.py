@@ -511,16 +511,6 @@ def other_paths(make_user) -> Seen:
     return seen
 
 
-@pytest.mark.old_side
-def test_the_other_paths_before_the_move(make_user):
-    texts_seen = other_paths(make_user).texts()
-    # The program on the file's fixed Tue 10 Nov: running, a rest day, the next routine named (routines-and-programs.md)
-    assert any(t.startswith("PPL, week 1 of 8. Today is a rest day. Next: Push day on Mon 16 Nov.") for t in texts_seen)
-    assert any(t.startswith("Replaced the ") and "weigh-in of 80.5 kg" in t for t in texts_seen)
-    assert "Weigh-in: nothing changed. Every value given is already stored." in texts_seen
-    assert "Measurement changed: value from 84.25 cm to 84.34 cm." in texts_seen
-
-
 def test_the_other_paths(make_user):
     """An edit says the same sentences for a weigh-in and a measurement as for every other kind (entries._edit)."""
     texts_seen = other_paths(make_user).texts()

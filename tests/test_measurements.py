@@ -5,10 +5,9 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 from sqlalchemy import func, select
 
-from app import db, measure_store, models, rules, services, users
+from app import db, rules, services, users
 from app.models import MEASUREMENT_KINDS
-from tests.live import Measurement as Live
-from app.services.entries import _live_unique
+from tests.live import Measurement
 
 
 @pytest.fixture
@@ -16,24 +15,17 @@ def user(make_user):
     return make_user()
 
 
-def kept():
-    """The table measurements are in: the old one for a test of the old side."""
-    return Live if measure_store.active() else models.Measurement
-
-
 def measure(user, kind, value, by="claude", **data):
     return services.log_measurement(user.id, {"kind": kind, "value": value, **data}, by)
 
 
 def rows(user_id):
-    Measurement = kept()  # noqa: N806
     with db.new_session() as s:
         return [(m.kind, m.date, m.value, m.deleted_at is not None) for m in s.scalars(
             select(Measurement).where(Measurement.user_id == user_id).order_by(Measurement.id))]
 
 
 def age_all(user_id, minutes):
-    Measurement = kept()  # noqa: N806
     with db.session_scope() as s:
         for m in s.scalars(select(Measurement).where(Measurement.user_id == user_id)):
             m.created_at = m.created_at - timedelta(minutes=minutes)
@@ -146,7 +138,6 @@ def test_the_same_value_later_or_with_allow_repeat_replaces(user):
 
 def live_per_day(user_id, kind) -> list[int]:
     """How many live rows of the kind each day has, by day."""
-    Measurement = kept()  # noqa: N806
     with db.new_session() as s:
         return [n for _, n in s.execute(select(Measurement.date, func.count()).where(
             Measurement.user_id == user_id, Measurement.kind == kind, Measurement.deleted_at.is_(None))
@@ -163,19 +154,6 @@ def test_a_day_keeps_one_waist_and_every_drink_of_water(user):
     measure(user, "water_ml", 500, mode="increment")
     added = measure(user, "water_ml", 300, mode="increment")
     assert live_per_day(user.id, "water_ml") == [2] and added["day"]["value"] == 800 and added["replaced"] is None
-
-
-@pytest.mark.old_side  # the test above is the live side's: its store has no such index
-def test_one_live_value_per_kind_per_day_is_the_new_index(user):
-    Measurement = kept()  # noqa: N806
-    assert ["kind", "date"] in _live_unique(Measurement)
-    measure(user, "waist", 84)
-    measure(user, "waist", 85)
-    measure(user, "waist", 86, date=(users.today_for(user) - timedelta(days=1)).isoformat())
-    with db.new_session() as s:
-        live = s.execute(select(Measurement.date, func.count()).where(
-            Measurement.user_id == user.id, Measurement.deleted_at.is_(None)).group_by(Measurement.date)).all()
-    assert sorted(n for _, n in live) == [1, 1]
 
 
 def test_recent_is_this_kind_newest_first_up_to_ten(user):

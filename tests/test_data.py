@@ -908,7 +908,7 @@ def test_a_lb_and_mi_account_reads_its_own_units(make_user):
 
 def test_a_cell_is_never_a_whole_float(person):
     full(person)
-    for area in data_service._areas():
+    for area in data_service.AREAS:
         answer = data(person, area=area)
         cells = [c for row in answer["rows"] for c in row]
         assert not [c for c in cells if isinstance(c, float) and c.is_integer()], area
@@ -1020,7 +1020,7 @@ def test_both_answers_carry_whoami_s_targets_and_no_other_setting(person, target
     settings = {"time_zone", "claude_can", "weight_unit", "distance_unit", "add_back_exercise_kcal", "email", "units"}
     logged = services.what_is_logged(person)
     assert logged["targets"] == who and not walk_keys(logged) & settings
-    for area in data_service._areas():
+    for area in data_service.AREAS:
         answer = data(person, area=area)
         assert answer["targets"] == who and not walk_keys(answer) & settings, area
     assert who == ({"calorie_target_kcal": None, "protein_target_g": None, "carbs_target_g": None,
@@ -1194,7 +1194,7 @@ def test_the_answers_through_mcp_are_the_services_own(http):
     account = ok(http, token, "whoami")["account_id"]
     full(account)
     assert ok(http, token, "what_is_logged") == services.what_is_logged(account)
-    for area in data_service._areas():
+    for area in data_service.AREAS:
         result = call(http, token, "get_data", {"area": area})
         assert result["structuredContent"] == services.get_data(account, {"area": area})
         assert result["content"][0]["text"] == json.dumps(result["structuredContent"], separators=(",", ":"),
@@ -1250,9 +1250,9 @@ def test_the_statements_do_not_grow_with_the_rows(make_user):
         uid = make_user(time_zone="UTC").id
         many(uid, n)
         whole = {"from_date": FLOOR}
-        counts[n] = {area: statements_of(lambda: data(uid, area=area, **whole)) for area in data_service._areas()}
+        counts[n] = {area: statements_of(lambda: data(uid, area=area, **whole)) for area in data_service.AREAS}
         counts[n] |= {f"{area} by week": statements_of(lambda: data(uid, area=area, group_by=["week"], **whole))
-                      for area in data_service._areas() if area != "saved_foods"}
+                      for area in data_service.AREAS if area != "saved_foods"}
         counts[n]["what_is_logged"] = statements_of(lambda: services.what_is_logged(uid))
     # Only the reads that carry the lift goal grow, and by at most one statement a 500 sessions on each of
     # lifts.history's two selectinload levels: never one a row.
@@ -1277,7 +1277,7 @@ def test_every_text_passes_its_surface(person, make_user):
     full(person)
     texts = [services.what_is_logged(person)["summary"], services.what_is_logged(make_user().id)["summary"],
              data_service.SIZE_NOTE, data_service.EMPTY_NOTE]
-    for area in data_service._areas():
+    for area in data_service.AREAS:
         for q in ({}, {"group_by": ["week"]} if area != "saved_foods" else {}, {"limit": 1},
                   {"from_date": ago(200).isoformat(), "to_date": ago(150).isoformat()}):
             answer = data(person, area=area, **q)

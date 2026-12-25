@@ -55,10 +55,9 @@ from datetime import date, timedelta
 from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
-from app import fitness_store
-from app import weight_store as store
-from app import day_rules, db, finish, formatting, import_store, links, metrics, rules, users
-from app.models import Exercise, FoodEntry, Goal, User
+from app import day_rules, db, finish, formatting, links, metrics, rules, users
+from app.fitness_store import FoodLog as FoodEntry, PlanGoal as Goal
+from app.models import Exercise, User
 from app.services import body, cardio, days, lifts, trends
 from app.services.common import exercises, no_account
 from app.services.goals import goal_numbers, load_numbers, rounded_numbers
@@ -81,13 +80,9 @@ HOW = ("estimated max = Epley, from sets of 1 to 10 reps; one point per session 
        f"{finish.LEAST_DAYS // 7} to {finish.MOST_DAYS // 7} weeks, so it can differ from the trend: say the weeks "
        "with each. When the target may be reached is in projected_note: say it as written. " + MOVED_HOW +
        "Quote these numbers; do not work out your own.")
-# And with every store switched, where get_figures is there to ask.
+# And where the day ahead comes from, held apart for the same reason.
 AHEAD_HOW = (" The trend gives no day ahead: when a lift may reach a figure comes from get_figures, with show squat to 140 kg, "
              "or from projected_note when it is a goal.")
-
-
-def _how() -> str:
-    return HOW + (AHEAD_HOW if import_store.folded() else "")
 
 
 # The most characters an answer to an assistant holds, as compact JSON. Measured on made-up records, trained 3 times a
@@ -183,7 +178,6 @@ def _same_weeks(s, user_id: int, today: date) -> tuple[dict, dict]:
     1 dp, as log_bodyweight's change is (the summary and exact read the 2 dp figure). kcal_average: the
     mean kcal of each day whose food counts in the 84 days ending today, whole, None with none; days summed by effective
     date, as get_trends' calories are. Two reads: the weigh-ins and the food entries from 83 days before today."""
-    _, FoodEntry = fitness_store.foods()
     window = metrics.TWELVE_WEEKS_DAYS
     weighed = [(metrics.on_or_before(b.date, today), b.kg) for b in body.weigh_ins(s, user_id, today)]
     weighed = body.series(weighed, today)
@@ -352,7 +346,6 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
     (_bounded); a page's (for_page) never does.
     An exercise not on the list (lifts and cardio) gives unknown_exercise with the closest names.
     """
-    Goal, Routine, Program = fitness_store.plans()
     with (db.new_session() if session is None else nullcontext(session)) as s:
         user = s.get(User, user_id)
         if user is None:
@@ -399,7 +392,7 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
             one["same_weeks"] = None if raw is None else raw if exact else {
                 **raw, "bodyweight_change_kg": None if raw["bodyweight_change_kg"] is None
                 else formatting.rounded(raw["bodyweight_change_kg"], "bodyweight_derived")}
-            out = {"today": today.isoformat(), "lift": one, "how": _how() + trends.food_how(left),
+            out = {"today": today.isoformat(), "lift": one, "how": HOW + AHEAD_HOW + trends.food_how(left),
                    "summary": note or _lift_words(only, history, today, units, whole=True, records=records,
                                                   same_weeks=raw, without=without),
                    "links": {"progress_lift": links.lift_page(only)}}
@@ -419,7 +412,7 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
                          "slope_per_week": one["trend"]["slope_per_week"] if one["trend"] else None,
                          "goal_status": one["goal"]["status"] if one["goal"] else None, "moved": one["moved"]})
         note = None if rows else "No lift sessions logged yet."
-        out = {"today": today.isoformat(), "lifts": rows, "goals": numbers, "how": _how(),
+        out = {"today": today.isoformat(), "lifts": rows, "goals": numbers, "how": HOW + AHEAD_HOW,
                "summary": note or "\n".join(_lift_words(r["exercise"], history, today, units, whole=False,
                                                          records=records) for r in rows),
                "links": {"progress": links.page("progress")}}
@@ -608,8 +601,8 @@ def bodyweight_chart(weigh_ins: list, goals: list[Goal], today: date, since: dat
     one order and labelled with its real date (a day that holds entries of two dates, with the day itself); with
     since, only those whose effective date is on or after it.
     smoothed is metrics.ewma over every weigh-in, the window's or not (the line get_trends reports). None with
-    fewer than 2 points drawn. breaks: the last day before each break in every weigh-in (day_rules.breaks). With weight
-    switched a point is a day's, and one that averages several weigh-ins says how many (weigh_ins). exact: smoothed
+    fewer than 2 points drawn. breaks: the last day before each break in every weigh-in (day_rules.breaks). A point
+    is a day's, and one that averages several weigh-ins says how many (weigh_ins). exact: smoothed
     unrounded, as get_trends' exact gives it, for a page in lb."""
     shown = (lambda v: v) if exact else _derived  # noqa: E731
     ordered = metrics.in_order([(b.date, b.kg) for b in weigh_ins], today)
@@ -628,11 +621,10 @@ def bodyweight_chart(weigh_ins: list, goals: list[Goal], today: date, since: dat
                 None)
     return {
         "points": [{"date": own.get(d, d).isoformat(), "kg": kg, "smoothed": shown(sm),
-                    **({"weigh_ins": counts[d]} if store.active() and counts[d] > 1 else {})} for (d, kg), sm in drawn],
-        "latest": ({"date": weigh_ins[-1].date.isoformat(), "kg": weigh_ins[-1].kg} if store.active() else
-                   {"date": pts[-1][0].isoformat(), "kg": pts[-1][1]}),
+                    **({"weigh_ins": counts[d]} if counts[d] > 1 else {})} for (d, kg), sm in drawn],
+        "latest": {"date": weigh_ins[-1].date.isoformat(), "kg": weigh_ins[-1].kg},
         "breaks": [day.isoformat() for day in day_rules.breaks(own)],
-        **({"daily": True} if store.active() else {}),
+        "daily": True,
         "goal": None if goal is None else {
             "target_kg": goal.target_value, "target_date": goal.target_date.isoformat() if goal.target_date else None},
     }
@@ -659,7 +651,6 @@ def bodyweight_view(user_id: int, today: date | None = None) -> dict:
 def _weighed(s, user: User, today: date) -> tuple[list, list[Goal], bool]:
     """What Progress' body weight card draws from, read one way for every frame: the person's weigh-ins in the one
     order (body.weigh_ins), their open goals by id, and whether the chart keeps its figures exact (weights in lb)."""
-    Goal, Routine, Program = fitness_store.plans()
     exact = users.units_for(user).weight == "lb"
     weighed = body.weigh_ins(s, user.id, today)
     goals = list(s.scalars(select(Goal).where(Goal.user_id == user.id, Goal.status == "open").order_by(Goal.id)))
@@ -689,10 +680,7 @@ def bodyweight_frame(user_id: int, today: date | None = None, days: int | None =
                 "weight": trends._weight(framed)}
 
 
-# ---------------------------------------------------------------- the pilot's reviews, folded in (Stage 8)
-# get_progress on the surface with every store switched (mcp_server.build_server) takes plan, recovery_gap, and for
-# exercise climbing a range and a scale. review_context's plateau and climbing jobs stay as adapters over the same
-# parts: plateau_question, compare_plan (context_plan) and climb_history (context_activity).
+# ---------------------------------------------------------------- get_progress over chat: plan, recovery_gap, climbing
 
 CLIMB_WORDS = ("climb", "climbs", "climbing")
 CLIMB_DAYS = 28  # a climbing read with no from_date: the 28 days ending to_date, as get_data's default range
@@ -725,7 +713,7 @@ def guide_version() -> str | None:
 
 def review(user_id: int, exercise: str | None = None, *, plan: bool = False, recovery_gap=None, from_date=None,
            to_date=None, scale=None) -> dict:
-    """get_progress with every store switched. With exercise climbing: the climbs by scale and grade over a range
+    """get_progress as an assistant asks it. With exercise climbing: the climbs by scale and grade over a range
     (climbing). With plan: one lift as get_progress gives it, plus review: the program's coverage of the lift over the
     same window (context_plan.compare_plan), the plateau guide's version, the one question to ask, and the limit. No
     note rides on it. Otherwise get_progress itself."""

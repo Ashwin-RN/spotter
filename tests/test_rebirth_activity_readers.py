@@ -17,6 +17,7 @@ from app.models import Base, Exercise, User
 from app.services import account, context_queries, context_timeline, export, imports, owner
 from app.services.context_activity import record_climb
 from tests.conftest import new_database, settings
+from tests.live import brought_in
 from tests.test_rebirth_food import DAY, WRITERS, YESTERDAY, _switch, person, switched  # noqa: F401 - fixtures
 
 ON, BEFORE = date.fromisoformat(DAY), date.fromisoformat(YESTERDAY)
@@ -130,7 +131,7 @@ def test_one_days_food_reads_the_same_on_the_log_data_trends_and_export(person):
     (saved,) = rows_of(services.get_data(person, {"area": "saved_foods"}))
     assert saved["id"] == roti and saved["times_logged"] == 1
     trend = services.get_trends(person)
-    assert "error" not in trend and trend["calories"]["days_logged_28d"] == 2
+    assert "error" not in trend and trend["calories"]["days_logged_28d"] == 1  # today counts once it is over
     files = export.export_data(person)["files"]
     eaten = records(files["food_entries.csv"])
     assert [(r["description"], r["kcal"], r["saved_food"]) for r in eaten] == [("Roti", "240", "Roti"),
@@ -183,7 +184,7 @@ def test_the_28_day_grid_and_the_12_week_read_take_the_new_rows(person):
     assert (grid[DAY]["lift_sessions"], grid[DAY]["cardio_minutes"], grid[DAY]["kcal"]) == (1, 30, 240)
     assert grid[YESTERDAY]["kcal"] == 180
     weeks = services.get_progress(person, "Deadlift")["lift"]["same_weeks"]
-    assert (weeks["kcal_average"], weeks["kcal_days_logged"]) == (210, 2)  # (240 + 180) / 2 days
+    assert (weeks["kcal_average"], weeks["kcal_days_logged"]) == (180, 1)  # the day before: today counts once it is over
 
 
 def test_the_timeline_and_the_batched_reads_take_the_new_rows(person, make_user):
@@ -243,8 +244,8 @@ def test_a_second_account_sees_nothing_of_the_first(person, make_user):
 # ---------------------------------------------------------------- 3. the import
 
 def imp(uid, *rows, dry):
-    return services.import_entries(uid, {"rows": list(rows), "dry_run": dry, "weight_unit": "kg",
-                                         "distance_unit": "km"}, "claude")
+    sent = {"rows": list(rows), "dry_run": True, "weight_unit": "kg", "distance_unit": "km"}
+    return services.import_entries(uid, sent, "claude") if dry else brought_in(uid, sent)
 
 
 def stored(model, uid):

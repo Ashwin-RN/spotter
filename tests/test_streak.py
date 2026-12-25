@@ -411,7 +411,8 @@ def test_the_published_function_says_the_weeks_and_its_output_schema_is_unmoved(
 
 
 def test_how_says_what_a_workout_is_the_week_the_grace_and_the_share():
-    for words in ("A workout is a lift session or a cardio entry, never food, a weigh-in or a measurement",
+    for words in ("A workout is a lift session, a cardio entry, a climb or a day said to be trained, never food, a weigh-in or a "
+                  "measurement",
                   "weeks run Monday to Sunday", "the run counts the weeks in a row with a workout",
                   "a single empty week neither counts nor ends it", "2 empty weeks in a row end it",
                   "the current week is left out while it has none", "the weeks with a workout of the last 12"):

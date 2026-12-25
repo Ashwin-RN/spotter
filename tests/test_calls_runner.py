@@ -10,7 +10,7 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import func, select
 
-from app import calllog, db, import_store, items, log_shape, mcp_server, services
+from app import calllog, db, items, log_shape, mcp_server, services
 from app.models import Base, CallLog, UsdaFood
 from app.fitness_store import ActivityCardio, FoodLog
 from app.measure_store import Event
@@ -48,7 +48,7 @@ def limited(uid, room=0):
 
 
 def test_one_table_says_what_a_call_counts_as(switched):
-    assert common.COUNTED["get_data"]["queries"] == common.COUNTED["query_context"]["queries"] == MAX_QUERIES
+    assert common.COUNTED["get_data"]["queries"] == MAX_QUERIES
     assert {f: common.COUNTED[f] for f in ("log", "edit_entry", "restore_entry")} == dict.fromkeys(
         ("log", "edit_entry", "restore_entry"), {"items": 20})
     seven = [{"kind": "food"}] * 7
@@ -63,13 +63,6 @@ def test_one_table_says_what_a_call_counts_as(switched):
     assert common.counted("get_data", {"queries": [{}] * 9}) == 5
     assert common.counted("get_figures", {"show": ["body"] * 12}) == 10
     assert common.counted("delete_entry", {"items": seven}) == 1
-
-
-def test_off_the_folded_surface_every_call_counts_as_one(person, monkeypatch):
-    monkeypatch.setattr(import_store, "folded", lambda: False)
-    assert common.counted("log", {"items": [{}] * 7}) == common.counted("query_context", {"queries": [{}] * 4}) == 1
-    rows_of(person, 1, "log", "items[7]{kind}")
-    assert on_the_rows(person) == 1
 
 
 def test_the_rows_count_each_item_and_a_limits_refusal_counts_one(person):
@@ -128,14 +121,12 @@ def test_only_a_yes_or_a_no_has_room_over_the_limit(person):
         assert common.room_for(function, other) == 0, other
 
 
-def test_a_yes_with_no_key_is_told_to_send_one_and_no_other_refusal_moves(person, monkeypatch):
+def test_a_yes_with_no_key_is_told_to_send_one_and_no_other_refusal_moves(person):
     before = {"error": "invalid_key", "message": "key must be 8 to 64 letters, digits, - or _.",
               "fix": "Send 8 to 64 letters, digits, - or _, or leave the key out."}
     assert common.invalid_key() == before
     assert common.key_missing() == {**before,
                                     "fix": "Send the same call with a key of 8 to 64 letters, digits, - or _."}
-    monkeypatch.setattr(import_store, "folded", lambda: False)
-    assert common.key_missing() == before
 
 
 # ---------------------------------------------------------------- the question of the weigh-ins that wait (T9)
@@ -205,7 +196,7 @@ def no_token_is_left(uid, *tokens):
     assert not any(token in (row.answer or "") for row in kept for token in tokens)
 
 
-def test_the_words_of_a_held_weigh_in_name_the_person_and_the_call(person, monkeypatch):
+def test_the_words_of_a_held_weigh_in_name_the_person_and_the_call(person):
     history_of(person, 80, 80)
     held = weigh(person, kg=95, mode="reading")
     assert held["error"] == "ask_first" and held["fix"] == HELD and held["proposal"]
@@ -215,8 +206,6 @@ def test_the_words_of_a_held_weigh_in_name_the_person_and_the_call(person, monke
     assert changed["error"] == "ask_first" and changed["fix"] == HELD
     before = "Confirm the exact proposed change or cancel it."
     assert services.log_bodyweight(person, {"kg": 95, "mode": "reading"}, "web")["fix"] == before  # its form asks
-    monkeypatch.setattr(import_store, "folded", lambda: False)
-    assert weigh(person, kg=95, mode="reading")["fix"] == before
 
 
 def test_the_first_answer_keeps_its_question_until_it_ends(person):
