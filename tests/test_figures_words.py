@@ -120,9 +120,9 @@ WORDS = {  # what is sent: the link it reads as, or what the refusal says to do
     "saved foods": "find_food", "protein target": "whoami", "time zone": "whoami", "exercise list": "list_exercises",
     "calories burned": "get_data", "my data": "what_is_logged", "next week": "get_goals", "rest day": "food by workouts",
     "running pace": "send it by name", "recently": "the time in over",
-    "mood": "Spotter keeps no mood scores.", "recovery": "Spotter keeps no recovery score.", "vo2 max": "Spotter keeps no vo2 max.",
-    "energy": "less=energy", "fibre": "less=fibre", "sodium": "less=salt", "body fat": "less=body-fat", "HRV": "less=heart-rate-variability",
-    "sleep quality": "less=sleep-quality", "rpe": "less=effort", "blood sugar": "less=blood-sugar", "photos": "less=photos",
+    "mood": "show=mood", "recovery": "Spotter keeps no recovery score.", "vo2 max": "Spotter keeps no vo2 max.",
+    "energy": "show=energy", "fibre": "less=fibre", "sodium": "less=salt", "body fat": "less=body-fat", "HRV": "less=heart-rate-variability",
+    "sleep quality": "show=sleep-quality", "rpe": "less=effort", "blood sugar": "less=blood-sugar", "photos": "less=photos",
     "heart rate": "show=resting-heart-rate", "calories": "show=food", "lift_session": "show=workouts", "weigh-ins": "show=weight",
     "by sleep": "such as bench by sleep", "progress by sleep": "in place of progress, such as bench by sleep",  # real, both
     "nights under 6 hours": "bench by sleep under 6 hours",
@@ -225,7 +225,7 @@ def test_a_refusal_says_where_the_thing_is_and_never_that_spotter_does_not_keep_
     assert out["fix"] == "Routines, the program and what is planned come from get_routines."
     out = ask(show=["slep", "1rm"])
     assert out["fix"].startswith("Send the lift by name") and "Send show again with" in out["fix"] and "sleep" in out["fix"]
-    assert ask(show="mood")["fix"] == "Spotter keeps no mood scores."
+    assert [r["says"] for r in ask(show="mood")["results"]] == [["No mood scores yet."]]
     for word in ("zzgleb", "slep", "my routine"):
         assert "does not keep it" not in ask(show=word)["fix"]
     assert "sleep" in [r["show"] for r in ask(show=["sleep", "my routine"])["results"]]

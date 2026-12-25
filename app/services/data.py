@@ -64,6 +64,8 @@ DATE, ID = ROW_KEYS
 DAY, WEEK, MONTH = TIME_GROUPS
 PERIOD_DAYS, PERIOD_LOGGED = PERIOD_CELLS
 SUM, AVG, MAX, MIN, COUNT, PER_DAY, SHARE = TOTALS
+# What a query of an area takes. view is not among them: it is for area context, the notes', which memory.py reads.
+TAKES = ("area", "fields", "filters", "from_date", "to_date", "group_by", "totals", "order", "limit", "cursor")
 LIMIT = (1, 100, 300)       # the least, left out, the most
 CEILING = 30_000            # the answer's characters as compact JSON, at most (R7)
 WINDOW = 28                 # the range left out, and what_is_logged's windows
@@ -145,7 +147,8 @@ def _open_goals(s, user: User, today: date, units, kinds=None, day: date | None 
     """The open goals' numbers, as get_goals reads them (goal_numbers, then rounded_numbers), of these kinds. day: the last
     day asked about. When it is over, they are all the goals of its end, as get_figures has them (goals.as_they_stood)."""
     if day is not None and day < today:
-        held, _ = goal_reads.as_they_stood(s, user, day, today=today, history=lifts.history(s, user.id, today, day))
+        held, _ = goal_reads.as_they_stood(s, user, day, today=today, history=lifts.history(
+            s, user.id, today, day, lifts.of_goals(s, user.id)))
         return goal_reads.rounded_numbers(held)
     query = (select(Goal).where(Goal.user_id == user.id, Goal.status == "open").order_by(Goal.id)
              .options(selectinload(Goal.exercise)))
@@ -186,10 +189,11 @@ def _logged(s, user: User, area: Area, today: date, units) -> dict:
     """One area as what_is_logged gives it."""
     rows = area.load(s, user, None, None)
     dates = sorted(area.logged_days(s, user, None, None)) if area.entries_are_days else [r[DATE] for r in rows]
-    ages = [(today - metrics.on_or_before(d, today)).days for d in dates]
+    ages = [(today - d).days for d in ([metrics.on_or_before(d, today) for d in dates] if area.entries_are_days else
+                                       [_effective(r, today) for r in rows])]
     out = {"area": area.name, "meaning": area.meaning, "entries": len(dates),
            "first": min(dates).isoformat() if dates else None, "last": max(dates).isoformat() if dates else None,
-           "last_28d": sum(1 for a in ages if a < WINDOW),
+           "last_28d": sum(1 for a in ages if 0 <= a < WINDOW),
            "prior_28d": sum(1 for a in ages if WINDOW <= a < 2 * WINDOW),
            "fields": [[column(f, units), f.meaning, unit_word(f, units), "stored" if f.stored else "derived",
                        ", ".join((COUNT, *f.totals)), f.filter, f.group,
@@ -526,8 +530,17 @@ def _layout(area: Area, shown: list[Field], groups: list[str], totals: list, uni
     return columns, other
 
 
+def _not_taken(area: Area, data: dict) -> list[dict]:
+    """A refusal for each field sent that no area of entries takes (TAKES): a read would go on as if it had not been sent."""
+    return [rules.error("invalid_field", f"area {area.name} does not take {rules.quote(name)}.",
+                        f"Leave {rules.quote(name)} out. An area of entries takes {', '.join(TAKES[1:])}.",
+                        field=rules.quote(name))
+            for name, value in data.items() if name not in TAKES and not _blank(value)]
+
+
 def _plan(data: dict, today: date, floor: date, units) -> "Plan | dict":
-    """The call checked: a Plan, or every problem at once."""
+    """The call checked: a Plan, or every problem at once. The one place that asks what an area takes, of every field sent
+    and before any read, for a call of its own and for each of several (context_queries), so a refused one reads nothing."""
     errors: list[dict] = []
     raw_area = data.get("area")
     area = None
@@ -549,6 +562,7 @@ def _plan(data: dict, today: date, floor: date, units) -> "Plan | dict":
     limit = _limit(data.get("limit"), errors)
     if area is None:
         return rules.combine(_once_each(errors))
+    errors += _not_taken(area, data)
 
     grouped = bool(data.get("group_by"))
     asked = _fields(area, data, grouped, units, errors)
@@ -606,7 +620,8 @@ def _plan(data: dict, today: date, floor: date, units) -> "Plan | dict":
 # ---------------------------------------------------------------- get_data: working it out
 
 def _effective(row: dict, today: date) -> date:
-    return metrics.on_or_before(row[DATE], today)
+    """The day a row counts for. as_dated: of a thing that can be yet to come, which is on no day but its own."""
+    return row[DATE] if row.get("as_dated") else metrics.on_or_before(row[DATE], today)
 
 
 def _passes(area: Area, query: Query, row: dict) -> bool:

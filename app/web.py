@@ -404,6 +404,8 @@ PAGE_KINDS = {
     "cardio_entry": PageKind("Cardio session"),
     "climb": PageKind("Climb"),
     "day": PageKind("Kind of day", view=False),
+    "event": PageKind("Event", view=False),
+    "number": PageKind("Number", view=False),
 }
 PAGE_WORDS = {kind: row.words for kind, row in PAGE_KINDS.items()}  # the words each kind's strip starts with
 ENTRY_WORDS = {kind: PAGE_WORDS[kind] for kind in EDIT_FIELDS}

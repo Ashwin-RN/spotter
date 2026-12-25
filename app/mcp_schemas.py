@@ -42,7 +42,7 @@ import math
 import operator
 import re
 import types
-from typing import Annotated, Union, get_args, get_origin
+from typing import Annotated, Any, Union, get_args, get_origin
 
 from pydantic import (
     BaseModel, BeforeValidator, ConfigDict, Field, StrictBool, WithJsonSchema, create_model, model_validator,
@@ -925,6 +925,11 @@ class WhoamiResult(BaseModel):
                     "order to ask them: "
                     "time_zone, weigh_in, lift_session, goal, calorie_target, sessions_target, cardio_target, "
                     "saved_food, routine, import. how: when and how to ask.")
+    index: dict[str, str | list[str] | dict[str, list[str | int]]] | None = Field(
+        default=None,
+        description="What the person has, absent when nothing. areas: for each area of get_data with entries, its first "
+                    "day, last day and the days with an entry in the last 28. measurements and details: the names of "
+                    "those they give. goals: what the open ones are about. routines and program: by name.")
 
 
 # ---------------------------------------------------------------- list_exercises
@@ -2640,7 +2645,36 @@ class DayCommand(BaseModel):
     key: Key = None
 
 
-SHAPE_ARGUMENTS = {"day": DayCommand}  # log's argument model for each shape log takes (log_shape.SHAPE_DETAILS)
+class EventCommand(BaseModel):
+    """log's arguments for kind event. allow_repeat is taken and means nothing: one event has one entry."""
+    model_config = _arguments_of("log")
+
+    about: str | None = Field(default=None, description="The kind of thing that happened.")
+    word: str | None = Field(default=None, description="The person's own words for it.")
+    until: str | None = Field(default=None, description="The last day.")
+    date: str | None = Field(default=None, description="The first day. Leave out for today.")
+    notes: str | None = Field(default=None, description="What else they said of it.")
+    allow_repeat: StrictBool = Field(default=False, description="Not needed: one event has one entry.")
+    key: Key = None
+
+
+class NumberCommand(BaseModel):
+    """log's arguments for kind number. value: a number, or a text that holds its unit too."""
+    model_config = _arguments_of("log")
+
+    about: str | None = Field(default=None, description="The score, or test.")
+    word: str | None = Field(default=None, description="The name of the test.")
+    value: Any = Field(default=None, description="The figure.")
+    unit: str | None = Field(default=None, description="What a test is measured in.")
+    moment: str | None = Field(default=None, description="before, during or after training.")
+    method: str | None = Field(default=None, description="How the test was done.")
+    date: str | None = Field(default=None, description="The day. Leave out for today.")
+    notes: str | None = Field(default=None, description="What else they said of it.")
+    allow_repeat: StrictBool = Field(default=False, description="true for a second one, the same as one of that day.")
+    key: Key = None
+
+
+SHAPE_ARGUMENTS = {"day": DayCommand, "event": EventCommand, "number": NumberCommand}  # log's argument model for each shape log takes (log_shape.SHAPE_DETAILS)
 
 
 class DayFactOut(BaseModel):
@@ -2674,7 +2708,62 @@ class LogDayResult(BaseModel):
     note: str | None = Field(default=None, description="Present on a duplicate or a replacement: what happened.")
 
 
-SHAPE_RESULTS = {"day": LogDayResult}
+class EventOut(BaseModel):
+    """One thing the person said happened."""
+    model_config = ConfigDict(extra="allow")
+
+    id: int = Field(description="Its id, for edit_entry, delete_entry and restore_entry with kind event.")
+    date: str = Field(description="Its first day, YYYY-MM-DD, on the person's own calendar.")
+    until: str | None = Field(description="Its last day, or null: none was said.")
+    about: str = Field(description="What kind of thing it is.")
+    word: str = Field(description="The person's own words for it, or blank.")
+    shown: str = Field(description="The two in words, ready to quote.")
+    revision: int = Field(description=REVISION_DESCRIPTION)
+    notes: str | None = Field(default=None, description="What else they said of it, when there is any.")
+
+
+class EventHeld(EventOut):
+    """The same inside a day of the log."""
+    dates: str = Field(description="Its days in words.")
+    days_to_go: int | None = Field(default=None, description="Present on one that is yet to come.")
+
+
+class NumberOut(BaseModel):
+    """One score, or one figure of a test."""
+    model_config = ConfigDict(extra="allow")
+
+    id: int = Field(description="Its id, for edit_entry, delete_entry and restore_entry with kind number.")
+    date: str = Field(description="The day, YYYY-MM-DD, on the person's own calendar.")
+    about: str = Field(description="The score, or test.")
+    word: str | None = Field(default=None, description="The name of the test.")
+    value: float = Field(description="The figure.")
+    unit: str | None = Field(description="The unit of a test. null: a score, from 0 to 10.")
+    moment: str | None = Field(default=None, description="Before, during or after training, when they said it.")
+    method: str | None = Field(default=None, description="How the test was done, when they said it.")
+    shown: str = Field(description="The same in words, ready to quote.")
+    revision: int = Field(description=REVISION_DESCRIPTION)
+    notes: str | None = Field(default=None, description="What else they said of it, when there is any.")
+
+
+class LogEventResult(BaseModel):
+    model_config = TOP
+
+    kind: str = Field(description="What was logged: event.")
+    id: int = Field(description="The entry's id.")
+    duplicate: bool = Field(description="True when it was there already. Then nothing was written.")
+    entry: EventOut = Field(description="The entry as saved.")
+    summary: str = Field(description="What was logged, in one line, ready to quote.")
+    links: DayLink = Field(description="Pages to offer the person. Put links last in a reply.")
+    note: str | None = Field(default=None, description="Present on a repeat: what happened.")
+
+
+class LogNumberResult(LogEventResult):
+    kind: str = Field(description="What was logged: number.")
+    entry: NumberOut = Field(description="The entry as saved.")
+    note: str | None = Field(default=None, description="Present on a repeat, or when another test has nearly the same name.")
+
+
+SHAPE_RESULTS = {"day": LogDayResult, "event": LogEventResult, "number": LogNumberResult}
 
 
 @functools.cache
@@ -2740,7 +2829,11 @@ def with_day_facts(base: type[BaseModel], words: str, held: str) -> type[BaseMod
     eaten = create_model(f"Said{food.annotation.__name__}", __base__=food.annotation, not_known=(
         list[str] | None, Field(default=None, description=FOOD_NOT_KNOWN_WORDS)))
     said = create_model(f"Said{day.__name__}", __base__=day, food=(eaten, copy.copy(food)), kind_of_day=(
-        list[DayFactHeld] | None, Field(default=None, description=words)), held=(
+        list[DayFactHeld] | None, Field(default=None, description=words)), events=(
+        list[EventHeld] | None, Field(default=None, description="What the person said happened, on each day of it. One with no "
+                                                                "last day is on its first and on today. Absent with none.")),
+        numbers=(list[NumberOut] | None, Field(default=None, description="Their scores and tests of the day. Absent with none.")),
+        held=(
         list[HeldSets] | None, Field(default=None, description=held)))
     return create_model(f"Said{base.__name__}", __base__=base, days=(list[said], copy.copy(days)))
 

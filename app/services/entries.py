@@ -123,7 +123,7 @@ from app.measure_store import Event
 from app.models import CLAUDE_CAN, IMPORTED, Exercise, User
 from app.rules import error, quote
 from app.services import (
-    body, cardio, context_activity, day_facts, food, goals, lifts, measure, measurements, programs, routines, slips,
+    body, cardio, context_activity, day_facts, food, goals, happened, lifts, measure, measurements, programs, routines, slips,
     usda, weight,
 )
 from app.services.common import (
@@ -145,7 +145,8 @@ EDITABLE = {
                      "machine_kcal", "notes"),
 }
 # Two more, with their fields. A refusal of a kind does not name them.
-OWN_EDIT = {"climb": context_activity.CLIMB_FIELDS, day_facts.KIND: day_facts.CAN_CHANGE}
+OWN_EDIT = {"climb": context_activity.CLIMB_FIELDS, day_facts.KIND: day_facts.CAN_CHANGE,
+            **{shape: row.fields for shape, row in happened.CHANGES.items()}}
 
 
 def editable(kind: str) -> tuple:
@@ -167,7 +168,7 @@ IN_OTHER_UNITS = {"bodyweight": (("kg", "lb"),),
 OTHER_RANGES = {"lb": (rules.BODYWEIGHT_KG, "weigh_in", None),
                 "distance_mi": (rules.NUMBERS["distance_km"][:2], "km", None),
                 "speed_mph": (rules.NUMBERS["speed_kmh"][:2], "speed", "mph")}
-FACTS = (day_facts.KIND,)  # what a person says of a day (shapes.py): one a day and kind
+FACTS = (day_facts.KIND, *happened.KINDS)  # what a person says (shapes.py). Of a day, one a day and kind
 # A delete through an assistant: the preview's two notes (contract switch, "A delete, call by call").
 PREVIEW_NOTE = ("Nothing was deleted. Show the person this entry and ask. Send the same kind and id with this confirm "
                 "only when they say yes.")
@@ -192,7 +193,7 @@ def entry_kinds() -> dict[str, type]:
 def _deletable() -> dict[str, type]:
     """What delete_entry and restore_entry take, in the order a refusal names them."""
     return {**entry_kinds(), "saved_food": SavedFood, "routine": Routine, "program": Program, "climb": Climb,
-            day_facts.KIND: day_facts.Said}
+            day_facts.KIND: day_facts.Said, **happened.MODELS}
 
 
 def _readable() -> dict[str, type]:
@@ -214,6 +215,8 @@ def _unknown(kind, kinds: dict[str, type]) -> dict:
 def entry_dict(row) -> dict:
     if isinstance(row, day_facts.Said):
         return day_facts.view(row)
+    if isinstance(row, happened.ROWS):
+        return happened.view(row)
     if isinstance(row, LiftSession):
         return session_dict(row)
     if isinstance(row, Goal):
@@ -248,6 +251,9 @@ def _live_unique(model) -> list[list[str]]:
         if not isinstance(index, Index) or not index.unique:
             continue
         where = [index.dialect_options[d].get("where") for d in ("sqlite", "postgresql")]
+        shape = getattr(model, "public_kind", None) if "shape" in model.__table__.columns else None
+        if shape and any(w is not None and "shape = " in str(w) and f"'{shape}'" not in str(w) for w in where):
+            continue  # an index of the same table that is of another shape
         if any(w is not None and "deleted_at" in str(w) for w in where):
             out.append([c.name for c in index.columns if c.name != "user_id"])
     return out
@@ -386,6 +392,8 @@ def entry_words(row, today, units=None) -> str | None:
         return programs.program_words(row, today)
     if isinstance(row, day_facts.Said):
         return f"{formatting.day(row.date, today)}: {day_facts.sentence(row)}"
+    if isinstance(row, happened.ROWS):
+        return happened.sentence(row, today)
     return None
 
 
@@ -573,6 +581,8 @@ def _shown(field: str, value, row, today) -> str:
     """One stored value in an edit summary, through the formatter. A number takes its field's quantity,
     with no unit (the field names it), except a measurement's value, which carries its own; a date is
     the page form (D13). Never called on an empty value: the summary says "cleared" or "set to"."""
+    if isinstance(row, happened.ROWS):
+        return happened.shown_field(field, value, row, today)
     if field == "date":
         return formatting.day(value, today)
     if field == "value":
@@ -588,7 +598,7 @@ def _shown(field: str, value, row, today) -> str:
 
 def _change(field: str, old, new, row, today) -> tuple[str, str]:
     """A before and an after, widened together when they would print the same (common.pair)."""
-    if field == "value":
+    if field == "value" and isinstance(row, Event):
         return measurements.shown_pair(row.kind, old, new)
     if _quantity(field) and isinstance(old, (int, float)) and isinstance(new, (int, float)):
         return pair(old, new, _quantity(field), unit=False)
@@ -599,7 +609,7 @@ def _change(field: str, old, new, row, today) -> tuple[str, str]:
 
 # The kinds whose table holds one live row a day (_live_unique): who says that another holds it. A measurement's day is
 # judged whole (measure.judged).
-DAY_TAKEN = dict.fromkeys(FACTS, day_facts.day_taken)
+DAY_TAKEN = {day_facts.KIND: day_facts.day_taken}
 
 
 def _no_room(s, row, kind: str, on, values: dict, then: str) -> dict | None:
@@ -654,6 +664,7 @@ class Own(NamedTuple):
     settle: Callable = _nothing                         # (Edit): what else of the entry moves with what changed
     tells: Callable = lambda s, row: {}                 # -> what an answer gives beside the entry
     note: str | None = None
+    checks: dict = {}                                   # {field: (Edit, value) -> (new, error)}, before CHECKS' own
 
 
 def _session_key(row) -> str:
@@ -761,6 +772,8 @@ EDITS = {
                beside=(("unit", "value"),), fits=measure.fits, settle=measure.note_sent, tells=measure.told),
     Climb: Own("climbs", lambda row: dedupe_key(row.date, row.scale, row.grade, row.attempts, row.completed)),
     day_facts.Said: Own("days", lambda row: day_facts._key(row.date, row.name, row.word), settle=_day_said),
+    **{happened.MODELS[shape]: Own(happened.NOUNS[shape], happened.key, beside=row.beside, check=row.check, settle=row.settle,
+                                   checks=row.checks) for shape, row in happened.CHANGES.items()},
 }
 
 
@@ -1010,7 +1023,8 @@ def _edit(s, user: User, kind: str, row, changes: dict, by: str, approved=False)
     e = Edit(s, user, by, row, users.today_for(user), asked, approved, old=held)
     before, errors = entry_dict(row), []
     for field, value in ((f, stored[f]) for f in fields if f in stored):
-        e.new[field], err = CHECKS[field](e, value) if field in CHECKS else _number(field, value)
+        check = own.checks.get(field) or CHECKS.get(field)
+        e.new[field], err = check(e, value) if check else _number(field, value)
         if err and field in sent_in:
             other, raw = sent_in[field]
             limits, quantity, word = OTHER_RANGES[other]

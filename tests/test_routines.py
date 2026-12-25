@@ -24,7 +24,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import event, inspect, select, update
 
 from app import agent_text, db, links, mcp_schemas, mcp_server, rules, services, web
-from app.calllog import KNOWN_NAMES, TABLES
+from app.calllog import KNOWN_NAMES, entry_kind
 from app.db import make_engine
 from app.mcp_schemas import GetRoutinesResult, RoutineLiftIn, SaveRoutineResult
 from app.models import CallLog, User, user_tables
@@ -913,8 +913,9 @@ def test_a_save_and_a_read_through_mcp_pass_their_models_and_the_trace_writes_li
         ("get_routines", "read", ""), ("save_routine", "written", "lifts[2]{exercise,reps,sets,weight_kg} name"),
         ("get_routines", "read", "")]
     assert "lifts" in KNOWN_NAMES and set(RoutineLiftIn.model_fields) <= KNOWN_NAMES
-    assert TABLES == ("lift_session", "bodyweight", "measurement", "food_entry", "cardio_entry", "saved_food",
-                      "routine", "program", "goal")  # C5c: the program
+    for kind in ("lift_session", "bodyweight", "measurement", "food_entry", "cardio_entry", "saved_food",
+                 "routine", "program", "goal"):  # C5c: the program
+        assert entry_kind(kind) == kind
     marked = failed(http, token, "save_routine", {"name": "Pull day", "lifts": [{**lift(), "colour": "red"}]})
     # A field the model does not name is refused before the service, in R5's words (inputs.md D1 and D6: was
     # dropped), and counted, never named, in tried.

@@ -21,7 +21,8 @@ get_trends(user_id)
       cardio       minutes in the 7 days ending today (cardio.week_minutes's rule), the target, and the
                    last 28 days / 4, 1 dp.
       not_known    the names of the numbers above that nobody can speak for, "sessions.per_week_4w": each is 0 since a
-                   number has to be there, and is no figure. Absent with none.
+                   number has to be there, and is no figure. Absent with none. A figure of training is named here as it is
+                   made (_Figures), and the summary and the pages draw one only when it is not.
       maintenance  metrics.maintenance over the 21 days ending today, or null with maintenance_note
                    saying what it still needs. It never sets the calorie target.
     The summary also says the Monday-to-Sunday weeks with a workout (contract workout-streak.md): the run
@@ -73,8 +74,6 @@ from app.services.common import no_account
 WINDOW_DAYS = 28
 WEEK_DAYS = 7
 WEEKS = WINDOW_DAYS // WEEK_DAYS
-CARDIO_WEEK = "cardio.minutes_this_week"  # a name of not_known, as the two of the 4 weeks are
-SESSIONS_4W, CARDIO_4W = "sessions.per_week_4w", "cardio.minutes_per_week_4w"
 
 TRENDS_HOW = (
     f"bodyweight.now is the latest weigh-in. smoothed is an exponentially weighted moving average over each daily mean in "
@@ -110,7 +109,8 @@ def spoken_for(trained: Collection[date], told: Collection[date], first: date, l
 
 def cardio_unsaid(sessions: Mapping) -> str:
     """Why the cardio of the last 7 days is not known (spoken_for), from the result's own sessions: get_trends' summary and
-    the pages say the same."""
+    the pages say the same. Of the lift sessions too: a workout with no details is one of them, so they are not known only
+    when no training is logged or said, and then neither is the cardio."""
     return ("as a workout has no details" if sessions.get("no_details") else
             "as no training is logged, or said for all 7 days")
 
@@ -248,6 +248,24 @@ class _Weeks:
     @property
     def note(self) -> str | None:
         return _left_out(sum(self.sessions), sum(self.cardio))
+
+
+class _Figures:
+    """The figures of training of one answer, each given with whether anybody spoke for its days: one nobody did is named in
+    not_known as it is made, so no other list says which can be."""
+
+    def __init__(self):
+        self.not_known: list[str] = []
+
+    def total(self, name: str, value, spoken: Collection[bool]):
+        """value, the total over some weeks. spoken: whether each of them is known; with none known it is 0."""
+        if not any(spoken):
+            self.not_known.append(name)
+        return value
+
+    def a_week(self, name: str, total, spoken: Collection[bool]) -> float:
+        """total by the weeks that are known, 1 dp, 0.0 with none."""
+        return self.total(name, round(total / sum(spoken), 1) if any(spoken) else 0.0, spoken)
 
 
 def _weeks(s, user_id: int, trained: Mapping[date, Collection[str]], start: date, today: date) -> _Weeks:
@@ -389,11 +407,13 @@ def _summary(weight, calories, sessions, moved, maintenance, maintenance_note, r
     done = sessions["this_week"] - unsure
     held = [_plural(done, "lift session")] if done or not unsure else []
     held += [f"{_plural(unsure, 'workout')} with no details"] if unsure else []
-    parts.append(f"{' and '.join(held)} in the last 7 days"
+    parts.append((f"Lift sessions of the last 7 days not known, {cardio_unsaid(sessions)}"
+                  if "sessions.this_week" in not_known else f"{' and '.join(held)} in the last 7 days")
                  + (f", target {formatting.show(target, 'count')}" if target is not None else "") + ".")
     target = moved["target_minutes"]
     minutes = lambda n: formatting.show(n, "week_minutes", unit=False)  # noqa: E731
-    parts.append((f"Cardio minutes of the last 7 days not known, {cardio_unsaid(sessions)}" if CARDIO_WEEK in not_known else
+    parts.append((f"Cardio minutes of the last 7 days not known, {cardio_unsaid(sessions)}"
+                  if "cardio.minutes_this_week" in not_known else
                   f"{minutes(moved['minutes_this_week'])} cardio minutes in the last 7 days")
                  + (f", target {minutes(target)}" if target is not None else "") + ".")
     if weeks_text:
@@ -447,18 +467,16 @@ def get_trends(user_id: int, *, exact: bool = False, today: date | None = None, 
         lifted = [*(metrics.on_or_before(t.date, today) for t in trained), *unsure]
         weight, rate_note, raw = _bodyweight(weighed, today, start)
         calories, counted, uncounted = _calories(user, eaten, today, food)
-        a_week = lambda total, known: round(total / sum(known), 1) if any(known) else 0.0  # noqa: E731
-        sessions = {"this_week": sum(1 for day in lifted if day >= week),
-                    "target_per_week": user.target_sessions_per_week,
-                    "per_week_4w": a_week(len(lifted), weeks.sessions)}
+        figures = _Figures()  # those of the 4 weeks first, then those of the last
+        sessions_4w = figures.a_week("sessions.per_week_4w", len(lifted), weeks.sessions)
+        minutes_4w = figures.a_week("cardio.minutes_per_week_4w", sum(c.minutes for c in moved), weeks.cardio)
+        sessions = {"this_week": figures.total("sessions.this_week", sum(day >= week for day in lifted), weeks.sessions[-1:]),
+                    "target_per_week": user.target_sessions_per_week, "per_week_4w": sessions_4w}
         sessions |= {name: n for name, first in (("no_details", week), ("no_details_4w", start))
                      if (n := sum(day >= first for day in unsure))}
         minutes_week = sum(c.minutes for c in moved if metrics.on_or_before(c.date, today) >= week)
-        cardio = {"minutes_this_week": round(minutes_week, 1), "target_minutes": user.target_cardio_minutes_per_week,
-                  "minutes_per_week_4w": a_week(sum(c.minutes for c in moved), weeks.cardio)}
-        not_known = [name for name, known in (
-            (SESSIONS_4W, any(weeks.sessions)), (CARDIO_4W, any(weeks.cardio)),
-            (CARDIO_WEEK, weeks.cardio[-1])) if not known]
+        cardio = {"minutes_this_week": figures.total("cardio.minutes_this_week", round(minutes_week, 1), weeks.cardio[-1:]),
+                  "target_minutes": user.target_cardio_minutes_per_week, "minutes_per_week_4w": minutes_4w}
         points = body.series([(b.date, b.kg) for b in weighed], today)
         so_far, intake = day_rules.NOT_OVER in {food.left[day] for day in uncounted}, sorted(counted.items())
         left = _why_left(food, today - timedelta(days=metrics.MAINTENANCE_DAYS - 1))
@@ -471,7 +489,7 @@ def get_trends(user_id: int, *, exact: bool = False, today: date | None = None, 
         out = {"today": today.isoformat(), "bodyweight": _unrounded(weight, raw) if exact else weight,
                "calories": calories, "sessions": sessions,
                "cardio": cardio, "maintenance": maintenance, "maintenance_note": maintenance_note,
-               **({"not_known": not_known} if not_known else {}),
+               **({"not_known": figures.not_known} if figures.not_known else {}),
                "how": TRENDS_HOW + food_how({day: food.left[day] for day in uncounted}, bool(said_food)),
                "summary": _summary(weight, calories, sessions, cardio, maintenance, maintenance_note, raw,
                                    users.units_for(user),
@@ -479,7 +497,7 @@ def get_trends(user_id: int, *, exact: bool = False, today: date | None = None, 
                                        _weeks_text(metrics.workout_weeks(workout_dates(s, user.id, today), today), today),
                                        weeks.note))) or None,
                                    left_out, bool(said_food),
-                                   {day: (kcal, food.left[day]) for day, kcal in uncounted.items()}, not_known),
+                                   {day: (kcal, food.left[day]) for day, kcal in uncounted.items()}, figures.not_known),
                "links": {"progress": links.page("progress"), "goals": links.page("goals"),
                          "settings": links.page("settings")}}
         if rate_note:

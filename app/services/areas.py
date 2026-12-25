@@ -20,7 +20,8 @@ readings(s, user_id, kind, first, last, *, today)
     than the period, (day, value) or None. change: the latest less the first of the points, from the stored figures, None
     with fewer than 2. It is rounded only where it is shown, so 84.01 to 84.04 cm is no change.
 sets(s, user, first, last, *, today)
-    The sets of the period, each with its effective day, as get_data's lift sets.
+    The sets of the period, each as {day: its effective day, id, session_id, exercise}, from the one read of the lifts
+    (lifts.once), which says how each lift moved too.
 counted(row, muscles)
     What one set counts for a place: the most it counts for any one of its muscles, or 0.
 
@@ -48,8 +49,10 @@ def muscles_of(area: str) -> frozenset[str]:
 
 
 def sets(s, user, first: date | None, last: date, *, today: date) -> list[dict]:
-    return [{**row, "day": metrics.on_or_before(row["date"], today)}
-            for row in fields.load_sets(s, user, first, until(last, today))]
+    held = ((metrics.on_or_before(t.date, today), t) for t in lifts.once(s, user.id, today)["sessions"])
+    return [{"day": day, "id": x.id, "session_id": t.id, "exercise": x.exercise.name}
+            for day, t in sorted(held, key=lambda at: at[1].id) if (first is None or day >= first) and day <= last
+            for x in t.sets]
 
 
 def counted(row: dict, muscles: frozenset[str]) -> Fraction:

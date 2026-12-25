@@ -33,11 +33,10 @@
 {# The Body weight card (contracts time-frames.md and drawn-chart-card.md): the latest weigh-in big with its date,
    the time frame control, the chart over its frame, then three figures, High, Low and Trend. On the default frame,
    1M (framed is none), the chart is the last 28 days, the latest weigh-in, High and Low are get_days' weigh-ins of
-   the 28 days, each as entered, with its date, and with no chart one line says why, by get_trends' count of the 28
-   days' weigh-ins: one, none, or several all on one day. On any other frame the chart, the count, the latest weigh-in, High and Low are
-   progress.bodyweight_frame's, worded by the frame's words. Trend is get_trends' smoothed weight on every frame.
-   Any other count draws nothing in the chart's place. The frame control stands under the big figure with a weigh-in
-   at all; no weigh-in at all: the card is empty, with the head as before. #}
+   the 28 days, each as entered, with its date. On any other frame the chart, the latest weigh-in, High and Low are
+   progress.bodyweight_frame's. Trend is get_trends' smoothed weight on every frame. With no chart one line says why on
+   every frame (parts.no_weight_chart), by the weigh-ins the frame holds and the days they are on. The frame control
+   stands under the big figure with a weigh-in at all; no weigh-in at all: the card is empty, with the head as before. #}
 {% set w = grid.weight if framed is none else framed.weight %}{% set weight = unit_word("weight", units) %}
 <section class="card bw-card{% if not bw %} is-empty{% endif %}" id="body-weight" aria-labelledby="body-weight-title">
   <div class="card-head">
@@ -49,11 +48,7 @@
   {% endif %}{{ parts.frame_links(weight_frames) }}
   <div class="bw-wrap">
     {% if chart %}{{ chart }}
-    {% elif framed is none and bw.weigh_ins_28d == 1 %}<p class="empty-line">One weigh-in in the last 28 days. The chart starts from the second one.</p>
-    {% elif framed is none and bw.weigh_ins_28d == 0 %}<p class="empty-line">No weigh-ins in the last 28 days.</p>
-    {% elif framed is none and bw.series|length == 1 %}<p class="empty-line">{{ bw.weigh_ins_28d|show("count") }} weigh-ins in the last 28 days, all on one day. The chart starts from the second day.</p>
-    {% elif framed is not none and framed.weigh_ins == 1 %}<p class="empty-line">One weigh-in{% if time_frame.words %} in {{ time_frame.words }}{% endif %}. The chart starts from the second one.</p>
-    {% elif framed is not none and framed.weigh_ins == 0 %}<p class="empty-line">{% if time_frame.words %}No weigh-ins in {{ time_frame.words }}.{% else %}No weigh-ins yet.{% endif %}</p>
+    {% else %}{{ parts.no_weight_chart(bw.weigh_ins_28d if framed is none else framed.weigh_ins, bw.series|length if framed is none else framed.days, time_frame.words, "empty-line") }}
     {% endif %}
     <dl class="callouts">
       {% if w %}
@@ -116,7 +111,7 @@
         {% for quantity in ("Eaten a day", "Eaten a day", "From estimates", "Calorie target") %}<tr{% if loop.first %} class="group"{% endif %}><td>{{ quantity }}</td><td class="num"></td><td class="remark">{{ only[28] or "No food logged in the last 28 days" }}.</td></tr>
         {% endfor %}
         {% endif %}
-        <tr class="group"><td>{{ parts.sessions_word(ses.no_details)|capitalize }}</td><td class="num">{{ ses.this_week|show("count") }}</td><td class="remark">Last 7 days{% if ses.no_details %}, {{ ses.no_details|show("count") }} with no details{% endif %}{% if ses.target_per_week is not none %}, target {{ ses.target_per_week|show("count") }}{% endif %}</td></tr>
+        <tr class="group"><td>{{ parts.sessions_word(ses.no_details)|capitalize }}</td><td class="num">{% if "sessions.this_week" in not_known %}Not known{% else %}{{ ses.this_week|show("count") }}{% endif %}</td><td class="remark">Last 7 days{% if ses.no_details %}, {{ ses.no_details|show("count") }} with no details{% endif %}{% if ses.target_per_week is not none %}, target {{ ses.target_per_week|show("count") }}{% endif %}</td></tr>
         <tr><td>{{ parts.sessions_word(training_weeks and training_weeks.no_details)|capitalize }} a week</td><td class="num">{% if averaged_weeks %}{{ ses.per_week_4w|show("count_avg") }}&nbsp;a week{% endif %}</td><td class="remark">{% if averaged_weeks %}4-week average{% if ses.no_details_4w %}, {{ ses.no_details_4w|show("count") }} with no details{% endif %}{% else %}No weekly average{% endif %}</td></tr>
         <tr><td>Cardio</td><td class="num">{% if "cardio.minutes_this_week" not in not_known %}{{ car.minutes_this_week|show("week_minutes") }}{% endif %}</td><td class="remark">Last 7 days{% if "cardio.minutes_this_week" in not_known %}, not known, {{ cardio_unsaid(ses) }}{% endif %}{% if car.target_minutes is not none %}, target {{ car.target_minutes|show("week_minutes") }}{% endif %}</td></tr>
         <tr><td>Cardio a week</td><td class="num">{% if averaged_cardio %}{{ car.minutes_per_week_4w|show("week_minutes") }}{% endif %}</td><td class="remark">{% if averaged_cardio %}4-week average{% else %}No weekly average{% endif %}</td></tr>

@@ -1147,6 +1147,7 @@ OPTIONAL_ARGUMENTS = {
                         "distance_unit": "mi", "suggest_questions": False},
     "get_log": {"date": "2026-01-02", "days": 7},
     "edit_entry": {"revision": 3, "date": "2026-01-02", "notes": "Notes", "sets": squat(105), "kg": 80.5, "lb": 177.5, "value": 84.5,
+                   "word": "flu", "moment": "after", "method": "seated",
                    "meal": "lunch", "description": "Dal", "kcal": 150.0, "exercise": "Treadmill Walk", "minutes": 30.0,
                    "distance_km": 3.5, "distance_mi": 2.2, "incline_pct": 2.0, "speed_kmh": 7.0, "speed_mph": 4.3,
                    "avg_hr": 130, "machine_kcal": 210, "protein_g": 30.5, "carbs_g": 40.5, "fat_g": 10.5,
@@ -1353,6 +1354,7 @@ EDITED = {
     "cardio_entry": ["date", "notes", "exercise", "minutes", "distance_km", "distance_mi", "incline_pct", "speed_kmh",
                      "speed_mph", "avg_hr", "machine_kcal"],
     "climb": ["date", "scale", "grade", "attempts", "completed"],
+    "event": ["date", "word", "notes"], "number": ["date", "word", "value", "moment", "method", "notes"],
 }
 
 

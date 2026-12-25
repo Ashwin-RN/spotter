@@ -278,7 +278,8 @@ class _Page:
     def parts(self) -> list[dict]:
         """The drawings in their order, each with what its partial takes. Neighbours that are a name and its sentences alone
         are one list, so eight of them read as one thing. What is said under one lift follows its strip, or its sentences when
-        it has no line, and what a figure shows in words goes to the fold-out at the end."""
+        it has no line, and what a figure shows in words goes to the fold-out at the end. rests: what stands beside each answer, as
+        (whose it is, where there are several, its sentences), folded under the picture."""
         out: list[dict] = []
         for drawing in self.drawings:
             name, href = self.heading(drawing)
@@ -288,6 +289,7 @@ class _Page:
                 drawing = self.figure(drawing)
             drawing = replace(drawing, says=tuple(_unnamed(name, s) for s in drawing.says),
                               data=tuple(replace(r, says=tuple(_unnamed(name, s) for s in r.says)) for r in drawing.data))
+            rests = [r for r in drawing.data if r.rest]
             strips = self.strips(drawing) if drawing.picture == "strips" else None
             if strips is None:
                 noted = [self.under.pop(pieces.strip_of(r)) for r in drawing.data if pieces.strip_of(r) in self.under]
@@ -296,7 +298,8 @@ class _Page:
             part = {"id": drawing.id, "state": drawing.state, "heading": name, "href": href, "drawing": drawing,
                     "of_day": bool(name) and all(_day(r) for r in drawing.data),
                     "row": (drawing.id, name, href, says) if name and href and drawing.picture is None and not self.days
-                    else None,
+                    and not rests else None,
+                    "rests": [(r.said if len(rests) > 1 else None, r.rest) for r in rests],
                     "strips": strips,
                     "entries": [s for r in drawing.data
                                 for s in self.sections(r, sum(bool(x.entries) for x in drawing.data) < 2)]}

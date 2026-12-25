@@ -3,11 +3,11 @@
 
 A kind is a Kind row of KINDS, and its shape says how it is kept and read:
   day      one answer a person, day and kind, such as rest or missed. A new one takes the place of the old.
-  event    something with a day, perhaps an end and a moment, such as an illness. Several can stand on a day.
-  number   a value with its unit, such as a stretch reached in cm. Several can stand on a day.
+  event    something with a first day and perhaps a last, such as an illness. Several can stand on a day.
+  number   a score, or a test with its unit, such as a stretch reached in cm. Several can stand on a day.
 Every reader takes the kinds, their words and their sentences from here: log, edit_entry, guide, get_data, get_figures,
 the export, the clean-ups and the pages. So one more kind of a shape that has a kind already is one more row here and
-nothing else. The first kind of event or number builds that shape's own fields in log (log_shape.SHAPE_DETAILS).
+nothing else. What log takes of a shape is in log_shape.SHAPE_DETAILS. Events and numbers are services/happened.py's.
 
 A detail is a Detail row of DETAILS, and so is a kind of label, whose value is the person's own words. app/details.py
 checks, keeps, carries and says them by their rows alone. So one more detail, or one more kind of label, is one more row
@@ -41,7 +41,8 @@ class State:
 class Kind:
     """name: what the call sends in about. label: its word at the head of a line. meaning: what it is, in one clause.
     finds: the words a person uses that mean it. record: the part of the record its states speak of, food or training
-    (day_facts.RECORDS), or None."""
+    (day_facts.RECORDS), or None. one_day: an event that is over the day it began. top: what a score is out of, from 0.
+    None: a number that is no score has a name and a unit of the person's own (services/happened.py)."""
     name: str
     shape: str
     label: str
@@ -49,6 +50,8 @@ class Kind:
     finds: tuple[str, ...] = ()
     states: tuple[State, ...] = ()
     record: str | None = None
+    one_day: bool = False
+    top: int | None = None
 
 
 KINDS = (
@@ -71,7 +74,19 @@ KINDS = (
                    logged=False, clash="Training is logged that day, so it counts as a training day, not as missed."),
              State("trained", "trained, no details", "I trained, with nothing said of what", (
                  "train", "worked out", "workout")))),
+    Kind("ill", EVENT, "Ill", "an illness", finds=("illness", "sickness", "sick days")),
+    Kind("away", EVENT, "Away", "a trip", finds=("trip", "travel", "vacation")),
+    Kind("race", EVENT, "Race", "a race, meet, match or show day", finds=("meet", "competition", "show day"),
+         one_day=True),
+    Kind("block", EVENT, "Block", "a cut, build, peak or deload", finds=("training block",)),
+    Kind("routine", EVENT, "Routine", "a change in their days, such as night shifts", finds=("change of routine",)),
+    Kind("energy", NUMBER, "Energy", "0 to 10", finds=("energy level",), top=10),
+    Kind("mood", NUMBER, "Mood", "0 to 10", top=10),
+    Kind("hunger", NUMBER, "Hunger", "0 to 10", finds=("appetite",), top=10),
+    Kind("sleep-quality", NUMBER, "Sleep quality", "0 to 10", finds=("quality of sleep",), top=10),
+    Kind("test", NUMBER, "Test", "what they measure the same way each time, such as grip"),
 )
+MOMENTS = ("before", "during", "after")  # when in a day a number was taken, beside the training
 
 
 def key(text) -> str:

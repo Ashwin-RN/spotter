@@ -187,7 +187,7 @@ def test_every_piece_with_nothing_logged_names_itself_in_an_answer_and_a_page_ke
     """Every row of the list, so one added later is held too."""
     client, token, uid, _ = site
     show, said = {"lift": ("lift:bench-press", "bench press"), "activity": ("running", "running"),
-                  "area": ("area:chest", "chest")}.get(name, (name, name.replace("-", " ")))
+                  "area": ("area:chest", "chest"), "test": ("test:1", "a test of your own")}.get(name, (name, name.replace("-", " ")))
     if name == "goal":
         return  # none to name: goals, above, says it
     if name != "notes":  # private notes are for the page alone

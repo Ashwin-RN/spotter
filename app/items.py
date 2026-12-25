@@ -33,7 +33,7 @@ from sqlalchemy import func, select
 from app import db, fitness_store, formatting, log_shape, rules, shapes, users
 from app.fitness_store import ActivitySet as Set
 from app.models import User
-from app.services import body, cardio, common, day_facts, entries, food, lifts, measure, measurements, memory, slips, targets
+from app.services import body, cardio, common, day_facts, entries, food, happened, lifts, measure, measurements, memory, slips, targets
 from app.services import trends
 from app.services import usda, weight
 
@@ -548,6 +548,8 @@ def _entry(e, today, units) -> str:
         return f"{rules.quote(e.description)}, {_foods([e], today, count=False)}"
     if isinstance(e, day_facts.Said):
         return f"{on}: {shapes.shown(e.name, e.word)}."
+    if isinstance(e, happened.ROWS):
+        return happened.sentence(e, today)
     if isinstance(e, fitness_store.ActivityClimb):
         return f"{e.scale} {e.grade} on {on}, {_n(e.attempts, 'attempt')}."
     if isinstance(e, fitness_store.ActivityCardio):
@@ -676,7 +678,7 @@ def _bests(s, user, logged: list[Done], sessions: dict, today, units) -> list[st
     if not reported:
         return []
     found = {}
-    for lift, hits in lifts.history(s, user.id, today)["bests"].items():
+    for lift, hits in lifts.history(s, user.id, today, names={lift for lift, _ in reported})["bests"].items():
         for hit in hits:
             if hit["session_id"] in sessions and (lift, hit["kind"]) in reported:
                 found[(lift, *lifts.best_key(hit))] = lifts.shown_best(hit, units)["text"]

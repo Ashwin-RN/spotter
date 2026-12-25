@@ -79,12 +79,8 @@ SWEEP_BATCH = 1000  # rows a delete statement of the sweep takes at most
 SWEEP_BATCHES = 50  # statements a table takes at most in one sweep
 SWEEP_RETRY_MINUTES = 10  # how soon a group whose sweep failed or stopped at the cap is due again
 CALLERS = ("web", "claude")
-# Spotter's nine tables: the one value tried writes (kind=food_entry), and an import's rows counted by kind.
-TABLES = ("lift_session", "bodyweight", "measurement", "food_entry", "cardio_entry", "saved_food", "routine", "program",
-          "goal")
-# The functions whose kind names a table. Any other kind (a goal's, a measurement's) is a name only. Their kind is
-# read as its table word (log_shape.table_word, log-and-guide.md decision 52), as the service reads it: lifts is
-# written kind=lift_session.
+# The functions whose kind names a table: the one value tried writes (kind=food_entry, entry_kind). Any other kind (a
+# goal's, a measurement's) is a name only.
 TABLE_KINDS = frozenset({"edit_entry", "delete_entry", "restore_entry"})
 # The step a failed call stopped at, by its error code. Any other code a service returns is the check.
 STEPS = {"no_subject": "account", "signups_closed": "account", "no_account": "account",
@@ -483,11 +479,29 @@ def unnote(key: str) -> None:
 
 
 @functools.cache
-def known_names() -> frozenset[str]:
-    """The names a row may hold: every argument name and input field Spotter publishes, read from the schemas once a
-    process (mcp_server.published_names). Imported here, as the server's module reads this one."""
+def _published() -> tuple[frozenset[str], frozenset[str]]:
+    """mcp_server.published_names, read once a process. Imported here, as the server's module reads this one."""
     from app import mcp_server
     return mcp_server.published_names()
+
+
+def known_names(page: bool = False) -> frozenset[str]:
+    """The names a row may hold: every argument name and input field Spotter publishes, read from the schemas. page: those
+    a page's row may. A page sends its fields at the top, so a name that is published only inside an argument (log's
+    details.mode) is no field of its form."""
+    every, outer = _published()
+    return outer if page else every
+
+
+def entry_kind(kind) -> str | None:
+    """The word of an entry's kind for a row, or None for any other value: a kind of the table the entries are read by
+    (services/entries.py) as its table word (log_shape.table_word, log-and-guide.md decision 52: lifts is lift_session), or
+    context, a private note's, as a log row says it. Imported here, as the services read this module."""
+    from app.services import entries, memory
+    if memory.is_context(kind):
+        return "context"
+    word = table_word(kind)
+    return word if entries._model(entries._readable(), word) is not None else None
 
 
 def __getattr__(name: str):
@@ -499,16 +513,15 @@ def __getattr__(name: str):
 
 def tried(function: str, sent, also=(), counted=(), page=False) -> str:
     """What a call sent, as names and counts: the known names sent, sorted. A list is name[n], a list of objects
-    name[n]{fields any item sent}, an object name{fields}; one level deep. kind shows its value when it is a table
-    name and the function's kind is one (TABLE_KINDS), read as its table word, and a list of objects with kinds
-    counts them by table (rows.kind{food_entry=2}). Any other name is counted in other[n], never written. Cut at a
-    whole name past TRIED_MAX, ending " +more". also: names known for this call only, at the top and one level in: the
-    fields of a kind of day (app/shapes.py), which no schema lists. counted: list names whose count a cut never loses:
-    past TRIED_MAX, each one's name[n] goes first as a word of its own, and its fields follow among the other words as
-    name{fields}, cut as they are. Within TRIED_MAX, and with counted empty, the words are as before. page: sent is what
-    a page hands a service. Its own code picks those names, so one that is published nowhere (mode) is the page's word
-    and was sent by nobody: it is neither written nor counted."""
-    names = known_names().union(also)
+    name[n]{fields any item sent}, an object name{fields}; one level deep. kind shows its value when it is an entry's
+    (entry_kind) and the function's kind is one (TABLE_KINDS), and a list of objects with kinds counts them the same way
+    (rows.kind{food_entry=2}). Any other name is counted in other[n], never written. Cut at a whole name past TRIED_MAX,
+    ending " +more". also: names known for this call only, at the top and one level in. counted: list names whose count a
+    cut never loses: past TRIED_MAX, each one's name[n] goes first as a word of its own, and its fields follow among the
+    other words as name{fields}, cut as they are. Within TRIED_MAX, and with counted empty, the words are as before. page:
+    sent is what a page hands a service. Its own code picks those names, so one that is no field of a form (mode,
+    known_names) is the page's word and was sent by nobody: it is neither written nor counted."""
+    names = known_names(page).union(also)
     other: set = set()
     heads: dict[str, tuple[str, str]] = {}  # a counted name: (its count word, its fields word or "")
 
@@ -526,17 +539,15 @@ def tried(function: str, sent, also=(), counted=(), page=False) -> str:
             parts.append((name, f"{name}[{len(value)}]{inner}"))
             if name in counted:
                 heads[name] = (f"{name}[{len(value)}]", name + inner if inner else "")
-            kinds = Counter(v.get("kind") for v in items if v.get("kind") in TABLES)
+            kinds = Counter(filter(None, (entry_kind(v.get("kind")) for v in items)))
             if kinds:
                 parts.append((name + ".kind", name + ".kind{" + ",".join(f"{k}={n}" for k, n in sorted(kinds.items()))
                               + "}"))
         elif isinstance(value, dict):
             parts.append((name, name + "{" + ",".join(known(value)) + "}"))
         else:
-            if name == "kind" and function in TABLE_KINDS:
-                value = table_word(value)
-            table = name == "kind" and function in TABLE_KINDS and value in TABLES
-            parts.append((name, f"kind={value}" if table else name))
+            word = entry_kind(value) if name == "kind" and function in TABLE_KINDS else None
+            parts.append((name, f"kind={word}" if word else name))
     if other and not page:
         parts.append(("other", f"other[{len(other)}]"))
     words = [word for _, word in sorted(parts)]

@@ -261,11 +261,12 @@ def test_an_average_nobody_can_speak_for_is_named_and_no_page_draws_its_0(send):
     send.record.weigh(ago(2), 80)
     send.record.save()
     out = send("get_trends")
-    assert out["not_known"] == ["sessions.per_week_4w", "cardio.minutes_per_week_4w", "cardio.minutes_this_week"]
+    assert out["not_known"] == ["sessions.per_week_4w", "cardio.minutes_per_week_4w", "sessions.this_week",
+                                "cardio.minutes_this_week"]
     assert "0 cardio minutes" not in out["summary"] and (
         "Cardio minutes of the last 7 days not known, as no training is logged, or said for all 7 days.") in out["summary"]
-    for page in (send.page("/progress"), send.page(f"/day/{DAY}")):
-        assert page.count("Not known") == 8 and "0 a week" not in page and re.search(r"\b0 min\b", page) is None
+    for page, unknown in ((send.page("/progress"), 10), (send.page(f"/day/{DAY}"), 9)):
+        assert page.count("Not known") == unknown and "0 a week" not in page and re.search(r"\b0 min\b", page) is None
     send.record.lift(ago(2), (SQUAT, 60, 5))
     send.record.save()
     assert "not_known" not in send("get_trends")
@@ -456,7 +457,8 @@ def test_no_reader_errs_on_a_person_or_gives_a_0_nobody_said(site, who):
                         ("cardio.minutes_this_week", out["cardio"]["minutes_this_week"])):
         assert not (name in unknown and value), name
     if who in (never_says, one_entry, says_nothing):  # no training logged or said of
-        assert unknown == ["sessions.per_week_4w", "cardio.minutes_per_week_4w", "cardio.minutes_this_week"]
+        assert unknown == ["sessions.per_week_4w", "cardio.minutes_per_week_4w", "sessions.this_week",
+                           "cardio.minutes_this_week"]
     held = ok(call(client, token, "get_data", area="food", totals={"kcal": ["per_day"]}))
     average = held["totals"]["values"][0] if held.get("totals") else None
     assert average == (calories or {}).get("avg_28d")

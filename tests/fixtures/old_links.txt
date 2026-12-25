@@ -101,3 +101,12 @@
 /view?q=lift_sets,by:week,total:volume_kg:sum,only:exercise:back-squat,only:muscle:lower-back:quadriceps
 /view?q=lift_sets,fields:date:reps,only:exercise:own-41,from:2026-10-01,to:2026-12-22,order:-date,limit:20
 /view?show=body&q=food,only:estimated:true
+
+# What the person said happened, and the numbers of their own
+/view?show=events
+/view?show=events:2026-12-20
+/view?show=energy,mood,hunger,sleep-quality
+/view?show=energy:2026-12-20
+/view?show=test:41
+/view?show=test:41~sleep
+/view?show=food~energy

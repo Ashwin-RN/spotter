@@ -51,7 +51,8 @@ LOG_FUNCTIONS = tuple(KIND_FUNCTIONS.values())
 # log takes one kind more for each shape of app/shapes.py that has a kind: the shape's own name, with these fields in
 # details. The kinds of a shape and their words are data of shapes.py, checked by its service; this module names only a
 # shape's fields, so one more kind of a shape changes nothing here.
-SHAPE_DETAILS = {"day": ("about", "state")}
+SHAPE_DETAILS = {"day": ("about", "state"), "event": ("about", "word", "until"),
+                 "number": ("about", "word", "value", "unit", "moment", "method")}
 FOLDED_KINDS = (*KINDS, *SHAPE_DETAILS)
 
 # The word each kind's entries carry in Spotter's own answers and in edit_entry, delete_entry and restore_entry

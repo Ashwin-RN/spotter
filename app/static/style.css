@@ -1822,8 +1822,9 @@ p + .bar-rows { margin-top: 8px; }
 .entry-rows summary::-webkit-details-marker { display: none; }
 .entry-rows .change, .behind > summary { color: var(--link); font-size: 14px; font-weight: 500; text-decoration: underline; text-underline-offset: 4px; }
 
-/* Every point of the lines, one fold-out at the end. */
+/* Every point of the lines, one fold-out at the end, and what stands beside an answer, one under its picture. */
 .behind > summary { min-height: 44px; padding: 10px 0; font-size: 15px; cursor: pointer; }
+.behind > p + p { margin-top: 8px; }
 .behind table { margin-top: 12px; }
 .behind caption { padding-bottom: 4px; font-weight: 600; text-align: left; }
 .behind td { padding: 6px 0; }

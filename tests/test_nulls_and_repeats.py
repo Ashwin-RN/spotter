@@ -227,13 +227,16 @@ def one_of_each(ask) -> dict:
     made["climb"] = (climb["id"], 1)
     said = ok(ask("log", kind="day", date=EARLIER, details={"about": "training", "state": "missed"}))
     made["day"] = (said["id"], 1)
+    for kind, details in (("event", {"about": "ill", "word": "flu"}), ("number", {"about": "energy", "value": 7})):
+        made[kind] = (ok(ask("log", kind=kind, date=EARLIER, details=details))["id"], 1)
     return made
 
 
 @pytest.mark.parametrize("blank", ["", "   "])
 def test_an_edit_with_a_blank_date_is_refused_for_every_kind(ask, blank):
     more = {"lifts": {"notes": "x"}, "cardio": {"minutes": 40}, "bodyweight": {"kg": 81}, "measurement": {"value": 85},
-            "food": {"kcal": 250}, "climb": {"attempts": 3}, "day": {"state": "rest"}}
+            "food": {"kcal": 250}, "climb": {"attempts": 3}, "day": {"state": "rest"}, "event": {"word": "a cold"},
+            "number": {"value": 6}}
     made = one_of_each(ask)
     assert set(made) == set(more) == {k for k in reading.EDIT if k != "context"}
     before = json.dumps(day(ask, EARLIER), sort_keys=True)

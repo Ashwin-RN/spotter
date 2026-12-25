@@ -141,7 +141,7 @@ from app.models import (
     WriteKey,
 )
 from app.rules import error, quote
-from app.services import asks, common, targets
+from app.services import asks, common, index, targets
 from app.services.common import check_by, check_data, check_write_limit, lock_user, no_account, truthy
 from app.services.common import exercises as common_exercises
 
@@ -174,7 +174,7 @@ def setup_steps(offered=()) -> tuple[str, ...]:
 
 def whoami(user_id: int, offered=()) -> dict:
     """Returns {account_id, user_id, email, name, time_zone, today, targets, units, claude_can, links[, notes_note][,
-    time_zone_note][, new_account_note][, setup]} or {error, message, fix}. See the module notes.
+    time_zone_note][, new_account_note][, setup][, index]} or {error, message, fix}. See the module notes.
 
     suggest_questions: whether Spotter may suggest a question. links.notes: the Private notes page. notes_note: what to
     do when the person asks for something to be remembered, by their Keep choice alone and never by what is stored.
@@ -230,7 +230,7 @@ def whoami(user_id: int, offered=()) -> dict:
             if "import" in setup_steps(offered) and not _imported(s, user.id, held):
                 missing.append("import")
             out["setup"] = {"missing": missing, "how": how}
-        return out
+        return out | index.of(s, user, users.today_for(user))
 
 
 # The entries of the record: each kind the person knows one by, and the model that holds it.

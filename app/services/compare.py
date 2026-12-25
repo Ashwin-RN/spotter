@@ -68,7 +68,7 @@ seen(name, value, units)
 quantity(name, average=False)
     What app.formatting shows a figure of a thing at, but a lift's, which goes by its measure."""
 from bisect import bisect_left
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from datetime import date, timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -76,7 +76,7 @@ from functools import lru_cache
 from operator import ge, gt, le, lt
 
 from app import day_rules, exercises, formatting, measure_store, metrics, pieces, rules, users
-from app.services import areas, context_activity, days, fields, lifts, trends
+from app.services import areas, context_activity, days, fields, happened, lifts, trends
 from app.services.data import _exact, _shares
 
 BODY_WEIGHT = "get_data weigh_ins weight_kg"  # its piece names body.current, which is one figure and no series
@@ -107,18 +107,51 @@ def names(which: str) -> frozenset[str]:
     return frozenset((row.name,)) if row else frozenset()
 
 
+def _once(s, user, today: date, key: tuple, first: date | None, last: date, read: Callable[[date | None, date], object],
+          part: Callable[[object, date | None, date], object]):
+    """What read(first, last) gives, kept for the answer (fields.kept). Where the answer has the whole record of it
+    already, the days asked for are its part(whole, first, last), and nothing is read twice."""
+    whole, last = s.info.setdefault("compared_whole", set()), min(last, today)
+    mine = (user.id, today, *key)
+    if first is None and last == today:
+        whole.add(mine)
+    elif mine in whole:
+        return fields.kept(s, user, today, (*key, first, last), lambda: part(
+            fields.kept(s, user, today, (*key, None, today), lambda: read(None, today)), first, last))
+    return fields.kept(s, user, today, (*key, first, last), lambda: read(first, last))
+
+
+def _within(day: date, first: date | None, last: date) -> bool:
+    return (first is None or day >= first) and day <= last
+
+
+def _days_within(by_day: Mapping[date, object], first: date | None, last: date) -> dict:
+    return {day: value for day, value in by_day.items() if _within(day, first, last)}
+
+
 def rows(s, user, name: str, first: date | None, last: date, *, today: date) -> list[dict]:
     """The rows of get_data's area behind a thing, each with its effective day."""
     thing, _, which = name.partition(":")
+    held = _once(s, user, today, ("rows", *_place(thing)), first, last, lambda a, b: _rows(s, user, thing, a, b, today),
+                 lambda whole, a, b: [r for r in whole if _within(r["day"], a, b)])
+    if which:
+        wanted = names(which)
+        held = [r for r in held if r["activity"] in wanted]
+    return list(held)
+
+
+def _place(thing: str) -> tuple[str, str]:
+    """The area behind a thing, and the kind of a measurement: things of one place have the same rows."""
+    area, what = _source(pieces.piece(pieces.NUMBERS.get(thing, thing)))
+    return area.name, what if area.name == MEASURES else ""
+
+
+def _rows(s, user, thing: str, first: date | None, last: date, today: date) -> list[dict]:
     area, what = _source(pieces.piece(pieces.NUMBERS.get(thing, thing)))
     if area.name == MEASURES:  # one value a day by the store's fold, over all that count for the day
         return [{"date": d.date, "day": d.date, "id": d.id, "kind": d.kind, "value": d.value, "unit": d.unit}
                 for d in measure_store.days(s, user.id, kinds=(what,), start=first, end=areas.until(last, today), today=today)]
-    held = area.load(s, user, first, areas.until(last, today))
-    if which:
-        wanted = names(which)
-        held = [r for r in held if r["activity"] in wanted]
-    return [{**r, "day": metrics.on_or_before(r["date"], today)} for r in held]
+    return [{**r, "day": metrics.on_or_before(r["date"], today)} for r in area.load(s, user, first, areas.until(last, today))]
 
 
 def _field(name: str) -> fields.Field:
@@ -131,7 +164,7 @@ def _bests(s, user, first, last, today) -> dict[date, Decimal]:
     for per_lift in lifts.once(s, user.id, today)["bests"].values():
         for best in per_lift:
             day = metrics.on_or_before(date.fromisoformat(best["date"]), today)
-            if (first is None or day >= first) and day <= last:
+            if _within(day, first, last):
                 out[day] = out.get(day, Decimal(0)) + 1
     return out
 
@@ -139,8 +172,10 @@ def _bests(s, user, first, last, today) -> dict[date, Decimal]:
 def daily(s, user, name: str, first: date | None, last: date, *, today: date,
           spans: Iterable[tuple[date, date]] = ()) -> Mapping[date, Decimal]:
     name, spans = pieces.NUMBERS.get(name, name), tuple(spans)
-    return fields.kept(s, user, today, ("daily", name, first, last, spans),
-                       lambda: _daily(s, user, name, first, last, today, spans))
+    if name.partition(":")[0] == "lift":  # its days are in the one measure these days choose, so no part of a longer time
+        return fields.kept(s, user, today, ("daily", name, first, last, spans),
+                           lambda: _daily(s, user, name, first, last, today, spans))
+    return _once(s, user, today, ("daily", name), first, last, lambda a, b: _daily(s, user, name, a, b, today, ()), _days_within)
 
 
 def _daily(s, user, name: str, first: date | None, last: date, today: date, spans: tuple) -> dict[date, Decimal]:
@@ -148,13 +183,16 @@ def _daily(s, user, name: str, first: date | None, last: date, today: date, span
     if name == "bests":
         out = _bests(s, user, first, last, today)
     elif thing == "lift":
-        history = lifts.once(s, user.id, today)
-        out = {day: Decimal(str(value)) for lift in names(which)
+        wanted = names(which)
+        history = lifts.once(s, user.id, today, wanted)
+        out = {day: Decimal(str(value)) for lift in wanted
                for day, value in lifts.by_day(history, lift, first, last, spans)["days"].items()}
     elif thing == "hard-sets":
         from app.services import reads_details  # which asks this module
         out = {day: n for day, n in reads_details.near_days(s, user, today).near.items()
                if (first is None or day >= first) and day <= last}
+    elif thing in happened.THINGS:
+        out = happened.by_day(s, user, name, first, last, today=today)
     elif thing == "climbs":
         out = {}
         for on, _, _, climbed, _ in context_activity.climbs_over_time(s, user.id, first, areas.until(last, today)):
@@ -173,14 +211,24 @@ def _daily(s, user, name: str, first: date | None, last: date, today: date, span
         level = pieces.piece(thing).daily == "level"
         out = {day: sum(values) / len(values) if level else sum(values) for day, values in held.items()}
         if thing == "workouts":
-            out |= dict.fromkeys(days.unsure(days.trained(s, user.id, first, last, today)), Decimal(1))
+            out |= dict.fromkeys(days.unsure(_trained(s, user, first, last, today)), Decimal(1))
         elif name in FOODS:
-            out = {**dict.fromkeys(days.food(s, user.id, first or rules.EARLIEST, last, today).nothing, Decimal(0)), **out}
+            out = {**dict.fromkeys(_eaten(s, user, first, last, today).nothing, Decimal(0)), **out}
     return dict(sorted(out.items()))
 
 
 def _told(s, user, subject: str, first: date | None, last: date, today: date) -> dict[date, str]:
     return days.said(s, user.id, first or rules.EARLIEST, last, today).get(subject, {})
+
+
+def _eaten(s, user, first: date | None, last: date, today: date) -> days.Counted:
+    """days.food, whose days are the same whatever stretch is asked for: it goes by whole weeks."""
+    return _once(s, user, today, ("food days",), first, last,
+                 lambda a, b: days.food(s, user.id, a or rules.EARLIEST, b, today), days.Counted.within)
+
+
+def _trained(s, user, first: date | None, last: date, today: date) -> Mapping[date, frozenset[str]]:
+    return _once(s, user, today, ("trained",), first, last, lambda a, b: days.trained(s, user.id, a, b, today), _days_within)
 
 
 def growing(s, user, *, today: date) -> frozenset[str]:
@@ -193,9 +241,7 @@ def amounts(s, user, name: str, first: date | None, last: date, *, today: date,
     held = daily(s, user, name, first, last, today=today, spans=spans)
     if name not in GROWS:
         return held, {}
-    counted = fields.kept(s, user, today, ("food days", first, last), lambda: days.food(
-        s, user.id, first or rules.EARLIEST, last, today)) if name in FOODS else days.Counted(
-        left=day_rules.left_out(held, {}, today))
+    counted = _eaten(s, user, first, last, today) if name in FOODS else days.Counted(left=day_rules.left_out(held, {}, today))
     return counted.split(held)
 
 
@@ -203,9 +249,9 @@ def days_of(s, user, name: str, first: date | None, last: date, *, today: date) 
     thing, _, which = name.partition(":")
     if thing != "lift":
         return set(daily(s, user, name, first, last, today=today))
-    history = lifts.once(s, user.id, today)
-    return {on for lift in names(which) for on, _, _ in history.sets.get(lift, ())
-            if (first is None or on >= first) and on <= last}
+    wanted = names(which)
+    history = lifts.once(s, user.id, today, wanted)
+    return {on for lift in wanted for on, _, _ in history.sets.get(lift, ()) if _within(on, first, last)}
 
 
 def unsure(name: str, trained: Mapping[date, Collection[str]], s, user, *, today: date) -> set[date]:
@@ -218,7 +264,7 @@ def unsure(name: str, trained: Mapping[date, Collection[str]], s, user, *, today
 
 def spoken(s, user, by: str, first: date | None, last: date, *,
            today: date) -> tuple[set[date], set[date], set[date], set[date]]:
-    trained, told = days.trained(s, user.id, first, last, today), _told(s, user, days.TRAINING, first, last, today)
+    trained, told = _trained(s, user, first, last, today), _told(s, user, days.TRAINING, first, last, today)
     happened = days_of(s, user, by, first, last, today=today)
     without = {day for day, word in told.items() if word in (days.REST, days.MISSED)} - trained.keys()
     may = unsure(by, trained, s, user, today=today) - happened
@@ -233,6 +279,8 @@ def spoken(s, user, by: str, first: date | None, last: date, *,
 def quantity(name: str, average: bool = False) -> str:
     thing = pieces.figure_of(name)
     source = thing and _source(thing)
+    if thing is not None and thing.name in happened.THINGS:
+        return happened.THINGS[thing.name]
     if source is None:  # no field holds a figure of it, so it is counted: climbs, new bests, hard sets
         kind = "count"
     elif source[0].name == MEASURES:
@@ -397,7 +445,7 @@ def times(s, user, measure: str, spans: list[tuple[date, date]], *, today: date)
     open_ = left.get(today) if measure in growing(s, user, today=today) else None
     done = pieces.done(pieces.piece(measure.partition(":")[0]))
     by_week = done and all((b - a).days >= trends.WEEK_DAYS for a, b in spans)
-    held = days.trained(s, user.id, first, last, today) if done else {}
+    held = _trained(s, user, first, last, today) if done else {}
     told = _told(s, user, days.TRAINING, first, last, today) if done else {}
     out = []
     for a, b in spans:

@@ -98,7 +98,7 @@ def test_every_piece_has_its_source_its_empty_sentence_and_its_place():
     held = {p.name for p in pieces.PIECES}
     assert {"food", "protein", "carbs", "fat", "workouts", "sets", "volume", "cardio", "activity", "climbs", "weight", "lift",
             "goal", "muscles", "area", "notes", "days-said", "sleep", "water", "steps", "resting-heart-rate", "effort-minutes",
-            "hard-sets", *exercises.TAPE} == held
+            "hard-sets", *exercises.TAPE, "energy", "mood", "hunger", "sleep-quality", "test", "events"} == held
     # A measurement kind of Spotter's is a piece by being one: none is listed by hand.
     assert sum("measurements" in p.source.split(" | ")[0] for p in pieces.PIECES) == len(rules.MEASUREMENTS)
 
@@ -363,7 +363,7 @@ def test_a_word_that_adds_nothing_is_not_read_alone_or_after_what_is_not_measure
     ("compare my sleep on days I run", "sleep by running"), ("volume vs muscle", "volume by muscle"), ("sets vs exercise", "sets by exercise"),
     ("compare water on Sundays", "water by sunday"), ("waist by waist", "waist by weekday"),
     ("sleep on run days vs rest days", "sleep by running"), ("sleep by runing", "sleep by running"),
-    ("slep by run", "sleep by running"), ("water by month", "water by weekday"), ("moods by sleep", "sleep by weekday")])
+    ("slep by run", "sleep by running"), ("water by month", "water by weekday"), ("vibes by sleep", "sleep by weekday")])
 def test_the_nearest_of_a_comparison_are_comparisons(said, near):
     got, misses = ask(said)
     assert got.wants == () and near in misses[0]["nearest"], misses
@@ -431,7 +431,7 @@ def test_a_near_name_is_found(said, near):
 
 @pytest.mark.parametrize("said", [
     "how am i doing", "tomorrow", "last month", "am i getting stronger", "how is it going", "what should i do", "everything",
-    "am i on track", "what changed", "recovery", "morning", "exercise", "strength", "rest day", "how was today", "mood", "recently",
+    "am i on track", "what changed", "recovery", "morning", "exercise", "strength", "rest day", "how was today", "recently",
     "is it working", "the", "all of it", "my data", "statistics", "october", "1rm", "reps", "streak", "anything", "hello"])
 def test_words_with_no_thing_in_them_find_no_lift(said):
     assert missed(said)[0]["nearest"] == ["measurements", "trends", "day"]
@@ -1014,13 +1014,13 @@ def test_it_reads_no_database_no_request_and_no_clock():
 
 def test_a_new_piece_is_one_row(monkeypatch):
     """A piece added next month: read, compared, linked and joined with nothing else changed."""
-    row = pieces.Piece("mood", "person", "time", "get_log mood | get_data mood", "level", ("mood",), "No mood logged yet.")
+    row = pieces.Piece("focus", "person", "time", "get_log focus | get_data focus", "level", ("focus",), "No focus logged yet.")
     monkeypatch.setattr(pieces, "PIECES", (*pieces.PIECES, row))
-    got = names("mood", "moods by sleep", "bench by mood", "mood yesterday", "no mood")
-    assert got == ["mood", "mood~sleep", "lift:bench-press~mood", "mood:2026-12-21", "-mood"]
-    text = pieces.query(ask("mood", "bench by mood")[0])
-    assert text == "show=mood,lift:bench-press~mood" and shown(text) == ["mood", "lift:bench-press~mood"]
-    assert joined("mood", reads=[read("mood")])[0] == "Mood"
-    assert pieces.grouping("lift", "mood") == "number"
+    got = names("focus", "focus by sleep", "bench by focus", "focus yesterday", "no focus")
+    assert got == ["focus", "focus~sleep", "lift:bench-press~focus", "focus:2026-12-21", "-focus"]
+    text = pieces.query(ask("focus", "bench by focus")[0])
+    assert text == "show=focus,lift:bench-press~focus" and shown(text) == ["focus", "lift:bench-press~focus"]
+    assert joined("focus", reads=[read("focus")])[0] == "Focus"
+    assert pieces.grouping("lift", "focus") == "number"
     monkeypatch.undo()
-    assert opened("show=mood") is None
+    assert opened("show=focus") is None

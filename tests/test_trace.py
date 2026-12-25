@@ -244,16 +244,14 @@ def test_the_known_names_are_every_name_in_the_published_tool_schemas(make_clien
     tools = rpc(client, "tools/list", token=sign_for(OWNER)).json()["result"]["tools"]
     # log-and-guide.md: the published names, and the five's own argument schemas, which log routes to and the web's
     # rows under the five's names still send. Since L6 no function publishes those: they are read from the models.
-    # What a kind takes in details beside its own fields (MORE_DETAILS) is no name of theirs: its row says other.
-    five = []
-    for kind, function in log_shape.KIND_FUNCTIONS.items():
-        schema = LOG_ARGUMENTS[function].model_json_schema()
-        beside = log_shape.MORE_DETAILS.get(kind, ())
-        five.append({**schema, "properties": {f: n for f, n in schema["properties"].items() if f not in beside}})
-    published = set()
-    for schema in [*(tool["inputSchema"] for tool in tools), *five]:
-        for obj in [schema, *schema.get("$defs", {}).values()]:
-            published |= set(obj.get("properties", {}))
+    # Each schema is read to its end: what log takes in details is published there (trace.md, the note of 2026-12-25).
+    five = [LOG_ARGUMENTS[function].model_json_schema() for function in log_shape.KIND_FUNCTIONS.values()]
+    published, left = set(), [*(tool["inputSchema"] for tool in tools), *five]
+    while left:
+        held = left.pop()
+        if isinstance(held, dict) and isinstance(held.get("properties"), dict):
+            published |= set(held["properties"])
+        left += held.values() if isinstance(held, dict) else held if isinstance(held, list) else []
     assert len(tools) == len(OFFERED) and published == calllog.KNOWN_NAMES
     assert not {t["name"] for t in tools} & set(LOG_FUNCTIONS)
 

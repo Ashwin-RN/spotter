@@ -37,7 +37,7 @@ from app.fitness_store import (
     FoodSaved as SavedFood,
 )
 from app.models import FOOD_SOURCES, MEALS, Exercise, UsdaFood, User
-from app.services import body, days
+from app.services import body, days, happened
 from app.services.goals import DAILY_AMOUNTS, KINDS as GOALS, KINDS_NOW
 from app.weight_store import Weight
 
@@ -50,7 +50,7 @@ FIELD_COLUMNS = ("field", "meaning", "unit", "from", "totals", "filter", "group"
 PERIOD_CELLS = ("days", "days_logged")
 TIME_GROUPS = ("day", "week", "month")
 # what_is_logged's summary counts these.
-SUMMARY_AREAS = ("lift_sessions", "cardio", "weigh_ins", "measurements", "food", "days_said")
+SUMMARY_AREAS = ("lift_sessions", "cardio", "weigh_ins", "measurements", "food", "days_said", "events", "numbers")
 TOTALS = ("sum", "avg", "max", "min", "count", "per_day", "share")
 T = ("sum", "avg", "max", "min", "per_day", "share")  # every total beside count
 
@@ -1004,8 +1004,44 @@ def _days_said() -> Area:
             Field("days_said", "One for each: count it.", "count", None, False, (), False, False, (), _one)))
 
 
+def _happened() -> tuple[Area, Area]:
+    """What the person says happened, and the numbers of their own (services/happened.py)."""
+    def about(shape: str) -> Field:
+        kinds = shapes.of(shape)
+        return Field("about", " ".join(f"{kind.name}: {kind.meaning}." for kind in kinds), None, None, True, (), True, True,
+                     ("day_fact.name",), _at("about"), match=one_of("about", f"kind of {shape}", [kind.name for kind in kinds]))
+
+    def an_id(shape: str) -> Field:
+        return Field("id", f"The entry's id, for edit_entry with kind {shape}.", None, None, True, (), False, False,
+                     ("day_fact.id",), _at("id"))
+
+    def text(name: str, meaning: str, column_: str, **more) -> Field:
+        return Field(name, meaning, None, None, True, (), bool(more.get("match")), bool(more.get("match")),
+                     (f"day_fact.{column_}",), _at(name), **more)
+    by_name = {"match": _each("filters.word", lambda name: (rules.name_key(name), None), 20),
+               "narrow": lambda held, rows: frozenset(r["word"] for r in rows if r["word"] and rules.name_key(r["word"]) in held)}
+    return Area(
+        "events", "What the person said happened, by its days: one that touches the range is there, and one with no last day "
+                  "goes on. One to come is in get_log and get_figures.", ("event", "events"), "events", ("day_fact",),
+        lambda *asked: happened.load_events(*asked), (
+            Field("date", "The first day.", None, None, True, (), False, False, ("day_fact.on_date",), _at("date")),
+            an_id(shapes.EVENT), about(shapes.EVENT), text("word", "The person's own words.", "word", **by_name),
+            text("until", "The last day, or null: none was said.", "until"),
+            Field("events", "One for each: count it.", "count", None, False, (), False, False, (), _one))), Area(
+        "numbers", "The scores and tests the person gave. get_figures averages them.", ("number", "numbers"), "numbers", ("day_fact",),
+        lambda *asked: happened.load_numbers(*asked), (
+            Field("date", "The day.", None, None, True, (), False, False, ("day_fact.on_date",), _at("date")),
+            an_id(shapes.NUMBER), about(shapes.NUMBER), text("word", "A test's name.", "word", **by_name),
+            Field("value", "The figure, in its unit.", "goal_target", None, True, (), False, False, ("day_fact.value",), _at("value")),
+            text("unit", "What a test is measured in. null: a score, from 0 to 10.", "unit"),
+            text("moment", "Before, during or after training, or null.", "moment",
+                 match=one_of("moment", "moment", shapes.MOMENTS)),
+            text("method", "How a test was done, or null.", "method"),
+            Field("numbers", "One for each: count it.", "count", None, False, (), False, False, (), _one)))
+
+
 AREAS: dict[str, Area] = {a.name: a for a in (LIFT_SETS, LIFT_SESSIONS, CARDIO, WEIGH_INS, MEASUREMENTS, FOOD,
-                                               SAVED_FOODS, DAYS, _days_said())}
+                                               SAVED_FOODS, DAYS, _days_said(), *_happened())}
 
 
 _ENTRY = ("user_id", "dedupe_key", "logged_by", "created_at", "updated_at", "deleted_at")
@@ -1022,9 +1058,8 @@ INTERNAL_COLUMNS: dict[str, tuple[str, ...]] = {
     "activity_cardio": (*_ENTRY, "revision", "zone", "occurred_at", "original_time"),
     "food_log": (*_ENTRY, "revision", "zone", "occurred_at", "original_time", "notes"),
     "activity_set": ("id", "user_id"),
-    # What a person says of a day (0036): the columns of the shapes that have no kind yet, and an entry's own.
-    "day_fact": (*_ENTRY, "revision", "zone", "occurred_at", "original_time", "notes", "shape", "until", "value", "unit",
-                 "moment", "place", "method"),
+    # What a person says (0036): an entry's own, its shape, which is its area, and place, which nothing writes.
+    "day_fact": (*_ENTRY, "revision", "zone", "occurred_at", "original_time", "notes", "shape", "place"),
     # A saved meal's items: find_food and the Foods page show them (macros-and-asking.md).
     "saved_food": ("user_id", "name_key", "created_at", "updated_at", "deleted_at", "items"),
     "food_saved": ("user_id", "name_key", "created_at", "updated_at", "deleted_at", "items", "revision"),

@@ -222,7 +222,7 @@ def test_the_tie_test_every_table_and_every_column_is_read_or_named():
 
 def test_every_area_has_its_count_field_and_every_field_its_totals_among_the_seven():
     assert list(AREAS) == ["lift_sets", "lift_sessions", "cardio", "weigh_ins", "measurements", "food", "saved_foods",
-                           "days", "days_said"]
+                           "days", "days_said", "events", "numbers"]
     for area in AREAS.values():
         names = [f.name for f in area.fields]
         assert area.count_field in names and len(set(names)) == len(names), area.name
@@ -299,7 +299,8 @@ def test_data_py_names_no_area_and_no_field_as_a_whole_string_save_the_exempt_tw
     # The words data.py shares with a field live in fields.py.
     assert fields.ROW_KEYS == ("date", "id") and fields.PERIOD_CELLS == ("days", "days_logged")
     assert fields.TIME_GROUPS == ("day", "week", "month")
-    assert fields.SUMMARY_AREAS == ("lift_sessions", "cardio", "weigh_ins", "measurements", "food", "days_said")
+    assert fields.SUMMARY_AREAS == ("lift_sessions", "cardio", "weigh_ins", "measurements", "food", "days_said", "events",
+                                    "numbers")
     assert fields.FIELD_COLUMNS == ("field", "meaning", "unit", "from", "totals", "filter", "group", "filled")
 
 
@@ -505,7 +506,7 @@ def test_deleted_entries_are_left_out_of_every_row_total_count_filled_and_entrie
     logged = services.what_is_logged(person)
     counts = {a["area"]: a["entries"] for a in logged["areas"]}
     assert counts == {"lift_sets": 1, "lift_sessions": 1, "cardio": 0, "weigh_ins": 1, "measurements": 0, "food": 1,
-                      "saved_foods": 1, "days": 1, "days_said": 0}
+                      "saved_foods": 1, "days": 1, "days_said": 0, "events": 0, "numbers": 0}
     assert field_row(area_of(logged, "food"), "kcal")[-1] == 1
     assert area_of(logged, "lift_sets")["names"] == {"exercise": ["Bench Press"], "family": ["Bench Press"],
                                                      "category": ["push"], "region": ["upper"],
@@ -567,7 +568,7 @@ def test_the_exercises_filter_keeps_whole_sessions(person):
 ERRORS = [
     ({"area": "lifts"}, ("invalid_field", "area 'lifts' is not an area Spotter reads.",
                          "Use one of: lift_sets, lift_sessions, cardio, weigh_ins, measurements, food, saved_foods, "
-                         "days, days_said. The nearest is lift_sets.")),
+                         "days, days_said, events, numbers. The nearest is lift_sets.")),
     ({"area": "   "}, ("missing_field", "area is missing.", "Give area, as what_is_logged names it.")),
     ({"area": "lift_sets", "fields": []}, ("invalid_field", "fields holds no fields.",
                                            "Name at least one field, or leave fields out for every field.")),

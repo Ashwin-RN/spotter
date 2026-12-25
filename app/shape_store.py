@@ -58,3 +58,15 @@ def live(s, user_id: int, shape: str = shapes.DAY, first=None, last=None) -> lis
     if last is not None:
         query = query.where(model.on_date <= last)
     return list(s.scalars(query.order_by(model.on_date, model.id)))
+
+
+def over(s, user_id: int, first, last) -> list[DayFact]:
+    """A person's live events with a day from first to last, both included, by first day: one that began before is there, and
+    one with no last day said goes on. first or last None: open."""
+    Event = MODELS[shapes.EVENT]
+    query = sa.select(Event).where(Event.user_id == user_id, Event.deleted_at.is_(None))
+    if first is not None:
+        query = query.where(sa.or_(Event.until.is_(None), Event.until >= first))
+    if last is not None:
+        query = query.where(Event.on_date <= last)
+    return list(s.scalars(query.order_by(Event.on_date, Event.id)))

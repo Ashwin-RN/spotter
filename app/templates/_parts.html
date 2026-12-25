@@ -75,7 +75,7 @@
   {% endif %}{% if hint %}<p class="hint" id="{{ id }}-hint">{{ hint }}</p>
   {% endif %}</div>{% endmacro %}
 
-{# A tile: with a sheet, a button that opens it and its twin link to Progress, the same words in each. Without one, a div. Empty: dashed, the words in the number's slot, no label, not a control. tag is a (variant, words) pair in the note's place. #}
+{# A tile: with a sheet, a button that opens it and its twin link to Progress, the same words in each. Without one, a div. Empty: dashed, the words in the number's slot, no label. tag is a (variant, words) pair in the note's place. #}
 {% macro tile(variant, name, value, label=none, note=none, sheet=none, href=none, empty=false, tag=none) %}
 {%- set inner -%}
   <span class="sr">{{ name }}</span>
@@ -85,16 +85,16 @@
   {% elif note and not empty %}<span class="tile-note">{{ note }}</span>
   {% endif %}
 {%- endset -%}
-{% if sheet and href and not empty %}<button class="tile tile-{{ variant }}" type="button" popovertarget="{{ sheet }}">
+{% if sheet and href %}<button class="tile tile-{{ variant }}{% if empty %} is-empty{% endif %}" type="button" popovertarget="{{ sheet }}">
 {{ inner }}
 </button>
-<a class="tile tile-{{ variant }} tile-link" href="{{ href }}">
+<a class="tile tile-{{ variant }} tile-link{% if empty %} is-empty{% endif %}" href="{{ href }}">
 {{ inner }}
 </a>{% else %}<div class="tile tile-{{ variant }}{% if empty %} is-empty{% endif %}">
 {{ inner }}
 </div>{% endif %}{% endmacro %}
 
-{# A sheet: a popover dialog named by its title. The close button first, then the period, the number, the title, the caller's sentences, panel and table, and an Open Progress link when link is given. tag is a (variant, words) pair drawn as its own element right after the number, never inside it. #}
+{# A sheet: a popover dialog named by its title. The close button first, then the period, the number (none: it says "Not known"), the title, the caller's sentences, panel and table, and an Open Progress link when link is given. tag is a (variant, words) pair drawn as its own element right after the number, never inside it. #}
 {% macro sheet(id, period, number, title, unit=none, link=none, tag=none) %}<div class="sheet" popover id="{{ id }}" role="dialog" aria-labelledby="{{ id }}-title">
   <div class="sheet-head">
     <div class="grab" aria-hidden="true"></div>
@@ -103,12 +103,27 @@
       <p class="period">{{ period }}</p>
     </div>
   </div>
-  <p class="giant">{{ number }}{% if unit %}&nbsp;<span class="unit">{{ unit }}</span>{% endif %}</p>
+  <p class="giant">{% if number is none %}<span class="unit">Not known</span>{% else %}{{ number }}{% if unit %}&nbsp;<span class="unit">{{ unit }}</span>{% endif %}{% endif %}</p>
   {% if tag %}<span class="tag tag-{{ tag[0] }}">{{ tag[1] }}</span>
   {% endif %}<h2 class="noun" id="{{ id }}-title">{{ title }}</h2>
   {{ caller() }}
   {% if link %}<p class="sheet-link"><a class="button secondary" href="{{ link }}">Open Progress</a></p>
   {% endif %}</div>{% endmacro %}
+
+{# Why there is no chart of body weight, or nothing: the one block that words it, for the Body weight card, Today's
+   Weight card and the Weight sheet. A chart takes 2 days (progress.CHART_DAYS). weigh_ins and days: how many there are and
+   on how many days (progress.held_in, or get_trends' weigh_ins_28d and its series, a point a day). words: the frame's
+   ("the last 28 days"), none for every weigh-in. variant: the class of the paragraph it draws them in, none for the
+   words alone. #}
+{% macro no_weight_chart(weigh_ins, days, words=none, variant=none) %}
+{%- set within = " in " ~ words if words else "" -%}
+{%- set why -%}
+{%- if not weigh_ins %}No weigh-ins{{ within or " yet" }}.
+{%- elif weigh_ins == 1 %}One weigh-in{{ within }}. The chart starts from the second one.
+{%- elif days == 1 %}{{ weigh_ins|show("count") }} weigh-ins{{ within }}, all on one day. The chart starts from the second day.
+{%- endif -%}
+{%- endset -%}
+{% if why and variant %}<p class="{{ variant }}">{{ why }}</p>{% else %}{{ why }}{% endif %}{% endmacro %}
 
 {# What a count of lift sessions counts: workouts, once one of them was said with no details. #}
 {% macro sessions_word(no_details, one=false) %}{{ "workout" if no_details else "lift session" }}{{ "" if one else "s" }}{% endmacro %}
@@ -134,7 +149,11 @@
     {% else %}
     {{ tile("calories", "Eaten a day: ", (glance.days.food_only or {})[7 if cal else 28] or ("No food in the last 7 days" if cal else "No food in the last 28 days"), empty=true) }}
     {% endif %}
+    {% if "sessions.this_week" in (glance.trends.not_known or []) %}
+    {{ tile("training", "Training: ", "Lift sessions of the last 7 days not known", empty=true, sheet="sheet-training", href=trends_href) }}
+    {% else %}
     {{ tile("training", "Training: ", ses.this_week|show("count"), sessions_word(ses.no_details, ses.this_week == 1), "last 7 days", sheet="sheet-training", href=trends_href) }}
+    {% endif %}
 {%- endmacro %}
 
 {# The Weight, Calories and Training sheets, from the same glance. today is the page's date, for the dates'
@@ -144,6 +163,7 @@
 {%- set trends, grid = glance.trends, glance.days -%}
 {%- set not_known, without = trends.not_known or [], grid.food_without or {} -%}
 {%- set averaged_weeks, averaged_cardio = "sessions.per_week_4w" not in not_known, "cardio.minutes_per_week_4w" not in not_known -%}
+{%- set counted = "sessions.this_week" not in not_known -%}
 {%- set weight = unit_word("weight", units) -%}
 {%- set bw, cal, ses, car = trends.bodyweight, trends.calories, trends.sessions, trends.cardio -%}
 {%- set rated = bw and bw.rate_per_week is not none -%}
@@ -155,9 +175,7 @@
   <div class="panel">
     <p class="panel-title">Smoothed weight</p>
     {% if glance.weight_chart %}{{ glance.weight_chart }}
-    {% elif bw.weigh_ins_28d == 1 %}<p class="muted">One weigh-in in the last 28 days. The chart starts from the second one.</p>
-    {% elif bw.weigh_ins_28d == 0 %}<p class="muted">No weigh-ins in the last 28 days.</p>
-    {% elif bw.series|length == 1 %}<p class="muted">{{ bw.weigh_ins_28d|show("count") }} weigh-ins in the last 28 days, all on one day. The chart starts from the second day.</p>
+    {% else %}{{ no_weight_chart(bw.weigh_ins_28d, bw.series|length, "the last 28 days", "muted") }}
     {% endif %}
   </div>
   <div class="table-wrap">
@@ -194,7 +212,7 @@
   </div>
   {% endcall %}
   {% endif %}
-  {% call sheet("sheet-training", "Last 7 days", ses.this_week|show("count"), sessions_word(ses.no_details, ses.this_week == 1)|capitalize, link=trends_link) %}
+  {% call sheet("sheet-training", "Last 7 days", ses.this_week|show("count") if counted else none, sessions_word(ses.no_details, ses.this_week == 1)|capitalize, link=trends_link) %}
   <p class="sentence">{% if averaged_weeks %}{{ ses.per_week_4w|show("count_avg") }} a week over the last 4 weeks{% if ses.no_details_4w %}, {{ ses.no_details_4w|show("count") }} with no details{% endif %}. {% endif %}{% if "cardio.minutes_this_week" in not_known %}Cardio of the last 7 days is not known, {{ cardio_unsaid(ses) }}{% else %}Cardio came to {{ car.minutes_this_week|show("week_minutes") }} in the last 7 days{% endif %}{% if averaged_cardio %}, and {{ car.minutes_per_week_4w|show("week_minutes") }} a week over 4 weeks{% endif %}.{% if ses.target_per_week is not none %} The session target is {{ ses.target_per_week|show("count") }} a week.{% endif %}{% if car.target_minutes is not none %} The cardio target is {{ car.target_minutes|show("week_minutes") }} a week.{% endif %}{% if ses.target_per_week is none and car.target_minutes is none %} No session or cardio target is set.{% endif %}</p>
   {% if weeks and weeks.note %}<p class="small">{{ weeks.note }}</p>
   {% endif %}

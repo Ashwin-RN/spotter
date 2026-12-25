@@ -115,8 +115,8 @@ def test_a_body_size_in_inches_goes_in_as_its_refusal_says(send):
 
 def test_the_names_known_are_those_of_the_functions_on_offer_and_of_no_page(send):
     assert {"revision", "queries", "view", "over", "context", "plan", "state", "token"} <= calllog.known_names()
-    assert not {"mode", "by", "drawn_at", "proposal"} & calllog.known_names()
-    assert calllog.tried("log_bodyweight", {"kg": 80, "mode": "reading"}) == "kg other[1]"
+    assert not {"by", "drawn_at"} & calllog.known_names() and {"mode", "proposal"} <= calllog.known_names()
+    assert calllog.tried("log_bodyweight", {"kg": 80, "mode": "reading"}) == "kg mode"
     assert calllog.tried("log_bodyweight", {"kg": 80, "mode": "reading"}, page=True) == "kg"
 
 

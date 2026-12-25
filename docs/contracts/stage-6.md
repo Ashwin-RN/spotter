@@ -2197,3 +2197,6 @@ is before tomorrow, use tomorrow.
 The grid keeps its ticks. Its edges cut the projection along its slope, and the dot marks
 the end of the visible line. A passed target date, an end day of today, a missing fit,
 or no visible part of the fit leaves no projection line. The description keeps the real figures.
+
+Note, 2026-12-25: "Training always shows a number: 0 is a true zero" holds for a week somebody spoke for. Of a week nobody
+spoke for, the tile, its sheet and the Trends table say that the lift sessions are not known (`figures-phase-1.md`, "Days").

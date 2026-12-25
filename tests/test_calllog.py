@@ -176,7 +176,8 @@ MARKED_CALLS = [
     ("log", {"kind": "measurement", "details": {"kind": MARKER, "value": 84}, "date": MARKER}),
     ("edit_entry", {"kind": MARKER, "entry_id": 1, "date": MARKER, "notes": MARKER,
                     "sets": [{"exercise": MARKER, "weight_kg": 100, "reps": 5}], "meal": MARKER,
-                    "description": MARKER, "exercise": MARKER, "portion": MARKER}),
+                    "description": MARKER, "exercise": MARKER, "portion": MARKER, "word": MARKER, "moment": MARKER,
+                    "method": MARKER}),
     ("restore_entry", {"kind": MARKER, "entry_id": 1}),
     # Refused at the service, an unknown kind: a new account may delete (switch decision 2), and confirm is marked too.
     ("delete_entry", {"kind": MARKER, "entry_id": 1, "confirm": MARKER}),

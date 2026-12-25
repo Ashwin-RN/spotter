@@ -115,7 +115,7 @@ from app import (answer_shape, calllog, db, guide as guides, items, links, log_s
 from app.auth import JwksTokenVerifier, UserinfoClient
 from app.config import ROOT, Settings
 from app.mcp_schemas import (
-    CARDIO_RULE, FOOD_NAME_RULE, FOOD_RULE, GOAL_KINDS_TEXT, IMPORT_ROWS, KEY_DESCRIPTION, LOG_ARGUMENTS, NEAR_CUTOFF, NEAR_MISSES,
+    CARDIO_RULE, FOOD_NAME_RULE, FOOD_RULE, GOAL_KINDS_TEXT, IMPORT_ROWS, KEY_DESCRIPTION, NEAR_CUTOFF, NEAR_MISSES,
     PROGRAM_BLOCKS, PROGRAM_NAME, PROGRAM_START_ON, RESULTS, ROUTINE_LIFTS, SHAPE_ARGUMENTS, SHAPE_RESULTS,
     EditEntryResult, ExercisesResult, Figures, FoodEntryIn, ItemsResult, Key, LogSetIn, LooseNoteSaveResult, MealItemIn,
     Number, NumberedPartIn, ProgramBlockIn, ProgramDayIn, RoutineLiftIn, Said, SendFeedbackResult, SetIn,
@@ -126,7 +126,7 @@ from app.mcp_schemas import (
 )
 from app.models import CLAUDE_CAN, STATUSES, User
 from app.services import account as account_service, log as log_service, page_reads, progress
-from app.services import asks, common, consent, day_facts, food, imports, memory, routines, weight
+from app.services import asks, common, consent, day_facts, food, happened, imports, memory, routines, weight
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -667,7 +667,7 @@ def as_sent(tool, arguments: dict) -> dict:
     def clears(kind) -> tuple:
         if tool.name != "edit_entry":
             return marked
-        return EDIT_CLEARED + (NOTE_CLEARED if reading.key(kind) in reading.NOTE_WORDS else ())
+        return cleared_by_null(kind)
 
     try:
         return reading.without_nulls(tool.name, arguments, clears, holders | set(reading.LISTED_AS))
@@ -1550,7 +1550,12 @@ def log_day_step(account: int, *, about: str | None = None, state: str | None = 
     return day_facts.log_day(account, _sent(about=about, state=state, date=date, notes=notes), "claude")
 
 
-SHAPE_STEPS = {"day": log_day_step}  # log's step for each shape of app/shapes.py it takes (log_shape.SHAPE_DETAILS)
+def log_happened_step(shape: str, account: int, **sent) -> dict:
+    return happened.log(account, shape, _sent(**sent), "claude")
+
+
+# log's step for each shape of app/shapes.py it takes (log_shape.SHAPE_DETAILS)
+SHAPE_STEPS = {"day": log_day_step, **{shape: functools.partial(log_happened_step, shape) for shape in happened.KINDS}}
 
 
 def _log_step(routed: log_shape.Routed, account: int, foods: dict | None = None) -> dict:
@@ -1600,26 +1605,14 @@ def data_work(data: dict, queries, account: int) -> dict:
     """get_data's work: one query, or queries read together in one snapshot (context_queries.get_data_batch):
     never both."""
     if queries is None:
-        return for_its_area(data, services.get_data(account, data)) if "area" in data else rules.error(
+        return services.get_data(account, data) if "area" in data else rules.error(
             "missing_field", "area is missing.", "Name an area, as its own words give them, or send queries.",
             field="area")
     if data:
         return rules.error("invalid_field", "Send area and its fields, or queries, not both.",
                            "Put each query's own fields inside queries.", field="queries")
     from app.services.context_queries import get_data_batch
-    out = get_data_batch(account, queries)
-    if "results" in out:
-        out["results"] = [for_its_area(*pair) for pair in zip(queries, out["results"], strict=True)]
-    return out
-
-
-def for_its_area(query: dict, answer: dict) -> dict:
-    """The answer to one query of get_data's, or the refusal of a view sent with an area that has none: a read would
-    go on as if it had not been sent. The area's own refusal comes first, every other fault being its to say."""
-    if "error" in answer or query.get("view") is None or memory.is_context(query["area"]):
-        return answer
-    return rules.error("invalid_field", f"area {rules.quote(query['area'])} does not take view.",
-                       "Leave view out: it is for area context.", field="view")
+    return get_data_batch(account, queries)
 
 
 # The reads that take context true (Stage 8, package B): the notes that fit ride on the answer (memory.fitting). Each
@@ -1709,14 +1702,23 @@ EDIT_CLEARED = ("notes", "distance_km", "distance_mi", "incline_pct", "speed_kmh
 NOTE_CLEARED = ("exercise", "note_kind", "subject", "until", "body_region", "for_date")
 
 
+SHAPE_CLEARED = {"event": ("word", "until"), "number": ("moment", "method")}
+
+
+def cleared_by_null(kind) -> tuple:
+    """The fields that a null clears in an edit of this kind."""
+    return EDIT_CLEARED + SHAPE_CLEARED.get(log_shape.shape_of(kind), ()) + (
+        NOTE_CLEARED if reading.key(kind) in reading.NOTE_WORDS else ())
+
+
 EDIT_READ = ("kind", "entry_id", "items", "key", "weight", "distance")  # read before the changes: no field of an entry
 
 
 def edit_changes(given: dict) -> dict:
     """What one edit changes, from its typed arguments: every field that was sent, whatever
     the kind, so its service takes it or refuses it and none is dropped without a word. A null is not sent, but where
-    it clears a field (EDIT_CLEARED, and NOTE_CLEARED for a note)."""
-    cleared = EDIT_CLEARED + (NOTE_CLEARED if memory.is_context(given["kind"]) else ())
+    it clears a field (cleared_by_null)."""
+    cleared = cleared_by_null(given["kind"])
     changes = {name: value for name, value in given.items() if name not in EDIT_READ and value is not NOT_SENT
                and (value is not None or name in cleared)}
     if "sets" in changes:
@@ -2228,7 +2230,10 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="A weigh-in's new weight in kg, 20 to 400. Send kg or lb, never both.")] = None,
         lb: Annotated[Number | None, Field(
             description="A weigh-in's new weight in lb, 44.1 to 881.84, as said. Send kg or lb, never both.")] = None,
-        value: Annotated[Number | None, Field(description="A measurement's new value, in its unit.")] = None,
+        value: Annotated[Number | None, Field(description="A measurement's or a number's new value, in its unit.")] = None,
+        word: Annotated[str | None, Field(description="An event's words, or a test's name.")] = not_sent(),
+        moment: Annotated[str | None, Field(description="A number's: before, during or after.")] = not_sent(),
+        method: Annotated[str | None, Field(description="How a test was done.")] = not_sent(),
         meal: Annotated[str | None, Field(description="A food entry's meal: breakfast, lunch, dinner or snack.")] = None,
         description: Annotated[str | None, Field(description="A food entry's new description.")] = None,
         kcal: Annotated[Number | None, Field(
@@ -2271,7 +2276,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         state: Annotated[str | None, Field(
             description=MEMORY_STATE_WORDS + agent_text.EDIT_STATE_WORDS)] = None,
         until: Annotated[str | None, Field(
-            description="A note's last day, YYYY-MM-DD, only when the person gave one. null clears it.")] = not_sent(),
+            description="A note's or an event's last day, YYYY-MM-DD, only when the person gave one. null clears it.")] = not_sent(),
         note_kind: Annotated[str | None, Field(description=agent_text.NOTE_KIND_WORDS)] = not_sent(),
         subject: Annotated[str | None, Field(description=agent_text.NOTE_SUBJECT_WORDS)] = not_sent(),
         body_region: Annotated[str | None, Field(
@@ -2648,16 +2653,26 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     return server
 
 
-def published_names() -> frozenset[str]:
-    """Every argument name and input field Spotter publishes, for the call log's one list (calllog.known_names): of each
-    function, the fields of each kind's details (log_shape.DETAIL_FIELDS), and those of the items the five models log
-    routes to hold, which the web's rows send. The addresses are no site's: nothing is asked of them."""
+def names_in(schema: dict, inside: bool = True) -> set[str]:
+    """The names a function's schema publishes: its arguments and the fields of every object in it, to its end. inside
+    False: without the fields of an object that an argument writes out where it stands, as log's details does, so the
+    arguments and the fields of the items ($defs) alone."""
+    named = set(schema.get("properties", {}))
+    parts = [*schema.get("$defs", {}).values()]
+    if inside:
+        parts += [part for key, held in schema.items() if key != "$defs"
+                  for part in (held.values() if key == "properties" else held if isinstance(held, list) else [held])]
+    return named.union(*(names_in(part, inside) for part in parts if isinstance(part, dict)))
+
+
+def published_names() -> tuple[frozenset[str], frozenset[str]]:
+    """Every name the functions publish, read from their own schemas (names_in), and those of them that are not only inside
+    an argument, for the call log (calllog.known_names). The addresses are no site's: nothing is asked of them."""
     settings = Settings(authkit_domain="https://names.invalid", mcp_resource_url="https://names.invalid/mcp")
     server = build_server(settings, JwksTokenVerifier(settings), UserinfoClient(settings))
-    tools = [tool.parameters for tool in server._tool_manager.list_tools()]
-    inner = [schema.get("$defs", {}) for schema in (*tools, *(m.model_json_schema() for m in LOG_ARGUMENTS.values()))]
-    named = [*tools, *(held for defs in inner for held in defs.values())]
-    return log_shape.KNOWN_DETAILS.union(*(held.get("properties", {}) for held in named))
+    schemas = [tool.parameters for tool in server._tool_manager.list_tools()]
+    every, outer = (frozenset().union(*(names_in(schema, inside) for schema in schemas)) for inside in (True, False))
+    return every, outer
 
 
 async def _resource(read: Callable[[], str]) -> str:

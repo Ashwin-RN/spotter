@@ -32,7 +32,10 @@
 {% elif part.drawing.picture == "figure" %}{{ body_drawn.figure(part.drawing, areas, area) }}
 {% elif part.drawing.picture == "bars" %}{{ bars_drawn.bars(part.drawing) }}
 {% else %}{{ words.says(part.drawing) }}{% endif %}
-{{ day_lines.entries(part.entries, csrf_token, back, 3 if part.heading else 2) }}{% endset %}
+{% for whose, sentences in part.rests %}<details class="behind"><summary>{% if whose %}More about {{ whose|together }}{% else %}More about this answer{% endif %}</summary>
+{% for sentence in sentences %}<p>{{ sentence|together }}</p>
+{% endfor %}</details>
+{% endfor %}{{ day_lines.entries(part.entries, csrf_token, back, 3 if part.heading else 2) }}{% endset %}
 <div id="{{ part.id }}" data-state="{{ part.state }}">{{ inner|trim }}</div>
 {% endif %}
 {% endfor %}

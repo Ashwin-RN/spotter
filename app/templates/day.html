@@ -125,9 +125,7 @@
     {{ parts.chart_card("weight", "weight-card-title", "Weight", "Trend, 4 weeks",
                         glance.weight_small if weight_drawn else none,
                         bw.smoothed|show("bodyweight_derived", unit=False) if weight_drawn else none, unit_word("weight", units),
-                        "One weigh-in in the last 28 days. The chart starts from the second one." if bw and bw.weigh_ins_28d == 1
-                        else bw.weigh_ins_28d|show("count") ~ " weigh-ins in the last 28 days, all on one day. The chart starts from the second day." if bw and bw.series|length == 1
-                        else "No weigh-ins in the last 28 days.") }}
+                        parts.no_weight_chart(bw.weigh_ins_28d if bw else 0, bw.series|length if bw else 0, "the last 28 days")) }}
     {{ parts.chart_card("calories", "eaten-card-title", "Eaten a day", "Average, 7 days",
                         glance.eaten_small if eaten_drawn else none,
                         cal.avg_7d|show("kcal", unit=False) if eaten_drawn else none, "kcal",
@@ -357,6 +355,26 @@
   </ul>
 </section>
 {% endif %}
+
+{# What the person said happened, and the numbers of their own (app/services/happened.py): said to the assistant, so there is
+   no form. Delete goes to the entry's own page. #}
+{% for kind, title, rows in (("event", "What happened", day.events), ("number", "Your numbers", day.numbers)) if rows %}
+<section class="card" aria-labelledby="{{ kind }}s-title">
+  <h2 id="{{ kind }}s-title">{{ title }}</h2>
+  <ul class="entries">
+    {% for d in rows %}
+    <li class="entry-line{% if d.notes %} noted{% endif %}">
+      <div class="entry-main">
+        <span class="entry-name">{{ d.shown }}</span>
+        {% if d.dates %}<span class="entry-figures">{{ d.dates }}</span>{% endif %}
+        {{ parts.entry_note(d.notes) }}
+      </div>
+      <span class="entry-actions"><a class="action" href="/entries/{{ kind }}/{{ d.id }}/delete">Delete</a></span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
 
 {# The Climbs card: drawn on a day that holds one. A climb is logged and changed on the
    climbing page, which lists the latest; Delete goes to the climb's own page, so an old one can go too. #}

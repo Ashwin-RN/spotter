@@ -42,8 +42,8 @@ log_lifts(user_id, data, by)
     row with a workout (contract workout-streak.md; trends.week_had_workout, then trends.first_workout_line). An add
     never does: its session already counted in its week. A session dated in an earlier week reads neither.
 
-history(s, user_id, today)
-    Every live session, whatever its date, worked through in the one order (effective date, then
+history(s, user_id, today, last_day=None, names=None)
+    Every live session, or those with one of the lifts of these names, whatever its date, worked through in the one order (effective date, then
     id; see metrics.on_or_before): one point per session per lift (that session's best estimated
     max), the best set, the most reps of a lift never done above 0 kg (reps_only), and the new bests
     with their dates. today orders; it never drops a row.
@@ -68,16 +68,17 @@ Every write here locks the user row first (common.lock_user), then checks the wr
 (common.check_write_limit: 120 writes in 10 minutes), before any other read or work.
 """
 
-from collections.abc import Iterable
+from collections import namedtuple
+from collections.abc import Collection, Iterable
 from datetime import date
-from functools import cached_property
+from typing import NamedTuple
 
 from sqlalchemy import and_, func, or_, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
 from app import calllog, db, formatting, links, metrics, rules, users, weight_store
 from app.exercises import BY_NAME as LISTED, FAMILIES
-from app.fitness_store import ActivitySession as LiftSession, ActivitySet as LiftSet
+from app.fitness_store import ActivitySession as LiftSession, ActivitySet as LiftSet, PlanGoal
 from app.models import IMPORTED, Exercise
 from app.services import slips, trends, weight
 from app.services.common import (
@@ -268,7 +269,7 @@ def records(sessions: list[LiftSession]) -> dict[str, dict]:
     for t in sessions:
         for x in sorted(t.sets, key=lambda x: x.id):
             name = x.exercise.name
-            kind = kinds.setdefault(name, best_kind(name))
+            kind = kinds.get(name) or kinds.setdefault(name, best_kind(name))
             if kind == "standard":
                 continue
             row = (x.weight_kg, x.reps, x.time_s, x.distance_m)
@@ -410,38 +411,112 @@ def _links(on: date, lifts: list[str]) -> dict:
             "progress": {lift: links.lift_page(lift) for lift in lifts}}
 
 
+class SetRow(namedtuple("SetRow", [*LiftSet.__table__.columns.keys(), "exercise"])):
+    """A set as history reads it: every column of its table by its name, and its lift, which has its name."""
+    __slots__ = ()
+    __table__ = LiftSet.__table__
+
+
+class SessionRow(namedtuple("SessionRow", [*LiftSession.__table__.columns.keys(), "sets"])):
+    """A session as history reads it: every column of its table by its name, and its sets in the order they were logged.
+    session_dict and records read it as they read a stored one."""
+    __slots__ = ()
+    __table__ = LiftSession.__table__
+
+
+class Lift(NamedTuple):
+    name: str
+
+
 class History(dict):
-    """history's answer, with the today it was read on and every set by its lift, sorted out once when first asked for:
-    {lift: [(effective date, date, [(weight, reps, time_s, distance_m)])]}, a row a session, in the one order."""
+    """history's answer, with what it was asked: the today it was read on and names, the lifts it holds, None for every
+    one. sets has every set by its lift, {lift: [(effective date, date, [(weight, reps, time_s, distance_m)])]}, a row a
+    session, in the one order."""
 
-    def __init__(self, held: dict, today: date):
+    def __init__(self, held: dict, today: date, names: frozenset[str] | None, sets: dict[str, list[tuple]]):
         super().__init__(held)
-        self.today = today
+        self.today, self.names, self.sets = today, names, sets
+        self._cuts: dict[date, History] = {}
 
-    @cached_property
-    def sets(self) -> dict[str, list[tuple]]:
-        out: dict[str, list[tuple]] = {}
-        for t in self["sessions"]:
-            by_lift: dict[str, list[tuple]] = {}
-            for x in sorted(t.sets, key=lambda x: x.id):
-                by_lift.setdefault(x.exercise.name, []).append((x.weight_kg, x.reps, x.time_s, x.distance_m))
-            for lift, rows in by_lift.items():
-                out.setdefault(lift, []).append((metrics.on_or_before(t.date, self.today), t.date, rows))
-        return out
+    def holds(self, names: Collection[str] | None) -> bool:
+        """Whether every lift of these names is in it, None for every lift there is."""
+        return self.names is None or names is not None and self.names.issuperset(names)
+
+    def up_to(self, last_day: date | None) -> "History":
+        """The same as history gives it with this last_day, from the rows held: nothing is read again."""
+        if last_day is None or last_day >= self.today:
+            return self
+        if last_day not in self._cuts:
+            self._cuts[last_day] = _worked([t for t in self["sessions"] if t.date <= last_day], self.today, self.names)
+        return self._cuts[last_day]
 
 
-def once(s: Session, user_id: int, today: date) -> History:
-    """history, read once in a session that only reads and kept on it: for an answer that several sources make."""
+def of_goals(s: Session, user_id: int) -> set[str]:
+    """The exercises any goal of the person's is about, open or closed. One that is no lift has no sets."""
+    return set(s.scalars(select(Exercise.name).join(PlanGoal, PlanGoal.exercise_id == Exercise.id).where(
+        PlanGoal.user_id == user_id)))
+
+
+def once(s: Session, user_id: int, today: date, names: Collection[str] | None = None,
+         last_day: date | None = None) -> History:
+    """history, for an answer that several sources make: kept on a session that only reads, so no set is read twice. A
+    lift that was not asked for before is read and joined to those that were, so it can hold more lifts than names."""
     kept = s.info.setdefault("lift_history", {})
-    if (user_id, today) not in kept:
-        kept[user_id, today] = history(s, user_id, today)
-    return kept[user_id, today]
+    held = kept.get((user_id, today))
+    if held is None:
+        held = kept[user_id, today] = history(s, user_id, today, names=names)
+    elif not held.holds(names):
+        more = _read(s, user_id, None, names, held.names)
+        held = kept[user_id, today] = _worked(_together(held["sessions"], more), today,
+                                              None if names is None else held.names.union(names))
+    return held.up_to(last_day)
 
 
-def history(s: Session, user_id: int, today: date, last_day: date | None = None) -> dict:
+def _together(held: list[SessionRow], more: list[SessionRow]) -> list[SessionRow]:
+    """The sessions of two reads of different lifts, one that is in both with the sets of both."""
+    out = {t.id: t for t in held}
+    for t in more:
+        was = out.get(t.id)
+        out[t.id] = t if was is None else t._replace(sets=sorted((*was.sets, *t.sets), key=lambda x: x.id))
+    return list(out.values())
+
+
+def _read(s: Session, user_id: int, last_day: date | None, names: Collection[str] | None,
+          without: Collection[str] = ()) -> list[SessionRow]:
+    """The person's live sessions as rows of columns, in no order, in two statements whatever there is: those dated on or
+    before last_day (None: all), with their sets of the lifts of these names. names None: every session, one with no set
+    too. without: lifts whose sets are left out, since they are held already."""
+    if names is not None and not (names := sorted(set(names).difference(without))):
+        return []
+    live = [LiftSession.user_id == user_id, LiftSession.deleted_at.is_(None)]
+    if last_day is not None:
+        live.append(LiftSession.date <= last_day)
+    wanted = [Exercise.name.in_(names)] if names is not None else [Exercise.name.not_in(sorted(without))] if without else []
+    sets: dict[int, list[SetRow]] = {}
+    lifts: dict[str, Lift] = {}
+    for *columns, name in s.execute(
+            select(*(getattr(LiftSet, key) for key in SetRow._fields[:-1]), Exercise.name)
+            .join(LiftSession, and_(LiftSession.id == LiftSet.session_id, LiftSession.user_id == LiftSet.user_id))
+            .join(Exercise, Exercise.id == LiftSet.exercise_id)
+            .where(*live, *wanted).order_by(LiftSet.id)):
+        row = SetRow._make((*columns, lifts.get(name) or lifts.setdefault(name, Lift(name))))
+        sets.setdefault(row.session_id, []).append(row)
+    query = select(*(getattr(LiftSession, key) for key in SessionRow._fields[:-1])).where(*live)
+    if names is not None:
+        query = query.where(select(LiftSet.id).join(Exercise, Exercise.id == LiftSet.exercise_id).where(
+            LiftSet.user_id == user_id, LiftSet.session_id == LiftSession.id, *wanted).exists())
+    return [SessionRow(*columns, sets.get(columns.id, [])) for columns in s.execute(query)]
+
+
+def history(s: Session, user_id: int, today: date, last_day: date | None = None,
+            names: Collection[str] | None = None) -> History:
     """Per lift, from the person's live sessions, in the one order: (effective date, id). Every
     value from metrics. No session is left out for its date: one after today (after a change of
     time zone) counts as today's, and sits after the sessions logged before it today.
+
+    names: the lifts it is asked about, None for every one. A lift's figures go by its own sets alone, so what is given
+    of these is that part of the whole one, in the same order: the sessions that hold one of them, each with its sets of
+    them. Ask for every lift only where every lift is needed: the bests of a day, the areas, a summary.
 
     last_day (hardening D3): a day before today reads only the sessions dated on or before it, for get_log of an
     old day. A best depends only on the sessions before it in the one order, so theirs are the same. A last day of
@@ -449,7 +524,7 @@ def history(s: Session, user_id: int, today: date, last_day: date | None = None)
 
     One ordered pass (hardening D4): per lift, the best estimate so far, the heaviest weight so far and whether an
     earlier set exists; a session's new bests are judged against those (metrics.new_bests), as metrics.prs judges
-    one session against every earlier set.
+    one session against every earlier set. It stands on rows of columns (SessionRow, SetRow), never on stored objects.
 
     sessions:  the sessions used, oldest first
     points:    {lift: [(date, session best)]}   one point per session with a set of 1 to 10 reps
@@ -472,11 +547,13 @@ def history(s: Session, user_id: int, today: date, last_day: date | None = None)
     The answer is a History: these keys, and every set by its lift for moved and by_day.
     """
     own(s, user_id)  # the person's own lifts, for best_kind: each is its own line
-    query = select(LiftSession).where(LiftSession.user_id == user_id, LiftSession.deleted_at.is_(None))
-    if last_day is not None and last_day < today:
-        query = query.where(LiftSession.date <= last_day)
-    sessions = sorted(s.scalars(query.options(selectinload(LiftSession.sets).selectinload(LiftSet.exercise))),
-                      key=lambda t: metrics.order_key(t.date, t.id, today))
+    names = None if names is None else frozenset(names)
+    return _worked(_read(s, user_id, last_day if last_day is not None and last_day < today else None, names), today, names)
+
+
+def _worked(sessions: Iterable[SessionRow], today: date, names: frozenset[str] | None) -> History:
+    """history's figures, from the rows of its sessions."""
+    sessions = sorted(sessions, key=lambda t: metrics.order_key(t.date, t.id, today))
     points: dict[str, list[tuple[date, float]]] = {}
     logged: dict[str, int] = {}
     last: dict[str, date] = {}
@@ -489,36 +566,38 @@ def history(s: Session, user_id: int, today: date, last_day: date | None = None)
     earlier: dict[str, list[tuple]] = {}  # per lift of another kind than standard: every earlier set, in full
     rep_points: dict[str, list[tuple[date, int]]] = {}   # a bodyweight lift's most reps at 0 kg, a session
     time_points: dict[str, list[tuple[date, int]]] = {}  # a hold's longest time at 0 kg, a session
+    sets: dict[str, list[tuple]] = {}  # per lift, every set of each session, in full
     for t in sessions:
-        by_lift: dict[str, list[tuple[float, int]]] = {}
-        in_full: dict[str, list[tuple]] = {}
-        for x in sorted(t.sets, key=lambda x: x.id):
-            by_lift.setdefault(x.exercise.name, []).append((x.weight_kg, x.reps))
-            in_full.setdefault(x.exercise.name, []).append((x.weight_kg, x.reps, x.time_s, x.distance_m))
-            e = metrics.epley(x.weight_kg, x.reps)
-            top = best_set.get(x.exercise.name)
+        by_lift: dict[str, list[tuple]] = {}
+        for x in t.sets:
+            name, w, r = x.exercise.name, x.weight_kg, x.reps
+            by_lift.setdefault(name, []).append((w, r, x.time_s, x.distance_m))
+            e = metrics.epley(w, r)
+            top = best_set.get(name)
             if e is not None and (top is None or e > top["estimated_max_kg"]):
-                best_set[x.exercise.name] = {"weight_kg": x.weight_kg, "reps": x.reps,
-                                             "date": t.date.isoformat(), "estimated_max_kg": e}
-            if x.weight_kg is not None and x.weight_kg > 0:
-                weighted.add(x.exercise.name)
-            most = most_reps.get(x.exercise.name)
-            if x.reps is not None and (most is None or x.reps > most["reps"]):
-                most_reps[x.exercise.name] = {"reps": x.reps, "date": t.date.isoformat()}
+                best_set[name] = {"weight_kg": w, "reps": r, "date": t.date.isoformat(), "estimated_max_kg": e}
+            if w is not None and w > 0:
+                weighted.add(name)
+            most = most_reps.get(name)
+            if r is not None and (most is None or r > most["reps"]):
+                most_reps[name] = {"reps": r, "date": t.date.isoformat()}
+        on = metrics.on_or_before(t.date, today)
         for lift, lift_sets in by_lift.items():
+            sets.setdefault(lift, []).append((on, t.date, lift_sets))
             logged[lift] = logged.get(lift, 0) + 1
             last[lift] = t.date
             best, heaviest = metrics.session_best(lift_sets), metrics.max_weight(lift_sets)
             if best is not None:
                 points.setdefault(lift, []).append((t.date, best))
-            kind = kinds.setdefault(lift, best_kind(lift))
-            row = LISTED.get(lift)
+            if lift not in kinds:
+                kinds[lift] = best_kind(lift)
+            kind, row = kinds[lift], LISTED.get(lift)
             if kind == "standard" and row is not None and row.load_type == "bodyweight":
-                most = _most_at_zero(in_full[lift], 1)
+                most = _most_at_zero(lift_sets, 1)
                 if most is not None:
                     rep_points.setdefault(lift, []).append((t.date, most))
             elif kind == "hold":
-                longest = _most_at_zero(in_full[lift], 2)
+                longest = _most_at_zero(lift_sets, 2)
                 if longest is not None:
                     time_points.setdefault(lift, []).append((t.date, longest))
             if lift in so_far:  # a lift's first session has no baseline, so it sets no best (metrics.prs)
@@ -531,10 +610,10 @@ def history(s: Session, user_id: int, today: date, last_day: date | None = None)
             so_far[lift] = (_higher(was_best, best), _higher(was_heaviest, heaviest))
             if kind != "standard":  # its own bests, against every earlier set of it (exercise-list.md, "Bests")
                 held = earlier.setdefault(lift, [])
-                for hit in metrics.prs(held, in_full[lift], kind):
+                for hit in metrics.prs(held, lift_sets, kind):
                     bests.setdefault(lift, []).append({"date": t.date.isoformat(), "exercise": lift, **hit,
                                                        "session_id": t.id})
-                held.extend(in_full[lift])
+                held.extend(lift_sets)
     # The loop compares the unrounded estimate; the output carries it at 1 dp, in a new dict.
     best_set = {lift: {**b, "estimated_max_kg": formatting.rounded(b["estimated_max_kg"], "estimated_max")}
                 for lift, b in best_set.items()}
@@ -542,7 +621,7 @@ def history(s: Session, user_id: int, today: date, last_day: date | None = None)
     reps_only = {lift: most for lift, most in most_reps.items() if lift not in weighted and kinds[lift] == "standard"}
     return History({"sessions": sessions, "points": points, "logged": logged, "last": last,
                     "best_set": best_set, "reps_only": reps_only, "bests": bests,
-                    "rep_points": rep_points, "time_points": time_points}, today)
+                    "rep_points": rep_points, "time_points": time_points}, today, names, sets)
 
 
 # What a lift is measured by, over any sets of it: measure -> (unit, better). Each kind of best_kind has its own, tried in

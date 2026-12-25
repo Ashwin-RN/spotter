@@ -340,7 +340,7 @@ DESCRIPTIONS = {
     ),
     "log": (
         "Records what the person did or measured: one entry of a kind (lifts, bodyweight, measurement, food, "
-        "cardio or day), or with items up to 20 entries of any of these kinds in one call. What is already logged is "
+        "cardio, day, event or number), or with items up to 20 entries of any of these kinds in one call. What is already logged is "
         "corrected with edit_entry, by the id get_log gives. With kind context it records a "
         "note: a lasting fact about the person's training, food or body that they asked to be remembered. A remark on "
         "a day that the person asks to keep is a note too, with its date, today included. A note takes its own call. "
@@ -596,12 +596,15 @@ LOG_ITEMS_WORDS = (
     "none is written. Two of the same thing: send allow_repeat true in the second item, beside its kind. Two glasses of "
     "water are {\"kind\": \"water\", \"details\": {\"value\": 250, \"mode\": \"increment\"}} twice, the second with "
     "allow_repeat.")
-LOG_KIND_WORDS = f"{LOG_KIND_DESCRIPTION} Or day, what the person says of a day. {DAY_KINDS}{WITH_ITEMS}"
+LOG_KIND_WORDS = (f"{LOG_KIND_DESCRIPTION} Or day, what the person says of a day. {DAY_KINDS} Or event, such as an illness or a "
+                  f"trip, or number, a score or a test: guide has both.{WITH_ITEMS}")
+GUIDED = ("event", "number")  # the kinds whose fields guide alone gives, so log's schema grows by none of them
+SHOWN_KINDS = tuple(kind for kind in FOLDED_KINDS if kind not in GUIDED)
 LOG_PARTS_WORDS = (
     "Lifts: one part a set, in order, 1 to 60, each with movement and what the lift records: a weight and reps, a "
     "hold's time_s, or a carry's distance_m and time_s. Only sets not yet logged: earlier sets of that date are "
     "already in its session. Cardio: exactly one part, the session, with movement and minutes, and a distance when the "
-    "person gave one. Bodyweight, measurement, food and day take no parts: leave it out."
+    "person gave one. No other kind takes parts: leave it out."
 )
 LOG_DETAILS_WORDS = ("The kind's own fields, as an object: each one here says which kind it is for. Leave details out when "
                      "the entry needs none of them. guide gives a kind's ranges and rules.")
@@ -715,10 +718,10 @@ def log_details() -> dict:
     value's shape itself, and its refusal says what to send. A field with no words or no type here raises, so a new one
     cannot be published without."""
     shown = {}
-    for field in dict.fromkeys(f for kind in FOLDED_KINDS for f in folded_details(kind)):
+    for field in dict.fromkeys(f for kind in SHOWN_KINDS for f in folded_details(kind)):
         lines: dict[str, list[str]] = {}
         types = []
-        for kind in FOLDED_KINDS:
+        for kind in SHOWN_KINDS:
             if field in folded_details(kind):
                 words = DETAIL_WORDS[kind, field] if (kind, field) in DETAIL_WORDS else DETAIL_WORDS[field]
                 lines.setdefault(words, []).append(kind)
@@ -769,7 +772,7 @@ def show_items(schema: dict) -> None:
     item = {name: _brief(field, IN_AN_ITEM) for name, field in fields.items() if name not in NOT_IN_AN_ITEM}
     if inner:
         item["details"]["properties"] = {
-            name: _brief(field, f"{_kinds_said([k for k in FOLDED_KINDS if name in folded_details(k)])}.")
+            name: _brief(field, f"{_kinds_said([k for k in SHOWN_KINDS if name in folded_details(k)])}.")
             for name, field in inner.items() if name not in NOT_IN_AN_ITEM}
     [listed] = [option for option in fields["items"]["anyOf"] if option.get("type") == "array"]
     listed["items"] = {"type": "object", "properties": item, "additionalProperties": True}
@@ -787,7 +790,7 @@ SHOW_WORDS = (
     "What the question is about, 1 to 10 names, the main one first: a lift or activity, such as lunge; measurements (the "
     "whole body: tape, sets by muscle, how lifts moved); one area, such as chest area or legs; progress (every lift); "
     "goals, or one, such as goal bench; trends; day; or one thing: weight, waist, food, protein, workouts, sets, volume, "
-    "cardio, climbs, sleep, steps, water, resting heart rate. by sets one thing with a figure a day against another: bench "
+    "cardio, climbs, sleep, steps, water, resting heart rate, energy, mood, events or a test by its name. by sets one thing with a figure a day against another: bench "
     "by sleep, squat the day after running, food by bests, food by weekday, volume by muscle. Training days against the "
     "others: food by workouts. A limit: bench by sleep under 6 hours, squat by protein over 150 g. Two times: food this "
     "month vs last month. After a break: bench since the break. What is ahead: "
@@ -881,7 +884,21 @@ SHAPE_HOW = {"day": (
     f"Records what the person says of a day itself. {DAY_KINDS} {DAY_RULE} A day has one answer of "
     "each kind: a new one takes the place of the old, and the answer says what it was. A workout or a food with its "
     "details is logged as itself, not here. When the day's record says otherwise, both are kept, and the answer says "
-    "which one counts.")}
+    "which one counts."),
+    "event": "Up to 1 year ahead. Once it is over, edit its until.",
+    "number": "Never an estimate."}
+# What each records, in topic log.
+SHAPE_RECORDS = {"day": f"What the person says of a day itself. {DAY_KINDS}", "event": "What happened.", "number": "A score or a test."}
+# The fields of details of those whose words are not their states (GUIDED), and which must be sent.
+SHAPE_WORDS = {
+    "event": {"about": " ".join(f"{kind.name}: {kind.meaning}." for kind in shapes.of(shapes.EVENT)),
+              "word": "Their words, such as flu.", "until": "The last day, YYYY-MM-DD, only if said."},
+    "number": {"about": " ".join(f"{kind.name}: {kind.meaning}." for kind in shapes.of(shapes.NUMBER) if kind.top is None)
+               + " Any other: 0 to 10.", "word": "A test's name.", "value": "The figure.",
+               "unit": "A test's: cm, m, in, kg, lb, s, min or count.", "moment": "Beside training, if said.",
+               "method": "How the test was done."}}
+SHAPE_NEEDS = {"day": ["state"], "event": ["about"], "number": ["about", "value"]}
+SHAPE_DAY = {"event": "The first day, YYYY-MM-DD."}
 SHAPE_TOPICS = f"Or {', '.join(shapes.in_use())}, for what the person says of a day."
 
 
@@ -895,16 +912,19 @@ def _shape_asked(sent) -> str | None:
 def _shape_answer(shape: str) -> dict:
     """guide's answer for a shape: its kinds, their words, and what a person says that means each."""
     kinds = shapes.of(shape)
-    words = {
+    words = {name: {"description": text} for name, text in SHAPE_WORDS[shape].items()} if shape in SHAPE_WORDS else {
         "about": {"enum": [kind.name for kind in kinds], "description": " ".join(
             f"{kind.name}: {kind.meaning}." for kind in kinds) + " Leave out when state says which."},
         "state": {"enum": list(dict.fromkeys(one.word for kind in kinds for one in kind.states)), "description": " ".join(
             f"{kind.name}: " + ", or ".join(f"{one.word}, such as '{one.when}'" for one in kind.states) + "." for kind in kinds)}}
+    if shape in SHAPE_WORDS:
+        words["about"]["enum"] = [kind.name for kind in kinds]
+        words |= {"moment": {**words["moment"], "enum": list(shapes.MOMENTS)}} if "moment" in words else {}
     return {"topic": shape, "how": SHAPE_HOW[shape], "parts": {"takes": NO_PARTS, "fields": {}},
             "details": {"type": "object", "properties": {name: {"type": "string", **words[name]}
                                                          for name in folded_details(shape)},
-                        "additionalProperties": False, "required": ["state"]},
-            "top": {"date": "The day, YYYY-MM-DD, or yesterday or a weekday. Leave out for today.",
+                        "additionalProperties": False, "required": SHAPE_NEEDS[shape]},
+            "top": {"date": SHAPE_DAY.get(shape, "The day, YYYY-MM-DD, or yesterday or a weekday. Leave out for today."),
                     "notes": "The person's own words about it."}}
 
 
@@ -937,6 +957,6 @@ def guide_answer(sent, read) -> dict:
             line["details"] += SET_ANSWER if line["kind"] == "lifts" else ()
             if line["kind"] == "bodyweight":
                 line["details"] = list(WEIGHT_DETAILS)
-        answer["kinds"] += [{"kind": shape, "words": [shape], "records": f"What the person says of a day itself. {DAY_KINDS}",
+        answer["kinds"] += [{"kind": shape, "words": [shape], "records": SHAPE_RECORDS[shape],
                              "parts": NO_PARTS, "details": list(folded_details(shape))} for shape in shapes.in_use()]
     return answer

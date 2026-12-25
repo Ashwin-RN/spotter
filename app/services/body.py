@@ -26,7 +26,7 @@ Every write here locks the user row first (common.lock_user), then checks the wr
 from collections import Counter
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import Row, select
 from sqlalchemy.orm import Session
 
 from app import db, formatting, metrics, rules
@@ -37,8 +37,10 @@ from app.weight_store import Weight
 RECENT_WEIGH_INS = 5
 
 
-def weigh_ins(s: Session, user_id: int, today: date) -> list[Weight]:
-    rows = s.scalars(select(Weight).where(Weight.user_id == user_id, Weight.deleted_at.is_(None)))
+def weigh_ins(s: Session, user_id: int, today: date) -> list[Row]:
+    """The live weigh-ins in the order they are read in: (id, date, kg, occurred_at)."""
+    rows = s.execute(select(Weight.id, Weight.date, Weight.kg, Weight.occurred_at).where(
+        Weight.user_id == user_id, Weight.deleted_at.is_(None)))
     return sorted(rows, key=lambda row: reading_order(row, today))
 
 

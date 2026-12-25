@@ -1079,7 +1079,7 @@ def test_a_result_with_setup_fails_the_old_schema_on_setup_alone_and_one_with_on
         OldWhoami.model_validate(empty)
     # units.md's known limit: whoami now carries units too, which the old schema refuses as it refuses setup. So with
     # the switch for questions (figures-phase-1.md, 1n), what to do with a note (rebirth.md, Stage 10, notes) and the
-    # summary every read has (answer_shape.py).
+    # summary every read has (answer_shape.py). With entries there is the index too (figures-phase-2.md, 2k).
     later = ("units", "suggest_questions", "notes_note", "summary")
     assert sorted((e["type"], e["loc"]) for e in refused.value.errors()) == sorted(
         ("extra_forbidden", (field,)) for field in (*later, "setup"))
@@ -1087,7 +1087,7 @@ def test_a_result_with_setup_fails_the_old_schema_on_setup_alone_and_one_with_on
     do_every_step_but_import(empty["account_id"])
     done = whoami(http, token)
     assert "setup" not in done and "new_account_note" not in done
-    OldWhoami.model_validate({k: v for k, v in done.items() if k not in later})
+    OldWhoami.model_validate({k: v for k, v in done.items() if k not in (*later, "index")})
 
 
 def test_whoami_s_targets_carry_the_three_daily_goals_set_and_cleared(http):
@@ -1269,10 +1269,11 @@ def test_the_step_names_in_the_fields_description_are_the_steps_on_offer(http):
     assert schema["$defs"]["Setup"]["required"] == ["missing", "how"]
 
 
-def test_whoami_reads_at_most_eighteen_statements_and_takes_no_lock_and_no_write_limit(make_user, monkeypatch):
+def test_whoami_reads_at_most_twenty_two_statements_and_takes_no_lock_and_no_write_limit(make_user, monkeypatch):
     """R10: the user row, then the two choices, of questions (figures-phase-1.md, 1n) and of notes (rebirth.md, Stage
     10), then the nine questions "empty" asks, climbs and what was said of a day the last two of them, then one for a
-    live routine (the join), then up to five for import, each a select. Nothing else."""
+    live routine (the join), then up to five for import, then the index's four (figures-phase-2.md, 2k), each a select.
+    Nothing else."""
     def refused(*args, **kwargs):
         raise AssertionError("whoami locked or counted a write")
 
@@ -1282,7 +1283,7 @@ def test_whoami_reads_at_most_eighteen_statements_and_takes_no_lock_and_no_write
     monkeypatch.setattr(account, "lock_user", refused)
     monkeypatch.setattr(account, "check_write_limit", refused)
     monkeypatch.setattr(db, "session_scope", refused)
-    for user, want in ((fresh, 1 + 2 + 9 + 1), (user_id, 1 + 2 + 9 + 1 + 5)):
+    for user, want in ((fresh, 1 + 2 + 9 + 1 + 4), (user_id, 1 + 2 + 9 + 1 + 5 + 4)):
         statements = []
         engine = db.get_engine()
         record = lambda *a: statements.append(" ".join(a[2].split()))  # noqa: E731
@@ -1291,7 +1292,7 @@ def test_whoami_reads_at_most_eighteen_statements_and_takes_no_lock_and_no_write
             who = services.whoami(user, mcp_server.NEEDS)
         finally:
             event.remove(engine, "before_cursor_execute", record)
-        assert "setup" in who and len(statements) == want <= 18, statements
+        assert "setup" in who and len(statements) == want <= 22, statements
         assert all(s.startswith("SELECT ") and "FOR UPDATE" not in s for s in statements), statements
 
 

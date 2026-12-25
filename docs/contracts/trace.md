@@ -84,3 +84,18 @@ stays, as the back end of `/owner/calls`: every account's lines in the last 24 h
 calls with no account, up to 200. The page uses only those three views; the service keeps its other filters for a
 later page. The email filter is gone (C2). Its inputs' names left `calllog.KNOWN_NAMES`, but `limit`, which other
 functions take. A call of `owner_calls` by name is the library's unknown function, and writes no row.
+
+## Note, 2026-12-25: the names and the kinds are read, not listed
+
+From `docs/contracts/figures-phase-1.md`, section A, and claim 11 of the second list of claims.
+
+- Decision 5: the known names are read from the functions' own schemas to their end, so the fields inside `log`'s `details`
+  are among them: `about`, `action`, `intent`, `mode`, `occurred_at`, `proposal`, `session_id` and `unit` were counted in
+  `other[n]` before. A page sends its fields at the top, so a name that is published only inside an argument is not
+  written on its row, as before.
+- Decision 6 names the kinds there were before climbs, what is said of a day, and notes. The kinds are now those of the
+  table the entries are read by, so `climb` and `day` are among them, and a kind added there is written with no change here.
+  `context` is written too, for a change of a private note, as a `log` row says it already. No more of a note is written
+  than that: not its text, its own kind, its subject or its number.
+- Among several (`items`, `rows`) a kind is read the same way as alone: `lifts`, `food` and `cardio` are counted as
+  `lift_session`, `food_entry` and `cardio_entry`.

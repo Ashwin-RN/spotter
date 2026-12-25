@@ -147,7 +147,7 @@ def _asked(m, want: Want) -> tuple[str, str, list[Workout], list[Read] | None]:
     found = _workouts(m, exercise) if exercise else []
     if found:
         return exercise, title, found, None
-    if m.past and exercise in m.whole_history.sets:
+    if m.past and exercise in m.lifts_ever(exercise).sets:
         return exercise, title, [], _read(want, title, (f"{title}: none by {m.on(m.last)}.",))
     return exercise, title, [], _never(want, title)
 

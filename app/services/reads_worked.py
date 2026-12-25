@@ -13,8 +13,9 @@ session. want is a pieces.Want whose by names the answer, with what the person n
 
 A reader reads the record through m and the services, hands plain figures to the sum and says what comes back. Which days of
 food count, that today is not over, and what the calories that keep weight steady are, is days', compare's and metrics' to
-say. "Now" is the last day of the period asked for, so one that ended is read as it stood then. Too few days is a Read with
-the counts in its sentence and no picture. Nothing here is claimed and none of it is given a cause.
+say. "Now" is the last day of the period asked for, so one that ended is read as it stood then. A Read's says is the answer and
+its rest what stands beside that (pieces.Read). Too few days is a Read with the counts in its sentence and no picture. Nothing
+here is claimed and none of it is given a cause.
 
 page_reads can not be imported here, since it imports the readers."""
 from bisect import bisect_left, bisect_right
@@ -47,9 +48,10 @@ def _thing(want: Want) -> str:
     return pieces.link_name(replace(want, by=None))
 
 
-def _read(want: Want, title: str, says: Iterable[str], *, series=None, groups=None, state: str = "ready") -> list[Read]:
+def _read(want: Want, title: str, says: Iterable[str], rest: Iterable[str] = (), *, series=None, groups=None,
+          state: str = "ready") -> list[Read]:
     return [Read(pieces.piece(want.name), f"{want.which or ''}~{want.by}", tuple(filter(None, says)), series,
-                 tuple(groups) if groups else None, None, state, title)]
+                 tuple(groups) if groups else None, None, state, title, rest=tuple(filter(None, rest)))]
 
 
 def _never(want: Want, title: str) -> list[Read]:
@@ -61,11 +63,11 @@ def _count(n: int, many: str) -> str:
     return f"{text} {formatting.counted(text, many, ONE_OF)}"
 
 
-def _too_few(title: str, short: usual.Short, where: str) -> tuple[str, ...]:
-    """What there is of each thing there is too little of: "12 of the 20 days it takes"."""
+def _too_few(title: str, short: usual.Short, where: str) -> tuple[tuple[str], list[str]]:
+    """What there is of each thing there is too little of, "12 of the 20 days it takes", and how those are counted."""
     missing = [c for c in short.counts if c.missing]
     has = " and ".join(f"{formatting.show(c.have, 'count')} of the {_count(c.need, COUNTED[c.what])}" for c in missing)
-    return f"{title}: {has} it takes, {where}.", *(COUNTED_HOW[c.what] for c in missing if c.what in COUNTED_HOW)
+    return (f"{title}: {has} it takes, {where}.",), [COUNTED_HOW[c.what] for c in missing if c.what in COUNTED_HOW]
 
 
 def _left_out(m, thing: str, *span: date) -> str:
@@ -102,11 +104,12 @@ def usual_range(m, want: Want) -> list[Read]:
     now, on = ("today", "Today") if m.last == m.today else (m.on(m.last), f"On {m.on(m.last)}")
     left = _left_out(m, thing, m.last - timedelta(days=usual.WINDOW_DAYS), m.last - timedelta(days=1))
     if isinstance(found, usual.Short):
-        return _read(want, title, (*_too_few(title, found, f"in the {usual.WINDOW_DAYS} days before {now}"), left))
+        says, how = _too_few(title, found, f"in the {usual.WINDOW_DAYS} days before {now}")
+        return _read(want, title, says, (*how, left))
     low, high = (m.shown(thing, next(kept[day] for day in kept if seen[day] == end)) for end in (found.low, found.high))
     words = low if low == high else f"between {low} and {high}"
     text = f"{words} on {formatting.show(found.inside, 'count')} of your last {_count(found.days, 'logged days')}"
-    says = [f"{title}: {text}, {formatting.days(found.first, found.last, m.today)}."]
+    says, rest = [f"{title}: {text}, {formatting.days(found.first, found.last, m.today)}."], []
 
     def points(held: Iterable[date]) -> list[tuple]:
         return [(day, m.plotted(kept[day], quantity), m.shown(thing, kept[day])) for day in held]
@@ -121,9 +124,9 @@ def usual_range(m, want: Want) -> list[Read]:
         groups.append(_group("now", on, points([m.last]), None, figure, f"{on} {figure}"))
     if len(found.row) >= IN_A_ROW:
         way = "above" if usual.usual(seen, found.row[-1], logged).side == 1 else "below"
-        says.append(f"{_count(len(found.row), 'days')} in a row were {way} the usual range as it stood on each, "
+        rest.append(f"{_count(len(found.row), 'days')} in a row were {way} the usual range as it stood on each, "
                     f"{formatting.days(found.row[0], found.row[-1], m.today)}.")
-    return _read(want, title, (*says, left), groups=groups)
+    return _read(want, title, says, (*rest, left), groups=groups)
 
 
 # ------------------------------------------------ calories, by the figure that keeps weight steady
@@ -169,10 +172,10 @@ def calories_for_rate(m, want: Want) -> list[Read]:
         return _read(want, title, (f"{head}: no figure.", *(REFUSED[why].format(fastest) for why in found.refused)))
     faster = ": weight often falls faster than this in the first month, then slower" if a_week < 0 else ""
     return _read(want, title, (
-        f"{head}: about {formatting.show(found.kcal, 'maintenance')} a day, a place to start.",
+        f"{head}: about {formatting.show(found.kcal, 'maintenance')} a day, a place to start.", *found.notes), (
         f"About {formatting.show(found.steady, 'maintenance')} a day keeps your weight steady, from "
         f"{_count(len(steady.eaten), 'days')} of food, {formatting.days(steady.first, m.last, m.today)}.",
-        steady.left, f"Look again after {worked.LOOK_AGAIN} weeks{faster}.", *found.notes))
+        steady.left, f"Look again after {worked.LOOK_AGAIN} weeks{faster}."))
 
 
 def weekend_and_week(m, want: Want) -> list[Read]:
@@ -183,7 +186,8 @@ def weekend_and_week(m, want: Want) -> list[Read]:
     steady = _steady(m)
     found, dates = worked.weekend(steady.eaten, steady.figure), formatting.days(steady.first, m.last, m.today)
     if isinstance(found, usual.Short):
-        return _read(want, title, (*_too_few(title, found, dates), steady.left))
+        says, how = _too_few(title, found, dates)
+        return _read(want, title, says, (*how, steady.left))
     level = found.steady and formatting.rounded(found.steady, "maintenance")
 
     def over(side: worked.Side) -> str:
@@ -197,11 +201,15 @@ def weekend_and_week(m, want: Want) -> list[Read]:
         words = m.number(side.average, "kcal")
         groups.append(_group(key, said, points, m.plotted(side.average, "kcal"), words,
                              f"{words} a day on {_count(side.days, said.lower())}"))
+    apart = formatting.rounded(found.weekend.average, "kcal") - formatting.rounded(found.week.average, "kcal")
+    said = (f"{formatting.show(abs(apart), 'kcal')} a day {'more' if apart > 0 else 'less'} on weekend days" if apart else
+            "the same on weekend days as on the others")
     return _read(want, title, (
-        f"{title}: {groups[0]['text']}, {groups[1]['text']}, {dates}.",
+        f"{title}: {said}, {dates}.",
         f"About {formatting.show(level, 'maintenance')} a day keeps your weight steady: the weekend days are "
         f"{over(found.weekend)}, the other days {over(found.week)}." if level else
-        f"What keeps your weight steady is not known yet. {steady.gap}", steady.left), groups=groups)
+        f"What keeps your weight steady is not known yet. {steady.gap}"), (
+        f"{groups[0]['text']}, {groups[1]['text']}.", steady.left), groups=groups)
 
 
 # ------------------------------------------------ per kilo of body weight
@@ -237,20 +245,21 @@ def _food_per_kilo(m, want: Want) -> list[Read]:
         figures = eaten
     found = worked.per_kilo(figures, body.series(m.weighed, m.today), m.last)
     if isinstance(found, usual.Short):
-        return _read(want, title, (*_too_few(title, found, m.within), _left_out(m, thing)))
+        says, how = _too_few(title, found, m.within)
+        return _read(want, title, says, (*how, _left_out(m, thing)))
     quantity, one = compare.quantity(thing, True), formatting.convert(1, "weigh_in", m.units)  # one: the units in 1 kg
 
     def say(value) -> tuple:
         return m.plotted(value / one, quantity), m.number(value / one, quantity)
     return _read(want, title, (
-        f"{title}: {say(found.average)[1]} a day on average, over {_count(found.days, 'days')}, {m.dates}.",
+        f"{title}: {say(found.average)[1]} a day on average, over {_count(found.days, 'days')}, {m.dates}.",), (
         _unweighed(len(found.no_weight)), _left_out(m, thing)), series=_line(m, want, found.each, say, True))
 
 
 def _lift_per_kilo(m, want: Want) -> list[Read]:
     exercise = m.exercise(_thing(want))
     title = f"{m.said(_thing(want))} by body weight"
-    if exercise not in m.whole_history.sets:
+    if exercise not in m.lifts_ever(exercise).sets:
         return _never(want, title)
     held = m.lifted(exercise)
     measure = held["measure"].replace("_", " ")
@@ -264,7 +273,7 @@ def _lift_per_kilo(m, want: Want) -> list[Read]:
             for day, value in held["days"].items()}
     known = {day: by for day, by in each.items() if by.per_kg is not None}
     if not known:
-        return _read(want, title, _too_few(title, usual.Short((usual.Count(worked.WEIGHED, 0, 1),)), m.within))
+        return _read(want, title, *_too_few(title, usual.Short((usual.Count(worked.WEIGHED, 0, 1),)), m.within))
 
     def say(value) -> tuple:
         text = formatting.show(float(value), RATIO)
@@ -274,8 +283,8 @@ def _lift_per_kilo(m, want: Want) -> list[Read]:
     return _read(want, title, (
         f"{title}: {say(known[top].per_kg)[1]} on {m.on(top)}, the most {m.within}: {of} at "
         f"{m.number(known[top].kg, 'bodyweight_derived')}.",
-        f"The latest is {say(known[latest].per_kg)[1]} on {m.on(latest)}." if latest != top else "",
-        _unweighed(len(each) - len(known))),
+        f"The latest is {say(known[latest].per_kg)[1]} on {m.on(latest)}." if latest != top else ""),
+        [_unweighed(len(each) - len(known))],
         series=_line(m, want, {day: by.per_kg for day, by in known.items()}, say, False))
 
 
@@ -322,15 +331,19 @@ def per_beat(m, want: Want) -> list[Read]:
         points = [(day, m.plotted(value, "metres"), m.number(value, "metres")) for day, value in beats.runs]
         groups.append(_group(key, dates, points, m.plotted(beats.average, "metres"), words,
                              f"{words} on {_count(len(points), 'runs')}, {dates}"))
-    says = [f"{title}: {', and '.join(group['text'] for group in groups)}."]
+    every = ", and ".join(group["text"] for group in groups)
+    said, rest = every, []
     if len(averages) > 1:
-        apart = m.apart(*averages, "metres")
-        says.append(f"That is {m.number(abs(apart), 'metres')} {'more' if apart > 0 else 'less'} than before." if apart else
-                    "That is the same as before.")
+        apart, (now, then) = m.apart(*averages, "metres"), (group["said"] for group in groups)
+        said = (f"{m.number(abs(apart), 'metres')} {'more' if apart > 0 else 'less'} over {now} than over {then}" if apart else
+                f"the same over {now} as over {then}")
+        rest.append(f"{every}.")
     others = f" Left out: {_count(len(runs) - counted, 'other runs')}." if len(runs) > counted else ""
-    says += [f"A run counts with {worked.BEAT_MINUTES} minutes or more, a distance and an average heart rate.{others}",
-             f"Spotter keeps no {', '.join(worked.NOT_HELD[:-1])} or {worked.NOT_HELD[-1]}, and each can move it."]
-    return _read(want, title, says, groups=groups if averages else None)
+    rest.append(f"A run counts with {worked.BEAT_MINUTES} minutes or more, a distance and an average heart rate.{others}")
+    return _read(want, title, (
+        f"{title}: {said}.",
+        f"Spotter keeps no {', '.join(worked.NOT_HELD[:-1])} or {worked.NOT_HELD[-1]}, and each can move it."), rest,
+        groups=groups if averages else None)
 
 
 def race_time(m, want: Want) -> list[Read]:

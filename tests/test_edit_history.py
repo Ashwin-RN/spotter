@@ -668,7 +668,7 @@ def test_the_kinds_asked_about_a_taken_day_are_the_ones_with_a_unique_index_on_l
     no place there would let an undo run into the index. Today that is what is said of a day. A measurement's store has
     no such index: its own undo and restore ask (the tests here, and tests/test_rebirth_measures.py)."""
     indexed = {kind for kind, model in entries._deletable().items() if entries._live_unique(model)}
-    assert indexed == set(entries.FACTS) == {"day"} and indexed <= set(entries.DAY_TAKEN)
+    assert indexed == {"day"} == set(entries.FACTS) - {"event", "number"} and indexed <= set(entries.DAY_TAKEN)
 
 
 def test_an_undo_refused_for_its_day_through_mcp_names_the_entry_in_the_way_and_its_row_reads_refused(writer):
@@ -833,10 +833,10 @@ def test_restore_entry_publishes_undo_edit_and_no_allow_repeat_and_the_instructi
              if "kind" in t["inputSchema"]["properties"] and t["name"].endswith("_entry")}
     shared = "lift_session or lifts, bodyweight, measurement, food_entry or food, cardio_entry or cardio."
     # A climb and what was said of a day are entries like any other, and a goal's last change can be undone.
-    assert kinds == {"edit_entry": shared + " Or climb. Or day. Leave out with items.",
-                     "delete_entry": shared + " Or saved_food, routine or program. Or climb. Or day.",  # and C5c
+    assert kinds == {"edit_entry": shared + " Or climb. Or day or event or number. Leave out with items.",
+                     "delete_entry": shared + " Or saved_food, routine or program. Or climb. Or day or event or number.",  # and C5c
                      "restore_entry": shared + " With undo_edit, saved_food too. Or routine or program, to bring back "
-                                               "a deleted one. Or climb. Or day. With undo_edit, goal, routine or "
+                                               "a deleted one. Or climb. Or day or event or number. With undo_edit, goal, routine or "
                                                "program too: it undoes the last change. A goal's id comes from set_goal "
                                                "or get_goals. Leave out with items."}
     assert tool["description"] == (
@@ -1629,7 +1629,7 @@ def test_every_kind_s_table_name_fits_the_version_s_kind_column():
     its first edit: SQLite does not hold a text column to its length."""
     width = EntryVersion.__table__.c.kind.type.length
     kinds = {*entries._deletable(), "goal"}  # a goal, a routine and the program keep their versions too
-    assert kinds == set(MODELS) | {"goal", "routine", "program", "climb", "day"}
+    assert kinds == set(MODELS) | {"goal", "routine", "program", "climb", "day", "event", "number"}
     assert width == 16 and all(len(kind) <= width for kind in kinds), kinds
 
 

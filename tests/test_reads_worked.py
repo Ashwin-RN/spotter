@@ -29,13 +29,15 @@ def read(uid, name, *, over=None, on=None) -> pieces.Read:
         m = page_reads._Moment(s, user, pieces.Ask((plain,), (), on, over, (), False, None, False), users.today_for(user))
         [found] = READERS[by.partition(":")[0]](m, replace(plain, by=by))
     assert pieces.read_name(found) == name
-    said = " ".join(found.says)
-    assert found.says and all(g["text"] in said for g in found.groups or ())  # the picture and the words are of one working
+    said = " ".join(found.says + found.rest).lower()
+    assert found.says and all(g["text"].lower() in said for g in found.groups or ())  # the picture and the words are of one working
     return found
 
 
 def says(uid, name, **when) -> list[str]:
-    return list(read(uid, name, **when).says)
+    """All it says: the answer, then what stands beside it."""
+    found = read(uid, name, **when)
+    return [*found.says, *found.rest]
 
 
 def units(diary, weight="lb", distance="mi"):
@@ -189,7 +191,7 @@ def test_every_figure_under_1500_says_who_is_to_say(diary, kcal, said):
     eat(diary, range(21), kcal)
     weigh(diary, range(28))
     sentence = "Under 1,500 a day for a man, or 1,200 for a woman, is for a doctor to say."
-    assert (says(diary.save().uid, LOSE)[-1] == sentence) is said
+    assert (read(diary.save().uid, LOSE).says[-1] == sentence) is said
 
 
 # ------------------------------------------------ the weekend against the week
@@ -202,9 +204,9 @@ def test_a_weekend_is_set_against_the_week_and_the_steady_figure(diary):
     weigh(diary, range(28))
     found = read(diary.save().uid, WEEKEND)
     assert found.says == (
-        "Food, weekend against the week: 3,000 kcal a day on 6 weekend days, 2,000 kcal a day on 14 other days, 27 Nov to 17 Dec.",
-        "About 2,300 kcal a day keeps your weight steady: the weekend days are 700 kcal over it, the other days 300 kcal under it.",
-        "Left out: today, not over yet.")
+        "Food, weekend against the week: 1,000 kcal a day more on weekend days, 27 Nov to 17 Dec.",
+        "About 2,300 kcal a day keeps your weight steady: the weekend days are 700 kcal over it, the other days 300 kcal under it.")
+    assert found.rest == ("3,000 kcal a day on 6 weekend days, 2,000 kcal a day on 14 other days.", "Left out: today, not over yet.")
     assert [(g["value"], g["days"]) for g in found.groups] == [(3000, 6), (2000, 14)]
     assert "bar-average" in charts.bars_svg(found.groups, found.said, found.small)
 
@@ -221,7 +223,8 @@ def test_a_weekend_with_no_steady_figure_says_what_that_lacks(diary):
     eat(diary, [*range(1, 20), *range(165, 200)])
     weigh(diary, range(165, 200))
     found = says(diary.save().uid, WEEKEND)
-    assert "2,500 kcal a day on 6 weekend days, 2,500 kcal a day on 13 other days" in found[0]
+    assert "the same on weekend days as on the others" in found[0]
+    assert found[2] == "2,500 kcal a day on 6 weekend days, 2,500 kcal a day on 13 other days."
     assert found[1] == ("What keeps your weight steady is not known yet. Needs weigh-ins in the last 7 days and around 21 days "
                         "ago.")
 
@@ -281,8 +284,9 @@ def test_a_lift_is_so_many_times_the_weight_of_its_day(diary):
     found = read(diary.save().uid, BENCH)
     assert found.says == (
         "Bench Press by body weight: 1.25 times on 27 Nov, the most in these 12 weeks: estimated max 100 kg at 80 kg.",
-        "The latest is 1.2 times on 15 Dec.",
-        "1 day has no recent weigh-in. A weigh-in counts for its day and the 6 days after it.")
+        "The latest is 1.2 times on 15 Dec.")
+    assert found.rest == (
+        "1 day has no recent weigh-in. A weigh-in counts for its day and the 6 days after it.",)
     assert [number for _, number, _ in found.series[0][1]] == [1.13, 1.25, 1.2]
 
 
@@ -316,10 +320,11 @@ def test_two_stretches_of_runs_each_have_their_own_figure(diary):
         run(diary, ago(5), *more)
     found = read(diary.save().uid, BEAT)
     assert found.says == (
-        "Running, metres per heartbeat: 1.6 m on 3 runs, 25 Sep to 17 Dec, and 1.25 m on 3 runs, 3 Jul to 24 Sep.",
-        "That is 0.35 m more than before.",
-        "A run counts with 20 minutes or more, a distance and an average heart rate. Left out: 3 other runs.",
+        "Running, metres per heartbeat: 0.35 m more over 25 Sep to 17 Dec than over 3 Jul to 24 Sep.",
         "Spotter keeps no heat, hills or wind, and each can move it.")
+    assert found.rest == (
+        "1.6 m on 3 runs, 25 Sep to 17 Dec, and 1.25 m on 3 runs, 3 Jul to 24 Sep.",
+        "A run counts with 20 minutes or more, a distance and an average heart rate. Left out: 3 other runs.")
     assert [g["value"] for g in found.groups] == [1.6, 1.25]
 
 

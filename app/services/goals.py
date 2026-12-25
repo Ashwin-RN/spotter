@@ -126,7 +126,7 @@ undoes a goal's last change, as another revision; an undo that would reopen a go
 """
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
@@ -712,6 +712,11 @@ def standing(s, user_id: int, today: date, name: str, *, names=(), km: float | N
     return Standing(points, _current(about[0], points, loaded, today) if points else None, KINDS[kind].way)
 
 
+def _lifts_of(goals: Iterable) -> set[str]:
+    """The names of the lifts of these goals: all of the record that a goal of a lift goes by."""
+    return {g.exercise.name for g in goals if g.exercise}
+
+
 def load_numbers(s, user_id: int, today: date, goals: list, lift_history: dict | None = None) -> dict:
     """What the goals' kinds need, read once. goals: Goal rows, unsaved ones (a goal being set), or Abouts.
     lift_history: lifts.history when the caller has it already, so it is not read twice.
@@ -725,7 +730,7 @@ def load_numbers(s, user_id: int, today: date, goals: list, lift_history: dict |
             for what in KINDS[g.kind].reads:
                 reads.setdefault(what, []).append(g)
     if lift_history is None:
-        lift_history = lifts.history(s, user_id, today) if "lifts" in reads else NO_LIFTS
+        lift_history = lifts.history(s, user_id, today, names=_lifts_of(reads["lifts"])) if "lifts" in reads else NO_LIFTS
     out = {"lifts": lift_history, "weigh_ins": [], "measurements": {}, "cardio": {}, "climbs": []}
     if "weigh_ins" in reads:
         out["weigh_ins"] = body.weigh_ins(s, user_id, today)
@@ -1645,7 +1650,8 @@ def open_numbers(s, user, today: date, *, charts: bool = False) -> list[dict]:
     lift history read once for them all (lifts.once). rounded_numbers of these is get_goals' goals."""
     rows = list(s.scalars(select(Goal).where(Goal.user_id == user.id, Goal.status == "open").order_by(Goal.id)
                           .options(selectinload(Goal.exercise))))
-    history = lifts.once(s, user.id, today) if any(g.kind in KINDS and "lifts" in KINDS[g.kind].reads for g in rows) else None
+    named = _lifts_of(g for g in rows if g.kind in KINDS and "lifts" in KINDS[g.kind].reads)
+    history = lifts.once(s, user.id, today, named) if named else None
     return goal_numbers(rows, load_numbers(s, user.id, today, rows, history), today, charts, users.units_for(user))
 
 

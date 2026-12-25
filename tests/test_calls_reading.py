@@ -19,7 +19,7 @@ import pytest
 
 from app import exercises, fitness_store, log_shape, mcp_schemas, reading, rules
 from app import shapes as day_shapes
-from app.services import body, common, day_facts, entries, imports, memory
+from app.services import body, common, day_facts, entries, happened, imports, memory
 from app.services import fields as data_fields
 from app.services.context_activity import CLIMB_FIELDS
 from migrations import memory_v1
@@ -454,7 +454,7 @@ def test_every_published_field_of_every_kind_is_in_the_tables(site):
     client, token, _, _ = site
     parts = set(mcp_schemas.NumberedPartIn.model_fields)
     shapes = reading.LOG
-    assert set(shapes) == {*log_shape.KINDS, "day", "context"}
+    assert set(shapes) == {*log_shape.KINDS, "day", "event", "number", "context"}
     for kind in log_shape.PART_MAP:
         takes = set(log_shape.PART_TAKES[kind]) | {n for n in reading.BARE if n in shapes[kind].row}
         assert set(shapes[kind].row) == takes | ({"set_number"} if kind == "lifts" else set())
@@ -479,6 +479,8 @@ def test_every_published_field_of_every_kind_is_in_the_tables(site):
             fields = {*CLIMB_FIELDS, "notes"}
         elif kind == "day":
             fields = set(day_facts.CAN_CHANGE)
+        elif kind in happened.KINDS:
+            fields = set(happened.CHANGES[kind].fields)
         else:
             table = log_shape.TABLE_WORDS[kind]
             fields = {*entries.EDITABLE[table], "notes", *(o for _, o in entries.IN_OTHER_UNITS.get(table, ()))}
@@ -503,7 +505,10 @@ def test_the_lists_hold_every_word_the_services_take():
             ("lifts", "action"): ("confirm", "cancel"),
             ("bodyweight", "intent"): ("unclear", "bodyweight"),
             ("day", "about"): [kind.name for kind in day_shapes.of("day")],
-            ("day", "state"): [state.word for kind in day_shapes.of("day") for state in kind.states]}
+            ("day", "state"): [state.word for kind in day_shapes.of("day") for state in kind.states],
+            ("event", "about"): [kind.name for kind in day_shapes.of("event")],
+            ("number", "about"): [kind.name for kind in day_shapes.of("number")], ("number", "moment"): day_shapes.MOMENTS,
+            ("number", "unit"): ("kg", "lb", "st", "s", "min", "h", "m", "km", "mi")}
     assert {(k, f) for k, fields in reading.LISTS.items() for f in fields} == set(held)
     for (kind, field), words in held.items():
         assert set(reading.LISTS[kind][field].values()) == set(words)

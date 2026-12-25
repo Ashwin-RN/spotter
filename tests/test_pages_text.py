@@ -82,6 +82,11 @@ NUMBER_RULES = ("thousands", "trailing_zero")
 # day.html:84) and the Notes columns. The Goals form's errors are its own words since pass B14, and its error
 # renders are checked in tests/test_page_rules.py.
 
+def counted(trends: dict) -> bool:
+    """Whether anybody spoke for the last 7 days of training: with nobody, no page shows their count."""
+    return "sessions.this_week" not in trends.get("not_known", ())
+
+
 def glance_zeros(user_id: int, address: str, tag: str) -> int:
     """The true zeros Today's glance block shows, read from get_trends and get_days, never from the page: the
     Training sheet's number (a p), its weeks' lift sessions and cardio minutes and the Weight sheet's weigh-ins
@@ -96,7 +101,7 @@ def glance_zeros(user_id: int, address: str, tag: str) -> int:
         return 0
     zero = lambda value, quantity: formatting.show(value, quantity, unit=False) == "0"  # noqa: E731
     if tag == "p":
-        return int(zero(trends["sessions"]["this_week"], "count"))
+        return int(counted(trends) and zero(trends["sessions"]["this_week"], "count"))
     if tag == "text":
         calories = trends["calories"]
         if not calories or calories["avg_7d"] is None:
@@ -120,7 +125,7 @@ def trends_zeros(user_id: int, address: str, tag: str, row: str | None = None) -
     zero = lambda value, quantity: formatting.show(value, quantity, unit=False) == "0"  # noqa: E731
     weight, sessions = trends["bodyweight"], trends["sessions"]
     held = {"Weigh-ins": int(bool(weight) and zero(weight["weigh_ins_28d"], "count")),
-            "Lift sessions": int(zero(sessions["this_week"], "count"))}
+            "Lift sessions": int(counted(trends) and zero(sessions["this_week"], "count"))}
     return sum(held.values()) if row is None else held[row]
 
 
@@ -1181,8 +1186,8 @@ def test_a_bare_zero_passes_only_as_a_true_count(client):
 
 
 def test_the_glance_zeros_pass_on_todays_page_only_and_only_as_many_as_the_data_holds(client):
-    """Training always shows a number, so a new account's Training sheet reads 0. Its four weeks, which nobody spoke
-    for, read none; said to be rest days, each of their cells reads 0. Those zeros pass on today's page and its
+    """A new account's Training sheet and its four weeks, which nobody spoke for, read no 0; said to be rest days, the
+    sheet's number and each of the weeks' cells read 0. Those zeros pass on today's page and its
     error renders. One more 0 is an invented figure,
     the same zeros at a past day's address are too, and a form sent back reads them by its page's route."""
     sign_in(client)
@@ -1190,8 +1195,8 @@ def test_the_glance_zeros_pass_on_todays_page_only_and_only_as_many_as_the_data_
     today = today_of(only_user())
     address, yesterday = f"/day/{today.isoformat()}", f"/day/{(today - timedelta(days=1)).isoformat()}"
     page = client.get(address).text
-    assert page.count('<td class="num">0</td>') == 0 and page.count('<p class="giant">0</p>') == 1
-    assert (glance_zeros(user_id, address, "td"), glance_zeros(user_id, address, "p")) == (0, 1)
+    assert page.count('<td class="num">0</td>') == 0 and page.count('<p class="giant">0</p>') == 0
+    assert (glance_zeros(user_id, address, "td"), glance_zeros(user_id, address, "p")) == (0, 0)
     invented = page.replace('<td class="num">Not known</td>', '<td class="num">0</td>', 1)
     assert invented != page and any("true zeros" in f for f in page_findings(address, invented, [], user_id))
     rest_days(user_id)
@@ -1625,15 +1630,15 @@ def test_the_glance_zeros_are_none_on_an_account_whose_figures_are_all_above_0(c
 
 
 def test_progress_holds_the_glance_zeros_inside_its_glance_block_only(client):
-    """Progress draws Today's Training sheet, so a new account's Progress shows its 0 and, once its days are said to
-    be rest days, the four weeks' eight 0s, counted from the reads as Today's are. They pass inside Progress'
+    """Progress draws Today's Training sheet, so a new account's Progress shows no 0 of it and, once its days are said to
+    be rest days, its number's 0 and the four weeks' eight, counted from the reads as Today's are. They pass inside Progress'
     glance block only: one more fails, a
     stray 0 in the Body weight card fails, and a page with no glance block allows none. (The Trends table's two 0s,
     lift sessions, is its own: test_progress_holds_each_tables_zeros_in_its_own_card.)"""
     sign_in(client)
     user_id = only_user().id
     page = client.get("/progress").text
-    assert page.count('<p class="giant">0</p>') == 1 and page.count('<td class="num">0</td>') == 0 + 1
+    assert page.count('<p class="giant">0</p>') == 0 and page.count('<td class="num">0</td>') == 0
     rest_days(user_id)
     page = client.get("/progress").text
     assert page.count('<p class="giant">0</p>') == 1 and page.count('<td class="num">0</td>') == 8 + 1
@@ -1674,7 +1679,7 @@ def test_progress_holds_each_tables_zeros_in_its_own_card(client, monkeypatch):
     _ok(services.log_lifts(user_id, {"date": "2026-10-01", "sets": [{"exercise": "Back Squat", "weight_kg": 60,
                                                                      "reps": 5}]}, "claude"))
     page = client.get("/progress").text
-    assert [trends_zeros(user_id, "/progress", tag) for tag in ("p", "td", "text")] == [0, 2, 0]
+    assert [trends_zeros(user_id, "/progress", tag) for tag in ("p", "td", "text")] == [0, 1, 0]
     assert [cardio_zeros(user_id, "/progress", tag) for tag in ("p", "td", "text")] == [0, 2, 0]
     trends, cardio = trends_lines(page), cardio_lines(page)
     lines = page.splitlines()
@@ -1685,7 +1690,7 @@ def test_progress_holds_each_tables_zeros_in_its_own_card(client, monkeypatch):
     in_trends = sum(line.count(zero) for line in lines[trends[0] - 1:trends[1]])
     in_cardio = sum(line.count('data-label="Sessions">0</td>') + line.count('data-label="Time (min)">0</td>')
                     for line in lines[cardio[0] - 1:cardio[1]])
-    assert (in_trends, in_cardio) == (2, 2)
+    assert (in_trends, in_cardio) == (1, 2)  # nobody spoke for the week, so its lift sessions are no 0
     assert page_findings("/progress", page, [], user_id) == []
     lifts = '<section class="card lifts-card" aria-labelledby="lifts-title">'
     walk = '<td class="lead">Outdoor Walk</td>'

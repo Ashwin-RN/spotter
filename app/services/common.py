@@ -140,6 +140,8 @@ KIND_LABELS = {
     "cardio_entry": ("cardio entry", "the id that logging it returned, or one from get_log"),
     "climb": ("climb", "the id that recording it returned"),
     "day": ("kind of day", "the id that logging it returned, or one from get_log"),
+    "event": ("logged event", "the id that logging it returned, or one from get_log"),
+    "number": ("logged number", "the id that logging it returned, or one from get_log"),
     "saved_food": ("saved food", "the id that save_food returned, or one from find_food"),
     "routine": ("routine", "the id that save_routine returned, or one from get_routines"),
     "program": ("program", "the id that save_program returned, or one from get_routines"),
@@ -1046,7 +1048,7 @@ def row_dict(row, hidden=HIDDEN_COLUMNS) -> dict:
 
 # ---------------------------------------------------------------- an entry's note
 
-NOTED = ("lift_session", "cardio_entry", "bodyweight", "measurement", "food_entry", "climb", "day")
+NOTED = ("lift_session", "cardio_entry", "bodyweight", "measurement", "food_entry", "climb", "day", "event", "number")
 NOTE_LEFT_OUT = " The note sent with it was not added: add it with edit_entry."
 
 

@@ -132,6 +132,12 @@ PIECES: tuple[Piece, ...] = (
     _measured("sleep_hours", by_unit=True, least=0.5, night=True),
     _measured("resting_hr", by_unit=True, least=3),
     _measured("water_ml", by_unit=True),
+    # The scores, each a row of app/shapes.py, and a test of the person's own, by the id of one of its entries.
+    *(Piece(kind.name, "person", "time", "get_log numbers | get_data numbers value", "level", ("number",),
+            f"No {kind.label.lower()} scores yet.", unit=f"of {kind.top}", least=1) for kind in shapes.of(shapes.NUMBER) if kind.top),
+    Piece("test", "person", "time", "get_log numbers | get_data numbers value", "level", ("number",), "None of it logged yet."),
+    Piece("events", "person", "nothing", "get_log events | get_data events", None, ("event",),
+          "Nothing said yet of an illness, a trip, a race, a training block or a change in the days."),
     Piece("goal", "goal", "time", "none | goals.goal_numbers", None, (), "No open goals yet."),
     Piece("muscles", "person", "body", "none | get_data lift_sets muscle", None, ("lift_session",),
           "No sets logged yet."),
@@ -140,7 +146,7 @@ PIECES: tuple[Piece, ...] = (
           "No days said yet to be a rest day, or any other kind."),
     Piece("notes", "person", "nothing", "memory.own_notes | memory.own_notes", None, (), "No private notes yet."),
 )
-NAMED = ("lift", "activity", "goal", "area")  # the pieces whose link name says which one
+NAMED = ("lift", "activity", "goal", "area", "test")  # the pieces whose link name says which one
 
 # The ready pages, each with its own period: day has its day, and goals run since each was set.
 READY: dict[str, str | None] = {"day": None, "body": "12w", "progress": "12w", "goals": None, "trends": "4w"}
@@ -163,8 +169,6 @@ NOT_KEPT: dict[str, str] = {
     "rest-between-sets": "Spotter does not keep the rest between sets.",
     "time-of-day": "Spotter does not keep the time of day of a workout.",
     "hold-type": "Spotter keeps no hold type for a climb.", "grip-type": "Spotter keeps no grip type.",
-    "energy": "Spotter keeps no energy scores.", "hunger": "Spotter keeps no hunger scores.",
-    "sleep-quality": "Spotter keeps the hours of sleep and no score of how good it was.",
     "fibre": "Spotter keeps kcal, protein, carbs and fat of food, and no fibre.",
     "sugar": "Spotter keeps kcal, protein, carbs and fat of food, and no sugar.",
     "salt": "Spotter keeps kcal, protein, carbs and fat of food, and no salt.",
@@ -177,10 +181,9 @@ NOT_KEPT: dict[str, str] = {
 NOT_KEPT_ALSO = {"hrv": "heart-rate-variability", "rpe": "effort", "rir": "effort", "perceived effort": "effort",
                  "body fat percentage": "body-fat", "bodyfat": "body-fat", "bp": "blood-pressure",
                  "rest time": "rest-between-sets", "rest times": "rest-between-sets", "workout time": "time-of-day",
-                 "time of workouts": "time-of-day", "energy level": "energy", "appetite": "hunger", "fiber": "fibre",
+                 "time of workouts": "time-of-day", "fiber": "fibre",
                  "sodium": "salt", "glucose": "blood-sugar", "heart rate zone": "heart-rate-zones", "watts": "cycling-power",
-                 "elevation gain": "elevation", "menstruation": "menstrual-cycle", "progress photos": "photos",
-                 "quality of sleep": "sleep-quality"}
+                 "elevation gain": "elevation", "menstruation": "menstrual-cycle", "period": "menstrual-cycle", "progress photos": "photos"}
 
 # What people ask for in words that name nothing here, each with what to do about it: the function that has it, the name to
 # send, or that Spotter does not keep it. Only said beside a name that was not read, and never a way to read one.
@@ -205,7 +208,6 @@ ELSEWHERE: dict[str, tuple[str, ...]] = {
     "Distance, pace and speed are of one activity: send it by name, such as running.": (
         "distance", "pace", "speed", "mileage", "miles", "kilometres", "kilometers", "km"),
     "Calories burned in cardio come from get_data, area cardio.": ("calories burned", "burned", "calorie burn"),
-    "Spotter keeps no mood scores.": ("mood",),
     "Spotter keeps no recovery score. Send what it can be told by, such as bench by sleep.": (
         "recovery", "readiness", "fatigue"),
     "Spotter keeps no vo2 max.": ("vo2", "vo2 max", "vo2max"),
@@ -250,6 +252,7 @@ ALSO: dict[str, tuple[str, ...]] = {
     "weight": ("body weight", "bodyweight", "weigh in", "weigh ins"),
     "resting-heart-rate": ("heart rate", "pulse", "rhr"),
     "notes": ("private notes",),
+    **{kind.name: kind.finds for kind in shapes.of(shapes.NUMBER) if kind.top},
 }
 # A word that folds onto another's: read as written, before the fold. "Weights" are lifted, "weight" is the person's.
 AS_WRITTEN = {"weights": "workouts"}
@@ -519,7 +522,7 @@ def _is(name: str, which: str | None) -> bool:
         return which is None and (name in READY or name in _words().pieces)
     if which is None or name not in _words().pieces:
         return False
-    if name == "goal":
+    if name in ("goal", "test"):
         return _id(which)
     if name == "area":
         return which in exercises.AREAS or which in exercises.WIDER
@@ -2304,7 +2307,10 @@ class Read:
     own sentences are a Read of LEADS, first; a question's is QUESTION with which "1", "2" and so on, in the ask's order. A
     comparison comes as its own Read, with groups, then a Read of each half with a line.
 
-    says: its sentences, each printed once. For an empty or a failed one left out, compose gives the piece's own.
+    says: its sentences, each printed once. For an empty or a failed one left out, compose gives the piece's own. Of an answer
+        of its own (ANSWERS) they are the answer alone: at most 3 short sentences, about 200 characters without the title.
+    rest: what stands beside an answer: each time by itself, what is left out and why, what else was going on, how it was
+        counted. A page has it folded under the picture. An answer in words has it after says.
     series: lines, each (label, marks), one line a label: "" for the thing's own, else what the line is, such as a grade or
         plan. A mark is (its first day, number, the number in words), or (its first day, None, NOT_KNOWN or NO_FIGURE), oldest
         first. A day that is not there is no gap. With figures on under 2 days in all, no line is drawn.
@@ -2333,14 +2339,15 @@ class Read:
     muscles: bool = False
     small: float | None = None
     figure: str | None = None
+    rest: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class Drawing:
     """One thing on the page, in the page's order. id: stable, from the thing's name. heading: the thing's own name, or None
     when the title or the drawing says it. picture: strips, figure, bars, entries, or None for sentences alone. Print says,
-    then for each Read of data its says and its part of the picture, then any entries it holds beside a line. compose has put
-    each sentence in one place, so everything found is printed and nothing is printed twice. In strips, Reads with one
+    then for each Read of data its says and its part of the picture, then each one's rest, then any entries it holds beside a
+    line. compose has put each sentence in one place, so everything found is printed and nothing is printed twice. In strips, Reads with one
     strip_of share a strip, and every other has its own."""
     id: str
     heading: str | None
@@ -2551,7 +2558,7 @@ def compose(ask: Ask, reads: list[Read]) -> tuple[str, str, list[Drawing]]:
                 heading = _date_words(*(_day_of(some[0]),) * 2)
             elif (_want(about) and piece(_want(about).name).about != "person") and "~" not in about:
                 heading = (held.get(about) or some[0]).said
-        if says or picture or any(r.says for r in data) or _state(some) != "ready":
+        if says or picture or any(r.says or r.rest for r in data) or _state(some) != "ready":
             ids.add(ident)
             out.append((order[names[0]], Drawing(ident, heading, says, picture, data, _state(some))))
     laid = [drawing for _, drawing in sorted(out, key=lambda row: row[0])]

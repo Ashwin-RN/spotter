@@ -545,17 +545,21 @@ def loaded_rows(fn) -> tuple[object, dict[str, list]]:
             event.remove(model, "load", keep)
 
 
-def test_one_day_600_days_back_loads_only_that_days_rows(make_user, fixed):
+def test_one_day_600_days_back_loads_only_that_days_rows(make_user, fixed, monkeypatch):
     uid = make_user().id
     generated(uid, TODAY, 730, seed=11, extras=True)
     day = TODAY - timedelta(days=600)
+    lifted, real = [], lifts.history  # the history's sessions are rows of columns, and no stored one is loaded
+    monkeypatch.setattr(lifts, "history", lambda *a, **k: lifted.append(real(*a, **k)) or lifted[-1])
     result, seen = loaded_rows(lambda: services.get_log(uid, day.isoformat()))
     assert [d["date"] for d in result["days"]] == [day.isoformat()]
     eaten, sessions = FoodEntry.__tablename__, LiftSession.__tablename__
     for name in (Bodyweight.__tablename__, Measurement.__tablename__, eaten, CardioEntry.__tablename__):
         assert all(d == day for d in seen[name]), name
     assert len(seen[eaten]) == 1 and len(seen[Bodyweight.__tablename__]) == 1
-    assert seen[sessions] and max(seen[sessions]) <= day  # the history up to that day, never after
+    [history] = lifted
+    assert not seen[sessions]
+    assert history["sessions"] and max(t.date for t in history["sessions"]) <= day  # up to that day, never after
     _, before = loaded_rows(lambda: old_get_log(uid, day.isoformat()))
     assert len(before[eaten]) == 603  # today's read loaded every row from that day on, two after today too
 

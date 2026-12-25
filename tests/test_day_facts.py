@@ -329,8 +329,8 @@ def test_the_call_log_names_the_fields_and_never_what_was_said(send):
         rows_ = list(s.execute(select(CallLog.function, CallLog.tried).where(CallLog.function.in_(("log", "edit_entry")))
                                .order_by(CallLog.id)))
     assert [tuple(row) for row in rows_] == [
-        ("log", "date details{state} kind notes"), ("edit_entry", "entry_id kind revision state"),
-        ("log", "items[1]{details,kind}")]
+        ("log", "date details{state} kind notes"), ("edit_entry", "entry_id kind=day revision state"),
+        ("log", "items[1]{details,kind} items.kind{day=1}")]
 
 
 @pytest.mark.parametrize("blank", ["", "   "])

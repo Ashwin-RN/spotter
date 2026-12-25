@@ -99,6 +99,8 @@ EDIT = {
                      "speed_kmh", "speed_mph", "avg_hr", "machine_kcal", "notes")),
     "climb": Shape((*_ENTRY, "date", "scale", "grade", "attempts", "completed", "notes")),
     "day": Shape((*_ENTRY, "date", "state", "notes")),
+    "event": Shape((*_ENTRY, "date", "word", "until", "notes")),
+    "number": Shape((*_ENTRY, "date", "word", "value", "moment", "method", "notes")),
     "context": Shape((*_ENTRY, "text", "note_kind", "subject", "exercise", "body_region", "date", "for_date", "until",
                       "state")),
 }
@@ -139,6 +141,8 @@ NAMES = {
     "food": (("kcal", "kcals", "calories"), *_EVERY),
     "climb": _EVERY,
     "day": _EVERY,
+    "event": _EVERY,
+    "number": _EVERY,
     "context": (("kind", "note_kind"), ("exercise", "movement"), ("text", "notes", "note"), ("date", "effective_on"),
                 ("entry_id", "id")),
     "figures": (("over", "period", "time", "timeframe", "time_frame", "time_range", "date_range", "range", "since", "last"),),
@@ -247,7 +251,12 @@ LISTS = {
     "lifts": {"action": _list(("confirm", "cancel"))},
     # A word that says two things of two kinds of day passes on, and is read once the kind is known (shapes.state).
     "day": {"about": shapes.abouts(), "state": shapes.states()},
+    **{shape: {"about": _list([kind.name for kind in shapes.of(shape)], {
+        word: kind.name for kind in shapes.of(shape) for word in kind.finds})} for shape in (shapes.EVENT, shapes.NUMBER)},
 }
+# A test's unit by its one name, where it is one of UNIT_WORDS. Any other goes on as it was sent (services/happened.py).
+LISTS["number"] |= {"moment": _list(shapes.MOMENTS), "unit": {
+    said: unit for what in _ALONE for said, unit in _UNIT_OF[what].items() if unit != "st_lb"}}
 # Every field that is no closed list. kind at the top is read by its own words, above.
 NO_LIST = frozenset((
     "date", "notes", "allow_repeat", "key", "parts", "entry_id", "revision", "sets", "new_session", "session_id", "own",
@@ -255,7 +264,7 @@ NO_LIST = frozenset((
     "distance_km", "distance_mi", "distance", "exact", "set_number", "incline_pct", "speed_kmh", "speed_mph", "avg_hr",
     "machine_kcal", "occurred_at", "kg", "lb", "proposal", "entries", "value", "description", "kcal", "estimated",
     "portion", "protein_g", "carbs_g", "fat_g", "macros_estimated", "saved_food_id", "servings", "usda_fdc_id", "grams",
-    "text", "for_date", "until", "supersedes", "scale", "grade", "attempts", "completed"))
+    "text", "for_date", "until", "supersedes", "scale", "grade", "attempts", "completed", "word", "method"))
 
 
 def word(kind: str, field: str, value) -> str | None:

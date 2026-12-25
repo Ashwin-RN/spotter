@@ -9,7 +9,7 @@ import pytest
 
 from app import db, items, measure_store, reading, rules, services, shape_store, web
 from app.models import User
-from app.services import account, day_facts, entries, export, fields
+from app.services import account, day_facts, entries, export, fields, happened
 from tests.test_calllog import rows
 from tests.test_notes_entries import climb, log_waist, log_weight
 from tests.test_pieces_exits import EARLIER, made, now_at
@@ -20,7 +20,9 @@ from tests.test_web import client, day_of, only_user, post, seam, session_of, si
 TODAY, YESTERDAY = DAY.isoformat(), (DAY - timedelta(days=1)).isoformat()
 # For every kind of entry a page brings back, one change of it.
 CHANGE = {"bodyweight": {"kg": 81}, "measurement": {"value": 82}, "lift_session": {"notes": "slow"}, "food_entry": {"kcal": 510},
-          "cardio_entry": {"minutes": 31}, "climb": {"attempts": 5}, "day": {"state": "missed"}}
+          "cardio_entry": {"minutes": 31}, "climb": {"attempts": 5}, "day": {"state": "missed"}, "event": {"word": "a cold"},
+          "number": {"value": 6}}
+HAPPENED = {"event": {"about": "ill", "word": "flu"}, "number": {"about": "energy", "value": 7}}
 # The kinds with one live entry a day once every store has switched: a day holds several of any other, weigh-ins too.
 ALONE = {"measurement", "day"}
 each = pytest.mark.parametrize("kind", tuple(web.PAGE_KINDS))
@@ -29,6 +31,8 @@ each = pytest.mark.parametrize("kind", tuple(web.PAGE_KINDS))
 def one(uid, kind: str, on: str = TODAY) -> int:
     if kind == "day":
         return ok(day_facts.log_day(uid, {"date": on, "state": "rest"}, "claude"))["id"]
+    if kind in HAPPENED:
+        return ok(happened.log(uid, kind, {"date": on, **HAPPENED[kind]}, "claude"))["id"]
     entry_id = made(uid, kind)
     if on != TODAY:
         changed(uid, kind, entry_id, {"date": on})
@@ -65,7 +69,7 @@ def held(uid, kind: str, entry_id: int) -> dict:
 # ---------------------------------------------------------------- a kind's row
 
 def test_every_kind_has_a_row_wherever_kinds_are_told_apart(site):  # noqa: F811
-    assert set(web.PAGE_KINDS) == set(items.KINDS) == set(CHANGE) == {*entries.entry_kinds(), "climb", "day"}
+    assert set(web.PAGE_KINDS) == set(items.KINDS) == set(CHANGE) == {*entries.entry_kinds(), "climb", "day", *HAPPENED}
     assert {kind for kind, model in entries._deletable().items() if entries._live_unique(model)} <= set(entries.DAY_TAKEN)
 
 
@@ -223,10 +227,10 @@ def test_a_measurement_s_link_name_is_its_words_joined():
 # ---------------------------------------------------------------- one edit and one undo, the same words for every kind
 
 LABEL = {"bodyweight": "Weigh-in", "measurement": "Measurement", "lift_session": "Lift session", "food_entry": "Food entry",
-         "cardio_entry": "Cardio entry", "climb": "Climb", "day": "Kind of day"}
+         "cardio_entry": "Cardio entry", "climb": "Climb", "day": "Kind of day", "event": "Logged event", "number": "Logged number"}
 SAID = {"bodyweight": "kg from 80 to 81", "measurement": "value from 80 cm to 82 cm", "lift_session": "notes changed",
         "food_entry": "kcal from 500 to 510", "cardio_entry": "minutes from 30:00 to 31:00", "climb": "attempts from 3 to 5",
-        "day": "state from rest day to missed workout"}
+        "day": "state from rest day to missed workout", "event": "word from 'flu' to 'a cold'", "number": "value from 7 of 10 to 6 of 10"}
 
 
 def edited(uid, kind: str, entry_id: int, **change) -> dict:

@@ -5620,10 +5620,10 @@ def test_a_new_account_shows_the_empty_tiles_and_trainings_true_zero(client):
     assert [(t["tag"], t["classes"], t["value"], t["label"], t["note"]) for t in shown] == [
         ("div", ["tile", "tile-weight", "is-empty"], "No weigh-ins yet", None, None),
         ("div", ["tile", "tile-calories", "is-empty"], "No food in the last 28 days", None, None),
-        ("button", ["tile", "tile-training"], "0", "lift sessions", "last 7 days"),
-        ("a", ["tile", "tile-training", "tile-link"], "0", "lift sessions", "last 7 days")]
-    assert [[e.classes for e in t["node"].elements()] for t in shown] == [[["sr"], ["tile-value"]]] * 2 + [
-        [["sr"], ["tile-value"], ["tile-label"], ["tile-note"]]] * 2  # an empty tile: its name, then its words
+        ("button", ["tile", "tile-training", "is-empty"], "Lift sessions of the last 7 days not known", None, None),
+        ("a", ["tile", "tile-training", "tile-link", "is-empty"], "Lift sessions of the last 7 days not known", None, None)]
+    assert [[e.classes for e in t["node"].elements()] for t in shown] == [[["sr"], ["tile-value"]]] * 4
+    # an empty tile: its name, then its words
     assert '<span class="tile-value">No <span class="nowrap">weigh-ins</span> yet</span>' in page
     assert [t["attrs"] for t in shown[:2]] == [{"class": "tile tile-weight is-empty"},
                                                {"class": "tile tile-calories is-empty"}]
@@ -5632,7 +5632,7 @@ def test_a_new_account_shows_the_empty_tiles_and_trainings_true_zero(client):
     sheet = sheets["sheet-training"]
     assert sheet_frame_findings(sheet, "sheet-training", "/progress#trends") == []
     # A week nobody spoke of is not a 0: no weekly average, and the line under it says why.
-    assert sheet["giant"] == "0" and sheet["sentence"] == (
+    assert sheet["giant"] == "Not known" and sheet["sentence"] == (
         f"{UNSAID}. No session or cardio target is set.")
     assert [p.text() for p in sheet["node"].find_all("p", "small")] == [
         "No weekly average for training: nothing is logged or said of it for any whole week of the last 4."]
@@ -5860,7 +5860,7 @@ def test_the_training_sentence_reads_this_week_and_the_four_week_figures_apart(c
                                               "claude")
     page = day_of(client, today.isoformat())
     sheet = sheets_of(page)["sheet-training"]
-    assert sheet["giant"] == "0" and tiles_of(page)[-1]["value"] == "0"
+    assert sheet["giant"] == "Not known" and tiles_of(page)[-1]["value"] == "Lift sessions of the last 7 days not known"
     assert sheet["sentence"] == (f"2 a week over the last 4 weeks. {UNSAID}, and "
                                  f"40{NB}min a week over 4 weeks. No session or cardio target is set.")
     # The week ending 7 days ago holds the 10th day back: the third of four, oldest first.
@@ -6577,8 +6577,10 @@ def test_progress_draws_todays_three_tiles_and_sheets_from_the_same_parts(client
 
 EMPTY_WEIGHT = ("div", ["tile", "tile-weight", "is-empty"], "Weight:", "No weigh-ins yet", None, None, [])
 NO_FOOD_28 = ("div", ["tile", "tile-calories", "is-empty"], "Eaten a day:", "No food in the last 28 days", None, None, [])
-TRAINING_0 = [("button", ["tile", "tile-training"], "Training:", "0", "lift sessions", "last 7 days", []),
-              ("a", ["tile", "tile-training", "tile-link"], "Training:", "0", "lift sessions", "last 7 days", [])]
+TRAINING_0 = [("button", ["tile", "tile-training", "is-empty"], "Training:", "Lift sessions of the last 7 days not known",
+               None, None, []),
+              ("a", ["tile", "tile-training", "tile-link", "is-empty"], "Training:",
+               "Lift sessions of the last 7 days not known", None, None, [])]
 NO_MAINTENANCE = ("div", ["tile", "tile-maintenance", "is-empty"], "Maintenance:", "Not enough logged yet", None, None,
                   [])
 
@@ -6905,7 +6907,7 @@ NO_WEIGH_INS = [("Smoothed trend", "", "No weigh-ins yet."), ("Weight rate", "",
                 ("Weigh-ins", "", "No weigh-ins yet.")]
 NO_FOOD_ROWS = [(q, "", "No food logged in the last 28 days.")
                 for q in ("Eaten a day", "Eaten a day", "From estimates", "Calorie target")]
-NO_TRAINING = [("Lift sessions", "0", "Last 7 days"), ("Lift sessions a week", "", "No weekly average"),
+NO_TRAINING = [("Lift sessions", "Not known", "Last 7 days"), ("Lift sessions a week", "", "No weekly average"),
                ("Cardio", "", f"Last 7 days, not known, {WHY_UNSAID}"), ("Cardio a week", "", "No weekly average")]
 
 
@@ -6993,7 +6995,7 @@ def test_the_trends_card_is_a_named_section_holding_one_grouped_table(progress_f
         ("Eaten a day", f"1,000{NB}kcal", "Last 7 days, 1 logged"),
         ("Eaten a day", f"1,000{NB}kcal", "Last 28 days, 1 logged"), ("From estimates", "0%", "Last 28 days"),
         ("Calorie target", f"2,000{NB}kcal", ""),
-        ("Lift sessions", "0", "Last 7 days, target 0"), ("Lift sessions a week", "", "No weekly average"),
+        ("Lift sessions", "Not known", "Last 7 days, target 0"), ("Lift sessions a week", "", "No weekly average"),
         ("Cardio", "", f"Last 7 days, not known, {WHY_UNSAID}, target 150{NB}min"), ("Cardio a week", "", "No weekly average"),
         ("Maintenance", "", "Needs food logged on 13 more of the last 21 days.")]),
 ])
@@ -7001,7 +7003,7 @@ def test_the_trends_card_in_each_state(client, pinned, state, rows):
     """No weigh-ins: each weight row blank, the reason in its remark, and no basis row (there is no basis). No rate:
     the value blank, get_trends' reason. No food in 28 days: the four food rows blank with the contract's words. No
     food in 7: that row's reason. No target: "Not set". Targets: the figure, and each Training target in the remark.
-    No estimate: maintenance_note, no tag. A value cell never holds words."""
+    No estimate: maintenance_note, no tag. A value cell holds no words but "Not known", of a week nobody spoke for."""
     sign_in(client)
     progress_state(state)
     page = client.get("/progress").text
@@ -8029,9 +8031,10 @@ def test_each_count_on_today_and_progress_takes_its_noun_by_the_count(client, pi
         day = client.get(f"/day/{today.isoformat()}").text
         for address, page in ((f"/day/{today.isoformat()}", day), ("/progress", client.get("/progress").text)):
             training = [t for t in tiles_of(page) if "tile-training" in t["classes"]]
-            assert len(training) == 2 and {(t["value"], t["label"]) for t in training} == {(str(n), sessions)}, address
+            tile = (str(n), sessions) if n else ("Lift sessions of the last 7 days not known", None)  # nobody spoke of it
+            assert len(training) == 2 and {(t["value"], t["label"]) for t in training} == {tile}, address
             sheet = sheets_of(page)["sheet-training"]
-            assert (sheet["giant"], sheet["title"]) == (str(n), sessions.capitalize()), address
+            assert (sheet["giant"], sheet["title"]) == (str(n) if n else "Not known", sessions.capitalize()), address
             if n:
                 weigh_ins = "weigh-in" if trends["bodyweight"]["weigh_ins_28d"] == 1 else "weigh-ins"
                 sentence = sheets_of(page)["sheet-weight"]["sentence"]

@@ -42,7 +42,7 @@ def test_an_empty_account(user):
     assert r["maintenance_note"] == "Needs food logged on 14 more of the last 21 days."
     assert "note" not in r
     assert set(r["links"]) == {"progress", "goals", "settings"}
-    assert r["summary"].startswith("No weigh-ins yet. No food logged in the last 28 days. 0 lift sessions")
+    assert r["summary"].startswith("No weigh-ins yet. No food logged in the last 28 days. Lift sessions of the last 7 days not known")
     assert services.get_trends(987654)["error"] == "no_account"
 
 

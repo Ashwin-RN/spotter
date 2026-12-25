@@ -340,8 +340,11 @@ UNWRITTEN_FILE = """  import_unwritten.csv
 SAID_FILES = {
     "day_facts.csv": (shape_store.DayFact, {"shape": "kind", "name": "about", "on_date": "date", "word": "state"}),
     "target_changes.csv": (shape_store.TargetChange, {"name": "target"})}
-SAID_WORDS = """  day_facts.csv       what you said of a day: about is the kind of day, state what you said of it
-                      and date the day
+SAID_WORDS = """  day_facts.csv       what you said of a day, by its kind. day: about is the kind of day, state what
+                      you said of it and date the day. event: about is what kind of thing it was, state
+                      your words, date its first day and until its last (blank: none was said). number:
+                      about is the score, or test with its name in state, then value, unit, moment and
+                      method, how it was done
   target_changes.csv  each target you changed: target is its name, value what it became (blank for
                       no target) and from_date the first day it held. A row with no from_date is
                       what it was before the first change Spotter wrote down

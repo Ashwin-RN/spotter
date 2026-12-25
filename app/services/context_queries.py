@@ -35,14 +35,11 @@ def _snapshot(session):
             connection.exec_driver_sql("BEGIN")
 
 
-def _read(session, user, query, today, units, limit, room):
-    """One query's entry: {"result": its answer} or its refusal. room: the bytes of notes this entry may send. A query of
-    area context is memory.read's own, in this snapshot: its gate first, so with share off it is the one fixed
-    not_allowed whatever else it holds, as a single get_data call of area context is."""
+def _asked(session, user, query, today, units):
+    """One query checked, before any is read: its plan, its refusal, or None for area context, which memory.read checks."""
     from app.services import memory
     if isinstance(query, dict) and memory.is_context(query.get("area")):
-        answer = memory.read(user.id, query, session=session, budget=room)
-        return answer if "error" in answer else {"result": answer}
+        return None
     if not isinstance(query, dict) or not query.keys() <= _FIELDS:
         return rules.error("invalid_query", "A batch query must use only documented get_data fields.",
                            "Use the fields shown by what_is_logged.")
@@ -52,6 +49,20 @@ def _read(session, user, query, today, units, limit, room):
     if (plan.query.end - plan.query.start).days >= MAX_DAYS:
         return rules.error("batch_range_too_long", "A batched read covers at most 366 days per query.",
                            "Use a shorter range or the single-query get_data function.")
+    return plan
+
+
+def _read(session, user, query, plan, units, limit, room):
+    """One query's entry: {"result": its answer} or its refusal. plan: _asked's answer for it. limit: the rows it may have.
+    room: the bytes of notes this entry may send. A query of area context is memory.read's own, in this snapshot: its gate
+    first, so with share off it is the one fixed not_allowed whatever else it holds, as a single get_data call of area
+    context is."""
+    from app.services import memory
+    if plan is None:
+        answer = memory.read(user.id, query, session=session, budget=room)
+        return answer if "error" in answer else {"result": answer}
+    if isinstance(plan, dict):
+        return plan
     plan.limit = min(plan.limit, limit)
     return {"result": data._answer(session, user, plan, units)}
 
@@ -90,9 +101,11 @@ def get_data_batch(user_id: int, queries: list[dict]) -> dict:
         common.own(session, user.id)  # the person's own exercises and names, for every query (rules.OWN)
         results = []
         remaining = MAX_ROWS
-        for index, query in enumerate(queries):
+        plans = [_asked(session, user, query, today, units) for query in queries]
+        for index, (query, plan) in enumerate(zip(queries, plans)):
             room = MAX_BYTES - _size({"results": results}) - _ROOM
-            result = _read(session, user, query, today, units, remaining // (len(queries) - index), room)
+            sharing = sum(isinstance(each, data.Plan) for each in plans[index:])  # a refused query takes no share of the rows
+            result = _read(session, user, query, plan, units, remaining // max(1, sharing), room)
             remaining -= len(result.get("result", {}).get("rows", ()))
             results.append(result)
             if _size({"results": results}) > MAX_BYTES:

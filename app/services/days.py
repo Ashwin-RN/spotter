@@ -31,7 +31,7 @@ from datetime import date, timedelta
 
 from sqlalchemy import literal, select, union_all
 
-from app import day_rules, formatting, metrics, rules, shape_store, users
+from app import day_rules, formatting, metrics, rules, shape_store, shapes, users
 from app.fitness_store import ActivityCardio, ActivityClimb, ActivitySession, FoodLog
 from app.models import User
 
@@ -51,7 +51,9 @@ def _today(s, user_id: int) -> date:
 
 def said(s, user_id: int, first: date, last: date, today: date | None = None) -> dict[str, dict[date, str]]:
     today, out = today or _today(s, user_id), {}
-    for row in in_turn(shape_store.live(s, user_id, first=first)):
+    fact = shape_store.MODELS[shapes.DAY]
+    for row in in_turn(s.execute(select(fact.id, fact.on_date, fact.name, fact.word, fact.updated_at).where(
+            fact.user_id == user_id, fact.deleted_at.is_(None), fact.on_date >= first))):
         day = metrics.on_or_before(row.on_date, today)
         if first <= day <= last:
             out.setdefault(row.name, {})[day] = row.word
@@ -69,6 +71,12 @@ class Counted:
         every = dict(sorted({**dict.fromkeys(self.nothing, 0), **by_day}.items()))
         return ({day: value for day, value in every.items() if day not in self.left},
                 {day: value for day, value in every.items() if day in self.left})
+
+    def within(self, first: date | None, last: date) -> "Counted":
+        """The same of the days from first to last, first None for all up to last."""
+        def among(day: date) -> bool:
+            return (first is None or day >= first) and day <= last
+        return Counted(frozenset(filter(among, self.nothing)), {day: why for day, why in self.left.items() if among(day)})
 
 
 def food(s, user_id: int, first: date, last: date, today: date | None = None) -> Counted:

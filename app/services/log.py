@@ -61,7 +61,7 @@ from app.fitness_store import (
     ActivityCardio as CardioEntry, ActivityClimb as Climb, ActivitySession, FoodLog as FoodEntry,
 )
 from app.models import MEALS, MEASUREMENT_KINDS, User
-from app.services import body, cardio, day_facts, food, goals, lifts, slips, targets, trends, weight
+from app.services import body, cardio, day_facts, food, goals, happened, lifts, slips, targets, trends, weight
 from app.services import days as days_
 from app.services.common import no_account, row_dict
 from app.weight_store import Weight
@@ -159,7 +159,7 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
         # Bounded in SQL (hardening D3): a date sent ends every read there, the lift history too when that day is before
         # today. Undated, a row dated after today keeps its own block, so there is no upper bound.
         bounded = not later_too and end < today
-        history = lifts.history(s, user.id, today, last_day=end) if bounded else history_of(s, user.id, today)
+        history = history_of(s, user.id, today, last_day=end) if bounded else history_of(s, user.id, today)
         until = [] if later_too else [end]
         sessions = [t for t in history["sessions"] if shown(t.date)]
         there, bests = {t.id for t in sessions}, {}
@@ -195,11 +195,13 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
                 *(Climb.date <= d for d in until)).order_by(Climb.id)) if shown(c.date)]
 
         said = [(row, clash) for row, clash in day_facts.of_days(s, user.id, start, end, today) if shown(row.date)]
+        own = happened.on_days(s, user.id, start, None if later_too else end, today, one_today=one_today)
         held = targets.held(s, user, today)  # each day is judged by the targets it had
         waits = [(metrics.on_or_before(day, today) if one_today else day, row) for day, row in slips.held(s, user) if shown(day)]
         dates = [end - timedelta(days=n) for n in range(count)]
         later = sorted({on(e) for e in (*sessions, *weigh_ins, *measured, *eaten, *moved, *climbed, *(r for r, _ in said))
-                        if on(e) > end} | {day for day, _ in waits if day > end}, reverse=True)
+                        if on(e) > end} | {day for day, _ in waits if day > end}
+                       | {day for some in own.values() for day in some if day > end}, reverse=True)
         out_days = []
         for day in later + dates:
             weighed = [b for b in weigh_ins if on(b) == day]
@@ -226,10 +228,14 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
                 "cardio": [cardio.cardio_dict(c) for c in cardio_rows],
                 **({"climbs": day_climbs} if day_climbs else {}),
                 **({"kind_of_day": [day_facts.shown_of(*pair) for pair in day_said]} if day_said else {}),
+                **{noun: [happened.shown_of(row, today) for row in some] for shape, noun in happened.NOUNS.items()
+                   if (some := own[shape].get(day))},
                 **({"held": day_waits} if day_waits else {}),
                 "summary": " ".join(filter(None, (
                     _day_summary(day_sessions, weighed[-1] if weighed else None, cardio_rows, today, units, len(day_climbs)),
                     *(day_facts.sentence(*pair) for pair in day_said),
+                    *(f"{happened.said(row)}{', ' + happened.dates(row, today) if shape == happened.EVENT else ''}."
+                      for shape in happened.KINDS for row in own[shape].get(day, ())),
                     slips.said(day_waits).strip() if day_waits else ""))),
             })
         totals = {"sessions": len(sessions), "weigh_ins": len(weigh_ins), "measurements": sum(len(m.events) for m in measured),
