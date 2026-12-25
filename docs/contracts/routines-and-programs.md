@@ -2,6 +2,8 @@
 
 Note, 2026-12-24: on the new stores the program keeps its earlier versions, so a replace can be undone (decision 16); see `docs/rebirth.md`, "What a switched entry has".
 
+Note, 2026-12-25: decision 8 stands for what a routine holds. A set that is logged with no weight, of a lift whose load is the body or a band, is kept as 0 kg and not asked about: the owner's word that day, and `docs/contracts/exercise-list.md`, its note of the same day.
+
 **Goal: a routine holds what a person does at the gym, a row to warm up, squats, a plank, an incline walk to finish, and reads at the gym as the plan first, then last time's numbers with their date. A program lays the routines over weeks, so "what's today?" has an answer. Every number stays Spotter's, and every item a routine holds is one a log function takes as given.**
 
 Scoped 2026-11-21 against `main` at `3b2441e`. His picks taken the same day (the foot); not built. C3 (food macros) is scoped at the same time and merges first: its migration is `0015`, this one's is `0016`. The builder reads each "What exists" row again on the commit it starts from, and after C3's merge.
