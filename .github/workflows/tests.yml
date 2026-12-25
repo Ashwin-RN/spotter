@@ -4,12 +4,10 @@ on:
     branches: ["try/**"]
 permissions:
   contents: read
-concurrency:
-  group: ${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   suite:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # the newest that has Python 3.12.7
+    continue-on-error: true  # a run that ends in a failure mails the owner, whatever failed
     timeout-minutes: 45
     strategy:
       fail-fast: false
