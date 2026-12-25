@@ -1,7 +1,6 @@
-"""Notes on every entry, T10: on the folded surface a note on a row of any kind is imported by each of the three ways a
-yes is written, a file read in before notes were kept is still already there, and a note that is not added is said. A
-surface with a store not switched, and a call that is not bound, take no such note, as before. Synthetic data only;
-SQLite files of the test's own; no network."""
+"""Notes on every entry, T10: a note on a row of any kind is imported by each of the three ways a yes is written, a file
+read in before notes were kept is still already there, and a note that is not added is said. Synthetic data only; SQLite
+files of the test's own; no network."""
 
 import json
 import re
@@ -16,9 +15,8 @@ from app import db, fitness_store, import_store, measure_store, services, weight
 from app.services import common, import_file, import_parts, imports
 from tests.test_notes_entries import log_water
 from tests.test_notes_export import TEXTS, as_read, files, table
-from tests.test_rebirth_agent_surface import MIXED, mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_import_batch import (  # noqa: F401 - fixtures
-    asked, food, imported, items, lifts, live, preview, run, waist, weigh, write)
+    food, imported, items, lifts, live, preview, run, waist, weigh, write)
 from tests.test_rebirth_import_page import shown, staged, yes
 from tests.test_rebirth_memory import DAY, ok, person, site, switched  # noqa: F401 - fixtures
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
@@ -66,7 +64,7 @@ WAYS = ("many rows a statement", "a row at a time", "in parts")
 def by_way(way, uid, monkeypatch, *rows) -> int:
     """The rows staged and said yes to on the page, written by this way: the batch."""
     if way == "a row at a time":
-        monkeypatch.setattr(imports, "CHUNK", 0)
+        monkeypatch.setattr(imports, "CHUNK", 1)
     if way == "in parts":
         monkeypatch.setattr(import_parts, "SMALL_ENTRIES", 0)
     batch = staged(uid, *rows)
@@ -326,25 +324,3 @@ def test_the_service_the_import_and_the_page_agree_on_the_kinds_that_take_a_note
     # a food's note is its entry's own: one on the row names no food, and is refused
     refused = ok(preview(person, food(ON) | {"notes": NOTE}))["failed"][0]["message"]
     assert "'notes'" in refused, refused
-
-
-NEW = ("bodyweight", "measurement", "food_entry")  # the kinds whose import row took no note before
-
-
-def refuses_the_new_ones(out) -> None:
-    out = ok(out)
-    assert [f["kind"] for f in out["failed"]] == list(NEW) and out["row_outcomes"]["written"] == 2, out
-    assert all("notes" in f["message"] and "takes" in f["fix"] and "notes" not in f["fix"] for f in out["failed"]), out
-
-
-@pytest.mark.parametrize("mixed", sorted(MIXED), indirect=True)
-def test_a_surface_not_folded_refuses_a_note_where_it_did_before(mixed):
-    _, _, uid = mixed
-    ok(services.update_settings(uid, {"time_zone": "UTC"}, "web"))
-    rows = [row(kind, NOTE) for kind in (*NEW, "lift_session", "cardio_entry")]
-    refuses_the_new_ones(services.import_entries(uid, asked(*rows), "claude"))
-
-
-def test_a_call_that_is_not_bound_refuses_a_note_where_it_did_before(person):
-    rows = [row(kind, NOTE) for kind in (*NEW, "lift_session", "cardio_entry")]
-    refuses_the_new_ones(services.import_entries(person, asked(*rows), "web"))

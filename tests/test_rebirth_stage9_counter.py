@@ -198,7 +198,7 @@ def test_a_yes_written_many_rows_to_a_statement_stores_and_answers_exactly_as_on
     _switch(url)
     _switch_memory(url)
     _use(url, monkeypatch)
-    monkeypatch.setattr(imports, "CHUNK", 0)  # the one-row path: the ORM, one INSERT a row
+    monkeypatch.setattr(imports, "CHUNK", 1)  # one INSERT a row
     assert make_user(subject="user_tc_same", time_zone="UTC").id == uid
     slow = scenario(uid)
     slow_rows = everything()
@@ -262,18 +262,10 @@ def test_a_review_reads_the_weigh_ins_once_however_many_days_the_file_has(person
 
 # ---------------------------------------------------------------- 3. the limit
 
-def test_the_folded_import_limit_is_50000(person):
-    assert imports.FOLDED_IMPORT_LIMIT == 50_000 and imports._limit() == 50_000
+def test_the_import_limit_is_50000(person):
+    assert imports.FOLDED_IMPORT_LIMIT == 50_000
     batch = staged(person, weigh(day(3), 80))
     assert shown(person, batch)["quota"] == {"imported": 0, "limit": 50_000, "within": True}
-
-
-@pytest.mark.old_side
-def test_off_the_folded_surface_the_limit_stays_10000(make_user):
-    """A guard: the rebuild off answers as before."""
-    uid = make_user(time_zone="UTC").id
-    out = services.import_entries(uid, {"rows": [weigh(day(3), 80)], "weight_unit": "kg"}, "claude")
-    assert out["import_limit"] == 10_000 and imports.IMPORT_LIMIT == 10_000
 
 
 def test_a_first_import_over_the_limit_on_a_fresh_account_is_a_plain_refusal(person, monkeypatch):

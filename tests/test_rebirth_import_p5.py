@@ -307,14 +307,6 @@ def test_a_shape_is_counted_only_once_a_preview_is_made_and_never_for_pasted_row
     assert len(seen_rows()) == 1
 
 
-@pytest.mark.parametrize("mixed", list(MIXED), indirect=True)
-def test_off_the_folded_surface_nothing_is_counted(mixed):
-    _, _, uid = mixed
-    with db.session_scope() as s:
-        import_shapes.record(s, uid, [import_file._shape(SHAPE)], db.utcnow())
-    assert seen_rows() == []
-
-
 def test_erasure_takes_the_accounts_part_and_the_names_once_under_3_accounts(person, make_user):
     others = [make_user(time_zone="UTC").id for _ in range(3)]
     for uid in (person, *others):

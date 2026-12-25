@@ -1,6 +1,5 @@
-"""Batch undo (Stage 9, package P1): an import's entries taken back together, as a service. The page that offers it is a
-later package (the owner's pick D7: Settings only, no assistant function). Live only on the folded surface
-(import_store.folded), where a batch is recorded; anywhere else every batch is not_found.
+"""Batch undo (Stage 9, package P1): an import's entries taken back together. The import page
+offers it (import_history; the owner's pick D7: Settings only, no assistant function).
 
 preview(user_id, batch_id) -> {batch, code, revert, kept, expired, gone}
 confirm(user_id, batch_id, code[, by]) -> {batch, reverted, kept, expired, gone}
@@ -40,7 +39,7 @@ afresh: the undone entries are deleted imported rows, already there, so none com
 A batch written in parts (P6, import_parts) is undone in parts by its runner: undo_members decides and reverts one
 group, or up to import_parts.UNDO_PART ungrouped written items, by the same member rules (_written_rule,
 _updated_rule), and writes each item's undo and undo_why; end_in_parts closes the batch from those recorded decisions.
-A batch with no run undoes inline here, as before. Either undo's end, once something was reverted here or once the
+A batch with no run undoes inline here. Either undo's end, once something was reverted here or once the
 runner's undo in parts ends, takes back the own exercises the batch's preview made by cancel's rule, hides one that
 only its own entries name (the owner's ruling of 2026-12-21, "Hide it") and keeps its hidden marks
 (import_file.after_undo). A restore of one of those entries (_restore, as entries.restore_entry) shows such an
@@ -157,7 +156,7 @@ def _batch(s, user_id: int, batch_id, lock: bool = False):
     """The person's own batch by its id, or None: another person's, an erased one and a malformed id alike. lock: its
     row held (FOR UPDATE) to the end of the transaction."""
     found = common.entry_id(batch_id)
-    if found is None or not import_store.folded():
+    if found is None:
         return None
     query = select(import_store.Batch).where(import_store.Batch.user_id == user_id, import_store.Batch.id == found)
     return s.scalar(query.with_for_update() if lock else query)

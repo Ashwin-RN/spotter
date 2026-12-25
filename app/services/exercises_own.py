@@ -1,6 +1,4 @@
-"""A person's own exercises and their own names for exercises (Stage 9, package PX-A). Live only on the folded surface
-(import_store.folded: the rebuild on and every store switched); anywhere else each function answers not_allowed and
-nothing is read or written.
+"""A person's own exercises and their own names for exercises (Stage 9, package PX-A).
 
 A name Spotter does not know is kept as the person wrote it and tracked as their own exercise, made here on the
 person's own say (the import page, or the assistant on their yes), never on a guess and never as a side effect of a
@@ -39,7 +37,7 @@ Package PX-B adds the ways in that make one on the person's say:
     listing(user_id)
         A read for the person's own page: their own exercises (hidden ones too) with what each records, its link,
         whether it is hidden and their names for it, their other names, the merges to offer and Spotter's names a
-        link or a name may point at. Empty anywhere but the folded surface.
+        link or a name may point at.
 
 exercise and into: an id, or a name as written (an own exercise by its exact name; into by the person's list).
 Each write locks the account first (common.lock_user), checks the write limit, then the person's consent to change
@@ -48,9 +46,8 @@ answer says so), and keeps the row's version in fitness_revision (kind exercise 
 as the plan store's changes are kept. Answers: {exercise | alias, summary} or {error, message, fix}."""
 import json
 import logging
-import re
 
-from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select
 
 from app import db, exercises as exercise_list, fitness_store, formatting, import_store, rules
 from app.memory_store import MemoryNote
@@ -83,11 +80,6 @@ def note_id(key) -> int | None:
     return int(key[4:])
 
 
-def _off() -> dict:
-    return rules.error("not_allowed", "A person's own exercises come with the rebuilt store, not on this account yet.",
-                       "Use a name from list_exercises.")
-
-
 def _item(e: Exercise, mine: rules.Own) -> dict:
     """An own exercise as these answers give it."""
     row = mine.rows.get(e.name)
@@ -109,11 +101,9 @@ def _keep(s, row, kind: str, by: str, extra: dict | None = None) -> None:
 
 
 def _write(user_id: int, by: str, work) -> dict:
-    """work(s, user) inside the account lock, after the write limit and the consent check, on the folded surface. A
+    """work(s, user) inside the account lock, after the write limit and the consent check. A
     refusal keeps nothing of work. Inside a caller's transaction (all_or_none, a web write) work is a savepoint of it:
     a refusal takes back this write alone, and what the caller wrote before it stays for the caller to keep or not."""
-    if not import_store.folded():
-        return _off()
     err = check_by(by)
     if err:
         return err
@@ -378,11 +368,6 @@ def link(user_id: int, exercise, linked_to, by: str = "claude") -> dict:
     return _write(user_id, by, work)
 
 
-def _sets_of(s, user_id: int, exercise_id: int):
-    return select(fitness_store.ActivitySet).where(fitness_store.ActivitySet.user_id == user_id,
-                                                   fitness_store.ActivitySet.exercise_id == exercise_id)
-
-
 def _routines(s, user_id: int) -> list:
     return list(s.scalars(select(fitness_store.PlanRoutine).where(fitness_store.PlanRoutine.user_id == user_id)))
 
@@ -459,10 +444,8 @@ UNDONE_KINDS = ("lift_session", "cardio_entry")  # the entries an import writes 
 
 
 def _reserved(s, user_id: int, besides: int | None = None) -> set[int]:
-    """The own exercise ids an import plan of the person's names (import_parts.reserved), on the folded surface;
+    """The own exercise ids an import plan of the person's names (import_parts.reserved);
     besides: that batch's own plan left out, read from the same rows (import_run_exercise)."""
-    if not import_store.folded():
-        return set()
     if besides is not None:
         R = import_store.RunExercise
         return set(s.scalars(select(R.exercise_id).where(R.user_id == user_id, R.batch_id != besides)))
@@ -509,10 +492,7 @@ def hidden_by_undo(s, row: Exercise) -> bool:
 def show_for(s, user_id: int, entry, by: str) -> None:
     """An entry just brought back (restore_entry, or an undo putting back an entry an import deleted): each own exercise
     it names that an import's undo hid, and that is as that undo left it (hidden_by_undo), shown again (_show), so its
-    entry is never live under an exercise the lists leave out. A hide of any other cause stays. Off the folded surface,
-    where no own exercise exists, nothing."""
-    if not import_store.folded():
-        return
+    entry is never live under an exercise the lists leave out. A hide of any other cause stays."""
     if isinstance(entry, fitness_store.ActivitySession):
         ids = {x.exercise_id for x in entry.sets}
     elif isinstance(entry, fitness_store.ActivityCardio):
@@ -753,9 +733,7 @@ def alias(user_id: int, words, exercise, by: str = "claude") -> dict:
 
 def mergeable(user_id: int) -> dict:
     """{exercises: [{name, id, shared}]}: each own exercise, not hidden, whose name Spotter's list now takes (a name,
-    an alias or a "Name (Equipment)" form), to offer a merge on the person's yes. [] anywhere but the folded surface."""
-    if not import_store.folded():
-        return {"exercises": []}
+    an alias or a "Name (Equipment)" form), to offer a merge on the person's yes."""
     with db.new_session() as s:
         mine = own(s, user_id)
         live = [e.name for e in _shared_rows(s, retired=False)]
@@ -771,8 +749,8 @@ OWN_NAMES_MOST = 50  # names one log or import call may ask to keep
 
 
 def sent_names(value, field: str) -> tuple[list[str] | None, dict | None]:
-    """details.own or own as sent: a name, or a list of 1 to OWN_NAMES_MOST names, each text. Their words are the
-    folded surface's (agent_text.OWN_SHAPE)."""
+    """details.own or own as sent: a name, or a list of 1 to OWN_NAMES_MOST names, each text (agent_text.OWN_SHAPE
+    says so)."""
     from app import agent_text
     names = [value] if isinstance(value, str) else value
     if not isinstance(names, list) or not 0 < len(names) <= OWN_NAMES_MOST or not all(
@@ -823,10 +801,7 @@ def _shared_takes(name: str) -> bool:
 
 
 def own_lift_names(user_id: int) -> list[str]:
-    """The person's own lifts by name, hidden ones too, in the order they were made: each one's page. [] anywhere but
-    the folded surface."""
-    if not import_store.folded():
-        return []
+    """The person's own lifts by name, hidden ones too, in the order they were made: each one's page."""
     with db.new_session() as s:
         return list(s.scalars(select(Exercise.name).where(Exercise.user_id == user_id, Exercise.kind == "lift")
                               .order_by(Exercise.id)))
@@ -835,9 +810,6 @@ def own_lift_names(user_id: int) -> list[str]:
 def listing(user_id: int) -> dict:
     """See the module notes. {exercises: [{id, name, kind, records, linked_to, hidden, aliases}], names: [{words,
     exercise}], mergeable: [{name, id, shared}], shared: {lift: [names], cardio: [names]}}."""
-    empty = {"exercises": [], "names": [], "mergeable": [], "shared": {"lift": [], "cardio": []}}
-    if not import_store.folded():
-        return empty
     with db.new_session() as s:
         mine = own(s, user_id)
         rows = list(s.scalars(select(Exercise).where(Exercise.user_id == user_id).order_by(Exercise.id)))
@@ -846,5 +818,4 @@ def listing(user_id: int) -> dict:
     words = sorted(mine.words.items(), key=lambda item: item[0].casefold())
     items = [{**_item(e, mine), "aliases": [w for w, name in words if name == e.name]} for e in rows]
     names = [{"words": w, "exercise": name} for w, name in words]
-    return {**empty, "exercises": items, "names": names, "mergeable": mergeable(user_id)["exercises"],
-            "shared": shared}
+    return {"exercises": items, "names": names, "mergeable": mergeable(user_id)["exercises"], "shared": shared}

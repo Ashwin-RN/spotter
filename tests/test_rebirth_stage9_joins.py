@@ -20,7 +20,7 @@ from pathlib import Path
 
 from sqlalchemy import func, select
 
-from app import agent_text, db, import_store, mcp_server
+from app import agent_text, db, mcp_server
 from app import weight_store as store
 from app.models import Exercise
 from app.services import common, exercises_own, import_file, imports
@@ -66,7 +66,7 @@ def test_the_undone_result_says_the_sentence_too(site):
 # ---------------------------------------------------------------- 2. the import limit
 
 def test_the_limit_is_50000_on_the_folded_surface_and_10000_everywhere_else():
-    assert common.IMPORT_LIMIT == imports.IMPORT_LIMIT == 10_000
+    assert common.IMPORT_LIMIT == 10_000
     assert common.FOLDED_IMPORT_LIMIT == imports.FOLDED_IMPORT_LIMIT == 50_000
     assert "At most 50,000 imported rows in any 24 hours." in agent_text.IMPORT_DESCRIPTION.replace("\n", " ")
     assert "10,000" not in agent_text.IMPORT_DESCRIPTION
@@ -156,13 +156,9 @@ def test_list_exercises_with_50_own_or_fewer_is_as_it_was(site):
 
 # ---------------------------------------------------------------- 5. stone
 
-def test_stone_is_a_weight_unit_on_the_folded_surface_only(monkeypatch):
-    monkeypatch.setattr(import_store, "folded", lambda: True)
+def test_stone_is_a_weight_unit_of_an_import():
     assert imports._units({"weight_unit": "st"}) == ({"weight_unit": "st"}, None)
     assert imports._units({"weight_unit": "ST_LB"}) == ({"weight_unit": "st_lb"}, None)
-    monkeypatch.setattr(import_store, "folded", lambda: False)
-    _, refused_off = imports._units({"weight_unit": "st"})
-    assert refused_off["error"] == "invalid_unit" and refused_off["fix"] == imports.UNIT_FIX
     assert imports.STONE == 6.35029318 and abs(imports.STONE - 14 * 0.45359237) < 1e-12
 
 

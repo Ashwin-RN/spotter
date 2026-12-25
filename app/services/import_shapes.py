@@ -1,5 +1,5 @@
 """The shapes of files the import page did not recognise (Stage 9, package P5): which unknown exports people bring, so
-a reader can be written in code later. Live only on the folded surface, where the page that sends them is.
+a reader can be written in code later.
 
 A shape is the file kind (csv or json) and its column names, each normalised (spaces folded, case folded) and the
 list sorted: its fingerprint is the SHA-256 of that, as canonical JSON. The page sends, for each file it did not
@@ -51,10 +51,10 @@ def _text(value) -> str:
 
 def record(s, user_id: int, shapes: list[dict], now) -> None:
     """See the module notes. shapes: as import_file.posted keeps them ({file_kind, headers, kind, fields,
-    date_format}). Nothing is recorded off the folded surface. Each fingerprint is held first (_hold), so the
+    date_format}). Each fingerprint is held first (_hold), so the
     count below reads every other account's row committed for it, whatever the timing: two accounts that take a
     shape over THRESHOLD at the same instant keep its names readable, and neither raises."""
-    if not shapes or not import_store.folded():
+    if not shapes:
         return
     seen = import_store.ShapeSeen
     sent = [(fingerprint(shape["file_kind"], shape["headers"]), shape) for shape in shapes[:SHAPES_SENT]]

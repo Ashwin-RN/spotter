@@ -1,16 +1,15 @@
 """An import written in parts (Stage 9, P6): a file the person mapped and said yes to is accepted whole, and a runner
-writes it a part at a time after the request that accepted it. Live only on the folded surface
-(import_store.folded); with the rebuild off or in a mixed state nothing here is called.
+writes it a part at a time after the request that accepted it.
 
 The tables are migrations/import_v4.py's (0034): import_run (one per batch written in parts), import_rows (a large
 send's rows until its yes), import_part (the plan's parts) and import_run_exercise (the exercises a plan names).
 
 The plan path: the rows are stored (put_rows), the runner checks them (prepare, then bind: plan version v, its parts,
-its reservations and its preview, behind a token of HOLD), the yes accepts that version (accept) in one transaction,
-and the runner writes the parts (run_once). Today's path: a page send that is small and every chat call is decided
-and written in the confirming request as before; on the folded surface, when that write would pass the 24-hour
-window or the account has an unfinished run, the yes builds the plan from the decision it just checked
-(prepare(decision=...), bind(token=False), accept) and writes nothing in the request. No request writes a part.
+its reservations and its preview, behind a token of HOLD), the yes accepts that version (accept) in one transaction, and
+the runner writes the parts (run_once). The inline path: a page send that is small and every chat call is decided and
+written in the confirming request; when that write would pass the 24-hour window or the account has an unfinished run,
+the yes builds the plan from the decision it just checked (prepare(decision=...), bind(token=False), accept) and writes
+nothing in the request. No request writes a part.
 
 Lock order everywhere: the account (lock_user), then the stage hold (staging only), then the batch FOR UPDATE, then
 the run FOR UPDATE, then parts FOR UPDATE by number. Every part runs on a fresh db.session_scope(), never inside
@@ -47,7 +46,7 @@ from app.services import imports
 
 # ---------------------------------------------------------------- constants (section 5)
 
-SMALL_ENTRIES = 2_000  # today's path: a page send of at most this many entries,
+SMALL_ENTRIES = 2_000  # the inline path: a page send of at most this many entries,
 SMALL_SETS = 10_000  # sets,
 SMALL_ROWS = 2_000  # and rows (small)
 PART_ENTRIES = 1_000  # a part's cost: its entries plus its replace ids, at most this
@@ -340,7 +339,7 @@ def day_over(rows: list, user) -> str | None:
         if kind is None:
             continue
         try:
-            on, err = imports._date(r["date"], user, today, kind, lifetime=True)
+            on, err = imports._date(r["date"], user, today, kind)
         except (ValueError, OverflowError):
             continue
         if on is None or err is not None:
@@ -410,7 +409,7 @@ def _sizes(rows: list) -> tuple[int, int]:
 
 
 def small(rows: list) -> bool:
-    """Whether a send takes today's path: at most SMALL_ENTRIES entries, SMALL_SETS sets and SMALL_ROWS rows."""
+    """Whether a send takes the inline path: at most SMALL_ENTRIES entries, SMALL_SETS sets and SMALL_ROWS rows."""
     if len(rows) > SMALL_ROWS:
         return False
     entries, sets = _sizes(rows)
@@ -566,7 +565,7 @@ def _written_by(s, user_id: int, batch_id: int, pairs: set) -> set:
 
 
 def _estimate_kg(s, user, to_write: list[dict], replaced: dict, today: date):
-    """Body weight now as the inline write reads it for cardio (imports._write_many): body.current over the live
+    """Body weight now as the inline write reads it for cardio (imports._write): body.current over the live
     weigh-ins less every weigh-in a group replaces, plus the plan's own, at today. None when no cardio needs it."""
     from app.services import body
     if not any(r["kind"] == "cardio_entry" and not r.get("kept") for r in to_write):
@@ -682,9 +681,9 @@ def _cut(order: list, cost, limit: int) -> list[list]:
 def window(s, user, decision) -> Window:
     """What the 24-hour window lets in of a decision's entries, part by part as prepare cuts them and the runner
     writes them (section 6.4 step 6), at the times the runner would read now: the one reckoning behind the preview's
-    words, on the plan path (Plan.window) and on today's path past the window alike."""
+    words, on the plan path (Plan.window) and on the inline path past the window alike."""
     _, days, order, replaced = _days(decision)
-    limit = imports._limit()
+    limit = imports.FOLDED_IMPORT_LIMIT
     sizes = [sum(_cost(days, replaced, key)[0] for key in keys)
              for keys in _cut(order, lambda key: _cost(days, replaced, key), limit)]
     now = db.utcnow()
@@ -715,7 +714,7 @@ def prepare(s, user, batch, rows, meta, choices, *, decision=None) -> Plan:
     exercises = _exercise_revisions(s, _row_exercises(to_write))
     del to_write
     seen = _seen(s, user.id, order)
-    limit = imports._limit()
+    limit = imports.FOLDED_IMPORT_LIMIT
 
     def cost(key):
         return _cost(days, replaced, key)
@@ -1434,7 +1433,7 @@ def _write_in(s, user_id: int, batch_id: int, generation: int, now: datetime, he
     if part is None:
         _finish(s, user_id, batch, run, now)
         return
-    at = _wait_at(s, user_id, now, part.entries, imports._limit())
+    at = _wait_at(s, user_id, now, part.entries, imports.FOLDED_IMPORT_LIMIT)
     if at is not None:
         run.state, run.next_attempt_at = "waiting", at
         _release(run)
@@ -1649,7 +1648,7 @@ class Runner:
     def _restart(self) -> None:
         """restart_stuck, once it has succeeded: at the runner's start, and on each turn after a try that failed (a
         database not yet reachable at start must not leave a stuck run waiting for the next process)."""
-        if self.restarted or not import_store.folded():
+        if self.restarted:
             return
         try:
             restart_stuck()
@@ -1660,8 +1659,6 @@ class Runner:
     def _turn(self) -> float | None:
         """One turn of the loop: the seconds to wait before the next, or None when stopping."""
         self._restart()
-        if not import_store.folded():
-            return POLL_SECONDS
         if self.admission is not None and not self.admission.runner_slot():
             return 1
         started = time.monotonic()

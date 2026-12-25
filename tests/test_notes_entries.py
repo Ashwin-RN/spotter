@@ -526,7 +526,7 @@ def _notes_stored(uid) -> dict:
                 for kind, model in ENTRY_MODELS.items()}
 
 
-@pytest.mark.parametrize("chunk", [imports.CHUNK, 0], ids=["many a statement", "one at a time"])
+@pytest.mark.parametrize("chunk", [imports.CHUNK, 1], ids=["many a statement", "one at a time"])
 def test_folded_an_import_of_each_kind_works_and_writes_no_note(person, monkeypatch, chunk):
     monkeypatch.setattr(imports, "CHUNK", chunk)
     out = imported(person, *ROWS)
@@ -544,16 +544,6 @@ def test_folded_an_import_in_parts_works_and_writes_no_note(person, monkeypatch)
         run_row = s.scalar(select(import_store.Run).where(import_store.Run.user_id == person))
         assert (run_row.batch_id, run_row.state, run_row.entries_written) == (batch, "done", 5)
     assert _notes_stored(person) == {"bodyweight": [""], "measurement": [""], "food_entry": [""], "climb": []}
-
-
-@pytest.mark.parametrize("mixed", sorted(MIXED), indirect=True)
-def test_mixed_an_import_of_each_kind_works_and_writes_no_note(mixed):
-    uid = _mixed_person(mixed)
-    out = ok(services.import_entries(uid, {"rows": list(ROWS), "dry_run": False, **UNITS}, "claude"))
-    assert not out.get("dry_run")
-    found = _notes_stored(uid)
-    assert found["bodyweight"] == [""] and found["measurement"] == ([""] if measure_store.active() else [])
-    assert found["food_entry"] == ([""] if fitness_store.active("food") else [])
 
 
 # What imports._content gave these rows before 0035: the content a source's row is compared by.

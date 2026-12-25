@@ -191,17 +191,6 @@ def test_the_cap_is_200_hidden_ones_counted(person):
     assert len(owned_rows(person)) == 500
 
 
-@pytest.mark.old_side
-def test_off_the_folded_surface_every_write_is_refused_and_nothing_is_stored(make_user):
-    uid = make_user(time_zone="UTC").id
-    assert not import_store.folded()
-    for out in (own_ex.create(uid, SLED), own_ex.rename(uid, 1, "x"), own_ex.link(uid, 1, None),
-                own_ex.hide(uid, 1), own_ex.merge_into(uid, 1, "Back Squat"), own_ex.alias(uid, "x", "Back Squat")):
-        assert out["error"] == "not_allowed", out
-    assert owned_rows(uid) == []
-    assert own_ex.mergeable(uid) == {"exercises": []}
-
-
 # ---------------------------------------------------------------- the resolver
 
 def test_the_resolver_takes_the_persons_alias_then_their_own_name_then_the_shared_list(person):

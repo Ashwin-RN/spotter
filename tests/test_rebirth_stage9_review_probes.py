@@ -489,7 +489,7 @@ def test_sn6_at_the_write_limit_the_import_page_answers_429_and_changes_nothing(
 
 
 def test_sn6_the_yes_on_the_import_page_rechecks_consent_under_the_account_lock(person, monkeypatch):
-    """SN6 (its D6 part): the page's yes runs as a web call (context_import._as_web sets the call), so the account
+    """SN6 (its D6 part): the page's yes runs as a web call (import_file._as_web sets the call), so the account
     lock re-checks what the door checked."""
     seen = []
     real = common._recheck
@@ -500,27 +500,6 @@ def test_sn6_the_yes_on_the_import_page_rechecks_consent_under_the_account_lock(
 
 
 # ---------------------------------------------------------------- the old and the mixed surface (against d4013f0)
-
-PUSH_UP = {"kind": "lift_session", "date": "2026-12-01", "sets": [{"exercise": "Push-Up", "weight": 0, "reps": 12}]}
-
-
-@pytest.mark.old_side
-def test_sa20_with_the_rebuild_off_a_0_kg_set_is_the_heaviest_as_at_d4013f0(make_user):
-    """SA20: with the rebuild off, a preview of a 0 kg Push-Up set answers heaviest_set_kg 0, as d4013f0 did
-    (git show d4013f0:app/services/imports.py, _ranges: every set's weight)."""
-    uid = make_user(time_zone="UTC").id
-    out = services.import_entries(uid, {"rows": [PUSH_UP], "weight_unit": "kg"}, "claude")
-    assert out["ranges"]["heaviest_set_kg"] == 0, f"heaviest_set_kg is {out['ranges']['heaviest_set_kg']!r}"
-
-
-@pytest.mark.parametrize("mixed", ["five, no notes"], indirect=True)
-def test_sa20_on_a_mixed_surface_a_0_kg_set_is_the_heaviest_as_at_d4013f0(mixed):
-    """SA20: some stores switched: the same, as d4013f0."""
-    client, token, uid = mixed
-    ok(services.update_settings(uid, {"time_zone": "UTC"}, "web"))
-    out = call(client, token, "import_entries", rows=[PUSH_UP], weight_unit="kg")
-    assert out["ranges"]["heaviest_set_kg"] == 0, f"heaviest_set_kg is {out['ranges']['heaviest_set_kg']!r}"
-
 
 @pytest.mark.parametrize("mixed", ["five, no notes"], indirect=True)
 def test_sn10_on_a_mixed_surface_the_exercises_page_is_not_found_signed_out_too(mixed):

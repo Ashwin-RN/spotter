@@ -79,7 +79,7 @@ def imp(user, *rows, dry=False, by="claude", **data):
     """An import of these rows, in kg, km and cm unless data names a unit. dry=None leaves dry_run out. A write
     (dry False) is shown first and written with its preview's token, as an assistant makes one."""
     sent = {"rows": list(rows), **{k: v for k, v in {**UNITS, **data}.items() if v is not None}}
-    if dry is False and by == "claude":
+    if dry is False:
         return brought_in(user.id, sent, by)
     if dry is not None:
         sent["dry_run"] = dry
@@ -999,29 +999,9 @@ def test_a_missing_unit_is_refused_before_too_many_items(user):
     assert imp(user, *rows * 10, **NO_UNIT)["error"] == "rows_out_of_range"
 
 
-@pytest.mark.old_side
-def test_known_limit_utc_rows_sent_again_after_a_time_zone_change_are_written_again(user):
-    """Not built in version 1, documented (the review's M1). A timestamp in UTC takes the person's date in the zone
-    set when it is imported, and every key holds the date. After a change of zone the same rows can land on another
-    date, and are written there again. A timestamp with its own offset, and a plain date, do not move."""
-    from app.models import Bodyweight, CardioEntry, LiftSession, Measurement
-    utc = "2026-11-07T20:00:00Z"   # 8 Nov in Kolkata (01:30), 7 Nov in New York (15:00)
-    rows = [weigh(utc, 80), run(utc, "Outdoor Run", 30, 5), lift("2026-11-07T20:00:00+00:00", ("Deadlift", 100, 5))]
-    kept = [weigh("2026-11-05T20:00:00+05:30", 81), measure("2026-11-04", "waist", 84)]
-    first = imp(user, *rows, *kept, by="web")
-    assert first["row_outcomes"]["written"] == 5 and first["from"] == "2026-11-04" and first["to"] == "2026-11-08"
-    with db.session_scope() as s:
-        s.get(User, user.id).time_zone = "America/New_York"
-    again = imp(user, *rows, *kept, by="web")
-    assert again["row_outcomes"] == {"written": 3, "already_there": 2, "day_taken": 0, "failed": 0}
-    weigh_ins = sorted((b.date.isoformat(), b.kg) for b in rows_of(Bodyweight, user.id, deleted_at=None))
-    assert weigh_ins == [("2026-11-05", 81.0), ("2026-11-07", 80.0), ("2026-11-08", 80.0)]   # one row, twice
-    assert total(CardioEntry, user.id) == 2 and total(LiftSession, user.id) == 2 and total(Measurement, user.id) == 1
-
-
 def test_utc_rows_sent_again_after_a_time_zone_change_are_already_there_on_the_date_they_were_written_on(user):
-    """The limit above, gone: a row in UTC is known by its moment (docs/can-and-cant-switched.md, "Sending the same
-    rows again")."""
+    """A row in UTC is known by its moment (docs/can-and-cant-switched.md, "Sending the same rows
+    again")."""
     utc = "2026-11-07T20:00:00Z"   # 8 Nov in Kolkata (01:30), 7 Nov in New York (15:00)
     rows = [weigh(utc, 80), measure(utc, "waist", 84), meal(utc, ("Oats", 350, "breakfast")),
             run(utc, "Outdoor Run", 30, 5), lift(utc, ("Deadlift", 100, 5))]

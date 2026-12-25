@@ -16,8 +16,9 @@ from app import weight_store as store
 from app.models import Exercise, User
 from app.services import account, common, consent, import_file, import_undo, imports, lifts
 from tests import old_import_flow
+from tests.test_rebirth_agent_surface import MIXED, mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_import_batch import (  # noqa: F401 - fixtures among them
-    MIXED, batches, count, food, imported, items, live, mixed, proposals, run, waist, weigh)
+    batches, count, food, imported, items, live, proposals, run, waist, weigh)
 from tests.test_rebirth_memory import NOW, ok, person, site, switched  # noqa: F401 - fixtures
 from tests.test_web import only_user, seam, session_of, sign_in, web_client  # noqa: F401 - fixtures
 
@@ -333,6 +334,39 @@ def test_with_scripts_off_pasted_rows_are_read_by_the_server_and_previewed(site)
     view = shown(uid, batch)
     assert view["writes"] == 1 and group(view, "left_out")["rows"] == 1 and "weights in lb" in view["units"]
     assert stages(uid) == 1
+
+
+def test_a_yes_once_health_consent_is_taken_back_saves_nothing(person):
+    batch = staged(person, weigh("2026-12-14", 80))
+    version = shown(person, batch)["version"]
+    consent.take_back(person, "health")
+    assert import_file.confirm(person, batch, version)["error"] == "consent_required"
+    assert live(store.Weight, person) == 0
+
+
+def test_a_pasted_line_is_read_by_its_kind_or_left_out_with_its_reason():
+    text = """Kind,date,WEIGHT,exercise,reps,description,kcal,meal
+bodyweight,2026-12-14T07:00:00+05:30,80,,,,,
+bodyweight,2026-12-14T07:00:00,80,,,,,
+bodyweight,14/12/2026,80,,,,,
+bodyweight,,80,,,,,
+dance,2026-12-14,80,,,,,
+lift_session,2026-12-14,60,Back Squat,5,,,
+lift_session,2026-12-14,65,Back Squat,4,,,
+food_entry,2026-12-14,,,,Oats,350, Snacks
+food_entry,2026-12-14,,,,Oats,350,brunch
+bodyweight,2026-12-14,80
+"""
+    data, why = import_file.pasted(text, {"weight_unit": " kg "})
+    assert why is None and data["units"] == {"weight_unit": "kg"}
+    assert data["rows"] == [
+        {"kind": "bodyweight", "date": "2026-12-14T07:00:00+05:30", "weight": "80"},
+        {"kind": "lift_session", "date": "2026-12-14", "sets": [
+            {"exercise": "Back Squat", "weight": "60", "reps": "5"}, {"exercise": "Back Squat", "weight": "65", "reps": "4"}]},
+        {"kind": "food_entry", "date": "2026-12-14", "entries": [{"description": "Oats", "kcal": "350", "meal": "snack"}]}]
+    assert {x["reason"]: x["rows"] for x in data["left_out"]} == {
+        "Use an ISO date or timestamp with its offset.": 2, "Missing date.": 1, "This row kind is not supported.": 1,
+        "Use a standard meal: breakfast, lunch, dinner or snack.": 1, "A line does not have one cell for each column": 1}
 
 
 def test_a_send_too_large_for_one_post_is_refused_by_the_request_limit_not_raised(site):

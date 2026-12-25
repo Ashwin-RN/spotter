@@ -1,13 +1,12 @@
-"""The import page on the folded surface (Stage 9, package P4a): a file's rows, read in the person's browser, staged,
-previewed and published as one batch. Live only on the folded surface (import_store.folded: the rebuild on and every
-store switched); in every other state /settings/import is the pilot page (context_import), as before.
+"""The import page (Stage 9, package P4a): a file's rows, read in the person's browser, staged, previewed and
+published as one batch.
 
 The file never reaches Spotter. app/static/import.js reads it on the person's device, the person maps its columns, and
 the page posts only the mapped rows, as JSON in a form field, in the shape import_entries takes (posted). With scripts
-off, pasted text is read here instead (pasted): a header naming Spotter's fields, as the pilot's generic CSV.
+off, pasted text is read here instead (pasted): a header naming Spotter's fields (PASTED_FIELDS).
 
 stage(user_id, data) -> {batch} | {error, message}
-    Every row checked and decided by import_entries' own code (imports._run, bound): the six counts, a held day kept
+    Every row checked and decided by import_entries' own code (imports._run): the six counts, a held day kept
     as Spotter's. The rows are kept in import_stage under a staged import_batch, outside the account lock but one
     staging of an account at a time (_one_stage), and the
     preview is bound to the evidence it was decided on by a proposal (weight.pend, channel web) that lasts HOLD, the
@@ -18,7 +17,7 @@ stage(user_id, data) -> {batch} | {error, message}
     LEFT; no other value of the file), MAPPINGS_KEPT at most, the least recently saved dropped first. Each file the
     page did not recognise and the person mapped is counted by its shape once the preview is made (import_shapes, P5):
     a hash per account, the names readable only once 3 accounts bring it.
-    The import page's lift sets also take a time and a distance (imports._check_lift, timed), bound page.
+    The import page's lift sets also take a time and a distance (imports._check_lift).
 view(user_id, batch_id, review=False) -> what the page shows
     A staged batch is decided again from its rows: the six counts with reasons and examples, the units, the
     weigh-ins that need a look and each lift's heaviest set beside the person's own, the held days and, with review,
@@ -52,7 +51,7 @@ and the mark goes to that batch's record.
 A send may carry the file's lines beside its rows (posted, G2 and G3): left_lines, where each reason's rows were left
 out, and row_lines, the runs of file lines each sent row was made from. The page's details keep them; the preview
 names a left-out reason's lines and days on a line of its own, and says a refusal by its file line and counts refused
-rows in file rows. With neither, every word is as before. Beside row_lines the page also sends row_files, the file
+rows in file rows. With neither, counts are of the rows as sent. Beside row_lines the page also sends row_files, the file
 each row came from when there are several (two files share line numbers), and line_sets, how many sets each line of a
 session made, where that is not one a line. The one count of rows is file_rows, of those three (FILE_LINES), and it
 says so where it cannot be exact (counts_in_file, counts_said).
@@ -82,13 +81,13 @@ from sqlalchemy import delete, func, or_, select, update
 from app import db, fitness_store, formatting, import_store, metrics, rules, users
 from app import weight_store as store
 from app.models import ExerciseAlias, User
-from app.services import body, common, context_import, entries, import_shapes, imports, measurements, weight
+from app.services import body, common, entries, import_shapes, imports, measurements, weight
 from app.services import lifts as lifts_service
 from app.services.common import check_write_limit, lock_user, no_account
 
 log = logging.getLogger(__name__)
 
-HOLD = timedelta(minutes=30)  # a staged preview's life on the page: the pilot page's 30 minutes
+HOLD = timedelta(minutes=30)  # a staged preview's life on the page
 WAIT = timedelta(hours=24)  # a preview waiting for room for the person's own exercises (_over_cap): time to make room
 ROWS_LIFE = timedelta(hours=24)  # a send's rows and its batch (P6): a preview whose token ended is offered again
 ROWS = (1, 200_000)  # rows a send holds: a session, a weigh-in, a measurement, a cardio entry or a day's food is one
@@ -106,6 +105,15 @@ REVIEW_DAYS = 60  # held days the review lists
 LIFT_DAYS = 365  # how far back a lift's heaviest set in Spotter is read
 LIFT_HIGH, LIFT_LOW = 1.5, 0.5  # a file's heaviest set past these times the person's own is flagged
 PASTE_CHARACTERS = 1_000_000
+PASTE_COLUMNS = 160
+PASTED_FIELDS = {  # beside kind and date, what each kind's line gives; any other column is not read
+    "lift_session": ("exercise", "weight", "reps"),
+    "bodyweight": ("weight",),
+    "measurement": ("measurement_kind", "value"),
+    "food_entry": ("description", "kcal", "meal"),
+    "cardio_entry": ("exercise", "minutes", "distance"),
+}
+PASTED_MEALS = {"breakfast": "breakfast", "lunch": "lunch", "dinner": "dinner", "snack": "snack", "snacks": "snack"}
 UNIT_FIELDS = tuple(imports.UNITS)
 SHAPE = re.compile(r"[a-z0-9_]{1,32}")
 MAPPING_KEYS = ("headers", "shape", "kind", "fields", "date_format", "zone", "units", "options", "names")
@@ -391,11 +399,6 @@ def _cut_sent(raw) -> dict | None:
     return {"entries": raw["entries"], "characters": raw["characters"]}
 
 
-def _mapping(raw) -> dict | None:
-    """A mapping as it is saved, or None when it is not one: its headers in order and the choices made for them."""
-    return _mapping_kept(raw)[0]
-
-
 def _mapping_kept(raw) -> tuple[dict | None, int]:
     """(the mapping as it is saved, or None when it is not one; how many of its names were not kept). A list of names
     past NAMES_SAVED keeps its first NAMES_SAVED, and names are then dropped from the end until the mapping fits
@@ -483,9 +486,55 @@ def fingerprint(headers: list[str]) -> str:
     return hashlib.sha256(json.dumps(headers, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+class _Unread(ValueError):
+    """A pasted line that cannot be read as a row: its message is the reason, as the person reads it."""
+
+
+def _word(text: str) -> str:
+    return " ".join(text.strip().casefold().split())
+
+
+def _filled(line: dict, column: str) -> str:
+    value = line.get(column, "")
+    if not value:
+        raise _Unread(f"Missing {column}.")
+    return value
+
+
+def _pasted_date(value: str) -> str:
+    """A date alone, or a timestamp with its offset, as import_entries takes it."""
+    try:
+        if len(value) == 10:
+            return date.fromisoformat(value).isoformat()
+        moment = datetime.fromisoformat(value)
+        if moment.utcoffset() is not None:
+            return moment.isoformat()
+    except ValueError:
+        pass
+    raise _Unread("Use an ISO date or timestamp with its offset.")
+
+
+def _pasted_row(line: dict) -> dict:
+    """One pasted line ({column: text}) as the row import_entries takes, or _Unread."""
+    kind = _word(_filled(line, "kind"))
+    if kind not in PASTED_FIELDS:
+        raise _Unread("This row kind is not supported.")
+    row = {"kind": kind, "date": _pasted_date(_filled(line, "date"))}
+    fields = {k: line[k] for k in PASTED_FIELDS[kind] if line.get(k)}
+    if kind == "lift_session":
+        return {**row, "sets": [fields]}
+    if kind != "food_entry":
+        return {**row, **fields}
+    if "meal" in fields:
+        fields["meal"] = PASTED_MEALS.get(_word(fields["meal"]))
+        if fields["meal"] is None:
+            raise _Unread("Use a standard meal: breakfast, lunch, dinner or snack.")
+    return {**row, "entries": [fields]}
+
+
 def pasted(text, units: dict) -> tuple[dict | None, str | None]:
     """Pasted rows, read here when the page's script is off: CSV or tab separated, the first line naming Spotter's
-    fields (kind, date, and each kind's own, as the pilot's generic CSV). Lift sets of one date are one session. A
+    fields (kind, date, and each kind's own, PASTED_FIELDS). Lift sets of one date are one session. A
     line that cannot be read is left out, with its reason. Pasted text is not a file: nothing of it is kept but rows."""
     if not isinstance(text, str) or not text.strip():
         return None, "Paste rows first."
@@ -497,8 +546,8 @@ def pasted(text, units: dict) -> tuple[dict | None, str | None]:
     first = text.splitlines()[0]
     try:
         reader = csv.reader(StringIO(text, newline=""), delimiter="\t" if "\t" in first else ",", strict=True)
-        header = [context_import._key(h) for h in next(reader, [])]
-        if not header or not all(header) or len(set(header)) != len(header) or len(header) > context_import.MAX_COLUMNS:
+        header = [_word(h) for h in next(reader, [])]
+        if not header or not all(header) or len(set(header)) != len(header) or len(header) > PASTE_COLUMNS:
             return None, "The first line must name each column once: kind, date, then each kind's fields."
         rows, sessions, left = [], {}, {}
         for cells in reader:
@@ -509,8 +558,8 @@ def pasted(text, units: dict) -> tuple[dict | None, str | None]:
                 left[reason] = left.get(reason, 0) + 1
                 continue
             try:
-                row, _ = context_import._generic({k: v.strip() for k, v in zip(header, cells)})
-            except context_import.UploadError as e:
+                row = _pasted_row({k: v.strip() for k, v in zip(header, cells)})
+            except _Unread as e:
                 left[str(e)[:REASON_CHARACTERS]] = left.get(str(e)[:REASON_CHARACTERS], 0) + 1
                 continue
             if row["kind"] == "lift_session" and row["date"] in sessions:
@@ -532,6 +581,21 @@ def pasted(text, units: dict) -> tuple[dict | None, str | None]:
 
 
 # ---------------------------------------------------------------- staging
+
+def _as_web(user_id: int, work):
+    """work, run as the import page's own call: on the web channel, asking for the terms and the health consent beside
+    what the request already asks (common.needing). An account that stopped being one this call may write to on the
+    way is told so in the page's words."""
+    call = common.CALL.get()
+    needs = common.needing(call.needs if call else None, *common.Needs(True, True, ("terms", "health")))
+    token = common.CALL.set(common.Call("import_csv", "web", user_id, needs))
+    try:
+        return work()
+    except common.AccountChanged:
+        return _fail("consent_required", "You no longer have permission to import health data.")
+    finally:
+        common.CALL.reset(token)
+
 
 def stage(user_id: int, data: dict) -> dict:
     """See the module notes. The names the person keeps as their own exercises are made first, then their own names
@@ -563,7 +627,7 @@ def stage(user_id: int, data: dict) -> dict:
 
     def work():
         return exercises_own.all_or_none(user_id, keep_and_stage, first=lambda s: _one_stage(s, user_id))
-    return context_import._as_web(user_id, work)
+    return _as_web(user_id, work)
 
 
 def _alias_at(user_id: int, key: str) -> int | None:
@@ -662,7 +726,7 @@ def _stage(user_id: int, data: dict, said: list[str] | None = None, made: dict |
         parts = _parts()
         # P6: a file with a day no real history holds is refused whole first, on either path, by the one rule every
         # plan applies (import_parts.day_over: of the small path, only a send of 7,001 to 10,000 sets on one day meets
-        # it); a small send with no unfinished run of the account is decided here, as before; any other is stored and
+        # it); a small send with no unfinished run of the account is decided here; any other is stored and
         # checked by the runner
         refused = _day_too_large(data["rows"], user)
         if refused:
@@ -750,7 +814,7 @@ def _refused(user, data: dict) -> dict | None:
             isinstance(r, dict) and r.get("kind") == "lift_session" and isinstance(r.get("sets"), list)
             and any(isinstance(x, dict) and not imports._blank(x.get("distance")) and "distance_unit" not in {
                 **_own_units(r.get("units")), **_own_units(x.get("units"))} for x in r["sets"])
-            for r in data["rows"]):  # a set's distance in the call's unit: never assumed (imports._check_lift, timed)
+            for r in data["rows"]):  # a set's distance in the call's unit: never assumed (imports._check_lift)
         return _fail("missing_unit", "distance_unit is missing, and a set holds a distance. Choose the unit on the "
                                      "page, then send again.")
     return None
@@ -767,8 +831,6 @@ def _pend(s, user, batch, rows: list, meta: dict, choices: list[dict]) -> dict:
         return _fail("expired", "This preview has ended. Nothing was saved. Pick the file again.")
     bound = {"namespace": meta["source"], "choices": choices, "by": "web", "page": True}
     out = imports._run(s, user, rows, True, meta["units"], bound=bound)
-    if "error" in out:
-        return out
     old = _pending(s, user.id, batch)
     if old is not None:
         s.execute(delete(store.pending).where(store.pending.c.user_id == user.id, store.pending.c.token == old.token))
@@ -933,7 +995,7 @@ def _choices(s, user_id: int, batch_id: int) -> list[dict]:
 
 def _batch(s, user_id: int, batch_id, lock: bool = False):
     found = common.entry_id(batch_id)
-    if found is None or not import_store.folded():
+    if found is None:
         return None
     query = select(import_store.Batch).where(import_store.Batch.user_id == user_id, import_store.Batch.id == found)
     return s.scalar(query.with_for_update() if lock else query)
@@ -1364,8 +1426,6 @@ def end_expired() -> bool:
     their locks: the account first, then its batches, then what hangs from them. A staged one is ended (_clear,
     expired: what its preview made taken back, its proposal and staged rows deleted), then each is deleted, its
     choices with it. False when an account's step failed: the sweep tries again at its retry."""
-    if not import_store.folded():
-        return True
     B, now, done = import_store.Batch, db.utcnow(), True
     ended, stages = B.status.in_(("staged", "expired", "cancelled")), import_store.stages
     with db.new_session() as s:  # each reads its expiry index
@@ -1509,7 +1569,7 @@ def view(user_id: int, batch_id, review: bool = False) -> dict | None:
         preview = _preview(s, user, batch, out, bound, meta, review, rows)
         if meta.get("waiting"):
             preview["waiting"] = _waiting_view(s, user.id, meta["waiting"], rows)
-        if _moved(pending, out, bound):
+        if _moved(pending, bound):
             preview["version"] = common.fingerprint("import_page_moved", {"proposal": batch.proposal})
         # A yes that would pass the 24-hour window, or wait behind an unfinished run, is accepted and written in
         # parts (P6): the preview says so in place of today's lines, which a yes that fits keeps word for word
@@ -1554,7 +1614,7 @@ def _window_line(s, user, writes: int, window: dict | None) -> str | None:
     how many entries are written now, how many later and from when. window: {now, later, next_at}, the one reckoning
     of it (import_parts.window: part by part, as the runner writes them), the plan's own as its stored preview holds
     it, or today's path's worked out by the caller. None when every entry fits now."""
-    limit = imports._limit()
+    limit = imports.FOLDED_IMPORT_LIMIT
     if not window:
         return None
     fit, later, next_at = window["now"], window["later"], window["next_at"]
@@ -1627,7 +1687,7 @@ def _progress_view(s, user, batch, run) -> dict | None:
     if p is None:
         return None
     show = formatting.show
-    limit = imports._limit()
+    limit = imports.FOLDED_IMPORT_LIMIT
     lines, state = [], p.state
     if state == "queued":
         lines.append("Accepted. It starts once your earlier import is written.")
@@ -1682,11 +1742,10 @@ def _progress_view(s, user, batch, run) -> dict | None:
             "done": state in ("done", "stopped") and not review}
 
 
-def _moved(pending, out: dict, bound: dict) -> bool:
-    """Whether the rows, decided now (imports._run with bound), decide otherwise than the evidence the batch's
+def _moved(pending, bound: dict) -> bool:
+    """Whether the rows, decided now (imports._run, which fills bound), decide otherwise than the evidence the batch's
     proposal is bound to."""
-    return "error" not in out and "evidence" in bound and \
-        pending.evidence != common.fingerprint("baseline", {"rows": bound["evidence"]})
+    return pending.evidence != common.fingerprint("baseline", {"rows": bound["evidence"]})
 
 
 def _drifted(s, user, batch) -> bool:
@@ -1699,7 +1758,8 @@ def _drifted(s, user, batch) -> bool:
         return False
     meta, choices, rows = _meta(s, batch), _choices(s, user.id, batch.id), _rows(s, user.id, batch.id)
     bound = {"namespace": meta["source"], "choices": choices, "by": "web", "page": True}
-    if not _moved(pending, imports._run(s, user, rows, True, meta["units"], bound=bound), bound):
+    imports._run(s, user, rows, True, meta["units"], bound=bound)
+    if not _moved(pending, bound):
         return False
     return "error" not in _pend(s, user, batch, rows, meta, choices)
 
@@ -1735,7 +1795,7 @@ def _preview(s, user, batch, out: dict, bound: dict, meta: dict, review: bool, s
            ].append(r)
     # Once the page sent each row's file lines (G3), every count of rows the preview shows is of the file's rows
     # (file_rows): the groups, the summary and the choices alike, so no two counts of the same rows differ in unit.
-    # Without them, each count is of the rows as sent, as before.
+    # Without them, each count is of the rows as sent.
     at, made = meta.get("row_lines"), dict(meta.get("line_sets") or ())
     size = _size(meta) if at else len
     groups = []
@@ -1764,7 +1824,7 @@ def _preview(s, user, batch, out: dict, bound: dict, meta: dict, review: bool, s
     chosen = {key: size([imports.in_part(r) for r in decided if r.get("chosen") == key]) for key in ("file", "both")}
     review_out = _review(s, user, decided, bound["choices"], today) if review else None
     weights = out.get("weight_review")
-    summary = out["summary"] if not at else imports.summary_of(True, len(sent), decided, failed, today, bound, size)
+    summary = out["summary"] if not at else imports.summary_of(True, len(sent), decided, failed, today, size)
     return {
         "version": batch.proposal, "expires_at": ends, "summary": summary, "groups": groups,
         "units": _units_line(_units_used(sent, meta["units"])), "from": out["from"], "to": out["to"],
@@ -2139,7 +2199,7 @@ def _lifts(s, user, decided: list[dict], today) -> list[dict]:
     heaviest = {ex: kg for ex, kg in ((ex, metrics.max_weight(sets)) for ex, sets in by_lift.items()) if kg is not None}
     if not heaviest:
         return []
-    Session, Set = fitness_store.lifts()
+    Session, Set = fitness_store.ActivitySession, fitness_store.ActivitySet
     own = dict(s.execute(select(Set.exercise_id, func.max(Set.weight_kg)).join(Session, Set.session_id == Session.id)
                          .where(Session.user_id == user.id, Session.deleted_at.is_(None),
                                 Session.date >= today - timedelta(days=LIFT_DAYS), Set.exercise_id.in_(heaviest),
@@ -2188,7 +2248,7 @@ def _entry_line(row, today) -> str:
     if words:
         return words
     on = formatting.day(row.date, today)  # every line carries its day, as entry_words' lines do
-    if isinstance(row, fitness_store.FOOD_ENTRIES):
+    if isinstance(row, fitness_store.FoodLog):
         return f"{row.meal.capitalize()} on {on}: {row.description}, {formatting.show(row.kcal, 'kcal')}."
     kind = getattr(row, "kind", "")
     value = measurements.shown(kind, row.value) if kind in rules.MEASUREMENTS else f"{row.value} {row.unit}"
@@ -2198,7 +2258,7 @@ def _entry_line(row, today) -> str:
 # ---------------------------------------------------------------- the person's choices, the yes and cancel
 
 def choose(user_id: int, batch_id, version, scope, on, kind, choice, part=None) -> dict:
-    return context_import._as_web(user_id, lambda: _choose(user_id, batch_id, version, scope, on, kind, choice, part))
+    return _as_web(user_id, lambda: _choose(user_id, batch_id, version, scope, on, kind, choice, part))
 
 
 def _parsed(scope, on, kind, choice, part) -> dict:
@@ -2304,7 +2364,7 @@ def _choose(user_id, batch_id, version, scope, on, kind, choice, part=None) -> d
 
 
 def confirm(user_id: int, batch_id, version) -> dict:
-    return context_import._as_web(user_id, lambda: _confirm(user_id, batch_id, version))
+    return _as_web(user_id, lambda: _confirm(user_id, batch_id, version))
 
 
 def _confirm(user_id: int, batch_id, version) -> dict:
@@ -2350,12 +2410,9 @@ def _confirm(user_id: int, batch_id, version) -> dict:
                     "batch": batch.id}
         bound = {"namespace": meta["source"], "batch": batch, "choices": choices, "by": "web", "page": True}
         out = imports._run(s, user, rows, False, meta["units"], approved=item.evidence, bound=bound)
-        if out.get("error") == "proposal_expired":  # something it rested on changed: decided again, nothing written
+        if "error" in out:  # proposal_expired: something it rested on changed. Decided again, nothing written
             again = _pend(s, user, batch, rows, meta, choices)
             return again if "error" in again else {"batch": batch.id, "changed": True}
-        if "error" in out:
-            _clear(s, user.id, batch, "expired")
-            return {**_fail(out["error"], f"{out['message']} {out.get('fix', '')}".strip()), "batch": batch.id}
         if "defer" in out:  # past the 24-hour window or behind an unfinished run (P6): accepted, written in parts
             return _deferred(s, user, batch, rows, meta, choices, out["defer"])
         published(s, user.id, batch, rows)  # its hidden marks kept, and what it rests on no other preview's to take
@@ -2417,7 +2474,7 @@ def again(user_id: int, batch_id) -> dict:
     """Preview again (P6, 6.2): a staged page batch whose preview's token ended while its rows live is previewed
     afresh from its own details (_meta) and rows, by today's path (_pend) or, with a run, by the runner (checking).
     A live preview, or a run already checking, is left as it is. {batch} or the refusal."""
-    return context_import._as_web(user_id, lambda: _again(user_id, batch_id))
+    return _as_web(user_id, lambda: _again(user_id, batch_id))
 
 
 def _again(user_id: int, batch_id) -> dict:
@@ -2454,7 +2511,7 @@ def _again(user_id: int, batch_id) -> dict:
 def keep_yours(user_id: int, batch_id, number) -> dict:
     """A day an import being written left for the person (a review part, P6 6.5), settled as their entries now:
     import_parts.keep_yours under the account's lock and the batch's. {batch} or the refusal."""
-    return context_import._as_web(user_id, lambda: _keep_yours(user_id, batch_id, number))
+    return _as_web(user_id, lambda: _keep_yours(user_id, batch_id, number))
 
 
 def _keep_yours(user_id: int, batch_id, number) -> dict:
@@ -2646,9 +2703,7 @@ def _waiting_view(s, user_id: int, waiting: dict, rows: list) -> dict:
 
 def waiting_imports(user_id: int) -> list[dict]:
     """The person's previews waiting for room ({batch, adds, room}), oldest first: Your exercises links each, so the
-    person comes back to the same preview once they made room. [] off the folded surface."""
-    if not import_store.folded():
-        return []
+    person comes back to the same preview once they made room."""
     out = []
     with db.new_session() as s:
         for batch in s.scalars(select(import_store.Batch).where(
@@ -2656,7 +2711,7 @@ def waiting_imports(user_id: int) -> list[dict]:
                 import_store.Batch.expires_at > db.utcnow()).order_by(import_store.Batch.id)):
             waiting = _meta(s, batch).get("waiting")  # the batch's own record: a plan's token carries no page (P6)
             if waiting:
-                held, room = _room(s, user_id)
+                _, room = _room(s, user_id)
                 out.append({"batch": batch.id, "adds": len(_new_own(s, user_id, waiting["own"])), "room": room})
     return out
 
@@ -2772,5 +2827,5 @@ def resolve(user_id: int, batch_id, version, picks: dict) -> dict:
             out = _pend(s, user, batch, rows, meta, _choices(s, user_id, batch.id))
             return out if "error" in out else {"batch": batch.id}
 
-    return context_import._as_web(user_id, lambda: exercises_own.all_or_none(
+    return _as_web(user_id, lambda: exercises_own.all_or_none(
         user_id, work, first=lambda s: _one_stage(s, user_id)))

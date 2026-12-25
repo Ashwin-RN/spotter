@@ -1,5 +1,4 @@
-"""The person's imports on the import page, and the undo of one (Stage 9, package P5). Live only on the folded surface
-(import_store.folded): anywhere else every batch is not found, as import_undo has it.
+"""The person's imports on the import page, and the undo of one (Stage 9, package P5).
 
 listing(user_id) -> [{id, when, source, kinds, state, said}]
     The person's published and undone batches, the newest first, SHOWN at most: when it published, in the person's
@@ -21,14 +20,14 @@ undo_view(user_id, batch_id) -> {code, goes, back, kept, expired, gone} | None
 undo(user_id, batch_id, code) -> import_undo.confirm's answer, by web.
 None, here and in record, is the one not found: another person's batch, a missing one and a malformed id alike.
 
-An import written in parts (P6: a batch with a run, app/services/import_parts.py) is read from its run. listing's
-state names a run still being written (RUN_STATES), and a finished one with days left for the person says how many;
-listing and record carry progress, import_parts.progress as a dict (the page draws it), None for a batch with no run.
-Its undo_view is counts and the code, read from its items and run, never import_undo.preview's members: an undo of
-it stops the run and takes back what was written, in parts (import_parts.stop), and its undo answers
-{"batch": {"id", "status"}, "state", "entries", "written"}, the shape the page reads. A batch with no run is as
-before, and nothing of import_parts is called for it. span_note(s, user_id, today, first, last) is the import_note
-get_log and get_trends carry while such an import is still being written for days they read.
+An import written in parts (P6: a batch with a run, app/services/import_parts.py) is read from its run. listing's state
+names a run still being written (RUN_STATES), and a finished one with days left for the person says how many; listing
+and record carry progress, import_parts.progress as a dict (the page draws it), None for a batch with no run. Its
+undo_view is counts and the code, read from its items and run, never import_undo.preview's members: an undo of it stops
+the run and takes back what was written, in parts (import_parts.stop), and its undo answers {"batch": {"id", "status"},
+"state", "entries", "written"}, the shape the page reads. For a batch with no run nothing of import_parts is called.
+span_note(s, user_id, today, first, last) is the import_note get_log and get_trends carry while such an import is still
+being written for days they read.
 """
 
 import json
@@ -127,18 +126,16 @@ def _state_words(batch, undone, run, progress: dict | None) -> str:
 
 
 # ---------------------------------------------------------------- an import still being written (P6)
-# On the folded surface an accepted import is written in parts after its yes (app/services/import_parts.py). While a
+# An accepted import is written in parts after its yes (app/services/import_parts.py). While a
 # run of the account is queued, writing, waiting or paused (import_parts.UNFINISHED but undoing), its todo parts'
 # dates are writing_span's, and a read whose days meet them says so: get_log, get_log_page and the day page
 # (app/services/log.py) for the days they show, get_trends for every day, as its trend and weeks read every weigh-in
-# and workout. Anywhere else, and for an account with no such run, nothing is read or said.
+# and workout. For an account with no such run, nothing is read or said.
 
 def span_note(s, user_id: int, today, first=None, last=None) -> str | None:
     """agent_text.IMPORT_SPAN_NOTE when an import still being written holds a day from first to last (None: no bound
     on that side), else None. One look for such a run first, so an account with none never reaches
     import_parts.writing_span."""
-    if not import_store.folded():
-        return None
     from app.services import import_parts  # here, not above: at load time it would import imports, a writer
     writing = [state for state in import_parts.UNFINISHED if state != "undoing"]
     run = import_store.Run
@@ -147,8 +144,9 @@ def span_note(s, user_id: int, today, first=None, last=None) -> str | None:
     span = import_parts.writing_span(s, user_id)
     if span is None or (first is not None and span.last < first) or (last is not None and span.first > last):
         return None
-    from app import agent_text  # the folded surface's words; imported once that surface is in use
+    from app import agent_text  # here: it imports the services
     return agent_text.IMPORT_SPAN_NOTE.format(days=formatting.days(span.first, span.last, today))
+
 
 def _undos(s, user_id: int, batch_ids: list[int]) -> dict:
     undo = import_store.Undo
@@ -160,8 +158,6 @@ def _undos(s, user_id: int, batch_ids: list[int]) -> dict:
 
 def listing(user_id: int) -> list[dict]:
     """See the module notes. A read."""
-    if not import_store.folded():
-        return []
     batch = import_store.Batch
     with db.new_session() as s:
         user = s.get(User, user_id)

@@ -1,7 +1,6 @@
 """Stage 9, package P1: the bound import on the folded surface (every store switched), its record of batches and
-items, batch undo, erasure and the sweep, and migration 0029. With the rebuild off, or with some stores switched, an
-import answers and stores as it did before. Synthetic data only; no network; in-process clients only; the clock is
-frozen at the neighbours' NOW."""
+items, batch undo, erasure and the sweep, and migration 0029. Synthetic data only; no network; in-process clients only;
+the clock is frozen at the neighbours' NOW."""
 
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -18,7 +17,6 @@ from app.services import account, import_undo, imports, log as log_service, weig
 from tests.conftest import alembic_config, rpc
 from tests.test_rebirth_activity_readers import rows_of
 from tests.test_rebirth_activity_surfaces import call, listed
-from tests.test_rebirth_agent_surface import MIXED, mixed  # noqa: F401 - a fixture
 from tests.test_rebirth_memory import DAY, NOW, ok, person, site, switched  # noqa: F401 - fixtures
 from tests.test_rebirth_plans import _migrated
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
@@ -144,6 +142,35 @@ def test_the_token_writes_exactly_the_rows_it_showed_with_one_batch_and_one_item
                in ledger)
     assert (count(store.Weight, person), count(measure_store.Event, person), count(fitness_store.FoodLog, person),
             count(fitness_store.ActivityCardio, person), count(fitness_store.ActivitySession, person)) == (1, 1, 1, 1, 1)
+
+
+# Of an entry, what is its own and not what was said of it: its numbers, its person, its times and who logged it.
+ITS_OWN = {"id", "user_id", "session_id", "created_at", "updated_at", "logged_by"}
+BY_KIND = {"bodyweight": store.Weight, "measurement": measure_store.Event, "food_entry": fitness_store.FoodLog,
+           "cardio_entry": fitness_store.ActivityCardio, "lift_session": fitness_store.ActivitySession}
+
+
+def stored(uid) -> dict:
+    """What is stored of the person's one entry of each kind, a workout's one set beside it."""
+    with db.new_session() as s:
+        rows = {kind: s.scalars(select(model).where(model.user_id == uid)).one() for kind, model in BY_KIND.items()}
+        rows["lift_set"] = s.scalars(select(fitness_store.ActivitySet).where(
+            fitness_store.ActivitySet.session_id == rows["lift_session"].id)).one()
+        return {name: {c.name: getattr(row, c.key) for c in row.__table__.columns if c.name not in ITS_OWN}
+                for name, row in rows.items()}
+
+
+def test_an_imported_entry_of_each_kind_is_stored_as_the_same_one_logged_by_hand(person, make_user):
+    on, hand = "2026-12-15", make_user(time_zone="UTC").id
+    imported(person, weigh(on, 80), waist(on, 82), food(on), run(on), lifts(on))
+    ok(services.log_bodyweight(hand, {"kg": 80, "date": on}, "claude"))
+    ok(services.log_measurement(hand, {"kind": "waist", "value": 82, "date": on}, "claude"))
+    ok(services.log_food(hand, {"date": on, "entries": [{"description": "Rice", "kcal": 500, "meal": "lunch"}]}, "claude"))
+    ok(services.log_cardio(hand, {"exercise": "Outdoor Run", "minutes": 30, "distance_km": 5, "date": on}, "claude"))
+    ok(services.log_lifts(hand, {"date": on, "sets": [{"exercise": "Back Squat", "weight_kg": 100, "reps": 5}]}, "claude"))
+    brought, logged = stored(person), stored(hand)
+    for name in logged:
+        assert brought[name] == logged[name], name
 
 
 def test_a_write_with_no_token_writes_nothing_and_answers_a_fresh_preview_with_its_token(person):
@@ -379,10 +406,8 @@ def test_a_date_after_today_stays_refused_on_a_bound_import(person):
     assert shown["failed"][0]["error"] == "date_in_future"
 
 
-def test_an_ordinary_write_and_an_unbound_import_keep_the_two_year_limit(person):
+def test_an_ordinary_write_keeps_the_two_year_limit(person):
     assert services.log_bodyweight(person, {"kg": 80, "date": OLD}, "claude")["error"] == "date_too_old"
-    web = services.import_entries(person, asked(run(OLD), dry=False), "web")
-    assert web["failed"][0]["error"] == "date_too_old" and count(fitness_store.ActivityCardio, person) == 0
 
 
 # ---------------------------------------------------------------- the quota
@@ -613,79 +638,6 @@ def test_the_folded_function_takes_a_token_and_a_source_and_answers_in_its_schem
     assert call(client, token, "import_entries", **sent, dry_run=False)["error"] == "missing_field"
 
 
-# ---------------------------------------------------------------- before the folded surface: as it was
-
-def _as_before(uid, by="claude"):
-    """A preview and a write of the same rows, as an assistant sends them on a surface that is not folded."""
-    rows = [weigh("2026-12-15", 80), run("2026-12-14")]
-    shown = services.import_entries(uid, {"rows": rows, "weight_unit": "kg", "distance_unit": "km"}, by)
-    done = services.import_entries(uid, {"rows": rows, "weight_unit": "kg", "distance_unit": "km",
-                                         "dry_run": False}, by)
-    return shown, done
-
-
-NEW_KEYS = {"token", "expires_at", "batch", "changed", "more_changed"}
-
-
-@pytest.mark.old_side
-def test_with_the_rebuild_off_an_import_answers_and_stores_as_before(make_user):
-    uid = make_user(time_zone="UTC").id
-    shown, done = _as_before(uid)
-    assert not NEW_KEYS & (set(shown) | set(done)) and "changed" not in shown["row_outcomes"]
-    assert done["dry_run"] is False and done["row_outcomes"]["written"] == 2
-    assert count(import_store.Batch, uid) == 0 and count(import_store.Item, uid) == 0
-    refused = services.import_entries(uid, {"rows": [weigh("2026-12-16", 80)], "token": "x"}, "claude")
-    assert refused["error"] == "invalid_field", refused  # the old function's own refusal of a field it lacks
-    assert services.import_entries(uid, {"rows": [weigh(OLD, 80)], "weight_unit": "kg"}, "claude")["failed"][0]["error"] == "date_too_old"
-
-
-IMPORT_TABLES = {"import_batch", "import_item", "import_stage"}
-
-
-def recorded(uid):
-    """A staged batch with a staged row, put straight in the store: what purge must erase on any surface."""
-    with db.session_scope() as s:
-        batch = import_store.Batch(user_id=uid, source_digest="d", status="staged", created_at=NOW,
-                                   expires_at=NOW + timedelta(minutes=5), **dict.fromkeys(import_store.COUNTS, 0))
-        s.add(batch)
-        s.flush()
-        s.add(import_store.Stage(user_id=uid, batch_id=batch.id, position=1, payload="{}", expires_at=NOW))
-
-
-@pytest.mark.old_side
-def test_with_the_rebuild_off_purge_names_no_table_of_0029_and_still_erases_them(make_user):
-    uid = make_user(time_zone="UTC").id
-    recorded(uid)
-    rows = ok(account.purge(uid))["rows"]
-    assert not IMPORT_TABLES & set(rows), rows
-    assert count(import_store.Batch, uid) == 0 and count(import_store.Stage, uid) == 0
-
-
-@pytest.mark.parametrize("mixed", ["five, no notes"], indirect=True)
-def test_with_some_stores_switched_an_import_answers_and_stores_as_before(mixed):
-    client, token, uid = mixed
-    assert not import_store.folded()
-    ok(services.update_settings(uid, {"time_zone": "UTC"}, "web"))
-    schema = listed(client, token)["import_entries"]
-    assert not {"token", "source"} & set(schema["inputSchema"]["properties"])
-    assert not {"token", "batch", "changed"} & set(schema["outputSchema"]["properties"])
-    shown = call(client, token, "import_entries", rows=[weigh("2026-12-15", 80)], weight_unit="kg")
-    assert not NEW_KEYS & set(shown) and "changed" not in shown["row_outcomes"]
-    with db.new_session() as s:
-        assert s.scalar(select(func.count()).select_from(import_store.Batch)) == 0
-    refused = mcp(client, token, {"rows": [weigh("2026-12-15", 80)], "weight_unit": "kg", "token": "x"})
-    assert refused["error"] == "invalid_field", refused
-    done = call(client, token, "import_entries", rows=[weigh("2026-12-15", 80), run("2026-12-14")], weight_unit="kg",
-                distance_unit="km", dry_run=False, key="mixed-import-1")
-    assert done["dry_run"] is False and done["row_outcomes"]["written"] == 2 and not NEW_KEYS & set(done)
-    assert "changed" not in done["row_outcomes"] and count(store.Weight, uid) == 1
-    assert count(import_store.Batch, uid) == 0 and count(import_store.Item, uid) == 0
-    recorded(uid)
-    rows = ok(account.purge(uid))["rows"]
-    assert not IMPORT_TABLES & set(rows), rows
-    assert count(import_store.Batch, uid) == 0 and count(import_store.Stage, uid) == 0
-
-
 # ---------------------------------------------------------------- migration 0029
 
 def test_0029_adds_the_three_tables_and_comes_down_alone_while_no_batch_is_kept(tmp_path):
@@ -780,7 +732,8 @@ def test_0029_refuses_each_row_its_checks_keys_and_index_forbid(tmp_path, case):
 def test_0029_indexes_serve_the_sweep_and_the_look_up_by_source(tmp_path):
     engine = db.make_engine(_migrated(tmp_path, "plans.db"))
     try:
-        found = {i["name"]: i for t in IMPORT_TABLES for i in inspect(engine).get_indexes(t)}
+        found = {i["name"]: i for t in ("import_batch", "import_item", "import_stage")
+                 for i in inspect(engine).get_indexes(t)}
         assert found["ix_import_batch_expiry"]["column_names"] == ["expires_at"]
         assert found["ix_import_stage_expiry"]["column_names"] == ["expires_at"]
         assert found["ix_import_item_source"]["column_names"][:3] == ["user_id", "namespace", "source_id"]
