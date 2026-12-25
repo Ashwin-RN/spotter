@@ -757,8 +757,8 @@ def test_every_real_result_validates_and_its_keys_are_the_models(http, zoneless)
             model.model_validate(result)
             keys |= set(result)
             fields |= wire_fields(model)
-        fields -= MET_ELSEWHERE.get(name, set())
-        assert keys == fields, (name, keys ^ fields)  # every field used, no key unmodelled
+        elsewhere = MET_ELSEWHERE.get(name, set())  # one of them may be met here too: ask, by the hour the test runs
+        assert elsewhere <= fields and keys - elsewhere == fields - elsewhere, (name, keys ^ fields)  # every field used, no key unmodelled
 
 
 def unmodelled(value: Any, model, path: str) -> set[str]:

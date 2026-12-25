@@ -1078,8 +1078,9 @@ def test_a_result_with_setup_fails_the_old_schema_on_setup_alone_and_one_with_on
     with pytest.raises(ValidationError) as refused:
         OldWhoami.model_validate(empty)
     # units.md's known limit: whoami now carries units too, which the old schema refuses as it refuses setup. So with
-    # the switch for questions (figures-phase-1.md, 1n) and what to do with a note (rebirth.md, Stage 10, notes).
-    later = ("units", "suggest_questions", "notes_note")
+    # the switch for questions (figures-phase-1.md, 1n), what to do with a note (rebirth.md, Stage 10, notes) and the
+    # summary every read has (answer_shape.py).
+    later = ("units", "suggest_questions", "notes_note", "summary")
     assert sorted((e["type"], e["loc"]) for e in refused.value.errors()) == sorted(
         ("extra_forbidden", (field,)) for field in (*later, "setup"))
     OldWhoami.model_validate({k: v for k, v in empty.items() if k not in (*later, "setup")})
@@ -1147,7 +1148,7 @@ def test_a_fresh_account_is_asked_every_step_on_offer_in_order(make_user, http):
     assert missing(services.whoami(make_user(time_zone="Asia/Kolkata").id)) == NO_ROUTINE_STEPS[1:]
     who = whoami(http, unzoned(make_user))  # through MCP: the published schema judges it
     PublishedWhoami.model_validate(who)
-    assert missing(who) == OFFERED_STEPS and list(who)[-2:] == ["setup", "sign_in"]
+    assert missing(who) == OFFERED_STEPS and list(who)[-3:] == ["setup", "summary", "sign_in"]
 
 
 @pytest.mark.parametrize("step", OFFERED_STEPS)

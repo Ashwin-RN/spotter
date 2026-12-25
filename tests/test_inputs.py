@@ -852,8 +852,11 @@ def fields_taken(person, function: str) -> str:
     return ", ".join(tool["inputSchema"]["properties"])
 
 
-BODY_SIZE = ("value is in the kind's own unit: cm for waist, hips, chest, arm and thigh. Spotter takes no inches for a "
-             "body size.")
+BODY_SIZE = "value is in the kind's own unit: cm for waist, hips, chest, arm and thigh."
+BODY_SIZE_CM = f"{BODY_SIZE} Spotter takes no inches for a body size."  # the old side's, which converts nothing
+BODY_SIZE_LOG = f"{BODY_SIZE} Send unit in for a number said in inches."
+BODY_SIZE_EDIT = (f"{BODY_SIZE} For a number said in inches, send log for that day with details.unit in: it takes the "
+                  "place of the value there.")
 SERVINGS = "For a saved food, send servings. For a USDA food, send grams."
 FOOD_KCAL = "For the calories, send kcal."
 MACHINE = "For the calories the machine or watch showed, send machine_kcal."
@@ -868,7 +871,8 @@ BODY_WEIGHT = "Send the body weight in kg or lb, in the unit the person said."
 LENGTH = "Spotter keeps body sizes in cm: there is no length unit to set."
 # The contract's near-miss table, a row a key: (where, keys, the sentence).
 NEAR_TABLE = [
-    (("log_measurement", "edit_entry"), ("unit", "units"), BODY_SIZE),
+    (("log_measurement",), ("unit",), BODY_SIZE_CM), (("log_measurement",), ("units",), BODY_SIZE_LOG),
+    (("edit_entry",), ("unit", "units"), BODY_SIZE_EDIT),
     (("entry",), ("serving", "serving_count", "qty", "quantity", "amount"), SERVINGS),
     (("entry",), ("calories", "cal", "kcals"), FOOD_KCAL),
     (("log_cardio",), ("calories", "cal", "kcal"), MACHINE),
@@ -892,8 +896,8 @@ LOG_TOP = {"log_measurement": ("measurement", {"kind": "waist", "value": 84}, {}
            "log_bodyweight": ("bodyweight", {"kg": 80}, {})}
 # Each row's sentence as route says it, in the names log was sent (log_shape.said).
 AS_SENT = {
-    BODY_SIZE: "details.value is in the kind's own unit: cm for waist, hips, chest, arm and thigh. Spotter takes no "
-               "inches for a body size.",
+    BODY_SIZE_CM: f"details.{BODY_SIZE_CM}",
+    BODY_SIZE_LOG: f"details.{BODY_SIZE} Send details.unit in for a number said in inches.",
     MACHINE: "For the calories the machine or watch showed, send details.machine_kcal.",
     DISTANCE: "Send parts[0].distance_km or parts[0].distance_mi, in the unit the person said.",
     SPEED: "Send details.speed_kmh or details.speed_mph, in the unit the person said.",

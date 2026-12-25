@@ -278,12 +278,12 @@ def gone_under_the_lock(monkeypatch, fdc_id: int, times: int = 1, taken_by=food)
     taken, common for a call through the door, whose write holds one lock from its key to its kept answer (weight.atomic)."""
     real, locked = taken_by.lock_user, []
 
-    def lock(s, user_id):
+    def lock(s, user_id, **how):
         locked.append(user_id)
         if len(locked) <= times:
             with db.session_scope() as other:
                 other.execute(UsdaFood.__table__.delete().where(UsdaFood.fdc_id == fdc_id))
-        return real(s, user_id)
+        return real(s, user_id, **how)
 
     monkeypatch.setattr(taken_by, "lock_user", lock)
     return locked

@@ -412,7 +412,7 @@ def test_an_undo_sent_twice_runs_once_at_any_age_and_its_second_row_reads_duplic
                "summary": f"{label}: the last edit was already undone, so nothing changed.",
                "note": "There is nothing more to undo. To change it, use edit_entry."}
     assert {k: v for k, v in again.items() if k != "day"} == nothing  # day: a measurement's, the day's value
-    tried = f"entry_id kind={kind} other[1] undo_edit"  # other: revision, a name the call log does not hold
+    tried = f"entry_id kind={kind} revision undo_edit"
     assert [(r.function, r.outcome, r.ok, r.tried) for r in rows()[-3:]] == [
         ("restore_entry", "written", True, tried), ("restore_entry", "refused", False, tried),
         ("restore_entry", "duplicate", True, tried)]
@@ -447,7 +447,7 @@ def test_restore_entry_takes_no_allow_repeat_and_one_sent_anyway_is_refused(writ
     assert refused["isError"] is True
     assert refused["structuredContent"]["message"] == "'allow_repeat' is not a field of restore_entry."
     assert [(r.outcome, r.tried) for r in rows()[-1:]] == [
-        ("refused", "allow_repeat entry_id kind=bodyweight other[1] undo_edit")]
+        ("refused", "allow_repeat entry_id kind=bodyweight revision undo_edit")]
     assert stored("bodyweight", entry)["kg"] == 81.5 and [v.why for v in versions()] == ["edit"]
     with pytest.raises(TypeError):
         services.restore_entry(account, "bodyweight", entry, "claude", undo_edit=True, allow_repeat=True)
@@ -552,11 +552,11 @@ def test_through_mcp_log_s_word_and_the_table_word_reach_the_same_entry_and_the_
     refused = failed(http, token, "edit_entry", {**as_it_stands("lifts", entry, notes="Light"), "kind": "lift"})
     assert refused["error"] == "unknown_kind" and "lifts" not in refused["fix"]  # any other word, as before
     assert [(r.function, r.outcome, r.tried) for r in rows()[-5:]] == [
-        ("delete_entry", "preview", "entry_id kind=lift_session other[1]"),
-        ("delete_entry", "written", "confirm entry_id kind=lift_session other[1]"),
-        ("restore_entry", "written", "entry_id kind=lift_session other[1]"),
-        ("edit_entry", "written", "entry_id kind=lift_session notes other[1]"),
-        ("edit_entry", "refused", "entry_id kind notes other[1]")]
+        ("delete_entry", "preview", "entry_id kind=lift_session revision"),
+        ("delete_entry", "written", "confirm entry_id kind=lift_session revision"),
+        ("restore_entry", "written", "entry_id kind=lift_session revision"),
+        ("edit_entry", "written", "entry_id kind=lift_session notes revision"),
+        ("edit_entry", "refused", "entry_id kind notes revision")]
     for text in (mcp_server.KIND_DESCRIPTION, mcp_server.ENTRY_ID_DESCRIPTION):
         assert tr.check(text, tr.CLAUDE) == [], text
 
@@ -927,7 +927,7 @@ def test_a_saved_food_s_edit_is_undone_through_mcp_with_kind_saved_food(writer):
     undone = ok(http, token, "restore_entry", as_it_stands("saved_food", roti, undo_edit=True))
     assert flags(undone) == (True, False) and undone["entry"]["kcal_per_serving"] == 120
     assert undone["summary"] == "Saved food: the edit was undone." and rows()[-1].tried == (
-        "entry_id kind=saved_food other[1] undo_edit")
+        "entry_id kind=saved_food revision undo_edit")
     again = ok(http, token, "restore_entry", as_it_stands("saved_food", roti, undo_edit=True))  # once: to get the edit back the food is saved again
     assert flags(again) == (False, True) and stored("saved_food", roti)["kcal_per_serving"] == 120
     assert again["note"] == "There is nothing more to undo. To change it, use save_food."
@@ -1020,7 +1020,7 @@ def test_the_entry_edit_form_carries_updated_at_and_one_older_than_the_entry_is_
     row = rows()[-1]
     assert (row.function, row.caller, row.error_code, row.outcome, row.step) == (
         "edit_entry", "web", "stale_revision", "refused", "check")
-    assert row.tried == "entry_id kg kind=bodyweight other[1]"  # other: the revision; the stamp is no part of what the call tried
+    assert row.tried == "entry_id kg kind=bodyweight revision"  # the stamp is no part of what the call tried
     findings = error_page_findings(Rendered(address, late, True, user_id=uid))
     assert not findings, "\n".join(findings)
     # The stamp alone holds too: a form with the revision of now and a stamp from before is refused.
@@ -1211,7 +1211,7 @@ def test_after_an_edit_the_day_offers_undo_and_after_the_undo_a_plain_line(clien
     assert [(v.by, v.why) for v in versions()] == [("web", "edit"), ("web", "undo")]
     row = rows()[-1]
     assert (row.function, row.caller, row.outcome, row.tried) == (
-        "restore_entry", "web", "written", f"entry_id key kind={kind} other[1] undo_edit")
+        "restore_entry", "web", "written", f"entry_id key kind={kind} revision undo_edit")
     for text in (f"{WORDS[kind]} edit undone.", "Undo"):
         assert tr.check(text, tr.PAGE) == []
 
@@ -1345,7 +1345,7 @@ def test_the_row_of_the_web_s_undo_of_a_delete_names_only_what_was_sent(client):
     deleted = post(client, f"/entries/measurement/{gone}/delete", revision=1)
     _, action, _, fields = strip_form(client, deleted.headers["location"])
     assert set(fields) == {"revision", "key"} and post(client, action, **fields).status_code == 303
-    assert rows()[-1].tried == "entry_id key kind=measurement other[1]"
+    assert rows()[-1].tried == "entry_id key kind=measurement revision"
 
 
 def test_the_same_restore_through_mcp_still_swaps_and_names_the_one_set_aside(writer):
@@ -1366,11 +1366,11 @@ def test_the_same_restore_through_mcp_still_swaps_and_names_the_one_set_aside(wr
 
 def test_an_edit_that_saves_nothing_new_and_a_log_offer_no_undo(client):
     uid = web_person(client)
-    entry = make("bodyweight", uid)
-    address = f"/entries/bodyweight/{entry}/edit"
-    same = post(client, address, kg="80.004", date=day(), **drawn(client.get(address).text))  # stored as 80: no change
-    assert same.headers["location"] == SITE + f"/day/{day()}?saved=bodyweight" and versions() == []
-    logged = post(client, f"/day/{day()}/measurement", kind="waist", value="84")
+    entry = make("measurement", uid)
+    address = f"/entries/measurement/{entry}/edit"
+    same = post(client, address, value="84.004", date=day(), **drawn(client.get(address).text))  # stored as 84: no change
+    assert same.headers["location"] == SITE + f"/day/{day()}?saved=measurement" and versions() == []
+    logged = post(client, f"/day/{day()}/measurement", kind="waist", value="85")
     assert logged.headers["location"] == SITE + f"/day/{day()}?saved=measurement#top"
     for address in (same.headers["location"], logged.headers["location"]):
         assert '<div class="ok undo">' not in client.get(address.removeprefix(SITE)).text
@@ -1426,7 +1426,7 @@ def test_after_a_food_s_edit_foods_offers_undo_and_after_the_undo_a_plain_line(c
     assert '<p class="ok">Saved food edit undone.</p>' in page
     assert '<div class="ok undo">' not in page and "Redo" not in page
     assert [(v.kind, v.by, v.why) for v in versions()] == [("saved_food", "web", why) for why in ("edit", "undo")]
-    assert rows()[-1].tried == "entry_id key kind=saved_food other[1] undo_edit"
+    assert rows()[-1].tried == "entry_id key kind=saved_food revision undo_edit"
     _, _, _, again = strip_form(client, saved.headers["location"])  # Undo from the saved page drawn again
     assert post(client, action, **again).status_code == 409  # of the food as the edit left it: nothing is changed
     assert rows()[-1].error_code == "stale_revision"

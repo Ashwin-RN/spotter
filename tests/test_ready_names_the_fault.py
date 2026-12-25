@@ -1,9 +1,6 @@
 """What /ready and the start write in the log when a check fails: the type of the error, and never its words. Synthetic
 data only; no network."""
 
-import logging
-
-import pytest
 from sqlalchemy.exc import OperationalError
 from starlette.testclient import TestClient
 
@@ -38,11 +35,11 @@ def test_ready_says_when_the_codes_own_migrations_cannot_be_read(app_on, logs, m
     assert "The ready check could not read the code's migrations: OSError." in logs.text and "hunter2" not in logs.text
 
 
-def test_a_start_that_fails_names_the_type(app_on, logs, monkeypatch):
+def test_a_start_that_could_not_ask_the_database_names_the_type(app_on, logs, monkeypatch):
     app = app_on("moved", **ALL)
     monkeypatch.setattr(main, "_heads", secret(ConnectionError))
-    with pytest.raises(ConnectionError):
-        with TestClient(app):
-            pass
-    said = [r.getMessage() for r in logs.records if r.name == "spotter" and r.levelno == logging.ERROR]
-    assert said == ["Not starting: the database could not be checked: ConnectionError."]
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+    said = [r.getMessage() for r in logs.records if r.name == "spotter" and "Started" in r.getMessage()]
+    assert said == ["Started, and the stores could not be checked: ConnectionError."]
+    assert "hunter2" not in logs.text

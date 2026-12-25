@@ -110,9 +110,6 @@
   {% if link %}<p class="sheet-link"><a class="button secondary" href="{{ link }}">Open Progress</a></p>
   {% endif %}</div>{% endmacro %}
 
-{# Why the cardio of the last 7 days is not known (trends.spoken_for). #}
-{% macro cardio_unsaid(sessions) %}{{ "as a workout has no details" if sessions.no_details else "as no training is logged, or said for all 7 days" }}{% endmacro %}
-
 {# What a count of lift sessions counts: workouts, once one of them was said with no details. #}
 {% macro sessions_word(no_details, one=false) %}{{ "workout" if no_details else "lift session" }}{{ "" if one else "s" }}{% endmacro %}
 
@@ -147,7 +144,6 @@
 {%- set trends, grid = glance.trends, glance.days -%}
 {%- set not_known, without = trends.not_known or [], grid.food_without or {} -%}
 {%- set averaged_weeks, averaged_cardio = "sessions.per_week_4w" not in not_known, "cardio.minutes_per_week_4w" not in not_known -%}
-{%- set cardio_known = weeks.weeks[-1][1] if weeks else true -%}
 {%- set weight = unit_word("weight", units) -%}
 {%- set bw, cal, ses, car = trends.bodyweight, trends.calories, trends.sessions, trends.cardio -%}
 {%- set rated = bw and bw.rate_per_week is not none -%}
@@ -199,7 +195,7 @@
   {% endcall %}
   {% endif %}
   {% call sheet("sheet-training", "Last 7 days", ses.this_week|show("count"), sessions_word(ses.no_details, ses.this_week == 1)|capitalize, link=trends_link) %}
-  <p class="sentence">{% if averaged_weeks %}{{ ses.per_week_4w|show("count_avg") }} a week over the last 4 weeks{% if ses.no_details_4w %}, {{ ses.no_details_4w|show("count") }} with no details{% endif %}. {% endif %}{% if not cardio_known %}Cardio of the last 7 days is not known, {{ cardio_unsaid(ses) }}{% else %}Cardio came to {{ car.minutes_this_week|show("week_minutes") }} in the last 7 days{% endif %}{% if averaged_cardio %}, and {{ car.minutes_per_week_4w|show("week_minutes") }} a week over 4 weeks{% endif %}.{% if ses.target_per_week is not none %} The session target is {{ ses.target_per_week|show("count") }} a week.{% endif %}{% if car.target_minutes is not none %} The cardio target is {{ car.target_minutes|show("week_minutes") }} a week.{% endif %}{% if ses.target_per_week is none and car.target_minutes is none %} No session or cardio target is set.{% endif %}</p>
+  <p class="sentence">{% if averaged_weeks %}{{ ses.per_week_4w|show("count_avg") }} a week over the last 4 weeks{% if ses.no_details_4w %}, {{ ses.no_details_4w|show("count") }} with no details{% endif %}. {% endif %}{% if "cardio.minutes_this_week" in not_known %}Cardio of the last 7 days is not known, {{ cardio_unsaid(ses) }}{% else %}Cardio came to {{ car.minutes_this_week|show("week_minutes") }} in the last 7 days{% endif %}{% if averaged_cardio %}, and {{ car.minutes_per_week_4w|show("week_minutes") }} a week over 4 weeks{% endif %}.{% if ses.target_per_week is not none %} The session target is {{ ses.target_per_week|show("count") }} a week.{% endif %}{% if car.target_minutes is not none %} The cardio target is {{ car.target_minutes|show("week_minutes") }} a week.{% endif %}{% if ses.target_per_week is none and car.target_minutes is none %} No session or cardio target is set.{% endif %}</p>
   {% if weeks and weeks.note %}<p class="small">{{ weeks.note }}</p>
   {% endif %}
   <div class="table-wrap">

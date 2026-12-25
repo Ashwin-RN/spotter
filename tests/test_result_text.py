@@ -522,12 +522,12 @@ def test_the_other_paths_before_the_move(make_user):
 
 
 def test_the_other_paths(make_user):
-    """The weigh-in and the measurement have their own services on the site, and their own sentences."""
+    """An edit says the same sentences for a weigh-in and a measurement as for every other kind (entries._edit)."""
     texts_seen = other_paths(make_user).texts()
     # The program's last save is undone there (docs/rebirth.md, "What a switched entry has"): back to 4 weeks and 1.
     assert any(t.startswith("PPL, week 1 of 5. Today is a rest day. Next: Push day on Mon 16 Nov.") for t in texts_seen)
-    assert "Nothing changed." in texts_seen
-    assert "Measurement changed: waist 84.25 cm to 84.34 cm." in texts_seen
+    assert "Weigh-in: nothing changed. Every value given is already stored." in texts_seen
+    assert "Measurement changed: value from 84.25 cm to 84.34 cm." in texts_seen
     # As /mcp and the day page send it, a weigh-in is a reading: it takes no other's place (docs/rebirth.md, "What a
     # switched entry has"), so there is no sentence of one replaced.
     user = make_user()

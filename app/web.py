@@ -4912,6 +4912,7 @@ def weight_now_remark(trends: dict) -> str:
 
 
 templates.env.globals["weight_now_remark"] = weight_now_remark  # read by _parts.html's weight sheet
+templates.env.globals["cardio_unsaid"] = trend_rules.cardio_unsaid  # read by its training sheet and by Progress
 
 
 def rate_note(trends: dict) -> str:

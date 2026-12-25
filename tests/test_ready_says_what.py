@@ -408,22 +408,18 @@ def unreadable(error):
     return heads
 
 
-@pytest.mark.parametrize("error, starts", [
-    (main.LacksRights("missing USAGE on schema public."), True),
-    (ProgrammingError("SELECT", {}, refused("42501")), True),
-    (ProgrammingError("SELECT", {}, refused("42P01")), False),
-    (OperationalError("SELECT", {}, refused("57014")), False)], ids=["shut", "no right", "no table", "cut off"])
-def test_the_start_goes_on_only_when_what_is_missing_is_a_right(app_on, monkeypatch, error, starts):
-    """A start that refused could not answer /ready, which is what says the right."""
+@pytest.mark.parametrize("error, missing", [
+    (main.LacksRights("missing USAGE on schema public."), "rights"),
+    (ProgrammingError("SELECT", {}, refused("42501")), "rights"),
+    (ProgrammingError("SELECT", {}, refused("42P01")), "database"),
+    (OperationalError("SELECT", {}, refused("57014")), "database")], ids=["shut", "no right", "no table", "cut off"])
+def test_the_start_goes_on_when_the_database_cannot_be_asked_and_ready_says_what_is_missing(app_on, monkeypatch, error,
+                                                                                            missing):
+    """A start that refused could not answer /ready, which is what says it."""
     app = app_on("moved", **ALL)
     monkeypatch.setattr(main, "_heads", unreadable(error))
-    if starts:
-        with TestClient(app) as client:
-            assert (client.get("/ready").status_code, client.get("/ready").text) == (503, "Not ready: rights")
-    else:
-        with pytest.raises(type(error)):
-            with TestClient(app):
-                pass
+    with TestClient(app) as client:
+        assert (client.get("/ready").status_code, client.get("/ready").text) == (503, f"Not ready: {missing}")
 
 
 def test_any_other_fault_of_the_database_is_the_database(asks, logs):

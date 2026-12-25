@@ -94,10 +94,10 @@ def test_a_state_of_one_kind_needs_no_about_and_another_word_for_it_is_read(send
 
 
 @pytest.mark.parametrize("details, field, said", [
-    ({}, "state", "state is missing"), ({"about": "food"}, "state", "state is missing"),
-    ({"about": "food", "state": "rest"}, "state", "not one that food takes"),
-    ({"about": "mood", "state": "all"}, "about", "not a kind of day"),
-    ({"state": "sad"}, "about", "does not say which kind"),
+    ({}, "details.state", "state is missing"), ({"about": "food"}, "details.state", "state is missing"),
+    ({"about": "food", "state": "rest"}, "details.state", "not one that food takes"),
+    ({"about": "mood", "state": "all"}, "details.about", "not a kind of day"),
+    ({"state": "sad"}, "details.about", "does not say which kind"),
     ({"state": "rest", "colour": "red"}, "details.colour", "not a field day takes")])
 def test_what_does_not_say_one_thing_is_asked_for_and_nothing_is_written(send, details, field, said):
     out = send("log", kind="day", details=details)
@@ -320,7 +320,7 @@ def test_the_call_log_names_the_fields_and_never_what_was_said(send):
         rows_ = list(s.execute(select(CallLog.function, CallLog.tried).where(CallLog.function.in_(("log", "edit_entry")))
                                .order_by(CallLog.id)))
     assert [tuple(row) for row in rows_] == [
-        ("log", "date details{state} kind notes"), ("edit_entry", "entry_id kind other[1] state"),  # revision, as of any kind
+        ("log", "date details{state} kind notes"), ("edit_entry", "entry_id kind revision state"),
         ("log", "items[1]{details,kind}")]
 
 

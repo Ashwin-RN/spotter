@@ -126,6 +126,13 @@ def spoken_for(trained: Collection[date], told: Collection[date], first: date, l
         any(day in trained for day in span) or all(day in told for day in span))
 
 
+def cardio_unsaid(sessions: Mapping) -> str:
+    """Why the cardio of the last 7 days is not known (spoken_for), from the result's own sessions: get_trends' summary and
+    the pages say the same."""
+    return ("as a workout has no details" if sessions.get("no_details") else
+            "as no training is logged, or said for all 7 days")
+
+
 def _cut(first: date, last: date, size: int = WEEK_DAYS) -> list[tuple[date, date]]:
     """The first and last day of each stretch of size days from first to last. The last can be shorter."""
     return [(at, min(at + timedelta(days=size - 1), last))
@@ -417,7 +424,7 @@ def _summary(weight, calories, sessions, moved, maintenance, maintenance_note, r
                  + (f", target {formatting.show(target, 'count')}" if target is not None else "") + ".")
     target = moved["target_minutes"]
     minutes = lambda n: formatting.show(n, "week_minutes", unit=False)  # noqa: E731
-    parts.append(("Cardio minutes of the last 7 days not known, as a workout has no details" if CARDIO_WEEK in not_known else
+    parts.append((f"Cardio minutes of the last 7 days not known, {cardio_unsaid(sessions)}" if CARDIO_WEEK in not_known else
                   f"{minutes(moved['minutes_this_week'])} cardio minutes in the last 7 days")
                  + (f", target {minutes(target)}" if target is not None else "") + ".")
     if weeks_text:
@@ -485,7 +492,7 @@ def get_trends(user_id: int, *, exact: bool = False, today: date | None = None, 
                   "minutes_per_week_4w": a_week(sum(c.minutes for c in moved), weeks.cardio)}
         not_known = [name for name, known in (
             (SESSIONS_4W, any(weeks.sessions)), (CARDIO_4W, any(weeks.cardio)),
-            (CARDIO_WEEK, minutes_week or "no_details" not in sessions)) if not known]
+            (CARDIO_WEEK, weeks.cardio[-1])) if not known]
         points = body.series([(b.date, b.kg) for b in weighed], today)
         so_far, intake = day_rules.NOT_OVER in {food.left[day] for day in uncounted}, sorted(counted.items())
         left = _why_left(food, today - timedelta(days=metrics.MAINTENANCE_DAYS - 1))

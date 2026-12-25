@@ -5262,8 +5262,7 @@ EDIT_ERRORS = [
     ("cardio_entry", {"exercise": "Treadmill Run", "minutes": "30", "machine_kcal": "9000"}, "machine_kcal",
      "Give the machine's number, 1 to 5,000, as a whole number, or leave it empty.", "9000"),
     ("bodyweight", {"kg": "80", "date": "2099-01-01"}, "date",
-     "That date cannot be used: choose a day up to today, from the last two years, with nothing else on it.",
-     "2099-01-01"),
+     "That date cannot be used: choose a day up to today, from the last two years.", "2099-01-01"),
 ]
 
 
@@ -5409,6 +5408,9 @@ def test_the_edit_selects_offer_every_meal_and_every_activity(client, every_kind
 
 FIXED_NOW = datetime(2026, 11, 10, 12, 0, tzinfo=timezone.utc)  # the contract's fixed day, a Tuesday
 NB = " "
+# Why a week's cardio is no figure: a week nobody spoke of is not a 0 (figures-phase-1.md, 1e).
+WHY_UNSAID = "as no training is logged, or said for all 7 days"
+UNSAID = f"Cardio of the last 7 days is not known, {WHY_UNSAID}"
 CONTROLS = ("a", "button", "input", "select", "textarea")
 
 
@@ -5631,7 +5633,7 @@ def test_a_new_account_shows_the_empty_tiles_and_trainings_true_zero(client):
     assert sheet_frame_findings(sheet, "sheet-training", "/progress#trends") == []
     # A week nobody spoke of is not a 0: no weekly average, and the line under it says why.
     assert sheet["giant"] == "0" and sheet["sentence"] == (
-        f"Cardio came to 0{NB}min in the last 7 days. No session or cardio target is set.")
+        f"{UNSAID}. No session or cardio target is set.")
     assert [p.text() for p in sheet["node"].find_all("p", "small")] == [
         "No weekly average for training: nothing is logged or said of it for any whole week of the last 4."]
     assert [[c[0] for c in r[1:]] for r in sheet["rows"]] == [["Not known", "Not known"]] * 4
@@ -5744,7 +5746,7 @@ def test_the_training_sentence_names_each_target_that_is_set(client, sessions, c
     if targets:
         assert "error" not in services.update_settings(only_user().id, targets, "web")
     sheet = sheets_of(day_of(client, today_of(only_user()).isoformat()))["sheet-training"]
-    assert sheet["sentence"] == f"Cardio came to 0{NB}min in the last 7 days." + words
+    assert sheet["sentence"] == f"{UNSAID}." + words
 
 
 def test_a_zero_rate_and_a_calorie_target_show_as_figures(client, pinned):
@@ -5845,7 +5847,7 @@ def test_the_now_label_is_the_latest_weigh_in_however_old_it_is(
 
 def test_the_training_sentence_reads_this_week_and_the_four_week_figures_apart(client):
     """On the fixed day this week's figures and the 4-week ones print the same ("3" and "3", "85 min" twice),
-    so a swap would pass there. Here two sessions 9 and 10 days ago and 40 min of cardio 10 days ago: 0 this
+    so a swap would pass there. Here two sessions 9 and 10 days ago and 40 min of cardio 10 days ago: no figure this
     week, 2 sessions and 40 min a week over 4 weeks: the average is over the weeks that can be spoken for, and both
     days are in the one week that has any training."""
     sign_in(client)
@@ -5859,7 +5861,7 @@ def test_the_training_sentence_reads_this_week_and_the_four_week_figures_apart(c
     page = day_of(client, today.isoformat())
     sheet = sheets_of(page)["sheet-training"]
     assert sheet["giant"] == "0" and tiles_of(page)[-1]["value"] == "0"
-    assert sheet["sentence"] == (f"2 a week over the last 4 weeks. Cardio came to 0{NB}min in the last 7 days, and "
+    assert sheet["sentence"] == (f"2 a week over the last 4 weeks. {UNSAID}, and "
                                  f"40{NB}min a week over 4 weeks. No session or cardio target is set.")
     # The week ending 7 days ago holds the 10th day back: the third of four, oldest first.
     assert [[c[0] for c in r] for r in sheet["rows"]][2] == [formatting.day(today - timedelta(days=7), today), "2",
@@ -6904,7 +6906,7 @@ NO_WEIGH_INS = [("Smoothed trend", "", "No weigh-ins yet."), ("Weight rate", "",
 NO_FOOD_ROWS = [(q, "", "No food logged in the last 28 days.")
                 for q in ("Eaten a day", "Eaten a day", "From estimates", "Calorie target")]
 NO_TRAINING = [("Lift sessions", "0", "Last 7 days"), ("Lift sessions a week", "", "No weekly average"),
-               ("Cardio", f"0{NB}min", "Last 7 days"), ("Cardio a week", "", "No weekly average")]
+               ("Cardio", "", f"Last 7 days, not known, {WHY_UNSAID}"), ("Cardio a week", "", "No weekly average")]
 
 
 def test_the_trends_card_on_the_fixed_day(progress_fixed):
@@ -6992,7 +6994,7 @@ def test_the_trends_card_is_a_named_section_holding_one_grouped_table(progress_f
         ("Eaten a day", f"1,000{NB}kcal", "Last 28 days, 1 logged"), ("From estimates", "0%", "Last 28 days"),
         ("Calorie target", f"2,000{NB}kcal", ""),
         ("Lift sessions", "0", "Last 7 days, target 0"), ("Lift sessions a week", "", "No weekly average"),
-        ("Cardio", f"0{NB}min", f"Last 7 days, target 150{NB}min"), ("Cardio a week", "", "No weekly average"),
+        ("Cardio", "", f"Last 7 days, not known, {WHY_UNSAID}, target 150{NB}min"), ("Cardio a week", "", "No weekly average"),
         ("Maintenance", "", "Needs food logged on 13 more of the last 21 days.")]),
 ])
 def test_the_trends_card_in_each_state(client, pinned, state, rows):

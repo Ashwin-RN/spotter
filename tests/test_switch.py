@@ -369,9 +369,9 @@ def test_the_two_rows_read_preview_then_written_and_say_what_each_tried(writer):
     preview(http, token, "bodyweight", entry_id, confirm=code)
     first, second = rows()[-2:]
     assert (first.function, first.outcome, first.ok, first.tried) == ("delete_entry", "preview", True,
-                                                                      "entry_id kind=bodyweight")
+                                                                      "entry_id kind=bodyweight revision")
     assert (second.function, second.outcome, second.ok, second.tried) == ("delete_entry", "written", True,
-                                                                          "confirm entry_id kind=bodyweight")
+                                                                          "confirm entry_id kind=bodyweight revision")
     assert "confirm" in calllog.KNOWN_NAMES
 
 
